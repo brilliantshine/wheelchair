@@ -5,6 +5,7 @@ const { appError } = require('./state.js');
 const { containsCredential } = require('../pages/credential-guard.js');
 const { deliveredAt } = require('./chat-sent.js');
 const { view, selectionFor, isMockupCard } = require('./gallery.js');
+const mockups = require('./chat-mockups.js');
 const KINDS = new Set(['offer', 'idea', 'deferred', 'question', 'reach', 'approval', 'progress', 'needs', 'merged', 'done', 'package_done', 'check', 'post_verify', 'artifact', 'diagram', 'image', 'file', 'stub', 'sudo', 'command', 'lesson', 'permit', 'private_secret']);
 const hash = (value) => createHash('sha256').update(value).digest('base64url');
 const cursor = (key) => Buffer.from(key).toString('base64url');
@@ -67,7 +68,7 @@ class RevisionIndex {
     return hash(JSON.stringify(value));
   }
   revision(id, cutoff, rows, sequence, gallery) {
-    const proof = rows.map((row) => row.key + ':' + this.fingerprint(row.item || row.card || row.galleryProof));
+    const proof = rows.map((row) => row.key + ':' + this.fingerprint(row.item || row.card || row.galleryProof || row.mockup_reply));
     const previous = this.threads.get(id);
     const galleryFingerprint = this.fingerprint(gallery ?? null);
     const append = previous?.galleryFingerprint === galleryFingerprint && previous?.cutoff === cutoff && previous.proof.length <= proof.length && previous.proof.every((v, i) => v === proof[i]);
@@ -79,14 +80,42 @@ class RevisionIndex {
     return revision;
   }
 }
+const shownItems = (result, cutoff) => result.items.filter((i) => since(i.at, cutoff) && !(i.type === 'notice' && i.id && i.thread));
+// The one place design replies are assembled, so the full (non-compact) chat and every compact page agree.
+function mockupReplyRows(result) {
+  const cutoff = result.thread.imported?.at || null;
+  const used = new Map();
+  const humans = shownItems(result, cutoff).map((item) => {
+    const base = inspectItem(item).key, n = (used.get(base) || 0) + 1;
+    used.set(base, n);
+    return { key: `${base}:${n}`, item };
+  });
+  const gallery = result.gallery !== undefined ? result.gallery : view(result.thread);
+  const historical = mockups.historicalRows(result.thread, gallery, humans);
+  return { replies: mockups.replyRows(gallery, humans, historical), historical };
+}
+// A card's home is legacy unless a version that carried a reply introduced it; reuse never moves it.
+const legacyCard = (gallery, card) => {
+  const source = gallery.sources?.[card.id];
+  const version = source && gallery.versions.find((v) => v.id === source);
+  return !version?.reply_id;
+};
+// The gallery row stands for legacy mockups only; a thread without replies keeps its old row as it was.
+function legacyProof(gallery, legacyIds) {
+  return [{ anchor: gallery.anchor, earlier: gallery.earlier, aliases: gallery.aliases, warning: gallery.warning,
+    versions: gallery.versions.filter((v) => !v.reply_id),
+    members: Object.fromEntries(Object.entries(gallery.members).filter(([id]) => legacyIds.has(id))) }];
+}
 function projectChat(result, query, { revisionIndex, sequence = 0 } = {}) {
   const cutoff = result.thread.imported?.at || null;
   const cards = result.cards.filter((c) => since(c.created_at || c.at, cutoff));
-  const items = result.items.filter((i) => since(i.at, cutoff) && !(i.type === 'notice' && i.id && i.thread));
+  // An imported approval group stays readable ahead of the current activity.
+  const importedApprovals = result.cards.filter((c) => !since(c.created_at || c.at, cutoff) && mockups.approvalOf(c)?.read_only === true);
+  const items = shownItems(result, cutoff);
   const used = new Map();
   const unique = (base) => { const n = (used.get(base) || 0) + 1; used.set(base, n); return `${base}:${n}`; };
   const itemRows = items.map((item) => ({ key: unique(inspectItem(item).key), item }));
-  const replacementTargets = {};
+    const replacementTargets = {};
   const exposed = itemRows.filter(({ item }) => inspectItem(item).exposed);
   for (const card of cards) {
     const data = card.data && typeof card.data === 'object' ? card.data : card;
@@ -95,21 +124,35 @@ function projectChat(result, query, { revisionIndex, sequence = 0 } = {}) {
     const target = exposed.findLast(({ item }) => !Number.isFinite(t) || !Number.isFinite(Date.parse(item.at)) || Date.parse(item.at) <= t);
     if (target) replacementTargets[card.id] = target.key;
   }
-  const gallery = view(result.thread);
+  const gallery = result.gallery !== undefined ? result.gallery : view(result.thread);
+  const historical = gallery ? mockups.historicalRows(result.thread, gallery, itemRows) : [];
+  const replies = gallery ? mockups.replyRows(gallery, itemRows, historical) : [];
   const galleryWarning = result.thread.gallery?.warning;
   const target = query.mode === 'card' && gallery ? selectionFor(gallery, query.value) : null;
-  const anchor = gallery && result.thread.cards?.find((card) => card.id === gallery.anchor);
+  // The first reply that presented a card is its target; a retracted or missing member keeps its shape.
+  const memberId = query.mode === 'card' ? gallery?.aliases?.[query.value] || query.value : null;
+  const legacy = replies.length ? (result.thread.cards || []).filter((c) => isMockupCard(c) && legacyCard(gallery, c)).sort((a, b) => (a.at || '').localeCompare(b.at || '')) : null;
+  // A legacy card is never retargeted by later reuse; a new card goes to the first reply that added it.
+  const presenting = memberId && !(replies.length && result.thread.cards?.some((c) => c.id === memberId && legacyCard(gallery, c))) ? replies.find((r) => r.mockup_reply.members.includes(memberId)) : null;
+  const mockupTarget = presenting ? { key: presenting.key, member: memberId } : null;
+  const showGallery = Boolean(gallery && (!legacy || legacy.length));
+  const anchor = showGallery && result.thread.cards?.find((card) => card.id === (legacy ? legacy[0].id : gallery.anchor));
   const effectiveAt = anchor?.gallery_at || anchor?.at;
-  const atBoundary = gallery && cutoff && (!anchor || !cards.some((card) => card.id === anchor.id) || !since(effectiveAt, cutoff));
-  const events = cards.filter((card) => !isMockupCard(card)).map((card) => ({ card, at: card.at }));
-  if (gallery && !atBoundary) events.push({ gallery: true, at: effectiveAt });
-  events.sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0));
+  const atBoundary = showGallery && cutoff && (!anchor || !cards.some((card) => card.id === anchor.id) || !since(effectiveAt, cutoff));
+  const events = [...cards, ...importedApprovals].filter((card) => !isMockupCard(card)).map((card) => ({ card, at: card.at }));
+  if (showGallery) events.push({ gallery: true, at: atBoundary && since(effectiveAt, cutoff) ? 0 : effectiveAt });
+  events.forEach((event, index) => { event.rank = 0; event.order = index; });
+  for (const row of historical) events.push({ hist: row, at: row.item.at, rank: 0, order: events.length });
+  for (const reply of replies) events.push({ reply, at: reply.at, rank: 1, order: reply.order });
+  // Time first; at a tie, ordinary events keep their order and replies follow in saved acceptance order.
+  events.sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0) || a.rank - b.rank || a.order - b.order);
   const rows = []; let next = 0;
-  if (atBoundary) rows.push({ key: 'gallery', gallery: true, galleryProof: gallery });
   const addCards = (when) => {
     while (next < events.length && (when === undefined || Date.parse(events[next].at) < when)) {
       const event = events[next++], card = event.card;
-      if (event.gallery) rows.push({ key: 'gallery', gallery: true, galleryProof: gallery });
+      if (event.gallery) rows.push({ key: 'gallery', gallery: true, galleryProof: legacy ? legacyProof(gallery, new Set(legacy.map((c) => c.id))) : gallery });
+      else if (event.hist) rows.push(event.hist);
+      else if (event.reply) rows.push({ key: event.reply.key, mockup_reply: event.reply.mockup_reply });
       else if (KINDS.has(card.kind) && !replacementTargets[card.id]) rows.push({ key: unique(`card:${card.id}`), card_id: card.id, card });
     }
   };
@@ -119,27 +162,35 @@ function projectChat(result, query, { revisionIndex, sequence = 0 } = {}) {
     if (inspectItem(item).visible) rows.push(row);
   }
   addCards();
-  const revision = revisionIndex ? revisionIndex.revision(result.thread.id, JSON.stringify(result.thread.imported || null), rows, sequence, [gallery, galleryWarning]) : hash(JSON.stringify([cutoff, rows, gallery, galleryWarning]));
+  const approvalCard = new Map(cards.concat(importedApprovals).flatMap((card) => { const a = mockups.approvalOf(card); return a ? [[mockups.approvalKey(a), card.id]] : []; }));
+  const revision = revisionIndex ? revisionIndex.revision(result.thread.id, JSON.stringify(result.thread.imported || null), rows, sequence, [legacy && gallery ? legacyProof(gallery, new Set(legacy.map((c) => c.id))) : gallery, galleryWarning]) : hash(JSON.stringify([cutoff, rows, gallery, galleryWarning]));
   let start = Math.max(0, rows.length - 50), end = rows.length;
   if (query.mode !== 'latest') {
     const key = ['older', 'newer'].includes(query.mode) ? decodeCursor(query.value) : query.value;
-    const index = rows.findIndex((row) => query.mode === 'item' ? row.item?.type === 'assistant' && row.item.id === key : query.mode === 'card' ? (target && row.gallery) || row.card_id === key || row.key === replacementTargets[key] : row.key === key);
-    if (index < 0) throw appError(404, 'chat row not found');
-    if (query.mode === 'older') { end = index; start = Math.max(0, end - 50); }
+    const matches = (row) => query.mode === 'item' ? row.item?.type === 'assistant' && row.item.id === key
+      : query.mode === 'card' ? (mockupTarget ? row.key === mockupTarget.key : (target && row.gallery)) || row.card_id === key || (approvalCard.has(key) && row.card_id === approvalCard.get(key)) || row.key === replacementTargets[key]
+      : row.key === key || (approvalCard.has(key) && row.card_id === approvalCard.get(key));
+    const index = rows.findIndex(matches);
+    // A design card nothing presented in a row is opened from the overlay history, so the page stays at the latest rows.
+    if (index < 0 && !(query.mode === 'card' && target)) throw appError(404, 'chat row not found');
+    if (index < 0) { /* latest window */ }
+    else if (query.mode === 'older') { end = index; start = Math.max(0, end - 50); }
     else if (query.mode === 'newer') { start = index + 1; end = Math.min(rows.length, start + 50); }
     else { start = Math.max(0, Math.min(index - 25, rows.length - 50)); end = Math.min(rows.length, start + 50); }
   }
   const pageRows = rows.slice(start, end);
   const newestDone = cards.findLast((c) => c.kind === 'done' && !c.retracted_at);
   const active = cards.filter((c) => (KINDS.has(c.kind) && !c.answered && !c.retracted_at && (['offer', 'question', 'approval', 'needs', 'reach', 'permit', 'command', 'sudo', 'private_secret', 'post_verify'].includes(c.kind))) || ['artifact', 'diagram', 'image', 'file', 'check'].includes(c.kind) || c === newestDone);
-  const byId = new Map(cards.map((c) => [c.id, c]));
+  const shown = cards.concat(importedApprovals);
+  const byId = new Map(shown.map((c) => [c.id, c]));
   const pinned = result.pinned.map((c) => c.id).filter((id) => byId.has(id));
   const ids = new Set([...pageRows.map((r) => r.card_id).filter(Boolean), ...active.map((c) => c.id), ...pinned]);
   const card_bodies = Object.fromEntries([...ids].filter((id) => byId.has(id)).map((id) => [id, byId.get(id)]));
-  const card_order = Object.fromEntries(cards.flatMap((card, index) => ids.has(card.id) ? [[card.id, index]] : []));
+  const card_order = Object.fromEntries(shown.flatMap((card, index) => ids.has(card.id) ? [[card.id, index]] : []));
   const merged_pr_urls = [...new Set(cards.filter((card) => card.kind === 'merged')
     .flatMap((card) => (card.prs || []).map((pr) => pr.pr_url)))];
   const thread = { ...result.thread }; delete thread.cards; delete thread.pinned; delete thread.sent; delete thread.peer_log; delete thread.asides; delete thread.taken_back;
+  if (thread.gallery) thread.gallery = mockups.publicGallery(thread.gallery);
   const delivered = new Set(), deliveredTimes = new Set();
   if (query.pending.length || query.pendingAt?.length) {
     const pending = new Set(query.pending), pendingAt = new Set(query.pendingAt);
@@ -151,10 +202,10 @@ function projectChat(result, query, { revisionIndex, sequence = 0 } = {}) {
     }
   }
   return { thread, asides: result.asides, taken_back: result.taken_back, documents: result.documents, queued: result.queued,
-    page: { rows: pageRows.map(({ key, item, card_id, gallery }) => item ? { key, item } : gallery ? { key, gallery: true } : { key, card_id }), older: start > 0 && pageRows.length ? cursor(pageRows[0].key) : null, newer: end < rows.length && pageRows.length ? cursor(pageRows.at(-1).key) : null, revision },
+    page: { rows: pageRows.map(({ key, item, card_id, gallery, mockup_reply }) => item ? { key, item } : gallery ? { key, gallery: true } : mockup_reply ? { key, mockup_reply } : { key, card_id }), older: start > 0 && pageRows.length ? cursor(pageRows[0].key) : null, newer: end < rows.length && pageRows.length ? cursor(pageRows.at(-1).key) : null, revision },
     ...(galleryWarning ? { gallery_warning: galleryWarning } : {}),
-    ...(gallery ? { gallery } : {}), ...(target ? { gallery_target: { card: query.value, ...target } } : {}),
+    ...(gallery ? { gallery } : {}), ...(target ? { gallery_target: { card: query.value, ...target } } : {}), ...(mockupTarget ? { mockup_target: mockupTarget } : {}),
     card_bodies, card_order, merged_pr_urls, active: active.map((c) => c.id), pinned,
     delivered: [...delivered], delivered_at: [...deliveredTimes], replacement_targets: replacementTargets };
 }
-module.exports = { normalizeQuery, projectChat, RevisionIndex };
+module.exports = { normalizeQuery, projectChat, mockupReplyRows, RevisionIndex };

@@ -434,6 +434,16 @@ function assembleChatFromDeps(hub, deps, sample) {
     }
     return card;
   }).map(followThrough.publicRecord);
+  // A question's frozen mockup snapshot reaches pages only as its public `mockup_approval`; the stored one carries retry keys.
+  // The gallery view needs the stored snapshots (for approvals); everything else sees the public cards.
+  const galleryView = require('./gallery.js').view({ ...followThrough.publicRecord(thread), cards });
+  const approvals = new Map((galleryView?.approvals || []).map((a) => [a.question_id, a]));
+  const publicCards = cards.map((card) => {
+    if (!card.mockups) return card;
+    const { mockups, ...rest } = card, settled = approvals.get(card.id);
+    // Public state and settled version only; imported snapshots are read-only and carry no approval proof.
+    return { ...rest, mockup_approval: { ...require('./gallery-approval.js').publicApproval(card), ...(settled ? { state: settled.state, agreement: settled.agreement } : {}) } };
+  });
   const publicThread = {
     ...followThrough.publicRecord(thread),
     ...(!isSpecial ? { board } : {}),
@@ -443,7 +453,7 @@ function assembleChatFromDeps(hub, deps, sample) {
     effective_verification: settingsStore.effectiveVerification(thread, settings),
     verification_locked: Boolean(isSpecial || thread.archived || frozen || planStatus === 'verifying' || (thread.sessions || []).some(s => s.live && s.role === 'verifier')),
     sessions: thread.sessions.filter((session) => !deps.compact || session.live || session.role === 'lead').map(publicSession).map(followThrough.publicRecord).map((item) => (item.queue ? { ...item, queue: followThrough.publicEntries(item.queue, thread) } : item)),
-    cards,
+    cards: publicCards,
     pr_url: prOf(thread),
     ...(require('./multi-repo.js').isMultiRepoThread(thread) ? { prs: require('./cards.js').currentDone(thread)?.prs, pr_states: thread.pr_states_head === require('./cards.js').currentDone(thread)?.head ? thread.pr_states : undefined } : {}),
     parent_pr_url: prOf(parent),
@@ -474,15 +484,22 @@ function assembleChatFromDeps(hub, deps, sample) {
     taken_back: followThrough.publicEntries(thread.taken_back || [], thread),
     documents,
     ...(thread.gallery?.warning ? { gallery_warning: thread.gallery.warning } : {}),
-    ...(require('./gallery.js').view(publicThread) ? { gallery: require('./gallery.js').view(publicThread) } : {}),
+    ...(galleryView ? { gallery: galleryView } : {}),
     items: shown,
-    cards: cards.filter((card) => !card.replaced),
-    pinned: shownPins(thread).map((card) => cards.find((projected) => projected.id === card.id) || followThrough.publicRecord(card)),
+    cards: publicCards.filter((card) => !card.replaced),
+    pinned: shownPins(thread).map((card) => publicCards.find((projected) => projected.id === card.id) || followThrough.publicRecord(card)),
     // Only messages waiting for a lead count: the note under the composer is about what the
     // user sent. Queues for workers, sub-leads or reviewers (often left behind by stopped ones)
     // are not the user's and never say the lead is busy.
     queued: Object.entries(thread.queues || {}).flatMap(([name, queue]) => { const session = (thread.sessions || []).find((item) => item.name === name); if (!session) return queue.filter((entry) => entry.source !== 'app' && entry.source !== 'consultation' && !followThrough.internalEntry(entry)); return session.role === 'lead' ? queue.filter((entry) => entry.source !== 'app' && entry.source !== 'consultation' && !followThrough.internalEntry(entry) && !require('./peer-log.js').heldEntry(session, entry)) : []; }).length,
   };
+  // Design replies are assembled once here and by the compact projection from the same helper. The thread
+  // keeps only the public gallery, never replies, receipts or result IDs.
+  const { replies, historical } = require('./compact.js').mockupReplyRows(result);
+  if (replies.length) result.mockup_replies = replies.map(({ key, mockup_reply, at }) => ({ key, mockup_reply, at }));
+  // Carried historical messages a reply targets, as ordinary user-message rows ({key, item}) the fallback merges by time.
+  if (historical.length) result.mockup_history_rows = historical;
+  if (result.thread.gallery) result.thread.gallery = require('./chat-mockups.js').publicGallery(result.thread.gallery);
   return { result, thread, expiresAt };
 }
 
