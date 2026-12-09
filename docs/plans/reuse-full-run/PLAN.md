@@ -70,7 +70,7 @@ Update the shared role guidance and the root test instructions where they descri
 
 ### Round 1 — 2026-12-08
 
-**Lanes:** Intent and mechanics.  
+**Lanes:** Claude Opus 5.5 (intent), GPT-6.2 Sol (mechanics). Cross-family: yes.
 **Input:** `49cf8a44f1bb43a67816ea4b5dbcfcaacd6cfad5`. **State:** reserved.
 
 **Changed since Round 0:** n/a (initial whole-Spec review)
