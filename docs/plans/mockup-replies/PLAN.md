@@ -164,7 +164,6 @@ Focused commands (extend these existing fixtures):
 | Intent | minor | Comparison byline and summary lack public inputs | upheld | Use the explicit report type and an optional author-approved public caption. Keep private report text outside the projection. |
 | Intent | minor | Separate gap prose can conflict with comparison badges | upheld | Link any public gap badge to the report's identified gap evidence and distinguish reported observations from the verification decision. |
 | Intent | minor | Overlay status wording differs from the approved mockup | upheld | Display “changed” and “unchanged” and define when to omit an unknown label. |
-
 | Mechanics | major | Reopened design can start from latest published files and undo an agreed swap | upheld | Brief the designer from the recorded agreement when reopening and calculate the first revision against that set. |
 | Mechanics | major | One refused pair can hold all valid screenshots and the report workflow | upheld | Allow correction or explicit withdrawal before acceptance under the same report key. Keep the Built entry when a pair is withdrawn. |
 | Mechanics | major | Late verifier output can remain attached to the ended starter | upheld | Close intake for recovered evidence at a defined boundary. Read stored reports by original attempt and report identity. Keep the existing new verification attempt. |
@@ -182,6 +181,10 @@ Focused commands (extend these existing fixtures):
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | minor | Recovery can add comparison groups for verification that never reached the sharing step | upheld | Resume batches recorded at the existing sharing step. Keep interrupted work before that step out of chat. |
+| Intent | minor | Queue and chat history IDs can differ and create competing reply targets | upheld | Use one canonical public row identity from chat history and omit optional links when feedback is ambiguous. |
+| Intent | minor | The header can show a screen that was swapped out of the agreed set | upheld | Make the agreed set available as the current design without creating a second reply. Preserve the linkage from a reopened revision to its agreed base. |
+| Intent | minor | Tagged gaps lack an explicit source for their public text | upheld | Require an explicit public caption for the gap text. Do not publish the private GAP line. |
 
 ## Prior Work
 
