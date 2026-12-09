@@ -244,7 +244,7 @@ Focused commands (extend these existing fixtures):
 | T2 | tricky — Project stable design rows and resolve paged targets | Chat/compact projection and cache plus app-chat fixtures | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-3 | Node app-chat, gallery and mockup-cards fixtures | done |
 | T3 | tricky — Render replies, selected approvals and the current design overlay | Browser thread and picture/spot helpers and Playwright fixtures | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-2 | Mockups, chat stability and spot-comment Playwright specs in configured browsers. Check Once Built row 1 | in_progress |
 | T4 | tricky — Carry design groups through versioned handoff, Advance and Undo | Handoff modules and separate gallery handoff adapter as needed plus handoff fixtures | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-4 | Node handoff, handoff-ops, gallery-recovery and mockup-access fixtures | done |
-| T5 | Update ownership routers and user guide | Viewer router and docs/guide | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-5 | Guide source audit, git diff --check and test picker | in_progress |
+| T5 | Update ownership routers and user guide | Viewer router and docs/guide | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-5 | Guide source audit, git diff --check and test picker | blocked |
 
 ## Log
 
@@ -299,3 +299,5 @@ Focused commands (extend these existing fixtures):
 - 2026-12-09 — Choice: T2, projection contract: share the canonical public message ID derivation with history. Expose approved public state, ordered members and per-member sources, with compact and full fallback using the same reply data.
 - 2026-12-09 — Choice: T2, imported feedback: synthesize one deterministic historical human row for an exact carried target when no live row survives. Omit links for missing targets and reuse an existing live row with the same ID.
 - 2026-12-09 — T2 accepted (band: self): merged `1b7b0ad36f1598bceb203a3d2d85b02a8ccfa82d` after 228 focused tests passed. The final branch includes a carried off-page reply target and mixed standalone-image fixture. T3 will verify the browser’s fallback and links.
+
+- 2026-12-09 — T5 returned a guide and router draft at `d5bbd3506`. It awaits the browser merge before the final UI wording and source-reference pass. Its first remap used the T1/T4 code at `d27884fb1`. Use that commit as the incremental source baseline after T3 lands.
