@@ -4668,13 +4668,13 @@ test('a planning sub-lead cannot act as a build and holds the slot until stopped
     const early = await f.request({ action: 'start', role: 'sub-lead', attempt_id: 'build-1' });
     assert.equal(early.status, 409, 'before any approval');
     assert.match(JSON.stringify(early.body), /Start building/);
+    await f.status('approved');
     const approval = await f.post(f.lead, APPROVAL);
     assert.equal(approval.status, 202);
     assert.equal((await f.start('plan-2')).status, 409, 'an open approval keeps the slot for the build');
     assert.equal((await f.record(name)).planning.closed.as, 'superseded');
     assert.equal((await f.request({ action: 'start', role: 'sub-lead', attempt_id: 'build-1' })).status, 409, 'an unanswered approval');
     assert.equal((await f.read()).sessions.filter((item) => item.role === 'sub-lead' && item.purpose !== 'planning').length, 0);
-    await f.status('approved');
     await f.press(approval.body.id);
     const build = await f.request({ action: 'start', role: 'sub-lead', attempt_id: 'build-1' });
     assert.equal(build.status, 200, JSON.stringify(build.body));
@@ -4828,7 +4828,7 @@ test('slow placement for a saved reservation leaves chat free and a stop wins ov
 test('a first planning start on a remote machine discovers the plan itself', async () => {
   await withPlanning(async (f) => {
     f.context.machine.planReplies.discover = { slug: 'draft' };
-    f.context.machine.handoffReplies.status = { plan_status: 'planning' };
+    f.context.machine.handoffReplies.status = { plan_status: 'planning', plan_head: 'a'.repeat(40), plan_revision: 'b'.repeat(40) };
     await f.remote();
     assert.equal((await f.read()).slug, undefined);
     const name = await f.drafter('plan-remote');
@@ -5043,8 +5043,8 @@ test('a press accepts only the plan it was pressed on, and threads without plann
     assert.equal(legacy.status, 200, JSON.stringify(legacy.body));
     assert.equal((await f.request({ action: 'stop', name: legacy.body.session.name })).status, 200);
     await f.request({ action: 'stop', name: await f.drafter() });
-    const approval = await f.post(f.lead, APPROVAL);
     await f.status('approved');
+    const approval = await f.post(f.lead, APPROVAL);
     await f.press(approval.body.id);
     // The plan went back to planning and was delegated again: the old press does not carry over.
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -5088,39 +5088,51 @@ test('a press that follows an unhandled correction starts no build once the plan
       await f.status(status);
       await refused(f, 'build-1', new RegExp(`no longer approved \\(${status}\\)`));
     }
-    // Acceptance bookkeeping appended to an approved plan is not a change of plan.
+    // Acceptance bookkeeping committed to an approved plan is not a change of plan.
     await f.status('approved');
     const fresh = await f.post(f.lead, APPROVAL);
     await f.press(fresh.body.id);
-    await fs.appendFile(f.plan, '\n## Log\n\n- Build accepted: approval synthetic\n');
+    await f.edit(`\n## Log\n\n- Build accepted: approval ${fresh.body.id}\n`);
     const build = await buildStart(f, 'build-1');
     assert.equal(build.status, 200, JSON.stringify(build.body));
   });
 });
 
-test('a delegated build is refused when the plan status cannot be read', async () => {
+test('a delegated build is refused when the committed plan is gone, and a fresh approval starts it', async () => {
   await withPlanning(async (f) => {
     await f.press(await approvable(f));
     await fs.rm(f.plan);
+    await f.commit('remove the plan');
     await f.cacheStatus('approved');
     await refused(f, 'build-1', /could not be read/);
     await f.status('approved');
+    await refused(f, 'build-1', /changed after the approval/);
+    const fresh = await f.post(f.lead, APPROVAL);
+    await f.press(fresh.body.id);
     assert.equal((await buildStart(f, 'build-1')).status, 200);
   });
 });
 
-test('a delegated build on a remote machine reads the plan status from that machine', async () => {
+test('a delegated build on a remote machine reads the committed plan from that machine, and an unreachable one is retried', async () => {
   await withPlanning(async (f) => {
     await f.press(await approvable(f));
-    // The hub's own checkout and cache both still say approved.
     f.context.machine.planReplies.discover = { slug: 'draft' };
     await f.remote();
+    const remote = f.remoteReads();
+    // The hub's own cache says approved while the machine's committed plan has moved on.
     await f.cacheStatus('approved');
-    f.context.machine.handoffReplies.status = { plan_status: 'ready-for-review' };
+    await f.status('ready-for-review');
     await refused(f, 'build-1', /ready-for-review/);
-    f.context.machine.handoffReplies.status = { result: 'failed', error: 'unreadable' };
-    await refused(f, 'build-1', /could not be read/);
-    f.context.machine.handoffReplies.status = { plan_status: 'approved' };
+    // A machine that does not answer is not a confirmed change: the start is retried, not refused for good.
+    remote.fail = true;
+    const down = await buildStart(f, 'build-1');
+    assert.equal(down.status, 503, JSON.stringify(down.body));
+    assert.equal((await builders(f)).length, 0);
+    remote.fail = false;
+    await f.status('approved');
+    await refused(f, 'build-1', /changed after the approval/);
+    const fresh = await f.post(f.lead, APPROVAL);
+    await f.press(fresh.body.id);
     const build = await buildStart(f, 'build-1');
     assert.equal(build.status, 200, JSON.stringify(build.body));
   });
@@ -5199,7 +5211,11 @@ test('a builder replacement under the same press may find the build under way', 
     await f.press(await approvable(f));
     await f.status('implementing');
     await refused(f, 'build-1', /implementing/);
+    // Setting the plan back changes its revision: the old press no longer applies.
     await f.status('approved');
+    await refused(f, 'build-1', /changed after the approval/);
+    const again = await f.post(f.lead, APPROVAL);
+    await f.press(again.body.id);
     let build = await buildStart(f, 'build-1');
     assert.equal(build.status, 200, JSON.stringify(build.body));
     for (const [attempt, status] of [['build-2', 'implementing'], ['build-3', 'verifying']]) {
@@ -5220,6 +5236,194 @@ test('a builder replacement under the same press may find the build under way', 
     await f.press(fresh.body.id);
     await f.status('implementing');
     await refused(f, 'build-4', /implementing/);
+  });
+});
+
+const capacity = (f) => {
+  const reset = new Date(Date.now() + 3_600_000).toISOString();
+  const reading = (used, offset) => ({ account: 'default-claude', at: new Date(Date.now() + offset).toISOString(), five_hour: null, week: { used, resets_at: reset } });
+  return { out: () => event(f.context, f.id, f.lead, 'usage', { reading: reading(100, -1000) }), back: (offset = 1000) => event(f.context, f.id, f.lead, 'usage', { reading: reading(0, offset) }) };
+};
+const cardOf = async (f, id) => (await f.read()).cards.find((card) => card.id === id);
+
+test('a press on an approval card is refused once the committed plan has moved past the revision the card was posted on', async () => {
+  await withPlanning(async (f) => {
+    const stale = await approvable(f);
+    // A substantive correction is committed, then the corrected plan is saved as approved, before any new card.
+    await f.edit('\n## Spec\n\n- The corrected requirement.\n');
+    await f.status('approved', '\n## Spec\n\n- The corrected requirement.\n');
+    const pressed = await api(f.context, `/threads/${f.id}/cards/${stale}/press`, { method: 'POST', body: { action: 'start-building' } });
+    assert.equal(pressed.status, 409, JSON.stringify(pressed.body));
+    assert.match(pressed.body.detail, /plan changed after this approval card/);
+    assert.equal((await cardOf(f, stale)).answered, false, 'the press was not consumed');
+    await refused(f, 'build-1', /Start building/);
+    // The card that was posted on the corrected plan is the one that can be pressed.
+    const fresh = await f.post(f.lead, APPROVAL);
+    await f.press(fresh.body.id);
+    assert.equal((await buildStart(f, 'build-1')).status, 200);
+    // The revision is private: no public projection carries it.
+    assert.doesNotMatch(await f.public(), new RegExp(await f.revision()));
+  });
+});
+
+test('an unrelated commit does not move the plan revision, and a card posted before delegation proof is not pressable', async () => {
+  await withPlanning(async (f) => {
+    const approval = await approvable(f);
+    await f.unrelated();
+    await f.press(approval);
+    await f.unrelated();
+    assert.equal((await buildStart(f, 'build-1')).status, 200);
+    // An approval card with no recorded revision on a delegated thread needs a new card.
+    await f.request({ action: 'stop', name: (await builders(f))[0].name });
+    await f.status('approved');
+    const old = await f.post(f.lead, APPROVAL);
+    const record = await f.read();
+    delete record.cards.find((card) => card.id === old.body.id)._plan_revision;
+    const hub = new Hub({ stateDir: f.context.state });
+    await hub.state.save(record);
+    const pressed = await api(f.context, `/threads/${f.id}/cards/${old.body.id}/press`, { method: 'POST', body: { action: 'start-building' } });
+    assert.equal(pressed.status, 409, JSON.stringify(pressed.body));
+    assert.match(pressed.body.detail, /not bound to a plan revision/);
+  });
+});
+
+test('a builder waiting for capacity does not start when the corrected plan was saved as approved before a new card', async () => {
+  await withPlanning(async (f) => {
+    const room = capacity(f);
+    await f.press(await approvable(f));
+    await room.out();
+    const name = (await buildStart(f, 'build-wait')).body.session.name;
+    await f.until(async () => (await f.record(name)).status === 'waiting', 'waiting');
+    await f.status('ready-for-review');
+    await f.status('approved', '\n## Spec\n\n- Corrected after the press.\n');
+    await room.back();
+    await f.until(async () => !(await f.record(name)).live, 'stale reservation finished');
+    assert.equal(f.context.machine.sessions.has(name), false, 'the old press launched nothing');
+    assert.match((await f.record(name)).error, /changed after the approval/);
+    const fresh = await f.post(f.lead, APPROVAL);
+    await f.press(fresh.body.id);
+    const again = await buildStart(f, 'build-fresh');
+    assert.equal(again.status, 200, JSON.stringify(again.body));
+    assert.equal(f.context.machine.sessions.has(again.body.session.name), true);
+  });
+});
+
+test('a builder with direct capacity is also checked against the committed revision right before its first start', async () => {
+  await withPlanning(async (f) => {
+    await f.press(await approvable(f));
+    // The plan moves on while the hub checks the machine, after the admission check has passed.
+    f.machine.holdStatus = true;
+    const pending = buildStart(f, 'build-race');
+    await f.until(() => f.machine.statusHeld.length > 0, 'the machine check');
+    await f.edit('\n- Changed under the start.\n');
+    f.machine.releaseStatus();
+    const answer = await pending;
+    assert.equal(answer.status, 409, JSON.stringify(answer.body));
+    assert.match(answer.body.detail, /changed after the approval/);
+    assert.equal((await builders(f)).length, 0);
+    assert.equal([...f.context.machine.sessions.values()].filter((item) => item.role === 'sub-lead' && item.purpose !== 'planning').length, 0);
+  });
+});
+
+test('a waiting builder whose remote plan cannot be read stays one waiting reservation and starts when it can', async () => {
+  await withPlanning(async (f) => {
+    const room = capacity(f);
+    await f.press(await approvable(f));
+    f.context.machine.planReplies.discover = { slug: 'draft' };
+    await f.remote();
+    const remote = f.remoteReads();
+    await room.out();
+    const name = (await buildStart(f, 'build-wait')).body.session.name;
+    await f.until(async () => (await f.record(name)).status === 'waiting', 'waiting');
+    remote.fail = true;
+    await room.back();
+    await f.until(() => f.machine.calls.some((call) => call.path === '/v1/handoff' && call.body.action === 'status' && call.body.plan_revision), 'a read attempt');
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const held = await f.record(name);
+    assert.equal(held.live, true);
+    assert.equal(held.status, 'waiting');
+    assert.ok(held.pending_start, 'the reservation keeps its pending start');
+    assert.equal(f.context.machine.sessions.has(name), false, 'nothing launched while the plan could not be read');
+    assert.equal((await builders(f)).length, 1, 'still the one reservation');
+    remote.fail = false;
+    await room.back(3000);
+    await f.until(() => f.context.machine.sessions.has(name), 'the same reservation launches');
+    assert.equal((await builders(f)).length, 1);
+  });
+});
+
+test('a multi-repo remote waiting builder whose primary plan cannot be read is also retried', async () => {
+  await withPlanning(async (f) => {
+    const room = capacity(f);
+    await f.press(await approvable(f));
+    f.context.machine.planReplies.discover = { slug: 'draft' };
+    await f.remote();
+    await f.multiRepo();
+    const remote = f.remoteReads();
+    await room.out();
+    const name = (await buildStart(f, 'build-wait')).body.session.name;
+    await f.until(async () => (await f.record(name)).status === 'waiting', 'waiting');
+    remote.fail = true;
+    await room.back();
+    await f.until(() => f.machine.calls.some((call) => call.path === '/v1/plan-files' && call.body.action === 'list' && call.body.revision === true), 'a read attempt');
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal((await f.record(name)).status, 'waiting');
+    assert.equal(f.context.machine.sessions.has(name), false);
+    remote.fail = false;
+    await room.back(3000);
+    await f.until(() => f.context.machine.sessions.has(name), 'the same reservation launches');
+    assert.equal((await builders(f)).length, 1);
+  });
+});
+
+test('a reopened review releases the old answered approval for planning, and an open approval or a started build still holds it', async () => {
+  await withPlanning(async (f) => {
+    const approval = await approvable(f);
+    await f.press(approval);
+    await f.status('ready-for-review');
+    const named = await f.start('plan-review');
+    assert.equal(named.status, 200, JSON.stringify(named.body));
+    await f.request({ action: 'stop', name: named.body.session.name });
+    // The planning assignment is newer than the press, so only a new card and press can build.
+    await refused(f, 'build-1', /Start building/);
+    // An unanswered approval keeps the slot for the build.
+    await f.status('approved');
+    const open = await f.post(f.lead, APPROVAL);
+    await f.status('ready-for-review');
+    assert.equal((await f.start('plan-open')).status, 409);
+    assert.equal((await cardOf(f, open.body.id)).answered, false);
+  });
+});
+
+test('a build that started under a press keeps holding planning even when its plan reads ready-for-review', async () => {
+  await withPlanning(async (f) => {
+    await f.press(await approvable(f));
+    const build = await buildStart(f, 'build-1');
+    assert.equal(build.status, 200, JSON.stringify(build.body));
+    await f.request({ action: 'stop', name: build.body.session.name });
+    await f.status('ready-for-review');
+    assert.equal((await f.start('plan-after-build')).status, 409);
+  });
+});
+
+test('a start already sent to the machine is replayed after the plan changed, and a replacement under the press is recovered', async () => {
+  await withPlanning(async (f) => {
+    await f.press(await approvable(f));
+    f.context.machine.dropNextStart = 2;
+    const first = await buildStart(f, 'build-sent');
+    assert.equal(first.status, 503, JSON.stringify(first.body));
+    // The request was sent and unanswered; a later change of the plan does not take it back.
+    await f.status('ready-for-review');
+    const replay = await buildStart(f, 'build-sent');
+    assert.equal(replay.status, 200, JSON.stringify(replay.body));
+    assert.equal(replay.body.duplicate, true);
+    const name = replay.body.session.name;
+    assert.equal(f.context.machine.sessions.has(name), true);
+    // A replacement for that build under the same press, once its plan reads implementing.
+    await f.request({ action: 'stop', name });
+    await f.status('implementing');
+    const replacement = await buildStart(f, 'build-replacement');
+    assert.equal(replacement.status, 200, JSON.stringify(replacement.body));
   });
 });
 

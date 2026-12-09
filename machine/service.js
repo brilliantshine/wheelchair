@@ -51,6 +51,7 @@ const { pipeline } = require('node:stream/promises');
 const { promisify } = require('node:util');
 const gitAsync = promisify(execFile);
 const connectors = require('../connectors');
+const { planState } = require('./lib/plan-revision.js');
 const defaultAccount = cli => `default-${connectors.manifest(cli).provider}`;
 const { scrubOutput } = require('../connectors/common');
 const listWords = items => items.slice(0, -1).join(', ') + ' or ' + items.at(-1);
@@ -100,6 +101,9 @@ async function planFiles(input, sessions = {}) {
   if (action === 'read' && !validReadFile) die('invalid file');
   const mockupName = name => typeof name === 'string' && /^(artifacts|graphs)\/[A-Za-z0-9][A-Za-z0-9._-]*\.html$/.test(name) && !name.includes('..');
   if (input.commit !== undefined && (typeof input.commit !== 'string' || !/^[0-9a-f]{40}$/.test(input.commit))) die('invalid commit');
+  if (input.revision !== undefined && input.revision !== true) die('invalid revision');
+  if (input.since !== undefined && (typeof input.since !== 'string' || !/^[0-9a-f]{40}$/.test(input.since))) die('invalid since');
+  if (input.card !== undefined && (typeof input.card !== 'string' || !/^[0-9A-Za-z-]{8,64}$/.test(input.card))) die('invalid card');
   if (action === 'check-mockups' && (!Array.isArray(input.files) || !input.files.length)) die('invalid files');
   if (action === 'read-mockup' && (!mockupName(file) || !['worktree', 'commit', 'branch'].includes(input.source))) die('invalid file or source');
   if (action === 'check-mockups') for (const name of input.files) if (!mockupName(name)) die(`invalid file: ${name}`);
@@ -166,6 +170,11 @@ async function planFiles(input, sessions = {}) {
     const checks = await Promise.all(PLAN_FILES.map(eligible));
     const files = PLAN_FILES.filter((_, i) => checks[i]);
     const content = files.includes('PLAN.md') ? await git('show', object('PLAN.md')) : '';
+    // Additive: the committed plan revision, read from the same commit as the status above.
+    if (input.revision === true) {
+      const pinned = await planState(git, ref, slug, { since: input.since, card: input.card });
+      return { files, status: pinned.status, plan_head: pinned.head, plan_revision: pinned.revision, ...(pinned.accepted === undefined ? {} : { plan_accepted: pinned.accepted }) };
+    }
     return { files, status: content.match(/^status:\s*([^\s#]+)/m)?.[1] || null };
   } catch (error) { if (error.status) throw error; throw missing(); }
 }
@@ -4404,6 +4413,9 @@ class MachineService {
     for (const field of ['branch']) if (input[field] !== undefined && (typeof input[field] !== 'string' || !/^wc\/[0-9a-f]{12}$/.test(input[field]))) invalid(`invalid ${field}`);
     for (const field of ['sha', 'parent', 'head', 'fallback_head']) if (input[field] !== undefined && (typeof input[field] !== 'string' || !/^[0-9a-f]{40}$/.test(input[field]))) invalid(`invalid ${field}`);
     if (input.slug !== undefined && (typeof input.slug !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(input.slug))) invalid('invalid slug');
+    if (input.plan_revision !== undefined && input.plan_revision !== true) invalid('invalid plan_revision');
+    if (input.plan_since !== undefined && (typeof input.plan_since !== 'string' || !/^[0-9a-f]{40}$/.test(input.plan_since))) invalid('invalid plan_since');
+    if (input.plan_card !== undefined && (typeof input.plan_card !== 'string' || !/^[0-9A-Za-z-]{8,64}$/.test(input.plan_card))) invalid('invalid plan_card');
     if (input.message !== undefined && (typeof input.message !== 'string' || !input.message.trim())) invalid('invalid message');
     if (input.pr_url !== undefined && (typeof input.pr_url !== 'string' || !/^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/[0-9]+$/.test(input.pr_url))) invalid('invalid pr_url');
     if (action === 'kill' && (!Array.isArray(input.names) || input.names.some(name => typeof name !== 'string' || !name.startsWith(`wc-${id}-`)))) invalid('invalid names');
@@ -4560,7 +4572,13 @@ class MachineService {
         if (gh.ok) { try { pr_state = JSON.parse(gh.stdout).state || null; } catch { pr_error = 'Invalid pull request response.'; } }
         else pr_error = gh.stderr.trim() || 'Could not check pull request.';
       }
-      return { dirty, branch: current, head: actualHead, ...remote, ...await statuses(actualHead, slug), repository: await repository(), pr_state, ...(pr_error ? { pr_error } : {}) };
+      // Additive: the committed plan revision, read from the same head as plan_status.
+      let revision = {};
+      if (input.plan_revision === true && slug) {
+        const pinned = await planState(async (...args) => run(...args), actualHead, slug, { since: input.plan_since, card: input.plan_card });
+        revision = { plan_head: pinned.head, plan_revision: pinned.revision, ...(pinned.accepted === undefined ? {} : { plan_accepted: pinned.accepted }) };
+      }
+      return { dirty, branch: current, head: actualHead, ...remote, ...await statuses(actualHead, slug), ...revision, repository: await repository(), pr_state, ...(pr_error ? { pr_error } : {}) };
     }
     if (action === 'push') {
       await run('-C', worktree, 'push', 'origin', `${input.sha}:refs/heads/${branch}`);

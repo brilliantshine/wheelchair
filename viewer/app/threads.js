@@ -1051,6 +1051,7 @@ async function press(hub, id, cardId, input, by) {
     return { queued: false, ready: card.ready };
   }
   if (input.action === 'start-building' && thread.package) throw appError(422, 'this thread is a package');
+  let pressedRevision = null;
   if (input.action === 'start-building') {
     if (card.kind !== 'approval') throw appError(400, 'start building requires an approval card');
     const ready = await readyCheck(hub, thread);
@@ -1060,6 +1061,8 @@ async function press(hub, id, cardId, input, by) {
       return { queued: false, ready };
     }
     if (!ready.ok) return { queued: false, ready };
+    // On a delegated thread the press accepts only the plan revision this card was posted on.
+    pressedRevision = await require('./planning.js').bindPress(hub, thread, card);
   }
   if (card.kind === 'needs' && (card.system || card.answered)) {
     throw appError(422, card.system ? 'a system needs card closes itself' : 'card is already answered');
@@ -1124,7 +1127,10 @@ async function press(hub, id, cardId, input, by) {
     // Once building starts the idea list has done its job; it stays in the conversation.
     delete thread.pinned.idea;
   }
-  if (input.action === 'start-building') card._build_approved_at ||= new Date().toISOString();
+  if (input.action === 'start-building') {
+    card._build_approved_at ||= new Date().toISOString();
+    if (pressedRevision) card._plan_revision_pressed = pressedRevision;
+  }
   // An answered offer leaves the pin; it stays in the conversation.
   if (card.kind === 'offer' && thread.pinned.offer?.id === card.id) delete thread.pinned.offer;
   const notice = `${prefix}[card ${card.id}] ${suffixes[input.action]}`;

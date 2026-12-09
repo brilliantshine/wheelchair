@@ -8,6 +8,10 @@
 // it; the saved `unanswered_start` (name, token, attempt) is the only identity ever sent to the
 // machine for that attempt. Once sent, only the machine's exact retirement releases the slot.
 const crypto = require('node:crypto');
+const { execFile } = require('node:child_process');
+const { promisify } = require('node:util');
+const { planState } = require('../../machine/lib/plan-revision.js');
+const execFileAsync = promisify(execFile);
 const { appError } = require('./state.js');
 const { currentLiveLead, resolveLeadRecipient } = require('./lead-recipient.js');
 const { isMultiRepoThread, primaryRepo } = require('./multi-repo.js');
@@ -101,39 +105,90 @@ async function discoverRemoteSlug(hub, thread) {
   return require('./documents.js').validSlug(found?.slug) ? found.slug : null;
 }
 
-async function planStatus(hub, thread) {
+const unreadable = () => appError(503, 'the plan could not be read right now; try again');
+
+// The committed primary plan, with its status and revision read from one fixed commit: the
+// primary checkout's HEAD locally, the machine's pinned head on a remote one. A read that fails
+// to reach the plan throws 503, so a caller keeps its reservation and retries; a plan that is
+// readable but absent answers `status: null`. `since` and `card` ask whether the plan is still at
+// the revision an approval was bound to (`accepted`).
+async function readPlan(hub, thread, { since, card } = {}) {
   const views = require('./views.js');
-  const remote = await require('./remote-plan.js').isRemote(hub, thread);
+  const remotePlan = require('./remote-plan.js');
+  const remote = await remotePlan.isRemote(hub, thread);
   if (!thread.slug) thread.slug = remote ? await discoverRemoteSlug(hub, thread) : await views.discoverSlug(thread, hub);
-  if (!thread.slug) return null;
+  if (!thread.slug) return { status: null, revision: null };
+  const pinned = (answer) => (typeof answer?.plan_head === 'string'
+    ? { status: answer.status ?? null, revision: answer.revision ?? null, accepted: answer.accepted === true } : null);
   if (remote && isMultiRepoThread(thread)) {
     // The machine's handoff status validates its worktree against the workspace root, which a
     // multi-repo primary checkout is not: read the committed primary plan instead.
-    const listed = await require('./remote-plan.js').call(hub, thread, 'list', { slug: thread.slug }).catch(() => null);
-    return typeof listed?.status === 'string' ? listed.status : null;
+    const listed = await remotePlan.call(hub, thread, 'list', { slug: thread.slug, revision: true, ...(since ? { since } : {}), ...(card ? { card } : {}) }).catch(() => null);
+    const answer = listed && pinned({ plan_head: listed.plan_head, status: listed.status, revision: listed.plan_revision, accepted: listed.plan_accepted });
+    if (!answer) throw unreadable();
+    return answer;
   }
   if (remote) {
     const snapshot = await hub.client.handoff(thread.machine, {
       action: 'status', thread_id: thread.id, project: primaryRepo(thread).path,
-      worktree: primaryRepo(thread).worktree, slug: thread.slug,
+      worktree: primaryRepo(thread).worktree, slug: thread.slug, plan_revision: true,
+      ...(since ? { plan_since: since } : {}), ...(card ? { plan_card: card } : {}),
     }).catch(() => null);
-    return snapshot?.plan_status || null;
+    const answer = snapshot && pinned({ plan_head: snapshot.plan_head, status: snapshot.plan_status, revision: snapshot.plan_revision, accepted: snapshot.plan_accepted });
+    if (!answer) throw unreadable();
+    return answer;
   }
-  return views.readStatus({ ...thread, last_status: undefined });
+  const worktree = primaryRepo(thread).worktree;
+  if (!worktree) return { status: null, revision: null };
+  const git = async (...args) => (await execFileAsync('git', ['-C', worktree, ...args], { maxBuffer: 4 * 1024 * 1024 })).stdout;
+  const state = await planState(git, 'HEAD', thread.slug, { since, card }).catch(() => null);
+  return state ? { status: state.status, revision: state.revision, accepted: state.accepted === true } : { status: null, revision: null };
 }
+
+const planStatus = async (hub, thread) => (await readPlan(hub, thread)).status;
+
+// A builder that actually reached a machine under the press, as opposed to a reservation that was
+// stopped before it acquired a checkout. Older launched sessions may only record their worktree.
+const began = (thread, since) => thread.sessions.some((session) => session.role === 'sub-lead' && !is(session)
+  && (session.launch_confirmed || session.worktree) && session.status !== 'failed' && Date.parse(session.created_at) >= since);
 
 function approvalHolds(thread, status) {
   const approval = (thread.cards || []).findLast((card) => card.kind === 'approval' && !card.replaced && !card.retracted_at);
   if (!approval) return false;
   if (!approval.answered) return true;
-  // Pressed Start building, and nothing has sent the plan back to planning since.
-  return approval.answered_action === 'start-building' && status !== 'planning' && !require('./cards.js').currentDone(thread);
+  if (approval.answered_action !== 'start-building' || require('./cards.js').currentDone(thread)) return false;
+  // Pressed Start building, and nothing has sent the plan back to planning since. A plan reopened
+  // for review has left the approved plan behind, so its answered approval no longer holds the slot
+  // unless the build had already started under that press.
+  if (status === 'ready-for-review') return began(thread, Date.parse(approval._build_approved_at || approval.answered_at));
+  return status !== 'planning';
+}
+
+const delegated = (thread) => list(thread).length > 0;
+
+// An approval card on a delegated thread is bound to the committed plan revision the user is shown.
+// Called under the thread lock as the card is posted.
+async function captureRevision(hub, thread) {
+  if (!delegated(thread)) return null;
+  const { revision } = await readPlan(hub, thread);
+  if (!revision) throw appError(409, 'the plan has no committed revision to approve; commit PLAN.md before asking for approval');
+  return revision;
+}
+
+// A press on a delegated thread's approval is accepted only for the revision the card was posted on.
+async function bindPress(hub, thread, card) {
+  if (!delegated(thread)) return null;
+  if (!card._plan_revision) throw appError(409, 'this approval card was not bound to a plan revision; ask the lead for a new approval card');
+  const { revision } = await readPlan(hub, thread);
+  if (revision !== card._plan_revision) throw appError(409, 'the plan changed after this approval card was posted, so this press does not accept it; wait for the lead to post a new approval');
+  return revision;
 }
 
 // Once a thread has delegated planning, a build needs the user's press on the plan as it now
-// stands: the latest approval, pressed Start building after the last assignment was reserved,
-// and a plan that still reads approved. A correction handled after the press resets that status.
-// Replacing a builder started under the same press may find the status its build wrote.
+// stands: the latest approval, pressed Start building after the last assignment was reserved, on
+// the committed plan revision that press was bound to, and a plan that still reads approved. A
+// correction handled after the press resets that status or moves the revision. Replacing a
+// builder that already started under the same press may find the status its build wrote.
 async function assertBuild(hub, thread, { waiting } = {}) {
   const drafts = list(thread);
   if (!drafts.length) return;
@@ -148,11 +203,13 @@ async function assertBuild(hub, thread, { waiting } = {}) {
   if (waiting && (reservedPress?.card !== press.card || reservedPress?.at !== press.at)) {
     throw appError(409, 'the Start building press this build waited under has been superseded, so the waiting build does not start');
   }
-  const status = await planStatus(hub, thread);
-  // A stopped reservation never acquired a checkout. Older launched sessions may only record their worktree.
-  const began = () => thread.sessions.some((session) => session.role === 'sub-lead' && !is(session)
-    && (session.launch_confirmed || session.worktree) && session.status !== 'failed' && Date.parse(session.created_at) >= pressed);
-  if (status === 'approved' || (['implementing', 'verifying'].includes(status) && began())) return press;
+  const bound = approval._plan_revision_pressed;
+  if (!bound) throw appError(409, 'this approval was not bound to a plan revision, so the earlier Start building press does not start a build; ask for a new approval card');
+  const { status, accepted } = await readPlan(hub, thread, { since: bound, card: approval.id });
+  // A stopped reservation never acquired a checkout, so it is no evidence that a build was under way.
+  if (['implementing', 'verifying'].includes(status) && began(thread, pressed)) return press;
+  if (status === 'approved' && accepted) return press;
+  if (status === 'approved') throw appError(409, 'the plan changed after the approval the user pressed Start building on, so the earlier press does not start a build');
   throw appError(409, `the plan is no longer approved (${status || 'its status could not be read'}), so the earlier Start building press does not start a build`);
 }
 
@@ -596,6 +653,6 @@ async function supersede(hub, thread, caller, id) {
 }
 
 module.exports = {
-  acceptResult, adopt, assertBuild, assignments, closeAll, closeRequest, exited, inherit, is, launch,
+  acceptResult, adopt, assertBuild, bindPress, captureRevision, assignments, closeAll, closeRequest, exited, inherit, is, launch,
   lookup, metadata, needsWork, reconcile, retireForArchive, start, stop, supersede, unsentNotice, unsettled,
 };

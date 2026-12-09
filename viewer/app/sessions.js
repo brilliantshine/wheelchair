@@ -595,12 +595,13 @@ async function startSession(hub, thread, input) {
     const names = (running.names || []).filter(name => name === prefix || (name.startsWith(prefix) && /^-\d+$/.test(name.slice(prefix.length))));
     if (names.length) { const killed = await hub.client.handoff(thread.machine, { action: 'kill', thread_id: thread.id, names }); if ((killed.names || []).some(name => names.includes(name))) throw appError(409, 'The previous agent is still stopping; try again in a minute'); }
   }
-  if (role === 'sub-lead' && input._waiting) {
-    // Capacity is available now. Revalidate before sending this builder's first machine request.
+  if (role === 'sub-lead' && (input._waiting || input.build_press)) {
+    // Placement can launch now. Revalidate once more, against the committed plan, immediately
+    // before this builder's first machine request, whether it ran straight on or waited.
     const waiting = input._waiting;
     try { await planning.assertBuild(hub, thread, { waiting }); }
     catch (error) {
-      if (error.status === 409) {
+      if (error.status === 409 && waiting) {
         Object.assign(waiting, { live: false, status: 'stopped', ended_at: new Date().toISOString(), error: error.message });
         delete waiting.pending_start; delete waiting.waiting_until; delete waiting.waiting_reason; delete waiting.waiting_provider;
         await hub.save(thread);
