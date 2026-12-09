@@ -1,0 +1,159 @@
+{
+  "schema": 1,
+  "title": "How the lead stays available while planning",
+  "source": "plan-proposal",
+  "source_detail": "docs/plans/responsive-lead-planning/PLAN.md",
+  "explanation": "The lead can talk with you while the sub-lead drafts, then checks the draft against the latest decisions. Follow the draft check to see what happens after a correction, before the review and build approval stages shown elsewhere in the plan.",
+  "groups": [],
+  "nodes": [
+    {
+      "id": "adopt",
+      "label": "Lead checks the reasoning and updates the plan",
+      "kind": "note",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 560
+    },
+    {
+      "id": "assign",
+      "label": "Lead hands off a planning task",
+      "kind": "note",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 174,
+      "y": 0
+    },
+    {
+      "id": "chat",
+      "label": "Lead stays available for questions and corrections",
+      "kind": "note",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 44,
+      "y": 140
+    },
+    {
+      "id": "check",
+      "label": "Does the draft still fit the agreed direction?",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 420
+    },
+    {
+      "id": "draft",
+      "label": "Sub-lead drafts from the saved plan",
+      "kind": "note",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 304,
+      "y": 140
+    },
+    {
+      "id": "record",
+      "label": "Lead records any change of direction",
+      "kind": "note",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 44,
+      "y": 280
+    },
+    {
+      "id": "revise",
+      "label": "Lead sets the draft aside and requests an update if needed",
+      "kind": "note",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 560
+    }
+  ],
+  "edges": [
+    {
+      "id": "assign-chat",
+      "from": "assign",
+      "to": "chat",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "assign-draft",
+      "from": "assign",
+      "to": "draft",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "chat-record",
+      "from": "chat",
+      "to": "record",
+      "label": "on a correction",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "check-adopt",
+      "from": "check",
+      "to": "adopt",
+      "label": "it still fits",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "check-revise",
+      "from": "check",
+      "to": "revise",
+      "label": "the direction changed",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "draft-check",
+      "from": "draft",
+      "to": "check",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "record-check",
+      "from": "record",
+      "to": "check",
+      "label": null,
+      "kind": "data",
+      "value": "latest decisions",
+      "inferred": false,
+      "note": null
+    }
+  ]
+}
