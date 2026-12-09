@@ -130,7 +130,7 @@ flowchart TD
 | T2 | tricky — Reserve planning starts, return private drafts, recover across restarts | viewer/app/, viewer/AGENTS.md, targeted hub fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-4 | app-hub, restart-routing, follow-through; C1–C3 | done |
 | T3 | Update delegated planning and build-transition guidance | protocol/app/ lead, sub-lead, cards, router; docs/guide/; protocol-rules fixture | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-3 | protocol-rules and guide source references | done |
 | T4 | Exercise the end-to-end planning conversation | viewer/test/app-planning-experience.test.js and integrated evidence | Sub-lead (GPT-6.2 Sol) | wc-6461754a2edb-sub-lead | S4 and integrated C1–C3 | done |
-| T5 | tricky — Enforce approval and the inherited-input boundary | viewer/app planning, sessions, threads and succession; app hub fixtures | Standard | | Approval and Send/result/Send regressions | pending |
+| T5 | tricky — Enforce approval and the inherited-input boundary | viewer/app planning, sessions, threads and succession; app hub fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-5 | Approval and Send/result/Send regressions | in_progress |
 | T6 | tricky — Hide private lookup transcript output | connectors/, viewer chat projection and S4/chat fixtures | Standard | | C3 with Tool steps Show | pending |
 | T7 | Use the shared planning-result contract | planning-sub-lead prompt and protocol tests | Standard | | protocol-rules and planning-sub-lead | pending |
 
