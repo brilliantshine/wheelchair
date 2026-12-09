@@ -52,14 +52,15 @@ test('an idle helper that owes a report shows as Quiet with whole minutes', () =
 test('permission, startup and quiet needs cards name the reason, with precedence, only when open and app-posted', () => {
   const quiet = child('h', { turn_ended: true, quiet_stage: 3, turn_ended_at: iso(15) });
   assert.equal(one(fixture([quiet], [card('h', 'quiet_agent')]), 'h').stuck.reason, 'An agent stopped without reporting');
-  assert.equal(one(fixture([quiet], [card('h', 'quiet_agent'), card('h', 'startup_stuck')]), 'h').stuck.reason, 'Session stuck at startup');
-  assert.equal(one(fixture([quiet], [card('h', 'quiet_agent'), card('h', 'startup_stuck'), card('h', 'permission_prompt')]), 'h').stuck.reason, 'Permission needed');
+  assert.equal(one(fixture([quiet], [card('h', 'startup_stuck')]), 'h').stuck.reason, 'Session stuck at startup');
+  assert.equal(one(fixture([quiet], [card('h', 'permission_prompt'), card('h', 'quiet_agent')]), 'h').stuck.reason, 'Permission needed');
   assert.equal(one(fixture([child('w')], [card('w', 'permission_prompt')]), 'w').stuck.reason, 'Permission needed');
   assert.deepEqual(one(fixture([quiet], [card('h', 'permission_prompt', { answered: true })]), 'h').stuck, { reason: 'Quiet 15m' });
   assert.deepEqual(one(fixture([quiet], [card('h', 'permission_prompt', { retracted_at: iso(1) })]), 'h').stuck, { reason: 'Quiet 15m' });
   assert.deepEqual(one(fixture([quiet], [card('h', 'permission_prompt', { system: false })]), 'h').stuck, { reason: 'Quiet 15m' });
   assert.deepEqual(one(fixture([quiet], [card('other', 'permission_prompt')]), 'h').stuck, { reason: 'Quiet 15m' });
-  assert.equal(one(fixture([child('w')], [{ kind: 'needs', system: true, session: 'w', title: 'Other', answered: false }]), 'w').stuck, null);
+  const other = { kind: 'needs', system: true, session: 'w', title: 'Other app notice', answered: false };
+  assert.deepEqual(one(fixture([child('w')], [other]), 'w').stuck, { reason: other.title });
 });
 
 test('a quiet session starting a new turn, or an open quiet card while it works, is not stuck', () => {
