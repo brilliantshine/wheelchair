@@ -1,6 +1,6 @@
 ---
 slug: reuse-full-run
-status: approved
+status: implementing
 created: 2026-12-08
 ---
 
