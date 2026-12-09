@@ -241,7 +241,7 @@ Focused commands (extend these existing fixtures):
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | tricky — Persist published design replies and exact planning agreement through existing ingress | Gallery and agreement state, CLI/relay/routes, question lifecycle, lead restart context, canonical role/card/API rules and related fixtures | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker | Gallery, mockup access/cards, protocol rules and five machine fixtures | done |
-| T2 | tricky — Project stable design rows and resolve paged targets | Chat/compact projection and cache plus app-chat fixtures | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-3 | Node app-chat, gallery and mockup-cards fixtures | in_progress |
+| T2 | tricky — Project stable design rows and resolve paged targets | Chat/compact projection and cache plus app-chat fixtures | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-3 | Node app-chat, gallery and mockup-cards fixtures | done |
 | T3 | tricky — Render replies, selected approvals and the current design overlay | Browser thread and picture/spot helpers and Playwright fixtures | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-2 | Mockups, chat stability and spot-comment Playwright specs in configured browsers. Check Once Built row 1 | in_progress |
 | T4 | tricky — Carry design groups through versioned handoff, Advance and Undo | Handoff modules and separate gallery handoff adapter as needed plus handoff fixtures | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-4 | Node handoff, handoff-ops, gallery-recovery and mockup-access fixtures | done |
 | T5 | Update ownership routers and user guide | Viewer router and docs/guide | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-5 | Guide source audit, git diff --check and test picker | in_progress |
@@ -293,3 +293,9 @@ Focused commands (extend these existing fixtures):
 - 2026-12-09 — T4 accepted (band: self): merged `b3a3e9ac25a449bd52c061f419925972733845a6` after checking native record adaptation, allowlist, legacy and collision checks. Six focused Node fixtures passed 168 tests and the diff check was clean.
 
 - 2026-12-09 — T1 and T4 passed 238 focused viewer tests together at `61a23c89b`. T5 started the guide and router update. Final Source references depend on the merged projection and browser files.
+
+- 2026-12-09 — Choice: T2, timeline: keep each card’s original gallery or first reply home from its introducing version. Approval aliases target the existing question row. Standalone comparison cards retain separate rows and original link data.
+- 2026-12-09 — Choice: T2, paging: retain revision on true append and current-pointer-only updates. Tied ordinary events keep their order, followed by replies in saved acceptance order.
+- 2026-12-09 — Choice: T2, projection contract: share the canonical public message ID derivation with history. Expose approved public state, ordered members and per-member sources, with compact and full fallback using the same reply data.
+- 2026-12-09 — Choice: T2, imported feedback: synthesize one deterministic historical human row for an exact carried target when no live row survives. Omit links for missing targets and reuse an existing live row with the same ID.
+- 2026-12-09 — T2 accepted (band: self): merged `1b7b0ad36f1598bceb203a3d2d85b02a8ccfa82d` after 228 focused tests passed. The final branch includes a carried off-page reply target and mixed standalone-image fixture. T3 will verify the browser’s fallback and links.
