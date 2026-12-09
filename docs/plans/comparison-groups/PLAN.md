@@ -123,6 +123,7 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 | 1 | End a verifier after it reports a screenshot in its TMPDIR. Hold intake through the normal cleanup grace period, then resume it. The source survives the sweep and the original screenshot appears once when shared. | 1 |
 | 2 | Archive, Export or Advance with a queued comparison relay. Moved to the archive and handoff follow-up by Decision 14. | 2 |
 | 3 | Restart the machine after deferred cleanup removes the first worker member worktree and before its removal flag is saved. The job recognizes the first removal and applies the stopped and merged checks to each remaining member. | 3 |
+| 4 | Publish a grouped Built image after the sharing sub-lead ends. Archive keeps the file by the stored image owner. Full chat, compact chat and Files omit the owner and local source path from their public image data. | 5 |
 
 ## Review Rounds
 
@@ -198,12 +199,15 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 
 **Lanes:** Intent claude / claude-opus-5-5. Mechanics gpt / gpt-6.2-sol. Cross-family: yes.
 
-**Input:** `8b3203c284e491a513088d9a7d0ba21be3e98fa2`. **State:** reserved.
+**Input:** `8b3203c284e491a513088d9a7d0ba21be3e98fa2`. **Outcome:** unclean.
 
 **Changed since Round 4:** Spec from `20f88a96a9f3f55872ab44cc4fabfae0e1d7b385` to `8b3203c284e491a513088d9a7d0ba21be3e98fa2`. Distinguish the thread local run from a build session. Serialize group admission through commit with the existing thread lock. Use normal screenshot card ownership and file names and respect the existing import cutoff.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Mechanics | major | The machine has no trusted local run ID at checkpoint time | upheld | Carry it on authenticated launch and obtain a matching authoritative binding for older sessions. |
+| Mechanics | major | Archive can race final file promotion after publication | upheld | Finalize bytes in the archive-readable location before the relay. Gate public reads by the committed card binding. |
+| Mechanics | minor | A stored image owner can leak through nested public projections | check-once-built | Check full and compact chat and Files with an ended sub-lead's grouped image. |
 
 ## Prior Work
 
