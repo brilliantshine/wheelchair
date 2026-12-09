@@ -126,7 +126,7 @@ flowchart TD
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
-| T1 | tricky — Provision and retire detached planning snapshots | machine/, connectors/ if needed, protocol/app/planning-sub-lead.md | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker | name-guard and planning-sub-lead machine fixtures | in_progress |
+| T1 | tricky — Provision and retire detached planning snapshots | machine/, connectors/ if needed, protocol/app/planning-sub-lead.md | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker | name-guard and planning-sub-lead machine fixtures | done |
 | T2 | tricky — Reserve planning starts, return private drafts, recover across restarts | viewer/app/, viewer/AGENTS.md, targeted hub fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-2 | app-hub, restart-routing, follow-through; C1–C3 | in_progress |
 | T3 | Update delegated planning and build-transition guidance | protocol/app/ lead, sub-lead, cards, router; docs/guide/; protocol-rules fixture | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-3 | protocol-rules and guide source references | done |
 | T4 | Exercise the end-to-end planning conversation | viewer/test/app-planning-experience.test.js and integrated evidence | Sub-lead (GPT-6.2 Sol) | wc-6461754a2edb-sub-lead | S4 and integrated C1–C3 | in_progress |
@@ -142,3 +142,17 @@ flowchart TD
 - 2026-12-08 — Choice: T3, `protocol/app/cards.md`: `report` is optional on a `blocked` planning result, with the reason in `summary`.
 - 2026-12-08 — Choice: T3, `docs/guide/threads.md`: the user-facing answer lives on the Threads page.
 - 2026-12-08 — T4 is the sub-lead’s integrated check across both services. T2 retains task-owned evidence for C1–C3, which will also be rerun on the integrated build.
+- 2026-12-08 — T1 accepted (band: self) at `f1ca9b2f4`. Independently reran the machine name guard (2 passing) and planning snapshot fixture (6 passing). The worker also ran the machine suite (1,429 passed, 2 skipped). T2 must use the attempt-aware DELETE transport to settle recovery.
+- 2026-12-08 — Choice: T1, `planning.js`: `input_commit` must be contained in the primary checkout's `HEAD`, not merely exist in the clone.
+- 2026-12-08 — Choice: T1, `planning.js`: the thread's checkout is identified by the recorded lead session's worktree or primary worktree.
+- 2026-12-08 — Choice: T1, `planning.js`: single-repo `input_members` is `{}`.
+- 2026-12-08 — Choice: T1, `service.js` DELETE: cancel identity travels as `thread_id` and `attempt_id` query parameters; a plain DELETE of a drafter also retires its attempt.
+- 2026-12-08 — Choice: T1, `service.js`: a failed start is not retired, so the same attempt may be repeated; a replay returns a stopped record as is.
+- 2026-12-08 — Choice: T1, `service.js`: planning starts do not fetch from origin, since the pinned commits are local.
+- 2026-12-08 — Choice: T1, `service.js`: drafters are also refused the Windows bridge, screens and board/package/assistant relays; project and folder tools stay as for a sub-lead; `session list` stays allowed.
+- 2026-12-08 — Choice: T1, `service.js`: a drafter's start ignores `role_prompt` and keeps `role_layers`.
+- 2026-12-08 — Choice: T1, `service.js` recovery: a drafting pane with no session record is ended instead of adopted.
+- 2026-12-08 — Choice: T1, `service.js` archive: an unsettled planning start makes archive reply `pending`.
+- 2026-12-08 — Choice: T1, `service.js` stop: a drafter's pane is killed by exact name (a bare name can match a longer one).
+- 2026-12-08 — Choice: T1, `planning-sub-lead.md`: the result's `report` is the draft text itself.
+- 2026-12-08 — Choice: T1, `planning-sub-lead.md`: shared `cards.md`, `realism.md` and `repo-law.md` stay in the drafter's prompt; the role file says which rules win.
