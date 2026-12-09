@@ -324,7 +324,7 @@ async function mixedSet(ctx) {
 test('a mixed current proposal is frozen, replays by key and survives a later publication, restart and dropped receipt', async () => {
   const ctx = await approvalHub(); const {a, b} = await mixedSet(ctx); let t = await ctx.h.thread(ctx.id);
   const q = await post(ctx, question({version: b.version_id})); t = await ctx.h.thread(ctx.id); const card = t.cards.find(c => c.id === q.id);
-  assert.deepEqual(card.mockups.members, [{id: b.members[0], version_id: b.version_id}, {id: a.members[1], version_id: b.version_id}], 'source metadata names the latest version holding each member');
+  assert.deepEqual(card.mockups.members, [{id: b.members[0], version_id: b.version_id}, {id: a.members[1], version_id: a.version_id}], 'source metadata names the version that introduced each exact card id, even when reused');
   assert.equal(card.mockups.mode, 'version'); assert.equal(card.mockups.version_id, b.version_id); assert.match(card.mockups.group_id, /^ga-/);
   const replay = await post(ctx, question({version: b.version_id})); assert.equal(replay.id, q.id); assert.equal(replay.group_id, card.mockups.group_id);
   await assert.rejects(post(ctx, question({members: [a.members[0]]})), e => e.status === 409, 'conflicting reuse of a key');
@@ -444,10 +444,11 @@ test('non-leads and invalid agreement shapes are refused and the question card v
 test('public approval projection and imported read-only approvals', async () => {
   const ctx = await approvalHub(); const {b} = await mixedSet(ctx); const q = await post(ctx, question({version: b.version_id}));
   const t = await ctx.h.thread(ctx.id), card = t.cards.find(c => c.id === q.id), pa = require('../app/gallery-approval.js').publicApproval(card);
-  assert.deepEqual(pa.members, b.members); assert.equal(pa.read_only, false); assert.equal(pa.key, `approval:${card.mockups.group_id}`); assert.equal(pa.sources[b.members[0]], b.version_id);
+  assert.deepEqual(pa.members, b.members); assert.equal(pa.read_only, false); assert.equal(pa.key, `approval:${card.mockups.group_id}`); assert.equal(pa.sources[b.members[0]], b.version_id); assert.equal(pa.sources[b.members[1]], t.gallery.versions[0].id, 'a reused card keeps its introducing version');
   assert.equal(JSON.stringify(pa).includes('k1'), false, 'retry key stays private');
   await ctx.h.updateThread(ctx.id, th => { th.cards.find(c => c.id === q.id).mockups.read_only = true; });
   await assert.rejects(agree(ctx, {question_id: q.id, decision: 'D', message_id: `card:${q.id}`}), e => e.status === 409);
+  await assert.rejects(ctx.h.gallery({thread_id: ctx.id, session: 'lead', op: 'restore-agreed', question_id: q.id}), e => e.status === 409, 'read-only is checked before restore');
   await assert.rejects(require('../app/threads.js').press(ctx.h, ctx.id, q.id, {action: 'picked', value: 'Approve these mockups'}), e => e.status === 409, 'no press on an imported approval');
   assert.equal((await ctx.h.thread(ctx.id)).cards.find(c => c.id === q.id).answered, false);
   const next = await post(ctx, question({version: b.version_id, key: 'k2'})); assert.notEqual(next.id, q.id, 'an imported pending question does not block a new approval');

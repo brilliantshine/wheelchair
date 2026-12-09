@@ -32,7 +32,7 @@ function view(t) {
     return {id:r.id, key:`reply:${r.id}`, version_id:r.version_id, accepted_at:r.accepted_at, seq:r.seq, kind:r.kind, caption:r.caption || DEFAULT_CAPTION, byline:'Designer', reply_to:r.reply_to || null, notes:{...r.notes}, added:[...d.added], removed:d.removed.map(id => ({id, title:titles[id] ?? null})), reordered:d.reordered, order:[...d.order]};
   });
   const agreements = t.gallery?.agreements || {};
-  const approvals = (t.cards || []).filter(c => c.kind === 'question' && c.mockups).map(c => ({question_id:c.id, group_id:c.mockups.group_id, key:`approval:${c.mockups.group_id}`, version_id:c.mockups.version_id || null, members:c.mockups.members.map(m => ({...m})), state:c.retracted_at ? 'withdrawn' : c.replaced ? 'replaced' : c.answered ? 'settled' : 'pending', agreement:agreements[c.id] ? {...agreements[c.id]} : null}));
+  const approvals = (t.cards || []).filter(c => c.kind === 'question' && c.mockups).map(c => ({question_id:c.id, group_id:c.mockups.group_id, key:`approval:${c.mockups.group_id}`, version_id:c.mockups.version_id || null, members:c.mockups.members.map(m => ({...m})), state:c.retracted_at ? 'withdrawn' : c.replaced ? 'replaced' : c.answered ? 'settled' : 'pending', agreement:agreements[c.id] ? {version_id:agreements[c.id].version_id, at:agreements[c.id].at} : null}));
   versions.forEach((v, i) => Object.assign(v, rich[i]));
   return { anchor: cards[0]?.id || versions[0]?.members[0] || null, current: t.gallery?.current || null, versions, earlier: earlier.length ? {label: versions.length ? 'Earlier mockups' : null, members: earlier} : null, members: byId, aliases, warning: t.gallery?.warning || null, sources, replies, approvals };
 }

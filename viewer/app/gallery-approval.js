@@ -12,9 +12,9 @@ const fresh = c => c && !c.retracted_at && !c.replaced;
 const open = c => fresh(c) && !c.answered && !c.mockups?.read_only;
 const sameList = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 
-function lastVersionHolding(t, id) {
-  for (const v of [...(t.gallery?.versions || [])].reverse()) if (v.members.includes(id)) return v.id;
-  return null;
+// The version that introduced the exact card id, even when later versions reuse it.
+function introducingVersion(t, id) {
+  return (t.gallery?.versions || []).find(v => v.members.includes(id))?.id ?? null;
 }
 
 // The request as the lead made it, normalized so a retry can be compared with it.
@@ -56,7 +56,7 @@ function admit(t, card, session) {
   card.mockups = {
     group_id: `ga-${crypto.randomUUID()}`, retry_key: input.key, mode: versionId ? 'version' : 'members', version_id: versionId,
     current_at: gallery.current || null, approve: input.approve, swap: input.swap ?? null,
-    members: ids.map(id => ({ id, version_id: lastVersionHolding(t, id) })), proposed_at: new Date().toISOString(), request,
+    members: ids.map(id => ({ id, version_id: introducingVersion(t, id) })), proposed_at: new Date().toISOString(), request,
   };
   return null;
 }
@@ -73,6 +73,7 @@ async function transition(hub, t, payload, ctx, userIds) {
   if (!q) fail(422, 'no mockup approval question with that id');
   const gallery = t.gallery ||= { versions: [], current: null, publications: {}, recoveries: {}, warning: null };
   const agreements = gallery.agreements ||= {};
+  if (q.mockups.read_only) fail(409, 'an imported approval is read-only');
   const known = agreements[q.id];
   if (payload.op === 'restore-agreed') {
     if (!known) fail(422, 'that approval has no recorded agreement');
