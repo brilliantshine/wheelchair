@@ -246,7 +246,7 @@ Focused commands (extend these existing fixtures):
 | T4 | tricky — Carry design groups through versioned handoff, Advance and Undo | Handoff modules and separate gallery handoff adapter as needed plus handoff fixtures | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-4 | Node handoff, handoff-ops, gallery-recovery and mockup-access fixtures | done |
 | T5 | Update ownership routers and user guide | Viewer router and docs/guide | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-5 | Guide source audit, git diff --check and test picker | done |
 | T6 | tricky — Fix handoff reply ordering, settlement, agreement validation and local receipt retention | Gallery and handoff server modules and focused Node fixtures | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-6 | Nine focused gallery, chat and handoff fixtures | in_progress |
-| T7 | tricky — Match the eight approved screen layouts and keep controls visible | Thread JS/CSS and mockups Playwright fixture | Standard | — | Three focused Playwright specs, eight dimensions, Check Once Built row 1 | pending |
+| T7 | tricky — Match the eight approved screen layouts and keep controls visible | Thread JS/CSS and mockups Playwright fixture | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-7 | Three focused Playwright specs, eight dimensions, Check Once Built row 1 | in_progress |
 
 ## Log
 
