@@ -36,7 +36,9 @@ function admit(t, card, session) {
   const existing = t.cards.find(c => c.kind === 'question' && c.mockups?.retry_key === input.key);
   if (existing) {
     if (JSON.stringify(existing.mockups.request) !== JSON.stringify(request)) fail(409, 'this retry key was used for a different mockup selection');
-    return { replay: { id: existing.id, kind: 'question', group_id: existing.mockups.group_id, version_id: existing.mockups.version_id, members: existing.mockups.members.map(m => m.id), files: filesOf(t, { members: existing.mockups.members.map(m => m.id) }), replay: true } };
+    const members = existing.mockups.members.map(m => m.id);
+    const files = existing.mockups.files ?? filesOf(t, { members });
+    return { replay: { id: existing.id, kind: 'question', group_id: existing.mockups.group_id, version_id: existing.mockups.version_id, members, files, replay: true } };
   }
   const gallery = t.gallery;
   if (!gallery?.versions?.length) fail(422, 'there is no saved mockup version; publish or recover one first');
