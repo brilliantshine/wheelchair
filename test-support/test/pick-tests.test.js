@@ -168,6 +168,7 @@ test('reuse carries a passing run over prose and prompts, naming only their read
     ['AGENTS.md', [rules]],
     ['CONTRIBUTING.md', [rules]],
     ['protocol/templates/PLAN.md', [rules]],
+    ['protocol/templates/COMPLETION.md', [rules]],
     ['protocol/app/lead.md', [...prompts, rules]],
     ['protocol/app/worker.md', ['machine/test/service.test.js', rules]],
     ['protocol/app/project-lead.md', ['machine/test/project-lead.test.js', rules]],

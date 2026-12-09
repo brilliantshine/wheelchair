@@ -194,7 +194,7 @@
     ]
   },
   {
-    "glob": "protocol/templates/PLAN.md",
+    "glob": "protocol/templates/{PLAN,COMPLETION}.md",
     "additive": true,
     "reader": true,
     "tests": [
