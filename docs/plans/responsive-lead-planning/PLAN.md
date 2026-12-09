@@ -132,7 +132,7 @@ flowchart TD
 | T4 | Exercise the end-to-end planning conversation | viewer/test/app-planning-experience.test.js and integrated evidence | Sub-lead (GPT-6.2 Sol) | wc-6461754a2edb-sub-lead | S4 and integrated C1–C3 | done |
 | T5 | tricky — Enforce approval and the inherited-input boundary | viewer/app planning, sessions, threads and succession; app hub fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-5 | Approval and Send/result/Send regressions | in_progress |
 | T6 | tricky — Hide private lookup transcript output | connectors/, viewer chat projection and S4/chat fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-6 | C3 with Tool steps Show | in_progress |
-| T7 | Use the shared planning-result contract | planning-sub-lead prompt and protocol tests | Standard | | protocol-rules and planning-sub-lead | pending |
+| T7 | Use the shared planning-result contract | planning-sub-lead prompt and protocol tests | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-7 | protocol-rules and planning-sub-lead | in_progress |
 
 ## Log
 
