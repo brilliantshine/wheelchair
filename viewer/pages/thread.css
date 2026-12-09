@@ -1014,9 +1014,15 @@ textarea.has-cred-warn::placeholder { color: var(--ink-2); opacity: 1; }
   .mgroup-reply.multi .mg-main { grid-template-columns: minmax(0, 1fr) minmax(240px, 320px); }
   .mgroup-reply.multi .mg-stage { --stage-h: 312px; }
   .mgroup-reply.multi .mg-main > .mg-list { max-height: 334px; }
+  /* A long list (7+ screens) on a pointer screen: compact 32px rows show twelve names beside a 398px preview; longer lists scroll. */
+  .mgroup-reply.multi.dense .mg-stage { --stage-h: 376px; }
+  .mgroup-reply.multi.dense .mg-main > .mg-list { max-height: 398px; }
   /* The approval list and its preview split the row nearly evenly, and the question holds the full chat width. */
   .mgroup-approval.multi .mg-main { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); }
   #chat > .card:has(.mgroup-approval) { max-width: 100%; }
+}
+@media (min-width: 600px) and (pointer: fine) {
+  .mgroup-reply.multi.dense .mg-list .mg-item { min-height: 32px; padding-block: 4px; }
 }
 @media (max-width: 599px) {
   .mockup-reply { width: 100%; }
