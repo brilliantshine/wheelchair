@@ -12,7 +12,8 @@
   const messageEl = $('message'); const pictureEl = $('picture'); const titleEl = $('picture-title');
   // A picture opened from a design group or the Mockups overlay returns to it: `back` is `row-<row key>` or `mockups`.
   const back = /^(row-[A-Za-z0-9:._#-]{1,200}|mockups)$/.test(params.get('back') || '') ? params.get('back') : '';
-  const backHash = !back ? '' : back === 'mockups' ? '#mockups-' + encodeURIComponent(cardId)
+  const backVersion = params.get('version') || '';
+  const backHash = !back ? '' : back === 'mockups' ? '#mockups-' + encodeURIComponent(cardId) + (backVersion ? '&version=' + encodeURIComponent(backVersion) : '')
     : '#row-' + encodeURIComponent(back.slice(4)) + '&member=' + encodeURIComponent(cardId);
   if (id) { $('back').href = '/wheelchair/app/thread?id=' + encodeURIComponent(id) + backHash; $('spot-back').href = $('back').href; }
   document.title = 'Picture · wheelchair';

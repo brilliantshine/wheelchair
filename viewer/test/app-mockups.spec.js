@@ -656,7 +656,7 @@ for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900
       await expect(rows.nth(0)).toHaveText('1TodayPhoneV2 · changed');
       await expect(rows.nth(1)).toHaveText('2TodayDesktopV1 · unchanged');
       await expect(rows.nth(0)).toHaveAttribute('aria-current', 'true');
-      await expect(o.getByRole('link', { name: 'Open full size' })).toHaveAttribute('href', /back=mockups$/);
+      await expect(o.getByRole('link', { name: 'Open full size' })).toHaveAttribute('href', /back=mockups&version=/);
       await expect(o.locator('.mo-hint')).toHaveText('Closing returns you to the spot marked “You were here”.');
       await expect(page.locator('.return-mark')).toHaveCount(1);
       await expect(o.getByRole('button', { name: 'Files' })).toBeVisible();
@@ -793,7 +793,7 @@ test.describe('Files links and full-size returns', () => {
     await page.getByRole('button', { name: '▣ Mockups' }).click();
     await page.locator(`.mo-dialog .mg-item[data-member="${b2.id}"]`).click();
     await page.locator('.mo-dialog').getByRole('link', { name: 'Open full size' }).click();
-    await expect(page).toHaveURL(/back=mockups$/);
+    await expect(page).toHaveURL(/back=mockups&version=v2$/);
     await page.getByRole('link', { name: /Back to thread/ }).click();
     await expect(page.locator('.mo-dialog')).toBeVisible();
     await expect(page.locator(`.mo-dialog .mg-item[data-member="${b2.id}"]`)).toHaveAttribute('aria-current', 'true');
@@ -1061,6 +1061,18 @@ for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900
       await expect(g.locator('.mg-top-chip')).toHaveText('Approve these mockups');
       expect(members).toHaveLength(4);
     });
+    test('an imported approval shows its public state and agreed version, not the synthesized answered flag', async ({ page }) => {
+      const made = await seed(); const { value } = await approvalWorld(page, made, {}, true);
+      await ctx.patch(made.id, (t) => Object.assign(t.cards.find((c) => c.id === 'q-approve'), { answered: true, answered_value: 'Imported' }));
+      Object.assign(value, { state: 'settled', agreement: { version_id: 'v2', at: new Date().toISOString() } });
+      await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+      const g = page.locator('#card-q-approve .mgroup-approval');
+      await expect(g.locator('.mg-top-chip')).toHaveText('Agreed · Version 2');
+      await expect(g.getByRole('button', { name: 'Approve these mockups' })).toBeDisabled();
+      value.state = 'pending'; delete value.agreement;
+      await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+      await expect(page.locator('#card-q-approve .mgroup-approval .mg-top-chip')).toHaveText('Read-only');
+    });
     test('an imported former question is read-only', async ({ page }) => {
       const made = await seed(); await approvalWorld(page, made, {}, true);
       await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
@@ -1133,3 +1145,34 @@ for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900
     });
   });
 }
+
+test.describe('overlay provenance and history returns', () => {
+  test('a reused screen opened from an older version returns to that version, not the current one', async ({ page }) => {
+    const made = await seed(); const { b1 } = await twoScreenReply(made, 4);
+    await injectDesign(page, made, { replies: [], dropLegacy: true, after: 'card:fill-1:1' });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await page.getByRole('button', { name: '▣ Mockups' }).click();
+    const o = page.locator('.mo-dialog');
+    await o.getByRole('button', { name: 'Version history' }).click();
+    await o.locator('.mo-history-item').filter({ hasText: 'Version 1' }).click();
+    await o.locator(`.mg-item[data-member="${b1.id}"]`).click();
+    await o.getByRole('link', { name: 'Open full size' }).click();
+    await expect(page).toHaveURL(/back=mockups&version=v1$/);
+    await page.getByRole('link', { name: /Back to thread/ }).click();
+    await expect(page.locator('.mo-title')).toContainText('Version 1');
+    await expect(page.locator(`.mo-dialog .mg-item[data-member="${b1.id}"]`)).toHaveAttribute('aria-current', 'true');
+    await expect(page.locator('.mo-dialog .mg-item')).toHaveCount(2);
+  });
+  test('a removed and reintroduced screen is labelled with its introducing version and marked changed', async ({ page }) => {
+    const made = await seed();
+    const [a1, b1, a2] = await designCards(made, [['Today · phone', 390, 260], ['Today · desktop', 390, 260], ['Settings · phone', 390, 260]]);
+    await setDesign(made, [{ members: [a1, b1] }, { members: [a2], changed: [a2] }, { members: [a2, b1], changed: [b1] }], 3);
+    await fillerCards(made, 4);
+    await injectDesign(page, made, { replies: [], dropLegacy: true, after: 'card:fill-1:1' });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await page.getByRole('button', { name: '▣ Mockups' }).click();
+    const o = page.locator('.mo-dialog');
+    await expect(o.locator(`.mg-item[data-member="${b1.id}"]`)).toContainText('V1 · changed');
+    await expect(o.locator(`.mg-item[data-member="${a2.id}"]`)).toContainText('V2 · unchanged');
+  });
+});

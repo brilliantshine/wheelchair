@@ -290,9 +290,10 @@
     // `#mockups-<screen>` is where a full-size picture returns to the Mockups overlay.
     const overlayHash = /^#mockups(?:-(.+))?$/.exec(location.hash);
     if (overlayHash) {
-      let member = null; try { member = overlayHash[1] ? decodeURIComponent(overlayHash[1]) : null; } catch { /* no member */ }
+      let member = null, version = null;
+      try { const [m, v] = (overlayHash[1] || '').split('&version='); member = m ? decodeURIComponent(m) : null; version = v ? decodeURIComponent(v) : null; } catch { /* no member */ }
       history.replaceState(null, '', location.pathname + location.search);
-      openMockups({ member, opener: null });
+      openMockups({ member, version, opener: null });
       return;
     }
     const match = /^#(card|message|aside|row)-(.+)$/.exec(location.hash);
@@ -3145,6 +3146,9 @@
   // The version a screen first appeared in, walking back from `index` while the screen stays in every set.
   function sourceVersion(id, index) {
     const versions = data.gallery.versions;
+    // The server names the version that first introduced each exact card; it wins over any inference.
+    const known = data.gallery.sources?.[id], at0 = known ? versions.findIndex((v) => v.id === known) : -1;
+    if (at0 >= 0) return at0 + 1;
     let at = index;
     while (at >= 0 && (LABELLED_SETS.has(setLabel(versions[at])) || !versions[at].members.includes(id))) at--;
     if (at < 0) return null;
@@ -3245,7 +3249,7 @@
           for (const f of stage.querySelectorAll('iframe')) f.tabIndex = -1; // the picture is not a tab stop that would take keys away from the group
           const bar = rendered.querySelector('.diagram-bar');
           const link = bar?.querySelector('a.btn'), spot = bar?.querySelector('.spot-btn');
-          if (link && opts.back) link.href += '&back=' + encodeURIComponent(opts.back);
+          if (link && opts.back) link.href += '&back=' + encodeURIComponent(opts.back) + (opts.backVersion ? '&version=' + encodeURIComponent(opts.backVersion()) : '');
           const mb = rendered.querySelector('.mockup-box');
           if (mb && card.width > 0 && card.height > 0) { mb.style.setProperty('--mw', card.width + 'px'); mb.style.setProperty('--ar', String(card.width / card.height)); }
           actions.replaceChildren(...[link, spot].filter(Boolean));
@@ -3367,12 +3371,24 @@
     const v = s.version_id && data.gallery?.versions.find((x) => x.id === s.version_id);
     return v ? versionName(v) : null;
   }
+  // The public state and settled version come from the server's `mockup_approval`; the card's own answered flag is only a fallback.
+  function approvalStatus(card) {
+    const a = card.mockup_approval, st = a.state;
+    if (st === 'withdrawn' || (!st && card.retracted_at)) return 'Withdrawn';
+    if (st === 'replaced') return 'Replaced';
+    if (st === 'settled' || (!st && card.answered)) {
+      const v = a.agreement?.version_id && data?.gallery?.versions.find((x) => x.id === a.agreement.version_id);
+      return v ? 'Agreed · ' + versionName(v) : (card.answered_value || 'Agreed');
+    }
+    return a.read_only ? 'Read-only' : 'Final';
+  }
+  const approvalClosed = (card) => { const a = card.mockup_approval; return Boolean(a.read_only) || (a.state ? a.state !== 'pending' : false); };
   function renderApprovalGroup(card, inPinned) {
     const approval = card.mockup_approval, ids = approval.members || [];
     const group = buildGroup({
       occ: 'approval:' + card.id + (inPinned ? ':pin' : ''), kind: 'approval', ids, actions: false, label: 'Approve mockups',
       head: () => ({ eyebrow: 'Approve mockups', title: 'Selected set · ' + ids.length + (ids.length === 1 ? ' screen' : ' screens'),
-        chip: card.answered ? (card.answered_value || 'Answered') : card.retracted_at ? 'Withdrawn' : approval.read_only ? 'Read-only' : 'Final' }),
+        chip: approvalStatus(card) }),
       rowChip: (id) => { const t = approvalLabel(approval, id); return t ? chip(t, 'mut') : null; },
     });
     return group.node;
@@ -3469,7 +3485,7 @@
         const n = sourceVersion(id, i);
         return n ? chip('V' + n, 'mut') : null;
       }
-      const changed = delta.includes(id), n = changed ? i + 1 : sourceVersion(id, i);
+      const changed = delta.includes(id), n = sourceVersion(id, i) || (changed ? i + 1 : null);
       return chip((n ? 'V' + n + ' · ' : '') + (changed ? 'changed' : 'unchanged'), changed ? 'ok' : 'mut');
     };
     o.rowChip = rowChip;
@@ -3477,7 +3493,7 @@
     if (o.state.member) groupPicks.set(groupOcc, o.state.member);
     const sig = JSON.stringify([vid, set.members, changedOf(set), setLabel(set), g.versions.length]);
     if (!o.group) {
-      o.group = buildGroup({ occ: groupOcc, kind: 'overlay', ids: set.members, label: 'Current mockups', back: 'mockups',
+      o.group = buildGroup({ occ: groupOcc, kind: 'overlay', ids: set.members, label: 'Current mockups', back: 'mockups', backVersion: () => overlay?.state.version || '',
         head: () => ({ eyebrow: '', title: '' }), rowChip: (id) => o.rowChip(id), onPick: (id) => { o.state.member = id; } });
       o.body.replaceChildren(o.group.node);
     } else if (o.sig !== sig) { o.group.update(set.members); o.group.refresh(); }
@@ -3589,7 +3605,7 @@
           const approve = (card.options || []).find((o) => o.id === card.leaning) || (card.options || []).find((o) => /^approve/i.test(o.label));
           for (const o of card.options || []) {
             const picked = card.answered && card.answered_action !== 'answered' && card.answered_value != null && o.label === card.answered_value;
-            const b = button('', 'opt mg-opt' + (o === approve ? ' primary' : '') + (picked ? ' picked' : ''), () => press(live(card), 'picked', o.label), off || Boolean(card.mockup_approval.read_only));
+            const b = button('', 'opt mg-opt' + (o === approve ? ' primary' : '') + (picked ? ' picked' : ''), () => press(live(card), 'picked', o.label), off || approvalClosed(card));
             b.dataset.option = o.id;
             if (picked) { b.appendChild(icon(ICON.check, 12)); b.appendChild(document.createTextNode(' ')); }
             b.appendChild(document.createTextNode(o.label));
@@ -3599,7 +3615,7 @@
           group.append(ctl);
           box.appendChild(group);
           if (card.why) box.appendChild(el('div', 'fits', 'Why the lean: ' + card.why));
-          if (!off && !card.mockup_approval.read_only) box.appendChild(ownWords(card));
+          if (!off && !approvalClosed(card)) box.appendChild(ownWords(card));
           break;
         }
         for (const o of card.options || []) {
