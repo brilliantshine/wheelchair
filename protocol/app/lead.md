@@ -419,10 +419,13 @@ the reason.
 
 **A correction while it drafts.** Record a correction that changes the work in IDEA.md or the
 Decision Log under the scope rules above, and commit it. Then supersede an affected
-assignment: stop it, never apply its draft to the plan, and if substantial drafting is still
-needed start a replacement on the new commit with a new `--attempt`. A change that does not
-affect an assignment leaves it running. Facts from a superseded draft may be used once you
-have checked them against current source.
+assignment, whether it is still running or has already returned:
+`node <root>/viewer/app/wc.js session planning-supersede <name>` marks it invalid and asks it
+to stop. A plain `session stop` keeps the result usable, so it is not enough here. Never apply
+a superseded draft to the plan. If substantial drafting is still needed, wait until `session
+list` shows the old assignment has settled, then start a replacement on the new commit with a
+new `--attempt`. A change that does not affect an assignment leaves it running. Facts from a
+superseded draft may be used once you have checked them against current source.
 
 **Adopting a draft.** The result reaches you as a short private notice carrying its result
 ID. Read the recorded report and its input commit with

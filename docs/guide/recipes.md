@@ -12,7 +12,7 @@ Source: `viewer/pages/new.html:20`, `viewer/pages/new.html:22`, `viewer/pages/ne
 
 Start a thread, describe the idea, and take it into planning. Choose **Take it into planning**, confirm the goal and answer design questions; after review, decide when to start building. See [feature planning](threads.md#what-happens-when-a-feature-goes-into-planning).
 
-Source: `protocol/app/lead.md:288`, `protocol/app/cards-lead.md:17`, `protocol/app/lead.md:357`, `protocol/app/lead.md:367`, `protocol/app/lead.md:781`
+Source: `protocol/app/lead.md:288`, `protocol/app/cards-lead.md:17`, `protocol/app/lead.md:357`, `protocol/app/lead.md:367`, `protocol/app/lead.md:784`
 
 ### How do I work on two things at once in the same project?
 
@@ -54,4 +54,4 @@ Source: `viewer/pages/settings.js:1243`, `viewer/pages/settings.js:1244`
 
 Approve it through a sudo card. Tell the lead what needs doing. The lead can present a sudo card with the exact command and why it is needed; read it and choose **Open to run**, **Decline**, or **Talk about it**. The separate root helper must be installed first. See [root command requests](sudo.md#how-does-an-agent-ask-to-run-a-root-command) and [sudo cards](sudo.md#what-can-i-do-with-a-sudo-card).
 
-Source: `protocol/app/lead.md:1379`, `protocol/app/cards-lead.md:374`, `protocol/app/cards-lead.md:387`, `protocol/app/cards-lead.md:393`
+Source: `protocol/app/lead.md:1382`, `protocol/app/cards-lead.md:374`, `protocol/app/cards-lead.md:387`, `protocol/app/cards-lead.md:393`

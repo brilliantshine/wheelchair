@@ -380,7 +380,8 @@ test('lead hands off planning on a committed input and ends the turn', () => {
 
 test('lead supersedes a corrected draft and adopts a current one in one turn', () => {
   const text = section(read('lead'), '### Handing long planning work to a sub-lead');
-  assert.match(text, /Record\s+a\s+correction[\s\S]*?never\s+apply\s+its\s+draft/);
+  assert.match(text, /Record\s+a\s+correction[\s\S]*?session planning-supersede <name>[\s\S]*?Never\s+apply\s+a\s+superseded\s+draft/);
+  assert.match(text, /`session stop`\s+keeps\s+the\s+result\s+usable/);
   assert.match(text, /session planning-result <id>/);
   assert.match(text, /at\s+most\s+this\s+one\s+turn/);
   assert.match(text, /check\s+source\s+evidence/);
