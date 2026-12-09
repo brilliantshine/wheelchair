@@ -7,6 +7,10 @@ verified-by: []
 
 # Completion report
 
+The latest independent check failed on `1b200fb343ecf41f08efe9680388b64424bf001b`.
+[REMEDIATION-3.md](REMEDIATION-3.md) records the remaining required gaps and the decision
+pending under the two-attempt rule.
+
 ## Spec coverage
 
 | Spec item | Origin | Implemented at | Validated by |
@@ -304,3 +308,11 @@ exit 0
 # pass 8
 # fail 0
 ```
+
+### Attempt 3
+
+Both verifiers confirmed that the earlier correction returned the plan to review and
+the stale press launched no builder. C1, C2 and the scripted S4 conversation passed.
+C3's standalone-line extraction still appeared in full and compact chat. GPT also
+reproduced remote multi-repo admission failing before provisioning. See
+[REMEDIATION-3.md](REMEDIATION-3.md) for the evidence.

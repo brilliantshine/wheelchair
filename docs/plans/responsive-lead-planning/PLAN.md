@@ -211,3 +211,4 @@ flowchart TD
 - 2026-12-08 — Choice: T8, `planning.js` `assertBuild`: the 409 for a stale status names the status, or says it could not be read.
 - 2026-12-08 — Choice: T8, `sessions.js` admission: no second check when a waiting-for-room build later launches.
 - 2026-12-08 — Integrated remediation 2 checks passed (nine focused hub and succession scenarios, 148 chat, experience and protocol checks, 207 adjacent chat and cache checks, eight machine checks). S4 now includes a separate question while the drafter pane is live and the result is held. Reverification uses `e13a1c79b` as picker base.
+- 2026-12-08 — Verification attempt 3 checked `1b200fb34`. Both lanes confirmed the remaining C3 line-extraction leak. GPT also reproduced a remote multi-repo status lookup failure. Held for the lead’s decision on the surviving C3 gap after two fix attempts. See REMEDIATION-3.md.
