@@ -89,6 +89,16 @@ Update the shared role guidance and the root test instructions where they descri
 | Mechanics | minor | Another receipt attempt could replace a passing receipt. | Declined for the revised plan. The new receipt mechanism was removed. | Existing evidence only. |
 | Mechanics | minor | The documentation task omitted the index and moved line references. | Upheld. CONTRIBUTING.md requires both. | Add both to the documentation task. |
 
+### Round 2 — 2026-12-08
+
+**Lanes:** Intent and mechanics.
+**Input:** `720e8cdd18ff462d888d46817b074f4475181273`. **State:** reserved.
+
+**Changed since Round 1:** Existing run evidence replaces the new store. Section 2 settles focused baseline failures, section 3 gates the actual push tip and names the guide upkeep, and section 4 covers the revised handoff.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
