@@ -4875,3 +4875,17 @@ test('a planning assignment waiting for room keeps its purpose and input until i
     assert.deepEqual([sent.purpose, sent.input_commit, sent.attempt_id], ['planning', INPUT, 'plan-wait']);
   });
 });
+
+test('a multi-repo planning start records every member revision and sends it to the machine', async () => {
+  await withPlanning(async (f) => {
+    await f.multiRepo();
+    assert.equal((await f.start('plan-missing')).status, 409, 'a snapshot without members is refused');
+    f.machine.members = { one: INPUT, two: 'd'.repeat(40) };
+    const name = await f.drafter('plan-multi');
+    const asked = f.machine.calls.find((call) => call.path === '/v1/planning-input').body;
+    assert.deepEqual(asked.multi_repo.repos.map((repo) => repo.alias), ['one', 'two']);
+    assert.equal(asked.plan_slug, 'draft');
+    assert.deepEqual(f.context.machine.sessions.get(name).input_members, f.machine.members);
+    assert.deepEqual((await f.record(name)).planning.input_members, f.machine.members);
+  });
+});

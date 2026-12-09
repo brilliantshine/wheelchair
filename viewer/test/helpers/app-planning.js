@@ -16,7 +16,7 @@ const { freePort, startServer } = require('./server.js');
 const INPUT = 'c'.repeat(40);
 
 async function proxy(machine) {
-  const control = { supported: true, hold: false, refuse: null, held: [], calls: [] };
+  const control = { supported: true, hold: false, refuse: null, members: {}, held: [], calls: [] };
   const server = http.createServer(async (request, response) => {
     const chunks = [];
     for await (const chunk of request) chunks.push(chunk);
@@ -29,7 +29,7 @@ async function proxy(machine) {
     };
     control.calls.push({ method: request.method, path: request.url, body });
     if (request.url === '/v1/planning-input') {
-      return control.supported ? reply(200, { input_commit: body.input_commit, input_members: {} }) : reply(404, { error: 'not found' });
+      return control.supported ? reply(200, { input_commit: body.input_commit, input_members: control.members }) : reply(404, { error: 'not found' });
     }
     if (request.url === '/v1/handoff' && body?.action === 'kill') {
       for (const item of control.held) if (body.names.includes(item.name)) item.cancelled = true;
@@ -96,6 +96,12 @@ async function withPlanning(body) {
     Object.assign(saved, { worktree, slug: 'draft' });
     await hub.state.save(saved);
 
+    world.multiRepo = async () => {
+      const record = await hub.thread(world.id);
+      record.multi_repo = { id: 'pair', name: 'pair', primary: 'one', repos: ['one', 'two'].map((alias) => ({ alias, path: `/tmp/${alias}`, worktree, default_branch: 'main' })) };
+      record.primary_worktree = worktree;
+      await hub.state.save(record);
+    };
     world.read = () => hub.thread(world.id);
     // The ten-second dead-session sweep, run now. Call it only while the server is idle.
     world.sweep = () => hub.pollDead();
