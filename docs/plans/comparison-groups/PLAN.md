@@ -167,6 +167,17 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 | Mechanics | minor | A deferred accepted-worker removal can be lost if the sub-lead ends | upheld | Make stopped, merged worker removal a durable machine job while custody holds it. |
 | Mechanics | minor | A boundary can wait on a relay sharing the same hub lock | check-once-built | Check all three boundaries with a queued relay and exact replay after the retryable response. |
 
+### Round 3 — 2026-12-09
+
+**Lanes:** Intent and Mechanics, provider assignments pending.
+
+**Input:** `ed5957a7d1e5c51d34b4bd3bd1adde35f49e917e`. **State:** reserved.
+
+**Changed since Round 2:** Spec from `6af5f1daf411ac645075ec537dbe725875c41245` to `ed5957a7d1e5c51d34b4bd3bd1adde35f49e917e`. Settle permanent pair refusals without waiting for a correction, derive the worker retry key, bound legacy source holds, persist deferred worker cleanup and specify how lifecycle fences release or recover.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
