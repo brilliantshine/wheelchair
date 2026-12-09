@@ -81,6 +81,7 @@ test('S4 answers during a held draft, adopts the corrected proposal, and resumes
   const id = made.id;
   assert.ok(id, JSON.stringify(made));
   let lead = made.sessions[0].name;
+  ok(await api(context, '/settings/preferences', { method: 'PUT', body: { tool_steps: 'show' } }), 200);
   const worktree = made.sessions[0].worktree;
   const planDir = path.join(worktree, 'docs', 'plans', slug);
   const planFile = path.join(planDir, 'PLAN.md');
@@ -159,7 +160,11 @@ test('S4 answers during a held draft, adopts the corrected proposal, and resumes
     await fs.writeFile(cardFile, JSON.stringify(resultBody(revision)));
     return (await command(name, 'card.js', ['result', cardFile])).id;
   }
-  const assertPrivate = async () => assert.doesNotMatch(JSON.stringify(ok(await browser('/chat'), 200)), /PRIVATE-PLANNING-DRAFT/);
+  const assertPrivate = async () => {
+    for (const query of ['', '?compact=1']) {
+      assert.doesNotMatch(JSON.stringify(ok(await browser(`/chat${query}`), 200)), /PRIVATE-PLANNING-DRAFT/);
+    }
+  };
   const stop = async name => {
     const draftCheckout = context.instance.sessions[name].worktree;
     await session('stop', name);
@@ -264,8 +269,25 @@ test('S4 answers during a held draft, adopts the corrected proposal, and resumes
   const restarted = ok(await browser('/restart', { method: 'POST', body: {} }), 201);
   assert.notEqual(restarted.name, lead);
   lead = restarted.name;
-  await see('[wc:context restart]');
+  const restartTurn = await see('[wc:context restart]');
+  // The replacement reads the saved result during its restart turn, whose tool steps chat shows.
+  // The scripted provider records the real answer as its Bash result.
+  const lookup = await session('planning-result', recovered);
+  assert.match(lookup.report, new RegExp(draftToken('paper-restart')));
+  const timestamp = new Date().toISOString();
+  const call = (callId, command) => ({ type: 'assistant', timestamp, message: { role: 'assistant', content: [{ type: 'tool_use', id: callId, name: 'Bash', input: { command } }] } });
+  const answer = (callId, content) => ({ type: 'user', timestamp, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: callId, content }] } });
+  const transcript = path.join(context.root, lead + '.jsonl');
+  await fs.appendFile(transcript, [
+    { type: 'user', timestamp, origin: { kind: 'human' }, message: { role: 'user', content: restartTurn.text } },
+    call('status', 'git status --short'), answer('status', 'ORDINARY-TOOL-OUTPUT'),
+    call('lookup', `node "${path.join(root, 'viewer', 'app', 'wc.js')}" session planning-result ${recovered}`),
+    answer('lookup', JSON.stringify(lookup)),
+  ].map(row => JSON.stringify(row)).join('\n') + '\n');
+  context.instance.sessions[lead].source_transcript = transcript;
   await end();
+  await until(async () => JSON.stringify(ok(await browser('/chat'), 200)).includes('ORDINARY-TOOL-OUTPUT'), 'the restart turn\'s tool steps did not reach chat');
+  await assertPrivate();
   await see(inherited);
   assert.ok(!submitted.some(item => item.name === lead && item.text?.includes(recovered)
     && !item.text.startsWith('[wc:context restart]')), 'the replacement received adoption before its inherited input settled');

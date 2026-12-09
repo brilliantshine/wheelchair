@@ -14,12 +14,13 @@ function identifiers(value) {
   for (const match of text.matchAll(/(?:cell[_ ]id|session[_ ]id|cell ID)[\s\"':=]+([\w-]+)/gi)) ids.push(match[1]);
   return ids;
 }
-function codexReply(turns, row, calls, privateIds) {
+function codexReply(turns, row, calls, privateIds, internalIds) {
   const payload = row.payload || row;
   if (['function_call_output', 'custom_tool_call_output'].includes(payload.type)) {
     const call = calls.get(payload.call_id);
     foldResults(calls, [[payload.call_id, payload.output]]);
     if (call?.item.text === 'Project lead consultation') for (const id of identifiers(payload.output)) privateIds.add(id);
+    if (call?.item.internal) for (const id of identifiers(payload.output)) internalIds.add(id);
     return;
   }
   if (!turns.length) return;
@@ -32,6 +33,8 @@ function codexReply(turns, row, calls, privateIds) {
     const input = payload.arguments ?? payload.input;
     const tool = makeTool(payload.name || payload.function?.name, input, itemAt(row));
     if (identifiers(input).some(id => privateIds.has(id))) consultationTool(tool);
+    // A poll of a yielded private call returns its output under the poll's own input.
+    if (identifiers(input).some(id => internalIds.has(id))) tool.internal = true;
     turns.at(-1).replies.push(tool);
     if (payload.call_id) calls.set(payload.call_id, { item: tool, input, turnIndex: turns.length - 1 });
   }
@@ -66,7 +69,7 @@ function finalizeCodexTurnCoord(turn) {
 }
 
 function createChatState() {
-  return { turns: [], calls: new Map(), privateIds: new Set(), codexTurn: false,
+  return { turns: [], calls: new Map(), privateIds: new Set(), internalIds: new Set(), codexTurn: false,
     codexHumanSeen: false, currentTurnId: null, humanOrdinal: 0, activeHumanTurn: null,
     pendingIntervalEvents: [], at: null, rendered: [], nextId: 0 };
 }
@@ -161,7 +164,7 @@ function appendChat(state, raw, offset, thread, sessionName) {
       const index = state.turns.length - 1;
       const turn = state.turns[index];
       const before = turn?.replies.length || 0;
-      codexReply(state.turns, row, state.calls, state.privateIds);
+      codexReply(state.turns, row, state.calls, state.privateIds, state.internalIds);
       if (turn && turn.replies.length !== before) {
         dirty.add(index);
         for (const reply of turn.replies.slice(before)) {
