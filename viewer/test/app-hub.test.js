@@ -5427,6 +5427,52 @@ test('a start already sent to the machine is replayed after the plan changed, an
   });
 });
 
+test('an older answered approval cannot be pressed again, and an approval needs a committed approved plan', async () => {
+  await withPlanning(async (f) => {
+    const old = await approvable(f);
+    await f.press(old);
+    await f.status('ready-for-review');
+    await f.status('approved');
+    const fresh = await f.post(f.lead, APPROVAL);
+    const again = await api(f.context, `/threads/${f.id}/cards/${old}/press`, { method: 'POST', body: { action: 'start-building' } });
+    assert.equal(again.status, 409, JSON.stringify(again.body));
+    assert.match(again.body.detail, /not the current approval/);
+    await f.status('ready-for-review');
+    const early = await f.post(f.lead, APPROVAL);
+    assert.equal(early.status, 409, JSON.stringify(early.body));
+    assert.match(early.body.detail, /not approved/);
+    assert.ok(fresh.body.id);
+  });
+});
+
+test('a remote machine that reports no plan revision fails closed, keeping a waiting build retryable', async () => {
+  await withPlanning(async (f) => {
+    const room = capacity(f);
+    await f.press(await approvable(f));
+    f.context.machine.planReplies.discover = { slug: 'draft' };
+    await f.remote();
+    const remote = f.remoteReads();
+    const real = f.context.machine.handoffReplies.status;
+    f.context.machine.handoffReplies.status = { plan_status: 'approved' };
+    const direct = await buildStart(f, 'build-direct');
+    assert.equal(direct.status, 503, JSON.stringify(direct.body));
+    assert.match(direct.body.detail, /update the machine service/);
+    f.context.machine.handoffReplies.status = real;
+    await room.out();
+    const name = (await buildStart(f, 'build-wait')).body.session.name;
+    await f.until(async () => (await f.record(name)).status === 'waiting', 'waiting');
+        f.context.machine.handoffReplies.status = { plan_status: 'approved' };
+    await room.back();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal((await f.record(name)).status, 'waiting');
+    assert.equal(f.context.machine.sessions.has(name), false);
+    f.context.machine.handoffReplies.status = real;
+    await room.back(3000);
+    await f.until(() => f.context.machine.sessions.has(name), 'the wait launches once reporting works');
+    assert.ok(remote);
+  });
+});
+
 // A lead that died and was replaced, with its restart context turn still running.
 async function replaced(f) {
   f.context.machine.sessions.get(f.lead).running = false;
