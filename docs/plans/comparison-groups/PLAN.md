@@ -122,6 +122,7 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 | # | What to check | Round |
 |---|---------------|-------|
 | 1 | End a verifier after it reports a screenshot in its TMPDIR. Hold intake through the normal cleanup grace period, then resume it. The source survives the sweep and the original screenshot appears once when shared. | 1 |
+| 2 | Start Archive, Export or Advance with a comparison ready to relay. It either includes the already committed group or returns a retryable response and releases the hub lock to let the relay commit. Retrying the boundary includes the group once. | 2 |
 
 ## Review Rounds
 
@@ -148,12 +149,18 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 
 **Lanes:** Intent claude / claude-opus-5-5. Mechanics gpt / gpt-6.2-sol. Cross-family: yes.
 
-**Input:** `6af5f1daf411ac645075ec537dbe725875c41245`. **State:** reserved.
+**Input:** `6af5f1daf411ac645075ec537dbe725875c41245`. **Outcome:** unclean.
 
 **Changed since Round 1:** Spec from `108156bc619ba846411b9061c8cba9e223880791` to `6af5f1daf411ac645075ec537dbe725875c41245`. Move the sharing checkpoint to the source machine and separate delivery from task and verification decisions. Decouple capture retries and per-report pairing. Make worker result retries durable, record dynamic bylines, and keep trusted local mockup references on handoff omission.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | major | A refused pair can wait indefinitely for an optional correction | upheld | Keep correction at preparation, then have delivery settle permanent refusals automatically. |
+| Intent | minor | A worker must remember and reuse a retry key | upheld | Derive it from the authenticated worker attempt and committed report identity. |
+| Intent | minor | An uninterpreted legacy report can retain capture roots indefinitely | upheld | Settle at sharing, abandonment, closing or the bounded legacy hold. |
+| Mechanics | major | Closing fences have no release or restart contract | upheld | Journal the boundary token before use, release on an open-thread outcome, and reconcile uncertain outcomes from authoritative lifecycle state. |
+| Mechanics | minor | A deferred accepted-worker removal can be lost if the sub-lead ends | upheld | Make stopped, merged worker removal a durable machine job while custody holds it. |
+| Mechanics | minor | A boundary can wait on a relay sharing the same hub lock | check-once-built | Check all three boundaries with a queued relay and exact replay after the retryable response. |
 
 ## Prior Work
 
