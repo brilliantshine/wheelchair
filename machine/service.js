@@ -3,6 +3,7 @@
 const projectLead = require('./lib/project-lead');
 const projectSetup = require('./lib/projects');
 const multiRepo = require('./lib/multi-repo');
+const planning = require('./lib/planning');
 const { wrapEntries, cacheKey } = require('./lib/win-tool-wrap');
 const { TryService } = require('./lib/try');
 const { providers, loadRecipes } = require('./lib/harness-recipes');
@@ -333,17 +334,22 @@ const ROLE_REALISM = new Set(['lead', 'sub-lead', 'reviewer', 'verifier']);
 const ROLE_REPO_LAW = new Set(['lead', 'sub-lead', 'worker', 'mapper', 'designer', 'reviewer', 'verifier']);
 function composeRolePrompt(input) {
   const first = `Role: ${input.role}`;
-  if (input.role_prompt && !['assistant', 'project-lead'].includes(input.prompt_role)) return `${first}\n${input.role_prompt}`;
+  const drafting = planning.isPlanning(input);
+  if (!drafting && input.role_prompt && !['assistant', 'project-lead'].includes(input.prompt_role)) return `${first}\n${input.role_prompt}`;
   const cards = ROLE_CARDS[input.role] || [];
   const header = cards.length ? 'Your role rules and card rules are below, already loaded: do not read these files again unless this text is no longer in your context.' : 'Your role rules are below, already loaded: do not read these files again unless this text is no longer in your context.';
   const read = file => fs.readFileSync(path.join(ROOT, 'protocol', 'app', file), 'utf8').trimEnd();
-  const parts = [`${first}\n${header} \`<root>\` is \`${ROOT}\`.`, read(`${['assistant', 'project-lead'].includes(input.prompt_role) ? input.prompt_role : input.role}.md`)];
+  const parts = [`${first}\n${header} \`<root>\` is \`${ROOT}\`.`, read(drafting ? 'planning-sub-lead.md' : `${['assistant', 'project-lead'].includes(input.prompt_role) ? input.prompt_role : input.role}.md`)];
   if (input.package_coordinator === true && input.role === 'lead' && !['assistant', 'project-lead'].includes(input.prompt_role)) parts.push(`--- coordinator.md ---\n${read('coordinator.md')}`);
   if (!['assistant', 'project-lead'].includes(input.prompt_role) && ROLE_REALISM.has(input.role)) parts.push(`--- realism.md ---\n${read('realism.md')}`);
   if (!['assistant', 'project-lead'].includes(input.prompt_role) && ROLE_REPO_LAW.has(input.role)) parts.push(`--- repo-law.md ---\n${read('repo-law.md')}`);
   for (const file of cards) parts.push(`--- ${file} ---\n${read(file)}`);
   const layers = typeof input.role_layers === 'string' ? input.role_layers.trim() : '';
   if (layers) parts.push(layers);
+  if (drafting) {
+    const members = Object.entries(input.input_members || {});
+    parts.push(`Your snapshot is pinned at commit ${input.input_commit}.${members.length ? ` Repositories: ${members.map(([alias, sha]) => `${alias} at ${sha}`).join(', ')}.` : ''}`);
+  }
   if (input.prompt_role === 'project-lead') parts.push(`Your project: ${input.project} on ${input.project_machine}, at ${input.project_dir}. Your read-only copy of it is ${input.project_lead_folder}.`);
   return parts.join('\n\n');
 }
@@ -835,6 +841,7 @@ class MachineService {
     this.archivedThreads = new Set(markers.archived || []);
     for (const m of connectors.list().filter(m => m.capabilities.versionCheck)) this.checkVersion(m.cli);
     await this.recoverFromTmux();
+    await this.sweepPlanningCheckouts();
     await this.recoverProtectedSwitches();
     this.sweepTmp();
     this.tmpCleanupTimer = setInterval(() => this.sweepTmp(), this.tmpSweepMs);
@@ -970,6 +977,8 @@ class MachineService {
       if (!name.startsWith('wc-') || name.startsWith('wc-login-') || this.sessions[name]) continue;
       const parsed = /^wc-(.+?)-(sub-lead|lead|worker|reviewer|verifier|[a-z]+)(?:-\d+)?$/.exec(name);
       if (!parsed) continue;
+      // An unrecorded drafting pane has no token and cannot report: end it so its start can be repeated.
+      if (this.stateDir && planning.hasRecord(this.stateDir, name)) { this.tmux(['kill-session', '-t', `=${name}`]); continue; }
       const pane = this.tmux(['capture-pane', '-p', '-t', name]);
       const where = this.tmux(['display-message', '-p', '-t', name, '#{pane_current_path}']);
       const recovered = connectors.list().filter(m => m.capabilities.recover).sort((a, b) => a.recoverRank - b.recoverRank).find(m => pane.ok && adapters[m.cli].recognizePane(pane.stdout)) || connectors.list().find(m => m.recoverFallback);
@@ -1100,7 +1109,62 @@ class MachineService {
     this.startingWorktrees.add(worktree); // released by start() once this session is recorded or failed
   }
   projectLead() { return projectLead({ stateDir: this.stateDir, commandAsync, inRepoQueue: this.inRepoQueue.bind(this) }); }
+  async createPlanningWorktree(input, name) {
+    if (!await this.removePlanningCheckout(name)) die('an earlier planning checkout could not be removed');
+    const thread = threadName(input.thread_id);
+    const repo = input.multi_repo ? null : path.resolve(input.project_dir);
+    const root = input.multi_repo
+      ? path.join(this.stateDir, 'workspaces', `${thread}-${name}`)
+      : path.join(this.stateDir, 'worktrees', safeName(input.project || path.basename(repo), 'project'), name);
+    if (await fsp.lstat(root).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; })) die(`the planning checkout folder ${root} is already in use`);
+    const members = input.multi_repo
+      ? input.multi_repo.repos.map(member => ({ repo: path.resolve(member.path), worktree: path.join(root, member.alias) }))
+      : [{ repo, worktree: root }];
+    await planning.writeRecord(this.stateDir, { name, thread_id: thread, attempt_id: input.attempt_id, root, members });
+    if (input.multi_repo) return { ...await this.createMultiWorktree(input, name), branch: null };
+    return this.inRepoQueue(repo, async () => {
+      const added = await commandAsync('git', ['-C', repo, 'worktree', 'add', '--detach', root, input.input_commit]);
+      if (!added.ok) die(added.stderr.trim() || 'git worktree add failed');
+      await linkInstalledPackages(repo, root);
+      return { worktree: root, defaultBranch: await this.defaultBranch(repo), branch: null };
+    });
+  }
+  async removePlanningCheckout(name) {
+    return planning.removeCheckout(this.stateDir, name, { run: commandAsync, inRepoQueue: this.inRepoQueue.bind(this) });
+  }
+  async sweepPlanningCheckouts() {
+    for (const record of await planning.listRecords(this.stateDir)) {
+      const session = this.sessions[record.name];
+      if (session ? session.status !== 'stopped' : !this.isRetiredStart(record.name, record.thread_id, record.attempt_id)) continue;
+      await this.removePlanningCheckout(record.name).catch(error => this.log(error));
+    }
+  }
+  // Retires one planning attempt for good, then reports whether it has fully ended.
+  async cancelPlanning(name, threadId, attemptId) {
+    safeName(name, 'session name');
+    if (!name.startsWith('wc-') || name.startsWith('wc-login-')) die('invalid session name');
+    threadName(threadId);
+    if (typeof attemptId !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(attemptId)) die('attempt_id required');
+    const record = await planning.readRecord(this.stateDir, name);
+    const other = item => item.thread_id !== threadId || item.attempt_id !== attemptId;
+    const current = this.sessions[name], starting = this.startingMeta.get(name);
+    if ([current, starting].some(item => item && (!planning.isPlanning(item) || other(item))) || (record && other(record))) throw Object.assign(new Error('session identity mismatch'), { status: 409 });
+    const key = this.retireKey(name, threadId, attemptId);
+    if (!this.retiredRestarts.has(key)) this.retiredRestarts.set(key, { name, thread_id: threadId, restart_attempt: attemptId, retired_at: new Date().toISOString() });
+    await this.ensureRetiredPersisted(key);
+    const pending = state => ({ pending: true, state });
+    this.tmux(['kill-session', '-t', `=${name}`]);
+    // A start in progress sees the retirement and removes what it made.
+    if (this.startingNames.has(name)) return pending('starting');
+    const live = this.liveTmux();
+    if (!live) return pending('unknown');
+    if (live.has(name)) return pending('running');
+    if (this.sessions[name] && (await this.stop(name))?.pending) return pending('running');
+    if (!await this.removePlanningCheckout(name)) return pending('cleanup');
+    return { ok: true, state: 'retired' };
+  }
   async createWorktree(input, sessionName) {
+    if (planning.isPlanning(input)) return this.createPlanningWorktree(input, sessionName);
     if (input.multi_repo && input.project_lead !== true) return this.createMultiWorktree(input, sessionName);
     if (input.project_lead === true) return input.multi_repo ? this.projectLead().runMulti(input.multi_repo, threadName(input.thread_id), true) : this.projectLead().run(input.project_dir, threadName(input.thread_id), true);
     if (input.assistant === true) {
@@ -1208,7 +1272,9 @@ class MachineService {
       this.startingBranches.add(branch);
     }
     safeName(branch, 'branch');
-    const worktree = input.worktree ? path.resolve(input.worktree) : path.join(this.stateDir, 'workspaces', input.role === 'worker' ? `${thread}-${branch.match(/w[0-9]+$/)?.[0]}` : input.role === 'verifier' ? `${thread}-${name}` : thread);
+    const drafting = planning.isPlanning(input);
+    const detached = input.role === 'verifier' || drafting;
+    const worktree = input.worktree ? path.resolve(input.worktree) : path.join(this.stateDir, 'workspaces', input.role === 'worker' ? `${thread}-${branch.match(/w[0-9]+$/)?.[0]}` : detached ? `${thread}-${name}` : thread);
     const transaction = { worktree, made: [], branches: [], branch, repos: Object.create(null) };
     // The caller owns rollback even if creation fails partway through.
     input._multiTransaction = transaction;
@@ -1223,12 +1289,13 @@ class MachineService {
           const top = await run('-C', target, 'rev-parse', '--show-toplevel');
           const common = await run('-C', target, 'rev-parse', '--git-common-dir');
           if (await fsp.realpath(top) !== await fsp.realpath(target) || await fsp.realpath(path.resolve(target, common)) !== repo.common_dir) die('unexpected workspace checkout');
-          if (input.role !== 'verifier' && await run('-C', target, 'branch', '--show-current') !== branch) die('unexpected workspace branch');
+          if (!detached && await run('-C', target, 'branch', '--show-current') !== branch) die('unexpected workspace branch');
         } else {
-          const fetch = await commandAsync('git', ['-C', repo.path, 'fetch', 'origin']);
+          // A planning snapshot names commits this clone already holds, so it needs no fetch.
+          const fetch = drafting ? { ok: true } : await commandAsync('git', ['-C', repo.path, 'fetch', 'origin']);
           if (!fetch.ok) die(fetch.stderr.trim() || 'git fetch failed');
           defaultBranch = await this.defaultBranch(repo.path);
-          if (input.role === 'verifier') await run('worktree', 'add', '--detach', target, input.verify_ref || `wc/${thread}`);
+          if (detached) await run('worktree', 'add', '--detach', target, drafting ? input.input_members[repo.alias] : input.verify_ref || `wc/${thread}`);
           else {
             const local = await commandAsync('git', ['-C', repo.path, 'show-ref', '--verify', '--quiet', `refs/heads/${branch}`]);
             if (local.ok) await run('worktree', 'add', target, branch);
@@ -1240,7 +1307,7 @@ class MachineService {
           transaction.made.push({ path: repo.path, worktree: target });
           await linkInstalledPackages(repo.path, target);
         }
-        transaction.repos[repo.alias] = { path: repo.path, worktree: target, branch: input.role === 'verifier' ? null : branch, default_branch: defaultBranch, origin_slug: repo.origin_slug };
+        transaction.repos[repo.alias] = { path: repo.path, worktree: target, branch: detached ? null : branch, default_branch: defaultBranch, origin_slug: repo.origin_slug };
       });
     }
     return { ...transaction, primary_worktree: transaction.repos[spec.primary].worktree, defaultBranch: transaction.repos[spec.primary].default_branch };
@@ -1341,6 +1408,8 @@ class MachineService {
     if (input.prompt_role === 'assistant' && (input.role !== 'lead' || input.assistant !== true)) die('invalid start body');
     if (input.assistant === true && Object.hasOwn(input, 'worktree') && (typeof input.worktree !== 'string' || path.resolve(input.worktree) !== path.join(this.stateDir, 'assistant'))) die('invalid start body');
     for (const key of ['role', 'cli', 'thread_id', 'token']) if (!input[key]) die(`missing ${key}`);
+    if (input.purpose !== undefined) planning.validateStart(input);
+    const drafting = planning.isPlanning(input);
     const restartAttempt = Object.hasOwn(input, 'restart_attempt') && input.restart_attempt !== undefined && input.restart_attempt !== null ? input.restart_attempt : null;
     if (restartAttempt !== null && (typeof restartAttempt !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(restartAttempt))) die('invalid restart_attempt');
     if (restartAttempt !== null && input.role !== 'lead') die('restart_attempt is only valid for lead sessions');
@@ -1350,9 +1419,14 @@ class MachineService {
     const name = input.name || this.sessionName(input.thread_id, input.role);
     safeName(name, 'session name');
     if (!name.startsWith('wc-') || name.startsWith('wc-login-')) die('invalid session name');
-    if (this.isRetiredStart(name, input.thread_id, restartAttempt)) throw Object.assign(new Error('replacement start was retired'), { status: 409 });
+    const guard = restartAttempt || (drafting ? input.attempt_id : null);
+    const retiredError = () => Object.assign(new Error(drafting ? 'planning start was retired' : 'replacement start was retired'), { status: 409 });
+    if (this.isRetiredStart(name, input.thread_id, guard)) throw retiredError();
+    if (drafting && (this.closingThreads?.has(input.thread_id) || this.archivingThreads?.has(input.thread_id) || this.archivedThreads?.has(input.thread_id))) throw Object.assign(new Error('thread is archiving'), { status: 409 });
+    const sameKind = item => (!drafting && !planning.isPlanning(item)) || planning.sameStart(item, input);
     if (this.sessions[name]) {
       const existing = this.sessions[name];
+      if (!sameKind(existing)) throw Object.assign(new Error('session identity mismatch'), { status: 409 });
       if ((restartAttempt || existing.restart_attempt)
         && (existing.thread_id !== input.thread_id || existing.role !== input.role || (existing.restart_attempt || null) !== restartAttempt)) {
         throw Object.assign(new Error('session identity mismatch'), { status: 409 });
@@ -1363,20 +1437,22 @@ class MachineService {
     // running rather than create a second worktree and tmux session for it.
     if (this.startingNames.has(name)) {
       const meta = this.startingMeta?.get(name) || null;
+      if (!sameKind(meta)) throw Object.assign(new Error('session identity mismatch'), { status: 409 });
       if ((restartAttempt || meta?.restart_attempt)
         && (!meta || meta.thread_id !== input.thread_id || meta.role !== input.role || (meta.restart_attempt || null) !== restartAttempt)) {
         throw Object.assign(new Error('session identity mismatch'), { status: 409 });
       }
       const started = await this.startingNames.get(name);
-      if (this.isRetiredStart(name, input.thread_id, restartAttempt)) throw Object.assign(new Error('replacement start was retired'), { status: 409 });
+      if (this.isRetiredStart(name, input.thread_id, guard)) throw retiredError();
       return publicSession(started);
     }
-    this.startingMeta.set(name, { name, role: input.role, thread_id: input.thread_id, restart_attempt: restartAttempt, cli: input.cli, model: input.model || null });
+    this.startingMeta.set(name, { name, role: input.role, thread_id: input.thread_id, restart_attempt: restartAttempt, cli: input.cli, model: input.model || null,
+      ...(drafting ? { purpose: input.purpose, attempt_id: input.attempt_id, token: input.token, input_commit: input.input_commit, input_members: input.input_members || {} } : {}) });
     const starting = this.startNamed(input, name, restartAttempt);
     this.startingNames.set(name, starting);
     try {
       const started = await starting;
-      if (this.isRetiredStart(name, input.thread_id, restartAttempt)) throw Object.assign(new Error('replacement start was retired'), { status: 409 });
+      if (this.isRetiredStart(name, input.thread_id, guard)) throw retiredError();
       return publicSession(started);
     } finally { this.startingNames.delete(name); this.startingMeta.delete(name); this.sweepAgyTools(); this.cancelledStarts.delete(name); }
   }
@@ -1406,6 +1482,9 @@ class MachineService {
       return await this.startIn(input, name, adapter, account, dir, options, createdWorktree, created, promptPath, rolePrompt, restartAttempt);
     } catch (error) {
       if (input._multiTransaction && !this.sessions[name]) await this.rollbackMulti(input._multiTransaction);
+      if (planning.isPlanning(input) && !this.sessions[name]) await this.removePlanningCheckout(name).catch(cleanup => this.log(cleanup));
+      const retired = planning.isPlanning(input) && this.isRetiredStart(name, input.thread_id, input.attempt_id);
+      if (retired) throw Object.assign(new Error('planning start was retired'), { status: 409 });
       throw error;
     } finally {
       if (input._multiTransaction?.branch && input.role === 'worker') this.startingBranches.delete(input._multiTransaction.branch);
@@ -1425,11 +1504,13 @@ class MachineService {
   }
   async startIn(input, name, adapter, account, dir, options, createdWorktree, created, promptPath, rolePrompt, restartAttempt = null) {
     const worktree = created.worktree;
+    const guard = restartAttempt || (planning.isPlanning(input) ? input.attempt_id : null);
     const session = { name, role: input.role, cli: input.cli, account: account.id, account_dir: dir, permission_mode: options.permission_mode, codex_mode: input.project_lead === true ? 'sandboxed' : options.codex_mode, model: input.model || null, effort: options.effort, compaction_limit: options.compaction_limit, thread_id: input.thread_id, token: input.token, pane_generation: 1, pane_started_ms: Date.now(), pane_baseline: { generation: 1, offset: 0 }, session_instance: crypto.randomUUID(),
       worktree, created_worktree: createdWorktree, attempt_id: input.attempt_id || null, started_by: input.started_by || null,
       ...(restartAttempt ? { restart_attempt: restartAttempt } : {}),
       ...(input.idle_start === true ? { idle_start: true } : {}),
-      branch: input.assistant === true || input.project_lead === true ? null : created.branch || input.branch || null, default_branch: input.assistant === true || input.project_lead === true ? null : created.defaultBranch || input.default_branch || input.defaultBranch || null,
+      ...(planning.isPlanning(input) ? { purpose: input.purpose, input_commit: input.input_commit, input_members: input.input_members || {} } : {}),
+      branch: input.assistant === true || input.project_lead === true || planning.isPlanning(input) ? null : created.branch || input.branch || null, default_branch: input.assistant === true || input.project_lead === true ? null : created.defaultBranch || input.default_branch || input.defaultBranch || null,
       ...(created.repos ? { repos: created.repos, primary_worktree: created.primary_worktree, multi_repo: input.multi_repo } : {}),
       ...(input.assistant === true ? { assistant: true } : {}),
       ...(input.project_lead === true ? { project_lead: true, project_dir: input.project_dir, ...(input.multi_repo ? { multi_repo: input.multi_repo } : {}) } : {}),
@@ -1446,7 +1527,7 @@ class MachineService {
     // systemd-run scope prevents service restarts killing tmux; installer sets KillMode=process too.
     // Both asynchronous, like the git above: a slow systemd-run must not hold up the service.
     const checkCancelledOrRetired = (kill = false) => {
-      if (this.isRetiredStart(name, input.thread_id, restartAttempt) || this.successionAttempts?.get(`${input.thread_id}\0${restartAttempt}`)?.aborted) {
+      if (this.isRetiredStart(name, input.thread_id, guard) || this.successionAttempts?.get(`${input.thread_id}\0${restartAttempt}`)?.aborted) {
         if (kill) this.tmux(['kill-session', '-t', `=${name}`]);
         throw Object.assign(new Error('replacement start was retired'), { status: 409 });
       }
@@ -1478,7 +1559,7 @@ class MachineService {
       await fsp.appendFile(path.join(this.stateDir, 'session-ledger.jsonl'), `${json({ at: new Date().toISOString(), name, role: input.role, provider: connectors.manifest(input.cli).provider, model: input.model || null, account_dir: dir, cli_session_id: session.cli_session_id, thread_id: input.thread_id })}\n`);
     } catch (error) { console.error('session ledger append failed:', error.message); }
     await this.checkReady(session);
-    if (this.isRetiredStart(name, input.thread_id, restartAttempt)) {
+    if (this.isRetiredStart(name, input.thread_id, guard)) {
       this.tmux(['kill-session', '-t', `=${name}`]);
       if (!this.liveTmux()?.has(name)) {
         this.clearSubmitState(name);
@@ -1488,6 +1569,7 @@ class MachineService {
         session.stopped_at = new Date().toISOString();
         session.retired = true;
         await this.persistSessions();
+        if (planning.isPlanning(session)) await this.removePlanningCheckout(name);
       }
       throw Object.assign(new Error('replacement start was retired'), { status: 409 });
     }
@@ -2061,7 +2143,8 @@ class MachineService {
     session.status = 'stopped'; session.prompt_open = false; session.stopped_at = new Date().toISOString();
     if (session.compacting) await this.finishCompaction(session, false, 'session ended during compaction', { wait: false });
     await this.persistSessions();
-    if (session.role === 'verifier' && session.created_worktree) {
+    if (planning.isPlanning(session)) await this.removePlanningCheckout(session.name);
+    else if (session.role === 'verifier' && session.created_worktree) {
       if (session.repos) {
         for (const member of Object.values(session.repos)) command('git', ['-C', member.path, 'worktree', 'remove', '--force', member.worktree]);
         await fsp.rmdir(session.worktree).catch(() => {});
@@ -2163,6 +2246,10 @@ class MachineService {
     if (this.readyChecks.has(session.name)) return false;
     this.readyChecks.add(session.name);
     try {
+    if (planning.isPlanning(session) && this.isRetiredStart(session.name, session.thread_id, session.attempt_id)) {
+      this.tmux(['kill-session', '-t', `=${session.name}`]);
+      return false;
+    }
     if (session.restart_attempt && (this.isRetiredStart(session.name, session.thread_id, session.restart_attempt) || this.successionAttempts?.get(`${session.thread_id}\0${session.restart_attempt}`)?.aborted)) {
       this.tmux(['kill-session', '-t', `=${session.name}`]);
       return false;
@@ -3031,7 +3118,8 @@ class MachineService {
           };
         }
       } else if (!pre.end_reason) {
-        this.tmux(['kill-session', '-t', name]);
+        // Exact match for a drafter: a bare name also matches a longer one once it has exited.
+        this.tmux(['kill-session', '-t', planning.isPlanning(pre) ? `=${name}` : name]);
       }
       if (enrolled && typeof adapter?.reconcileSessionOnStop !== 'function' && typeof adapter?.turnPoller === 'function') {
         await adapter.turnPoller.call(this, pre.cli, { sessionName: name }).catch(error => this.log(error));
@@ -3057,7 +3145,8 @@ class MachineService {
         this.screens.killSession(name);
         this.win?.onStop(session);
         await this.persistSessions();
-        if (session.role === 'verifier' && session.created_worktree) {
+        if (planning.isPlanning(session)) await this.removePlanningCheckout(name);
+        else if (session.role === 'verifier' && session.created_worktree) {
           if (session.repos) {
             for (const member of Object.values(session.repos)) command('git', ['-C', member.path, 'worktree', 'remove', '--force', member.worktree]);
             await fsp.rmdir(session.worktree).catch(() => {});
@@ -3256,6 +3345,12 @@ class MachineService {
     try {
     await this.persistArchiveMarkers();
     this.screens.killThread(threadId);
+    // Drafting checkouts are disposable and may still be starting, with no session record yet.
+    const drafts = new Map((await planning.listRecords(this.stateDir)).filter(record => record.thread_id === threadId).map(record => [record.name, record.attempt_id]));
+    for (const meta of [...(this.startingMeta?.values() || []), ...Object.values(this.sessions)]) if (planning.isPlanning(meta) && meta.thread_id === threadId) drafts.set(meta.name, meta.attempt_id);
+    const unsettled = [];
+    for (const [draft, attempt] of drafts) if ((await this.cancelPlanning(draft, threadId, attempt)).pending) unsettled.push(draft);
+    if (unsettled.length) return { pending: true, pending_sessions: unsettled };
     const aside_turns_stopped = [];
     for (const turnId of turnIds) {
       try { await this.asideTurns.stop(turnId); aside_turns_stopped.push(turnId); }
@@ -3281,7 +3376,7 @@ class MachineService {
     }
     const bridge = this.win.archiveCheck(threadId);
     if (bridge.pending.length) return { pending: true, pending_sessions: [...new Set(bridge.pending)], stopped, committed: [], removed: [], kept: [], ...(aside_turns_stopped.length ? { aside_turns_stopped } : {}) };
-    const candidates = sessions.flatMap(session => session.repos
+    const candidates = sessions.filter(session => !planning.isPlanning(session)).flatMap(session => session.repos
       ? Object.values(session.repos).map(member => ({ session, worktree: member.worktree, detached: session.role === 'verifier' }))
       : session.created_worktree && session.role !== 'verifier' ? [{ session, worktree: session.worktree, detached: false }] : []);
     const worktrees = [...new Map(candidates.map(item => [path.resolve(item.worktree), item])).values()];
@@ -4448,6 +4543,7 @@ class MachineService {
         for (const name of input.names) {
           if (this.startingNames.has(name)) this.cancelledStarts.add(name);
           if (running().includes(name)) this.tmux(['kill-session', '-t', `=${name}`]);
+          if (planning.isPlanning(this.sessions[name]) && !running().includes(name)) await this.stop(name);
         }
       }
       return { names: running() };
@@ -4767,6 +4863,7 @@ class MachineService {
         const result = input.multi_repo ? await this.projectLead().runMulti(input.multi_repo, threadName(input.thread_id), false) : await this.projectLead().run(input.project_dir, threadName(input.thread_id), false);
         return send(response, 200, input.multi_repo ? { ok: true, commits: result.commits } : { ok: true, commit: result.commit });
       }
+      if (request.method === 'POST' && url.pathname === '/v1/planning-input') { await this.authorize(request, 'hub'); return send(response, 200, await planning.admit(await bodyOf(request), this.sessions, commandAsync)); }
       if (request.method === 'POST' && url.pathname === '/v1/sessions') { await this.authorize(request, 'hub'); return send(response, 201, await this.start(await bodyOf(request))); }
       if (request.method === 'GET' && url.pathname === '/v1/sessions') { await this.authorize(request, 'hub'); await this.reconcilePiExits(); return send(response, 200, this.sessionList()); }
       if (request.method === 'POST' && url.pathname === '/v1/uploads') {
@@ -4805,6 +4902,14 @@ class MachineService {
       if (request.method === 'POST' && url.pathname === '/v1/archive') { await this.authorize(request, 'hub'); const input = await bodyOf(request); return send(response, 200, await this.archive(input.thread_id, input.keep, input.aside_turn_ids, input.cancel_attempts)); }
       if (pathBits[0] === 'v1' && pathBits[1] === 'sessions' && pathBits[2]) {
         const name = decodeURIComponent(pathBits[2]); await this.authorize(request, 'hub');
+        if (request.method === 'DELETE' && pathBits.length === 3) {
+          const draft = [this.sessions[name], this.startingMeta.get(name)].find(planning.isPlanning);
+          const attempt = url.searchParams.get('attempt_id') ?? draft?.attempt_id;
+          if (draft || url.searchParams.has('attempt_id')) {
+            const result = await this.cancelPlanning(name, url.searchParams.get('thread_id') ?? draft?.thread_id, attempt);
+            return send(response, result.pending ? 202 : 200, result);
+          }
+        }
         if (request.method === 'DELETE' && pathBits.length === 3) { const result = await this.stop(name); return send(response, result?.pending ? 202 : 200, result || { ok: true }); }
         if (request.method === 'GET' && pathBits[3] === 'pane') {
           const value = url.searchParams.get('history');
@@ -4892,6 +4997,7 @@ class MachineService {
       if (url.pathname.startsWith('/v1/agent/')) {
         const agent = await this.authorize(request, 'agent');
         if (agent.project_lead && !['/v1/agent/project-lead', '/v1/agent/hooks', '/v1/agent/cards'].includes(url.pathname)) throw Object.assign(new Error("a project lead can't do that"), { status: 403 });
+        if (planning.isPlanning(agent) && !planning.AGENT_ROUTES.has(url.pathname)) throw Object.assign(new Error("a planning drafter can't do that"), { status: 403 });
       }
       if (request.method === 'POST' && url.pathname === '/v1/agent/gallery') {
         const agent = await this.authorize(request, 'agent');
@@ -4915,6 +5021,7 @@ class MachineService {
         try {
         let input = await bodyOf(request);
         if (input.delivery_id) relay.delivery_id = input.delivery_id;
+        if (planning.isPlanning(agent) && !(input.kind === 'result' && input.task === 'planning' && input.commit === undefined && input.commits === undefined)) throw Object.assign(new Error('a planning drafter can only send its planning result'), { status: 403 });
         if (agent.project_lead) {
           if (!['question', 'needs', 'resolve', 'retract', 'file', 'image'].includes(input.kind)) throw Object.assign(new Error("a project lead can't do that"), { status: 403 });
           if (['file', 'image'].includes(input.kind)) {
@@ -5064,7 +5171,12 @@ class MachineService {
         response.writeHead(url.pathname === '/v1/agent/board' ? relay.status : (relay.status >= 200 && relay.status < 300 ? 200 : relay.status), { 'content-type': 'application/json; charset=utf-8' });
         return response.end(relay.body);
       }
-      if (request.method === 'POST' && url.pathname === '/v1/agent/session') { const agent = await this.authorize(request, 'agent'); return send(response, 200, await this.forwardSession(agent, await bodyOf(request))); }
+      if (request.method === 'POST' && url.pathname === '/v1/agent/session') {
+        const agent = await this.authorize(request, 'agent');
+        const input = await bodyOf(request);
+        if (planning.isPlanning(agent) && input?.action !== 'list') throw Object.assign(new Error("a planning drafter can't start or stop sessions"), { status: 403 });
+        return send(response, 200, await this.forwardSession(agent, input));
+      }
       throw Object.assign(new Error('not found'), { status: 404 });
     } catch (error) {
       if (!response.destroyed && !response.headersSent) {

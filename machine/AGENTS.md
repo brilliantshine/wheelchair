@@ -68,6 +68,7 @@ agents own neither tmux nor the machine secret.
 | `lib/lead-input.js` | Durable lead-input enrollment, receipt persistence and finalization, safe paste/Enter and buffered draft retry, private consultation admission, stop/loss settlement, and atomic completion preparation/replay. |
 | `lib/lead-terminal.js` | Guarded terminal controller for enrolled lead sessions: prompt epoch observation and durable open/clear replay, scoped permission-response and runtime-interrupt validation, owned-draft and Claude recall protection, and compaction approval gating. |
 | `lib/structured-turns.js` | Private structured Stop intake, deferred provider verification, durable completion preparation, and receipt acknowledgement. |
+| `lib/planning.js` | Planning drafts: input admission for `POST /v1/planning-input`, start identity, the drafter's agent-route limit, and the disposable checkout's durable record (`<stateDir>/planning/`) and removal. `test/planning-sub-lead.test.js` runs the real service over HTTP against real git. |
 | `lib/build-progress.js` | Reads the committed Implementation Tasks table for the build progress card. |
 | `lib/internal-agent-files.js` | Bounded child log discovery and tailing for connector-provided sources, with private cursors and tracking-loss evidence. |
 | `hook.sh` | CLI hook entry point that hands payloads to `lib/hook-in.js` according to the tool's manifest. |

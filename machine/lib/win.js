@@ -72,7 +72,7 @@ class WinBridge {
     const state = readState(this.stateDir, ctx.key);
     const gitDir = spawnSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: ctx.worktree, encoding: 'utf8' });
     Object.assign(state, { thread_id: ctx.threadId, worktree: ctx.worktree, copy: ctx.copy, last_session: session.name, role: session.role });
-    if (session.role === 'lead' || session.role === 'sub-lead') state.thread_worktree = true;
+    if (session.role === 'lead' || (session.role === 'sub-lead' && session.purpose !== 'planning')) state.thread_worktree = true;
     if (gitDir.status === 0) state.git_dir = gitDir.stdout.trim();
     writeState(this.stateDir, ctx.key, state);
     return state;
@@ -295,7 +295,7 @@ class WinBridge {
       const ctx = await this.context(session);
       if (this.readying.has(ctx.key)) await this.readying.get(ctx.key);
       if (!this.exists(ctx)) return;
-      if (session.role === 'verifier') await this.remove(ctx, false);
+      if (session.role === 'verifier' || session.purpose === 'planning') await this.remove(ctx, false);
       else if ((session.role === 'lead' || session.role === 'sub-lead') && !this.liveSharing(ctx, session.name) && readState(this.stateDir, ctx.key).used_since_ok && fs.existsSync(ctx.worktree)) await this.sync(ctx);
     }).catch(err => this.service.log(err)).finally(() => this.stopTasks.delete(session.name));
     this.stopTasks.set(session.name, { task, session });
