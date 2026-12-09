@@ -60,6 +60,9 @@ created: 2026-12-08
 
 | # | What to check | Round |
 |---|---------------|-------|
+| C1 | Hold machine provisioning before a planning pane exists. A question sent during that hold reaches the lead and gets a reply before provisioning completes. | 1 |
+| C2 | Restart the hub during provisioning before the planning pane registers. Recovery retains one attempt and waits for confirmed settlement before allowing a replacement. | 1 |
+| C3 | Save a draft with distinctive text, stop the drafter, and restart the lead. The replacement can read the existing draft through the lead lookup, and the public chat response contains no draft text. | 1 |
 
 ## Review Rounds
 
@@ -67,12 +70,23 @@ created: 2026-12-08
 
 **Lanes:** intent (Claude Opus 5.5), mechanics (GPT-6.2 Sol). Cross-family: yes.
 
-**Input:** `ae7a65bdf8a9096d24df27e1bf353647a6a8ddf9`. **State:** reserved.
+**Input:** `ae7a65bdf8a9096d24df27e1bf353647a6a8ddf9`. **Outcome:** unclean.
 
 **Changed since prior round:** n/a (initial whole-Spec review).
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | major | Reordering ordinary chat and card delivery stretches the agreed scope. | Upheld. IDEA.md separates Send work, and S4 only requires responsiveness during delegation. | Remove ordinary queue priority changes. |
+| Intent | minor | A researcher could provide much of the proposed background support. | Upheld for missing rationale. IDEA.md expressly assigns this work to the sub-lead. The researcher contract in `protocol/app/researcher.md` is for research and comparison. | Explain the role choice and reuse private result handling. |
+| Intent | minor | Detached checkouts could be excessive for a text result. | Declined. `viewer/app/sessions.js:2433` uses a shared checkout for the suggested alternative, and `connectors/codex/machine.js:495` only enforces read-only behavior in that connector. The detached checkout provides a stable input tree across launchers and ordinary concurrent plan edits. | Retain the verifier checkout mechanism. |
+| Intent | minor | The experience check might miss a slow lead turn when adopting the draft. | Upheld. The original S4 scenario stops measuring at draft return. | Include a question just after draft delivery and observe the adoption turn. |
+| Mechanics | major | Restart context can expose a saved draft before queued corrections are heard. | Upheld. `viewer/app/threads.js:339–340,458–464` places restart context ahead of migrated messages. | Recover assignment metadata first and defer unapplied draft adoption to an ordinary notification after inherited user input. |
+| Mechanics | minor | A finished result can leave the live sub-lead slot occupied. | Upheld. `viewer/app/cards.js:698–705` marks a result finished while `viewer/app/sessions.js:2415–2416` checks whether the session is live. | Confirm that the slot is clear before approval. |
+| Mechanics | minor | The shared card contract needs the new planning-result fields. | Upheld. `protocol/app/cards.md:218–223` defines the shared result contract. | Add a bounded planning-specific result variant. |
+| Mechanics | minor | The test picker ties session changes to name and admission coverage. | Upheld. `test-support/test-map.json:160–165` includes the name guard fixture. | Name the targeted command in S4. |
+| Mechanics | minor | Slow checkout provisioning can hold the thread lock and block chat admission. | Check once built. | C1; separate reservation from provisioning in S1. |
+| Mechanics | minor | A hub restart during provisional launch can make a live attempt look dead. | Check once built. | C2; preserve the original attempt through reconciliation. |
+| Mechanics | minor | A hidden result can still expose text through a browser projection. | Check once built. | C3; filter the planning result at the public API boundary. |
 
 ## Prior Work
 
