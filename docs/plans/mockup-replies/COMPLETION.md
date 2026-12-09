@@ -2,7 +2,10 @@
 slug: mockup-replies
 date: 2026-12-09
 implemented-by: standard workers, claude-sonnet-5-5
-verified-by: []
+verified-by:
+  - round: 1
+    lane: gpt / gpt-6.2-sol
+    checks: claude / claude-sonnet-5-5
 ---
 
 # Completion Report — Mockup replies and approval groups
@@ -72,8 +75,20 @@ Pending independent verification of the integrated commit.
 
 ## Known gaps / residual risks
 
-No open acceptance gaps. The fallback that opens a saved historical version when a legacy row is unavailable was reviewed in source. The explicit browser regressions exercise the legacy home and the carried historical message route.
+Verification attempt 1 found eight gaps. Remediation is in progress. The fallback that opens a saved historical version when a legacy row is unavailable was reviewed in source. The explicit browser regressions exercise the legacy home and the carried historical message route.
 
 ## Remediation rounds
 
-None.
+
+### Attempt 1
+
+Independent verifier at `31a374b02abb49490bd214e9a00dd4475fd5cbf4` reported FAIL. The nine implementation and browser areas were reviewed. Four handoff defects and four approved visual differences are recorded verbatim in REMEDIATION-1.md. The exact Spec commands ran on the checked commit with viewer Node exit 0 (325 passed), machine exit 0 (200 passed), and Playwright exit 0 (251 passed, one existing Firefox touch skip). Check Once Built row 1 passed on all four combinations after two real chat messages and five rows arrived while history was open:
+
+| Browser | Size | Row top before and after | Opener focus |
+|---------|------|--------------------------|--------------|
+| Chromium | 390 × 844 | 390.09 CSS px | restored |
+| Chromium | 1440 × 900 | 392.58 CSS px | restored |
+| Firefox | 390 × 844 | 390.30 CSS px | restored |
+| Firefox | 1440 × 900 | 391.80 CSS px | restored |
+
+The mixed paged standalone comparison card resolved its own row, decoded the Built image and opened the original Mockup HTML in all four cases. The eight comparison captures and anchor screenshots were posted in the thread. The picker selected whole suites for the pre-push Full run, which will run after an independent PASS.
