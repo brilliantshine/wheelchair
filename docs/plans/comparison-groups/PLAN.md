@@ -229,6 +229,17 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 | Mechanics | blocking | The ordinary upload copier can expose a private comparison file | upheld | Deny comparison storage as a source for ordinary image and file copies at the machine boundary. |
 | Mechanics | major | An unbound sharing session can lose its report while waiting for a hub lookup | upheld | Use the existing screenshot workflow for pre-upgrade unbound attempts. Comparison attempts already have the trusted launch binding and do not need a lookup at sharing. |
 
+### Round 7 — 2026-12-09
+
+**Lanes:** Intent and Mechanics, provider assignments pending.
+
+**Input:** `aeb4088cde6a7e7c78240843968ef70b9cff11c9`. **State:** reserved.
+
+**Changed since Round 6:** Spec from `0bb47bcd0d083d7568d3c360b0abb873c0c56dde` to `aeb4088cde6a7e7c78240843968ef70b9cff11c9`. Use the existing standalone screenshot workflow for attempts launched without comparison support. Keep comparison custody files out of the ordinary upload copy path. Update validation for both.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
