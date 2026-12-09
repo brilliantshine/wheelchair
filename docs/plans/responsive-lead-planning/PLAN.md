@@ -1,6 +1,6 @@
 ---
 slug: responsive-lead-planning
-status: approved
+status: implementing
 created: 2026-12-08
 ---
 
