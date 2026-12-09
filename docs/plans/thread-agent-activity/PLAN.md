@@ -207,7 +207,7 @@ The other mockup files in `artifacts/` (A finished, B, C) are not targets. Where
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 
-| T1 | Define and test the authenticated helper projection (tricky) | viewer/app/routes.js, viewer/app/agents.js or local selector, viewer/test/app-thread-helpers.test.js | Standard / claude-sonnet-5-5 | wc-c19bd4f9435e-worker | `node --test viewer/test/app-thread-helpers.test.js` | in_progress |
+| T1 | Define and test the authenticated helper projection (tricky) | viewer/app/routes.js, viewer/app/agents.js or local selector, viewer/test/app-thread-helpers.test.js | Standard / claude-sonnet-5-5 | wc-c19bd4f9435e-worker | `node --test viewer/test/app-thread-helpers.test.js` | done |
 | T2 | Render and test the thread activity strip (tricky) | viewer/pages/thread.{html,css,js}, viewer/test/app-thread-helpers.spec.js, viewer/test/firefox-specs.js | Standard / claude-sonnet-5-5 | wc-c19bd4f9435e-worker-2 | `npm --prefix viewer run test:browser -- test/app-thread-helpers.spec.js` | in_progress |
 
 ## Log
@@ -215,3 +215,11 @@ The other mockup files in `artifacts/` (A finished, B, C) are not targets. Where
 Build accepted: approval d63345a9-ff8e-41a1-a162-75910a9881e6
 
 - 2026-12-09 — T2 owns Check Once Built #1. The sub-lead owns the integrated succession and agent link check in row #2, with a route regression from T1. The sub-lead owns the guide and source references.
+- 2026-12-09 — Choice: T1, selector: exported helpers from agents.js, with no new module.
+- 2026-12-09 — Choice: T1, cards: the three current app reasons qualify, with permission then startup then quiet used as a tie-break among simultaneously open cards.
+- 2026-12-09 — Choice: T1, card title: used the recorded title with the app’s known title as a fallback.
+- 2026-12-09 — Choice: T1, quiet duration: used turn_ended_at and fell back to created_at, clamping at zero.
+- 2026-12-09 — Choice: T1, account hold: suppressed stuck reasons for a queued start, even if an older startup card is open.
+- 2026-12-09 — Choice: T1, session state: excluded finished and superseded nodes even when a stale card remains.
+- 2026-12-09 — Choice: T1, route test: checked that machine-secret access matches chat and that anonymous requests get the same refusal.
+- 2026-12-09 — T1 accepted (band: self): reviewed the route, selector and test diff, and reran the targeted command, 12 passed and 0 failed. Merged a7189f1da.
