@@ -435,7 +435,15 @@ function assembleChatFromDeps(hub, deps, sample) {
     return card;
   }).map(followThrough.publicRecord);
   // A question's frozen mockup snapshot reaches pages only as its public `mockup_approval`; the stored one carries retry keys.
-  const publicCards = cards.map((card) => { if (!card.mockups) return card; const { mockups, ...rest } = card; return { ...rest, mockup_approval: require('./gallery-approval.js').publicApproval(card) }; });
+  // The gallery view needs the stored snapshots (for approvals); everything else sees the public cards.
+  const galleryView = require('./gallery.js').view({ ...followThrough.publicRecord(thread), cards });
+  const approvals = new Map((galleryView?.approvals || []).map((a) => [a.question_id, a]));
+  const publicCards = cards.map((card) => {
+    if (!card.mockups) return card;
+    const { mockups, ...rest } = card, settled = approvals.get(card.id);
+    // Public state and settled version only; imported snapshots are read-only and carry no approval proof.
+    return { ...rest, mockup_approval: { ...require('./gallery-approval.js').publicApproval(card), ...(settled ? { state: settled.state, agreement: settled.agreement } : {}) } };
+  });
   const publicThread = {
     ...followThrough.publicRecord(thread),
     ...(!isSpecial ? { board } : {}),
@@ -470,8 +478,6 @@ function assembleChatFromDeps(hub, deps, sample) {
   for (const field of privateLeadInputFields) delete publicThread[field];
   for (const field of require('./packages.js').privateFields) delete publicThread[field];
   if (isSpecial) delete publicThread.board;
-  // The gallery view needs the stored snapshots (for approvals); everything else sees the public cards.
-  const galleryView = require('./gallery.js').view({ ...publicThread, cards });
   const result = {
     thread: { ...publicThread, asides: (thread.asides || []).map(require('./asides.js').brief) },
     asides: (thread.asides || []).map(require('./asides.js').brief),

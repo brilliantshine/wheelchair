@@ -2464,6 +2464,17 @@ test('reply projection 5: the full chat fallback carries the same rows as the co
   assert.doesNotMatch(JSON.stringify(result) + JSON.stringify(compact), /RESULT-SECRET|RETRY-SECRET|SECRET|publications|"request"|retry_key|"mockups"/);
   assert.deepEqual(compact.card_bodies.q1.mockup_approval.members, ['n1']);
   assert.equal(compact.card_bodies.q1.mockup_approval.key, 'approval:ga-1');
+  // An imported snapshot is read-only and shows its public settled state and version, never evidence or a live action.
+  const imported = { id: 'q-imp', kind: 'question', title: 'Agree', answered: true, at: new Date(1700000008000).toISOString(),
+    mockups: { group_id: 'ga-imp', version_id: 'v-r1', approve: 'a', swap: 's', proposed_at: 'x', read_only: true, members: [{ id: 'n1', version_id: 'v-r1' }] } };
+  thread.cards.push(imported);
+  thread.gallery.agreements = { 'q-imp': { question_id: 'q-imp', group_id: 'ga-imp', version_id: 'v-r1', at: 'AGREED-AT', decision: 'PRIVATE-DECISION', evidence: { type: 'chat', message_id: 'PRIVATE-MSG' } } };
+  const again = assembleChatFromDeps({ now: () => 0 }, deps, { now: 0, frozen: false }).result;
+  const body = project(again).card_bodies['q-imp'].mockup_approval;
+  assert.deepEqual([body.read_only, body.state, body.agreement], [true, 'settled', { version_id: 'v-r1', at: 'AGREED-AT' }]);
+  assert.deepEqual(body.sources, { n1: 'v-r1' });
+  assert.doesNotMatch(JSON.stringify(project(again)), /PRIVATE-DECISION|PRIVATE-MSG/);
+  thread.cards.pop(); delete thread.gallery.agreements['q-imp'];
   // Compact projection straight from the stored thread (no assembled result) gives the same reply rows.
   const raw = project({ thread, cards: thread.cards, items, pinned: [], asides: [], taken_back: [], documents: [], queued: 0 });
   assert.deepEqual(raw.page.rows.filter((r) => r.mockup_reply), compact.page.rows.filter((r) => r.mockup_reply));
