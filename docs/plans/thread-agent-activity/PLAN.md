@@ -215,7 +215,7 @@ The other mockup files in `artifacts/` (A finished, B, C) are not targets. Where
 
 | T5 | Preserve chat with a multiline draft at keyboard height (tricky) | viewer/pages/thread.css and phone pin test | Light / claude-haiku-5-5 | wc-c19bd4f9435e-worker-6 | Browser phone pin check | in_progress |
 | T6 | Keep long stuck reasons readable (tricky) | viewer/pages/thread.css and stuck browser test | Light / Claude | — | Browser stuck badge check | pending |
-| T7 | Reuse the quiet detector’s waiting exemption (tricky) | viewer/app/agents.js and helper unit tests | Light / Claude | — | Helpers and Agents Node tests | pending |
+| T7 | Reuse the quiet detector’s waiting exemption (tricky) | viewer/app/agents.js and helper unit tests | Light / claude-haiku-5-5 | wc-c19bd4f9435e-worker-7 | Helpers and Agents Node tests | in_progress |
 
 ## Log
 
