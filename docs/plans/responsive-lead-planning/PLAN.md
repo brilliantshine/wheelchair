@@ -128,9 +128,16 @@ flowchart TD
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | tricky — Provision and retire detached planning snapshots | machine/, connectors/ if needed, protocol/app/planning-sub-lead.md | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker | name-guard and planning-sub-lead machine fixtures | in_progress |
 | T2 | tricky — Reserve planning starts, return private drafts, recover across restarts | viewer/app/, viewer/AGENTS.md, targeted hub fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-2 | app-hub, restart-routing, follow-through; C1–C3 | in_progress |
-| T3 | Update delegated planning and build-transition guidance | protocol/app/ lead, sub-lead, cards, router; docs/guide/; protocol-rules fixture | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-3 | protocol-rules and guide source references | in_progress |
+| T3 | Update delegated planning and build-transition guidance | protocol/app/ lead, sub-lead, cards, router; docs/guide/; protocol-rules fixture | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-3 | protocol-rules and guide source references | done |
 | T4 | Exercise the end-to-end planning conversation | integrated isolated fixture and evidence | Standard | | S4 and integrated C1–C3 | pending |
 
 ## Log
 
 - Ready check on 2026-12-08. The hub and machine answered the session list. Both services started from the same canonical checkout revision, and the Codex preflight passed. Review and mapping sessions are stopped.
+- 2026-12-08 — T3 accepted (band: bigger-scout), revised at `3d12735fc`. Independently reran the protocol fixture, 70 passed. Corrected dead planning-session recovery, stopped-draft usability and the start example before merging.
+- 2026-12-08 — Choice: T3, `protocol/app/lead.md`: stated once that "the sub-lead" in build contexts means one started without `--purpose planning`, instead of editing each restart paragraph, to stay clear of the parallel thread's text.
+- 2026-12-08 — Choice: T3, `protocol/app/lead.md`: the lead stops a drafter after reading its result.
+- 2026-12-08 — Choice: T3, `protocol/app/lead.md`: no planning assignment may start while an approval card is open.
+- 2026-12-08 — Choice: T3, `protocol/app/lead.md`: a failed planning sub-lead is replaced by a new assignment only if still needed and no usable result exists.
+- 2026-12-08 — Choice: T3, `protocol/app/cards.md`: `report` is optional on a `blocked` planning result, with the reason in `summary`.
+- 2026-12-08 — Choice: T3, `docs/guide/threads.md`: the user-facing answer lives on the Threads page.
