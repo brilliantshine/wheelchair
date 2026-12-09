@@ -177,7 +177,7 @@ Update the shared role guidance and the root test instructions where they descri
 
 | T1 | Implement and test the committed-tree reuse query and focused reader map (tricky) | Picker, map, and picker tests under test-support/ | Standard Claude Sonnet 5.5 | wc-eb389bd51e6a-worker | Picker and runner tests | in_progress |
 | T2 | Apply shared coverage, completion, publication, and restart rules (tricky) | Root AGENTS.md, scoped role files, router and completion template, viewer protocol test | Standard Claude Sonnet 5.5 | wc-eb389bd51e6a-worker-3 | Protocol tests and all three Check Once Built scenarios | done |
-| T3 | Update verification guide, index, and affected Source references (tricky) | docs/guide/ | Standard Claude Sonnet 5.5 | wc-eb389bd51e6a-worker-4 | Remap against the comparison commit and confirm citations | in_progress |
+| T3 | Update verification guide, index, and affected Source references (tricky) | docs/guide/ | Standard Claude Sonnet 5.5 | wc-eb389bd51e6a-worker-4 | Remap against the comparison commit and confirm citations | done |
 
 ## Log
 
@@ -194,3 +194,7 @@ Update the shared role guidance and the root test instructions where they descri
 - 2026-12-08 — Choice: T2, `lead.md` partial-set recovery: the pointer to step 8 is limited to `full` restarts, matching step 8's own scope.
 - 2026-12-08 — Choice: T2, `lead.md` push-rejection bullet: dropped its "step 8" pointer to partial-set recovery.
 - 2026-12-08 — T2 accepted (band: self): 70 protocol checks passed on the corrected branch. Confirmed all three required scenarios in the report and replayed the rules against isolated Git publication states.
+- 2026-12-08 — Choice: T3, `review-and-verification.md`: made the reuse behaviour its own question after the verification-levels answer, instead of lengthening that answer.
+- 2026-12-08 — Choice: T3, `review-and-verification.md`: included one sentence on restarts (reuse needs the saved results) because it changes the new answer; left out publication recovery after a restart.
+- 2026-12-08 — Choice: T3, `review-and-verification.md`: mentioned the multi-repo order and the push-or-leave-unpublished choice there only, without editing `multi-repo.md` or `pull-requests.md` prose.
+- 2026-12-08 — T3 accepted (band: self): independently compared 133 pre-existing citations for changed files. 130 resolve to identical text and three cite reworded passages that still support their claims. Checked the new index link and wording.
