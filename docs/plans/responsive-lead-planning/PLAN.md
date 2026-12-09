@@ -131,7 +131,7 @@ flowchart TD
 | T3 | Update delegated planning and build-transition guidance | protocol/app/ lead, sub-lead, cards, router; docs/guide/; protocol-rules fixture | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-3 | protocol-rules and guide source references | done |
 | T4 | Exercise the end-to-end planning conversation | viewer/test/app-planning-experience.test.js and integrated evidence | Sub-lead (GPT-6.2 Sol) | wc-6461754a2edb-sub-lead | S4 and integrated C1–C3 | done |
 | T5 | tricky — Enforce approval and the inherited-input boundary | viewer/app planning, sessions, threads and succession; app hub fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-5 | Approval and Send/result/Send regressions | in_progress |
-| T6 | tricky — Hide private lookup transcript output | connectors/, viewer chat projection and S4/chat fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-6 | C3 with Tool steps Show | in_progress |
+| T6 | tricky — Hide private lookup transcript output | connectors/, viewer chat projection and S4/chat fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-6 | C3 with Tool steps Show | done |
 | T7 | Use the shared planning-result contract | planning-sub-lead prompt and protocol tests | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-7 | protocol-rules and planning-sub-lead | done |
 
 ## Log
@@ -182,3 +182,8 @@ flowchart TD
 - 2026-12-08 — Choice: T7, `protocol/app/planning-sub-lead.md`: kept the advice to cut detail before reasons or open choices, naming "the shared size limit" without the number.
 - 2026-12-08 — Choice: T7, `protocol/app/planning-sub-lead.md`: kept "carry the draft in the card itself" with its reason (the checkout is removed), as role guidance.
 - 2026-12-08 — Choice: T7, `viewer/test/protocol-rules.test.js`: added the role assertions to the existing contract test instead of a new test.
+- 2026-12-08 — T6 accepted (band: self) at `8ae93fce3`. Independently reran 77 chat and S4 checks against identical source bytes. C3 now exercises the actual private tool result with Tool steps Show.
+- 2026-12-08 — Choice: T6, `connectors/hub-common.js`: the planning command is matched on call input and step labels only, not on tool output, so reading protocol files that name it stays visible.
+- 2026-12-08 — Choice: T6, `connectors/hub-common.js`: the whole tool step is dropped, matching how other private calls are treated, rather than showing it with empty detail.
+- 2026-12-08 — Choice: T6, `connectors/codex/hub.js`: polls of any yielded private call are hidden, not only planning lookups.
+- 2026-12-08 — Choice: T6, `viewer/test/app-planning-experience.test.js`: the lookup is recorded in the restart turn, where the verifier saw the leak, without adding turn ends.
