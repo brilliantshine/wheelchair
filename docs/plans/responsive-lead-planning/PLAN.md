@@ -133,7 +133,7 @@ flowchart TD
 | T5 | tricky — Enforce approval and the inherited-input boundary | viewer/app planning, sessions, threads and succession; app hub and lead succession fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-5 | Approval and Send/result/Send regressions | done |
 | T6 | tricky — Hide private lookup transcript output | connectors/, viewer chat projection and S4/chat fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-6 | C3 with Tool steps Show | done |
 | T7 | Use the shared planning-result contract | planning-sub-lead prompt and protocol tests | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-7 | protocol-rules and planning-sub-lead | done |
-| T8 | tricky — Check canonical plan status before build admission | viewer planning and session admission; matching hub fixtures | Standard | | Earlier correction followed by stale press | pending |
+| T8 | tricky — Check canonical plan status before build admission | viewer planning and session admission; matching hub fixtures | Standard (claude, claude-sonnet-5-5) | wc-6461754a2edb-worker-8 | Earlier correction followed by stale press | in_progress |
 | T9 | tricky — Keep extracted report text out of public tool steps | connector or chat projection paths, chat and S4 fixtures | Standard | | C3 with extracted report and visible tool steps | pending |
 
 ## Log
