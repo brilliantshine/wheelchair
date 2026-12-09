@@ -10,6 +10,11 @@ created: 2026-12-09
 
 ## Open Questions
 
+### How should people switch screens inside a mockup group?
+
+- **Context:** The options mockup shows a thumbnail strip, a previous/next stepper, and side-by-side previews with a stacked layout on phones.
+- **Recommendation:** Use the thumbnail strip with one large preview. People can see the available screens and jump directly to one while keeping the group compact.
+
 ### Agree the mockups
 
 Review the grouped chat replies, the current design overlay, final mockup approval, and grouped build comparisons on phone and desktop.
