@@ -195,6 +195,9 @@ test('overflow stays inside the capped list', async ({ page }) => {
   expect(await page.locator('#helpers-list').evaluate((e) => e.scrollTop)).toBeGreaterThan(0);
   expect(await page.evaluate(() => scrollY)).toBe(before);
   expect(await noHScroll(page)).toBe(true);
+  // Even when the visible viewport is shorter than a row divided by the cap, the cap still wins.
+  await page.setViewportSize({ width: 390, height: 160 });
+  await expect.poll(() => page.locator('#helpers-list').evaluate((e) => e.clientHeight)).toBeLessThanOrEqual(48);
 });
 
 test('phone with the build pin and the strip both expanded still shows conversation', async ({ page }) => {

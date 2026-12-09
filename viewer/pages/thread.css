@@ -983,7 +983,7 @@ textarea.has-cred-warn::placeholder { color: var(--ink-2); opacity: 1; }
 @keyframes helpers-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { #helpers .hdot { animation: none; } }
 /* Never more than 30dvh or four rows, and smaller still when pinned cards already use the screen: keep ~80px of conversation. */
-#helpers .helpers-list { max-height: max(52px, min(30dvh, 208px, calc(100dvh - var(--nav-h, 56px) - var(--head-h, 0px) - var(--dead-h, 0px) - var(--pins-h, 0px) - 240px))); overflow-y: auto; overscroll-behavior: contain; }
+#helpers .helpers-list { max-height: min(30dvh, 208px, max(52px, calc(100dvh - var(--nav-h, 56px) - var(--head-h, 0px) - var(--dead-h, 0px) - var(--pins-h, 0px) - 240px))); overflow-y: auto; overscroll-behavior: contain; }
 #helpers .helpers-list[hidden] { display: none; }
 #helpers .hrow { display: flex; align-items: center; gap: 10px; padding: 8px 12px; min-height: 52px; border-top: 1px solid var(--line); color: inherit; text-decoration: none; }
 #helpers .hrow:first-child { border-top: 0; }
