@@ -41,7 +41,7 @@ agent result or message -> starter's queue -> its next turn
 ## Where "a sub-lead" means "the build"
 
 - `sub-lead.md` is a build procedure; its first writing act is `status: implementing` (`protocol/app/sub-lead.md:3-6,57`).
-- A restarting lead treats "a sub-lead was already started" as established build ownership (`protocol/app/lead.md:1485-1487`), and a live sub-lead makes a mode change too late (`:1557`).
+- A restarting lead treats "a sub-lead was already started" as established build ownership (`protocol/app/lead.md:1485-1487`), and in restart recovery a live sub-lead makes a mode change too late (`:1557`).
 - A sub-lead commit of one PLAN.md publishes build progress only when `status: implementing` (`machine/service.js:4047-4064`, `machine/lib/build-progress.js:12`). Any build progress card labels the thread Building, ahead of a `planning` status (`viewer/app/status.js:110-111`).
 - `task: build` + `done` + a commit from a sub-lead is tagged as a verified build (`viewer/app/cards.js:703-705`, `viewer/app/threads.js:345-350`).
 - Build handoff requires the builder to start after the approval (`viewer/app/cards.js:212-227`); succession counts a build owner only if the sub-lead was created after the approval press (`viewer/app/succession.js:112-114`).
