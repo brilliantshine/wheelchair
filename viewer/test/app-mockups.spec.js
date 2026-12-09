@@ -290,9 +290,14 @@ test('Return to latest keeps focus when a new version arrives', async ({ page })
   await expect(g.locator('.gallery-history-item').filter({ hasText: 'Version 3' })).toBeVisible({ timeout: 10000 });
   await expect(g.locator('.gallery-return')).toBeFocused();
   await expect(g.locator('.gallery-title')).toHaveText('Screen 1');
+  // The header button opens the current set over the thread; the older gallery row keeps its own selection.
   await page.getByRole('button', { name: '▣ Mockups' }).click();
-  await expect(g.locator('.gallery-title')).toHaveText('Screen 3');
-  await expect(g.locator('.gallery-heading')).toBeFocused();
+  await expect(page.locator('.mo-dialog')).toBeVisible();
+  await expect(page.frameLocator('.mo-dialog iframe').locator('#screen')).toHaveText('Screen 3');
+  await expect(page.locator('.mo-title')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.mo-dialog')).toHaveCount(0);
+  await expect(g.locator('.gallery-title')).toHaveText('Screen 1');
 });
 
 test('phone preview has matching side insets', async ({ page }) => {
@@ -348,7 +353,7 @@ test('a new version by poll preserves selection focus and iframe', async ({ page
   expect(await gallery.locator('iframe').evaluate((node, old) => node === old, frame)).toBe(true);
 });
 
-test('Mockups shortcut loads the old gallery and focuses its heading', async ({ page }) => {
+test('Mockups shortcut opens the current set over a thread whose gallery row is off the loaded page', async ({ page }) => {
   const made = await seed(); const cards = await galleryCards(made, 2);
   await setVersions(made, [[cards[1]]], 1);
   await ctx.patch(made.id, (t) => {
@@ -358,8 +363,10 @@ test('Mockups shortcut loads the old gallery and focuses its heading', async ({ 
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
   await expect(page.locator('.gallery')).toHaveCount(0);
   await page.getByRole('button', { name: '▣ Mockups' }).click();
-  await expect(page.locator('.gallery-title')).toHaveText('Screen 2');
-  await expect(page.locator('.gallery-heading')).toBeFocused();
+  await expect(page.frameLocator('.mo-dialog iframe').locator('#screen')).toHaveText('Screen 2');
+  await expect(page.locator('.mo-title')).toHaveText('1 screen · latest Version 1');
+  await expect(page.locator('.mo-title')).toBeFocused();
+  await expect(page.locator('.gallery')).toHaveCount(0); // the chat was not moved or loaded to show it
 });
 
 test('gallery keyboard navigation announces screens and exposes focus', async ({ page }) => {
@@ -437,7 +444,8 @@ test('old member link survives publication and shortcut opens the new version', 
   await expect(next).toBeFocused();
   expect(await g.locator('iframe').evaluate((n, old) => n === old, frame)).toBe(true);
   await page.getByRole('button', { name: '▣ Mockups' }).click();
-  await expect(g.locator('.gallery-title')).toHaveText('Screen 5'); await expect(g.locator('.gallery-heading')).toBeFocused();
+  await expect(page.frameLocator('.mo-dialog iframe').locator('#screen')).toHaveText('Screen 5'); await expect(page.locator('.mo-title')).toBeFocused();
+  await page.keyboard.press('Escape'); await expect(g.locator('.gallery-title')).toHaveText('Screen 1');
   if (SHOTS && testInfo.project.name === 'chromium') await shot(page, 'gallery-publication');
 });
 
@@ -535,3 +543,867 @@ test('fallback chat without compact rows shows one gallery row', async ({ page }
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
+
+// ---- design replies, approval groups and the Mockups overlay ----
+// The server side of these rows is built apart from this file, so the rows are laid into the real chat responses here
+// (compact pages, row/card lookups and the full chat) exactly as the contract describes them.
+async function designCards(made, specs) {
+  const dir = path.join(ctx.state, 'worktree/docs/plans/dark/graphs');
+  await fs.mkdir(dir, { recursive: true });
+  const cards = [];
+  for (const [i, [title, width, height]] of specs.entries()) {
+    const name = `design${i + 1}`;
+    await fs.writeFile(path.join(dir, `${name}.html`), `<body style="margin:0;background:#fff;font:14px sans-serif"><h1 id="screen" style="margin:0;padding:12px">${title}</h1><div style="height:${height}px"></div></body>`);
+    cards.push(await ctx.post(made.id, { kind: 'diagram', plan: 'dark', graph: name, title, format: 'mockup', width, height }));
+  }
+  return cards;
+}
+let designChanged = {};
+async function setDesign(made, versions, current) {
+  designChanged = Object.fromEntries(versions.flatMap((v, i) => v.changed ? [[`v${i + 1}`, v.changed.map((c) => c.id)]] : []));
+  await ctx.patch(made.id, (t) => {
+    t.gallery = { versions: versions.map((v, i) => ({ id: `v${i + 1}`, label: v.label || null, origin: v.label ? 'recovery' : 'publication', result_id: `r${i + 1}`, created_at: new Date(Date.now() + i).toISOString(),
+      members: v.members.map((c) => c.id), ...(v.changed ? { changed_members: v.changed.map((c) => c.id) } : {}) })), current: `v${current}`, publications: {}, recoveries: {}, warning: null };
+  });
+}
+async function fillerCards(made, count, from = 0) {
+  await ctx.patch(made.id, (t) => { const start = Date.now() + 20000; for (let i = from; i < from + count; i++) t.cards.push({ id: `fill-${i}`, kind: 'needs', text: `Filler ${i}`, at: new Date(start + i * 1000).toISOString() }); });
+}
+const replyRow = (id, version, members, extra = {}) => ({ id, version_id: version, members, caption: 'I made the phone buttons 48px. Only this screen changed.', notes: {}, change: 'added', ...extra });
+// Lays reply rows after the filler row `after`, answers row/card lookups for them, and decorates question cards with an approval snapshot.
+async function injectDesign(page, made, { replies = [], after = 'card:fill-1:1', approval = null, delay = {}, dropLegacy = false, forceFull = false } = {}) {
+  await page.route((url) => url.pathname.endsWith(`/api/threads/${made.id}/chat`), async (route) => {
+    const request = route.request(), url = new URL(request.url()), q = url.searchParams;
+    const headers = { ...request.headers() }; delete headers['if-none-match'];
+    const compact = q.get('compact') === '1' && !forceFull;
+    if (forceFull) q.delete('compact');
+    const byKey = replies.find((r) => q.get('row') === `mockup:${r.id}`);
+    const byCard = replies.find((r) => q.get('card') && r.members.includes(q.get('card')));
+    if (byKey || byCard) { q.delete('card'); q.set('row', after); }
+    const wait = delay[byKey ? 'row' : byCard ? 'card' : ''];
+    if (wait) await new Promise((r) => setTimeout(r, wait));
+    const response = await route.fetch({ url: url.toString(), headers });
+    const json = await response.json();
+    // Until the server projects each version's delta itself, the stored fixture's delta is added to the response.
+    for (const v of json.gallery?.versions || []) if (!v.changed_members && designChanged[v.id]) v.changed_members = designChanged[v.id];
+    if (compact) {
+      if (dropLegacy && json.page) json.page.rows = json.page.rows.filter((r) => !r.gallery); // the server decides what becomes of the older gallery row beside replies
+      const rows = json.page?.rows || [];
+      const human = rows.find((r) => r.item?.type === 'human')?.key;
+      for (const r of replies) if (r.reply_to === '@human') r.reply_to = human;
+      const at = rows.findIndex((r) => r.key === after);
+      if (at >= 0) { let n = at + 1; for (const r of replies) if (!rows.some((x) => x.key === `mockup:${r.id}`)) rows.splice(n++, 0, { key: `mockup:${r.id}`, mockup_reply: r }); }
+      if (byCard) json.mockup_target = { key: `mockup:${byCard.id}`, member: q.get('card') };
+    } else if (json.cards) {
+      for (const r of replies) if (r.reply_to === '@human') r.reply_to = `human:${json.items?.find((i) => i.type === 'human')?.id || ''}`;
+      const anchor = json.cards.find((c) => `card:${c.id}:1` === after);
+      json.mockup_replies = replies.map((r, i) => ({ key: `mockup:${r.id}`, mockup_reply: r, at: new Date(Date.parse(anchor?.at || 0) + 1 + i).toISOString() }));
+    }
+    if (approval) {
+      for (const card of [...Object.values(json.card_bodies || {}), ...(json.cards || [])]) if (card.id === approval.card) card.mockup_approval = approval.value;
+    }
+    await fulfillChatJson(route, response, json);
+  });
+}
+// Reading-position helpers for the approved-mockup geometry checks: scroll a node to a fixed offset under the sticky header,
+// and measure boxes in CSS pixels against the composer that covers the foot of the viewport.
+const showFromTop = (node, y) => node.evaluate((n, top) => window.scrollBy(0, n.getBoundingClientRect().top - top), y);
+const boxOf = (node) => node.evaluate((n) => { const r = n.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, height: r.height }; });
+const composerTop = (page) => page.evaluate(() => document.querySelector('#composer').getBoundingClientRect().top);
+// Approved stage heights (outer, CSS px) from the reference mockups, with a few pixels of rounding room.
+const near = (actual, want, slack = 4) => { expect(Math.abs(actual - want), `${actual} should be within ${slack}px of ${want}`).toBeLessThanOrEqual(slack); };
+const designGroup = (page, key) => page.locator(`[data-key="mockup:${key}"]`);
+
+async function phoneOnlyReply(made) {
+  const [phone1, desktop, phone2] = await designCards(made, [['Today · phone', 390, 844], ['Today · desktop', 1280, 800], ['Today · phone', 390, 844]]);
+  await setDesign(made, [{ members: [phone1, desktop] }, { members: [phone2, desktop], changed: [phone2] }], 2);
+  await fillerCards(made, 3);
+  await ctx.timedTranscript(made.id, [['human', 'The buttons are too small on my phone. Can you make them bigger? Desktop looks fine.', new Date(Date.now() - 5000).toISOString()]]);
+  const reply = replyRow('r2', 'v2', [phone2.id], { notes: { [phone2.id]: 'Buttons are now 48px tall' }, reply_to: '@human' });
+  return { phone1, desktop, phone2, reply };
+}
+for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900]]) {
+  test.describe(`design reply and overlay, ${label}`, () => {
+    test.use({ viewport: { width, height } });
+    test('a one-screen reply shows the byline, note, feedback link, one preview and its actions', async ({ page }) => {
+      const made = await seed(); const { phone2, reply } = await phoneOnlyReply(made);
+      await injectDesign(page, made, { replies: [reply], dropLegacy: true, after: 'card:fill-0:1' });
+      await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+      const g = designGroup(page, 'r2');
+      await expect(g.locator('.mg-byline')).toHaveText('DDesigner · reply to your message');
+      await expect(g.locator('.mg-caption')).toHaveText('I made the phone buttons 48px. Only this screen changed.');
+      await expect(g.locator('.mg-eyebrow')).toHaveText('Updated mockup · Version 2');
+      await expect(g.locator('.mg-title')).toHaveText('Today · phone');
+      await expect(g.locator('.mg-top-chip')).toHaveText('Phone only');
+      await expect(g.locator('.mg-note-line')).toHaveText('ChangedButtons are now 48px tall');
+      await expect(g.locator('.mg-list')).toBeHidden(); // one screen: no list
+      await expect(g.locator('iframe')).toHaveCount(1);
+      await expect(page.frameLocator('[data-key="mockup:r2"] iframe').locator('#screen')).toHaveText('Today · phone');
+      await expect(g.getByRole('link', { name: 'Open full size' })).toHaveAttribute('href', new RegExp(`card=${phone2.id}&back=row-mockup%3Ar2$`));
+      await expect(g.getByRole('button', { name: 'Comment on a spot' })).toBeVisible();
+      await g.getByRole('button', { name: 'reply to your message' }).click();
+      await expect(page.locator('#chat .bubble.human')).toBeFocused();
+      await g.scrollIntoViewIfNeeded(); await expect(page.frameLocator('[data-key="mockup:r2"] iframe').locator('#screen')).toBeVisible();
+      // Approved reading position: the stage is short (reference 199 phone / 298 desktop) and both actions end above the composer.
+      await showFromTop(g.locator('.mg-byline'), label === 'phone' ? 200 : 226);
+      const stage = await boxOf(g.locator('.mg-stage')), actions = await boxOf(g.locator('.mg-actions'));
+      near(stage.height, label === 'phone' ? 199 : 298);
+      // The reply takes the whole chat column: the stage is the column less the group's 30px inset (732 of the 762px column on desktop, where the approved 812px column gives 782), never the old 90% width.
+      const column = await boxOf(page.locator('#chat')), groupBox = await boxOf(g.locator('.mgroup'));
+      near(groupBox.right - groupBox.left, column.right - column.left, 1); near(stage.right - stage.left, label === 'phone' ? 340 : 732, 2);
+      expect(actions.bottom).toBeLessThanOrEqual(await composerTop(page)); expect(actions.top).toBeGreaterThan(stage.bottom);
+      await shot(page, `reply-${label}`);
+    });
+
+    test('the overlay shows the full current set with changed and unchanged screens and the return marker', async ({ page }) => {
+      const made = await seed(); const { reply } = await phoneOnlyReply(made);
+      await injectDesign(page, made, { replies: [reply] });
+      await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+      await expect(designGroup(page, 'r2')).toBeVisible();
+      const opener = page.getByRole('button', { name: '▣ Mockups' });
+      await opener.click();
+      const o = page.locator('.mo-dialog');
+      await expect(o).toHaveAttribute('aria-modal', 'true');
+      await expect(o.locator('.mg-eyebrow').first()).toHaveText('Current mockups');
+      await expect(o.locator('.mo-title')).toHaveText('2 screens · latest Version 2');
+      const rows = o.locator('.mg-item');
+      await expect(rows).toHaveCount(2);
+      await expect(rows.nth(0)).toHaveText('1TodayPhoneV2 · changed');
+      await expect(rows.nth(1)).toHaveText('2TodayDesktopV1 · unchanged');
+      await expect(rows.nth(0)).toHaveAttribute('aria-current', 'true');
+      await expect(o.getByRole('link', { name: 'Open full size' })).toHaveAttribute('href', /back=mockups&version=/);
+      await expect(o.locator('.mo-hint')).toHaveText('Closing returns you to the spot marked “You were here”.');
+      await expect(page.locator('.return-mark')).toHaveCount(1);
+      await expect(o.getByRole('button', { name: 'Files' })).toBeVisible();
+      await expect(o.getByRole('button', { name: 'Version history' })).toBeVisible();
+      // Approved overlay: a phone sheet starts at 112px; the stage is 248 / 398 tall; the return hint follows the actions in the list column.
+      const dialog = await boxOf(o), stage = await boxOf(o.locator('.mg-stage')), list = await boxOf(o.locator('.mg-list')), actions = await boxOf(o.locator('.mg-actions')), hint = await boxOf(o.locator('.mo-hint'));
+      if (label === 'phone') near(dialog.top, 112, 1);
+      near(stage.height, label === 'phone' ? 248 : 398);
+      if (label === 'phone') {
+        // Approved sheet: a subtle 40x4 grip, the stage at y=219, and Open full size beside Version history in the footer (Files and the spot action stay reachable).
+        near(stage.top, 219, 1);
+        const grip = await o.evaluate((n) => { const s = getComputedStyle(n, '::before'); return { content: s.content, w: parseFloat(s.width), h: parseFloat(s.height), top: parseFloat(s.top) }; });
+        expect(grip).toMatchObject({ w: 40, h: 4 }); expect(grip.content).not.toBe('none'); near(grip.top, 9, 1);
+        const full = await boxOf(o.getByRole('link', { name: 'Open full size' })), history = await boxOf(o.getByRole('button', { name: 'Version history' })), files = await boxOf(o.getByRole('button', { name: 'Files' }));
+        near(full.top, history.top, 1); near(full.bottom, history.bottom, 1);
+        expect(history.left - full.right).toBeGreaterThanOrEqual(0); expect(history.left - full.right).toBeLessThanOrEqual(12);
+        expect(files.left).toBeGreaterThanOrEqual(history.right); near(dialog.bottom - full.bottom, 10, 2); expect(full.left).toBeGreaterThanOrEqual(dialog.left);
+        expect(full.top).toBeGreaterThan(list.bottom); expect(files.right).toBeLessThanOrEqual(dialog.right);
+        await expect(o.locator('.mo-body .mg-actions a.btn')).toBeHidden(); // one visible link, not two
+        await expect(o.getByRole('button', { name: 'Comment on a spot' })).toBeVisible();
+      } else {
+        // Approved wide overlay: a visible Screens heading sits above the list in its column, and Open full size stays with the list actions.
+        const heading = await boxOf(o.locator('.mg-list-head'));
+        await expect(o.locator('.mg-list-head')).toHaveText('Screens');
+        near(heading.bottom, list.top, 14); expect(heading.bottom).toBeLessThanOrEqual(list.top); near(heading.left, list.left + 0, 2);
+        near(list.top, 198, 4);
+        await expect(o.locator('.mo-fullsize')).toBeHidden(); await expect(o.getByRole('link', { name: 'Open full size' })).toHaveCount(1);
+      }
+      expect(hint.top - actions.bottom).toBeLessThanOrEqual(16); expect(hint.top).toBeGreaterThanOrEqual(actions.bottom);
+      if (label === 'desktop') { expect(hint.left).toBeGreaterThanOrEqual(list.left - 1); expect(hint.right).toBeLessThanOrEqual(list.right + 1); }
+      await shot(page, `view-${label}`);
+      await rows.nth(1).click();
+      await expect(page.frameLocator('.mo-dialog iframe').locator('#screen')).toHaveText('Today · desktop');
+      await expect(rows.nth(1)).toBeFocused();
+      await o.getByRole('button', { name: '✕ Back to chat' }).click();
+      await expect(page.locator('.mo-dialog')).toHaveCount(0);
+      await expect(page.locator('.return-mark')).toHaveCount(0);
+      await expect(opener).toBeFocused();
+    });
+  });
+}
+
+// Two phone and desktop screens changed together, behind 80 filler rows so the reply sits off the newest page.
+async function twoScreenReply(made, fillers = 80) {
+  const [a1, b1, a2, b2] = await designCards(made, [['Today · phone', 390, 260], ['Today · desktop', 390, 260], ['Today · phone', 390, 260], ['Settings · phone', 390, 260]]);
+  await setDesign(made, [{ members: [a1, b1] }, { members: [a2, b2, b1], changed: [a2, b2] }], 2);
+  await fillerCards(made, fillers);
+  return { a1, b1, a2, b2, reply: replyRow('r2', 'v2', [a2.id, b2.id], { notes: { [a2.id]: 'Larger buttons', [b2.id]: 'New screen' } }) };
+}
+
+for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900]]) {
+  test.describe(`Check once built, ${label}`, () => {
+    test.use({ viewport: { width, height } });
+    // Plan "Check Once Built" row 1.
+    test('from an older part of a long thread, Mockups, history and new messages leave the same row in view and refocus the opener', async ({ page }) => {
+      const made = await seed(); await twoScreenReply(made, 80);
+      await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+      await expect(page.locator('[data-key="card:fill-79:1"], [data-key="card:fill-79"]')).toBeAttached();
+      const row = page.locator('[data-key="card:fill-45"]');
+      await row.evaluate((n) => n.scrollIntoView({ block: 'center' }));
+      await expect.poll(() => row.evaluate((n) => Math.round(n.getBoundingClientRect().top))).toBeGreaterThan(0);
+      const before = await row.evaluate((n) => n.getBoundingClientRect().top), scrollBefore = await page.evaluate(() => window.scrollY);
+      const opener = page.getByRole('button', { name: '▣ Mockups' });
+      // A real pointer press on the sticky header button: a locator click would first scroll the page to it.
+      const at = await opener.boundingBox(); await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+      const o = page.locator('.mo-dialog'); await expect(o).toBeVisible();
+      await o.getByRole('button', { name: 'Version history' }).click();
+      await expect(o.locator('.mo-history-item')).toHaveCount(2);
+      await o.locator('.mo-history-item').filter({ hasText: 'Version 1' }).click();
+      await expect(o.locator('.mo-title')).toHaveText('2 screens · Version 1');
+      await page.mouse.move(100, 20); await page.mouse.wheel(0, 600); // over the dimmed page behind the dialog
+      await page.waitForTimeout(150);
+      expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore); // the background does not scroll while the overlay is open
+      // More messages arrive by poll while it is open: some at the end, one above the row being read.
+      await fillerCards(made, 6, 80);
+      await ctx.patch(made.id, (t) => t.cards.push({ id: 'back-0', kind: 'needs', text: 'Backfilled', at: new Date(Date.parse(t.cards.find((c) => c.id === 'fill-33').at) + 500).toISOString() }));
+      await expect(page.locator('[data-key="card:fill-85"]')).toBeAttached({ timeout: 20000 });
+      await expect(page.locator('[data-key="card:back-0"]')).toBeAttached({ timeout: 20000 });
+      // Pictures above the row finish loading and grow it, with no chat redraw to put the reader back.
+      await page.evaluate(() => { document.documentElement.style.overflowAnchor = 'none'; document.querySelector('[data-key="card:fill-35"]').style.paddingBottom = '300px'; });
+      await o.getByRole('button', { name: '✕ Back to chat' }).click();
+      await expect(page.locator('.mo-dialog')).toHaveCount(0);
+      expect(Math.abs(await row.evaluate((n) => n.getBoundingClientRect().top) - before)).toBeLessThanOrEqual(1);
+      await expect(opener).toBeFocused();
+    });
+  });
+}
+
+test.describe('off-page targets, fallback and stale responses', () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+  test('a row link and an old card link open an off-page reply with the member selected; the header opens the overlay without it', async ({ page }) => {
+    const made = await seed(); const { b2, reply } = await twoScreenReply(made);
+    await injectDesign(page, made, { replies: [reply], dropLegacy: true });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await expect(page.locator('[data-key="card:fill-79"]')).toBeAttached();
+    await expect(designGroup(page, 'r2')).toHaveCount(0); // beyond the newest 50 rows
+    await page.getByRole('button', { name: '▣ Mockups' }).click();
+    await expect(page.locator('.mo-dialog .mg-item')).toHaveCount(3); // the overlay reads the set, not the chat
+    await expect(designGroup(page, 'r2')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}#row-${encodeURIComponent('mockup:r2')}&member=${b2.id}`);
+    await expect(designGroup(page, 'r2')).toBeVisible();
+    await expect(designGroup(page, 'r2').locator(`.mg-item[data-member="${b2.id}"]`)).toHaveAttribute('aria-current', 'true');
+    await expect(page.frameLocator('[data-key="mockup:r2"] iframe').locator('#screen')).toHaveText('Settings · phone');
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}#card-${b2.id}`);
+    await expect(designGroup(page, 'r2').locator(`.mg-item[data-member="${b2.id}"]`)).toHaveAttribute('aria-current', 'true');
+    await expect(designGroup(page, 'r2').locator(`.mg-item[data-member="${b2.id}"]`)).toBeFocused();
+  });
+  test('without compact rows the same reply is placed by its time among the cards', async ({ page }) => {
+    const made = await seed(); const { reply } = await twoScreenReply(made, 4);
+    await injectDesign(page, made, { replies: [reply], forceFull: true, after: 'card:fill-1:1' });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await expect(designGroup(page, 'r2')).toBeVisible();
+    const order = await page.evaluate(() => [...document.querySelectorAll('#chat > [data-key]')].map((n) => n.dataset.key).filter((k) => /^(card:fill|mockup)/.test(k)));
+    expect(order.indexOf('mockup:r2')).toBeGreaterThan(order.indexOf('card:fill-1'));
+    expect(order.indexOf('mockup:r2')).toBeLessThan(order.indexOf('card:fill-2'));
+    await expect(designGroup(page, 'r2').locator('iframe')).toHaveCount(1);
+  });
+  test('a response that arrives after the reader moved elsewhere is discarded', async ({ page }) => {
+    const made = await seed(); const { reply } = await twoScreenReply(made);
+    await injectDesign(page, made, { replies: [reply], dropLegacy: true, delay: { row: 1500 } });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await expect(page.locator('[data-key="card:fill-79"]')).toBeAttached();
+    await page.evaluate(() => { location.hash = '#row-' + encodeURIComponent('mockup:r2'); });
+    await page.evaluate(() => { location.hash = '#card-fill-79'; });
+    await expect(page.locator('#card-fill-79')).toBeFocused();
+    await page.waitForTimeout(2200);
+    await expect(designGroup(page, 'r2')).toHaveCount(0); // the late page was not installed
+    await expect(page.locator('#card-fill-79')).toBeFocused();
+  });
+});
+
+test.describe('Files links and full-size returns', () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+  test('a full-size link from a reply returns to the same reply and screen; Files links keep the original cards', async ({ page }) => {
+    const made = await seed(); const { a2, b2, reply } = await twoScreenReply(made, 4);
+    await injectDesign(page, made, { replies: [reply], dropLegacy: true, after: 'card:fill-1:1' });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    const g = designGroup(page, 'r2');
+    await g.locator(`.mg-item[data-member="${b2.id}"]`).click();
+    await g.getByRole('link', { name: 'Open full size' }).click();
+    await expect(page).toHaveURL(new RegExp(`card=${b2.id}&back=row-mockup%3Ar2$`));
+    await expect(page.frameLocator('#picture iframe').locator('#screen')).toHaveText('Settings · phone');
+    await page.getByRole('link', { name: /Back to thread/ }).click();
+    await expect(designGroup(page, 'r2').locator(`.mg-item[data-member="${b2.id}"]`)).toHaveAttribute('aria-current', 'true');
+    await expect(designGroup(page, 'r2').locator(`.mg-item[data-member="${b2.id}"]`)).toBeFocused();
+    // Files still names the original cards, not the group.
+    const link = page.locator('#files').getByRole('link', { name: 'Settings · phone', exact: true });
+    await expect(link).toHaveAttribute('href', new RegExp(`card=${b2.id}$`));
+    await page.locator('#files').getByRole('link', { name: 'Today · phone', exact: true }).first().click();
+    await expect(page).toHaveURL(/\/app\/picture\?thread=/);
+    expect(a2.id).toBeTruthy();
+  });
+  test('the overlay full-size link returns to the overlay on the same screen', async ({ page }) => {
+    const made = await seed(); const { b2, reply } = await twoScreenReply(made, 4);
+    await injectDesign(page, made, { replies: [reply], dropLegacy: true, after: 'card:fill-1:1' });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await page.getByRole('button', { name: '▣ Mockups' }).click();
+    await page.locator(`.mo-dialog .mg-item[data-member="${b2.id}"]`).click();
+    await page.locator('.mo-dialog').getByRole('link', { name: 'Open full size' }).click();
+    await expect(page).toHaveURL(/back=mockups&version=v2$/);
+    await page.getByRole('link', { name: /Back to thread/ }).click();
+    await expect(page.locator('.mo-dialog')).toBeVisible();
+    await expect(page.locator(`.mo-dialog .mg-item[data-member="${b2.id}"]`)).toHaveAttribute('aria-current', 'true');
+  });
+  test('a standalone Built and Mockup card in a mixed paged timeline keeps its own target and both full-size links', async ({ page }) => {
+    const made = await seed(); const { reply } = await twoScreenReply(made);
+    const image = await seedImage(made);
+    await injectDesign(page, made, { replies: [reply], dropLegacy: true });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}#card-${image.id}`);
+    const card = page.locator(`#card-${image.id}`);
+    await expect(card).toBeFocused();
+    await expect(card.locator('.image-half')).toHaveCount(2);
+    const built = card.locator('.image-half').nth(0).getByRole('link', { name: 'Open full size' });
+    const mock = card.locator('.image-half').nth(1).getByRole('link', { name: 'Open full size' });
+    await expect(built).toHaveAttribute('href', new RegExp(`card=${image.id}&view=image$`));
+    await expect(mock).toHaveAttribute('href', new RegExp(`card=${image.id}$`));
+    await expect(designGroup(page, 'r2')).toHaveCount(1); // the page around it also holds the reply, which is not what the link targets
+    await built.click();
+    await expect(page.locator('#picture-title')).toHaveText('Home screen');
+    await page.goBack();
+    await page.locator(`#card-${image.id} .image-half`).nth(1).getByRole('link', { name: 'Open full size' }).click();
+    await expect(page.locator('#picture-title')).toHaveText('Mockup: Home screen');
+    await expect(page.frameLocator('#picture iframe').locator('#proof')).toBeVisible();
+  });
+});
+
+const TWELVE = [['Sign in · Email'], ['Sign in · Code sent'], ['Sign in · Error'], ['Today · Phone'], ['Today · Desktop'], ['Thread · Empty'], ['Thread · With replies'], ['Settings'], ['Notifications and quiet hours'],
+  ['Billing history and invoices'], ['Invoice detail and receipt'], ['Update payment method']];
+async function twelveScreens(made, { names = TWELVE.map((x) => x[0]), fillers = 60 } = {}) {
+  const cards = await designCards(made, names.map((n) => [n, 390, 300]));
+  await setDesign(made, [{ members: cards }], 1);
+  await fillerCards(made, fillers);
+  await ctx.timedTranscript(made.id, [['human', 'Restyle every screen with the new colours.', new Date(Date.now() - 5000).toISOString()]]);
+  return { cards, reply: replyRow('r1', 'v1', cards.map((c) => c.id), { caption: 'All 12 screens changed.', reply_to: '@human' }) };
+}
+for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900]]) {
+  test.describe(`twelve screens, ${label}`, () => {
+    test.use({ viewport: { width, height } });
+    test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+    test('one preview, a bounded list that scrolls inside itself, and a selection that survives polls and paging', async ({ page }) => {
+      const made = await seed(); const { cards, reply } = await twelveScreens(made, { names: [...TWELVE.map((x) => x[0]).slice(0, 4), 'Sign in · Email', 'An unusually long screen name that has to wrap onto several lines without pushing the list wider than the group', ...TWELVE.map((x) => x[0]).slice(6)] });
+      await injectDesign(page, made, { replies: [reply], dropLegacy: true, after: 'card:fill-58:1' });
+      await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+      const g = designGroup(page, 'r1');
+      await g.scrollIntoViewIfNeeded();
+      await expect(g.locator('.mg-eyebrow')).toHaveText('Updated mockups · all 12 screens changed');
+      await expect(g.locator('.mg-top-chip')).toHaveText('1 of 12');
+      await expect(g.locator('iframe')).toHaveCount(1);
+      const items = g.locator('.mg-item'); await expect(items).toHaveCount(12);
+      // Identical names are told apart by size, then by file; the long one wraps inside its row.
+      await expect(items.nth(0)).toContainText('390×300'); await expect(items.nth(4)).toContainText('390×300'); await expect(items.nth(1)).not.toContainText('390×300');
+      const geometry = await g.evaluate((n) => {
+        const list = n.querySelector('.mg-list'), box = n.getBoundingClientRect(), r = list.getBoundingClientRect(), long = n.querySelectorAll('.mg-item')[5];
+        return { scrolls: list.scrollHeight > list.clientHeight + 1, fits: r.right <= box.right + 1 && r.left >= box.left - 1, itemOverflow: long.scrollWidth > long.clientWidth + 1, tall: long.getBoundingClientRect().height > 44, page: document.documentElement.scrollWidth, listH: r.height };
+      });
+      expect(geometry.scrolls).toBe(true); expect(geometry.fits).toBe(true); expect(geometry.itemOverflow).toBe(false); expect(geometry.tall).toBe(true);
+      expect(geometry.page).toBeLessThanOrEqual(width); expect(geometry.listH).toBeLessThanOrEqual(420);
+      const before = await page.evaluate(() => window.scrollY);
+      await items.nth(10).click();
+      await expect(items.nth(10)).toHaveAttribute('aria-current', 'true'); await expect(items.nth(10)).toBeFocused();
+      await expect(g.locator('.mg-top-chip')).toHaveText('11 of 12');
+      await expect(page.frameLocator('[data-key="mockup:r1"] iframe').locator('#screen')).toHaveText('Invoice detail and receipt');
+      expect(await g.locator('.mg-list').evaluate((l) => l.scrollTop)).toBeGreaterThan(0); // the list scrolled, not the page
+      expect(await page.evaluate(() => window.scrollY)).toBe(before);
+      await expect(g.locator('.mg-live')).toHaveText('Invoice detail and receipt, 11 of 12');
+      // The selected row carries its own Changed badge (and no other row has one); on a phone the stage is the approved 120 tall,
+      // so the reply header, selected row and actions fit between the header and the composer.
+      await expect(items.nth(10).locator('.mg-sel-chip')).toHaveText('Changed'); await expect(g.locator('.mg-sel-chip')).toHaveCount(1);
+      await expect(g.locator('.mg-note-line')).toHaveCount(0);
+      await showFromTop(g.locator('.mg-byline'), label === 'phone' ? 165 : 100);
+      const stage = await boxOf(g.locator('.mg-stage')), top = await boxOf(g.locator('.mg-top')), sel = await boxOf(items.nth(10)), list = await boxOf(g.locator('.mg-list')), cTop = await composerTop(page);
+      if (label === 'phone') near(stage.height, 120); else { near(stage.height, 398, 2); near(stage.right - stage.left, 402, 2); near(list.right - list.left, 320, 2); near(list.height, stage.height, 1); }
+      if (label === 'desktop') {
+        // All twelve compact rows are visible without scrolling, the selection is among them, and the list is not scrolled.
+        const rows = await g.locator('.mg-item').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)));
+        expect(rows.filter((h) => h === 32).length).toBeGreaterThanOrEqual(11); // the wrapped long name may be taller
+      }
+      // On desktop both actions end above the composer at the approved reading position; on a phone guidance below the bounded list says how to pick a name and scroll.
+      expect((await boxOf(g.locator('.mg-actions'))).bottom).toBeLessThanOrEqual(cTop);
+      for (const name of ['Open full size', 'Comment on a spot']) { const b = await boxOf(g.getByRole(name === 'Open full size' ? 'link' : 'button', { name })); expect(b.top).toBeGreaterThan(list.bottom - 1); expect(b.bottom).toBeLessThanOrEqual(cTop); }
+      if (label === 'phone') {
+        const hint = g.locator('.mg-list-hint'), hb = await boxOf(hint);
+        await expect(hint).toBeVisible(); await expect(hint).toHaveText(/^Tap a name to jump to it\. The preview stays above and the list scrolls inside the group; \d+ more names above\.$/);
+        const above = async () => Number((await hint.textContent()).match(/(\d+) more/)[1]);
+        const a1 = await above(); expect(a1).toBeGreaterThan(0);
+        // Scrolling the list by hand to the top reports no names above; scrolling back down reports them again.
+        await g.locator('.mg-list').evaluate((l) => { l.scrollTop = 0; });
+        await expect(hint).toHaveText(/; no names above\.$/);
+        await items.nth(10).click(); await expect.poll(above).toBe(a1);
+        expect(hb.top).toBeGreaterThanOrEqual(list.bottom); expect(hb.top - list.bottom).toBeLessThanOrEqual(14); expect(hb.height).toBeLessThanOrEqual(40);
+        expect(hb.bottom).toBeLessThanOrEqual((await boxOf(g.locator('.mg-actions'))).top);
+      } else await expect(g.locator('.mg-list-hint')).toBeHidden();
+      expect(sel.top).toBeGreaterThanOrEqual(list.top); expect(sel.bottom).toBeLessThanOrEqual(list.bottom + 1);
+      if (label === 'phone') { expect(top.top).toBeGreaterThan(0); expect(sel.bottom).toBeLessThanOrEqual(cTop); expect(await boxOf(g.locator('.mg-actions'))).toMatchObject({ bottom: expect.any(Number) }); expect((await boxOf(g.locator('.mg-actions'))).bottom).toBeLessThanOrEqual(cTop); }
+      await shot(page, `labels-${label}`);
+      // An ordinary poll and an older page both leave the pick and the mounted preview alone.
+      const frame = await g.locator('iframe').elementHandle();
+      await fillerCards(made, 2, 60);
+      await expect(page.locator('[data-key="card:fill-61"]')).toBeAttached({ timeout: 20000 });
+      await expect(items.nth(10)).toHaveAttribute('aria-current', 'true');
+      await page.getByRole('button', { name: 'Load older messages' }).click();
+      await expect(page.locator('[data-key="card:fill-0"]')).toBeAttached({ timeout: 10000 });
+      await expect(items.nth(10)).toHaveAttribute('aria-current', 'true');
+      expect(await g.locator('iframe').evaluate((n, old) => n === old, frame)).toBe(true);
+      expect(cards).toHaveLength(12);
+    });
+  });
+}
+
+test.describe('twelve screens, desktop reference', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+  test('all twelve names, a 398px preview and both actions are visible together above the composer', async ({ page }) => {
+    const made = await seed(); const { reply } = await twelveScreens(made);
+    await injectDesign(page, made, { replies: [reply], dropLegacy: true, after: 'card:fill-58:1' });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    const g = designGroup(page, 'r1'); const items = g.locator('.mg-item');
+    await expect(items).toHaveCount(12);
+    await items.nth(10).click(); await expect(items.nth(10)).toHaveAttribute('aria-current', 'true');
+    await showFromTop(g, 150);
+    const list = await boxOf(g.locator('.mg-list')), stage = await boxOf(g.locator('.mg-stage')), cTop = await composerTop(page);
+    near(stage.height, 398, 2); near(list.height, stage.height, 1);
+    expect(await g.locator('.mg-list').evaluate((l) => l.scrollHeight <= l.clientHeight + 1 && l.scrollTop === 0)).toBe(true);
+    for (let i = 0; i < 12; i++) { const b = await boxOf(items.nth(i)); expect(b.top).toBeGreaterThanOrEqual(list.top - 1); expect(b.bottom).toBeLessThanOrEqual(list.bottom + 1); near(b.height, 32, 1); }
+    await expect(items.nth(10).locator('.mg-sel-chip')).toHaveText('Changed');
+    for (const [role, name] of [['link', 'Open full size'], ['button', 'Comment on a spot']]) { const b = await boxOf(g.getByRole(role, { name })); expect(b.bottom).toBeLessThanOrEqual(cTop); expect(b.top).toBeGreaterThanOrEqual(list.bottom); }
+  });
+});
+
+test.describe('keyboard', () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+  test('Tab, Shift+Tab, Enter and Space move through a group; Escape closes the overlay and traps focus inside it', async ({ page }) => {
+    const made = await seed(); const { reply } = await twoScreenReply(made, 4);
+    await injectDesign(page, made, { replies: [reply], dropLegacy: true, after: 'card:fill-1:1' });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    const g = designGroup(page, 'r2'); const items = g.locator('.mg-item');
+    await items.nth(0).focus();
+    await page.keyboard.press('Tab'); await expect(items.nth(1)).toBeFocused();
+    await page.keyboard.press('Enter'); await expect(items.nth(1)).toHaveAttribute('aria-current', 'true');
+    await expect(g.locator('.mg-live')).toHaveText('Settings, 2 of 2');
+    await page.keyboard.press('Shift+Tab'); await expect(items.nth(0)).toBeFocused();
+    await page.keyboard.press('Space'); await expect(items.nth(0)).toHaveAttribute('aria-current', 'true');
+    await expect(items.nth(1)).not.toHaveAttribute('aria-current', 'true');
+    await expect(page.frameLocator('[data-key="mockup:r2"] iframe').locator('#screen')).toHaveText('Today · phone');
+    // After the list come the preview's own controls.
+    await items.nth(1).focus(); await page.keyboard.press('Tab'); await expect(g.getByRole('link', { name: 'Open full size' })).toBeFocused();
+    await page.keyboard.press('Tab'); await expect(g.getByRole('button', { name: 'Comment on a spot' })).toBeFocused();
+    // The overlay.
+    const opener = page.getByRole('button', { name: '▣ Mockups' });
+    await opener.focus(); await page.keyboard.press('Enter');
+    const o = page.locator('.mo-dialog'); await expect(o).toBeVisible(); await expect(page.locator('.mo-title')).toBeFocused();
+    await page.keyboard.press('Tab'); await expect(o.getByRole('button', { name: 'Version history' })).toBeFocused();
+    await page.keyboard.press('Shift+Tab'); await expect(o.getByRole('button', { name: 'Comment on a spot' })).toBeFocused(); // wraps to the last control
+    await page.keyboard.press('Tab'); await expect(o.getByRole('button', { name: 'Version history' })).toBeFocused();
+    for (let i = 0; i < 12; i++) { await page.keyboard.press('Tab'); expect(await page.evaluate(() => !!document.activeElement.closest('.mo-dialog'))).toBe(true); }
+    await page.keyboard.press('Escape');
+    await expect(o).toHaveCount(0); await expect(opener).toBeFocused();
+    // Opened from a control inside the chat, focus goes back to that control, not the header.
+  });
+  test('a reply that changes only the set opens the version in the overlay and returns focus to its own button', async ({ page }) => {
+    const made = await seed(); const { a1, b1, a2, b2 } = await twoScreenReply(made, 4);
+    const removal = replyRow('r3', 'v2', [], { change: 'removed', removed_names: ['Today · desktop'], caption: 'Dropped the desktop screen.' });
+    const order = replyRow('r4', 'v2', [], { change: 'reordered', caption: 'New order.' });
+    await injectDesign(page, made, { replies: [removal, order], dropLegacy: true, after: 'card:fill-1:1' });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await expect(designGroup(page, 'r3')).toContainText('Screens removedRemoved: Today · desktop');
+    await expect(designGroup(page, 'r4')).toContainText('Screen order changed');
+    await expect(designGroup(page, 'r4').locator('.mg-order li')).toHaveText(['Today · Phone', 'Settings · Phone', 'Today · Desktop']);
+    const open = designGroup(page, 'r3').getByRole('button', { name: 'Open this version' });
+    await open.focus(); await page.keyboard.press('Enter');
+    await expect(page.locator('.mo-dialog .mg-item')).toHaveCount(3);
+    await expect(page.locator('.mo-title')).toHaveText('3 screens · latest Version 2');
+    await page.keyboard.press('Escape');
+    await expect(open).toBeFocused();
+    expect([a1, b1, a2, b2].every(Boolean)).toBe(true);
+  });
+});
+
+for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900]]) {
+  test.describe(`spot comments from group previews, ${label}`, () => {
+    test.use({ viewport: { width, height } });
+    test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+    // The scaled preview maps a click to the screen's own CSS pixels, the same way the older cards do.
+    const own = (box, px, py, w = 390, h = 260) => ({ x: Math.round((px - box.x) / (box.width / w)), y: Math.round((py - box.y) / (box.height / h)) });
+    // The phone preview is now drawn at about 0.68 scale (the approved short stage), so one screen pixel is 1.5 screen-CSS pixels and
+    // Firefox's rounding of the box edge can add one more: allow 3 CSS pixels (about 2 screen pixels), still far under a misplaced point.
+    const near = (text, re, expected) => { const m = re.exec(text); expect(m, text).toBeTruthy(); [...m].slice(1, 1 + expected.length).forEach((v, i) => expect(Math.abs(Number(v) - expected[i])).toBeLessThanOrEqual(3)); };
+    test('a point and a rectangle name the exact file and size; the same screen in the overlay keeps its own draft', async ({ page }) => {
+      const made = await seed(); const { a2, b2, reply } = await twoScreenReply(made, 4);
+      await injectDesign(page, made, { replies: [reply], dropLegacy: true, after: 'card:fill-1:1' });
+      await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+      const g = designGroup(page, 'r2');
+      await g.locator(`.mg-item[data-member="${b2.id}"]`).click();
+      await g.getByRole('button', { name: 'Comment on a spot' }).click();
+      const layer = g.locator('.spot-layer'); await layer.evaluate((n) => n.scrollIntoView({ block: 'center' }));
+      let box = await layer.boundingBox();
+      expect(box.width).toBeLessThan(390 + 1); if (width === 390) expect(box.width).toBeLessThan(389); // scaled down to the group
+      const px = box.x + box.width * 0.4, py = box.y + 40, p = own(box, px, py);
+      await page.mouse.click(px, py);
+      await g.locator('.spot-text').fill('Point note');
+      // A draft in the overlay for the same card is not this one.
+      await page.getByRole('button', { name: '▣ Mockups' }).evaluate((n) => n.click());
+      const o = page.locator('.mo-dialog'); await expect(o).toBeVisible();
+      await o.locator(`.mg-item[data-member="${a2.id}"]`).click();
+      await o.locator(`.mg-item[data-member="${b2.id}"]`).click();
+      await expect(o.locator('.spot-layer')).toBeHidden(); // no draft here yet
+      await o.getByRole('button', { name: 'Comment on a spot' }).click();
+      await expect(o.locator('.spot-text')).toHaveValue('');
+      const ob = await o.locator('.spot-layer').boundingBox();
+      await page.mouse.click(ob.x + ob.width * 0.25, ob.y + 30); await o.locator('.spot-text').fill('Overlay note');
+      await page.keyboard.press('Escape'); await expect(o).toHaveCount(0);
+      await expect(g.locator('.spot-text')).toHaveValue('Point note'); // the reply's own draft is untouched
+      await g.locator('.spot-box').getByRole('button', { name: 'Send' }).click();
+      const sent = page.locator('#chat .human').filter({ hasText: 'Point note' });
+      await expect(sent).toHaveCount(1);
+      const text = await sent.innerText();
+      expect(text).toContain('Comment on mockup "Settings · phone" (docs/plans/dark/graphs/design4.html, 390x260) at x=');
+      near(text, /at x=(\d+), y=(\d+): Point note/, [p.x, p.y]);
+      // A rectangle, from a drag.
+      await g.locator(`.mg-item[data-member="${a2.id}"]`).click();
+      await g.getByRole('button', { name: 'Comment on a spot' }).click();
+      await layer.evaluate((n) => n.scrollIntoView({ block: 'center' }));
+      box = await layer.boundingBox();
+      const x1 = box.x + box.width * 0.2, y1 = box.y + 20, x2 = box.x + box.width * 0.7, y2 = box.y + 60;
+      await page.mouse.move(x1, y1); await page.mouse.down(); await page.mouse.move((x1 + x2) / 2, y2, { steps: 4 }); await page.mouse.move(x2, y2, { steps: 3 }); await page.mouse.up();
+      await expect(g.locator('.spot-rect')).toBeVisible();
+      await g.locator('.spot-text').fill('Area note');
+      await g.locator('.spot-box').getByRole('button', { name: 'Send' }).click();
+      const area = page.locator('#chat .human').filter({ hasText: 'Area note' }); await expect(area).toHaveCount(1);
+      const a = own(box, x1, y1), b = own(box, x2, y2);
+      const areaText = await area.innerText();
+      expect(areaText).toContain('Comment on mockup "Today · phone" (docs/plans/dark/graphs/design3.html, 390x260)');
+      near(areaText, /x=(\d+)\.\.(\d+), y=(\d+)\.\.(\d+): Area note/, [a.x, b.x, a.y, b.y]);
+    });
+  });
+}
+
+test.describe('unavailable screens and warnings', () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+  test('a retracted screen is named as unavailable while the others stay selectable, in the group and the overlay', async ({ page }) => {
+    const made = await seed(); const { a2, b2, reply } = await twoScreenReply(made, 4);
+    await ctx.patch(made.id, (t) => { t.cards.find((c) => c.id === a2.id).retracted_at = new Date().toISOString(); t.gallery.warning = { text: 'This set was recovered and may be incomplete.' }; });
+    await injectDesign(page, made, { replies: [reply], dropLegacy: true, after: 'card:fill-1:1' });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    const g = designGroup(page, 'r2');
+    await expect(g.locator('.mg-item').first()).toContainText('Unavailable screen');
+    await expect(g.locator('.mg-unavailable')).toContainText('no longer available');
+    await expect(g.getByRole('link', { name: 'Open full size' })).toHaveCount(0);
+    await expect(g.locator('iframe')).toHaveCount(0);
+    await g.locator(`.mg-item[data-member="${b2.id}"]`).click(); // the other screen still works
+    await expect(page.frameLocator('[data-key="mockup:r2"] iframe').locator('#screen')).toHaveText('Settings · phone');
+    await expect(g.getByRole('link', { name: 'Open full size' })).toBeVisible();
+    await page.getByRole('button', { name: '▣ Mockups' }).click();
+    const o = page.locator('.mo-dialog');
+    await expect(o.locator('.mo-warning')).toHaveText('This set was recovered and may be incomplete.');
+    await expect(o.locator('.mg-item').first()).toContainText('Unavailable screen');
+    await o.locator('.mg-item').first().click();
+    await expect(o.locator('.mg-unavailable')).toBeVisible();
+    await o.locator('.mg-item').nth(1).click();
+    await expect(page.frameLocator('.mo-dialog iframe').locator('#screen')).toHaveText('Settings · phone');
+  });
+  test('with no gallery at all the overlay cannot open and an old standalone mockup still shows as Earlier mockups', async ({ page }) => {
+    const made = await seed(); const [c] = await designCards(made, [['Old screen', 390, 260]]);
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await page.getByRole('button', { name: '▣ Mockups' }).click();
+    await expect(page.locator('.mo-eyebrow, .mo-dialog .mg-eyebrow').first()).toHaveText('Earlier mockups');
+    await expect(page.frameLocator('.mo-dialog iframe').locator('#screen')).toHaveText('Old screen');
+    expect(c.id).toBeTruthy();
+  });
+});
+
+for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900]]) {
+  test.describe(`approval group, ${label}`, () => {
+    test.use({ viewport: { width, height } });
+    test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+    async function approvalWorld(page, made, extra = {}, readOnly = false) {
+      const [a1, b1, a2, b2] = await designCards(made, [['Today · phone', 390, 844], ['Today · desktop', 390, 844], ['Settings · phone', 390, 844], ['Settings · desktop', 390, 844]]);
+      await setDesign(made, [{ members: [a1, b1] }, { members: [a2, b2] }], 2);
+      await ctx.patch(made.id, (t) => { t.cards.push({ id: 'q-approve', kind: 'question', question: "This is the set I'll build. Approve it, or tell me what to swap.", progress: 'Agree the mockups',
+        options: [{ id: 'swap', label: 'Swap a screen', consequence: 'Tell me which screen to swap.' }, { id: 'approve', label: 'Approve these mockups', consequence: 'I build exactly this set.' }], leaning: 'approve', at: new Date(Date.now() + 1000).toISOString(), answered: false, ...extra }); });
+      const members = [a2.id, a1.id, b2.id, b1.id];
+      const value = { id: 'ag-1', version_id: 'v2', ...(readOnly ? { read_only: true } : {}), members, sources: { [a2.id]: 'v2', [a1.id]: 'v1', [b2.id]: 'v2', [b1.id]: 'v1' } };
+      await injectDesign(page, made, { approval: { card: 'q-approve', value }, dropLegacy: true });
+      return { members, value, a1, b1, a2, b2 };
+    }
+    test('shows the exact selected set once, selects only inside it and presses through the question', async ({ page }) => {
+      const made = await seed(); const { members } = await approvalWorld(page, made);
+      const presses = [];
+      await page.route('**/api/threads/*/cards/q-approve/press', async (route) => {
+        const body = route.request().postDataJSON(); presses.push(body);
+        await ctx.patch(made.id, (t) => Object.assign(t.cards.find((c) => c.id === 'q-approve'), { answered: true, answered_action: body.action, answered_value: body.value }));
+        await route.fulfill({ json: { ok: true } });
+      });
+      await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+      const card = page.locator('#card-q-approve'); const g = card.locator('.mgroup-approval');
+      await expect(g.locator('.mg-eyebrow')).toHaveText('Approve mockups');
+      await expect(g.locator('.mg-title')).toHaveText('Selected set · 4 screens');
+      await expect(g.locator('.mg-top-chip')).toHaveText('Final');
+      const items = g.locator('.mg-item');
+      await expect(items).toHaveText([/^1SettingsPhoneVersion 2$/, /^2TodayPhoneVersion 1$/, /^3SettingsDesktopVersion 2$/, /^4TodayDesktopVersion 1$/]);
+      await expect(g.locator('iframe')).toHaveCount(1);
+      await expect(g.getByRole('link', { name: 'Open full size' })).toHaveCount(0); // preview only
+      await expect(g.getByRole('button', { name: 'Comment on a spot' })).toHaveCount(0);
+      await expect(page.frameLocator('#card-q-approve iframe').locator('#screen')).toHaveText('Settings · phone');
+      await items.nth(3).click();
+      await expect(items.nth(3)).toHaveAttribute('aria-current', 'true');
+      await expect(page.frameLocator('#card-q-approve iframe').locator('#screen')).toHaveText('Today · desktop');
+      expect(presses).toEqual([]); // choosing a screen to look at is not an answer
+      // Approved question reading position: Swap and Approve are fully above the composer; stage is 129 phone / 229 desktop.
+      await showFromTop(card, label === 'phone' ? 121 : 162);
+      const stage = await boxOf(g.locator('.mg-stage')), cTop = await composerTop(page);
+      near(stage.height, label === 'phone' ? 129 : 229);
+      if (label === 'desktop') {
+        // Approved split: preview and ordered list share the row nearly evenly (reference 388 / 378), the card holding the full column.
+        const list = await boxOf(g.locator('ol.mg-list'));
+        near(stage.right - stage.left, 360, 4); near(list.right - list.left, 328, 4); expect(Math.abs((stage.right - stage.left) - (list.right - list.left))).toBeLessThanOrEqual(40);
+        expect(stage.right).toBeLessThan(list.left); near(list.height, stage.height, 1);
+      }
+      for (const name of ['Swap a screen', 'Approve these mockups']) { const b = await boxOf(g.getByRole('button', { name })); expect(b.top).toBeGreaterThan(0); expect(b.bottom).toBeLessThanOrEqual(cTop); }
+      await shot(page, `approval-${label}`);
+      await g.getByRole('button', { name: 'Approve these mockups' }).click();
+      await expect.poll(() => presses.length).toBe(1);
+      expect(presses[0]).toEqual({ action: 'picked', value: 'Approve these mockups' });
+      await expect(g.getByRole('button', { name: 'Swap a screen' })).toBeDisabled();
+      await expect(g.locator('.mg-top-chip')).toHaveText('Approve these mockups');
+      expect(members).toHaveLength(4);
+    });
+    test('an imported approval shows its public state and agreed version, not the synthesized answered flag', async ({ page }) => {
+      const made = await seed(); const { value } = await approvalWorld(page, made, {}, true);
+      await ctx.patch(made.id, (t) => Object.assign(t.cards.find((c) => c.id === 'q-approve'), { answered: true, answered_value: 'Imported' }));
+      Object.assign(value, { state: 'settled', agreement: { version_id: 'v2', at: new Date().toISOString() } });
+      await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+      const g = page.locator('#card-q-approve .mgroup-approval');
+      await expect(g.locator('.mg-top-chip')).toHaveText('Agreed · Version 2');
+      await expect(g.getByRole('button', { name: 'Approve these mockups' })).toBeDisabled();
+      value.state = 'pending'; delete value.agreement;
+      await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+      await expect(page.locator('#card-q-approve .mgroup-approval .mg-top-chip')).toHaveText('Read-only');
+    });
+    test('an imported former question is read-only', async ({ page }) => {
+      const made = await seed(); await approvalWorld(page, made, {}, true);
+      await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+      const g = page.locator('#card-q-approve .mgroup-approval');
+      await expect(g.locator('.mg-top-chip')).toHaveText('Read-only');
+      await expect(g.getByRole('button', { name: 'Approve these mockups' })).toBeDisabled();
+      await expect(g.getByRole('button', { name: 'Swap a screen' })).toBeDisabled();
+      await g.locator('.mg-item').nth(2).click();
+      await expect(page.frameLocator('#card-q-approve iframe').locator('#screen')).toHaveText('Settings · desktop');
+    });
+    test('a settled, withdrawn or imported question keeps its set readable and its controls off', async ({ page }) => {
+      const made = await seed(); await approvalWorld(page, made, { answered: true, answered_action: 'picked', answered_value: 'Swap a screen' });
+      await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+      const g = page.locator('#card-q-approve .mgroup-approval');
+      await expect(g.locator('.mg-top-chip')).toHaveText('Swap a screen');
+      await expect(g.getByRole('button', { name: 'Approve these mockups' })).toBeDisabled();
+      await g.locator('.mg-item').nth(1).click(); // still readable
+      await expect(g.locator('.mg-item').nth(1)).toHaveAttribute('aria-current', 'true');
+      await ctx.patch(made.id, (t) => { const q = t.cards.find((c) => c.id === 'q-approve'); q.answered = false; q.answered_value = undefined; q.retracted_at = new Date().toISOString(); });
+      await expect(g.locator('.mg-top-chip')).toHaveText('Withdrawn', { timeout: 20000 });
+      await expect(g.locator('.mg-item').nth(1)).toHaveAttribute('aria-current', 'true'); // the pick outlives the redraw
+    });
+  });
+}
+
+// The same Check Once Built row, on the real projection: the reply is stored in the thread's gallery (no injected rows).
+async function storeRealReply(made, fillers) {
+  const [a1, b1, a2] = await designCards(made, [['Today · phone', 390, 260], ['Today · desktop', 390, 260], ['Today · phone', 390, 260]]);
+  const at = new Date(Date.now() + 1000).toISOString();
+  await ctx.patch(made.id, (t) => {
+    t.gallery = { versions: [
+      { id: 'v1', label: null, origin: 'publication', result_id: 'r1', created_at: new Date(Date.now()).toISOString(), members: [a1.id, b1.id], baseline: 'initial', delta: { added: [a1.id, b1.id], removed: [], reordered: false, order: [a1.id, b1.id] } },
+      { id: 'v2', label: null, origin: 'publication', result_id: 'r2', created_at: at, members: [a2.id, b1.id], baseline: 'known', prev_version_id: 'v1', reply_id: 'rep2', delta: { added: [a2.id], removed: [a1.id], reordered: false, order: [a2.id, b1.id] } },
+    ], current: 'v2', publications: {}, recoveries: {}, warning: null,
+    replies: [{ id: 'rep2', version_id: 'v2', result_id: 'r2', accepted_at: at, seq: 1, kind: 'revision', caption: 'Made the phone buttons bigger.', reply_to: null, notes: { [a2.id]: 'Buttons are 48px' } }] };
+  });
+  await fillerCards(made, fillers, 0);
+  return { a1, b1, a2 };
+}
+for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900]]) {
+  test.describe(`Check once built on the real chat, ${label}`, () => {
+    test.use({ viewport: { width, height } });
+    test('the stored reply renders and, from an older row, Mockups, history and new messages keep the row and focus', async ({ page }) => {
+      const made = await seed(); const { a2 } = await storeRealReply(made, 80);
+      const first = [['human', 'Please check the new screens.', new Date(Date.now() - 5000).toISOString()], ['assistant', 'Looking at them now.', new Date(Date.now() - 4000).toISOString()]];
+      await ctx.timedTranscript(made.id, first);
+      await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+      await expect(page.locator('[data-key="card:fill-79:1"], [data-key="card:fill-79"]')).toBeAttached();
+      // The reply is projected by the server, on its own row, and its screens come from the gallery view.
+      await page.goto(`${ctx.server.url}/app/thread?id=${made.id}#card-${a2.id}`);
+      const g = page.locator('[data-key="reply:rep2"]');
+      await expect(g.locator('.mg-caption')).toHaveText('Made the phone buttons bigger.');
+      await expect(g.locator(`.mg-item, .mg-title`).first()).toBeAttached();
+      await expect(g.getByRole('button', { name: 'Comment on a spot' })).toBeVisible();
+      await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+      const row = page.locator('[data-key="card:fill-45"]');
+      await row.evaluate((n) => n.scrollIntoView({ block: 'center' }));
+      await page.waitForTimeout(500);
+      const before = await row.evaluate((n) => n.getBoundingClientRect().top);
+      const opener = page.getByRole('button', { name: '▣ Mockups' });
+      const at = await opener.boundingBox(); await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+      const o = page.locator('.mo-dialog'); await expect(o).toBeVisible();
+      await expect(o.locator('.mg-item').first()).toContainText('V2 · changed');
+      await o.getByRole('button', { name: 'Version history' }).click();
+      await o.locator('.mo-history-item').filter({ hasText: 'Version 1' }).click();
+      await ctx.timedTranscript(made.id, [...first, ['assistant', 'Fresh assistant reply while the overlay is open.', new Date(Date.now() + 60_000).toISOString()]]);
+      await fillerCards(made, 5, 80);
+      await expect(page.locator('[data-key="card:fill-84"]')).toBeAttached({ timeout: 20000 });
+      await expect(page.locator('#chat').getByText('Fresh assistant reply while the overlay is open.')).toBeAttached({ timeout: 20000 });
+      await o.getByRole('button', { name: '✕ Back to chat' }).click();
+      await expect(page.locator('.mo-dialog')).toHaveCount(0);
+      expect(Math.abs(await row.evaluate((n) => n.getBoundingClientRect().top) - before)).toBeLessThanOrEqual(1);
+      await expect(opener).toBeFocused();
+    });
+  });
+}
+
+test.describe('overlay provenance and history returns', () => {
+  test('a reused screen opened from an older version returns to that version, not the current one', async ({ page }) => {
+    const made = await seed(); const { b1 } = await twoScreenReply(made, 4);
+    await injectDesign(page, made, { replies: [], dropLegacy: true, after: 'card:fill-1:1' });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await page.getByRole('button', { name: '▣ Mockups' }).click();
+    const o = page.locator('.mo-dialog');
+    await o.getByRole('button', { name: 'Version history' }).click();
+    await o.locator('.mo-history-item').filter({ hasText: 'Version 1' }).click();
+    await o.locator(`.mg-item[data-member="${b1.id}"]`).click();
+    await o.getByRole('link', { name: 'Open full size' }).click();
+    await expect(page).toHaveURL(/back=mockups&version=v1$/);
+    await page.getByRole('link', { name: /Back to thread/ }).click();
+    await expect(page.locator('.mo-title')).toContainText('Version 1');
+    await expect(page.locator(`.mo-dialog .mg-item[data-member="${b1.id}"]`)).toHaveAttribute('aria-current', 'true');
+    await expect(page.locator('.mo-dialog .mg-item')).toHaveCount(2);
+  });
+  test('a removed and reintroduced screen is labelled with its introducing version and marked changed', async ({ page }) => {
+    const made = await seed();
+    const [a1, b1, a2] = await designCards(made, [['Today · phone', 390, 260], ['Today · desktop', 390, 260], ['Settings · phone', 390, 260]]);
+    await setDesign(made, [{ members: [a1, b1] }, { members: [a2], changed: [a2] }, { members: [a2, b1], changed: [b1] }], 3);
+    await fillerCards(made, 4);
+    await injectDesign(page, made, { replies: [], dropLegacy: true, after: 'card:fill-1:1' });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await page.getByRole('button', { name: '▣ Mockups' }).click();
+    const o = page.locator('.mo-dialog');
+    await expect(o.locator(`.mg-item[data-member="${b1.id}"]`)).toContainText('V1 · changed');
+    await expect(o.locator(`.mg-item[data-member="${a2.id}"]`)).toContainText('V2 · unchanged');
+  });
+});
+
+async function realFull(page, made) {
+  await page.route((u) => u.pathname.endsWith(`/api/threads/${made.id}/chat`), async (route) => {
+    const url = new URL(route.request().url()); url.searchParams.delete('compact');
+    await route.continue({ url: url.toString() });
+  });
+}
+test.describe('full fallback targets on the real server', () => {
+  test('a legacy card reused by a later reply keeps its legacy home', async ({ page }) => {
+    const made = await seed(); const { b1: legacy, a2 } = await storeRealReply(made, 3);
+    // A later revision brings the legacy screen back as a changed member of a reply.
+    await ctx.patch(made.id, (t) => {
+      const at = new Date(Date.now() + 2000).toISOString();
+      t.gallery.versions.push({ id: 'v3', label: null, origin: 'publication', result_id: 'r3', created_at: at, members: [a2.id, legacy.id], baseline: 'known', prev_version_id: 'v2', reply_id: 'rep3', delta: { added: [legacy.id], removed: [], reordered: false, order: [a2.id, legacy.id] } });
+      t.gallery.current = 'v3';
+      t.gallery.replies.push({ id: 'rep3', version_id: 'v3', result_id: 'r3', accepted_at: at, seq: 2, kind: 'revision', caption: 'Brought it back.', reply_to: null, notes: {} });
+    });
+    await realFull(page, made);
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}#card-${legacy.id}`);
+    await expect(page.locator('[data-key="gallery"]')).toBeAttached();
+    await expect(page.locator('.gallery-heading')).toBeFocused();
+    await expect(page.locator('.mo-dialog')).toHaveCount(0);
+    void a2;
+  });
+  test('a reply to a carried historical message links to its history row', async ({ page }) => {
+    const made = await seed(); await storeRealReply(made, 3);
+    await ctx.patch(made.id, (t) => {
+      t.imported = { stage: 'idea', exported_at: new Date().toISOString(), history: [{ id: 'hist-1', who: 'user', text: 'Make the phone buttons bigger.', at: new Date(Date.now() - 600000).toISOString() }] };
+      t.gallery.replies[0].reply_to = 'hist-1';
+    });
+    await realFull(page, made);
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    const g = page.locator('[data-key="reply:rep2"]');
+    await expect(g).toBeAttached();
+    await g.locator('a, button').filter({ hasText: /reply to your message/i }).first().click();
+    await expect(page.locator('[data-key="history:hist-1#1"]')).toBeFocused();
+  });
+});
+
+// ---- the whole screen fits the bounded stage; the full-size link follows the viewed version ----
+// A screen whose bottom navigation sits at the foot of its true height, so a crop at the stage's clip line shows as a hidden nav.
+async function withBottomNav(count) {
+  const dir = path.join(ctx.state, 'worktree/docs/plans/dark/graphs');
+  for (let i = 1; i <= count; i++) await fs.writeFile(path.join(dir, `design${i}.html`), `<body style="margin:0;background:#fff;font:14px sans-serif;height:100vh;position:relative"><h1 id="screen" style="margin:0;padding:12px">Screen ${i}</h1><nav id="nav" style="position:absolute;left:0;right:0;bottom:0;height:60px;background:#17a;color:#fff">Today Threads Agents</nav></body>`);
+}
+// The iframe lies wholly inside the stage's padded box at the mockup's own aspect ratio, and its bottom navigation is visible there.
+async function expectWholeScreen(page, stageSel, iframeSel, ratio = 390 / 844) {
+  const stage = await page.locator(stageSel).evaluate((n) => { const r = n.getBoundingClientRect(), s = getComputedStyle(n); return { top: r.top + parseFloat(s.paddingTop) + parseFloat(s.borderTopWidth), bottom: r.bottom - parseFloat(s.paddingBottom) - parseFloat(s.borderBottomWidth), left: r.left, right: r.right }; });
+  const frame = await boxOf(page.locator(iframeSel));
+  const nav = await page.frameLocator(iframeSel).locator('#nav').boundingBox();
+  expect(frame.bottom, 'iframe bottom inside the stage').toBeLessThanOrEqual(stage.bottom + 0.5);
+  expect(frame.top).toBeGreaterThanOrEqual(stage.top - 0.5);
+  expect(frame.left).toBeGreaterThanOrEqual(stage.left); expect(frame.right).toBeLessThanOrEqual(stage.right);
+  expect(Math.abs((frame.right - frame.left) / frame.height - ratio) / ratio, 'intrinsic aspect ratio').toBeLessThan(0.03);
+  expect(nav.height).toBeGreaterThan(2); expect(nav.y + nav.height, 'bottom navigation inside the stage').toBeLessThanOrEqual(stage.bottom + 0.5); expect(nav.y).toBeGreaterThanOrEqual(stage.top);
+}
+for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900]]) {
+  test.describe(`whole screen in the stage, ${label}`, () => {
+    test.use({ viewport: { width, height } });
+    test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+    test('reply, overlay and approval stages show the entire screen with its bottom navigation', async ({ page }) => {
+      const made = await seed(); const { phone1, desktop, phone2, reply } = await phoneOnlyReply(made);
+      const members = [phone2.id, desktop.id, phone1.id];
+      await ctx.patch(made.id, (t) => { t.cards.push({ id: 'q-approve', kind: 'question', question: 'Approve?', progress: 'Agree the mockups', options: [{ id: 'swap', label: 'Swap a screen', consequence: 'x' }, { id: 'approve', label: 'Approve these mockups', consequence: 'y' }], leaning: 'approve', at: new Date(Date.now() + 1000).toISOString(), answered: false }); });
+      await withBottomNav(3);
+      const approval = { card: 'q-approve', value: { id: 'ag-1', version_id: 'v2', members, sources: Object.fromEntries(members.map((m) => [m, 'v2'])) } };
+      await injectDesign(page, made, { replies: [reply], approval, dropLegacy: true, after: 'card:fill-1:1' });
+      await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+      const g = designGroup(page, 'r2');
+      await expect(page.frameLocator('[data-key="mockup:r2"] iframe').locator('#nav')).toBeVisible();
+      await g.scrollIntoViewIfNeeded(); await showFromTop(g.locator('.mg-byline'), label === 'phone' ? 200 : 226);
+      await expectWholeScreen(page, '[data-key="mockup:r2"] .mg-stage', '[data-key="mockup:r2"] iframe');
+      await shot(page, `fit-reply-${label}`);
+      const card = page.locator('#card-q-approve');
+      await expect(page.frameLocator('#card-q-approve iframe').locator('#nav')).toBeVisible();
+      await showFromTop(card, label === 'phone' ? 121 : 162);
+      await expectWholeScreen(page, '#card-q-approve .mg-stage', '#card-q-approve iframe');
+      await shot(page, `fit-approval-${label}`);
+      await page.getByRole('button', { name: '▣ Mockups' }).click();
+      const o = page.locator('.mo-dialog');
+      await expect(page.frameLocator('.mo-dialog iframe').locator('#nav')).toBeVisible();
+      await expectWholeScreen(page, '.mo-dialog .mg-stage', '.mo-dialog iframe');
+      near((await boxOf(o.locator('.mg-stage'))).height, label === 'phone' ? 248 : 398);
+      await shot(page, `fit-overlay-${label}`);
+    });
+  });
+}
+for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900]]) {
+  test.describe(`full-size link follows the viewed version, ${label}`, () => {
+    test.use({ viewport: { width, height } });
+    test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+    test('two versions sharing their first screen: switching to the earlier one updates the link in place and Back returns there', async ({ page }) => {
+      const made = await seed();
+      const [a, b, c] = await designCards(made, [['Today · phone', 390, 260], ['Settings · desktop', 390, 260], ['Settings · phone', 390, 260]]);
+      await setDesign(made, [{ members: [a, b] }, { members: [a, c], changed: [c] }], 2);
+      await fillerCards(made, 4);
+      await injectDesign(page, made, { replies: [], dropLegacy: true, after: 'card:fill-1:1' });
+      await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+      await page.getByRole('button', { name: '▣ Mockups' }).click();
+      const o = page.locator('.mo-dialog');
+      await expect(o.locator('.mo-title')).toHaveText('2 screens · latest Version 2');
+      await expect(o.locator('.mo-fullsize')).toHaveAttribute('href', /back=mockups&version=v2$/);
+      const frame = await o.locator('iframe').elementHandle();
+      await frame.evaluate((n) => { n.dataset.kept = 'same'; });
+      await o.getByRole('button', { name: 'Version history' }).click();
+      await o.locator('.mo-history-item').filter({ hasText: 'Version 1' }).click();
+      await expect(o.locator('.mo-title')).toHaveText('2 screens · Version 1');
+      await expect(o.locator(`.mg-item[data-member="${a.id}"]`)).toHaveAttribute('aria-current', 'true');
+      // Same card, same iframe — but both full-size links (body and phone footer) now name Version 1.
+      expect(await o.locator('iframe').evaluate((n, old) => n === old && n.dataset.kept === 'same', frame)).toBe(true);
+      await expect(o.locator('.mo-fullsize')).toHaveAttribute('href', /back=mockups&version=v1$/);
+      await expect(o.locator('.mg-actions a.btn')).toHaveAttribute('href', /back=mockups&version=v1$/);
+      await o.getByRole('link', { name: 'Open full size' }).click();
+      await expect(page).toHaveURL(/card=[^&]+&back=mockups&version=v1$/);
+      await page.getByRole('link', { name: /Back to thread/ }).click();
+      await expect(page.locator('.mo-title')).toHaveText('2 screens · Version 1');
+      await expect(page.locator(`.mo-dialog .mg-item[data-member="${a.id}"]`)).toHaveAttribute('aria-current', 'true');
+      // And forward again: back to the latest version refreshes the link to it.
+      await page.locator('.mo-dialog').getByRole('button', { name: 'Version history' }).click();
+      await page.locator('.mo-dialog .mo-return').click();
+      await expect(page.locator('.mo-dialog .mo-fullsize')).toHaveAttribute('href', /back=mockups&version=v2$/);
+    });
+  });
+}

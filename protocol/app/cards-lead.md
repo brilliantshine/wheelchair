@@ -71,6 +71,7 @@ One decision for the user. Also used to confirm IDEA.md.
 | `consent` | `{record, proof?, actions}` | no | Makes this the consent card for one request (lead.md, "Following through"). `record` and `proof` come from the app's hidden bookkeeping on that request. `actions` maps every option id to `plan`, `fix`, `follow-up` or `none`, with at least one `none` (Leave it) and one offered action. Not stored on the card or shown. Refused when it offers `fix` and the pull request is no longer open |
 | `review_stub` | `{type, option, stub}` | no | Binds an exact proposed child to its affirmative choice or classified text-box answer. Use `split` with **Split it off**, `replacement` with **Open a replacement thread**, or `proposal` with **Open a follow-up** |
 | `decision` | `{record, proof}` | no | The recorded action this card carries out (see `disposition`). Not stored on the card or shown |
+| `mockups` | `{version \| members, key, approve, swap?}` | no | Makes this the exact "Approve mockups" question (lead.md, "Mockups"). Give exactly one of `version` (the current gallery version id) or `members` (1–50 distinct card ids of existing published mockup members, in display order). `key` is your durable retry key (at most 100 characters), `approve` is the option id that approves the whole displayed set and `swap` the option id that asks to swap a screen. The app freezes the ordered members with the question in one write; see "Mockup publication and recovery". The card stores the frozen snapshot, not your input |
 
 A press comes back as `[card <id>] picked: <option label>`. Under the options the card has
 a box for their own words; sending it closes the card and comes back as
@@ -79,6 +80,8 @@ option, an option with a condition, or an objection. It needs no `resolve`. The 
 also type in the thread instead; that arrives as an ordinary message, and you answer it
 like one. When `doc` is present, the card shows an "Open <doc>" link to that document's
 in-app page.
+
+For a question with `mockups`, `card.js` prints `{"id","kind","group_id","version_id","members","files","replay"}` (`version_id` is `null` for a `members` selection; `members` are the frozen ordered card ids; `files` is the frozen ordered `[{"id","path","title","width","height"}]` of those screens, identical on a replay): record it in the Decision before `agree-mockups`. Reusing a `key` returns the same card with `"replay":true`, but only for the same selection and the same displayed `fits`, `question`, `why`, `leaning` and options (ids, labels, consequences); changing any of them under the same key is refused, so use a new `key` after retracting the old question. If the hub is unreachable the machine queues the card and `card.js` prints only `{"id","kind","queued":true}` with no group fields: repeat the same command with the same `key` until the full receipt appears, which returns that one card and never a second question.
 
 For `review_stub`, put the exact stub details in the affirmative option's consequence,
 one line per field. Use JSON strings for title and summary, `yes` or `no` for dependency,
@@ -296,18 +299,27 @@ graph files in place as above). The card's
 link reads "Open full size", for every format including forms. It opens the app's picture
 page, which has a Back to thread link.
 
-The thread shows all mockups in one gallery at the first mockup’s place in chat, and a Mockups button in the header once a mockup is published. Standalone mockup cards still work and join the gallery as “Earlier mockups” once versions exist. A handoff carries the gallery.
+Each explicitly published designer update appears as its own designer reply row in the chat, at the place the app first accepted the publication; a publication whose ordered set did not change adds no row. Once a mockup is published, the Mockups button in the header opens an overlay with the current set and the version history. Older standalone mockup cards and gallery links keep working; standalone cards join the overlay as “Earlier mockups” once versions exist. A handoff carries the gallery.
 
 #### Mockup publication and recovery
 
 These synchronous commands are lead-only and are not spooled:
 
 ```bash
-node <root>/viewer/app/card.js publish-mockups <result-card-id>
+node <root>/viewer/app/card.js publish-mockups <result-card-id> [--caption <text>] [--reply-to <user-history-id>] [--notes-file <json-file>]
 node <root>/viewer/app/card.js recover-mockups <json-file>
+node <root>/viewer/app/card.js agree-mockups <question-card-id> --decision <text> [--chat-message <id>]
+node <root>/viewer/app/card.js restore-mockups <question-card-id>
+node <root>/viewer/app/card.js restore-baseline <agreed-version-id> [--group <group-id>]
 ```
 
-The recovery file contains `{ "set": [{ "path": "docs/plans/<slug>/(artifacts|graphs)/<name>.html", "title": "<title>", "width": 390, "height": 844 }] }` in current order. On success either command prints one JSON line: `{"version_id":"<id>","members":["<card-id>"],"replay":false}` (a replay has `"replay":true`). A network error, timeout or 5xx reports `could not confirm acceptance; run the same command again`; retry the same command. Other non-2xx responses report the refusal reason.
+The recovery file contains `{ "set": [{ "path": "docs/plans/<slug>/(artifacts|graphs)/<name>.html", "title": "<title>", "width": 390, "height": 844 }] }` in current order. On success `publish-mockups` and `recover-mockups` print one JSON line: `{"version_id":"<id>","members":["<card-id>"],"replay":false}`; `publish-mockups` adds `"reply_id"` and `"reply_key"` (`reply:<id>`), both `null` when the ordered set did not change, and a replay has `"replay":true` with the original values. A network error, timeout or 5xx reports `could not confirm acceptance; run the same command again`; retry the same command. Other non-2xx responses report the refusal reason.
+
+`--caption` is one public line of at most 140 characters; without it the reply reads "Design update". `--reply-to` is the id of one user row from `wc.js session history`, copied exactly; omit it when the feedback it answers is unclear. `--notes-file` holds `{ "<artifact name or reused card id>": "<one-line note>" }`, at most 200 characters each, for changed previews only. Caption, target and notes are public: never copy private designer result text into them. A retry with different caption, target or notes than the saved publication is refused. The reply is placed where the app first accepts the publication. A publication with an unchanged ordered set saves a version and no reply.
+
+`recover-mockups` creates no reply; its version reads "Recovered mockups" until an agreement is recorded.
+
+`agree-mockups` records agreement for the exact frozen set of a `question` card posted with `mockups`. `--decision` names the Decision you recorded in PLAN.md (one line). Evidence is required: the user pressed the approve option, or they typed an answer (`--chat-message card:<question-card-id>`), or they agreed in ordinary chat (`--chat-message <user-history-id>`), which also works after a Swap press while the same question stands. An open question is then resolved. It prints `{"question_id","group_id","version_id","members","files","replay","promoted"}`, where `files` is the ordered list `[{"id","path","title","width","height"}]` of the exact agreed screens (`path` is the frozen source path, `docs/plans/<slug>/artifacts/<name>.html`, or `docs/plans/<slug>/graphs/<name>.html` for a legacy diagram recovered from `graphs/`): confirm it equals the files already recorded in the Decision, then write the Spec's "Mockups" table from it. Every kind of evidence is refused once a newer local mockup approval question was accepted, even if it is later withdrawn; an exact replay of an already recorded agreement is still accepted and changes nothing; it adds no reply, makes the agreed set current and shows it as "Agreed mockups". A withdrawn or superseded question, or one answered another way, is refused. `restore-mockups` makes the recorded agreed set current again before a reopened revision; it prints the same receipt plus `restored`. After a handoff the former approval questions are read-only (no press, agreement or `restore-mockups`). `restore-baseline <agreed-version-id>` is the lead-only way to make a recorded agreed version current again for a reopened design: the version must be one with a recorded agreement (native or imported; ids are in restart context `agreements`), `--group` optionally checks the agreement's group id, and every member must still be a published, unwithdrawn mockup card. It relies on the recorded sanitized agreement and the validated version membership, never on an imported question, and answers, reuses and promotes no question and adds no reply, and prints `{"version_id","group_id","members","files","replay","restored"}` (`group_id` is `null` when several agreements share the version); a refusal changes nothing. `restore-mockups` and `agree-mockups` are unchanged.
 
 A `form` file has a top-level `form` and a required string `explanation`, shown above the
 picture. Strings are shown as text, never as HTML.

@@ -135,7 +135,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 ## Handoffs
 
 - [When can I export a thread?](handoffs.md#when-can-i-export-a-thread) Includes unsettled receipt and completion holds.
-- [What travels in a handoff?](handoffs.md#what-travels-in-a-handoff)
+- [What travels in a handoff?](handoffs.md#what-travels-in-a-handoff) Includes mockup replies and read-only approvals.
 - [How do I import a handoff?](handoffs.md#how-do-i-import-a-handoff)
 - [What does “On another machine” mean in a package?](handoffs.md#what-does-on-another-machine-mean-in-a-package)
 - [What if I already have the thread?](handoffs.md#what-if-i-already-have-the-thread)
@@ -150,6 +150,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [Where can I find pictures?](asides-diagrams-mockups.md#where-can-i-find-pictures)
 - [Can I see a screen before it is built?](asides-diagrams-mockups.md#can-i-see-a-screen-before-it-is-built)
 - [How do I get back to the mockups?](asides-diagrams-mockups.md#how-do-i-get-back-to-the-mockups)
+- [How do I see what a mockup update changed?](asides-diagrams-mockups.md#how-do-i-see-what-a-mockup-update-changed) Covers designer replies, the full current set, version history and mockup approval.
 
 ## Commands you run
 

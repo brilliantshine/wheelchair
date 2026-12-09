@@ -483,3 +483,29 @@ test('both restart entry points send only a Full saved build to first publicatio
   assert.equal(entry.length, 1);
   assert.ok(entry[0].startsWith("On a restart of a `full` planned build with committed `status: done`, its saved active build result and no accepted `done`, take **Restart before the build's `done`** (step 8) first. With no saved result, carry on here with ordinary readiness. When step 8 sends you"));
 });
+
+test('mockup replies, exact agreement and reopen are specified once across the lead, designer and card rules', () => {
+  const lead = read('lead'), designer = read('designer'), cardsLead = read('cards-lead');
+  const mockups = section(lead, '## Mockups');
+  // One revision: public caption, canonical user-row target, verbatim forwarding, no private result text.
+  for (const text of [mockups, cardsLead]) { assert.match(text, /--caption/); assert.match(text, /--reply-to/); }
+  assert.match(mockups, /wc\.js session history/); assert.match(mockups, /publish without `--reply-to`/); assert.match(mockups, /verbatim/);
+  assert.match(mockups, /never put private designer result text in the caption or notes/);
+  assert.match(designer, /private to the lead/); assert.match(designer, /public caption and per-screen notes/);
+  // Agreement: exact set question, Decision plus Spec table, press/typed/chat evidence, no reply, then stop the designer.
+  assert.match(mockups, /`question` card with `mockups`/); assert.match(mockups, /recover-mockups` for the proposed set first/);
+  assert.match(mockups, /agree-mockups <question-card-id> --decision/); assert.match(mockups, /after a Swap press/);
+  assert.match(mockups, /naming the agreed files and the question and group ids/); assert.match(mockups, /Spec's "Mockups" table/);
+  assert.match(cardsLead, /agree-mockups <question-card-id> --decision <text> \[--chat-message <id>\]/); assert.match(cardsLead, /adds no reply/);
+  assert.match(cardsLead, /A withdrawn or superseded question, or one answered another way, is refused/);
+  // Reopen: restore the agreed set before briefing; the first revision is compared with it.
+  assert.match(mockups, /restore-mockups <question-card-id>/); assert.match(mockups, /compared with that set/);
+  assert.match(cardsLead, /restore-mockups <question-card-id>/);
+  // Handed-off baseline, exact files for the Decision and Spec, and supersession.
+  assert.match(cardsLead, /restore-baseline <agreed-version-id> \[--group <group-id>\]/); assert.match(mockups, /restore-baseline <agreed-version-id>/);
+  assert.match(mockups, /ordered `files`/); assert.match(cardsLead, /"files"/); assert.match(cardsLead, /even if it is later withdrawn/); assert.match(cardsLead, /record it in the Decision before `agree-mockups`/); assert.match(mockups, /record the Decision first/); assert.match(mockups, /Confirm that the agreement receipt/);
+  // Ready and Start building are untouched: neither the agreement text nor the card rules mention them as effects.
+  assert.doesNotMatch(section(cardsLead, '#### Mockup publication and recovery'), /Start building|Ready/);
+  assert.match(cardsLead, /Start building is enabled only when\s+`ready\.ok` is\s*true/);
+  assert.match(mockups, /Planning rules apply: no approval card exists or is posted while\s*planning/);
+});

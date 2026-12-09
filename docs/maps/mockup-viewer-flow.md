@@ -5,6 +5,8 @@ Files covered: `viewer/pages/thread.js`, `viewer/pages/thread.css`, `viewer/page
 
 > Mockup-gallery overlap rechecked at `27128858798a568aa290ee983aa6924d27a3f580`: see [mockup gallery map](../plans/mockup-gallery/MAP.md). Other claims retain their historical checked commit.
 
+> Gallery update: mockups now render as one gallery and the whole-chat rebuild diagnosis below is historical; see [design review of mockups](mockup-design-review.md). The rest of this map was not re-checked.
+
 ```text
 chat poll -> signature changes -> rebuild cards -> create and fit mockup iframes -> restore bottom if near it
 card open -> picture page -> sandboxed true-size mockup -> HTML download
