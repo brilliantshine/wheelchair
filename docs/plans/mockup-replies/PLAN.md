@@ -250,6 +250,7 @@ Focused commands (extend these existing fixtures):
 | T8 | tricky — Fence superseded approvals, restore imported baseline and expose exact files | Gallery/approval CLI and relay, canonical protocol and focused fixtures | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-8 | Spec Node and machine commands plus handoff reopening reproduction | done |
 | T9 | tricky — Resolve second-pass approval, reply and overlay visual findings | Thread JS/CSS and mockups Playwright fixture | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-9 | Three browser specs, eight exact captures, and four anchor cases | done |
 | T10 | tricky — Refresh the exact history return for a shared member and fit the entire preview | Thread JS/CSS and mockups Playwright fixture | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-10 | Three browser specs, same-card four browser/viewport cases and eight complete-stage captures | done |
+| T11 | tricky — Restore nested public gallery version compatibility | Shared full and compact chat projection and focused Node fixture | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-11 | Handoff browser spec and five Node fixtures | done |
 
 ## Log
 
@@ -353,3 +354,6 @@ Focused commands (extend these existing fixtures):
 - 2026-12-09 — T10 accepted (band: self): merged `71c7b6022b7b4d1aeee83a5acda5c68221ff192b`. The three browser specs returned 259 passed and one existing Firefox touch skip. The sub-lead removed unused crop settings and stale link references in `b3d177fb9`. The integrated recheck passed 12 focused browser cases and all four same-card version-link reproductions. Posted eight complete-preview captures and remapped 56 shifted citations.
 
 - 2026-12-09 — Independent attempt 4 passed at `15a68887d894612049182d48fd496f29ae16c13d`. All required focused commands and all four older-row anchor, opener focus and original comparison link cases passed. The Full runner was interrupted before writing its summary. Its two legacy handoff failures reproduced independently and passed at the comparison commit. T11 (tricky, self acceptance) owns the public nested gallery compatibility repair under REMEDIATION-4.md. No rare path was accepted.
+
+- 2026-12-09 — Choice: T11, gallery projection: keep reply-backed versions in the legacy list so the current ID still resolves. Emit a null label when stored metadata has no label. The legacy list carries only ID, label, creation time and member IDs.
+- 2026-12-09 — T11 accepted (band: self): merged `c6493693f322a6b98862e0f63aa54cbd22ca3a1f`. Five Node fixtures passed 238 tests. The full handoff browser spec passed 25 tests, including both older export agreement cases. The integrated browser rerun passed all four real transcript anchor and focus cases and both mixed standalone comparison cases.

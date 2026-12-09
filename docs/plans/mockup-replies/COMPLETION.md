@@ -146,3 +146,9 @@ Check Once Built row 1 independently passed again on the integrated commit:
 The verifier waited for two transcript messages and five rows while history was open. The standalone Built and Mockup card focused its own row in the mixed paged timeline and both full-size links opened in all four cases. The protocol walkthrough matched the frozen question, recorded Decision and Spec. Exact, idempotent agreement and reopening survived restart and handoff. The verified image comparisons and anchor captures were posted in the thread.
 
 The Full run at this commit was interrupted with exit 143 before writing its suite summary. Viewer Node, machine, test-support and sensitivity had recorded exit 0. The browser log contained two legacy handoff failures. Isolated reruns reproduced both errors and the same cases passed at the comparison commit. REMEDIATION-4.md records the compatibility fix and required rechecks.
+
+### Remediation 4
+
+The shared public chat projection at `c6493693f322a6b98862e0f63aa54cbd22ca3a1f` restores the ordered nested version identities for older readers. Both full and compact use the same allowlist at viewer/app/chat-mockups.js:83. The nested list carries only each version's ID, label, creation time and ordered member IDs. The current public overlay uses the existing display metadata.
+
+The acceptance run returned exit 0 and 238 passed across five viewer Node fixtures. The full handoff browser spec returned exit 0 and 25 passed, including the previously failing unchanged and new agreement scenarios. The exact public response fixture fails with the projection fix removed. Check Once Built row 1 passed again on the integrated merge `2a052fe1d` in Chromium and Firefox at the phone and desktop sizes. Both mixed standalone comparison cases passed in the same six-test browser run. No rare path was accepted.
