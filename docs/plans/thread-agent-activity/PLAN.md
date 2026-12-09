@@ -128,6 +128,17 @@ The other mockup files in `artifacts/` (A finished, B, C) are not targets.
 
 ## Review Rounds
 
+### Round 1 — 2026-12-09
+
+**Lanes:** intent (pending); mechanics (pending); cross-family: pending.
+
+**Input:** `479f339aa`. **State:** reserved.
+
+**Changed since Round 0:** n/a (initial whole-Spec review)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
