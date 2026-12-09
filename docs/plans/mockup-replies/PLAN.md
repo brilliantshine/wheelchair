@@ -244,7 +244,7 @@ Focused commands (extend these existing fixtures):
 | T2 | tricky — Project stable design rows and resolve paged targets | Chat/compact projection and cache plus app-chat fixtures | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-3 | Node app-chat, gallery and mockup-cards fixtures | in_progress |
 | T3 | tricky — Render replies, selected approvals and the current design overlay | Browser thread and picture/spot helpers and Playwright fixtures | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-2 | Mockups, chat stability and spot-comment Playwright specs in configured browsers. Check Once Built row 1 | in_progress |
 | T4 | tricky — Carry design groups through versioned handoff, Advance and Undo | Handoff modules and separate gallery handoff adapter as needed plus handoff fixtures | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-4 | Node handoff, handoff-ops, gallery-recovery and mockup-access fixtures | done |
-| T5 | Update ownership routers and user guide | Viewer router and docs/guide | Standard | — | Guide source audit, git diff --check and test picker | pending |
+| T5 | Update ownership routers and user guide | Viewer router and docs/guide | Standard / claude-sonnet-5-5 | wc-eddd9bc09298-worker-5 | Guide source audit, git diff --check and test picker | in_progress |
 
 ## Log
 
@@ -291,3 +291,5 @@ Focused commands (extend these existing fixtures):
 - 2026-12-09 — Choice: T4, envelope: bound each group type to 200, each set to 50 members, captions to 140 characters, notes to 200 and questions to 20,000. Use v5 only when carrying new metadata. Existing v1–v4 reading remains available.
 - 2026-12-09 — Choice: T4, reply history: supplement sent receipts without an exact ID from public history. In exceptional cases it repeats readable text that was already carried without an ID.
 - 2026-12-09 — T4 accepted (band: self): merged `b3a3e9ac25a449bd52c061f419925972733845a6` after checking native record adaptation, allowlist, legacy and collision checks. Six focused Node fixtures passed 168 tests and the diff check was clean.
+
+- 2026-12-09 — T1 and T4 passed 238 focused viewer tests together at `61a23c89b`. T5 started the guide and router update. Final Source references depend on the merged projection and browser files.
