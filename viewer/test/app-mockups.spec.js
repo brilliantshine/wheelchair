@@ -1117,6 +1117,8 @@ for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900
     test.use({ viewport: { width, height } });
     test('the stored reply renders and, from an older row, Mockups, history and new messages keep the row and focus', async ({ page }) => {
       const made = await seed(); const { a2 } = await storeRealReply(made, 80);
+      const first = [['human', 'Please check the new screens.', new Date(Date.now() - 5000).toISOString()], ['assistant', 'Looking at them now.', new Date(Date.now() - 4000).toISOString()]];
+      await ctx.timedTranscript(made.id, first);
       await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
       await expect(page.locator('[data-key="card:fill-79:1"], [data-key="card:fill-79"]')).toBeAttached();
       // The reply is projected by the server, on its own row, and its screens come from the gallery view.
@@ -1136,8 +1138,10 @@ for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900
       await expect(o.locator('.mg-item').first()).toContainText('V2 · changed');
       await o.getByRole('button', { name: 'Version history' }).click();
       await o.locator('.mo-history-item').filter({ hasText: 'Version 1' }).click();
+      await ctx.timedTranscript(made.id, [...first, ['assistant', 'Fresh assistant reply while the overlay is open.', new Date(Date.now() + 60_000).toISOString()]]);
       await fillerCards(made, 5, 80);
       await expect(page.locator('[data-key="card:fill-84"]')).toBeAttached({ timeout: 20000 });
+      await expect(page.locator('#chat').getByText('Fresh assistant reply while the overlay is open.')).toBeAttached({ timeout: 20000 });
       await o.getByRole('button', { name: '✕ Back to chat' }).click();
       await expect(page.locator('.mo-dialog')).toHaveCount(0);
       expect(Math.abs(await row.evaluate((n) => n.getBoundingClientRect().top) - before)).toBeLessThanOrEqual(1);
