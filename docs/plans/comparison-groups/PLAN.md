@@ -233,12 +233,17 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 
 **Lanes:** Intent gpt / gpt-6.2-sol. Mechanics gpt / gpt-6.2-sol. Cross-family: no.
 
-**Input:** `aeb4088cde6a7e7c78240843968ef70b9cff11c9`. **State:** reserved.
+**Input:** `aeb4088cde6a7e7c78240843968ef70b9cff11c9`. **Outcome:** unclean.
 
 **Changed since Round 6:** Spec from `0bb47bcd0d083d7568d3c360b0abb873c0c56dde` to `aeb4088cde6a7e7c78240843968ef70b9cff11c9`. Use the existing standalone screenshot workflow for attempts launched without comparison support. Keep comparison custody files out of the ordinary upload copy path. Update validation for both.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | major | A pre-upgrade verifier can lose a source before standalone posting | declined | Existing behavior in the standalone workflow, which this plan preserves for builds already started. Comparison-enabled attempts retain the source before cleanup. |
+| Intent | major | An optional mockup refusal can drop a legacy standalone card | declined | Existing standalone card behavior. The missing-half guarantee applies to enrolled comparison reports. Clarify the transition in the guide. |
+| Mechanics | blocking | Standalone mode for mismatched new launches conflicts with the version gate | upheld | Preserve the existing version gate. Limit legacy behavior to an already-started build that passed launch admission. |
+| Mechanics | major | Resuming a build can choose a different screenshot mode | upheld | Pin the mode to the original approved build and local run. Replacements inherit it and a missing record on a previously started build means standalone. |
+| Mechanics | blocking | The copy guard also needs to protect machine credentials | upheld | Factor the existing state-folder protection into source validation shared by image, file and comparison copies. Protect configured credential paths outside that folder. |
 
 ## Prior Work
 
