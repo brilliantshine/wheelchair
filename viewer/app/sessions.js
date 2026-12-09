@@ -305,7 +305,7 @@ function publicQueues(queues) {
 }
 
 function publicSession(session) {
-  const { token, brief, pending_initial, pending_start, build_press, recovery_start, unanswered_start: unanswered, internal_agents, internal_agent_pending, sign_in_request, recovery, last_switch, completed_switch_ids, active_submit_id, reconciled_submit_ids, source_effort, pending_submit_reconcile, managed_turn_generation, managed_turn_guard, handled_managed_generations, local_run_id, restart_hold, retain_queue, restart_attempt, launch_confirmed, awaiting_turn_end_seq, awaiting_restart_context_start_seq, restart_context_min_turn_end_seq, applied_turn_end_seq, applied_turn_end_seqs, applied_restart_submit_id, _lead_input_enrollment, active_completion_hold, legacy_completion_hold, active_turns, deferred_switch, _prompt_guard, _early_prompt_clears, _retired_prompt_ids, _highest_prompt_epoch, _legacy_prompt_clear_acked, _legacy_prompt_guard, _legacy_untracked_prompt_card, _permission_stop_requested, _early_legacy_prompt_clears, _retired_legacy_prompt_ids, _applied_prompt_delivery_ids, _superseded_prompt_delivery_ids, session_instance, limit_observed_at, brief_ref, brief_title, applied_structured_submit_ids, structured_model_reassessment, managed_turn_retry_generation, follow_check_at, turn_visibility, private_spans, planning: _assignment, inheriting, ...value } = session;
+  const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, internal_agents, internal_agent_pending, sign_in_request, recovery, last_switch, completed_switch_ids, active_submit_id, reconciled_submit_ids, source_effort, pending_submit_reconcile, managed_turn_generation, managed_turn_guard, handled_managed_generations, local_run_id, restart_hold, retain_queue, restart_attempt, launch_confirmed, awaiting_turn_end_seq, awaiting_restart_context_start_seq, restart_context_min_turn_end_seq, applied_turn_end_seq, applied_turn_end_seqs, applied_restart_submit_id, _lead_input_enrollment, active_completion_hold, legacy_completion_hold, active_turns, deferred_switch, _prompt_guard, _early_prompt_clears, _retired_prompt_ids, _highest_prompt_epoch, _legacy_prompt_clear_acked, _legacy_prompt_guard, _legacy_untracked_prompt_card, _permission_stop_requested, _early_legacy_prompt_clears, _retired_legacy_prompt_ids, _applied_prompt_delivery_ids, _superseded_prompt_delivery_ids, session_instance, limit_observed_at, brief_ref, brief_title, applied_structured_submit_ids, structured_model_reassessment, managed_turn_retry_generation, follow_check_at, turn_visibility, private_spans, planning: _assignment, inheriting, ...value } = session;
   if (value.init_gate) value.init_gate = { state: value.init_gate.state };
   if (value.steps) value.steps = publicSteps(value.steps);
   if (value.queue) value.queue = value.queue.filter(isPublicEntry).map(publicQueueEntry);
@@ -572,7 +572,6 @@ async function startSession(hub, thread, input) {
       queue: [], ready: false, live: true, created_at: new Date().toISOString(),
     };
     waiting.local_run_id ||= thread.local_run_id;
-    if (input.build_press) waiting.build_press = input.build_press;
     if (input.post_verify) waiting.post_verify_card = input.post_verify;
     if (input.round !== undefined && waiting.round === undefined) waiting.round = input.round;
     if (title) waiting.title = title;
@@ -595,6 +594,19 @@ async function startSession(hub, thread, input) {
     const prefix = `wc-${thread.id}-lead`;
     const names = (running.names || []).filter(name => name === prefix || (name.startsWith(prefix) && /^-\d+$/.test(name.slice(prefix.length))));
     if (names.length) { const killed = await hub.client.handoff(thread.machine, { action: 'kill', thread_id: thread.id, names }); if ((killed.names || []).some(name => names.includes(name))) throw appError(409, 'The previous agent is still stopping; try again in a minute'); }
+  }
+  if (role === 'sub-lead' && input._waiting) {
+    // Capacity is available now. Revalidate before sending this builder's first machine request.
+    const waiting = input._waiting;
+    try { await planning.assertBuild(hub, thread, { waiting }); }
+    catch (error) {
+      if (error.status === 409) {
+        Object.assign(waiting, { live: false, status: 'stopped', ended_at: new Date().toISOString(), error: error.message });
+        delete waiting.pending_start; delete waiting.waiting_until; delete waiting.waiting_reason; delete waiting.waiting_provider;
+        await hub.save(thread);
+      }
+      throw error;
+    }
   }
   const token = input._waiting?.token || crypto.randomBytes(32).toString('hex');
   const session = input._waiting || {
@@ -2782,18 +2794,6 @@ async function retryWaiting(hub) {
           await require('./threads.js').assertPackageMemberStartAllowed(hub, thread);
         }
         let started;
-        if (target.role === 'sub-lead' && !planning.is(target)) {
-          // Never sent to the machine: the press it waited under must still hold, as at admission.
-          try { await planning.assertBuild(hub, thread, { waiting: target }); }
-          catch (error) {
-            if (error.status === 409) {
-              Object.assign(target, { live: false, status: 'stopped', ended_at: new Date().toISOString() });
-              delete target.pending_start; delete target.waiting_until; delete target.waiting_reason; delete target.waiting_provider;
-              await hub.save(thread);
-            }
-            throw error;
-          }
-        }
         try { started = await startSession(hub, thread, { ...target.pending_start, _waiting: target }); }
         catch (error) { await projectLead.waitingStart(hub, thread.id, item.name, error).catch(() => {}); throw error; }
         await projectLead.waitingStart(hub, thread.id, item.name, null);
