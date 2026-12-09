@@ -1290,3 +1290,89 @@ test.describe('full fallback targets on the real server', () => {
     await expect(page.locator('[data-key="history:hist-1#1"]')).toBeFocused();
   });
 });
+
+// ---- the whole screen fits the bounded stage; the full-size link follows the viewed version ----
+// A screen whose bottom navigation sits at the foot of its true height, so a crop at the stage's clip line shows as a hidden nav.
+async function withBottomNav(count) {
+  const dir = path.join(ctx.state, 'worktree/docs/plans/dark/graphs');
+  for (let i = 1; i <= count; i++) await fs.writeFile(path.join(dir, `design${i}.html`), `<body style="margin:0;background:#fff;font:14px sans-serif;height:100vh;position:relative"><h1 id="screen" style="margin:0;padding:12px">Screen ${i}</h1><nav id="nav" style="position:absolute;left:0;right:0;bottom:0;height:60px;background:#17a;color:#fff">Today Threads Agents</nav></body>`);
+}
+// The iframe lies wholly inside the stage's padded box at the mockup's own aspect ratio, and its bottom navigation is visible there.
+async function expectWholeScreen(page, stageSel, iframeSel, ratio = 390 / 844) {
+  const stage = await page.locator(stageSel).evaluate((n) => { const r = n.getBoundingClientRect(), s = getComputedStyle(n); return { top: r.top + parseFloat(s.paddingTop) + parseFloat(s.borderTopWidth), bottom: r.bottom - parseFloat(s.paddingBottom) - parseFloat(s.borderBottomWidth), left: r.left, right: r.right }; });
+  const frame = await boxOf(page.locator(iframeSel));
+  const nav = await page.frameLocator(iframeSel).locator('#nav').boundingBox();
+  expect(frame.bottom, 'iframe bottom inside the stage').toBeLessThanOrEqual(stage.bottom + 0.5);
+  expect(frame.top).toBeGreaterThanOrEqual(stage.top - 0.5);
+  expect(frame.left).toBeGreaterThanOrEqual(stage.left); expect(frame.right).toBeLessThanOrEqual(stage.right);
+  expect(Math.abs((frame.right - frame.left) / frame.height - ratio) / ratio, 'intrinsic aspect ratio').toBeLessThan(0.03);
+  expect(nav.height).toBeGreaterThan(2); expect(nav.y + nav.height, 'bottom navigation inside the stage').toBeLessThanOrEqual(stage.bottom + 0.5); expect(nav.y).toBeGreaterThanOrEqual(stage.top);
+}
+for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900]]) {
+  test.describe(`whole screen in the stage, ${label}`, () => {
+    test.use({ viewport: { width, height } });
+    test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+    test('reply, overlay and approval stages show the entire screen with its bottom navigation', async ({ page }) => {
+      const made = await seed(); const { phone1, desktop, phone2, reply } = await phoneOnlyReply(made);
+      const members = [phone2.id, desktop.id, phone1.id];
+      await ctx.patch(made.id, (t) => { t.cards.push({ id: 'q-approve', kind: 'question', question: 'Approve?', progress: 'Agree the mockups', options: [{ id: 'swap', label: 'Swap a screen', consequence: 'x' }, { id: 'approve', label: 'Approve these mockups', consequence: 'y' }], leaning: 'approve', at: new Date(Date.now() + 1000).toISOString(), answered: false }); });
+      await withBottomNav(3);
+      const approval = { card: 'q-approve', value: { id: 'ag-1', version_id: 'v2', members, sources: Object.fromEntries(members.map((m) => [m, 'v2'])) } };
+      await injectDesign(page, made, { replies: [reply], approval, dropLegacy: true, after: 'card:fill-1:1' });
+      await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+      const g = designGroup(page, 'r2');
+      await expect(page.frameLocator('[data-key="mockup:r2"] iframe').locator('#nav')).toBeVisible();
+      await g.scrollIntoViewIfNeeded(); await showFromTop(g.locator('.mg-byline'), label === 'phone' ? 200 : 226);
+      await expectWholeScreen(page, '[data-key="mockup:r2"] .mg-stage', '[data-key="mockup:r2"] iframe');
+      await shot(page, `fit-reply-${label}`);
+      const card = page.locator('#card-q-approve');
+      await expect(page.frameLocator('#card-q-approve iframe').locator('#nav')).toBeVisible();
+      await showFromTop(card, label === 'phone' ? 121 : 162);
+      await expectWholeScreen(page, '#card-q-approve .mg-stage', '#card-q-approve iframe');
+      await shot(page, `fit-approval-${label}`);
+      await page.getByRole('button', { name: '▣ Mockups' }).click();
+      const o = page.locator('.mo-dialog');
+      await expect(page.frameLocator('.mo-dialog iframe').locator('#nav')).toBeVisible();
+      await expectWholeScreen(page, '.mo-dialog .mg-stage', '.mo-dialog iframe');
+      near((await boxOf(o.locator('.mg-stage'))).height, label === 'phone' ? 248 : 398);
+      await shot(page, `fit-overlay-${label}`);
+    });
+  });
+}
+for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900]]) {
+  test.describe(`full-size link follows the viewed version, ${label}`, () => {
+    test.use({ viewport: { width, height } });
+    test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+    test('two versions sharing their first screen: switching to the earlier one updates the link in place and Back returns there', async ({ page }) => {
+      const made = await seed();
+      const [a, b, c] = await designCards(made, [['Today · phone', 390, 260], ['Settings · desktop', 390, 260], ['Settings · phone', 390, 260]]);
+      await setDesign(made, [{ members: [a, b] }, { members: [a, c], changed: [c] }], 2);
+      await fillerCards(made, 4);
+      await injectDesign(page, made, { replies: [], dropLegacy: true, after: 'card:fill-1:1' });
+      await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+      await page.getByRole('button', { name: '▣ Mockups' }).click();
+      const o = page.locator('.mo-dialog');
+      await expect(o.locator('.mo-title')).toHaveText('2 screens · latest Version 2');
+      await expect(o.locator('.mo-fullsize')).toHaveAttribute('href', /back=mockups&version=v2$/);
+      const frame = await o.locator('iframe').elementHandle();
+      await frame.evaluate((n) => { n.dataset.kept = 'same'; });
+      await o.getByRole('button', { name: 'Version history' }).click();
+      await o.locator('.mo-history-item').filter({ hasText: 'Version 1' }).click();
+      await expect(o.locator('.mo-title')).toHaveText('2 screens · Version 1');
+      await expect(o.locator(`.mg-item[data-member="${a.id}"]`)).toHaveAttribute('aria-current', 'true');
+      // Same card, same iframe — but both full-size links (body and phone footer) now name Version 1.
+      expect(await o.locator('iframe').evaluate((n, old) => n === old && n.dataset.kept === 'same', frame)).toBe(true);
+      await expect(o.locator('.mo-fullsize')).toHaveAttribute('href', /back=mockups&version=v1$/);
+      await expect(o.locator('.mg-actions a.btn')).toHaveAttribute('href', /back=mockups&version=v1$/);
+      await o.getByRole('link', { name: 'Open full size' }).click();
+      await expect(page).toHaveURL(/card=[^&]+&back=mockups&version=v1$/);
+      await page.getByRole('link', { name: /Back to thread/ }).click();
+      await expect(page.locator('.mo-title')).toHaveText('2 screens · Version 1');
+      await expect(page.locator(`.mo-dialog .mg-item[data-member="${a.id}"]`)).toHaveAttribute('aria-current', 'true');
+      // And forward again: back to the latest version refreshes the link to it.
+      await page.locator('.mo-dialog').getByRole('button', { name: 'Version history' }).click();
+      await page.locator('.mo-dialog .mo-return').click();
+      await expect(page.locator('.mo-dialog .mo-fullsize')).toHaveAttribute('href', /back=mockups&version=v2$/);
+    });
+  });
+}
