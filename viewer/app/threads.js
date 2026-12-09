@@ -969,6 +969,7 @@ async function press(hub, id, cardId, input, by) {
     return { queued: false, state: 'cancelling', _privateSecretCancel: admissionId };
   }
   if (card.retracted_at) throw appError(422, 'this card was withdrawn');
+  if (card.kind === 'question' && card.mockups?.read_only) throw appError(409, 'an imported mockup approval is read-only');
   if (by === 'assistant' && card.kind === 'sudo') throw appError(403, 'a root command needs you');
   if (card.kind === 'reach') {
     if (input.action !== 'picked' || !['allow', "don't allow"].includes(input.value)) throw appError(400, 'unknown card press');

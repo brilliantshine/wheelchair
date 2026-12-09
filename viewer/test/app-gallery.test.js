@@ -448,6 +448,16 @@ test('public approval projection and imported read-only approvals', async () => 
   assert.equal(JSON.stringify(pa).includes('k1'), false, 'retry key stays private');
   await ctx.h.updateThread(ctx.id, th => { th.cards.find(c => c.id === q.id).mockups.read_only = true; });
   await assert.rejects(agree(ctx, {question_id: q.id, decision: 'D', message_id: `card:${q.id}`}), e => e.status === 409);
+  await assert.rejects(require('../app/threads.js').press(ctx.h, ctx.id, q.id, {action: 'picked', value: 'Approve these mockups'}), e => e.status === 409, 'no press on an imported approval');
+  assert.equal((await ctx.h.thread(ctx.id)).cards.find(c => c.id === q.id).answered, false);
   const next = await post(ctx, question({version: b.version_id, key: 'k2'})); assert.notEqual(next.id, q.id, 'an imported pending question does not block a new approval');
   await ctx.h.close();
+});
+
+test('historical agreed recovery stays Agreed; only explicit recover is provisional', async () => {
+  const th = fixture(); th.cards.push({id: 'o', kind: 'artifact', format: 'mockup', plan: 'demo', artifact: 'o', title: 'o', width: 800, height: 600, at: '2000'});
+  th.gallery = {versions: [{id: 'old', label: 'Agreed mockups', origin: 'recovery', members: ['o'], created_at: '2000'}], current: 'old', publications: {}, recoveries: {}, warning: null};
+  assert.equal(gallery.view(th).versions[0].display_label, 'Agreed mockups');
+  await gallery.accept(hub, th, {session: 'lead', op: 'recover', set: [{path: 'docs/plans/demo/artifacts/o.html', title: 'o', width: 800, height: 600}, {path: 'docs/plans/demo/artifacts/p.html', title: 'p', width: 800, height: 600}]});
+  const v = gallery.view(th).versions; assert.equal(v[1].display_label, 'Recovered mockups'); assert.equal(v[1].label, 'Agreed mockups');
 });

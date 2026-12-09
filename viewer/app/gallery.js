@@ -19,7 +19,7 @@ function view(t) {
     const agreed = Object.values(t.gallery?.agreements || {}).some(a => a.version_id === v.id);
     const known = v.baseline === 'known' || v.baseline === 'initial';
     return {
-      origin: v.origin || 'publication', display_label: agreed ? 'Agreed mockups' : v.origin === 'recovery' ? 'Recovered mockups' : null, agreed,
+      origin: v.origin || 'publication', display_label: agreed ? 'Agreed mockups' : v.origin === 'recovery' && v.provisional ? 'Recovered mockups' : v.origin === 'recovery' ? 'Agreed mockups' : null, agreed,
       baseline: v.origin === 'publication' || !v.origin ? (v.baseline || 'unavailable') : null, prev_version_id: v.prev_version_id || null,
       changed: known && v.delta ? [...v.delta.added] : [], reply_id: v.reply_id || null,
     };
@@ -82,6 +82,7 @@ function create(t, entries, origin, key, now, meta = {}) {
       (t.gallery.replies ||= []).push(reply); v.reply_id = reply.id;
     }
   }
+  if (origin === 'recovery' && meta.provisional) v.provisional = true;
   t.gallery.versions.push(v);
   if (origin === 'publication' || !t.gallery.current) t.gallery.current = v.id;
   t.gallery[origin === 'publication' ? 'publications' : 'recoveries'][key] = v.id;
@@ -90,7 +91,7 @@ function create(t, entries, origin, key, now, meta = {}) {
 }
 function publish(t, {result, checked, meta}, now) { return publicationReceipt(t, result.id) || create(t,checked,'publication',result.id,now,meta); }
 function publicationReceipt(t, id) { const r = receipt(t, 'publications', id); return r && {...r, ...replyFields(t, r.version_id)}; }
-function recover(t, {set, cards}, now) { const key = setKey(set); return receipt(t,'recoveries',key) || create(t,cards,'recovery',key,now); }
+function recover(t, {set, cards, provisional}, now) { const key = setKey(set); return receipt(t,'recoveries',key) || create(t,cards,'recovery',key,now,{provisional}); }
 function setKey(set) { return crypto.createHash('sha256').update(JSON.stringify(set.map(x => [x.key,x.title,x.width,x.height]))).digest('hex'); }
 function validEntry(e) { return e && typeof e === 'object' && !Array.isArray(e) && Object.keys(e).sort().join(',') === 'artifact,height,title,width' && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(e.artifact || '') && !e.artifact.includes('..') && !e.artifact.endsWith('.') && typeof e.title === 'string' && !!e.title.trim() && !/[\r\n]/.test(e.title) && [e.width,e.height].every(n => Number.isInteger(n) && n >= 200 && n <= 2560); }
 function recoveryEntries(t, set) {
@@ -194,7 +195,7 @@ async function accept(hub, t, payload, ctx = {}) {
     if (!check?.ok) fail('mockup file check failed');
   }
   const now = new Date().toISOString();
-  return result ? publish(t,{result,checked:entries,meta},now) : recover(t,{set:entries,cards:entries},now);
+  return result ? publish(t,{result,checked:entries,meta},now) : recover(t,{set:entries,cards:entries,provisional:true},now);
 }
 function addMembers(thread, payload) {
   thread.cards ||= [];
