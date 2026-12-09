@@ -84,6 +84,11 @@ function publicGallery(gallery) {
   if (!gallery || typeof gallery !== 'object') return gallery;
   const out = {};
   for (const field of ['current', 'warning']) if (field in gallery) out[field] = gallery[field];
+  // Older clients read the nested versions: keep only the identity fields the gallery view already publishes.
+  if (Array.isArray(gallery.versions)) {
+    out.versions = gallery.versions.filter((v) => v && typeof v.id === 'string')
+      .map(({ id, label, created_at, members }) => ({ id, label: label ?? null, created_at, members: Array.isArray(members) ? members.filter((m) => typeof m === 'string') : [] }));
+  }
   return out;
 }
 

@@ -2344,6 +2344,22 @@ test('gallery warning without mockups reaches chat and changes revision when cle
   assert.notEqual(after.page.revision, before.page.revision);
 });
 
+test('public thread gallery keeps nested versions with only public identity fields', () => {
+  const { card, fixture, project } = galleryProjection;
+  const f = fixture([card('a', 1)], [], {
+    current: 'v2', warning: 'W', publications: { 'RESULT-SECRET': 'v1' }, recoveries: { 'SET-SECRET': 'v1' }, agreements: { q: { evidence: 'PRIVATE' } },
+    versions: [
+      { id: 'v1', label: 'Agreed mockups', created_at: '2024-01-01T00:00:00Z', members: ['a'], origin: 'publication', set_key: 'SET-SECRET', result_id: 'RESULT-SECRET', publication_meta: { caption: 'SECRET' } },
+      { id: 'v2', label: null, created_at: '2024-01-02T00:00:00Z', members: ['a', 'b'], reply_id: 'r', result_id: 'RESULT-SECRET', approval: { proof: 'PRIVATE', retry: 1, request: 'PRIVATE' } },
+    ],
+  });
+  const expected = { current: 'v2', warning: 'W', versions: [
+    { id: 'v1', label: 'Agreed mockups', created_at: '2024-01-01T00:00:00Z', members: ['a'] },
+    { id: 'v2', label: null, created_at: '2024-01-02T00:00:00Z', members: ['a', 'b'] } ] };
+  assert.deepEqual(project(f).thread.gallery, expected);
+  assert.doesNotMatch(JSON.stringify(project(f).thread.gallery), /SECRET|PRIVATE|result_id|publication|recover|set_key|proof|retry/);
+});
+
 // Design reply rows (mockup-replies T2): T1's stored replies and versions project as stable `reply:<id>` rows.
 const at0 = '2024-01-01T00:00:00Z';
 const replyProjection = (() => {
