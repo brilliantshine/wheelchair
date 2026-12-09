@@ -5177,6 +5177,23 @@ test('a builder waiting for capacity under an older press does not start when a 
   });
 });
 
+test('a replacement builder waiting for capacity still launches once the build it replaces had started', async () => {
+  await withPlanning(async (f) => {
+    const reset = new Date(Date.now() + 3_600_000).toISOString();
+    const reading = (used, offset) => ({ account: 'default-claude', at: new Date(Date.now() + offset).toISOString(), five_hour: null, week: { used, resets_at: reset } });
+    await f.press(await approvable(f));
+    const first = await buildStart(f, 'build-1');
+    assert.equal(first.status, 200, JSON.stringify(first.body));
+    assert.equal((await f.request({ action: 'stop', name: first.body.session.name })).status, 200);
+    await f.status('implementing');
+    await event(f.context, f.id, f.lead, 'usage', { reading: reading(100, -1000) });
+    const name = (await buildStart(f, 'build-2')).body.session.name;
+    await f.until(async () => (await f.record(name)).status === 'waiting', 'waiting');
+    await event(f.context, f.id, f.lead, 'usage', { reading: reading(0, 1000) });
+    await f.until(() => f.context.machine.sessions.has(name), 'replacement launched');
+  });
+});
+
 test('a builder replacement under the same press may find the build under way', async () => {
   await withPlanning(async (f) => {
     await f.press(await approvable(f));
