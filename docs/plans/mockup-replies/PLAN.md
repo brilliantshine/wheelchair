@@ -175,7 +175,7 @@ Focused commands (extend these existing fixtures):
 
 **Lanes:** Intent claude / claude-opus-5-5. Mechanics gpt / gpt-6.2-sol. Cross-family: yes.
 
-**Input:** `2e68497519f31ca7b9b1765711e6d91f8e9d299b`. **State:** reserved.
+**Input:** `2e68497519f31ca7b9b1765711e6d91f8e9d299b`. **Outcome:** unclean.
 
 **Changed since Round 2:** Spec from `c80d38edc3af9e293709de17d65a6012449a701e` to `2e68497519f31ca7b9b1765711e6d91f8e9d299b`. Preserve verification restart decisions and recover screenshot evidence by original attempt. Define exact feedback targets, public comparison evidence and captions, reopened agreement membership, recoverable pair refusals, overlay terminology and focused tests.
 
@@ -185,6 +185,9 @@ Focused commands (extend these existing fixtures):
 | Intent | minor | Queue and chat history IDs can differ and create competing reply targets | upheld | Use one canonical public row identity from chat history and omit optional links when feedback is ambiguous. |
 | Intent | minor | The header can show a screen that was swapped out of the agreed set | upheld | Make the agreed set available as the current design without creating a second reply. Preserve the linkage from a reopened revision to its agreed base. |
 | Intent | minor | Tagged gaps lack an explicit source for their public text | upheld | Require an explicit public caption for the gap text. Do not publish the private GAP line. |
+| Mechanics | major | Reopened reply and overlay labels can resolve against different baselines | upheld | Make the agreed selection current without a reply. Persist one baseline and delta on a later publication and use them in both views. |
+| Mechanics | major | Stopping a verifier can remove screenshots before the report is ready to share | upheld | Take durable custody of every available capture at report intake before stopping its session, with no chat publication at intake. |
+| Mechanics | major | The active-sub-lead guard can strand an authorized batch when the build finishes | upheld | Let the authenticated machine finish relaying the immutable batch already submitted at the sharing step, including after ordinary build completion. |
 
 ## Prior Work
 
