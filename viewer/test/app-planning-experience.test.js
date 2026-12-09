@@ -161,8 +161,10 @@ test('S4 answers during a held draft, adopts the corrected proposal, and resumes
   }
   const assertPrivate = async () => assert.doesNotMatch(JSON.stringify(ok(await browser('/chat'), 200)), /PRIVATE-PLANNING-DRAFT/);
   const stop = async name => {
+    const draftCheckout = context.instance.sessions[name].worktree;
     await session('stop', name);
     await until(async () => !(await session('list')).sessions.find(item => item.name === name)?.live, 'drafter did not stop');
+    await assert.rejects(fs.access(draftCheckout), { code: 'ENOENT' });
   };
 
   let releaseProvisioning;
