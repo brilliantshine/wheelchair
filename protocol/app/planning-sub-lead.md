@@ -44,30 +44,21 @@ Write for the lead, who must check it and explain it to the user:
 - `file:line` references for the claims about the code that the design relies on, and
   anything you did not check, named as unchecked.
 
-Keep it within 24 KiB of UTF-8. Cut detail before cutting reasons or open choices.
+To fit the shared size limit, cut detail before cutting reasons or open choices.
 
 ## Finishing
 
-Send exactly one `result` card:
-
-```json
-{
-  "kind": "result",
-  "task": "planning",
-  "outcome": "done",
-  "summary": "One line saying what the draft covers.",
-  "report": "The draft itself, as text."
-}
-```
+Send exactly one `result` card, following the `task: planning` variant under `result` in
+`cards.md`:
 
 ```bash
 node <root>/viewer/app/card.js result <json-file>
 ```
 
-`report` carries the whole draft as text, not a path: your files are removed with the
-checkout. Leave out `commit` and `commits`. If you cannot produce a usable draft, send
-`outcome` `blocked` with what stopped you in `summary` and `report`. A missing or rejected
-configured repo law file is reported this way too, naming the repository and path.
+Carry the draft and its useful design evidence in the card itself: your files are removed
+with the checkout. If you cannot produce a usable draft, send the blocked form and say what
+stopped you. A missing or rejected configured repo law file is reported this way too, naming
+the repository and path.
 
 Never end a turn to wait on background work, and never end your work without this card.
 After it is accepted, end your turn.
