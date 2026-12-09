@@ -774,6 +774,11 @@ Before you post the `approval` card, stop any planning assignment and confirm wi
 list` that no planning sub-lead is live or still starting. A saved planning result does not by
 itself free the slot. Start no planning assignment while an approval card is open.
 
+After a thread delegates planning, an approval applies to the committed PLAN.md revision
+at posting. A change to PLAN.md requires a fresh approval card and press. For a capped
+candidate, record the posted approval card ID and its candidate revision in IDEA.md for
+that thread. Use that record for receipt recovery.
+
 1. Draw or refresh the Spec's Mermaid diagram (see Diagrams below), then set
    `status: approved` (and for a capped candidate, include the intended approval candidate
    revision tied to the current scope, expected results, and carried checks), and commit
@@ -816,7 +821,8 @@ PLAN.md remains `approved` for that candidate. Use this same acceptance step (af
 applying any known earlier pending changes) for both replayed and new presses.
 
 In a lighter mode, after a mode change or pull-back, or for a capped candidate, first commit
-PLAN.md with the Log line `Build accepted: approval <card id>`, then repost the `deferred`
+the Log line `Build accepted: approval <card id>` in IDEA.md if the thread delegated
+planning, or in PLAN.md otherwise. Then repost the `deferred`
 card with `locked: true` if one is pinned, and only then start the sub-lead (step 1). The
 acceptance and (in a lighter mode) the mode and list stay fixed from that commit, even if
 the start fails; changes received after the accepted press follow the after-acceptance rules.
@@ -1621,12 +1627,13 @@ marked answered), and preserve the cap route (return to the cap path without rep
   preserve the candidate while waiting for the actual answer (with `choice_waiting: true` on
   any pinned `review` `progress` card). Do not accept `Move to build` from the `answered`
   marker alone, and do not post a duplicate `question` card.
-- If a `start building` press in the restart context targets a current capped `approval`
-  whose card ID and candidate revision match PLAN.md with `status:` still `approved` and no
-  earlier unapplied change, accept it using the same acceptance step as a new press
+- If a `start building` press in the restart context targets a current capped `approval`,
+  match its card ID and candidate revision to the recorded approval receipt. If PLAN.md
+  still reads `status: approved` and no earlier change is waiting to be applied, use the
+  same acceptance step as a new press
   (committing `Build accepted: approval <card id>` before dispatching).
 - If a current capped `approval` (matching the recorded or receipt-recovered `approval` card
-  ID and current candidate revision in PLAN.md with `status:` still `approved` and no
+  ID and current candidate revision, with PLAN.md still at `status: approved` and no
   earlier unapplied change) is already issued—whether unanswered or already marked `answered`
   in restart context while the durable `start building` event is still behind context in the
   replay queue—preserve that candidate and `approval` card while waiting for the actual
