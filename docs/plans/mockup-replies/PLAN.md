@@ -151,7 +151,7 @@ Focused commands (extend these existing fixtures):
 
 **Lanes:** Intent claude / claude-opus-5-5. Mechanics gpt / gpt-6.2-sol. Cross-family: yes.
 
-**Input:** `c80d38edc3af9e293709de17d65a6012449a701e`. **State:** reserved.
+**Input:** `c80d38edc3af9e293709de17d65a6012449a701e`. **Outcome:** unclean.
 
 **Changed since Round 1:** Spec from `8b804f1f8a6261e286077c5e59ede7b978899294` to `c80d38edc3af9e293709de17d65a6012449a701e`. Added explicit public reply text and targets, overlay provenance and return marker, mixed-card approval and legacy recovery, report-sourced comparison status, batch publication and restart recovery, and focused validation.
 
@@ -162,6 +162,13 @@ Focused commands (extend these existing fixtures):
 | Intent | minor | Comparison byline and summary lack public inputs | upheld | Use the explicit report type and an optional author-approved public caption. Keep private report text outside the projection. |
 | Intent | minor | Separate gap prose can conflict with comparison badges | upheld | Link any public gap badge to the report's identified gap evidence and distinguish reported observations from the verification decision. |
 | Intent | minor | Overlay status wording differs from the approved mockup | upheld | Display “changed” and “unchanged” and define when to omit an unknown label. |
+
+| Mechanics | major | Reopened design can start from latest published files and undo an agreed swap | upheld | Brief the designer from the recorded agreement when reopening and calculate the first revision against that set. |
+| Mechanics | major | One refused pair can hold all valid screenshots and the report workflow | upheld | Allow correction or explicit withdrawal before acceptance under the same report key. Keep the Built entry when a pair is withdrawn. |
+| Mechanics | major | Late verifier output can remain attached to the ended starter | upheld | Close intake for recovered evidence at a defined boundary. Read stored reports by original attempt and report identity. Keep the existing new verification attempt. |
+| Mechanics | minor | Exact user-message identity and paged navigation need a defined path | upheld | Use the delivered feedback ID and public row targeting. Test duplicate message text. |
+| Mechanics | minor | Existing mockup files have no stable screen key for classifying revision versus removal | upheld | Base changed/unchanged on exact member identity and use neutral copy for mixed membership changes. |
+| Mechanics | minor | Focused validation omits the package and assistant fixtures mapped to role edits | upheld | Add both machine fixture files to the targeted command. |
 
 ## Prior Work
 
