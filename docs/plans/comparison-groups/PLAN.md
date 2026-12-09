@@ -180,12 +180,18 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 
 **Lanes:** Intent claude / claude-opus-5-5. Mechanics gpt / gpt-6.2-sol. Cross-family: yes.
 
-**Input:** `20f88a96a9f3f55872ab44cc4fabfae0e1d7b385`. **State:** reserved.
+**Input:** `20f88a96a9f3f55872ab44cc4fabfae0e1d7b385`. **Outcome:** unclean.
 
 **Changed since Round 3:** Spec from `ed5957a7d1e5c51d34b4bd3bd1adde35f49e917e` to `20f88a96a9f3f55872ab44cc4fabfae0e1d7b385`. Move comparison-specific archive and handoff lifecycle work to the approved follow-up. Scope this plan to grouping, media and delivery in build and verification chat, with the existing archive and handoff behavior. Remove the unrelated general restart cleanup rule.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | major | Original run could be read as the life of the build sub-lead | upheld | Use the thread's local run ID and archived/frozen state. A sub-lead stop or restart does not close the thread run. |
+| Intent | minor | Grouped Built cards could fall outside the existing keep list | declined | Same as the higher-severity mechanics finding. |
+| Intent | minor | A comparison row can survive retraction on Advance | declined | Same old group projection case as the mechanics finding. |
+| Mechanics | major | Admission can race the Archive keep-list snapshot | upheld | Hold the existing hub thread lock from guard checks through the group commit. |
+| Mechanics | major | The keep list needs the sharing sub-lead and upload basename | upheld | Use those existing image card fields. Use the reporter role only for the group byline. |
+| Mechanics | minor | Old groups can appear alongside imported title history | upheld | Follow the import cutoff and image retraction while preserving title-only export. |
 
 ## Prior Work
 
