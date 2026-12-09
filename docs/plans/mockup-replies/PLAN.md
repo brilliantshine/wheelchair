@@ -1,6 +1,6 @@
 ---
 slug: mockup-replies
-status: planning
+status: ready-for-review
 created: 2026-12-09
 ---
 
@@ -37,7 +37,7 @@ Implement the ten approved mockups listed below from gallery version `gv-bbfe8ee
 
 ### Design replies and current mockups
 
-- Each designer update that changes the current set and that the lead explicitly publishes appears once as a compact reply in the conversation. Its position is the app's first acceptance of that publication, relative to the user and lead messages, including when a result was received earlier or its publication was retried. A result awaiting publication is private. The published designer update provides the group identity. Put its summary with the group so it reads as one reply. Keep the lead's existing ability to explain the change in chat.
+- Each designer update that changes the current set and that the lead explicitly publishes appears once as a compact reply in the conversation. Its position is the app's first acceptance of that publication, relative to the user and lead messages, including when a result was received earlier or its publication was retried. A result awaiting publication is private. The published designer update provides the group identity. Allow a short public caption supplied explicitly by the lead on publication, with a default label for publication without a caption. Private designer reports stay private. Keep the lead's existing ability to explain the change in chat.
 - Show newly present screen versions in their order in that update. This includes a revised screen at a new file and an earlier screen version brought back into the set. An unchanged phone or desktop screen remains in the complete set and keeps its original file, card and links. On the first publication with no established current set, show the entire published set. When a current set was recovered, use it as the baseline.
 - Publish an ordered-set change even when it has no new preview. For a pure removal give the removed screen names. For a reorder say the screen order changed and provide the new order. For a mixed change show the changed previews and indicate a set/order change where applicable, without labeling a replaced version as a deleted screen. An identical ordered set uses the existing full-version publication receipt without adding a visible reply. The removal and reorder rows can open the corresponding complete version in the overlay. An empty complete set remains outside the existing 1–50 member publication contract.
 - Keep one Mockups button in the thread header. It opens the full current set over the thread, including unchanged screens, and opens directly even when the reply is outside the loaded pages. Opening starts at the current set. Version history, “Earlier mockups,” the return-to-current action, the recovery warning and Files access stay available. History can open a specific saved version and member. If only legacy standalone mockups exist, show them; an unavailable member or a recoverable read failure gets an explanation and leaves the remaining selections usable. Closing restores the previous reading position and keyboard focus. Opening a particular historic version from a reply or old link applies only to that opening.
