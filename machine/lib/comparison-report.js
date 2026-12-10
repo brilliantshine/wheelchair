@@ -1,4 +1,5 @@
 'use strict';
+const path = require('node:path');
 
 // This parser accepts data only after the caller has selected the authoritative report.
 const MAX_BYTES = 128 * 1024;
@@ -57,12 +58,39 @@ function parseAttachment(value) {
   }) };
 }
 
+// Recognize only an unambiguous whole screenshot list or an explicit empty list.
+// All other historical layouts remain on the journal's bounded intake hold.
+function parseLegacyScreenshots(report) {
+  const lines = report.split(/\r?\n/);
+  const single = lines.filter(line => /^screenshots?:\s*(?:`[^`]+`|none|no screenshots?)[.]?\s*$/i.test(line.trim()));
+  if (single.length === 1 && !lines.some(line => /^#{1,6}\s+screenshots?\s*$/i.test(line.trim()) || /^screenshots?:\s*$/i.test(line.trim()))) {
+    const match = /^screenshots?:\s*`([^`]+)`[.]?\s*$/i.exec(single[0].trim());
+    if (!match) return { version: 1, entries: [] };
+    if (!path.isAbsolute(match[1]) || /[\x00-\x1f\x7f]/.test(match[1])) return null;
+    return { version: 1, entries: [{ id: 'legacy-1', screen: 'Screen 1', screenshot: { path: match[1] } }] };
+  }
+  if (single.length) return null;
+  const headings = lines.map((line, i) => /^#{1,6}\s+screenshots?\s*$/i.test(line.trim()) || /^screenshots?:\s*$/i.test(line.trim()) ? i : -1).filter(i => i >= 0);
+  if (headings.length !== 1) return null;
+  const items = [];
+  for (let i = headings[0] + 1; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (!line) continue;
+    if (/^#{1,6}\s/.test(line)) break;
+    if (/^(?:none|no screenshots?)[.]?$/i.test(line) && !items.length) { items.push(null); continue; }
+    const m = /^[-*] `([^`\r\n]+)`$/.exec(line);
+    if (!m || items.includes(null) || !path.isAbsolute(m[1]) || /[\x00-\x1f\x7f]/.test(m[1]) || items.length >= 100) return null;
+    items.push(m[1]);
+  }
+  if (!items.length || (items.includes(null) && items.length !== 1)) return null;
+  return { version: 1, entries: items[0] === null ? [] : items.map((file, i) => ({ id: `legacy-${i + 1}`, screen: `Screen ${i + 1}`, screenshot: { path: file } })) };
+}
 function parseReport(report) {
   if (typeof report !== 'string') throw new Error('invalid report');
   const first = report.indexOf(BEGIN);
   if (first < 0) {
     if (report.includes(END)) throw new Error('invalid comparison section');
-    return null;
+    return parseLegacyScreenshots(report);
   }
   const end = report.indexOf(END, first + BEGIN.length);
   if (end < 0 || report.indexOf(BEGIN, first + BEGIN.length) >= 0 || report.indexOf(END) !== end || report.indexOf(END, end + END.length) >= 0) throw new Error('invalid comparison section');
@@ -80,4 +108,4 @@ function parseReport(report) {
   return parsed;
 }
 
-module.exports = { parseAttachment, parseReport, parseMockup, BEGIN, END, MAX_BYTES, MAX_ENTRIES };
+module.exports = { parseLegacyScreenshots, parseAttachment, parseReport, parseMockup, BEGIN, END, MAX_BYTES, MAX_ENTRIES };

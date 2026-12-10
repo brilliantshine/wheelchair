@@ -5,6 +5,7 @@
 const { execFile } = require('node:child_process');
 const { promisify, isDeepStrictEqual } = require('node:util');
 const path = require('node:path');
+const { parseLegacyScreenshots } = require('./comparison-report');
 const run = promisify(execFile);
 const object = x => x && typeof x === 'object' && !Array.isArray(x);
 const id = x => typeof x === 'string' && x.length > 0 && x.length <= 128 && !/[\x00-\x1f\x7f]/.test(x);
@@ -42,33 +43,6 @@ async function committedReport(repo, revision, filename) {
   if (!match || match[3] !== filename) fail('report is not a committed regular file');
   return git(repo, ['cat-file', 'blob', match[2]], 128 * 1024);
 }
-// Recognize only an unambiguous whole screenshot list or an explicit empty list.
-// All other historical layouts remain on the journal's bounded intake hold.
-function legacyAttachment(report) {
-  const lines = report.split(/\r?\n/);
-  const single = lines.filter(line => /^screenshots?:\s*(?:`[^`]+`|none|no screenshots?)[.]?\s*$/i.test(line.trim()));
-  if (single.length === 1 && !lines.some(line => /^#{1,6}\s+screenshots?\s*$/i.test(line.trim()) || /^screenshots?:\s*$/i.test(line.trim()))) {
-    const match = /^screenshots?:\s*`([^`]+)`[.]?\s*$/i.exec(single[0].trim());
-    if (!match) return { version: 1, entries: [] };
-    if (!path.isAbsolute(match[1]) || /[\x00-\x1f\x7f]/.test(match[1])) return null;
-    return { version: 1, entries: [{ id: 'legacy-1', screen: 'Screen 1', screenshot: { path: match[1] } }] };
-  }
-  if (single.length) return null;
-  const headings = lines.map((line, i) => /^#{1,6}\s+screenshots?\s*$/i.test(line.trim()) || /^screenshots?:\s*$/i.test(line.trim()) ? i : -1).filter(i => i >= 0);
-  if (headings.length !== 1) return null;
-  const items = [];
-  for (let i = headings[0] + 1; i < lines.length; i++) {
-    const line = lines[i].trim();
-    if (!line) continue;
-    if (/^#{1,6}\s/.test(line)) break;
-    if (/^(?:none|no screenshots?)[.]?$/i.test(line) && !items.length) { items.push(null); continue; }
-    const m = /^[-*] `([^`\r\n]+)`$/.exec(line);
-    if (!m || items.includes(null) || !path.isAbsolute(m[1]) || /[\x00-\x1f\x7f]/.test(m[1]) || items.length >= 100) return null;
-    items.push(m[1]);
-  }
-  if (!items.length || (items.includes(null) && items.length !== 1)) return null;
-  return { version: 1, entries: items[0] === null ? [] : items.map((file, i) => ({ id: `legacy-${i + 1}`, screen: `Screen ${i + 1}`, screenshot: { path: file } })) };
-}
 async function prepareWorkerResult(journal, session, body, { isLive } = {}) {
   if (!session || session.comparison_build?.mode !== 'comparison') return null;
   const build = session.comparison_build, binding = session.comparison_report;
@@ -94,7 +68,7 @@ async function prepareWorkerResult(journal, session, body, { isLive } = {}) {
   }
   // Even attached reports must identify an exact committed regular file.
   const reportText = await committedReport(repo, multi ? revision[report.alias] : revision, report.path);
-  const attachment = body.comparison === undefined ? legacyAttachment(reportText) : body.comparison;
+  const attachment = body.comparison === undefined ? parseLegacyScreenshots(reportText) : body.comparison;
   const payload = clone(body); delete payload.comparison;
   const scope = { thread_id: session.thread_id, local_run_id: build.run_id, reporter: session.name, attempt: session.attempt_id, started_by: session.started_by, build: clone(build), task: binding.task, acceptance_id: binding.acceptance_id, revision, report_path: report.path, ...(multi ? { report_alias: report.alias } : {}) };
   const receipt = await journal.intakeWorker({ scope, payload, attachment });

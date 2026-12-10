@@ -68,9 +68,12 @@ test('verifier selected report, legacy hold disposition, expiry and no evidence'
   const s = scope('verifier'); const reportText = `VERDICT: PASS\n${BEGIN}\n${JSON.stringify(shot(file))}\n${END}`;
   const v = await journal.intakeVerifier({ scope: s, hiddenResultId: 'authoritative', reportText }); assert.equal(v.result_id, 'authoritative');
   await assert.rejects(journal.intakeVerifier({ scope: s, hiddenResultId: 'authoritative', reportText: reportText + ' changed' }), /conflict/);
+  const oldVerifier = await journal.intakeVerifier({ scope: scope('old-verifier'), hiddenResultId: 'old-verifier', reportText: 'VERDICT: PASS\n\nScreenshot: `' + file + '`' });
+  assert.equal(oldVerifier.disposition, 'evidence');
+  assert.equal((await journal.status()).reports.find(r => r.result_id === oldVerifier.result_id).entries[0].entry.screenshot.path, file);
   const old = await admit(journal, { scope: scope('old') }, true);
   await journal.disposeLegacy({ result_id: old.result_id, entries: [{ path: file }, { unavailable: 'capture lost' }] });
-  assert.equal((await journal.status()).reports[1].entries.length, 2);
+  assert.equal((await journal.status()).reports.find(r => r.result_id === old.result_id).entries.length, 2);
   const empty = await admit(journal, { scope: scope('empty') }, true);
   clock += 86400001; await journal.reconcile();
   assert.equal((await journal.status()).reports.find(r => r.result_id === empty.result_id).disposition, 'no_evidence');
