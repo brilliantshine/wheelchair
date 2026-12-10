@@ -67,6 +67,17 @@ created: 2026-12-09
 
 ## Review Rounds
 
+### Round 1 — 2026-12-09
+
+**Lanes:** Intent and mechanics, cross-family requested.
+
+**Input:** `b160ac78752c056c620f53b23c90f88cf57ecabc`. **State:** reserved.
+
+**Changed since prior round:** n/a (initial whole-Spec review)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
