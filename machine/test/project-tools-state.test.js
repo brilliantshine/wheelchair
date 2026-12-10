@@ -76,10 +76,10 @@ test('cross-CLI recomputation honors hashes and thread checkout ownership', asyn
   const f = await fixture(t), s = await f.service();
   const skip = { a: { type: 'sse', url: 'https://example.test' } };
   await f.file(f.work, skip); await f.file(f.worker, skip);
-  const a = await f.start(s, { cli: 'agy' }); assert.equal(a.project_tools.clis.agy.lines.length, 1);
+  const a = await f.start(s, { cli: 'agy', model: 'gemini-3-pro' }); assert.equal(a.project_tools.clis.agy.lines.length, 1);
   await f.file(f.work, { a: { type: 'http', url: 'https://example.test' } });
   const fixed = await f.start(s); assert.deepEqual(fixed.project_tools.clis.agy.lines, []);
-  await f.file(f.worker, skip); const worker = await f.start(s, { cli: 'agy', role: 'worker', worktree: f.worker }); assert.equal(worker.project_tools.clis.agy.lines.length, 1);
+  await f.file(f.worker, skip); const worker = await f.start(s, { cli: 'agy', model: 'gemini-3-pro', role: 'worker', worktree: f.worker }); assert.equal(worker.project_tools.clis.agy.lines.length, 1);
   const unchanged = await f.start(s); assert.equal(unchanged.project_tools.clis.agy.lines.length, 1);
   await f.file(f.work, skip); const same = await f.start(s); assert.equal(same.project_tools.clis.agy.thread, true);
   await f.file(f.work, { a: { type: 'http', url: 'https://example.test' } }); const cleared = await f.start(s); assert.deepEqual(cleared.project_tools.clis.agy.lines, []);

@@ -67,7 +67,11 @@ esac
   let count = 0;
   async function start({ cli = 'codex', role = 'worker', mode = 'unrestricted', choice, accountDir = null, sessionWorktree = worktree } = {}) {
     const name = `wc-test-${++count}`;
-    const input = { cli, role, project, project_dir: root, thread_id: threadId, token: name, ...(choice ? { shared_tools: choice } : {}) };
+    const input = {
+      cli, role, project, project_dir: root, thread_id: threadId, token: name,
+      ...(cli === 'agy' ? { model: 'gemini-3-pro' } : {}),
+      ...(choice ? { shared_tools: choice } : {}),
+    };
     const prompt = promptPath(name);
     await fs.mkdir(path.dirname(prompt), { recursive: true });
     await fs.writeFile(prompt, 'role prompt');

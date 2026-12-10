@@ -94,7 +94,10 @@ exit 0
     fs.writeFileSync(path.join(dir, '.mcp.json'), JSON.stringify({ mcpServers: { tool: { type: 'http', url: `http://localhost:${port}/mcp`, headers: { Secret: 'sensitive' } }, ...extra }, wheelchair: { windows: ['tool', ...Object.keys(extra)] } }));
     return dir;
   }
-  const start = (name, cli, role = 'worker', port = 1234, dir = work(port)) => service.start({ name, cli, role, thread_id: name, token: 'token', worktree: dir });
+  const start = (name, cli, role = 'worker', port = 1234, dir = work(port)) => service.start({
+    name, cli, role, thread_id: name, token: 'token', worktree: dir,
+    ...(cli === 'agy' ? { model: 'gemini-3-pro' } : {}),
+  });
   return { root, state, service, start, work, gets, ready: value => { isReady = value; } };
 }
 function filesUnder(root) {

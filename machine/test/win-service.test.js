@@ -118,7 +118,9 @@ test('readying uses the adapter loaded entries', async () => {
     e.instance.win.beforeLaunch = async (session, opts) => { seen.push([session.cli, opts.windowsTools]); };
     write(path.join(e.root, 'bin/pi'), '#!/bin/sh\nif [ x$1 = xload-buffer ]; then cat >/dev/null; fi\nexit 0\n', 0o755);
     write(path.join(e.root, 'bin/kimi'), '#!/bin/sh\nif [ x$1 = xload-buffer ]; then cat >/dev/null; fi\necho 2.6.3\n', 0o755);
-    for (const cli of ['claude', 'codex', 'agy', 'pi', 'kimi']) await start(e, 'lead', dir, { cli });
+    for (const cli of ['claude', 'codex', 'agy', 'pi', 'kimi']) {
+      await start(e, 'lead', dir, { cli, ...(cli === 'agy' ? { model: 'gemini-3-pro' } : {}) });
+    }
     assert.deepEqual(seen, [['claude', true], ['codex', true], ['agy', true], ['pi', false], ['kimi', false]]);
     assert.ok(fs.existsSync(path.join(e.root, 'home/.gemini/config/hooks.json')));
   } finally { await e.close(); }

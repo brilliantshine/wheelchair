@@ -58,7 +58,10 @@ test('session launcher passes only selected keys outside recorded commands', asy
   const agy = require('../../connectors/agy/machine.js'), prepare = agy.prepare; agy.prepare = () => {};
   try {
     for (const [role, cli, id] of [['worker', 'claude', 'one'], ['worker', 'codex', 'two'], ['reviewer', 'claude', 'three'], ['worker', 'agy', 'four']]) {
-      const session = await instance.start({ role, cli, thread_id: id, token: id, worktree: repo, name: `wc-${id}-${role}` });
+      const session = await instance.start({
+        role, cli, thread_id: id, token: id, worktree: repo, name: `wc-${id}-${role}`,
+        ...(cli === 'agy' ? { model: 'gemini-3-pro' } : {}),
+      });
       assert.doesNotMatch(JSON.stringify(session.command), /value'quoted|held-secret|unused-secret|reserved-secret/);
     }
     assert.match((await fs.readFile(`${captured}.probe`, 'utf8')).trim(), /^unset\|unset\|unset\|[^\n]+$/);
