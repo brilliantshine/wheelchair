@@ -226,7 +226,7 @@ Document the settings and machine request/response changes in the corresponding 
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | tricky — Split pin storage, raw migration and shared family mapping | codex/model.sh, codex/test/run.sh, connectors/agy/selection.js | Standard · gpt-6.1-terra · high | wc-7cbb5fd6db18-worker-7 | codex fixtures | done |
 | T2 | tricky — Machine protocol, durable sign-in and admission/retirement | machine/service.js, machine/API.md, machine sign-in and launch fixture files | Standard · gpt-6.1-terra · high | wc-7cbb5fd6db18-worker-8 | machine accounts and launch; #2 | done |
-| T3 | tricky — Hub quota polling, migration, placement state and history | viewer/app/usage.js, usage-poll.js, new agy-usage module, viewer/test/app-usage.test.js | Standard · gemini-4-hydrogen · high | wc-7cbb5fd6db18-worker-20 | usage tests; #1 | in_progress |
+| T3 | tricky — Hub quota polling, migration, placement state and history | viewer/app/usage.js, usage-poll.js, new agy-usage module, viewer/test/app-usage.test.js | Standard · gemini-4-hydrogen · high | wc-7cbb5fd6db18-worker-20 | usage tests; #1 | done |
 | T4 | tricky — Model options, persisted order and Settings API | viewer/app/settings.js, routes.js, associated Node fixtures and model.sh read-only cache seam if required | Standard · gemini-4-hydrogen · high | wc-7cbb5fd6db18-worker-23 | model options, settings API and harness checks | in_progress |
 | T5 | tricky — Placement, start and restart identities and retirement | viewer/app/sessions.js, live-restart.js, machine-client.js, viewer/app/wc.js, app-live-restart and existing app-balancer fixtures | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-5 | placement, planning and live-restart tests; #3 and #4 | in_progress |
 | T6 | tricky — Aside admission, recovery and Retry UI | viewer/app/asides.js, viewer/pages/aside.js and necessary adjacent assets, aside Node/browser suites | Standard · gemini-4-hydrogen · high | wc-7cbb5fd6db18-worker-21 | aside Node and browser checks; integrated #5 with sub-lead | in_progress |
@@ -239,9 +239,13 @@ Document the settings and machine request/response changes in the corresponding 
 | T13 | tricky — Resolve Antigravity ladder entries and lead reserve choices | viewer/app/agy-placement.js and dedicated placement tests | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-22 | pool selection and lead reserve tests | done |
 | T14 | tricky — Separate Models and Usage rows with a single sign-in | viewer/pages/settings.js and Settings/Accounts browser fixtures | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-24 | isolated Settings and Accounts browsers | in_progress |
 | T15 | tricky — Wire both quota entries into placement and lead reserve | viewer/app/balancer.js and new provider placement fixture | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-25 | balancer suite, target and quota checks | in_progress |
-| T16 | tricky — Preserve planning dispatch identity and safe retirement | viewer/app/planning.js and dedicated planning fixtures | Standard | — | planning experience and remote suites | pending |
+| T16 | tricky — Preserve planning dispatch identity and safe retirement | viewer/app/planning.js and dedicated planning fixtures | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-26 | planning experience and remote suites | in_progress |
 
 ## Log
+
+- 2026-12-09 — T3 accepted (band: self): a1f2a2e69 plus 1e7601218 and 0a0f86161. Combined usage, admission and catalog suite passed 66 tests; the worker-branch name guard passed. Required check #1 held a probe across sign-out and sign-in, rejected old room, and accepted fresh room.
+- 2026-12-09 — Choice: T3, state: key third-party observations by account and canonical machine, archive up to 100 prior-generation entries, and throttle each machine/generation probe separately.
+- 2026-12-09 — Choice: T3, legacy holds: recognize independent measured proof from window resets, probe limits and the exact reached-window fallback. Integration retained measured Gemini blocking while preserving a separately proven third-party hold and kept old aside events bound to their original generation evidence.
 
 - 2026-12-09 — T5 has local evidence for the live source catalog refusal and is exercising the admitted replacement race. Balancer and planning ownership moved to T15 and T16 to finish against the accepted target and machine interfaces. T5 retains the two live-launch validation scenarios.
 
