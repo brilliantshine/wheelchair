@@ -35,3 +35,13 @@ Recognize a planned comparison case only when a verifier or worker has its actua
 Ownership. Session reconciliation helper and narrow post-verification fixtures.
 
 Validation. Existing post-verification and planned comparison launch, fallback and roster tests. Retain `viewer/test/app-post-verify.test.js` in the next independent verifier's brief.
+
+GAP: Full machine suite — `machine/test/kimi-turns.test.js:88`, “fatal stop refuses input and waits for confirmed absence,” throws reading `get` from undefined in `MachineService.stop`. The focused fixture creates a service by prototype and does not initialize the constructor-owned start map. Exact isolated reproduction fails on `6ffad8161` and passes at `be105cff3`.
+
+### R4-4 · Keep the fatal stop fixture consistent with service initialization
+
+Preserve the production launch fence and retain every original fatal-stop assertion. Use the existing isolated Kimi fixture and initialize the state it needs.
+
+Ownership. Machine Kimi test fixture and its narrow initialization path.
+
+Validation. `bash machine/test/run.sh machine/test/service.test.js machine/test/kimi-turns.test.js` and `git diff --check`.
