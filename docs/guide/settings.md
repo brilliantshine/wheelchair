@@ -30,7 +30,7 @@ Source: `viewer/pages/settings.js:26`, `viewer/pages/settings.js:27`, `viewer/pa
 
 Existing Gemini pins stay in **Antigravity (Gemini)**; recognized Claude and GPT pins move to **Antigravity (third party)** with their effort settings. Third-party cells start off unless migrated. A saved model that cannot be classified remains visible for repair, and its cell is unavailable until it is identified or replaced. Existing standalone Claude and GPT settings are separate. You can save a valid pin before a remote machine reports that it supports the model, but the target machine must confirm third-party availability before launch.
 
-Source: `codex/model.sh:28`, `codex/model.sh:136-150`, `codex/model.sh:164-183`, `codex/model.sh:703-714`, `viewer/app/agy-admission.js:58-74`
+Source: `codex/model.sh:28`, `codex/model.sh:136-150`, `codex/model.sh:164-183`, `codex/model.sh:703-714`, `viewer/app/agy-admission.js:58-77`
 
 ### Can I save capacity for leads?
 
