@@ -229,7 +229,7 @@ Document the settings and machine request/response changes in the corresponding 
 | T3 | tricky — Hub quota polling, migration, placement state and history | viewer/app/usage.js, usage-poll.js, new agy-usage module, viewer/test/app-usage.test.js | Standard · gemini-4-hydrogen · high | wc-7cbb5fd6db18-worker-20 | usage tests; #1 | in_progress |
 | T4 | tricky — Model options, order, Settings and Usage interface | viewer/app/settings.js, routes.js (all shared HTTP wiring), harnesses.js (catalog), viewer/pages/settings.js, settings/options and accounts fixtures | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-4 | model options, settings, harnesses and browser checks | in_progress |
 | T5 | tricky — Placement, start and restart identities and retirement | viewer/app/balancer.js, sessions.js, planning.js, live-restart.js, machine-client.js, viewer/app/wc.js, matching Node suites | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-5 | placement, planning and live-restart tests; #3 and #4 | in_progress |
-| T6 | tricky — Aside admission, recovery and Retry UI | viewer/app/asides.js, viewer/pages/aside.js and necessary adjacent assets, aside Node/browser suites | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-6 | aside Node and browser checks; integrated #5 with sub-lead | in_progress |
+| T6 | tricky — Aside admission, recovery and Retry UI | viewer/app/asides.js, viewer/pages/aside.js and necessary adjacent assets, aside Node/browser suites | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-6 | aside Node and browser checks; integrated #5 with sub-lead | pending |
 | T7 | Update API and guide and validate citations | viewer/app/API.md, docs/guide/ | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-10 | citation and diff checks | in_progress |
 | T8 | tricky — Versioned probe parser, target catalog adapter and aside ledger | connectors/agy/machine.js and manifest, connector contract and registry, machine/lib/aside-turns.js, machine/test/aside-turns.test.js, machine/test/connectors-contract.test.js, dedicated parser fixture | Standard · gpt-6.1-terra · xhigh | wc-7cbb5fd6db18-worker-15 | connector and aside ledger fixtures | done |
 | T9 | tricky — Expose authoritative target discovery and accept hub-observed custom aliases | codex/model.sh and codex/test/run.sh, after T1 | Standard · gpt-6.1-terra · high | wc-7cbb5fd6db18-worker-18 | strict catalog and remote alias fixtures | done |
@@ -238,6 +238,8 @@ Document the settings and machine request/response changes in the corresponding 
 | T12 | tricky — Keep the original Antigravity pool when restarting a stopped lead | viewer/app/hub.js, threads.js and dedicated stopped-restart test | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-19 | stopped lead restart, handoff and queue tests | in_progress |
 
 ## Log
+
+- 2026-12-09 — T6 checkpoint 6b8f99503 passed the integrated lost-reply preview with a restarted machine service and delayed old POST. It still requires fixes for definite admission refusals, parent-machine inheritance, generic retry timing and evidence from an unadmitted legacy turn. The fixture will rerun on the accepted build.
 
 - 2026-12-09 — T3 returned checkpoint b01b9efe7. The stale-sign-in probe case passed, but the usage suite stopped after two failures. The retry corrects the forecast fixture separation and checks that legacy evidence uses the bound target.
 
