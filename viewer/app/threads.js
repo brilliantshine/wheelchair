@@ -133,7 +133,14 @@ async function createThread(hub, input) {
   let lead;
   try { lead = await hub.withThread(thread.id, async () => {
     const current = await hub.thread(thread.id);
-    const started = await startSession(hub, current, { role: 'lead', cli: current.cli, brief: '', tier: 'top' });
+    const started = await startSession(hub, current, {
+      role: 'lead',
+      cli: input.cli ?? current.cli,
+      ...(input.provider ? { provider: input.provider } : {}),
+      ...(input.quota_pool !== undefined ? { quota_pool: input.quota_pool } : {}),
+      brief: '',
+      tier: 'top',
+    });
     if (input.message) await hub.enqueue(current, started.name, input.message, 'user');
     return started;
   });
@@ -304,7 +311,14 @@ async function openStub(hub, id, input = {}) {
   }
   await require('./boards.js').setThreadLane(hub, thread, input._lane || 'active');
   delete thread.saving_files;
-  const lead = await startSession(hub, thread, { role: 'lead', cli: thread.cli, brief: '', tier: 'top' });
+  const lead = await startSession(hub, thread, {
+    role: 'lead',
+    cli: input.cli ?? thread.cli,
+    ...(input.provider ? { provider: input.provider } : {}),
+    ...(input.quota_pool !== undefined ? { quota_pool: input.quota_pool } : {}),
+    brief: '',
+    tier: 'top',
+  });
   const commits = stubCommits(thread);
   const context = `[wc:context stub] ${thread.parent ? '' : SAVED_IDEA + '\n'}${thread.context}${commits}`;
   await hub.enqueue(thread, lead.name, context, 'context', true, { followThrough: { first: true, text: thread.context } });

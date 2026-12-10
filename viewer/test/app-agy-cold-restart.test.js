@@ -43,6 +43,11 @@ async function startFakeAgyMachine(t, { catalog = [], statusOverrides = {} } = {
         res.writeHead(200);
         return res.end(JSON.stringify(statusReply));
       }
+      if (req.method === 'GET' && req.url.startsWith('/v1/projects?check=')) {
+        const checkedPath = decodeURIComponent(req.url.split('check=')[1] || '');
+        res.writeHead(200);
+        return res.end(JSON.stringify({ checked: { ok: true, path: checkedPath } }));
+      }
       if (req.method === 'POST' && req.url === '/v1/model-catalog') {
         res.writeHead(200);
         return res.end(JSON.stringify(catalogReply));
@@ -409,4 +414,24 @@ test('preserves non-Antigravity stopped lead restart without quota_pool', async 
   assert.equal(f.startCalls.length, 1);
   assert.equal(Object.hasOwn(f.startCalls[0].input, 'quota_pool'), false);
   assert.equal(Object.hasOwn(f.startCalls[0].input, 'provider'), false);
+});
+
+test('createThread and openStub forward optional provider, cli, and quota_pool to startSession', async (t) => {
+  const f = await setupColdRestartFixture(t);
+  const projectDir = await makeTemp('agy-cold-proj-');
+  await execFileAsync('git', ['init'], { cwd: projectDir });
+
+  await f.hub.createThread({ project: projectDir, cli: 'agy', provider: 'gemini', quota_pool: 'third-party', message: 'hello' });
+  assert.equal(f.startCalls.length, 1);
+  assert.equal(f.startCalls[0].input.cli, 'agy');
+  assert.equal(f.startCalls[0].input.provider, 'gemini');
+  assert.equal(f.startCalls[0].input.quota_pool, 'third-party');
+
+  const stub = await f.hub.createThread({ project: projectDir, stub: true, message: 'later' });
+  assert.equal(f.startCalls.length, 1);
+  await f.hub.openStub(stub.id, { cli: 'agy', provider: 'gemini', quota_pool: 'gemini' });
+  assert.equal(f.startCalls.length, 2);
+  assert.equal(f.startCalls[1].input.cli, 'agy');
+  assert.equal(f.startCalls[1].input.provider, 'gemini');
+  assert.equal(f.startCalls[1].input.quota_pool, 'gemini');
 });
