@@ -27,6 +27,12 @@ verified-by:
   - round: 4
     lane: claude-opus-5-5
     checks: original mixed-provider build, PASS on 6ffad8161631642e785f71e96d61c8c8e1d6827c
+  - round: 5
+    lane: claude-opus-5-5
+    checks: All five prior Full fixes and scoped verification, PASS on 99d4ec273dec2b6b1c9c7279e4b1529d4d5683af
+  - round: 5
+    lane: gpt-6.2-sol
+    checks: All five prior Full fixes and scoped verification, PASS on 99d4ec273dec2b6b1c9c7279e4b1529d4d5683af
 ---
 
 # Completion Report — Comparison groups
@@ -150,7 +156,7 @@ Check 2 belongs to the approved archive and handoff follow-up.
 
 ### Full run and later checks
 
-The first Full run failed on the fourth verified candidate. Its exact summary and the confirmed baseline failure are recorded in Remediation 4. Fresh Full coverage is pending on the repaired candidate.
+The first Full run failed on the fourth verified candidate. Its exact summary and the confirmed baseline failure are recorded in Remediation 4. The second Full run passed eight suites and surfaced a new Projects board browser failure. Its exact summary and baseline comparisons are recorded in Remediation 5.
 
 ## Known gaps / residual risks
 
@@ -222,4 +228,49 @@ viewer-browser: [chromium] viewer/test/app-views.spec.js:1435 “discovery refre
 Same candidate and comparison failure at line 1467: Locator #side-projects, expected substring "retry", timeout 5000ms. Both received "All projects6 · 2 need youfresh0proj-alphahub6 · 2 need youproj-alphanode-20".
 Comparison command: npm --prefix viewer run test:browser -- test/app-views.spec.js --project chromium --grep 'discovery refresh rejects superseded results' --repeat-each 12
 Comparison repetition 6 reproduced that exact error. No focused test or production code was changed in either checkout.
+```
+
+### Exact verification after Remediation 4
+
+Claude Opus and GPT independently returned PASS on `99d4ec273dec2b6b1c9c7279e4b1529d4d5683af` against comparison commit `be105cff311f4e3129934264e79c6c69a27b378f`, using the failed Full commit `6ffad8161631642e785f71e96d61c8c8e1d6827c` as their retry picker base. Both confirmed Checks Once Built 1, 3, 4 and 5. GPT additionally verified archive retention by comparing the original bytes and checked that the old group disappears from active chat after Advance while the screenshot title survives. Ordinary authenticated worktree failures retried on their exact binding, while physical deletion returned 404. Check 2 remains with the archive and handoff follow-up.
+
+The starter ran all five approved commands on the exact commit. Custody passed 218, hub 306, chat 104, lifecycle 129 and the browser rerun 311 with one existing Firefox touch skip. Each final command exited 0. The first browser attempt passed 309 with one skip and had two failures. Chromium Jump to latest reproduced the same missing `#card-history-239` and 5 s timeout on the comparison commit, with four identical failures in six isolated repeats. Firefox phone overlay anchoring passed six isolated repeats on the candidate and then passed in the whole approved command.
+
+Claude passed 257 machine and 208 viewer retry checks, 44 focused browser checks in Chromium and Firefox, 48 repeated picture-return checks and six upload/Windows sweep checks. GPT passed 242 machine and 58 viewer retry checks, all six exact picture-return checks across both browsers, and an independent gated Windows Stop and Archive check. The Windows tests demonstrate that Stop returns while cleanup is pending and Archive waits for the same cleanup. Both verified the Compact Agents projection, standalone cancellation, Kimi fatal stop and exact picture-return regressions recorded in [Remediation 4](REMEDIATION-4.md). The starter and both verifiers passed the diff check.
+
+Both verifiers captured the approved 390 × 844 phone and 1440 × 900 desktop views, and GPT confirmed the 320 px single-column layout in both browsers. The original captures and logs were saved privately before their sessions stopped. After both reports arrived, the current standalone install rejected cross-plan pairing with HTTP 422, so the original Built captures were shared through existing image cards. Claude desktop and phone are `67c6431a-65cc-4a1c-ad2e-4ab030382eb3` and `45814131-0eee-470c-bb15-789f9087592d`. GPT desktop and phone are `ac0f13e6-919b-4f8a-8a0a-493bd685c08e` and `d385f7ae-d164-4834-a6e5-445eeaff73f9`.
+
+### Remediation 5
+
+The second Full run passed all 2,566 viewer-node tests and 1,489 machine tests with two existing skips. The Windows cleanup and Archive case passed within the machine suite. The browser run passed 3,134 tests, with 57 existing skips and five failures. Four failures reproduced with the same error on the comparison commit. The remaining Projects board gesture failed during acquisition of its second target after a redraw and went to [Remediation 5](REMEDIATION-5.md). Ninety-two isolated baseline repetitions and four full-file baseline runs passed the exact phone case.
+
+Second Full run `summary.txt`
+
+```text
+commit 99d4ec273dec2b6b1c9c7279e4b1529d4d5683af
+suite viewer-browser exit 1 seconds 1463
+suite viewer-node exit 0 seconds 567
+suite machine exit 0 seconds 807
+suite test-support exit 0 seconds 79
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 14
+suite install exit 0 seconds 36
+suite sudo-helper exit 0 seconds 9
+suite secret-helper exit 0 seconds 34
+```
+
+Confirmed baseline evidence
+
+```text
+Comparison commit be105cff311f4e3129934264e79c6c69a27b378f
+Candidate commit 99d4ec273dec2b6b1c9c7279e4b1529d4d5683af
+viewer-browser: [chromium] viewer/test/app-chat-stability.spec.js:1030 “an anchored reader can jump to latest after a multi-page append”
+Same candidate and comparison failure at line 1048: Locator #card-history-239, expected visible, timeout 5000 ms, element(s) not found.
+Exact focused command in each checkout: npm --prefix viewer run test:browser -- test/app-chat-stability.spec.js --project chromium --grep 'an anchored reader can jump to latest after a multi-page append' --repeat-each 6 --workers=1
+The comparison checkout reproduced the exact error in four of six repetitions. The candidate reproduced it in five of six repetitions. Neither checkout was changed.
+Comparison commit be105cff311f4e3129934264e79c6c69a27b378f
+Candidate Full commit 99d4ec273dec2b6b1c9c7279e4b1529d4d5683af
+viewer-browser: [firefox] viewer/test/app-accounts.spec.js:747, :755 and :762
+All three matching waiting-lead cases failed on the comparison checkout. The first two expect /^Waiting for GPT to refill, about \d/; the third expects /^Waiting for room, about \d/. Both revisions rendered the expected prefix followed by the weekday Thu instead of an initial digit, and all six failures timed out at 5000 ms on #lead-wait. Each fixture sets a refill three hours from runtime, which crossed into Thursday. Candidate time strings were Thu 12:09 AM and Thu 12:10 AM. Comparison time strings were Thu 12:11 AM.
+Comparison command: npm --prefix viewer run test:browser -- test/app-accounts.spec.js --project firefox --grep 'a waiting lead (shows when the provider refills|pinned to a provider names it when the lead has none|with no provider anywhere says it is waiting for room)'
 ```
