@@ -106,6 +106,12 @@ async function bindWorkerResult(journal, prepared, response) {
   if (!receipt || !object(response) || !Number.isInteger(response.status) || response.status < 200 || response.status >= 300 || !object(response.body) || response.body.spooled === true || response.body.id !== receipt.delivery_id) fail('comparison result acceptance mismatch');
   return journal.bindResult({ worker_key: receipt.worker_key, hiddenResultId: response.body.id });
 }
+function workerRelay(report) {
+  const scope = report.scope;
+  return { ...report.payload, session: scope.reporter, thread_id: scope.thread_id, delivery_id: report.delivery_id,
+    comparison_result: { key: report.key, id: report.delivery_id, revision: clone(scope.revision),
+      report: { path: scope.report_path, ...(scope.report_alias ? { alias: scope.report_alias } : {}) } } };
+}
 async function checkpointProof(journal, request) {
   if (!object(request) || !['thread_id', 'local_run_id', 'checkpoint_id', 'result_id'].every(k => id(request[k]))) fail('invalid checkpoint proof request');
   const state = await journal.status();
@@ -120,4 +126,4 @@ async function checkpointProof(journal, request) {
   if (object(report.scope.build)) scope.build = Object.fromEntries(['run_id', 'approval_id', 'mode'].filter(k => Object.hasOwn(report.scope.build, k)).map(k => [k, report.scope.build[k]]));
   return { thread_id: request.thread_id, local_run_id: request.local_run_id, checkpoint_id: request.checkpoint_id, result_id: request.result_id, sharing_session: cp.scope.sharing_session, cohort_id: cp.scope.cohort_id, report_ids: clone(cp.report_ids), scope, sealed: report.sealed };
 }
-module.exports = { prepareWorkerResult, bindWorkerResult, checkpointProof };
+module.exports = { prepareWorkerResult, bindWorkerResult, workerRelay, checkpointProof };

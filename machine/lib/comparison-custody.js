@@ -280,6 +280,12 @@ function createComparisonJournal({ journalPath, uploadsDir, openSource, relay, c
     if (!r.result_id) await mutate(next => { findRecord(next, key).result_id = hiddenResultId; });
     return receipt(findRecord(state, key));
   }
+  async function rejectWorkerResult(key) {
+    const report = findRecord(state, key);
+    if (report?.kind === 'worker' && !report.result_id && !report.abandoned) {
+      await mutate(next => markAbandoned(findRecord(next, key)));
+    }
+  }
   function stopPendingEntries(report, reason) {
     for (const entry of report.entries) if (entry.state === 'pending') {
       entry.state = 'unavailable';
@@ -474,6 +480,7 @@ function createComparisonJournal({ journalPath, uploadsDir, openSource, relay, c
     disposeLegacy: input => serial(() => disposeLegacy(input)),
     prepare: input => serial(() => prepare(input)),
     bindResult: input => serial(() => bindResult(input)),
+    rejectWorkerResult: key => serial(() => rejectWorkerResult(key)),
     abandon: input => serial(() => abandon(input)),
     abandonAttempt: input => serial(() => abandonAttempt(input)),
     checkpoint: input => serial(() => checkpoint(input)),

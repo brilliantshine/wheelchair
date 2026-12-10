@@ -5,7 +5,10 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const http = require('node:http');
+const { execFileSync } = require('node:child_process');
 const { MachineService } = require('../service.js');
+const { createComparisonJournal } = require('../lib/comparison-custody');
 const { makeTemp } = require('../../test-support/run-dir');
 const { closeHttpServer } = require('../../test-support/http-teardown');
 
@@ -394,4 +397,83 @@ test('a failed scope that entered tmux never falls back to a second invocation',
     assert.equal((await probe(env, refused)).body.state, 'starting');
     assert.equal(await countLaunches(env), 2);
   } finally { await env.close(); }
+});
+
+function git(repo, ...args) {
+  return execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+}
+
+async function comparisonRepo(root, env) {
+  await fs.unlink(path.join(env.fake.bin, 'git'));
+  const repo = path.join(root, 'actual-repo');
+  await fs.mkdir(repo);
+  git(repo, 'init', '-b', 'main');
+  git(repo, 'config', 'user.email', 'fixture@example.invalid');
+  git(repo, 'config', 'user.name', 'Fixture');
+  await fs.writeFile(path.join(repo, 'report.md'), '# Report\n\n## Screenshots\n\nNone.\n');
+  git(repo, 'add', 'report.md');
+  git(repo, 'commit', '-m', 'checked report');
+  return repo;
+}
+
+test('planned verifier launch pins a detached checkout and refuses conflicting slots', async () => {
+  const root = await temp(), env = await service(root);
+  try {
+    const repo = await comparisonRepo(root, env);
+    git(repo, 'remote', 'add', 'origin', repo);
+    const revision = git(repo, 'rev-parse', 'HEAD');
+    git(repo, 'commit', '--allow-empty', '-m', 'later HEAD');
+    const build = { run_id: 'run', approval_id: 'approval', mode: 'comparison' };
+    const expected_version = env.instance.version;
+    const starter = await start(env, { name: 'wc-plan-sub-lead', role: 'sub-lead', thread_id: 'plan', worktree: repo, comparison_build: build, expected_version, attempt_id: 'starter' });
+    const verifier = { role: 'verifier', cli: 'claude', thread_id: 'plan', token: 'verifier-token', name: 'wc-plan-verifier', attempt_id: 'first', started_by: starter.name, project_dir: repo,
+      comparison_build: build, expected_version, comparison_report: { round_id: 'round', pass: 1, slot: 1, slot_count: 2, revision } };
+    const launched = await postStart(env, verifier);
+    assert.equal(launched.status, 201, JSON.stringify(launched.body));
+    const checkout = env.instance.sessions[verifier.name].worktree;
+    assert.equal(git(checkout, 'rev-parse', 'HEAD'), revision);
+    assert.equal(git(checkout, 'branch', '--show-current'), '');
+    const duplicate = await postStart(env, { ...verifier, name: 'wc-duplicate-verifier', attempt_id: 'duplicate' });
+    assert.equal(duplicate.status, 400);
+    const unpinned = await postStart(env, { ...verifier, name: 'wc-unpinned-verifier', attempt_id: 'unpinned', comparison_report: { ...verifier.comparison_report, revision: 'main' } });
+    assert.equal(unpinned.status, 400);
+  } finally { await env.close(); }
+});
+
+test('checked worker HTTP result recovers a lost acknowledgement from its private journal', async () => {
+  const root = await temp(), env = await service(root);
+  const relays = [];
+  const hub = http.createServer(async (req, res) => {
+    if (req.url !== '/api/machine/cards' || req.headers['x-wheelchair-machine-secret'] !== 'correct-secret') return res.writeHead(401).end('{}');
+    let data = '';
+    for await (const chunk of req) data += chunk;
+    const payload = JSON.parse(data);
+    relays.push(payload);
+    if (relays.length === 1) return req.socket.destroy();
+    res.writeHead(200).end(JSON.stringify({ id: payload.delivery_id }));
+  });
+  await new Promise(resolve => hub.listen(0, '127.0.0.1', resolve));
+  try {
+    const repo = await comparisonRepo(root, env);
+    const build = { run_id: 'run', approval_id: 'approval', mode: 'comparison' };
+    const journal = createComparisonJournal({ journalPath: path.join(env.state, 'test-custody.json'), uploadsDir: path.join(env.state, 'test-uploads') });
+    env.instance.comparison = { ...env.instance.comparison, journal };
+    env.instance.config.hub_url = 'http://127.0.0.1:' + hub.address().port;
+    const worker = { name: 'wc-report-worker', role: 'worker', thread_id: 'report', worktree: repo, token: 'worker-token', started_by: 'wc-report-sub-lead',
+      expected_version: env.instance.version, attempt_id: 'worker', comparison_build: build, comparison_report: { task: 'T1', acceptance_id: 'accepted' } };
+    await start(env, worker);
+    const report = { kind: 'result', task: 'T1', outcome: 'done', summary: 'Checked', report: 'report.md', commit: git(repo, 'rev-parse', 'HEAD') };
+    const headers = { 'x-wheelchair-session-token': worker.token };
+    const submit = payload => api(env, 'POST', '/v1/agent/cards', payload, headers);
+    assert.equal((await submit({ ...report, comparison_result: {} })).status, 422);
+    const first = await submit(report);
+    assert.equal(first.status, 202);
+    assert.equal(first.body.spooled, true);
+    assert.equal((await journal.status()).reports[0].result_id, null);
+    await env.instance.retryComparisonWorkerResults();
+    assert.deepEqual(relays[0], relays[1]);
+    assert.equal((await journal.status()).reports[0].result_id, first.body.id);
+    assert.equal((await submit(report)).body.id, first.body.id);
+    assert.equal((await journal.status()).reports.length, 1);
+  } finally { await env.close(); await closeHttpServer(hub); }
 });

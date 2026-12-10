@@ -74,6 +74,7 @@ const { isTurnSuppressed, invalidateManagedTurn, hasActiveManagedState, managedS
 const { prepareStructuredCompletion, pollStructuredHooks, acknowledgeStructuredCompletion } = require('./lib/structured-turns');
 const privateSecret = require('./lib/private-secret');
 const { openUploadSource } = require('./lib/upload-source');
+const { prepareWorkerResult, bindWorkerResult, workerRelay } = require('./lib/comparison-worker-results');
 const { readCaptures } = require('./lib/upload-scope');
 
 const ROOT = path.resolve(__dirname, '..');
@@ -1356,8 +1357,9 @@ class MachineService {
       if (!fetch.ok) die(fetch.stderr.trim() || 'git fetch failed');
       const defaultBranch = await this.defaultBranch(repo);
       const base = input.base || `origin/${defaultBranch}`;
+      const pinned = input.role === 'verifier' && input.comparison_report?.revision;
       const args = input.role === 'verifier'
-        ? ['-C', repo, 'worktree', 'add', '--detach', destination, input.verify_ref || base]
+        ? ['-C', repo, 'worktree', 'add', '--detach', destination, pinned || input.verify_ref || base]
         // --no-track: a branch made from origin/main would otherwise track main, and a plain
         // push of the thread's branch is then refused.
         : ['-C', repo, 'worktree', 'add', '--no-track', '-b', branch, destination, base];
@@ -1373,6 +1375,8 @@ class MachineService {
     const spec = input.multi_repo;
     const validated = await multiRepo.validate(spec, commandAsync);
     if (!multiRepo.validAlias(spec.primary) || !validated.repos.some(r => r.alias === spec.primary)) die('invalid primary repository');
+    const pinned = input.role === 'verifier' && input.comparison_report?.revision;
+    if (pinned && (validated.repos.length !== Object.keys(pinned).length || validated.repos.some(repo => !Object.hasOwn(pinned, repo.alias)))) die('comparison revision has wrong repository aliases');
     const thread = threadName(input.thread_id);
     let branch = input.branch || `wc/${thread}`;
     if (input.role === 'worker' && !input.worktree) {
@@ -1400,12 +1404,13 @@ class MachineService {
           const common = await run('-C', target, 'rev-parse', '--git-common-dir');
           if (await fsp.realpath(top) !== await fsp.realpath(target) || await fsp.realpath(path.resolve(target, common)) !== repo.common_dir) die('unexpected workspace checkout');
           if (!detached && await run('-C', target, 'branch', '--show-current') !== branch) die('unexpected workspace branch');
+          if (pinned && (await run('-C', target, 'branch', '--show-current') || await run('-C', target, 'rev-parse', 'HEAD') !== pinned[repo.alias])) die('unexpected comparison verification checkout');
         } else {
           // A planning snapshot names commits this clone already holds, so it needs no fetch.
           const fetch = drafting ? { ok: true } : await commandAsync('git', ['-C', repo.path, 'fetch', 'origin']);
           if (!fetch.ok) die(fetch.stderr.trim() || 'git fetch failed');
           defaultBranch = await this.defaultBranch(repo.path);
-          if (detached) await run('worktree', 'add', '--detach', target, drafting ? input.input_members[repo.alias] : input.verify_ref || `wc/${thread}`);
+          if (detached) await run('worktree', 'add', '--detach', target, drafting ? input.input_members[repo.alias] : pinned?.[repo.alias] || input.verify_ref || `wc/${thread}`);
           else {
             const local = await commandAsync('git', ['-C', repo.path, 'show-ref', '--verify', '--quiet', `refs/heads/${branch}`]);
             if (local.ok) await run('worktree', 'add', target, branch);
@@ -1522,8 +1527,36 @@ class MachineService {
       || !id(build.run_id) || !id(build.approval_id) || !['comparison', 'standalone'].includes(build.mode)) die('invalid comparison launch');
     if (input.comparison_report !== undefined && (!input.comparison_report || typeof input.comparison_report !== 'object'
       || Array.isArray(input.comparison_report) || Buffer.byteLength(json(input.comparison_report)) > 16384)) die('invalid comparison report');
+    const report = input.comparison_report;
+    if (input.role === 'verifier' && build.mode === 'comparison') {
+      const sha = value => typeof value === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(value);
+      const revision = report?.revision;
+      const validRevision = input.multi_repo
+        ? revision && typeof revision === 'object' && !Array.isArray(revision) && Object.keys(revision).length > 0 && Object.entries(revision).every(([alias, value]) => multiRepo.validAlias(alias) && sha(value))
+        : sha(revision);
+      if (!validRevision || !id(input.started_by) || !id(report?.round_id) || !Number.isSafeInteger(report.pass) || report.pass < 1
+        || ![1, 2].includes(report.slot_count) || !Number.isSafeInteger(report.slot) || report.slot < 1 || report.slot > report.slot_count
+        || (report.replaces !== undefined && !id(report.replaces)) || Object.keys(report).some(key => !['round_id', 'slot', 'pass', 'revision', 'slot_count', 'replaces'].includes(key))
+        || input.worktree || input.from_remote_branch) die('invalid planned verification binding');
+    }
     threadName(input.thread_id);
     return { comparison_build: structuredClone(build), ...(input.comparison_report !== undefined ? { comparison_report: structuredClone(input.comparison_report) } : {}) };
+  }
+  checkPlannedVerifier(input) {
+    if (input.role !== 'verifier' || input.comparison_build?.mode !== 'comparison') return;
+    const starter = this.sessions[input.started_by];
+    if (!starter || starter.thread_id !== input.thread_id || starter.role !== 'sub-lead' || starter.status !== 'ready'
+      || starter.archived_pending || starter.comparison_launch !== 'started' || !this.liveTmux()?.has(starter.name)
+      || !isDeepStrictEqual(starter.comparison_build, input.comparison_build)) die('invalid comparison verification starter');
+    const current = input.comparison_report;
+    const children = [...Object.values(this.sessions), ...this.startingMeta.values()].filter(s => s.role === 'verifier' && s.name !== input.name && s.thread_id === input.thread_id
+      && s.started_by === starter.name && s.started_by_instance === starter.session_instance && s.comparison_report?.round_id === current.round_id);
+    if (children.some(s => s.comparison_report.pass !== current.pass || s.comparison_report.slot_count !== current.slot_count
+      || !isDeepStrictEqual(s.comparison_report.revision, current.revision))) die('comparison verification round conflicts');
+    const slot = children.filter(s => s.comparison_report.slot === current.slot);
+    const predecessor = slot.find(s => s.name === current.replaces);
+    if ((!current.replaces && slot.length) || (current.replaces && (!predecessor || predecessor.status !== 'stopped'
+      || slot.some(s => s.comparison_report.replaces === current.replaces)))) die('invalid comparison verification replacement');
   }
   validateCaptureGrant(input, worktree) {
     const grant = input.comparison_capture_grant;
@@ -1691,8 +1724,10 @@ class MachineService {
       if (this.closingThreads?.has(input.thread_id) || this.archivingThreads?.has(input.thread_id) || this.archivedThreads?.has(input.thread_id)) {
         throw Object.assign(new Error('thread is archiving'), { status: 409 });
       }
+      this.checkPlannedVerifier(input);
     }
     this.startingMeta.set(name, { name, role: input.role, thread_id: input.thread_id, restart_attempt: restartAttempt, cli: input.cli, model: input.model || null,
+      started_by: input.started_by, started_by_instance: this.sessions[input.started_by]?.session_instance,
       attempt_id: input.attempt_id, token: input.token, ...(input.comparison_capture_grant !== undefined ? { comparison_capture_grant: structuredClone(input.comparison_capture_grant) } : {}),
       ...(drafting ? { purpose: input.purpose, input_commit: input.input_commit, input_members: input.input_members || {} } : {}),
       ...(comparison ? { ...comparison, comparison_launch: 'starting' } : {}) });
@@ -3957,11 +3992,46 @@ class MachineService {
     this.log(`rejected ${kind} spool ${file}: ${reason}`);
   }
   async drainSpool(kind) {
+    if (kind === 'cards' && this.comparison?.journal && this.config.hub_url) {
+      this.retryComparisonWorkerResults().catch(() => this.log('comparison worker result retry failed'));
+    }
     if (this.startingUp) return;
     if (this.drains.has(kind)) return this.drains.get(kind);
     const running = this.drainSpoolNow(kind).finally(() => this.drains.delete(kind));
     this.drains.set(kind, running);
     return running;
+  }
+  async retryComparisonWorkerResults() {
+    const { reports } = await this.comparison.journal.status();
+    for (const report of reports) {
+      if (report.kind === 'worker' && !report.result_id && !report.abandoned) await this.relayComparisonWorkerResult(workerRelay(report));
+    }
+  }
+  relayComparisonWorkerResult(payload) {
+    const inflight = this.comparisonWorkerRelays ||= new Map();
+    const id = payload.delivery_id;
+    const existing = inflight.get(id);
+    if (existing) return existing;
+    const relay = (async () => {
+      const pending = { status: 202, body: { ok: true, spooled: true, id } };
+      if (!this.config.hub_url) return pending;
+      try {
+        const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/cards`, 'POST', { [HUB_HEADER]: await this.secret() }, payload);
+        const body = JSON.parse(response.body || '{}');
+        if (response.status >= 200 && response.status < 300) {
+          const receipt = { delivery_id: id, worker_key: payload.comparison_result.key };
+          await bindWorkerResult(this.comparison.journal, { receipt }, { status: response.status, body });
+          return { status: response.status, body };
+        }
+        if ([400, 403, 409, 422].includes(response.status)) {
+          await this.comparison.journal.rejectWorkerResult(payload.comparison_result.key);
+          return { status: response.status, body: { error: 'comparison worker result refused' } };
+        }
+      } catch { /* The exact report and relay identity are already durable. */ }
+      return pending;
+    })().finally(() => inflight.delete(id));
+    inflight.set(id, relay);
+    return relay;
   }
   async drainSpoolNow(kind) {
     if (!this.config.hub_url) return;
@@ -5347,6 +5417,17 @@ class MachineService {
         this.pendingCardRelays.set(relayKey, relay);
         try {
         let input = await bodyOf(request);
+        if (Object.hasOwn(input, 'comparison_result')) throw Object.assign(new Error('comparison result identity is private'), { status: 422 });
+        if (agent.role === 'worker' && agent.comparison_build?.mode === 'comparison' && input.kind === 'result' && input.outcome === 'done') {
+          const prepared = await this.withSessionLock(agent.name, async () => {
+            const current = this.sessions[agent.name];
+            if (!this.comparison?.journal || !current || current.session_instance !== agent.session_instance) throw Object.assign(new Error('comparison result intake unavailable'), { status: 503 });
+            return prepareWorkerResult(this.comparison.journal, current, input, { isLive: session => this.liveTmux()?.has(session.name) === true });
+          });
+          relay.delivery_id = prepared.receipt.delivery_id;
+          const result = await this.relayComparisonWorkerResult(prepared.relay);
+          return send(response, result.status, result.body);
+        }
         if (input.delivery_id) relay.delivery_id = input.delivery_id;
         if (planning.isPlanning(agent) && !(input.kind === 'result' && input.task === 'planning' && input.commit === undefined && input.commits === undefined)) throw Object.assign(new Error('a planning drafter can only send its planning result'), { status: 403 });
         if (agent.project_lead) {
