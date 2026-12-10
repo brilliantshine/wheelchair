@@ -180,6 +180,17 @@ created: 2026-12-09
 | Mechanics | minor | The scope-specific own-words rule could be read as applying to a fix or plan choice on the same card. | upheld | Clarify that only classification as `follow-up` checks acceptance of the exact follow-up payload. |
 | Mechanics | minor | Group deletion can overlap the last publication write. | check-once-built | Verify both durable orderings of deletion and publication. |
 
+### Round 7 — 2026-12-09
+
+**Lanes:** Intent and mechanics, cross-family requested.
+
+**Input:** `8cd4750dc6558be6b25742f41f9e4223e999f6ca`. **State:** reserved.
+
+**Changed since Round 6:** Repeat cards distinguish the first-ever creation from reuse of a verified existing child. Scoped own-words classification applies only to the follow-up option. Record the group deletion and publication check.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
