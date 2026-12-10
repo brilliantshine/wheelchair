@@ -228,7 +228,8 @@ test('startup sweep compacts oversized multi-session, archived, and legacy threa
     queues: {},
     pinned: {},
   };
-  await fs.writeFile(hub.threadPath('clean'), JSON.stringify(cleanThread, null, 2));
+  // Written compact: the sweep also rewrites a pretty-printed file once (viewer-scan-thrash S4).
+  await fs.writeFile(hub.threadPath('clean'), JSON.stringify(cleanThread));
 
   const beforeSize = (await fs.stat(hub.threadPath('oversized'))).size;
   const cleanMtimeBefore = (await fs.stat(hub.threadPath('clean'))).mtimeMs;

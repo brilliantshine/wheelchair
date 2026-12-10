@@ -1,6 +1,7 @@
 'use strict';
 
-// Private hub storage for relocated session briefs outside threads/.
+// Private hub storage for relocated session briefs and offloaded hidden sent bodies outside threads/,
+// and the ended-session history sidecar under threads/.
 const crypto = require('node:crypto');
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -234,6 +235,135 @@ async function compactThreadSessions(stateDir, thread, options = {}) {
   return { changed, failed };
 }
 
+// Spec S4: hidden context bodies over this size leave the thread file for the brief store.
+const SENT_BODY_LIMIT = 16 * 1024;
+// Ended sessions keep their full step and turn arrays inline for this long, so late hooks land on them.
+const SESSION_TRIM_DELAY_MS = 10 * 60 * 1000;
+const KEPT_PUBLIC_STEPS = 5;
+const CONTEXT_MARKER = /^(?:\[wc:init\]\n)?\[wc:context [^\]\n]+\]/;
+const STAND_IN_FACTS = ['thread', 'title', 'assistant', 'project_lead', 'by'];
+
+function offloadableSent(entry) {
+  return Boolean(entry && typeof entry === 'object' && !entry.text_ref
+    && (entry.source === 'initialize' || entry.source === 'context')
+    && typeof entry.text === 'string'
+    && (entry.text.startsWith('[wc:init]\n') || entry.text.startsWith('[wc:context '))
+    && Buffer.byteLength(entry.text, 'utf8') > SENT_BODY_LIMIT
+    && CONTEXT_MARKER.test(entry.text));
+}
+
+// The marker line, then only the facts the chat labels read. Parsed the way the renderer parses
+// it (everything after the marker), so the label is the same; marker alone when that fails.
+function contextStandIn(text) {
+  const marker = CONTEXT_MARKER.exec(text)[0];
+  // The renderer drops a style trailer before it parses (`stripStyleTrailer`, connectors/hub-common.js).
+  let rest = text.slice(marker.length).replace(/\n\n\[wc:style\]\n[\s\S]*$/, '');
+  const threadState = rest.startsWith(' Thread state:\n') ? ' Thread state:' : '';
+  if (threadState) rest = rest.slice(threadState.length);
+  try {
+    const state = JSON.parse(rest.trim());
+    if (!state || typeof state !== 'object' || Array.isArray(state)) return marker;
+    const facts = Object.fromEntries(Object.entries(state).filter(([key]) => STAND_IN_FACTS.includes(key)));
+    if (typeof state.predecessor?.name === 'string') facts.predecessor = { name: state.predecessor.name };
+    return `${marker}${threadState}\n${JSON.stringify(facts)}`;
+  } catch {
+    return marker;
+  }
+}
+
+function sessionsHistoryPath(stateDir, threadId) {
+  return path.join(path.resolve(stateDir), 'threads', `${validThreadId(threadId)}.sessions.jsonl`);
+}
+
+async function appendSessionHistory(stateDir, threadId, lines) {
+  const file = sessionsHistoryPath(stateDir, threadId);
+  await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+  const handle = await fs.open(file, 'a', 0o600);
+  try {
+    await handle.writeFile(`${lines.map((line) => JSON.stringify(line)).join('\n')}\n`);
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+}
+
+function trimmableSession(session, thread, now) {
+  if (!session || typeof session !== 'object' || session.live !== false || session.history_archived) return false;
+  const ended = Date.parse(session.ended_at);
+  return Number.isFinite(ended) && now - ended > SESSION_TRIM_DELAY_MS && !isRecoverable(session, thread);
+}
+
+// Spec S4 rules 1-3. Mutates `thread`; every side file is durable before this returns, so the
+// caller may write the thread file next. A failed side write leaves that entry or session as it was.
+async function compactRecord(stateDir, thread, { now = Date.now() } = {}) {
+  if (!thread || !thread.id) return { changed: false, failed: false };
+  let changed = false;
+  let failed = false;
+  for (const entry of Array.isArray(thread.sent) ? thread.sent : []) {
+    if (offloadableSent(entry)) {
+      try {
+        const ref = await ensureSaved(stateDir, thread.id, entry.text);
+        entry.text_bytes = Buffer.byteLength(entry.text, 'utf8');
+        entry.text_ref = ref;
+        entry.text = contextStandIn(entry.text);
+        delete entry.visible_text;
+        changed = true;
+      } catch {
+        failed = true;
+      }
+    }
+    if (entry && typeof entry === 'object' && Object.hasOwn(entry, 'visible_text') && entry.visible_text === entry.text) {
+      delete entry.visible_text;
+      changed = true;
+    }
+  }
+  const trimmable = (Array.isArray(thread.sessions) ? thread.sessions : []).filter((session) => trimmableSession(session, thread, now));
+  if (trimmable.length) {
+    const archivedAt = new Date(now).toISOString();
+    try {
+      await appendSessionHistory(stateDir, thread.id, trimmable.map((session) => ({
+        name: session.name, archived_at: archivedAt, steps: session.steps || [], turns: session.turns || [],
+      })));
+      const { publicSteps } = require('./follow-through-publication.js');
+      for (const session of trimmable) {
+        if (Array.isArray(session.steps)) {
+          const kept = new Set(publicSteps(session.steps).slice(-KEPT_PUBLIC_STEPS));
+          session.steps = session.steps.filter((step) => kept.has(step));
+        }
+        delete session.turns;
+        session.history_archived = true;
+      }
+      changed = true;
+    } catch {
+      failed = true;
+    }
+  }
+  return { changed, failed };
+}
+
+async function readSessionHistory(stateDir, threadId) {
+  let raw;
+  try {
+    raw = await fs.readFile(sessionsHistoryPath(stateDir, threadId), 'utf8');
+  } catch (error) {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  }
+  const byName = new Map();
+  for (const line of raw.split('\n')) {
+    if (!line.trim()) continue;
+    try {
+      const record = JSON.parse(line);
+      if (!record || typeof record !== 'object') continue;
+      byName.delete(record.name);
+      byName.set(record.name, record);
+    } catch {
+      // Skip a line broken by a crash mid-append.
+    }
+  }
+  return [...byName.values()];
+}
+
 async function readBrief(stateDir, threadId, ref) {
   const file = briefPath(stateDir, threadId, ref);
   if (!file) return null;
@@ -255,16 +385,21 @@ module.exports = {
   briefFallbackTitle,
   briefPath,
   briefsDir,
+  compactRecord,
   compactThreadSessions,
+  contextStandIn,
   durableWriteText,
   ensureDirDurable,
+  ensureSaved,
   isPendingRestartReplacement,
   isRecoverable,
   isValidBriefRef,
   needsCompaction,
   readBrief,
+  readSessionHistory,
   refForBrief,
   removeThread,
+  sessionsHistoryPath,
   shouldDropPendingStart,
   syncPath,
 };
