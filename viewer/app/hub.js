@@ -352,7 +352,8 @@ class Hub {
     const comparisonStart = payload.action === 'start' && (caller?.comparison_build?.mode === 'comparison'
       || (payload.role === 'sub-lead' && thread.cards?.some(card => card._comparison_build?.mode === 'comparison')));
     const verification = typeof payload.action === 'string' && payload.action.startsWith('verification-');
-    if (authenticatedMachine && (comparisonStart || verification) && await authenticatedMachine() !== thread.machine) throw appError(403, 'comparison machine authority required');
+    const comparisonList = payload.action === 'list' && caller?.role === 'sub-lead' && caller.comparison_build?.mode === 'comparison';
+    if (authenticatedMachine && (comparisonStart || verification || comparisonList) && await authenticatedMachine() !== thread.machine) throw appError(403, 'comparison machine authority required');
     if (payload.action === 'verification-open') return sessions.verificationOpen(this, thread.id, payload);
     return this.withThread(thread.id, () => sessions.sessionRequest(this, payload));
   }

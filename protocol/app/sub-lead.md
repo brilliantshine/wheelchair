@@ -187,6 +187,9 @@ Record each task's lane in the table: the tier plus the resolved model
   The lead sets `choice_waiting` while a question is with the user. Once
   `status: verifying` is committed, dispatch re-posts the current `verify` line
   unchanged and acceptance re-posts it with `fixed` + 1.
+- For a build whose private `wc.js session list` reports `comparison_mode: comparison`,
+  include `--task <id>` when starting or replacing a worker. Use the saved task ID from
+  build progress so the machine can bind the worker's report to that exact attempt.
 - A worker that asks something the plan did not settle sends its question to the lead, not
   to you. If you hit something the plan does not settle, send the lead a `message` with `asks: true` too. If you pass on a question received from below, add `passes_on` with the id from its `[question <id>]` tag.
 - On a starter nudge about a quiet session, message the agent, or stop and replace it.
@@ -306,7 +309,9 @@ COMPLETION.md`, `commit: <HEAD>`) with summary `Verification skipped`. The lead 
 For `quick`, once tasks finish and the task and integrated build checks pass, write
 `COMPLETION.md`, set `status: verifying` in PLAN.md and commit both. Start exactly one top-tier verifier, never two:
 use `--not-provider <builder>` if `review_families` is `both` and one family built, else
-no provider flag. Its brief says `Quick verification` and names PLAN.md, COMPLETION.md,
+no provider flag. For a comparison-enabled build, open a one-slot roster before starting
+the verifier and checkpoint that roster at the sharing step below. Its brief says
+`Quick verification` and names PLAN.md, COMPLETION.md,
 Accepted Risks and Check Once Built, plus Deferred in lighter plan modes. Do not run the
 repo `Test picker and full run` command. Remediation, surviving-gap escalation (two attempts),
 lighter-mode deferrals and restart recovery follow Full, with one Quick verifier and no

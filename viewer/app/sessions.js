@@ -2602,7 +2602,9 @@ async function sessionRequest(hub, payload) {
       : { mode, ci_seen: settingsStore.projectCiSeenFor(config, thread.project) };
     const pv = [...(thread.cards || [])].reverse().find(c => c.kind === 'post_verify' && !c.retracted_at);
     const post_verify = pv ? { id: pv.id, state: pv.state, head: pv.head, commits: pv.commits } : null;
-    return { post_verify, sessions: listed, review_families: await reviewFamilies(hub, thread), verification: settingsStore.effectiveVerification(thread, config), pr_ci_wait };
+    const comparison_mode = caller.role === 'sub-lead' && caller.live && !planning.is(caller)
+      ? (caller.local_run_id === thread.local_run_id && caller.comparison_build?.mode === 'comparison' ? 'comparison' : 'standalone') : undefined;
+    return { post_verify, sessions: listed, review_families: await reviewFamilies(hub, thread), verification: settingsStore.effectiveVerification(thread, config), pr_ci_wait, ...(comparison_mode ? { comparison_mode } : {}) };
   }
   if (payload.action === 'stop') return stopSession(hub, thread, caller, payload.name);
   if (payload.action === 'start' && payload.post_verify !== undefined && (payload.role !== 'verifier' || caller.role !== 'lead')) throw appError(422, 'post_verify is only allowed for a lead-started verifier');
