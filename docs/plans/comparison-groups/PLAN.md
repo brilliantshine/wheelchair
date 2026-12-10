@@ -323,6 +323,10 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 
 ## Log
 
+- 2026-12-09 — R4-1 accepted (band: self). The starter passed 137 integrated Agents, chat, history and comparison tests. The original non-baseline succession case passed with the sanitized view retaining the shared lead node.
+- 2026-12-09 — Choice: R4-1, comparison privacy projection: keep one per-call reference map and preserve own data keys while continuing to remove private comparison fields. The starter added a regression check for both properties.
+- 2026-12-09 — Remediation dispatch R4-2 to `wc-d1ba1ff177aa-worker-63`. Requested the original GPT renderer provider. The hub selected Standard / claude-sonnet-5-5.
+
 - 2026-12-09 — Remediation dispatch R4-1 to `wc-d1ba1ff177aa-worker-62`. Requested the original GPT provider. The hub selected Standard / claude-sonnet-5-5 as its available fallback.
 
 - 2026-12-09 — R3-1 accepted (band: self). The starter passed 28 Node and 32 comparison browser checks and reran the red physical regression successfully in Chromium and Firefox.

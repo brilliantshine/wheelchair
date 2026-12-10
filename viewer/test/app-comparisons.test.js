@@ -8,6 +8,7 @@ const { promisify } = require('node:util');
 const { makeTemp } = require('../../test-support/run-dir');
 const { setup, close, thread: createThread } = require('./helpers/app.js');
 const { fetchTextWithTimeout } = require('../../test-support/http-teardown.js');
+const { publicRecord } = require('../app/chat-comparisons');
 const media = require('../app/comparison-media');
 const routes = require('../app/routes');
 
@@ -19,6 +20,17 @@ const image = { id: 'image', kind: 'image', file, session: 'sub', title: 'Screen
   at, created_at: at, answered: false, system: false };
 const receipt = { machine: 'hub', local_run_id: 'run', checkpoint_id: 'checkpoint', result_id: 'result', digest: 'a'.repeat(64),
   receipt: { id: 'receipt', group_id: 'group', entries: [{ id: 'entry', screenshot_card_id: 'image', built_status: 'available', mockup_status: 'available' }] } };
+
+test('comparison privacy projection preserves public aliases and own fields', () => {
+  const stored = JSON.parse('{"name":"lead","comparison_build":{},"__proto__":{"label":"public","comparison_instance":"private"}}');
+  const publicGraph = publicRecord({ session: stored, succession: [{ session: stored }] });
+  assert.equal(publicGraph.session, publicGraph.succession[0].session);
+  assert.notEqual(publicGraph.session, stored);
+  assert.equal(Object.getPrototypeOf(publicGraph.session), Object.prototype);
+  assert.equal(Object.hasOwn(publicGraph.session, '__proto__'), true);
+  assert.deepEqual(publicGraph.session.__proto__, { label: 'public' });
+  assert.equal(Object.hasOwn(publicGraph.session, 'comparison_build'), false);
+});
 
 function group(mockup) {
   return { id: 'group', shared_at: at, seq: 1, order: 0, byline: 'Build · T2',
