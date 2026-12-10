@@ -3442,11 +3442,19 @@
           retry.disabled = true;
           try {
             const response = built ? await fetch(url, { cache: 'reload' }) : await window.WCDiagram.comparisonHtml(url);
-            if (response.status === 404 && !built) { if (stage.isConnected) unavailable(false); return; }
-            if (!response.ok) throw new Error('Media unavailable');
             if (!stage.isConnected) return;
-            if (!built) { recovered.add(identity); mounted[side].sig = availableSignature(entry, info); showMedia(response.html); actions.querySelector('a')?.focus({ preventScroll: true }); return; }
+            if (response.status === 404 && !built) {
+              unavailable(false);
+              return;
+            }
+            if (!response.ok) throw new Error('Media unavailable');
             recovered.add(identity);
+            if (!built) {
+              mounted[side].sig = availableSignature(entry, info);
+              showMedia(response.html);
+              actions.querySelector('a')?.focus({ preventScroll: true });
+              return;
+            }
             mounted[side].sig = null;
             mount();
             mounted[side]?.controls.querySelector('a')?.focus({ preventScroll: true });

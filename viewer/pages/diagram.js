@@ -78,11 +78,17 @@
   // A mockup: the screen's HTML in an iframe at its true width x height, scaled down (never up) to fit
   // the box's width, so the whole screen shows with no inner scrolling. spec is {plan, artifact, graph, width, height, title}.
   function mockup(spec, box, ctx, inlineHtml) {
-    const src = source({ format: 'mockup', id: spec.id, plan: spec.plan, artifact: spec.artifact, graph: spec.graph }, ctx);
     const frame = el('div', 'mockup-box');
     frame.style.aspectRatio = spec.width + ' / ' + spec.height; // final height from the first paint
     frame.style.maxWidth = spec.width + 'px'; // the border marks the screen's own edge, not the card's
-    const f = el('iframe', 'mockup-frame'); if (inlineHtml === undefined) f.src = src; else f.srcdoc = inlineHtml; f.title = spec.title || artifactName(spec); f.setAttribute('sandbox', '');
+    const f = el('iframe', 'mockup-frame');
+    f.setAttribute('sandbox', '');
+    f.title = spec.title || artifactName(spec);
+    if (inlineHtml === undefined) {
+      f.src = source({ format: 'mockup', id: spec.id, plan: spec.plan, artifact: spec.artifact, graph: spec.graph }, ctx);
+    } else {
+      f.srcdoc = inlineHtml;
+    }
     f.style.width = spec.width + 'px'; f.style.height = spec.height + 'px'; f.scrolling = 'no';
     frame.appendChild(f); box.appendChild(frame);
     const fit = () => {

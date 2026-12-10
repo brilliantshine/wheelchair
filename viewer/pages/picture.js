@@ -161,11 +161,16 @@
       }
       return;
     }
-    const f = document.createElement('iframe'); f.className = 'picture-mockup'; f.srcdoc = response.html; f.title = titleEl.textContent; f.setAttribute('sandbox', '');
+    const f = document.createElement('iframe');
+    f.setAttribute('sandbox', '');
+    f.className = 'picture-mockup';
+    f.srcdoc = response.html;
+    f.title = titleEl.textContent;
     f.style.width = spec.width + 'px'; f.style.height = spec.height + 'px'; f.setAttribute('scrolling', 'no'); f.tabIndex = -1;
     const wrap = document.createElement('div'); wrap.className = 'picture-mockup-wrap'; wrap.appendChild(f);
     offerSpotComment(wrap, chat.thread, spec, 'comparison:' + comparison + ':' + entry + ':' + half.file);
     const htmlEl = $('download-html'); htmlEl.hidden = false; htmlEl.href = T() + '/comparison/' + encodeURIComponent(comparison) + '/' + encodeURIComponent(entry) + '/download';
+    if (retryMockup) htmlEl.focus({ preventScroll: true });
     offerPng(half.file, () => window.WCPictureExport.mockupCanvas(src, spec.width, spec.height),
       'This browser could not make a PNG of this mockup. Download HTML instead.');
   }

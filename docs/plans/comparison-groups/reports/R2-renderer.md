@@ -32,7 +32,7 @@ The allowed data CSS/images/fonts and sanitizer behavior have not been validated
 
     Error Context: test-results/app-spot-comment-compariso-e6249-ll-size-point-and-rectangle-chromium/error-context.md
 
-  3) [firefox] › test/app-spot-comment.spec.js:687:1 › comparison mockup uses its exact file, entry and authorized media route 
+  3) [firefox] › test/app-spot-comment.spec.js:687:1 › comparison mockup uses its exact file, entry and authorized media route
 
     Error: expect(locator).toHaveAttribute(expected) failed
 
@@ -61,7 +61,7 @@ The allowed data CSS/images/fonts and sanitizer behavior have not been validated
 
     Error Context: test-results/app-spot-comment-compariso-f4d3d--and-authorized-media-route-firefox/error-context.md
 
-  4) [firefox] › test/app-spot-comment.spec.js:710:1 › comparison repeated mockup entries retain exact routes and send full-size point and rectangle 
+  4) [firefox] › test/app-spot-comment.spec.js:710:1 › comparison repeated mockup entries retain exact routes and send full-size point and rectangle
 
     Error: expect(locator).toHaveAttribute(expected) failed
 
@@ -91,10 +91,10 @@ The allowed data CSS/images/fonts and sanitizer behavior have not been validated
     Error Context: test-results/app-spot-comment-compariso-e6249-ll-size-point-and-rectangle-firefox/error-context.md
 
   4 failed
-    [chromium] › test/app-spot-comment.spec.js:687:1 › comparison mockup uses its exact file, entry and authorized media route 
-    [chromium] › test/app-spot-comment.spec.js:710:1 › comparison repeated mockup entries retain exact routes and send full-size point and rectangle 
-    [firefox] › test/app-spot-comment.spec.js:687:1 › comparison mockup uses its exact file, entry and authorized media route 
-    [firefox] › test/app-spot-comment.spec.js:710:1 › comparison repeated mockup entries retain exact routes and send full-size point and rectangle 
+    [chromium] › test/app-spot-comment.spec.js:687:1 › comparison mockup uses its exact file, entry and authorized media route
+    [chromium] › test/app-spot-comment.spec.js:710:1 › comparison repeated mockup entries retain exact routes and send full-size point and rectangle
+    [firefox] › test/app-spot-comment.spec.js:687:1 › comparison mockup uses its exact file, entry and authorized media route
+    [firefox] › test/app-spot-comment.spec.js:710:1 › comparison repeated mockup entries retain exact routes and send full-size point and rectangle
   34 passed (45.9s)
 ```
 
@@ -133,7 +133,7 @@ Same command (second run): exit 1
   ✘  39 [firefox] › test/app-screenshot-view.spec.js:174:1 › comparison retry reads the exact mockup even when compact state stays retryable (30.0s)
 
 
-  1) [chromium] › test/app-screenshot-view.spec.js:174:1 › comparison retry reads the exact mockup even when compact state stays retryable 
+  1) [chromium] › test/app-screenshot-view.spec.js:174:1 › comparison retry reads the exact mockup even when compact state stays retryable
 
     Test timeout of 30000ms exceeded.
 
@@ -155,7 +155,7 @@ Same command (second run): exit 1
 
     Error Context: test-results/app-screenshot-view-compar-53f32-mpact-state-stays-retryable-chromium/error-context.md
 
-  2) [firefox] › test/app-screenshot-view.spec.js:174:1 › comparison retry reads the exact mockup even when compact state stays retryable 
+  2) [firefox] › test/app-screenshot-view.spec.js:174:1 › comparison retry reads the exact mockup even when compact state stays retryable
 
     Test timeout of 30000ms exceeded.
 
@@ -178,8 +178,8 @@ Same command (second run): exit 1
     Error Context: test-results/app-screenshot-view-compar-53f32-mpact-state-stays-retryable-firefox/error-context.md
 
   2 failed
-    [chromium] › test/app-screenshot-view.spec.js:174:1 › comparison retry reads the exact mockup even when compact state stays retryable 
-    [firefox] › test/app-screenshot-view.spec.js:174:1 › comparison retry reads the exact mockup even when compact state stays retryable 
+    [chromium] › test/app-screenshot-view.spec.js:174:1 › comparison retry reads the exact mockup even when compact state stays retryable
+    [firefox] › test/app-screenshot-view.spec.js:174:1 › comparison retry reads the exact mockup even when compact state stays retryable
   38 passed (1.2m)
 ```
 

@@ -187,5 +187,6 @@ test('comparison retry reads the exact mockup even when compact state stays retr
   await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
   await page.getByRole('button', { name: 'Retry' }).click();
   await expect(page.frameLocator('#picture iframe').getByText('Recovered')).toBeVisible();
+  await expect(page.locator('#download-html')).toBeFocused();
   expect(reads).toBe(2);
 });
