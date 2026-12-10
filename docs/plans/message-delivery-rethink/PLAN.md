@@ -343,7 +343,7 @@ Session id = the `thread_id` of a `codex exec` lane, so remediation can resume i
 
 ## Log
 
-- 2026-12-10, after Round 3: S2 (start check and retry) drew upheld blocking/major findings in rounds 1, 2 and 3 and nothing else did in round 3. Pending review decision: split offer for S2 (round 3), card id to be recorded below.
+- 2026-12-10, after Round 3: S2 (start check and retry) drew upheld blocking/major findings in rounds 1, 2 and 3 and nothing else did in round 3. Pending review decision: split offer for S2 (round 3), question card d23a248d-42ba-4b41-96bb-6de3727ee85e; stub details saved in the card (title "Confirm agents start on delivered messages", depends on parent).
 
 Free-form running notes: deviations discovered mid-implementation, scope events,
 anything a future session needs that fits nowhere above.
