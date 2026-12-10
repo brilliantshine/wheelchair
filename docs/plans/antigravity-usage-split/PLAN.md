@@ -225,15 +225,19 @@ Document the settings and machine request/response changes in the corresponding 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 
-| T1 | tricky — Split pin storage, migration and family classification | codex/model.sh, codex/test/run.sh, connectors/agy/selection.js | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker | codex fixtures | in_progress |
-| T2 | tricky — Machine protocol, durable sign-in and admission/retirement | machine/service.js, machine/lib, machine/API.md, named machine fixtures, connectors/agy/machine.js and manifest, connector contract and registry | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-2 | machine fixtures and connector registry; #2 | in_progress |
+| T1 | tricky — Split pin storage, migration and family classification | codex/model.sh, codex/test/run.sh, connectors/agy/selection.js | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker | codex fixtures | pending |
+| T2 | tricky — Machine protocol, durable sign-in and admission/retirement | machine/service.js, machine/API.md, machine sign-in and launch fixture files | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-2 | machine accounts and launch; #2 | pending |
 | T3 | tricky — Hub quota polling, migration, placement state and history | viewer/app/usage.js, usage-poll.js, new agy-usage module, viewer/test/app-usage.test.js | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-3 | usage tests; #1 | in_progress |
 | T4 | tricky — Model options, order, Settings and Usage interface | viewer/app/settings.js, routes.js (all shared HTTP wiring), harnesses.js (catalog), viewer/pages/settings.js, settings/options and accounts fixtures | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-4 | model options, settings, harnesses and browser checks | in_progress |
 | T5 | tricky — Placement, start and restart identities and retirement | viewer/app/balancer.js, sessions.js, planning.js, live-restart.js, machine-client.js, viewer/app/wc.js, matching Node suites | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-5 | placement, planning and live-restart tests; #3 and #4 | in_progress |
 | T6 | tricky — Aside admission, recovery and Retry UI | viewer/app/asides.js, viewer/pages/aside.js and necessary adjacent assets, aside Node/browser suites | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-6 | aside Node and browser checks; integrated #5 with sub-lead | in_progress |
 | T7 | Update API and guide and validate citations | viewer/app/API.md, docs/guide/ | Standard | — | citation and diff checks | pending |
 
+| T8 | tricky — Versioned probe parser, target catalog adapter and aside ledger | connectors/agy/machine.js and manifest, connector contract and registry, machine/lib/aside-turns.js, machine/test/aside-turns.test.js, machine/test/connectors-contract.test.js, dedicated parser fixture | Standard | — | connector and aside ledger fixtures | pending |
+
 ## Log
+
+- 2026-12-09 — T1 and T2 returned blocked with partial commits 81204384c and 3d4d33dc3. No implementation was accepted. T1 retries with exact fixture authority changes. T2 retries on the service boundary, with the independent connector and ledger work moved to T8.
 
 - 2026-12-09 — Started build for approval 20d1452d-5b69-4bad-8218-659f6517b998 on 45d5231b7. Task owners recorded for four timing checks. The sub-lead owns integrated check #5.
 
