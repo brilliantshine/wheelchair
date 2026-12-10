@@ -102,6 +102,7 @@ Document the settings and machine request/response changes in the corresponding 
 | 3 | Request a restart with an enabled pin whose model is missing from a successful target catalog response. The source remains live, the machine receives no stop request, and the user sees the model availability reason. | 5 |
 | 2 | Save a start or aside dispatch, advance the target sign-in generation before the first POST, then replay. No process starts using the previous quota. An already admitted attempt still returns its receipt or result. | 4 |
 | 1 | Start a third-party probe, sign out and back in, then return the old response with room in both windows. The target stays ineligible until a probe started after sign-in returns usable quota. | 1 |
+| 4 | Let the original planning or lead replacement POST win admission just before the retire-if-unadmitted request. The original session keeps running, the hub reconciles its receipt, and no replacement dispatch begins. | 6 |
 
 ## Review Rounds
 
@@ -201,6 +202,7 @@ Document the settings and machine request/response changes in the corresponding 
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | minor | Verify that retire-if-unadmitted never stops an accepted planning or lead replacement start. | check-once-built | Added the case where original admission wins the race. |
 
 ## Prior Work
 
