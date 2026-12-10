@@ -323,6 +323,8 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 
 ## Log
 
+- 2026-12-09 — R6-1 waiting for a worker. GPT reserved worker 69 until 23:41 Pacific. The starter canceled that reservation while testing the other original implementation lane. Gemini reserved worker 70 until Dec 12 at 13:59 Pacific. The starter asked the lead for a lane decision via `fd1755c1-53ec-49a2-bc21-be5d602e2519`. The original Full run continues on its unchanged suite code.
+
 - 2026-12-09 — R5-1 accepted (band: scout). Playwright now reacquires the board target and moves the pointer before the existing mouse hold. The starter independently passed all 25 Chromium board tests and 12 repeats of the exact failure. The worker listed no unbriefed choices.
 
 - 2026-12-09 — R5-1 first review (band: scout). The locator is lazy and was re-queried on each poll, but the manual bounding-box approach has an unbounded call and can pass stale geometry to the separately dispatched pointer move. The starter requested Playwright’s existing tracked hover. The second GPT request resolved to Standard / claude-sonnet-5-5 in `wc-d1ba1ff177aa-worker-68`.
