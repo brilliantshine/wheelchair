@@ -119,18 +119,25 @@ test('an exact comparison built target opens its image and returns to the entry'
 
 test('comparison return link has no target until picture.js computes it, then the exact one', async ({ page }) => {
   const { made } = await seed();
-  let release; const gate = new Promise((r) => { release = r; });
-  let held = false;
-  await page.route('**/assets/pages/picture.js', async (route) => { held = true; await gate; await route.continue(); });
-  const nav = page.goto(`${ctx.server.url}/app/picture?thread=${made.id}&comparison=group1&entry=entry2&view=image`, { waitUntil: 'commit' });
-  const deadline = Date.now() + 15000;
-  while (!held && Date.now() < deadline) await page.waitForTimeout(50);
-  expect(held).toBe(true);
-  await expect(page.locator('#back')).toBeAttached();
-  // While picture.js is held, neither return anchor is an activatable link (no placeholder href to navigate).
-  expect(await page.locator('#back').getAttribute('href')).toBeNull();
-  expect(await page.locator('#spot-back').getAttribute('href')).toBeNull();
-  release(); await nav;
+  const script = '**/assets/pages/picture.js';
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  await page.route(script, async (route) => {
+    await gate;
+    await route.continue();
+  });
+  try {
+    await Promise.all([
+      page.waitForRequest(script),
+      page.goto(`${ctx.server.url}/app/picture?thread=${made.id}&comparison=group1&entry=entry2&view=image`, { waitUntil: 'commit' }),
+    ]);
+    await expect(page.locator('#back')).toBeAttached();
+    // With picture.js held, neither return anchor has a route to activate.
+    expect(await page.locator('#back').getAttribute('href')).toBeNull();
+    expect(await page.locator('#spot-back').getAttribute('href')).toBeNull();
+  } finally {
+    release();
+  }
   await expect(page.locator('#back')).toHaveAttribute('href', `/wheelchair/app/thread?id=${made.id}#row-comparison%3Agroup1%3Aentry2`);
   await expect(page.locator('#spot-back')).toHaveAttribute('href', new RegExp(`/wheelchair/app/thread\\?id=${made.id}#row-comparison%3Agroup1%3Aentry2$`));
 });

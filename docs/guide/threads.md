@@ -13,7 +13,7 @@ Source: `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `machine/service.j
 
 They appear in the thread's chat as grouped Built and Mockup screens. Select a screen to inspect the pair; see [how to compare a built screen with its mockup](asides-diagrams-mockups.md#how-do-i-compare-a-built-screen-with-its-mockup) for availability and older builds.
 
-Source: `viewer/app/chat-comparisons.js:28-48`, `viewer/pages/thread.js:3391-3413`
+Source: `viewer/app/chat-comparisons.js:38-58`, `viewer/pages/thread.js:3391-3413`
 
 ### How do I read older messages in a long thread?
 

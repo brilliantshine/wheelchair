@@ -1,7 +1,7 @@
 ---
 slug: comparison-groups
 date: 2026-12-09
-implemented-by: "Standard gpt-6.1-terra, Heavy gpt-6.2-sol, Standard gemini-4-hydrogen, and the build sub-lead"
+implemented-by: "Standard gpt-6.1-terra, Heavy gpt-6.2-sol, Standard gemini-4-hydrogen, Standard claude-sonnet-5-5, and the build sub-lead"
 verified-by:
   - round: 1
     lane: gpt-6.2-sol
@@ -21,6 +21,12 @@ verified-by:
   - round: 3
     lane: claude-opus-5-5
     checks: GPT remediation and original mixed-provider build, FAIL on 6da52d227ac30bf0c818637c3222f82d4a69833f
+  - round: 4
+    lane: gpt-6.2-sol
+    checks: original mixed-provider build, raw FAIL with one accepted rare path on 6ffad8161631642e785f71e96d61c8c8e1d6827c
+  - round: 4
+    lane: claude-opus-5-5
+    checks: original mixed-provider build, PASS on 6ffad8161631642e785f71e96d61c8c8e1d6827c
 ---
 
 # Completion Report — Comparison groups
@@ -179,3 +185,13 @@ The starter and both independent verifiers passed the five approved focused comm
 Both returned FAIL. GPT found a new distinction lost within the strict exact Mockup reader and route: a temporarily unreadable previously pinned file returned terminal 404, and a confirmed deleted pending file returned retryable 503. Both found additional specific displaced citations outside the reproduction targets resolved in earlier rounds. [Remediation 3](REMEDIATION-3.md) records the findings and planned tasks.
 
 The starter reran the verifier's exact authenticated HTTP/browser reproduction after the fix. In both Chromium and Firefox a temporarily unreadable pinned file returned 503. A confirmed deletion returned 404 after Retry in both the chat and full-size views. The same authorized response mounted once, and the stored retryable exact target recovered after permissions were restored. The sibling fixtures confirmed 28 Node cases and 32 browser cases, including ambiguous remote failure, typed absence or refusal, safe retry and no premature legacy fallback. The guide audit compared 415 original citations into changed files from the approved comparison base, corrected the six raised anchors and passed 77 protocol tests. The starter and scout checked the affected cites against their actual code.
+
+### Remediation 4
+
+The fourth independent round checked `6ffad8161631642e785f71e96d61c8c8e1d6827c`. Both confirmed Checks Once Built 1, 3, 4 and 5, the physical temporary-read and deletion outcomes, and the six guide corrections. Claude returned PASS. GPT reproduced a terminal 404 after manually removing read permissions from an object inside a local Git database. Restoring its permissions and reopening the page returned identical bytes at the original SHA and digest. The accepted risk was recorded as `verification-4` because the reproduction modifies a private Git object, and ordinary worktree permission and remote failure scenarios are retryable. GPT's original desktop and phone captures were privately saved before retirement and shared as Built cards `59a3d4b3-738a-4987-ba18-8bf323bfdae4` and `44c6254a-c940-4efa-bc39-08ff696d07e7`.
+
+The five exact approved commands passed on the candidate: 218 custody, 306 hub, 104 chat, 129 lifecycle, 307 browser with one existing skip. The initial desktop overlay scroll assertion failed, three focused Chromium repeats passed, and the entire approved browser rerun passed. The retry picker passed 100 viewer and two machine checks.
+
+The first Full run used an isolated checkout at that exact SHA so the PLAN-only risk record did not move its tested commit. It revealed additional required fixes. The two exact standalone post-verification cancellation cases and the Compact Agents succession test failed on this SHA and passed on the comparison base. A desktop legacy picture-return browser assertion opened the generic thread picker before the exact link was installed. An isolated Kimi fatal-stop assertion failed because its prototype-only fixture lacked the new service map. [Remediation 4](REMEDIATION-4.md) records those failures and tasks. The Projects discovery retry timeout reproduced with the same test and error on the comparison base, and was recorded separately as a baseline failure.
+
+The integrated Agents privacy projection passed 137 targeted cases. The legacy picture repair passed the existing 44-case focus, and six integrated browser checks preserved the exact return and delayed-script readiness in both engines. The 44 integrated browser assertions completed successfully before one outer runner returned 143; the six exact integrated cases then exited 0. All 37 comparison launch and standalone cancellation checks passed on the cancellation fix. Fresh independent verification and Full coverage are required on the repaired tip.
