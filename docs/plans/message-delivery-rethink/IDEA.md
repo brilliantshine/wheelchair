@@ -37,6 +37,9 @@ agent role and every CLI is exposed.
 
 ## Not doing
 
+- Recovering a message to a lead that a prompt on its screen ate; that lead stays held as
+  today. Split to its own thread, "Recover a lead message a prompt ate" (split offer card
+  43ccf928).
 - Noticing and re-sending a message a non-lead agent never started on. Split to its own
   thread, "Confirm agents start on delivered messages" (split offer card d23a248d; stub card a98ecfd5).
 - Another round of fixes to make each CLI's stop hook more reliable. Hooks stay as a fast
