@@ -35,6 +35,13 @@ test('authenticated routes use saved reporter roster, real preparation, checkpoi
   const machine = { 'x-wheelchair-machine-secret': 'secret' }, agent = { 'x-wheelchair-session-token': 'sub-token' };
   try {
     service = await start();
+    let cleanupPasses = 0;
+    const firstService = service;
+    service.comparisonCleanup = { reconcile: async () => { assert.ok(Array.isArray((await firstService.comparison.journal.status()).abandoned_attempts)); cleanupPasses++; } };
+    service.comparison.wake();
+    const cleanupDeadline = Date.now() + 5000;
+    while (!cleanupPasses && Date.now() < cleanupDeadline) await new Promise(resolve => setTimeout(resolve, 25));
+    assert.ok(cleanupPasses > 0);
     const build = { run_id: 'run', approval_id: 'approval', mode: 'comparison' };
     const sub = { name: 'wc-thread-sub', thread_id: 'thread', role: 'sub-lead', attempt_id: 'sub-attempt', token: 'sub-token', session_instance: 'sub-instance', status: 'ready', created_at: '2026-01-01T00:00:00Z', worktree: repo, comparison_build: build, comparison_launch: 'started' };
     const verifier = { name: 'wc-thread-verifier', thread_id: 'thread', role: 'verifier', attempt_id: 'attempt', session_instance: 'verifier-instance', status: 'stopped', created_at: '2026-01-01T00:01:00Z', started_by: sub.name, started_by_instance: sub.session_instance, worktree: repo, comparison_build: build, comparison_launch: 'started', comparison_report: { round_id: 'round', slot: 1, slot_count: 1, pass: 1, revision } };
