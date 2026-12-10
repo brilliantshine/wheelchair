@@ -285,6 +285,7 @@ async function choose(hub, thread, role, tier, constraints = {}) {
         excludeAccounts: constraints.excludeAccounts,
         model: constraints.model,
         effort: constraints.effort,
+        requireModelAvailable: constraints.requireModelAvailable,
         now,
         preview: constraints.preview,
       })
