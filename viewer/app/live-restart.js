@@ -328,9 +328,7 @@ function failUnlaunchedReplacement(thread, op, errorMessage) {
       replacement.error = errorMessage;
       delete replacement.restart_hold;
       delete replacement.pending_start;
-      delete replacement.waiting_until;
-      delete replacement.waiting_reason;
-      delete replacement.waiting_provider;
+      require('./sessions.js').clearWait(replacement);
     }
   }
   const hasLiveLead = (thread.sessions || []).some((s) => s.role === 'lead' && s.live);
@@ -490,9 +488,7 @@ function applySafeAdoption(hub, thread, op, receipt, sessions) {
   delete replacement.restart_hold;
   delete replacement.pending_start;
   delete replacement.pending_initial;
-  delete replacement.waiting_until;
-  delete replacement.waiting_reason;
-  delete replacement.waiting_provider;
+  require('./sessions.js').clearWait(replacement);
   delete replacement.project_tools;
   delete replacement.ended_at;
 
@@ -806,6 +802,42 @@ async function retirePooledReplacement(hub, id, attemptId, machineName, replacem
   return latest();
 }
 
+// Ends a shown wait once the saved request can be sent again.
+async function clearReplacementWait(hub, id, attemptId, replacementName) {
+  const snapshot = await hub.threadSnapshot(id).catch(() => null);
+  const replacement = snapshot?.sessions?.find((item) => item.name === replacementName);
+  if (!replacement || replacement.status !== 'waiting' || snapshot._live_restart?.attempt_id !== attemptId) return;
+  await hub.withCoordinatedThread(id, async () => {
+    const thread = await hub.thread(id);
+    const target = thread._live_restart?.attempt_id === attemptId && (thread.sessions || []).find((item) => item.name === replacementName);
+    if (!target || target.status !== 'waiting') return;
+    require('./sessions.js').clearWait(target);
+    target.status = 'starting';
+    await hub.save(thread);
+  });
+}
+
+// Shows why a saved, unsent replacement is waiting for room. The request and its phase stay.
+async function holdReplacementWait(hub, id, attemptId, replacementName, wait) {
+  const sessions = require('./sessions.js');
+  await hub.withCoordinatedThread(id, async () => {
+    const thread = await hub.thread(id);
+    const op = thread._live_restart;
+    if (!op || op.attempt_id !== attemptId || op.state !== 'pending' || op.replacement_name !== replacementName || op.phase === 'retiring') return;
+    const replacement = (thread.sessions || []).find((item) => item.name === replacementName);
+    if (!replacement) return;
+    Object.assign(replacement, {
+      status: 'waiting',
+      waiting_until: wait.until || new Date(Date.now() + 60000).toISOString(),
+      waiting_reason: wait.reason,
+      ...(wait.provider ? { waiting_provider: wait.provider } : {}),
+    });
+    sessions.setWaitDetail(replacement, wait);
+    if (op.phase !== 'reconciling_launch') op.phase = 'reconciling_launch';
+    await hub.save(thread);
+  });
+}
+
 async function replayPooledReplacement(hub, id, attemptId, machineName, replacementName) {
   const sessions = require('./sessions.js');
   const thread = await hub.threadSnapshot(id).catch(() => null);
@@ -824,10 +856,19 @@ async function replayPooledReplacement(hub, id, attemptId, machineName, replacem
       || machine !== machineName)) {
       return (await retirePooledReplacement(hub, id, attemptId, machine, replacementName))?.outcome;
     }
+    if (placement.wait) {
+      // A wait for room is no evidence against the saved request: send and retire nothing.
+      // An exact receipt the target already lists is adopted read-only; else the wait is shown.
+      const receipt = await sessions.admittedSplitReceipt(hub, machine, pending);
+      if (receipt && matchesExpectedReplacement(id, op, receipt)) return tryAdoptWithReceipt(hub, id, attemptId, pickSafeReceipt(receipt));
+      await holdReplacementWait(hub, id, attemptId, replacementName, placement.selection?.wait || placement.wait);
+      return latestOutcome(await hub.threadSnapshot(id).catch(() => null));
+    }
     await checkMachineCompatibility(hub, machine);
     await settingsStore.projectAdmission(hub, thread.machine, thread.project);
     require('./handoff.js').refuseFrozen(hub, thread);
   } catch { return latestOutcome(await hub.threadSnapshot(id).catch(() => null)); }
+  await clearReplacementWait(hub, id, attemptId, replacementName);
   let receipt;
   try { receipt = await sessions.startOnMachine(hub, machine, pending); }
   catch (error) {
@@ -1336,6 +1377,7 @@ async function advanceAttemptLocked(hub, id, attemptId) {
           ...(!thread.worktree && thread.checkout_sha ? { from_remote_branch: { sha: thread.checkout_sha } } : {}),
         },
       });
+      sessions.setWaitDetail(replacement, placement.wait);
       op.phase = 'waiting_slot';
       op.replacement = replacement.name;
       await require('./signin-requests.js').reconcileSelection(hub, thread, replacement, placement.selection);
@@ -1389,9 +1431,7 @@ async function advanceAttemptLocked(hub, id, attemptId) {
     });
     if (placement.selection.note) replacement.note = placement.selection.note;
     delete replacement.pending_start;
-    delete replacement.waiting_until;
-    delete replacement.waiting_reason;
-    delete replacement.waiting_provider;
+    require('./sessions.js').clearWait(replacement);
     await hub.save(thread);
 
     const canonicalMachineName = await settingsStore.canonicalMachine(hub, thread.machine);
