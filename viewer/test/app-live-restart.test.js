@@ -3207,8 +3207,7 @@ test('a lost retirement reply on a normal pooled restart is recovered from the d
   machine.unadmittedHandler = async () => {
     retireCalls++;
     durable = true; // the target retired the dispatch durably, but the reply is lost
-    if (retireCalls === 1) throw new Error('socket hang up');
-    return { state: 'retired' };
+    throw new Error('socket hang up'); // every retire reply is lost
   };
   const posts = () => machine.calls.filter(({ route, method }) => route === '/v1/sessions' && method === 'POST').length;
   await liveRestart.reconcilePending(hub);
@@ -3222,7 +3221,7 @@ test('a lost retirement reply on a normal pooled restart is recovered from the d
   const wait = { reason: 'Gemini quota exhausted', until: null, provider: 'gemini', quota_pool: 'gemini' };
   sessions.preparePlacement = async () => ({ wait, selection: { wait } });
   await liveRestart.reconcilePending(hub);
-  assert.equal(retireCalls, 2, 'the receipt is recovered by asking the target again');
+  assert.equal(retireCalls, 1, 'the exact inspection is the receipt; no second retire call');
   saved = await hub.thread(thread.id);
   const op = saved._live_restart;
   assert.equal(op.state, 'pending');

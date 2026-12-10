@@ -745,6 +745,30 @@ async function tryAdoptWithReceipt(hub, id, attemptId, safeReceipt) {
   return outcome;
 }
 
+// Settles a durable safe retirement of the exact unadmitted replacement: the logical attempt and
+// its stored pool stay, and the next replacement gets a new name and token.
+async function applyPooledRetirement(hub, id, attemptId, replacementName) {
+  await hub.withCoordinatedThread(id, async () => {
+    const thread = await hub.thread(id);
+    const op = thread._live_restart;
+    if (!op || op.attempt_id !== attemptId || op.state !== 'pending' || op.replacement_name !== replacementName || op.phase === 'retiring') return;
+    const replacement = (thread.sessions || []).find(item => item.name === replacementName);
+    if (replacement) {
+      Object.assign(replacement, { live: false, status: 'stopped', retired_unadmitted: true, ended_at: new Date().toISOString() });
+      delete replacement.restart_hold;
+    }
+    // The logical attempt and its stored pool stay; the next replacement gets a new name and
+    // token, because the machine keeps this name and attempt retired.
+    op.phase = 'waiting_slot';
+    op.launch_dispatched = false;
+    op.retired_replacements = [...(op.retired_replacements || []), replacementName].slice(-20);
+    delete op.replacement_name; delete op.replacement_token; delete op.replacement;
+    delete op.placement; delete op.launch_permissions; delete op.launch_body; delete op.error;
+    delete op.pool_retire_intent;
+    await hub.save(thread);
+  });
+}
+
 // A split-quota replacement the target has not admitted may still be in flight, or its first
 // admission was refused. Retire its exact dispatch: an admitted receipt is adopted, a durable
 // retirement lets the attempt place a fresh replacement in its stored pool, and anything
@@ -796,25 +820,7 @@ async function retirePooledReplacement(hub, id, attemptId, machineName, replacem
     });
     return latest();
   }
-  await hub.withCoordinatedThread(id, async () => {
-    const thread = await hub.thread(id);
-    const op = thread._live_restart;
-    if (!op || op.attempt_id !== attemptId || op.state !== 'pending' || op.replacement_name !== replacementName || op.phase === 'retiring') return;
-    const replacement = (thread.sessions || []).find(item => item.name === replacementName);
-    if (replacement) {
-      Object.assign(replacement, { live: false, status: 'stopped', retired_unadmitted: true, ended_at: new Date().toISOString() });
-      delete replacement.restart_hold;
-    }
-    // The logical attempt and its stored pool stay; the next replacement gets a new name and
-    // token, because the machine keeps this name and attempt retired.
-    op.phase = 'waiting_slot';
-    op.launch_dispatched = false;
-    op.retired_replacements = [...(op.retired_replacements || []), replacementName].slice(-20);
-    delete op.replacement_name; delete op.replacement_token; delete op.replacement;
-    delete op.placement; delete op.launch_permissions; delete op.launch_body; delete op.error;
-    delete op.pool_retire_intent;
-    await hub.save(thread);
-  });
+  await applyPooledRetirement(hub, id, attemptId, replacementName);
   return latest();
 }
 
@@ -1046,14 +1052,15 @@ async function reconcileDispatchedLaunch(hub, id, attemptId, initialReceipt = nu
 
   if (inspectReply?.state === 'retired') {
     // A saved retirement intent means this retirement is ours: recover its receipt by asking
-    // the target again and continue the same logical restart, never failing it.
+    // the target's exact inspection and continue the same logical restart, never failing it.
     const thread = await hub.threadSnapshot(id).catch(() => null);
     const op = thread?._live_restart;
     if (op?.attempt_id === attemptId && op.state === 'pending' && op.phase !== 'retiring'
       && op.pool_retire_intent?.replacement_name === replacementName && op.pool_retire_intent.attempt_id === attemptId
       && validPool(op.placement?.quota_pool || op.quota_pool)) {
-      const pooled = await retirePooledReplacement(hub, id, attemptId, machineName, replacementName);
-      if (pooled) return pooled.outcome;
+      // The exact inspection (name, thread and attempt) is the target's durable receipt.
+      await applyPooledRetirement(hub, id, attemptId, replacementName);
+      return latestOutcome(await hub.threadSnapshot(id).catch(() => null));
     }
   }
 
