@@ -273,12 +273,25 @@ round where knowing it matters most.
 
 **Lanes:** intent (claude preferred); mechanics (other family); cross-family: yes.
 
-**Input:** `522f01243`. **State:** reserved.
+**Input:** `522f01243`. **Outcome:** unclean (4 blocking, 3 major upheld).
 
 **Changed since Round 1:** Spec rewritten to resolve Round 1 (diff `git diff 9d6729191 522f01243 -- docs/plans/message-delivery-rethink/PLAN.md`): S0 screen-reading rules (focus unknown, absent run); S1.3 `unstarted_receipts` and quiet route; S1.4 pending idle under holds; S1.5 pending enrolled lead receipt card and finalize path; S1.6 late end applies report and quota handling; S1.7 rewritten as stuck-on-screen card with `prompt_hold`; S2.2 ledger states, no age sweep; S2.3 durable reservation before submit; S2.4 watch persisted before keys, replay, Antigravity in-call tries as one attempt; S2.5 retry only onto clean composer else 409 and alert, sender told not to resend, final attempt after dismissal; S2.6 retry eligibility; S7 guide index; Validation adds name-guard and new cases. Decision 13 added; Check Once Built 6-8 added.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | Non-lead incident gets two cards (not_taking_messages then prompt_stuck), and prompt_hold blocks the final attempt | upheld | no S1.7 card or hold while a failed record or its card is open |
+| intent | minor | Enrolled lead incident needs two cards and 10+ minutes: idle-blocked carries no unstarted_receipts | upheld | carry receipts on idle-blocked; S1.7 dismissal on a lead runs the S1.5 finalize |
+| intent | minor | start_hold vs Send now unstated, contradicts Decision 13 reading | upheld | state Send now passes both holds |
+| mechanics | minor | S1.7 cites a settled "open choice" | upheld | cite Decision 13 |
+| intent | minor | S0 claims no key into a prompt, but the first paste is unchecked | upheld | merged with mech blocking 1 |
+| intent | minor | Simpler hold handling: machine re-sends idle every 5 minutes while quiet, instead of pending_idle + quiet route | upheld | adopt; removes pending_idle and the route |
+| mechanics | blocking | Screen check guards only retries; first watched paste and Antigravity in-call retries can act on a prompt (machine/service.js:2903-2911, 3036-3068) | upheld | safe-composer check before every watched key |
+| mechanics | blocking | No settlement rule for a terminal verdict arriving while the hub record is reserved (lost reply + restart) | upheld | one settlement path for replies and events, valid from reserved |
+| mechanics | blocking | 35-minute watch sweep can erase start proof while the hub reservation is unsettled; replay re-pastes | upheld | keep watches until the hub confirms settlement |
+| mechanics | blocking | Dismissal deletes the failed attempt record; late start ignored; final preflight checks one watch | upheld | keep the whole attempt chain until final settlement; preflight checks every attempt |
+| mechanics | major | pending_idle replay drops unstarted_receipts and skips step 3 | upheld | resolved by periodic idle re-send (no pending_idle) |
+| mechanics | major | Blocked verdict before the first message queues is lost; later message waits with no card | upheld | resolved by periodic re-send of idle-blocked |
+| mechanics | major | Finalizing a pending lead receipt leaves a stale turn_ended=false | upheld | finalize releases the stale turn / periodic idle ends it |
 
 Reported severity is the reviewer's opinion; the lead verdict
 (`upheld`/`downgraded`/`declined`/`accepted-risk`/`check-once-built`/`user-decision`) is what gates the
