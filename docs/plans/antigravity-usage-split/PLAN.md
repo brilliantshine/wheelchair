@@ -103,6 +103,8 @@ Document the settings and machine request/response changes in the corresponding 
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
+| Restart of an Antigravity lead with no model saved in the hub ignores the model the machine reports, so an explicit `quota_pool` that contradicts it is accepted. | Rare path: the hub always saves the resolved model when it launches a lead, both before and after this change. Without the contradicting explicit choice, the lead stays live with a clear "pool unknown" reason. | verification-9 |
+| Discovery can merge one alias whose Low and High variants carry Claude and GPT labels into a single choice. | Rare path: the real `agy models` output never labels variants of one alias with different families. | verification-9 |
 
 ## Check Once Built
 
@@ -417,3 +419,5 @@ Document the settings and machine request/response changes in the corresponding 
 - 2026-12-09 — Round 7 passed independently on `1fa9c46d4352116227e3417f2bea8d37a12ee6cb`, including all five required scenarios. The full run found seven fixture gaps. T53–T59 restore the checks against the approved behavior. The focused wrappers passed four browser, three viewer Node and 15 machine checks. The full installer fixture suite passed 219 installer and 49 bootstrap checks. Eight waiting-line failures match the comparison commit.
 
 - 2026-12-09 — Round 8 passed independent fixture verification on `29a38d734386173aab83a115048a398fa84c1dbf`. The exact full run passed all five required scenarios and exposed a Lessons test seed that races the first-read order migration. T60 seeds current settings and passes all 26 Lessons browser checks. The held migration reproduction loses a lesson with the old seed and keeps it with the repaired one.
+
+- 2026-12-10 — Round 9 on `75d4c7c174cd24fa3d7b061e74809948595c975e`: Claude passed all five required scenarios. GPT reported two gaps, a restart that ignores the machine-reported model when the hub has none saved, and a discovery alias whose variants disagree on family. Sub-lead-3 judged both rare paths and recorded them in Accepted Risks, so the merged gap list is empty. The first full run on that commit hit one machine (`screen.test.js` umask) and one Chromium (`app-mockups.spec.js:1377`) failure. The branch does not touch either file, and both passed when rerun alone (3 of 3 and 12 of 12). The full run is repeated on the plan-only tip.
