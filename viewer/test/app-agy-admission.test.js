@@ -7,7 +7,7 @@ function fixture() {
   const f = {
     settings: { harnesses: { gemini: true }, accounts: [{ id: 'default-gemini', provider: 'gemini', paused: false }], leave: 10 },
     pins: { gemini: { lead: { model: 'gemini-pin', effort: 'high' } }, 'gemini-third-party': { lead: { model: 'claude-pin', effort: 'high' } } },
-    state: { reachable: true, accounts: { 'default-gemini': true }, status: { version: 'same', agy: { split_quotas: 1, sign_in_generation: 'generation-1' } } },
+    state: { reachable: true, accounts: { 'default-gemini': true }, status: { version: 'same', split_quotas: 1, sign_in_generation: 'generation-1' } },
     catalog: { state: 'known', models: [{ value: 'claude-pin', label: 'Claude', pool: 'third-party', efforts: ['low', 'medium'] }] },
     eligible: { eligible: true }, calls: [],
   };
@@ -27,7 +27,7 @@ test('same commit and physical enable, pause, login and split gates', async () =
   f.state.status.version = 'same'; f.settings.harnesses.gemini = false; assert.equal((await f.run()).ok, false);
   f.settings.harnesses.gemini = true; f.settings.accounts[0].paused = true; assert.equal((await f.run()).ok, false);
   f.settings.accounts[0].paused = false; f.state.accounts['default-gemini'] = false; assert.match((await f.run()).reason, /signed in/);
-  f.state.accounts['default-gemini'] = true; f.state.status.agy.split_quotas = 0; assert.match((await f.run({ quota_pool: 'third-party' })).reason, /upgrade/);
+  f.state.accounts['default-gemini'] = true; f.state.status.split_quotas = 0; assert.match((await f.run({ quota_pool: 'third-party' })).reason, /upgrade/);
 });
 
 test('unknown catalog permits recognizable Gemini, known empty blocks restart but not new custom launch', async () => {
