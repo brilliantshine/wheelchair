@@ -16,6 +16,8 @@ const { appError } = require('./state.js');
 const { currentLiveLead, resolveLeadRecipient } = require('./lead-recipient.js');
 const { isMultiRepoThread, primaryRepo } = require('./multi-repo.js');
 const { PRIVATE_PLANNING_RESULT } = require('../../connectors/hub-common.js');
+const connectors = require('../../connectors');
+const { PHYSICAL_PROVIDER, selectionKeyForPool } = connectors.antigravitySelection;
 const { REPORT_MAX, NOTICE_TAG } = require('./planning-contract.js');
 
 const STATUSES = new Set(['planning', 'ready-for-review']);
@@ -239,6 +241,12 @@ async function start(hub, thread, caller, payload) {
   if (caller.role !== 'lead' || payload.role !== 'sub-lead') throw appError(403, 'only a lead may start a planning assignment, as a sub-lead');
   if (!payload.attempt_id) throw appError(400, 'attempt_id is required');
   if (typeof payload.input_commit !== 'string' || !SHA.test(payload.input_commit)) throw appError(400, '--input-commit must be a full commit id');
+  if (payload.quota_pool !== undefined) {
+    const key = selectionKeyForPool(payload.quota_pool);
+    if (!key) throw appError(400, `invalid Antigravity quota_pool "${payload.quota_pool}"`);
+    if (payload.provider && payload.provider !== PHYSICAL_PROVIDER && payload.provider !== key) throw appError(400, `quota_pool "${payload.quota_pool}" conflicts with provider "${payload.provider}"`);
+    if (payload.not_provider && (payload.not_provider === PHYSICAL_PROVIDER || payload.not_provider === key)) throw appError(400, `quota_pool "${payload.quota_pool}" conflicts with not_provider "${payload.not_provider}"`);
+  }
   const answer = (session, extra = {}) => ({ session: { ...publicSession(session), assignment: metadata(session) }, ...extra });
   // One attempt, one assignment, whichever lead asks and whatever became of it.
   const same = thread.sessions.find((item) => item.attempt_id === payload.attempt_id && (is(item) || item.started_by === caller.name));
@@ -264,6 +272,7 @@ async function start(hub, thread, caller, payload) {
     pending_start: {
       role: 'sub-lead', started_by: caller.name, attempt_id: payload.attempt_id, brief: payload.brief, title: payload.title,
       tier: payload.tier, provider: payload.provider, not_provider: payload.not_provider,
+      ...(payload.quota_pool !== undefined ? { quota_pool: payload.quota_pool } : {}),
     },
     planning: { launch: 'reserved', plan_slug: thread.slug, requested_commit: payload.input_commit, ...snapshot },
   };
@@ -307,6 +316,60 @@ function fail(hub, thread, session, reason) {
 
 const cancelWanted = (hub, thread, session) => Boolean(session.planning.stop_requested || !session.live || thread.archived || require('./handoff.js').frozen(hub, thread));
 
+// The ID the machine knows this attempt by. It is the logical attempt ID until an unadmitted
+// split-quota dispatch is durably retired and replaced; the logical request never changes.
+const dispatchAttempt = (session) => session.planning.dispatch_attempt_id || session.attempt_id;
+// An uncertain or admitted dispatch stays with the machine it was sent to.
+const dispatchMachine = (thread, session) => session.unanswered_start?.machine || session.machine || thread.machine;
+// Only a pooled start of a split-quota connector may change an uncertain dispatch, and only
+// through retire-if-unadmitted. A start saved without a pool is repeated exactly, as before.
+const splitStart = (body) => Boolean(connectors.manifest(body?.cli)?.usage?.splitQuotas && typeof body.quota_pool === 'string');
+
+// The admission tuple: a change in any field is a different start for the machine.
+const TUPLE = ['provider', 'account', 'machine', 'quota_pool', 'model', 'effort', 'sign_in_generation'];
+const sameIdentity = (a, b) => TUPLE.every((field) => (a[field] ?? null) === (b[field] ?? null));
+
+// What a placement would start: the pool's own model and effort when the selection carries them.
+function identityOf(placement, machine) {
+  const { selection, resolved, sessionEffort } = placement;
+  return {
+    provider: selection.provider, account: selection.account.id, machine,
+    quota_pool: selection.quota_pool || null,
+    model: selection.model || resolved.model,
+    effort: Object.hasOwn(selection, 'effort') ? selection.effort : sessionEffort,
+    sign_in_generation: selection.sign_in_generation || null,
+  };
+}
+
+// What the saved, possibly unanswered, dispatch asked for.
+function storedIdentity(thread, session) {
+  const { body } = session.unanswered_start;
+  return {
+    provider: session.provider, account: body.account?.id, machine: dispatchMachine(thread, session),
+    quota_pool: body.quota_pool, model: body.model, effort: body.effort, sign_in_generation: body.sign_in_generation,
+  };
+}
+
+// Saves the retirement receipt with the next dispatch ID, before anything else is sent.
+function rotateDispatch(session, retired) {
+  const p = session.planning;
+  p.retired_dispatches = [...(p.retired_dispatches || []), { attempt_id: retired, at: now() }];
+  p.dispatch_seq = (p.dispatch_seq || 0) + 1;
+  const suffix = `.r${p.dispatch_seq}.${crypto.randomBytes(4).toString('hex')}`;
+  p.dispatch_attempt_id = `${String(session.attempt_id).slice(0, 128 - suffix.length)}${suffix}`;
+}
+
+// Asks the target to admit nothing more under this exact dispatch. Only `admitted` with its
+// session or `retired` is an answer; anything else leaves the old identity to reconcile.
+async function retireIfUnadmitted(hub, machine, threadId, name, attemptId) {
+  try {
+    const answer = await hub.call(machine, '/v1/sessions/retire-if-unadmitted', 'POST', { name, thread_id: threadId, attempt_id: attemptId }, 10_000);
+    if (answer?.state === 'admitted' && answer.session && typeof answer.session === 'object') return answer;
+    if (answer?.state === 'retired') return { state: 'retired' };
+    return { state: 'unknown', error: 'the machine gave no retirement receipt' };
+  } catch (error) { return { state: 'unknown', error: error.body?.error || error.message }; }
+}
+
 // Cancels or stops one attempt on its machine, even one the machine has not received. Only the
 // explicit retirement counts: a pending answer, a refusal or silence leaves the slot held.
 async function requestRetirement(hub, machine, threadId, name, attemptId) {
@@ -336,19 +399,30 @@ async function applyPlacement(hub, thread, session, placement) {
   }
   const sessions = require('./sessions.js');
   const input = session.pending_start || {};
-  const { selection, cli, resolved, settings, layers, sessionEffort } = placement;
+  const { selection, cli, resolved, settings, layers } = placement;
+  const identity = identityOf(placement, thread.machine);
   delete session.waiting_until; delete session.waiting_reason; delete session.waiting_provider;
-  Object.assign(session, { status: 'starting', cli, provider: selection.provider, account: selection.account.id, model: resolved.model, effort: sessionEffort, template_id: layers.template?.id || null });
+  Object.assign(session, { status: 'starting', cli, provider: identity.provider, account: identity.account, model: identity.model, effort: identity.effort, template_id: layers.template?.id || null });
+  // The durable start identity of a pooled start: its machine, pool and admission generation.
+  for (const field of ['machine', 'quota_pool', 'sign_in_generation']) delete session[field];
+  if (identity.quota_pool) {
+    session.machine = identity.machine;
+    session.quota_pool = identity.quota_pool;
+    if (identity.sign_in_generation) session.sign_in_generation = identity.sign_in_generation;
+  }
   if (selection.note) session.note = selection.note;
   const body = {
-    ...sessions.buildStartBody(thread, session, { role: 'sub-lead', cli, selection, resolved, sessionEffort, layers }, settings, { brief: input.brief }),
+    ...sessions.buildStartBody(thread, session, { role: 'sub-lead', cli, selection, resolved: { ...resolved, model: identity.model }, sessionEffort: identity.effort, layers }, settings, { brief: input.brief }),
+    attempt_id: dispatchAttempt(session),
     purpose: 'planning',
     input_commit: session.planning.input_commit,
     ...(session.planning.input_members ? { input_members: session.planning.input_members } : {}),
+    ...(identity.quota_pool ? { quota_pool: identity.quota_pool } : {}),
+    ...(identity.quota_pool && identity.sign_in_generation ? { sign_in_generation: identity.sign_in_generation } : {}),
   };
-  const firstMessage = require('./providers.js').PROVIDERS[selection.provider].typesRoleMessage || Boolean(input.brief);
+  const firstMessage = require('./providers.js').PROVIDERS[identity.provider].typesRoleMessage || Boolean(input.brief);
   // Saved before the call: from here the machine may hold this attempt, even across a restart.
-  session.unanswered_start = { body, first_message: firstMessage };
+  session.unanswered_start = { body, first_message: firstMessage, machine: thread.machine };
   session.planning.launch = 'sent';
   session.first_message = firstMessage;
   if (firstMessage) { session.turn_started_at = now(); sessions.beginTurn(session, session.turn_started_at); }
@@ -359,7 +433,7 @@ async function applyPlacement(hub, thread, session, placement) {
 // Events and the result card may have arrived while the start was unanswered; keep them.
 function confirmLaunch(thread, session, started) {
   const sessions = require('./sessions.js');
-  const kept = ['name', 'role', 'purpose', 'planning', 'attempt_id', 'started_by', 'queue', 'token', 'provider', 'account', 'model', 'effort', 'first_message', 'created_at', 'title', 'brief', 'finished', 'owes_reply', 'turn_ended', 'turn_ended_at', 'turn_started_at', 'pane_generation'];
+  const kept = ['name', 'role', 'purpose', 'planning', 'attempt_id', 'started_by', 'queue', 'token', 'provider', 'account', 'machine', 'model', 'effort', 'quota_pool', 'sign_in_generation', 'first_message', 'created_at', 'title', 'brief', 'finished', 'owes_reply', 'turn_ended', 'turn_ended_at', 'turn_started_at', 'pane_generation'];
   const identity = Object.fromEntries(kept.filter((field) => session[field] !== undefined).map((field) => [field, session[field]]));
   const ready = session.ready || started.status === 'ready';
   const status = session.ready ? session.status : started.status;
@@ -382,7 +456,14 @@ function locked(hub, threadId, name, step) {
   });
 }
 
+// The saved dispatch is still the one this step read: same reservation, same dispatch ID.
+const current = (session, body) => session.unanswered_start?.body.token === body.token && session.unanswered_start.body.attempt_id === body.attempt_id;
+
 // Places and provisions one reserved attempt. The thread lock is held only to read and apply.
+// An unanswered start is repeated exactly. For a split-quota start only, a fresh placement that
+// changes the admission tuple, or the machine's definite refusal of first admission, asks the
+// target to retire the exact dispatch; an admitted receipt is reconciled, and only a durable
+// retirement receipt lets a new dispatch ID run fresh admission.
 async function launch(hub, threadId, name) {
   const launches = hub.planningLaunches;
   const slot = `${threadId}\0${name}`;
@@ -403,47 +484,97 @@ async function launch(hub, threadId, name) {
     await hub.save(thread);
     if (recipient) delivery.push(recipient);
   };
-  try {
-    const step = await locked(hub, threadId, name, async (thread, session) => {
-      if (!session.live || !unsettled(session) || await cancelled(thread, session)) return null;
-      if (session.unanswered_start) return { body: session.unanswered_start.body };
-      return { thread: structuredClone(thread), input: { ...session.pending_start }, token: session.token };
+  // The machine's receipt for the saved dispatch, whichever request brought it back.
+  const confirm = async (thread, session, started) => {
+    confirmLaunch(thread, session, started);
+    if (await cancelled(thread, session)) return;
+    delivery.push(session.name);
+    await hub.save(thread);
+  };
+  // Keeps the old identity to reconcile later, with the reason it is still open.
+  const remember = (body, reason) => locked(hub, threadId, name, async (thread, session) => {
+    if (!current(session, body) || await cancelled(thread, session)) return;
+    session.error = reason;
+    await hub.save(thread);
+  });
+  // Sends one saved body. True when a split-quota start was refused at first admission.
+  const send = async (body, machine) => {
+    let started, failure, refused = false;
+    try { started = await require('./sessions.js').startOnMachine(hub, machine, body); }
+    catch (error) { failure = error; }
+    await locked(hub, threadId, name, async (thread, session) => {
+      if (!current(session, body)) return;
+      if (!failure) return confirm(thread, session, started);
+      if (await cancelled(thread, session)) return;
+      const reason = failure.body?.error || failure.message;
+      if (splitStart(body) && failure.status === 409) {
+        // Kept, not failed: retire-if-unadmitted settles it before any replacement.
+        session.unanswered_start.refused = String(reason).slice(0, 300);
+        refused = true;
+      } else if (failure.status && !(splitStart(body) && failure.status >= 500)) return failed(thread, session, reason);
+      session.error = reason;
+      await hub.save(thread);
     });
-    let body = step?.body;
-    if (step && !body) {
+    return refused;
+  };
+  try {
+    // A refusal is reconciled once more in the same call; a second refusal waits for the next.
+    for (let pass = 0; pass < 2; pass++) {
+      const step = await locked(hub, threadId, name, async (thread, session) => {
+        if (!session.live || !unsettled(session) || await cancelled(thread, session)) return null;
+        const reservation = { thread: structuredClone(thread), input: { ...session.pending_start }, token: session.token };
+        if (!session.unanswered_start) return reservation;
+        const { body, refused } = session.unanswered_start;
+        return { ...reservation, body, machine: dispatchMachine(thread, session), refused: Boolean(refused), stored: storedIdentity(thread, session) };
+      });
+      if (!step) break;
+      if (step.body && !splitStart(step.body)) { await send(step.body, step.machine); break; }
       let placement, failure;
       try { placement = await place(hub, step.thread, step.input); }
       catch (error) { failure = error; }
-      // Applied only while this reservation is still the one that was prepared.
-      body = await locked(hub, threadId, name, async (thread, session) => {
-        if (!session.live || !unsettled(session) || session.unanswered_start || session.token !== step.token) return null;
-        if (await cancelled(thread, session)) return null;
-        if (!failure) {
-          try { return await applyPlacement(hub, thread, session, placement); }
-          catch (error) { failure = error; }
+      let next;
+      if (step.body) {
+        // A wait, an error or an unchanged tuple is no reason to change the dispatch.
+        const fresh = placement && !placement.wait ? identityOf(placement, step.thread.machine) : null;
+        if (!step.refused && !(fresh && !sameIdentity(step.stored, fresh))) {
+          if (await send(step.body, step.machine)) continue;
+          break;
         }
-        await failed(thread, session, failure.message);
-        return null;
-      });
-    }
-    if (body) {
-      const machine = (await hub.thread(threadId)).machine;
-      let started, failure;
-      try { started = await require('./sessions.js').startOnMachine(hub, machine, body); }
-      catch (error) { failure = error; }
-      await locked(hub, threadId, name, async (thread, session) => {
-        if (session.unanswered_start?.body.token !== body.token) return;
-        if (!failure) {
-          confirmLaunch(thread, session, started);
-          if (await cancelled(thread, session)) return;
-          delivery.push(session.name);
-        } else {
-          if (await cancelled(thread, session)) return;
-          if (failure.status) return failed(thread, session, failure.body?.error || failure.message);
-          session.error = failure.message;
+        const definite = failure?.status && failure.status < 500;
+        if (failure && !definite) { await remember(step.body, failure.message); break; }
+        const answer = await retireIfUnadmitted(hub, step.machine, threadId, name, step.body.attempt_id);
+        if (answer.state === 'admitted') {
+          await locked(hub, threadId, name, async (thread, session) => { if (current(session, step.body)) await confirm(thread, session, answer.session); });
+          break;
         }
-        await hub.save(thread);
-      });
+        if (answer.state !== 'retired') { await remember(step.body, answer.error); break; }
+        next = await locked(hub, threadId, name, async (thread, session) => {
+          if (!session.live || !unsettled(session) || session.token !== step.token || !current(session, step.body)) return null;
+          rotateDispatch(session, step.body.attempt_id);
+          delete session.unanswered_start; delete session.error;
+          session.planning.launch = 'reserved';
+          if (await cancelled(thread, session)) return null;
+          if (!failure) {
+            try { const body = await applyPlacement(hub, thread, session, placement); return body && { body, machine: thread.machine }; }
+            catch (error) { failure = error; }
+          }
+          await failed(thread, session, failure.body?.error || failure.message);
+          return null;
+        });
+      } else {
+        // Applied only while this reservation is still the one that was prepared.
+        next = await locked(hub, threadId, name, async (thread, session) => {
+          if (!session.live || !unsettled(session) || session.unanswered_start || session.token !== step.token) return null;
+          if (await cancelled(thread, session)) return null;
+          if (!failure) {
+            try { const body = await applyPlacement(hub, thread, session, placement); return body && { body, machine: thread.machine }; }
+            catch (error) { failure = error; }
+          }
+          await failed(thread, session, failure.message);
+          return null;
+        });
+      }
+      if (!next || !await send(next.body, next.machine)) break;
     }
   } finally { launches.delete(slot); }
   if (retiring) await retire(hub, threadId, name);
@@ -459,10 +590,10 @@ async function retire(hub, threadId, name) {
   hub.planningLaunches.add(slot);
   const stopping = (session) => session.live && dispatched(session) && session.planning.stop_requested;
   try {
-    const target = await locked(hub, threadId, name, (thread, session) => (stopping(session) ? { machine: thread.machine, attempt: session.attempt_id } : null));
+    const target = await locked(hub, threadId, name, (thread, session) => (stopping(session) ? { machine: dispatchMachine(thread, session), attempt: dispatchAttempt(session) } : null));
     if (!target || !await requestRetirement(hub, target.machine, threadId, name, target.attempt)) return;
     await locked(hub, threadId, name, async (thread, session) => {
-      if (!stopping(session) || session.attempt_id !== target.attempt) return;
+      if (!stopping(session) || dispatchAttempt(session) !== target.attempt) return;
       const { exited } = session.planning;
       settle(thread, session, exited ? 'ended' : 'stopped');
       if (exited) {
@@ -492,7 +623,7 @@ async function stop(hub, thread, session) {
   if (dispatched(session)) {
     // Saved first, so a retirement the machine cannot confirm yet is retried.
     await hub.save(thread);
-    if (!await requestRetirement(hub, thread.machine, thread.id, session.name, session.attempt_id)) return { pending: true };
+    if (!await requestRetirement(hub, dispatchMachine(thread, session), thread.id, session.name, dispatchAttempt(session))) return { pending: true };
   }
   settle(thread, session);
   await hub.save(thread);
