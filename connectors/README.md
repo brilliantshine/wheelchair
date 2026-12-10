@@ -26,6 +26,7 @@ provider ids and never change.
 | `<cli>/manifest.js` | Plain data, safe to load anywhere: no functions, no requires. |
 | `<cli>/machine.js` | The machine half. Only the machine service, its libraries and tests load it. The hub never does. |
 | `<cli>/hub.js` | The app half: chat parsing and report picking. Loaded only by the hub. |
+| `agy/selection.js` | Shared Antigravity model family and quota pool mapping, exposed through `index.js` as `antigravitySelection`. |
 | `<cli>/…` | Any helper the tool needs, such as `codex/steps.js`, or Pi's `extension.js` and `guard.js`. |
 
 A `machine.js` may require `machine/lib/*` and `connectors/common.js`. Nothing in
