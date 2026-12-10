@@ -299,6 +299,7 @@ async function call(hub, id, item) {
         machine: item.machine, account: item.account, quota_pool: item.body.quota_pool,
         model: item.body.model, effort: item.body.effort,
       });
+      if (admission.model_missing) return retire(admission.reason);
       if (!admission.ok) return { state: 'waiting', reason: admission.reason };
       if (item.body.quota_pool !== PHYSICAL_PROVIDER && admission.sign_in_generation !== item.body.sign_in_generation) {
         return retire();
