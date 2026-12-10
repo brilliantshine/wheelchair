@@ -243,12 +243,14 @@ Document the settings and machine request/response changes in the corresponding 
 | T17 | tricky — Keep split admission in gated and automatic lead succession | viewer/app/succession.js, succession-policy.js and dedicated succession fixtures | Standard · claude-sonnet-5-5 · high | wc-7cbb5fd6db18-worker-29 | succession policy, gated restart and live restart fixtures | done |
 | T18 | tricky — Canonicalize the fixed Antigravity admission target | viewer/app/agy-admission.js and its fixtures | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-31 | registered hostname resolves for launch | done |
 | T19 | tricky — Replay unchanged gated replacements | viewer/app/succession.js and gated restart fixtures | Standard · claude-sonnet-5-5 | wc-7cbb5fd6db18-worker-34 | restart, exact replay, safe receipt | in_progress |
-| T20 | tricky — Gate saved ordinary and planning POSTs on deployed commit | viewer/app/sessions.js, planning.js and their fixtures | Standard · claude-sonnet-5-5 | wc-7cbb5fd6db18-worker-35 | same-commit retry and durable receipts | in_progress |
+| T20 | tricky — Gate saved ordinary and planning POSTs on deployed commit | viewer/app/sessions.js, planning.js and their fixtures | Standard · claude-sonnet-5-5 | wc-7cbb5fd6db18-worker-35 | same-commit retry and durable receipts | done |
 | T21 | tricky — Enforce measured Gemini quota through shared aside admission | viewer/app/agy-admission.js and its fixtures, shared lane with T18 | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-31 | exhausted unknown-reset aside stays pending | done |
 | T22 | tricky — Recover bound evidence on admitted legacy aside results | viewer/app/asides.js and its fixtures | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-33 | result-first recovery and exact aside retirement | done |
 | T23 | tricky — Show omitted Gemini usage windows as unknown | viewer/app/usage.js and its fixtures | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-32 | display and measured eligibility | in_progress |
 
 ## Log
+
+- 2026-12-09 — T20 accepted (band: self): 775f4c385. All 72 integrated restart, planning and balancer checks passed. During a target upgrade or a missing status response, an ordinary or planning retry keeps its frozen body and performs receipt lookup only. Once the target runs the same commit, a retry can send that exact body. The worker also passed both name-guard checks.
 
 - 2026-12-09 — T22 accepted (band: self): bcecfc83c with a bound-account and pool validation at receipt application. The integrated aside and admission suites passed all 42 checks. A legacy turn recovered its model and pool from the authenticated admission receipt, delivered its result once, kept the original generation unknown when absent, and resumed in the recovered pool.
 
