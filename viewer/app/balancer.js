@@ -147,11 +147,6 @@ function providerAccounts(settings, threads, provider) {
 }
 function heldBack(settings, reserved, role, provider, accounts, readings, now) {
   if (provider !== reserved || ['lead', 'sub-lead'].includes(role) || settings.held_back[role] !== true) return false;
-  if (isAntigravityKey(provider) && provider !== PHYSICAL_PROVIDER) {
-    return typeof usage.thirdPartyForecast === 'function'
-      ? usage.belowMargin(usage.thirdPartyForecast(accounts, readings, now), settings.margin, now)
-      : false;
-  }
   return usage.belowMargin(usage.forecast(accounts, readings, now), settings.margin, now);
 }
 async function chooseSwitch(hub, thread, target) {
@@ -295,10 +290,25 @@ async function choose(hub, thread, role, tier, constraints = {}) {
   for (const p of configuredProviders) {
     const physical = physicalProviderFor(p);
     const accounts = providerAccounts(settings, threads, physical).filter((a) => !constraints.excludeAccounts?.includes(a.id));
-    margin[p] = heldBack(settings, reserved, role, p, accounts, readings, now);
-    available[p] = isAntigravityKey(p)
-      ? (agyResults[p]?.ok ? agyResults[p].account : null)
-      : usage.rank(accounts, readings, machines, settings, machineName, now, last).find((a) => a.next);
+    if (isAntigravityKey(p)) {
+      if (p === reserved && !['lead', 'sub-lead'].includes(role) && settings.held_back[role] === true) {
+        const poolF = await usage.poolForecast(hub, {
+          selection_key: p,
+          quota_pool: poolForKey(p),
+          machine: machineName,
+          sign_in_generation: machines?.[machineName]?.status?.sign_in_generation,
+          now,
+          machines,
+        });
+        margin[p] = usage.belowMargin(poolF, settings.margin, now);
+      } else {
+        margin[p] = false;
+      }
+      available[p] = agyResults[p]?.ok ? agyResults[p].account : null;
+    } else {
+      margin[p] = heldBack(settings, reserved, role, p, accounts, readings, now);
+      available[p] = usage.rank(accounts, readings, machines, settings, machineName, now, last).find((a) => a.next);
+    }
   }
   const normal = (exclude) => {
     let list = order.filter((p) => (!exclude || !matchesPhysicalProvider(p, exclude)) && !margin[p]);
