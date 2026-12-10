@@ -1,0 +1,251 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { execFile } = require('node:child_process');
+const { promisify } = require('node:util');
+const { makeTemp } = require('../../test-support/run-dir');
+const { setup, close, thread: createThread } = require('./helpers/app.js');
+const { fetchTextWithTimeout } = require('../../test-support/http-teardown.js');
+const media = require('../app/comparison-media');
+const routes = require('../app/routes');
+
+const git = promisify(execFile);
+const dimensions = { width: 390, height: 844 };
+const at = '2026-01-01T00:00:00.000Z';
+const file = '0-wc-comparison-opaque.png';
+const image = { id: 'image', kind: 'image', file, session: 'sub', title: 'Screen', _comparison_group: 'group',
+  at, created_at: at, answered: false, system: false };
+const receipt = { machine: 'hub', local_run_id: 'run', checkpoint_id: 'checkpoint', result_id: 'result', digest: 'a'.repeat(64),
+  receipt: { id: 'receipt', group_id: 'group', entries: [{ id: 'entry', screenshot_card_id: 'image', built_status: 'available', mockup_status: 'available' }] } };
+
+function group(mockup) {
+  return { id: 'group', shared_at: at, seq: 1, order: 0, byline: 'Build · T2',
+    entries: [{ id: 'entry', name: 'Screen', built: { card: 'image', availability: 'available' }, ...(mockup ? { mockup } : {}) }] };
+}
+
+async function fixture() {
+  const root = await makeTemp('comparison-media-');
+  const dir = path.join(root, 'docs/plans/plan/artifacts');
+  await fs.mkdir(dir, { recursive: true });
+  const source = path.join(dir, 'screen.html');
+  await fs.writeFile(source, '<p>first</p>');
+  const card = { id: 'member', kind: 'artifact', format: 'mockup', plan: 'plan', artifact: 'screen', ...dimensions };
+  const thread = { id: 'thread', local_run_id: 'run', machine: 'hub', project: root, worktree: root, slug: 'plan', cards: [card], comparison_receipts: [receipt] };
+  const read = async id => {
+    if (id !== thread.id) throw Object.assign(Error('no thread'), { status: 404 });
+    return structuredClone(thread);
+  };
+  let locked = false;
+  const hub = { thread: read, threadSnapshot: read, save: async value => {
+    assert.equal(locked, true);
+    Object.assign(thread, value);
+  }, withThread: async (id, operation) => {
+    assert.equal(id, thread.id);
+    assert.equal(locked, false);
+    locked = true;
+    try { return await operation(); } finally { locked = false; }
+  }, state: { machines: async () => ({}), resolveMachine: async (_, name) => name },
+  client: { stream: async () => { throw Error('unpublished upload reached the machine'); } } };
+  const get = async (suffix = 'comparison/group/entry/mockup', id = thread.id, headers = {}) => {
+    const response = { writeHead(status, headers) { this.status = status; this.headers = headers; }, end(body) { this.body = body; } };
+    await routes.handle(hub, { method: 'GET', headers }, response, new URL(`http://localhost/wheelchair/api/threads/${id}/${suffix}`), false);
+    return response;
+  };
+  return { root, dir, source, card, thread, hub, get, locked: () => locked };
+}
+
+const isStatus = status => error => error.status === status;
+
+test('the stored exact member survives gallery and slug changes but rejects new bytes at the same path', async () => {
+  const f = await fixture();
+  const mockup = await media.prepare(f.hub, f.thread, { id: 'member', ...dimensions });
+  assert.equal(mockup.file, 'docs/plans/plan/artifacts/screen.html');
+  assert.match(mockup.privateBinding.digest, /^[a-f0-9]{64}$/);
+  assert.deepEqual(media.verifyPrepared(f.thread, mockup), mockup);
+  f.thread.comparison_groups = [group(mockup)];
+  f.thread.slug = 'other';
+  f.thread.worktree = '/different';
+  f.thread.gallery = { current: 'replacement' };
+  assert.equal((await f.get()).body, '<p>first</p>');
+  await fs.writeFile(f.source, '<p>changed</p>');
+  await assert.rejects(f.get(), isStatus(404));
+});
+
+test('legacy fallback uses the exact artifact only after definitive graph absence', async () => {
+  const f = await fixture();
+  const legacy = { graph: 'screen', ...dimensions };
+  const fallback = await media.prepare(f.hub, f.thread, legacy);
+  assert.equal(fallback.availability, 'available');
+  assert.equal(fallback.file, 'docs/plans/plan/artifacts/screen.html');
+  const explicit = await media.prepare(f.hub, f.thread, { ...legacy, graph: 'docs/plans/plan/graphs/screen.html' });
+  assert.equal(explicit.availability, 'unavailable');
+  const graphs = path.join(f.dir, '..', 'graphs');
+  await fs.mkdir(graphs);
+  await fs.writeFile(path.join(graphs, 'screen.html'), '<p>graph</p>');
+  const prepared = await media.prepare(f.hub, f.thread, legacy);
+  assert.equal(prepared.file, 'docs/plans/plan/graphs/screen.html');
+  await fs.writeFile(path.join(graphs, 'screen.html'), Buffer.alloc(2 * 1024 * 1024 + 1));
+  const readFailure = await media.prepare(f.hub, f.thread, legacy);
+  assert.equal(readFailure.availability, 'retryable');
+  assert.equal(readFailure.file, prepared.file);
+  f.thread.comparison_groups = [group(fallback)];
+  assert.equal((await f.get()).body, '<p>first</p>');
+});
+
+test('unsafe, wrong-kind, foreign and conflicting references cannot become bindings', async () => {
+  const f = await fixture();
+  f.thread.cards.push({ id: 'wrong-kind', kind: 'image' });
+  f.hub.allThreads = async () => [f.thread, { id: 'different', cards: [{ ...f.card, id: 'foreign' }] }];
+  for (const ref of [{ id: 'wrong-kind' }, { id: 'foreign' }, { id: 'member', width: 400 },
+    { graph: '../private', ...dimensions }, { artifact: 'screen', plan: 'other', ...dimensions }]) {
+    await assert.rejects(media.prepare(f.hub, f.thread, ref), isStatus(422));
+  }
+  assert.equal((await media.prepare(f.hub, f.thread, { id: 'missing' })).availability, 'unavailable');
+  const outside = path.join(f.root, 'outside.html');
+  await fs.writeFile(outside, 'outside the plan');
+  await fs.unlink(f.source);
+  await fs.symlink(outside, f.source);
+  await assert.rejects(media.prepare(f.hub, f.thread, { id: 'member' }), isStatus(422));
+});
+
+test('a retry pins the first successful read under the lock and refuses later changes', async () => {
+  const f = await fixture();
+  f.thread.machine = 'remote';
+  let response;
+  f.hub.client.call = async (_machine, _endpoint, _method, input) => {
+    assert.equal(f.locked(), false);
+    assert.equal(input.file, 'graphs/screen.html');
+    if (!response) throw Object.assign(Error('ambiguous machine 404'), { status: 404 });
+    return { content: response };
+  };
+  const mockup = await media.prepare(f.hub, f.thread, { graph: 'screen', ...dimensions });
+  assert.equal(mockup.availability, 'retryable');
+  assert.equal(mockup.file, 'docs/plans/plan/graphs/screen.html');
+  f.thread.comparison_groups = [group(mockup)];
+  await assert.rejects(f.get(), isStatus(503));
+  f.thread.handed_off = { at };
+  await assert.rejects(f.get(), isStatus(404));
+  delete f.thread.handed_off;
+  response = '<p>first successful read</p>';
+  assert.equal((await f.get()).body, response);
+  const saved = f.thread.comparison_groups[0].entries[0].mockup;
+  assert.equal(saved.availability, 'available');
+  assert.equal(saved.reason, undefined);
+  assert.match(saved.privateBinding.digest, /^[a-f0-9]{64}$/);
+  response = 'a different body';
+  await assert.rejects(f.get(), isStatus(404));
+});
+
+test('a retry racing Advance cannot update or serve the old group', async () => {
+  const f = await fixture();
+  f.thread.machine = 'remote';
+  f.hub.client.call = async () => { throw Error('offline'); };
+  f.thread.comparison_groups = [group(await media.prepare(f.hub, f.thread, { id: 'member' }))];
+  f.hub.client.call = async () => {
+    assert.equal(f.locked(), false);
+    f.thread.local_run_id = 'advanced';
+    return { content: '<p>bytes read after Advance</p>' };
+  };
+  await assert.rejects(f.get(), isStatus(404));
+  assert.equal(f.thread.comparison_groups[0].entries[0].mockup.availability, 'retryable');
+});
+
+test('exact committed primary media uses the admitted plan and alias', async () => {
+  const f = await fixture();
+  await git('git', ['init', '-q', f.root]);
+  await git('git', ['-C', f.root, 'add', 'docs']);
+  await git('git', ['-C', f.root, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-qm', 'mockup']);
+  const commit = (await git('git', ['-C', f.root, 'rev-parse', 'HEAD'])).stdout.trim();
+  await fs.writeFile(f.source, 'different worktree bytes');
+  f.thread.slug = 'current';
+  f.thread.project = 'multi:test';
+  f.thread.checkout_sha = 'b'.repeat(40);
+  f.thread.multi_repo = { primary: 'primary', repos: [{ alias: 'other', path: '/different' }, { alias: 'primary', path: f.root, worktree: f.root }] };
+  const ref = { artifact: 'screen', ...dimensions };
+  const context = { primaryAlias: 'primary', primaryCommit: commit, primaryPlan: 'plan' };
+  await assert.rejects(media.prepare(f.hub, f.thread, ref, { ...context, primaryAlias: 'other' }), isStatus(422));
+  const mockup = await media.prepare(f.hub, f.thread, ref, context);
+  f.thread.comparison_groups = [group(mockup)];
+  assert.equal((await f.get()).body, '<p>first</p>');
+  f.thread.machine = 'remote';
+  const calls = [];
+  f.hub.client.call = async (...args) => { calls.push(args); return { content: 'checked content' }; };
+  assert.equal((await media.prepare(f.hub, f.thread, ref, context)).availability, 'available');
+  assert.equal(calls[0][0], 'remote');
+  assert.equal(calls[0][3].project, f.root);
+  assert.equal(calls[0][3].source, 'commit');
+  assert.equal(calls[0][3].commit, commit);
+});
+
+test('reserved previews and downloads require an active published Built binding or an archived kept image', async () => {
+  const f = await fixture();
+  const reads = [];
+  f.hub.client.stream = async (_machine, url) => {
+    reads.push(url);
+    return { status: 200, headers: { 'content-type': 'image/png' }, body: { on() {}, pipe() {} } };
+  };
+  const get = (name = file, query = '') => f.get(`files/${name}${query}`, f.thread.id, { 'sec-fetch-dest': 'image' });
+  f.thread.cards.push({ ...image });
+  await assert.rejects(get(), isStatus(404));
+  f.thread.comparison_groups = [group()];
+  for (const staged of ['0-wc-comparison-uncommitted.png', 'wc-comparison-staged.png', '123-wc-comparison-example.png', '0-wc-comparison-opaque.png.tmp', 'wc-comparison-opaque.tmp', '.comparison-staging']) {
+    await assert.rejects(get(staged), isStatus(404));
+  }
+  assert.equal((await get()).headers['cache-control'], 'no-store');
+  await get(file, '?download=1');
+  f.thread.cards.at(-1).retracted_at = at;
+  await assert.rejects(get(), isStatus(404));
+  delete f.thread.cards.at(-1).retracted_at;
+  f.thread.archived = true;
+  await assert.rejects(get(), isStatus(404));
+  f.thread.kept_files = [file];
+  await get();
+  f.thread.archived = false;
+  f.thread.local_run_id = 'advanced';
+  f.thread.imported = { at: '2026-01-02T00:00:00.000Z' };
+  await assert.rejects(get(), isStatus(404));
+  assert.deepEqual(reads, Array(3).fill(`/v1/uploads/thread/${file}`));
+});
+
+test('browser GET and download require normal authentication and a published exact entry', async () => {
+  const f = await fixture();
+  await fs.writeFile(f.source, '<p>admitted</p><script>window.executable = true</script>');
+  const ctx = await setup();
+  try {
+    const made = await createThread(ctx, { project: f.root });
+    const json = path.join(ctx.state, 'threads', `${made.id}.json`);
+    const stored = JSON.parse(await fs.readFile(json, 'utf8'));
+    Object.assign(stored, { local_run_id: 'run', slug: 'plan', project: f.root, worktree: f.root, cards: [f.card, image] });
+    const mockup = await media.prepare(f.hub, stored, { id: 'member' });
+    const read = (suffix, signed = true, threadId = made.id) => {
+      const url = new URL(`${ctx.server.url}/api/threads/${threadId}/comparison/${suffix}`);
+      if (signed) url.searchParams.set('token', ctx.server.token);
+      url.searchParams.set('file', '/untrusted/path.html');
+      return fetchTextWithTimeout(url, {});
+    };
+    await fs.writeFile(json, JSON.stringify(stored));
+    assert.equal((await read('group/entry/mockup')).response.status, 404);
+    stored.comparison_groups = [group(mockup)];
+    stored.comparison_receipts = [receipt];
+    await fs.writeFile(json, JSON.stringify(stored));
+    assert.equal((await read('group/entry/mockup', false)).response.status, 401);
+    assert.equal((await read('group/wrong/mockup')).response.status, 404);
+    assert.equal((await read('wrong/entry/mockup')).response.status, 404);
+    assert.equal((await read('group/entry/mockup', true, '000000000000')).response.status, 404);
+    const preview = await read('group/entry/mockup');
+    assert.equal(preview.response.status, 200);
+    assert.match(preview.response.headers.get('content-security-policy'), /sandbox/);
+    assert.equal(preview.response.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(preview.response.headers.get('cache-control'), 'no-store');
+    assert.match(preview.text, /admitted/);
+    const download = await read('group/entry/download');
+    assert.equal(download.response.status, 200);
+    assert.equal(download.response.headers.get('content-disposition'), 'attachment; filename="screen.html"');
+    assert.match(download.text, /<meta http-equiv="Content-Security-Policy" content="default-src 'none'/);
+    stored.cards[0].retracted_at = at;
+    await fs.writeFile(json, JSON.stringify(stored));
+    assert.equal((await read('group/entry/mockup')).response.status, 404);
+  } finally { await close(ctx); }
+});
