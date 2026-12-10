@@ -1,0 +1,71 @@
+---
+slug: antigravity-usage-split
+date: 2026-12-09
+implemented-by: "GPT, Gemini and Claude workers; GPT sub-lead integration"
+verified-by: []
+---
+
+# Completion Report — Antigravity usage split
+
+Approved Thorough plan commit `45d5231b7`, approval `20d1452d-5b69-4bad-8218-659f6517b998`.
+
+## Spec coverage
+
+| Spec item | Origin | Implemented at (file:line) | Validated by |
+|-----------|--------|----------------------------|--------------|
+| 1. Independent model and Usage entries under one physical account, one sign-in and one provider switch | this run | `viewer/pages/settings.js:2798`, `viewer/app/settings.js:713`, `viewer/app/usage.js:859`, `connectors/agy/selection.js:13` | Models, Usage and Accounts Playwright fixtures in Chromium and Firefox; provider and route fixtures |
+| 1. Optional explicit pool, legacy physical transport and connector registry | this run | `viewer/app/agy-placement.js:91`, `viewer/app/wc.js:105`, `viewer/app/sessions.js:549`, `machine/service.js:4362` | Explicit pool and legacy launch fixtures; registry export and name guard |
+| 2. Discovery, custom aliases, effort variants, first-open remote union and target admission | this run | `codex/model.sh:405`, `viewer/app/agy-catalog.js:99`, `viewer/app/routes.js:672`, `viewer/app/agy-admission.js:20` | Catalog, pin script, target admission, Settings API and Models browser fixtures |
+| 2. Versioned pin storage, migration, inheritance and order; independent reserve and placement rechecks | this run | `codex/model.sh:164`, `codex/model.sh:602`, `viewer/app/settings.js:565`, `viewer/app/agy-placement.js:224`, `viewer/app/balancer.js:200` | Pin script, Settings, balancer, and reserve fixtures |
+| 3. Fixed pool, model, account, target, effort and generation through interactive start, planning and live replacement | this run | `viewer/app/sessions.js:633`, `viewer/app/planning.js:470`, `viewer/app/live-restart.js:841`, `viewer/app/threads.js:554`, `viewer/app/succession.js:964`, `machine/service.js:1439` | Interactive start, planning, live/stopped/gated restart, succession and machine admission fixtures; required checks 2–4 |
+| 3. Existing sessions keep bound identity; same-pool restart checks and quota attribution | this run | `viewer/app/live-restart.js:211`, `viewer/app/threads.js:554`, `viewer/app/sessions.js:2039`, `viewer/app/usage.js:738` | Live/stopped restart and attribution fixtures; required check 3 |
+| 3. Aside fork/resume, Think harder, retirement, recovery and result attribution | this run | `viewer/app/asides.js:49`, `viewer/pages/aside.js:81`, `machine/lib/aside-turns.js:96` | Aside Node and browser fixtures and authenticated machine restart integration; required check 5 |
+| 4. Versioned dual probes, validated buckets and missing or failed observations | this run | `connectors/agy/machine.js:46`, `machine/service.js:4908`, `viewer/app/usage-poll.js:53`, `viewer/app/usage.js:569` | Split parser, usage and machine protocol fixtures; required check 1 |
+| 4. Durable generation, legacy hold migration and machine-keyed third-party history | this run | `machine/lib/agy-sign-in.js:7`, `viewer/app/usage.js:507`, `viewer/app/agy-usage.js:9` | Accounts, admission and usage fixtures; required checks 1–2 |
+| 4. Freshness, monotonic observations, independent holds and reset rendering | this run | `viewer/app/usage.js:602`, `viewer/app/usage.js:738`, `viewer/app/usage.js:859`, `viewer/pages/settings.js:2798` | Usage, standalone-account, and browser fixtures |
+| 5. Same-commit and split capability gates, legacy Gemini routes and ledgers | this run | `viewer/app/agy-admission.js:20`, `machine/service.js:4362`, `machine/service.js:4908`, `machine/service.js:1439`, `machine/lib/aside-turns.js:96` | Registry and connector roundtrip, machine, aside and restart fixtures |
+| 6. Isolated validation and public API/guide updates | this run | `docs/guide/agents-and-models.md:29`, `viewer/app/API.md:157`, `machine/API.md:318` | Focused gates below and T7's source-reference audit |
+
+## Deviations from plan
+
+None.
+
+## Routers
+
+Updated `machine/AGENTS.md` for machine-side sign-in generation and `viewer/AGENTS.md` for the usage, admission, catalog and placement modules. Updated `connectors/README.md` to identify the shared selection mapping and connector usage surface.
+
+## Validation evidence
+
+| Check Once Built | Owner | Integrated evidence |
+|------------------|-------|---------------------|
+| 1. Old probe after sign-in | T3 | The usage fixture holds the old probe across sign-out and sign-in. Returning room in both old windows leaves the new generation ineligible. A fresh current-generation probe restores eligibility. |
+| 2. First POST after sign-in changes | T2 | The machine rejects the stale first dispatch before spawning and returns the saved receipt for an already admitted identity. Accounts fixtures cover durable login challenge and generation across restart. |
+| 3. Confirmed catalog miss leaves the live source up | T5 | The live restart route reports a missing configured model in the successful catalog result. The integrated hub fixture in `viewer/test/app-agy-cold-restart.test.js` checks the authenticated catalog-client path and verifies the source remained live, no stop reached the machine and no replacement POST ran. |
+| 4. Original POST wins before retirement | T16 with T2 machine coverage | The planning fixture delays the original authenticated HTTP POST past a pin change. Both orderings pass with the real MachineService admission logic. The original is admitted just before retirement, or retirement waits while the POST is in flight. The hub reconciles the original tuple with one POST, no stop or DELETE and no replacement. The machine protocol fixture also checks the same session instance and one spawn. |
+| 5. Lost aside retirement reply across machine restart | Sub-lead with T2 and T6 | `viewer/test/app-aside-retirement-integration.test.js` drops the retirement response, restarts the authenticated machine fixture over the same ledgers, recovers the receipt, dispatches the pending input once under a different ID and gets 409 on the delayed old POST. |
+
+Focused suite results on the integrated build:
+
+- `bash codex/test/run.sh` → `RESULT 249 passed, 0 failed`.
+- `node connectors/export.js --check` → exit 0.
+- Machine fixture wrapper covering accounts, Antigravity launch, aside ledger, connector roundtrip and contract, name guard and split parser → 45 passed, 0 failed. The additional admitted-before-retirement ordering passed with the name guard in a focused rerun.
+- Integrated live/stopped/gated restart, ordinary split dispatch, planning and CLI gate → 96 passed, 0 failed, including exact unchanged replay after an absent lookup. The final connector name guard passed both checks.
+- Integrated succession policy, automatic succession and gated restart fixtures → 88 passed, 0 failed.
+- Focused usage and aside suite for target-scoped refresh → 95 passed, 0 failed.
+- Approved viewer Node command (settings, model options, balancer, usage, asides and harnesses) on the final production tip → 216 passed, 0 failed.
+- Viewer focused settings, models, balancer, usage, asides, harnesses, defaults, catalog, placement and authenticated aside recovery fixtures → 236 passed, 0 failed.
+- Integrated planning split, approval, experience, remote single/multi and lead succession initialization and routing → 48 passed, 0 failed, including both real-machine planning race orderings.
+- `npm --prefix viewer run test:browser -- app-settings.spec.js app-accounts.spec.js app-asides.spec.js` → 400 passed, 2 existing skips, covering Chromium and Firefox.
+- Guide and API citation bounds audit → 1,205 citations in 19 files, 0 errors. `git diff --check` → exit 0.
+
+### Full run and later checks
+
+Pending independent verification.
+
+## Known gaps / residual risks
+
+A Google sign-out/sign-in outside the machine service has no generation signal if the CLI never reports a definite sign-out. The approved plan uses normal freshness and re-probing in that case.
+
+## Remediation rounds
+
+None.
