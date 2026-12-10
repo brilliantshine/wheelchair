@@ -345,6 +345,8 @@ async function applyResult(hub, thread, aside, result) {
             account: turn.account || aside.account,
             machine: turn.machine || aside.machine || thread.machine,
             quota_pool: pool,
+            ...(turn.model ? { model: turn.model } : {}),
+            ...(result.model ? { actual_model: result.model } : {}),
             sign_in_generation: turn.sign_in_generation || null,
             at: turn.limit_at,
             ...(reset ? { limited_until: reset } : {}),

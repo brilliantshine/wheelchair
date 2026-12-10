@@ -1112,23 +1112,22 @@ test('existing aside uses its own bound pool for resume and Think harder with re
   await settings.update(hub, value => { value.aside_access = 'full'; });
   await settings.modelCommand(hub, ['set', 'gemini-third-party', 'standard', 'claude-sonnet', 'high']);
   await settings.modelCommand(hub, ['set', 'gemini-third-party', 'heavy', 'claude-opus', 'high']);
-  const oldEligibility = usage.thirdPartyEligibility;
-  const eligibilityCalls = [], posts = [], turns = new Map();
-  usage.thirdPartyEligibility = async (_, args) => { eligibilityCalls.push(args); return { eligible: true }; };
+  const statusCalls = [], posts = [], turns = new Map();
   hub.call = async (machine, route, method, body) => {
     assert.equal(machine, 'hub');
-    if (route === '/v1/status') return { version: 'same', split_quotas: 1, sign_in_generation: 'g1', agy: { installed: true, logged_in: true } };
+    if (route === '/v1/status') { statusCalls.push(machine); return { version: 'same', split_quotas: 1, sign_in_generation: 'g1', agy: { installed: true, logged_in: true } }; }
     if (route === '/v1/model-catalog') return { state: 'known', models: [{ value: 'claude-sonnet', label: 'Claude Sonnet', efforts: ['high'], pool: 'third-party' }, { value: 'claude-opus', label: 'Claude Opus', efforts: ['high'], pool: 'third-party' }] };
     if (route === '/v1/aside-turns' && method === 'POST') { posts.push(body); turns.set(body.turn_id, { state: 'running' }); return {}; }
     if (route.endsWith('/ack')) return {};
     const id = route.split('/')[3]; if (turns.has(id)) return turns.get(id);
     const e = new Error('missing'); e.status = 404; throw e;
   };
+  await usage.recordSplitProbe(hub, { account: 'default-gemini', machine: 'hub', generation: 'g1', at: new Date().toISOString(), pools: { gemini: { state: 'present', five_hour: { used: 10, resets_at: null } }, 'third-party': { state: 'present', five_hour: { used: 10, resets_at: null } } } });
   const aside = { id: 'a', anchor: { quote: 'x' }, action: 'ask', provider: 'gemini', account: 'default-gemini', machine: 'hub', fork_parent: 'parent', cli_id: 'conversation', slot: 'standard', status: 'open', pending: [{ kind: 'ask', text: 'again' }], turn: null, history: [{ kind: 'ask', text: 'earlier', reply: 'answer', model: 'claude-sonnet' }], failed: null };
   await hub.save({ id: 'bound-pool', machine: 'other', worktree: '/tmp/repo', sessions: [{ role: 'lead', live: true, quota_pool: 'gemini', machine: 'other' }], asides: [aside], cards: [], pinned: {}, queues: {}, sent: [] });
   try {
     await asides.pump(hub, 'bound-pool'); let current = (await hub.thread('bound-pool')).asides[0];
-    assert.equal(eligibilityCalls[0].machine, 'hub'); assert.equal(eligibilityCalls[0].sign_in_generation, 'g1');
+    assert.ok(statusCalls.length > 0);
     assert.equal(posts[0].quota_pool, 'third-party'); assert.equal(posts[0].model, 'claude-sonnet'); assert.equal(posts[0].from, 'conversation'); assert.equal(posts[0].mode, 'resume');
     turns.set(current.turn.id, { state: 'ok', reply: '[wc:step-up] hard', conversation_id: 'conversation' });
     await asides.pump(hub, 'bound-pool'); current = (await hub.thread('bound-pool')).asides[0];
@@ -1145,7 +1144,7 @@ test('existing aside uses its own bound pool for resume and Think harder with re
     await asides.pump(hub, 'bound-pool'); current = (await hub.thread('bound-pool')).asides[0];
     turns.set(current.turn.id, { state: 'failed', error: 'unavailable' }); await asides.pump(hub, 'bound-pool');
     current = (await hub.thread('bound-pool')).asides[0]; assert.equal(current.pending[0].text, 'again'); assert.equal(current.quota_pool, 'third-party');
-  } finally { process.env.WHEELCHAIR_MODELS = prevModels; usage.thirdPartyEligibility = oldEligibility; usage.clearCache(hub); }
+  } finally { process.env.WHEELCHAIR_MODELS = prevModels; usage.clearCache(hub); }
 });
 
 test('known catalog rejecting between admission and POST retires safely, uncertain failure keeps ID, and admitted result wins', async () => {
@@ -1168,8 +1167,6 @@ test('known catalog rejecting between admission and POST retires safely, uncerta
   const hub = new Hub({ stateDir: hubDir, codeVersion: 'same' }); await hub.state.init();
   await settings.update(hub, value => { value.aside_access = 'full'; });
   await settings.modelCommand(hub, ['set', 'gemini-third-party', 'standard', 'claude-sonnet', 'high']);
-  const oldEligibility = usage.thirdPartyEligibility;
-  usage.thirdPartyEligibility = async () => ({ eligible: true });
   let dropFirstPost = true, dropFirstRetire = true, posts = 0;
   hub.call = async (_, route, method, body) => {
     if (route === '/v1/status') return { version: 'same', split_quotas: 1, sign_in_generation: 'g1', agy: { installed: true, logged_in: true } };
@@ -1193,6 +1190,7 @@ test('known catalog rejecting between admission and POST retires safely, uncerta
     }
     return {};
   };
+  await usage.recordSplitProbe(hub, { account: 'default-gemini', machine: 'hub', generation: 'g1', at: new Date().toISOString(), pools: { gemini: { state: 'present', five_hour: { used: 10, resets_at: null } }, 'third-party': { state: 'present', five_hour: { used: 10, resets_at: null } } } });
   try {
     const aside = { id: 'a', anchor: { quote: 'x' }, action: 'ask', provider: 'gemini', account: 'default-gemini', quota_pool: 'third-party', fork_parent: 'parent', cli_id: null, slot: 'standard', status: 'open', pending: [{ kind: 'start', text: 'preserve me' }], turn: null, history: [], failed: null };
     await hub.save({ id: 'post-409', machine: 'hub', worktree: repo, sessions: [], asides: [aside], cards: [], pinned: {}, queues: {}, sent: [] });
@@ -1218,7 +1216,7 @@ test('known catalog rejecting between admission and POST retires safely, uncerta
     asideTurns.turns[wonId] = { input: { turn_id: wonId, provider: 'gemini', model: 'claude-sonnet', quota_pool: 'third-party', sign_in_generation: 'g1' }, state: 'ok', reply: 'admitted result won', conversation_id: 'conv-won', error: null, limit: false };
     await hub.save({ id: 'post-409-won', machine: 'hub', worktree: repo, sessions: [], asides: [{ id: 'w', anchor: { quote: 'x' }, action: 'ask', provider: 'gemini', account: 'default-gemini', quota_pool: 'third-party', fork_parent: 'parent', cli_id: null, slot: 'standard', status: 'open', pending: [], turn: { id: wonId, state: 'dispatching', message: { kind: 'start', text: 'win' }, model: 'claude-sonnet', quota_pool: 'third-party', sign_in_generation: 'g1' }, history: [], failed: null }], cards: [], pinned: {}, queues: {}, sent: [] });
     hub.call = async (_, route, method) => {
-      if (route === '/v1/status') return { version: 'same', split_quotas: 1, sign_in_generation: 'g1' };
+      if (route === '/v1/status') return { version: 'same', split_quotas: 1, sign_in_generation: 'g1', agy: { installed: true, logged_in: true } };
       if (route === '/v1/aside-turns' && method === 'POST') throw Object.assign(new Error('late conflict'), { status: 409 });
       if (route.endsWith('/retire-if-unadmitted') && method === 'POST') return asideTurns.retireIfUnadmitted(wonId);
       if (route.endsWith('/ack') && method === 'POST') { await asideTurns.ack(wonId); return {}; }
@@ -1227,7 +1225,7 @@ test('known catalog rejecting between admission and POST retires safely, uncerta
     await asides.pump(hub, 'post-409-won');
     const won = (await hub.thread('post-409-won')).asides[0];
     assert.equal(won.turn, null); assert.equal(won.history[0].reply, 'admitted result won'); assert.equal(won.failed, null);
-  } finally { process.env.WHEELCHAIR_MODELS = prevModels; usage.thirdPartyEligibility = oldEligibility; usage.clearCache(hub); }
+  } finally { process.env.WHEELCHAIR_MODELS = prevModels; usage.clearCache(hub); }
 });
 
 test('quota results charge proven and custom-alias pools once, preserve missing reset, and reject conflicts or unproven holds', async () => {
@@ -1270,6 +1268,19 @@ test('quota results charge proven and custom-alias pools once, preserve missing 
     assert.equal(current[5].failed, 'Hit the usage limit');
     assert.equal(current[6].failed, 'Hit the usage limit');
   } finally { usage.recordPoolLimit = original; }
+
+  // Verify real usage.recordPoolLimit supplies bounded retry hold when limited_until is omitted.
+  await usage.recordSplitProbe(hub, { account: 'default-gemini', machine: 'hub', generation: 'g1', at: new Date().toISOString(), pools: { gemini: { state: 'present', five_hour: { used: 10, resets_at: null } }, 'third-party': { state: 'present', five_hour: { used: 10, resets_at: null } } } });
+  await hub.save({ id: 'quota-real-hold', machine: 'hub', worktree: '/tmp/repo', sessions: [], asides: [make('real-hold', { model: 'custom-alias', quota_pool: 'third-party', sign_in_generation: 'g1' })], cards: [], pinned: {}, queues: {}, sent: [] });
+  hub.call = async (_, route) => route === '/v1/status'
+    ? { version: 'same', split_quotas: 1, sign_in_generation: 'g1', agy: { installed: true, logged_in: true } }
+    : route.endsWith('/ack') ? {} : { state: 'failed', limit: true };
+  await asides.pump(hub, 'quota-real-hold');
+  const elig = await usage.thirdPartyEligibility(hub, { account: 'default-gemini', machine: 'hub', sign_in_generation: 'g1' });
+  assert.equal(elig.eligible, false);
+  assert.equal(elig.reason, 'third-party quota retry hold');
+  assert.ok(elig.retry_at);
+  usage.clearCache(hub);
 });
 
 test('stale generation keeps its ID until retirement then admits the input once under a new ID', async () => {
@@ -1285,8 +1296,6 @@ test('stale generation keeps its ID until retirement then admits the input once 
   const hub = new Hub({ stateDir: hubDir, codeVersion: 'same' }); await hub.state.init();
   await settings.update(hub, value => { value.aside_access = 'full'; });
   await settings.modelCommand(hub, ['set', 'gemini-third-party', 'standard', 'claude-sonnet', 'high']);
-  const oldEligibility = usage.thirdPartyEligibility;
-  usage.thirdPartyEligibility = async () => ({ eligible: true });
   const oldId = require('node:crypto').randomUUID();
   const aside = { id: 'a', anchor: { quote: 'x' }, action: 'ask', provider: 'gemini', account: 'default-gemini', quota_pool: 'third-party', fork_parent: 'parent', cli_id: null, slot: 'standard', status: 'open', pending: [], turn: { id: oldId, state: 'dispatching', message: { kind: 'start', text: 'saved' }, model: 'claude-sonnet', quota_pool: 'third-party', sign_in_generation: 'old' }, history: [], failed: null };
   await hub.save({ id: 'generation', machine: 'hub', worktree: repo, sessions: [], asides: [aside], cards: [], pinned: {}, queues: {}, sent: [] });
@@ -1308,6 +1317,7 @@ test('stale generation keeps its ID until retirement then admits the input once 
     if (method === 'GET') return asideTurns.result(asideTurns.get(decodeURIComponent(route.split('/')[3])));
     return {};
   };
+  await usage.recordSplitProbe(hub, { account: 'default-gemini', machine: 'hub', generation: 'new', at: new Date().toISOString(), pools: { gemini: { state: 'present', five_hour: { used: 10, resets_at: null } }, 'third-party': { state: 'present', five_hour: { used: 10, resets_at: null } } } });
   try {
     await asides.pump(hub, 'generation'); assert.equal((await hub.thread('generation')).asides[0].turn.id, oldId); assert.equal(posts.length, 0);
     // Simulate machine service restart before replay; durable retirement receipt survives.
@@ -1317,7 +1327,7 @@ test('stale generation keeps its ID until retirement then admits the input once 
     await asides.pump(hub, 'generation'); const current = (await hub.thread('generation')).asides[0];
     assert.notEqual(current.turn.id, oldId); assert.equal(posts.length, 1); assert.equal(posts[0].sign_in_generation, 'new'); assert.match(posts[0].prompt, /saved/);
     await assert.rejects(() => asideTurns.start({ turn_id: oldId, provider: 'gemini', mode: 'fork', from: 'parent', new_id: oldId, model: 'claude-sonnet', cwd: repo, prompt: 'delayed old', access: 'full' }), { status: 409 });
-  } finally { process.env.WHEELCHAIR_MODELS = prevModels; usage.thirdPartyEligibility = oldEligibility; usage.clearCache(hub); }
+  } finally { process.env.WHEELCHAIR_MODELS = prevModels; usage.clearCache(hub); }
 });
 
 test('Retry resolves an unknown conversation explicitly and never overrides bound evidence', async () => {
