@@ -297,7 +297,7 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
-| T1 | tricky: Guard provisioning and expose exact launch receipts | Machine start, version guard and authenticated receipt, machine launch fixtures | Standard / awaiting retry | — | Machine launch and version gate fixtures, approved custody commands | pending |
+| T1 | tricky: Guard provisioning and expose exact launch receipts | Machine start, version guard and authenticated receipt, machine launch fixtures | Standard / gpt-6.1-terra xhigh | wc-d1ba1ff177aa-worker-6 | Machine launch and version gate fixtures, approved custody commands | in_progress |
 | T2 | tricky: Admit comparison reports and protect media and chat projection | Hub comparison admission, exact media, paging/privacy, lifecycle compatibility and hub fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-3 | Approved hub, chat and lifecycle commands and Check Once Built 4 | in_progress |
 | T3 | tricky: Implement private evidence custody and source protection | New machine custody, report parsing and upload-source modules and focused fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-4 | Custody library and opened-source fixture checks | in_progress |
 | T4 | tricky: Render comparison groups and exact picture navigation | Viewer browser pages and focused browser fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker | Approved browser commands and both v3 sizes | in_progress |
