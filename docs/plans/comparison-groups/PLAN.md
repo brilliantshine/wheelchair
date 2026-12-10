@@ -322,6 +322,8 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 
 ## Log
 
+- 2026-12-09 — Remediation dispatch R2-5 to `wc-d1ba1ff177aa-worker-58`, Standard / gpt-6.1-terra, after the final renderer code landed.
+
 - 2026-12-09 — Remediation dispatch R2-1, R2-2 and R2-3 completion to `wc-d1ba1ff177aa-worker-57`, Standard / gpt-6.1-terra. The first worker reported its browser gate after two failures. The tightened brief identifies the missing exact chat route interception and scopes inline font CSP to the pages that use it.
 
 - 2026-12-09 — R2-4 accepted (band: self). The starter passed 22 machine and 11 hub tests on the combined branch and inspected padded summaries, notes, valid siblings and immutable replay.
