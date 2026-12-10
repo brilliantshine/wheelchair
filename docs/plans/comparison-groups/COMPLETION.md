@@ -386,3 +386,24 @@ suite install exit 0 seconds 37
 suite sudo-helper exit 0 seconds 9
 suite secret-helper exit 0 seconds 34
 ```
+
+### Pull request #361 merge verification
+
+The pull request conflicted with main after the fifth Full run. The merge retained both guarded comparison launch receipts and main's split-quota admission and retirement. It keeps the report attempt stable across dispatch replacement and rechecks both IDs where they serve different purposes. The new machine and hub regression checks passed. The independent verifier at `f7a4c28cd` passed all approved functional commands and targeted merge checks, and found one displaced guide citation. The second verifier passed on `475875c5a`, which changes only that citation.
+
+The Full run on the merged candidate passed eight suites. The one browser failure also occurred on comparison commit `91316a22d0e501b0f3fd540fed317cc06b370a1e`. Chromium test `background-network.spec.js:219` timed out in no assertions. It failed immediately at line 233:111 when comparing the new background preview image with its earlier captured DOM identity. The assertion expected true and returned false. The same test and error occurred in 10 of 72 repetitions on main with six browser workers on two CPUs. The test, settings editor and background controller are identical on both revisions. The candidate browser suite passed 3,147 tests and skipped 57. The viewer Node suite passed 2,713 tests.
+
+Merged candidate Full run `summary.txt`
+
+```text
+commit 475875c5a1c6a42da433d6b374b0e2ec78b83bb4
+suite viewer-browser exit 1 seconds 1375
+suite viewer-node exit 0 seconds 448
+suite machine exit 0 seconds 745
+suite test-support exit 0 seconds 78
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 18
+suite install exit 0 seconds 78
+suite sudo-helper exit 0 seconds 9
+suite secret-helper exit 0 seconds 34
+```
