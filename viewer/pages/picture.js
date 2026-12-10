@@ -16,7 +16,10 @@
   const backVersion = params.get('version') || '';
   const backHash = comparison && entry ? '#row-' + encodeURIComponent('comparison:' + comparison + ':' + entry) : !back ? '' : back === 'mockups' ? '#mockups-' + encodeURIComponent(cardId) + (backVersion ? '&version=' + encodeURIComponent(backVersion) : '')
     : '#row-' + encodeURIComponent(back.slice(4)) + '&member=' + encodeURIComponent(cardId);
-  if (id) { $('back').href = '/wheelchair/app/thread?id=' + encodeURIComponent(id) + backHash; $('spot-back').href = $('back').href; }
+  // The anchors carry no href in the markup: a link without one cannot be activated, so a click before this line runs
+  // cannot land on a placeholder. The thread list is the fallback only for a picture with no thread.
+  $('back').href = id ? '/wheelchair/app/thread?id=' + encodeURIComponent(id) + backHash : '/wheelchair/app/threads';
+  $('spot-back').href = $('back').href;
   document.title = 'Picture · wheelchair';
   // A phone's soft keyboard can shrink only the visual viewport; a page with a zoom viewport (and so
   // maybe a spot composer) follows it. Other pictures keep their layout height under a browser pinch.
