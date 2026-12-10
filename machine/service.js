@@ -59,6 +59,7 @@ const adapters = Object.fromEntries(connectors.list().map(m => [m.cli, connector
 function machineKeyedTools(session) { const adapter = adapters[session.cli]; return !!(TOOL_ROLES.has(session.role) && !session.assistant && !session.project_lead && adapter?.shellToolsOnly?.(session) && adapter?.keyedToolsByMachine?.(session)); }
 const { limitedUntil } = require('./lib/limits');
 const { AsideTurns } = require('./lib/aside-turns');
+const { SignInGeneration } = require('./lib/agy-sign-in');
 const { SudoRequests } = require('./lib/sudo');
 const { CommandRequests } = require('./lib/commands');
 const { ScreenManager, screenTools } = require('./lib/screen');
@@ -458,7 +459,8 @@ class MachineService {
     this.configPath = path.join(this.stateDir, 'machine.json');
     this.sessionsPath = path.join(this.stateDir, 'sessions.json');
     this.config = {};
-    this.asideTurns = new AsideTurns(this.stateDir, atomicWrite, accountDir, { problem: async cli => { await this.checkVersion(cli); const status = this.cliStatus(cli), manifest = connectors.manifest(cli); return status.installed ? status.problem : `${manifest.shortName || manifest.displayName} is not installed`; } });
+    this.signInGeneration = new SignInGeneration(this.stateDir);
+    this.asideTurns = new AsideTurns(this.stateDir, atomicWrite, accountDir, { admit: (input, dir) => this.admitSplit(input, dir, connectors.byProvider(input.provider)?.cli), problem: async cli => { await this.checkVersion(cli); const status = this.cliStatus(cli), manifest = connectors.manifest(cli); return status.installed ? status.problem : `${manifest.shortName || manifest.displayName} is not installed`; } });
     this.sessions = {};
     this.pasteSettleMs = options.pasteSettleMs ?? 50;
     this.submitVerifyTimeoutMs = options.submitVerifyTimeoutMs ?? 1000;
@@ -1404,6 +1406,54 @@ class MachineService {
     session.project_tools = JSON.parse(json({ boot: this.projectToolsBoot, ...state, ...(session.repos ? { folder } : {}) }));
   }
 
+  async modelCatalog(cli, dir) {
+    const adapter = adapters[cli];
+    if (!adapter?.modelCatalog) return { state: 'unknown', models: [] };
+    try {
+      const result = await adapter.modelCatalog(dir);
+      if (Array.isArray(result)) return { state: 'known', models: result };
+      return result?.state === 'known' && Array.isArray(result.models) ? { state: 'known', models: result.models } : { state: 'unknown', models: [] };
+    } catch { return { state: 'unknown', models: [] }; }
+  }
+  async admitSplit(input, dir, cli) {
+    const spec = adapters[cli]?.splitQuotas;
+    if (!spec) {
+      if (input.quota_pool != null) die('quota pool is not supported for this provider');
+      return;
+    }
+    const pool = input.quota_pool;
+    if (pool != null && !spec.pools.includes(pool)) die('invalid quota pool');
+    const catalog = await this.modelCatalog(cli, dir);
+    const row = catalog.models.find(item => item?.value === input.model || item?.id === input.model);
+    const family = adapters[cli].poolForModel(input.model, row);
+    if (!family || (pool && family !== pool) || (!pool && family !== spec.defaultPool)) throw Object.assign(new Error('model pool unavailable; upgrade or choose a supported model'), { status: 409 });
+    if (pool && pool !== spec.defaultPool) {
+      const login = adapters[cli].loginStatus(dir);
+      this.signInGeneration.observe(login.login_observation);
+      if (login.login_observation !== 'signed_in' || typeof input.sign_in_generation !== 'string' || input.sign_in_generation !== this.signInGeneration.generation) throw Object.assign(new Error('sign-in generation changed or is unknown'), { status: 409 });
+      if (catalog.state !== 'known' || !row || (input.effort && Array.isArray(row.efforts) && row.efforts.length && !row.efforts.includes(input.effort))) throw Object.assign(new Error('model availability is unknown or unavailable'), { status: 409 });
+    }
+  }
+  async retireIfUnadmitted(input) {
+    const { name, thread_id: threadId, attempt_id: attempt } = input || {};
+    safeName(name, 'session name');
+    if (!name.startsWith('wc-') || name.startsWith('wc-login-')) die('invalid session name');
+    threadName(threadId);
+    if (typeof attempt !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(attempt)) die('attempt_id required');
+    const matches = item => item.thread_id === threadId && (item.restart_attempt || item.attempt_id) === attempt;
+    const current = this.sessions[name], pending = this.startingMeta.get(name);
+    if ((current && !matches(current)) || (pending && !matches(pending))) throw Object.assign(new Error('session identity mismatch'), { status: 409 });
+    if (pending) { try { await this.startingNames.get(name); } catch {} }
+    const accepted = this.sessions[name];
+    if (accepted) {
+      if (!matches(accepted)) throw Object.assign(new Error('session identity mismatch'), { status: 409 });
+      return { state: 'admitted', session: publicSession(accepted) };
+    }
+    const key = this.retireKey(name, threadId, attempt);
+    if (!this.retiredRestarts.has(key)) this.retiredRestarts.set(key, { name, thread_id: threadId, restart_attempt: attempt, retired_at: new Date().toISOString() });
+    await this.ensureRetiredPersisted(key);
+    return { state: 'retired' };
+  }
   async start(input) {
     if (Object.hasOwn(input, 'package_coordinator') && (typeof input.package_coordinator !== 'boolean'
       || (input.package_coordinator === true && (input.role !== 'lead' || ['prompt_role', 'project_lead', 'assistant'].some(key => Object.hasOwn(input, key)))))) die('invalid start body');
@@ -1426,14 +1476,20 @@ class MachineService {
     const name = input.name || this.sessionName(input.thread_id, input.role);
     safeName(name, 'session name');
     if (!name.startsWith('wc-') || name.startsWith('wc-login-')) die('invalid session name');
-    const guard = restartAttempt || (drafting ? input.attempt_id : null);
+    const guard = restartAttempt || input.attempt_id || null;
     const retiredError = () => Object.assign(new Error(drafting ? 'planning start was retired' : 'replacement start was retired'), { status: 409 });
     if (this.isRetiredStart(name, input.thread_id, guard)) throw retiredError();
     if (drafting && (this.closingThreads?.has(input.thread_id) || this.archivingThreads?.has(input.thread_id) || this.archivedThreads?.has(input.thread_id))) throw Object.assign(new Error('thread is archiving'), { status: 409 });
     const sameKind = item => (!drafting && !planning.isPlanning(item)) || planning.sameStart(item, input);
+    const sameAdmission = item => {
+      if (!item || (!guard && !item.attempt_id && !item.restart_attempt)) return true;
+      return item.thread_id === input.thread_id && (item.restart_attempt || item.attempt_id || null) === guard && item.role === input.role && item.cli === input.cli &&
+        (item.model || null) === (input.model || null) && (item.quota_pool || null) === (input.quota_pool || null) &&
+        (item.sign_in_generation || null) === (input.sign_in_generation || null) && (item.effort || null) === (input.effort || null);
+    };
     if (this.sessions[name]) {
       const existing = this.sessions[name];
-      if (!sameKind(existing)) throw Object.assign(new Error('session identity mismatch'), { status: 409 });
+      if (!sameKind(existing) || !sameAdmission(existing)) throw Object.assign(new Error('session identity mismatch'), { status: 409 });
       if ((restartAttempt || existing.restart_attempt)
         && (existing.thread_id !== input.thread_id || existing.role !== input.role || (existing.restart_attempt || null) !== restartAttempt)) {
         throw Object.assign(new Error('session identity mismatch'), { status: 409 });
@@ -1444,7 +1500,7 @@ class MachineService {
     // running rather than create a second worktree and tmux session for it.
     if (this.startingNames.has(name)) {
       const meta = this.startingMeta?.get(name) || null;
-      if (!sameKind(meta)) throw Object.assign(new Error('session identity mismatch'), { status: 409 });
+      if (!sameKind(meta) || !sameAdmission(meta)) throw Object.assign(new Error('session identity mismatch'), { status: 409 });
       if ((restartAttempt || meta?.restart_attempt)
         && (!meta || meta.thread_id !== input.thread_id || meta.role !== input.role || (meta.restart_attempt || null) !== restartAttempt)) {
         throw Object.assign(new Error('session identity mismatch'), { status: 409 });
@@ -1453,8 +1509,9 @@ class MachineService {
       if (this.isRetiredStart(name, input.thread_id, guard)) throw retiredError();
       return publicSession(started);
     }
-    this.startingMeta.set(name, { name, role: input.role, thread_id: input.thread_id, restart_attempt: restartAttempt, cli: input.cli, model: input.model || null,
-      ...(drafting ? { purpose: input.purpose, attempt_id: input.attempt_id, token: input.token, input_commit: input.input_commit, input_members: input.input_members || {} } : {}) });
+    this.startingMeta.set(name, { name, role: input.role, thread_id: input.thread_id, restart_attempt: restartAttempt, cli: input.cli, model: input.model || null, effort: input.effort || null, quota_pool: input.quota_pool || null, sign_in_generation: input.sign_in_generation || null,
+      attempt_id: input.attempt_id || null,
+      ...(drafting ? { purpose: input.purpose, token: input.token, input_commit: input.input_commit, input_members: input.input_members || {} } : {}) });
     const starting = this.startNamed(input, name, restartAttempt);
     this.startingNames.set(name, starting);
     try {
@@ -1473,7 +1530,8 @@ class MachineService {
     if (!dir && account.id !== defaultAccount(input.cli)) die('invalid default account');
     if (dir) adapter.seed(dir, account.id);
     await adapter.prepare?.(dir);
-    if (this.isRetiredStart(name, input.thread_id, restartAttempt)) throw Object.assign(new Error('replacement start was retired'), { status: 409 });
+    await this.admitSplit(input, dir, input.cli);
+    if (this.isRetiredStart(name, input.thread_id, restartAttempt || input.attempt_id)) throw Object.assign(new Error('replacement start was retired'), { status: 409 });
     if (this.cancelledStarts.has(name)) die('session start was cancelled');
     const options = startOptions(input);
     if (!connectors.manifest(input.cli).models.efforts.length) options.effort = null;
@@ -1511,8 +1569,9 @@ class MachineService {
   }
   async startIn(input, name, adapter, account, dir, options, createdWorktree, created, promptPath, rolePrompt, restartAttempt = null) {
     const worktree = created.worktree;
-    const guard = restartAttempt || (planning.isPlanning(input) ? input.attempt_id : null);
+    const guard = restartAttempt || input.attempt_id || null;
     const session = { name, role: input.role, cli: input.cli, account: account.id, account_dir: dir, permission_mode: options.permission_mode, codex_mode: input.project_lead === true ? 'sandboxed' : options.codex_mode, model: input.model || null, effort: options.effort, compaction_limit: options.compaction_limit, thread_id: input.thread_id, token: input.token, pane_generation: 1, pane_started_ms: Date.now(), pane_baseline: { generation: 1, offset: 0 }, session_instance: crypto.randomUUID(),
+      quota_pool: input.quota_pool || null, sign_in_generation: input.sign_in_generation || null,
       worktree, created_worktree: createdWorktree, attempt_id: input.attempt_id || null, started_by: input.started_by || null,
       ...(restartAttempt ? { restart_attempt: restartAttempt } : {}),
       ...(input.idle_start === true ? { idle_start: true } : {}),
@@ -1543,6 +1602,7 @@ class MachineService {
         die('session start was cancelled');
       }
     };
+    await this.admitSplit(input, dir, input.cli);
     checkCancelledOrRetired();
     const scoped = process.platform === 'darwin' ? { ok: false } : await commandAsync('systemd-run', ['--user', '--scope', `--description=wheelchair ${name}`, 'tmux', ...tmuxArgs]);
     checkCancelledOrRetired(scoped.ok);
@@ -4191,7 +4251,8 @@ class MachineService {
   loginRecord(account) {
     if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(account)) die('invalid account');
     let record = this.logins[account];
-    if (!record && this.liveTmux()?.has(`wc-login-${account}`)) {
+    const splitLogin = connectors.list().find(manifest => adapters[manifest.cli]?.splitQuotas && account === defaultAccount(manifest.cli));
+    if (!record && (this.liveTmux()?.has(`wc-login-${account}`) || (splitLogin && this.signInGeneration.data.attempt))) {
       const defaultEntry = Object.entries(adapters).find(([cli]) => account === defaultAccount(cli));
       if (defaultEntry) record = { cli: defaultEntry[0], dir: null };
       else {
@@ -4220,13 +4281,16 @@ class MachineService {
     const result = this.tmux(['new-session', '-d', '-s', name, '-x', '200', '-y', '50', ...(cwd ? ['-c', cwd] : []), ['sh', '-c', script].map(shellQuote).join(' ')]);
     if (!result.ok) die(result.stderr.trim() || 'login session failed to start');
     this.logins[account] = { cli, dir };
+    if (adapters[cli]?.splitQuotas) this.signInGeneration.start();
     return { state: 'starting' };
   }
   loginPane(account) {
     const record = this.loginRecord(account);
     const result = this.tmux(['capture-pane', '-p', '-e', ...(connectors.manifest(record.cli)?.joinPaneLines ? ['-J'] : []), '-t', `=wc-login-${account}:`]);
     if (!result.ok) throw Object.assign(new Error('login pane unavailable'), { status: 409 });
-    return scrubOutput(result.stdout);
+    const pane = scrubOutput(result.stdout);
+    if (adapters[record.cli]?.splitQuotas && adapters[record.cli].parseLogin(pane)) this.signInGeneration.challenge();
+    return pane;
   }
   loginState(account) {
     const record = this.loginRecord(account), adapter = adapters[record.cli];
@@ -4236,12 +4300,16 @@ class MachineService {
     const specialized = adapter.loginState?.(record, pane, captured.ok, { liveTmux: () => this.liveTmux(), kill: () => this.tmux(['kill-session', '-t', `=wc-login-${account}:`]), account });
     if (specialized) return specialized;
     if (!captured.ok || /__wc_login_exit \d+/.test(pane)) {
-      const logged_in = adapter.loginStatus(record.dir).logged_in;
+      const observation = adapter.loginStatus(record.dir);
+      const logged_in = observation.logged_in;
+      if (adapters[record.cli]?.splitQuotas) this.signInGeneration.observe(observation.login_observation, true);
       return { state: logged_in ? 'done' : 'failed', url: null, code: null, wantsCode: false, logged_in };
     }
     if (adapter.loginDone?.(pane)) {
       this.tmux(['kill-session', '-t', `wc-login-${account}`]);
-      const logged_in = adapter.loginStatus(record.dir).logged_in;
+      const observation = adapter.loginStatus(record.dir);
+      const logged_in = observation.logged_in;
+      if (adapters[record.cli]?.splitQuotas) this.signInGeneration.observe(observation.login_observation, true);
       return { state: logged_in ? 'done' : 'failed', url: null, code: null, wantsCode: false, logged_in };
     }
     const prompt = adapter.loginPrompt?.(pane);
@@ -4251,6 +4319,7 @@ class MachineService {
       if (!record.answered_steps.has(step)) { for (const key of keys) this.tmux(['send-keys', '-t', `wc-login-${account}`, key]); record.answered_steps.add(step); }
     }
     const parsed = adapter.parseLogin(pane);
+    if (parsed && adapters[record.cli]?.splitQuotas) this.signInGeneration.challenge();
     return { state: parsed ? 'waiting' : 'starting', url: parsed?.url || null, code: parsed?.code || null, wantsCode: parsed?.wantsCode || false, logged_in: false };
   }
   // The session list alone: tmux only, no CLI checks. /v1/sessions is polled every few
@@ -4262,6 +4331,8 @@ class MachineService {
   }
   status() {
     const defaults = Object.fromEntries(Object.entries(adapters).map(([cli, adapter]) => [cli, adapter.loginStatus(null)]));
+    const splitProvider = connectors.list().find(manifest => adapters[manifest.cli]?.splitQuotas);
+    if (splitProvider) this.signInGeneration.observe(defaults[splitProvider.cli]?.login_observation);
     const statuses = Object.fromEntries(connectors.list().map(m => [m.cli, this.cliStatus(m.cli, defaults[m.cli])]));
     const accounts = Object.entries(adapters).map(([cli, adapter]) => ({ id: defaultAccount(cli), cli, ...defaults[cli] }));
     const root = path.join(os.homedir(), '.wheelchair', 'accounts');
@@ -4283,7 +4354,7 @@ class MachineService {
     }
     for (const entry of accounts) delete entry.authenticated;
     for (const entry of accounts) if (statuses[entry.cli].problem && connectors.manifest(entry.cli)?.capabilities.versionCheck) { entry.logged_in = false; delete entry.problem; }
-    return { version: this.version, live_restart: 1, lead_input_protocol: 1, lead_succession: 1, ...statuses, recipes: Object.fromEntries(providers.map(p => [p, !!loadRecipes()[p]])), accounts, account_inventory: { complete: inventoryComplete, slots }, sessions: this.sessionList() };
+    return { version: this.version, split_quotas: 1, sign_in_generation: this.signInGeneration.generation, live_restart: 1, lead_input_protocol: 1, lead_succession: 1, ...statuses, recipes: Object.fromEntries(providers.map(p => [p, !!loadRecipes()[p]])), accounts, account_inventory: { complete: inventoryComplete, slots }, sessions: this.sessionList() };
   }
   async checkStartupExit(session) {
     const reason = adapters[session.cli]?.startupCheck?.(session);
@@ -4821,6 +4892,14 @@ class MachineService {
         const accounts = await Promise.all(entries.map(async ({ account, dir }) => ({ account, ...await adapters[spend.cli].spend(dir) })));
         return send(response, 200, { accounts });
       }
+      if (request.method === 'POST' && url.pathname === '/v1/model-catalog') {
+        await this.authorize(request, 'hub');
+        const input = await bodyOf(request), { account, cli } = input || {};
+        if (typeof account !== 'string' || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(account) || !adapters[cli] || !Object.hasOwn(input, 'dir')) die('invalid account or cli');
+        const dir = accountDir(input.dir, account);
+        if ((!dir && account !== defaultAccount(cli)) || (dir && Object.keys(adapters).some(key => account === defaultAccount(key)))) die('invalid default account');
+        return send(response, 200, await this.modelCatalog(cli, dir));
+      }
       if (request.method === 'POST' && url.pathname === '/v1/usage') {
         await this.authorize(request, 'hub');
         const input = await bodyOf(request);
@@ -4829,8 +4908,12 @@ class MachineService {
         if (typeof account !== 'string' || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(account) || !connectors.manifest(cli)?.capabilities.usageProbe || !Object.hasOwn(input, 'dir')) die('invalid account or cli');
         const adapter = adapters[cli], dir = accountDir(input.dir, account);
         if ((!dir && account !== defaultAccount(cli)) || (dir && Object.keys(adapters).some(cli => account === defaultAccount(cli)))) die('invalid default account');
+        if (input.split_quotas !== undefined && (input.split_quotas !== 1 || !adapters[cli]?.splitQuotas)) die('invalid split quotas request');
+        if (input.split_quotas === 1) this.signInGeneration.observe(adapter.loginStatus(dir).login_observation);
+        const generation = this.signInGeneration.generation;
         try {
-          const parsed = await adapter.usageProbe(dir, { cwd: this.stateDir, timeout: this.options.usageProbeTimeout ?? 30000, ...(this.options[`${cli}UsageUrl`] ? { url: this.options[`${cli}UsageUrl`] } : {}) });
+          const parsed = await adapter.usageProbe(dir, { ...(input.split_quotas === 1 ? { split_quotas: 1 } : {}), cwd: this.stateDir, timeout: this.options.usageProbeTimeout ?? 30000, ...(this.options[`${cli}UsageUrl`] ? { url: this.options[`${cli}UsageUrl`] } : {}) });
+          if (input.split_quotas === 1) return send(response, 200, { split_quotas: 1, sign_in_generation: generation, pools: parsed.pools });
           const { reached, ...windows } = parsed;
           const reading = { account, at: new Date().toISOString(), ...windows };
           if (reached) reading.limited_until = limitedUntil(reading);
@@ -4844,6 +4927,7 @@ class MachineService {
         if (request.method === 'POST' && pathBits.length === 2) { const result = await this.asideTurns.start(await bodyOf(request)); return send(response, result.status, result.body); }
         if (pathBits.length === 3 && request.method === 'GET') return send(response, 200, this.asideTurns.result(this.asideTurns.get(pathBits[2])));
         if (pathBits.length === 3 && request.method === 'DELETE') { await this.asideTurns.stop(pathBits[2]); return send(response, 200, { ok: true }); }
+        if (pathBits.length === 4 && pathBits[3] === 'retire-if-unadmitted' && request.method === 'POST') return send(response, 200, await this.asideTurns.retireIfUnadmitted(pathBits[2]));
         if (pathBits.length === 4 && pathBits[3] === 'ack' && request.method === 'POST') { await this.asideTurns.ack(pathBits[2]); return send(response, 200, { ok: true }); }
       }
       if (request.method === 'POST' && url.pathname === '/v1/logins') { await this.authorize(request, 'hub'); return send(response, 201, await this.startLogin(await bodyOf(request))); }
@@ -4855,6 +4939,7 @@ class MachineService {
         if (request.method === 'POST' && pathBits[3] === 'code') {
           const input = await bodyOf(request); if (typeof input.code !== 'string' || !input.code) die('code required');
           const adapter = adapters[loginRecord.cli];
+          if (adapters[loginRecord.cli]?.splitQuotas) { const pane = this.tmux(['capture-pane', '-p', '-J', '-t', loginTarget]); if (pane.ok && adapter.parseLogin(pane.stdout)) this.signInGeneration.challenge(); }
           if (adapter.codeNeedsPrompt) { const pane = this.tmux(['capture-pane', '-p', '-J', '-t', loginTarget]); if (!pane.ok || pane.stdout.includes('__wc_login_exit') || !adapter.parseLogin(pane.stdout)?.wantsCode) throw Object.assign(new Error('the sign-in screen has moved on; start again'), { status: 409 }); }
           const buffer = `wc-${crypto.randomUUID()}`;
           try {
@@ -4871,6 +4956,7 @@ class MachineService {
         return send(response, 200, input.multi_repo ? { ok: true, commits: result.commits } : { ok: true, commit: result.commit });
       }
       if (request.method === 'POST' && url.pathname === '/v1/planning-input') { await this.authorize(request, 'hub'); return send(response, 200, await planning.admit(await bodyOf(request), this.sessions, commandAsync)); }
+      if (request.method === 'POST' && url.pathname === '/v1/sessions/retire-if-unadmitted') { await this.authorize(request, 'hub'); return send(response, 200, await this.retireIfUnadmitted(await bodyOf(request))); }
       if (request.method === 'POST' && url.pathname === '/v1/sessions') { await this.authorize(request, 'hub'); return send(response, 201, await this.start(await bodyOf(request))); }
       if (request.method === 'GET' && url.pathname === '/v1/sessions') { await this.authorize(request, 'hub'); await this.reconcilePiExits(); return send(response, 200, this.sessionList()); }
       if (request.method === 'POST' && url.pathname === '/v1/uploads') {

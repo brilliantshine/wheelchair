@@ -25,3 +25,44 @@ test('fresh Antigravity start sends fixed model and effort to tmux while retaini
     assert.equal(machine.sessions[session.name].effort, 'xhigh');
   } finally { adapter.prepare = prepare; for (const key of Object.keys(process.env)) if (!(key in old)) delete process.env[key]; Object.assign(process.env, old); }
 });
+
+test('service round trip fences stale admissions, retains accepted receipt, and retires safely', async () => {
+  const http = require('node:http');
+  const dir = makeTempSync('agy-boundary-'), bin = path.join(dir, 'bin'), worktree = path.join(dir, 'work'), log = path.join(dir, 'tmux');
+  fs.mkdirSync(bin); fs.mkdirSync(worktree);
+  fs.writeFileSync(path.join(bin, 'tmux'), '#!/bin/sh\nif [ "$1" = new-session ]; then printf "%s\\n" "$*" >> "$FAKE_TMUX_LOG"; fi\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'systemd-run'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  const old = { ...process.env }, adapter = require('../../connectors').machine('agy');
+  const saved = { prepare: adapter.prepare, loginStatus: adapter.loginStatus, modelCatalog: adapter.modelCatalog, splitQuotas: adapter.splitQuotas, poolForModel: adapter.poolForModel };
+  Object.assign(process.env, { PATH: `${bin}:${old.PATH}`, FAKE_TMUX_LOG: log, WHEELCHAIR_AGY_MODEL_SCRIPT: path.join(__dirname, 'fixtures/agy/model-launch-fake.sh') });
+  adapter.splitQuotas = { defaultPool: 'gemini', pools: ['gemini', 'third-party'] }; adapter.poolForModel = model => model.startsWith('claude-') ? 'third-party' : 'gemini';
+  adapter.prepare = () => {}; adapter.loginStatus = () => ({ logged_in: true, login_observation: 'signed_in' });
+  adapter.modelCatalog = async () => [{ value: 'claude-test', label: 'Claude test', efforts: ['high'] }];
+  const machine = new MachineService({ stateDir: path.join(dir, 'state') });
+  const secret = path.join(dir, 'secret'); fs.writeFileSync(secret, 'fixture');
+  machine.config = { host: '127.0.0.1', port: 1, secret_file: secret }; machine.checkReady = async () => {}; machine.createWorktree = async () => ({ worktree }); machine.liveTmux = () => new Set();
+  const server = http.createServer((req, res) => machine.handle(req, res)); await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const api = async (method, url, body) => { const r = await fetch(`http://127.0.0.1:${server.address().port}${url}`, { method, headers: { 'x-wheelchair-machine-secret': 'fixture', 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) }); return { status: r.status, body: await r.json() }; };
+  try {
+    const status = await api('GET', '/v1/status'); assert.equal(status.body.split_quotas, 1);
+    const input = { name: 'wc-test-worker', role: 'worker', cli: 'agy', thread_id: 'test', token: 'token', worktree, attempt_id: 'attempt-one', quota_pool: 'third-party', model: 'claude-test', effort: 'high', sign_in_generation: status.body.sign_in_generation };
+    machine.signInGeneration.observe('signed_out'); machine.signInGeneration.observe('signed_in');
+    assert.equal((await api('POST', '/v1/sessions', input)).status, 409); assert.equal(fs.existsSync(log), false);
+    input.sign_in_generation = machine.signInGeneration.generation;
+    assert.equal((await api('POST', '/v1/sessions', { ...input, model: 'claude-missing' })).status, 409);
+    assert.equal((await api('POST', '/v1/sessions', { ...input, quota_pool: undefined })).status, 409);
+    assert.equal(fs.existsSync(log), false);
+    const accepted = await api('POST', '/v1/sessions', input); assert.equal(accepted.status, 201);
+    machine.signInGeneration.observe('signed_out'); machine.signInGeneration.observe('signed_in');
+    const replay = await api('POST', '/v1/sessions', input); assert.equal(replay.status, 201); assert.equal(replay.body.session_instance, accepted.body.session_instance);
+    const retiredAccepted = await api('POST', '/v1/sessions/retire-if-unadmitted', { name: input.name, thread_id: input.thread_id, attempt_id: input.attempt_id });
+    assert.equal(retiredAccepted.body.state, 'admitted'); assert.equal(retiredAccepted.body.session.session_instance, accepted.body.session_instance);
+    assert.equal(fs.readFileSync(log, 'utf8').trim().split('\n').length, 1);
+    const absent = { name: 'wc-test-other', thread_id: 'test', attempt_id: 'attempt-two' };
+    assert.equal((await api('POST', '/v1/sessions/retire-if-unadmitted', absent)).body.state, 'retired');
+    assert.equal((await api('POST', '/v1/sessions', { ...input, ...absent })).status, 409);
+  } finally {
+    await new Promise(resolve => server.close(resolve)); Object.assign(adapter, saved);
+    for (const key of Object.keys(process.env)) if (!(key in old)) delete process.env[key]; Object.assign(process.env, old);
+  }
+});
