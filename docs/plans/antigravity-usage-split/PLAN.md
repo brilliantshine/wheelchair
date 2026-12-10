@@ -225,7 +225,7 @@ Document the settings and machine request/response changes in the corresponding 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 
-| T1 | tricky — Split pin storage, migration and family classification | codex/model.sh, codex/test/run.sh, connectors/agy/selection.js | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker | codex fixtures | pending |
+| T1 | tricky — Split pin storage, migration and family classification | codex/model.sh, codex/test/run.sh, connectors/agy/selection.js | Standard · gpt-6.1-terra · high | wc-7cbb5fd6db18-worker-7 | codex fixtures | in_progress |
 | T2 | tricky — Machine protocol, durable sign-in and admission/retirement | machine/service.js, machine/API.md, machine sign-in and launch fixture files | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-2 | machine accounts and launch; #2 | pending |
 | T3 | tricky — Hub quota polling, migration, placement state and history | viewer/app/usage.js, usage-poll.js, new agy-usage module, viewer/test/app-usage.test.js | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-3 | usage tests; #1 | in_progress |
 | T4 | tricky — Model options, order, Settings and Usage interface | viewer/app/settings.js, routes.js (all shared HTTP wiring), harnesses.js (catalog), viewer/pages/settings.js, settings/options and accounts fixtures | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-4 | model options, settings, harnesses and browser checks | in_progress |
