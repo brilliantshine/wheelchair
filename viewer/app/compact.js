@@ -171,9 +171,13 @@ function projectChat(result, query, { revisionIndex, sequence = 0 } = {}) {
   const revision = revisionIndex ? revisionIndex.revision(result.thread.id, JSON.stringify(result.thread.imported || null), rows, sequence, [legacy && gallery ? legacyProof(gallery, new Set(legacy.map((c) => c.id))) : gallery, galleryWarning]) : hash(JSON.stringify([cutoff, rows, gallery, galleryWarning]));
   let start = Math.max(0, rows.length - 50), end = rows.length;
   let comparisonTarget;
+  let comparisonEntry;
   if (query.mode !== 'latest') {
     const key = ['older', 'newer'].includes(query.mode) ? decodeCursor(query.value) : query.value;
     comparisonTarget = rows.find((row) => row.comparison && (query.mode === 'card' ? row.comparison.entries.some((entry) => entry.built.card?.id === key) : query.mode === 'row' && row.comparison.entries.some((entry) => `${row.key}:${entry.id}` === key)));
+    comparisonEntry = comparisonTarget?.comparison.entries.find((entry) => query.mode === 'card'
+      ? entry.built.card?.id === key
+      : `${comparisonTarget.key}:${entry.id}` === key);
     const matches = (row) => row === comparisonTarget || (query.mode === 'item' ? row.item?.type === 'assistant' && row.item.id === key
       : query.mode === 'card' ? (mockupTarget ? row.key === mockupTarget.key : (target && row.gallery)) || row.card_id === key || (approvalCard.has(key) && row.card_id === approvalCard.get(key)) || row.key === replacementTargets[key]
       : row.key === key || (approvalCard.has(key) && row.card_id === approvalCard.get(key)));
@@ -212,7 +216,7 @@ function projectChat(result, query, { revisionIndex, sequence = 0 } = {}) {
   return { thread, asides: result.asides, taken_back: result.taken_back, documents: result.documents, queued: result.queued,
     page: { rows: pageRows.map(({ key, item, card_id, gallery, mockup_reply, comparison }) => comparison ? { key, kind: 'comparison', comparison } : item ? { key, item } : gallery ? { key, gallery: true } : mockup_reply ? { key, mockup_reply } : { key, card_id }), older: start > 0 && pageRows.length ? cursor(pageRows[0].key) : null, newer: end < rows.length && pageRows.length ? cursor(pageRows.at(-1).key) : null, revision },
     ...(galleryWarning ? { gallery_warning: galleryWarning } : {}),
-    ...(comparisonTarget ? { comparison_target: { group: comparisonTarget.comparison.id, entry: comparisonTarget.comparison.entries.find((entry) => query.mode === 'card' ? entry.built.card?.id === query.value : `${comparisonTarget.key}:${entry.id}` === query.value)?.id } } : {}),
+    ...(comparisonEntry ? { comparison_target: { group: comparisonTarget.comparison.id, entry: comparisonEntry } } : {}),
     ...(gallery ? { gallery } : {}), ...(target ? { gallery_target: { card: query.value, ...target } } : {}), ...(mockupTarget ? { mockup_target: mockupTarget } : {}),
     card_bodies, card_order, merged_pr_urls, active: active.map((c) => c.id), pinned,
     delivered: [...delivered], delivered_at: [...deliveredTimes], replacement_targets: replacementTargets };

@@ -12,7 +12,7 @@ const publicCard = (card) => {
   if (out.file && (out.file.includes('/') || out.file.includes('\\'))) delete out.file;
   return out;
 };
-const PRIVATE_KEYS = new Set(['comparison_groups', 'comparison_receipts', 'comparison_receipt_index', 'comparison_build', 'comparison_report', 'comparison_rounds', 'comparison_launch', 'comparison_instance']);
+const PRIVATE_KEYS = new Set(['comparison_groups', 'comparison_receipts', 'comparison_receipt_index', 'comparison_build', 'comparison_report', 'comparison_rounds', 'comparison_launch', 'comparison_instance', 'comparison_capture_grant', '_comparison_build', '_comparison_results', '_comparison_group']);
 function publicRecord(record) {
   if (Array.isArray(record)) return record.map(publicRecord);
   if (!record || typeof record !== 'object') return record;

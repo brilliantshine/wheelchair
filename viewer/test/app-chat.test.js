@@ -2753,7 +2753,7 @@ test('comparison rows page as one public group, retain targets and revise on bac
   const row = center.page.rows.find(r => r.key === 'comparison:g1');
   assert.equal(row.comparison.entries[0].built.card.id, 'built-1');
   assert.equal(row.comparison.entries[0].mockup.file, 'docs/plans/demo/artifacts/screen.html');
-  assert.deepEqual(center.comparison_target, { group: 'g1', entry: 'e1' });
+  assert.deepEqual(center.comparison_target, { group: 'g1', entry: row.comparison.entries[0] });
   assert.doesNotMatch(JSON.stringify(center), /PRIVATE-(SESSION|PATH|TOKEN|REPORT|GAP|RECEIPT)/);
   assert.ok(project(f, 'card=built-1').page.rows.some(r => r.key === row.key));
   const all = []; let page = project(f);

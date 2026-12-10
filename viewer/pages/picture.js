@@ -127,7 +127,7 @@
     let chat;
     try { chat = await fetchJson(T() + '/chat?' + query, 'comparison'); } catch (e) { return say(e.message); }
     const row = (chat.page?.rows || []).find((r) => r.key === 'comparison:' + comparison);
-    const target = chat.comparison_target?.entry;
+    const target = chat.comparison_target?.group === comparison ? chat.comparison_target.entry : null;
     const item = row?.comparison?.entries?.find((e) => e.id === entry) || (target?.id === entry ? target : null);
     if (!item) return say('This comparison was not found in the thread.');
     const view = params.get('view');

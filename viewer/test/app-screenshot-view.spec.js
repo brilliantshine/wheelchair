@@ -135,7 +135,7 @@ test('comparison temporary half retries through its exact compact target', async
     const { response, json } = await fetchUnconditionalChat(route);
     calls++;
     json.page = { rows: [] };
-    json.comparison_target = { entry: { id: 'entry2', built: calls === 1 ? { availability: 'retryable', reason: 'Try again' } : { availability: 'available', card: card.id } } };
+    json.comparison_target = { group: 'group1', entry: { id: 'entry2', built: calls === 1 ? { availability: 'retryable', reason: 'Try again' } : { availability: 'available', card: card.id } } };
     json.cards = []; json.card_bodies = { [card.id]: card };
     await fulfillChatJson(route, response, json);
   });
@@ -151,7 +151,7 @@ test('comparison ignores a compact target for another entry', async ({ page }) =
   const { made, card } = await seed();
   await page.route(`**/threads/${made.id}/chat?*`, async (route) => {
     const { response, json } = await fetchUnconditionalChat(route);
-    json.page = { rows: [] }; json.comparison_target = { entry: { id: 'other', built: { availability: 'available', card } } };
+    json.page = { rows: [] }; json.comparison_target = { group: 'other', entry: { id: 'entry2', built: { availability: 'available', card } } };
     await fulfillChatJson(route, response, json);
   });
   await page.goto(`${ctx.server.url}/app/picture?thread=${made.id}&comparison=group1&entry=entry2&view=image`);
@@ -163,7 +163,7 @@ test('comparison does not open a retracted built card embedded in the target', a
   const { made, card } = await seed();
   await page.route(`**/threads/${made.id}/chat?*`, async (route) => {
     const { response, json } = await fetchUnconditionalChat(route);
-    json.page = { rows: [] }; json.comparison_target = { entry: { id: 'entry2', built: { availability: 'available', card: { ...card, retracted_at: '2026-01-01' } } } };
+    json.page = { rows: [] }; json.comparison_target = { group: 'group1', entry: { id: 'entry2', built: { availability: 'available', card: { ...card, retracted_at: '2026-01-01' } } } };
     await fulfillChatJson(route, response, json);
   });
   await page.goto(`${ctx.server.url}/app/picture?thread=${made.id}&comparison=group1&entry=entry2&view=image`);

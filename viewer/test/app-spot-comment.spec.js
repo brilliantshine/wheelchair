@@ -713,7 +713,7 @@ test('comparison repeated mockup entries retain exact routes and send full-size 
     const { response, json } = await fetchUnconditionalChat(route);
     const requested = new URL(route.request().url()).searchParams.get('row').split(':').at(-1);
     json.page = { rows: [] };
-    json.comparison_target = { entry: { id: requested, name: 'Home mockup', mockup: { file: 'docs/plans/dark/graphs/home.html', width: 600, height: 900, availability: 'available' } } };
+    json.comparison_target = { group: 'group1', entry: { id: requested, name: 'Home mockup', mockup: { file: 'docs/plans/dark/graphs/home.html', width: 600, height: 900, availability: 'available' } } };
     await fulfillChatJson(route, response, json);
   });
   await page.route(`**/threads/${made.id}/comparison/group1/*/mockup`, (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Bound mockup</h1>' }));

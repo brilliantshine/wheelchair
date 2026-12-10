@@ -25,7 +25,7 @@ function validPayload(p) {
     if (!keys(e, ['id','screen','device','state','screenshot','mockup','observations','note']) || !id(e.id) || seen.has(e.id) || !text(e.screen) || ['device','state','note'].some(k => e[k] !== undefined && !text(e[k], k === 'note' ? 2000 : 200))) return false;
     seen.add(e.id);
     const s = e.screenshot;
-    if (!keys(s, ['file','width','height','unavailable']) || !size(s) || !((typeof s.file === 'string' && /^0-wc-comparison-[A-Za-z0-9_-]+\.(?:png|jpe?g|gif|webp)$/i.test(s.file) && s.unavailable === undefined) || (s.unavailable === true && Object.keys(s).length === 1))) return false;
+    if (!keys(s, ['file','width','height','unavailable']) || !size(s) || !((typeof s.file === 'string' && /^0-wc-comparison-[A-Za-z0-9_-]+\.(?:png|jpe?g|gif|webp)$/i.test(s.file) && s.unavailable === undefined) || (text(s.unavailable) && Object.keys(s).length === 1))) return false;
     if (e.observations !== undefined && (!Array.isArray(e.observations) || e.observations.length > 100 || !e.observations.every(o => keys(o, ['type','id']) && (o.type === 'gap' ? id(o.id) : (o.type === 'difference' || o.type === 'match') && o.id === undefined)))) return false;
     // Pair syntax is deliberately handled by the media adapter: a bad optional pair
     // cannot discard independently valid Built evidence.
@@ -40,10 +40,14 @@ function status(observations) {
   return {status:'unreported'};
 }
 function replay(thread, machine, p, hash) {
-  const r = (thread.comparison_receipts || []).find(r => r.local_run_id === p.local_run_id && r.checkpoint_id === p.checkpoint_id && r.result_id === p.result_id);
+  const r = (thread.comparison_receipts || []).find(r => r.local_run_id === p.local_run_id && r.result_id === p.result_id);
   if (!r) return null;
-  if (r.machine !== machine || r.digest !== hash) fail(409, 'comparison replay conflicts');
+  if (r.machine !== machine || r.checkpoint_id !== p.checkpoint_id || r.digest !== hash) fail(409, 'comparison replay conflicts');
   return {ok:true, receipt:structuredClone(r.receipt)};
+}
+function assertOpen(hub, thread, machine, runId) {
+  if (thread.machine !== machine) fail(403, 'wrong machine');
+  if (thread.archived || frozen(hub, thread) || thread.local_run_id !== runId) fail(409, 'comparison admission is closed');
 }
 async function publish(hub, request, p, adapters) {
   if (!validPayload(p)) fail(400, 'invalid comparison payload');
@@ -53,17 +57,19 @@ async function publish(hub, request, p, adapters) {
   // The first lock avoids remote reads on exact replay, including after closure.
   const existing = await hub.withThread(p.thread_id, async () => {
     const t = await hub.thread(p.thread_id);
-    if (!t || t.machine !== machine) fail(403, 'wrong machine');
-    return replay(t, machine, p, hash);
+    if (!t) fail(404, 'thread not found');
+    const receipt = replay(t, machine, p, hash);
+    if (!receipt) assertOpen(hub, t, machine, p.local_run_id);
+    return receipt;
   });
   if (existing) return existing;
   const authority = await adapters.resolve(machine, structuredClone(p));
   return hub.withThread(p.thread_id, async () => {
     const t = await hub.thread(p.thread_id);
-    if (!t || t.machine !== machine) fail(403, 'wrong machine');
+    if (!t) fail(404, 'thread not found');
     const prior = replay(t, machine, p, hash);
     if (prior) return prior;
-    if (t.archived || frozen(hub, t) || t.local_run_id !== p.local_run_id) fail(409, 'comparison admission is closed');
+    assertOpen(hub, t, machine, p.local_run_id);
     if (!obj(authority) || ['thread_id','local_run_id','checkpoint_id','result_id','sharing_session'].some(k => authority[k] !== p[k]) || authority.machine !== machine || !text(authority.byline) || adapters.verifyAuthority(t, authority, p) !== true) fail(403, 'comparison authority conflict');
     const sharer = (t.sessions || []).find(s => s.name === authority.sharing_session);
     if (!sharer || sharer.role !== 'sub-lead' || sharer.purpose === 'planning' || sharer.local_run_id !== p.local_run_id) fail(403, 'invalid sharing session');
@@ -83,7 +89,7 @@ async function publish(hub, request, p, adapters) {
       }
       if (cardId) cards.push({id:cardId, kind:'image', session:authority.sharing_session, file:e.screenshot.file, title:e.screen, at:p.shared_at, created_at:p.shared_at, answered:false, system:false, _comparison_group:groupId, ...(e.screenshot.width ? {width:e.screenshot.width} : {}), ...(e.screenshot.height ? {height:e.screenshot.height} : {})});
       group.entries.push(entry);
-      outcomes.push({id:e.id, screenshot_card_id:cardId, built_status:built.availability, mockup_status:entry.mockup?.availability || 'unreported'});
+      outcomes.push({id:e.id, screenshot_card_id:cardId, built_status:built.availability, mockup_status:entry.mockup?.availability || 'unpaired'});
     }
     const receipt = {id:crypto.randomUUID(), group_id:groupId, entries:outcomes};
     const saved = {machine, local_run_id:p.local_run_id, checkpoint_id:p.checkpoint_id, result_id:p.result_id, digest:hash, receipt};
