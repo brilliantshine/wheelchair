@@ -13,10 +13,20 @@ const publicCard = (card) => {
   return out;
 };
 const PRIVATE_KEYS = new Set(['comparison_groups', 'comparison_receipts', 'comparison_receipt_index', 'comparison_build', 'comparison_report', 'comparison_rounds', 'comparison_launch', 'comparison_instance', 'comparison_capture_grant', 'comparison_capture_sources', 'comparison_source_exit_ms', '_comparison_build', '_comparison_results', '_comparison_group', '_comparison_plan']);
-function publicRecord(record) {
-  if (Array.isArray(record)) return record.map(publicRecord);
+function publicRecord(record, memo) {
+  const seen = memo instanceof WeakMap ? memo : new WeakMap();
   if (!record || typeof record !== 'object') return record;
-  return Object.fromEntries(Object.entries(record).filter(([key]) => !PRIVATE_KEYS.has(key)).map(([key, value]) => [key, publicRecord(value)]));
+  if (seen.has(record)) return seen.get(record);
+  if (Array.isArray(record)) {
+    const list = [];
+    seen.set(record, list);
+    for (const item of record) list.push(publicRecord(item, seen));
+    return list;
+  }
+  const out = {};
+  seen.set(record, out);
+  for (const [key, value] of Object.entries(record)) if (!PRIVATE_KEYS.has(key)) out[key] = publicRecord(value, seen);
+  return out;
 }
 const since = (at, cutoff) => !Number.isFinite(Date.parse(cutoff)) || (Number.isFinite(Date.parse(at)) && Date.parse(at) >= Date.parse(cutoff));
 
