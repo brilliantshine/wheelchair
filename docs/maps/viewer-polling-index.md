@@ -1,6 +1,6 @@
 # Map: viewer polling and thread persistence
 
-Checked against: `2a2285e4856f9ce3f92e5f15143935e876ac2e9e` (worktree HEAD; fetched origin/main was `b5a18f17a1ffee19c474666bf0eb84d30bd7b5a2`).
+Checked against: `2a2285e4856f9ce3f92e5f15143935e876ac2e9e`, before `State.pollingThreads`/`pollingIndex`/`polling.js` landed; at `be105cff311f4e3129934264e79c6c69a27b378f` (origin/main) the code has changed and only the new storage paths were re-checked, in [viewer thread-file reads, scans and writes](viewer-thread-scans.md). The persistence paragraphs, `state.js`/`hub.js` line numbers and route-projection sections below are NOT re-verified and may be stale.
 Files covered: `viewer/app/{state,hub,routes,views,agents,boards,status,assistant,threads,packages,thread-work,assistant-notices}.js`, `viewer/pages/{nav,threads,agents,projects,project-board}.js`, `viewer/test/{app-snapshot,app-thread-work,app-thread-list,app-agents,project-board}.test.js`, `viewer/test/helpers/server.js`.
 
 ```text
