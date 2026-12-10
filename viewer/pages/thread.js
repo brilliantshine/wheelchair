@@ -3442,7 +3442,9 @@
           retry.disabled = true;
           try {
             const response = await fetch(url, { cache: 'reload' });
+            if (response.status === 404 && !built) { if (stage.isConnected) unavailable(false); return; }
             if (!response.ok) throw new Error('Media unavailable');
+            if (!stage.isConnected) return;
             recovered.add(identity);
             if (stage.isConnected) {
               mounted[side].sig = null;
@@ -3459,6 +3461,16 @@
       }
       if (!url || (info.availability !== 'available' && !recovered.has(identity))) {
         unavailable(info?.availability === 'retryable');
+        return { node: host, controls: sideControls };
+      }
+      if (!built && !recovered.has(identity)) {
+        fetch(url, { cache: 'no-store' }).then((response) => {
+          if (!stage.isConnected) return;
+          if (!response.ok) { unavailable(response.status !== 404); return; }
+          recovered.add(identity);
+          mounted[side].sig = null;
+          mount();
+        }).catch(() => { if (stage.isConnected) unavailable(true); });
         return { node: host, controls: sideControls };
       }
       const link = el('a', 'btn small', 'Open ' + label);
