@@ -334,6 +334,7 @@ test('MachineService POST /v1/comparisons/omit covers both fallback cases, repla
   const start = async () => {
     const instance = new MachineService({ stateDir: state });
     instance.liveTmux = () => new Set(liveNames);
+    instance.comparisonPaneMatches = session => liveNames.has(session.name);
     await instance.listen();
     return instance;
   };

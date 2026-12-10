@@ -56,6 +56,16 @@
     ]
   },
   {
+    "glob": "viewer/app/{sessions,routes,hub,machine-client,wc}.js",
+    "additive": true,
+    "tests": ["viewer/test/app-comparison-fallback.test.js", "viewer/test/app-comparison-launch-integration.test.js", "viewer/test/app-comparison-publication-integration.test.js", "viewer/test/app-comparison-verifier-delivery.test.js"]
+  },
+  {
+    "glob": "viewer/pages/{thread.js,thread.css,picture.js}",
+    "additive": true,
+    "tests": ["viewer/test/app-chat-stability.spec.js", "viewer/test/app-mockups.spec.js", "viewer/test/app-screenshot-view.spec.js", "viewer/test/app-spot-comment.spec.js"]
+  },
+  {
     "glob": "secret-helper/**",
     "tests": ["secret-helper", "viewer-browser", "machine", "viewer/test/app-private-secret-integration.test.js"]
   },

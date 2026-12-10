@@ -566,6 +566,7 @@ test('real Hub <-> real MachineService HTTP omission works end to end for Case 2
   const live = new Set([subName, v1Name, v2Name]);
   const service = new MachineService({ stateDir: mState });
   service.liveTmux = () => new Set(live);
+  service.comparisonPaneMatches = session => live.has(session.name);
   await service.listen();
   t.after(async () => {
     await close(ctx);

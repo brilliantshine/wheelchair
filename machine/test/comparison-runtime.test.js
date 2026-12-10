@@ -30,7 +30,14 @@ test('authenticated routes use saved reporter roster, real preparation, checkpoi
   await new Promise(resolve => hub.listen(0, '127.0.0.1', resolve));
   const config = { secret_file: secret, host: '127.0.0.1', port: 0 };
   await fs.writeFile(path.join(state, 'machine.json'), JSON.stringify(config));
-  const start = async () => { const instance = new MachineService({ stateDir: state }); instance.liveTmux = () => new Set(['wc-thread-sub']); await instance.listen(); return instance; };
+  let exactStarterPane = true;
+  const start = async () => {
+    const instance = new MachineService({ stateDir: state });
+    instance.liveTmux = () => new Set(['wc-thread-sub']);
+    instance.comparisonPaneMatches = session => exactStarterPane && session.name === 'wc-thread-sub';
+    await instance.listen();
+    return instance;
+  };
   const post = async (url, body, auth) => { const response = await fetch(`http://127.0.0.1:${service.server.address().port}${url}`, { method: 'POST', headers: { 'content-type': 'application/json', ...auth }, body: JSON.stringify(body) }); return [response.status, await response.json()]; };
   const machine = { 'x-wheelchair-machine-secret': 'secret' }, agent = { 'x-wheelchair-session-token': 'sub-token' };
   try {
@@ -53,7 +60,12 @@ test('authenticated routes use saved reporter roster, real preparation, checkpoi
     assert.equal((await post('/v1/agent/comparisons/status', {}, machine))[0], 401);
     assert.equal((await post('/v1/comparisons/verifier-report', { ...selected, attempt_id: 'foreign' }, machine))[0], 403);
     assert.deepEqual(await post('/v1/comparisons/verifier-report', selected, machine), [200, { accepted: true, result_id: 'result' }]);
-    assert.deepEqual(await post('/v1/comparisons/heads', { thread_id: 'thread', local_run_id: 'run', session: sub.name, attempt_id: 'sub-attempt' }, machine), [200, { revision }]);
+    const head = { thread_id: 'thread', local_run_id: 'run', session: sub.name, attempt_id: 'sub-attempt' };
+    exactStarterPane = false;
+    assert.equal((await post('/v1/comparisons/heads', head, machine))[0], 403);
+    assert.equal((await post('/v1/agent/comparisons/status', {}, agent))[0], 403);
+    exactStarterPane = true;
+    assert.deepEqual(await post('/v1/comparisons/heads', head, machine), [200, { revision }]);
     assert.deepEqual(await post('/v1/agent/comparisons/intake', { result_id: 'result', entries: [{ id: 'screen', note: 'Checked' }] }, agent), [200, { result_id: 'result', prepared: true }]);
     const cp = { checkpoint_id: 'checkpoint', cohort_id: 'round', reports: [{ result_id: 'result' }] };
     assert.equal((await post('/v1/agent/comparisons/publish', { ...cp, reports: [] }, agent))[0], 403);

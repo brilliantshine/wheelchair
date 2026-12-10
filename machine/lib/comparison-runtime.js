@@ -16,7 +16,7 @@ function createComparisonRuntime(service, { requestJson, commandAsync, hubHeader
   const active = s => {
     const a = normalizeActiveAgent(s, sessions());
     const live = service.liveTmux();
-    if (!live || !live.has(s.name) || !service.hasManagedLaunch(s)) fail();
+    if (!live || !live.has(s.name) || !service.comparisonPaneMatches(s)) fail();
     return a;
   };
   const reporter = input => {

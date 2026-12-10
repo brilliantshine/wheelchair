@@ -1602,7 +1602,7 @@ class MachineService {
     if (input.role !== 'verifier' || input.comparison_build?.mode !== 'comparison') return;
     const starter = this.sessions[input.started_by];
     if (!starter || starter.thread_id !== input.thread_id || starter.role !== 'sub-lead' || starter.status !== 'ready'
-      || starter.archived_pending || starter.comparison_launch !== 'started' || !this.liveTmux()?.has(starter.name)
+      || starter.archived_pending || starter.comparison_launch !== 'started' || !this.liveTmux()?.has(starter.name) || !this.comparisonPaneMatches(starter)
       || !isDeepStrictEqual(starter.comparison_build, input.comparison_build)) die('invalid comparison verification starter');
     const current = input.comparison_report;
     const children = [...Object.values(this.sessions), ...this.startingMeta.values()].filter(s => s.role === 'verifier' && s.name !== input.name && s.thread_id === input.thread_id
