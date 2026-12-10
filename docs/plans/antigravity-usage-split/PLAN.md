@@ -240,9 +240,12 @@ Document the settings and machine request/response changes in the corresponding 
 | T14 | tricky — Separate Models and Usage rows with a single sign-in | viewer/pages/settings.js, settings.css and Settings/Accounts browser fixtures | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-24 | isolated Settings and Accounts browsers | done |
 | T15 | tricky — Wire both quota entries into placement and lead reserve | viewer/app/balancer.js and new provider placement fixture | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-25 | balancer suite, target and quota checks | done |
 | T16 | tricky — Preserve planning dispatch identity and safe retirement | viewer/app/planning.js and dedicated planning fixtures | Standard · claude-sonnet-5-5 · high | wc-7cbb5fd6db18-worker-28 | planning experience and remote suites; #4 | done |
-| T17 | tricky — Keep split admission in gated and automatic lead succession | viewer/app/succession.js, succession-policy.js and dedicated succession fixtures | Standard · claude-sonnet-5-5 · high | wc-7cbb5fd6db18-worker-29 | succession policy, gated restart and live restart fixtures | in_progress |
+| T17 | tricky — Keep split admission in gated and automatic lead succession | viewer/app/succession.js, succession-policy.js and dedicated succession fixtures | Standard · claude-sonnet-5-5 · high | wc-7cbb5fd6db18-worker-29 | succession policy, gated restart and live restart fixtures | done |
 
 ## Log
+
+- 2026-12-09 — T17 accepted (band: self): d697a8f85 plus integrated explicit recovery for a legacy lineage lead. The integrated succession suite passed all 88 checks. The same-pool catalog failure leaves the current lead running, the post-stop wait keeps its pool, and safe retirement keeps an admitted launch. A user-supplied pool resolves an unknown lineage lead but cannot change a pool with bound evidence.
+- 2026-12-09 — Choice: T17, succession: retain the existing cross-provider ladder for automatic succession, while Antigravity candidates carry the exact entry the ladder picked. A manual restart remains in the source pool. Ordinary retry stays in T5.
 
 - 2026-12-09 — T5 stopped at 44655a368 after the same gate failed twice. The second failure compared object keys before and after JSON persistence, even though the frozen wire identity agreed. A fresh lane will finish ordinary dispatch retirement, correct the comparison, and verify against the integrated settings, usage and placement. Integration scoped an event-driven refresh to the machine that reported it and withheld both pools on conflicts. The usage and aside run passed 95 checks.
 
