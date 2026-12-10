@@ -9,6 +9,12 @@ verified-by:
   - round: 1
     lane: claude-opus-5-5
     checks: GPT and Gemini implementation, FAIL on 36e5c14e725b882a49330bbcadf76c8fb850c69a
+  - round: 2
+    lane: gpt-6.2-sol
+    checks: GPT remediation and original mixed-provider build, FAIL on 7ea979d810dcf4dbe17c19243eaabe8fa16552cf
+  - round: 2
+    lane: claude-opus-5-5
+    checks: GPT remediation and original mixed-provider build, FAIL on 7ea979d810dcf4dbe17c19243eaabe8fa16552cf
 ---
 
 # Completion Report — Comparison groups
@@ -148,4 +154,10 @@ Both independent verifiers checked `36e5c14e725b882a49330bbcadf76c8fb850c69a` an
 
 The remediation workers closed all seven gaps. Independently rerun checks passed 21 machine plus 20 hub exact-reference checks, 77 protocol checks, the approved custody command with provider roots initially unset (218), hub command (306), chat command (104), and lifecycle command (129). The initial renderer worker passed 303 browser tests with one skip. The starter's repeat of that superseded renderer revision exited 143 without an assertion failure. Its merged replacement independently passed 20 targeted comparison browser cases across Chromium and Firefox, including 503/reselection, 404, stale response and geometry. The combined diff check passed.
 
-The accepted renderer captures are `8d487b2b-f699-4bc6-8633-b96d6e0fff35` (desktop) and `b665427f-216f-4cc8-b0f2-707e297f9541` (phone). The desktop comparison is approximately 810 px wide in the live shell. The captures use the visual fixture's reference byline. Authentic worker and verifier bylines were checked separately through compact and full chat. The exact integrated browser rerun and new independent verdicts are pending.
+The accepted renderer captures are `8d487b2b-f699-4bc6-8633-b96d6e0fff35` (desktop) and `b665427f-216f-4cc8-b0f2-707e297f9541` (phone). The desktop comparison is approximately 810 px wide in the live shell. The captures use the visual fixture's reference byline. Authentic worker and verifier bylines were checked separately through compact and full chat. The exact integrated checks and verdicts are recorded below.
+
+### Remediation 2
+
+The starter and the two independent verifiers again checked the exact integrated candidate `7ea979d810dcf4dbe17c19243eaabe8fa16552cf`. The starter passed custody with provider config roots unset (218), hub (306), chat (104) and lifecycle (129). The exact focused browser command exited 1 with 303 pass, 2 fail and 1 skip. Chromium and Firefox both reproduced replacement of the same iframe after an off-page projection updated a recovered Mockup. Claude reproduced both failures three times and independently passed the picker machine command (237). GPT separately confirmed that available Mockup fallback still failed on a second media request, full-size Retry failed to make a read, and a padded summary could reject an otherwise valid sealed envelope. Claude and GPT also reproduced displaced guide citations. The overlay timing failure reported once by GPT passed its focused comparison-commit and candidate reruns.
+
+Checks Once Built 1, 3, 4 and 5 passed on the exact commit in both verifier reports. Both agreed the v3 pane arrangement and geometry passed. The original captures were saved before the verifiers stopped and shared when both had reported. The GPT Built card IDs are `12c93bfb-16f0-40f9-a227-4ad3b4380173` and `17ca01e8-bc5c-4ec8-abf6-25ed0a2e763e`. Claude's are `7b5148fe-8a21-49da-a095-1c55af02dab0` and `74204aa2-79e9-49fb-85c5-8dd6d36404f0`. [Remediation 2](REMEDIATION-2.md) records the merged findings and tasks.
