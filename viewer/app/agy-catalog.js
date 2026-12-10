@@ -1,8 +1,9 @@
 'use strict';
 
-const { PHYSICAL_ACCOUNT, PHYSICAL_CLI, PHYSICAL_PROVIDER, poolForModel } = require('../../connectors/agy/selection.js');
+const { antigravitySelection } = require('../../connectors');
 const settings = require('./settings.js');
 const usage = require('./usage.js');
+const { PHYSICAL_ACCOUNT, PHYSICAL_CLI, PHYSICAL_PROVIDER, poolForModel } = antigravitySelection;
 
 const TTL = 30_000;
 const TIMEOUT = 15_000;
@@ -21,7 +22,7 @@ async function target(hub, name) {
   if (!entry) return null;
   return Object.keys(machines).find(key => machines[key] === entry) || entry.name || null;
 }
-function generation(state, account) {
+function generation(state) {
   const status = state?.status;
   const value = status?.sign_in_generation;
   return typeof value === 'string' && value ? value : null;
@@ -45,7 +46,7 @@ async function requestModelCatalog(hub, { machine, account = PHYSICAL_ACCOUNT, s
   if (!name || account !== PHYSICAL_ACCOUNT) return unknown();
   let states;
   try { states = await bounded(usage.machineAccounts(hub)); } catch { return unknown(); }
-  const observedGeneration = generation(states[name], account);
+  const observedGeneration = generation(states[name]);
   if (!states[name]?.reachable || !states[name]?.accounts?.[account] || states[name]?.status?.split_quotas !== 1 || (observedGeneration && observedGeneration !== sign_in_generation)) return unknown();
   const cache = cacheFor(hub);
   const key = `${name}\0${account}`;
@@ -81,7 +82,7 @@ async function requestModelCatalog(hub, { machine, account = PHYSICAL_ACCOUNT, s
       const models = [...grouped.values()].filter(row => !row.conflict).map(({ family: _family, conflict: _conflict, ...row }) => row);
       // A sign-in change observed while the request was running invalidates its result.
       const states = await bounded(usage.machineAccounts(hub, { fresh: true }));
-      const latest = generation(states[name], account);
+      const latest = generation(states[name]);
       if (cache.get(key) !== entry || entry.serial !== serial || (gen && latest !== gen) || !states[name]?.reachable || !states[name]?.accounts?.[account] || states[name]?.status?.split_quotas !== 1) return unknown();
       const result = { state: 'known', models };
       entry.failedAt = 0;
@@ -107,11 +108,11 @@ async function modelCatalogOptions(hub) {
     const canonical = await target(hub, name);
     if (!canonical || names.has(canonical)) continue;
     names.add(canonical);
-    const gen = generation(state, PHYSICAL_ACCOUNT);
+    const gen = generation(state);
     const entry = cache.get(`${canonical}\0${PHYSICAL_ACCOUNT}`);
     if ((!entry?.failedAt || Date.now() - entry.failedAt >= TTL || entry.generation !== gen) && (!entry?.current || entry.generation !== gen || Date.now() - entry.current.at >= TTL)) {
       loading = true;
-      void requestModelCatalog(hub, { machine: canonical, sign_in_generation: gen });
+      requestModelCatalog(hub, { machine: canonical, sign_in_generation: gen }).catch(() => {});
     }
   }
   const byId = new Map();
