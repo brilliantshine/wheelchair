@@ -161,7 +161,7 @@ def read_source(path):
     return *parsed, False
 
 
-def read_pins(path):
+def read_pins(path, cached_agy=False):
     split = path + ".v2"
     if os.path.exists(split):
         return read_source(split)
@@ -169,7 +169,7 @@ def read_pins(path):
     if malformed:
         return pins, skipped, malformed
     # Migrate the raw cells first, before resolving lead inheritance.
-    listed = agy_models(path)
+    listed = agy_models(path, "cached" if cached_agy else "demand")
     rows = {row["value"]: row for row in listed}
     for slot, (model, effort) in list(pins[AGY_PROVIDER].items()):
         normalized, _ = agy_normalize(model, effort, listed)
@@ -439,6 +439,9 @@ def agy_models(pin_path, mode="demand", model=None, effort=None, timeout=10):
             return {"state": "known" if known else "unknown", "models": [r for r in rows if r.get("pool")] if known else []}
         return rows
 
+    if mode == "cached":
+        return answer(cached, bool(cached))
+
     listed, refresh = assess(cached)
     if not refresh:
         return answer(cached, True)
@@ -596,9 +599,9 @@ def write(path, change):
         raise SystemExit(1)
 
 
-def write_pin(path, provider, slot, model, effort, catalog_name=None):
+def write_pin(path, provider, slot, model, effort, catalog_name=None, cached_agy=False):
     def change():
-        pins, skipped, malformed = read_pins(path)
+        pins, skipped, malformed = read_pins(path, cached_agy=cached_agy)
         if malformed:
             print("model: malformed pins file", file=sys.stderr)
             raise SystemExit(1)
@@ -687,11 +690,12 @@ def main(root, argv):
             if len(argv) == 2:
                 print("[]")
         return
-    if argv == ["show", "--json"]:
-        pins, _, malformed = read_pins(pin_path)
+    if argv in (["show", "--json"], ["show", "--json", "--cached-agy"]):
+        cached_agy = len(argv) == 3
+        pins, _, malformed = read_pins(pin_path, cached_agy=cached_agy)
         if malformed:
             pins = blank_pins()
-        listed = agy_models(pin_path, "show")
+        listed = agy_models(pin_path, "cached" if cached_agy else "show")
         result = {provider: {} for provider in PROVIDERS}
         for provider in PROVIDERS:
             for slot in SLOTS:
@@ -720,8 +724,14 @@ def main(root, argv):
         write_pin(pin_path, "gpt", slot, model, None)
         return
     catalog_name = None
-    if len(argv) >= 2 and argv[-2] == "--catalog-name":
-        catalog_name, argv = argv[-1], argv[:-2]
+    cached_agy = False
+    while argv and argv[0] == "set":
+        if len(argv) >= 2 and argv[-2] == "--catalog-name" and catalog_name is None:
+            catalog_name, argv = argv[-1], argv[:-2]
+        elif argv[-1] == "--cached-agy" and not cached_agy:
+            cached_agy, argv = True, argv[:-1]
+        else:
+            break
     if len(argv) in (4, 5) and argv[0] == "set" and argv[1] in PROVIDERS:
         _, provider, raw_slot, model, *tail = argv
         slot = slot_for(provider, raw_slot)
@@ -740,7 +750,7 @@ def main(root, argv):
         if catalog_name is not None and (provider not in (AGY_PROVIDER, "gemini-third-party") or model == "none" or not catalog_name.strip()):
             die_usage()
         if provider in (AGY_PROVIDER, "gemini-third-party") and model != "none":
-            listed = agy_models(pin_path)
+            listed = agy_models(pin_path, "cached" if cached_agy else "demand")
             row = next((e for e in listed if e["value"] == model), None)
             supplied = {"name": catalog_name} if catalog_name is not None else None
             if supplied and pool_for_model(model, supplied) != ("gemini" if provider == AGY_PROVIDER else "third-party"):
@@ -752,7 +762,7 @@ def main(root, argv):
             if pool_for_model(model, row or supplied) != ("gemini" if provider == AGY_PROVIDER else "third-party"):
                 print("model: model does not belong to this Antigravity pool", file=sys.stderr)
                 raise SystemExit(2)
-        write_pin(pin_path, provider, slot, model, effort, catalog_name)
+        write_pin(pin_path, provider, slot, model, effort, catalog_name, cached_agy=cached_agy)
         return
     if len(argv) == 2 and argv[0] == "skip" and VALUE.match(argv[1]) and argv[1] != "none":
         model = argv[1]
