@@ -258,6 +258,17 @@ node test-support/pick-tests.js --base <merge-base>   # run every command it pri
 | mechanics | minor | Test 2 still under read restriction | upheld | Test 2 exempt; exactly one scan |
 | mechanics | minor | `visible_text_ref` not stripped from API | upheld | Added to exclusions and test 29 |
 
+### Round 3 — 2026-12-10
+
+**Lanes:** intent: claude / opus-5-5; mechanics: gpt / gpt-6.2-sol; cross-family: yes.
+
+**Input:** `4fdd091ae`. **State:** reserved.
+
+**Changed since Round 2** (diff `12daff4cc..4fdd091ae` on PLAN.md): S2 `retry_waiting` explicit (a)-(e) only; S2 `reconcileInto` bucket renamed `package_reconcile_pending` (pending marks only); S2 `activeTurns` keeps newest-first order and runs its test unchanged; S4 rule 2 runs before rule 1; S4 strips `visible_text_ref` too; tests 2, 12, 16, 25, 29 changed.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
