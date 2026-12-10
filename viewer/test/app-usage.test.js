@@ -901,3 +901,380 @@ test('expired and aged increases retain timing ceilings until newer eligible evi
   map = await usage.placementReadings(hub);
   assert.ok(usage.forecast([account, b], map, now + 3600000).pace > limited);
 });
+
+test('third-party observations are generation and machine scoped, with independent missing-window blockers', async () => {
+  const { State } = require('../app/state.js');
+  const hub = { state: new State(await makeTemp('agy-split-')) };
+  const stamp = (ms) => new Date(now + ms).toISOString();
+  const pool = (five_hour, week) => ({ state: 'present', ...(five_hour ? { five_hour } : {}), ...(week ? { week } : {}) });
+  const w = (used) => ({ used, resets_at: null });
+  const probe = (machine, generation, ms, third) => usage.recordSplitProbe(hub, { account: 'default-gemini', machine, generation, at: stamp(ms), pools: { 'third-party': third } });
+  const check = (machine, generation, ms = 0) => usage.thirdPartyEligibility(hub, { account: 'default-gemini', machine, sign_in_generation: generation, now: now + ms });
+  await probe('one', 'old', -2000, pool(w(100), w(10)));
+  assert.equal((await check('one', 'old')).eligible, false);
+  await probe('one', 'old', -1000, pool(null, w(10)));
+  assert.equal((await check('one', 'old')).eligible, false);
+  assert.equal((await check('one', 'new')).eligible, false);
+  assert.equal((await check('two', 'old')).eligible, false);
+  await probe('one', 'new', 0, pool(w(10), w(10)));
+  assert.equal((await check('one', 'new')).eligible, true);
+  assert.equal((await check('one', 'new', 19 * 60000)).eligible, false);
+  await probe('one', 'new', 1000, { state: 'absent' });
+  assert.equal((await check('one', 'new', 1000)).eligible, false);
+});
+
+test('Check Once Built #1: a split probe begun before sign-out and sign-in cannot authorize that generation', async () => {
+  const { State } = require('../app/state.js');
+  const { pollIdle } = require('../app/usage-poll.js');
+  const state = new State(await makeTemp('agy-race-'));
+  state.resolveMachine = async (machines) => machines.hub;
+  let generation = 'before';
+  let signedIn = true;
+  let release;
+  let launched;
+  let calls = 0;
+  const started = new Promise((resolve) => { launched = resolve; });
+  const hub = {
+    state,
+    machines: async () => ({ hub: { name: 'hub' } }),
+    allThreads: async () => [],
+    call: async (_machine, route) => {
+      if (route === '/v1/status') return { split_quotas: 1, sign_in_generation: generation, agy: { installed: true, logged_in: signedIn } };
+      if (route === '/v1/usage') {
+        if (++calls === 1) {
+          launched();
+          return new Promise((resolve) => { release = resolve; });
+        }
+        return {
+          split_quotas: 1,
+          sign_in_generation: generation,
+          pools: {
+            gemini: { state: 'present', week: { used: 1, resets_at: null } },
+            'third-party': { state: 'present', five_hour: { used: 1, resets_at: null }, week: { used: 1, resets_at: null } },
+          },
+        };
+      }
+      throw Error(route);
+    },
+  };
+  const polling = pollIdle(hub);
+  await started;
+  generation = 'signed-out';
+  signedIn = false;
+  await usage.machineAccounts(hub, { fresh: true });
+  generation = 'after';
+  signedIn = true;
+  release({
+    split_quotas: 1,
+    sign_in_generation: 'before',
+    pools: {
+      gemini: { state: 'present', week: { used: 1, resets_at: null } },
+      'third-party': { state: 'present', five_hour: { used: 1, resets_at: null }, week: { used: 1, resets_at: null } },
+    },
+  });
+  await polling;
+  assert.equal((await usage.thirdPartyEligibility(hub, { account: 'default-gemini', machine: 'hub', sign_in_generation: 'after' })).eligible, false);
+  await pollIdle(hub);
+  assert.equal(calls, 2);
+  assert.equal((await usage.thirdPartyEligibility(hub, { account: 'default-gemini', machine: 'hub', sign_in_generation: 'after' })).eligible, true);
+});
+
+test('split probes retain good siblings, failed timestamps and order independent holds', async () => {
+  const { State } = require('../app/state.js');
+  const { pollIdle } = require('../app/usage-poll.js');
+  const state = new State(await makeTemp('agy-order-'));
+  state.resolveMachine = async (machines, name) => machines[name];
+  const iso = (ms) => new Date(now + ms).toISOString();
+  let failProbe = false;
+  const hub = {
+    state,
+    machines: async () => ({ hub: { name: 'hub' } }),
+    allThreads: async () => [],
+    call: async (_machine, route) => {
+      if (route === '/v1/status') return { split_quotas: 1, sign_in_generation: 'g', agy: { installed: true, logged_in: true } };
+      if (route === '/v1/usage') {
+        if (failProbe) throw new Error('probe failed');
+        return {
+          split_quotas: 1,
+          sign_in_generation: 'g',
+          pools: {
+            gemini: { state: 'present', week: { used: 40, resets_at: iso(86400000) } },
+            'third-party': { state: 'present', five_hour: { used: 20, resets_at: null }, week: { used: 20, resets_at: iso(86400000) } },
+          },
+        };
+      }
+      throw Error(route);
+    },
+  };
+  const pool = (used, poolState = 'present') => ({ state: poolState, week: { used, resets_at: null } });
+  const submit = (ms, third, gemini) => usage.recordSplitProbe(hub, { account: 'default-gemini', machine: 'hub', generation: 'g', at: iso(ms), pools: { gemini, 'third-party': third } }, { publishCurrent: true });
+  await submit(-3000, pool(20), pool(40));
+  await usage.recordPoolLimit(hub, { account: 'default-gemini', machine: 'hub', quota_pool: 'third-party', sign_in_generation: 'g', at: iso(-1000), limited_until: iso(60000) });
+  await submit(-2000, pool(10), { state: 'invalid' });
+  const held = await usage.thirdPartyEligibility(hub, { account: 'default-gemini', machine: 'hub', sign_in_generation: 'g', now });
+  assert.equal(held.eligible, false);
+  assert.equal((await usage.readings(hub))['default-gemini'].week.used, 40);
+  await submit(0, pool(10), { state: 'invalid' });
+  assert.equal((await usage.thirdPartyEligibility(hub, { account: 'default-gemini', machine: 'hub', sign_in_generation: 'g', now })).eligible, true);
+  assert.equal((await usage.readings(hub))['default-gemini'].at, iso(-3000));
+  assert.equal((await usage.readings(hub))['default-gemini'].week.used, 40);
+  // Invalid third-party sibling keeps earlier third-party reading timestamp while suspending eligibility.
+  await submit(1000, { state: 'invalid' }, pool(45));
+  assert.equal((await usage.readings(hub))['default-gemini'].week.used, 45);
+  assert.equal((await usage.probeState(hub)).agyThirdParty[JSON.stringify(['default-gemini', 'hub'])].at, iso(0));
+  assert.equal((await usage.thirdPartyEligibility(hub, { account: 'default-gemini', machine: 'hub', sign_in_generation: 'g', now })).eligible, false);
+  // Failed probe preserves earlier timestamps on both pools.
+  await submit(2000, pool(15), pool(46));
+  failProbe = true;
+  hub.usageRefresh = new Set(['default-gemini']);
+  await pollIdle(hub);
+  assert.equal((await usage.readings(hub))['default-gemini'].at, iso(2000));
+  assert.equal((await usage.probeState(hub)).agyThirdParty[JSON.stringify(['default-gemini', 'hub'])].at, iso(2000));
+  assert.equal(await usage.recordPoolLimit(hub, { account: 'default-gemini', machine: 'hub', quota_pool: 'third-party', sign_in_generation: 'old', at: iso(3000), limited_until: iso(60000) }), false);
+});
+
+test('legacy generic holds migrate using bound session machine, aside evidence, and measured Gemini blockers', async () => {
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const { State } = require('../app/state.js');
+  const iso = (ms) => new Date(now + ms).toISOString();
+  async function fixture(threads, { measured = false, probeLimit = false, weekUsed = 20, generation = 'g', readingExtra = {} } = {}) {
+    const dir = await makeTemp('agy-migrate-');
+    const hub = {
+      state: new State(dir),
+      allThreads: async () => threads,
+      machines: async () => ({
+        hub: { name: 'hub', address: '127.0.0.1', port: 1 },
+        remote: { name: 'remote-node', address: '127.0.0.2', port: 2 },
+      }),
+      call: async (m) => ({
+        split_quotas: 1,
+        sign_in_generation: m === 'remote' ? 'g-remote' : generation,
+        agy: { installed: true, logged_in: true },
+      }),
+    };
+    hub.state.resolveMachine = async (machines, target) => machines[target] || Object.values(machines).find((m) => m.name === target) || null;
+    const original = {
+      account: 'default-gemini',
+      at: iso(-1000),
+      limited_until: iso(60000),
+      week: { used: measured ? 100 : weekUsed, resets_at: measured ? iso(60000) : iso(120000) },
+      ...readingExtra,
+    };
+    const payload = {
+      readings: { 'default-gemini': original },
+      weekly_history: { 'default-gemini': { resets_at: iso(120000), runs: [{ used: weekUsed, first_at: iso(-1000), last_at: iso(-1000) }] } },
+      ...(probeLimit ? { probe_limits: { 'default-gemini': { at: iso(-1000), limited_until: iso(60000) } } } : {}),
+    };
+    await fs.writeFile(path.join(dir, 'usage.json'), JSON.stringify(payload));
+    const result = await usage.placementReadings(hub);
+    return { hub, result, data: JSON.parse(await fs.readFile(path.join(dir, 'usage.json'))) };
+  }
+  const source = { account: 'default-gemini', model: 'claude-sonnet', quota_pool: 'third-party', sign_in_generation: 'g', limited_until: iso(60000), limit_observed_at: iso(-2000) };
+  // Session's own machine overrides thread.machine and resolves canonically ('remote-node' -> 'remote').
+  const ownMachine = await fixture([{ machine: 'hub', sessions: [{ ...source, machine: 'remote-node', sign_in_generation: 'g-remote' }] }]);
+  assert.equal(ownMachine.result['default-gemini'].limited_until, undefined);
+  assert.equal(ownMachine.result['default-gemini'].week.used, 20);
+  assert.equal(ownMachine.data.weekly_history['default-gemini'].runs.length, 1);
+  const migratedRemote = ownMachine.data.agy_third_party[JSON.stringify(['default-gemini', 'remote'])];
+  assert.equal(migratedRemote.holds.generic.limited_until, iso(60000));
+  assert.equal(migratedRemote.holds.generic.at, iso(-2000));
+  assert.equal(ownMachine.data.agy_third_party[JSON.stringify(['default-gemini', 'hub'])], undefined);
+  // Retained aside evidence can prove a third-party hold.
+  const asideProven = await fixture([{
+    machine: 'hub',
+    sessions: [],
+    asides: [{ account: 'default-gemini', model: 'gpt-5', quota_pool: 'third-party', sign_in_generation: 'g', limited_until: iso(60000), limit_observed_at: iso(-2000) }],
+  }]);
+  assert.equal(asideProven.result['default-gemini'].limited_until, undefined);
+  assert.equal(asideProven.data.agy_third_party[JSON.stringify(['default-gemini', 'hub'])].holds.generic.limited_until, iso(60000));
+  // Disagreeing aside vs session evidence is treated as ambiguous and requests refresh.
+  const asideAmbiguous = await fixture([{
+    machine: 'hub',
+    sessions: [source],
+    asides: [{ account: 'default-gemini', model: 'gemini-pro', quota_pool: 'gemini', limited_until: iso(60000), limit_observed_at: iso(-2000) }],
+  }]);
+  assert.equal(asideAmbiguous.result['default-gemini'].limited_until, undefined);
+  assert.equal(asideAmbiguous.data.agy_legacy_holds.length, 1);
+  assert.equal(asideAmbiguous.data.agy_third_party, undefined);
+  assert.equal(asideAmbiguous.hub.usageRefresh.has('default-gemini'), true);
+  // Independent measured Gemini blockers (window reset match and probe_limits) survive under Gemini.
+  const measured = await fixture([{ machine: 'hub', sessions: [source] }], { measured: true });
+  assert.equal(measured.result['default-gemini'].limited_until, iso(60000));
+  const probeDerived = await fixture([{ machine: 'hub', sessions: [source] }], { probeLimit: true });
+  assert.equal(probeDerived.result['default-gemini'].limited_until, iso(60000));
+  // Proven Gemini generic hold stays under Gemini.
+  const geminiProven = await fixture([{ machine: 'hub', sessions: [{ ...source, model: 'gemini-3.8-flash', quota_pool: 'gemini' }] }]);
+  assert.equal(geminiProven.result['default-gemini'].limited_until, iso(60000));
+  // Newer observation (> reading.at) cannot prove source, and unproven generation cannot bind to current third-party.
+  const newer = await fixture([{ machine: 'hub', sessions: [{ ...source, limit_observed_at: iso(0) }] }]);
+  assert.equal(newer.data.agy_third_party, undefined);
+  const wrongGen = await fixture([{ machine: 'hub', sessions: [{ ...source, sign_in_generation: 'old' }] }]);
+  assert.equal(wrongGen.result['default-gemini'].limited_until, undefined);
+  assert.equal(wrongGen.data.agy_third_party, undefined);
+  assert.equal(wrongGen.hub.usageRefresh.has('default-gemini'), true);
+  assert.equal(usage.hasRoom({ ...account, provider: 'gemini' }, { limited_until: iso(60000) }, { loggedIn: true, now: now + 60001 }), true);
+});
+
+test('third-party blockers have a null ETA when any exhausted window lacks a reset', async () => {
+  const { State } = require('../app/state.js');
+  const hub = { state: new State(await makeTemp('agy-eta-')) };
+  const future = new Date(now + 3600000).toISOString();
+  const probe = (ms, third) => usage.recordSplitProbe(hub, { account: 'default-gemini', machine: 'hub', generation: 'g', at: new Date(now + ms).toISOString(), pools: { 'third-party': third } });
+  const check = (ms) => usage.thirdPartyEligibility(hub, { account: 'default-gemini', machine: 'hub', sign_in_generation: 'g', now: now + ms });
+  await probe(0, { state: 'present', five_hour: { used: 100, resets_at: null }, week: { used: 100, resets_at: future } });
+  assert.equal((await check(0)).blocked_until, null);
+  await probe(1000, { state: 'present', week: { used: 2, resets_at: future } });
+  assert.equal((await check(1000)).blocked_until, null);
+  await probe(2000, { state: 'present', five_hour: { used: 2, resets_at: null } });
+  assert.equal((await check(2000)).eligible, true);
+  await probe(3000, { state: 'invalid' });
+  assert.equal((await check(3000)).eligible, false);
+});
+
+test('one split poll publishes both pools while legacy machines leave third party inactive', async () => {
+  const { State } = require('../app/state.js');
+  const { pollIdle } = require('../app/usage-poll.js');
+  const state = new State(await makeTemp('agy-poll-'));
+  state.resolveMachine = async (machines, name) => machines[name];
+  const calls = [];
+  const hub = {
+    state,
+    machines: async () => ({ hub: { name: 'hub' }, remote: { name: 'remote' } }),
+    allThreads: async () => [],
+    call: async (machine, route, _method, body) => {
+      if (route === '/v1/status') return machine === 'remote' ? { split_quotas: 1, sign_in_generation: 'g', agy: { installed: true, logged_in: true } } : { agy: { installed: true, logged_in: true } };
+      if (route === '/v1/usage') {
+        calls.push({ machine, body });
+        return machine === 'remote'
+          ? { split_quotas: 1, sign_in_generation: 'g', pools: { gemini: { state: 'present', week: { used: 15, resets_at: null } }, 'third-party': { state: 'present', five_hour: { used: 20, resets_at: null } } } }
+          : { reading: { account: 'default-gemini', week: { used: 90, resets_at: null } } };
+      }
+      throw Error(route);
+    },
+  };
+  await pollIdle(hub);
+  assert.deepEqual(calls.map((c) => [c.machine, c.body.split_quotas]), [['hub', undefined], ['remote', 1]]);
+  assert.equal((await usage.readings(hub))['default-gemini'].week.used, 90);
+  assert.equal((await usage.thirdPartyEligibility(hub, { account: 'default-gemini', machine: 'remote', sign_in_generation: 'g' })).eligible, true);
+  assert.equal((await usage.thirdPartyEligibility(hub, { account: 'default-gemini', machine: 'hub', sign_in_generation: 'g' })).eligible, false);
+});
+
+test('old and unproven admissions cannot hold a new generation with a partial probe', async () => {
+  const { State } = require('../app/state.js');
+  const state = new State(await makeTemp('agy-old-hold-'));
+  let generation = 'old';
+  const hub = { state, machines: async () => ({ hub: { name: 'hub' } }), call: async () => ({ split_quotas: 1, sign_in_generation: generation, agy: { installed: true, logged_in: true } }) };
+  const at = (ms) => new Date(now + ms).toISOString();
+  const record = (gen, ms, pool) => usage.recordSplitProbe(hub, { account: 'default-gemini', machine: 'hub', generation: gen, at: at(ms), pools: { 'third-party': pool } });
+  const hold = (gen, ms) => usage.recordPoolLimit(hub, { account: 'default-gemini', machine: 'hub', quota_pool: 'third-party', sign_in_generation: gen, at: at(ms), limited_until: at(60000) });
+  await record('old', -3000, { state: 'present', five_hour: { used: 100, resets_at: null } });
+  assert.equal(await hold('old', -2000), true);
+  generation = 'new';
+  await record('new', -1000, { state: 'present', week: { used: 10, resets_at: null } });
+  assert.equal(await hold('old', 0), false);
+  assert.equal(await hold(undefined, 0), false);
+  assert.equal((await usage.thirdPartyEligibility(hub, { account: 'default-gemini', machine: 'hub', sign_in_generation: 'new', now })).eligible, true);
+});
+
+test('third-party weekly forecast is scoped to its machine and current generation', async () => {
+  const { State } = require('../app/state.js');
+  const state = new State(await makeTemp('agy-forecast-'));
+  state.resolveMachine = async (machines, name) => machines[name];
+  const hub = {
+    state,
+    machines: async () => ({ hub: { name: 'hub' }, remote: { name: 'remote' } }),
+    allThreads: async () => [],
+    call: async (machine) => ({
+      split_quotas: 1,
+      sign_in_generation: machine === 'remote' ? 'g-remote' : 'g',
+      agy: { installed: true, logged_in: true },
+    }),
+  };
+  const clock = Date.now();
+  const resetAt = new Date(clock + 86400000).toISOString();
+  // Previous generation data on hub must not carry into current generation forecast.
+  for (const [hours, used] of [[-12, 0], [-11, 40], [-7, 40], [-6.5, 80]]) {
+    await usage.recordSplitProbe(hub, {
+      account: 'default-gemini',
+      machine: 'hub',
+      generation: 'old',
+      at: new Date(clock + hours * 3600000).toISOString(),
+      pools: { 'third-party': { state: 'present', week: { used, resets_at: resetAt } } },
+    });
+  }
+  for (const [hours, used] of [[-6, 10], [-5.9, 20], [-0.5, 20], [0, 30]]) {
+    await usage.recordSplitProbe(hub, {
+      account: 'default-gemini',
+      machine: 'hub',
+      generation: 'g',
+      at: new Date(clock + hours * 3600000).toISOString(),
+      pools: { 'third-party': { state: 'present', week: { used, resets_at: resetAt } } },
+    });
+  }
+  // Second machine has its own isolated reading/forecast and does not combine capacity with hub.
+  for (const [hours, used] of [[-6, 0], [-5.9, 50], [-0.5, 50], [0, 80]]) {
+    await usage.recordSplitProbe(hub, {
+      account: 'default-gemini',
+      machine: 'remote',
+      generation: 'g-remote',
+      at: new Date(clock + hours * 3600000).toISOString(),
+      pools: { 'third-party': { state: 'present', week: { used, resets_at: resetAt } } },
+    });
+  }
+  const summary = await usage.summary(hub, true, clock);
+  const thirdParty = summary.providers['gemini-third-party'];
+  assert.equal(thirdParty.left, null);
+  const hubRow = thirdParty.accounts.find((a) => a.machine === 'hub');
+  const remoteRow = thirdParty.accounts.find((a) => a.machine === 'remote');
+  assert.equal(hubRow.forecast.left, 0.7);
+  assert.ok(hubRow.forecast.pace > 0);
+  assert.equal(hubRow.weekly.used, 30);
+  assert.ok(Math.abs(remoteRow.forecast.left - 0.2) < 1e-12);
+  assert.ok(remoteRow.forecast.pace > hubRow.forecast.pace);
+  assert.equal(remoteRow.weekly.used, 80);
+});
+
+test('pool helpers expose reserve eligibility, absent history retention, retry holds, and conflict withholding', async () => {
+  const { State } = require('../app/state.js');
+  const state = new State(await makeTemp('agy-helpers-'));
+  state.resolveMachine = async (machines, name) => machines[name];
+  const clock = now;
+  const resetAt = new Date(clock + 2 * 3600000).toISOString();
+  const hub = {
+    state,
+    machines: async () => ({ hub: { name: 'hub' } }),
+    allThreads: async () => [],
+    call: async () => ({ split_quotas: 1, sign_in_generation: 'g', agy: { installed: true, logged_in: true } }),
+  };
+  const probeAt = (ms, pools) => usage.recordSplitProbe(hub, { account: 'default-gemini', machine: 'hub', generation: 'g', at: new Date(clock + ms).toISOString(), pools }, { publishCurrent: true });
+  await probeAt(-6 * 3600000, { gemini: { state: 'present', week: { used: 10, resets_at: resetAt } }, 'third-party': { state: 'present', week: { used: 20, resets_at: resetAt } } });
+  // Absent third-party suspends eligibility and display while retaining history in the same generation.
+  await probeAt(-1000, { 'third-party': { state: 'absent' } });
+  const absentSummary = await usage.summary(hub, true, clock);
+  const absentRow = absentSummary.providers['gemini-third-party'].accounts.find((a) => a.machine === 'hub');
+  assert.equal(absentRow.state, 'absent');
+  assert.equal(absentRow.reading, null);
+  assert.equal(absentRow.eligible, false);
+  await probeAt(0, { 'third-party': { state: 'present', week: { used: 95, resets_at: resetAt } } });
+  const reserveBlocked = await usage.leadReserveEligibility(hub, { selection_key: 'gemini-third-party', machine: 'hub', sign_in_generation: 'g', role: 'worker', margin: 20, held_back: { worker: true }, now: clock });
+  assert.equal(reserveBlocked.below_margin, true);
+  assert.equal(reserveBlocked.held_back, true);
+  assert.equal(reserveBlocked.eligible, false);
+  // Generic retry hold without reset creates 1h retry_at, cleared by newer probe with room; conflicting actual_model or unknown pool leaves pools untouched.
+  await probeAt(1000, { 'third-party': { state: 'present', week: { used: 10, resets_at: resetAt } } });
+  const conflict = await usage.recordPoolEvent(hub, { account: 'default-gemini', machine: 'hub', quota_pool: 'third-party', actual_model: 'gemini-3.8-flash', sign_in_generation: 'g', at: new Date(clock + 2000).toISOString() });
+  assert.equal(conflict.recorded, false);
+  assert.equal(conflict.conflict, true);
+  const unknown = await usage.recordPoolEvent(hub, { account: 'default-gemini', machine: 'hub', model: 'custom-unclassified', at: new Date(clock + 2000).toISOString() });
+  assert.equal(unknown.recorded, false);
+  assert.equal(unknown.refresh_requested, false);
+  const retryEvent = await usage.recordPoolEvent(hub, { account: 'default-gemini', machine: 'hub', quota_pool: 'third-party', sign_in_generation: 'g', at: new Date(clock + 2000).toISOString() });
+  assert.equal(retryEvent.recorded, true);
+  const heldPlacement = await usage.poolPlacement(hub, { selection_key: 'gemini-third-party', machine: 'hub', sign_in_generation: 'g', now: clock + 2000 });
+  assert.equal(heldPlacement.eligible, false);
+  assert.equal(heldPlacement.retry_at, new Date(clock + 2000 + 3600000).toISOString());
+  await probeAt(3000, { 'third-party': { state: 'present', week: { used: 12, resets_at: resetAt } } });
+  const clearedPlacement = await usage.poolPlacement(hub, { selection_key: 'gemini-third-party', machine: 'hub', sign_in_generation: 'g', now: clock + 3000 });
+  assert.equal(clearedPlacement.eligible, true);
+});
