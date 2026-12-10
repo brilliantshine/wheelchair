@@ -236,10 +236,10 @@ flowchart TD
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
-| T1 | tricky: Scoped follow-up offers in the hub: `follow_up` question field, server stamp and option binding, repeat references, short `review_stub` copy, public `follow_up_scope` and legacy display projection, private typed-answer context and classification check (CoB 9) | `viewer/app/card.js`, `cards.js` (question admission), `follow-through-consent.js`, `follow-through-publication.js`, `follow-through.js`, `threads.js` (`press`), `connectors/hub-common.js` (prompt/trailer), `viewer/app/API.md`, `viewer/test/*.test.js` | Standard | — | Spec targeted and compatibility Node checks + new `app-follow-up-scope.test.js` | pending |
+| T1 | tricky: Scoped follow-up offers in the hub: `follow_up` question field, server stamp and option binding, repeat references, short `review_stub` copy, public `follow_up_scope` and legacy display projection, private typed-answer context and classification check (CoB 9) | `viewer/app/card.js`, `cards.js` (question admission), `follow-through-consent.js`, `follow-through-publication.js`, `follow-through.js`, `threads.js` (`press`), `connectors/hub-common.js` (prompt/trailer), `viewer/app/API.md`, `viewer/test/*.test.js` | Standard (GPT / gpt-6.1-terra) | wc-b70fd500c6ff-worker | Spec targeted and compatibility Node checks + new `app-follow-up-scope.test.js` | in_progress |
 | T2 | tricky: One child per proposal: scoped stub acceptance, durable reservation, approved group placement by ID, publication gate (board, lists, discovery, open, `adds_to`), retirement, repeat completion link and `done`, frozen addition text (CoB 1–6) | `viewer/app/cards.js` (stub), `threads.js` (`createStub` and opening), `boards.js`, `peers.js`, `views.js`, `follow-through-consent.js`, `viewer/test/*.test.js` | Standard | — | Spec targeted Node checks + stub and board tests | pending |
 | T3 | tricky: Scoped typed answer across lead replacement and usage-limit interruption: transfer, fresh receipt, invalidate old receipt, stop and correction ordering (CoB 7–8) | `viewer/app/follow-through.js`, `succession.js`, `lead-input.js`, `lead-recovery.js`, `live-restart.js`, `viewer/test/*.test.js` | Standard | — | follow-through and succession Node tests | pending |
-| T4 | Short choice and separate full-scope disclosure on question cards, thread page and assistant popup | `viewer/pages/thread.js`, `assistant-popup.js`, `thread.css`, `assistant-popup.css`, the two browser specs | Standard | — | `npm --prefix viewer run test:browser -- app-threads.spec.js app-assistant-popup.spec.js` | pending |
+| T4 | Short choice and separate full-scope disclosure on question cards, thread page and assistant popup | `viewer/pages/thread.js`, `assistant-popup.js`, `thread.css`, `assistant-popup.css`, the two browser specs | Standard (GPT / gpt-6.1-terra) | wc-b70fd500c6ff-worker-2 | `npm --prefix viewer run test:browser -- app-threads.spec.js app-assistant-popup.spec.js` | in_progress |
 | T5 | Agent rules and user guide for scoped follow-up offers | `protocol/app/lead.md`, `protocol/app/cards-lead.md`, `docs/guide/`, `viewer/test/protocol-rules.test.js` | Standard | — | `protocol-rules.test.js` + Spec machine tests | pending |
 
 ## Log
@@ -261,6 +261,8 @@ flowchart TD
 **Build approval:** `56b9e6d9-2b45-4e23-abd4-83e145024926` for approved plan revision `6844c88e1a10b765d497bc89d5f8a1f96ab38ba7`.
 
 Build accepted: approval 56b9e6d9-2b45-4e23-abd4-83e145024926
+
+- 2026-12-10 — Build started; decomposed into T1–T5. T1 and T4 dispatched in parallel (disjoint files); T2 and T3 follow T1; T5 follows T1–T3.
 
 ### Agreed mockup set
 
