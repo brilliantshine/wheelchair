@@ -52,9 +52,12 @@ function scriptPane(context) {
   const panes = new Set();
   const start = service.startIn.bind(service);
   service.startIn = async (input, name, ...rest) => {
-    panes.add(name);
-    try { return await start(input, name, ...rest); }
-    catch (error) { panes.delete(name); throw error; }
+    if (!input.comparison_build) panes.add(name);
+    try {
+      const launched = await start(input, name, ...rest);
+      panes.add(name);
+      return launched;
+    } catch (error) { panes.delete(name); throw error; }
   };
   service.liveTmux = () => new Set(panes);
   const tmux = service.tmux.bind(service);
