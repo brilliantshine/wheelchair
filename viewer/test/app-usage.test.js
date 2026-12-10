@@ -1088,6 +1088,13 @@ test('legacy generic holds migrate using bound session machine, aside evidence, 
   }]);
   assert.equal(asideProven.result['default-gemini'].limited_until, undefined);
   assert.equal(asideProven.data.agy_third_party[JSON.stringify(['default-gemini', 'hub'])].holds.generic.limited_until, iso(60000));
+  const asidePreviousTurn = await fixture([{
+    machine: 'hub',
+    asides: [{ account: 'default-gemini', turn: { model: 'gpt-5', quota_pool: 'third-party', sign_in_generation: 'g' },
+      history: [{ model: 'gpt-5', limited_until: iso(60000), at: iso(-2000) }] }],
+  }]);
+  assert.equal(asidePreviousTurn.data.agy_third_party, undefined);
+  assert.equal(asidePreviousTurn.hub.usageRefresh.has('default-gemini'), true);
   // Disagreeing aside vs session evidence is treated as ambiguous and requests refresh.
   const asideAmbiguous = await fixture([{
     machine: 'hub',
@@ -1101,6 +1108,7 @@ test('legacy generic holds migrate using bound session machine, aside evidence, 
   // Independent measured Gemini blockers (window reset match and probe_limits) survive under Gemini.
   const measured = await fixture([{ machine: 'hub', sessions: [source] }], { measured: true });
   assert.equal(measured.result['default-gemini'].limited_until, iso(60000));
+  assert.equal(measured.data.agy_third_party[JSON.stringify(['default-gemini', 'hub'])].holds.generic.limited_until, iso(60000));
   const probeDerived = await fixture([{ machine: 'hub', sessions: [source] }], { probeLimit: true });
   assert.equal(probeDerived.result['default-gemini'].limited_until, iso(60000));
   // Proven Gemini generic hold stays under Gemini.
