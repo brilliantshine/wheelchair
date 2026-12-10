@@ -269,6 +269,17 @@ round where knowing it matters most.
 | mechanics | minor | S7 guide index (dup of intent) | upheld | as above |
 | mechanics | minor | Validation omits machine/test/name-guard.test.js | upheld | add |
 
+### Round 2 — 2026-12-10
+
+**Lanes:** intent (claude preferred); mechanics (other family); cross-family: yes.
+
+**Input:** `522f01243`. **State:** reserved.
+
+**Changed since Round 1:** Spec rewritten to resolve Round 1 (diff `git diff 9d6729191 522f01243 -- docs/plans/message-delivery-rethink/PLAN.md`): S0 screen-reading rules (focus unknown, absent run); S1.3 `unstarted_receipts` and quiet route; S1.4 pending idle under holds; S1.5 pending enrolled lead receipt card and finalize path; S1.6 late end applies report and quota handling; S1.7 rewritten as stuck-on-screen card with `prompt_hold`; S2.2 ledger states, no age sweep; S2.3 durable reservation before submit; S2.4 watch persisted before keys, replay, Antigravity in-call tries as one attempt; S2.5 retry only onto clean composer else 409 and alert, sender told not to resend, final attempt after dismissal; S2.6 retry eligibility; S7 guide index; Validation adds name-guard and new cases. Decision 13 added; Check Once Built 6-8 added.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 Reported severity is the reviewer's opinion; the lead verdict
 (`upheld`/`downgraded`/`declined`/`accepted-risk`/`check-once-built`/`user-decision`) is what gates the
 exit. Downgrades and declines cite evidence.
