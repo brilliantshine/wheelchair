@@ -1,6 +1,6 @@
 ---
 slug: short-follow-up-cards
-status: ready-for-review
+status: approved
 created: 2026-12-09
 ---
 
@@ -28,6 +28,7 @@ created: 2026-12-09
 | 7 | Freeze the board destination by ID and treat older prose disclosures as reading aids. | Group names can change, and old text cannot establish new authority. | review-round-1 |
 | 8 | Give opening a child and adding to an unopened thread distinct consent records. Reuse an existing child only with evidence from the proposal the user approved. | Both operations need a clear choice, and a repeat confirmation must finish without creating another child. | review-round-2 |
 | 9 | Freeze the exact addition text and publish a grouped child only once its approved placement is saved. | Approving a destination does not approve different work. An interrupted placement must not expose a follow-up outside the group chosen. | review-round-3 |
+| 10 | Proceed to build approval at the review limit for Spec `9ca89905ab0734ef27e9fc5c9bf49b36f7aa6bad`, carrying checks 1–9 under Check Once Built. | The remaining checks need the running app, and the user chose Move to build. | user |
 
 ## Spec
 
@@ -68,6 +69,19 @@ created: 2026-12-09
 - Only opt into the new rendering and exact-scope consent checks when the card has valid follow-up scope data. Keep the existing button, typed answer, dismissal and withdrawal paths for other cards. Use the existing routing for plan and fix consent, mockup approval, package roadmap confirmation and overlap questions. Review the unchanged callers of any shared helper touched by the implementation.
 - Run `npm --prefix viewer test -- test/app-questions.test.js test/app-follow-through-consent.test.js test/app-gallery.test.js test/app-packages.test.js`. In review and verification, explicitly check plain questions, plan and fix consent, mockup approval, and package roadmap confirmation. In the browser checks above, verify a plain question still submits its option and its own-words answer through the current controls without a scope disclosure.
 - Run `bash machine/test/run.sh machine/test/service.test.js machine/test/package.test.js machine/test/assistant.test.js machine/test/name-guard.test.js` for the changed role prompts and viewer entry points.
+
+```mermaid
+flowchart TD
+  A[Show the short choice and save the exact scope] --> B[Let the user open the full scope]
+  A --> C[Receive a choice or a typed answer]
+  B --> C
+  C --> D[Check the approval against the saved scope]
+  D --> E{What did the user approve?}
+  E -->|Add to a thread| F[Apply the exact text to the approved destination]
+  E -->|Open a follow-up| G{Is the matching follow-up published?}
+  G -->|Yes| H[Return the existing thread]
+  G -->|No| I[Save approved placement before publishing the child]
+```
 
 ## Accepted Risks
 
@@ -233,7 +247,11 @@ created: 2026-12-09
 
 **Checks carried into the build:** Check Once Built 1–9. They cover one child through retries, lost replies and board placement. They also cover typed approval recovery, later stops and private delivery.
 
-**Choice:** `f665dd8f-d260-4d40-9ba9-4204b4882f85` is open for this Spec revision.
+**Choice:** `f665dd8f-d260-4d40-9ba9-4204b4882f85` approved Move to build for this Spec revision.
+
+**Approval candidate:** Spec `9ca89905ab0734ef27e9fc5c9bf49b36f7aa6bad`, with Check Once Built 1–9 carried forward.
+
+**Ready check:** Service matched the canonical revision `be105cff311f4e3129934264e79c6c69a27b378f`. The build CLI passed the service readiness check, and Codex preflight passed.
 
 ### Agreed mockup set
 
