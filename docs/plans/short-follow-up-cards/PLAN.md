@@ -174,6 +174,7 @@ created: 2026-12-09
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | blocking | A repeat can be offered before there is a published child to reuse. | upheld | Use conditional copy until a matching published child is verified. Then describe reuse without promising another placement. |
 
 ## Prior Work
 
