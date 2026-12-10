@@ -1041,6 +1041,13 @@ async function handleThreads(hub, request, response, url, bits, body) {
   }
   if (!bits[1]) throw appError(404, 'route not found');
   const id = bits[1];
+  if (request.method === 'GET' && bits[2] === 'comparison' && bits.length === 6 && ['mockup', 'download'].includes(bits[5])) {
+    const member = await require('./comparison-media.js').read(hub, id, bits[3], bits[4]);
+    const download = bits[5] === 'download';
+    response.writeHead(200, { ...HTML_HEADERS, 'cache-control': 'no-store', ...(download ? { 'content-disposition': `attachment; filename="${member.name}.html"` } : {}) });
+    response.end(download ? require('./html-download.js').htmlDownload(member.content) : member.content);
+    return;
+  }
   if (request.method === 'GET' && bits[2] === 'mockups' && bits.length === 5 && ['html', 'download'].includes(bits[4])) {
     const thread = await hub.thread(id);
     const member = await require('./mockup-files.js').resolveMember(hub, thread, bits[3]);
@@ -1155,13 +1162,17 @@ async function handleThreads(hub, request, response, url, bits, body) {
   }
   if (request.method === 'GET' && bits[2] === 'files' && bits.length === 4) {
     const file = bits[3];
-    if (!/^[0-9]+-[A-Za-z0-9._-]+$/.test(file)) throw appError(400, 'invalid file name');
+    const media = require('./comparison-media.js');
+    const reserved = media.reservedUpload(file);
+    if (!reserved && !/^[0-9]+-[A-Za-z0-9._-]+$/.test(file)) throw appError(400, 'invalid file name');
     const thread = await hub.thread(id);
+    // Finalized comparison uploads are private until an image card commits with the group.
+    if (reserved && !media.canReadUpload(thread, file)) throw appError(404, 'file not found');
     const result = await hub.client.stream(thread.machine, `/v1/uploads/${encodeURIComponent(id)}/${encodeURIComponent(file)}`, 'GET');
     const headers = {};
     for (const key of ['content-type', 'content-disposition', 'x-content-type-options']) if (result.headers[key]) headers[key] = result.headers[key];
     // Reuse previews on thread navigation without caching direct file opens or downloads.
-    const cachePreview = result.status === 200 && headers['content-type']?.startsWith('image/')
+    const cachePreview = !reserved && result.status === 200 && headers['content-type']?.startsWith('image/')
       && !thread.archived && !special(thread) && request.headers['sec-fetch-dest'] === 'image'
       && !url.searchParams.has('token');
     headers['cache-control'] = cachePreview ? 'private, max-age=300, must-revalidate' : 'no-store';
