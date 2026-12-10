@@ -7,7 +7,36 @@ const settingsStore = require('./settings.js');
 const usage = require('./usage.js');
 const { PROVIDERS, DISPLAY_NAMES, providerOf } = require('./providers.js');
 const { appError } = require('./state.js');
+const agyPlacement = require('./agy-placement.js');
+const {
+  PHYSICAL_PROVIDER,
+  PHYSICAL_CLI,
+  isAntigravityKey,
+  poolForKey,
+  keyForPool,
+  physicalProviderFor,
+  matchesPhysicalProvider,
+} = agyPlacement;
 const exec = promisify(execFile);
+
+function harnessEnabled(settings, entry) {
+  const physical = physicalProviderFor(entry);
+  return Boolean(settings.harnesses?.[physical]) && settings.harnesses?.[entry] !== false;
+}
+function eligibleAccountsFor(settings, providers) {
+  const seen = new Set();
+  const accounts = [];
+  for (const p of providers) {
+    const physical = physicalProviderFor(p);
+    for (const a of settings.accounts) {
+      if (a.provider === physical && !a.paused && !seen.has(a.id)) {
+        seen.add(a.id);
+        accounts.push(a);
+      }
+    }
+  }
+  return accounts;
+}
 
 function preferenceRole(role, thread) { return role === 'lead' ? (thread?.assistant ? 'assistant' : thread?.project_lead ? 'project-lead' : 'lead') : role; }
 function isPinnedThreadLead(role, thread) { return role === 'lead' && !thread?.assistant && !thread?.project_lead && Boolean(thread?.provider); }
@@ -34,11 +63,14 @@ async function signInEligibility(hub, thread, tier) {
   const [slot, machine] = await Promise.all([slotFor(hub, 'lead', tier, thread, settings), machineNameOf(hub, thread)]);
   const threadProvider = !thread?.provider && thread?.cli && thread?.sessions?.length ? providerOf(thread.cli) : thread?.provider;
   const pinned = isPinnedThreadLead('lead', { ...thread, provider: threadProvider });
-  let order = pinned ? [threadProvider] : Object.hasOwn(settings.provider_orders, preferenceRole('lead', thread)) ? expandOrder(settings.provider_orders[preferenceRole('lead', thread)], settings) : [...settings.worker_order];
-  if (pinned && !settings.harnesses[threadProvider]) return { settings, machine, accounts: [] };
-  order = [...new Set(order.filter(Boolean))].filter((p) => settings.harnesses[p]);
+  const pinnedEntry = pinned && threadProvider === PHYSICAL_PROVIDER && thread?.quota_pool
+    ? (keyForPool(thread.quota_pool) || threadProvider)
+    : threadProvider;
+  let order = pinned ? [pinnedEntry] : Object.hasOwn(settings.provider_orders, preferenceRole('lead', thread)) ? expandOrder(settings.provider_orders[preferenceRole('lead', thread)], settings) : [...settings.worker_order];
+  if (pinned && !harnessEnabled(settings, pinnedEntry)) return { settings, machine, accounts: [] };
+  order = [...new Set(order.filter(Boolean))].filter((p) => harnessEnabled(settings, p));
   const configuredProviders = await configuredForSlot(hub, order, slot);
-  const accounts = configuredProviders.flatMap((p) => settings.accounts.filter((a) => a.provider === p && !a.paused));
+  const accounts = eligibleAccountsFor(settings, configuredProviders);
   return { settings, machine, accounts };
 }
 function diagnoseLeadSignIn({ settings, machineName, eligibleAccounts, machines, readings, picked, now }) {
@@ -80,12 +112,17 @@ function diagnoseLeadSignIn({ settings, machineName, eligibleAccounts, machines,
   return { target: null, disproved: true, signedIn, ...evidence };
 }
 function signedIn(settings, machines, machineName, provider) {
+  const physical = physicalProviderFor(provider);
   const states = machineName == null ? Object.values(machines) : [machines[machineName]];
-  return settings.accounts.some((a) => a.provider === provider && !a.paused && states.some((m) => m?.accounts?.[a.id]));
+  return settings.accounts.some((a) => a.provider === physical && !a.paused && states.some((m) => m?.accounts?.[a.id]));
 }
 function reservedProvider(settings, machines, machineName) {
   const order = [...new Set(settings.lead_order.flatMap((p) => p === 'any' ? settings.worker_order : [p]))];
-  return order.find((p) => settings.harnesses[p] && signedIn(settings, machines, machineName, p)) || null;
+  for (const entry of order) {
+    const physical = physicalProviderFor(entry);
+    if (harnessEnabled(settings, entry) && signedIn(settings, machines, machineName, physical)) return physical;
+  }
+  return null;
 }
 async function machineNameOf(hub, thread) {
   const configured = await hub.machines();
@@ -109,7 +146,13 @@ function providerAccounts(settings, threads, provider) {
   return settings.accounts.filter(a => a.provider === provider).map(a => ({ ...a, live_sessions: threads.reduce((n, t) => n + t.sessions.filter(s => s.live && s.account === a.id).length, 0) }));
 }
 function heldBack(settings, reserved, role, provider, accounts, readings, now) {
-  return provider === reserved && !['lead', 'sub-lead'].includes(role) && settings.held_back[role] === true && usage.belowMargin(usage.forecast(accounts, readings, now), settings.margin, now);
+  if (provider !== reserved || ['lead', 'sub-lead'].includes(role) || settings.held_back[role] !== true) return false;
+  if (isAntigravityKey(provider) && provider !== PHYSICAL_PROVIDER) {
+    return typeof usage.thirdPartyForecast === 'function'
+      ? usage.belowMargin(usage.thirdPartyForecast(accounts, readings, now), settings.margin, now)
+      : false;
+  }
+  return usage.belowMargin(usage.forecast(accounts, readings, now), settings.margin, now);
 }
 async function chooseSwitch(hub, thread, target) {
   const [settings, readings, machines, last, threads, machineName] = await Promise.all([settingsStore.load(hub), usage.placementReadings(hub), usage.machineAccounts(hub), usage.lastChosen(hub), hub.allThreads(), machineNameOf(hub, thread)]);
@@ -160,13 +203,20 @@ async function chooseRecovery(hub, thread, target, { source, since, destination 
   }
 }
 async function choose(hub, thread, role, tier, constraints = {}) {
-  let { provider, not_provider: excluded } = constraints;
+  let { provider, not_provider: excluded, quota_pool: quotaPool, cli } = constraints;
   if ((provider || excluded) && (!['worker', 'reviewer', 'verifier'].includes(role) || (provider && excluded) || (provider && !Object.hasOwn(PROVIDERS, provider)) || (excluded && !Object.hasOwn(PROVIDERS, excluded)))) throw appError(400, 'invalid provider constraint');
+  if (quotaPool !== undefined && excluded) throw appError(400, 'invalid provider constraint');
   const slot = await slotFor(hub, role, tier, thread);
+  let requestedSelection = null;
+  if (quotaPool !== undefined || provider === PHYSICAL_PROVIDER || cli === PHYSICAL_CLI) {
+    requestedSelection = await agyPlacement.resolveSelection(hub, { quota_pool: quotaPool, provider, cli, slot });
+  }
+  let requestedKey = requestedSelection ? requestedSelection.key : provider;
+  let explicitPool = Boolean(requestedSelection?.explicit);
   const [settings, readings, machines, last, threads] = await Promise.all([settingsStore.load(hub), usage.placementReadings(hub), usage.machineAccounts(hub), usage.lastChosen(hub), hub.allThreads()]);
   const now = constraints.now ?? Date.now();
   const machineName = await machineNameOf(hub, thread);
-  const reserved = reservedProvider(settings, machines, machineName);
+  const reserved = await agyPlacement.resolveLeadReserve(hub, { settings, machines, machine: machineName, thread, tier: 'top' });
   let fallbackReview = null, droppedProvider = null, strictReview = null;
   const families = effectiveFamilies(settings, machines, machineName);
   if (['reviewer', 'verifier'].includes(role) && families !== 'both') {
@@ -176,74 +226,201 @@ async function choose(hub, thread, role, tier, constraints = {}) {
       try { await exec(path.join(hub.root, 'codex', 'model.sh'), [family, slot]); }
       catch (e) { if (e.code === 3) used = false; else throw e; }
     }
-    provider = undefined; excluded = undefined;
+    provider = undefined; excluded = undefined; requestedKey = undefined; explicitPool = false;
     if (used) strictReview = family; else if (settings.review_families !== 'both') fallbackReview = family;
   }
-  if (role === 'worker' && provider && (!settings.harnesses[provider] || !signedIn(settings, machines, machineName, provider))) { droppedProvider = provider; provider = undefined; }
+  if (role === 'worker' && requestedKey && !explicitPool && (!harnessEnabled(settings, requestedKey) || !signedIn(settings, machines, machineName, requestedKey))) {
+    droppedProvider = physicalProviderFor(requestedKey);
+    requestedKey = undefined;
+    provider = undefined;
+  }
   if (!thread.provider && thread.cli && thread.sessions?.length) thread.provider = providerOf(thread.cli);
   const pinned = !constraints.ignorePin && isPinnedThreadLead(role, thread);
-  let order = pinned ? [thread.provider] : Object.hasOwn(settings.provider_orders, preferenceRole(role, thread)) ? expandOrder(settings.provider_orders[preferenceRole(role, thread)], settings) : [...settings.worker_order];
-  if (pinned && !settings.harnesses[thread.provider]) return { wait: { provider: thread.provider, until: new Date(now + 60000).toISOString(), reason: `${DISPLAY_NAMES[thread.provider]} is left out in Settings` } };
-  order = (strictReview ? [strictReview] : [...new Set(order.filter(Boolean))]).filter((p) => settings.harnesses[p] && (!constraints.providerFilter || constraints.providerFilter(p)));
-  if (provider && role === 'worker') {
-    try { await exec(path.join(hub.root, 'codex', 'model.sh'), [provider, slot]); }
-    catch (e) { if (e.code === 3) throw appError(400, `${PROVIDERS[provider].label} is not used at ${slot}`); throw e; }
+  let pinnedKey = thread.provider;
+  if (pinned && thread.provider === PHYSICAL_PROVIDER) {
+    const pool = quotaPool ?? thread.quota_pool;
+    if (pool !== undefined) {
+      pinnedKey = keyForPool(pool) || thread.provider;
+    } else {
+      const sel = await agyPlacement.resolveSelection(hub, { provider: thread.provider, slot });
+      pinnedKey = sel.key;
+    }
+  }
+  let order = pinned ? [pinnedKey] : Object.hasOwn(settings.provider_orders, preferenceRole(role, thread)) ? expandOrder(settings.provider_orders[preferenceRole(role, thread)], settings) : [...settings.worker_order];
+  if (pinned && !harnessEnabled(settings, pinnedKey)) {
+    const physical = physicalProviderFor(pinnedKey);
+    return {
+      wait: {
+        provider: physical,
+        ...(isAntigravityKey(pinnedKey) ? { quota_pool: poolForKey(pinnedKey), selection_key: pinnedKey } : {}),
+        until: new Date(now + 60000).toISOString(),
+        reason: `${DISPLAY_NAMES[physical]} is left out in Settings`,
+      },
+    };
+  }
+  order = (strictReview ? [strictReview] : [...new Set(order.filter(Boolean))]).filter((p) => harnessEnabled(settings, p) && (!constraints.providerFilter || constraints.providerFilter(physicalProviderFor(p))));
+  if (requestedKey && role === 'worker') {
+    try { await exec(path.join(hub.root, 'codex', 'model.sh'), [requestedKey, slot]); }
+    catch (e) {
+      if (e.code === 3) {
+        const label = isAntigravityKey(requestedKey) ? `${PROVIDERS[PHYSICAL_PROVIDER].label} (${poolForKey(requestedKey)})` : PROVIDERS[requestedKey].label;
+        throw appError(400, `${label} is not used at ${slot}`);
+      }
+      throw e;
+    }
   }
   const available = {};
   const margin = {};
-  const candidates = settings.harnesses[provider] && connectors.byProvider(provider)?.placement.appendWhenRequested && !order.includes(provider) ? [...order, provider] : order;
+  const appendRequested = requestedKey && harnessEnabled(settings, requestedKey) && connectors.byProvider(physicalProviderFor(requestedKey))?.placement.appendWhenRequested && !order.includes(requestedKey);
+  const candidates = appendRequested ? [...order, requestedKey] : order;
   const configuredProviders = await configuredForSlot(hub, candidates, slot);
   const configuredCount = configuredProviders.length;
+  const agyEntries = configuredProviders.filter(isAntigravityKey);
+  const agyResults = agyEntries.length
+    ? await agyPlacement.resolveEntries(hub, {
+        entries: agyEntries,
+        machine: machineName,
+        slot,
+        settings,
+        machines,
+        readings,
+        last,
+        threads,
+        excludeAccounts: constraints.excludeAccounts,
+        model: constraints.model,
+        effort: constraints.effort,
+        now,
+      })
+    : {};
   for (const p of configuredProviders) {
-    const accounts = providerAccounts(settings, threads, p).filter((a) => !constraints.excludeAccounts?.includes(a.id));
+    const physical = physicalProviderFor(p);
+    const accounts = providerAccounts(settings, threads, physical).filter((a) => !constraints.excludeAccounts?.includes(a.id));
     margin[p] = heldBack(settings, reserved, role, p, accounts, readings, now);
-    available[p] = usage.rank(accounts, readings, machines, settings, machineName, now, last).find((a) => a.next);
+    available[p] = isAntigravityKey(p)
+      ? (agyResults[p]?.ok ? agyResults[p].account : null)
+      : usage.rank(accounts, readings, machines, settings, machineName, now, last).find((a) => a.next);
   }
   const normal = (exclude) => {
-    let list = order.filter((p) => p !== exclude && !margin[p]);
+    let list = order.filter((p) => (!exclude || !matchesPhysicalProvider(p, exclude)) && !margin[p]);
     if (settings.save_for_leads && !['lead', 'sub-lead'].includes(role)) list = [...list.filter((p) => p !== reserved), ...list.filter((p) => p === reserved)];
     return list.find((p) => available[p]);
   };
   let picked, note;
-  if (provider && !margin[provider] && available[provider]) picked = provider;
-  else if (provider && role === 'worker' && !margin[provider]) picked = undefined;
+  if (requestedKey && !margin[requestedKey] && available[requestedKey]) picked = requestedKey;
+  else if (requestedKey && (role === 'worker' || explicitPool) && !margin[requestedKey]) picked = undefined;
   else if (excluded) {
     picked = normal(excluded);
-    if (!picked && role !== 'worker') { picked = normal(); if (picked) note = `Could not avoid ${excluded}; using ${picked}.`; }
+    if (!picked && role !== 'worker') { picked = normal(); if (picked) note = `Could not avoid ${excluded}; using ${physicalProviderFor(picked)}.`; }
   } else {
     picked = normal();
-    if (provider && picked) note = `Could not use ${provider}; using ${picked}.`;
+    if (requestedKey && picked) {
+      if (explicitPool) picked = undefined;
+      else note = `Could not use ${physicalProviderFor(requestedKey)}; using ${physicalProviderFor(picked)}.`;
+    }
   }
-  if (picked && droppedProvider) note = `Could not use ${droppedProvider}; using ${picked}.`;
+  if (picked && droppedProvider) note = `Could not use ${droppedProvider}; using ${physicalProviderFor(picked)}.`;
   // Mix families narrowed to one signed-in family still reports a constraint it could not meet.
   if (picked && settings.review_families === 'both' && strictReview) {
-    if (constraints.provider && constraints.provider !== picked) note = `Could not use ${constraints.provider}; using ${picked}.`;
-    else if (constraints.not_provider === picked) note = `Could not avoid ${picked}; using ${picked}.`;
+    if (constraints.provider && !matchesPhysicalProvider(picked, constraints.provider)) note = `Could not use ${constraints.provider}; using ${physicalProviderFor(picked)}.`;
+    else if (constraints.not_provider && matchesPhysicalProvider(picked, constraints.not_provider)) note = `Could not avoid ${physicalProviderFor(picked)}; using ${physicalProviderFor(picked)}.`;
   }
-  if (picked && fallbackReview) note = `Reviewers and checkers are set to ${PROVIDERS[fallbackReview].label}, but ${PROVIDERS[fallbackReview].label} is not available; using ${PROVIDERS[picked].label}.`;
+  if (picked && fallbackReview) note = `Reviewers and checkers are set to ${PROVIDERS[fallbackReview].label}, but ${PROVIDERS[fallbackReview].label} is not available; using ${PROVIDERS[physicalProviderFor(picked)].label}.`;
+  const signInEligible = eligibleAccountsFor(settings, configuredProviders);
   const signIn = role === 'lead'
-    ? diagnoseLeadSignIn({ settings, machineName, eligibleAccounts: configuredProviders.flatMap((p) => settings.accounts.filter((a) => a.provider === p && !a.paused)), machines, readings, picked, now })
+    ? diagnoseLeadSignIn({ settings, machineName, eligibleAccounts: signInEligible, machines, readings, picked, now })
     : null;
-  if (picked) return { provider: picked, account: available[picked], slot, ...(note ? { note } : {}), ...(signIn ? { signIn } : {}) };
-  if (!candidates.length) return { wait: { provider: null, until: new Date(now + 60000).toISOString(), reason: "No enabled provider in this role's provider ladder in Settings → Models" } };
-  if (!configuredCount) return { wait: { provider: candidates.length === 1 ? candidates[0] : null, until: new Date(now + 60000).toISOString(), reason: candidates.length === 1 ? `${DISPLAY_NAMES[candidates[0]]} is set to Not used for ${slot} in Settings → Models` : `All enabled providers on this role's ladder are set to Not used for ${slot} in Settings → Models` } };
-  const relevant = provider && role === 'worker' && !margin[provider] ? [provider] : excluded && role === 'worker' ? order.filter((p) => p !== excluded) : order;
-  const resets = settings.accounts.filter((a) => relevant.includes(a.provider) && !a.paused && machines[machineName]?.accounts?.[a.id]).flatMap((a) => {
-    const reading = usage.effective(readings[a.id], now);
-    const blockers = [];
-    const hardLimit = Date.parse(reading?.limited_until);
-    if (hardLimit > now) blockers.push(hardLimit);
-    for (const key of ['five_hour', 'week']) if (reading?.[key] && reading[key].used >= 100 - settings.leave) {
-      const reset = Date.parse(reading[key].resets_at);
-      if (!(reset > now)) {
-        if (hardLimit > now) continue;
-        return [];
-      }
-      blockers.push(reset);
+  if (picked) {
+    const agy = isAntigravityKey(picked) ? agyResults[picked] : null;
+    return {
+      provider: physicalProviderFor(picked),
+      account: available[picked],
+      slot,
+      ...(agy ? {
+        selection_key: picked,
+        quota_pool: agy.quota_pool,
+        ...(agy.model ? { model: agy.model } : {}),
+        ...('effort' in agy ? { effort: agy.effort } : {}),
+        ...(agy.sign_in_generation ? { sign_in_generation: agy.sign_in_generation } : {}),
+      } : {}),
+      ...(note ? { note } : {}),
+      ...(signIn ? { signIn } : {}),
+    };
+  }
+  if (!candidates.length) {
+    if (explicitPool && requestedKey) {
+      return {
+        wait: {
+          provider: PHYSICAL_PROVIDER,
+          quota_pool: requestedSelection.quota_pool,
+          selection_key: requestedKey,
+          until: new Date(now + 60000).toISOString(),
+          reason: `${DISPLAY_NAMES[PHYSICAL_PROVIDER]} (${requestedSelection.quota_pool}) is unavailable`,
+        },
+        ...(signIn ? { signIn } : {}),
+      };
     }
-    return blockers.length ? [new Date(Math.max(...blockers)).toISOString()] : [];
-  }).sort();
-  const waitingProvider = strictReview || (pinned ? thread.provider : role === 'worker' && provider && !margin[provider] ? provider : role === 'lead' ? order[0] || null : null);
-  return { wait: { provider: waitingProvider, until: resets[0] || new Date(now + 60000).toISOString(), reason: `no ${relevant.length === 1 ? relevant[0] + ' account' : 'account'} has room` }, ...(signIn ? { signIn } : {}) };
+    return { wait: { provider: null, until: new Date(now + 60000).toISOString(), reason: "No enabled provider in this role's provider ladder in Settings → Models" } };
+  }
+  if (!configuredCount) {
+    const only = candidates.length === 1 ? candidates[0] : null;
+    const onlyPhysical = only ? physicalProviderFor(only) : null;
+    return {
+      wait: {
+        provider: onlyPhysical,
+        ...(only && isAntigravityKey(only) ? { quota_pool: poolForKey(only), selection_key: only } : {}),
+        until: new Date(now + 60000).toISOString(),
+        reason: only ? `${DISPLAY_NAMES[onlyPhysical]} is set to Not used for ${slot} in Settings → Models` : `All enabled providers on this role's ladder are set to Not used for ${slot} in Settings → Models`,
+      },
+    };
+  }
+  const relevant = requestedKey && (role === 'worker' || explicitPool) && !margin[requestedKey] ? [requestedKey] : excluded && role === 'worker' ? order.filter((p) => !matchesPhysicalProvider(p, excluded)) : order;
+  const resets = [];
+  for (const entry of relevant) {
+    if (isAntigravityKey(entry)) {
+      const blocked = Date.parse(agyResults[entry]?.blocked_until);
+      if (blocked > now) resets.push(new Date(blocked).toISOString());
+      continue;
+    }
+    for (const a of settings.accounts) {
+      if (a.provider !== entry || a.paused || !machines[machineName]?.accounts?.[a.id]) continue;
+      const reading = usage.effective(readings[a.id], now);
+      const blockers = [];
+      const hardLimit = Date.parse(reading?.limited_until);
+      if (hardLimit > now) blockers.push(hardLimit);
+      let unknownReset = false;
+      for (const key of ['five_hour', 'week']) if (reading?.[key] && reading[key].used >= 100 - settings.leave) {
+        const reset = Date.parse(reading[key].resets_at);
+        if (!(reset > now)) {
+          if (hardLimit > now) continue;
+          unknownReset = true;
+          break;
+        }
+        blockers.push(reset);
+      }
+      if (!unknownReset && blockers.length) resets.push(new Date(Math.max(...blockers)).toISOString());
+    }
+  }
+  resets.sort();
+  const waitingEntry = strictReview || (pinned ? pinnedKey : (role === 'worker' || explicitPool) && requestedKey && !margin[requestedKey] ? requestedKey : role === 'lead' ? order[0] || null : null);
+  const waitingProvider = waitingEntry ? physicalProviderFor(waitingEntry) : null;
+  const agyWaitEntry = waitingEntry && isAntigravityKey(waitingEntry)
+    ? waitingEntry
+    : (relevant.length === 1 && isAntigravityKey(relevant[0]) ? relevant[0] : null);
+  const agyWait = agyWaitEntry ? agyResults[agyWaitEntry] : null;
+  const waitUntil = resets[0] || agyWait?.retry_at || new Date(now + 60000).toISOString();
+  const waitReason = relevant.length === 1 && agyWait?.reason
+    ? agyWait.reason
+    : `no ${relevant.length === 1 ? physicalProviderFor(relevant[0]) + ' account' : 'account'} has room`;
+  return {
+    wait: {
+      provider: waitingProvider,
+      ...(agyWaitEntry ? { quota_pool: poolForKey(agyWaitEntry), selection_key: agyWaitEntry } : {}),
+      ...(agyWait && 'blocked_until' in agyWait ? { blocked_until: agyWait.blocked_until } : {}),
+      ...(agyWait?.retry_at ? { retry_at: agyWait.retry_at } : {}),
+      until: waitUntil,
+      reason: waitReason,
+    },
+    ...(signIn ? { signIn } : {}),
+  };
 }
 module.exports = { preferenceRole, isPinnedThreadLead, expandOrder, chooseSwitch, chooseRecovery, choose, slotFor, reservedProvider, reviewFamilies, signInEligibility };
