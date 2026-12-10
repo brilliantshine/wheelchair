@@ -299,12 +299,12 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | tricky: Guard provisioning and expose exact launch receipts | Machine start, version guard and authenticated receipt, machine launch fixtures | Standard / gpt-6.1-terra xhigh | wc-d1ba1ff177aa-worker-6 | Machine launch and version gate fixtures, approved custody commands | in_progress |
 | T2 | tricky: Admit comparison reports and protect media and chat projection | Hub comparison admission, exact media, paging/privacy, lifecycle compatibility and hub fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-3 | Approved hub, chat and lifecycle commands and Check Once Built 4 | in_progress |
-| T3 | tricky: Journal private comparison evidence and durable delivery | New machine comparison custody and report modules and journal fixtures | Standard / awaiting retry | — | Custody journal fixture checks | pending |
+| T3 | tricky: Journal private comparison evidence and durable delivery | New machine comparison custody and report modules and journal fixtures | Standard / gpt-6.1-terra xhigh | wc-d1ba1ff177aa-worker-8 | Custody journal fixture checks | in_progress |
 | T4 | tricky: Render comparison groups and exact picture navigation | Viewer browser pages and focused browser fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker | Approved browser commands and both v3 sizes | in_progress |
 | T5 | Complete canonical workflow, API, guide and test-picker upkeep | Protocol, API docs, routers, guide and picker | Standard / pending hub selection | — | Protocol fixtures, guide citation audit, picker, git diff --check | pending |
 | T6 | tricky: Carry authenticated evidence through normal intake, sharing and cleanup | Machine and hub result/cleanup/checkpoint integration after T1–T3, T7 and T8; agent commands and integrated custody fixtures | Standard / pending hub selection | — | Approved custody commands and Check Once Built 1, 3 and 5 | pending |
 | T7 | tricky: Retain an accepted build’s mode through waiting, retry and replacement | Hub approved press, launch orchestration and planned verifier roster and fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-5 | Hub approval and guarded launch fixtures | in_progress |
-| T8 | tricky: Check upload authorization against the opened source | New shared machine upload-source guard and fixture | Standard / pending hub selection | — | Opened-file, session root and dummy credential fixtures | pending |
+| T8 | tricky: Check upload authorization against the opened source | New shared machine upload-source guard and fixture | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-7 | Opened-file, session root and dummy credential fixtures | in_progress |
 
 ## Log
 
