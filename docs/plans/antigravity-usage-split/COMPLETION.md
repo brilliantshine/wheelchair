@@ -2,7 +2,10 @@
 slug: antigravity-usage-split
 date: 2026-12-09
 implemented-by: "GPT, Gemini and Claude workers; GPT sub-lead integration"
-verified-by: []
+verified-by:
+  - round: 1
+    lane: GPT 6.2 Sol (requested Claude)
+    checks: GPT, Claude and Gemini implementing lanes
 ---
 
 # Completion Report — Antigravity usage split
@@ -68,4 +71,6 @@ A Google sign-out/sign-in outside the machine service has no generation signal i
 
 ## Remediation rounds
 
-None.
+### Round 1
+
+GPT 6.2 Sol checked `aea2a3d6e9f48ce22f22fccd9e6417fb380d3a9f`. The verifier passed the approved focused gates and all five Check Once Built rows. Six additional checks needed fixes. The findings, reproduction paths and assignments are in [REMEDIATION-1.md](REMEDIATION-1.md). The full run awaits the next independent verdict.
