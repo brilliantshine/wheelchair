@@ -160,6 +160,8 @@ Document the settings and machine request/response changes in the corresponding 
 
 ### Round 4 — 2026-12-09
 
+**Lanes:** Intent gpt gpt-6.2-sol; mechanics gpt gpt-6.2-sol. Cross-family: no.
+
 **Input:** `8b880fc88f5465653644aa431851bbdf230891ba`. **State:** reserved.
 
 **Changed since Round 3:** Durable login and admission generation evidence, pre-stop lead cell validation, Retry recovery for a legacy first turn only after confirmed absence.
