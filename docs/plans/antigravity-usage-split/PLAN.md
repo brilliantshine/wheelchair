@@ -142,6 +142,15 @@ Document the settings and machine request/response changes in the corresponding 
 | Intent | major | A blocker from the previous sign-in can survive via a missing window in the new observation. | upheld | End active third-party readings and blockers with their sign-in generation. |
 | Intent | minor | New Gemini aside dispatch may pass during a hub-first update. | upheld | Apply the same-commit gate before new Antigravity aside dispatch while preserving result collection. |
 
+### Round 3 — 2026-12-09
+
+**Input:** `22b6c08074ae5a3838b72707aa09ffba88e37638`. **State:** reserved.
+
+**Changed since Round 2:** Populate remote catalog on Models entry, resolve pool before restart stop, add scoped Retry choice, match carried-forward hold evidence, close old sign-in blockers and enforce the version gate before new aside dispatch.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
