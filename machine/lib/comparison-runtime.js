@@ -87,7 +87,18 @@ function createComparisonRuntime(service, { requestJson, commandAsync, hubHeader
     }
   };
   adapter = createComparisonService({ journal, authority, service });
-  const wake = () => { setImmediate(() => journal.reconcile().catch(error => service.log(error))); };
+  let scheduled = false;
+  const wake = () => {
+    if (scheduled) return;
+    scheduled = true;
+    setImmediate(async () => {
+      try {
+        await journal.reconcile();
+        if (typeof service.comparisonCleanup?.reconcile === 'function') await service.comparisonCleanup.reconcile();
+      } catch (error) { service.log(error); }
+      finally { scheduled = false; }
+    });
+  };
   return {
     journal, wake,
     holdsAttempt: s => journal.holdsAttempt({ thread_id: s.thread_id, local_run_id: s.comparison_build?.run_id, reporter: s.name, attempt: s.attempt_id }),
