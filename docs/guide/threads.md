@@ -189,4 +189,4 @@ Source: `connectors/codex/machine.js:498`, `machine/lib/structured-turns.js:192`
 
 The thread shows **The new lead could not finish starting** and holds queued work. Press **Stop and restart** to stop that attempt and start recovery.
 
-Source: `viewer/app/succession.js:965-981`, `viewer/pages/thread.js:3835`
+Source: `viewer/app/succession.js:968-984`, `viewer/pages/thread.js:3835`
