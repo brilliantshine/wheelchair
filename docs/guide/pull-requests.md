@@ -12,7 +12,7 @@ Source: `protocol/app/lead.md:879`, `protocol/app/lead.md:881`, `protocol/app/le
 
 In Settings, turn **Merge pull requests when done** On; it defaults to Off. While it is On, **Delete the branch after merging** appears as a separate choice. It applies to pull requests checked after you turn it on, not earlier checks. A branch is the thread's separate line of changes. If selected, deletion is attempted only after the app merges and only when GitHub identifies the repository holding the branch; the thread keeps its local copy.
 
-Source: `viewer/app/settings.js:407`, `viewer/pages/settings.js:1368`, `viewer/pages/settings.js:1397`, `viewer/pages/settings.js:1398`, `viewer/pages/settings.js:1400`, `viewer/app/auto-merge.js:103`, `viewer/app/auto-merge.js:183`
+Source: `viewer/app/settings.js:413`, `viewer/pages/settings.js:1378`, `viewer/pages/settings.js:1407`, `viewer/pages/settings.js:1408`, `viewer/pages/settings.js:1410`, `viewer/app/auto-merge.js:103`, `viewer/app/auto-merge.js:183`
 
 ### When does the app try to merge?
 
@@ -24,7 +24,7 @@ Source: `protocol/app/lead.md:1044-1050`, `viewer/app/cards.js:700`, `viewer/app
 
 The app posts **Not merged automatically** if the thread was imported from another machine, a done card in the thread lacks a recorded passing check (excluding retracted, replaced and pre-import done cards), or no Check it yourself step could be tried by an agent. It also reports GitHub requirements or merge failures. A confirmed merge clears held needs tied to that completion. A later Check for that completion does not create another need. An attempt that finishes after its work has been confirmed merged still records its outcome. The notice says “The pull request is still open; you can merge it on GitHub” when the outcome is known.
 
-Source: `viewer/app/auto-merge.js:19-22`, `viewer/app/auto-merge.js:32`, `viewer/app/auto-merge.js:37-47`, `viewer/app/auto-merge.js:111`, `viewer/app/auto-merge.js:132-147`, `viewer/app/threads.js:1214-1223`
+Source: `viewer/app/auto-merge.js:19-22`, `viewer/app/auto-merge.js:32`, `viewer/app/auto-merge.js:37-47`, `viewer/app/auto-merge.js:111`, `viewer/app/auto-merge.js:132-147`, `viewer/app/threads.js:1298-1307`
 
 ### What does the app wait for on GitHub?
 

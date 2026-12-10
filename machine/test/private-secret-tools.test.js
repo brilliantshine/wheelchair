@@ -411,7 +411,10 @@ test('machine service attaches wheelchair-private-tools in empty Linux projects,
     const res = await fetch(`${f.baseUrl}/v1/sessions`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-wheelchair-machine-secret': f.secret },
-      body: JSON.stringify({ role: 'lead', cli, thread_id: `aaaaaaaaaaa${cli[0]}`, token: `tok-${cli}`, worktree: f.worktree }),
+      body: JSON.stringify({
+        role: 'lead', cli, thread_id: `aaaaaaaaaaa${cli[0]}`, token: `tok-${cli}`, worktree: f.worktree,
+        ...(cli === 'agy' ? { model: 'gemini-3-pro' } : {}),
+      }),
     });
     assert.equal(res.status, 201);
     const body = await res.json();

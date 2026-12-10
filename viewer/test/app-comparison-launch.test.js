@@ -54,6 +54,24 @@ test('authoritative absence permits only a version-matched guarded retry', async
   assert.equal(f.saves.at(-1).sessions[1].unanswered_start, undefined);
 });
 
+test('a split-quota comparison retry adopts the exact dispatch and keeps the logical attempt', async () => {
+  const receipt = {
+    status: 200,
+    body: {
+      state: 'started', thread_id: 'thread', role: 'sub-lead', name: 'wc-thread-sub-lead',
+      attempt_id: 'physical-dispatch', comparison_build: { run_id: 'run', approval_id: 'approval', mode: 'standalone' },
+      session: { name: 'wc-thread-sub-lead', role: 'sub-lead', thread_id: 'thread', status: 'ready' },
+    },
+  };
+  const f = recoveryFixture({ receipt });
+  Object.assign(f.body, { cli: 'agy', quota_pool: 'third-party', dispatch_attempt_id: 'physical-dispatch' });
+  f.builder.unanswered_start.input = { role: 'sub-lead', attempt_id: 'attempt' };
+  const result = await f.run();
+  assert.equal(result.session.attempt_id, 'attempt');
+  assert.equal(f.builder.unanswered_start, undefined);
+  assert.deepEqual(f.calls.map(call => call.kind), ['receipt']);
+});
+
 test('an old or conflicting receipt keeps the identity pending', async () => {
   for (const [receipt, status] of [[{ status: 404, body: { error: 'start receipt not found' } }, { version: 'b'.repeat(40) }], [{ status: 409 }, { version: 'b'.repeat(40), comparison_launch: 1 }], [{ status: 404, body: { error: 'not found' } }, { version: 'b'.repeat(40), comparison_launch: 1 }]]) {
     const f = recoveryFixture({ receipt, status });

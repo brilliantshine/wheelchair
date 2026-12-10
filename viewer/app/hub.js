@@ -468,7 +468,7 @@ class Hub {
     }
     return this.withThread(id, operation);
   }
-  async restartLead(id, by) {
+  async restartLead(id, by, options = {}) {
     await require('./live-restart.js').reconcileThread(this, id);
     return require('./succession.js').withRestartAdmission(this, id, async ({ preparationCancelled } = {}) => {
       const projectLead = require('./project-lead.js');
@@ -485,7 +485,7 @@ class Hub {
       this._restartPreserved ||= new Map();
       if (preserved.length) this._restartPreserved.set(id, preserved);
       try {
-        const lead = await threads.restartLead(this, id, by, { preparationCancelled });
+        const lead = await threads.restartLead(this, id, by, { ...(options && typeof options === 'object' ? options : {}), preparationCancelled });
         if (preserved.length) {
           const fresh = await this.thread(id);
           const newLead = (fresh.sessions || []).find((s) => s.name === lead?.name);

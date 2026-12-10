@@ -159,6 +159,31 @@ async function start(env, input = {}) {
   const result = await api(env, 'POST', '/v1/sessions', body, hubHeader); assert.equal(result.status, 201, JSON.stringify(result.body)); return result.body;
 }
 
+test('retiring a guarded dispatch keeps the comparison attempt stable', async () => {
+  const root = await temp();
+  const env = await service(root);
+  const worktree = path.join(root, 'work');
+  await fs.mkdir(worktree);
+  const body = {
+    name: 'wc-t-sub-lead', role: 'sub-lead', cli: 'claude', thread_id: 't', token: 'fixture-token',
+    worktree, expected_version: env.instance.version, attempt_id: 'logical-attempt',
+    comparison_build: { run_id: 'run', approval_id: 'approval', mode: 'comparison' },
+  };
+  const retire = attempt_id => api(env, 'POST', '/v1/sessions/retire-if-unadmitted', { name: body.name, thread_id: body.thread_id, attempt_id }, hubHeader);
+  const receipt = attempt => api(env, 'GET', `/v1/sessions/${body.name}/start-receipt?thread_id=t&role=sub-lead&attempt_id=${attempt}`, undefined, hubHeader);
+  try {
+    assert.deepEqual(await retire(body.attempt_id), { status: 200, body: { state: 'retired' } });
+    assert.equal((await api(env, 'POST', '/v1/sessions', body, hubHeader)).status, 409);
+    const started = await api(env, 'POST', '/v1/sessions', { ...body, dispatch_attempt_id: 'replacement-dispatch' }, hubHeader);
+    assert.equal(started.status, 201, JSON.stringify(started.body));
+    assert.equal(env.instance.sessions[body.name].attempt_id, body.attempt_id);
+    assert.equal((await receipt(body.attempt_id)).status, 409);
+    assert.equal((await receipt('replacement-dispatch')).body.state, 'started');
+    assert.equal((await retire('replacement-dispatch')).body.state, 'admitted');
+    assert.equal(await countLaunches(env), 1);
+  } finally { await env.close(); }
+});
+
 test('guarded launch version, identity, private receipts and legacy recovery', async () => {
   const root = await temp(); const env = await service(root);
   const worktree = path.join(root, 'work'); await fs.mkdir(worktree);

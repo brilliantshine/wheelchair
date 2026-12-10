@@ -124,7 +124,9 @@ test('launch version gates apply to Pi and Kimi and preserve their exact errors'
       m.checkVersion = async cli => checked.push(cli);
       m.cliStatus = name => ({ installed: true, problem: `${name} version problem` });
       m.createWorktree = async () => { throw new Error('reached worktree'); };
-      await assert.rejects(m.startNamed({ cli, role: 'lead', thread_id: 'test', token: 'x' }, `wc-${cli}-lead`), { message: cli === 'pi' || cli === 'kimi' ? `${cli} version problem` : 'reached worktree' });
+      m.modelCatalog = async () => ({ state: 'unknown', models: [] });
+      const input = { cli, role: 'lead', thread_id: 'test', token: 'x', ...(cli === 'agy' ? { model: 'gemini-3-pro' } : {}) };
+      await assert.rejects(m.startNamed(input, `wc-${cli}-lead`), { message: cli === 'pi' || cli === 'kimi' ? `${cli} version problem` : 'reached worktree' });
       assert.deepEqual(checked, cli === 'pi' || cli === 'kimi' ? [cli] : []);
       if (cli === 'pi' || cli === 'kimi') {
         m.cliStatus = () => ({ installed: false });

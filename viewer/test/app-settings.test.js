@@ -32,7 +32,7 @@ test('settings defaults, templates, prompt composition, counts, and validation',
     const initial = await api(context, '/settings');
     assert.equal(initial.status, 200);
     assert.ok(initial.body.accounts.some((account) => account.id === 'default-gemini'));
-    assert.deepEqual(initial.body.worker_order, ['gpt', 'claude', 'gemini', 'kimi']);
+    assert.deepEqual(initial.body.worker_order, ['gpt', 'claude', 'gemini-third-party', 'gemini', 'kimi']);
     assert.ok(initial.body.accounts.some((account) => account.id === 'default-kimi'));
     assert.deepEqual(initial.body.other_agents, { lead: 'heavy', 'sub-lead': 'heavy', assistant: 'heavy', 'project-lead': 'heavy', reviewer: 'heavy', verifier: 'heavy', mapper: 'standard', designer: 'standard', researcher: 'light', scout: 'light', 'scout-heavy': 'standard' });
     const old = settings.normalize({ other_agents: { mapper: 'heavy' }, held_back: { worker: false, reviewer: true, verifier: false, mapper: false } });
@@ -494,10 +494,11 @@ test('shared tools project choice saves and clears', async () => {
 // beside the temporary pins file.
 const AGY_LISTING = [
   ['gemini-3.8-flash-low', 'Gemini 3.8 Flash (Low)'], ['gemini-3.8-flash-medium', 'Gemini 3.8 Flash (Medium)'], ['gemini-3.8-flash-high', 'Gemini 3.8 Flash (High)'],
-  ['orchestrator', 'Orchestrator'], ['gpt-oss-120b-medium', 'GPT-OSS 120B (Medium)'],
+  ['gemini-minimal', 'Gemini Minimal'], ['orchestrator', 'Orchestrator'], ['gpt-oss-120b-medium', 'GPT-OSS 120B (Medium)'],
 ];
 const AGY_SAVED = [
   { value: 'gemini-3.8-flash', label: 'Flash', efforts: ['low', 'medium', 'high'] },
+  { value: 'gemini-minimal', label: 'Gemini Minimal', efforts: [] },
   { value: 'orchestrator', label: 'Orchestrator', efforts: [] },
   { value: 'gpt-oss-120b-medium', label: 'GPT-OSS', efforts: [] },
 ];
@@ -518,33 +519,40 @@ async function withAgy({ age = 0, saved = AGY_SAVED } = {}, work) {
 }
 
 const putGemini = (context, slot, model, effort) => api(context, '/settings/models', { method: 'PUT', body: { provider: 'gemini', slot, model, ...(effort ? { effort } : {}) } });
+const putThirdParty = (context, slot, model, effort) => api(context, '/settings/models', { method: 'PUT', body: { provider: 'gemini-third-party', slot, model, ...(effort ? { effort } : {}) } });
 
 test('a Google model save normalizes level suffixes and refuses levels the model lacks', async () => {
   // Over 30 seconds old: a save must check the saved list without refreshing it.
   await withAgy({ age: 100 }, async (context) => {
     const before = await fs.readFile(context.models, 'utf8').catch(() => '');
-    for (const [model, effort, detail] of [
-      ['gemini-3.8-flash-high', 'max', 'gemini-3.8-flash has no max level; it has low, medium, high'],
-      ['gemini-3.8-flash', 'xhigh', 'gemini-3.8-flash has no xhigh level; it has low, medium, high'],
-      ['orchestrator', 'high', 'orchestrator takes no effort'],
+    for (const [fn, model, effort, detail] of [
+      [putGemini, 'gemini-3.8-flash-high', 'max', 'gemini-3.8-flash has no max level; it has low, medium, high'],
+      [putGemini, 'gemini-3.8-flash', 'xhigh', 'gemini-3.8-flash has no xhigh level; it has low, medium, high'],
+      [putGemini, 'gemini-minimal', 'high', 'gemini-minimal takes no effort'],
+      [putGemini, 'orchestrator', 'high', 'model does not belong to this Antigravity entry'],
+      [putGemini, 'gpt-oss-120b-medium', undefined, 'model does not belong to this Antigravity entry'],
+      [putGemini, 'claude-sonnet-4', undefined, 'model does not belong to this Antigravity entry'],
+      [putThirdParty, 'gemini-3.8-flash', 'low', 'model does not belong to this Antigravity entry'],
     ]) {
-      const refused = await putGemini(context, 'heavy', model, effort);
+      const refused = await fn(context, 'heavy', model, effort);
       assert.equal(refused.status, 400);
       assert.equal(refused.body.detail, detail);
     }
     assert.equal(await fs.readFile(context.models, 'utf8').catch(() => ''), before);
+    assert.equal(await fs.readFile(context.models + '.v2', 'utf8').catch(() => ''), '');
     assert.equal(await context.agyRuns(), 0);
-    const pinned = async (slot) => (await fs.readFile(context.models, 'utf8')).split('\n').find((line) => line.startsWith(`gemini.${slot} =`));
-    for (const [model, effort, line] of [
-      ['gemini-3.8-flash-low', undefined, 'gemini-3.8-flash @low'],
-      ['gemini-3.8-flash-low', 'high', 'gemini-3.8-flash @high'],
-      ['orchestrator', undefined, 'orchestrator'],
-      ['gpt-oss-120b-medium', undefined, 'gpt-oss-120b-medium'],
-      ['gemini-9-high', 'max', 'gemini-9-high @max'],
+    const pinned = async (key, slot) => (await fs.readFile(context.models + '.v2', 'utf8')).split('\n').find((line) => line.startsWith(`${key}.${slot} =`));
+    for (const [fn, key, model, effort, line] of [
+      [putGemini, 'gemini', 'gemini-3.8-flash-low', undefined, 'gemini-3.8-flash @low'],
+      [putGemini, 'gemini', 'gemini-3.8-flash-low', 'high', 'gemini-3.8-flash @high'],
+      [putGemini, 'gemini', 'gemini-minimal', undefined, 'gemini-minimal'],
+      [putThirdParty, 'gemini-third-party', 'gpt-oss-120b-medium', undefined, 'gpt-oss-120b-medium'],
+      [putGemini, 'gemini', 'gemini-9-high', 'max', 'gemini-9-high @max'],
     ]) {
-      assert.equal((await putGemini(context, 'heavy', model, effort)).status, 200, model);
-      assert.equal(await pinned('heavy'), `gemini.heavy = ${line}`);
+      assert.equal((await fn(context, 'heavy', model, effort)).status, 200, model);
+      assert.equal(await pinned(key, 'heavy'), `${key}.heavy = ${line}`);
     }
+    assert.equal(await context.agyRuns(), 0);
   });
 });
 
@@ -559,11 +567,11 @@ const TOP_LEVEL = "On Antigravity, a tier's highest listed level is its highest 
 
 test('a sub-lead is told each Antigravity tier’s levels only when Antigravity can take workers', async () => {
   await withAgy({ age: 100 }, async (context) => {
-    await fs.writeFile(context.models, 'gemini.light = none\ngemini.standard = gemini-3.8-flash-medium\ngemini.heavy = orchestrator\ngemini.critical = gemini-9 @high\n');
+    await fs.writeFile(context.models, 'gemini.light = none\ngemini.standard = gemini-3.8-flash-medium\ngemini.heavy = gemini-minimal\ngemini.critical = gemini-9 @high\n');
     const layers = await subLeadLayers(context, 'on');
     const expected = [
       'Antigravity Standard: gemini-3.8-flash, levels low, medium, high, set to medium',
-      'Antigravity Heavy: orchestrator, takes no effort, set to CLI default',
+      'Antigravity Heavy: gemini-minimal, takes no effort, set to CLI default',
       'Antigravity Critical: gemini-9, levels unknown, set to high',
       TOP_LEVEL,
     ].join('\n');
@@ -623,7 +631,7 @@ test('an Antigravity scout is named by its member id only when the list has it',
       ['unlisted-level', 'gemini-3.8-flash @xhigh', 'gemini-3\\.8-flash'],
       ['no-effort', 'gemini-3.8-flash', 'gemini-3\\.8-flash'],
       ['unlisted-model', 'gemini-9 @low', 'gemini-9'],
-      ['single', 'orchestrator @low', 'orchestrator'],
+      ['single', 'gemini-minimal @low', 'gemini-minimal'],
     ]) assert.match((await start(attempt, pin)).lead, new RegExp(`Scout model for code reading: ${named}\\.`), attempt);
   });
 });
@@ -942,4 +950,255 @@ test('command expiry setting schema and preferences API', async () => {
     assert.equal(invalid.status, 400); assert.match(JSON.stringify(invalid.body), /command_expiry_minutes must be 0, 15, 30, 60, 240, or 1440/);
     await assert.rejects(require('../app/assistant-actions.js').run({}, { action: 'setting', target: 'preferences', payload: { command_expiry_minutes: 0 } }, { source: 'assistant', allowSettings: true }), /unsupported preference key: command_expiry_minutes/);
   });
+});
+
+test('role and entry order migration persists once, preserves explicit removals and standalone pins', async () => {
+  const { Hub } = require('../app/hub.js');
+  const { invokeSettings } = require('../app/routes.js');
+  const stateDir = await makeTemp('agy-order-migrate-');
+  const prevModels = process.env.WHEELCHAIR_MODELS;
+  const prevCache = process.env.WHEELCHAIR_MODELS_CACHE;
+  const prevAgy = process.env.WHEELCHAIR_AGY;
+  process.env.WHEELCHAIR_MODELS = path.join(stateDir, 'models');
+  process.env.WHEELCHAIR_MODELS_CACHE = path.join(stateDir, 'models-cache.json');
+  process.env.WHEELCHAIR_AGY = '';
+  try {
+    await fs.writeFile(process.env.WHEELCHAIR_MODELS_CACHE, JSON.stringify({ models: [] }));
+    await fs.writeFile(process.env.WHEELCHAIR_MODELS, [
+      'gemini.heavy = claude-sonnet-4 @high',
+      'claude.light = claude-haiku-5-5',
+      'gpt.light = gpt-6-luna',
+    ].join('\n') + '\n');
+    const preUpgrade = {
+      harnesses: { claude: true, gpt: true, gemini: true, kimi: true, openrouter: true },
+      lead_order: ['claude', 'gemini', 'any'],
+      worker_order: ['gpt', 'claude', 'gemini', 'kimi'],
+      worker_order_seen: ['claude', 'gpt', 'gemini', 'kimi', 'openrouter'],
+      provider_orders: { lead: 'lead', 'sub-lead': 'lead', assistant: 'lead', 'project-lead': 'lead', reviewer: ['gemini', 'gpt'], verifier: 'worker', mapper: ['gpt', 'claude'], designer: 'worker', researcher: 'worker' },
+    };
+    await fs.writeFile(path.join(stateDir, 'settings.json'), JSON.stringify(preUpgrade));
+    const hub = new Hub({ stateDir, codeVersion: 'v1' });
+    hub.machines = async () => ({});
+    hub.allThreads = async () => [];
+    const loaded = await settings.load(hub);
+    assert.deepEqual(loaded.lead_order, ['claude', 'gemini-third-party', 'gemini', 'any']);
+    assert.deepEqual(loaded.worker_order, ['gpt', 'claude', 'gemini-third-party', 'gemini', 'kimi']);
+    assert.deepEqual(loaded.provider_orders.reviewer, ['gemini-third-party', 'gemini', 'gpt']);
+    assert.deepEqual(loaded.provider_orders.mapper, ['gpt', 'claude']);
+    const savedOnDisk = JSON.parse(await fs.readFile(path.join(stateDir, 'settings.json'), 'utf8'));
+    assert.equal(savedOnDisk.agy_order_split, true);
+
+    // Explicit removals survive subsequent loads and updates.
+    await invokeSettings(hub, 'PUT', '/balancing', { worker_order: ['gpt', 'claude', 'gemini', 'kimi'] });
+    await invokeSettings(hub, 'PUT', '/preferences', { provider_orders: { reviewer: ['gemini', 'gpt'] } });
+    const reloaded = await settings.load(hub);
+    assert.deepEqual(reloaded.worker_order, ['gpt', 'claude', 'gemini', 'kimi']);
+    assert.deepEqual(reloaded.provider_orders.reviewer, ['gemini', 'gpt']);
+    const pins = await settings.modelsCached(hub);
+    assert.equal(pins.claude.light.model, 'claude-haiku-5-5');
+    assert.equal(pins.gpt.light.model, 'gpt-6-luna');
+
+    // Pre-upgrade settings without third-party pins keep existing orders intact and persist the marker once.
+    const noThirdPartyDir = await makeTemp('agy-order-none-');
+    process.env.WHEELCHAIR_MODELS = path.join(noThirdPartyDir, 'models');
+    await fs.writeFile(process.env.WHEELCHAIR_MODELS, 'gemini.light = gemini-3.8-flash @low\n');
+    await fs.writeFile(path.join(noThirdPartyDir, 'settings.json'), JSON.stringify(preUpgrade));
+    const hub2 = new Hub({ stateDir: noThirdPartyDir, codeVersion: 'v1' });
+    const loaded2 = await settings.load(hub2);
+    assert.deepEqual(loaded2.lead_order, ['claude', 'gemini', 'any']);
+    assert.deepEqual(loaded2.worker_order, ['gpt', 'claude', 'gemini', 'kimi']);
+    assert.deepEqual(loaded2.provider_orders.reviewer, ['gemini', 'gpt']);
+    assert.equal(JSON.parse(await fs.readFile(path.join(noThirdPartyDir, 'settings.json'), 'utf8')).agy_order_split, true);
+
+    // Malformed pins defer the upgrade marker until fixed.
+    const malformedDir = await makeTemp('agy-order-bad-');
+    process.env.WHEELCHAIR_MODELS = path.join(malformedDir, 'models');
+    await fs.writeFile(process.env.WHEELCHAIR_MODELS, 'bad line\n');
+    await fs.writeFile(path.join(malformedDir, 'settings.json'), JSON.stringify(preUpgrade));
+    const hub3 = new Hub({ stateDir: malformedDir, codeVersion: 'v1' });
+    await settings.load(hub3);
+    assert.equal(JSON.parse(await fs.readFile(path.join(malformedDir, 'settings.json'), 'utf8')).agy_order_split, false);
+    await fs.writeFile(process.env.WHEELCHAIR_MODELS, 'gemini.heavy = claude-sonnet-4 @high\n');
+    const fixed = await settings.load(hub3);
+    assert.deepEqual(fixed.worker_order, ['gpt', 'claude', 'gemini-third-party', 'gemini', 'kimi']);
+    assert.equal(JSON.parse(await fs.readFile(path.join(malformedDir, 'settings.json'), 'utf8')).agy_order_split, true);
+  } finally {
+    if (prevModels === undefined) delete process.env.WHEELCHAIR_MODELS; else process.env.WHEELCHAIR_MODELS = prevModels;
+    if (prevCache === undefined) delete process.env.WHEELCHAIR_MODELS_CACHE; else process.env.WHEELCHAIR_MODELS_CACHE = prevCache;
+    if (prevAgy === undefined) delete process.env.WHEELCHAIR_AGY; else process.env.WHEELCHAIR_AGY = prevAgy;
+  }
+});
+
+test('first remote catalog load, remote-only custom alias write, a placement recheck per write, and restart and aside routing', async () => {
+  const { Hub } = require('../app/hub.js');
+  const { invokeSettings, handle } = require('../app/routes.js');
+  const usage = require('../app/usage.js');
+  const stateDir = await makeTemp('agy-remote-');
+  const prevModels = process.env.WHEELCHAIR_MODELS;
+  const prevCache = process.env.WHEELCHAIR_MODELS_CACHE;
+  const prevAgy = process.env.WHEELCHAIR_AGY;
+  const agyLog = path.join(stateDir, 'agy-calls');
+  const fakeAgy = path.join(stateDir, 'agy');
+  await fs.writeFile(fakeAgy, `#!/bin/sh\necho run >> '${agyLog}'\nexit 0\n`, { mode: 0o755 });
+  process.env.WHEELCHAIR_MODELS = path.join(stateDir, 'models');
+  process.env.WHEELCHAIR_MODELS_CACHE = path.join(stateDir, 'models-cache.json');
+  process.env.WHEELCHAIR_AGY = fakeAgy;
+  try {
+    await fs.writeFile(process.env.WHEELCHAIR_MODELS_CACHE, JSON.stringify({ models: [] }));
+    const hub = new Hub({ stateDir, codeVersion: 'v1' });
+    await hub.state.init();
+    let releaseCatalog;
+    const remoteModels = [
+      { value: 'remote-alias', label: 'Claude Remote', efforts: ['low', 'high'] },
+      { value: 'auto', label: 'Auto', efforts: [] },
+      { value: 'gpt-wrong', label: 'Gemini Wrong', efforts: [] },
+    ];
+    const remoteStatus = { version: 'v1', split_quotas: 1, sign_in_generation: 'gen-1', agy: { installed: true, logged_in: true }, accounts: [{ id: 'default-gemini', cli: 'agy', logged_in: true }] };
+    hub.machines = async () => ({ remote: { name: 'remote' } });
+    hub.allThreads = async () => [];
+    hub.call = async (machine, route) => {
+      assert.equal(machine, 'remote');
+      if (route === '/v1/status') return remoteStatus;
+      if (route === '/v1/model-catalog') return new Promise(resolve => { releaseCatalog = () => resolve({ state: 'known', models: remoteModels }); });
+      throw new Error(`unexpected call ${route}`);
+    };
+    usage.clearCache(hub);
+
+    // Cold first load returns immediately with loading: true and starts remote discovery.
+    const cold = await invokeSettings(hub, 'GET', '/model-options');
+    assert.equal(cold.status, 200);
+    assert.equal(cold.body.loading, true);
+    assert.deepEqual(cold.body.model_options['gemini-third-party'], []);
+    for (let i = 0; i < 20 && !releaseCatalog; i++) await new Promise(r => setImmediate(r));
+    assert.ok(releaseCatalog, 'expected remote catalog request');
+    releaseCatalog();
+    await new Promise(r => setTimeout(r, 20));
+
+    const warm = await invokeSettings(hub, 'GET', '/model-options');
+    assert.equal(warm.status, 200);
+    assert.equal(warm.body.loading, false);
+    assert.deepEqual(warm.body.model_options['gemini-third-party'], [{ value: 'remote-alias', label: 'Claude Remote', efforts: ['low', 'high'] }]);
+    assert.ok(!warm.body.model_options.gemini.some(m => ['remote-alias', 'auto', 'gpt-wrong'].includes(m.value)));
+
+    // Every accepted settings write schedules its own placement recheck. retryWaiting asks for
+    // the thread lock once per waiting session, so a waiting session's lock requests count rechecks.
+    const waitingId = 'waitingretry';
+    let placementRetries = 0;
+    const realWithThread = hub.withThread;
+    hub.allThreads = async () => [{ id: waitingId, sessions: [{ name: `wc-${waitingId}-worker`, role: 'worker', live: true, status: 'waiting', created_at: '2026-12-09T00:00:00Z' }] }];
+    hub.withThread = function (id, operation) {
+      if (id !== waitingId) return realWithThread.call(this, id, operation);
+      placementRetries++;
+      return Promise.resolve();
+    };
+    const afterPlacementRetry = async (label, write) => {
+      const before = placementRetries;
+      const result = await write();
+      const deadline = Date.now() + 5000;
+      while (placementRetries === before && Date.now() < deadline) await new Promise(r => setTimeout(r, 10));
+      assert.equal(placementRetries, before + 1, `expected one placement recheck after the ${label} write`);
+      return result;
+    };
+
+    // Write validation uses authenticated observed remote catalog and derives --catalog-name server-side without invoking local agy.
+    await assert.rejects(() => invokeSettings(hub, 'PUT', '/models', { provider: 'gemini', slot: 'standard', model: 'remote-alias' }), err => err.status === 400);
+    await assert.rejects(() => invokeSettings(hub, 'PUT', '/models', { provider: 'gemini-third-party', slot: 'standard', model: 'remote-alias', effort: 'max' }), err => err.status === 400);
+    const saved = await afterPlacementRetry('model', () => invokeSettings(hub, 'PUT', '/models', { provider: 'gemini-third-party', slot: 'standard', model: 'remote-alias-low' }));
+    assert.equal(saved.status, 200);
+    assert.deepEqual(saved.body.models['gemini-third-party'].standard, { model: 'remote-alias', effort: 'low' });
+    const v2 = await fs.readFile(process.env.WHEELCHAIR_MODELS + '.v2', 'utf8');
+    assert.match(v2, /gemini-third-party\.standard = remote-alias @low/);
+    assert.match(v2, /# catalog-name \{"provider":"gemini-third-party","slot":"standard","name":"Claude Remote"\}/);
+    assert.equal(await fs.readFile(agyLog, 'utf8').catch(() => ''), '');
+
+    // Balancing and preference writes each recheck waiting placement too.
+    await afterPlacementRetry('balancing', () => invokeSettings(hub, 'PUT', '/balancing', { margin: 7 }));
+    await afterPlacementRetry('preference', () => invokeSettings(hub, 'PUT', '/preferences', { provider_orders: { reviewer: ['gemini-third-party'] } }));
+    hub.withThread = realWithThread;
+    delete hub.allThreads;
+
+    const dispatchTo = (target) => async (method, urlPath, body) => {
+      const { Readable } = require('node:stream');
+      const req = Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]);
+      req.method = method;
+      let status, out;
+      const res = { setHeader() {}, writeHead(code) { status = code; }, end(json) { out = JSON.parse(json); } };
+      try { await handle(target, req, res, new URL('http://localhost/wheelchair/api' + urlPath), false); }
+      catch (error) { return { status: error.status, error: error.message }; }
+      return { status, body: out };
+    };
+
+    // Through the real hub: a stopped legacy Antigravity lead with no model evidence. The request's
+    // quota_pool reaches restart validation, and both refusals leave the stopped lead and its input alone.
+    const realDispatch = dispatchTo(hub);
+    const legacyId = 'agylegacy0001';
+    const legacyLead = { name: `wc-${legacyId}-lead`, role: 'lead', cli: 'agy', provider: 'gemini', model: 'auto', live: false, ready: false, status: 'stopped', queue: [{ id: 'q1', text: 'user follow-up', source: 'user', at: '2026-12-09T00:00:00Z' }], created_at: '2026-12-09T00:00:00Z', ended_at: '2026-12-09T00:01:00Z' };
+    await hub.save({
+      id: legacyId, project: '/tmp/project', machine: 'hub', cli: 'agy', provider: 'gemini', active_lead: legacyLead.name,
+      worktree: `/tmp/${legacyId}`, branch: `wc/${legacyId}`, sessions: [legacyLead], cards: [], pinned: {},
+      queues: { [legacyLead.name]: legacyLead.queue }, sent: [], archived: false,
+      created_at: '2026-12-09T00:00:00Z', updated_at: '2026-12-09T00:01:00Z',
+      asides: [
+        { id: 'aside-third', provider: 'gemini', quota_pool: 'third-party', status: 'open', history: [], pending: [] },
+        { id: 'aside-gemini', provider: 'gemini', quota_pool: 'gemini', status: 'open', history: [], pending: [] },
+      ],
+    });
+    const invalidPool = await realDispatch('POST', `/threads/${legacyId}/restart`, { quota_pool: 'bogus' });
+    assert.equal(invalidPool.status, 400);
+    assert.match(invalidPool.error, /invalid quota_pool/);
+    const missingPool = await realDispatch('POST', `/threads/${legacyId}/restart`, {});
+    assert.equal(missingPool.status, 409);
+    assert.match(missingPool.error, /quota_pool is required/);
+    const afterRefusals = await hub.thread(legacyId);
+    assert.equal(afterRefusals.sessions.length, 1);
+    assert.equal(afterRefusals.sessions[0].live, false);
+    assert.equal(afterRefusals.sessions[0].queue[0].text, 'user follow-up');
+
+    // Through the real hub and asides module: Heavy follows each aside's own pool. The third-party
+    // heavy cell is off and the Gemini heavy cell has its shipped default.
+    const thirdAside = await realDispatch('GET', `/threads/${legacyId}/asides/aside-third`);
+    assert.equal(thirdAside.status, 200);
+    assert.equal(thirdAside.body.heavy_usable, false);
+    const geminiAside = await realDispatch('GET', `/threads/${legacyId}/asides/aside-gemini`);
+    assert.equal(geminiAside.status, 200);
+    assert.equal(geminiAside.body.heavy_usable, true);
+
+    // Stopped POST /threads/:id/restart forwards {quota_pool} as 3rd arg, while live body uses liveRestartLead.
+    const calls = [];
+    const threadRecord = { id: 't1', asides: [{ id: 'a1', provider: 'gemini', history: [] }] };
+    const mockHub = {
+      state: { settings: async () => null },
+      threadSnapshot: async () => threadRecord,
+      withThread: async (_id, fn) => fn(),
+      thread: async () => threadRecord,
+      restartLead: async (...args) => { calls.push(['stopped', args]); return { name: 'wc-t1-lead', role: 'lead', live: true }; },
+      liveRestartLead: async (...args) => { calls.push(['live', args]); return { attempt_id: 'att-1', expected_lead: 'l1', state: 'pending' }; },
+      allThreads: async () => [],
+    };
+    const dispatch = dispatchTo(mockHub);
+    await dispatch('POST', '/threads/t1/restart', { quota_pool: 'third-party' });
+    await dispatch('POST', '/threads/t1/restart', {});
+    await dispatch('POST', '/threads/t1/restart', { expected_lead: 'l1', attempt_id: 'att-1', quota_pool: 'ignored' });
+    assert.deepEqual(calls[0], ['stopped', ['t1', undefined, { quota_pool: 'third-party' }]]);
+    assert.deepEqual(calls[1], ['stopped', ['t1']]);
+    assert.deepEqual(calls[2], ['live', ['t1', { expected_lead: 'l1', attempt_id: 'att-1', quota_pool: 'ignored' }]]);
+
+    // Aside GET forwards aside record to asides.model(hub, provider, 'heavy', aside).
+    const asides = require('../app/asides.js');
+    const origModel = asides.model;
+    let modelArgs;
+    asides.model = async (...args) => { modelArgs = args; return { model: 'claude-opus-4' }; };
+    try {
+      const asideRes = await dispatch('GET', '/threads/t1/asides/a1');
+      assert.equal(asideRes.status, 200);
+      assert.equal(asideRes.body.heavy_usable, true);
+      assert.equal(modelArgs[1], 'gemini');
+      assert.equal(modelArgs[2], 'heavy');
+      assert.equal(modelArgs[3].id, 'a1');
+    } finally { asides.model = origModel; }
+  } finally {
+    if (prevModels === undefined) delete process.env.WHEELCHAIR_MODELS; else process.env.WHEELCHAIR_MODELS = prevModels;
+    if (prevCache === undefined) delete process.env.WHEELCHAIR_MODELS_CACHE; else process.env.WHEELCHAIR_MODELS_CACHE = prevCache;
+    if (prevAgy === undefined) delete process.env.WHEELCHAIR_AGY; else process.env.WHEELCHAIR_AGY = prevAgy;
+  }
 });

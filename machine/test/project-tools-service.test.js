@@ -21,7 +21,10 @@ test('project tools launch privately and stale Antigravity files are swept', asy
   try {
     await service.init();
     await fsp.writeFile(path.join(work, '.mcp.json'), JSON.stringify({ mcpServers: { gh: { type: 'http', url: 'https://example.test/?x=secret', headers: { Authorization: 'Bearer ${TOK}', 'X-Literal': 'literal-secret' } }, local: { command: 'runner', args: ['https://example.test/secret'] } } }));
-    const start = (name, cli, role = 'worker') => service.start({ name, cli, role, thread_id: name, token: 'token', worktree: work });
+    const start = (name, cli, role = 'worker') => service.start({
+      name, cli, role, thread_id: name, token: 'token', worktree: work,
+      ...(cli === 'agy' ? { model: 'gemini-3-pro' } : {}),
+    });
     const codex = await start('wc-codex-worker', 'codex');
     const overrides = codex.command.filter(arg => arg.startsWith('mcp_servers.project_'));
     assert.ok(overrides.length > 0); assert.ok(overrides.every(arg => arg.endsWith('=<redacted>')));

@@ -63,12 +63,16 @@ test('service start logs warnings only for tool roles', async () => {
   for (const name of ['git', 'tmux', 'systemd-run']) await fs.writeFile(path.join(bin, name), `#!/bin/sh\nif [ x$1 = xload-buffer ]; then cat >/dev/null; fi\n${name === 'systemd-run' ? 'exit 1' : name === 'tmux' ? 'if [ "$1" = capture-pane ]; then printf "auto mode on\\n❯ Ready\\n"; fi' : 'echo deadbeef'}\n`, { mode: 0o755 });
   const prior = process.env.PATH; process.env.PATH = `${bin}:${prior}`;
   const instance = new MachineService({ win: noWsl, stateDir: path.join(root, 'state'), host: '127.0.0.1', port: 0 });
+  instance.modelCatalog = async () => ({ state: 'unknown', models: [] });
   const lines = []; const oldError = console.error; const oldPrepare = agy.prepare;
   agy.prepare = () => {}; console.error = (...args) => lines.push(args.join(' '));
   try {
     const run = async (role, cli, content, id) => {
       const worktree = await fixture(content);
-      return instance.start({ role, cli, thread_id: id, token: id, worktree, name: `wc-${id}-${role}` });
+      return instance.start({
+        role, cli, thread_id: id, token: id, worktree, name: `wc-${id}-${role}`,
+        ...(cli === 'agy' ? { model: 'gemini-3-pro' } : {}),
+      });
     };
     await run('worker', 'claude', JSON.stringify({ mcpServers: { 'bad\nname': null } }), 'one');
     assert.deepEqual(lines.splice(0), ['wc-one-worker: project tools: "bad\\nname": skipped: not a valid stdio, http or sse entry']);

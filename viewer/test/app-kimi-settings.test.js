@@ -20,7 +20,7 @@ async function withContext(work) {
 
 test('Kimi settings: defaults, plans, migration and review families', () => {
   assert.deepEqual(settings.PLANS.kimi, { unknown: 1 });
-  assert.deepEqual(settings.defaults().worker_order, ['gpt', 'claude', 'gemini', 'kimi']);
+  assert.deepEqual(settings.defaults().worker_order, ['gpt', 'claude', 'gemini-third-party', 'gemini', 'kimi']);
   assert.ok(settings.defaults().accounts.some((a) => a.id === 'default-kimi' && a.provider === 'kimi'));
   // A legacy save (no worker_order_seen) receives both newer providers, in place.
   const legacy = settings.normalize({ worker_order: ['claude', 'gpt'] });

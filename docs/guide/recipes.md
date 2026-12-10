@@ -6,7 +6,7 @@ These starting points help you choose a workflow for a goal.
 
 Start a thread and describe the fix; the lead, the agent guiding the thread, makes a small fix directly, with no plan. Pick the machine and project on New thread. The fix is checked at the thread's verification level, which defaults to the project's setting unless you override it on New thread. See [small fixes](threads.md#how-does-the-lead-choose-between-a-small-fix-and-a-planned-feature).
 
-Source: `viewer/pages/new.html:20`, `viewer/pages/new.html:22`, `viewer/pages/new.html:37`, `viewer/app/settings.js:90`, `protocol/app/lead.md:267`, `protocol/app/lead.md:221`
+Source: `viewer/pages/new.html:20`, `viewer/pages/new.html:22`, `viewer/pages/new.html:37`, `viewer/app/settings.js:95`, `protocol/app/lead.md:267`, `protocol/app/lead.md:221`
 
 ### How do I turn a big idea into a feature?
 
@@ -18,7 +18,7 @@ Source: `protocol/app/lead.md:288`, `protocol/app/cards-lead.md:17`, `protocol/a
 
 Start a separate thread for each piece of work, in the same project. Each thread gets its own worktree, a separate working copy, and branch, a separate line of changes. See [threads](threads.md#what-is-a-thread).
 
-Source: `viewer/pages/new.html:22`, `machine/service.js:1421`
+Source: `viewer/pages/new.html:22`, `machine/service.js:1423`
 
 ### How do I change several repositories together?
 
@@ -36,7 +36,7 @@ Source: `viewer/app/handoff.js:188`, `viewer/app/handoff.js:199`, `viewer/app/ha
 
 Ask the personal assistant. Turn on **Personal assistant** in **Settings → Assistant and project leads**, then ask it where things stand. It can report across your threads and highlight what is waiting for you. See [the personal assistant](assistant-and-project-lead.md#what-can-the-personal-assistant-do).
 
-Source: `viewer/pages/settings.js:1355`, `viewer/pages/settings.js:1358`, `protocol/app/assistant.md:21`
+Source: `viewer/pages/settings.js:1365`, `viewer/pages/settings.js:1368`, `protocol/app/assistant.md:21`
 
 ### How do I give agents a tool or an API key?
 
@@ -48,7 +48,7 @@ Source: `protocol/tools.md:3`, `viewer/pages/project-tools.js:156`, `viewer/page
 
 Choose the AI for reviews and checks in Settings. In **Settings → Models → Reviewers and checkers**, choose an available AI provider or **Mix families** to use different AI makers for review and checking when available. See [choosing reviewers and checkers](settings.md#can-i-choose-who-reviews-and-checks-work).
 
-Source: `viewer/pages/settings.js:1243`, `viewer/pages/settings.js:1244`
+Source: `viewer/pages/settings.js:1253`, `viewer/pages/settings.js:1254`
 
 ### How do I let an agent run a command that needs root?
 

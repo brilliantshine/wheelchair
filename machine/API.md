@@ -314,11 +314,37 @@ NODE
 
 The lookup validates the requested and matched IDs (Codex thread UUID and turn UUID or decimal string), streams the JSONL file with bounded candidate state, conservatively rejects invalid JSON lines, invalid or conflicting `session_meta`, ambiguous duplicate `task_complete` matches, missing files or non-matches, and calendar-invalid timestamps (including dates `Date.parse` would otherwise normalize such as February 30), exits `1` silently with empty output on failure, and prints only `{ thread_id, turn_id, timestamp }` on `stdout` without exposing transcript content or file paths.
 
+Antigravity split support is advertised in authenticated `GET /v1/status` as
+`split_quotas: 1` and an opaque `sign_in_generation`. A `POST /v1/usage` request
+with `{account, cli, dir, split_quotas: 1}` returns `{split_quotas: 1,
+sign_in_generation, pools: {gemini, "third-party"}}`; each pool has a `state`
+of `present`, `absent`, or `invalid` and optional `five_hour` and `week`
+windows containing `used` (percent) and `resets_at`, which may be `null`.
+`invalid_windows` lists recognized malformed windows when present. Valid sibling
+windows remain available. Unversioned requests keep the existing reading
+response. `POST /v1/model-catalog` accepts `{account, cli, dir}` and returns
+`{state: "known"|"unknown", models: [...]}`. Each model has `value`, `label`,
+`efforts`, and `pool`. A successful catalog may contain no models.
+
+New Antigravity starts and aside turns carry `quota_pool`, model, effort and,
+for third-party, the admission `sign_in_generation`. A stale or unknown
+third-party generation cannot start a new process. `POST
+/v1/sessions/retire-if-unadmitted` accepts `{name, thread_id, attempt_id}` and
+returns `{state: "admitted", session}` if that exact start won admission, or
+`{state: "retired"}` after durable retirement. It never stops admitted work.
+`POST /v1/aside-turns/:turnId/retire-if-unadmitted` performs the corresponding
+ledger operation for a turn. It returns `{state: "retired"}` or an admitted
+receipt with the original `identity` and its `result` when still available.
+The machine retains retirement and admission receipts across restarts and
+result acknowledgments.
+
 ## Comparison evidence and guarded launch
 
 A comparison-capable build carries `{run_id, approval_id, mode}` in the authenticated launch binding. The hub pins `mode` to the approved build and local run: a previously launched build with no binding remains `standalone`, including on replacement and reconnect. `/health` and machine status advertise `comparison_launch: 1`. A new guarded `POST /v1/sessions` includes `expected_version` and `comparison_build`, with `comparison_report` for a bound reporter. The machine checks the expected boot version before new provisioning; an exact existing or pending start is reconciled first. A changed token, attempt, build or report identity is refused. Private binding and launch credentials do not appear in public session listings.
 
 `GET /v1/sessions/:name/start-receipt?thread_id=<id>&role=<role>&attempt_id=<attempt>` is hub-authenticated and accepts `X-Wheelchair-Start-Token` for legacy records without an attempt. It returns `{state,thread_id,role,name,attempt_id,comparison_build?,session?}` for the exact identity. `state` is `starting` or `started`, with `session` present for `started`. `starting` covers a dispatched launch whose outcome remains unconfirmed. A missing or confirmed absent launch returns 404. A mismatched identity, cancellation or incompatible legacy receipt returns 409.
+
+A replacement for a retired split-quota dispatch can carry `dispatch_attempt_id` alongside the guarded launch's logical `attempt_id`. Receipt and retirement requests use the dispatch ID when present. The machine keeps the logical attempt on the saved session for report and roster identity. An uncertain guarded launch stays pending and cannot be retired.
 
 The authenticated agent commands `POST /v1/agent/comparisons/publish`, `/intake` and `/status` are backed by the comparison service. Publish takes `{checkpoint_id,cohort_id,reports:[{result_id,summary?,entries?:[{id,note?,mockup?}]}]}`; its whole sealed cohort must match the machine's authoritative worker or verifier roster in order. It returns `{checkpoint_id,report_ids}` after durable local enrollment. Repeating the same ID and payload replays it; a changed payload conflicts. Intake takes `{result_id,entries}` for a legacy report or existing-entry preparation. Status takes `{}`, `{cohort_id}` or `{result_id}` and returns `{reports:[{result_id,disposition,checkpointed,entries:[{id,state}],published}]}`. The session token identifies the active build sub-lead; callers cannot supply their own authority, source scope or roster. The local receipt is not a publication receipt.
 

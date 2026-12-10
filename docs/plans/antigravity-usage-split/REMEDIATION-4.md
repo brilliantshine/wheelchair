@@ -1,0 +1,31 @@
+# Remediation 4 — Antigravity usage split
+
+Both verifiers checked `8e10bd3766d28c59879a653d2402493b1317653e`. GPT passed the approved commands, all five Check Once Built rows, and the round 3 retry cases.
+
+## GPT findings
+
+GAP: Spec 3, gated restart after a sign-in generation change — Major. Save a third-party replacement under generation `g1`, then advance to `g2` before its first POST reaches the machine. The machine correctly refuses and retires the old dispatch. The hub marks the logical restart failed, and a fresh `g2` probe with room leaves it in recovery with no replacement POST. — `machine/service.js:1435`, `viewer/app/succession.js:1071`, `viewer/app/succession.js:1117`, `viewer/app/succession.js:1354`. [Reproduction log](/tmp/wc-1000/7373e1e48000/wc-scratch-wv6FKS/generation.log)
+GAP: Spec 3, confirmed Gemini model omission after the source stops — Major. Remove the pinned Gemini model from the target catalog after preflight and have the machine refuse the first replacement. Even after reading a fresh catalog that confirms the omission, the normal restart sent four POSTs under four session names across four passes. The gated restart sent a second POST under a new launch ID when its retry interval elapsed. Both paths should wait in the saved pool while the model is unavailable. — `viewer/app/agy-admission.js:73`, `viewer/app/live-restart.js:1392`, `viewer/app/live-restart.js:1656`, `viewer/app/succession.js:1245`, `machine/service.js:1431`. [Normal log](/tmp/wc-1000/7373e1e48000/wc-scratch-wv6FKS/normal-missing.log), [gated log](/tmp/wc-1000/7373e1e48000/wc-scratch-wv6FKS/admission-extra.log)
+GAP: Spec 4, resetless retry projection — Minor. Record a resetless third-party quota failure in the current generation when the last usable quota reading is 19 minutes old. The hub records the hold and returns `blocked_until: null`, but the stale-reading return drops `retry_at`, so the waiting UI cannot show the retry deadline. — `viewer/app/agy-usage.js:96`, `viewer/app/agy-usage.js:123`, `viewer/pages/thread.js:4472`. [Reproduction log](/tmp/wc-1000/7373e1e48000/wc-scratch-wv6FKS/stale-hold.log)
+
+## Claude findings
+
+No gaps.
+
+## Tasks
+
+### T39
+
+Antigravity split remediation 4 task T39 plus gated part of T40. Own viewer/app/succession.js, succession-policy.js and isolated gated fixture. Read REMEDIATION-4.md and original generation.cjs and admission-extra.cjs at /tmp/wc-1000/7373e1e48000/wc-scratch-wv6FKS. Reuse durable retirement and admitted-original logic. When the machine rejects the third-party candidate's stale sign-in generation before first admission, fence the old identity, wait for evidence in the current sign-in's stored pool, and continue the same logical restart automatically after a fresh probe. Keep original lead context and no extra POST while old generation/quota frozen. Update any old fixture expecting terminal failure for this diagnosis. For confirmed missing Gemini after active source stops, both chooseSuccessor calls for gated restarts should request strict confirmed catalog omission through new internal `requireModelAvailable: true` constraint to balancer.choose (shared stack owned by coordinator). Keep 30s retry bound and catalog invalidation after first refusal. A fresh catalog missing the pinned Gemini ID must leave a pending reason with zero additional launch POSTs across sweeps; restore model and prove it starts once. Preserve standalone launches and admitted receipts across sign-in changes. Do not change live accounts. Run related isolated suites and include report and exact commit. Stop if the same gate fails twice.
+
+### T40
+
+Antigravity split remediation 4 task T40, normal restart portion. Own viewer/app/live-restart.js and its focused fixtures. Read REMEDIATION-4.md and original /tmp/wc-1000/7373e1e48000/wc-scratch-wv6FKS/normal-missing.cjs. For live restarts with a bound Antigravity pool, set `requireModelAvailable: true` on the internal input to sessions.preparePlacement (shared option stack owned by sub-lead) in both fresh replacement placement and frozen recheck. Confirmed omission in Gemini after preflight must safely retire any unadmitted dispatch and wait visibly in its original pool before any new POST; when model returns, use the same operation with a fresh exact identity. After a machine model-unavailable refusal invalidate the target/account catalog using existing invalidateModelCatalog. Bound retry if machine continues to contradict cache (use existing waiting deadline/machine sweep, no retry busy loop), preserve outstanding durable safe fence and admitted receipt, respect unknown Gemini catalog compatibility unless a known machine refusal proves an outstanding wait. Preserve non-Antigravity behavior. Use isolated fixtures, no live sign-in. Run focused restart/cold restart fixtures and send exact commit and report. Stop if the same gate fails twice.
+
+### T41
+
+Antigravity split remediation 4 task T41. Own viewer/app/agy-usage.js and affected usage/placement fixtures. Publish an active resetless retry deadline for a proven current third-party generation even when measured quota windows are stale, absent, or temporarily unusable. The reading remains ineligible with its stale/unknown reason and no fabricated blocked_until. Reject old/unproven generation, clear expired holds and keep measured resets unchanged. The independent repro is /tmp/wc-1000/7373e1e48000/wc-scratch-wv6FKS/stale-hold.cjs (19-minute-old reading). Use isolated fixtures. No live sign-in. Run usage and placement tests and record exact evidence. Stop if the same gate fails twice.
+
+### T42
+
+Antigravity split remediation 4 task T42. Sub-lead owns viewer/app/agy-admission.js, agy-placement.js, balancer.js, sessions.js (shared option only) and guide references. Propagate `requireModelAvailable` internally from restart callers through placement and final exact model admission. When true, a successful catalog omitting the Gemini model causes a hold. Non-restart launches and legacy Gemini with unknown catalog preserve their prior behavior. Existing strict third-party requirements and current bound pool remain. No new public fields. Verify model missing after preflight integrated with T39 and T40, all five original scenarios and guide citations. Use isolated fixtures.

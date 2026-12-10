@@ -28,7 +28,8 @@ const seed = async (lessons, extra = {}) => {
   try { current = JSON.parse(await fs.readFile(file, 'utf8')); } catch { /* none yet */ }
   const all = Object.fromEntries(ROLES.map((role) => [role, []]));
   Object.assign(all, lessons);
-  await fs.writeFile(file, JSON.stringify({ ...current, lesson_history: {}, lesson_waiting: [], ...extra, lessons: all }));
+  // Seed current settings so the one-time provider-order migration cannot race this fixture write.
+  await fs.writeFile(file, JSON.stringify({ ...current, agy_order_split: true, lesson_history: {}, lesson_waiting: [], ...extra, lessons: all }));
 };
 const lesson = (id, text, extra = {}) => ({ id, text, saved_by: 'agent', saved_at: '2026-11-21T10:00:00.000Z', ...extra });
 
