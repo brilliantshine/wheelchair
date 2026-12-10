@@ -84,3 +84,53 @@ test('service round trip fences stale admissions, retains accepted receipt, and 
     for (const key of Object.keys(process.env)) if (!(key in old)) delete process.env[key]; Object.assign(process.env, old);
   }
 });
+
+test('a catalog-named opaque model that disappears is refused as unavailable before any process, then admitted when it returns', async () => {
+  const http = require('node:http');
+  const dir = makeTempSync('agy-named-omit-'), bin = path.join(dir, 'bin'), worktree = path.join(dir, 'work'), log = path.join(dir, 'tmux');
+  fs.mkdirSync(bin); fs.mkdirSync(worktree);
+  fs.writeFileSync(path.join(bin, 'tmux'), '#!/bin/sh\nif [ "$1" = new-session ]; then printf "%s\\n" "$*" >> "$FAKE_TMUX_LOG"; fi\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'systemd-run'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  const old = { ...process.env }, adapter = require('../../connectors').machine('agy');
+  const saved = { prepare: adapter.prepare, loginStatus: adapter.loginStatus, modelCatalog: adapter.modelCatalog, splitQuotas: adapter.splitQuotas, poolForModel: adapter.poolForModel };
+  Object.assign(process.env, { PATH: `${bin}:${old.PATH}`, FAKE_TMUX_LOG: log, WHEELCHAIR_AGY_MODEL_SCRIPT: path.join(__dirname, 'fixtures/agy/model-launch-fake.sh') });
+  // The ID is opaque: only the catalog row's label says it is a Gemini model.
+  adapter.splitQuotas = { defaultPool: 'gemini', pools: ['gemini', 'third-party'] };
+  adapter.poolForModel = (model, row) => /^gemini/i.test(row?.label || '') ? 'gemini' : (/^claude-/.test(model) ? 'third-party' : undefined);
+  adapter.prepare = () => {}; adapter.loginStatus = () => ({ logged_in: true, login_observation: 'signed_in' });
+  let rows = [{ value: 'preview-custom-27', label: 'Gemini Preview Custom', efforts: ['high'] }];
+  adapter.modelCatalog = async () => rows;
+  const machine = new MachineService({ stateDir: path.join(dir, 'state') });
+  const secret = path.join(dir, 'secret'); fs.writeFileSync(secret, 'fixture');
+  machine.config = { host: '127.0.0.1', port: 1, secret_file: secret }; machine.checkReady = async () => {}; machine.createWorktree = async () => ({ worktree }); machine.liveTmux = () => new Set();
+  const server = http.createServer((req, res) => machine.handle(req, res)); await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const api = async (method, url, body) => { const r = await fetch(`http://127.0.0.1:${server.address().port}${url}`, { method, headers: { 'x-wheelchair-machine-secret': 'fixture', 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) }); return { status: r.status, body: await r.json() }; };
+  try {
+    const input = { name: 'wc-test-lead', role: 'lead', cli: 'agy', thread_id: 'test', token: 'token', worktree, restart_attempt: 'restart-one', quota_pool: 'gemini', model: 'preview-custom-27', effort: 'high', sign_in_generation: machine.signInGeneration.generation };
+    rows = [{ value: 'other', label: 'Other', efforts: ['high'] }];
+    const missing = await api('POST', '/v1/sessions', input);
+    assert.equal(missing.status, 409); assert.equal(missing.body.error, 'model is unavailable on this machine');
+    assert.equal(fs.existsSync(log), false);
+    // A live row that disagrees keeps the generic family error.
+    rows = [{ value: 'preview-custom-27', label: 'Something Else', efforts: ['high'] }];
+    const mismatch = await api('POST', '/v1/sessions', input);
+    assert.equal(mismatch.status, 409); assert.match(mismatch.body.error, /model pool unavailable/);
+    // An unknown catalog never admits an unproven family.
+    adapter.modelCatalog = async () => { throw new Error('offline'); };
+    const unknown = await api('POST', '/v1/sessions', input);
+    assert.equal(unknown.status, 409); assert.match(unknown.body.error, /model pool unavailable/);
+    assert.equal(fs.existsSync(log), false);
+    // Third-party with a stale sign-in keeps the sign-in refusal ahead of the omission.
+    adapter.modelCatalog = async () => [];
+    const stale = await api('POST', '/v1/sessions', { ...input, quota_pool: 'third-party', model: 'claude-gone', sign_in_generation: 'stale' });
+    assert.equal(stale.status, 409); assert.match(stale.body.error, /sign-in generation/);
+    // The row returns: one admission, one process.
+    adapter.modelCatalog = async () => [{ value: 'preview-custom-27', label: 'Gemini Preview Custom', efforts: ['high'] }];
+    const back = await api('POST', '/v1/sessions', input);
+    assert.equal(back.status, 201);
+    assert.equal(fs.readFileSync(log, 'utf8').trim().split('\n').length, 1);
+  } finally {
+    await new Promise(resolve => server.close(resolve)); Object.assign(adapter, saved);
+    for (const key of Object.keys(process.env)) if (!(key in old)) delete process.env[key]; Object.assign(process.env, old);
+  }
+});
