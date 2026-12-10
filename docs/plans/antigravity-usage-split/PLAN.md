@@ -230,7 +230,7 @@ Document the settings and machine request/response changes in the corresponding 
 | T3 | tricky — Hub quota polling, migration, placement state and history | viewer/app/usage.js, usage-poll.js, new agy-usage module, viewer/test/app-usage.test.js | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-3 | usage tests; #1 | in_progress |
 | T4 | tricky — Model options, order, Settings and Usage interface | viewer/app/settings.js, routes.js (all shared HTTP wiring), harnesses.js (catalog), viewer/pages/settings.js, settings/options and accounts fixtures | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-4 | model options, settings, harnesses and browser checks | in_progress |
 | T5 | tricky — Placement, start and restart identities and retirement | viewer/app/balancer.js, sessions.js, planning.js, live-restart.js, machine-client.js, viewer/app/wc.js, matching Node suites | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-5 | placement, planning and live-restart tests; #3 and #4 | in_progress |
-| T6 | tricky — Aside admission, recovery and Retry UI | viewer/app/asides.js, viewer/pages/aside.js and necessary adjacent assets, aside Node/browser suites | Standard | — | aside Node and browser checks; integrated #5 with sub-lead | pending |
+| T6 | tricky — Aside admission, recovery and Retry UI | viewer/app/asides.js, viewer/pages/aside.js and necessary adjacent assets, aside Node/browser suites | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-6 | aside Node and browser checks; integrated #5 with sub-lead | in_progress |
 | T7 | Update API and guide and validate citations | viewer/app/API.md, docs/guide/ | Standard | — | citation and diff checks | pending |
 
 ## Log
