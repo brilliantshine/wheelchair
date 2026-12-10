@@ -237,7 +237,12 @@ Document the settings and machine request/response changes in the corresponding 
 
 | T9 | tricky — Expose authoritative target discovery and accept hub-observed custom aliases | codex/model.sh and codex/test/run.sh, after T1 | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-12 | strict catalog and remote alias fixtures | in_progress |
 
+| T10 | tricky — Share fixed-target Antigravity model and quota admission | viewer/app/agy-admission.js and dedicated unit fixtures | Standard | — | fixed-target model and quota admission tests | pending |
+| T11 | tricky — Coalesce target model catalogs and project the signed-in union | viewer/app/agy-catalog.js and dedicated unit fixtures | Standard | — | cold, failed and stale catalog fixture checks | pending |
+
 ## Log
+
+- 2026-12-09 — Factored a shared target model/catalog admission boundary for starts, restart and asides. T10 owns the fixed-target admission helper. T11 owns the authenticated catalog cache and eligible-machine options projection. Existing task owners retain their entry points and validation scenarios.
 
 - 2026-12-09 — T1 accepted (band: self): 254e8c9dc landed pin storage, raw migration, and shared selection mapping. Independent fixture rerun: 235 passed, zero failed. Strict discovery and remote custom aliases are T9.
 - 2026-12-09 — Choice: T1, pin storage: retain sparse raw cells in the versioned file so unset sub-lead slots continue to inherit.
