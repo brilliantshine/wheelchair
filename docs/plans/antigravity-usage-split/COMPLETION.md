@@ -12,6 +12,9 @@ verified-by:
   - round: 2
     lane: GPT 6.2 Sol
     checks: first remediation and integrated build
+  - round: 7
+    lane: Claude Opus 5.5
+    checks: approved isolated scenarios and sixth remediation
 ---
 
 # Completion Report — Antigravity usage split
@@ -69,7 +72,7 @@ Focused suite results on the integrated build:
 
 ### Full run and later checks
 
-Pending independent verification.
+Round 7 passed independent verification. The exact full run exposed seven fixture gaps and requires a repeat on the repaired candidate. The initial run summary and comparison details are in [REMEDIATION-7.md](REMEDIATION-7.md).
 
 ## Known gaps / residual risks
 
@@ -154,3 +157,9 @@ GPT checked `d8985752f0460f6fb9ee509fbd40c4bdeb54903a`. It passed all five Check
 | Stop during an aside's first durable save | T50 | Explicit stop is visible before a process can start, and the durable stopped result is returned. The exact process fixture saw zero spawns. The machine group passed 73 checks and both verifier reproductions passed on the integrated worktree. |
 
 The requested Gemini and GPT worker lanes waited for quota. The sub-lead stopped both before dispatch and integrated their fixes in the isolated worktree. No test required the current Google sign-in. The browser waiting-line comparisons from the failed round showed the same three assertions in each browser at comparison `be105cff311f4e3129934264e79c6c69a27b378f` when the display crossed midnight. Those results are baseline evidence for the later full run.
+
+### Round 7
+
+Claude independently passed `1fa9c46d4352116227e3417f2bea8d37a12ee6cb`. The requested GPT verifier routed to the same Claude family and the duplicate was stopped. The independent run passed all five Check Once Built rows, the 107-check restart and planning group, the 73 machine and 57 viewer aside groups, the cold-cache project-key check, all 52 repaired machine fixture checks, and the approved 249 Codex, 43 machine and 219 viewer checks. The delayed-save stop returned `failed` with zero process spawns. The adapted saved-Gemini reproducer observed one POST, one retirement and a same-pool Retry using the new model and the original input. With unknown catalog evidence it kept the old ID.
+
+The exact full run found the branch-specific fixture failures recorded in [REMEDIATION-7.md](REMEDIATION-7.md). T53–T59 update the saved-index browser assertion, check the actual OpenRouter selection entry, supply a valid launch input to the machine version test, and assert the earlier rejection of three invalid synthetic connector configurations. The repaired scope passed 4 browser checks across Chromium and Firefox, 3 viewer Node checks and 15 machine checks. The full installer fixture suite passed 219 installer and 49 bootstrap checks. It verifies versioned initialization, the projected shipped defaults, legacy preservation and real-home isolation. The original installer suite passed 217 installer and 49 bootstrap checks on the comparison commit. The other three focused groups also passed at the comparison commit with their original assertions. Four other waiting-line assertions in each browser failed when a refill crossed midnight. The full-run and comparison errors matched for all eight tests. Round 7 provides no reusable full-run coverage because it had branch-specific failures.

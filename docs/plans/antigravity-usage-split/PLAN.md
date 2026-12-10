@@ -276,6 +276,13 @@ Document the settings and machine request/response changes in the corresponding 
 | T50 | tricky — Stop an aside before spawn when cancellation overlaps its initial save | machine/lib/aside-turns.js and command fixtures | Sub-lead (GPT lane waiting for quota) | wc-7cbb5fd6db18-sub-lead-2 | stopped response with zero spawns and existing durable receipts | done |
 | T51 | Initialize isolated sign-in generation in Kimi status fixtures | machine/test/kimi.test.js | Sub-lead | wc-7cbb5fd6db18-sub-lead-2 | Kimi version and account eligibility assertions | done |
 | T52 | Send a valid Gemini model in the picked project-tool warning fixtures | machine/test/char-lib-project-tools.test.js and machine/test/project-mcp.test.js | Sub-lead | wc-7cbb5fd6db18-sub-lead-2 | existing warning and launch-tool checks with isolated catalog | done |
+| T53 | Align Settings reorder label with the Gemini entry | viewer/test/app-harnesses.spec.js | Sub-lead | wc-7cbb5fd6db18-sub-lead-2 | phone and desktop preserve switched-off index and saved order | done |
+| T54 | Check actual OpenRouter selection metadata in Settings | viewer/test/app-openrouter-settings.test.js | Sub-lead | wc-7cbb5fd6db18-sub-lead-2 | manifest-derived OpenRouter and Pi tuple | done |
+| T55 | Give the Antigravity version-gate fixture an explicit Gemini model | machine/test/char-service-branches.test.js | Sub-lead | wc-7cbb5fd6db18-sub-lead-2 | exact Pi and Kimi version errors and Antigravity worktree sentinel | done |
+| T56 | Check the capitalized model pin refusal | machine/test/connectors-model-roundtrip-invalid-capital-model.test.js | Sub-lead | wc-7cbb5fd6db18-sub-lead-2 | invalid model rejected before writing | done |
+| T57 | Check the unlisted effort pin refusal | machine/test/connectors-model-roundtrip-invalid-effort.test.js | Sub-lead | wc-7cbb5fd6db18-sub-lead-2 | invalid effort rejected before writing | done |
+| T58 | Check the explicit missing light default diagnostic | machine/test/connectors-model-roundtrip-invalid-missing-light.test.js | Sub-lead | wc-7cbb5fd6db18-sub-lead-2 | missing default rejected for the right provider and slot | done |
+| T59 | Verify installer pin initialization and legacy preservation in split storage | install/test/run.sh | Sub-lead | wc-7cbb5fd6db18-sub-lead-2 | fresh split file, byte-identical old pin, migrated value, ignored override paths and real-home sentinel | done |
 
 ## Log
 
@@ -405,3 +412,5 @@ Document the settings and machine request/response changes in the corresponding 
 - 2026-12-09 — T49 accepted: a saved Gemini aside retries the current pin only after an exact retirement of its omitted saved model. The unknown-catalog case retains the old ID, and an admitted result still wins. The integrated viewer group passed all 57 checks, including the isolated restart and both pool Retry cases.
 - 2026-12-09 — T50 accepted: an explicit stop reaches a turn before the first save can dispatch a child. The admitted receipt and retirement ledger remain serialized. The delayed-save case returns failed/stopped with zero process spawns. The machine group passed all 73 checks, and both original Round 6 reproductions passed in all.
 - 2026-12-09 — Provider routing for T49 and T50 waited for quota. The sub-lead stopped both unstarted lanes and integrated the tested equivalent changes in this isolated worktree. The lead authorized stopping verifier-10 without a verdict and starting fresh verification on the repaired commit.
+
+- 2026-12-09 — Round 7 passed independently on `1fa9c46d4352116227e3417f2bea8d37a12ee6cb`, including all five required scenarios. The full run found seven fixture gaps. T53–T59 restore the checks against the approved behavior. The focused wrappers passed four browser, three viewer Node and 15 machine checks. The full installer fixture suite passed 219 installer and 49 bootstrap checks. Eight waiting-line failures match the comparison commit.
