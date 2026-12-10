@@ -205,9 +205,12 @@ Stop-Matching $a.pid $a.created
 
 function error(message, status = 422) { return Object.assign(new Error(message), { status }); }
 
+const { registerCapture } = require('./upload-scope');
+
 class AppTracker {
   constructor({ winEnv, stateDir, log = () => {}, onAppClosed = () => {} }) {
     this.winEnv = winEnv;
+    this.stateDir = stateDir;
     this.root = path.join(stateDir, 'win');
     this.file = path.join(this.root, 'apps.json');
     this.log = log;
@@ -353,6 +356,7 @@ class AppTracker {
     const target = path.join(dir, `${n}.png`);
     const result = await this.winEnv.ps(shotScript(String(handle), this.winEnv.toWindows(target)));
     if (result.code) throw error(result.stderr || 'failed to capture window');
+    if (session.thread_id && session.session_instance) registerCapture(this.stateDir, session, target);
     const shots = fs.readdirSync(dir).filter(f => /^\d+\.png$/.test(f)).sort((a, b) => Number(b.slice(0, -4)) - Number(a.slice(0, -4)));
     for (const old of shots.slice(50)) fs.unlinkSync(path.join(dir, old));
     return { path: target };

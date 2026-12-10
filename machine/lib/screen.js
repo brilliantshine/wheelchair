@@ -8,6 +8,7 @@ const crypto = require('node:crypto');
 const { spawn, spawnSync } = require('node:child_process');
 const adapters = Object.fromEntries(connectors.list().map(m => [m.cli, connectors.machine(m.cli)]));
 const { parseOp } = require('./screen-args');
+const { registerCapture } = require('./upload-scope');
 
 // Keep in step with the screen tool list in install.sh.
 const TOOLS = ['Xvfb', 'xauth', 'mcookie', 'ffmpeg', 'xdotool', 'xwininfo', 'systemd-run', 'systemctl'];
@@ -288,6 +289,7 @@ class ScreenManager {
     let result;
     try {
       if (op === 'shot') { const n = screen.state.next_shot++; this.save(screen); result = { ok: true, ...await input.shot(ctx, { size: screen.state.size, window: parsed.window, outPath: path.join(screen.dir, `shot-${n}.png`) }) };
+        if (session.thread_id && session.session_instance) registerCapture(this.service.stateDir, session, result.path);
         try { const shots = fs.readdirSync(screen.dir).map(name => ({ name, match: /^shot-(\d+)\.png$/.exec(name) })).filter(item => item.match).sort((a, b) => Number(b.match[1]) - Number(a.match[1])); for (const item of shots.slice(KEEP_SHOTS)) fs.unlinkSync(path.join(screen.dir, item.name)); } catch (e) { this.service.log(e); }
       }
       else if (op === 'windows') result = { ok: true, windows: await input.listWindows(ctx) };
