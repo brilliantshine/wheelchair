@@ -231,12 +231,20 @@ Document the settings and machine request/response changes in the corresponding 
 | T5 | tricky — Placement, start and restart identities and retirement | viewer/app/balancer.js, sessions.js, planning.js, live-restart.js, machine-client.js, viewer/app/wc.js, matching Node suites | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-5 | placement, planning and live-restart tests; #3 and #4 | in_progress |
 | T6 | tricky — Aside admission, recovery and Retry UI | viewer/app/asides.js, viewer/pages/aside.js and necessary adjacent assets, aside Node/browser suites | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-6 | aside Node and browser checks; integrated #5 with sub-lead | in_progress |
 | T7 | Update API and guide and validate citations | viewer/app/API.md, docs/guide/ | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-10 | citation and diff checks | in_progress |
-| T8 | tricky — Versioned probe parser, target catalog adapter and aside ledger | connectors/agy/machine.js and manifest, connector contract and registry, machine/lib/aside-turns.js, machine/test/aside-turns.test.js, machine/test/connectors-contract.test.js, dedicated parser fixture | Standard · gpt-6.1-terra · xhigh | wc-7cbb5fd6db18-worker-15 | connector and aside ledger fixtures | in_progress |
+| T8 | tricky — Versioned probe parser, target catalog adapter and aside ledger | connectors/agy/machine.js and manifest, connector contract and registry, machine/lib/aside-turns.js, machine/test/aside-turns.test.js, machine/test/connectors-contract.test.js, dedicated parser fixture | Standard · gpt-6.1-terra · xhigh | wc-7cbb5fd6db18-worker-15 | connector and aside ledger fixtures | done |
 | T9 | tricky — Expose authoritative target discovery and accept hub-observed custom aliases | codex/model.sh and codex/test/run.sh, after T1 | Standard · gpt-6.1-terra · high | wc-7cbb5fd6db18-worker-18 | strict catalog and remote alias fixtures | in_progress |
 | T10 | tricky — Share fixed-target Antigravity model and quota admission | viewer/app/agy-admission.js and dedicated unit fixtures | Standard · gpt-6.1-terra · high | wc-7cbb5fd6db18-worker-16 | fixed-target model and quota admission tests | in_progress |
-| T11 | tricky — Coalesce target model catalogs and project the signed-in union | viewer/app/agy-catalog.js and dedicated unit fixtures | Standard · gpt-6.1-terra · high | wc-7cbb5fd6db18-worker-17 | cold, failed and stale catalog fixture checks | in_progress |
+| T11 | tricky — Coalesce target model catalogs and project the signed-in union | viewer/app/agy-catalog.js and dedicated unit fixtures | Standard · gpt-6.1-terra · high | wc-7cbb5fd6db18-worker-17 | cold, failed and stale catalog fixture checks | done |
 
 ## Log
+
+- 2026-12-09 — T8 accepted (band: self): b338c3e4f supplies both adapter exports required by T2 and independent partial-window semantics. Registry check and 24 owned fixture cases passed on independent rerun. The combined name guard remains an integrated gate with T9.
+- 2026-12-09 — Choice: T8, connector: report invalid window names separately and validate default pool and pool-list consistency with the manifest.
+- 2026-12-09 — Choice: T8, ledger: canonicalize request fields for fingerprints and retain compact admission receipts independently of acknowledgment.
+- 2026-12-09 — Choice: T8, fixtures: exercise duplicate buckets and custom/conflicting adapter family evidence.
+- 2026-12-09 — T11 accepted (band: self): cc2d6bed6 distinguishes unknown replies from known empty and fences generation changes. Five cases passed in the worker checkout and again with the registry-backed import at ba6de2248.
+- 2026-12-09 — Choice: T11, catalog cache: use a 30-second freshness and failure interval, 15-second timeout and 128 targets per hub. Require advertised split support and retain generation on refresh.
+- 2026-12-09 — Choice: T11, fixtures: use generation changes to exercise successive refreshes, including explicit unknown and missing-state replies.
 
 - 2026-12-09 — Integration exposes the shared Antigravity model selection data through the one connector registry (011b09a70). Consumers use the registry rather than import a connector directly. Module smoke check passed. Worker tasks are contiguous in the progress table.
 
