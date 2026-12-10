@@ -15,6 +15,9 @@ verified-by:
   - round: 7
     lane: Claude Opus 5.5
     checks: approved isolated scenarios and sixth remediation
+  - round: 8
+    lane: Claude Opus 5.5
+    checks: exact fixture retries and repository-law review
 ---
 
 # Completion Report — Antigravity usage split
@@ -72,7 +75,7 @@ Focused suite results on the integrated build:
 
 ### Full run and later checks
 
-Round 7 passed independent verification. The exact full run exposed seven fixture gaps and requires a repeat on the repaired candidate. The initial run summary and comparison details are in [REMEDIATION-7.md](REMEDIATION-7.md).
+Rounds 7 and 8 passed independent verification and exposed fixture failures in the exact full runs. The summaries, comparison evidence and repairs are in [REMEDIATION-7.md](REMEDIATION-7.md) and [REMEDIATION-8.md](REMEDIATION-8.md). The last fixture repair awaits the next full run.
 
 ## Known gaps / residual risks
 
@@ -163,3 +166,9 @@ The requested Gemini and GPT worker lanes waited for quota. The sub-lead stopped
 Claude independently passed `1fa9c46d4352116227e3417f2bea8d37a12ee6cb`. The requested GPT verifier routed to the same Claude family and the duplicate was stopped. The independent run passed all five Check Once Built rows, the 107-check restart and planning group, the 73 machine and 57 viewer aside groups, the cold-cache project-key check, all 52 repaired machine fixture checks, and the approved 249 Codex, 43 machine and 219 viewer checks. The delayed-save stop returned `failed` with zero process spawns. The adapted saved-Gemini reproducer observed one POST, one retirement and a same-pool Retry using the new model and the original input. With unknown catalog evidence it kept the old ID.
 
 The exact full run found the branch-specific fixture failures recorded in [REMEDIATION-7.md](REMEDIATION-7.md). T53–T59 update the saved-index browser assertion, check the actual OpenRouter selection entry, supply a valid launch input to the machine version test, and assert the earlier rejection of three invalid synthetic connector configurations. The repaired scope passed 4 browser checks across Chromium and Firefox, 3 viewer Node checks and 15 machine checks. The full installer fixture suite passed 219 installer and 49 bootstrap checks. It verifies versioned initialization, the projected shipped defaults, legacy preservation and real-home isolation. The original installer suite passed 217 installer and 49 bootstrap checks on the comparison commit. The other three focused groups also passed at the comparison commit with their original assertions. Four other waiting-line assertions in each browser failed when a refill crossed midnight. The full-run and comparison errors matched for all eight tests. Round 7 provides no reusable full-run coverage because it had branch-specific failures.
+
+### Round 8
+
+Claude independently passed `29a38d734386173aab83a115048a398fa84c1dbf`. Its four focused reruns passed 4 browser, 3 viewer Node, 15 machine, 219 installer and 49 bootstrap checks. It confirmed that the original fixture assertions were preserved. The requested GPT lane resolved to the same Claude family and the duplicate was stopped. The exact repository run passed all five required scenarios and the repaired fixture checks.
+
+The full browser run exposed a Lessons fixture that seeds a legacy settings shape. Its direct disk write could arrive while the migration held an earlier snapshot. T60 seeds current settings and retains the original Lessons assertions. The controlled reproduction clobbered the seed only with the old shape on the candidate. The 26 focused Lessons browser checks passed with the current shape. The comparison reproduced the waiting-line date failures and the Chromium private-entry poll teardown error. [REMEDIATION-8.md](REMEDIATION-8.md) records the failed commit, summary, evidence and owner.

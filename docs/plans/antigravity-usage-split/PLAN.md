@@ -283,6 +283,7 @@ Document the settings and machine request/response changes in the corresponding 
 | T57 | Check the unlisted effort pin refusal | machine/test/connectors-model-roundtrip-invalid-effort.test.js | Sub-lead | wc-7cbb5fd6db18-sub-lead-2 | invalid effort rejected before writing | done |
 | T58 | Check the explicit missing light default diagnostic | machine/test/connectors-model-roundtrip-invalid-missing-light.test.js | Sub-lead | wc-7cbb5fd6db18-sub-lead-2 | missing default rejected for the right provider and slot | done |
 | T59 | Verify installer pin initialization and legacy preservation in split storage | install/test/run.sh | Sub-lead | wc-7cbb5fd6db18-sub-lead-2 | fresh split file, byte-identical old pin, migrated value, ignored override paths and real-home sentinel | done |
+| T60 | Seed current Settings schema for the Lessons browser fixture | viewer/test/app-lessons.spec.js | Sub-lead | wc-7cbb5fd6db18-sub-lead-2 | no migration races the isolated direct seed and all 26 Lessons checks pass | done |
 
 ## Log
 
@@ -414,3 +415,5 @@ Document the settings and machine request/response changes in the corresponding 
 - 2026-12-09 — Provider routing for T49 and T50 waited for quota. The sub-lead stopped both unstarted lanes and integrated the tested equivalent changes in this isolated worktree. The lead authorized stopping verifier-10 without a verdict and starting fresh verification on the repaired commit.
 
 - 2026-12-09 — Round 7 passed independently on `1fa9c46d4352116227e3417f2bea8d37a12ee6cb`, including all five required scenarios. The full run found seven fixture gaps. T53–T59 restore the checks against the approved behavior. The focused wrappers passed four browser, three viewer Node and 15 machine checks. The full installer fixture suite passed 219 installer and 49 bootstrap checks. Eight waiting-line failures match the comparison commit.
+
+- 2026-12-09 — Round 8 passed independent fixture verification on `29a38d734386173aab83a115048a398fa84c1dbf`. The exact full run passed all five required scenarios and exposed a Lessons test seed that races the first-read order migration. T60 seeds current settings and passes all 26 Lessons browser checks. The held migration reproduction loses a lesson with the old seed and keeps it with the repaired one.
