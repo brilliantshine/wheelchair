@@ -45,7 +45,7 @@ function legacyCard(ref, plan) {
   if (typeof input !== 'string') throw refuse();
   const explicit = input.match(/^(?:docs\/plans\/([^/]+)\/)?(artifacts|graphs)\/([^/]+)\.html$/);
   if (explicit && ((explicit[1] && explicit[1] !== plan) || explicit[2] !== dir)) throw refuse();
-  const name = explicit ? explicit[3] : input;
+  const name = explicit ? explicit[3] : input.replace(/\.html$/, '');
   const card = { kind: artifact ? 'artifact' : 'diagram', format: 'mockup', plan, [key]: name, width: ref.width, height: ref.height };
   if (!validCard(card) || hasAssertedConflict({ ...ref, [key]: name }, card)) throw refuse();
   return { card, fallback: !artifact && !explicit && !['plan', 'directory', 'name', 'file'].some(key => Object.hasOwn(ref, key)) };

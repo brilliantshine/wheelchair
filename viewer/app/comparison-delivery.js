@@ -27,7 +27,7 @@ function validPayload(p) {
   if (!keys(p, ['version','thread_id','local_run_id','sharing_session','checkpoint_id','result_id','shared_at','sequence','order','entries','summary']) || p.version !== 1 || !['thread_id','local_run_id','sharing_session','checkpoint_id','result_id'].every(k => id(p[k])) || !sharedTime(p.shared_at) || !Number.isSafeInteger(p.sequence) || p.sequence < 0 || !Number.isSafeInteger(p.order) || p.order < 0 || !Array.isArray(p.entries) || p.entries.length > 100 || (p.summary !== undefined && !text(p.summary, 2000))) return false;
   const seen = new Set();
   for (const e of p.entries) {
-    if (!keys(e, ['id','screen','device','state','screenshot','mockup','observations','note']) || !id(e.id) || seen.has(e.id) || !text(e.screen) || ['device','state','note'].some(k => e[k] !== undefined && !text(e[k], k === 'note' ? 2000 : 200))) return false;
+    if (!keys(e, ['id','screen','device','state','screenshot','mockup','observations','note']) || !id(e.id) || seen.has(e.id) || !text(e.screen, 256) || ['device','state','note'].some(k => e[k] !== undefined && !text(e[k], k === 'note' ? 2000 : 256))) return false;
     seen.add(e.id);
     const s = e.screenshot;
     if (!keys(s, ['file','width','height','unavailable']) || !size(s) || !((typeof s.file === 'string' && /^0-wc-comparison-[A-Za-z0-9_-]+\.(?:png|jpe?g|gif|webp)$/i.test(s.file) && s.unavailable === undefined) || (text(s.unavailable) && Object.keys(s).length === 1))) return false;
