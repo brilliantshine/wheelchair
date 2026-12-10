@@ -11,7 +11,7 @@ const kimi = require('../../connectors/kimi/machine.js');
 function setup() {
   const root = makeTempSync('kimi-turns-');
   const machine = Object.create(MachineService.prototype);
-  machine.stateDir = root; machine.sessions = {}; machine.persistSessions = async () => {};
+  machine.stateDir = root; machine.sessions = {}; machine.startingMeta = new Map(); machine.persistSessions = async () => {};
   machine.tmux = () => ({ ok: true, stdout: '' }); machine.liveTmux = () => new Set();
   machine.hook = async (name, event) => { machine.events.push(event); }; machine.events = [];
   const session = { name: 'wc-abc-worker', thread_id: 'abc', cli: 'kimi', status: 'ready', account_dir: root, created_at: new Date(Date.now()-10000).toISOString(), ready_at: new Date().toISOString() };

@@ -5423,7 +5423,7 @@ test('a build that started under a press keeps holding planning even when its pl
 test('a start already sent to the machine is replayed after the plan changed, and a replacement under the press is recovered', async () => {
   await withPlanning(async (f) => {
     await f.press(await approvable(f));
-    f.context.machine.dropNextStart = 2;
+    f.context.machine.dropNextStart = 1;
     const first = await buildStart(f, 'build-sent');
     assert.equal(first.status, 503, JSON.stringify(first.body));
     // The request was sent and unanswered; a later change of the plan does not take it back.
@@ -5433,11 +5433,41 @@ test('a start already sent to the machine is replayed after the plan changed, an
     assert.equal(replay.body.duplicate, true);
     const name = replay.body.session.name;
     assert.equal(f.context.machine.sessions.has(name), true);
+    assert.equal(f.machine.calls.filter(call => call.method === 'POST' && call.path === '/v1/sessions'
+      && call.body.name === name).length, 1, 'receipt recovery does not replay the POST');
+    assert.ok(f.machine.calls.some(call => call.method === 'GET' && call.path.startsWith(`/v1/sessions/${name}/start-receipt?`)));
     // A replacement for that build under the same press, once its plan reads implementing.
     await f.request({ action: 'stop', name });
     await f.status('implementing');
     const replacement = await buildStart(f, 'build-replacement');
     assert.equal(replacement.status, 200, JSON.stringify(replacement.body));
+  });
+});
+
+test('a guarded builder launched from the account wait recovers its lost receipt on the next queue retry', async () => {
+  await withPlanning(async (f) => {
+    const room = capacity(f);
+    const approval = await approvable(f);
+    await f.press(approval);
+    await room.out();
+    const waiting = await buildStart(f, 'build-wait-lost');
+    assert.equal(waiting.status, 200, JSON.stringify(waiting.body));
+    const name = waiting.body.session.name;
+    const reservation = await f.record(name);
+    assert.equal(reservation.status, 'waiting');
+    assert.deepEqual(reservation.comparison_build, { run_id: reservation.local_run_id, approval_id: approval, mode: 'comparison' });
+    f.context.machine.dropNextStart = 1;
+    await room.back();
+    const unanswered = await f.record(name);
+    assert.equal(unanswered.unanswered_start.body.name, name);
+    assert.equal(unanswered.unanswered_start.body.attempt_id, 'build-wait-lost');
+    assert.deepEqual(unanswered.unanswered_start.body.comparison_build, reservation.comparison_build);
+    await room.back(3000);
+    const recovered = await f.record(name);
+    assert.equal(recovered.status, 'ready');
+    assert.equal(recovered.unanswered_start, undefined);
+    assert.equal(f.machine.calls.filter(call => call.method === 'POST' && call.path === '/v1/sessions'
+      && call.body.name === name).length, 1);
   });
 });
 

@@ -119,6 +119,15 @@ class MachineClient {
       { 'x-wheelchair-machine-secret': secret }, body, timeout, true, signal);
   }
 
+  async startReceipt(machineName, identity) {
+    const machine = await this.state.machine(machineName);
+    const secret = await this.secret(machine);
+    const query = new URLSearchParams({ thread_id: identity.thread_id, role: identity.role, attempt_id: identity.dispatch_attempt_id || identity.attempt_id });
+    return requestJson(this.url(machine, `/v1/sessions/${encodeURIComponent(identity.name)}/start-receipt?${query}`), 'GET',
+      { 'x-wheelchair-machine-secret': secret, ...(identity.token ? { 'x-wheelchair-start-token': identity.token } : {}) },
+      undefined, 5000, true);
+  }
+
   // Spec "Decline": one synchronous call, ten seconds overall (not merely idle) before the hub
   // gives up. `sudoCancelTimeout` is a property so a test can shorten it.
   async sudoCancel(machineName, requestId) {

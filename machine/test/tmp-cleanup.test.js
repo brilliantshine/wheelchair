@@ -608,3 +608,20 @@ test('assigned Codex temp directory supports sandbox writes when usable', t => {
   assert.equal(run.status, 0, run.stderr);
   assert.equal(fs.readFileSync(target, 'utf8'), 'ok');
 });
+
+
+test('managed custody fence is checked immediately before removal and fails closed', () => {
+  let time = clock();
+  const c = cleaner(fixture(), { now: () => time });
+  const held = c.ensureSessionDir('wc-held');
+  const other = c.ensureSessionDir('wc-other');
+  c.sweep({ liveTmux: new Set() });
+  time += 200;
+  c.sweep({ liveTmux: new Set(), holdManaged: key => key === path.basename(held) });
+  assert.ok(exists(held));
+  assert.ok(!exists(other));
+  c.sweep({ liveTmux: new Set(), holdManaged: () => { throw new Error('unavailable'); } });
+  assert.ok(exists(held));
+  c.sweep({ liveTmux: new Set(), holdManaged: () => false });
+  assert.ok(!exists(held));
+});

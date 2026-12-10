@@ -337,3 +337,29 @@ ledger operation for a turn. It returns `{state: "retired"}` or an admitted
 receipt with the original `identity` and its `result` when still available.
 The machine retains retirement and admission receipts across restarts and
 result acknowledgments.
+
+## Comparison evidence and guarded launch
+
+A comparison-capable build carries `{run_id, approval_id, mode}` in the authenticated launch binding. The hub pins `mode` to the approved build and local run: a previously launched build with no binding remains `standalone`, including on replacement and reconnect. `/health` and machine status advertise `comparison_launch: 1`. A new guarded `POST /v1/sessions` includes `expected_version` and `comparison_build`, with `comparison_report` for a bound reporter. The machine checks the expected boot version before new provisioning; an exact existing or pending start is reconciled first. A changed token, attempt, build or report identity is refused. Private binding and launch credentials do not appear in public session listings.
+
+`GET /v1/sessions/:name/start-receipt?thread_id=<id>&role=<role>&attempt_id=<attempt>` is hub-authenticated and accepts `X-Wheelchair-Start-Token` for legacy records without an attempt. It returns `{state,thread_id,role,name,attempt_id,comparison_build?,session?}` for the exact identity. `state` is `starting` or `started`, with `session` present for `started`. `starting` covers a dispatched launch whose outcome remains unconfirmed. A missing or confirmed absent launch returns 404. A mismatched identity, cancellation or incompatible legacy receipt returns 409.
+
+A replacement for a retired split-quota dispatch can carry `dispatch_attempt_id` alongside the guarded launch's logical `attempt_id`. Receipt and retirement requests use the dispatch ID when present. The machine keeps the logical attempt on the saved session for report and roster identity. An uncertain guarded launch stays pending and cannot be retired.
+
+The authenticated agent commands `POST /v1/agent/comparisons/publish`, `/intake` and `/status` are backed by the comparison service. Publish takes `{checkpoint_id,cohort_id,reports:[{result_id,summary?,entries?:[{id,note?,mockup?}]}]}`; its whole sealed cohort must match the machine's authoritative worker or verifier roster in order. It returns `{checkpoint_id,report_ids}` after durable local enrollment. Repeating the same ID and payload replays it; a changed payload conflicts. Intake takes `{result_id,entries}` for a legacy report or existing-entry preparation. Status takes `{}`, `{cohort_id}` or `{result_id}` and returns `{reports:[{result_id,disposition,checkpointed,entries:[{id,state}],published}]}`. The session token identifies the active build sub-lead; callers cannot supply their own authority, source scope or roster. The local receipt is not a publication receipt.
+
+These private machine routes require the owning hub's machine authentication. Unauthorized or mismatched subjects are refused.
+
+| POST route | Exact request and response |
+|---|---|
+| `/v1/comparisons/heads` | `{thread_id,local_run_id,session,attempt_id}` names the active starter. Returns `{revision}`, a full commit or repository-alias-to-commit map from its saved checkouts. |
+| `/v1/comparisons/verifier-report` | `{thread_id,local_run_id,session,attempt_id,result_id,report_text}` names the exact provider-selected final report. Returns `{accepted:true,result_id}` after private intake, independently of upload status. |
+| `/v1/comparisons/checkpoint` | `{thread_id,local_run_id,checkpoint_id,result_id}` returns `{thread_id,local_run_id,checkpoint_id,result_id,sharing_session,cohort_id,report_ids,scope,sealed}` only for an enrolled and sealed report. `report_ids` contains the complete ordered roster. |
+| `/v1/comparisons/abandon` | `{thread_id,local_run_id,session,attempt_id,round_id}` closes an exact attempt and returns `{abandoned:true}`. A checkpointed report retains its original delivery. |
+| `/v1/comparisons/omit` | `{thread_id,local_run_id,session,attempt_id,round_id,slot:2}` names the recorded first-slot verifier and the approved second-slot provider fallback. Returns the same fields with `omitted:true` after an exact durable disposition. An existing checkpoint or a still-running second slot prevents omission. |
+
+Existing-entry intake accepts `{id,note?,mockup?}` and `mockup:null` withdraws a pairing. When requested, the response adds `pairs:[{id,state}]` with the linked entry's available, unavailable, retryable, refused or withdrawn state. Pair preparation and delivery reconcile independently.
+
+The machine reserves a stable worker result before relay and checks its committed report and exact attempt; verifier reports are selected against the planned roster. Captures stay in private custody while copies and retries proceed independently of merge and triage, with cleanup held while needed. Successful copies are finalized under the ordinary thread uploads location with a reserved `0-wc-comparison-…` basename before publication. Protected machine state, credentials, unauthorized paths and private comparison sources cannot be used by ordinary image or file copy. The shared guard checks the opened file identity as well as its path. The hub's exact receipt contains `{id,group_id,entries:[{id,screenshot_card_id,built_status,mockup_status}]}`; the journal retains it and retries the sealed report independently when a response is uncertain.
+
+For exact remote mockup reads, the authenticated `POST /v1/plan-files` `read-mockup` action uses `exact:true` and the selected `source` (`worktree`, `commit`, or `branch`), `slug` and `file`, plus `worktree` or `commit` when required. The exact contract distinguishes `{content}`, `{absent:true}`, and `{unsafe:true}`; a transient read failure remains retryable. Ordinary reads retain their existing behavior. This exact result is used to avoid substituting another file for an unsafe or uncertain target.
