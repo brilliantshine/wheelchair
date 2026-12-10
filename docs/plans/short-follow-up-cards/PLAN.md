@@ -83,6 +83,7 @@ created: 2026-12-09
 | 4 | Interrupt placement, delete the approved group before recovery, and retry. The unfinished child is never openable or listed. Fresh approval for another destination produces only one visible child. | review-round-3 |
 | 5 | Pause a board read after loading placement, publish the child, then resume the read. The response either omits the child or shows it in the approved group. Also pause between durable placement and durable publication. Discovery, opening and direct addition by ID all refuse the unfinished child. A later read shows the published child normally. | review-round-4 |
 | 6 | Race group deletion against publication after placement is durable. If deletion commits first, the reservation stays hidden and is retired. If publication commits first, normal group deletion leaves the published child available for reuse. | review-round-6 |
+| 7 | Replace the lead after it receives an unconditional typed approval for an ordinary scoped follow-up but before classification. The replacement receives the original answer and frozen brief, can apply the exact approval with its new receipt, and cannot use the superseded receipt. | review-round-8 |
 
 ## Review Rounds
 
@@ -205,6 +206,7 @@ created: 2026-12-09
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | minor | Replace a lead between receiving and classifying a typed approval for an ordinary scoped offer. | check-once-built | Check Once Built 7 covers redelivery of the scope and rejection of the superseded receipt. |
 
 ## Prior Work
 
