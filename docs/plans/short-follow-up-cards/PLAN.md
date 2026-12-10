@@ -124,6 +124,8 @@ created: 2026-12-09
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | blocking | The add-to offer records the destination but permits a different addition to that same thread. | upheld | Freeze the proposed addition text and verify it with the target before applying any change. |
+| Intent | major | An interrupted group placement can leave a child visible if the approved group is deleted before recovery. | upheld | Keep unfinished children out of the lists and unavailable to open until approved placement is complete. Cancel the unpublished reservation if the destination is lost. This protects the exact approval boundary even during the rare combined failure. |
 
 ## Prior Work
 
