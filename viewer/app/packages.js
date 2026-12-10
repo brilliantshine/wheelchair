@@ -258,8 +258,20 @@ function staleStamp(coordinator, map, finishedAt, states, confirmed) {
 // Applies every pending reconciliation mark to `coordinator`, a fresh record read under the
 // file queue. Runs in State.updateThread's beforeCommit under the settings lock. Returns
 // { processed, deliverLead } when the record changed, null when nothing needs writing.
+// The records that can matter here: each linked member, plus every thread with a pending mark
+// (a non-linked thread only counts while pending). Falls back to a scan before the index exists.
+async function reconcileRecords(hub, coordinator) {
+  const work = require('./thread-work.js');
+  if (!work.indexReady(hub)) return hub.allThreads();
+  const linked = [...new Set((coordinator.package.items || []).map(i => i.thread).filter(Boolean))];
+  const pendingIds = await hub.threadWork.candidateIds(hub, 'package_reconcile_pending');
+  const ids = [...new Set([...linked, ...pendingIds])].filter(id => id !== coordinator.id);
+  const read = id => (hub.threadSnapshot ? hub.threadSnapshot(id) : hub.thread(id)).catch(error => { if (error?.status === 404) return null; throw error; });
+  return (await Promise.all(ids.map(read))).filter(Boolean);
+}
+
 async function reconcileInto(hub, coordinator, { startup }) {
-  const all = await hub.allThreads();
+  const all = await reconcileRecords(hub, coordinator);
   const map = new Map(all.map(t => [t.id, t]));
   map.set(coordinator.id, coordinator);
   const linkedIds = new Set((coordinator.package.items || []).map(i => i.thread).filter(Boolean));
@@ -475,7 +487,9 @@ async function reconcileCoordinator(hub, coordinatorId, { startup = false } = {}
 // left by a crash or a lost schedule is still processed.
 async function reconcileAll(hub, { startup = false } = {}) {
   if (hub.closed) return;
-  const all = await hub.allThreads();
+  // Startup keeps its full scan (every coordinator is recomputed once); the periodic sweep reads
+  // only the package_reconcile bucket.
+  const all = startup ? await hub.allThreads() : await require('./thread-work.js').snapshotsFor(hub, 'package_reconcile');
   const coordinators = new Set();
   for (const t of all) {
     if (t.package && ownedHere(t) && !t.archived && !special(t)) {

@@ -3349,9 +3349,12 @@ async function pollDead(hub) {
   await require('./live-restart.js').reconcilePending(hub);
 }
 
+const awaitingWaitingReceipt = target => Boolean(hasUnansweredBuild(target) && target.unanswered_start.from_waiting);
+
 async function retryWaiting(hub) {
-  const threads = await hub.allThreads();
-  const awaitingReceipt = target => hasUnansweredBuild(target) && target.unanswered_start.from_waiting;
+  // Only the retry_waiting bucket's records: the predicate covers every branch below.
+  const threads = await require('./thread-work.js').snapshotsFor(hub, 'retry_waiting');
+  const awaitingReceipt = awaitingWaitingReceipt;
   // Once capacity freed the reservation, no foreground command remained to retry its lost reply.
   for (const snapshot of threads.filter(thread => !thread.archived && thread.sessions.some(awaitingReceipt))) {
     await hub.withThread(snapshot.id, async () => {
@@ -3422,7 +3425,7 @@ async function retryWaiting(hub) {
   }
 }
 async function releaseLimits(hub) {
-  for (const listed of await hub.allThreads()) await hub.withThread(listed.id, async () => {
+  for (const listed of await require('./thread-work.js').snapshotsFor(hub, 'limited_live')) await hub.withThread(listed.id, async () => {
     const thread = await hub.thread(listed.id);
     if (require('./handoff.js').frozen(hub, thread)) return;
     for (const target of thread.sessions) if (target.live && !target.restart_hold && !succession.blocksDelivery(thread, target) && target.limited_until && Date.parse(target.limited_until) <= Date.now()) {
@@ -3763,6 +3766,7 @@ async function retryQueues(hub) {
 }
 
 module.exports = {
+  awaitingWaitingReceipt,
   setWaitDetail,
   clearWait,
   COMPACT_HOLD_TIMEOUT_MS,

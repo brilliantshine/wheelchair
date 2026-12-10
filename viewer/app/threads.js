@@ -1377,7 +1377,8 @@ async function applyMergeUnderLock(hub, thread, canonical, selected, observation
 }
 
 async function pollMerged(hub) {
-  const eligible = (await hub.allThreads()).filter(t => !special(t) && (!t.archived || t.package_of))
+  const work = require('./thread-work.js');
+  const eligible = (await work.snapshotsFor(hub, 'merge_watch')).filter(t => !special(t) && (!t.archived || t.package_of))
     .map(thread => ({ thread, canonical: completion.canonical(thread), selected: completion.watchers(thread)[0], pending: completion.pending(thread) }))
     .filter(({ thread, selected, pending }) => (selected && !completion.sameSnapshot(thread._completion_sweeps?.[selected.identity]?.snapshot, selected)) || pending.length);
   let next = 0;
@@ -1395,10 +1396,15 @@ async function pollMerged(hub) {
   }
   await Promise.all(Array.from({ length: Math.min(4, eligible.length) }, worker));
   const packages = require('./packages.js');
-  const all = await hub.allThreads(), map = new Map(all.map(t => [t.id, t]));
-  for (const coordinator of all.filter(t => packages.ownedHere(t) && !t.archived && !special(t) && t.package?.repository)) {
+  for (const coordinator of (await work.snapshotsFor(hub, 'package_merge_watch')).filter(t => packages.ownedHere(t) && !t.archived && !special(t) && t.package?.repository)) {
     const repository = coordinator.package.repository.replace(/^github\.com\//, '');
-    for (const item of coordinator.package.items.filter(i => i.thread && !i.merged_url && !packages.ownedHere(map.get(i.thread)))) {
+    const unmerged = [];
+    for (const i of coordinator.package.items.filter(i => i.thread && !i.merged_url)) {
+      // The projection keeps handed_off; a missing member reads as null, as the scan's map did.
+      const member = hub.pollingThread ? await hub.pollingThread(i.thread).catch(() => null) : await hub.thread(i.thread).catch(() => null);
+      if (!packages.ownedHere(member)) unmerged.push(i);
+    }
+    for (const item of unmerged) {
       try {
         const result = await execFileAsync('gh', ['pr', 'list', '--repo', repository, '--head', `wc/${item.thread}`, '--state', 'merged', '--json', 'url'], { timeout: 15000 });
         const url = JSON.parse(result.stdout)[0]?.url;
@@ -1419,7 +1425,7 @@ async function pollMerged(hub) {
 }
 
 async function pollWaiting(hub) {
-  for (const listedThread of await hub.allThreads()) {
+  for (const listedThread of await require('./thread-work.js').snapshotsFor(hub, 'waiting_on_parent')) {
     await hub.withThread(listedThread.id, async () => {
       const thread = await hub.thread(listedThread.id);
     // Every stub that builds on an unmerged parent is watched, opened or not: leaving it alone
