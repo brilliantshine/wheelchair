@@ -327,3 +327,37 @@ All four waiting-lead assertions fail in both revisions with a 5000 ms #lead-wai
 Comparison commands: npm --prefix viewer run test:browser -- test/app-accounts.spec.js --project firefox --grep 'a waiting lead (shows when the provider refills|pinned to a provider names it when the lead has none|with no provider anywhere says it is waiting for room)'
 and npm --prefix viewer run test:browser -- test/app-accounts.spec.js --project firefox --grep 'a limited running lead names the account'
 ```
+
+### Exact verification after Remediation 6
+
+Claude Opus and GPT independently returned PASS on `d3ff9cfdb68e61dd38c0ba262fa8f364df40b8fe`, with picker base `757faf60d9c61ebfe8ccab56467c37df755dbf8b` and comparison commit `be105cff311f4e3129934264e79c6c69a27b378f`. Both confirmed that the repaired fixture leaves the live viewer Hub as the only writer after startup. They also confirmed that Check Once Built row 1 still proves the pending intake, custody past the grace, the real Hub retry, the checkpoint and replay, the original bytes and the public privacy checks. Each passed the four-file focused command (15 tests), 12 isolated repeats of the exact case and `git diff --check`. The picker selected only the whole viewer Node and browser suites, which the Full run covers.
+
+### Remediation 7
+
+The fourth Full run on `d3ff9cfdb68e61dd38c0ba262fa8f364df40b8fe` passed every suite except viewer Node, including the whole browser suite with no failures. Viewer Node passed 2,564 of 2,566 tests. [Remediation 7](REMEDIATION-7.md) records the two timing failures. Neither reproduced in isolated repeats on either commit, or in one complete viewer Node rerun on each commit.
+
+Fourth Full run `summary.txt`
+
+```text
+commit d3ff9cfdb68e61dd38c0ba262fa8f364df40b8fe
+suite viewer-browser exit 0 seconds 1239
+suite viewer-node exit 1 seconds 368
+suite machine exit 0 seconds 752
+suite test-support exit 0 seconds 78
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 16
+suite install exit 0 seconds 37
+suite sudo-helper exit 0 seconds 10
+suite secret-helper exit 0 seconds 34
+```
+
+Baseline attempts
+
+```text
+Comparison commit be105cff311f4e3129934264e79c6c69a27b378f (clean clone at that commit)
+node test-support/supervised-run.js --timeout-ms 900000 --label viewer-node -- node --test viewer/test/*.test.js
+# tests 2499  # pass 2499  # fail 0
+Candidate d3ff9cfdb68e61dd38c0ba262fa8f364df40b8fe, same command: # tests 2566  # pass 2566  # fail 0
+lifecycle.test.js "a post-bind .server rename failure ..." isolated: 6/6 pass on each commit
+app-planning-experience.test.js "S4 answers during a held draft ..." isolated: 4/4 pass on the candidate, 3/3 on the comparison commit
+```
