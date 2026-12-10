@@ -15,6 +15,12 @@ verified-by:
   - round: 2
     lane: claude-opus-5-5
     checks: GPT remediation and original mixed-provider build, FAIL on 7ea979d810dcf4dbe17c19243eaabe8fa16552cf
+  - round: 3
+    lane: gpt-6.2-sol
+    checks: GPT remediation and original mixed-provider build, FAIL on 6da52d227ac30bf0c818637c3222f82d4a69833f
+  - round: 3
+    lane: claude-opus-5-5
+    checks: GPT remediation and original mixed-provider build, FAIL on 6da52d227ac30bf0c818637c3222f82d4a69833f
 ---
 
 # Completion Report — Comparison groups
@@ -165,3 +171,9 @@ Checks Once Built 1, 3, 4 and 5 passed on the exact commit in both verifier repo
 The second remediation checked the authorization, recovery and stable identity of the exact Mockup response. The renderer embeds the single authenticated response under the existing sandbox and restrictive inline HTML policy. Independent starter reruns passed 40 comparison browser cases and 41 route cases. The off-page retry test in each browser verified that a later available report projection preserves the original iframe. The full-size retry fixture used a compact target that stayed retryable until the exact media response was read, then checked visible recovered content and focus. Protected, wrong-entry and inactive inline requests were refused.
 
 The padded-captions patch passed 22 machine and 11 hub cases, including an unsealed persisted checkpoint, valid sibling capture, normalized public text and sealed replay. The merged guide remap updated 25 Source rows in eight files. The starter passed 77 focused protocol tests and the scout confirmed the cited renderer and sidebar anchors. The combined branch diff check passed. Fresh exact-revision focused checks, independent verification and the Full run are recorded after this section.
+
+### Remediation 3
+
+The starter and both independent verifiers passed the five approved focused commands on `6da52d227ac30bf0c818637c3222f82d4a69833f`: custody 218, hub 306, chat 104, lifecycle 129, browser 307 with one existing Firefox touch skip. The retry picker machine command passed 51. Both independently confirmed Checks Once Built 1, 3, 4 and 5, exact chat and full-size retry, stable mounted media across the poll, padded text, and the previously reported guide anchor fixes. GPT also measured both v3 references and verified delayed intake with distinct captured bytes. Its original screenshots were saved privately before retirement and shared when both verifiers reported.
+
+Both returned FAIL. GPT found a new distinction lost within the strict exact Mockup reader and route: a temporarily unreadable previously pinned file returned terminal 404, and a confirmed deleted pending file returned retryable 503. Both found additional specific displaced citations outside the reproduction targets resolved in earlier rounds. [Remediation 3](REMEDIATION-3.md) records the findings and planned tasks.
