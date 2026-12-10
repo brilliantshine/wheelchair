@@ -150,7 +150,7 @@ Check 2 belongs to the approved archive and handoff follow-up.
 
 ### Full run and later checks
 
-Pending after independent verification.
+The first Full run failed on the fourth verified candidate. Its exact summary and the confirmed baseline failure are recorded in Remediation 4. Fresh Full coverage is pending on the repaired candidate.
 
 ## Known gaps / residual risks
 
@@ -192,6 +192,34 @@ The fourth independent round checked `6ffad8161631642e785f71e96d61c8c8e1d6827c`.
 
 The five exact approved commands passed on the candidate: 218 custody, 306 hub, 104 chat, 129 lifecycle, 307 browser with one existing skip. The initial desktop overlay scroll assertion failed, three focused Chromium repeats passed, and the entire approved browser rerun passed. The retry picker passed 100 viewer and two machine checks.
 
-The first Full run used an isolated checkout at that exact SHA so the PLAN-only risk record did not move its tested commit. It revealed additional required fixes. The two exact standalone post-verification cancellation cases and the Compact Agents succession test failed on this SHA and passed on the comparison base. A desktop legacy picture-return browser assertion opened the generic thread picker before the exact link was installed. An isolated Kimi fatal-stop assertion failed because its prototype-only fixture lacked the new service map. [Remediation 4](REMEDIATION-4.md) records those failures and tasks. The Projects discovery retry timeout reproduced with the same test and error on the comparison base, and was recorded separately as a baseline failure.
+The first Full run used an isolated checkout at that exact SHA so the PLAN-only risk record did not move its tested commit. It revealed additional required fixes. The two exact standalone post-verification cancellation cases and the Compact Agents succession test failed on this SHA and passed on the comparison base. A desktop legacy picture-return browser assertion opened the generic thread picker before the exact link was installed. An isolated Kimi fatal-stop assertion failed because its prototype-only fixture lacked the new service map. The machine suite also timed out with the Windows stop and archive test active. Its isolated candidate run stalled at the same test, while all eight Windows tests passed on the comparison commit. [Remediation 4](REMEDIATION-4.md) records those failures and tasks. The Projects discovery retry timeout reproduced with the same test and error on the comparison base, and was recorded separately as a baseline failure.
 
 The integrated Agents privacy projection passed 137 targeted cases. The legacy picture repair passed the existing 44-case focus, and six integrated browser checks preserved the exact return and delayed-script readiness in both engines. The 44 integrated browser assertions completed successfully before one outer runner returned 143; the six exact integrated cases then exited 0. All 37 comparison launch and standalone cancellation checks passed on the cancellation fix. Fresh independent verification and Full coverage are required on the repaired tip.
+
+The Kimi fixture repair passed 29 direct and 216 broader machine checks. The Windows timing repair remains in progress.
+
+Original `summary.txt`
+
+```text
+commit 6ffad8161631642e785f71e96d61c8c8e1d6827c
+suite viewer-browser exit 1 seconds 1639
+suite viewer-node exit 1 seconds 425
+suite machine exit 124 seconds 1204
+suite test-support exit 0 seconds 80
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 16
+suite install exit 0 seconds 40
+suite sudo-helper exit 0 seconds 9
+suite secret-helper exit 0 seconds 36
+```
+
+Confirmed baseline evidence
+
+```text
+Comparison commit be105cff311f4e3129934264e79c6c69a27b378f
+Candidate Full commit 6ffad8161631642e785f71e96d61c8c8e1d6827c
+viewer-browser: [chromium] viewer/test/app-views.spec.js:1435 “discovery refresh rejects superseded results and retries failures”
+Same candidate and comparison failure at line 1467: Locator #side-projects, expected substring "retry", timeout 5000ms. Both received "All projects6 · 2 need youfresh0proj-alphahub6 · 2 need youproj-alphanode-20".
+Comparison command: npm --prefix viewer run test:browser -- test/app-views.spec.js --project chromium --grep 'discovery refresh rejects superseded results' --repeat-each 12
+Comparison repetition 6 reproduced that exact error. No focused test or production code was changed in either checkout.
+```

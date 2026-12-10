@@ -1,6 +1,6 @@
 # Comparison groups remediation 4
 
-Full run candidate `6ffad8161631642e785f71e96d61c8c8e1d6827c`. The required viewer-node suite reproduced this branch failure. Its remaining suites are still running against the same immutable checkout. Exact comparison commit `be105cff311f4e3129934264e79c6c69a27b378f` passed the matching isolated test.
+Full run candidate `6ffad8161631642e785f71e96d61c8c8e1d6827c`. The Full run finished on this immutable checkout. Its unchanged suite summary and the separately confirmed baseline failure are in [COMPLETION.md](COMPLETION.md). Exact comparison commit `be105cff311f4e3129934264e79c6c69a27b378f` passed the matching isolated test.
 
 GAP: Full viewer-node suite — `viewer/test/app-agents.test.js:304` “succession positions preserve handoffs, restart attribution and compact projection” fails in compact Agents data. The active succession position and session show `a removed account` where the existing full projection shows `Switched account`. A focused replay on the same candidate failed with that same comparison. At the comparison commit the same command and test passed.
 
