@@ -1,6 +1,6 @@
 ---
 slug: short-follow-up-cards
-status: planning
+status: ready-for-review
 created: 2026-12-09
 ---
 
@@ -9,10 +9,6 @@ created: 2026-12-09
 **Idea:** `IDEA.md`
 
 ## Open Questions
-
-### Q1: Agree the mockups
-
-Review the split offer and its later confirmation on phone and desktop. Check both the short choice and the expanded follow-up scope.
 
 ## Watch List
 
@@ -30,6 +26,14 @@ Review the split offer and its later confirmation on phone and desktop. Check bo
 | 5 | Approved the three previews in question 157061cf-008e-46db-bb4d-40eae15e4ead, group ga-001c489b-e44e-45cb-827b-62919be2c2c5, version gv-e9be0842-925e-4fb0-8cf1-004e5053f640. | Put the short choice up front and make the full scope available through its own control. The ordered files and sizes are recorded below. | user |
 
 ## Spec
+
+### Mockups
+
+| File | Screen and state | Viewport |
+|------|------------------|----------|
+| `docs/plans/short-follow-up-cards/artifacts/mockup-phone-split-closed.html` | Phone split offer — scope closed | 390 × 844 |
+| `docs/plans/short-follow-up-cards/artifacts/mockup-phone-split-open.html` | Phone split offer — scope open | 390 × 844 |
+| `docs/plans/short-follow-up-cards/artifacts/mockup-desktop-confirmation.html` | Desktop follow-up confirmation | 1024 × 768 |
 
 ### Decision copy and full scope
 
@@ -75,7 +79,7 @@ Review the split offer and its later confirmation on phone and desktop. Check bo
 
 ## Log
 
-### Mockup approval pending
+### Agreed mockup set
 
 Question `157061cf-008e-46db-bb4d-40eae15e4ead`, group `ga-001c489b-e44e-45cb-827b-62919be2c2c5`, version `gv-e9be0842-925e-4fb0-8cf1-004e5053f640`.
 
