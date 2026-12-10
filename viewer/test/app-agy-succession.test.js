@@ -725,3 +725,41 @@ test('a model the machine refuses while the hub caches it present waits visibly,
   assert.deepEqual([f.starts[1].quota_pool, f.starts[1].model], ['third-party', 'claude-sonnet-5']);
   assert.equal((await f.saved())._gated_restart.request.waiting_reason, undefined);
 });
+
+test('a normal Gemini restart asks placement for a confirmed model, waits visibly after a refusal and posts nothing in the interval', async t => {
+  const f = await fixture(t, { lead: { quota_pool: 'gemini', model: 'gemini-3-pro', init_gate: undefined } });
+  await f.change((thread, lead) => { delete thread._succession; delete thread.lead_succession; delete lead.restart_attempt; });
+  f.hub.prepareCall = async (...args) => () => f.hub.call(...args);
+  const sessions = require('../app/sessions.js');
+  const original = sessions.preparePlacement;
+  const flags = [];
+  sessions.preparePlacement = (...args) => { flags.push(args[3]?.requireModelAvailable === true); return original.apply(sessions, args); };
+  t.after(() => { sessions.preparePlacement = original; });
+  f.refuseStart = 'model is unavailable on this machine';
+  f.onRefuse = async () => { f.refuseStart = null; f.catalog = CATALOG.slice(1); };
+  const outcome = await f.restart();
+  assert.equal(outcome.state, 'pending');
+  assert.ok(flags.length && flags.every(Boolean), 'every restart placement requires a confirmed model');
+  assert.equal(f.starts.length, 1);
+  const before = f.catalogs;
+  await f.change(thread => { thread._live_restart.model_refusal.until = past; });
+  for (let i = 0; i < 3; i++) await require('../app/live-restart.js').reconcileThread(f.hub, threadId);
+  assert.ok(f.catalogs > before, 'a fresh catalog is read once the interval is over');
+  const op = (await f.saved())._live_restart;
+  assert.equal(op.state, 'pending');
+});
+
+test('a model refusal holds the same restart for its interval with the reason shown and no repeat POST', async t => {
+  const f = await fixture(t, { lead: { quota_pool: 'gemini', model: 'gemini-3-pro', init_gate: undefined } });
+  await f.change((thread, lead) => { delete thread._succession; delete thread.lead_succession; delete lead.restart_attempt; });
+  f.hub.prepareCall = async (...args) => () => f.hub.call(...args);
+  f.refuseStart = 'model is unavailable on this machine';
+  await f.restart();
+  const saved = await f.saved();
+  assert.ok(Date.parse(saved._live_restart.model_refusal.until) > Date.now());
+  const posts = f.starts.length;
+  for (let i = 0; i < 4; i++) await require('../app/live-restart.js').reconcileThread(f.hub, threadId);
+  assert.equal(f.starts.length, posts, 'no POST while the refusal interval runs');
+  const waiting = (await f.saved()).sessions.find(item => item.status === 'waiting');
+  assert.match(waiting?.waiting_reason || '', /unavailable/);
+});
