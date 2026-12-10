@@ -301,18 +301,25 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 | T2 | tricky: Admit comparison reports and authorize exact media | Hub comparison admission, exact media, lifecycle and dedicated hub fixtures | Standard / gpt-6.1-terra xhigh | wc-d1ba1ff177aa-worker-12 | Approved hub and lifecycle commands, first half of Check Once Built 4 | in_progress |
 | T3 | tricky: Journal private comparison evidence and durable delivery | New machine comparison custody and report modules and journal fixtures | Standard / gpt-6.1-terra xhigh | wc-d1ba1ff177aa-worker-8 | Custody journal fixture checks | in_progress |
 | T4 | tricky: Render the selected comparison pair and screen list | Thread renderer, styles and gallery/stability browser fixtures | Standard / gpt-6.1-terra xhigh | wc-d1ba1ff177aa-worker-11 | Approved browser commands at both v3 sizes | in_progress |
-| T5 | Complete canonical workflow, API, guide and test-picker upkeep | Protocol, API docs, routers, guide and picker | Standard / pending hub selection | — | Protocol fixtures, guide citation audit, picker, git diff --check | pending |
+| T5 | Complete canonical workflow, API, guide and test-picker upkeep | Protocol, API docs, routers, guide and picker | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-19 | Protocol fixtures, guide citation audit, picker, git diff --check | in_progress |
 | T6 | tricky: Authenticate machine evidence intake and local checkpoints | New comparison service adapter and isolated integration fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-17 | Role, reporter, roster and private transport tests | in_progress |
-| T7 | tricky: Retain an accepted build’s mode through waiting, retry and replacement | Hub approved press, launch orchestration and fixtures | Standard / awaiting retry | — | Hub approval and guarded launch fixtures | pending |
+| T7 | tricky: Retain an accepted build’s mode through waiting, retry and replacement | Hub approved press, launch orchestration and fixtures | Standard / gpt-6.1-terra xhigh | wc-d1ba1ff177aa-worker-18 | Hub approval and guarded launch fixtures | in_progress |
 | T8 | tricky: Check upload authorization against the opened source | New shared machine upload-source guard and fixture | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-7 | Opened-file, session root and dummy credential fixtures | done |
 | T9 | tricky: Preserve exact managed capture and connector source scope | Machine capture records, upload scope helper and focused fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-10 | Capture eligibility, restart and scoped connector fixtures | in_progress |
-| T10 | Finish exact full-size comparison navigation | Picture page, screenshot and spot-comment fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-13 | Approved picture and comments browser fixtures | in_progress |
+| T10 | Finish exact full-size comparison navigation | Picture page, screenshot and spot-comment fixtures | Standard / gpt-6.1-terra xhigh | wc-d1ba1ff177aa-worker-20 | Approved picture and comments browser fixtures | in_progress |
 | T11 | tricky: Project allowlisted comparison chat and exact page targets | Hub chat projection, paging, cache, polling and related Node fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-14 | Approved chat commands and public projections for Check Once Built 4 | in_progress |
-| T12 | Record planned verifier rounds and the exact child roster | Independent hub round policy and focused fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-15 | Comparison round and child identity fixtures | in_progress |
+| T12 | Record planned verifier rounds and the exact child roster | Independent hub round policy and focused fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-15 | Comparison round and child identity fixtures | done |
 | T13 | Send private comparison intake, checkpoint and status commands | Agent card CLI and isolated CLI fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-16 | CLI request, legacy compatibility and receipt fixtures | in_progress |
 | T14 | tricky: Wire report intake, sharing and cleanup into the running workflow | Machine and hub entry points after T1–T3, T6–T9 and T12–T13 | Standard / pending hub selection | — | Approved custody commands and Check Once Built 1, 3 and 5 | pending |
 
 ## Log
+
+- 2026-12-09 — T12 accepted (band: scout): checked helper boundaries against the plan and independently passed all 4 policy tests. T14 must supply the authoritative blocked outcome, cap allocated slots to the approved roster size and save bindings before starting.
+- 2026-12-09 — Choice: T12, round store: synchronous policy methods with detached results and 409 errors. The adapter saves under the thread lock.
+- 2026-12-09 — Choice: T12, round identity: UUIDs, one-based slots and 40- or 64-character lowercase revisions. Open keys are scoped to the starter and a replacement opens its own round.
+- 2026-12-09 — Choice: T12, child lifecycle: seal requires all slots bound. Exact child replay is read-only after seal and cross-round reuse is refused. Preserve prior child history and use the latest eligible child per slot.
+- 2026-12-09 — Choice: T12, tests: use isolated in-memory thread records for policy, with true launch and sharing integration covered by T14.
+- 2026-12-09 — T10 had a partial implementation at `624c78c6b18c3b5f10868d1366a0090b6678e8a4`. Two test runs failed, including the asynchronous send assertion. Assigned a fresh attempt with the fixture correction and temporary-half retry.
 
 - 2026-12-09 — T7 stopped after ending without a result and with uncommitted press edits. Narrowed its retry to accepted press, build mode and exact launch receipt recovery. T12 now owns planned roster policy while T14 owns integration.
 
