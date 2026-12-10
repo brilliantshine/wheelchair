@@ -398,7 +398,7 @@ function adoptLeadReceipt(thread, role, started) {
 }
 const hasUnansweredBuild = session => Boolean(session.unanswered_start
   && ((session.role === 'sub-lead' && !planning.is(session))
-    || (isBuildChild(session.role) && session.unanswered_start.body.comparison_build)));
+    || (isBuildChild(session.role) && session.unanswered_start.body?.comparison_build)));
 
 function isBuildChild(role) {
   return role === 'worker' || role === 'verifier';
