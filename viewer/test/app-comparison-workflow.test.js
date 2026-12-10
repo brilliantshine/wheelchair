@@ -1,0 +1,118 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const workflow = require('../app/comparison-workflow');
+const cli = require('../app/wc');
+const revision = 'a'.repeat(40);
+function fixture() {
+  const build = { run_id: 'run', approval_id: 'approval', mode: 'comparison' };
+  const caller = { name: 'builder', attempt_id: 'build-attempt', role: 'sub-lead', live: true, local_run_id: 'run', comparison_build: build };
+  return { caller, thread: { id: 'thread', machine: 'machine', local_run_id: 'run', comparison_build: build, sessions: [caller], cards: [] } };
+}
+test('private roster opens under authenticated build and exact retries retain checked revision', async () => {
+  const {thread, caller} = fixture();
+  const input = { attempt: 'open', pass: 1, slots: 2, revision: 'caller revision is ignored' };
+  const deps = { slotLimit: 2, resolveRevision: async () => revision };
+  const first = await workflow.open(thread, caller, input, deps);
+  assert.deepEqual(first.slots, [1, 2]);
+  assert.deepEqual(await workflow.open(thread, caller, input, deps), first);
+  assert.equal(thread.comparison_rounds[0].revision, revision);
+  await assert.rejects(workflow.open(thread, caller, input, { ...deps, resolveRevision: async () => 'b'.repeat(40) }), /conflicts/);
+  await assert.rejects(workflow.open(thread, caller, {...input, slots: 3}, deps), /slot count/);
+  caller.local_run_id = 'old';
+  await assert.rejects(workflow.open(thread, caller, input, deps), /stale/);
+});
+test('CLI sends roster and launch flags through private session namespace', () => {
+  assert.deepEqual(cli.sessionRequest('verification-open', ['--attempt','key','--pass','2','--slots','2']), {path:'/session',body:{action:'verification-open',attempt:'key',pass:2,slots:2}});
+  assert.throws(() => cli.sessionRequest('verification-open', ['--attempt','key','--pass','1','--slots','3']), /slots/);
+});
+
+function launch(f, name, role = 'verifier', attempt = name) {
+  const session = { name, role, attempt_id: attempt, started_by: f.caller.name, local_run_id: 'run' };
+  const body = { thread_id: f.thread.id, name, role, attempt_id: attempt, started_by: f.caller.name };
+  f.thread.sessions.push(session); return { session, body };
+}
+async function opened(f, attempt = 'round', revisionValue = revision) {
+  return workflow.open(f.thread, f.caller, { attempt, pass: 1, slots: 1 }, { slotLimit: 2, resolveRevision: async request => {
+    assert.deepEqual(request, { thread_id: 'thread', sharing_session: 'builder', attempt_id: 'build-attempt' }); return revisionValue;
+  } });
+}
+test('binds trusted alias heads, exact child and blocked replacement atomically', async () => {
+  const f = fixture(), heads = { one: revision, two: 'b'.repeat(40) };
+  const { round_id } = await opened(f, 'open', heads), one = launch(f, 'one');
+  const input = { round_id, slot: 1 };
+  assert.deepEqual(workflow.bind(f.thread, f.caller, one.session, one.body, input), { round_id, slot: 1, pass: 1, revision: heads, slot_count: 1 });
+  assert.deepEqual(workflow.bind(f.thread, f.caller, one.session, one.body, input), one.session.comparison_report);
+  const two = launch(f, 'two'); two.body.comparison_report = { wrong: true };
+  let before = structuredClone(f.thread);
+  assert.throws(() => workflow.bind(f.thread, f.caller, two.session, two.body, { ...input, replaces: 'one' }), /conflicts/);
+  assert.deepEqual(f.thread, before);
+  delete two.body.comparison_report;
+  assert.throws(() => workflow.bind(f.thread, f.caller, two.session, two.body, { ...input, replaces: 'one', replaced_outcome: 'blocked' }), /blocked/);
+  one.session.status = 'blocked';
+  two.body.attempt_id = 'wrong'; before = structuredClone(f.thread);
+  assert.throws(() => workflow.bind(f.thread, f.caller, two.session, two.body, { ...input, replaces: 'one' }), /launch/);
+  assert.deepEqual(f.thread, before); two.body.attempt_id = 'two';
+  assert.equal(workflow.bind(f.thread, f.caller, two.session, two.body, { ...input, replaces: 'one' }).replaces, 'one');
+  assert.equal(f.thread.comparison_rounds[0].slots[0].children.length, 2);
+});
+test('worker task and exact starter are authoritative; legacy and standalone remain untouched', () => {
+  const f = fixture(); f.thread.pinned = { progress: { tasks: [{ id: 'T1', status: 'in_progress' }] } };
+  const w = launch(f, 'worker', 'worker'), input = { task: 'T1' };
+  const activeTask = { task: 'T1', acceptance_id: 'accepted', started_by: 'builder', local_run_id: 'run' };
+  assert.throws(() => workflow.bind(f.thread, f.caller, w.session, w.body, input, { activeTask: { ...activeTask, started_by: 'other' } }), /active/);
+  assert.deepEqual(workflow.bind(f.thread, f.caller, w.session, w.body, input, { activeTask }), { task: 'T1', acceptance_id: 'accepted' });
+  const wrong = launch(f, 'wrong', 'worker'); wrong.session.started_by = 'other';
+  assert.throws(() => workflow.bind(f.thread, f.caller, wrong.session, wrong.body, input, { activeTask }), /launch/);
+  for (const build of [undefined, { run_id: 'run', approval_id: 'approval', mode: 'standalone' }]) {
+    f.caller.comparison_build = build; const legacy = launch(f, `legacy-${!!build}`, 'worker');
+    const before = structuredClone(legacy); assert.equal(workflow.bind(f.thread, f.caller, legacy.session, legacy.body, input), null); assert.deepEqual(legacy, before);
+  }
+});
+test('capture grant requires exact saved machine proof and carries same-run ancestry', () => {
+  const f = fixture(); f.caller.live = false;
+  const replacement = { name: 'next', attempt_id: 'next-attempt', role: 'sub-lead', local_run_id: 'run', comparison_build: f.thread.comparison_build };
+  f.thread.sessions.push(replacement);
+  const worker = launch(f, 'worker', 'worker'); worker.session.comparison_build = f.thread.comparison_build;
+  const proof = { thread_id: 'thread', machine: 'machine', local_run_id: 'run', name: 'builder', attempt_id: 'build-attempt', replacement_name: 'next', replacement_attempt_id: 'next-attempt', build: f.thread.comparison_build };
+  for (const wrong of [{ ...proof, machine: 'other' }, { ...proof, local_run_id: 'old' }, { ...proof, attempt_id: 'other' }]) assert.throws(() => workflow.captureGrant(f.thread, replacement, f.caller, wrong), /predecessor/);
+  delete f.caller.comparison_build; // verified pre-upgrade record
+  const grant = workflow.captureGrant(f.thread, replacement, f.caller, proof);
+  assert.deepEqual(grant.predecessors[0].reporters, [{ name: 'worker', attempt_id: 'worker' }]);
+  replacement.comparison_capture_grant = grant; replacement.live = false;
+  const next = { ...replacement, name: 'last', attempt_id: 'last-attempt' }; delete next.comparison_capture_grant; f.thread.sessions.push(next);
+  const second = workflow.captureGrant(f.thread, next, replacement, { ...proof, name: 'next', attempt_id: 'next-attempt', replacement_name: 'last', replacement_attempt_id: 'last-attempt' });
+  assert.deepEqual(second.predecessors[0], grant.predecessors[0]);
+  f.thread.local_run_id = 'old'; assert.throws(() => workflow.captureGrant(f.thread, next, replacement, proof), /predecessor/);
+});
+test('selected transcript registration is private, stable and requires exact receipt', async () => {
+  const f = fixture(), { round_id } = await opened(f), one = launch(f, 'one');
+  workflow.bind(f.thread, f.caller, one.session, one.body, { round_id, slot: 1 });
+  const selected = { event_id: 'event', report_text: 'private report' };
+  const result = workflow.selectVerifier(f.thread, one.session, 'machine', selected);
+  assert.deepEqual(workflow.selectVerifier(f.thread, one.session, 'machine', selected), result);
+  const pending = workflow.registration(f.thread, round_id, result.id);
+  assert.deepEqual(pending.payload, { thread_id: 'thread', local_run_id: 'run', session: 'one', attempt_id: 'one', result_id: result.id, report_text: 'private report' });
+  assert.equal(f.thread.comparison_rounds[0]._registrations.length, 1);
+  assert.throws(() => workflow.selectVerifier(f.thread, one.session, 'machine', { ...selected, report_text: 'changed' }), /conflicts/);
+  assert.throws(() => workflow.reconcile(f.thread, round_id, result.id, { accepted: true, result_id: 'other' }), /receipt/);
+  assert.equal(workflow.reconcile(f.thread, round_id, result.id, { accepted: true, result_id: result.id }).state, 'accepted');
+  assert.equal(workflow.reconcile(f.thread, round_id, result.id, { accepted: true, result_id: result.id }).state, 'accepted');
+  const newer = await opened(f, 'new');
+  let closed; await workflow.closeAttempt(f.thread, round_id, one.session, async x => { closed = x; });
+  assert.equal(closed.round_id, round_id); assert.notEqual(closed.round_id, newer.round_id);
+  const two = launch(f, 'two'); workflow.bind(f.thread, f.caller, two.session, two.body, { round_id: newer.round_id, slot: 1 });
+  const second = workflow.selectVerifier(f.thread, two.session, 'machine', selected);
+  assert.notEqual(second.id, result.id);
+  two.session.status = 'blocked';
+  const replacement = launch(f, 'replacement');
+  workflow.bind(f.thread, f.caller, replacement.session, replacement.body, { round_id: newer.round_id, slot: 1, replaces: 'two' });
+  assert.notEqual(workflow.selectVerifier(f.thread, replacement.session, 'machine', selected).id, second.id);
+});
+test('CLI builds planned child flags with numeric slot', () => {
+  const file = require('node:path').join(__dirname, 'app-comparison-workflow.test.js');
+  const req = cli.sessionRequest('start', ['--role', 'verifier', '--attempt', 'a', '--brief-file', file, '--verification-round', 'r', '--verification-slot', '2', '--verification-replaces', 'old']);
+  assert.equal(req.body.verification_round, 'r'); assert.equal(req.body.verification_slot, 2); assert.equal(req.body.verification_replaces, 'old');
+  assert.throws(() => cli.sessionRequest('start', ['--role', 'verifier', '--attempt', 'a', '--brief-file', file, '--verification-slot', '3']), /slot/);
+  const worker = cli.sessionRequest('start', ['--role', 'worker', '--attempt', 'a', '--brief-file', file, '--task', 'T1']); assert.equal(worker.body.task, 'T1');
+});

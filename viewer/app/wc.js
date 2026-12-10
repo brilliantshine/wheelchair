@@ -42,7 +42,7 @@ function flags(args) {
   for (let index = 0; index < args.length; index += 1) {
     if (args[index] === '-m') output.message = args[++index];
     else if (!args[index].startsWith('--')) output._.push(args[index]);
-    else { const name = args[index].slice(2), value = args[index + 1]; if (name === 'round' && (value === undefined || value.startsWith('--'))) throw new Error('--round requires a value'); output[name] = value; index += 1; }
+    else { const name = args[index].slice(2), value = args[index + 1]; if (['round', 'verification-round', 'verification-slot', 'verification-replaces', 'task', 'attempt', 'pass', 'slots'].includes(name) && (value === undefined || value.startsWith('--'))) throw new Error(`--${name} requires a value`); output[name] = value; index += 1; }
   }
   return output;
 }
@@ -87,11 +87,15 @@ function gitRequest(operation, tail) {
 }
 
 function sessionRequest(operation, tail) {
-  if (!['start', 'stop', 'list', 'leads', 'history', 'planning-result', 'planning-close', 'planning-supersede'].includes(operation)) {
+  if (!['start', 'stop', 'list', 'leads', 'history', 'planning-result', 'planning-close', 'planning-supersede', 'verification-open'].includes(operation)) {
     throw new Error('unsupported session operation');
   }
   if (operation === 'leads') return { path: '/session', body: { action: 'leads', all_projects: tail.includes('--all-projects') } };
   const parsed = flags(tail);
+  if (operation === 'verification-open') {
+    if (!parsed.attempt || !/^[1-9][0-9]*$/.test(parsed.pass || '') || !/^[1-2]$/.test(parsed.slots || '') || !Number.isSafeInteger(Number(parsed.pass))) throw new Error('verification-open requires --attempt, positive --pass and --slots 1 or 2');
+    return { path: '/session', body: { action: operation, attempt: parsed.attempt, pass: Number(parsed.pass), slots: Number(parsed.slots) } };
+  }
   if (operation === 'history') return { path: '/session', body: { action: 'history', before: parsed.before, limit: parsed.limit } };
   if (['planning-result', 'planning-close', 'planning-supersede'].includes(operation)) {
     if (!parsed._[0] || (operation === 'planning-close' && !parsed.as)) throw new Error('usage: session planning-result <id> | planning-close <id> --as adopted|set-aside | planning-supersede <name>');
@@ -101,6 +105,7 @@ function sessionRequest(operation, tail) {
   if (!parsed.role || !parsed.attempt || !parsed['brief-file']) {
     throw new Error('start requires --role --brief-file --attempt');
   }
+  if (parsed['verification-slot'] !== undefined && !/^[1-2]$/.test(parsed['verification-slot'])) throw new Error('verification-slot must be 1 or 2');
   if (parsed.cli) process.stderr.write('--cli is ignored: the hub picks the provider\n');
   return {
     path: '/session',
@@ -116,6 +121,10 @@ function sessionRequest(operation, tail) {
       ...(parsed.effort !== undefined ? { effort: parsed.effort } : {}),
       attempt_id: parsed.attempt,
       ...(parsed.round !== undefined ? { round: parsed.round } : {}),
+      ...(parsed['verification-round'] !== undefined ? { verification_round: parsed['verification-round'] } : {}),
+      ...(parsed['verification-slot'] !== undefined ? { verification_slot: Number(parsed['verification-slot']) } : {}),
+      ...(parsed['verification-replaces'] !== undefined ? { verification_replaces: parsed['verification-replaces'] } : {}),
+      ...(parsed.task !== undefined ? { task: parsed.task } : {}),
       ...(parsed.title !== undefined ? { title: parsed.title } : {}),
       brief: fs.readFileSync(parsed['brief-file'], 'utf8'),
       replaces: parsed.replaces,
