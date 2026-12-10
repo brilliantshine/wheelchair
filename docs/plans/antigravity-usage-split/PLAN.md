@@ -103,6 +103,7 @@ Document the settings and machine request/response changes in the corresponding 
 | 2 | Save a start or aside dispatch, advance the target sign-in generation before the first POST, then replay. No process starts using the previous quota. An already admitted attempt still returns its receipt or result. | 4 |
 | 1 | Start a third-party probe, sign out and back in, then return the old response with room in both windows. The target stays ineligible until a probe started after sign-in returns usable quota. | 1 |
 | 4 | Let the original planning or lead replacement POST win admission just before the retire-if-unadmitted request. The original session keeps running, the hub reconciles its receipt, and no replacement dispatch begins. | 6 |
+| 5 | Drop the retirement reply for an unadmitted aside turn and restart the target. Reconciling recovers the retirement receipt, the preserved input runs once under a new ID, and a delayed old POST cannot spawn. | 6 |
 
 ## Review Rounds
 
@@ -196,13 +197,14 @@ Document the settings and machine request/response changes in the corresponding 
 
 **Lanes:** Intent gpt gpt-6.2-sol; mechanics gpt gpt-6.2-sol. Cross-family: no.
 
-**Input:** `24db6f1969d124b69138394c0e08d6abad15688e`. **State:** reserved.
+**Input:** `24db6f1969d124b69138394c0e08d6abad15688e`. **Outcome:** clean.
 
 **Changed since Round 5:** Retire unadmitted dispatch IDs durably before sending replacements. Reconcile accepted attempts under their original ID.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
 | Intent | minor | Verify that retire-if-unadmitted never stops an accepted planning or lead replacement start. | check-once-built | Added the case where original admission wins the race. |
+| Mechanics | minor | Verify the retirement receipt survives machine restart and a lost reply. | check-once-built | Added a delayed-POST recovery case. |
 
 ## Prior Work
 
