@@ -1159,4 +1159,9 @@ body.mockups-open { overflow: clip; }
 .comparison-reply .lead-by-name { max-width: none; white-space: normal; overflow-wrap: anywhere; }
 @media (max-width: 599px) { .comparison-stage { --stage-h: 128px; height: 150px; } }
 @container comparison (max-width: 314px) { .comparison-pair { grid-template-columns: minmax(0, 1fr); } }
-@media (min-width: 600px) { .comparison-pair { gap: 14px; } }
+@media (min-width: 600px) {
+  .comparison-pair { gap: 14px; }
+}
+@media (min-width: 900px) {
+  #chat > .comparison-reply { width: calc(100% + 48px); max-width: 812px; align-self: center; }
+}

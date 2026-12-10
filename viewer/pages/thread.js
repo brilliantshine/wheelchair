@@ -3442,14 +3442,16 @@
           retry.disabled = true;
           try {
             const response = await fetch(url, { cache: 'reload' });
+            if (response.status === 404 && !built) { if (stage.isConnected) unavailable(false); return; }
             if (!response.ok) throw new Error('Media unavailable');
+            if (!stage.isConnected) return;
+            if (!built) { recovered.add(identity); showMedia(); actions.querySelector('a')?.focus({ preventScroll: true }); return; }
             recovered.add(identity);
-            if (stage.isConnected) {
-              mounted[side].sig = null;
-              mount();
-              mounted[side]?.controls.querySelector('a')?.focus({ preventScroll: true });
-            }
+            mounted[side].sig = null;
+            mount();
+            mounted[side]?.controls.querySelector('a')?.focus({ preventScroll: true });
           } catch {
+            if (!stage.isConnected) return;
             reason.textContent = 'Still unavailable. Please try again.';
             retry.disabled = false;
           }
@@ -3461,27 +3463,41 @@
         unavailable(info?.availability === 'retryable');
         return { node: host, controls: sideControls };
       }
-      const link = el('a', 'btn small', 'Open ' + label);
-      link.href = picture(entry, side);
-      link.setAttribute('aria-label', 'Open full size — ' + label);
-      actions.append(link);
-      if (built) {
-        const img = el('img', 'comparison-image');
-        img.alt = entry.name + ' built';
-        if (width > 0 && height > 0) { img.width = width; img.height = height; }
-        img.addEventListener('error', () => { recovered.delete(identity); unavailable(true); });
-        img.src = url;
-        stage.append(img);
-      } else {
-        const frame = window.WCDiagram.mockup({ ...file, width, height, title: 'Mockup: ' + entry.name }, stage, { id, worktree: planRoot(thread()) });
-        frame.style.setProperty('--mw', width + 'px');
-        frame.style.setProperty('--ar', String(width / height));
-        const iframe = frame.querySelector('iframe');
-        iframe.tabIndex = -1;
-        iframe.src = url;
-        const spot = spotButton(frame, { id: JSON.stringify([info.member, info.file]) }, file.plan, file, width, height, entry.name, JSON.stringify([occ, entry.id]));
-        actions.append(spot);
-        sideControls.append(frame.nextElementSibling);
+      if (!built) {
+        fetch(url, { cache: 'no-store' }).then((response) => {
+          if (!stage.isConnected) return;
+          if (!response.ok) { unavailable(response.status !== 404); return; }
+          recovered.add(identity);
+          showMedia();
+        }).catch(() => { if (stage.isConnected) unavailable(true); });
+        return { node: host, controls: sideControls };
+      }
+      showMedia();
+      function showMedia() {
+        stage.replaceChildren();
+        actions.replaceChildren();
+        const link = el('a', 'btn small', 'Open ' + label);
+        link.href = picture(entry, side);
+        link.setAttribute('aria-label', 'Open full size — ' + label);
+        actions.append(link);
+        if (built) {
+          const img = el('img', 'comparison-image');
+          img.alt = entry.name + ' built';
+          if (width > 0 && height > 0) { img.width = width; img.height = height; }
+          img.addEventListener('error', () => { recovered.delete(identity); unavailable(true); });
+          img.src = url;
+          stage.append(img);
+        } else {
+          const frame = window.WCDiagram.mockup({ ...file, width, height, title: 'Mockup: ' + entry.name }, stage, { id, worktree: planRoot(thread()) });
+          frame.style.setProperty('--mw', width + 'px');
+          frame.style.setProperty('--ar', String(width / height));
+          const iframe = frame.querySelector('iframe');
+          iframe.tabIndex = -1;
+          iframe.src = url;
+          const spot = spotButton(frame, { id: JSON.stringify([info.member, info.file]) }, file.plan, file, width, height, entry.name, JSON.stringify([occ, entry.id]));
+          actions.append(spot);
+          sideControls.append(frame.nextElementSibling);
+        }
       }
       return { node: host, controls: sideControls };
     }

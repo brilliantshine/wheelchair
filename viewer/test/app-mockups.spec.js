@@ -1471,6 +1471,79 @@ test.describe('comparison row fixture', () => {
     await expect(mockup).toHaveAttribute('data-test-mounted', 'yes');
   });
 
+  test('comparison retries a 503 Mockup without disturbing Built or selection', async ({ page }) => {
+    const { made, group } = await comparisonFixture(page, 390);
+    await page.route('**/comparison/group/*/mockup', route => route.fulfill({ status: 503 }), { times: 1 });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await expect(group.getByRole('button', { name: 'Retry mockup' })).toBeVisible();
+    await expect(group.getByText('Mockup unavailable.')).toBeVisible();
+    const built = await group.locator('.comparison-image').elementHandle();
+    const selected = group.locator('.mg-item[aria-current="true"]');
+    await selected.focus();
+    await expect(selected).toBeFocused();
+    await group.getByRole('button', { name: 'Retry mockup' }).click();
+    await expect(page.frameLocator('[data-key="comparison:group"] iframe').locator('#comparison-proof')).toBeVisible();
+    expect(await group.locator('.comparison-image').evaluate((node, old) => node === old, built)).toBe(true);
+    await expect(selected).toHaveAttribute('aria-current', 'true');
+    await expect(group.locator('.mg-item')).toHaveCount(3);
+  });
+
+  test('comparison checks a previously displayed Mockup on reselect and retries in place', async ({ page }) => {
+    const { made, group } = await comparisonFixture(page, 390);
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await expect(page.frameLocator('[data-key="comparison:group"] iframe').locator('#comparison-proof')).toBeVisible();
+    await group.getByRole('button', { name: /Thread/ }).click();
+    await expect(page.frameLocator('[data-key="comparison:group"] iframe').locator('#comparison-proof')).toBeVisible();
+    await page.route('**/comparison/group/e0/mockup', route => route.fulfill({ status: 503 }), { times: 1 });
+    await group.getByRole('button', { name: /Today/ }).click();
+    await expect(group.getByRole('button', { name: 'Retry mockup' })).toBeVisible();
+    const built = await group.locator('.comparison-image').elementHandle();
+    const controls = await group.locator('.mg-item').all();
+    const controlHandles = await Promise.all(controls.map(control => control.elementHandle()));
+    const draft = page.locator('#msg');
+    await draft.fill('A draft to keep');
+    await group.getByRole('button', { name: 'Retry mockup' }).click();
+    await expect(page.frameLocator('[data-key="comparison:group"] iframe').locator('#comparison-proof')).toBeVisible();
+    await expect(group.getByRole('link', { name: 'Open full size — Mockup' })).toBeFocused();
+    expect(await group.locator('.comparison-image').evaluate((node, old) => node === old, built)).toBe(true);
+    for (let i = 0; i < controls.length; i++) {
+      expect(await controls[i].evaluate((node, old) => node === old, controlHandles[i])).toBe(true);
+    }
+    await expect(group.getByRole('button', { name: /Today/ })).toHaveAttribute('aria-current', 'true');
+    await expect(draft).toHaveValue('A draft to keep');
+  });
+
+  test('comparison treats a missing Mockup as terminal', async ({ page }) => {
+    const { made, group } = await comparisonFixture(page, 390);
+    await page.route('**/comparison/group/*/mockup', route => route.fulfill({ status: 404 }));
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await expect(group.getByText('Mockup unavailable.')).toBeVisible();
+    await expect(group.getByRole('button', { name: 'Retry mockup' })).toHaveCount(0);
+    await expect(group.locator('.comparison-image')).toBeVisible();
+  });
+
+  test('a late Mockup failure cannot replace the newly selected pane', async ({ page }) => {
+    const { made, group } = await comparisonFixture(page, 390);
+    let release, markStarted;
+    const held = new Promise(resolve => { release = resolve; });
+    const started = new Promise(resolve => { markStarted = resolve; });
+    await page.route('**/comparison/group/e0/mockup', async route => {
+      markStarted();
+      await held;
+      await route.fulfill({ status: 503 }).catch(() => {});
+    });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await started;
+    await group.getByRole('button', { name: /Thread/ }).click();
+    await expect(page.frameLocator('[data-key="comparison:group"] iframe').locator('#comparison-proof')).toBeVisible();
+    const response = page.waitForResponse(r => r.url().includes('/comparison/group/e0/mockup') && r.status() === 503);
+    release();
+    await response;
+    await expect(group.locator('.mg-title')).toHaveText('Thread');
+    await expect(page.frameLocator('[data-key="comparison:group"] iframe').locator('#comparison-proof')).toBeVisible();
+    await expect(group.getByRole('button', { name: 'Retry mockup' })).toHaveCount(0);
+  });
+
   for (const [width, height] of [[390, 844], [1440, 900], [320, 900]]) {
     test(`selected comparison and below-list geometry at ${width}px`, async ({ page, browserName }) => {
       await page.setViewportSize({ width, height });
@@ -1492,6 +1565,7 @@ test.describe('comparison row fixture', () => {
       if (width === 320) expect(second.top).toBeGreaterThanOrEqual(first.bottom);
       else expect(Math.abs(second.top - first.top)).toBeLessThan(1);
       expect(list.top).toBeGreaterThanOrEqual(Math.max(first.bottom, second.bottom));
+      if (width === 1440) { const card = await boxOf(group); expect(card.right - card.left).toBeGreaterThan(800); }
       await expect(group.getByRole('link', { name: /Open full size.*Built/ })).toHaveAttribute('href', /comparison=group&entry=e1&view=image$/);
       await expect(group.getByRole('link', { name: /Open full size.*Mockup/ })).toHaveAttribute('href', /comparison=group&entry=e1&view=mockup$/);
       const iframe = group.locator('iframe');
