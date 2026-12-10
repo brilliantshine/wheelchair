@@ -73,3 +73,11 @@ Review the split offer and its later confirmation on phone and desktop. Check bo
 |---|-----------|--------------------|------|------------|------------|--------|
 
 ## Log
+
+### Mockup approval pending
+
+Question `157061cf-008e-46db-bb4d-40eae15e4ead`, group `ga-001c489b-e44e-45cb-827b-62919be2c2c5`, version `gv-e9be0842-925e-4fb0-8cf1-004e5053f640`.
+
+- `abe77708-1e88-4504-ab69-de00b2dbdd4f` · `docs/plans/short-follow-up-cards/artifacts/mockup-phone-split-closed.html` · Phone split offer — scope closed · 390 × 844
+- `0cf85d60-ccc7-44bb-8e3e-7f4495b8f651` · `docs/plans/short-follow-up-cards/artifacts/mockup-phone-split-open.html` · Phone split offer — scope open · 390 × 844
+- `1f331c37-2787-497e-a451-eca3facbd70a` · `docs/plans/short-follow-up-cards/artifacts/mockup-desktop-confirmation.html` · Desktop follow-up confirmation · 1024 × 768
