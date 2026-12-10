@@ -17,14 +17,14 @@ function createAntigravityAdmission(deps = {}) {
   const catalog = deps.requestModelCatalog;
   const eligibility = deps.thirdPartyEligibility || ((...args) => usage.thirdPartyEligibility(...args));
 
-  return async function resolveAntigravityAdmission(hub, { machine, account = PHYSICAL_ACCOUNT, quota_pool, slot, model, effort, modelOnly = false, leave } = {}) {
+  return async function resolveAntigravityAdmission(hub, { machine, account = PHYSICAL_ACCOUNT, quota_pool, slot, model, effort, modelOnly = false, leave, targetState } = {}) {
     const key = selectionKeyForPool(quota_pool);
     if (!key) return fail('Antigravity quota pool is unknown');
     const accountId = typeof account === 'string' ? account : account?.id;
     if (accountId !== PHYSICAL_ACCOUNT) return fail('Antigravity account is unavailable');
     let value, state;
     try {
-      [value, state] = await Promise.all([loadSettings(hub), machineAccounts(hub, { fresh: true }).then((states) => states[machine])]);
+      [value, state] = await Promise.all([loadSettings(hub), targetState || machineAccounts(hub, { fresh: true }).then((states) => states[machine])]);
     } catch { return fail('Antigravity target status is unavailable'); }
     if (!state?.reachable) return fail(`${machine} is not reachable`);
     if (await outOfDate(hub, state.status)) return fail(`${machine} needs updating`);

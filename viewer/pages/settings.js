@@ -30,11 +30,10 @@
   ];
   // The tool list comes from the connector manifests (/wheelchair/assets/tools.js).
   const TOOLS = window.WHEELCHAIR_TOOLS || [];
-  const SPLIT_POOL_LABELS = { gemini: 'Gemini', 'third-party': 'third party' };
   const selectionEntries = (tool) => (tool.usage?.splitQuotas
     ? (tool.usage.pools || []).map((pool) => [
       pool === tool.provider ? tool.provider : `${tool.provider}-${pool}`,
-      `${tool.label} (${SPLIT_POOL_LABELS[pool] || pool})`,
+      `${tool.label} (${pool === 'third-party' ? 'third party' : pool[0].toUpperCase() + pool.slice(1)})`,
       tool.settings.cliLabel,
       tool.provider,
     ])

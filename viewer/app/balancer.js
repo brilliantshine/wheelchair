@@ -212,7 +212,7 @@ async function choose(hub, thread, role, tier, constraints = {}) {
   const [settings, readings, machines, last, threads] = await Promise.all([settingsStore.load(hub), usage.placementReadings(hub), usage.machineAccounts(hub), usage.lastChosen(hub), hub.allThreads()]);
   const now = constraints.now ?? Date.now();
   const machineName = await machineNameOf(hub, thread);
-  const reserved = await agyPlacement.resolveLeadReserve(hub, { settings, machines, machine: machineName, thread, tier: 'top' });
+  const reserved = await agyPlacement.resolveLeadReserve(hub, { settings, machines, machine: machineName, thread, tier: 'top', preview: constraints.preview });
   let fallbackReview = null, droppedProvider = null, strictReview = null;
   const families = effectiveFamilies(settings, machines, machineName);
   if (!explicitPool && ['reviewer', 'verifier'].includes(role) && families !== 'both') {
@@ -286,6 +286,7 @@ async function choose(hub, thread, role, tier, constraints = {}) {
         model: constraints.model,
         effort: constraints.effort,
         now,
+        preview: constraints.preview,
       })
     : {};
   for (const p of configuredProviders) {

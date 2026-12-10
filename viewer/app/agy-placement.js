@@ -131,6 +131,7 @@ function createAntigravityPlacement(deps = {}) {
     model,
     effort,
     now = Date.now(),
+    preview = false,
   } = {}) {
     const settings = givenSettings || await loadSettings(hub);
     const machines = givenMachines || await machineAccounts(hub);
@@ -160,6 +161,7 @@ function createAntigravityPlacement(deps = {}) {
         model,
         effort,
         leave: settings.leave,
+        ...(preview ? { targetState: machines[machine] } : {}),
       });
 
       if (!admission?.ok) {
@@ -227,6 +229,7 @@ function createAntigravityPlacement(deps = {}) {
     thread = null,
     tier = 'top',
     order: givenOrder,
+    preview = false,
   } = {}) {
     const settings = givenSettings || await loadSettings(hub);
     const machines = givenMachines || await machineAccounts(hub);
@@ -249,6 +252,7 @@ function createAntigravityPlacement(deps = {}) {
         quota_pool: poolForKey(entry),
         slot: leadSlot,
         modelOnly: true,
+        ...(preview ? { targetState: machines[machine] } : {}),
       });
       if (admission?.ok) return entry;
     }
