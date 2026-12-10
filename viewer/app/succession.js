@@ -1308,19 +1308,18 @@ function gatedTuple(session, machine) {
   };
 }
 
-// The same-pool placement a fresh reservation would make now. A successful selection that
-// differs from the frozen tuple names a change; one that says wait names the wait; an error
-// or an unchanged selection names neither and the exact dispatch may repeat.
+// A successful same-pool placement can confirm the frozen tuple or identify a change.
+// A wait or unavailable placement keeps the original dispatch without posting it.
 async function gatedTupleChange(hub, thread, op, status) {
   const origin = thread.sessions.find(lead => lead.name === op.from);
-  if (!origin) return null;
+  if (!origin) return { wait: 'The original lead is unavailable for the Antigravity quota check' };
   let placement;
   try {
     const excluded = Date.parse(origin.limited_until) > Date.now() ? [origin.account] : [];
     placement = await policy.chooseSuccessor(hub, thread, origin, {
       machineStatus: status, excludeAccounts: excluded, quotaPool: op.quota_pool, pinned: true,
     });
-  } catch { return null; }
+  } catch { return { wait: 'Antigravity availability could not be checked' }; }
   if (!placement?.account) return { wait: placement?.reason || `Antigravity (${op.quota_pool}) has no room yet` };
   const fresh = gatedTuple({
     cli: cliOf(placement.provider), account: placement.account.id, quota_pool: placement.quota_pool,

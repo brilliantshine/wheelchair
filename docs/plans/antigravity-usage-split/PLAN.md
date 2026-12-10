@@ -248,14 +248,18 @@ Document the settings and machine request/response changes in the corresponding 
 | T22 | tricky — Recover bound evidence on admitted legacy aside results | viewer/app/asides.js and its fixtures | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-33 | result-first recovery and exact aside retirement | done |
 | T23 | tricky — Show omitted Gemini usage windows as unknown | viewer/app/usage.js and its fixtures | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-32 | display and measured eligibility | done |
 | T24 | tricky — Recheck quota before saved ordinary, planning and live POSTs | viewer/app/sessions.js, planning.js, live-restart.js and their fixtures | Standard · claude-sonnet-5-5 | wc-7cbb5fd6db18-worker-38 | no out-of-room first admission or changed ID | in_progress |
-| T25 | tricky — Continue a gated restart after quota wait or retirement | viewer/app/succession.js, succession-policy.js and gated fixtures | Standard · claude-sonnet-5-5 | wc-7cbb5fd6db18-worker-37 | no POST while exhausted; automatic continuation after receipt | in_progress |
-| T26 | tricky — Recheck quota before a saved aside POST | viewer/app/asides.js and aside fixtures | Standard · Gemini | wc-7cbb5fd6db18-worker-39 | same-generation quota wait and admitted result | in_progress |
+| T25 | tricky — Continue a gated restart after quota wait or retirement | viewer/app/succession.js, succession-policy.js and gated fixtures | Standard · claude-sonnet-5-5 | wc-7cbb5fd6db18-worker-37 | no POST while exhausted; automatic continuation after receipt | done |
+| T26 | tricky — Recheck quota before a saved aside POST | viewer/app/asides.js and aside fixtures | Sub-lead (Gemini lane unavailable) | wc-7cbb5fd6db18-sub-lead-2 | same-generation quota wait and admitted result | done |
 | T27 | Show only known quota reset times in the thread page | viewer/pages/thread.js and thread browser fixtures | Sub-lead | wc-7cbb5fd6db18-sub-lead-2 | two browser engines, reset/retry/null | done |
-| T28 | Update shared admission placement fixtures to provide quota evidence | viewer/test/app-agy-placement.test.js | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-36 | placement checks run against intended evidence | in_progress |
-| T29 | Cover the approved model family HTTP validation in characterization tests | viewer/test/char-hub-dispatch.test.js | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-36 | valid family and explicit unknown rejection | in_progress |
+| T28 | Update shared admission placement fixtures to provide quota evidence | viewer/test/app-agy-placement.test.js | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-36 | placement checks run against intended evidence | done |
+| T29 | Cover the approved model family HTTP validation in characterization tests | viewer/test/char-hub-dispatch.test.js | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-36 | valid family and explicit unknown rejection | done |
 | T30 | Refresh guide references after integration | docs/guide/ | Sub-lead | wc-7cbb5fd6db18-sub-lead-2 | source-reference and diff audit | in_progress |
 
 ## Log
+
+- 2026-12-09 — T25 accepted (band: self): e99372433 and a fail-closed integrated placement recheck. All 173 integrated gated restart and succession checks passed. A changed pin now continues the same request in its saved pool after a durable retirement. A previously missing POST stays frozen while there is no room.
+- 2026-12-09 — T26 accepted: the Gemini worker could not start within the build window because the app reported no account room. The sub-lead used an isolated fallback. All 43 viewer aside, 13 machine and six browser tests passed. The frozen turn survived same-generation quota exhaustion and posted exactly once when allowance returned.
+- 2026-12-09 — T28 and T29 accepted (band: scout): 4bd88d15d. The scout confirmed that the tests now use the shared quota dependency and valid Gemini-family pin inputs while preserving independent-pool and invalid-family assertions. The worker passed all 21 focused cases.
 
 - 2026-12-09 — T27 accepted: 3eb3c301f. Four browser checks in Chromium and Firefox confirmed that the thread labels a measured reset, a retry, and an unknown reset distinctly and preserves the sign-in waiting message. T24 carries the observed reset and retry fields to the rendered session.
 

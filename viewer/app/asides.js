@@ -235,7 +235,7 @@ async function claim(hub, id) {
         };
         if (turn.quota_pool && !turn.dispatch) { turn.dispatch = body; await hub.save(thread); }
       }
-      items.push({ asideId: aside.id, turnId: turn.id, state: turn.state, provider: aside.provider, machine: turn.machine || aside.machine || thread.machine, body, retire: isSplit(aside.provider) && turn.state === 'dispatching' && !turn.quota_pool, hasTurnModel: Boolean(turn.model), hasTurnPool: Boolean(turn.quota_pool), needsIdentity: isSplit(aside.provider) && (!turn.model || !turn.quota_pool) });
+      items.push({ asideId: aside.id, turnId: turn.id, state: turn.state, provider: aside.provider, account: turn.account || aside.account, machine: turn.machine || aside.machine || thread.machine, body, retire: isSplit(aside.provider) && turn.state === 'dispatching' && !turn.quota_pool, hasTurnModel: Boolean(turn.model), hasTurnPool: Boolean(turn.quota_pool), needsIdentity: isSplit(aside.provider) && (!turn.model || !turn.quota_pool) });
     }
     return items;
   });
@@ -293,6 +293,17 @@ async function call(hub, id, item) {
       }
     }
     if (item.retire) return retire(item.retireReason);
+    if (item.body?.quota_pool) {
+      if (!item.body.model) return retire('Antigravity model is unresolved');
+      const admission = await agyAdmission.resolveAntigravityAdmission(hub, {
+        machine: item.machine, account: item.account, quota_pool: item.body.quota_pool,
+        model: item.body.model, effort: item.body.effort,
+      });
+      if (!admission.ok) return { state: 'waiting', reason: admission.reason };
+      if (item.body.quota_pool !== PHYSICAL_PROVIDER && admission.sign_in_generation !== item.body.sign_in_generation) {
+        return retire();
+      }
+    }
     try { await hub.call(item.machine, '/v1/aside-turns', 'POST', item.body); return { state: 'running' }; }
     catch (postError) {
       if (isSplit(item.provider) && postError?.status === 409) return retire(postError.message || 'Antigravity model is unavailable');
@@ -430,8 +441,11 @@ async function pass(hub, id) {
           aside.failed = item.result.reason ? `${item.result.reason}. Choose an Antigravity model group to retry` : 'Choose an Antigravity model group to retry';
         }
         await hub.save(thread); changed = true;
+      } else if (item.result.state === 'waiting') {
+        const reason = item.result.reason || 'Waiting for Antigravity quota';
+        if (aside.turn.waiting_reason !== reason) { aside.turn.waiting_reason = reason; await hub.save(thread); }
       } else if (item.result.state === 'running') {
-        if (aside.turn.state === 'dispatching') { aside.turn.state = 'running'; await hub.save(thread); }
+        if (aside.turn.state === 'dispatching') { aside.turn.state = 'running'; delete aside.turn.waiting_reason; await hub.save(thread); }
       } else {
         await applyResult(hub, thread, aside, item.result);
         acks.push({ machine: item.machine, turnId: item.turnId }); changed = true;

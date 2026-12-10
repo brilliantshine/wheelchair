@@ -65,7 +65,12 @@
       if (h.graph) { const src = '/wheelchair/?path=' + encodeURIComponent(h.graph); const link = el('a', 'btn small', 'Open full size'); link.href = '/wheelchair/app/picture?thread=' + encodeURIComponent(threadId) + '&aside=' + encodeURIComponent(current.id) + '&entry=' + (current.history || []).indexOf(h); body.appendChild(link); const frame = el('iframe', 'diagram'); frame.src = src; frame.title = 'Aside artifact'; body.appendChild(frame); }
       if (h.graph_error) body.appendChild(el('div', 'dim', h.graph_error));
     }
-    if (current.turn) { const w = el('div', 'dim waiting'); w.append(el('span', 'spinner'), el('span', '', 'Thinking…')); body.appendChild(w); }
+    if (current.turn) {
+      const w = el('div', 'dim waiting');
+      if (!current.turn.waiting_reason) w.appendChild(el('span', 'spinner'));
+      w.appendChild(el('span', '', current.turn.waiting_reason || 'Thinking…'));
+      body.appendChild(w);
+    }
     if (current.failed) {
       body.appendChild(el('div', 'dim', typeof current.failed === 'string' ? current.failed : (current.failed.message || current.failed.error || 'The aside failed')));
       if (current.needs_pool_choice) {
