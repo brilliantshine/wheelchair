@@ -398,10 +398,12 @@ test('a Gemini gated restart does not allocate another ID while the fresh catalo
   // The 30s catalog cache window ends: the next read is fresh.
   await require('../app/agy-catalog.js').invalidateModelCatalog(f.hub, { machine: 'hub' });
   await f.change(thread => { if (thread._gated_restart.retry_after) thread._gated_restart.retry_after = past; });
-  await until(async () => { await f.tick(); const o = (await f.saved())._gated_restart; return f.starts.length >= 2; }, 'restored model starts');
+  await until(async () => { await f.tick(); return f.starts.length >= 2; }, 'restored model starts');
   for (let i = 0; i < 3; i++) await f.tick();
   assert.equal(f.starts.length, 2);
   assert.notEqual(f.starts[1].restart_attempt, f.starts[0].restart_attempt);
+  assert.equal(f.starts[1].quota_pool, 'gemini');
+  assert.equal((await f.saved())._gated_restart.request.attempt_id, op.request.attempt_id);
 });
 
 test('an original replacement POST that wins admission before retire-if-unadmitted keeps running', async t => {
