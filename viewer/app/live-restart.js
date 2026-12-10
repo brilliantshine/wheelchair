@@ -773,19 +773,19 @@ async function applyPooledRetirement(hub, id, attemptId, replacementName) {
 
 // A machine refusal because the model is unavailable: the hub's cached catalog is dropped and the
 // next placement waits out a bounded interval in the saved pool before it asks again.
-async function noteModelRefusal(hub, id, attemptId, error, machineName) {
+async function noteModelRefusal(hub, id, attemptId, error) {
   if (error?.status !== 409 || !MODEL_REFUSAL.test(String(error.message))) return;
-  let pooled = false;
+  let machine;
   await hub.withCoordinatedThread(id, async () => {
     const thread = await hub.thread(id);
     const op = thread._live_restart;
     if (!op || op.attempt_id !== attemptId || op.state !== 'pending' || !validPool(op.placement?.quota_pool || op.quota_pool)) return;
-    pooled = true;
+    machine = thread.machine;
     op.model_refusal = { until: new Date(Date.now() + MODEL_REFUSAL_RETRY_MS).toISOString(), model: op.placement?.model || op.launch_body?.model || null };
-    op.waiting_reason = `Antigravity model ${op.model_refusal.model || 'requested'} is unavailable on ${machineName}`;
+    op.waiting_reason = `Antigravity model ${op.model_refusal.model || 'requested'} is unavailable on ${machine}`;
     await hub.save(thread);
   });
-  if (pooled) await require('./agy-catalog.js').invalidateModelCatalog(hub, { machine: machineName }).catch(() => {});
+  if (machine) await require('./agy-catalog.js').invalidateModelCatalog(hub, { machine }).catch(() => {});
 }
 
 // A split-quota replacement the target has not admitted may still be in flight, or its first
@@ -917,7 +917,7 @@ async function replayPooledReplacement(hub, id, attemptId, machineName, replacem
   try { receipt = await sessions.startOnMachine(hub, machine, pending); }
   catch (error) {
     if (error.status === 409) {
-      await noteModelRefusal(hub, id, attemptId, error, machine);
+      await noteModelRefusal(hub, id, attemptId, error);
       return (await retirePooledReplacement(hub, id, attemptId, machine, replacementName))?.outcome;
     }
     return latestOutcome(await hub.threadSnapshot(id).catch(() => null));
@@ -1433,6 +1433,7 @@ async function advanceAttemptLocked(hub, id, attemptId) {
       if (!placement.wait && op.model_refusal) {
         placement = { ...placement, wait: {
           until: op.model_refusal.until, provider: placement.selection.provider,
+          quota_pool: op.quota_pool,
           reason: `Antigravity model ${op.model_refusal.model || placement.resolved.model} is unavailable on ${thread.machine}`,
         } };
       }
@@ -1692,7 +1693,7 @@ async function advanceAttemptLocked(hub, id, attemptId) {
   // A split-quota replacement refused at first admission is retired and placed again in its
   // stored pool; an admitted receipt that raced the refusal is adopted instead.
   if (launchError?.status === 409) {
-    await noteModelRefusal(hub, id, attemptId, launchError, (await hub.threadSnapshot(id).catch(() => null))?.machine);
+    await noteModelRefusal(hub, id, attemptId, launchError);
     const snapshot = await hub.threadSnapshot(id).catch(() => null);
     const op = snapshot?._live_restart;
     if (op?.attempt_id === attemptId && op.state === 'pending' && op.phase !== 'retiring' && op.replacement_name) {

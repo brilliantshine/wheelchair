@@ -107,7 +107,9 @@ async function fixture(t, { lead: leadFields = {}, cells, catalog = CATALOG, gat
         const pane = machine.sessions.get(body.name);
         if (pane && pane.restart_attempt === body.attempt_id) return { state: 'admitted', session: { ...pane, account: pane.account?.id } };
         f.retirements.add(body.attempt_id);
-        (f.retiredNames.get(body.attempt_id) || f.retiredNames.set(body.attempt_id, new Set()).get(body.attempt_id)).add(body.name);
+        const names = f.retiredNames.get(body.attempt_id) || new Set();
+        names.add(body.name);
+        f.retiredNames.set(body.attempt_id, names);
         return { state: 'retired' };
       }
       if (route === '/v1/status' && f.staleStatus && await f.staleStatus()) {
