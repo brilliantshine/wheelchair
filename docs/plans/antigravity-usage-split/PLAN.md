@@ -106,13 +106,13 @@ Document the settings and machine request/response changes in the corresponding 
 
 ## Check Once Built
 
-| # | What to check | Round |
+| # | What to check | Round | Validation owner |
 |---|---------------|-------|
-| 3 | Request a restart with an enabled pin whose model is missing from a successful target catalog response. The source remains live, the machine receives no stop request, and the user sees the model availability reason. | 5 |
-| 2 | Save a start or aside dispatch, advance the target sign-in generation before the first POST, then replay. No process starts using the previous quota. An already admitted attempt still returns its receipt or result. | 4 |
-| 1 | Start a third-party probe, sign out and back in, then return the old response with room in both windows. The target stays ineligible until a probe started after sign-in returns usable quota. | 1 |
-| 4 | Let the original planning or lead replacement POST win admission just before the retire-if-unadmitted request. The original session keeps running, the hub reconciles its receipt, and no replacement dispatch begins. | 6 |
-| 5 | Drop the retirement reply for an unadmitted aside turn and restart the target. Reconciling recovers the retirement receipt, the preserved input runs once under a new ID, and a delayed old POST cannot spawn. | 6 |
+| 3 | Request a restart with an enabled pin whose model is missing from a successful target catalog response. The source remains live, the machine receives no stop request, and the user sees the model availability reason. | 5 | T5 (hub starts) |
+| 2 | Save a start or aside dispatch, advance the target sign-in generation before the first POST, then replay. No process starts using the previous quota. An already admitted attempt still returns its receipt or result. | 4 | T2 (machine admission) |
+| 1 | Start a third-party probe, sign out and back in, then return the old response with room in both windows. The target stays ineligible until a probe started after sign-in returns usable quota. | 1 | T3 (hub usage) |
+| 4 | Let the original planning or lead replacement POST win admission just before the retire-if-unadmitted request. The original session keeps running, the hub reconciles its receipt, and no replacement dispatch begins. | 6 | T5 (hub starts) |
+| 5 | Drop the retirement reply for an unadmitted aside turn and restart the target. Reconciling recovers the retirement receipt, the preserved input runs once under a new ID, and a delayed old POST cannot spawn. | 6 | Sub-lead (integrated T2 + T6) |
 
 ## Review Rounds
 
@@ -225,6 +225,16 @@ Document the settings and machine request/response changes in the corresponding 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 
+| T1 | tricky — Split pin storage, migration and family classification | codex/model.sh, codex/test/run.sh, connectors/agy/selection.js | Standard | — | codex fixtures | pending |
+| T2 | tricky — Machine protocol, durable sign-in and admission/retirement | machine/service.js, machine/lib, machine/API.md, named machine fixtures, connectors/agy/machine.js and manifest, connector contract and registry | Standard | — | machine fixtures and connector registry; #2 | pending |
+| T3 | tricky — Hub quota polling, migration, placement state and history | viewer/app/usage.js, usage-poll.js, new agy-usage module, viewer/test/app-usage.test.js | Standard | — | usage tests; #1 | pending |
+| T4 | tricky — Model options, order, Settings and Usage interface | viewer/app/settings.js, routes.js (settings and catalog), harnesses.js (catalog), viewer/pages/settings.js, settings/options and accounts fixtures | Standard | — | model options, settings, harnesses and browser checks | pending |
+| T5 | tricky — Placement, start and restart identities and retirement | viewer/app/balancer.js, sessions.js, planning.js, live-restart.js, start client and routes, viewer/app/wc.js, matching Node suites | Standard | — | placement, planning and live-restart tests; #3 and #4 | pending |
+| T6 | tricky — Aside admission, recovery and Retry UI | viewer/app/asides.js, routes/client (aside only), viewer/pages/aside.js and necessary adjacent assets, aside Node/browser suites | Standard | — | aside Node and browser checks; integrated #5 with sub-lead | pending |
+| T7 | Update API and guide and validate citations | viewer/app/API.md, docs/guide/ | Standard | — | citation and diff checks | pending |
+
 ## Log
+
+- 2026-12-09 — Started build for approval 20d1452d-5b69-4bad-8218-659f6517b998 on 45d5231b7. Task owners recorded for four timing checks. The sub-lead owns integrated check #5.
 
 - Ready check on 2026-12-09. Hub and local machine services answer. The current machine passed the hub compatibility gate when starting review sessions. Codex preflight passed. Antigravity was installed and returned signed-in usage.
