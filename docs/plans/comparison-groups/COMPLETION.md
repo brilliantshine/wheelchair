@@ -295,4 +295,35 @@ The starter passed the same five approved commands with 218 custody, 306 hub, 10
 
 ### Remediation 6
 
-The third Full run used five browser workers. The viewer Node suite failed the delayed-intake integration fixture on the exact verification commit, before it could observe pending intake. [Remediation 6](REMEDIATION-6.md) records the isolated test history and the required single-writer fixture repair. The suite code stayed at the exact checked revision while the remediation document was committed. The Full summary will be recorded after the remaining suites finish.
+The third Full run used five browser workers. The viewer Node suite failed the delayed-intake integration fixture on the exact verification commit, before it could observe pending intake. [Remediation 6](REMEDIATION-6.md) records the isolated test history and the required single-writer fixture repair. The suite code stayed at the exact checked revision while the remediation document was committed. The viewer Node suite passed 2,565 tests and failed this one. The machine suite passed 1,489 with two existing skips, and every supporting suite exited 0. Browser passed 3,132 with 57 existing skips. All seven browser failures matched the comparison commit by test and error. The planned repair is queued on the original worker lane. The lead has the alternate-lane request.
+
+Third Full run `summary.txt`
+
+```text
+commit 757faf60d9c61ebfe8ccab56467c37df755dbf8b
+suite viewer-browser exit 1 seconds 1450
+suite viewer-node exit 1 seconds 372
+suite machine exit 0 seconds 723
+suite test-support exit 0 seconds 87
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 19
+suite install exit 0 seconds 76
+suite sudo-helper exit 0 seconds 8
+suite secret-helper exit 0 seconds 35
+```
+
+Confirmed baseline evidence
+
+```text
+Comparison commit be105cff311f4e3129934264e79c6c69a27b378f
+Candidate Full commit 757faf60d9c61ebfe8ccab56467c37df755dbf8b
+viewer-browser: [chromium] viewer/test/app-accounts.spec.js:747, :755 and :762
+All three exact waiting-lead cases reproduced in the Chromium comparison checkout. Both commits timed out at 5000 ms on #lead-wait because the date after the expected prefix starts with Thu instead of a digit. Candidate Thu 12:57 AM, comparison Thu 12:58 AM or Thu 12:59 AM. First two patterns expect /^Waiting for GPT to refill, about \d/ and the third expects /^Waiting for room, about \d/.
+Comparison command: npm --prefix viewer run test:browser -- test/app-accounts.spec.js --project chromium --grep 'a waiting lead (shows when the provider refills|pinned to a provider names it when the lead has none|with no provider anywhere says it is waiting for room)'
+Comparison commit be105cff311f4e3129934264e79c6c69a27b378f
+Candidate Full commit 757faf60d9c61ebfe8ccab56467c37df755dbf8b
+viewer-browser: [firefox] viewer/test/app-accounts.spec.js:747, :755, :762 and :770
+All four waiting-lead assertions fail in both revisions with a 5000 ms #lead-wait timeout. The first two expect /^Waiting for GPT to refill, about \d/ and the third expects /^Waiting for room, about \d/. All three received their expected prefix and Thu before the time, around Thu 01:07 AM. The fourth expects /^Waiting for default to refill, about \d/. It received exactly "Waiting for default to refill, about Thu 12:07 AM" in both revisions.
+Comparison commands: npm --prefix viewer run test:browser -- test/app-accounts.spec.js --project firefox --grep 'a waiting lead (shows when the provider refills|pinned to a provider names it when the lead has none|with no provider anywhere says it is waiting for room)'
+and npm --prefix viewer run test:browser -- test/app-accounts.spec.js --project firefox --grep 'a limited running lead names the account'
+```
