@@ -102,6 +102,7 @@ async function fixture(t, { lead: leadFields = {}, cells, catalog = CATALOG, gat
       if (route === '/v1/sessions/retire-if-unadmitted') {
         f.unadmitted.push(structuredClone(body));
         await f.blockUnadmitted?.wait;
+        if (f.retireAnswer === 'lost-after-retirement') { f.retirements.add(body.attempt_id); throw new Error('retirement reply dropped after durable fence'); }
         if (f.retireAnswer === 'unknown') throw new Error('retirement reply lost');
         const pane = machine.sessions.get(body.name);
         if (pane && pane.restart_attempt === body.attempt_id) return { state: 'admitted', session: { ...pane, account: pane.account?.id } };
@@ -119,7 +120,7 @@ async function fixture(t, { lead: leadFields = {}, cells, catalog = CATALOG, gat
       }
       if (route === '/v1/sessions' && method === 'POST') {
         f.starts.push(structuredClone(body));
-        if (f.refuseStart) throw appError(409, f.refuseStart);
+        if (f.refuseStart) { const reason = f.refuseStart; await f.onRefuse?.(); throw appError(409, reason); }
         await f.blockStart?.wait;
         if (f.retirements.has(body.restart_attempt)) {
           f.refusedLateStart = true;
@@ -576,4 +577,114 @@ test('archiving cancels a lost pooled dispatch with the exact retire and never r
   for (let i = 0; i < 3; i++) await f.tick();
   assert.equal(f.starts.length, 0);
   assert.ok(f.retires.some(item => item.name === op.name && item.id === op.launch_id), 'the exact killing retire');
+});
+
+const waitFor = async (f, check, label) => until(async () => { await f.tick(); return check(await f.saved()); }, label);
+
+test('a lost retirement reply with a durable retired lookup continues the same restart in the saved pool', async t => {
+  const f = await fixture(t);
+  const old = await lostDispatch(f);
+  f.retireAnswer = 'lost-after-retirement';
+  await f.pin('gemini-third-party', 'claude-opus-5', 'high');
+  f.inspectFails = false;
+  const saved = await waitFor(f, thread => f.starts.length && thread, 'continued replacement');
+  assert.deepEqual(f.unadmitted.length > 0 && f.unadmitted[0], { name: old.name, thread_id: threadId, attempt_id: old.launch_id });
+  assert.ok(f.retirements.has(old.launch_id));
+  assert.equal(saved._gated_restart.request, undefined === saved._gated_restart.request ? undefined : saved._gated_restart.request);
+  assert.notEqual(saved._gated_restart.request?.state, 'failed');
+  assert.deepEqual([f.starts.length, f.starts[0].model, f.starts[0].quota_pool], [1, 'claude-opus-5', 'third-party']);
+  assert.notEqual(f.starts[0].restart_attempt, old.launch_id);
+});
+
+test('the retirement intent is saved before the call and survives a hub restart', async t => {
+  const f = await fixture(t);
+  const old = await lostDispatch(f);
+  f.retireAnswer = 'unknown';
+  await f.pin('gemini-third-party', 'claude-opus-5', 'high');
+  f.inspectFails = false;
+  await until(async () => { await f.tick(); return f.unadmitted.length; }, 'retirement request');
+  const fence = (await f.saved())._gated_restart.fence;
+  assert.deepEqual(fence && fence.rerank, true);
+  assert.equal(f.starts.length, 0, 'nothing dispatches before the receipt');
+  // The reply is gone and the target retired the launch: a new hub process recovers the receipt.
+  f.retirements.add(old.launch_id);
+  await f.restartHub();
+  const next = await f.waitLaunch();
+  assert.notEqual(next.name, old.name);
+  assert.equal(f.starts.length, 1);
+  assert.equal(next.fence, undefined);
+});
+
+test('an unrelated retired lookup without a saved intent still fails the restart as before', async t => {
+  const f = await fixture(t);
+  const old = await lostDispatch(f);
+  f.retirements.add(old.launch_id);
+  f.inspectFails = false;
+  const saved = await waitFor(f, thread => thread._gated_restart.phase === 'recovery' && thread, 'recovery');
+  assert.equal(saved._gated_restart.request.state, 'failed');
+  assert.equal(f.unadmitted.length, 0);
+});
+
+test('a refusal because the model is unavailable fences the start, waits in the saved pool and resumes', async t => {
+  const f = await fixture(t);
+  f.refuseStart = 'model availability is unknown or unavailable';
+  // The pool fills as the machine refuses, so the fenced restart has to wait for room.
+  f.onRefuse = async () => {
+    f.refuseStart = null;
+    await usage.recordSplitProbe(f.hub, { account: 'default-gemini', machine: 'hub', generation: 'g1', at: new Date().toISOString(),
+      pools: { 'third-party': { state: 'present', five_hour: { used: 100, resets_at: null } } } });
+  };
+  await f.restart();
+  await until(async () => { await f.tick(); return f.starts.length; }, 'refused POST');
+  const refused = { name: f.starts[0].name, launch_id: f.starts[0].restart_attempt };
+  const waiting = await waitFor(f, thread => thread._gated_restart.phase === 'placement' && thread._gated_restart.waiting_reason && thread, 'wait');
+  assert.equal(waiting._gated_restart.request.state, 'pending');
+  assert.equal(waiting._gated_restart.request.waiting_reason, waiting._gated_restart.waiting_reason);
+  assert.ok(f.unadmitted.some(item => item.attempt_id === refused.launch_id));
+  const before = f.starts.length;
+  for (let i = 0; i < 3; i++) await f.tick();
+  assert.equal(f.starts.length, before, 'no launch while the pool has no room');
+  await probe(f.hub);
+  const next = await f.waitLaunch();
+  assert.notEqual(next.name, refused.name);
+  const done = await f.saved();
+  assert.equal(done._gated_restart.request.state, 'pending');
+  assert.equal(done._gated_restart.request.waiting_reason, undefined);
+  assert.equal(f.starts.at(-1).quota_pool, 'third-party');
+  assert.ok(f.starts.slice(before).every(start => start.quota_pool === 'third-party'));
+  const projected = JSON.stringify(require('../app/polling.js').projectThread(done));
+  assert.ok(!projected.includes(f.starts.at(-1).token));
+});
+
+test('the quota wait clears from the request when the restart ends', async t => {
+  const f = await fixture(t, { thirdPartyRoom: false });
+  await f.restart();
+  const waiting = await waitFor(f, thread => thread._gated_restart.request?.waiting_reason && thread, 'request wait');
+  assert.equal(waiting._gated_restart.request.waiting_reason, waiting._gated_restart.waiting_reason);
+  const succession = require('../app/succession.js');
+  await f.change(thread => succession.cancelForArchive(f.hub, thread));
+  const ended = await waitFor(f, thread => thread._gated_restart.request.state !== 'pending' && thread, 'terminal');
+  assert.equal(ended._gated_restart.request.waiting_reason, undefined);
+});
+
+test('a continued replacement keeps the stopped lead as predecessor with its recent reply', async t => {
+  const f = await fixture(t);
+  const marker = 'Unique source lead reply needed for restart';
+  f.machine.sessions.get(successor).transcript = [{ type: 'USER_INPUT', content: 'Original question' },
+    { type: 'PLANNER_RESPONSE', content: marker }].map(row => JSON.stringify(row)).join('\n') + '\n';
+  const old = await lostDispatch(f);
+  await f.change(thread => { thread._gated_restart.restart_entry = { id: 'kept', source: 'context', restart_context: true, at: new Date().toISOString(), text: 'kept restart context' }; });
+  await f.pin('gemini-third-party', 'claude-opus-5', 'high');
+  f.inspectFails = false;
+  const next = await f.waitLaunch();
+  assert.notEqual(next.name, old.name);
+  assert.equal(next.from, successor);
+  f.machine.sessions.get(next.name).status = 'ready';
+  await f.hub.event({ type: 'ready', thread_id: threadId, session: next.name, idle_start: true,
+    restart_attempt: next.launch_id, pane_generation: 1, session_instance: next.name });
+  await until(async () => { await f.tick(); return f.submits.find(input => input.name === next.name && input.kind === 'initialize'); }, 'initialization');
+  const brief = JSON.parse((await f.saved()).sessions.find(lead => lead.name === next.name).brief.split('\n').at(-1));
+  assert.equal(brief.predecessor.name, successor);
+  assert.ok(brief.recent_messages.some(row => row.text === marker));
+  assert.equal(f.starts.length, 1);
 });
