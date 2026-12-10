@@ -254,14 +254,14 @@ Document the settings and machine request/response changes in the corresponding 
 | T28 | Update shared admission placement fixtures to provide quota evidence | viewer/test/app-agy-placement.test.js | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-36 | placement checks run against intended evidence | done |
 | T29 | Cover the approved model family HTTP validation in characterization tests | viewer/test/char-hub-dispatch.test.js | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-36 | valid family and explicit unknown rejection | done |
 | T30 | Refresh guide references after integration | docs/guide/ | Sub-lead | wc-7cbb5fd6db18-sub-lead-2 | source-reference and diff audit | done |
-| T31 | tricky — Resume normal restart after a lost safe-retirement reply | viewer/app/live-restart.js and normal fixtures | Claude | pending assignment | receipt recovered after store restart, no duplicate dispatch | pending |
-| T32 | tricky — Resume gated restart after a lost safe-retirement reply | viewer/app/succession.js and gated fixtures | Claude | pending assignment | exact receipt resumes original attempt | pending |
+| T31 | tricky — Resume normal restart after a lost safe-retirement reply | viewer/app/live-restart.js and normal fixtures | Standard · claude-sonnet-5-5 | wc-7cbb5fd6db18-worker-40 | receipt recovered after store restart, no duplicate dispatch | active |
+| T32 | tricky — Resume gated restart after a lost safe-retirement reply | viewer/app/succession.js and gated fixtures | Standard · claude-sonnet-5-5 | wc-7cbb5fd6db18-worker-42 | exact receipt resumes original attempt | active |
 | T33 | tricky — Retire a saved aside whose frozen model is gone | viewer/app/asides.js, agy-admission.js and aside fixtures | Gemini | pending assignment | confirmed catalog miss preserves input and same-pool Retry | pending |
 | T34 | tricky — Keep retry holds separate from observed refill times | viewer/app/usage.js, agy-usage.js and quota fixtures | Gemini | pending assignment | both real pool projections preserve retry and observed resets | pending |
-| T35 | Show why an accepted restart is waiting | viewer/pages/agents.js, viewer/app/API.md and Agents browser fixture | Sub-lead | wc-7cbb5fd6db18-sub-lead-2 | reason after reload without duplicate POST in both engines | pending |
-| T36 | Correct and refresh feature guide citations | docs/guide/ | Sub-lead | wc-7cbb5fd6db18-sub-lead-2 | guide source reference and diff audit | pending |
-| T37 | tricky — Continue gated restart after a first admission refusal | gated succession lane with T32 | Claude | pending assignment | never cross pool or require a second user action | pending |
-| T38 | tricky — Preserve stopped lead context after replacing an unadmitted candidate | gated succession lane with T32 | Claude | pending assignment | original recent reply, queued input and restart context | pending |
+| T35 | Show why an accepted restart is waiting | viewer/pages/agents.js, viewer/app/API.md and Agents browser fixture | Sub-lead | wc-7cbb5fd6db18-sub-lead-2 | reason after reload without duplicate POST in both engines | done |
+| T36 | Correct and refresh feature guide citations | docs/guide/ | Sub-lead | wc-7cbb5fd6db18-sub-lead-2 | guide source reference and diff audit | active |
+| T37 | tricky — Continue gated restart after a first admission refusal | gated succession lane with T32 | Standard · claude-sonnet-5-5 | wc-7cbb5fd6db18-worker-42 | never cross pool or require a second user action | active |
+| T38 | tricky — Preserve stopped lead context after replacing an unadmitted candidate | gated succession lane with T32 | Standard · claude-sonnet-5-5 | wc-7cbb5fd6db18-worker-42 | original recent reply, queued input and restart context | active |
 
 ## Log
 
@@ -372,3 +372,4 @@ Document the settings and machine request/response changes in the corresponding 
 - 2026-12-09 — Started build for approval 20d1452d-5b69-4bad-8218-659f6517b998 on 45d5231b7. Task owners recorded for four timing checks. The sub-lead owns integrated check #5.
 
 - Ready check on 2026-12-09. Hub and local machine services answer. The current machine passed the hub compatibility gate when starting review sessions. Codex preflight passed. Antigravity was installed and returned signed-in usage.
+- 2026-12-09 — T35 UI accepted: the actual Agents page displays the matching pending restart reason after reload without a second POST, then clears it when completion is published. Four browser runs passed across desktop and phone in Chromium and Firefox. T31 and T32 own the public outcome and its producer.
