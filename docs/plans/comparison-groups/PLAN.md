@@ -322,6 +322,8 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 
 ## Log
 
+- 2026-12-09 — Remediation dispatch R2-4 completion to `wc-d1ba1ff177aa-worker-56`, Standard / gpt-6.1-terra. Review found that optional notes must retain an own-property lookup for valid report-local IDs that match inherited property names.
+
 - 2026-12-09 — Remediation dispatch R2-1, R2-2 and R2-3 to `wc-d1ba1ff177aa-worker-54`, Standard / gpt-6.1-terra. These three browser fixes share the exact media reader.
 - 2026-12-09 — Remediation dispatch R2-4 to `wc-d1ba1ff177aa-worker-55`, Standard / gpt-6.1-terra. R2-5 guide citations follow the final renderer line changes.
 
