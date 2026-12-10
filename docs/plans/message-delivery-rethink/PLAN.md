@@ -299,6 +299,17 @@ round where knowing it matters most.
 | mechanics | blocking | `answered_by` vs `resolved_by` (dup of intent minor) | upheld | as above |
 | mechanics | major | Old dismissal reused after a no-change finalize and a reposted card | upheld | S1.5 `finalize: pending|done`, one finalize per dismissal, uncertain retries on the same |
 
+### Round 6 — 2026-12-10
+
+**Lanes:** intent (claude preferred); mechanics (other family); cross-family: yes.
+
+**Input:** `b9853fa86`. **State:** reserved.
+
+**Changed since Round 5:** diff `git diff 0f7efb742 b9853fa86 -- docs/plans/message-delivery-rethink/PLAN.md`: S1.4 step 1 clears `prompt_hold` whatever its card's state; S1.5 `resolved_by === 'user'`, one finalize per dismissal (`finalize: pending|done`), uncertain responses retry on the same dismissal; S1.7 receipt-owned cards always end with the dismiss sentence; S1.8 eligibility (pending finalize, or a `prompt_hold`); Validation cases.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 Reported severity is the reviewer's opinion; the lead verdict
 (`upheld`/`downgraded`/`declined`/`accepted-risk`/`check-once-built`/`user-decision`) is what gates the
 exit. Downgrades and declines cite evidence.
