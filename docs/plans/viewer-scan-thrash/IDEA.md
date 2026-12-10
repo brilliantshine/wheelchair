@@ -50,3 +50,7 @@ every agent session ever started in them, cards, and sent messages.
 
 - Must not lose anything a user can see today in a thread's chat history or exports.
 - Handles threads edited while the viewer runs (restarts, handoffs) as well as today.
+
+## Log
+
+Build accepted: approval 95ad2471-d9aa-48b7-a225-b579d5b07a68
