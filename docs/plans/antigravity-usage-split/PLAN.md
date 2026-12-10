@@ -235,12 +235,14 @@ Document the settings and machine request/response changes in the corresponding 
 
 | T8 | tricky — Versioned probe parser, target catalog adapter and aside ledger | connectors/agy/machine.js and manifest, connector contract and registry, machine/lib/aside-turns.js, machine/test/aside-turns.test.js, machine/test/connectors-contract.test.js, dedicated parser fixture | Standard · gpt-6.1-terra · xhigh | wc-7cbb5fd6db18-worker-15 | connector and aside ledger fixtures | in_progress |
 
-| T9 | tricky — Expose authoritative target discovery and accept hub-observed custom aliases | codex/model.sh and codex/test/run.sh, after T1 | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-12 | strict catalog and remote alias fixtures | in_progress |
+| T9 | tricky — Expose authoritative target discovery and accept hub-observed custom aliases | codex/model.sh and codex/test/run.sh, after T1 | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-12 | strict catalog and remote alias fixtures | pending |
 
-| T10 | tricky — Share fixed-target Antigravity model and quota admission | viewer/app/agy-admission.js and dedicated unit fixtures | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-13 | fixed-target model and quota admission tests | pending |
-| T11 | tricky — Coalesce target model catalogs and project the signed-in union | viewer/app/agy-catalog.js and dedicated unit fixtures | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-14 | cold, failed and stale catalog fixture checks | pending |
+| T10 | tricky — Share fixed-target Antigravity model and quota admission | viewer/app/agy-admission.js and dedicated unit fixtures | Standard · gpt-6.1-terra · high | wc-7cbb5fd6db18-worker-16 | fixed-target model and quota admission tests | in_progress |
+| T11 | tricky — Coalesce target model catalogs and project the signed-in union | viewer/app/agy-catalog.js and dedicated unit fixtures | Standard · gpt-6.1-terra · high | wc-7cbb5fd6db18-worker-17 | cold, failed and stale catalog fixture checks | in_progress |
 
 ## Log
+
+- 2026-12-09 — T9 checkpoint 68ff3e6fe passed 246 model fixtures but still failed the provider-name guard. The T9 retry updates the pin script to derive the physical provider from the existing manifest.
 
 - 2026-12-09 — T10 and T11 fixture reruns passed, but review found a physical-provider literal in T10 and that T11 promotes an explicit unknown reply to a known empty catalog. Their branches are preserved while fresh attempts repair the scoped gaps.
 
