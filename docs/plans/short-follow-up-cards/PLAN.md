@@ -138,13 +138,16 @@ created: 2026-12-09
 
 **Lanes:** Intent (GPT / gpt-6.2-sol); mechanics (GPT / gpt-6.2-sol); cross-family: no.
 
-**Input:** `95f14385cb49ee37081c8500bb2bfa51d04def5a`. **State:** reserved.
+**Input:** `95f14385cb49ee37081c8500bb2bfa51d04def5a`. **Outcome:** unclean.
 
 **Changed since Round 3:** Exact addition text, publication after placement, retirement of an unpublished reservation, and delivery replay checks.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
 | Intent | major (rare path) | An unfinished reservation could appear in peer discovery or accept an addition by ID even while ordinary opening is blocked. | downgraded to minor | The publication rule already makes the reservation unavailable. Clarify that peer discovery and direct addition eligibility enforce the same gate at offer and application. Do not rely on the combined placement failure and later group deletion to surface the issue. |
+| Mechanics | blocking | One saved addition could be applied under either of multiple affirmative options. | upheld | Bind one exact offer payload to one affirmative option and check that binding at admission and application. |
+| Mechanics | major | The deleted-group refusal contradicts reuse of a child published before that deletion. | upheld | Limit refusal and retirement to unpublished children. Reuse the published child before checking placement for new work. |
+| Mechanics | minor | A board read can straddle publication and splice old placement into a new visible thread. | check-once-built | Verify a read either omits the child or shows its durable approved placement. |
 
 ## Prior Work
 
