@@ -53,7 +53,7 @@ function createComparisonRuntime(service, { requestJson, commandAsync, hubHeader
   const journal = createComparisonJournal({
     journalPath: path.join(service.stateDir, 'comparisons', 'journal.json'), uploadsDir: path.join(service.stateDir, 'uploads'),
     openSource: (scope, source) => adapter.open(scope, source),
-    cleanup: { check: (...args) => service.comparisonCleanup.check(...args), remove: (...args) => service.comparisonCleanup.remove(...args) },
+    cleanup: { check: (...args) => service.comparisonCleanup().check(...args), remove: (...args) => service.comparisonCleanup().remove(...args) },
     withUpload: (thread, fn) => service.withThreadLock(thread, async () => {
       if (service.closingThreads.has(thread) || service.archivingThreads.has(thread) || service.archivedThreads.has(thread)) throw Object.assign(new Error('thread is not writable'), { status: 409 });
       return fn();
@@ -78,6 +78,8 @@ function createComparisonRuntime(service, { requestJson, commandAsync, hubHeader
       if (!s || !['worker', 'verifier'].includes(s.role) || s.thread_id !== scope.thread_id || s.attempt_id !== scope.attempt || !s.session_instance || s.comparison_build?.run_id !== scope.local_run_id || !equal(s.comparison_build, scope.build) || s.started_by !== scope.started_by || !s.comparison_report) fail();
       if (s.role === 'verifier' && !equal(scopeFor(s), scope)) fail();
       if (s.role === 'worker' && (s.comparison_report.task !== scope.task || s.comparison_report.acceptance_id !== scope.acceptance_id)) fail();
+      if (scope.reporter_instance !== undefined && scope.reporter_instance !== s.session_instance) fail();
+      if (scope.started_by_instance !== undefined && scope.started_by_instance !== s.started_by_instance) fail();
       const roots = [s.worktree, ...Object.values(s.repos || {}).map(r => r.worktree), service.tmpCleanup.sessionDir(s.name)].filter(p => typeof p === 'string' && path.isAbsolute(p));
       const captures = readCaptures(service.stateDir, s);
       return { sessionRoots: roots, allowedRoots: roots, allowedPaths: captures.map(c => c.path), capturePaths: captures.map(c => c.path), captureRecords: captures, protectedSources: [], credentialPaths: service.uploadCredentialPaths() };

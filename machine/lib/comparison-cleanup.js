@@ -52,13 +52,13 @@ function createComparisonCleanup(service, command) {
     } catch { fail(); }
     const common = dir => { const r = command('git', ['-C', dir, 'rev-parse', '--path-format=absolute', '--git-common-dir']); if (!r.ok) fail(); return fs.realpathSync(r.stdout.trim()); };
     try { if (common(target.project) !== common(target.merge_worktree)) fail(); } catch { fail(); }
-    if (!command('git', ['-C', target.merge_worktree, 'merge-base', '--is-ancestor', target.branch, 'HEAD']).ok) fail();
     const listed = command('git', ['-C', target.project, 'worktree', 'list', '--porcelain', '-z']);
     if (!listed.ok) fail();
     const records = listed.stdout.split('\0').filter(x => x.startsWith('worktree ')).map(x => x.slice(9));
     let exists = true;
     try { fs.lstatSync(target.worktree); } catch (e) { if (e.code === 'ENOENT') exists = false; else fail(); }
     if (!exists) { if (records.includes(target.worktree)) fail(); return { target, state: 'removed' }; }
+    if (!command('git', ['-C', target.merge_worktree, 'merge-base', '--is-ancestor', target.branch, 'HEAD']).ok) fail();
     try { if (fs.realpathSync(target.worktree) !== target.worktree) fail(); } catch { fail(); }
     if (records.filter(p => p === target.worktree).length !== 1) fail();
     const branch = command('git', ['-C', target.worktree, 'branch', '--show-current']);

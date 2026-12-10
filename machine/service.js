@@ -5502,7 +5502,7 @@ class MachineService {
           const prepared = await this.withSessionLock(agent.name, async () => {
             const current = this.sessions[agent.name];
             if (!this.comparison?.journal || !current || current.session_instance !== agent.session_instance) throw Object.assign(new Error('comparison result intake unavailable'), { status: 503 });
-            return prepareWorkerResult(this.comparison.journal, current, input, { isLive: session => this.liveTmux()?.has(session.name) === true });
+            return prepareWorkerResult(this.comparison.journal, current, input, { isLive: session => this.liveTmux()?.has(session.name) === true && this.comparisonPaneMatches(session) });
           });
           relay.delivery_id = prepared.receipt.delivery_id;
           const result = await this.relayComparisonWorkerResult(prepared.relay);

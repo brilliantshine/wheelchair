@@ -294,10 +294,11 @@ function comparisonInput(kind, file, rest) {
     && (e.note === undefined || text(e.note));
   let valid = false;
   if (kind === 'comparison-status') valid = onlyKeys(input, ['cohort_id', 'result_id'])
+    && !(input.cohort_id !== undefined && input.result_id !== undefined)
     && (input.cohort_id === undefined || comparisonId(input.cohort_id))
     && (input.result_id === undefined || comparisonId(input.result_id));
   if (kind === 'intake-comparisons') valid = onlyKeys(input, ['result_id', 'entries'])
-    && comparisonId(input.result_id) && array(input.entries, entry) && input.entries.length <= COMPARISON_MAX_ENTRIES;
+    && comparisonId(input.result_id) && (array(input.entries, entry) || array(input.entries, selection)) && input.entries.length <= COMPARISON_MAX_ENTRIES;
   if (kind === 'publish-comparisons') valid = onlyKeys(input, ['checkpoint_id', 'cohort_id', 'reports'])
     && comparisonId(input.checkpoint_id) && comparisonId(input.cohort_id)
     && array(input.reports, r => onlyKeys(r, ['result_id', 'summary', 'entries']) && comparisonId(r.result_id)

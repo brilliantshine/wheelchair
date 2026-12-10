@@ -6,6 +6,7 @@ const { execFile } = require('node:child_process');
 const { promisify, isDeepStrictEqual } = require('node:util');
 const path = require('node:path');
 const { parseLegacyScreenshots } = require('./comparison-report');
+const { validAlias } = require('./multi-repo');
 const run = promisify(execFile);
 const object = x => x && typeof x === 'object' && !Array.isArray(x);
 const id = x => typeof x === 'string' && x.length > 0 && x.length <= 128 && !/[\x00-\x1f\x7f]/.test(x);
@@ -24,7 +25,7 @@ function reportIdentity(value, multi) {
     const index = value.indexOf(':');
     if (index <= 0) fail('report alias required');
     alias = value.slice(0, index); name = value.slice(index + 1);
-    if (!/^[A-Za-z0-9_-]{1,128}$/.test(alias)) fail('invalid report alias');
+    if (!validAlias(alias)) fail('invalid report alias');
   }
   if (!name || name.length > 4096 || path.posix.isAbsolute(name) || /[\\\x00-\x1f\x7f:]/.test(name) || name.split('/').some(p => !p || p === '.' || p === '..')) fail('invalid report path');
   return { path: name, ...(multi ? { alias } : {}) };
@@ -58,7 +59,7 @@ async function prepareWorkerResult(journal, session, body, { isLive } = {}) {
     if (body.commit !== undefined || !object(body.commits) || !Object.keys(body.commits).length || !Object.hasOwn(body.commits, report.alias)) fail('invalid comparison revisions');
     revision = {};
     for (const [alias, value] of Object.entries(body.commits)) {
-      if (!/^[A-Za-z0-9_-]{1,128}$/.test(alias) || !Object.hasOwn(session.repos, alias)) fail('unknown repository alias');
+      if (!validAlias(alias) || !Object.hasOwn(session.repos, alias)) fail('unknown repository alias');
       revision[alias] = await checkedRevision(session.repos[alias]?.worktree, value);
     }
     repo = session.repos[report.alias].worktree;
@@ -71,6 +72,8 @@ async function prepareWorkerResult(journal, session, body, { isLive } = {}) {
   const attachment = body.comparison === undefined ? parseLegacyScreenshots(reportText) : body.comparison;
   const payload = clone(body); delete payload.comparison;
   const scope = { thread_id: session.thread_id, local_run_id: build.run_id, reporter: session.name, attempt: session.attempt_id, started_by: session.started_by, build: clone(build), task: binding.task, acceptance_id: binding.acceptance_id, revision, report_path: report.path, ...(multi ? { report_alias: report.alias } : {}) };
+  if (session.session_instance) scope.reporter_instance = session.session_instance;
+  if (session.started_by_instance) scope.started_by_instance = session.started_by_instance;
   const receipt = await journal.intakeWorker({ scope, payload, attachment });
   const relay = { ...payload, session: session.name, thread_id: session.thread_id, delivery_id: receipt.delivery_id, comparison_result: { key: receipt.worker_key, id: receipt.delivery_id, revision: clone(revision), report } };
   return { receipt, relay };

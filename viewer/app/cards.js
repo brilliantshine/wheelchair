@@ -731,7 +731,8 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
         target.queue ||= [];
         const buildResult = session.role === 'sub-lead' && target.role === 'lead' && card.task === 'build' && card.outcome === 'done'
           && (card.commit || card.commits);
-        target.queue.push({ text: `[wc:from ${session.name}] result${buildResult ? ` [build-result-card ${card.id}]` : ''}${session.role === 'designer' && card.task === 'mockups' ? ` [result-card ${card.id}]` : ''}${card.commit ? ` (commit ${card.commit})` : ''}${card.commits ? ` (commits: ${Object.entries(card.commits).map(([alias, sha]) => `${alias}=${sha}`).join(', ')})` : ''}: ${card.summary}`, source: 'result', at: new Date().toISOString() });
+        const comparisonNotice = comparisonReservation ? `\n\nComparison result ${card.id} in cohort ${comparisonReservation.entry.binding.acceptance_id}.` : '';
+        target.queue.push({ text: `[wc:from ${session.name}] result${buildResult ? ` [build-result-card ${card.id}]` : ''}${session.role === 'designer' && card.task === 'mockups' ? ` [result-card ${card.id}]` : ''}${card.commit ? ` (commit ${card.commit})` : ''}${card.commits ? ` (commits: ${Object.entries(card.commits).map(([alias, sha]) => `${alias}=${sha}`).join(', ')})` : ''}: ${card.summary}${comparisonNotice}`, source: 'result', at: new Date().toISOString(), ...(comparisonReservation ? { private_comparison_report: true } : {}) });
         thread.queues[target.name] = target.queue;
         targetName = target.name;
       }
