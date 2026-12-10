@@ -114,6 +114,17 @@ created: 2026-12-09
 | Intent | major | A user can authorize adding work to an existing stub. New child-scope requirements must preserve that path. | upheld | Give new additions their own operation and destination in ordinary consent. Preserve existing eligibility, choice and delivery. |
 | Intent | minor | A restart after saving a grouped child can leave its placement unfinished. | check-once-built | Verify recovery completes the approved group placement on the already saved child. |
 
+### Round 3 — 2026-12-09
+
+**Lanes:** Intent and mechanics, cross-family requested.
+
+**Input:** `2fbd0ec3e074806426b741e3b21bf8b905e42f4b`. **State:** reserved.
+
+**Changed since Round 2:** Explicit open versus add operations, prior offer compatibility, historical group ID evidence, repeat completion receipt, and restart during board placement.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
