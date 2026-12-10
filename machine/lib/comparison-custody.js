@@ -435,8 +435,12 @@ function createComparisonJournal({ journalPath, uploadsDir, openSource, relay, c
   }
   function buildBatch(r, cp) {
     const entries = r.entries.map(e => {
-      const item = { id: e.public_id, screen: publicText(e.entry.screen) ? e.entry.screen : 'Screen', screenshot: e.state === 'ready' ? { file: e.basename, width: e.width, height: e.height } : { unavailable: 'capture unavailable' } };
-      for (const field of ['device', 'state']) if (e.entry[field] && publicText(e.entry[field])) item[field] = e.entry[field];
+      const screen = e.entry.screen.trim();
+      const item = { id: e.public_id, screen: screen && publicText(screen) ? screen : 'Screen', screenshot: e.state === 'ready' ? { file: e.basename, width: e.width, height: e.height } : { unavailable: 'capture unavailable' } };
+      for (const field of ['device', 'state']) {
+        const value = e.entry[field]?.trim();
+        if (value && publicText(value)) item[field] = value;
+      }
       const mockup = Object.hasOwn(r.choice.mockups, e.entry.id) ? r.choice.mockups[e.entry.id] : e.entry.mockup;
       if (mockup) item.mockup = clone(mockup);
       if (e.entry.observations) item.observations = clone(e.entry.observations);

@@ -69,7 +69,7 @@ function resultAuthority(thread, machine, proof) {
     refuse();
   }
   const trusted = results.resolve(validationThread, machine, proof.result_id, sharing, checkpoint);
-  const byline = binding.role === 'worker' ? 'Worker · ' + binding.task : 'Verifier · build check';
+  const byline = binding.role === 'worker' ? 'Build · ' + binding.task : `Verifier · attempt ${binding.pass} · verifier ${binding.slot}`;
   return { trusted, byline, roundId };
 }
 

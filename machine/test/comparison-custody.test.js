@@ -176,7 +176,7 @@ test('cleanup survives restart and partial removal, rechecking exact target', as
 test('parser retains screenshot when optional data are malformed and filters observations', () => {
   const value = shot('/source.png', { device: 42, state: {}, mockup: 'bad', observations: [{ type: 'match' }, { type: 'gap', id: 'g1' }, { type: 'gap' }, { type: 'invented' }] });
   const parsed = parseAttachment(value); assert.equal(parsed.entries[0].screenshot.path, '/source.png');
-  assert.equal(parsed.entries[0].device, undefined); assert.equal(parsed.entries[0].mockup, undefined);
+  assert.equal(parsed.entries[0].device, undefined); assert.deepEqual(parsed.entries[0].mockup, { unavailable: 'mockup unavailable' });
   assert.deepEqual(parsed.entries[0].observations, [{ type: 'match' }, { type: 'gap', id: 'g1' }]);
   assert.deepEqual(parseReport(`GAP: [g1] — issue — evidence\n${BEGIN}${JSON.stringify(value)}${END}`), parsed);
   assert.deepEqual(parseReport(`${BEGIN}${JSON.stringify(value)}${END}`).entries[0].observations, [{ type: 'match' }]);
@@ -344,4 +344,24 @@ test('deferred cleanup holds all worker revisions while one capture remains pend
   await restarted.reconcile();
   assert.deepEqual(removed, [target]);
   assert.equal(await restarted.holdsAttempt(s), false);
+});
+
+
+test('direct capture keeps bounded labels, exact mockups and a safe refused half', async () => {
+  let sent;
+  const f = await fixture({ relay: bytes => { sent = JSON.parse(bytes); return accepted(bytes); } });
+  const label = 'x'.repeat(201);
+  const entries = [
+    {id:'one', screen:label, device:label, state:label, screenshot:{path:f.file}, mockup:{artifact:'artifacts/mockup-compare-phone-v3.html', width:390, height:844}},
+    {id:'two', screen:'Short', screenshot:{path:f.file}, mockup:{artifact:'header.html', width:390, height:844}},
+    {id:'three', screen:'Other', screenshot:{path:f.file}, mockup:{artifact:'../private.html', width:390, height:844}}
+  ];
+  const s = scope(); const result = await admit(f.journal, {scope:s, attachment:{version:1, entries}});
+  await f.journal.checkpoint(cp('labels', [s], [result.result_id]));
+  await f.journal.reconcile();
+  assert.deepEqual(sent.entries.map(e => e.screen), [label, 'Short', 'Other']);
+  assert.equal(sent.entries[0].device, label); assert.equal(sent.entries[0].state, label);
+  assert.deepEqual(sent.entries.map(e => e.mockup), [entries[0].mockup, entries[1].mockup, {unavailable:'mockup unavailable'}]);
+  assert.ok(sent.entries.every(e => e.screenshot.file));
+  assert.doesNotMatch(JSON.stringify(sent), /private\.html/);
 });

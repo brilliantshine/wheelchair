@@ -20,7 +20,7 @@ function parseMockup(value) {
   if (key === 'unavailable') return text(value.unavailable, 512) ? { unavailable: 'mockup unavailable' } : undefined;
   if (key === 'member_id') return opaqueId(value.member_id) ? { member_id: value.member_id } : undefined;
   const name = value[key];
-  if (typeof name !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,511}$/.test(name) || name.includes('..') || !dimension(value.width) || !dimension(value.height)) return undefined;
+  if (typeof name !== 'string' || !/^(?:(?:docs\/plans\/[A-Za-z0-9][A-Za-z0-9._-]*\/)?(?:artifacts|graphs)\/)?[A-Za-z0-9][A-Za-z0-9._-]{0,511}$/.test(name) || name.includes('..') || !dimension(value.width) || !dimension(value.height)) return undefined;
   return { [key]: value[key], width: value.width, height: value.height };
 }
 
@@ -52,6 +52,7 @@ function parseAttachment(value) {
     for (const field of ['device', 'state']) if (text(raw[field])) entry[field] = raw[field];
     const mockup = parseMockup(raw.mockup);
     if (mockup) entry.mockup = mockup;
+    else if (Object.hasOwn(raw, 'mockup')) entry.mockup = { unavailable: 'mockup unavailable' };
     const observations = parseObservations(raw.observations);
     if (observations) entry.observations = observations;
     return entry;

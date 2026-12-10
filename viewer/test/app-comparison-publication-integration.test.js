@@ -108,10 +108,12 @@ test('authenticated comparison survives ended sharing session and existing Archi
   const imageId = added.body.receipt.entries[0].screenshot_card_id;
   const posted = await hub.thread(made.id);
   assert.equal(posted.cards.find(c => c.id === imageId).session, sharer.name);
+  assert.equal(posted.comparison_groups[0].byline, 'Build · T1');
   for (const suffix of ['', '?compact=1']) {
     const chat = await api(ctx, '/threads/' + made.id + '/chat' + suffix);
     assert.equal(chat.status, 200);
     assert.match(JSON.stringify(chat.body), new RegExp(imageId));
+    assert.match(JSON.stringify(chat.body), /Build · T1/);
     assert.doesNotMatch(JSON.stringify(chat.body), /protected-screenshot-source|comparison_receipts|"session":"ended-builder"/);
   }
   for (const suffix of ['', '?view=list']) {
@@ -149,11 +151,11 @@ test('real machine and hub deliver the original stopped verifier capture after d
   const epoch = new Date().toISOString();
   const starter = { name: 'wc-capture-builder', attempt_id: 'builder', role: 'sub-lead', live: true, ready: false, status: 'ready', local_run_id: build.run_id, comparison_build: build, queue: [], created_at: epoch };
   const verifier = { name: 'wc-capture-reporter', attempt_id: 'reporter', role: 'verifier', cli: 'claude', live: true, local_run_id: build.run_id, started_by: starter.name, comparison_build: build,
-    comparison_report: { round_id: 'round', slot: 1, slot_count: 1, pass: 1, revision } };
+    comparison_report: { round_id: 'round', slot: 1, slot_count: 1, pass: 2, revision } };
   saved.comparison_build = build;
   saved.sessions.push(starter, verifier);
   const child = { name: verifier.name, attempt_id: verifier.attempt_id, started_by: starter.name, machine: 'hub', revision };
-  saved.comparison_rounds = [{ id: 'round', starter: starter.name, starter_attempt: starter.attempt_id, local_run_id: build.run_id, build, pass: 1, revision, slots: [{ slot: 1, children: [child] }] }];
+  saved.comparison_rounds = [{ id: 'round', starter: starter.name, starter_attempt: starter.attempt_id, local_run_id: build.run_id, build, pass: 2, revision, slots: [{ slot: 1, children: [child] }] }];
   await hub.save(saved);
   const common = { thread_id: saved.id, cli: 'claude', status: 'ready', created_at: epoch, worktree: ctx.project, comparison_launch: 'started' };
   const builderRecord = { ...starter, ...common, token: 'private-fixture-token', session_instance: 'builder-instance', comparison_instance: 'builder-marker' };
@@ -194,10 +196,12 @@ test('real machine and hub deliver the original stopped verifier capture after d
   const published = await hub.thread(saved.id);
   assert.equal(published.comparison_groups?.length, 1);
   assert.equal(published.comparison_rounds[0].sealed, true);
+  assert.equal(published.comparison_groups[0].byline, 'Verifier · attempt 2 · verifier 1');
   const image = published.cards.find(card => card.id === published.comparison_groups[0].entries[0].built.card);
   for (const suffix of ['/chat', '/chat?compact=1']) {
     const chat = await api(ctx, '/threads/' + saved.id + suffix);
     assert.equal(chat.status, 200);
+    assert.match(JSON.stringify(chat.body), /Verifier · attempt 2 · verifier 1/);
     assert.ok(!JSON.stringify(chat.body).includes(screenshot));
     assert.ok(!JSON.stringify(chat.body).includes(pending.result_id));
   }

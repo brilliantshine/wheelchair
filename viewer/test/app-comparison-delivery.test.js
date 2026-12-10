@@ -63,3 +63,16 @@ test('independent reports survive permanent and temporary outcomes', async () =>
   const f=fixture(); f.payload.entries[0].mockup={member_id:'bad'}; await f.send(); const p=structuredClone(f.payload); p.result_id='result-next'; p.checkpoint_id='next'; p.entries[0].mockup={member_id:'temporary'}; await f.send(p);
   assert.deepEqual(f.state.comparison_groups.map(g=>g.entries[0].mockup.availability),['unavailable','retryable']);
 });
+
+
+test('admits bounded labels and their sibling capture', async () => {
+  const f = fixture();
+  const label = 'x'.repeat(201);
+  Object.assign(f.payload.entries[0], { screen: label, device: label, state: label });
+  f.payload.entries.push({ id:'two', screen:'Short', screenshot:{file:'0-wc-comparison-two.png'} });
+  await f.send();
+  const entries = f.state.comparison_groups[0].entries;
+  assert.deepEqual(entries.map(e => e.name), [label, 'Short']);
+  assert.equal(entries[0].device, label); assert.equal(entries[0].state, label);
+  assert.ok(entries.every(e => e.built.availability === 'available'));
+});

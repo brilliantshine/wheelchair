@@ -250,3 +250,19 @@ test('browser GET and download require normal authentication and a published exa
     assert.equal((await read('group/entry/mockup')).response.status, 404);
   } finally { await close(ctx); }
 });
+
+
+test('legacy exact paths and bare html bind their specified file without retargeting', async () => {
+  const f = await fixture();
+  await fs.writeFile(path.join(f.dir, 'mockup-compare-phone-v3.html'), 'phone v3');
+  await fs.writeFile(path.join(f.dir, 'header.html'), 'header');
+  for (const [artifact, expected] of [['artifacts/mockup-compare-phone-v3.html', 'mockup-compare-phone-v3'], ['header.html', 'header']]) {
+    const binding = await media.prepare(f.hub, f.thread, { artifact, ...dimensions });
+    assert.equal(binding.file, `docs/plans/plan/artifacts/${expected}.html`);
+    assert.equal(binding.availability, 'available');
+  }
+  await fs.writeFile(path.join(f.dir, 'phone-v4.html'), 'newer');
+  const old = await media.prepare(f.hub, f.thread, { artifact: 'artifacts/phone-v2.html', ...dimensions });
+  assert.equal(old.availability, 'unavailable');
+  await assert.rejects(media.prepare(f.hub, f.thread, { artifact: '../private.html', ...dimensions }), isStatus(422));
+});
