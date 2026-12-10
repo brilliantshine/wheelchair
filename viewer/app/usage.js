@@ -122,14 +122,16 @@ function buildPlacementReadings(data) {
   for (const id of ids) {
     const base = data.readings?.[id];
     const chosenWeek = chooseWeekly(data, id);
-    const chosenFiveHour = chooseFiveHour(data, id);
+    const chosenFiveHour = id === PHYSICAL_ACCOUNT ? chooseFiveHour(data, id) : null;
     const probeHold = data.probe_limits?.[id];
     const regularLimit = laterIso(base?.limited_until, probeHold && typeof probeHold === 'object' ? probeHold.limited_until : null);
     const limit = laterIso(regularLimit, data.recovery_limits?.[id]?.limited_until);
     if (!base && !chosenWeek && !chosenFiveHour && !limit) continue;
     const entry = base ? { ...base } : { account: id };
-    if (chosenFiveHour) entry.five_hour = chosenFiveHour;
-    else delete entry.five_hour;
+    if (id === PHYSICAL_ACCOUNT) {
+      if (chosenFiveHour) entry.five_hour = chosenFiveHour;
+      else delete entry.five_hour;
+    }
     if (chosenWeek) entry.week = chosenWeek;
     else delete entry.week;
     if (limit) entry.limited_until = limit;
@@ -406,7 +408,7 @@ async function recordProbe(hub, reading, { publishCurrent = false, snapshotAtLau
   if (publishedSnapshot.value) await adoptReportedPlan(hub, reading);
   return recorded;
 }
-function applyProbe(data, reading, { publishCurrent = false, snapshotAtLaunch, hasSnapshot = true, recoveryOnly = false, fiveHourObserved = true, weeklyObserved = true, clearLimit = false } = {}, publishedSnapshot = { value: false }) {
+function applyProbe(data, reading, { publishCurrent = false, snapshotAtLaunch, hasSnapshot = true, recoveryOnly = false, weeklyObserved = true, clearLimit = false } = {}, publishedSnapshot = { value: false }) {
   const id = reading.account;
   const probeMs = Date.parse(reading.at);
   let any = recordOrdinary(data, reading, { probe: true });
@@ -430,13 +432,15 @@ function applyProbe(data, reading, { publishCurrent = false, snapshotAtLaunch, h
       }
     }
   }
-  if (fiveHourObserved && isValidWeek(reading.five_hour)) {
-    const fiveHour = normalizeWeek(reading.five_hour);
+  // The first partial split probe can replace a legacy reading that held the only
+  // five-hour observation. Retain that window for placement before hiding it.
+  const fiveHourSource = reading.split && (isValidWeek(reading.five_hour) ? reading : publishedSnapshot.value && old);
+  if (isValidWeek(fiveHourSource?.five_hour) && Number.isFinite(Date.parse(fiveHourSource.at))) {
     data.five_hour_probes ||= {};
     const prevFiveHour = data.five_hour_probes[id];
     const prevFiveHourMs = prevFiveHour ? Date.parse(prevFiveHour.at) : NaN;
-    if (!(prevFiveHourMs >= probeMs)) {
-      data.five_hour_probes[id] = { at: reading.at, five_hour: fiveHour };
+    if (!(prevFiveHourMs >= Date.parse(fiveHourSource.at))) {
+      data.five_hour_probes[id] = { at: fiveHourSource.at, five_hour: normalizeWeek(fiveHourSource.five_hour) };
       any = true;
     }
   }
@@ -640,7 +644,7 @@ async function recordSplitProbe(hub, { account, machine, generation, at, pools }
         delete reading.retry_hold;
         if (data.probe_limits?.[account] && Date.parse(data.probe_limits[account].at) < atMs) delete data.probe_limits[account];
       }
-      if (valid) any = applyProbe(data, reading, { ...options, hasSnapshot, clearLimit, fiveHourObserved: Boolean(windows.five_hour), weeklyObserved: Boolean(windows.week) }, published) || any;
+      if (valid) any = applyProbe(data, reading, { ...options, hasSnapshot, clearLimit, weeklyObserved: Boolean(windows.week) }, published) || any;
     }
     return agyUsage.apply(data, { account, machine, generation, at, pool: pools?.[THIRD_PARTY_POOL] }) || any;
   });

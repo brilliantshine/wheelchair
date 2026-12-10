@@ -246,9 +246,11 @@ Document the settings and machine request/response changes in the corresponding 
 | T20 | tricky — Gate saved ordinary and planning POSTs on deployed commit | viewer/app/sessions.js, planning.js and their fixtures | Standard · claude-sonnet-5-5 | wc-7cbb5fd6db18-worker-35 | same-commit retry and durable receipts | done |
 | T21 | tricky — Enforce measured Gemini quota through shared aside admission | viewer/app/agy-admission.js and its fixtures, shared lane with T18 | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-31 | exhausted unknown-reset aside stays pending | done |
 | T22 | tricky — Recover bound evidence on admitted legacy aside results | viewer/app/asides.js and its fixtures | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-33 | result-first recovery and exact aside retirement | done |
-| T23 | tricky — Show omitted Gemini usage windows as unknown | viewer/app/usage.js and its fixtures | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-32 | display and measured eligibility | in_progress |
+| T23 | tricky — Show omitted Gemini usage windows as unknown | viewer/app/usage.js and its fixtures | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-32 | display and measured eligibility | done |
 
 ## Log
+
+- 2026-12-09 — T23 accepted (band: self): fdbaace66 with additional preservation of a measured five-hour blocker at the first partial split probe after upgrade. The integrated usage/admission suites passed all 65 cases. The worker passed 146 Accounts browser checks in both engines. Omitted Gemini windows display as unknown while independently retained observations still block placement.
 
 - 2026-12-09 — T20 accepted (band: self): 775f4c385. All 72 integrated restart, planning and balancer checks passed. During a target upgrade or a missing status response, an ordinary or planning retry keeps its frozen body and performs receipt lookup only. Once the target runs the same commit, a retry can send that exact body. The worker also passed both name-guard checks.
 

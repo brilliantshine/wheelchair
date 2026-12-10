@@ -1319,6 +1319,15 @@ test('Gemini partial split probes show omitted windows as unknown while keeping 
     pools: { gemini },
   }, { publishCurrent: true, ...options });
 
+  // The first partial probe must preserve a measured blocker saved before split rollout.
+  const legacyAt = -8 * 3600000;
+  await usage.record(hub, { account: 'default-gemini', machine: 'hub', at: iso(legacyAt), five_hour: { used: 100, resets_at: null } });
+  await probe(legacyAt + 1000, { state: 'present', week: { used: 5, resets_at: null } });
+  const upgraded = await usage.poolPlacement(hub, { selection_key: 'gemini', machine: 'hub', now: clock + legacyAt + 1000 });
+  assert.equal(upgraded.eligible, false);
+  assert.equal(upgraded.reading.five_hour.used, 100);
+  assert.equal((await usage.readings(hub))['default-gemini'].five_hour, undefined);
+
   // Build sustained weekly forecast history before an exhausted resetless weekly observation.
   for (const [hours, used] of [[-6, 10], [-5.9, 20], [-0.5, 20]]) {
     await probe(hours * 3600000, { state: 'present', five_hour: { used: 10, resets_at: null }, week: { used, resets_at: futureReset } });
