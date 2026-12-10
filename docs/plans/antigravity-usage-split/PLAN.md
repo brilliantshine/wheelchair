@@ -158,6 +158,15 @@ Document the settings and machine request/response changes in the corresponding 
 | Mechanics | major | Repeated login completion does not identify a new Google sign-in. | upheld | Use durable identity from the machine login attempt and positive sign-out evidence. |
 | Mechanics | major | A known restart pool can have no available lead model cell. | upheld | Check that cell before stopping and preserve the queue if availability changes after stop. |
 
+### Round 4 — 2026-12-09
+
+**Input:** `8b880fc88f5465653644aa431851bbdf230891ba`. **State:** reserved.
+
+**Changed since Round 3:** Durable login and admission generation evidence, pre-stop lead cell validation, Retry recovery for a legacy first turn only after confirmed absence.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
