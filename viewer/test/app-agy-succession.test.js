@@ -359,9 +359,56 @@ test('generation changes between frozen gated dispatch and first admission', asy
   assert.equal(current.request.state, 'pending');
   assert.equal(current.request.error, undefined);
   await f.waitLaunch();
-  assert.equal(f.starts.length, 2);
-  assert.equal(f.starts[1].sign_in_generation, 'g2');
-  assert.notEqual(f.starts[1].restart_attempt, refused.restart_attempt);
+  // An exact replay of the same identity is allowed under load; count identities and spawns.
+  const fresh = f.starts.slice(1);
+  assert.equal(new Set(fresh.map(body => body.restart_attempt)).size, 1);
+  assert.ok(fresh.every(body => body.sign_in_generation === 'g2' && body.name === fresh[0].name));
+  assert.notEqual(fresh[0].restart_attempt, refused.restart_attempt);
+  assert.equal([...f.machine.sessions.keys()].filter(name => name === fresh[0].name).length, 1);
+});
+
+test('a slow original sender cannot POST again after the replay launched the same identity', async t => {
+  const f = await fixture(t);
+  // The initial sender is the closure advanceGated starts; its frame names this source line.
+  const source = (await fs.readFile(path.join(root, 'viewer/app/succession.js'), 'utf8')).split('\n');
+  const initialSenderLine = source.findIndex(line => line.includes('sendGatedDispatch(hub, thread, op, { replay: false })')) + 1;
+  assert.ok(initialSenderLine > 1);
+  f.refuseStart = 'sign-in generation changed or is unknown';
+  f.retireAnswer = 'lost-after-retirement';
+  f.onRefuse = async () => {
+    f.machine.status.sign_in_generation = 'g2';
+    f.refuseStart = null;
+  };
+  await f.restart();
+  await until(async () => { await f.tick(); const op = (await f.saved())._gated_restart;
+    return f.starts.length && f.retirements.has(f.starts[0].restart_attempt) && ['placement', 'recovery'].includes(op.phase);
+  }, 'old dispatch retired');
+  const entered = latch(), release = latch();
+  const call = f.hub.call.bind(f.hub);
+  let held = false;
+  f.hub.call = async (...args) => {
+    // Hold only the initial sender's status check; the replay worker is awaited by tick().
+    if (!held && args[1] === '/v1/status' && new Error().stack.includes(`succession.js:${initialSenderLine}:`)) {
+      held = true;
+      entered.release();
+      await release.wait;
+    }
+    return call(...args);
+  };
+  await usage.recordSplitProbe(f.hub, {
+    account: 'default-gemini', machine: 'hub', generation: 'g2', at: new Date().toISOString(),
+    pools: { 'third-party': { state: 'present', five_hour: { used: 10, resets_at: null }, week: { used: 10, resets_at: null } } },
+  });
+  await until(async () => { await f.tick(); return held; }, 'initial sender waiting on status');
+  const before = f.starts.length;
+  for (let i = 0; i < 6; i++) await f.tick();
+  release.release();
+  await until(async () => { await f.tick(); return f.starts.length > before && f.machine.sessions.has(f.starts[before].name); }, 'replacement admitted');
+  for (let i = 0; i < 8; i++) await f.tick();
+  const fresh = f.starts.slice(1);
+  assert.equal(new Set(fresh.map(body => body.restart_attempt)).size, 1, 'one new identity');
+  assert.equal(fresh.length, 1, 'the identity is POSTed once while the first sender held the launch');
+  assert.equal([...f.machine.sessions.keys()].filter(name => name === fresh[0].name).length, 1);
 });
 
 test('gated restart placements ask the balancer for confirmed model availability', async t => {

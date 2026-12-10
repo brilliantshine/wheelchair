@@ -1338,6 +1338,14 @@ function postingGated(hub) {
   return gatedPosts.get(hub);
 }
 
+// One in-process sender per launch, held across its status check and POST: a replay that sees
+// no admission cannot post on a precheck made while an earlier sender is still working.
+const gatedSenders = new WeakMap();
+function sendingGated(hub) {
+  if (!gatedSenders.has(hub)) gatedSenders.set(hub, new Set());
+  return gatedSenders.get(hub);
+}
+
 async function launchGated(hub, thread, op, body) {
   const posting = postingGated(hub);
   posting.add(op.launch_id);
@@ -1409,6 +1417,13 @@ async function gatedTupleChange(hub, thread, op, status) {
 // Sends the saved pooled dispatch, exactly, once the target runs the hub's commit. Nothing is
 // posted while the target is unreachable or on another commit; the lookup sweep tries again.
 async function sendGatedDispatch(hub, thread, op, { replay }) {
+  const senders = sendingGated(hub);
+  if (senders.has(op.launch_id)) return;
+  senders.add(op.launch_id);
+  try { await sendGatedDispatchOnce(hub, thread, op, { replay }); } finally { senders.delete(op.launch_id); }
+}
+
+async function sendGatedDispatchOnce(hub, thread, op, { replay }) {
   const status = await hub.call(op.dispatch.machine, '/v1/status', 'GET', undefined, CALL_MS).catch(() => null);
   if (!status || await require('./ready.js').outOfDate(hub, status)) return;
   if (replay) {
@@ -1521,7 +1536,7 @@ async function advanceGated(hub, id) {
     }
     if (op.phase === 'placement') return reserveGatedLaunch(hub, thread, op);
     if (op.phase === 'dispatched' && splitStart(target) && !op.admitted) {
-      const posting = postingGated(hub).has(op.launch_id);
+      const posting = postingGated(hub).has(op.launch_id) || sendingGated(hub).has(op.launch_id);
       if (op.unadmitted || op.fence || ((posting || !op.dispatch) && expired(op))) work = () => settleUnadmitted(hub, thread, op);
       else if (op.dispatch && !posting) work = () => reconcileGatedDispatch(hub, thread, op);
       else work = () => inspectGatedLaunch(hub, thread, op);
