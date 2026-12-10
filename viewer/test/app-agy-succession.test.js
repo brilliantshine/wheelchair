@@ -89,6 +89,13 @@ async function fixture(t, { lead: leadFields = {}, cells, catalog = CATALOG, gat
     status: { protocol: 1, enrolled: false, session_instance: name, pane_generation: 1, idle_boundary: 'idle', account, turn_id: null },
     receipts: new Map(),
   });
+  const recordRetirement = (name, attempt) => {
+    f.retirements.add(attempt);
+    const names = f.retiredNames.get(attempt) || new Set();
+    names.add(name);
+    f.retiredNames.set(attempt, names);
+  };
+  const isRetired = (name, attempt) => f.retirements.has(attempt) && (f.retiredNames.get(attempt)?.has(name) ?? true);
   async function open() {
     const hub = new Hub({ stateDir: dir, root, codeVersion: machine.status.version });
     await hub.state.init();
@@ -102,14 +109,14 @@ async function fixture(t, { lead: leadFields = {}, cells, catalog = CATALOG, gat
       if (route === '/v1/sessions/retire-if-unadmitted') {
         f.unadmitted.push(structuredClone(body));
         await f.blockUnadmitted?.wait;
-        if (f.retireAnswer === 'lost-after-retirement') { f.retirements.add(body.attempt_id); throw new Error('retirement reply dropped after durable fence'); }
+        if (f.retireAnswer === 'lost-after-retirement') {
+          recordRetirement(body.name, body.attempt_id);
+          throw new Error('retirement reply dropped after durable fence');
+        }
         if (f.retireAnswer === 'unknown') throw new Error('retirement reply lost');
         const pane = machine.sessions.get(body.name);
         if (pane && pane.restart_attempt === body.attempt_id) return { state: 'admitted', session: { ...pane, account: pane.account?.id } };
-        f.retirements.add(body.attempt_id);
-        const names = f.retiredNames.get(body.attempt_id) || new Set();
-        names.add(body.name);
-        f.retiredNames.set(body.attempt_id, names);
+        recordRetirement(body.name, body.attempt_id);
         return { state: 'retired' };
       }
       if (route === '/v1/status' && f.staleStatus && await f.staleStatus()) {
@@ -126,8 +133,7 @@ async function fixture(t, { lead: leadFields = {}, cells, catalog = CATALOG, gat
         if (f.refuseStart) { const reason = f.refuseStart; await f.onRefuse?.(); throw appError(409, reason); }
         await f.blockStart?.wait;
         // The machine fences a name and attempt together; a later replacement has a new name.
-        const fenced = f.retiredNames.get(body.restart_attempt);
-        if (f.retirements.has(body.restart_attempt) && (!fenced?.size || fenced.has(body.name))) {
+        if (isRetired(body.name, body.restart_attempt)) {
           f.refusedLateStart = true;
           throw appError(409, 'replacement start was retired');
         }
@@ -142,7 +148,7 @@ async function fixture(t, { lead: leadFields = {}, cells, catalog = CATALOG, gat
         const id = body.restart_attempt;
         if (body.action === 'retire') {
           f.retires.push({ name, id });
-          f.retirements.add(id);
+          recordRetirement(name, id);
           if (pane) pane.running = false;
           return { state: 'retired' };
         }
@@ -153,7 +159,7 @@ async function fixture(t, { lead: leadFields = {}, cells, catalog = CATALOG, gat
         }
         f.inspects++;
         if (f.inspectFails) throw new Error('lookup reply lost');
-        if (f.retirements.has(id)) return { state: 'retired' };
+        if (isRetired(name, id)) return { state: 'retired' };
         if (!pane || f.inspectAbsent) return { state: 'absent' };
         if (f.inspectStarting) return { state: 'starting' };
         return { state: pane.running ? 'running' : 'stopped', session: { ...pane, account: pane.account?.id } };
@@ -890,6 +896,7 @@ test('a normal Gemini restart asks placement for a confirmed model, waits visibl
   assert.notEqual(f.starts[1].name, first.name);
   assert.deepEqual([f.starts[1].quota_pool, f.starts[1].model], ['gemini', 'gemini-3-pro']);
   const done = await f.saved();
+  assert.equal(done._live_restart?.state, 'succeeded');
   assert.equal(done._live_restart?.waiting_reason, undefined);
   assert.equal(done._live_restart?.attempt_id, op.attempt_id);
 });

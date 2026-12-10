@@ -25,3 +25,7 @@ Claude independently saw the same failure under load. Keep one stable assertion 
 ### T45
 
 Sub-lead runs the named-catalog and exact overlap reproductions with real MachineService admission inside the fixture. Advance the bounded 30-second recovery clock in the fixture where needed. Recheck all five required rows, map source citations from the previous verified target after integration, and record focused evidence.
+
+### T46 — Correct launch payloads in existing machine fixtures
+
+The candidate-only `agy launches a script bridge and standalone server without .mcp.json` failure was confirmed against `be105cff311f4e3129934264e79c6c69a27b378f`. Its launch input omitted the model, so admission never reached its tool assertions. Update the affected machine fixture payloads to use a recognizable Gemini model under the approved legacy transport rules. Keep their original checks for project tools, startup, login, forwarding and secret isolation. Run the focused affected test files on the integrated branch. This is a test-only gate discovered during remediation.
