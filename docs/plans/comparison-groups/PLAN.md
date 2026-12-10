@@ -297,7 +297,7 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
-| T1 | tricky: Guard provisioning and expose exact launch receipts | Machine start, version guard and authenticated receipt, machine launch fixtures | Standard / gpt-6.1-terra xhigh | wc-d1ba1ff177aa-worker-6 | Machine launch and version gate fixtures, approved custody commands | in_progress |
+| T1 | tricky: Guard provisioning and expose exact launch receipts | Machine start, version guard and authenticated receipt, machine launch fixtures | Heavy / gpt-6.2-sol | wc-d1ba1ff177aa-worker-9 | Machine launch and version gate fixtures, approved custody commands | in_progress |
 | T2 | tricky: Admit comparison reports and protect media and chat projection | Hub comparison admission, exact media, paging/privacy, lifecycle compatibility and hub fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-3 | Approved hub, chat and lifecycle commands and Check Once Built 4 | in_progress |
 | T3 | tricky: Journal private comparison evidence and durable delivery | New machine comparison custody and report modules and journal fixtures | Standard / gpt-6.1-terra xhigh | wc-d1ba1ff177aa-worker-8 | Custody journal fixture checks | in_progress |
 | T4 | tricky: Render comparison groups and exact picture navigation | Viewer browser pages and focused browser fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker | Approved browser commands and both v3 sizes | in_progress |
@@ -307,6 +307,8 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 | T8 | tricky: Check upload authorization against the opened source | New shared machine upload-source guard and fixture | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-7 | Opened-file, session root and dummy credential fixtures | done |
 
 ## Log
+
+- 2026-12-09 — T1 second attempt stopped at `ed969093d` after the focused test double counted its systemd fallback. The candidate was unverified. Rebriefed at Heavy to verify the machine guard and reconcile a persisted pending launch after restart.
 
 - 2026-12-09 — T8 accepted (band: self): inspected the opened-source helper and fixtures and independently passed all 3 focused tests. T6 will supply the real configured and connector-derived defaults and exact authorized capture records to the shared guard at each copy entry point.
 - 2026-12-09 — Choice: T8, opened source: returned a Node FileHandle and bigint stat with explicit caller close ownership; reused the existing extension policy and default 25 MiB cap.
