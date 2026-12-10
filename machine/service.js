@@ -1050,7 +1050,7 @@ class MachineService {
       }
       const removed = command('git', ['-C', member.path, 'worktree', 'remove', '--force', member.worktree]);
       if (!removed.ok && session.comparison_build?.mode === 'comparison') return false;
-      if (removed.ok && !session.repos) await this.win.onWorktreeRemoved(session, { kind: 'verifier' }).catch(error => this.log(error));
+      if (removed.ok && !session.repos) this.win.onWorktreeRemoved(session, { kind: 'verifier' }).catch(error => this.log(error));
     }
     if (session.repos) await fsp.rmdir(session.worktree).catch(() => {});
     return true;
