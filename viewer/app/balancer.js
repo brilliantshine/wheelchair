@@ -255,7 +255,7 @@ async function choose(hub, thread, role, tier, constraints = {}) {
     };
   }
   order = (strictReview ? [strictReview] : [...new Set(order.filter(Boolean))]).filter((p) => harnessEnabled(settings, p) && (!constraints.providerFilter || constraints.providerFilter(physicalProviderFor(p))));
-  if (requestedKey && role === 'worker') {
+  if (requestedKey && role === 'worker' && !explicitPool) {
     try { await exec(path.join(hub.root, 'codex', 'model.sh'), [requestedKey, slot]); }
     catch (e) {
       if (e.code === 3) {
@@ -360,13 +360,16 @@ async function choose(hub, thread, role, tier, constraints = {}) {
   }
   if (!candidates.length) {
     if (explicitPool && requestedKey) {
+      const entryName = `${DISPLAY_NAMES[PHYSICAL_PROVIDER]} (${requestedSelection.quota_pool === 'third-party' ? 'third party' : 'Gemini'})`;
       return {
         wait: {
           provider: PHYSICAL_PROVIDER,
           quota_pool: requestedSelection.quota_pool,
           selection_key: requestedKey,
           until: new Date(now + 60000).toISOString(),
-          reason: `${DISPLAY_NAMES[PHYSICAL_PROVIDER]} (${requestedSelection.quota_pool}) is unavailable`,
+          reason: harnessEnabled(settings, requestedKey)
+            ? `${entryName} is outside this role's provider ladder in Settings → Models`
+            : `${entryName} is left out in Settings`,
         },
         ...(signIn ? { signIn } : {}),
       };

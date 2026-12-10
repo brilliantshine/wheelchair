@@ -207,6 +207,16 @@ test('explicit Antigravity requests retain the entry for leads and verifiers', a
   assert.equal(verifier.account.id, 'default-gemini');
 });
 
+test('an explicit pool omitted from the role ladder stays in that pool while waiting', async (t) => {
+  const { hub } = await makeFixture(t, {
+    settingsPatch: { worker_order: ['gemini', 'gpt'] },
+  });
+  const { wait } = await choose(hub, { machine: 'remote' }, 'worker', 'light', { quota_pool: 'third-party' });
+  assert.equal(wait.quota_pool, 'third-party');
+  assert.equal(wait.selection_key, 'gemini-third-party');
+  assert.match(wait.reason, /third party.*outside this role's provider ladder/);
+});
+
 test('separation with other quota dry and physical filter mapping', async (t) => {
   const future = (hours) => new Date(Date.now() + hours * 3600000).toISOString();
   const { hub, state } = await makeFixture(t, {
