@@ -3,7 +3,7 @@
 const settings = require('./settings.js');
 const usage = require('./usage.js');
 const ready = require('./ready.js');
-const { poolForModel, selectionKeyForPool, PHYSICAL_ACCOUNT, PHYSICAL_PROVIDER, PHYSICAL_CLI } = require('../../connectors').antigravitySelection;
+const { poolForModel, selectionKeyForPool, PHYSICAL_ACCOUNT, PHYSICAL_PROVIDER } = require('../../connectors').antigravitySelection;
 
 const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const fail = (reason) => ({ ok: false, reason });
@@ -28,7 +28,7 @@ function createAntigravityAdmission(deps = {}) {
     } catch { return fail('Antigravity target status is unavailable'); }
     if (!state?.reachable) return fail(`${machine} is not reachable`);
     if (await outOfDate(hub, state.status)) return fail(`${machine} needs updating`);
-    const status = state.status?.[PHYSICAL_CLI] || {};
+    const status = state.status || {};
     const generation = status.sign_in_generation;
     if (!modelOnly) {
       const configured = value.accounts?.find((entry) => entry.id === accountId && entry.provider === PHYSICAL_PROVIDER);
