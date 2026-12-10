@@ -1426,13 +1426,20 @@ class MachineService {
     if (pool != null && !spec.pools.includes(pool)) die('invalid quota pool');
     const catalog = await this.modelCatalog(cli, dir);
     const row = catalog.models.find(item => item?.value === input.model || item?.id === input.model);
-    const family = adapters[cli].poolForModel(input.model, row);
-    if (!family || (pool && family !== pool) || (!pool && family !== spec.defaultPool)) throw Object.assign(new Error('model pool unavailable; upgrade or choose a supported model'), { status: 409 });
-    if (pool === spec.defaultPool && input.restart_attempt && catalog.state === 'known' && !row) throw Object.assign(new Error('model is unavailable on this machine'), { status: 409 });
-    if (pool && pool !== spec.defaultPool) {
+    const signInRefusal = () => {
       const login = adapters[cli].loginStatus(dir);
       this.signInGeneration.observe(login.login_observation);
       if (login.login_observation !== 'signed_in' || typeof input.sign_in_generation !== 'string' || input.sign_in_generation !== this.signInGeneration.generation) throw Object.assign(new Error('sign-in generation changed or is unknown'), { status: 409 });
+    };
+    // A confirmed omission from a fresh catalog is reported as such before family classification can hide it.
+    if (pool && input.restart_attempt && catalog.state === 'known' && !row) {
+      if (pool !== spec.defaultPool) signInRefusal();
+      throw Object.assign(new Error('model is unavailable on this machine'), { status: 409 });
+    }
+    const family = adapters[cli].poolForModel(input.model, row);
+    if (!family || (pool && family !== pool) || (!pool && family !== spec.defaultPool)) throw Object.assign(new Error('model pool unavailable; upgrade or choose a supported model'), { status: 409 });
+    if (pool && pool !== spec.defaultPool) {
+      signInRefusal();
       if (catalog.state !== 'known' || !row || (input.effort && Array.isArray(row.efforts) && row.efforts.length && !row.efforts.includes(input.effort))) throw Object.assign(new Error('model availability is unknown or unavailable'), { status: 409 });
     }
   }
