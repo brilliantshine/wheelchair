@@ -28,6 +28,7 @@ const active = thread => thread.sessions.find(lead => lead.name === thread.activ
 const CATALOG = [
   { value: 'gemini-3-pro', label: 'Gemini 3 Pro', efforts: ['low', 'high'] },
   { value: 'claude-sonnet-5', label: 'Claude Sonnet 5', efforts: ['medium', 'high'] },
+  { value: 'claude-opus-5', label: 'Claude Opus 5', efforts: ['medium', 'high'] },
 ];
 
 async function until(check, label = 'expected state') {
@@ -47,8 +48,12 @@ function latch() {
 }
 
 // Pins live in their own file per test; codex/model.sh is the pin authority.
+function pinEnv(dir) {
+  return { ...process.env, WHEELCHAIR_MODELS: path.join(dir, 'models'), WHEELCHAIR_MODELS_CACHE: path.join(dir, 'models-cache.json'), WHEELCHAIR_AGY: '' };
+}
+
 async function pins(dir, cells) {
-  const env = { ...process.env, WHEELCHAIR_MODELS: path.join(dir, 'models'), WHEELCHAIR_MODELS_CACHE: path.join(dir, 'models-cache.json'), WHEELCHAIR_AGY: '' };
+  const env = pinEnv(dir);
   Object.assign(process.env, { WHEELCHAIR_MODELS: env.WHEELCHAIR_MODELS, WHEELCHAIR_MODELS_CACHE: env.WHEELCHAIR_MODELS_CACHE });
   await fs.writeFile(env.WHEELCHAIR_MODELS_CACHE, JSON.stringify({ models: [] }));
   const sh = path.join(root, 'codex', 'model.sh');
@@ -76,8 +81,10 @@ async function fixture(t, { lead: leadFields = {}, cells, catalog = CATALOG, gat
   }));
   const f = {
     machine, starts: [], stops: [], retires: [], unadmitted: [], catalogs: 0, retirements: new Set(), submits: [],
-    catalog, retireAnswer: null,
+    catalog, retireAnswer: null, inspects: 0, dir,
   };
+  // Repins one lead cell, as the user would in Settings.
+  f.pin = (key, model, effort) => execFileAsync(path.join(root, 'codex', 'model.sh'), ['set', key, 'heavy', model, ...(effort ? [effort] : [])], { env: pinEnv(dir) });
   const admission = (name, account) => ({
     status: { protocol: 1, enrolled: false, session_instance: name, pane_generation: 1, idle_boundary: 'idle', account, turn_id: null },
     receipts: new Map(),
@@ -100,6 +107,15 @@ async function fixture(t, { lead: leadFields = {}, cells, catalog = CATALOG, gat
         if (pane && pane.restart_attempt === body.attempt_id) return { state: 'admitted', session: { ...pane, account: pane.account?.id } };
         f.retirements.add(body.attempt_id);
         return { state: 'retired' };
+      }
+      if (route === '/v1/status' && f.staleStatus && await f.staleStatus()) {
+        return { ...await call(host, route, method, body, timeout), version: 'other-commit' };
+      }
+      if (route === '/v1/sessions' && method === 'POST' && f.dropStart) {
+        // Lost before it reaches the machine: nothing is admitted.
+        f.dropStart = false;
+        f.dropped = structuredClone(body);
+        throw new Error('first request dropped before reaching the machine');
       }
       if (route === '/v1/sessions' && method === 'POST') {
         f.starts.push(structuredClone(body));
@@ -129,8 +145,11 @@ async function fixture(t, { lead: leadFields = {}, cells, catalog = CATALOG, gat
           if (pane) pane.running = false;
           return { state: pane ? 'stopped' : 'absent' };
         }
+        f.inspects++;
+        if (f.inspectFails) throw new Error('lookup reply lost');
         if (f.retirements.has(id)) return { state: 'retired' };
-        if (!pane) return { state: 'absent' };
+        if (!pane || f.inspectAbsent) return { state: 'absent' };
+        if (f.inspectStarting) return { state: 'starting' };
         return { state: pane.running ? 'running' : 'stopped', session: { ...pane, account: pane.account?.id } };
       }
       if (route.endsWith('/succession')) return { state: 'activated' };
@@ -288,7 +307,12 @@ test('a refused pooled replacement is retired with retire-if-unadmitted, never s
   const f = await fixture(t);
   f.refuseStart = 'sign-in generation changed or is unknown';
   await f.restart();
-  const op = await f.waitLaunch();
+  // The refusal can settle within one sweep, so wait for the POST rather than the phase.
+  const op = await until(async () => {
+    await f.tick();
+    const saved = (await f.saved())._gated_restart;
+    return saved?.name && f.starts.some(start => start.name === saved.name) && saved;
+  }, 'refused replacement POST');
   const recovered = await until(async () => {
     await f.tick();
     const saved = await f.saved();
@@ -305,6 +329,8 @@ test('a refused pooled replacement is retired with retire-if-unadmitted, never s
 test('an original replacement POST that wins admission before retire-if-unadmitted keeps running', async t => {
   const f = await fixture(t);
   f.loseStartReply = true;
+  // The machine is still bringing the pane up, so the lookup is no admission receipt.
+  f.inspectStarting = true;
   await f.restart();
   const op = await f.waitLaunch();
   await until(() => f.machine.sessions.has(op.name), 'machine admission');
@@ -321,6 +347,7 @@ test('an original replacement POST that wins admission before retire-if-unadmitt
   assert.ok(!f.retires.some(item => item.id === op.launch_id), 'the admitted replacement is not stopped');
   assert.equal(f.starts.length, 1, 'no replacement dispatch begins');
   // The admitted pane reports ready, and the same replacement initializes.
+  f.inspectStarting = false;
   f.machine.sessions.get(op.name).status = 'ready';
   await f.hub.event({ type: 'ready', thread_id: threadId, session: op.name, idle_start: true,
     restart_attempt: op.launch_id, pane_generation: 1, session_instance: op.name });
@@ -368,4 +395,158 @@ test('a standalone Claude lineage lead keeps its ordinary gated restart', async 
   assert.equal((await f.saved())._gated_restart.quota_pool, undefined);
   assert.equal(f.catalogs, 0);
   assert.equal(op.quota_pool, undefined);
+});
+
+// A pooled replacement whose first POST is lost before the machine: drops it while every lookup
+// is uncertain, so nothing may change until a lookup answers.
+async function lostDispatch(f) {
+  f.dropStart = true;
+  f.inspectFails = true;
+  await f.restart();
+  return until(async () => {
+    await f.tick();
+    const op = (await f.saved())._gated_restart;
+    return f.dropped && op?.phase === 'dispatched' && op.dispatch && op;
+  }, 'lost first POST');
+}
+
+test('a lost first pooled POST is repeated exactly once after a hub restart, under the same name', async t => {
+  const f = await fixture(t);
+  const op = await lostDispatch(f);
+  // The exact dispatch, with its token, is saved before the first POST, and stays private.
+  assert.deepEqual(op.dispatch.body, f.dropped);
+  assert.ok(f.dropped.token && f.dropped.restart_attempt === op.launch_id);
+  const projected = JSON.stringify(require('../app/polling.js').projectThread(await f.saved()));
+  assert.ok(!projected.includes(f.dropped.token), 'the saved dispatch token is not projected');
+  assert.ok(!projected.includes('"dispatch"'));
+  // Uncertain lookups, even past the deadline, authorize no replay and no retirement.
+  await f.change(thread => { thread._gated_restart.deadline_at = past; });
+  for (let i = 0; i < 4; i++) await f.tick();
+  assert.deepEqual([f.starts.length, f.unadmitted.length], [0, 0]);
+  assert.ok(f.inspects > 0, 'the exact launch kept being inspected');
+  const names = (await f.saved()).sessions.map(lead => lead.name);
+  f.inspectFails = false;
+  await f.restartHub();
+  await until(async () => { await f.tick(); return f.starts.length; }, 'replayed dispatch');
+  for (let i = 0; i < 4; i++) await f.tick();
+  const saved = await f.saved();
+  assert.equal(f.starts.length, 1, 'one replay');
+  assert.deepEqual(f.starts[0], f.dropped, 'the exact saved body is repeated');
+  assert.deepEqual(f.unadmitted, [], 'no retirement');
+  assert.ok(!f.retires.some(item => item.id === op.launch_id));
+  assert.deepEqual(saved.sessions.map(lead => lead.name), names, 'no new name');
+  assert.deepEqual([saved._gated_restart.phase, saved._gated_restart.name, saved._gated_restart.launch_id, saved._gated_restart.posts],
+    ['dispatched', op.name, op.launch_id, 2]);
+  assert.ok(Date.parse(saved._gated_restart.deadline_at) > Date.now(), 'the replay has its own startup window');
+  // Past that window, the exact running pane found by lookup is the admission receipt: no fence.
+  await f.change(thread => { thread._gated_restart.deadline_at = past; });
+  await until(async () => { await f.tick(); return (await f.saved())._gated_restart.admitted; }, 'admission by lookup');
+  assert.deepEqual(f.unadmitted, [], 'no retire-if-unadmitted for an exactly inspected launch');
+  assert.ok(!f.retires.some(item => item.id === op.launch_id));
+  assert.equal((await f.saved())._gated_restart.phase, 'dispatched');
+  // The replayed replacement reports ready and initializes.
+  f.machine.sessions.get(op.name).status = 'ready';
+  await f.hub.event({ type: 'ready', thread_id: threadId, session: op.name, idle_start: true,
+    restart_attempt: op.launch_id, pane_generation: 1, session_instance: op.name });
+  await until(async () => {
+    await f.tick();
+    return f.submits.find(input => input.name === op.name && input.kind === 'initialize');
+  }, 'initialization');
+  assert.equal((await f.saved())._gated_restart.dispatch, undefined, 'the saved body is dropped once initializing');
+  assert.equal(f.starts.length, 1);
+});
+
+test('a changed same-pool tuple fences the lost dispatch through retire-if-unadmitted, with no new dispatch', async t => {
+  const f = await fixture(t);
+  const op = await lostDispatch(f);
+  const names = (await f.saved()).sessions.map(lead => lead.name);
+  await f.pin('gemini-third-party', 'claude-opus-5', 'high');
+  // Still uncertain: the change authorizes nothing yet.
+  for (let i = 0; i < 4; i++) await f.tick();
+  assert.deepEqual([f.starts.length, f.unadmitted.length], [0, 0]);
+  f.inspectFails = false;
+  const recovered = await until(async () => {
+    await f.tick();
+    const saved = await f.saved();
+    return saved._gated_restart.phase === 'recovery' && saved;
+  }, 'recovery');
+  assert.deepEqual(f.unadmitted, [{ name: op.name, thread_id: threadId, attempt_id: op.launch_id }]);
+  assert.equal(f.starts.length, 0, 'neither the old nor a changed dispatch is sent');
+  assert.ok(!f.retires.some(item => item.id === op.launch_id), 'no killing retire');
+  assert.match(recovered._gated_restart.request.state, /failed/);
+  assert.match(active(recovered).init_gate.failure, /placement changed before admission \(model\)/);
+  assert.deepEqual(recovered.sessions.map(lead => lead.name), names, 'no new identity before the user presses recovery');
+});
+
+test('a changed tuple keeps the original dispatch when retire-if-unadmitted finds it admitted', async t => {
+  const f = await fixture(t);
+  f.loseStartReply = true;
+  f.inspectFails = true;
+  await f.restart();
+  const op = await until(async () => {
+    await f.tick();
+    const saved = (await f.saved())._gated_restart;
+    return saved?.phase === 'dispatched' && f.machine.sessions.has(saved.name) && saved;
+  }, 'admitted but unanswered POST');
+  await f.pin('gemini-third-party', 'claude-opus-5', 'high');
+  // A stale lookup misses the admitted pane; the fence still finds the receipt.
+  f.inspectFails = false;
+  f.inspectAbsent = true;
+  await until(async () => { await f.tick(); return (await f.saved())._gated_restart.admitted; }, 'admitted receipt');
+  const saved = await f.saved();
+  assert.deepEqual([saved._gated_restart.phase, saved._gated_restart.name], ['dispatched', op.name]);
+  assert.deepEqual(f.unadmitted.map(item => item.attempt_id), [op.launch_id]);
+  assert.equal(f.starts.length, 1, 'no replay and no new dispatch');
+  assert.ok(!f.retires.some(item => item.id === op.launch_id));
+});
+
+test('same-commit status gates the first pooled POST and its replay; inspection continues', async t => {
+  const f = await fixture(t);
+  // The target moves to another commit after placement, before the first POST.
+  f.staleStatus = async () => (await f.saved())._gated_restart?.phase === 'dispatched';
+  await f.restart();
+  const op = await until(async () => {
+    await f.tick();
+    const saved = (await f.saved())._gated_restart;
+    return saved?.phase === 'dispatched' && saved.dispatch && saved;
+  }, 'saved dispatch');
+  await f.change(thread => { thread._gated_restart.deadline_at = past; });
+  const inspects = f.inspects;
+  for (let i = 0; i < 5; i++) await f.tick();
+  assert.deepEqual([f.starts.length, f.unadmitted.length], [0, 0], 'no POST and no retirement during the upgrade');
+  assert.ok(f.inspects > inspects, 'the exact launch is still inspected');
+  assert.equal((await f.saved())._gated_restart.phase, 'dispatched');
+  f.staleStatus = null;
+  await until(async () => { await f.tick(); return f.starts.length; }, 'first POST');
+  for (let i = 0; i < 3; i++) await f.tick();
+  assert.equal(f.starts.length, 1);
+  assert.deepEqual(f.starts[0], op.dispatch.body, 'the saved body is the one sent');
+  assert.equal((await f.saved())._gated_restart.name, op.name);
+});
+
+test('same-commit status gates the replay of a lost pooled POST', async t => {
+  const f = await fixture(t);
+  const op = await lostDispatch(f);
+  f.staleStatus = async () => true;
+  f.inspectFails = false;
+  const inspects = f.inspects;
+  for (let i = 0; i < 5; i++) await f.tick();
+  assert.deepEqual([f.starts.length, f.unadmitted.length], [0, 0]);
+  assert.ok(f.inspects > inspects);
+  f.staleStatus = null;
+  await until(async () => { await f.tick(); return f.starts.length; }, 'replay');
+  assert.deepEqual(f.starts, [f.dropped]);
+  assert.equal((await f.saved())._gated_restart.launch_id, op.launch_id);
+});
+
+test('archiving cancels a lost pooled dispatch with the exact retire and never replays it', async t => {
+  const f = await fixture(t);
+  const op = await lostDispatch(f);
+  const succession = require('../app/succession.js');
+  await f.change(thread => succession.cancelForArchive(f.hub, thread));
+  f.inspectFails = false;
+  await until(async () => { await f.tick(); return (await f.saved())._gated_restart.phase === 'cancelled'; }, 'cancelled');
+  for (let i = 0; i < 3; i++) await f.tick();
+  assert.equal(f.starts.length, 0);
+  assert.ok(f.retires.some(item => item.name === op.name && item.id === op.launch_id), 'the exact killing retire');
 });
