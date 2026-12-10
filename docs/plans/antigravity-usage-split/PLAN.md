@@ -1,6 +1,6 @@
 ---
 slug: antigravity-usage-split
-status: approved
+status: implementing
 created: 2026-12-09
 ---
 
