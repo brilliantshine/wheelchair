@@ -226,3 +226,5 @@ Document the settings and machine request/response changes in the corresponding 
 |---|-----------|--------------------|------|------------|------------|--------|
 
 ## Log
+
+- Ready check on 2026-12-09. Hub and local machine services answer. The current machine passed the hub compatibility gate when starting review sessions. Codex preflight passed. Antigravity was installed and returned signed-in usage.
