@@ -77,6 +77,9 @@ created: 2026-12-09
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | blocking | A new or revised follow-up can lack a prior question with the same exact scope. | upheld | Allow its own consent question to freeze a fresh brief. Use a prior-question reference for a repeat of an existing proposal. |
+| Intent | blocking | An older ordinary consent confirmation can contain a full prose brief without the five labeled fields. | upheld | Specify a display-only path for reliably identified prose briefs, without treating one as exact-scope approval evidence. |
+| Intent | major | A scoped open-follow-up decision could post `adds_to` and change an existing stub. | upheld | Require a new child and reject redirecting that decision to another stub before any mutation. |
 
 ## Prior Work
 
