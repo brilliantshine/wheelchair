@@ -322,6 +322,11 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 
 ## Log
 
+- 2026-12-09 — Remediation dispatch R1-1, R1-3, R1-4: `wc-d1ba1ff177aa-worker-50`, Standard / gpt-6.1-terra.
+- 2026-12-09 — Remediation dispatch R1-2, R1-5: `wc-d1ba1ff177aa-worker-49`, Standard / gpt-6.1-terra.
+- 2026-12-09 — Remediation dispatch R1-6: `wc-d1ba1ff177aa-worker-48`, Standard / gpt-6.1-terra.
+- 2026-12-09 — Remediation dispatch R1-7: `wc-d1ba1ff177aa-worker-51`, Standard / gpt-6.1-terra.
+
 - 2026-12-09 — T22d accepted (band: self): independently passed nine machine and 30 hub and workflow tests on the combined candidate. Both approved provider fallback cases preserve the deliberate one-verifier outcome, reject ineligible omission, and recover stored omission after a lost reply. The final hub publication adapter reads only the authenticated eligible roster.
 - 2026-12-09 — Choice: T22d, Keep machine journal version `2` with an optional `omissions` array initialized to `[]` on load so existing journals remain readable; chosen locally, not asked.
 - 2026-12-09 — Choice: T22d, Bind machine `POST /v1/comparisons/omit` and journal `omitSlot` to slot `2` and `slot_count: 2`, anchoring `comparison_omission` on the slot-1 session so slot 1 replacement never breaks authority; chosen locally, not asked.
