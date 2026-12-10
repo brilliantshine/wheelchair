@@ -380,7 +380,12 @@
     },
     {
       "usage": {
-        "probeWhileLive": true
+        "probeWhileLive": true,
+        "splitQuotas": true,
+        "pools": [
+          "gemini",
+          "third-party"
+        ]
       },
       "cli": "agy",
       "provider": "gemini",
