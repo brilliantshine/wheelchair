@@ -15,3 +15,13 @@ Ownership. Application comparison/polling projection and focused fixtures.
 Validation. `npm --prefix viewer test -- test/app-agents.test.js test/app-chat.test.js test/app-chat-wire.test.js test/app-session-history.test.js` and `git diff --check`.
 
 Use the original GPT implementation provider. Lead session `wc-d1ba1ff177aa-lead`. Include exact focused output and one line per unbriefed choice or “none”. The retry verifier must carry the failed Full commit as picker base and name the failing test file.
+
+GAP: Full viewer-browser suite — desktop `viewer/test/app-mockups.spec.js:1377`, “two versions sharing their first screen: switching to the earlier one updates the link in place and Back returns there,” failed at the exact Version 1 expectation on line 1401. The error context showed the generic thread picker after Back to thread, with no Mockups overlay. Twelve isolated runs of the same baseline test passed, so baseline treatment is unavailable.
+
+### R4-2 · Initialize the exact picture return link before activation
+
+Keep the existing exact comparison entry, legacy screenshot and Mockups version targets. Remove the navigation race rather than extending an assertion timeout.
+
+Ownership. Picture return navigation and the existing affected browser fixture.
+
+Validation. `npm --prefix viewer run test:browser -- test/app-mockups.spec.js test/app-screenshot-view.spec.js test/app-spot-comment.spec.js --grep 'full-size link follows the viewed version|comparison'`, including the initialization regression.
