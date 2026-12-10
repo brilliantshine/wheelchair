@@ -95,6 +95,15 @@ Document the settings and machine request/response changes in the corresponding 
 
 ## Review Rounds
 
+### Round 1 — 2026-12-09
+
+**Input:** `390df50f56997d02b95f19c2e0f26eea60e739d4`. **State:** reserved.
+
+**Changed since previous round:** Initial whole-Spec review.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
