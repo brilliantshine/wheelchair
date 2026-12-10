@@ -17,7 +17,20 @@ test('authenticated comparison survives ended sharing session and existing Archi
   let releaseProof;
   let arrived;
   const waiting = new Promise(resolve => { arrived = resolve; });
+  let observePublication;
+  let releaseAcknowledgement;
+  const committed = new Promise(resolve => { observePublication = resolve; });
+  const holdAcknowledgement = new Promise(resolve => { releaseAcknowledgement = resolve; });
   const proxy = http.createServer(async (req, res) => {
+    if (req.method === 'POST' && req.url === '/fixture-hold-publication-acknowledgement') {
+      let input = '';
+      for await (const chunk of req) input += chunk;
+      const result = await machinePost(ctx, '/machine/comparisons', JSON.parse(input));
+      observePublication(result);
+      await holdAcknowledgement;
+      res.writeHead(result.status, { 'content-type': 'application/json' }).end(JSON.stringify(result.body));
+      return;
+    }
     if (req.method === 'POST' && ['/v1/comparisons/checkpoint', '/v1/archive'].includes(req.url)) {
       let chunks = '';
       for await (const chunk of req) chunks += chunk;
@@ -41,7 +54,7 @@ test('authenticated comparison survives ended sharing session and existing Archi
     req.pipe(upstream);
   });
   await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve));
-  t.after(async () => { releaseProof?.(); await close(ctx); await closeHttpServer(proxy); });
+  t.after(async () => { releaseProof?.(); releaseAcknowledgement(); await close(ctx); await closeHttpServer(proxy); });
   await fs.writeFile(path.join(ctx.state, 'machines.json'), JSON.stringify({ hub: { name: 'hub', address: '127.0.0.1', port: proxy.address().port, secret: ctx.machine.secret } }));
   const made = await thread(ctx);
   const hub = new Hub({ stateDir: ctx.state });
@@ -81,7 +94,14 @@ test('authenticated comparison survives ended sharing session and existing Archi
   const route = '/machine/comparisons';
   const staged = await fetch(ctx.server.url + '/api/threads/' + made.id + '/files/' + file + '?token=' + ctx.server.token);
   assert.equal(staged.status, 404);
-  const added = await machinePost(ctx, route, payload);
+  let machineReceivedAcknowledgement = false;
+  const publishedRequest = fetch('http://127.0.0.1:' + proxy.address().port + '/fixture-hold-publication-acknowledgement', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload),
+  }).then(async response => {
+    machineReceivedAcknowledgement = true;
+    return { status: response.status, body: await response.json() };
+  });
+  const added = await committed;
   assert.equal(added.status, 200, JSON.stringify(added.body));
   assert.equal(added.body.receipt.entries[0].built_status, 'available');
   assert.equal(added.body.receipt.entries[0].mockup_status, 'unavailable');
@@ -106,6 +126,9 @@ test('authenticated comparison survives ended sharing session and existing Archi
   assert.equal(archived.status, 200, JSON.stringify(archived.body));
   assert.ok(JSON.stringify(archiveInput).includes(file), JSON.stringify(archiveInput));
   assert.ok(!JSON.stringify(archiveInput).includes(alternate), JSON.stringify(archiveInput));
+  assert.equal(machineReceivedAcknowledgement, false);
+  releaseAcknowledgement();
+  assert.deepEqual(await publishedRequest, added);
   releaseProof();
   assert.equal((await concurrent).status, 409);
   assert.deepEqual((await machinePost(ctx, route, payload)).body, added.body);
