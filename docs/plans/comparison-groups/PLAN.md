@@ -1,6 +1,6 @@
 ---
 slug: comparison-groups
-status: implementing
+status: verifying
 created: 2026-12-09
 ---
 
@@ -318,7 +318,7 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 | T19 | tricky: Connect existing machine result, cleanup and relay entry points | Machine service and temp cleanup integration after T14, T17 and T21 | Standard / gpt-6.1-terra xhigh and sub-lead | wc-d1ba1ff177aa-worker-46 | Approved custody and end-to-end Check Once Built 1 and 3 | done |
 | T20 | tricky: Bind planned verification and replacement ancestry at launch | Hub comparison workflow helper, roster CLI and focused fixtures | Standard / gpt-6.1-terra xhigh | wc-d1ba1ff177aa-worker-38 | Planned launch, transcript results and runtime authority fixtures | done |
 | T21 | tricky: Scope local comparison authority and planned verifier intake | Machine authority and trusted cohort helpers and fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-37 | Comparison roster and verifier source-hold fixture evidence | done |
-| T22 | tricky: Connect planned launch and final reports to the existing hub lifecycle | Hub session entry points after T7 and T20 | Standard / gpt-6.1-terra xhigh and sub-lead | wc-d1ba1ff177aa-worker-47 | Approved launch, verifier report, trusted roster and placement fixtures | done |
+| T22 | tricky: Connect planned launch and final reports to the existing hub lifecycle | Hub session entry points after T7 and T20 | Standard / gemini-4-hydrogen and sub-lead | wc-d1ba1ff177aa-worker-47 | Approved launch, verifier report, trusted roster and placement fixtures | done |
 
 ## Log
 

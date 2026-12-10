@@ -1,0 +1,137 @@
+---
+slug: comparison-groups
+date: 2026-12-09
+implemented-by: "Standard gpt-6.1-terra, Heavy gpt-6.2-sol, Standard gemini-4-hydrogen, and the build sub-lead"
+verified-by: []
+---
+
+# Completion Report — Comparison groups
+
+## Spec coverage
+
+| Spec item | Origin | Implemented at | Validated by |
+|---|---|---|---|
+| Build approval, pre-upgrade standalone mode, exact waiting/reconnect/replacement receipts and version gates | This run with existing approval and placement gates | `viewer/app/threads.js:1077`, `viewer/app/planning.js:196`, `viewer/app/sessions.js:624`, `machine/service.js:1681` | Launch, direct and delegated planning, machine guard, and standalone replacement fixtures. |
+| Selected comparison pair, compact phone and desktop layout, screen list, navigation and comments | This run with existing picture and comment transport | `viewer/pages/thread.js:3391`, `viewer/pages/thread.css:1143`, `viewer/pages/picture.js:126` | Four approved browser specs in Chromium and Firefox, plus phone and desktop screenshots at the accepted v3 sizes. |
+| Accepted worker report and exact planned verifier attempt, including replacement and eligible provider fallback | This run | `machine/lib/comparison-worker-results.js:47`, `viewer/app/comparison-workflow.js:76`, `viewer/app/comparison-rounds.js:73`, `viewer/app/sessions.js:624` | Machine and hub roster, provider report, approved start, and private admission fixtures. |
+| Structured and legacy report evidence, ordered row, public summary and status | This run | `machine/lib/comparison-report.js:88`, `machine/lib/comparison-custody.js:166`, `viewer/app/comparison-delivery.js:57` | Legacy and structured intake, GAP deduplication, explicit differences, no-evidence and partial-media fixtures. |
+| Authoritative named and exact legacy mockup binds and retry | This run with existing strict HTML reader | `viewer/app/comparison-media.js:71`, `viewer/app/mockup-files.js:85`, `machine/service.js:100` | Authenticated exact reads distinguish missing, unsafe and retryable paths. Browser retry and archive-compatible media. |
+| Private source authorization, opened descriptor, stable capture copy, cleanup holds and deferred removal | This run | `machine/lib/upload-source.js:22`, `machine/lib/upload-scope.js:21`, `machine/lib/comparison-custody.js:166`, `machine/lib/comparison-cleanup.js:29`, `machine/service.js:1004`, `machine/service.js:4518` | Upload boundary fixtures, real Git partial removal before bookkeeping, stopped verifier TMPDIR grace, and replacement standalone sharing. |
+| Sharing checkpoint, exact proofs, restart and publication | This run | `machine/lib/comparison-runtime.js:14`, `machine/lib/comparison-service.js:70`, `viewer/app/comparison-publication.js:104`, `viewer/app/comparison-delivery.js:57` | Private checkpoint restart, worker receipt replay, delayed selected report, duplicate and changed relays, admission race with Archive. |
+| Order, paging, exact targets, public metadata and privacy | This run | `viewer/app/chat-comparisons.js:24`, `viewer/app/chat.js:444`, `viewer/app/chat-cache.js:22`, `viewer/app/compact.js:173`, `viewer/app/polling.js:11`, `viewer/app/routes.js:1178` | Approved chat gates, browser fixtures for stable history and off-page selection, hidden result and image metadata assertions. |
+| Existing archive keep and Advance title-only compatibility | Pre-existing behavior exercised with new comparison cards | `viewer/app/threads.js:600`, `viewer/app/handoff.js:117`, `viewer/app/handoff-ops.js:203`, `viewer/app/chat-comparisons.js:24` | Approved archive and handoff gates. HTTP comparison commits before Archive's keep snapshot with stable image owner and basename. Old run projection filters obsolete rows. |
+| Canonical role, API, router, guide and focused picker upkeep | This run | `protocol/app/sub-lead.md:334`, `protocol/app/worker.md:67`, `protocol/app/verifier.md:100`, `protocol/app/cards.md:227`, `protocol/app/lead.md:1810`, `machine/API.md:317`, `viewer/app/API.md:336`, `test-support/test-map.json:3` | Protocol rules, guide source remap, test support and final picker. |
+
+## Deviations from plan
+
+At the accepted renderer task's screenshot step, the active thread used the pre-feature machine and shared the two Built captures as existing image cards. The approved comparison references are in the earlier mockup-replies plan. The existing image command could not pair those titles across plans. The two references stayed in their original plan and were checked side by side against the captured renderer.
+
+## Routers
+
+- `machine/AGENTS.md` routes comparison authority, the runtime journal, exact plans and custody cleanup.
+- `viewer/AGENTS.md` routes comparison workflow, publication, media and the compact/full public projections.
+- `protocol/app/AGENTS.md` routes reporting, custody and sharing instructions to the owning roles and card contract.
+
+## Validation evidence
+
+The integrated build checks covered `340304d00e4626ab3321f54027e528a78c7013f8`. The later live launch-marker change was verified on the machine and viewer integration paths before this verification candidate.
+
+**Custody**
+
+`bash machine/test/run.sh machine/test/service.test.js machine/test/multi-repo-workspace.test.js machine/test/plan-files.test.js machine/test/hook-timing-lookup.test.js machine/test/package.test.js machine/test/assistant.test.js`
+
+```text
+# tests 218
+# pass 218
+# fail 0
+# skipped 0
+```
+
+**Hub**
+
+`npm --prefix viewer test -- test/app-hub.test.js test/app-mockup-cards.test.js test/app-mockup-access.test.js test/protocol-rules.test.js`
+
+```text
+# tests 306
+# pass 306
+# fail 0
+# skipped 0
+```
+
+**Chat**
+
+`npm --prefix viewer test -- test/app-chat.test.js test/app-chat-wire.test.js test/app-session-history.test.js`
+
+```text
+# tests 104
+# pass 104
+# fail 0
+# skipped 0
+```
+
+**Lifecycle**
+
+`npm --prefix viewer test -- test/app-uploads-archive.test.js test/app-kept-files.test.js test/app-handoff.test.js test/app-handoff-import.test.js test/app-handoff-ops.test.js`
+
+```text
+# tests 129
+# pass 129
+# fail 0
+# skipped 0
+```
+
+**Browser**
+
+`npm --prefix viewer run test:browser -- test/app-mockups.spec.js test/app-screenshot-view.spec.js test/app-chat-stability.spec.js test/app-spot-comment.spec.js`
+
+```text
+  1 skipped
+  297 passed (4.7m)
+```
+
+**Final exact marker and provider fallback**
+
+`bash machine/test/run.sh machine/test/comparison-launch.test.js machine/test/comparison-fallback.test.js machine/test/comparison-runtime.test.js`
+
+`npm --prefix viewer test -- test/app-comparison-fallback.test.js test/app-comparison-publication-integration.test.js`
+
+```text
+machine: 13 passed, 0 failed
+viewer: 7 passed, 0 failed
+```
+
+**Picker and source audit**
+
+`node test-support/pick-tests.js --base be105cff311f4e3129934264e79c6c69a27b378f --head 5966e6ea85cbe6b9f2df2fb8cb5af29e74e7a821` returned the configured machine, viewer, and supporting suites. `git diff --check be105cff311f4e3129934264e79c6c69a27b378f..5966e6ea85cbe6b9f2df2fb8cb5af29e74e7a821` passed. The isolated picker suite passed 22 tests. The final guide remap refreshed 46 citations, with the two changed-block endpoints checked against the current code and role instructions.
+
+### Check Once Built
+
+1. End a verifier after it reports a screenshot in its TMPDIR. Hold intake through the normal cleanup grace period, then resume it. The source survives the sweep and the original screenshot appears once when shared.
+
+   The real-machine/real-hub fixture `app-comparison-publication-integration.test.js` held the authenticated verifier intake route while accepting the original report event, ended the verifier, swept past its configured grace and checked the original bytes. It then resumed intake and shared the exact full roster through the real local checkpoint route. Reconciliation and replay produced one committed row. The published file's HTTP response matched the original capture bytes.
+
+3. Restart the machine after deferred cleanup removes the first worker member worktree and before its removal flag is saved. The job recognizes the first removal and applies the stopped and merged checks to each remaining member.
+
+   `machine/test/comparison-worker-cleanup.test.js` used real Git repositories and a real custody journal. The first target was absent on disk and from `git worktree list` before restart, while the journal still had its false removal flag. Replay refused mismatched instance, active tmux, non-stopped worker, a still-listed worktree and an unmerged remaining branch. It then completed the exact remaining removal.
+
+4. Publish a grouped Built image after the sharing sub-lead ends. Archive keeps the file by the stored image owner. Full chat, compact chat and Files omit the owner and local source path from their public image data.
+
+   The hub HTTP fixture began with an ended sharing sub-lead. It accepted the exact machine-admitted report, persisted its image card with that owner, and saw the published basename in the real Archive request before machine publication acknowledgement was required. Full and compact responses projected the safe image card used by Files and omitted the owner and source path. The fixture also blocked a late proof across Archive, checked denial of unpublished file access and replayed only the original receipt.
+
+5. Share a still-available managed capture from a stopped verifier through a replacement sub-lead on the standalone path. The authorized capture works. Screen state and authentication files are refused without exposing private paths or contents.
+
+   `machine/test/upload-source-integration.test.js` used authenticated launches, isolated credential fixtures and a stopped verifier's registered capture. The replacement shared the authorized file through the ordinary image route and refused screen state, credentials and aliases. Hub launch integration checked saved standalone ancestry independently.
+
+Check 2 belongs to the approved archive and handoff follow-up.
+
+### Full run and later checks
+
+Pending after independent verification.
+
+## Known gaps / residual risks
+
+Comparison-specific archive and handoff boundary recovery, structured handoff and retention guarantees are covered by the dependent follow-up.
+
+## Remediation rounds
+
+None at the start of verification.
