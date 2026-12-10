@@ -9,6 +9,7 @@ const connectors = require('../../connectors');
 const { isMultiRepoThread, primaryRepo } = require('./multi-repo.js');
 const settingsStore = require('./settings.js');
 const leadInput = require('./lead-input.js');
+const { PHYSICAL_PROVIDER, PHYSICAL_CLI, PHYSICAL_ACCOUNT, poolForModel, selectionKeyForPool } = connectors.antigravitySelection;
 
 const START_TIMEOUT_MS = 60_000;
 const HISTORY_MAX = 20;
@@ -202,6 +203,44 @@ function settleAttempt(thread, op, { state, error, replacement, recovery }) {
   return outcome;
 }
 
+const validPool = (pool) => (selectionKeyForPool(pool) ? pool : null);
+
+// The source pool comes from the admitted identity: its saved pool and model, never today's
+// pins. An explicit choice is accepted only when that evidence is missing, and it can never
+// override it. Resolved before the stop, so the source stays live on any refusal.
+async function sourceQuotaPool(hub, session, explicit) {
+  if (explicit !== undefined && !validPool(explicit)) throw appError(400, 'invalid quota_pool; use gemini or third-party');
+  if (session.provider !== PHYSICAL_PROVIDER && session.cli !== PHYSICAL_CLI) {
+    if (explicit !== undefined) throw appError(400, 'quota_pool applies only to Antigravity sessions');
+    return null;
+  }
+  let row = null;
+  if (session.model) {
+    try { row = ((await settingsStore.models(hub)).agy_visible || []).find((item) => item.value === session.model) || null; }
+    catch { row = null; }
+  }
+  const pools = new Set([validPool(session.quota_pool), poolForModel(session.model, row)].filter(Boolean));
+  if (pools.size > 1) throw appError(409, 'The lead model conflicts with its saved Antigravity quota pool; the lead remains running');
+  const established = [...pools][0] || null;
+  if (established && explicit !== undefined && explicit !== established) {
+    throw appError(409, `The lead uses the Antigravity ${established} quota and cannot restart with quota_pool ${explicit}; the lead remains running`);
+  }
+  const pool = established || explicit || null;
+  if (!pool) throw appError(409, 'The lead Antigravity quota pool is unknown; choose quota_pool gemini or third-party. The lead remains running');
+  return pool;
+}
+
+// The current lead cell of the source pool must resolve, and a target catalog that answered
+// must list its model: the same rule as launch admission. Checked before stopping the source.
+async function checkSourceLeadCell(hub, pool, thread) {
+  if (!pool) return;
+  const slot = await require('./balancer.js').slotFor(hub, 'lead', 'top', thread);
+  const result = await require('./agy-admission.js').resolveAntigravityAdmission(hub, {
+    machine: thread.machine, account: PHYSICAL_ACCOUNT, quota_pool: pool, slot, modelOnly: true,
+  });
+  if (!result.ok) throw appError(409, `${result.reason}; the lead remains running`);
+}
+
 async function checkMachineCompatibility(hub, machineName) {
   let status;
   try {
@@ -235,7 +274,7 @@ async function findMachineLiveLead(hub, machineName, threadId, leadName, status)
 
 function latestRootLead(thread, exclude) {
   const leads = (thread.sessions || [])
-    .filter(s => s.role === 'lead' && s.name !== exclude && !s.succession_candidate && !s.succession_failed);
+    .filter(s => s.role === 'lead' && s.name !== exclude && !s.succession_candidate && !s.succession_failed && !s.retired_unadmitted);
   return leads.find(s => s.name === thread.active_lead) || leads
     .reverse()
     .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))[0] || null;
@@ -427,6 +466,8 @@ function applySafeAdoption(hub, thread, op, receipt, sessions) {
   replacement.account = op.placement.account;
   replacement.model = op.placement.model;
   replacement.effort = op.placement.effort ?? null;
+  replacement.quota_pool = op.placement.quota_pool || null;
+  replacement.sign_in_generation = op.placement.sign_in_generation || null;
   replacement.cli = op.placement.cli;
   if (op.placement.template_id !== undefined) replacement.template_id = op.placement.template_id;
   replacement.live = true;
@@ -706,6 +747,65 @@ async function tryAdoptWithReceipt(hub, id, attemptId, safeReceipt) {
   return outcome;
 }
 
+// A split-quota replacement the target has not admitted may still be in flight, or its first
+// admission was refused. Retire its exact dispatch: an admitted receipt is adopted, a durable
+// retirement lets the attempt place a fresh replacement in its stored pool, and anything
+// uncertain keeps reconciling this one. Returns null when the attempt is not pooled, and
+// otherwise `{ outcome }`, which ends the caller's step whatever the outcome is.
+async function retirePooledReplacement(hub, id, attemptId, machineName, replacementName) {
+  const snapshot = await hub.threadSnapshot(id).catch(() => null);
+  const currentOp = snapshot?._live_restart;
+  if (currentOp?.attempt_id !== attemptId || currentOp.replacement_name !== replacementName || !validPool(currentOp.placement?.quota_pool || currentOp.quota_pool)) return null;
+  const latest = async () => ({ outcome: latestOutcome(await hub.threadSnapshot(id).catch(() => null)) });
+  let fenced;
+  try {
+    fenced = await hub.client.retireUnadmittedSession(machineName, { name: replacementName, thread_id: id, attempt_id: attemptId });
+  } catch { return latest(); }
+  if (fenced?.state === 'admitted') {
+    if (matchesExpectedReplacement(id, currentOp, fenced.session)) {
+      return { outcome: await tryAdoptWithReceipt(hub, id, attemptId, pickSafeReceipt(fenced.session)) };
+    }
+    await hub.withCoordinatedThread(id, async () => {
+      const thread = await hub.thread(id);
+      const op = thread._live_restart;
+      if (!op || op.attempt_id !== attemptId || op.state !== 'pending' || op.phase === 'retiring') return;
+      op.phase = 'retiring';
+      op.error = 'replacement identity or placement mismatch';
+      await hub.save(thread);
+    });
+    await runRetireStep(hub, id, attemptId);
+    return latest();
+  }
+  if (fenced?.state !== 'retired') {
+    await hub.withCoordinatedThread(id, async () => {
+      const thread = await hub.thread(id);
+      const op = thread._live_restart;
+      if (!op || op.attempt_id !== attemptId || op.state !== 'pending' || op.replacement_name !== replacementName || op.phase === 'retiring') return;
+      if (op.phase !== 'reconciling_launch') { op.phase = 'reconciling_launch'; await hub.save(thread); }
+    });
+    return latest();
+  }
+  await hub.withCoordinatedThread(id, async () => {
+    const thread = await hub.thread(id);
+    const op = thread._live_restart;
+    if (!op || op.attempt_id !== attemptId || op.state !== 'pending' || op.replacement_name !== replacementName || op.phase === 'retiring') return;
+    const replacement = (thread.sessions || []).find(item => item.name === replacementName);
+    if (replacement) {
+      Object.assign(replacement, { live: false, status: 'stopped', retired_unadmitted: true, ended_at: new Date().toISOString() });
+      delete replacement.restart_hold;
+    }
+    // The logical attempt and its stored pool stay; the next replacement gets a new name and
+    // token, because the machine keeps this name and attempt retired.
+    op.phase = 'waiting_slot';
+    op.launch_dispatched = false;
+    op.retired_replacements = [...(op.retired_replacements || []), replacementName].slice(-20);
+    delete op.replacement_name; delete op.replacement_token; delete op.replacement;
+    delete op.placement; delete op.launch_permissions; delete op.error;
+    await hub.save(thread);
+  });
+  return latest();
+}
+
 async function reconcileDispatchedLaunch(hub, id, attemptId, initialReceipt = null) {
   let machineName, replacementName, hasEvidence, retiring = false;
   await hub.withCoordinatedThread(id, async () => {
@@ -847,6 +947,11 @@ async function reconcileDispatchedLaunch(hub, id, attemptId, initialReceipt = nu
     return latestOutcome(current);
   }
 
+  if (inspectReply?.state === 'absent') {
+    const pooled = await retirePooledReplacement(hub, id, attemptId, machineName, replacementName);
+    if (pooled) return pooled.outcome;
+  }
+
   if (['stopped', 'absent', 'retired'].includes(inspectReply?.state)) {
     await hub.withCoordinatedThread(id, async () => {
       const thread = await hub.thread(id);
@@ -916,6 +1021,13 @@ async function advanceAttemptLocked(hub, id, attemptId) {
       return;
     }
     if (!op.stop_dispatched) {
+      try { await checkSourceLeadCell(hub, op.quota_pool, thread); } catch (error) {
+        const deliverTo = await settleOutgoingHold(hub, thread, op.expected_lead);
+        const outcome = settleAttempt(thread, op, { state: 'failed', error: error.message, recovery: false });
+        await hub.save(thread);
+        stepAction = { done: true, outcome, deliverTo };
+        return;
+      }
       const permanentError = await checkPermanentEligibility(hub, thread, op);
       if (permanentError) {
         const deliverTo = await settleOutgoingHold(hub, thread, op.expected_lead);
@@ -1162,7 +1274,7 @@ async function advanceAttemptLocked(hub, id, attemptId) {
         hub,
         thread,
         'lead',
-        { role: 'lead', cli: thread.cli, _waiting: replacement },
+        { role: 'lead', cli: thread.cli, _waiting: replacement, ...(op.quota_pool ? { quota_pool: op.quota_pool } : {}) },
         { saveOnError: false },
       );
     } catch (error) {
@@ -1217,6 +1329,8 @@ async function advanceAttemptLocked(hub, id, attemptId) {
       cli: placement.cli,
       model: placement.resolved.model,
       effort: placement.sessionEffort,
+      quota_pool: placement.selection.quota_pool || null,
+      sign_in_generation: placement.selection.sign_in_generation || null,
       template_id: placement.layers.template?.id || null,
       style_version: placement.settings.style_version,
     };
@@ -1231,6 +1345,8 @@ async function advanceAttemptLocked(hub, id, attemptId) {
       account: placement.selection.account.id,
       model: placement.resolved.model,
       effort: placement.sessionEffort,
+      quota_pool: placement.selection.quota_pool || null,
+      sign_in_generation: placement.selection.sign_in_generation || null,
       template_id: placement.layers.template?.id || null,
       style_version: placement.settings.style_version,
       restart_hold: true,
@@ -1411,6 +1527,17 @@ async function advanceAttemptLocked(hub, id, attemptId) {
     return reconcileDispatchedLaunch(hub, id, attemptId, started);
   }
 
+  // A split-quota replacement refused at first admission is retired and placed again in its
+  // stored pool; an admitted receipt that raced the refusal is adopted instead.
+  if (launchError?.status === 409) {
+    const snapshot = await hub.threadSnapshot(id).catch(() => null);
+    const op = snapshot?._live_restart;
+    if (op?.attempt_id === attemptId && op.state === 'pending' && op.phase !== 'retiring' && op.replacement_name) {
+      const pooled = await retirePooledReplacement(hub, id, attemptId, snapshot.machine, op.replacement_name);
+      if (pooled) return pooled.outcome;
+    }
+  }
+
   // Definitive 4xx launch refusal (machine refused to create session)
   if (launchError?.status >= 400 && launchError?.status < 500) {
     let outcome;
@@ -1558,10 +1685,11 @@ function advanceAttempt(hub, id, attemptId) {
   return work;
 }
 
-async function startOrReplay(hub, id, { expected_lead: expectedLead, attempt_id: attemptId }) {
+async function startOrReplay(hub, id, { expected_lead: expectedLead, attempt_id: attemptId, quota_pool: explicitPool }) {
   if (typeof expectedLead !== 'string' || !expectedLead.trim()) throw appError(400, 'expected_lead is required');
   if (typeof attemptId !== 'string' || !attemptId) throw appError(400, 'attempt_id is required');
   if (!ATTEMPT_ID_RE.test(attemptId)) throw appError(400, 'invalid attempt_id');
+  if (explicitPool !== undefined && !validPool(explicitPool)) throw appError(400, 'invalid quota_pool; use gemini or third-party');
   const targetLead = expectedLead.trim();
 
   let action = null;
@@ -1617,12 +1745,16 @@ async function startOrReplay(hub, id, { expected_lead: expectedLead, attempt_id:
       if (!require('./succession-policy.js').isReceiptCapableLead(currentLead.provider, status)) {
         throw appError(409, 'Machine cannot initialize a replacement lead');
       }
-      const op = await succession.requestGatedRestart(hub, thread, currentLead, { attemptId });
+      // The explicit pool is passed on for gated succession to apply under its own rules.
+      const op = await succession.requestGatedRestart(hub, thread, currentLead, { attemptId, ...(explicitPool !== undefined ? { quota_pool: explicitPool } : {}) });
       action = { replay: publicOutcome(op.request) };
       return;
     }
 
+    const quotaPool = await sourceQuotaPool(hub, currentLead, explicitPool);
+    await checkSourceLeadCell(hub, quotaPool, thread);
     thread._live_restart = {
+      ...(quotaPool ? { quota_pool: quotaPool } : {}),
       attempt_id: attemptId,
       expected_lead: targetLead,
       state: 'pending',

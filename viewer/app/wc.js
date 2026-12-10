@@ -112,6 +112,7 @@ function sessionRequest(operation, tail) {
       ...(parsed['post-verify'] !== undefined ? { post_verify: parsed['post-verify'] } : {}),
       provider: parsed.provider,
       not_provider: parsed['not-provider'],
+      ...(parsed['quota-pool'] !== undefined ? { quota_pool: parsed['quota-pool'] } : {}),
       tier: parsed.tier || 'top',
       ...(parsed.effort !== undefined ? { effort: parsed.effort } : {}),
       attempt_id: parsed.attempt,
