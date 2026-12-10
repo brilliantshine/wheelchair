@@ -46,8 +46,8 @@ function publicOutcome(op) {
     ...(op.replacement ? { replacement: op.replacement } : {}),
     ...(op.error ? { error: op.error } : {}),
     ...(op.recovery !== undefined ? { recovery: Boolean(op.recovery) } : {}),
-    ...(op.state === 'pending' && typeof op.request?.waiting_reason === 'string' && op.request.waiting_reason
-      ? { waiting_reason: op.request.waiting_reason } : {}),
+    ...(op.state === 'pending' && typeof op.waiting_reason === 'string' && op.waiting_reason
+      ? { waiting_reason: op.waiting_reason } : {}),
   };
 }
 

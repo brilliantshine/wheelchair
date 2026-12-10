@@ -3234,6 +3234,20 @@ test('a lost retirement reply on a normal pooled restart is recovered from the d
   assert.equal(saved.sessions.find(item => item.name === oldName).retired_unadmitted, true);
   assert.equal(posts(), 0, 'nothing is dispatched before the recovery fence');
   assert.ok(!machine.calls.some(({ route, body: b }) => route.endsWith('/restart') && b?.action === 'retire'));
+  // Room returns: the next granted placement sends exactly one new dispatch, in the same pool, under a new name.
+  sessions.preparePlacement = async () => ({
+    cli: 'agy', layers: {}, settings: {},
+    selection: { provider: 'gemini', account: { id: body.account.id }, quota_pool: 'gemini', sign_in_generation: 'g1' },
+    resolved: { model: 'gemini-new' }, sessionEffort: body.effort,
+  });
+  machine.startHandler = null;
+  await liveRestart.reconcilePending(hub);
+  const sent = machine.calls.filter(({ route, method }) => route === '/v1/sessions' && method === 'POST');
+  assert.equal(sent.length, 1);
+  assert.notEqual(sent[0].body.name, oldName);
+  assert.equal(sent[0].body.quota_pool, 'gemini');
+  assert.equal(sent[0].body.attempt_id, attempt);
+  assert.equal(sent[0].body.model, 'gemini-new');
 });
 
 test('a retired inspection without saved retirement intent still fails the attempt', async () => {
@@ -3251,9 +3265,9 @@ test('a retired inspection without saved retirement intent still fails the attem
   assert.notEqual((await hub.thread(thread.id))._live_restart?.phase, 'waiting_slot');
 });
 
-test('publicOutcome carries a pending request waiting_reason and nothing private', () => {
-  const op = { attempt_id: 'a', expected_lead: 'l', state: 'pending', request: { waiting_reason: 'Gemini quota exhausted', body: 'secret', token: 'tok' }, replacement_token: 'tok' };
-  assert.deepEqual(liveRestart.publicOutcome(op), { attempt_id: 'a', expected_lead: 'l', state: 'pending', waiting_reason: 'Gemini quota exhausted' });
-  assert.equal(Object.hasOwn(liveRestart.publicOutcome({ ...op, state: 'failed' }), 'waiting_reason'), false);
-  assert.equal(Object.hasOwn(liveRestart.publicOutcome({ ...op, request: {} }), 'waiting_reason'), false);
+test('latestOutcome carries a gated pending request waiting_reason and nothing private', () => {
+  const request = { attempt_id: 'a', expected_lead: 'l', state: 'pending', waiting_reason: 'Gemini quota exhausted', launch_body: { token: 'tok' }, replacement_token: 'tok', body: 'secret' };
+  assert.deepEqual(liveRestart.latestOutcome({ _gated_restart: { request } }), { attempt_id: 'a', expected_lead: 'l', state: 'pending', waiting_reason: 'Gemini quota exhausted' });
+  assert.equal(Object.hasOwn(liveRestart.latestOutcome({ _gated_restart: { request: { ...request, state: 'failed' } } }), 'waiting_reason'), false);
+  assert.equal(Object.hasOwn(liveRestart.latestOutcome({ _gated_restart: { request: { ...request, waiting_reason: '' } } }), 'waiting_reason'), false);
 });
