@@ -33,6 +33,7 @@ created: 2026-12-10
 | 10 | Offload threshold for hidden context bodies: 16 KiB. | Measured contexts are 375-1,400 KB; normal entries average 2 KB. | defaulted |
 | 11 | Overlap with 7cbb5fd6db18: keep the plan as it is; before building, merge main (with that thread if merged) and convert any new hot scan it adds. Shared work: balancer/usage/usage-poll/harnesses/settings/succession-policy scans stay in this plan; that thread was not doing them. (overlap card 91661fa8-ca9d-4ddb-95b6-e98cbe2d4499) | Collin picked it. | user |
 | 12 | Overlap with d1ba1ff177aa: keep the plan as it is; merge main before building. Its new card-id scan (`comparison-media.js:84`) is occasional and goes to Deferred (D11). Shared work: cards/chat/hub scan changes stay in this plan; that thread was not doing them. (overlap card 75318690-a49d-47f8-bd7b-2ac069fa85f3) | Collin picked it. | user |
+| 13 | No session-name index: lookup parses `wc-<12hex>-`; only non-matching names (test fixtures) fall back to a one-call scan. Supersedes the index fallback in 2. Ended sessions are trimmed only 10 minutes after ending. | Round 1: index served no production name; trim delay avoids late-hook miscounts. | review-round-1 |
 
 ## Spec
 
@@ -42,12 +43,12 @@ Routine hub work reads only the thread files it acts on. Hot thread files stop c
 
 ### S1. Session name -> thread (Decision 2)
 
-- Add a session-name index to `ThreadWork` (`viewer/app/thread-work.js`): `name -> threadId`, plus `threadId -> Set(name)` so removal works. Every session name of every thread goes in, ended and archived ones included. `_applyRaw` (startup sweep, `hub.js:111-114`, and `afterThreadWrite`, `hub.js:58`) replaces the thread's names, and `remove(id)` (`afterThreadDelete`) drops them.
+- No session-name index (review round 1). Every production session name is `wc-<thread id>-...` (`sessions.js:325-326`; ids are 12 hex, `threads.js:25-26`).
 - Rewrite `threadBySession(hub, name)` (`threads.js:144`):
-  1. id = the index hit; else, if `name` matches `^wc-([0-9a-f]{12})-`, that id; else, if the index is not seeded yet, seed it once the way `candidateIds` does (`thread-work.js:139-143`) and look again.
+  1. If `name` matches `^wc-([0-9a-f]{12})-`, id = that match. Otherwise (only test fixtures make such names) fall back to today's full scan for that one call.
   2. No id -> 404 `calling session is unknown`, with the same status and message as today.
   3. `hub.threadSnapshot(id)` (404 -> the same 404), then confirm `sessions.some(s => s.name === name)` (else 404), and return `structuredClone(snapshot)`.
-  4. It never calls `allThreads()`.
+  4. For a matching name it never calls `allThreads()`.
 - Callers that change no code but now take this path: `Hub.sessionRequest` (`hub.js:350`), `sessions.sessionRequest` (`sessions.js:2389`), board POST (`routes.js:943`), `/sessions/<n>/brief` (`routes.js:1368`) and `/keys` (`routes.js:1389`).
 - `cards.js:511` (a message card to another lead) uses the same lookup in place of its scan. A 404 maps to the existing 422 `no lead by that name`, and the checks after it stay as they are (`cards.js:512-516`).
 - A session that lives in an archived thread still resolves, because the brief view needs it. That costs one read of that one file.
@@ -63,9 +64,9 @@ Add these kinds to `WORK_PREDICATES` (`thread-work.js:23`). Each predicate copie
 | `expireCommands` (`hub.js:524`) | `waiting_command`: `!archived && cards.some(c => c.kind==='command' && c.state==='waiting' && !c.replaced && !c.retracted_at)` (the time-free part of `cards.js:825-827`) | The expiry time and `handoff.frozen` are checked on the snapshot, then under the lock, as today. |
 | `pollMerged` part 1 (`threads.js:1286-1288`) | `merge_watch`: `!special && (!archived \|\| package_of) && ((selected && !sameSnapshot(_completion_sweeps?.[selected.identity]?.snapshot, selected)) \|\| pending.length)`, using `completion-merges.js:13-35` | Each worker builds `{thread, canonical, selected, pending}` from the snapshot. |
 | `pollMerged` part 2 (`threads.js:1303-1305`) | `package_merge_watch`: `packages.ownedHere(t) && !archived && !special && package?.repository && package.items.some(i => i.thread && !i.merged_url)` | `map.get(item.thread)` becomes `await hub.pollingThread(item.thread).catch(() => null)`. The projection keeps `handed_off` (`polling.js:11` does not omit it), and a missing member gives `null`, as today. |
-| `packages.reconcileAll` (`packages.js:476`), periodic path only | `package_reconcile`: `(package && ownedHere && !archived && !special && (_package_reconcile?.pending \|\| package.finished_at)) \|\| (_package_reconcile?.pending && (package_of \|\| _package_reconcile.coordinator))` (`:480-486`) | `startup: true` keeps its full scan. It runs once per process, and `hub.js:148` calls it. |
-| `sessions.retryWaiting` (`sessions.js:2776`): timer, every reading event (`hub.js:348`), usage probe (`usage-poll.js:48`), startup | `retry_waiting`: any one of (a) `sessions.some(s => s.live && s.status==='waiting')`; (b) `succession.needsReconcile(t)`; (c) `gatedPending(t) \|\| (!archived && active_lead's init_gate && gate.state!=='open' && !gate.freeze_retired_at)` (the persisted part of `succession.js:1224-1229`); (d) `!archived && currentLiveLead(t)?.queue?.length`; (e) `!archived && sessions.some(s => s.live && s.recovery)` | Snapshots of the candidates stand in for `threads`. The waiting list keeps its global `created_at` sort. `needsGatedReconcile(hub, snapshot)` still runs, including the in-memory `frozen` check.  `succession.gatedPending` is already exported. |
-| `autoUpdate.flushPending` -> `activeTurns` (`auto-update.js:8`) | the existing `non_archived` bucket + `threadSnapshot` | Archived threads are already skipped there. |
+| `packages.reconcileAll` (`packages.js:476`), periodic path only | `package_reconcile`: `(package && ownedHere && !archived && !special && (_package_reconcile?.pending \|\| package.finished_at)) \|\| (_package_reconcile?.pending && (package_of \|\| _package_reconcile.coordinator))` (`:480-486`) | `startup: true` keeps its full scan. It runs once per process, and `hub.js:148` calls it. Also `reconcileInto` (`packages.js:261-289`), reached from here and from both `pollMerged` branches, stops calling `allThreads()`: it loads `threadSnapshot` for each linked item id (`coordinator.package.items[].thread`) plus every id in a new kind `package_reconcile_mark` (`Boolean(t._package_reconcile)`), drops 404s, and runs its existing loop over those records. |
+| `sessions.retryWaiting` (`sessions.js:2776`): timer, every reading event (`hub.js:348`), usage probe (`usage-poll.js:48`), startup | `retry_waiting`: any one of (a) `sessions.some(s => s.live && s.status==='waiting')`; (b) `succession.needsReconcile(t)`; (c) `gatedPending(t) \|\| (!archived && active_lead's init_gate && gate.state!=='open' && !gate.freeze_retired_at)` (the persisted part of `succession.js:1224-1229`); (d) `!archived && currentLiveLead(t)?.queue?.length`; (e) `!archived && sessions.some(s => s.live && s.recovery)` | Snapshots of the candidates stand in for `threads`. The waiting list keeps its global `created_at` sort. `needsGatedReconcile(hub, snapshot)` still runs, including the in-memory `frozen` check.  `succession.gatedPending` is already exported. Prefer `needsQueueRetry(t) || (a) || (e)` if `needsQueueRetry` (`thread-work.js:28`, `sessions.js:2618-2624`) is a superset of (b)-(d); the worker checks this and says which it used. |
+| `autoUpdate.flushPending` -> `activeTurns` (`auto-update.js:8`) | new kind `maybe_active`: `!archived && (sessions.some(s => s.live === true) \|\| asides.some(a => a.turn \|\| a.status === 'open'))`, then `threadSnapshot` | The full per-session test, including the `limited_until` time check, stays in `activeTurns` and runs on the snapshot. |
 | `project-lead.machineSeen` (`project-lead.js:399`), on every machine call | `project_lead_stop`: `project_lead && stop_pending` | The machine-key comparison and the lock body stay as they are. |
 
 Then add one shared helper next to `ThreadWork`, `snapshotsFor(hub, kind)`. It takes `candidateIds`, reads each with `threadSnapshot`, drops 404s and keeps records for which the predicate still holds. Its order must not affect results: every job either sorts on its own or acts on each thread separately.
@@ -75,8 +76,8 @@ Then add one shared helper next to `ThreadWork`, `snapshotsFor(hub, kind)`. It t
 | Site | Change |
 |---|---|
 | live-session counters: `usage.js:538` (`/usage`, every 30 s on the page), `settings.js:687`, `harnesses.js:15` (every 5 s while a machine is unreachable), `balancer.js:115`, `:133`, `:166` (every placement or switch), `succession-policy.js:51`, `usage-poll.js:44`, `:53` | New kind `has_live_session`: `sessions.some(s => s.live)`, with no archived test (today's counts include archived threads). Pass `await snapshotsFor(hub, 'has_live_session')` where `allThreads()` was passed. These are full records, so `account`, `provider`, `cli`, `template_id`, `recovery` and `switching` are all present (`usage-poll.js:13` needs `recovery`, which the polling projection strips, per `sessions.js:307`). |
-| `peers.js:47` `listLeads` (`wc.js session leads`) | `snapshotsFor(hub, 'non_archived')`. `reachable()` already drops archived ones. It needs `cards`, `pinned` and `context`, which the projection omits (`polling.js:11`). |
-| `peers.js:19`, `cards.js:888`, `assistant-actions.js:15`, `routes.js:1097` (each a lookup by id) | `hub.threadSnapshot(id)`. A 404 gives the same result as today's failed `.find` (undefined or null). |
+| `peers.js:47` `listLeads` (`wc.js session leads`) | `snapshotsFor(hub, 'non_archived')`, then sort newest-updated first as `allThreads()` does today (`state.js:733-741`), so the output order is unchanged. `reachable()` already drops archived ones. It needs `cards`, `pinned` and `context`, which the projection omits (`polling.js:11`). |
+| `peers.js:19`, `cards.js:888`, `assistant-actions.js:15`, `routes.js:1097` (each a lookup by id) | `hub.threadSnapshot(id)`. A missing or null id (e.g. `routes.js:1097` when no trial is active, `machine/lib/try.js:57`) skips the lookup; a 404 or 400 gives the same result as today's failed `.find` (undefined or null title). |
 | `assistant-actions.js:10` | `hub.pollingThreads()` finds the assistant thread's id, then `threadSnapshot(id)` gives the full record passed on as `policy.source`. |
 | `cards.js:38` `permitContext`, `consultation.js:43`, `boards.js:131` `moveItems`, `hub.js:285` `saveWithLeadName` | `hub.pollingThreads()`. Every field they read is in the projection (`archived`, `project`, `branch`, `multi_repo`, `target_pr`, `machine`, `lead_name`, `package_of`, `stub`, live sessions' role, status and name). `boards.js:55` already does this. |
 
@@ -86,14 +87,14 @@ Everything else that calls `allThreads()` is listed in Deferred.
 
 One function, `compactRecord(stateDir, thread)`, runs in `State.save`, `updateThread` and `compactThread` next to `sessionBriefs.compactThreadSessions` (`state.js:511`, `:542`, `:605`). It does four things:
 
-1. **Duplicate `visible_text`.** Delete `visible_text` from a `sent` entry when it equals `text`. Every reader already falls back to `text` (`chat-sent.js:43-45`, `:67`; `succession.js:337`; `follow-through-publication.js:186`, `:198`).
+1. **Duplicate `visible_text`.** Delete `visible_text` from a `sent` entry when it equals `text`. Every reader already falls back to `text` (`chat-sent.js:43-45`, `:67`; `succession.js:337`; `follow-through-publication.js:186`, `:198`). For an entry offloaded by rule 2 whose `visible_text` differs (a style trailer, `sessions.js:1073-1080`, `lead-input.js:614-628`), `visible_text` gets the same stand-in treatment as `text` (its full body saved the same way under `visible_text_ref`), so the rendered row is unchanged.
 2. **Hidden context bodies.** The rule covers a `sent` entry with source `initialize` or `context` whose `text` starts with `[wc:init]\n` or `[wc:context ` and is over 16 KiB.
    - Save the full text with `sessionBriefs.ensureSaved(stateDir, thread.id, text)` (`session-briefs.js:160`). The save is durable and finishes before the thread file is written. It is addressed by content, so the live lead's identical `brief` shares the same file.
    - Set `text_ref` and `text_bytes` on the entry, and replace `text` with a **stand-in** that keeps the first line(s) up to and including the marker, then the JSON of only the facts the chat labels use: `thread`, `title`, `assistant`, `project_lead`, `by`, `predecessor.name` (`hub-common.js:242-262`, `follow-through-publication.js:180-199`). If the JSON does not parse, keep the marker alone (the same fallback as `publicContext`).
    - Leave `submit_id`, `queue_id`, `at`, `to`, `source`, `transcript_record` and `receipt_binding` as they are.
    - Add `state.readSentBody(id, entry)`, which returns the full text from `text_ref`, or `text` when there is no ref.
    - Strip `text_ref` and `text_bytes` from every API output (`chat.js:467`, `publicEntries`).
-3. **Ended sessions.** The rule covers a session with `live === false` and `!sessionBriefs.isRecoverable(session, thread)` that has no `history_archived` flag.
+3. **Ended sessions.** The rule covers a session with `live === false`, `ended_at` more than 10 minutes ago, and `!sessionBriefs.isRecoverable(session, thread)` that has no `history_archived` flag. The 10-minute wait lets late hooks land on the full arrays first.
    - Append one JSON line `{name, archived_at, steps, turns}` (the full arrays) to `threads/<id>.sessions.jsonl` (mode 0600, flushed with fsync before the thread file is written, like `appendSent`, `state.js:460`).
    - Set `steps` to the raw entries of the last 5 steps that pass `publicSteps` (`follow-through-publication.js:156`). Delete `turns` and set `history_archived: true`.
    - Keep `step_counts`, `switches`, `queue`, `command`, `planning` and the rest: pages read ended leads' `queue` (`pages/thread.js:796`).
@@ -108,16 +109,16 @@ One function, `compactRecord(stateDir, thread)`, runs in `State.save`, `updateTh
 - Submit-id dedup: `submit_id` is unchanged.
 - `history.js` decision times and the handoff export: these only use `user` or `card` entries, which are never offloaded.
 - Agents screen: `activity()` gives identical output.
-- The non-compact thread API: `sent[].text` for offloaded entries becomes the stand-in. Its consumers are unchecked, so this is Open choice 2.
+- The non-compact thread API: `sent[].text` for offloaded entries becomes the stand-in (Decision 9).
 
 **Expected size** (simulated on a copy, read-only): `7cbb5fd6db18.json` goes from 7.89 to 2.10 MB, non-archived files from 11.8 to 4.1 MB, and the whole store from 101.7 to 60.5 MB.
 
 ### S5. Edge cases
 
-- **External edits.** A thread file edited by hand while the viewer runs is not seen by the buckets or the name index until a hub save or a restart, which is how the existing ThreadWork timers already behave (`thread-work.js:36`). That gap goes in Accepted Risks. A 12-hex session name still resolves through the name parse.
+- **External edits.** A thread file edited by hand while the viewer runs is not seen by the buckets until a hub save or a restart, which is how the existing ThreadWork timers already behave (`thread-work.js:36`). That gap goes in Accepted Risks. A 12-hex session name still resolves through the name parse.
 - **A stale bucket entry** costs one `threadSnapshot`. The job then re-checks under the lock, as today.
 - **A crash between the sidecar write and the thread write** leaves an orphan body or a duplicate history line: harmless, because the last line wins. A thread file is never written before its sidecar is safe on disk.
-- **Hooks that arrive after a session ended** may add steps or turns back. They stay inline and are bounded by the existing caps (`sessions.js:63-69`, `:85`).
+- **Hooks that arrive after a session ended** land within the 10-minute wait on the full arrays. One arriving after trimming may add steps or turns inline (a replayed start could be counted again); this is a rare path, see Accepted Risks.
 
 ### S6. Non-goals
 
@@ -130,7 +131,7 @@ One function, `compactRecord(stateDir, thread)`, runs in `State.save`, `updateTh
 
 ### S7. Routers and docs
 
-- `viewer/AGENTS.md`: update the rows for `app/thread-work.js` (new kinds, name index, `snapshotsFor`), `app/state.js` (compact thread JSON, `readSentBody`, `readSessionHistory`, the sessions sidecar) and `app/session-briefs.js` (it also stores sent bodies).
+- `viewer/AGENTS.md`: update the rows for `app/thread-work.js` (new kinds, `snapshotsFor`), `app/state.js` (compact thread JSON, `readSentBody`, `readSessionHistory`, the sessions sidecar) and `app/session-briefs.js` (it also stores sent bodies).
 - `docs/guide`: no entry changes, because the user sees no change.
 
 ### Validation
@@ -141,39 +142,39 @@ New `viewer/test/app-scan-hot-paths.test.js`:
 - **Fixture.** About 40 threads, 30 of them archived with sessions and steps, plus one thread that qualifies for each new kind.
 - **Seeding.** Seed the hub the way `app-polling-index.test.js:62-72` does, with no timers.
 - **Recorder.** Wrap `fs.readFile` for `threadsDir/*.json` and record basenames (`app-polling-index.test.js:73-76`). Also wrap `hub.state.allThreads` to count calls.
-- **What each test asserts.** Zero `allThreads` calls. The files read are a subset of the expected ids. No archived file is read unless that test names it.
+- **What each test asserts.** Zero `allThreads` calls (except test 2). The files read are a subset of the expected ids. No archived file is read unless that test names it.
 
 The tests:
 1. `sessionRequest` by a 12-hex name.
-2. `sessionRequest` by a fixture-style name (index).
-3. An unknown name returns 404 without a scan.
-4. Index seeded lazily, once.
+2. `sessionRequest` by a fixture-style name still resolves (one scan allowed for that call only).
+3. An unknown 12-hex-style name returns 404 without a scan.
+4. (removed: no name index)
 5. `/sessions/<n>/brief` for a session in an archived thread reads only that file.
 6. `/keys` and board POST.
 7. A cross-thread message card resolves the target lead.
 8. `pollWaiting`
 9. `releaseLimits`
 10. `expireCommands`
-11. `pollMerged`, both parts, with a stubbed `gh`.
-12. `packages.reconcileAll` on the periodic path.
+11. `pollMerged`, both parts, with a stubbed `gh`, including a path that reaches `reconcileInto`.
+12. `packages.reconcileAll` on the periodic path, through `reconcileInto`, reading only the coordinator, its linked members and marked threads.
 13. `retryWaiting`, for each of (a) to (e).
 14. `Hub.event` with a reading.
 15. `markMachineSeen` -> `machineSeen`
-16. `flushPending` with an update pending.
+16. `flushPending` with an update pending reads only threads with a live session or open aside; a thread whose only session is past `limited_until` still counts as busy as today.
 17. `usage.summary`, `settings.describe`, `harnesses.describe`, `balancer.choose` and `chooseSuccessor`.
-18. `listLeads`, `reachTarget` and `commandOutcome`.
+18. `listLeads` (order unchanged, newest-updated first), `reachTarget`, `commandOutcome`, and project-switch status with no active trial (title null, no error).
 19. **Behavior holds:** for 8-13, a qualifying thread is still acted on, and a thread that stops qualifying after a save leaves its bucket.
 
 In `viewer/test/app-thread-work.test.js`:
 
-20. Each new kind enters and leaves its bucket on `apply`/`remove`, a throwing predicate counts the thread in, and the name index is replaced on apply and cleared on remove.
+20. Each new kind enters and leaves its bucket on `apply`/`remove`, and a throwing predicate counts the thread in.
 
 New `viewer/test/app-thread-storage.test.js`:
 
 21. A >16 KiB `initialize` entry is offloaded, `readSentBody` returns the full text, and it shares one file with an identical `brief`.
 22. The chat row ("Lead restarted", "Lead took over from X (account change)") is the same before and after, for unmatched rows.
 23. `visible_text` equal to `text` is dropped, and the chat text is unchanged.
-24. An ended non-recoverable session is trimmed, `buildAgents` activity deep-equals the result before, the sidecar holds the full arrays, and a recoverable session is left alone.
+24. An ended non-recoverable session older than 10 minutes is trimmed (a younger one is not), `buildAgents` activity deep-equals the result before, the sidecar holds the full arrays, and a recoverable session is left alone. Also: an offloaded entry with a style-trailer `visible_text` renders the same chat row before and after.
 25. The startup sweep migrates a legacy pretty file to compact and makes it smaller. A second sweep writes nothing.
 26. `deleteThread` removes `<id>.sessions.jsonl`.
 27. Handoff export history is identical before and after.
@@ -212,7 +213,9 @@ node test-support/pick-tests.js --base <merge-base>   # run every command it pri
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
-| A thread file edited outside the hub while the viewer runs is missed by the new buckets and name index until a restart | Only State writes thread files; a hand edit mid-run is a rare path; existing ThreadWork timers share the gap | planning |
+| A thread file edited outside the hub while the viewer runs is missed by the new buckets until a restart (name lookups are unaffected: they parse the name) | Only State writes thread files; a hand edit mid-run is a rare path; existing ThreadWork timers share the gap | planning |
+| Session history sidecar: a crash mid-append can leave a broken last line, and the next append joins onto it so the reader skips both | Needs a crash during the append itself; the thread file still keeps the last 5 public steps; nothing reads the sidecar yet | review-round-1 |
+| A hook for an ended session arriving more than 10 minutes after it ended, after trimming, can double-count a step on the Agents screen | Late hooks that far after the end are rare; worst case is one extra count | review-round-1 |
 
 ## Review Rounds
 
@@ -220,12 +223,22 @@ node test-support/pick-tests.js --base <merge-base>   # run every command it pri
 
 **Lanes:** intent: claude / opus-5-5; mechanics: gpt / gpt-6.2-sol; cross-family: yes.
 
-**Input:** `d682993bd`. **State:** reserved.
+**Input:** `d682993bd`. **Outcome:** unclean.
 
 **Changed since Round 0:** n/a (initial whole-Spec review)
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | Name index only helps non-`wc-<12hex>` names (fixtures) | upheld | S1: index removed; fallback scan only for non-matching names |
+| intent | minor | `retry_waiting` (b)-(d) duplicates `queue_retry` | upheld | S2: reuse `needsQueueRetry` if it is a superset |
+| mechanics | blocking | `reconcileInto` still scans every thread | upheld | S2: loads linked members + `package_reconcile_mark` bucket; tests 11-12 |
+| mechanics | blocking | Project-switch status with no active trial would throw | upheld | S3: null id skips lookup; test 18 |
+| mechanics | blocking | Lazy-seed test contradicts zero-scan assertion | upheld (minor) | Index removed; tests 2-4 rewritten |
+| mechanics | blocking | `flushPending` opens every non-archived thread | upheld | S2: `maybe_active` bucket; time check stays in job; test 16 |
+| mechanics | minor | Late hooks after trimming double-count | upheld | S4: trim only 10 min after end; leftover as Accepted Risk |
+| mechanics | minor | Style-trailer `visible_text` keeps full body inline | upheld | S4 rule 1: stand-in for `visible_text` too; test 24 |
+| mechanics | minor | `listLeads` order would change | upheld | S3: keep newest-updated sort; test 18 |
+| mechanics | minor (rare path) | Sidecar append after a torn write | accepted-risk | Accepted Risks |
 
 ## Implementation Tasks
 
