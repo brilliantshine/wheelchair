@@ -282,7 +282,7 @@ function refreshProjectTools(thread) {
   stored.card_names = names;
 }
 
-const isPublicEntry = (entry) => !['consultation', 'initialize', followThrough.SOURCE].includes(entry.source) && !isPlanningNotice(entry);
+const isPublicEntry = (entry) => !entry.private_comparison_report && !['consultation', 'initialize', followThrough.SOURCE].includes(entry.source) && !isPlanningNotice(entry);
 
 function publicQueueEntry(entry) {
   if (!entry || typeof entry !== 'object') return entry;
@@ -826,9 +826,11 @@ async function deliverReport(hub, thread, target, payload) {
     }
   }
   if (!text) return;
-  if (target.role === 'verifier' && target.comparison_build?.mode === 'comparison' && target.comparison_report) {
+  const planned = target.role === 'verifier' && target.comparison_build?.mode === 'comparison' && target.comparison_report;
+  let comparisonResult;
+  if (planned) {
     try {
-      require('./comparison-workflow.js').selectVerifier(thread, target, thread.machine, { event_id: payload.delivery_id || crypto.randomUUID(), report_text: text });
+      comparisonResult = require('./comparison-workflow.js').selectVerifier(thread, target, thread.machine, { event_id: payload.delivery_id || target.name, report_text: text });
       if (/^VERDICT: BLOCKED\s*$/m.test(text)) target.outcome = 'blocked';
     } catch { /* A stale or invalid binding must not block the ordinary report. */ }
   }
@@ -851,10 +853,10 @@ async function deliverReport(hub, thread, target, payload) {
     hub,
     thread,
     recipient,
-    `[wc:from ${target.name}] result: ${text}`,
+    `[wc:from ${target.name}] result: ${text}${comparisonResult ? `\n\nComparison result ${comparisonResult.id} in cohort ${comparisonResult.binding.round_id}.` : ''}`,
     'result',
     false,
-    { save: false, deliver: false },
+    { save: false, deliver: false, ...(planned ? { onEnqueued: message => { message.private_comparison_report = true; } } : {}) },
   );
 }
 
@@ -1795,7 +1797,7 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
   });
   if (target.role === 'lead') noteVisibility(target, submittedAt);
   thread.sent ||= [];
-  if (next.source !== 'consultation' && next.source !== followThrough.SOURCE) {
+  if (!next.private_comparison_report && next.source !== 'consultation' && next.source !== followThrough.SOURCE) {
     thread.sent.push({
       to: target.name,
       text: marked ? followThrough.strip(submitted) : submitted,
@@ -2747,6 +2749,7 @@ function needsQueueRetry(thread) {
   if (thread.archived) return false;
   if (thread._deferred_completions?.length || planning.needsWork(thread)) return true;
   if ((thread.comparison_rounds || []).some(round => (round._registrations || []).some(item => item.state === 'pending'))) return true;
+  if (comparisonAttemptsToClose(thread).length) return true;
   return thread.sessions.some((target) => {
     if (!target) return false;
     if (target.init_gate?.state === 'pending' || (target.name === thread.active_lead && target.init_gate?.state === 'recovering' && !target.init_gate.notice_id)) return true;
@@ -3154,10 +3157,45 @@ async function reconcileStartup(hub) {
   }
 }
 
+function comparisonAttemptsToClose(thread) {
+  const rounds = (thread.comparison_rounds || []).filter(round => round.local_run_id === thread.local_run_id && isDeepStrictEqual(round.build, thread.comparison_build));
+  const latest = rounds.at(-1)?.id;
+  return rounds.flatMap(round => round.slots.flatMap(slot => {
+    const retired = latest === round.id ? slot.children.slice(0, -1) : slot.children;
+    return retired.filter(child => !(round._closed_children || []).includes(child.name)).flatMap(child => {
+      const reporter = thread.sessions.find(s => s.name === child.name && s.attempt_id === child.attempt_id);
+      return reporter && !reporter.live && reporter.launch_confirmed !== false ? [{ round, reporter }] : [];
+    });
+  }));
+}
+
+async function closeComparisonAttempts(hub, id, snapshot) {
+  const workflow = require('./comparison-workflow.js');
+  await Promise.all(comparisonAttemptsToClose(snapshot).map(async ({ round, reporter }) => {
+    let receipt;
+    try {
+      receipt = await workflow.closeAttempt(snapshot, round.id, reporter, payload => hub.call(snapshot.machine, '/v1/comparisons/abandon', 'POST', payload));
+    } catch { return; }
+    if (receipt?.abandoned !== true) return;
+    await hub.withCoordinatedThread(id, async () => {
+      const current = await readThreadForWork(hub, id);
+      if (!current || current.machine !== snapshot.machine) return;
+      const pending = comparisonAttemptsToClose(current).find(item => item.round.id === round.id && item.reporter.name === reporter.name && item.reporter.attempt_id === reporter.attempt_id);
+      if (!pending) return;
+      (pending.round._closed_children ||= []).push(reporter.name);
+      for (const registration of pending.round._registrations || []) {
+        if (registration.state === 'pending' && registration.payload.session === reporter.name && registration.payload.attempt_id === reporter.attempt_id) registration.state = 'abandoned';
+      }
+      await hub.save(current);
+    });
+  }));
+}
+
 // Keep transport outside the coordinated thread lock, then verify the saved registration.
 async function retryVerifierRegistrations(hub, id, snapshot) {
+  const closing = new Set(comparisonAttemptsToClose(snapshot).map(item => item.reporter.name));
   const candidates = (snapshot?.comparison_rounds || []).flatMap(round =>
-    (round._registrations || []).filter(item => item.state === 'pending')
+    (round._registrations || []).filter(item => item.state === 'pending' && !closing.has(item.payload.session))
       .map(item => ({ round: round.id, item: structuredClone(item) })));
   for (const { round, item } of candidates) {
     let receipt;
@@ -3185,7 +3223,7 @@ async function retryQueues(hub) {
   await Promise.all(candidateIds.map(async (id) => {
     try {
       const snapshot = await readSnapshotForWork(hub, id);
-      if (snapshot) await retryVerifierRegistrations(hub, id, snapshot);
+      if (snapshot) await Promise.all([retryVerifierRegistrations(hub, id, snapshot), closeComparisonAttempts(hub, id, snapshot)]);
       if (snapshot && succession.needsReconcile(snapshot)) await succession.reconcile(hub, id, snapshot._succession.attempt_id);
       if (snapshot && succession.needsGatedReconcile(hub, snapshot)) await succession.reconcileGated(hub, id);
       await hub.withCoordinatedThread(id, async () => {
