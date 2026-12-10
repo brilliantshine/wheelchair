@@ -245,10 +245,12 @@ Document the settings and machine request/response changes in the corresponding 
 | T19 | tricky — Replay unchanged gated replacements | viewer/app/succession.js and gated restart fixtures | Standard · claude-sonnet-5-5 | wc-7cbb5fd6db18-worker-34 | restart, exact replay, safe receipt | in_progress |
 | T20 | tricky — Gate saved ordinary and planning POSTs on deployed commit | viewer/app/sessions.js, planning.js and their fixtures | Standard · claude-sonnet-5-5 | wc-7cbb5fd6db18-worker-35 | same-commit retry and durable receipts | in_progress |
 | T21 | tricky — Enforce measured Gemini quota through shared aside admission | viewer/app/agy-admission.js and its fixtures, shared lane with T18 | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-31 | exhausted unknown-reset aside stays pending | done |
-| T22 | tricky — Recover bound evidence on admitted legacy aside results | viewer/app/asides.js and its fixtures | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-33 | result-first recovery and exact aside retirement | in_progress |
+| T22 | tricky — Recover bound evidence on admitted legacy aside results | viewer/app/asides.js and its fixtures | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-33 | result-first recovery and exact aside retirement | done |
 | T23 | tricky — Show omitted Gemini usage windows as unknown | viewer/app/usage.js and its fixtures | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-32 | display and measured eligibility | in_progress |
 
 ## Log
+
+- 2026-12-09 — T22 accepted (band: self): bcecfc83c with a bound-account and pool validation at receipt application. The integrated aside and admission suites passed all 42 checks. A legacy turn recovered its model and pool from the authenticated admission receipt, delivered its result once, kept the original generation unknown when absent, and resumed in the recovered pool.
 
 - 2026-12-09 — T18 and T21 accepted (band: self): 7592ab0ce plus a real authenticated POST fixture and a standalone exhaustion fixture. All 55 integrated admission and aside checks passed. Ready and the ordinary start agreed on the installer alias and transmitted the exact Gemini identity. A measured exhausted, resetless Gemini window kept the aside input pending without POSTing a turn.
 
