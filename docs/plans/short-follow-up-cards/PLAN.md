@@ -200,13 +200,15 @@ created: 2026-12-09
 
 **Lanes:** Intent (GPT / gpt-6.2-sol); mechanics (GPT / gpt-6.2-sol); cross-family: no.
 
-**Input:** `b37aa2240cb0e84e6b1d6cd538ffa2e93b15c1dd`. **State:** reserved.
+**Input:** `b37aa2240cb0e84e6b1d6cd538ffa2e93b15c1dd`. **Outcome:** unclean.
 
 **Changed since Round 7:** Exact saved context for typed answers across lead replacement, and refusal of repeats blocked before posting.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
 | Intent | minor | Replace a lead between receiving and classifying a typed approval for an ordinary scoped offer. | check-once-built | Check Once Built 7 covers redelivery of the scope and rejection of the superseded receipt. |
+| Mechanics | major | A usage limit can exhaust the continuation budget before the old lead classifies, while transfer invalidates its receipt. | upheld | Give the same unfinished scoped answer a narrowly scoped receipt redelivery after confirmed transfer. Preserve stop and correction ordering. |
+| Mechanics | minor | Saved brief content can itself contain a reserved trailer marker. | check-once-built | Verify exact private data delivery and the ordinary public answer projection with that content. |
 
 ## Prior Work
 
