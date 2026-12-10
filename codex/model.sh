@@ -14,7 +14,8 @@ import tempfile
 with open(os.environ.get("WHEELCHAIR_REGISTRY") or os.path.join(
         os.path.dirname(os.path.dirname(os.path.realpath(sys.argv[2]))), "connectors", "registry.json"), encoding="utf-8") as handle:
     TOOLS = json.load(handle)["tools"]
-PROVIDERS = tuple(tool["provider"] for tool in TOOLS)
+PHYSICAL_PROVIDERS = tuple(tool["provider"] for tool in TOOLS)
+PROVIDERS = PHYSICAL_PROVIDERS + ("gemini-third-party",)
 SLOTS = ("light", "standard", "heavy", "critical", "lead", "sub-lead")
 WORK_TIERS = ("light", "standard", "heavy", "critical")
 DEFAULTS = {tool["provider"]: {slot: (pin["model"], pin.get("effort"))
@@ -22,6 +23,10 @@ DEFAULTS = {tool["provider"]: {slot: (pin["model"], pin.get("effort"))
 FORMATS = {tool["provider"]: re.compile(tool["models"]["format"]) for tool in TOOLS}
 EFFORTS = {tool["provider"]: set(tool["models"]["efforts"]) for tool in TOOLS}
 LABELS = {tool["provider"]: tool["label"] for tool in TOOLS}
+DEFAULTS["gemini-third-party"] = {slot: ("none", None) for slot in ("light", "standard", "heavy", "critical", "lead")}
+FORMATS["gemini-third-party"] = FORMATS["gemini"]
+EFFORTS["gemini-third-party"] = EFFORTS["gemini"]
+LABELS["gemini-third-party"] = LABELS["gemini"]
 # model-script: GPT and Claude retain their tier aliases and discovery formats.
 ALIASES = {"luna": "light", "terra": "standard", "sol": "heavy", "astra": "critical"}
 CLAUDE_ALIASES = {"haiku": "light", "sonnet": "standard", "opus": "heavy"}
@@ -111,7 +116,25 @@ def parse_pins(text):
     return pins, skipped
 
 
-def read_pins(path):
+def family(value):
+    match = re.match(r"^(gemini|claude|gpt)(?:[-\s]|$)", value, re.I) if isinstance(value, str) else None
+    return None if not match else match[1].lower()
+
+
+def pool_for_model(model, row=None):
+    if model.lower() == "auto":
+        return None
+    name = (row or {}).get("name") or (row or {}).get("label") or ""
+    if re.match(r"^auto(?:\s|$)", name.strip(), re.I):
+        return None
+    a, b = family(model), family(name)
+    if a and b and a != b:
+        return None
+    matched = a or b
+    return "gemini" if matched == "gemini" else "third-party" if matched else None
+
+
+def read_source(path):
     try:
         with open(path, encoding="utf-8") as handle:
             parsed = parse_pins(handle.read())
@@ -124,6 +147,27 @@ def read_pins(path):
     return *parsed, False
 
 
+def read_pins(path):
+    split = path + ".v2"
+    if os.path.exists(split):
+        return read_source(split)
+    pins, skipped, malformed = read_source(path)
+    if malformed:
+        return pins, skipped, malformed
+    # Migrate the raw cells first, before resolving lead inheritance.
+    listed = agy_models(path)
+    rows = {row["value"]: row for row in listed}
+    for slot, (model, effort) in list(pins["gemini"].items()):
+        normalized, _ = agy_normalize(model, effort, listed)
+        if model != "none" and pool_for_model(normalized, rows.get(normalized)) == "third-party":
+            pins["gemini"][slot] = ("none", None)
+            pins["gemini-third-party"][slot] = (model, effort)
+        elif slot == "sub-lead":
+            # An explicit sub-lead must not inherit the other entry's lead.
+            pins["gemini-third-party"][slot] = ("none", None)
+    return pins, skipped, False
+
+
 def cell(pins, provider, slot):
     if slot == "sub-lead" and slot not in pins[provider]:
         return cell(pins, provider, "lead")
@@ -131,10 +175,12 @@ def cell(pins, provider, slot):
 
 
 def rendered(pins, skipped):
-    lines = ["# wheelchair's model pins. Change them with codex/model.sh.\n"]
+    lines = ["# wheelchair model pins, split schema v2. Change with codex/model.sh.\n"]
     for provider in PROVIDERS:
         for slot in SLOTS:
-            model, effort = cell(pins, provider, slot)
+            if slot not in pins[provider]:
+                continue
+            model, effort = pins[provider][slot]
             suffix = f" @{effort}" if model != "none" and effort else ""
             lines.append(f"{provider}.{slot} = {model}{suffix}\n")
     lines.extend(f"skip = {model}\n" for model in skipped)
@@ -493,7 +539,7 @@ def write_pin(path, provider, slot, model, effort):
             print("model: malformed pins file", file=sys.stderr)
             raise SystemExit(1)
         pins[provider][slot] = model, effort
-        atomic_write(path, rendered(pins, [item for item in skipped if item != model]))
+        atomic_write(path + ".v2", rendered(pins, [item for item in skipped if item != model]))
     write(path, change)
 
 
@@ -509,8 +555,13 @@ def main(root, argv):
         return
     if len(argv) == 2 and argv[0] in PROVIDERS and (slot := slot_for(argv[0], argv[1])) is not None:
         model, effort = read_cell(pin_path, argv[0], slot)
-        if argv[0] == AGY_PROVIDER:
+        if argv[0] in (AGY_PROVIDER, "gemini-third-party"):
             model, effort = agy_normalize(model, effort, agy_models(pin_path))
+        if argv[0] in (AGY_PROVIDER, "gemini-third-party") and model != "none":
+            row = next((e for e in agy_models(pin_path) if e["value"] == model), None)
+            if pool_for_model(model, row) != ("gemini" if argv[0] == AGY_PROVIDER else "third-party"):
+                print(f"{argv[0]} model at {slot} has an unresolved family", file=sys.stderr)
+                raise SystemExit(3)
         if model == "none":
             print(f"{argv[0]} is not used at {slot}", file=sys.stderr)
             raise SystemExit(3)
@@ -518,7 +569,7 @@ def main(root, argv):
         return
     if len(argv) == 3 and argv[0] == "effort" and argv[1] in PROVIDERS and (slot := slot_for(argv[1], argv[2])) is not None:
         model, effort = read_cell(pin_path, argv[1], slot)
-        if argv[1] == AGY_PROVIDER:
+        if argv[1] in (AGY_PROVIDER, "gemini-third-party"):
             model, effort = agy_normalize(model, effort, agy_models(pin_path))
         if model != "none" and effort:
             print(effort)
@@ -550,10 +601,10 @@ def main(root, argv):
         print(f"{model}\t{effort or ''}")
         return
     if argv == ["init"]:
-        write(pin_path, lambda: None if os.path.exists(pin_path) else atomic_write(pin_path, rendered(blank_pins(), [])))
+        write(pin_path, lambda: None if os.path.exists(pin_path + ".v2") else atomic_write(pin_path + ".v2", rendered(*read_pins(pin_path)[:2])) if not read_pins(pin_path)[2] else None)
         return
     if argv == ["reset"]:
-        write(pin_path, lambda: atomic_write(pin_path, rendered(blank_pins(), [])))
+        write(pin_path, lambda: atomic_write(pin_path + ".v2", rendered(blank_pins(), [])))
         return
     if argv in (["check"], ["check", "--json"]):
         try:
@@ -574,10 +625,17 @@ def main(root, argv):
         for provider in PROVIDERS:
             for slot in SLOTS:
                 model, effort = cell(pins, provider, slot)
-                if provider == AGY_PROVIDER:
-                    model, effort = agy_fix(model, effort, listed)
+                unresolved = False
+                if provider in (AGY_PROVIDER, "gemini-third-party") and model != "none":
+                    normalized, _ = agy_normalize(model, effort, listed)
+                    row = next((e for e in listed if e["value"] == normalized), None)
+                    unresolved = pool_for_model(normalized, row) != ("gemini" if provider == AGY_PROVIDER else "third-party")
+                    if not unresolved:
+                        model, effort = agy_fix(model, effort, listed)
                 result[provider][slot] = None if model == "none" else {
                     "model": model, "effort": effort}
+                if unresolved:
+                    result[provider][slot]["unresolved"] = True
         result["malformed"], result["visible"] = malformed, listed_models(cache_path)
         result["kimi_visible"] = kimi_models()
         result["agy_visible"] = listed
@@ -604,6 +662,12 @@ def main(root, argv):
                 or (model == "none" and effort is not None)
                 or (effort is not None and effort not in EFFORTS[provider])):
             die_usage()
+        if provider in (AGY_PROVIDER, "gemini-third-party") and model != "none":
+            listed = agy_models(pin_path)
+            row = next((e for e in listed if e["value"] == model), None)
+            if pool_for_model(model, row) != ("gemini" if provider == AGY_PROVIDER else "third-party"):
+                print("model: model does not belong to this Antigravity pool", file=sys.stderr)
+                raise SystemExit(2)
         write_pin(pin_path, provider, slot, model, effort)
         return
     if len(argv) == 2 and argv[0] == "skip" and VALUE.match(argv[1]) and argv[1] != "none":
@@ -615,7 +679,7 @@ def main(root, argv):
                 raise SystemExit(1)
             if model not in skipped:
                 skipped.append(model)
-            atomic_write(pin_path, rendered(pins, skipped))
+            atomic_write(pin_path + ".v2", rendered(pins, skipped))
         write(pin_path, skip)
         return
     die_usage()
