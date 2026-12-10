@@ -45,3 +45,13 @@ Preserve the production launch fence and retain every original fatal-stop assert
 Ownership. Machine Kimi test fixture and its narrow initialization path.
 
 Validation. `bash machine/test/run.sh machine/test/service.test.js machine/test/kimi-turns.test.js` and `git diff --check`.
+
+GAP: Full machine suite also timed out after 1,200,000 ms with `machine/test/win-service.test.js` active. The focused checkout passed the first two tests and stalled entering “stop and merge remove copies and archive waits for final reconciliation.” The same comparison-commit file passed all eight tests. The legacy standalone verifier Stop now waits for `win.onWorktreeRemoved`, which waits for the Windows stop task that this test releases only after Stop returns. The baseline removes the Linux checkout and schedules the Windows cleanup without delaying Stop.
+
+### R4-5 · Preserve standalone Windows copy reconciliation timing
+
+Restore the nonblocking standalone verifier Stop while keeping comparison custody and exact checkout retirement intact.
+
+Ownership. Machine verifier retirement seam and focused Windows/cleanup fixtures.
+
+Validation. `bash machine/test/run.sh machine/test/win-service.test.js machine/test/service.test.js machine/test/comparison-worker-cleanup.test.js` and `git diff --check`.
