@@ -160,6 +160,8 @@ created: 2026-12-09
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | minor | Requiring all other options to be `none` would reject a valid plan or fix choice beside a follow-up. | upheld | Scope only the designated follow-up option. Keep the usual rules for other actions on the same card. |
+| Intent | minor | A repeat can show the original group after the existing child has moved or its group was deleted. | upheld | Label the reused result up front and preserve the original approved scope in the disclosure. |
 
 ## Prior Work
 
