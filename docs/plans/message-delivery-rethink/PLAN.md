@@ -16,6 +16,7 @@ Ordered by leverage; discussed one at a time. A settled question moves to the De
 Log and is deleted from here.
 
 ### Overlap with bfc0e1891165 (Stop the viewer re-reading every thread): it plans to bound or offload the growing thread.sent record "without breaking delivery, dedup or the UI"; this plan relies on sent (no second sent record on retry, S2.4) and delivered_ids for replay safety (S3)
+- **Their lead (2026-12-10):** delivered_ids untouched; sent keeps the same entries, order, once-per-message append and 500 cap. On save, `visible_text` is dropped when equal to `text`, and initialize/context entries over 16 KiB move their body to the brief store (`readSentBody()`). This plan retypes from its own ledger copy (S2.4), never from sent, so neither change affects it.
 - **Recommendation:** keep the plan as it is; this plan only reads and appends to sent as today.
 
 ## Watch List
