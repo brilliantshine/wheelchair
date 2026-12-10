@@ -312,8 +312,11 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 | T13 | Send private comparison intake, checkpoint and status commands | Agent card CLI and isolated CLI fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-16 | CLI request, legacy compatibility and receipt fixtures | done |
 | T14 | tricky: Wire report intake, sharing and cleanup into the running workflow | Machine and hub entry points after T1–T3, T6–T9 and T12–T13 | Standard / pending hub selection | — | Approved custody commands and Check Once Built 1, 3 and 5 | pending |
 | T15 | tricky: Bind hidden result receipts to authoritative reporting attempts | Hub comparison result identity, cards and focused fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-21 | Hidden result identity, persistence and retry fixtures | in_progress |
+| T16 | tricky: Commit a comparison group, image cards and receipt atomically | Hub delivery policy and focused fixtures | Standard / pending hub selection | — | Archive lock and immutable report admission fixtures | pending |
 
 ## Log
+
+- 2026-12-09 — Assigned separate atomic hub delivery policy to T16. Exact media, hidden result authority and the real HTTP entry point remain in their respective tasks.
 
 - 2026-12-09 — T1 accepted (band: self): independently passed 224 machine tests, including all 6 guarded launch fixtures. Reviewed exact receipt recovery, new-provision version check, launch identity and stop behavior.
 - 2026-12-09 — Choice: T1, admission: validate scope against build roles and safe names; require a full lowercase version hash and bound optional report metadata to 16 KiB.
