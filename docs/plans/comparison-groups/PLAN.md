@@ -298,10 +298,11 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | tricky: Bind comparison mode and guard authenticated launch/recovery | Hub and machine launch orchestration, launch and approval tests | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-2 | Launch and version gate fixtures, approved custody commands | in_progress |
-| T2 | tricky: Admit comparison reports and protect media and chat projection | Hub comparison admission, exact media, paging/privacy, lifecycle compatibility and hub fixtures | Standard / pending hub selection | — | Approved hub, chat and lifecycle commands and Check Once Built 4 | pending |
-| T3 | tricky: Save and reconcile private evidence on the source machine | Machine custody, upload copy, result intake, cleanup and checkpoint plumbing and machine fixtures | Standard / pending hub selection | — | Approved custody commands and Check Once Built 1, 3 and 5 | pending |
+| T2 | tricky: Admit comparison reports and protect media and chat projection | Hub comparison admission, exact media, paging/privacy, lifecycle compatibility and hub fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-3 | Approved hub, chat and lifecycle commands and Check Once Built 4 | in_progress |
+| T3 | tricky: Implement private evidence custody and source protection | New machine custody, report parsing and upload-source modules and focused fixtures | Standard / pending hub selection | — | Custody library and opened-source fixture checks | pending |
 | T4 | tricky: Render comparison groups and exact picture navigation | Viewer browser pages and focused browser fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker | Approved browser commands and both v3 sizes | in_progress |
 | T5 | Complete canonical workflow, API, guide and test-picker upkeep | Protocol, API docs, routers, guide and picker | Standard / pending hub selection | — | Protocol fixtures, guide citation audit, picker, git diff --check | pending |
+| T6 | tricky: Carry authenticated evidence through normal intake, sharing and cleanup | Machine and hub result/cleanup/checkpoint integration after T1–T3; agent commands and integrated custody fixtures | Standard / pending hub selection | — | Approved custody commands and Check Once Built 1, 3 and 5 | pending |
 
 ## Log
 
