@@ -234,11 +234,11 @@ before dispatching the first reviewer. Persist `**Outcome:** clean` or `**Outcom
 with triage (superseding `**State:** reserved`), or `**State:** abandoned` when discarding
 a round's reports for a reopened plan.
 
-### Round 1 — <date>
+### Round 1 — 2026-12-10
 
-**Lanes:** <family / model>; <family / model>; cross-family: <yes|no>.
+**Lanes:** intent (claude preferred); mechanics (other family); cross-family: yes.
 
-**Input:** `<spec-revision>`. **State:** reserved.
+**Input:** `9d6729191`. **State:** reserved.
 <!-- Replace **State:** reserved with **Outcome:** clean | unclean on triage, or **State:** abandoned if discarded. -->
 
 Written for every round, including one where the table below stays empty. The table gets a row
@@ -247,7 +247,7 @@ round where knowing it matters most.
 
 <!-- Before any round has completed: whole Spec in scope. After a completed round: list what changed since the last completed round's Input (saved before/after Spec reference or explicit diff, including changes in abandoned briefs and after-approval edits; for legacy plans without recorded refs, an explicit changed-sections diff from saved history). -->
 
-**Changed since Round N-1:** n/a (initial whole-Spec review)
+**Changed since:** n/a (initial whole-Spec review)
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
