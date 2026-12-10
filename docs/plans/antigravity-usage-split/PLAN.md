@@ -247,6 +247,13 @@ Document the settings and machine request/response changes in the corresponding 
 | T21 | tricky — Enforce measured Gemini quota through shared aside admission | viewer/app/agy-admission.js and its fixtures, shared lane with T18 | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-31 | exhausted unknown-reset aside stays pending | done |
 | T22 | tricky — Recover bound evidence on admitted legacy aside results | viewer/app/asides.js and its fixtures | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-33 | result-first recovery and exact aside retirement | done |
 | T23 | tricky — Show omitted Gemini usage windows as unknown | viewer/app/usage.js and its fixtures | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-32 | display and measured eligibility | done |
+| T24 | tricky — Recheck quota before saved ordinary, planning and live POSTs | viewer/app/sessions.js, planning.js, live-restart.js and their fixtures | Standard · Claude | — | no out-of-room first admission or changed ID | pending |
+| T25 | tricky — Continue a gated restart after quota wait or retirement | viewer/app/succession.js, succession-policy.js and gated fixtures | Standard · Claude | — | no POST while exhausted; automatic continuation after receipt | pending |
+| T26 | tricky — Recheck quota before a saved aside POST | viewer/app/asides.js and aside fixtures | Standard · Gemini | — | same-generation quota wait and admitted result | pending |
+| T27 | Show only known quota reset times in the thread page | viewer/pages/thread.js and thread browser fixtures | Sub-lead | wc-7cbb5fd6db18-sub-lead-2 | two browser engines, reset/retry/null | in_progress |
+| T28 | Update shared admission placement fixtures to provide quota evidence | viewer/test/app-agy-placement.test.js | Standard · GPT | — | placement checks run against intended evidence | pending |
+| T29 | Cover the approved model family HTTP validation in characterization tests | viewer/test/char-hub-dispatch.test.js | Standard · GPT | — | valid family and explicit unknown rejection | pending |
+| T30 | Refresh guide references after integration | docs/guide/ | Sub-lead | wc-7cbb5fd6db18-sub-lead-2 | source-reference and diff audit | in_progress |
 
 ## Log
 

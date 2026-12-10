@@ -6,6 +6,12 @@ verified-by:
   - round: 1
     lane: GPT 6.2 Sol (requested Claude)
     checks: GPT, Claude and Gemini implementing lanes
+  - round: 2
+    lane: Claude Opus 5.5
+    checks: first remediation and integrated build
+  - round: 2
+    lane: GPT 6.2 Sol
+    checks: first remediation and integrated build
 ---
 
 # Completion Report — Antigravity usage split
@@ -84,3 +90,7 @@ GPT 6.2 Sol checked `aea2a3d6e9f48ce22f22fccd9e6417fb380d3a9f`. The verifier pas
 | Omitted Gemini window display | T23, fdbaace66 and 425415409 | 65 integrated checks passed. The Accounts tests passed 146 in Chromium and Firefox. A first partial split probe preserves a pre-upgrade measured blocker while displaying the omitted window as unknown. |
 
 The verifier's six isolated reproductions also passed on the combined remediation. The full run awaits the next independent verdict.
+
+### Round 2
+
+Claude and GPT checked `6143e97125c8a40cb11624eee812752e2efd4f0e`. The original six reproduction cases passed. The new findings and assigned checks are recorded in [REMEDIATION-2.md](REMEDIATION-2.md).
