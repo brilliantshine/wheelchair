@@ -122,6 +122,15 @@ Document the settings and machine request/response changes in the corresponding 
 | Mechanics | major | A shared sign-in without a lead slot check could move lead reserve. | declined | Same resolution as the intent finding about the lead reserve. |
 | Mechanics | minor | An in-flight probe can complete after sign-out and re-sign-in. | check-once-built | Verify that an observation from an earlier sign-in cannot restore eligibility. |
 
+### Round 2 — 2026-12-09
+
+**Input:** `e8878c42e1b5b3daab26c087d3fa44968d9e73f5`. **State:** reserved.
+
+**Changed since Round 1:** Explicit start pool and remote catalog choices, lead reserve slot, same-commit launch gate, restart and legacy aside pool continuity, migration of old generic holds, missing telemetry and sign-in generation.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
