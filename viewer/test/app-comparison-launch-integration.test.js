@@ -36,6 +36,20 @@ async function fixture(t) {
 }
 const post = (f, data) => machinePost(f.ctx, '/machine/session', { calling_session: f.name, ...data });
 
+test('a different registered machine cannot open or bind another machine’s roster', async t => {
+  const f = await fixture(t);
+  const machineFile = path.join(f.ctx.state, 'machines.json');
+  const registry = JSON.parse(await fs.readFile(machineFile));
+  const secret = 'second-machine-fixture-secret';
+  registry.far = { ...registry.hub, name: 'far', secret };
+  await fs.writeFile(machineFile, JSON.stringify(registry));
+  const body = { action: 'verification-open', calling_session: f.name, attempt: 'exact', pass: 1, slots: 1 };
+  const forbidden = await api(f.ctx, '/machine/session', { method: 'POST', secret, body });
+  assert.equal(forbidden.status, 403, JSON.stringify(forbidden.body));
+  assert.equal(f.heads.length, 0);
+  assert.equal((await post(f, body)).status, 200);
+});
+
 test('HTTP roster replay and exact child bindings survive lost launch response', async t => {
   const f = await fixture(t);
   const opened = await post(f, { action: 'verification-open', attempt: 'open', pass: 1, slots: 1 });

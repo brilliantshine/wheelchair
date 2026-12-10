@@ -466,6 +466,16 @@ test('checked worker HTTP result recovers a lost acknowledgement from its privat
     const headers = { 'x-wheelchair-session-token': worker.token };
     const submit = payload => api(env, 'POST', '/v1/agent/cards', payload, headers);
     assert.equal((await submit({ ...report, comparison_result: {} })).status, 422);
+    const pane = path.join(env.fake.tmux, worker.name);
+    const exactMarker = await fs.readFile(pane);
+    await fs.writeFile(pane, 'WHEELCHAIR_COMPARISON_INSTANCE=another-instance\n');
+    assert.equal((await submit(report)).status, 403);
+    await fs.writeFile(pane, exactMarker);
+    const unknownTmux = path.join(env.fake.tmux, 'unknown');
+    await fs.writeFile(unknownTmux, '');
+    assert.equal((await submit(report)).status, 403);
+    await fs.unlink(unknownTmux);
+    assert.equal(relays.length, 0);
     const first = await submit(report);
     assert.equal(first.status, 202);
     assert.equal(first.body.spooled, true);
