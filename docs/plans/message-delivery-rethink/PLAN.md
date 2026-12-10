@@ -15,15 +15,10 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q1: What replaces "wait for the turn-end signal" as the delivery rule?
-- **Context:** Every ordinary message waits on `turn_ended` (`viewer/app/sessions.js:1167`). Mid-turn delivery exists only for the user's Send now. Codex has no hook-independent idle check (`connectors/codex/machine.js`, no `idleTurnState`).
-- **Options:** (a) idle backstop: keep the gate, but deliver once the CLI shows no activity for a few minutes, on every CLI; (b) hand over right away, letting CLIs hold typed input mid-turn; (c) both, right away where a CLI handles it safely, backstop elsewhere.
-- **Recommendation:** (a). It works on every CLI and never interrupts a working agent.
-
 ### Q2: What happens when a typed message never becomes a turn?
 - **Context:** The ordinary submit path treats an inconclusive check as success (`machine/service.js:3058`). In the incident, Enter answered a Codex popup instead.
-- **Options:** to settle after Q1.
-- **Recommendation:** pending.
+- **Options:** (a) put it back, retry once, then alert the sending agent and the user with a card; (b) keep retrying with growing gaps; (c) never retry, only alert.
+- **Recommendation:** (a). A retry fixes a dropped paste; repeated retries risk pressing keys into whatever prompt ate the first one.
 
 ### Q3: How long may a wrong "still working" delay a message?
 - **Context:** Sets the idle threshold; long silent commands (test runs) must not look idle too early.
@@ -51,7 +46,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 
 | # | Decision | Rationale | Source |
 |---|----------|-----------|--------|
-|   |          |           | user / defaulted / adopted / idea-change / review-round-N |
+| 1 | Delivery rule: keep waiting for the turn-end signal, but when the agent shows no activity for a set time, treat it as idle and deliver anyway, on every CLI. No mid-turn handover for ordinary messages. (card 22487041) | Works on every CLI with one rule and never interrupts a working agent; a missed signal costs minutes, not hours | user |
 
 ## Spec
 
@@ -63,6 +58,16 @@ non-goals, and concrete validation commands.
 
 A Mermaid diagram of the flow belongs here, added by Stage 2 at approval — not while the
 Spec is still churning. See `protocol/diagrams.md`.
+
+### S1. Idle backstop (Decision 1)
+
+The turn-end signal stays the fast path for delivering queued messages. When the hub
+believes a live, ready session is mid-turn and it has queued messages, the hub also checks
+for activity independent of hooks. If the session shows no activity for the idle threshold
+(Q3), the hub treats the turn as ended and delivers as if the signal had arrived. This
+applies to every role and every CLI. Ordinary messages are never typed in mid-turn; the
+user's Send now keeps its current behaviour. Activity sources, holds that still block
+delivery, and exact-once rules: to be specified.
 
 ## Deferred
 
