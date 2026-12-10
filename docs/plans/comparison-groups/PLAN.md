@@ -322,6 +322,10 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 
 ## Log
 
+- 2026-12-09 — R2-4 accepted (band: self). The starter passed 22 machine and 11 hub tests on the combined branch and inspected padded summaries, notes, valid siblings and immutable replay.
+- 2026-12-09 — Choice: R2-4, machine custody: validate bounded public text before trimming, retain own-property lookup, and omit empty optional text.
+- 2026-12-09 — Choice: R2-4, fixtures: simulate an old unsealed journal, extend the actual machine-to-hub publication fixture with a second capture, and exercise omitted and explicit prototype-named note keys.
+
 - 2026-12-09 — Remediation dispatch R2-4 completion to `wc-d1ba1ff177aa-worker-56`, Standard / gpt-6.1-terra. Review found that optional notes must retain an own-property lookup for valid report-local IDs that match inherited property names.
 
 - 2026-12-09 — Remediation dispatch R2-1, R2-2 and R2-3 to `wc-d1ba1ff177aa-worker-54`, Standard / gpt-6.1-terra. These three browser fixes share the exact media reader.
