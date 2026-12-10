@@ -323,6 +323,8 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 
 ## Log
 
+- 2026-12-09 — R6-1 remains queued on the original lane. The lead question reached replacement lead `wc-d1ba1ff177aa-lead-2`. The starter canceled the later Gemini reservation and requeued GPT as `wc-d1ba1ff177aa-worker-71`, with capacity estimated at 23:41 Pacific.
+
 - 2026-12-09 — R6-1 waiting for a worker. GPT reserved worker 69 until 23:41 Pacific. The starter canceled that reservation while testing the other original implementation lane. Gemini reserved worker 70 until Dec 12 at 13:59 Pacific. The starter asked the lead for a lane decision via `fd1755c1-53ec-49a2-bc21-be5d602e2519`. The original Full run continues on its unchanged suite code.
 
 - 2026-12-09 — R5-1 accepted (band: scout). Playwright now reacquires the board target and moves the pointer before the existing mouse hold. The starter independently passed all 25 Chromium board tests and 12 repeats of the exact failure. The worker listed no unbriefed choices.
