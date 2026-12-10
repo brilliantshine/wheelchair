@@ -322,6 +322,9 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 
 ## Log
 
+- 2026-12-09 — Remediation dispatch R3-1 to `wc-d1ba1ff177aa-worker-60`, Standard / gpt-6.1-terra, for terminal and temporary exact reader outcomes.
+- 2026-12-09 — Remediation dispatch R3-2 to `wc-d1ba1ff177aa-worker-59`, Standard / gpt-6.1-terra, for the additional guide anchor findings and original merge-base audit.
+
 - 2026-12-09 — R2-5 accepted (band: scout). Updated 25 Source rows in eight guide files. The starter passed 77 protocol tests and the scout verified the off-page gallery and comparison controls, sidebar and full-size anchors.
 - 2026-12-09 — Choice: R2-5, gallery citations: use the exact surviving header and control ranges where the old endpoints were replaced, and consolidate adjoining anchors where they describe the same action.
 
