@@ -79,7 +79,7 @@ async function publish(hub, request, p, adapters) {
     const sharer = (t.sessions || []).find(s => s.name === authority.sharing_session);
     if (!sharer || sharer.role !== 'sub-lead' || sharer.purpose === 'planning' || sharer.local_run_id !== p.local_run_id) fail(403, 'invalid sharing session');
     const groupId = p.entries.length ? crypto.randomUUID() : null;
-    const group = {id:groupId, shared_at:sharedTime(p.shared_at), seq:p.sequence, order:p.order, byline:authority.byline, ...(p.summary ? {summary:p.summary} : {}), entries:[]};
+    const group = {id:groupId, local_run_id:p.local_run_id, shared_at:sharedTime(p.shared_at), seq:p.sequence, order:p.order, byline:authority.byline, ...(p.summary ? {summary:p.summary} : {}), entries:[]};
     const cards = [], outcomes = [];
     for (const e of p.entries) {
       const cardId = e.screenshot.file ? crypto.randomUUID() : null;

@@ -27,10 +27,10 @@ function rows(thread, cards = thread.cards || []) {
   const seen = new Set();
   return (Array.isArray(thread.comparison_groups) ? thread.comparison_groups : []).flatMap((group, order) => {
     const at = group?.shared_at;
-    if (!text(group?.id) || seen.has(group.id) || !since(at, cutoff) || group.retracted_at || group.replaced) return [];
+    if (!text(group?.id) || seen.has(group.id) || !since(at, cutoff) || group.retracted_at || group.replaced || (group.local_run_id && group.local_run_id !== thread.local_run_id)) return [];
     seen.add(group.id);
     const entries = (Array.isArray(group.entries) ? group.entries : []).flatMap((entry) => {
-      if (!text(entry?.id) || !text(entry?.name)) return [];
+      if (!text(entry?.id) || !text(entry?.name) || entry.retracted_at || entry.replaced) return [];
       const built = entry.built || {};
       const cardId = typeof built.card === 'string' ? built.card : built.card?.id;
       const card = byId.get(cardId);

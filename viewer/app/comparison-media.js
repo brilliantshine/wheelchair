@@ -182,9 +182,9 @@ async function read(hub, id, groupId, entryId) {
   return member;
 }
 
-const reservedUpload = file => /^(?:[0-9]+-)?(?:\.?wc-comparison-|\.?comparison-staging(?:[.-]|$))/i.test(file);
+const reservedUpload = file => /^(?:0-)?(?:\.?wc-comparison-|\.?comparison-staging(?:[.-]|$))/i.test(file);
 function canReadUpload(thread, file) {
-  if (!/^(?:[0-9]+-)?wc-comparison-[A-Za-z0-9_-]+\.(?:png|jpe?g|gif|webp)$/i.test(file)) return false;
+  if (!/^0-wc-comparison-[A-Za-z0-9_-]+\.(?:png|jpe?g|gif|webp)$/i.test(file)) return false;
   return (thread.cards || []).some(card => {
     if (card.kind !== 'image' || typeof card.id !== 'string' || card.file !== file || !card._comparison_group || card.retracted_at || card.replaced || !sinceImport(thread, card.created_at || card.at)) return false;
     if (thread.archived) return thread.kept_files?.includes(file) === true;

@@ -190,9 +190,10 @@ test('reserved previews and downloads require an active published Built binding 
   f.thread.cards.push({ ...image });
   await assert.rejects(get(), isStatus(404));
   f.thread.comparison_groups = [group()];
-  for (const staged of ['0-wc-comparison-uncommitted.png', 'wc-comparison-staged.png', '123-wc-comparison-example.png', '0-wc-comparison-opaque.png.tmp', 'wc-comparison-opaque.tmp', '.comparison-staging']) {
+  for (const staged of ['0-wc-comparison-uncommitted.png', 'wc-comparison-staged.png', '0-wc-comparison-opaque.png.tmp', 'wc-comparison-opaque.tmp', '.comparison-staging']) {
     await assert.rejects(get(staged), isStatus(404));
   }
+  assert.equal((await get('123-wc-comparison-example.png')).headers['cache-control'], 'private, max-age=300, must-revalidate');
   assert.equal((await get()).headers['cache-control'], 'no-store');
   await get(file, '?download=1');
   f.thread.cards.at(-1).retracted_at = at;
@@ -206,7 +207,7 @@ test('reserved previews and downloads require an active published Built binding 
   f.thread.local_run_id = 'advanced';
   f.thread.imported = { at: '2026-01-02T00:00:00.000Z' };
   await assert.rejects(get(), isStatus(404));
-  assert.deepEqual(reads, Array(3).fill(`/v1/uploads/thread/${file}`));
+  assert.deepEqual(reads, ['/v1/uploads/thread/123-wc-comparison-example.png', ...Array(3).fill(`/v1/uploads/thread/${file}`)]);
 });
 
 test('browser GET and download require normal authentication and a published exact entry', async () => {

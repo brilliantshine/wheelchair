@@ -2770,6 +2770,10 @@ test('comparison rows page as one public group, retain targets and revise on bac
   built.retracted_at = at(151);
   assert.notEqual(project(f).page.revision, changed);
   assert.equal(project(f, 'row=comparison:g1').page.rows.find(r => r.key === row.key).comparison.entries[0].built.availability, 'unavailable');
+  f.thread.comparison_groups[0].local_run_id = 'original';
+  f.thread.local_run_id = 'advanced';
+  assert.throws(() => project(f, 'row=comparison:g1'), /chat row not found/);
+  f.thread.local_run_id = 'original';
   f.thread.imported = { at: at(100) };
   assert.throws(() => project(f, 'row=comparison:g1'), /chat row not found/);
 });
