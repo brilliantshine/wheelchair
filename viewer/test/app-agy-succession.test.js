@@ -80,7 +80,7 @@ async function fixture(t, { lead: leadFields = {}, cells, catalog = CATALOG, gat
     hub: { name: 'hub', address: '127.0.0.1', port: machine.port, secret: machine.secret },
   }));
   const f = {
-    machine, starts: [], stops: [], retires: [], unadmitted: [], catalogs: 0, retirements: new Set(), submits: [],
+    machine, starts: [], stops: [], retires: [], unadmitted: [], catalogs: 0, retirements: new Set(), retiredNames: new Map(), submits: [],
     catalog, retireAnswer: null, inspects: 0, dir,
   };
   // Repins one lead cell, as the user would in Settings.
@@ -107,6 +107,7 @@ async function fixture(t, { lead: leadFields = {}, cells, catalog = CATALOG, gat
         const pane = machine.sessions.get(body.name);
         if (pane && pane.restart_attempt === body.attempt_id) return { state: 'admitted', session: { ...pane, account: pane.account?.id } };
         f.retirements.add(body.attempt_id);
+        (f.retiredNames.get(body.attempt_id) || f.retiredNames.set(body.attempt_id, new Set()).get(body.attempt_id)).add(body.name);
         return { state: 'retired' };
       }
       if (route === '/v1/status' && f.staleStatus && await f.staleStatus()) {
@@ -122,7 +123,9 @@ async function fixture(t, { lead: leadFields = {}, cells, catalog = CATALOG, gat
         f.starts.push(structuredClone(body));
         if (f.refuseStart) { const reason = f.refuseStart; await f.onRefuse?.(); throw appError(409, reason); }
         await f.blockStart?.wait;
-        if (f.retirements.has(body.restart_attempt)) {
+        // The machine fences a name and attempt together; a later replacement has a new name.
+        const fenced = f.retiredNames.get(body.restart_attempt);
+        if (f.retirements.has(body.restart_attempt) && (!fenced?.size || fenced.has(body.name))) {
           f.refusedLateStart = true;
           throw appError(409, 'replacement start was retired');
         }
@@ -826,6 +829,20 @@ test('a normal Gemini restart asks placement for a confirmed model, waits visibl
   assert.ok(f.catalogs > before, 'a fresh catalog is read once the interval is over');
   const op = (await f.saved())._live_restart;
   assert.equal(op.state, 'pending');
+  assert.equal(f.starts.length, 1, 'a fresh catalog omitting the model sends nothing');
+  assert.match(op.waiting_reason, /gemini-3-pro is unavailable|unavailable/);
+  assert.match(require('../app/live-restart.js').latestOutcome(await f.saved()).waiting_reason, /unavailable/);
+  const first = f.starts[0];
+  // The model returns: the same attempt sends exactly one fresh-ID POST in Gemini, with no fallback.
+  f.catalog = CATALOG;
+  await require('../app/agy-catalog.js').invalidateModelCatalog(f.hub, { machine: 'hub' });
+  for (let i = 0; i < 4; i++) await require('../app/live-restart.js').reconcileThread(f.hub, threadId);
+  assert.equal(f.starts.length, 2, 'exactly one more POST');
+  assert.notEqual(f.starts[1].name, first.name);
+  assert.deepEqual([f.starts[1].quota_pool, f.starts[1].model], ['gemini', 'gemini-3-pro']);
+  const done = await f.saved();
+  assert.equal(done._live_restart?.waiting_reason, undefined);
+  assert.equal(done._live_restart?.attempt_id, op.attempt_id);
 });
 
 test('a model refusal holds the same restart for its interval with the reason shown and no repeat POST', async t => {

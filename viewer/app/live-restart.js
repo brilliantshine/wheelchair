@@ -782,6 +782,7 @@ async function noteModelRefusal(hub, id, attemptId, error, machineName) {
     if (!op || op.attempt_id !== attemptId || op.state !== 'pending' || !validPool(op.placement?.quota_pool || op.quota_pool)) return;
     pooled = true;
     op.model_refusal = { until: new Date(Date.now() + MODEL_REFUSAL_RETRY_MS).toISOString(), model: op.placement?.model || op.launch_body?.model || null };
+    op.waiting_reason = `Antigravity model ${op.model_refusal.model || 'requested'} is unavailable on ${machineName}`;
     await hub.save(thread);
   });
   if (pooled) await require('./agy-catalog.js').invalidateModelCatalog(hub, { machine: machineName }).catch(() => {});
@@ -852,6 +853,7 @@ async function clearReplacementWait(hub, id, attemptId, replacementName) {
     const target = thread._live_restart?.attempt_id === attemptId && (thread.sessions || []).find((item) => item.name === replacementName);
     if (!target || target.status !== 'waiting') return;
     require('./sessions.js').clearWait(target);
+    delete thread._live_restart.waiting_reason;
     target.status = 'starting';
     await hub.save(thread);
   });
@@ -873,6 +875,7 @@ async function holdReplacementWait(hub, id, attemptId, replacementName, wait) {
       ...(wait.provider ? { waiting_provider: wait.provider } : {}),
     });
     sessions.setWaitDetail(replacement, wait);
+    op.waiting_reason = wait.reason;
     if (op.phase !== 'reconciling_launch') op.phase = 'reconciling_launch';
     await hub.save(thread);
   });
@@ -1458,6 +1461,7 @@ async function advanceAttemptLocked(hub, id, attemptId) {
         },
       });
       sessions.setWaitDetail(replacement, placement.wait);
+      op.waiting_reason = placement.wait.reason;
       op.phase = 'waiting_slot';
       op.replacement = replacement.name;
       await require('./signin-requests.js').reconcileSelection(hub, thread, replacement, placement.selection);
@@ -1493,6 +1497,7 @@ async function advanceAttemptLocked(hub, id, attemptId) {
       style_version: placement.settings.style_version,
     };
     op.phase = 'prepared';
+    delete op.waiting_reason;
     op.launch_dispatched = false;
     op.replacement = replacement.name;
     Object.assign(replacement, {
