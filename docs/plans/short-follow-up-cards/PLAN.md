@@ -195,6 +195,17 @@ created: 2026-12-09
 | Mechanics | blocking | A lead handling a typed answer, including after replacement, may receive no exact brief or scoped classification rule. | upheld | Supply the frozen approval context with the trusted typed-answer delivery and verify the receipt binding before classifying it. |
 | Mechanics | minor | A known blocked repeat could promise creation or reuse when neither is currently possible. | upheld | Refuse to post an actionable repeat when known evidence blocks both outcomes. Clarify what is missing before offering a new choice. |
 
+### Round 8 — 2026-12-09
+
+**Lanes:** Intent and mechanics, cross-family requested.
+
+**Input:** `b37aa2240cb0e84e6b1d6cd538ffa2e93b15c1dd`. **State:** reserved.
+
+**Changed since Round 7:** Exact saved context for typed answers across lead replacement, and refusal of repeats blocked before posting.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
