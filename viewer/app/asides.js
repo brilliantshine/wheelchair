@@ -235,7 +235,7 @@ async function claim(hub, id) {
         };
         if (turn.quota_pool && !turn.dispatch) { turn.dispatch = body; await hub.save(thread); }
       }
-      items.push({ asideId: aside.id, turnId: turn.id, state: turn.state, provider: aside.provider, machine: turn.machine || aside.machine || thread.machine, body, retire: isSplit(aside.provider) && turn.state === 'dispatching' && !turn.quota_pool });
+      items.push({ asideId: aside.id, turnId: turn.id, state: turn.state, provider: aside.provider, machine: turn.machine || aside.machine || thread.machine, body, retire: isSplit(aside.provider) && turn.state === 'dispatching' && !turn.quota_pool, hasTurnModel: Boolean(turn.model), hasTurnPool: Boolean(turn.quota_pool), needsIdentity: isSplit(aside.provider) && (!turn.model || !turn.quota_pool) });
     }
     return items;
   });
@@ -250,7 +250,18 @@ async function call(hub, id, item) {
     } catch { /* Keep reconciling the original ID until a durable receipt arrives. */ }
     return null;
   };
-  try { return await hub.call(item.machine, base, 'GET'); }
+  try {
+    const result = await hub.call(item.machine, base, 'GET');
+    if (result && result.state !== 'running' && item.needsIdentity) {
+      try {
+        const receipt = await hub.call(item.machine, `${base}/retire-if-unadmitted`, 'POST', {});
+        if (receipt?.state === 'admitted') return { ...result, admission_identity: receipt.identity ?? null };
+      } catch (receiptError) {
+        if (!item.hasTurnModel && !item.hasTurnPool && receiptError?.status !== 404 && receiptError?.status !== 400) return null;
+      }
+    }
+    return result;
+  }
   catch (error) {
     if (error.status !== 404) return null;
     if (item.state === 'running') return isSplit(item.provider) ? null : { state: 'failed', error: 'the machine lost this turn' };
@@ -293,15 +304,44 @@ async function applyResult(hub, thread, aside, result) {
   const turn = aside.turn;
   const split = isSplit(aside.provider);
   const identity = result.admission_identity;
-  if (identity && split) {
-    for (const key of ['model', 'quota_pool', 'sign_in_generation', 'account']) {
-      if (identity[key] && turn[key] && identity[key] !== turn[key]) turn.bound_conflict = true;
-      else if (identity[key] && !turn[key]) turn[key] = identity[key];
-    }
-    const actualPool = identity.model ? poolFromModel(identity.model) : null;
+  if (identity && typeof identity === 'object' && split) {
+    const priorPool = aside.quota_pool || (() => {
+      for (const h of [...(aside.history || [])].reverse()) {
+        const pool = poolFromModel(h?.model);
+        if (pool) return pool;
+      }
+      return null;
+    })();
+    const idModel = typeof identity.model === 'string' && identity.model ? identity.model : null;
+    const idPool = typeof identity.quota_pool === 'string' && identity.quota_pool ? identity.quota_pool : null;
+    const idGen = typeof identity.sign_in_generation === 'string' && identity.sign_in_generation ? identity.sign_in_generation : null;
+    const idAccount = typeof identity.account === 'string' && identity.account ? identity.account : null;
+    const actualPool = idModel ? poolFromModel(idModel) : null;
+    const turnActualPool = turn.model ? poolFromModel(turn.model) : null;
+    const resolvedPool = idPool || actualPool;
+    if (identity.turn_id && identity.turn_id !== turn.id) turn.bound_conflict = true;
+    if (identity.provider && identity.provider !== aside.provider) turn.bound_conflict = true;
+    if (idModel && turn.model && idModel !== turn.model) turn.bound_conflict = true;
+    if (idPool && turn.quota_pool && idPool !== turn.quota_pool) turn.bound_conflict = true;
+    if (idGen && turn.sign_in_generation && idGen !== turn.sign_in_generation) turn.bound_conflict = true;
+    if (idAccount && turn.account && idAccount !== turn.account) turn.bound_conflict = true;
+    if (actualPool && idPool && actualPool !== idPool) turn.bound_conflict = true;
     if (actualPool && turn.quota_pool && actualPool !== turn.quota_pool) turn.bound_conflict = true;
-    if (!turn.bound_conflict && !aside.quota_pool && (turn.quota_pool || actualPool)) aside.quota_pool = turn.quota_pool || actualPool;
+    if (idPool && turnActualPool && idPool !== turnActualPool) turn.bound_conflict = true;
+    if (priorPool && resolvedPool && priorPool !== resolvedPool) turn.bound_conflict = true;
+    if (!turn.bound_conflict) {
+      if (idModel && !turn.model) turn.model = idModel;
+      if (idGen && !turn.sign_in_generation) turn.sign_in_generation = idGen;
+      if (idAccount && !turn.account) turn.account = idAccount;
+      const provedPool = turn.quota_pool || resolvedPool;
+      if (provedPool && !turn.quota_pool) turn.quota_pool = provedPool;
+      if (provedPool && !aside.quota_pool) {
+        aside.quota_pool = provedPool;
+        delete aside.needs_pool_choice;
+      }
+    }
   }
+  const historyModel = turn.bound_conflict ? null : (turn.model || null);
   const message = turn.message;
   if (result.state === 'ok') {
     if (!aside.cli_id) aside.cli_id = result.conversation_id;
@@ -316,12 +356,12 @@ async function applyResult(hub, thread, aside, result) {
       else {
         const heavy = await model(hub, aside.provider, 'heavy', aside);
         if (aside.status === 'open' && aside.slot === 'standard' && heavy) { aside.history.push({ kind: 'note', text: `Thinking harder: ${marker[1]}`, at: now() }); aside.slot = 'heavy'; aside.pending.unshift(message); }
-        else { if (!heavy) aside.history.push({ kind: 'note', text: "Can't think harder: the stronger model is off in Settings", at: now() }); if (aside.status === 'open') aside.pending.unshift({ ...message, no_step_up: true }); else aside.history.push({ kind: message.kind, text: message.text, reply, model: turn.model || null, at: now(), graph: null, graph_error: null }); }
+        else { if (!heavy) aside.history.push({ kind: 'note', text: "Can't think harder: the stronger model is off in Settings", at: now() }); if (aside.status === 'open') aside.pending.unshift({ ...message, no_step_up: true }); else aside.history.push({ kind: message.kind, text: message.text, reply, model: historyModel, at: now(), graph: null, graph_error: null }); }
       }
     } else {
       if (message.kind === 'control') reply = reply.replace(/^\s*\[wc:step-up\]\s*/, '');
       const drawn = await graph(hub, thread, aside, reply);
-      aside.history.push({ kind: message.kind, text: message.text, ...drawn, model: turn.model || null, at: now() });
+      aside.history.push({ kind: message.kind, text: message.text, ...drawn, model: historyModel, at: now() });
     }
   }
   if (result.state === 'failed') {
@@ -357,7 +397,7 @@ async function applyResult(hub, thread, aside, result) {
     const notice = result.limit
       ? (conflict ? 'Hit the usage limit; model identity conflicts, so quota was not attributed' : 'Hit the usage limit')
       : (result.error || 'The aside failed');
-    if (aside.status === 'closed') { aside.history.push({ kind: 'note', text: notice, at: now() }, { kind: message.kind, text: message.text, reply: null, model: turn.model || null, at: now(), graph: null, graph_error: null }); }
+    if (aside.status === 'closed') { aside.history.push({ kind: 'note', text: notice, at: now() }, { kind: message.kind, text: message.text, reply: null, model: historyModel, at: now(), graph: null, graph_error: null }); }
     else { aside.pending.unshift(message); aside.failed = notice; }
   }
   aside.turn = null; await hub.save(thread);
