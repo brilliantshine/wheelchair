@@ -322,6 +322,11 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 
 ## Log
 
+- 2026-12-09 — R3-1 accepted (band: self). The starter passed 28 Node and 32 comparison browser checks and reran the red physical regression successfully in Chromium and Firefox.
+- 2026-12-09 — Choice: R3-1, exact source reads: classify local file permission failures as temporary and keep ambiguous remote errors separate from typed absence, unsafe sources and malformed bodies. The legacy artifact fallback is adopted only after the exact artifact read succeeds.
+- 2026-12-09 — Choice: R3-1, fixtures: inject permission denial for deterministic Node coverage even under a privileged runner, and rerun the authenticated physical file-permission and deletion scenario in both browsers.
+- 2026-12-09 — Choice: R3-1, API upkeep: document the same-response inline representation used by comparison preview.
+
 - 2026-12-09 — Remediation dispatch R3-1 completion to `wc-d1ba1ff177aa-worker-61`, Standard / gpt-6.1-terra. The physical reader fix passed its reproduction. Review required preserving the meaning of ambiguous remote 404 and accepting the legacy artifact fallback only after an exact successful read.
 
 - 2026-12-09 — R3-2 accepted (band: scout). The original merge-base audit reviewed 415 citations; six new displaced anchors were reattached to the exact code. The starter passed all 77 protocol tests.
