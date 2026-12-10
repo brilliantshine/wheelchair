@@ -99,6 +99,7 @@ Document the settings and machine request/response changes in the corresponding 
 
 | # | What to check | Round |
 |---|---------------|-------|
+| 3 | Request a restart with an enabled pin whose model is missing from a successful target catalog response. The source remains live, the machine receives no stop request, and the user sees the model availability reason. | 5 |
 | 2 | Save a start or aside dispatch, advance the target sign-in generation before the first POST, then replay. No process starts using the previous quota. An already admitted attempt still returns its receipt or result. | 4 |
 | 1 | Start a third-party probe, sign out and back in, then return the old response with room in both windows. The target stays ineligible until a probe started after sign-in returns usable quota. | 1 |
 
@@ -185,6 +186,8 @@ Document the settings and machine request/response changes in the corresponding 
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Mechanics | major | A lookup can report missing while the first POST is still in flight. | upheld | Require durable retirement of an unadmitted identity before any replacement dispatch. |
+| Mechanics | minor | Verify confirmed catalog absence leaves the current lead live. | check-once-built | Added pre-stop scenario. |
 
 ## Prior Work
 
