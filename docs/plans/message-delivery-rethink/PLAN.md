@@ -316,6 +316,17 @@ round where knowing it matters most.
 | mechanics | major | Uncertain finalize retry has no durable outcome keyed to the dismissal; lost no-change reply lets a later retry release the receipt | upheld | moved with lead recovery to the split thread (Decision 16) |
 | mechanics | major | Ordinary receipt reconciliation can consume a lost `unsent` before S1.5 settles reservation, dismissal and stale turn together (viewer/app/sessions.js:3237,3272) | upheld | moved with lead recovery to the split thread (Decision 16) |
 
+### Round 7 — 2026-12-10
+
+**Lanes:** intent (claude preferred); mechanics (other family); cross-family: yes.
+
+**Input:** `935f0c46a`. **State:** reserved.
+
+**Changed since Round 6:** lead message recovery split off (Decision 16; diff `git diff b9853fa86 935f0c46a -- docs/plans/message-delivery-rethink/`): S1.3 drops `unstarted_receipts`; S1.4 step 1 reworded (always delete the hold, resolve the card only if open); S1.5 unstarted-receipt bullet replaced by "not handled here"; S1.7 now only the stuck-on-screen card with full bodies for all three reasons (no receipt-owned or `not_taking_messages` card); S1.8 holds only, retry eligibility unchanged; S3, S6, S7, Validation trimmed; IDEA Not doing gains the lead case; Check Once Built 8 marked moved.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 Reported severity is the reviewer's opinion; the lead verdict
 (`upheld`/`downgraded`/`declined`/`accepted-risk`/`check-once-built`/`user-decision`) is what gates the
 exit. Downgrades and declines cite evidence.
