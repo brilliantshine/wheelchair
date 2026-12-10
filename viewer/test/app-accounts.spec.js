@@ -931,14 +931,15 @@ test.describe('Antigravity usage split', () => {
         },
         'gemini-third-party': {
           label: 'Antigravity (third party)',
-          left: 0,
+          left: null,
           amber: false,
           below_notify: false,
           all_paused: false,
           accounts: [{
-            id: 'default-gemini:beelink',
+            id: 'default-gemini',
             provider: 'gemini',
-            name: 'beelink',
+            name: 'default',
+            machine: 'beelink',
             plan: 'pro',
             weight: 1,
             paused: false,
@@ -948,6 +949,10 @@ test.describe('Antigravity usage split', () => {
             live_sessions: 0,
             next: false,
             reason: '5-hour window exhausted',
+          }, {
+            id: 'default-gemini', provider: 'gemini', name: 'default', machine: 'remote', paused: false,
+            reading: { at: iso(-60000), five_hour: { used: 20, resets_at: iso(HOUR) }, week: { used: 34, resets_at: iso(48 * HOUR) } },
+            weekly: { used: 34, resets_at: iso(48 * HOUR) }, machines: { remote: 'signed_in' }, reason: 'has room',
           }],
         },
       },
@@ -966,14 +971,19 @@ test.describe('Antigravity usage split', () => {
     await expect(geminiBar.locator('.usage-name')).toHaveText('Antigravity (Gemini)');
     await expect(geminiBar.locator('.usage-left')).toHaveText('18% left');
     await expect(thirdPartyBar.locator('.usage-name')).toHaveText('Antigravity (third party)');
-    await expect(thirdPartyBar.locator('.usage-left')).toHaveText('0% left');
+    await expect(thirdPartyBar.locator('.usage-left')).toHaveText('By machine');
 
     await thirdPartyBar.locator('.usage-toggle').click();
-    const tpRow = thirdPartyBar.locator('tr[data-account="default-gemini:beelink"]');
+    const tpRow = thirdPartyBar.locator('tr[data-account="default-gemini"][data-machine="beelink"]');
+    await expect(tpRow.getByRole('rowheader')).toHaveText('beelink');
     await expect(tpRow.locator('td[data-label="5-hour used"]')).toHaveText('100%');
     await expect(tpRow.locator('td[data-label="5-hour resets"]')).toHaveText('unknown');
     await expect(tpRow.locator('td[data-label="Week used"]')).toHaveText('64%');
     await expect(tpRow.locator('td[data-label="Week resets"]')).toHaveText('unknown');
+    const remoteRow = thirdPartyBar.locator('tr[data-machine="remote"]');
+    await expect(remoteRow.getByRole('rowheader')).toHaveText('remote');
+    await expect(remoteRow.locator('td[data-label="Week used"]')).toHaveText('34%');
+    if (process.env.WHEELCHAIR_SCREENSHOTS) await page.screenshot({ path: path.join(process.env.WHEELCHAIR_SCREENSHOTS, 'antigravity-usage-by-machine.png') });
 
     await geminiBar.locator('.usage-toggle').click();
     const gRow = geminiBar.locator('tr[data-account="default-gemini"]');

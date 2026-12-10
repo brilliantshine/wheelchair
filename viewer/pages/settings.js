@@ -2736,11 +2736,14 @@
       oninput: (ev) => { balDraft[key] = ev.target.value === '' ? '' : Number(ev.target.value); } }));
 
   function providerBar(provider, f) {
-    const left = f.left;
+    const machines = (f.accounts || []).filter((account) => account.machine);
+    const machineReadings = machines.some((account) => account.reading);
+    const forecast = machines.length === 1 && machines[0].forecast ? machines[0].forecast : f;
+    const left = forecast.left;
     const lines = [];
     if (f.all_paused) lines.push(h('p', { class: 'usage-line', text: (f.accounts || []).length ? 'All accounts paused' : 'No accounts added' }));
-    else if (left === null) lines.push(h('p', { class: 'usage-line dim', text: 'no reading yet' }));
-    if (f.amber && f.runs_out_at) lines.push(h('p', { class: 'usage-line amber', text: `At this sustained pace, estimated to run out ${dayPart(f.runs_out_at)}, before the first refill ${f.first_refill ? dayTime(f.first_refill) : ''}`.trim() }));
+    else if (left === null && !machineReadings) lines.push(h('p', { class: 'usage-line dim', text: 'no reading yet' }));
+    if (forecast.amber && forecast.runs_out_at) lines.push(h('p', { class: 'usage-line amber', text: `At this sustained pace, estimated to run out ${dayPart(forecast.runs_out_at)}, before the first refill ${forecast.first_refill ? dayTime(forecast.first_refill) : ''}`.trim() }));
     if (f.below_notify) lines.push(h('p', { class: 'usage-line amber', text: 'Under your notify line for this week.' }));
     const open = openProvider === provider;
     if (f.spend) {
@@ -2749,17 +2752,19 @@
           h('span', { class: 'usage-name usage-name-spend', text: f.label }),
           h('span', { class: 'usage-spend-text', text: spendText(f.spend) })));
     }
-    return h('div', { class: 'usage-prov' + (f.amber ? ' amber' : ''), 'data-provider': provider },
+    return h('div', { class: 'usage-prov' + (forecast.amber ? ' amber' : ''), 'data-provider': provider },
       h('button', { type: 'button', class: 'usage-toggle', 'aria-expanded': String(open), 'data-focus': `usage:provider:${provider}`, onclick: () => { openProvider = open ? null : provider; paint('usage'); } },
         h('span', { class: 'usage-name', text: f.label }),
-        h('span', { class: 'bar', role: 'img', 'aria-label': left === null ? 'no reading' : pct(left * 100) + ' of the week left' },
+        h('span', { class: 'bar', role: 'img', 'aria-label': left === null ? (machineReadings ? 'usage by machine' : 'no reading') : pct(left * 100) + ' of the week left' },
           h('span', { style: `width:${left === null ? 0 : Math.round(Math.min(1, Math.max(0, left)) * 100)}%` })),
-        h('span', { class: 'usage-left', text: left === null ? '–' : pct(left * 100) + ' left' })),
+        h('span', { class: 'usage-left', text: left === null ? (machineReadings ? 'By machine' : '–') : pct(left * 100) + ' left' })),
       lines, open && accountTable(f));
   }
 
   function accountTable(f) {
-    const head = h('tr', {}, ['Account', '5-hour used', '5-hour resets', 'Week used', 'Week resets', 'Why'].map((t) => h('th', { scope: 'col', text: t })));
+    const machineRows = f.accounts.some((account) => account.machine);
+    const rowLabel = machineRows ? 'Machine' : 'Account';
+    const head = h('tr', {}, [rowLabel, '5-hour used', '5-hour resets', 'Week used', 'Week resets', 'Why'].map((t) => h('th', { scope: 'col', text: t })));
     const rows = f.accounts.map((a) => {
       const r = a.reading || {};
       const week = weeklyWindow(a);
@@ -2778,13 +2783,15 @@
             h('span', { style: `width:${Math.min(100, Math.max(0, n))}%` })),
           ' ' + pct(n));
       };
-      return h('tr', { class: a.next ? 'next' : '', 'data-account': a.id },
-        h('th', { scope: 'row', 'data-label': 'Account' }, accountDisplayName(a, f.accounts), a.next && h('span', { class: 'v-badge ok', text: 'next' })),
+      const prediction = a.forecast;
+      return h('tr', { class: a.next ? 'next' : '', 'data-account': a.id, ...(a.machine ? { 'data-machine': a.machine } : {}) },
+        h('th', { scope: 'row', 'data-label': rowLabel }, a.machine || accountDisplayName(a, f.accounts), a.next && h('span', { class: 'v-badge ok', text: 'next' })),
         used('5-hour used', r.five_hour, '5-hour'),
         cell('5-hour resets', resets(r.five_hour)),
         used('Week used', week, 'week'),
         cell('Week resets', resets(week)),
-        h('td', { 'data-label': 'Why', class: 'why', text: a.reason || '' }));
+        h('td', { 'data-label': 'Why', class: 'why' }, a.reason || '', machineRows && f.accounts.length > 1 && prediction?.amber && prediction.runs_out_at &&
+          h('div', { class: 'usage-line amber', text: `At this sustained pace, estimated to run out ${dayPart(prediction.runs_out_at)}` })));
     });
     return h('div', { class: 'box' }, h('table', { class: 'tiers usage-table' }, h('thead', {}, head), h('tbody', {}, rows)));
   }
