@@ -1,0 +1,17 @@
+# Comparison groups remediation 4
+
+Full run candidate `6ffad8161631642e785f71e96d61c8c8e1d6827c`. The required viewer-node suite reproduced this branch failure. Its remaining suites are still running against the same immutable checkout. Exact comparison commit `be105cff311f4e3129934264e79c6c69a27b378f` passed the matching isolated test.
+
+GAP: Full viewer-node suite — `viewer/test/app-agents.test.js:304` “succession positions preserve handoffs, restart attribution and compact projection” fails in compact Agents data. The active succession position and session show `a removed account` where the existing full projection shows `Switched account`. A focused replay on the same candidate failed with that same comparison. At the comparison commit the same command and test passed.
+
+Reproduction. `node --test --test-name-pattern='succession positions preserve handoffs, restart attribution and compact projection' viewer/test/app-agents.test.js`
+
+### R4-1 · Preserve Compact Agents succession account attribution
+
+Keep the existing agent graph's shared successor-session identity through comparison privacy projection. Retain all existing publication, comparison privacy and account attribution behavior.
+
+Ownership. Application comparison/polling projection and focused fixtures.
+
+Validation. `npm --prefix viewer test -- test/app-agents.test.js test/app-chat.test.js test/app-chat-wire.test.js test/app-session-history.test.js` and `git diff --check`.
+
+Use the original GPT implementation provider. Lead session `wc-d1ba1ff177aa-lead`. Include exact focused output and one line per unbriefed choice or “none”. The retry verifier must carry the failed Full commit as picker base and name the failing test file.
