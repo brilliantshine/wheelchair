@@ -1068,7 +1068,7 @@ async function settleUnadmitted(hub, thread, op, fallbackReason = 'Lead startup 
     if (active.fence) return;
     active.fence = {
       // A changed pin, or a refusal because the model is unavailable, goes on in the saved pool.
-      rerank: Boolean(active.unavailable || (rerank && !active.unadmitted)),
+      rerank: Boolean(active.unavailable || active.stale_generation || (rerank && !active.unadmitted)),
       unavailable: Boolean(active.unavailable),
       reason: active.unadmitted || fallbackReason,
     };
@@ -1100,7 +1100,7 @@ function applyGatedFence(current, active, lead, fallbackReason) {
   if (fence.rerank) {
     const restartEntry = lead.init_gate?.restart_entry;
     markGatedStopped(current, lead);
-    for (const key of ['name', 'launch_id', 'deadline_at', 'dispatch', 'unadmitted', 'unavailable', 'fence', 'admitted', 'posts']) delete active[key];
+    for (const key of ['name', 'launch_id', 'deadline_at', 'dispatch', 'unadmitted', 'unavailable', 'stale_generation', 'fence', 'admitted', 'posts']) delete active[key];
     const refused = fence.unavailable ? active.waiting_reason : null;
     clearGatedWait(active);
     if (refused) {
@@ -1115,7 +1115,7 @@ function applyGatedFence(current, active, lead, fallbackReason) {
     active.phase = 'placement';
   } else {
     const reason = fence.reason || fallbackReason;
-    for (const key of ['unadmitted', 'unavailable', 'fence', 'dispatch']) delete active[key];
+    for (const key of ['unadmitted', 'unavailable', 'stale_generation', 'fence', 'dispatch']) delete active[key];
     recoverInitialization(lead, reason);
     finishGatedRequest(active, 'failed', reason);
     markGatedStopped(current, lead);
@@ -1124,7 +1124,7 @@ function applyGatedFence(current, active, lead, fallbackReason) {
 }
 
 function markGatedAdmitted(op) {
-  for (const key of ['unadmitted', 'unavailable', 'fence', 'dispatch']) delete op[key];
+  for (const key of ['unadmitted', 'unavailable', 'stale_generation', 'fence', 'dispatch']) delete op[key];
   clearGatedWait(op);
   op.admitted = true;
   if (expired(op)) op.deadline_at = new Date(Date.now() + PREPARATION_MS).toISOString();
@@ -1243,7 +1243,7 @@ async function reserveGatedLaunch(hub, thread, op) {
   const placement = pooled && !op.quota_pool
     ? { none: true, reason: 'Antigravity quota pool of the previous lead is unknown' }
     : await policy.chooseSuccessor(hub, thread, origin, {
-      machineStatus: status, excludeAccounts: excluded, ...(pooled ? { quotaPool: op.quota_pool, pinned: true } : {}),
+      machineStatus: status, excludeAccounts: excluded, ...(pooled ? { quotaPool: op.quota_pool, pinned: true, requireModelAvailable: true } : {}),
     });
   if (!placement.account) {
     if (pooled && setGatedWait(op, placement.reason)) await hub.save(thread);
@@ -1353,6 +1353,12 @@ async function launchGated(hub, thread, op, body) {
         // Kept, not failed: retire-if-unadmitted settles a refused pooled start first.
         if (splitStart(lead) && !active.admitted) {
           active.unadmitted = String(error.message).slice(0, 300);
+          // The sign-in moved on before first admission: fence this identity and wait in the
+          // current pool for evidence, then continue the same restart with a fresh dispatch.
+          if (/sign-in generation changed or is unknown/.test(error.message)) {
+            active.stale_generation = true;
+            setGatedWait(active, `Antigravity sign-in changed on ${thread.machine}; waiting for current quota evidence`);
+          }
           if (/model is unavailable on this machine|model availability is unknown or unavailable/.test(error.message)) {
             // Published at once; the cached catalog the hub trusted is dropped so placement asks again.
             active.unavailable = true;
@@ -1388,7 +1394,7 @@ async function gatedTupleChange(hub, thread, op, status) {
   try {
     const excluded = Date.parse(origin.limited_until) > Date.now() ? [origin.account] : [];
     placement = await policy.chooseSuccessor(hub, thread, origin, {
-      machineStatus: status, excludeAccounts: excluded, quotaPool: op.quota_pool, pinned: true,
+      machineStatus: status, excludeAccounts: excluded, quotaPool: op.quota_pool, pinned: true, requireModelAvailable: true,
     });
   } catch { return { wait: 'Antigravity availability could not be checked' }; }
   if (!placement?.account) return { wait: placement?.reason || `Antigravity (${op.quota_pool}) has no room yet` };

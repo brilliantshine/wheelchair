@@ -306,7 +306,7 @@ test('a third-party replacement waits in its own pool after stop and launches th
 
 test('a refused pooled replacement is retired with retire-if-unadmitted, never stopped, before recovery', async t => {
   const f = await fixture(t);
-  f.refuseStart = 'sign-in generation changed or is unknown';
+  f.refuseStart = 'model pool unavailable; upgrade or choose a supported model';
   await f.restart();
   // The refusal can settle within one sweep, so wait for the POST rather than the phase.
   const op = await until(async () => {
@@ -323,8 +323,77 @@ test('a refused pooled replacement is retired with retire-if-unadmitted, never s
   assert.ok(!f.retires.some(item => item.id === op.launch_id), 'no killing retire for the refused start');
   assert.equal(f.starts.length, 1, 'no replacement dispatch before the retirement receipt');
   assert.equal(active(recovered).init_gate.state, 'recovering');
-  assert.equal(active(recovered).init_gate.failure, 'sign-in generation changed or is unknown');
+  assert.equal(active(recovered).init_gate.failure, 'model pool unavailable; upgrade or choose a supported model');
   assert.equal(recovered._gated_restart.request.state, 'failed');
+});
+
+
+test('generation changes between frozen gated dispatch and first admission', async t => {
+  const f = await fixture(t);
+  f.refuseStart = 'sign-in generation changed or is unknown';
+  f.retireAnswer = 'lost-after-retirement';
+  f.onRefuse = async () => {
+    f.machine.status.sign_in_generation = 'g2';
+    f.refuseStart = null;
+  };
+  await f.restart();
+  const after = await until(async () => { await f.tick(); const thread = await f.saved();
+    const op = thread._gated_restart;
+    return f.starts.length && f.retirements.has(f.starts[0].restart_attempt) && ['placement','recovery'].includes(op.phase) && thread;
+  }, 'old dispatch retired');
+  const refused = f.starts[0];
+  assert.equal(refused.sign_in_generation, 'g1');
+  assert.ok(f.retirements.has(refused.restart_attempt));
+  assert.equal(f.starts.length, 1);
+  await usage.recordSplitProbe(f.hub, {
+    account: 'default-gemini', machine: 'hub', generation: 'g2', at: new Date().toISOString(),
+    pools: { 'third-party': { state: 'present', five_hour: { used: 10, resets_at: null }, week: { used: 10, resets_at: null } } },
+  });
+  for (let i = 0; i < 5; i++) await f.tick();
+  const current = (await f.saved())._gated_restart;
+  assert.equal(current.request.state, 'pending');
+  assert.equal(current.request.error, undefined);
+  await f.waitLaunch();
+  assert.equal(f.starts.length, 2);
+  assert.equal(f.starts[1].sign_in_generation, 'g2');
+  assert.notEqual(f.starts[1].restart_attempt, refused.restart_attempt);
+});
+
+const balancerHonorsModelAvailability = require('node:fs').readFileSync(require.resolve('../app/balancer.js'), 'utf8').includes('requireModelAvailable');
+
+test('gated restart placements ask the balancer for confirmed model availability', async t => {
+  const balancer = require('../app/balancer.js');
+  const f = await fixture(t);
+  const calls = [];
+  const choose = balancer.choose;
+  balancer.choose = (hub, thread, ...rest) => { calls.push(rest[2]); return choose.call(balancer, hub, thread, ...rest); };
+  t.after(() => { balancer.choose = choose; });
+  await f.restart();
+  await f.waitLaunch();
+  assert.ok(calls.length >= 1, 'reservation chose');
+  assert.ok(calls.every(options => options?.requireModelAvailable === true), JSON.stringify(calls));
+});
+
+// Needs the strict catalog omission from the balancer, owned by the shared placement stack.
+test('a Gemini gated restart does not allocate another ID while the fresh catalog still omits its configured model', { skip: !balancerHonorsModelAvailability && 'balancer lacks requireModelAvailable' }, async t => {
+  const f = await fixture(t, { lead: { quota_pool: 'gemini', model: 'gemini-3-pro' } });
+  await f.restart();
+  f.refuseStart = 'model is unavailable on this machine';
+  f.onRefuse = async () => { f.catalog = CATALOG.slice(1); };
+  const firstConfirmation = await until(async () => {
+    await f.tick();
+    const op = (await f.saved())._gated_restart;
+    return op.phase === 'placement' && op.retry_after && f.starts[0];
+  }, 'first admission refusal and fence');
+  const catalogsBefore = f.catalogs;
+  await f.change(thread => { thread._gated_restart.retry_after = past; });
+  for (let i = 0; i < 5; i++) {
+    await f.tick();
+    await new Promise(resolve => setTimeout(resolve, 15));
+  }
+  const op = (await f.saved())._gated_restart;
+  assert.ok(f.catalogs > catalogsBefore, 'fresh catalog read');
+  assert.equal(f.starts.length, 1, 'no new POST while fresh catalog omits the configured model');
 });
 
 test('an original replacement POST that wins admission before retire-if-unadmitted keeps running', async t => {
