@@ -184,12 +184,14 @@ created: 2026-12-09
 
 **Lanes:** Intent (GPT / gpt-6.2-sol); mechanics (GPT / gpt-6.2-sol); cross-family: no.
 
-**Input:** `8cd4750dc6558be6b25742f41f9e4223e999f6ca`. **State:** reserved.
+**Input:** `8cd4750dc6558be6b25742f41f9e4223e999f6ca`. **Outcome:** unclean.
 
 **Changed since Round 6:** Repeat cards distinguish the first-ever creation from reuse of a verified existing child. Scoped own-words classification applies only to the follow-up option. Record the group deletion and publication check.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Mechanics | blocking | A lead handling a typed answer, including after replacement, may receive no exact brief or scoped classification rule. | upheld | Supply the frozen approval context with the trusted typed-answer delivery and verify the receipt binding before classifying it. |
+| Mechanics | minor | A known blocked repeat could promise creation or reuse when neither is currently possible. | upheld | Refuse to post an actionable repeat when known evidence blocks both outcomes. Clarify what is missing before offering a new choice. |
 
 ## Prior Work
 
