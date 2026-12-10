@@ -323,6 +323,10 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 
 ## Log
 
+- 2026-12-10 — R6-1 accepted (band: scout). Replacement sub-lead `wc-d1ba1ff177aa-sub-lead-3` reconciled worker 71's commit `4c346b4f5` on `wc-d1ba1ff177aa-w69`, whose result card was queued while the predecessor sat idle, and adopted it without re-dispatch. The starter reran the four-file focused command (15/15), 12 isolated exact repeats (12/12) and `git diff --check`. The scout confirmed one live Hub writer after startup and unchanged event, custody, checkpoint, replay, bytes and privacy assertions. Stopped finished workers 39 and 43 (T19, T19c, branches already merged) and removed their worktrees.
+- 2026-12-10 — Choice: R6-1, `viewer/test/helpers/real-machine.js`: optional `beforeViewerStart` seed callback whose returned `env` configures the server child; existing callers unchanged.
+- 2026-12-10 — Choice: R6-1, delayed-intake fixture: seed a hand-built `emptyThread` through an in-process `Hub.save` before startup instead of the API create path (no lead session); wait on the real Hub retry timer (`WHEELCHAIR_QUEUE_RETRY_MS=100`, 10 s deadline, 50 ms polling) instead of calling `retryQueues()`; read the thread file directly. The worker reported the env seam and timer; the scout listed the rest.
+
 - 2026-12-09 — R6-1 remains queued on the original lane. The lead question reached replacement lead `wc-d1ba1ff177aa-lead-2`. The starter canceled the later Gemini reservation and requeued GPT as `wc-d1ba1ff177aa-worker-71`, with capacity estimated at 23:41 Pacific.
 
 - 2026-12-09 — R6-1 waiting for a worker. GPT reserved worker 69 until 23:41 Pacific. The starter canceled that reservation while testing the other original implementation lane. Gemini reserved worker 70 until Dec 12 at 13:59 Pacific. The starter asked the lead for a lane decision via `fd1755c1-53ec-49a2-bc21-be5d602e2519`. The original Full run continues on its unchanged suite code.
