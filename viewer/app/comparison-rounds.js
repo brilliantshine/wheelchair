@@ -4,6 +4,7 @@
 // thread before provisioning or acknowledging a mutation.
 const crypto = require('node:crypto');
 const { isDeepStrictEqual } = require('node:util');
+const { isAuthenticatedOmission, eligibleRoundSlots } = require('./comparison-fallback');
 
 function refuse(message) { const error = new Error(message); error.status = 409; throw error; }
 function required(value, label) { if (typeof value !== 'string' || !value) refuse(`${label} is required`); return value; }
@@ -50,6 +51,7 @@ function bind(thread, caller, input) {
   const round = lookup(thread, caller, input.round_id);
   const slot = round.slots.find(s => s.slot === input.slot);
   if (!slot) refuse('unknown slot');
+  if (slot.omission) refuse('slot is omitted');
   const child = { name: required(input.name, 'session name'), attempt_id: required(input.attempt_id, 'attempt'), started_by: caller.name, machine: required(input.machine, 'machine'), revision: revision(input.revision) };
   if (!isDeepStrictEqual(child.revision, round.revision)) refuse('revision differs from round');
   if (input.replaces !== undefined) child.replaces = required(input.replaces, 'replacement target');
@@ -70,15 +72,19 @@ function bind(thread, caller, input) {
 }
 function roster(thread, caller, id, seal = false) {
   const round = lookup(thread, caller, id);
+  if (seal && round.slots.some(s => s.omission && !isAuthenticatedOmission(thread, round, s))) refuse('slot omission is not settled');
+  const eligible = eligibleRoundSlots(thread, round);
   if (seal && !round.sealed) {
-    if (round.slots.some(s => !s.children.length)) refuse('round has unbound slots');
+    if (eligible.some(s => !s.children.length)) refuse('round has unbound slots');
     round.sealed = true;
   }
-  return { round_id: round.id, pass: round.pass, revision: structuredClone(round.revision), sealed: round.sealed, children: round.slots.filter(s => s.children.length).map(s => ({ slot: s.slot, ...structuredClone(s.children.at(-1)) })) };
+  return { round_id: round.id, pass: round.pass, revision: structuredClone(round.revision), sealed: round.sealed, children: eligible.filter(s => s.children.length && !s.omission).map(s => ({ slot: s.slot, ...structuredClone(s.children.at(-1)) })) };
 }
 function verifierReport(thread, caller, id, slot) {
   const round = lookup(thread, caller, id);
-  const child = round.slots.find(s => s.slot === slot)?.children.at(-1);
+  const slotEntry = round.slots.find(s => s.slot === slot);
+  if (slotEntry?.omission) refuse('slot is omitted');
+  const child = slotEntry?.children.at(-1);
   if (!child) refuse('slot is unbound');
   return { round_id: id, slot, pass: round.pass, revision: structuredClone(round.revision), ...(child.replaces ? { replaces: child.replaces } : {}) };
 }

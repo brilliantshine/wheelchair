@@ -349,6 +349,7 @@ class Hub {
   async sessionRequest(payload) {
     const thread = await threads.threadBySession(this, payload.calling_session);
     if (payload.action === 'verification-open') return sessions.verificationOpen(this, thread.id, payload);
+    if (payload.action === 'verification-omit') return sessions.verificationOmit(this, thread.id, payload);
     return this.withThread(thread.id, () => sessions.sessionRequest(this, payload));
   }
   // One poll at a time: an overlapping poll would act on a listing older than the one before it.

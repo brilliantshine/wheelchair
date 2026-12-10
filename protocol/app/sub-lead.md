@@ -337,9 +337,13 @@ already run, not a whole-suite run; elsewhere run the full validation):
    provider, start one top-tier verifier with `--not-provider <that provider>`. If it is
    `both` and two or more providers built, start one top-tier verifier on each of the
    first two that built, in the order `claude`, `gpt`, `gemini`, `kimi`, `openrouter`, using `--provider` for each. If the first
-   start's output has a `note` saying its provider was not honoured, start no second verifier.
+   start's output has a `note` saying its provider was not honoured, start no second verifier,
+   and in a comparison-enabled build omit slot 2 with `wc.js session verification-omit
+   --verification-round <id> --verification-slot 2`.
    If the second start's output has such a note (it landed on the first verifier's provider),
-   stop the second verifier at once.
+   stop the second verifier at once (keeping any report it may have written private) and
+   in a comparison-enabled build omit slot 2 with `wc.js session verification-omit
+   --verification-round <id> --verification-slot 2`, retrying on an uncertain reply or restart.
    In a lighter mode its brief also names the mode and includes the Deferred table. Every
    verifier brief includes the plan's Accepted Risks and Check Once Built tables.
    In an opted-in project the brief also names the **comparison commit** (the merge-base of the

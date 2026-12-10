@@ -99,11 +99,69 @@ function createComparisonRuntime(service, { requestJson, commandAsync, hubHeader
       const s = reporter(body); const scope = scopeFor(s); selected(s);
       const state = await journal.status();
       if (state.abandoned_attempts.includes(JSON.stringify([scope.thread_id, scope.local_run_id, scope.reporter, scope.attempt]))) fail();
+      if ((state.omissions || []).some(o => o && o.thread_id === scope.thread_id && o.local_run_id === scope.local_run_id && o.round_id === scope.round_id && o.slot === scope.slot)) fail();
       const receipt = await journal.intakeVerifier({ scope, hiddenResultId: body.result_id, reportText: body.report_text });
       if (receipt.disposition === 'abandoned') fail();
       wake(); return { accepted: true, result_id: body.result_id };
     },
     abandon: async body => { if (!exact(body, ['thread_id', 'local_run_id', 'session', 'attempt_id', 'round_id'])) fail(); const s = reporter(body); const scope = scopeFor(s); if (scope.round_id !== body.round_id) fail(); const result = await journal.abandonAttempt({ scope }); wake(); return result; },
+    omit: async body => {
+      if (!body || typeof body !== 'object' || Array.isArray(body) || !exact(Object.fromEntries(Object.entries(body).filter(([k]) => k !== 'slot')), ['thread_id', 'local_run_id', 'session', 'attempt_id', 'round_id']) || body.slot !== 2) fail();
+      return service.withThreadLock(body.thread_id, async () => {
+        if (service.closingThreads?.has(body.thread_id) || service.archivingThreads?.has(body.thread_id) || service.archivedThreads?.has(body.thread_id)) throw Object.assign(new Error('thread is not writable'), { status: 409 });
+        const s1 = reporter(body);
+        const scope1 = scopeFor(s1);
+        if (scope1.round_id !== body.round_id || scope1.slot !== 1 || s1.comparison_report.slot_count !== 2) fail();
+        const parent = service.sessions[s1.started_by];
+        const agent = active(parent);
+        if ([...(service.startingMeta?.values() || [])].some(m => m && m.role === 'verifier' && m.thread_id === body.thread_id && m.started_by === parent.name && m.started_by_instance === parent.session_instance && equal(m.comparison_build, agent.build) && m.comparison_report?.round_id === body.round_id && m.comparison_report?.slot === 2)) fail();
+        if (sessions().some(s => s !== s1 && s.thread_id === body.thread_id && s.started_by === parent.name && equal(s.comparison_build, agent.build) && s.comparison_omission?.round_id === body.round_id)) fail();
+        const live = service.liveTmux();
+        if (!live) fail();
+        const slot2 = sessions().filter(p => p.role === 'verifier' && p.thread_id === body.thread_id && p.started_by === parent.name && p.started_by_instance === parent.session_instance && equal(p.comparison_build, agent.build) && p.comparison_report?.round_id === body.round_id && p.comparison_report?.slot === 2);
+        for (const s2 of slot2) {
+          if (['prepared', 'starting'].includes(s2.comparison_launch)) fail();
+          if (s2.status !== 'stopped' || s2.stopped === false || s2.archived_pending || live.has(s2.name)) fail();
+        }
+        const state = await journal.status();
+        const existing = (state.omissions || []).find(o => o && o.thread_id === body.thread_id && o.local_run_id === body.local_run_id && o.round_id === body.round_id && o.slot === 2);
+        if (!existing) selected(s1);
+        const abandonedAttempts = [];
+        for (const s2 of slot2) {
+          const scope2 = scopeFor(s2);
+          if (scope2.pass !== scope1.pass || s2.comparison_report.slot_count !== 2 || !equal(scope2.revision, scope1.revision)) fail();
+          await journal.abandonAttempt({ scope: scope2 });
+          abandonedAttempts.push({ reporter: scope2.reporter, attempt: scope2.attempt });
+        }
+        abandonedAttempts.sort((a, b) => a.reporter.localeCompare(b.reporter) || a.attempt.localeCompare(b.attempt));
+        const input = {
+          thread_id: body.thread_id, local_run_id: body.local_run_id, round_id: body.round_id,
+          slot: 2, slot_count: 2, session: s1.name, attempt_id: s1.attempt_id,
+          starter: agent.session, starter_attempt: agent.attempt, build: agent.build,
+          abandoned_attempts: abandonedAttempts,
+        };
+        let reply;
+        try {
+          reply = await journal.omitSlot(input);
+        } catch (error) {
+          if (/conflict|checkpointed|abandoned|invalid/.test(error?.message || '')) throw Object.assign(new Error(error.message), { status: 409 });
+          throw error;
+        }
+        const omission = {
+          round_id: body.round_id, slot: 2, slot_count: 2,
+          session: s1.name, attempt_id: s1.attempt_id,
+          starter: agent.session, starter_attempt: agent.attempt,
+          build: structuredClone(agent.build), abandoned_attempts: abandonedAttempts,
+        };
+        if (!equal(s1.comparison_omission, omission)) {
+          if (s1.comparison_omission) throw Object.assign(new Error('comparison omission conflict'), { status: 409 });
+          s1.comparison_omission = omission;
+          await service.persistSessions?.();
+        }
+        wake();
+        return reply;
+      });
+    },
     heads: async body => {
       if (!exact(body, ['thread_id', 'local_run_id', 'session', 'attempt_id'])) fail();
       const s = service.sessions[body.session]; const a = active(s);

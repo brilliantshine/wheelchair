@@ -87,7 +87,7 @@ function gitRequest(operation, tail) {
 }
 
 function sessionRequest(operation, tail) {
-  if (!['start', 'stop', 'list', 'leads', 'history', 'planning-result', 'planning-close', 'planning-supersede', 'verification-open'].includes(operation)) {
+  if (!['start', 'stop', 'list', 'leads', 'history', 'planning-result', 'planning-close', 'planning-supersede', 'verification-open', 'verification-omit'].includes(operation)) {
     throw new Error('unsupported session operation');
   }
   if (operation === 'leads') return { path: '/session', body: { action: 'leads', all_projects: tail.includes('--all-projects') } };
@@ -95,6 +95,10 @@ function sessionRequest(operation, tail) {
   if (operation === 'verification-open') {
     if (!parsed.attempt || !/^[1-9][0-9]*$/.test(parsed.pass || '') || !/^[1-2]$/.test(parsed.slots || '') || !Number.isSafeInteger(Number(parsed.pass))) throw new Error('verification-open requires --attempt, positive --pass and --slots 1 or 2');
     return { path: '/session', body: { action: operation, attempt: parsed.attempt, pass: Number(parsed.pass), slots: Number(parsed.slots) } };
+  }
+  if (operation === 'verification-omit') {
+    if (!parsed['verification-round'] || parsed['verification-slot'] !== '2' || parsed._.length) throw new Error('verification-omit requires --verification-round and --verification-slot 2');
+    return { path: '/session', body: { action: operation, verification_round: parsed['verification-round'], verification_slot: 2 } };
   }
   if (operation === 'history') return { path: '/session', body: { action: 'history', before: parsed.before, limit: parsed.limit } };
   if (['planning-result', 'planning-close', 'planning-supersede'].includes(operation)) {

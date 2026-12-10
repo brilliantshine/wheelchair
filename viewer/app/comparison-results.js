@@ -5,6 +5,7 @@
 const crypto = require('node:crypto');
 const { isDeepStrictEqual: equal } = require('node:util');
 const path = require('node:path');
+const { isAuthenticatedOmission, eligibleRoundSlots, orderedEligibleCohort } = require('./comparison-fallback');
 function reject() { const e = new Error('comparison result identity rejected'); e.status = 409; throw e; }
 function string(x) { return typeof x === 'string' && x.length > 0; }
 function revision(x) {
@@ -48,8 +49,9 @@ function reserveVerifier(thread, session, machine, selected) {
   const b = binding(thread, session);
   if (b.role !== 'verifier' || machine !== thread.machine || !selected || !string(selected.event_id)) reject();
   const round = (thread.comparison_rounds || []).find(r => r.id === b.round_id);
-  const child = round?.slots?.find(s => s.slot === b.slot)?.children?.at(-1);
-  if (!round || round.local_run_id !== b.run_id || round.pass !== b.pass || !equal(round.revision, b.revision) || !equal(round.build, thread.comparison_build) || !child || child.name !== b.reporter || child.attempt_id !== b.attempt_id || child.started_by !== b.started_by || child.machine !== machine || !equal(child.revision, b.revision) || child.replaces !== session.comparison_report.replaces) reject();
+  const slotEntry = round?.slots?.find(s => s.slot === b.slot);
+  const child = slotEntry?.children?.at(-1);
+  if (!round || slotEntry?.omission || round.local_run_id !== b.run_id || round.pass !== b.pass || !equal(round.revision, b.revision) || !equal(round.build, thread.comparison_build) || !child || child.name !== b.reporter || child.attempt_id !== b.attempt_id || child.started_by !== b.started_by || child.machine !== machine || !equal(child.revision, b.revision) || child.replaces !== session.comparison_report.replaces) reject();
   const report = selected.report ? reportIdentity(selected.report, b.revision) : null;
   const entries = thread._comparison_results ||= [];
   const old = entries.find(x => x.binding?.role === 'verifier' && x.binding.attempt_id === b.attempt_id && (x.event_id === selected.event_id || (equal(x.binding, b) && equal(x.report, report))));
@@ -67,8 +69,10 @@ function resolve(thread, machine, id, sharing, checkpoint) {
     if (!card || card.outcome !== 'done' || card.task !== e.binding.task || !equal(card.commits ?? card.commit, e.binding.revision) || !Object.entries(e.payload).every(([key, value]) => equal(card[key], value))) reject();
   } else {
     const r = (thread.comparison_rounds || []).find(x => x.id === e.binding.round_id);
-    const child = r?.slots?.find(x => x.slot === e.binding.slot)?.children?.at(-1);
-    if (!r?.sealed || r.local_run_id !== e.binding.run_id || r.pass !== e.binding.pass || !equal(r.revision, e.binding.revision) || !equal(r.build, thread.comparison_build) || !child || child.name !== s.name || child.attempt_id !== s.attempt_id || child.machine !== machine || child.replaces !== s.comparison_report.replaces || !equal(child.revision, e.binding.revision) || !Array.isArray(checkpoint.cohort) || !equal(checkpoint.cohort, r.slots.map(slot => ({ slot: slot.slot, ...slot.children.at(-1) })))) reject();
+    if (r?.slots?.some(s => s.omission && !isAuthenticatedOmission(thread, r, s))) reject();
+    const eligible = r ? eligibleRoundSlots(thread, r) : [];
+    const child = eligible.find(x => x.slot === e.binding.slot)?.children?.at(-1);
+    if (!r?.sealed || r.local_run_id !== e.binding.run_id || r.pass !== e.binding.pass || !equal(r.revision, e.binding.revision) || !equal(r.build, thread.comparison_build) || !child || child.name !== s.name || child.attempt_id !== s.attempt_id || child.machine !== machine || child.replaces !== s.comparison_report.replaces || !equal(child.revision, e.binding.revision) || !Array.isArray(checkpoint.cohort) || !equal(checkpoint.cohort, orderedEligibleCohort(thread, r))) reject();
   }
   return structuredClone(e);
 }

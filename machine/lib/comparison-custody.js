@@ -70,8 +70,9 @@ function createComparisonJournal({ journalPath, uploadsDir, openSource, relay, c
     if (!loading) loading = (async () => {
       let loaded;
       try { loaded = JSON.parse(await fs.readFile(journalPath, 'utf8')); }
-      catch (e) { if (e.code !== 'ENOENT') throw e; loaded = { version: JOURNAL_VERSION, reports: [], checkpoints: [], cleanups: [], abandoned_attempts: [] }; }
-      if (loaded.version !== JOURNAL_VERSION || !Array.isArray(loaded.reports) || !Array.isArray(loaded.checkpoints) || !Array.isArray(loaded.cleanups) || !Array.isArray(loaded.abandoned_attempts)) throw new Error('invalid comparison journal');
+      catch (e) { if (e.code !== 'ENOENT') throw e; loaded = { version: JOURNAL_VERSION, reports: [], checkpoints: [], cleanups: [], abandoned_attempts: [], omissions: [] }; }
+      if (loaded.version !== JOURNAL_VERSION || !Array.isArray(loaded.reports) || !Array.isArray(loaded.checkpoints) || !Array.isArray(loaded.cleanups) || !Array.isArray(loaded.abandoned_attempts) || (loaded.omissions !== undefined && !Array.isArray(loaded.omissions))) throw new Error('invalid comparison journal');
+      loaded.omissions ||= [];
       state = loaded;
     })().catch(error => { loading = null; throw error; });
     await loading;
@@ -133,7 +134,8 @@ function createComparisonJournal({ journalPath, uploadsDir, openSource, relay, c
       return receipt(existing);
     }
     if (binding && state.reports.some(r => r.result_id === binding)) throw new Error('result identity conflict');
-    const abandoned = state.abandoned_attempts.includes(attemptKey(scope));
+    const omittedSlot = kind === 'verifier' && (state.omissions || []).some(o => o.thread_id === scope.thread_id && o.local_run_id === scope.local_run_id && o.round_id === scope.round_id && o.slot === scope.slot);
+    const abandoned = state.abandoned_attempts.includes(attemptKey(scope)) || omittedSlot;
     const createdAt = now();
     const entries = attachment && !abandoned ? makeEntries(attachment) : [];
     const report = {
@@ -270,6 +272,50 @@ function createComparisonJournal({ journalPath, uploadsDir, openSource, relay, c
       }
     });
     return { abandoned: true };
+  }
+  async function omitSlot(input) {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('invalid comparison omission');
+    for (const k of ['thread_id', 'local_run_id', 'round_id', 'session', 'attempt_id', 'starter', 'starter_attempt']) required(input[k], k);
+    if (input.slot !== 2 || input.slot_count !== 2) throw new Error('invalid omission slot');
+    const build = input.build;
+    if (!build || typeof build !== 'object' || Array.isArray(build) || build.mode !== 'comparison' || build.run_id !== input.local_run_id || typeof build.approval_id !== 'string' || !build.approval_id) {
+      throw new Error('invalid omission build');
+    }
+    const abandoned = Array.isArray(input.abandoned_attempts)
+      ? input.abandoned_attempts.map(a => ({ reporter: required(a?.reporter, 'abandoned reporter'), attempt: required(a?.attempt, 'abandoned attempt') }))
+          .sort((a, b) => a.reporter.localeCompare(b.reporter) || a.attempt.localeCompare(b.attempt))
+      : [];
+    const normalizedBuild = { run_id: build.run_id, approval_id: build.approval_id, mode: build.mode };
+    const canonical = stable({
+      thread_id: input.thread_id, local_run_id: input.local_run_id, round_id: input.round_id,
+      slot: 2, slot_count: 2, session: input.session, attempt_id: input.attempt_id,
+      starter: input.starter, starter_attempt: input.starter_attempt, build: normalizedBuild, abandoned_attempts: abandoned,
+    });
+    const reply = item => ({ omitted: true, thread_id: item.thread_id, local_run_id: item.local_run_id, round_id: item.round_id, slot: item.slot, session: item.session, attempt_id: item.attempt_id });
+    const existing = (state.omissions || []).find(o => o.thread_id === input.thread_id && o.local_run_id === input.local_run_id && o.round_id === input.round_id && o.slot === 2);
+    if (existing) {
+      if (existing.canonical !== canonical) throw new Error('comparison omission conflict');
+      return reply(existing);
+    }
+    if (state.checkpoints.some(c => sameRun(c.scope, input) && c.scope.cohort_id === input.round_id)
+      || state.reports.some(r => r.kind === 'verifier' && sameRun(r.scope, input) && r.scope.round_id === input.round_id && r.checkpoint_id)) {
+      throw new Error('round already checkpointed');
+    }
+    if (state.reports.some(r => r.kind === 'verifier' && sameRun(r.scope, input) && r.scope.round_id === input.round_id && r.scope.slot === 2 && !r.abandoned)) {
+      throw new Error('slot 2 report not abandoned');
+    }
+    for (const item of abandoned) {
+      const key = attemptKey({ thread_id: input.thread_id, local_run_id: input.local_run_id, reporter: item.reporter, attempt: item.attempt });
+      if (!state.abandoned_attempts.includes(key)) throw new Error('slot 2 attempt not abandoned');
+    }
+    const record = {
+      thread_id: input.thread_id, local_run_id: input.local_run_id, round_id: input.round_id,
+      slot: 2, slot_count: 2, session: input.session, attempt_id: input.attempt_id,
+      starter: input.starter, starter_attempt: input.starter_attempt,
+      build: clone(normalizedBuild), abandoned_attempts: clone(abandoned), canonical,
+    };
+    await mutate(next => { next.omissions ||= []; next.omissions.push(record); });
+    return reply(record);
   }
   async function bindResult({ worker_key: key, hiddenResultId }) {
     required(hiddenResultId, 'hidden result');
@@ -489,6 +535,7 @@ function createComparisonJournal({ journalPath, uploadsDir, openSource, relay, c
     rejectWorkerResult: key => serial(() => rejectWorkerResult(key)),
     abandon: input => serial(() => abandon(input)),
     abandonAttempt: input => serial(() => abandonAttempt(input)),
+    omitSlot: input => serial(() => omitSlot(input)),
     checkpoint: input => serial(() => checkpoint(input)),
     reconcile: async () => {
       await load();
