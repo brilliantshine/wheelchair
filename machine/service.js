@@ -4506,6 +4506,34 @@ class MachineService {
     if (outcome.drainEvents || outcome.emit) return { ok: true, ...(outcome.cursorCommitted ? { cursorCommitted: true } : {}) };
     return outcome;
   }
+  comparisonCleanup() {
+    return require('./lib/comparison-cleanup').createComparisonCleanup(this, command);
+  }
+  async deferComparisonWorkerCleanup(caller, worker, branch) {
+    const journal = this.comparison?.journal;
+    if (worker.comparison_build?.mode !== 'comparison') return false;
+    if (!journal) throw Object.assign(new Error('comparison cleanup unavailable'), { status: 503 });
+    const cleanup = require('./lib/comparison-cleanup');
+    const reports = (await journal.status()).reports;
+    const report = cleanup.acceptedReport(worker, caller, reports);
+    if (!report) {
+      for (const candidate of reports.filter(r => r.kind === 'worker' && r.scope?.thread_id === worker.thread_id && r.scope.local_run_id === worker.comparison_build.run_id && r.scope.reporter === worker.name && r.scope.attempt === worker.attempt_id)) {
+        if (await journal.holdsAttempt(candidate.scope)) die('comparison cleanup identity unavailable');
+      }
+      return false;
+    }
+    if (!await journal.holdsAttempt(report.scope)) return false;
+    const targets = cleanup.targetsFor(worker, caller, branch);
+    if (!targets.length || worker.status !== 'stopped') die('worker is still running');
+    const job = { id: cleanup.jobId(worker), scope: report.scope, targets };
+    const adapter = this.comparisonCleanup();
+    for (const target of targets) {
+      const checked = await adapter.check(job, target);
+      if (checked.state !== 'ready') die('worker has no removable worktree');
+    }
+    await journal.deferCleanup(job);
+    return true;
+  }
   // Spec "Branches and checkouts": a sub-lead removes a worker's worktree once that worker is done and merged.
   async removeWorkerWorktree(caller, workerName, cwd) {
     if (caller.role !== 'sub-lead') die('only a sub-lead may remove a worker worktree');
@@ -4522,6 +4550,7 @@ class MachineService {
         if (!caller.repos[alias]) die('unknown worker repository');
         if (!command('git', ['-C', caller.repos[alias].worktree, 'merge-base', '--is-ancestor', member.branch, 'HEAD']).ok) die('worker branch is not fully merged into yours');
       }
+      if (await this.deferComparisonWorkerCleanup(caller, worker)) return { ok: true, status: 0, stdout: '', stderr: '', deferred: true };
       for (const member of Object.values(worker.repos)) {
         if (member.worktree_removed) continue;
         const result = command('git', ['-C', member.path, 'worktree', 'remove', member.worktree]);
@@ -4536,6 +4565,7 @@ class MachineService {
     const branch = command('git', ['-C', worker.worktree, 'rev-parse', '--abbrev-ref', 'HEAD']);
     if (!branch.ok || !branch.stdout.trim() || branch.stdout.trim() === 'HEAD') die('worker branch cannot be determined');
     if (!command('git', ['merge-base', '--is-ancestor', branch.stdout.trim(), 'HEAD'], { cwd }).ok) die('worker branch is not fully merged into yours');
+    if (await this.deferComparisonWorkerCleanup(caller, worker, branch.stdout.trim())) return { ok: true, status: 0, stdout: '', stderr: '', deferred: true };
     const result = command('git', ['worktree', 'remove', path.resolve(worker.worktree)], { cwd });
     if (result.ok) { worker.worktree_removed = true; await this.persistSessions(); await this.win.onWorktreeRemoved(worker, { kind: 'merge' }).catch(error => this.log(error)); }
     return { ok: result.ok, status: result.status, stdout: result.stdout, stderr: result.stderr };
