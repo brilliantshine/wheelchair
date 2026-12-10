@@ -285,7 +285,7 @@ async function artifactFallback(plan, name, ext) {
   catch (error) { if (error.code === 'ENOENT') return false; throw error; }
 }
 
-async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
+async function acceptCard(hub, payload, doneHead, doneDeadline, observations, authenticatedMachine) {
   let pendingClosing = null;
   const result = await hub.updateThread(payload.thread_id, async (thread) => {
     const session = hub.session(thread, payload.session);
@@ -296,7 +296,8 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
     require('./handoff.js').refuseFrozen(hub, thread);
     if (thread.archived) throw appError(409, 'thread is archived');
     thread.delivered_ids ||= [];
-    if (payload.delivery_id && (thread.delivered_ids.includes(payload.delivery_id) || thread.cards.some((card) => card.id === payload.delivery_id))) {
+    const comparisonWorker = session.role === 'worker' && session.comparison_build?.mode === 'comparison' && payload.kind === 'result' && payload.outcome === 'done';
+    if (!comparisonWorker && payload.delivery_id && (thread.delivered_ids.includes(payload.delivery_id) || thread.cards.some((card) => card.id === payload.delivery_id))) {
       return { replay: { ok: true, duplicate: true, id: payload.delivery_id } };
     }
     if (payload.kind !== 'lesson' && require('./succession.js').gateClosed(session)) throw appError(409, 'Lead initialization is still gated: finish the context-only turn first.');
@@ -306,6 +307,12 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
     }
     const checked = validate(payload.kind, input, session.role, { machine: true });
     if (!checked.ok) throw appError(payload.kind === 'lesson' ? 400 : 422, checked.reason);
+    let comparisonReservation;
+    if (comparisonWorker) {
+      if (!authenticatedMachine || payload.delivery_id !== authenticatedMachine.id) throw appError(409, 'comparison result identity rejected');
+      comparisonReservation = require('./comparison-results.js').reserveWorker(thread, session, checked.card, authenticatedMachine);
+      if (comparisonReservation.replay) return { replay: { ok: true, duplicate: true, id: comparisonReservation.entry.id } };
+    }
     if (session.role === 'sub-lead' && checked.card.kind === 'progress' && (!checked.card.stage || checked.card.stage === 'build')) {
       const previous = thread.pinned.progress;
       if (previous?.stage === 'verify') return { replay: { ok: true, id: previous.id } };
@@ -680,7 +687,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations) {
     // An approval on a delegated thread is bound to the committed plan revision shown with it.
     const planRevision = checked.card.kind === 'approval' ? await planning.captureRevision(hub, thread) : null;
     const stored = ['image', 'file'].includes(checked.card.kind) ? { ...checked.card, file: path.basename(checked.card.path) } : checked.card;
-    const card = addCard(thread, ['sudo', 'command'].includes(checked.card.kind) ? { ...stored, state: 'waiting' } : stored, { session: session.name, role: session.role, deliveryId: payload.delivery_id });
+    const card = addCard(thread, ['sudo', 'command'].includes(checked.card.kind) ? { ...stored, state: 'waiting' } : stored, { session: session.name, role: session.role, deliveryId: comparisonReservation?.entry.id || payload.delivery_id });
     if (planRevision) card._plan_revision = planRevision;
     if (crossThread) require('./peer-log.js').append(thread, { at: card.at, thread: crossThread, title: checked.peerTitle, session: card.to, direction: 'sent', text: card.text, ...(card.asks === true ? { question: card.id } : {}) });
     if (card.kind === 'done') {
