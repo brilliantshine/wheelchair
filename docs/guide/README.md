@@ -58,6 +58,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [What do the different agents do?](agents-and-models.md#what-do-the-different-agents-do)
 - [How do I restart a live lead?](agents-and-models.md#how-do-i-restart-a-live-lead) Includes delivery-settlement waits.
 - [Which AI providers can I use?](agents-and-models.md#which-ai-providers-can-i-use)
+- [How does Antigravity use models and quotas?](agents-and-models.md#how-does-antigravity-use-models-and-quotas) Includes machine availability, separate quotas and unknown readings.
 - [What happens at an account usage limit, including GPT lead recovery after a Luna fallback?](agents-and-models.md#what-happens-when-an-account-reaches-its-usage-limit) Includes deferred live switches while delivery settles.
 - [What happens when a lead account nears its limit?](agents-and-models.md#what-happens-when-a-lead-account-nears-its-limit)
 - [How are lead account handoffs shown?](agents-and-models.md#how-are-lead-account-handoffs-shown)
@@ -145,6 +146,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 ## Asides, diagrams and mockups
 
 - [How do I ask about part of an answer?](asides-diagrams-mockups.md#how-do-i-ask-about-part-of-an-answer)
+- [What if an Antigravity aside cannot continue?](asides-diagrams-mockups.md#what-if-an-antigravity-aside-cannot-continue)
 - [How do I bring an aside back to the thread?](asides-diagrams-mockups.md#how-do-i-bring-an-aside-back-to-the-thread)
 - [When will I see a diagram?](asides-diagrams-mockups.md#when-will-i-see-a-diagram)
 - [Where can I find pictures?](asides-diagrams-mockups.md#where-can-i-find-pictures)
@@ -179,6 +181,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [Can I choose the default verification level?](settings.md#can-i-choose-the-default-verification-level)
 - [Can I choose who reviews and checks work?](settings.md#can-i-choose-who-reviews-and-checks-work)
 - [Can I set model tiers and escalation?](settings.md#can-i-set-model-tiers-and-escalation)
+- [How do existing Antigravity model settings carry over?](settings.md#how-do-existing-antigravity-model-settings-carry-over)
 - [Can I save capacity for leads?](settings.md#can-i-save-capacity-for-leads)
 - [How often will agents draw diagrams?](settings.md#how-often-will-agents-draw-diagrams)
 - [Can I change lessons and behavior templates?](settings.md#can-i-change-lessons-and-behavior-templates)
