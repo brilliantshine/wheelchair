@@ -6,7 +6,7 @@ const { execFileSync } = require('node:child_process');
 const { MachineService } = require('../../../machine/service.js');
 const { freePort, makeDir, startServer } = require('./server.js');
 
-async function setupRealMachine({ machineOptions, machineConfig } = {}) {
+async function setupRealMachine({ machineOptions, machineConfig, beforeViewerStart } = {}) {
   const root = await makeDir('real-machine-');
   const state = path.join(root, 'machine');
   const hubState = path.join(root, 'hub');
@@ -43,8 +43,9 @@ async function setupRealMachine({ machineOptions, machineConfig } = {}) {
     await fs.writeFile(path.join(hubState, 'machines.json'), JSON.stringify({ hub: { name: 'hub', address: '127.0.0.1', port, secret } }));
     const modelsCache = path.join(root, 'models-cache.json');
     await fs.writeFile(modelsCache, JSON.stringify({ models: [] }));
-    server = await startServer({ stateDir: hubState, env: { WHEELCHAIR_MODELS: path.join(root, 'models'), WHEELCHAIR_MODELS_CACHE: modelsCache } });
-    return { server, state: hubState, machineState: state, instance, project, root, machine: { port, secret }, async close() {
+    const seeded = await beforeViewerStart?.({ state: hubState, instance, project, root });
+    server = await startServer({ stateDir: hubState, env: { WHEELCHAIR_MODELS: path.join(root, 'models'), WHEELCHAIR_MODELS_CACHE: modelsCache, ...(seeded?.env || {}) } });
+    return { server, state: hubState, machineState: state, instance, project, root, seeded, machine: { port, secret }, async close() {
       try { await server.stop(); } finally {
         try {
           while (instance.startingNames.size) await Promise.allSettled([...instance.startingNames.values()]);
