@@ -122,7 +122,7 @@
   }
 
   // Resolve the exact entry before paging; the target also survives when its row is off-page.
-  async function showComparison() {
+  async function showComparison(retryMockup = false) {
     const query = new URLSearchParams({ compact: '1', row: 'comparison:' + comparison + ':' + entry });
     let chat;
     try { chat = await fetchJson(T() + '/chat?' + query, 'comparison'); } catch (e) { return say(e.message); }
@@ -132,11 +132,11 @@
     if (!item) return say('This comparison was not found in the thread.');
     const view = params.get('view');
     const half = view === 'image' ? item.built : view === 'mockup' ? item.mockup : null;
-    if (!half || half.availability !== 'available') {
+    if (!half || (half.availability !== 'available' && !(retryMockup && view === 'mockup' && half.availability === 'retryable'))) {
       say((view === 'image' ? 'Built image' : 'Mockup') + ' unavailable' + (half && half.reason ? ': ' + half.reason : '.'));
       if (half?.availability === 'retryable') {
         const retry = document.createElement('button'); retry.type = 'button'; retry.textContent = 'Retry';
-        retry.addEventListener('click', () => { retry.remove(); showComparison(); });
+        retry.addEventListener('click', () => { retry.remove(); showComparison(true); });
         pictureEl.appendChild(retry);
       }
       return;
@@ -151,7 +151,17 @@
     const spec = { plan: match[1], [match[2] === 'graphs' ? 'graph' : 'artifact']: match[3], width: half.width, height: half.height, title: item.name || item.title || match[3] };
     title('Mockup: ' + spec.title); messageEl.hidden = true;
     const src = T() + '/comparison/' + encodeURIComponent(comparison) + '/' + encodeURIComponent(entry) + '/mockup';
-    const f = document.createElement('iframe'); f.className = 'picture-mockup'; f.src = src; f.title = titleEl.textContent; f.setAttribute('sandbox', '');
+    let response;
+    try { response = await window.WCDiagram.comparisonHtml(src); } catch { response = { status: 503, ok: false }; }
+    if (!response.ok) {
+      say(response.status === 404 ? 'Mockup unavailable.' : 'Mockup unavailable. Please try again.');
+      if (response.status !== 404 && (response.status >= 500 || response.status === 0)) {
+        const retry = document.createElement('button'); retry.type = 'button'; retry.textContent = 'Retry';
+        retry.addEventListener('click', () => { retry.remove(); showComparison(true); }); pictureEl.appendChild(retry);
+      }
+      return;
+    }
+    const f = document.createElement('iframe'); f.className = 'picture-mockup'; f.srcdoc = response.html; f.title = titleEl.textContent; f.setAttribute('sandbox', '');
     f.style.width = spec.width + 'px'; f.style.height = spec.height + 'px'; f.setAttribute('scrolling', 'no'); f.tabIndex = -1;
     const wrap = document.createElement('div'); wrap.className = 'picture-mockup-wrap'; wrap.appendChild(f);
     offerSpotComment(wrap, chat.thread, spec, 'comparison:' + comparison + ':' + entry + ':' + half.file);

@@ -691,11 +691,13 @@ test('comparison mockup uses its exact file, entry and authorized media route', 
     body.page = { rows: [{ key: 'comparison:group1', comparison: { entries: [{ id: 'entry2', name: 'Home mockup', mockup: { file: 'docs/plans/dark/graphs/home.html', width: 600, height: 900, availability: 'available' } }] } }] };
     await fulfillChatJson(route, response, body);
   });
-  await page.route(`**/threads/${made.id}/comparison/group1/entry2/mockup`, (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Bound mockup</h1>' }));
+  const reads = [];
+  await page.route(`**/threads/${made.id}/comparison/group1/entry2/mockup`, (route) => { reads.push(route.request().headers()); return route.fulfill({ contentType: 'text/html', body: '<h1>Bound mockup</h1>' }); });
   await page.goto(`${ctx.server.url}/app/picture?thread=${made.id}&comparison=group1&entry=entry2&view=mockup`);
   const frame = page.locator('#picture iframe');
   await expect(frame).toHaveAttribute('sandbox', '');
-  await expect(frame).toHaveAttribute('src', `/wheelchair/api/threads/${made.id}/comparison/group1/entry2/mockup`);
+  await expect(page.frameLocator('#picture iframe').getByText('Bound mockup')).toBeVisible();
+  expect(reads).toHaveLength(1); expect(reads[0]['x-wheelchair-inline']).toBe('1');
   await expect(page.locator('#download-html')).toHaveAttribute('href', `/wheelchair/api/threads/${made.id}/comparison/group1/entry2/download`);
   const bodies = [];
   await page.route('**/messages', async (route) => { bodies.push(route.request().postDataJSON()); await route.continue(); });
@@ -716,11 +718,13 @@ test('comparison repeated mockup entries retain exact routes and send full-size 
     json.comparison_target = { group: 'group1', entry: { id: requested, name: 'Home mockup', mockup: { file: 'docs/plans/dark/graphs/home.html', width: 600, height: 900, availability: 'available' } } };
     await fulfillChatJson(route, response, json);
   });
-  await page.route(`**/threads/${made.id}/comparison/group1/*/mockup`, (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Bound mockup</h1>' }));
+  const reads = [];
+  await page.route(`**/threads/${made.id}/comparison/group1/*/mockup`, (route) => { reads.push(new URL(route.request().url()).pathname); return route.fulfill({ contentType: 'text/html', body: '<h1>Bound mockup</h1>' }); });
   await page.route('**/messages', async (route) => { bodies.push(route.request().postDataJSON()); await route.continue(); });
   for (const entry of ['entry1', 'entry2']) {
     await page.goto(`${ctx.server.url}/app/picture?thread=${made.id}&comparison=group1&entry=${entry}&view=mockup`);
-    await expect(page.locator('#picture iframe')).toHaveAttribute('src', `/wheelchair/api/threads/${made.id}/comparison/group1/${entry}/mockup`);
+    await expect(page.frameLocator('#picture iframe').getByText('Bound mockup')).toBeVisible();
+    expect(reads).toEqual(['entry1', 'entry2'].slice(0, entry === 'entry1' ? 1 : 2).map(id => `/wheelchair/api/threads/${made.id}/comparison/group1/${id}/mockup`));
     await expect(page.locator('#back')).toHaveAttribute('href', `/wheelchair/app/thread?id=${made.id}#row-comparison%3Agroup1%3A${entry}`);
     await page.getByRole('button', { name: 'Comment on a spot' }).click(); await waitForPictureLayout(page);
     if (entry === 'entry1') {

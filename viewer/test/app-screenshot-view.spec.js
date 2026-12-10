@@ -169,3 +169,23 @@ test('comparison does not open a retracted built card embedded in the target', a
   await page.goto(`${ctx.server.url}/app/picture?thread=${made.id}&comparison=group1&entry=entry2&view=image`);
   await expect(page.locator('#message')).toHaveText('This picture was not found in the thread.');
 });
+
+
+test('comparison retry reads the exact mockup even when compact state stays retryable', async ({ page }) => {
+  const { made } = await seed();
+  await page.route(url => url.pathname === `/wheelchair/api/threads/${made.id}/chat`, async route => {
+    expect(new URL(route.request().url()).searchParams.get('row')).toBe('comparison:group1:entry2');
+    const { response, json } = await fetchUnconditionalChat(route);
+    json.page = { rows: [] };
+    json.comparison_target = { group: 'group1', entry: { id: 'entry2', name: 'Home', mockup: { file: 'docs/plans/dark/graphs/home.html', width: 600, height: 900, availability: 'retryable' } } };
+    await fulfillChatJson(route, response, json);
+  });
+  let reads = 0;
+  await page.route(`**/threads/${made.id}/comparison/group1/entry2/mockup`, route => { reads++; return route.fulfill(reads === 1 ? { status: 503 } : { contentType: 'text/html', body: '<h1>Recovered</h1>' }); });
+  await page.goto(`${ctx.server.url}/app/picture?thread=${made.id}&comparison=group1&entry=entry2&view=mockup`);
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.frameLocator('#picture iframe').getByText('Recovered')).toBeVisible();
+  expect(reads).toBe(2);
+});

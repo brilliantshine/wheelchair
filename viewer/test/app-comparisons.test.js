@@ -212,7 +212,7 @@ test('reserved previews and downloads require an active published Built binding 
 
 test('browser GET and download require normal authentication and a published exact entry', async () => {
   const f = await fixture();
-  await fs.writeFile(f.source, '<p>admitted</p><script>window.executable = true</script>');
+  await fs.writeFile(f.source, '<meta http-equiv="refresh" content="0;url=https://example.com"><p>admitted</p><script>window.executable = true</script>');
   const ctx = await setup();
   try {
     const made = await createThread(ctx, { project: f.root });
@@ -220,11 +220,11 @@ test('browser GET and download require normal authentication and a published exa
     const stored = JSON.parse(await fs.readFile(json, 'utf8'));
     Object.assign(stored, { local_run_id: 'run', slug: 'plan', project: f.root, worktree: f.root, cards: [f.card, image] });
     const mockup = await media.prepare(f.hub, stored, { id: 'member' });
-    const read = (suffix, signed = true, threadId = made.id) => {
+    const read = (suffix, signed = true, threadId = made.id, headers = {}) => {
       const url = new URL(`${ctx.server.url}/api/threads/${threadId}/comparison/${suffix}`);
       if (signed) url.searchParams.set('token', ctx.server.token);
       url.searchParams.set('file', '/untrusted/path.html');
-      return fetchTextWithTimeout(url, {});
+      return fetchTextWithTimeout(url, { headers });
     };
     await fs.writeFile(json, JSON.stringify(stored));
     assert.equal((await read('group/entry/mockup')).response.status, 404);
@@ -241,6 +241,15 @@ test('browser GET and download require normal authentication and a published exa
     assert.equal(preview.response.headers.get('x-content-type-options'), 'nosniff');
     assert.equal(preview.response.headers.get('cache-control'), 'no-store');
     assert.match(preview.text, /admitted/);
+    const inlineHeaders = { 'X-Wheelchair-Inline': '1' };
+    assert.equal((await read('group/entry/mockup', false, made.id, inlineHeaders)).response.status, 401);
+    assert.equal((await read('group/wrong/mockup', true, made.id, inlineHeaders)).response.status, 404);
+    const inline = await read('group/entry/mockup', true, made.id, inlineHeaders);
+    assert.equal(inline.response.status, 200);
+    assert.match(inline.response.headers.get('content-security-policy'), /frame-ancestors 'self'; sandbox/);
+    assert.match(inline.text, /<meta http-equiv="Content-Security-Policy" content="default-src 'none'/);
+    assert.match(inline.text, /<p>admitted<\/p>/);
+    assert.doesNotMatch(inline.text, /http-equiv="refresh"/i);
     const download = await read('group/entry/download');
     assert.equal(download.response.status, 200);
     assert.equal(download.response.headers.get('content-disposition'), 'attachment; filename="screen.html"');
@@ -248,6 +257,7 @@ test('browser GET and download require normal authentication and a published exa
     stored.cards[0].retracted_at = at;
     await fs.writeFile(json, JSON.stringify(stored));
     assert.equal((await read('group/entry/mockup')).response.status, 404);
+    assert.equal((await read('group/entry/mockup', true, made.id, inlineHeaders)).response.status, 404);
   } finally { await close(ctx); }
 });
 

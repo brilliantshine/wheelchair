@@ -1760,6 +1760,7 @@ async function servePage(response, name, csp = false) {
 const APP_PAGES = new Set(['threads', 'thread', 'new', 'doc', 'file', 'picture', 'features', 'projects', 'sessions', 'agents', 'settings', 'terminal']);
 // The thread page embeds the graph page for `diagram` cards, so app pages may frame this origin.
 const APP_PAGE_CSP = `${PAGE_CSP}; frame-src 'self'`;
+const INLINE_COMPARISON_PAGE_CSP = APP_PAGE_CSP.replace("font-src 'self'", "font-src 'self' data:");
 // The app's fonts: served name -> file under node_modules/@fontsource (latin subset, normal style).
 // Only these four are servable; nothing else under node_modules is reachable.
 const FONT_FILES = {
@@ -1827,8 +1828,9 @@ async function handleAppPage(request, response, url, state) {
   if (name === 'sessions') { response.writeHead(302, { location: `${VIEWER_PREFIX}/app/agents`, 'cache-control': 'no-store' }); response.end(); return; }
   if (name === 'features') { response.writeHead(302, { location: `${VIEWER_PREFIX}/app/projects${url.search || ''}`, 'cache-control': 'no-store' }); response.end(); return; }
   const html = await fsp.readFile(path.join(__dirname, 'pages', `${name}.html`));
-  sendFile(response, 200, html, 'text/html; charset=utf-8',
-    { 'content-security-policy': APP_PAGE_CSP, 'set-cookie': rememberCookie(state) });
+  const headers = { 'content-security-policy': APP_PAGE_CSP, 'set-cookie': rememberCookie(state) };
+  if (name === 'thread' || name === 'picture') headers['content-security-policy'] = INLINE_COMPARISON_PAGE_CSP;
+  sendFile(response, 200, html, 'text/html; charset=utf-8', headers);
 }
 
 async function serveSignin(response) {
