@@ -50,5 +50,5 @@ agent role and every CLI is exposed.
 
 - Messages from the user to a lead keep their current guarantees (nothing lost, take-back
   still works, no double send).
-- Works with the CLIs wheelchair supports today: Claude Code, Codex, Gemini, Antigravity,
-  Kimi and the remaining legacy ones.
+- Works with the CLIs wheelchair supports today: Claude Code, Codex, Antigravity (Gemini),
+  Kimi and Pi.
