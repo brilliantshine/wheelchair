@@ -103,6 +103,9 @@ created: 2026-12-09
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Mechanics | blocking | The same ordinary `follow-up` action can create a child through a new unscoped card. | upheld | Distinguish newly posted offers in server-owned state and require saved scope for new child creation. Give existing offers a compatibility path and keep additions distinct. |
+| Mechanics | blocking | A legacy group name can resolve uniquely today to a different group than the user approved. | upheld | Require stable historical group ID evidence or fresh approval. A current name match is insufficient. |
+| Mechanics | major | A separately approved repeat needs its own completion evidence even when the child already exists. | upheld | Record the existing child against the repeat's accepted receipt and validate it as specific evidence on completion. |
 
 ## Prior Work
 
