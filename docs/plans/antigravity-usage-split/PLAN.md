@@ -237,11 +237,14 @@ Document the settings and machine request/response changes in the corresponding 
 | T11 | tricky — Coalesce target model catalogs and project the signed-in union | viewer/app/agy-catalog.js and dedicated unit fixtures | Standard · gpt-6.1-terra · high | wc-7cbb5fd6db18-worker-17 | cold, failed and stale catalog fixture checks | done |
 | T12 | tricky — Keep the original Antigravity pool when restarting a stopped lead | viewer/app/hub.js, threads.js and dedicated stopped-restart test | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-19 | stopped lead restart, handoff and queue tests | done |
 | T13 | tricky — Resolve Antigravity ladder entries and lead reserve choices | viewer/app/agy-placement.js and dedicated placement tests | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-22 | pool selection and lead reserve tests | done |
-| T14 | tricky — Separate Models and Usage rows with a single sign-in | viewer/pages/settings.js and Settings/Accounts browser fixtures | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-24 | isolated Settings and Accounts browsers | in_progress |
+| T14 | tricky — Separate Models and Usage rows with a single sign-in | viewer/pages/settings.js, settings.css and Settings/Accounts browser fixtures | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-24 | isolated Settings and Accounts browsers | done |
 | T15 | tricky — Wire both quota entries into placement and lead reserve | viewer/app/balancer.js and new provider placement fixture | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-25 | balancer suite, target and quota checks | done |
 | T16 | tricky — Preserve planning dispatch identity and safe retirement | viewer/app/planning.js and dedicated planning fixtures | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-26 | planning experience and remote suites | pending |
 
 ## Log
+
+- 2026-12-09 — T14 accepted (band: self): e9a647315 plus integration against the real usage row shape. Independent Settings and Accounts browser rerun passed 394 checks with two existing skips. The two-engine focused fixture also passed with one physical account and two distinctly labeled machine observations, no aggregate percentage, and an unknown reset.
+- 2026-12-09 — Choice: T14, Models and Usage: use the existing entry layouts, refresh discovery every 350 ms while the lookup reports loading, and widen the Usage label to 112 px. Show the one machine's own forecast when applicable or identify individual targets when observations come from multiple machines.
 
 - 2026-12-09 — Review of T16 checkpoint a7719965c found unsafe rotation of unchanged and standalone planning retries. The retry keeps exact dispatches when unchanged and retires Antigravity IDs only before changing their admission tuple.
 
