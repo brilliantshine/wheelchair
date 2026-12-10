@@ -472,7 +472,6 @@ function collectAgyLegacyObservations(threads, expiry, readingAtMs, canonical) {
     for (const aside of thread.asides || []) {
       const asideAccount = aside.account || (aside.provider === PHYSICAL_PROVIDER ? PHYSICAL_ACCOUNT : null);
       if (asideAccount !== PHYSICAL_ACCOUNT) continue;
-      const fallbackModel = aside.turn?.model || aside.model || [...(aside.history || [])].reverse().find((h) => h?.model)?.model || '';
       const records = [];
       if (aside.limited_until === expiry) records.push({ rec: aside, at: aside.limit_observed_at });
       if (aside.turn?.limited_until === expiry) records.push({ rec: aside.turn, at: aside.turn.limit_observed_at || aside.turn.at });
@@ -482,13 +481,11 @@ function collectAgyLegacyObservations(threads, expiry, readingAtMs, canonical) {
       for (const { rec, at } of records) {
         const obsMs = Date.parse(at);
         if (!Number.isFinite(obsMs) || (Number.isFinite(readingAtMs) && obsMs > readingAtMs)) continue;
-        const model = rec.model || fallbackModel;
-        const rawPool = rec.quota_pool ?? aside.turn?.quota_pool ?? aside.quota_pool ?? null;
         const rawMachine = rec.machine || aside.machine || thread.machine;
         observations.push({
-          pool: classifyAgySourcePool(rawPool, model),
+          pool: classifyAgySourcePool(rec.quota_pool, rec.model),
           machine: canonical.get(rawMachine) || rawMachine,
-          generation: rec.sign_in_generation ?? aside.turn?.sign_in_generation ?? aside.sign_in_generation ?? null,
+          generation: rec.sign_in_generation ?? null,
           at,
         });
       }
@@ -551,7 +548,7 @@ async function reconcileAgyLegacy(hub) {
         delete reading.limited_until;
         delete reading.retry_hold;
       }
-      if (!measured && source?.pool === THIRD_PARTY_POOL && source.machine) {
+      if (source?.pool === THIRD_PARTY_POOL && source.machine) {
         const generation = states[source.machine]?.status?.sign_in_generation;
         if (source.generation && source.generation === generation) {
           const entries = (data.agy_third_party ||= {});
@@ -560,7 +557,7 @@ async function reconcileAgyLegacy(hub) {
           agyUsage.limit(data, { account: PHYSICAL_ACCOUNT, machine: source.machine, sign_in_generation: generation, at: source.at, limited_until: expiry });
         }
       }
-      if (!measured && (!source || source.pool === THIRD_PARTY_POOL)) {
+      if ((!measured && !source) || source?.pool === THIRD_PARTY_POOL) {
         clearUsageAttempts(hub, PHYSICAL_ACCOUNT);
         (hub.usageRefresh ||= new Set()).add(PHYSICAL_ACCOUNT);
       }
