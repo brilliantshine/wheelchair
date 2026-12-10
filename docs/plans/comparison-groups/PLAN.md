@@ -297,7 +297,7 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
-| T1 | tricky: Guard provisioning and expose exact launch receipts | Machine start, version guard and authenticated receipt, machine launch fixtures | Heavy / gpt-6.2-sol | wc-d1ba1ff177aa-worker-9 | Machine launch and version gate fixtures, approved custody commands | in_progress |
+| T1 | tricky: Guard provisioning and expose exact launch receipts | Machine start, version guard and authenticated receipt, machine launch fixtures | Heavy / gpt-6.2-sol | wc-d1ba1ff177aa-worker-9 | Machine launch and version gate fixtures, approved custody commands | done |
 | T2 | tricky: Admit comparison reports and authorize exact media | Hub comparison admission, exact media, lifecycle and dedicated hub fixtures | Standard / gpt-6.1-terra xhigh | wc-d1ba1ff177aa-worker-12 | Approved hub and lifecycle commands, first half of Check Once Built 4 | in_progress |
 | T3 | tricky: Journal private comparison evidence and durable delivery | New machine comparison custody and report modules and journal fixtures | Standard / gpt-6.1-terra xhigh | wc-d1ba1ff177aa-worker-8 | Custody journal fixture checks | in_progress |
 | T4 | tricky: Render the selected comparison pair and screen list | Thread renderer, styles and gallery/stability browser fixtures | Standard / gpt-6.1-terra xhigh | wc-d1ba1ff177aa-worker-11 | Approved browser commands at both v3 sizes | in_progress |
@@ -311,9 +311,16 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 | T12 | Record planned verifier rounds and the exact child roster | Independent hub round policy and focused fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-15 | Comparison round and child identity fixtures | done |
 | T13 | Send private comparison intake, checkpoint and status commands | Agent card CLI and isolated CLI fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-16 | CLI request, legacy compatibility and receipt fixtures | done |
 | T14 | tricky: Wire report intake, sharing and cleanup into the running workflow | Machine and hub entry points after T1–T3, T6–T9 and T12–T13 | Standard / pending hub selection | — | Approved custody commands and Check Once Built 1, 3 and 5 | pending |
-| T15 | tricky: Bind hidden result receipts to authoritative reporting attempts | Hub comparison result identity, cards and focused fixtures | Standard / pending hub selection | — | Hidden result identity, persistence and retry fixtures | pending |
+| T15 | tricky: Bind hidden result receipts to authoritative reporting attempts | Hub comparison result identity, cards and focused fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-21 | Hidden result identity, persistence and retry fixtures | in_progress |
 
 ## Log
+
+- 2026-12-09 — T1 accepted (band: self): independently passed 224 machine tests, including all 6 guarded launch fixtures. Reviewed exact receipt recovery, new-provision version check, launch identity and stop behavior.
+- 2026-12-09 — Choice: T1, admission: validate scope against build roles and safe names; require a full lowercase version hash and bound optional report metadata to 16 KiB.
+- 2026-12-09 — Choice: T1, receipt: compare exact token, build and report on guarded retry. Use private start-token proof only for legacy records without an attempt.
+- 2026-12-09 — Choice: T1, restart: store prepared and dispatched phases, use a tmux launch UUID and only retry a prepared record when absence is confirmed. Keep uncertain dispatch pending.
+- 2026-12-09 — Choice: T1, lifecycle: fence visibility and machine access while pending, preserve the direct fallback only before tmux dispatch, use exact stop targeting and preserve an archive stop guard.
+- 2026-12-09 — Choice: T1, verification: use an isolated fake tmux registry across service restarts, including wrong same-name and unavailable service cases.
 
 - 2026-12-09 — T13 accepted (band: scout): independently passed 78 CLI and protocol checks. The retry fixture returns an explicit HTTP 503 and checks identical retries. A lost response after durable acceptance remains a journal and integrated service check.
 - 2026-12-09 — Choice: T13, result envelope: validate 128 KiB and 100 entries at the CLI, leaving per-entry normalization to machine intake.
