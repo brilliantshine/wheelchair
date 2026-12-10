@@ -15,7 +15,7 @@ function fixture() {
     loadSettings: async () => f.settings, loadModels: async () => f.pins,
     machineAccounts: async () => ({ remote: f.state }), outOfDate: async (_hub, status) => status.version !== 'same',
     requestModelCatalog: async (_hub, args) => { f.calls.push(['catalog', args]); return f.catalog; },
-    thirdPartyEligibility: async (_hub, args) => { f.calls.push(['quota', args]); return f.eligible; },
+    poolPlacement: async (_hub, args) => { f.calls.push(['quota', args]); return f.eligible; },
   });
   f.run = (extra = {}) => f.resolve({}, { machine: 'remote', account: 'default-gemini', quota_pool: 'gemini', slot: 'lead', ...extra });
   return f;
@@ -70,4 +70,34 @@ test('model-only checks pin and target catalog before stop without quota or logi
   f.catalog = { state: 'unknown', models: [] }; assert.match((await f.run({ modelOnly: true })).reason, /unresolved/);
   f.catalog = { state: 'known', models: [{ value: 'gemini-pin', label: 'Gemini', pool: 'gemini', efforts: [] }] };
   assert.equal((await f.run({ modelOnly: true })).ok, true);
+});
+
+test('canonical machine is used for status, catalog and either pool quota', async () => {
+  const calls = [];
+  const state = { reachable: true, accounts: { 'default-gemini': true }, status: { sign_in_generation: 'g1' } };
+  const hub = { machines: async () => ({ workstation: { name: 'workstation' } }), state: { resolveMachine: async (machines, name) => name === 'hub' ? machines.workstation : machines[name] } };
+  const resolve = createAntigravityAdmission({
+    loadSettings: async () => ({ accounts: [{ id: 'default-gemini', provider: 'gemini' }] }),
+    machineAccounts: async () => ({ workstation: state }), outOfDate: async () => false,
+    requestModelCatalog: async (_hub, args) => { calls.push(['catalog', args.machine]); return { state: 'unknown' }; },
+    poolPlacement: async (_hub, args) => { calls.push(['quota', args.machine, args.quota_pool]); return { eligible: true }; },
+  });
+  assert.equal((await resolve(hub, { machine: 'hub', quota_pool: 'gemini', model: 'gemini-test' })).ok, true);
+  assert.deepEqual(calls, [['catalog', 'workstation'], ['quota', 'workstation', 'gemini']]);
+  assert.equal((await resolve(hub, { machine: 'workstation', quota_pool: 'gemini', model: 'gemini-test' })).ok, true);
+  assert.match((await resolve(hub, { machine: 'missing', quota_pool: 'gemini', model: 'gemini-test' })).reason, /not reachable/);
+});
+
+test('Gemini quota blocks admission but not model-only checks', async () => {
+  const f = fixture();
+  let checks = 0;
+  const resolve = createAntigravityAdmission({
+    loadSettings: async () => f.settings, machineAccounts: async () => ({ remote: f.state }), outOfDate: async () => false,
+    requestModelCatalog: async () => ({ state: 'unknown' }),
+    poolPlacement: async (_hub, args) => { checks++; assert.equal(args.quota_pool, 'gemini'); return { eligible: false, reason: 'exhausted', blocked_until: null }; },
+  });
+  const args = { machine: 'remote', quota_pool: 'gemini', model: 'gemini-test' };
+  assert.deepEqual(await resolve({}, args), { ok: false, reason: 'exhausted', blocked_until: null });
+  assert.equal((await resolve({}, { ...args, modelOnly: true })).ok, true);
+  assert.equal(checks, 1);
 });

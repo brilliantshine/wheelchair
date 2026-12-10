@@ -15,7 +15,9 @@ function createAntigravityAdmission(deps = {}) {
   const machineAccounts = deps.machineAccounts || usage.machineAccounts;
   const outOfDate = deps.outOfDate || ready.outOfDate;
   const catalog = deps.requestModelCatalog;
-  const eligibility = deps.thirdPartyEligibility || ((...args) => usage.thirdPartyEligibility(...args));
+  const placement = deps.poolPlacement || ((hub, args) => args.quota_pool === 'third-party'
+    ? (deps.thirdPartyEligibility || usage.thirdPartyEligibility)(hub, args)
+    : usage.poolPlacement(hub, args));
 
   return async function resolveAntigravityAdmission(hub, { machine, account = PHYSICAL_ACCOUNT, quota_pool, slot, model, effort, modelOnly = false, leave, targetState } = {}) {
     const key = selectionKeyForPool(quota_pool);
@@ -24,6 +26,11 @@ function createAntigravityAdmission(deps = {}) {
     if (accountId !== PHYSICAL_ACCOUNT) return fail('Antigravity account is unavailable');
     let value, state;
     try {
+      if (typeof hub.machines === 'function' && typeof hub.state?.resolveMachine === 'function') {
+        const configured = await hub.machines();
+        const resolved = await hub.state.resolveMachine(configured, machine);
+        machine = Object.keys(configured).find((name) => configured[name] === resolved || configured[name].name === resolved?.name) || machine;
+      }
       [value, state] = await Promise.all([loadSettings(hub), targetState || machineAccounts(hub, { fresh: true }).then((states) => states[machine])]);
     } catch { return fail('Antigravity target status is unavailable'); }
     if (!state?.reachable) return fail(`${machine} is not reachable`);
@@ -74,8 +81,8 @@ function createAntigravityAdmission(deps = {}) {
         effort = below.length ? below.reduce((a, b) => LEVELS.indexOf(a) > LEVELS.indexOf(b) ? a : b) : levels.reduce((a, b) => LEVELS.indexOf(a) < LEVELS.indexOf(b) ? a : b);
       }
     }
-    if (!modelOnly && quota_pool === 'third-party') {
-      const decision = await eligibility(hub, { account: accountId, machine, sign_in_generation: generation, leave: leave ?? value.leave, now: Date.now() });
+    if (!modelOnly) {
+      const decision = await placement(hub, { quota_pool, account: accountId, machine, sign_in_generation: generation, leave: leave ?? value.leave, now: Date.now(), machines: { [machine]: state } });
       if (decision?.eligible !== true) return { ...fail(decision?.reason || 'Antigravity third-party quota is unavailable'), ...(decision && 'blocked_until' in decision ? { blocked_until: decision.blocked_until } : {}), ...(decision && 'retry_at' in decision ? { retry_at: decision.retry_at } : {}) };
     }
     return { ok: true, quota_pool, model, effort: effort || null, ...(typeof generation === 'string' && generation ? { sign_in_generation: generation } : {}) };
