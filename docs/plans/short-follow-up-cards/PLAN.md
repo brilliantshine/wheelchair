@@ -255,6 +255,8 @@ flowchart TD
 
 **Build approval:** `56b9e6d9-2b45-4e23-abd4-83e145024926` for approved plan revision `6844c88e1a10b765d497bc89d5f8a1f96ab38ba7`.
 
+Build accepted: approval 56b9e6d9-2b45-4e23-abd4-83e145024926
+
 ### Agreed mockup set
 
 Question `157061cf-008e-46db-bb4d-40eae15e4ead`, group `ga-001c489b-e44e-45cb-827b-62919be2c2c5`, version `gv-e9be0842-925e-4fb0-8cf1-004e5053f640`.
