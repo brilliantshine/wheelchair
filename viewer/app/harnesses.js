@@ -5,11 +5,16 @@ const settings = require('./settings.js');
 const usage = require('./usage.js');
 const balancer = require('./balancer.js');
 const ready = require('./ready.js');
+const { isAntigravityKey, physicalProviderFor, poolForKey } = require('./agy-placement.js');
 
 function enabledLeadOrder(value) {
-  return [...new Set(balancer.expandOrder(value.provider_orders.lead, value))].filter((p) => value.harnesses[p]);
+  return [...new Set(balancer.expandOrder(value.provider_orders.lead, value))].filter((p) => value.harnesses[physicalProviderFor(p)]);
 }
-function names(providers) { return providers.map((p) => DISPLAY_NAMES[p]).join(', ') || 'no harnesses'; }
+function names(providers) {
+  return providers.map((p) => isAntigravityKey(p)
+    ? `${DISPLAY_NAMES[physicalProviderFor(p)]} (${poolForKey(p) === 'third-party' ? 'third party' : 'Gemini'})`
+    : DISPLAY_NAMES[p]).join(', ') || 'no harnesses';
+}
 async function describe(hub, fresh = false) {
   if (fresh) usage.clearCache(hub);
   const [value, states, configured, threads] = await Promise.all([settings.load(hub), usage.machineAccounts(hub), hub.machines(), hub.allThreads()]);
@@ -23,15 +28,15 @@ async function describe(hub, fresh = false) {
     if (!state?.reachable) { can_start[role] = { ok: false, reason: `${machine} isn't reachable.` }; continue; }
     if (await ready.outOfDate(hub, state.status)) { can_start[role] = { ok: false, reason: `${machine} needs updating: re-run ./install.sh on it.` }; continue; }
     try {
-      const selection = await balancer.choose(hub, { machine: 'hub', sessions: [] }, role, role === 'lead' ? 'top' : 'standard');
+      const selection = await balancer.choose(hub, { machine: 'hub', sessions: [] }, role, role === 'lead' ? 'top' : 'standard', { preview: true });
       if (selection.provider) { can_start[role] = { ok: true }; continue; }
       if (selection.wait?.reason?.endsWith('in Settings → Models')) { can_start[role] = { ok: false, reason: selection.wait.reason }; continue; }
-      const order = role === 'lead' ? enabledLeadOrder(value) : value.worker_order.filter((p) => value.harnesses[p]);
-      const signed = (p) => value.accounts.some((a) => a.provider === p && !a.paused && state.accounts[a.id]);
+      const order = role === 'lead' ? enabledLeadOrder(value) : value.worker_order.filter((p) => value.harnesses[physicalProviderFor(p)]);
+      const signed = (p) => value.accounts.some((a) => a.provider === physicalProviderFor(p) && !a.paused && state.accounts[a.id]);
       let reason;
       if (!order.some(signed)) {
         reason = `New ${role === 'lead' ? 'leads' : 'workers'} try ${names(order)}; none is installed and signed in on ${machine}.`;
-        const others = Object.keys(PROVIDERS).filter((p) => value.harnesses[p] && !order.includes(p) && signed(p));
+        const others = Object.keys(PROVIDERS).filter((p) => value.harnesses[p] && !order.some((entry) => physicalProviderFor(entry) === p) && signed(p));
         if (others.length) reason += ` Add ${names(others)} to ${role === 'worker' || value.provider_orders.lead === 'worker' || (value.provider_orders.lead === 'lead' && value.lead_order.includes('any')) ? 'Worker ladder' : value.provider_orders.lead === 'lead' ? 'Lead ladder' : 'Leads provider order'} in Settings.`;
       } else reason = `No account has room for a new ${role} right now (usage limits, or the share saved for leads).`;
       can_start[role] = { ok: false, reason };

@@ -26,6 +26,7 @@ provider ids and never change.
 | `<cli>/manifest.js` | Plain data, safe to load anywhere: no functions, no requires. |
 | `<cli>/machine.js` | The machine half. Only the machine service, its libraries and tests load it. The hub never does. |
 | `<cli>/hub.js` | The app half: chat parsing and report picking. Loaded only by the hub. |
+| `agy/selection.js` | Shared Antigravity model family and quota pool mapping, exposed through `index.js` as `antigravitySelection`. |
 | `<cli>/…` | Any helper the tool needs, such as `codex/steps.js`, or Pi's `extension.js` and `guard.js`. |
 
 A `machine.js` may require `machine/lib/*` and `connectors/common.js`. Nothing in
@@ -388,3 +389,5 @@ Consultation privacy applies to all five transcript parsers: each can surface ra
 inputs or outputs. The shared hub helpers recognize the enclosing consultation marker and
 result tag before clipping; the Codex parser additionally follows yielded cell and shell
 session IDs through polling calls.
+
+Antigravity advertises `usage.splitQuotas` and `usage.pools` on its physical connector. Its machine adapter accepts `split_quotas: 1` for a single probe returning independent pool observations, and exposes `modelCatalog(dir)` for model discovery. A malformed window appears in `invalid_windows`; a pool with a valid sibling stays present, while a pool with malformed recognized windows and no valid window is invalid. Omitted windows have no field. `modelCatalog` invokes `agy-catalog` and returns its known/unknown result, including known empty catalogs. Legacy probes retain their existing shape.

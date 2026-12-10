@@ -156,3 +156,25 @@ test('opening an aside loads and marks its quote outside the recent window', asy
   await expect(page.locator('#chat')).not.toContainText('Later reply 64');
   await expect(page.getByRole('button', { name: 'Jump to the latest message' })).toBeVisible();
 });
+
+test('unresolved aside retry requires a model group and preserves the composer', async ({ page }) => {
+  try {
+    const made = await ctx.make({ cli: 'claude' });
+    const now = new Date().toISOString();
+    await ctx.timedTranscript(made.id, [['assistant', 'Words', now]]);
+    const aside = { id: 'a1', number: 1, provider: 'gemini', anchor: { quote: 'Words' }, created_at: now, status: 'open', slot: 'standard', cli_id: 'cli', history: [], turn: null, failed: 'Choose an Antigravity model group to retry', needs_pool_choice: true };
+    let retry;
+    await page.route(latestChat(), async route => { const { response, json } = await fetchUnconditionalChat(route); json.asides = [aside]; await fulfillChatJson(route, response, json); });
+    await page.route('**/api/threads/*/asides**', async route => { if (route.request().url().endsWith('/retry')) retry = route.request().postDataJSON(); await route.fulfill({ json: aside }); });
+    await signIn(page, ctx); await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await page.getByRole('button', { name: /1 asides/ }).click(); await page.getByRole('button', { name: /Aside 1/ }).click();
+    const panel = page.locator('#aside-panel'); await panel.getByLabel('Ask more about this').fill('keep this');
+    await expect(panel.getByRole('button', { name: 'Retry' })).toBeDisabled();
+    await panel.getByLabel('Antigravity model group').selectOption('third-party');
+    await expect(panel.getByRole('button', { name: 'Retry' })).toBeEnabled();
+    if (process.env.WC_ASIDE_SCREENSHOT) await page.screenshot({ path: process.env.WC_ASIDE_SCREENSHOT });
+    await panel.getByRole('button', { name: 'Retry' }).click();
+    await expect.poll(() => retry).toEqual({ quota_pool: 'third-party' });
+    await expect(panel.getByLabel('Ask more about this')).toHaveValue('keep this');
+  } finally { await page.unrouteAll({ behavior: 'ignoreErrors' }); }
+});

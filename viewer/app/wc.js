@@ -7,6 +7,7 @@ const path = require('node:path');
 const http = require('node:http');
 const https = require('node:https');
 const { execFileSync } = require('node:child_process');
+const { PHYSICAL_CLI } = require('../../connectors').antigravitySelection;
 
 const RETRY_MS = 90_000;
 const RETRY_DELAY_MS = 1_000;
@@ -101,7 +102,8 @@ function sessionRequest(operation, tail) {
   if (!parsed.role || !parsed.attempt || !parsed['brief-file']) {
     throw new Error('start requires --role --brief-file --attempt');
   }
-  if (parsed.cli) process.stderr.write('--cli is ignored: the hub picks the provider\n');
+  const cli = parsed.cli === PHYSICAL_CLI || parsed['quota-pool'] !== undefined ? parsed.cli : undefined;
+  if (parsed.cli && cli === undefined) process.stderr.write('--cli is ignored: the hub picks the provider\n');
   return {
     path: '/session',
     body: {
@@ -112,6 +114,8 @@ function sessionRequest(operation, tail) {
       ...(parsed['post-verify'] !== undefined ? { post_verify: parsed['post-verify'] } : {}),
       provider: parsed.provider,
       not_provider: parsed['not-provider'],
+      ...(parsed['quota-pool'] !== undefined ? { quota_pool: parsed['quota-pool'] } : {}),
+      ...(cli === undefined ? {} : { cli }),
       tier: parsed.tier || 'top',
       ...(parsed.effort !== undefined ? { effort: parsed.effort } : {}),
       attempt_id: parsed.attempt,

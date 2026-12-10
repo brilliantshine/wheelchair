@@ -12,14 +12,22 @@ const { special } = require('./assistant.js');
 const { isMultiRepoThread, primaryRepo } = require('./multi-repo.js');
 const { cliOf, PROVIDERS } = require('./providers.js');
 const { appError } = require('./state.js');
+const connectors = require('../../connectors');
+const { selectionKeyForPool } = connectors.antigravitySelection;
 
 const PREPARATION_MS = 60_000;
 const INITIALIZATION_MS = 120_000;
 const CALL_MS = 5_000;
+// Between launches of a restart whose model the machine refused: the hub's catalog and the
+// machine disagree until a fresh catalog settles it, so at most one attempt per interval.
+const UNAVAILABLE_RETRY_MS = 30_000;
 const advancing = new WeakMap();
 const cleaning = new WeakMap();
 const restarting = new WeakMap();
 const gatedWork = new WeakMap();
+// Pooled gated start POSTs this hub process has outstanding, by launch id. A lost POST of an
+// earlier process is not here, so its saved dispatch is looked up and may be repeated.
+const gatedPosts = new WeakMap();
 
 function pending(thread) {
   return thread?._succession?.state === 'pending';
@@ -54,7 +62,8 @@ function recordOwnedLimit(thread, lead, limitedUntil) {
 }
 
 async function refreshOwnedLimit(hub, thread, predecessor) {
-  if (!predecessor?.account) return;
+  // The physical account's reading is the Gemini pool's; it says nothing of a third-party lead.
+  if (!predecessor?.account || policy.leadQuotaPool(predecessor) === 'third-party') return;
   const reading = (await usage.readings(hub))[predecessor.account];
   if (!(Date.parse(reading?.limited_until) > Date.now())
       || reading.limited_until === predecessor.limited_until
@@ -83,6 +92,38 @@ function idleEnrollment(lead, status) {
     && status?.protocol === 1 && status.enrolled === true && !status.turn_id && status.idle_boundary
     && !leadInput.hasIdentityDisagreement(lead, status)
     && (!status.enrollment_id || status.enrollment_id === lead._lead_input_enrollment.id);
+}
+
+// The usage that can trigger succession of this lead: a third-party Antigravity lead reads
+// its own pool on its own machine and admission generation, never the Gemini account.
+async function leadReading(hub, thread, lead, readings, settings) {
+  if (policy.leadQuotaPool(lead) !== 'third-party') return readings[lead.account];
+  if (typeof lead.sign_in_generation !== 'string' || !lead.sign_in_generation) return null;
+  const decision = await usage.thirdPartyEligibility(hub, {
+    account: lead.account, machine: lead.machine || thread.machine,
+    sign_in_generation: lead.sign_in_generation, leave: settings.leave,
+  }).catch(() => null);
+  return decision?.reading || null;
+}
+
+// The durable start identity of an Antigravity placement: its pool, admission generation and
+// target machine, saved on the session and sent explicitly in the start body.
+function poolIdentity(selection, machine) {
+  if (!selection?.quota_pool) return {};
+  return {
+    quota_pool: selection.quota_pool, machine,
+    ...(selection.sign_in_generation ? { sign_in_generation: selection.sign_in_generation } : {}),
+  };
+}
+
+function poolBody(session) {
+  if (!session?.quota_pool) return {};
+  return { quota_pool: session.quota_pool, ...(session.sign_in_generation ? { sign_in_generation: session.sign_in_generation } : {}) };
+}
+
+// Only a pooled start of a split-quota connector goes through retire-if-unadmitted.
+function splitStart(session) {
+  return Boolean(session?.quota_pool && connectors.manifest(session.cli)?.usage?.splitQuotas);
 }
 
 async function projectAdmitted(hub, thread) {
@@ -128,7 +169,7 @@ async function tryReserve(hub, thread, lead, { queueDeliverable, coordinated = f
   if (!queueDeliverable || !lead.account || gatedPending(thread) || needsReconcile(thread) || lead.role !== 'lead' || !admitted(hub, thread, lead)
       || !leadInput.isEnrollableLead(thread, lead) || !settled(thread, lead)) return false;
   const [settings, readings] = await Promise.all([settingsStore.load(hub), usage.readings(hub)]);
-  const reading = readings[lead.account];
+  const reading = await leadReading(hub, thread, lead, readings, settings);
   const limit = ownedLimit(thread, lead);
   if (!limit && !policy.usageTrigger({ ...reading, provider: lead.provider }, settings).trigger) return false;
 
@@ -156,10 +197,11 @@ async function tryReserve(hub, thread, lead, { queueDeliverable, coordinated = f
   const now = Date.now(), id = crypto.randomUUID();
   const { account, provider, model, effort } = selected;
   const name = sessions.newSessionName(thread, 'lead');
+  const pool = poolIdentity(selected, thread.machine);
   const candidate = {
     name, role: 'lead', started_by: null, token: crypto.randomBytes(32).toString('hex'),
     succession_candidate: id, restart_attempt: id, provider, cli: cliOf(provider),
-    account: account.id, model: model ?? null, effort: effort ?? null,
+    account: account.id, model: model ?? null, effort: effort ?? null, ...pool,
     worktree: thread.worktree || lead.worktree, branch: thread.branch || lead.branch, local_run_id: thread.local_run_id,
     status: 'starting', live: true, ready: false, first_message: false, queue: [],
     created_at: new Date(now).toISOString(),
@@ -167,6 +209,7 @@ async function tryReserve(hub, thread, lead, { queueDeliverable, coordinated = f
   thread._succession = {
     attempt_id: id, state: 'pending', phase: 'reserved', predecessor: lead.name, candidate: name,
     account: { id: account.id, name: account.name }, provider, model: candidate.model, effort: candidate.effort,
+    ...(pool.quota_pool ? { quota_pool: pool.quota_pool, ...(pool.sign_in_generation ? { sign_in_generation: pool.sign_in_generation } : {}) } : {}),
     deadline_at: new Date(now + PREPARATION_MS).toISOString(), decision: null,
     ...(limit ? { limit_owned: { limited_until: limit } } : {}),
   };
@@ -238,9 +281,11 @@ async function revalidationFailure(hub, thread, op, fence, inspection) {
   // Recheck the reserved account on its own. A change in ranking does not make
   // an otherwise eligible running candidate invalid.
   const excludeAccounts = [predecessor.account, ...settings.accounts.filter(account => account.id !== op.account.id).map(account => account.id)];
-  const selected = await policy.chooseSuccessor(hub, thread, predecessor, { machineStatus, excludeAccounts });
+  const selected = await policy.chooseSuccessor(hub, thread, predecessor, { machineStatus, excludeAccounts, quotaPool: op.quota_pool });
   if (selected.account?.id !== op.account.id || selected.provider !== op.provider
       || await require('./ready.js').outOfDate(hub, machineStatus)) return 'candidate account no longer eligible';
+  // A candidate admitted under an earlier sign-in cannot carry the new sign-in's quota.
+  if (op.quota_pool === 'third-party' && selected.sign_in_generation !== op.sign_in_generation) return 'candidate sign-in changed';
   if (!await require('./sessions.js').hasSuccessionWork(hub, thread, predecessor)) return 'no deliverable work remains';
   return null;
 }
@@ -409,6 +454,12 @@ async function promote(hub, threadId, attemptId) {
     (thread.lead_succession ||= []).push(edge);
     Object.assign(op, { state: 'promoted', decision: 'promoted', phase: 'promoted', promoted_at: at });
     const canonicalMachine = await settingsStore.canonicalMachine(hub, thread.machine);
+    // A third-party successor is measured by its own pool, not the Gemini account's reading.
+    const thirdParty = op.quota_pool === 'third-party';
+    const poolRoom = thirdParty && (await usage.thirdPartyEligibility(hub, {
+      account: op.account.id, machine: thread.machine, sign_in_generation: op.sign_in_generation,
+      leave: (await settingsStore.load(hub)).leave,
+    }).catch(() => null))?.eligible === true;
     const saved = await hub.save(thread, {
       shouldCommit: async (raw, previous) => {
         const settings = settingsStore.normalize(raw);
@@ -418,8 +469,8 @@ async function promote(hub, threadId, attemptId) {
           && !settingsStore.isDisconnected(settings, canonicalMachine, thread.project)
           && !hub.removingProjects?.has(settingsStore.projectKey(canonicalMachine, thread.project))
           && account?.provider === op.provider && !account.paused && settings.harnesses[op.provider] !== false
-          && !(Date.parse(reading?.limited_until) > Date.now())
-          && usage.hasRoom(account, reading, { loggedIn: true, leave: settings.leave });
+          && (thirdParty ? poolRoom : !(Date.parse(reading?.limited_until) > Date.now())
+            && usage.hasRoom(account, reading, { loggedIn: true, leave: settings.leave }));
       },
       beforeCommit: (_record, _previous, raw) => {
         const { accounts } = settingsStore.normalize(raw);
@@ -831,7 +882,7 @@ async function advance(hub, id, attemptId) {
     op.phase = 'launch_dispatched';
     await hub.save(thread);
     // Let the next sweep expire or cancel the attempt even if this POST hangs.
-    work = () => { launch(hub, thread, op, { ...body, idle_start: true }).catch(() => {}); };
+    work = () => { launch(hub, thread, op, { ...body, ...poolBody(candidate), idle_start: true }).catch(() => {}); };
   });
   if (work && !hub.closed) await work();
 }
@@ -870,9 +921,26 @@ function inSuccessionLineage(thread, lead) {
   return position >= 0 && thread.sessions.indexOf(lead) >= position;
 }
 
+// The wait shown to the user: public-safe text on the request, cleared when the wait ends.
+function setGatedWait(op, reason) {
+  const text = String(reason || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  if (!text) return clearGatedWait(op);
+  const pending = op.request?.state === 'pending';
+  if (op.waiting_reason === text && (!pending || op.request.waiting_reason === text)) return false;
+  op.waiting_reason = text;
+  if (pending) op.request.waiting_reason = text;
+  return true;
+}
+
+function clearGatedWait(op) {
+  delete op.waiting_reason;
+  if (op.request) delete op.request.waiting_reason;
+}
+
 function finishGatedRequest(op, state, error) {
   if (op.request?.state !== 'pending') return;
   op.request.state = state;
+  delete op.request.waiting_reason;
   if (error) Object.assign(op.request, { error, recovery: true });
 }
 
@@ -916,12 +984,14 @@ async function pressRecovery(hub, thread, card) {
   return { ok: true };
 }
 
-async function requestGatedRestart(hub, thread, lead, { by, attemptId, recovery = false, automatic = false } = {}) {
+async function requestGatedRestart(hub, thread, lead, { by, attemptId, recovery = false, automatic = false, quotaPool: requestedPool } = {}) {
   if (gatedPending(thread)) throw appError(409, 'A gated lead restart is already in progress');
   if (thread.archived || thread._archive_input_hold || thread._gated_restart?.cancel_for === 'archive') {
     throw appError(409, 'Thread is archiving or archived');
   }
   require('./handoff.js').refuseFrozen(hub, thread);
+  // Resolved before the stop is saved: a refusal leaves the source lead running.
+  const quotaPool = await gatedQuotaPool(hub, thread, lead, { check: !automatic, requestedPool });
   const previous = thread._gated_restart;
   if (previous?.request) {
     const history = thread._live_restart_history ||= [];
@@ -939,12 +1009,137 @@ async function requestGatedRestart(hub, thread, lead, { by, attemptId, recovery 
   if (thread._succession?.candidate === lead.name) delete thread._succession.recovery_required;
   thread._gated_restart = {
     from: lead.name, phase: 'stopping', by,
+    ...(quotaPool ? { quota_pool: quotaPool } : {}),
     ...(restartEntry ? { restart_entry: restartEntry } : {}),
     ...(attemptId ? { request: { attempt_id: attemptId, expected_lead: lead.name, state: 'pending' } } : {}),
   };
   await hub.save(thread);
   scheduleGated(hub, thread.id);
   return thread._gated_restart;
+}
+
+// The Antigravity pool a gated replacement must stay in. A requested restart also checks,
+// before anything stops, that the current lead cell of that pool resolves and that the
+// target has not confirmed its model missing. An automatic recovery, whose source already
+// exited, keeps the pool it can prove and otherwise waits for evidence.
+async function gatedQuotaPool(hub, thread, lead, { check, requestedPool }) {
+  if (requestedPool !== undefined && !selectionKeyForPool(requestedPool)) throw appError(400, 'invalid quota_pool; use gemini or third-party');
+  if (!policy.isAntigravityLead(lead)) {
+    if (requestedPool !== undefined) throw appError(400, 'quota_pool applies only to Antigravity sessions');
+    return null;
+  }
+  const bound = policy.leadQuotaPool(lead);
+  if (bound && requestedPool && bound !== requestedPool) throw appError(409, `Antigravity session belongs to ${bound} and cannot restart with quota_pool ${requestedPool}`);
+  const pool = bound || requestedPool;
+  if (!check) return pool;
+  if (!pool) throw appError(409, 'Cannot restart: this Antigravity lead has no saved model or pool to keep');
+  const slot = await require('./balancer.js').slotFor(hub, 'lead', 'top', thread);
+  const admission = await require('./agy-admission.js').resolveAntigravityAdmission(hub, {
+    machine: thread.machine, quota_pool: pool, slot, modelOnly: true,
+  });
+  if (!admission.ok) throw appError(409, `Cannot restart: ${admission.reason || `Antigravity (${pool}) has no usable lead model`}`);
+  return pool;
+}
+
+// Asks the target to admit nothing more under this exact dispatch. Only `admitted` with its
+// session or `retired` is an answer; anything else leaves the old identity to reconcile.
+async function retireIfUnadmitted(hub, thread, op) {
+  try {
+    const answer = await hub.call(thread.machine, '/v1/sessions/retire-if-unadmitted', 'POST',
+      { name: op.name, thread_id: thread.id, attempt_id: op.launch_id }, CALL_MS);
+    if (answer?.state === 'admitted' && answer.session && typeof answer.session === 'object') return answer;
+    if (answer?.state === 'retired') return { state: 'retired' };
+  } catch {}
+  return { state: 'unknown' };
+}
+
+// A pooled replacement whose first admission was refused, or whose uncertain dispatch outlived
+// its deadline before any admission was seen, is settled without stopping admitted work: an
+// admitted receipt is reconciled as the replacement, and only a retirement receipt ends it.
+// The intent is saved before the call, so a lost reply, or a hub restart, recovers the same
+// receipt from a retired lookup of the exact launch instead of failing the restart.
+async function settleUnadmitted(hub, thread, op, fallbackReason = 'Lead startup deadline expired', { rerank = false } = {}) {
+  let saved = false;
+  await hub.withCoordinatedThread(thread.id, async () => {
+    const current = await hub.thread(thread.id);
+    const active = current._gated_restart;
+    if (hub.closed || active?.launch_id !== op.launch_id || active.phase !== 'dispatched' || active.cancel_for || active.admitted) return;
+    saved = true;
+    if (active.fence) return;
+    active.fence = {
+      // A changed pin, or a refusal because the model is unavailable, goes on in the saved pool.
+      rerank: Boolean(active.unavailable || active.stale_generation || (rerank && !active.unadmitted)),
+      unavailable: Boolean(active.unavailable),
+      reason: active.unadmitted || fallbackReason,
+    };
+    await hub.save(current);
+  });
+  if (!saved) return;
+  const answer = await retireIfUnadmitted(hub, thread, op);
+  if (hub.closed) return;
+  // A lost reply is answered by the exact lookup: a retired launch is this intent's receipt.
+  if (answer.state === 'unknown') return void await inspectGatedLaunch(hub, thread, op);
+  await hub.withCoordinatedThread(thread.id, async () => {
+    const current = await hub.thread(thread.id);
+    const active = current._gated_restart;
+    if (hub.closed || active?.launch_id !== op.launch_id || active.phase !== 'dispatched' || active.cancel_for) return;
+    const lead = current.sessions.find(item => item.name === op.name);
+    // The original dispatch won admission: it is the replacement, under one more startup window.
+    if (answer.state === 'admitted') markGatedAdmitted(active);
+    else applyGatedFence(current, active, lead, fallbackReason);
+    await hub.save(current);
+    scheduleGated(hub, thread.id);
+  });
+}
+
+// Accepts the retirement receipt of an unadmitted candidate, from its own reply or from a
+// retired lookup of the exact launch. The stopped source stays the predecessor; the retired
+// candidate never started, so it is only the lead that currently holds the queue.
+function applyGatedFence(current, active, lead, fallbackReason) {
+  const fence = active.fence || {};
+  if (fence.rerank) {
+    const restartEntry = lead.init_gate?.restart_entry;
+    markGatedStopped(current, lead);
+    for (const key of ['name', 'launch_id', 'deadline_at', 'dispatch', 'unadmitted', 'unavailable', 'stale_generation', 'fence', 'admitted', 'posts']) delete active[key];
+    const refused = fence.unavailable ? active.waiting_reason : null;
+    clearGatedWait(active);
+    if (refused) {
+      // The refusal stays the visible wait, and no new launch starts before the retry interval.
+      setGatedWait(active, refused);
+      active.retry_after = new Date(Date.now() + UNAVAILABLE_RETRY_MS).toISOString();
+    }
+    if (active.request) delete active.request.replacement;
+    if (restartEntry) active.restart_entry = restartEntry;
+    if (lead.init_gate) delete lead.init_gate.restart_entry;
+    active.source = lead.name;
+    active.phase = 'placement';
+  } else {
+    const reason = fence.reason || fallbackReason;
+    for (const key of ['unadmitted', 'unavailable', 'stale_generation', 'fence', 'dispatch']) delete active[key];
+    recoverInitialization(lead, reason);
+    finishGatedRequest(active, 'failed', reason);
+    markGatedStopped(current, lead);
+    active.phase = 'recovery';
+  }
+}
+
+function markGatedAdmitted(op) {
+  for (const key of ['unadmitted', 'unavailable', 'stale_generation', 'fence', 'dispatch']) delete op[key];
+  clearGatedWait(op);
+  op.admitted = true;
+  if (expired(op)) op.deadline_at = new Date(Date.now() + PREPARATION_MS).toISOString();
+}
+
+// An exact lookup of the running launch is itself the admission receipt.
+async function adoptInspectedAdmission(hub, thread, op) {
+  await hub.withCoordinatedThread(thread.id, async () => {
+    const current = await hub.thread(thread.id);
+    const active = current._gated_restart;
+    if (hub.closed || active?.launch_id !== op.launch_id || active.phase !== 'dispatched' || active.cancel_for || active.admitted) return;
+    markGatedAdmitted(active);
+    await hub.save(current);
+    scheduleGated(hub, thread.id);
+  });
 }
 
 function retirement(hub, thread, lead) {
@@ -962,6 +1157,7 @@ function markGatedStopped(thread, lead) {
 }
 
 function failGatedLaunch(thread, op, lead, reason) {
+  delete op.dispatch;
   recoverInitialization(lead, reason);
   op.phase = 'retiring';
   finishGatedRequest(op, 'failed', reason);
@@ -969,6 +1165,8 @@ function failGatedLaunch(thread, op, lead, reason) {
 
 async function gatedReady(hub, thread, op, lead, info) {
   if (op.phase !== 'dispatched' || op.cancel_for || thread.archived || require('./handoff.js').frozen(hub, thread)) return;
+  // A late pooled start is first reconciled through retire-if-unadmitted, which keeps it.
+  if (expired(op) && splitStart(lead) && !op.admitted) return scheduleGated(hub, thread.id);
   if (expired(op)) {
     failGatedLaunch(thread, op, lead, 'Lead startup deadline expired');
   } else {
@@ -989,6 +1187,7 @@ async function gatedReady(hub, thread, op, lead, info) {
       lead.queue.unshift(entry);
       thread.queues[lead.name] = lead.queue;
       op.phase = 'initializing';
+      delete op.dispatch;
     }
   }
   await hub.save(thread);
@@ -1023,15 +1222,34 @@ async function recoveryAdmitted(hub, thread) {
 
 async function reserveGatedLaunch(hub, thread, op) {
   if (!await recoveryAdmitted(hub, thread)) return;
-  const origin = thread.sessions.find(lead => lead.name === op.from);
+  // After a retired, never-started candidate the stopped source stays `from` (the predecessor
+  // for initialization); `source` is the retired lead that holds the queue and the active seat.
+  const origin = thread.sessions.find(lead => lead.name === (op.source || op.from));
   if (thread.active_lead !== origin?.name || thread.sessions.some(lead => lead.role === 'lead' && lead.live && !lead.superseded_at)) return;
   const predecessor = thread._succession;
   if (predecessor?.state === 'promoted' && !predecessor.predecessor_stopped_at) return;
+  if (op.retry_after) {
+    if (Date.parse(op.retry_after) > Date.now()) return;
+    // The interval is over: a fresh catalog decides, not the one the machine just contradicted.
+    await require('./agy-catalog.js').invalidateModelCatalog(hub, { machine: thread.machine });
+    delete op.retry_after;
+    await hub.save(thread);
+  }
   const status = await hub.call(thread.machine, '/v1/status', 'GET', undefined, CALL_MS).catch(() => null);
   if (!policy.isReceiptCapableLead(origin.provider, status) || await require('./ready.js').outOfDate(hub, status)) return;
   const excluded = Date.parse(origin.limited_until) > Date.now() ? [origin.account] : [];
-  const placement = await policy.chooseSuccessor(hub, thread, origin, { machineStatus: status, excludeAccounts: excluded });
-  if (!placement.account || !await recoveryAdmitted(hub, thread)) return;
+  // An Antigravity replacement waits in its source's pool; it never moves to the other entry.
+  const pooled = policy.isAntigravityLead(origin);
+  const placement = pooled && !op.quota_pool
+    ? { none: true, reason: 'Antigravity quota pool of the previous lead is unknown' }
+    : await policy.chooseSuccessor(hub, thread, origin, {
+      machineStatus: status, excludeAccounts: excluded, ...(pooled ? { quotaPool: op.quota_pool, pinned: true, requireModelAvailable: true } : {}),
+    });
+  if (!placement.account) {
+    if (pooled && setGatedWait(op, placement.reason)) await hub.save(thread);
+    return;
+  }
+  if (!await recoveryAdmitted(hub, thread)) return;
 
   const sessions = require('./sessions.js');
   const now = Date.now();
@@ -1041,6 +1259,7 @@ async function reserveGatedLaunch(hub, thread, op) {
     name, role: 'lead', started_by: null, token: crypto.randomBytes(32).toString('hex'),
     restart_attempt: id, provider: placement.provider, cli: cliOf(placement.provider), account: placement.account.id,
     model: placement.model ?? null, effort: placement.effort ?? null, local_run_id: thread.local_run_id,
+    ...poolIdentity(placement, thread.machine),
     worktree: thread.worktree || origin.worktree, branch: thread.branch || origin.branch,
     status: 'starting', live: true, ready: false, first_message: false, turn_ended: true, queue: [],
     created_at: new Date(now).toISOString(),
@@ -1055,6 +1274,8 @@ async function reserveGatedLaunch(hub, thread, op) {
   thread.provider = lead.provider;
   thread.cli = lead.cli;
   Object.assign(op, { phase: 'reserved', name, launch_id: id, deadline_at: new Date(now + PREPARATION_MS).toISOString() });
+  delete op.source;
+  clearGatedWait(op);
   if (op.request) op.request.replacement = name;
   await hub.save(thread);
   scheduleGated(hub, thread.id);
@@ -1082,25 +1303,52 @@ async function performGatedStop(hub, thread, op, target, phase) {
   });
 }
 
-async function inspectGatedLaunch(hub, thread, op) {
-  const match = { candidate: op.name, attempt_id: op.launch_id };
-  const result = await restartCall(hub, thread, match, 'inspect').catch(() => null);
+function inspectGated(hub, thread, op) {
+  return restartCall(hub, thread, { candidate: op.name, attempt_id: op.launch_id }, 'inspect').catch(() => null);
+}
+
+// Acts on a ready, stuck, stopped or retired lookup of the exact launch; true when it did.
+async function inspectGatedLaunch(hub, thread, op, looked) {
+  const result = looked === undefined ? await inspectGated(hub, thread, op) : looked;
   const pane = result?.session;
   const exact = pane?.name === op.name && pane.restart_attempt === op.launch_id && pane.idle_start === true;
-  if (!['retired', 'stopped'].includes(result?.state) && !(exact && ['ready', 'stuck'].includes(pane.status))) return;
+  if (!['retired', 'stopped'].includes(result?.state) && !(exact && ['ready', 'stuck'].includes(pane.status))) return false;
   await hub.withCoordinatedThread(thread.id, async () => {
     const current = await hub.thread(thread.id);
     const active = current._gated_restart;
     if (hub.closed || active?.launch_id !== op.launch_id || active.phase !== 'dispatched' || active.cancel_for) return;
     const lead = current.sessions.find(item => item.name === op.name);
     if (result.state === 'running' && exact && pane.status === 'ready') return gatedReady(hub, current, active, lead, pane);
+    // A retired lookup of a launch this hub asked to retire is that retirement's receipt.
+    if (result.state === 'retired' && active.fence && !active.admitted) {
+      applyGatedFence(current, active, lead, 'Lead startup deadline expired');
+      await hub.save(current);
+      scheduleGated(hub, thread.id);
+      return;
+    }
     failGatedLaunch(current, active, lead, 'Lead stopped or got stuck at startup');
     await hub.save(current);
     scheduleGated(hub, thread.id);
   });
+  return true;
+}
+
+function postingGated(hub) {
+  if (!gatedPosts.has(hub)) gatedPosts.set(hub, new Set());
+  return gatedPosts.get(hub);
+}
+
+// One in-process sender per launch, held across its status check and POST: a replay that sees
+// no admission cannot post on a precheck made while an earlier sender is still working.
+const gatedSenders = new WeakMap();
+function sendingGated(hub) {
+  if (!gatedSenders.has(hub)) gatedSenders.set(hub, new Set());
+  return gatedSenders.get(hub);
 }
 
 async function launchGated(hub, thread, op, body) {
+  const posting = postingGated(hub);
+  posting.add(op.launch_id);
   try {
     await hub.call(thread.machine, '/v1/sessions', 'POST', body, PREPARATION_MS);
   } catch (error) {
@@ -1109,12 +1357,121 @@ async function launchGated(hub, thread, op, body) {
         const current = await hub.thread(thread.id);
         const active = current._gated_restart;
         if (hub.closed || active?.launch_id !== op.launch_id || active.phase !== 'dispatched' || active.cancel_for) return;
-        failGatedLaunch(current, active, current.sessions.find(item => item.name === op.name), error.message);
+        const lead = current.sessions.find(item => item.name === op.name);
+        // Kept, not failed: retire-if-unadmitted settles a refused pooled start first.
+        if (splitStart(lead) && !active.admitted) {
+          active.unadmitted = String(error.message).slice(0, 300);
+          // The sign-in moved on before first admission: fence this identity and wait in the
+          // current pool for evidence, then continue the same restart with a fresh dispatch.
+          if (/sign-in generation changed or is unknown/.test(error.message)) {
+            active.stale_generation = true;
+            setGatedWait(active, `Antigravity sign-in changed on ${thread.machine}; waiting for current quota evidence`);
+          }
+          if (/model is unavailable on this machine|model availability is unknown or unavailable/.test(error.message)) {
+            // Published at once; the cached catalog the hub trusted is dropped so placement asks again.
+            active.unavailable = true;
+            setGatedWait(active, `Antigravity model ${lead.model} is unavailable on ${thread.machine}`);
+            await require('./agy-catalog.js').invalidateModelCatalog(hub, { machine: thread.machine });
+          }
+        }
+        else failGatedLaunch(current, active, lead, error.message);
         await hub.save(current);
       });
     }
+  } finally {
+    posting.delete(op.launch_id);
   }
   scheduleGated(hub, thread.id);
+}
+
+// The admission tuple of a pooled gated start: a change in any field is a different start.
+const GATED_TUPLE = ['cli', 'account', 'machine', 'quota_pool', 'model', 'effort', 'sign_in_generation'];
+function gatedTuple(session, machine) {
+  return {
+    cli: session.cli, account: session.account, machine, quota_pool: session.quota_pool,
+    model: session.model ?? null, effort: session.effort ?? null, sign_in_generation: session.sign_in_generation ?? null,
+  };
+}
+
+// A successful same-pool placement can confirm the frozen tuple or identify a change.
+// A wait or unavailable placement keeps the original dispatch without posting it.
+async function gatedTupleChange(hub, thread, op, status) {
+  const origin = thread.sessions.find(lead => lead.name === op.from);
+  if (!origin) return { wait: 'The original lead is unavailable for the Antigravity quota check' };
+  let placement;
+  try {
+    const excluded = Date.parse(origin.limited_until) > Date.now() ? [origin.account] : [];
+    placement = await policy.chooseSuccessor(hub, thread, origin, {
+      machineStatus: status, excludeAccounts: excluded, quotaPool: op.quota_pool, pinned: true, requireModelAvailable: true,
+    });
+  } catch { return { wait: 'Antigravity availability could not be checked' }; }
+  if (!placement?.account) return { wait: placement?.reason || `Antigravity (${op.quota_pool}) has no room yet` };
+  const fresh = gatedTuple({
+    cli: cliOf(placement.provider), account: placement.account.id, quota_pool: placement.quota_pool,
+    model: placement.model, effort: placement.effort, sign_in_generation: placement.sign_in_generation,
+  }, op.dispatch.machine);
+  const changed = GATED_TUPLE.filter(field => (op.dispatch.tuple[field] ?? null) !== (fresh[field] ?? null));
+  return changed.length ? { changed: changed.join(', ') } : null;
+}
+
+// Sends the saved pooled dispatch, exactly, once the target runs the hub's commit. Nothing is
+// posted while the target is unreachable or on another commit; the lookup sweep tries again.
+async function sendGatedDispatch(hub, thread, op, { replay }) {
+  const senders = sendingGated(hub);
+  if (senders.has(op.launch_id)) return;
+  senders.add(op.launch_id);
+  try { await sendGatedDispatchOnce(hub, thread, op, { replay }); } finally { senders.delete(op.launch_id); }
+}
+
+async function sendGatedDispatchOnce(hub, thread, op, { replay }) {
+  const status = await hub.call(op.dispatch.machine, '/v1/status', 'GET', undefined, CALL_MS).catch(() => null);
+  if (!status || await require('./ready.js').outOfDate(hub, status)) return;
+  if (replay) {
+    const change = await gatedTupleChange(hub, thread, op, status);
+    // A changed tuple never authorizes a new dispatch here: the exact one is fenced first.
+    if (change?.changed) return settleUnadmitted(hub, thread, op, `Lead placement changed before admission (${change.changed})`, { rerank: true });
+    // No room in the pool now: keep the frozen request, post nothing, and say why.
+    if (change?.wait) {
+      await hub.withCoordinatedThread(thread.id, async () => {
+        const current = await hub.thread(thread.id);
+        const active = current._gated_restart;
+        if (hub.closed || active?.launch_id !== op.launch_id || active.phase !== 'dispatched' || active.cancel_for || active.admitted || active.fence) return;
+        if (!setGatedWait(active, change.wait)) return;
+        await hub.save(current);
+      });
+      return;
+    }
+  }
+  let body;
+  await hub.withCoordinatedThread(thread.id, async () => {
+    const current = await hub.thread(thread.id);
+    const active = current._gated_restart;
+    if (hub.closed || active?.launch_id !== op.launch_id || active.phase !== 'dispatched' || active.cancel_for
+        || active.admitted || active.unadmitted || active.fence || !active.dispatch || postingGated(hub).has(op.launch_id)
+        || current.archived || require('./handoff.js').frozen(hub, current)) return;
+    if (replay && !await recoveryAdmitted(hub, current)) return;
+    active.posts = (active.posts || 0) + 1;
+    clearGatedWait(active);
+    // A replay gives the repeated dispatch its own startup window.
+    if (replay) active.deadline_at = new Date(Date.now() + PREPARATION_MS).toISOString();
+    await hub.save(current);
+    body = active.dispatch.body;
+  });
+  if (body && !hub.closed) await launchGated(hub, thread, op, body);
+}
+
+// A saved pooled dispatch with no outstanding POST in this process: look up the exact launch.
+// A definite absence repeats the exact dispatch while its tuple is unchanged; an uncertain
+// lookup changes nothing. Past its deadline, an exact running launch is adopted from the lookup;
+// one still starting, or not exactly identified, is settled through retire-if-unadmitted.
+async function reconcileGatedDispatch(hub, thread, op) {
+  const looked = await inspectGated(hub, thread, op);
+  if (!looked || hub.closed) return;
+  if (looked.state === 'absent') return sendGatedDispatch(hub, thread, op, { replay: true });
+  if (await inspectGatedLaunch(hub, thread, op, looked) || !expired(op)) return;
+  const pane = looked.session;
+  if (looked.state === 'running' && pane?.name === op.name && pane.restart_attempt === op.launch_id) return adoptInspectedAdmission(hub, thread, op);
+  if (['running', 'starting'].includes(looked.state)) return settleUnadmitted(hub, thread, op);
 }
 
 async function activateGated(hub, thread, op) {
@@ -1159,7 +1516,7 @@ async function advanceGated(hub, id) {
       }
       return;
     }
-    const target = thread.sessions.find(lead => lead.name === (op.name || op.from));
+    const target = thread.sessions.find(lead => lead.name === (op.name || op.source || op.from));
     if (op.cancel_for || frozen || thread.archived) {
       op.cancel_for ||= frozen ? 'freeze' : 'archive';
       if (target.init_gate) target.init_gate.stop_decision = op.cancel_for;
@@ -1178,6 +1535,13 @@ async function advanceGated(hub, id) {
       return;
     }
     if (op.phase === 'placement') return reserveGatedLaunch(hub, thread, op);
+    if (op.phase === 'dispatched' && splitStart(target) && !op.admitted) {
+      const posting = postingGated(hub).has(op.launch_id) || sendingGated(hub).has(op.launch_id);
+      if (op.unadmitted || op.fence || ((posting || !op.dispatch) && expired(op))) work = () => settleUnadmitted(hub, thread, op);
+      else if (op.dispatch && !posting) work = () => reconcileGatedDispatch(hub, thread, op);
+      else work = () => inspectGatedLaunch(hub, thread, op);
+      return;
+    }
     if (ownsStartup(thread, target) && expired(op)) {
       failGatedLaunch(thread, op, target, 'Lead startup deadline expired');
       await hub.save(thread);
@@ -1214,9 +1578,15 @@ async function advanceGated(hub, id) {
     });
     Object.assign(target, { template_id: layers.template?.id || null, style_version: settings.style_version });
     op.phase = 'dispatched';
+    const dispatch = { ...body, ...poolBody(target), idle_start: true };
+    // A pooled start saves its exact dispatch first, so a lost POST is repeated byte for byte,
+    // even by a later hub process. The record is private: it carries the session token.
+    if (splitStart(target)) op.dispatch = { machine: thread.machine, body: dispatch, tuple: gatedTuple(target, thread.machine) };
     await hub.save(thread);
     // Machine callbacks can acquire the lock while the start is in flight.
-    work = () => { launchGated(hub, thread, op, { ...body, idle_start: true }).catch(() => {}); };
+    work = op.dispatch
+      ? () => { sendGatedDispatch(hub, thread, op, { replay: false }).catch(() => {}); }
+      : () => { launchGated(hub, thread, op, dispatch).catch(() => {}); };
   });
   if (work && !hub.closed) await work();
 }

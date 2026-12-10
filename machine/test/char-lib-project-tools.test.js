@@ -40,6 +40,7 @@ test('project tool launch warnings are specific to each CLI', async () => {
   const service = new MachineService({ stateDir: path.join(root, 'state'), win: { procRoot: root, etcRoot: root, runRoot: root } });
   service.config = { host: '127.0.0.1', port: 0 }; service.authorize = async () => {};
   service.checkVersion = async () => {};
+  service.modelCatalog = async () => ({ state: 'unknown', models: [] });
   service.cliStatus = () => ({ installed: true, version: '2.0.0', problem: null });
   service.launchPath = async () => ({ executable: 'kimi' }); service.checkReady = async () => {};
   const messages = [], oldError = console.error; console.error = (...args) => messages.push(args.join(' '));
@@ -50,7 +51,13 @@ test('project tool launch warnings are specific to each CLI', async () => {
         const id = `${kind}${cli}`, worktree = path.join(root, id); fs.mkdirSync(worktree);
         fs.writeFileSync(path.join(worktree, '.mcp.json'), JSON.stringify({ mcpServers: { [kind]: entry } }));
         messages.length = 0;
-        const res = await fetch(`http://127.0.0.1:${server.address().port}/v1/sessions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ role: 'worker', cli, thread_id: id, token: id, worktree, name: `wc-${id}-worker` }) });
+        const res = await fetch(`http://127.0.0.1:${server.address().port}/v1/sessions`, {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            role: 'worker', cli, thread_id: id, token: id, worktree, name: `wc-${id}-worker`,
+            ...(cli === 'agy' ? { model: 'gemini-3-pro' } : {}),
+          }),
+        });
         const body = await res.json(); assert.equal(res.status, 201, JSON.stringify(body));
         const codexMessages = messages.filter(line => line.includes('skipped on Codex:'));
         if (cli === 'codex') {

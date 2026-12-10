@@ -6,6 +6,8 @@ const crypto = require('node:crypto');
 const { StringDecoder } = require('node:string_decoder');
 const { execFile } = require('node:child_process');
 const c = require('../common');
+const manifest = require('./manifest');
+const { poolForModel } = require('./selection');
 const { run } = require('../../machine/lib/usage-probe');
 const { DUPLICATE_HEADERS, serverLabel } = require('../../machine/lib/project-mcp');
 const onboarding = ['Choose your color scheme', 'Terms of Service & Data Use', 'Do you trust the contents of this project?', 'Requesting permission for:'];
@@ -40,6 +42,28 @@ function parseUsage(raw) {
   const week = window(b => b?.window === 'weekly' || b?.id === 'gemini-weekly');
   if (!five_hour && !week) throw new Error('no usage windows');
   return { five_hour, week, ...([five_hour, week].some(w => w && w.used >= 100) ? { reached: true } : {}) };
+}
+function parseSplitUsage(raw) {
+  if (typeof raw === 'string') raw = JSON.parse(raw);
+  if (raw?.status !== 'SUCCESS' || raw?.command?.name !== 'usage' || !Array.isArray(raw.command?.data?.groups)) throw new Error('invalid Antigravity usage response');
+  const groups = raw.command.data.groups;
+  function pool(name, prefix) {
+    const matches = groups.filter(g => g?.name === name);
+    if (!matches.length) return { state: 'absent' };
+    if (matches.length !== 1 || !Array.isArray(matches[0].buckets)) return { state: 'invalid' };
+    const result = { state: 'present' };
+    for (const [key, label, id] of [['five_hour', '5h', `${prefix}-5h`], ['week', 'weekly', `${prefix}-weekly`]]) {
+      const found = matches[0].buckets.filter(b => b?.window === label || b?.id === id);
+      if (!found.length) continue;
+      const b = found[0];
+      if (found.length !== 1 || b?.window !== label || b?.id !== id || typeof b.remaining_fraction !== 'number' || !Number.isFinite(b.remaining_fraction) || b.remaining_fraction < 0 || b.remaining_fraction > 1) { (result.invalid_windows ||= []).push(key); continue; }
+      const reset = typeof b.reset_time === 'string' ? Date.parse(b.reset_time) : NaN;
+      result[key] = { used: (1 - b.remaining_fraction) * 100, resets_at: Number.isFinite(reset) && reset > 0 ? new Date(reset).toISOString() : null };
+    }
+    if (result.invalid_windows && !result.five_hour && !result.week) result.state = 'invalid';
+    return result;
+  }
+  return { gemini: pool('Gemini Models', 'gemini'), 'third-party': pool('Claude and GPT models', '3p') };
 }
 function resolveAgyLaunch(model, effort) {
   const fallback = { agyLaunchModel: model, agyLaunchEffort: effort };
@@ -200,11 +224,25 @@ function compactRows(session, baseline) {
   } catch { return { readable: false, rows: [] }; } finally { if (fd !== undefined) fs.closeSync(fd); }
 }
 module.exports = {
+  splitQuotas: { defaultPool: manifest.provider, pools: manifest.usage.pools },
+  poolForModel,
   recognizePane: text => text.includes('Antigravity CLI'),
 
   stepVocabulary: c.stepVocabularies.codexStyle,
-  loginEnv: () => ({}), sessionNameEnv: true, parseUsage,
-  usageProbe(dir, options = {}) { return run('agy', ['-p', '/usage', '--output-format', 'json'], { ...options, env: { ...process.env }, parse: parseUsage }); },
+  loginEnv: () => ({}), sessionNameEnv: true, parseUsage, parseSplitUsage,
+  usageProbe(dir, options = {}) { return run('agy', ['-p', '/usage', '--output-format', 'json'], { ...options, env: { ...process.env }, parse: options.split_quotas === 1 ? raw => ({ pools: parseSplitUsage(raw) }) : parseUsage }); },
+  modelCatalog(dir) {
+    const script = process.env.WHEELCHAIR_AGY_MODEL_SCRIPT || path.join(c.root, 'codex', 'model.sh');
+    return new Promise(resolve => execFile(script, ['agy-catalog'], { timeout: 15000 }, (error, stdout) => {
+      if (error) return resolve({ state: 'unknown', models: [] });
+      try {
+        const catalog = JSON.parse(stdout);
+        if (!['known', 'unknown'].includes(catalog.state) || !Array.isArray(catalog.models) ||
+            !catalog.models.every(row => row && typeof row.value === 'string' && typeof row.label === 'string' && Array.isArray(row.efforts) && ['gemini', 'third-party'].includes(row.pool))) throw new Error('invalid catalog');
+        resolve(catalog.state === 'unknown' ? { state: 'unknown', models: [] } : catalog);
+      } catch { resolve({ state: 'unknown', models: [] }); }
+    }));
+  },
   prepare() {
     const file = path.join(os.homedir(), '.gemini', 'config', 'hooks.json');
     const wanted = { Stop: [{ type: 'command', command: `${c.quote(path.join(c.root, 'machine', 'hook.sh'))} agy` }] };
@@ -227,10 +265,11 @@ module.exports = {
   },
   async launchContext(service, input, session) {
     if (!input.model) return {};
-    return resolveAgyLaunch(input.model, session.effort);
+    const resolved = await resolveAgyLaunch(input.model, session.effort);
+    return input.quota_pool ? { ...resolved, agyLaunchModel: input.model } : resolved;
   },
   asideModel: /^[a-z0-9][a-z0-9._-]{0,63}$/,
-  async asidePrepare(runChild, onSpawn, input) { return { servers: [], ...await resolveAgyLaunch(input.model, input.effort) }; },
+  async asidePrepare(runChild, onSpawn, input) { const resolved = await resolveAgyLaunch(input.model, input.effort); return { servers: [], ...resolved, ...(input.quota_pool ? { agyLaunchModel: input.model } : {}) }; },
   asideArgv(input, context) {
     const model = context.prepared?.agyLaunchModel ?? input.model;
     const effort = context.prepared?.agyLaunchEffort ?? input.effort;

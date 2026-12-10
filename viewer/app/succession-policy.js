@@ -7,6 +7,8 @@ const balancer = require('./balancer.js');
 const { isEnrollableLead } = require('./lead-input.js');
 const { special } = require('./assistant.js');
 
+const { PHYSICAL_PROVIDER, PHYSICAL_CLI, poolForModel, selectionKeyForPool } = connectors.antigravitySelection;
+
 function usageTrigger(reading, settings, now = Date.now()) {
   const provider = reading?.provider || settings?.accounts?.find(a => a.id === reading?.account)?.provider;
   if (connectors.byProvider(provider)?.capabilities.spend) return { trigger: false, window: null };
@@ -44,8 +46,40 @@ function approvalHold(thread, assessment) {
   return true;
 }
 
-async function chooseSuccessor(hub, thread, predecessor, { machineStatus, excludeAccounts = [predecessor.account], now = Date.now() } = {}) {
+function isAntigravityLead(lead) {
+  return Boolean(lead && (lead.provider === PHYSICAL_PROVIDER || lead.cli === PHYSICAL_CLI));
+}
+
+// The pool a running or admitted Antigravity lead already uses: its saved pool, else the
+// family of the model the hub bound it to. Current pins never classify a running session.
+function leadQuotaPool(lead) {
+  if (!isAntigravityLead(lead)) return null;
+  if (selectionKeyForPool(lead.quota_pool)) return lead.quota_pool;
+  return poolForModel(lead.model) || poolForModel(lead.model_evidence?.model) || null;
+}
+
+// A split-aware Antigravity selection carries its own model, effort, pool and admission
+// generation; a generic model lookup would read the wrong entry's cell.
+function pooledChoice(selected, reason) {
+  if (!selected.model) return { none: true, reason: `Antigravity (${selected.quota_pool}) has no model for the lead` };
+  return {
+    account: selected.account, provider: selected.provider, model: selected.model, effort: selected.effort ?? null,
+    quota_pool: selected.quota_pool, ...(selected.sign_in_generation ? { sign_in_generation: selected.sign_in_generation } : {}), reason,
+  };
+}
+
+// quotaPool keeps the choice inside one Antigravity entry. pinned resolves that entry from the
+// thread's own lead pin, so a ladder without the entry still finds it.
+async function chooseSuccessor(hub, thread, predecessor, { machineStatus, excludeAccounts = [predecessor.account], now = Date.now(), quotaPool, pinned = false, requireModelAvailable = false } = {}) {
   if (!isReceiptCapableLead(predecessor.provider, machineStatus)) return { none: true, reason: 'machine or provider lacks receipts' };
+  const providerFilter = provider => isReceiptCapableLead(provider, machineStatus);
+  if (quotaPool) {
+    const selected = await balancer.choose(hub, thread, 'lead', 'top', { quota_pool: quotaPool, ignorePin: !pinned, excludeAccounts, providerFilter, now, ...(requireModelAvailable ? { requireModelAvailable: true } : {}) });
+    if (!selected.account || selected.quota_pool !== quotaPool) {
+      return { none: true, reason: selected.wait?.reason || `Antigravity (${quotaPool}) is unavailable`, ...(selected.wait ? { wait: selected.wait } : {}) };
+    }
+    return pooledChoice(selected, 'pool');
+  }
   const [settings, readings, machines, last, threads, configured] = await Promise.all([
     settingsStore.load(hub), usage.placementReadings(hub), usage.machineAccounts(hub),
     usage.lastChosen(hub), hub.allThreads(), hub.machines(),
@@ -54,12 +88,15 @@ async function chooseSuccessor(hub, thread, predecessor, { machineStatus, exclud
   const machine = Object.keys(configured).find(name => configured[name] === resolved || configured[name].name === resolved?.name) || thread.machine;
   const accounts = settings.accounts.filter(a => a.provider === predecessor.provider && !excludeAccounts.includes(a.id))
     .map(a => ({ ...a, live_sessions: threads.reduce((n, t) => n + t.sessions.filter(s => s.live && s.account === a.id).length, 0) }));
-  const account = usage.rank(accounts, readings, machines, settings, machine, now, last).find(a => a.next);
+  // An Antigravity predecessor never keeps its model on a ranked Gemini account: that
+  // ranking cannot tell which quota pool the model uses.
+  const account = !isAntigravityLead(predecessor) && usage.rank(accounts, readings, machines, settings, machine, now, last).find(a => a.next);
   if (account) return { account, provider: predecessor.provider, model: predecessor.model, effort: predecessor.effort, reason: 'same-model' };
   const selected = await balancer.choose(hub, thread, 'lead', 'top', {
-    ignorePin: true, excludeAccounts, providerFilter: provider => isReceiptCapableLead(provider, machineStatus), now,
+    ignorePin: true, excludeAccounts, providerFilter, now,
   });
   if (!selected.account) return { none: true, reason: selected.wait?.reason || 'no eligible account' };
+  if (selected.quota_pool) return pooledChoice(selected, 'ladder');
   const { model, effort } = await require('./sessions.js').resolveModel(hub, connectors.byProvider(selected.provider).cli, 'lead', 'top', thread, selected.slot);
   return { account: selected.account, provider: selected.provider, model, effort, reason: 'ladder' };
 }
@@ -74,4 +111,4 @@ function shouldAttempt(thread, lead, { reading, settings, machineStatus, queueDe
   return { attempt: false, reason: 'usage has room' };
 }
 
-module.exports = { usageTrigger, isReceiptCapableLead, approvalHold, chooseSuccessor, shouldAttempt };
+module.exports = { usageTrigger, isReceiptCapableLead, isAntigravityLead, leadQuotaPool, approvalHold, chooseSuccessor, shouldAttempt };

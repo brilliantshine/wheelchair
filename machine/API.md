@@ -313,3 +313,27 @@ NODE
 ```
 
 The lookup validates the requested and matched IDs (Codex thread UUID and turn UUID or decimal string), streams the JSONL file with bounded candidate state, conservatively rejects invalid JSON lines, invalid or conflicting `session_meta`, ambiguous duplicate `task_complete` matches, missing files or non-matches, and calendar-invalid timestamps (including dates `Date.parse` would otherwise normalize such as February 30), exits `1` silently with empty output on failure, and prints only `{ thread_id, turn_id, timestamp }` on `stdout` without exposing transcript content or file paths.
+
+Antigravity split support is advertised in authenticated `GET /v1/status` as
+`split_quotas: 1` and an opaque `sign_in_generation`. A `POST /v1/usage` request
+with `{account, cli, dir, split_quotas: 1}` returns `{split_quotas: 1,
+sign_in_generation, pools: {gemini, "third-party"}}`; each pool has a `state`
+of `present`, `absent`, or `invalid` and optional `five_hour` and `week`
+windows containing `used` (percent) and `resets_at`, which may be `null`.
+`invalid_windows` lists recognized malformed windows when present. Valid sibling
+windows remain available. Unversioned requests keep the existing reading
+response. `POST /v1/model-catalog` accepts `{account, cli, dir}` and returns
+`{state: "known"|"unknown", models: [...]}`. Each model has `value`, `label`,
+`efforts`, and `pool`. A successful catalog may contain no models.
+
+New Antigravity starts and aside turns carry `quota_pool`, model, effort and,
+for third-party, the admission `sign_in_generation`. A stale or unknown
+third-party generation cannot start a new process. `POST
+/v1/sessions/retire-if-unadmitted` accepts `{name, thread_id, attempt_id}` and
+returns `{state: "admitted", session}` if that exact start won admission, or
+`{state: "retired"}` after durable retirement. It never stops admitted work.
+`POST /v1/aside-turns/:turnId/retire-if-unadmitted` performs the corresponding
+ledger operation for a turn. It returns `{state: "retired"}` or an admitted
+receipt with the original `identity` and its `result` when still available.
+The machine retains retirement and admission receipts across restarts and
+result acknowledgments.

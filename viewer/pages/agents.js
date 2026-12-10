@@ -594,7 +594,8 @@
       return;
     }
     if ((active && rs.phase === 'pending') || (!rs && lead.restart?.state === 'pending')) {
-      const note = el('p', 'agents-restart-status', 'Restarting lead…');
+      const reason = rs ? rs.waitingReason : lead.restart?.waiting_reason;
+      const note = el('p', 'agents-restart-status', reason || 'Restarting lead…');
       note.setAttribute('role', 'status');
       side.append(note);
       return;
@@ -631,6 +632,7 @@
     if (!out || (out.attempt_id && out.attempt_id !== state.attemptId)) return false;
     if (out.state === 'pending') {
       state.phase = 'pending';
+      state.waitingReason = out.waiting_reason;
       state.needsRetry = false;
       clearRetryTimer(state);
       if (out.replacement && isSameSelection(threadId, state.expectedLead, state.selectedReplacement)) {

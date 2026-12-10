@@ -232,3 +232,62 @@ test('Antigravity usage parses Gemini model limits and ignores epoch resets', ()
   assert.throws(() => parse({ status: 'ERROR', command: { name: 'usage', data: { groups: [] } } }));
   assert.throws(() => parse({ status: 'SUCCESS', command: { name: 'usage', data: { groups: [{ name: 'Claude and GPT models', buckets: [{ id: '3p-5h', window: '5h', remaining_fraction: 0.5, reset_time: '2026-11-28T06:52:30Z' }] }] } } }));
 });
+
+test('Antigravity sign-in evidence survives restart and advances only on distinct positive transitions', () => {
+  const { SignInGeneration } = require('../lib/agy-sign-in');
+  const dir = makeTempSync('agy-sign-in-'); let state = new SignInGeneration(dir), first = state.generation;
+  state.observe(undefined); assert.equal(state.generation, first);
+  state.observe('signed_out'); const signedOut = state.generation; assert.notEqual(signedOut, first);
+  state.observe('signed_out'); assert.equal(state.generation, signedOut);
+  state.start(); state.challenge(); state = new SignInGeneration(dir);
+  state.observe('signed_in', true); const completed = state.generation; assert.notEqual(completed, signedOut);
+  state.observe('signed_in', true); assert.equal(state.generation, completed);
+  state.start(); state.observe('signed_in', true); assert.equal(state.generation, completed);
+  state.start(); state.challenge(); state.observe('signed_in', true); assert.notEqual(state.generation, completed);
+});
+
+test('authenticated split usage and catalog routes retain legacy response and probe generation', async () => {
+  const http = require('node:http'); const { MachineService } = require('../service');
+  const root = makeTempSync('agy-usage-service-'), service = new MachineService({ stateDir: path.join(root, 'state') });
+  const secret = path.join(root, 'secret'); fs.writeFileSync(secret, 'fixture'); service.config = { secret_file: secret };
+  const adapter = adapters.agy, oldProbe = adapter.usageProbe, oldCatalog = adapter.modelCatalog, oldSplit = adapter.splitQuotas, oldLogin = adapter.loginStatus;
+  let release; const waiting = new Promise(resolve => { release = resolve; }); let observed;
+  adapter.splitQuotas = { defaultPool: 'gemini', pools: ['gemini', 'third-party'] }; adapter.loginStatus = () => ({ login_observation: 'signed_in', logged_in: true });
+  adapter.usageProbe = async (dir, options) => { observed = options; if (options.split_quotas) { await waiting; return { pools: { gemini: { state: 'present', five_hour: { used: 25, resets_at: null } }, 'third-party': { state: 'absent' } } }; } return { five_hour: { used: 30, resets_at: null } }; };
+  adapter.modelCatalog = async () => [{ value: 'claude-test', label: 'Claude test', efforts: [] }];
+  const server = http.createServer((req, res) => service.handle(req, res)); await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const api = async (url, input, secretValue = 'fixture') => { const response = await fetch(`http://127.0.0.1:${server.address().port}${url}`, { method: 'POST', headers: { 'x-wheelchair-machine-secret': secretValue, 'content-type': 'application/json' }, body: JSON.stringify(input) }); return { status: response.status, body: await response.json() }; };
+  try {
+    const input = { account: 'default-gemini', cli: 'agy', dir: null };
+    assert.equal((await api('/v1/model-catalog', input, 'wrong')).status, 401);
+    assert.deepEqual((await api('/v1/model-catalog', input)).body, { state: 'known', models: [{ value: 'claude-test', label: 'Claude test', efforts: [] }] });
+    assert.equal((await api('/v1/usage', input)).body.reading.five_hour.used, 30);
+    const generation = service.signInGeneration.generation;
+    const split = api('/v1/usage', { ...input, split_quotas: 1 });
+    while (!observed?.split_quotas) await new Promise(resolve => setImmediate(resolve));
+    service.signInGeneration.observe('signed_out'); release();
+    const result = await split; assert.equal(result.status, 200); assert.equal(result.body.sign_in_generation, generation);
+    assert.deepEqual(result.body.pools, { gemini: { state: 'present', five_hour: { used: 25, resets_at: null } }, 'third-party': { state: 'absent' } });
+  } finally { release(); await new Promise(resolve => server.close(resolve)); adapter.usageProbe = oldProbe; adapter.splitQuotas = oldSplit; adapter.loginStatus = oldLogin; if (oldCatalog === undefined) delete adapter.modelCatalog; else adapter.modelCatalog = oldCatalog; }
+});
+
+test('machine login challenge survives restart and completed login advances generation once', async () => {
+  const { MachineService } = require('../service'); const root = makeTempSync('agy-login-service-');
+  const adapter = adapters.agy; const saved = { resolveCli: adapter.resolveCli, prepare: adapter.prepare, loginStatus: adapter.loginStatus, splitQuotas: adapter.splitQuotas };
+  adapter.resolveCli = () => 'fixture'; adapter.prepare = () => {}; adapter.splitQuotas = { defaultPool: 'gemini', pools: ['gemini', 'third-party'] };
+  let pane = 'https://accounts.google.com/oauth?fixture=1\npaste the authorization code below';
+  let observation = 'signed_out'; adapter.loginStatus = () => ({ logged_in: observation === 'signed_in', login_observation: observation });
+  const make = () => { const m = new MachineService({ stateDir: root }); m.tmux = args => ({ ok: true, stdout: args[0] === 'capture-pane' ? pane : '', stderr: '' }); m.liveTmux = () => new Set(['wc-login-default-gemini']); return m; };
+  try {
+    let machine = make(); const before = machine.signInGeneration.generation;
+    await machine.startLogin({ account: 'default-gemini', cli: 'agy', dir: null });
+    assert.equal(machine.loginState('default-gemini').state, 'waiting');
+    machine = make(); observation = 'signed_in'; pane = '? for shortcuts';
+    machine.liveTmux = () => new Set();
+    machine.tmux = () => ({ ok: false, stdout: '', stderr: '' });
+    assert.equal(machine.loginState('default-gemini').state, 'done');
+    const after = machine.signInGeneration.generation; assert.notEqual(after, before);
+    assert.equal(machine.loginState('default-gemini').state, 'done'); assert.equal(machine.signInGeneration.generation, after);
+    machine = make(); assert.equal(machine.signInGeneration.generation, after);
+  } finally { Object.assign(adapter, saved); }
+});
