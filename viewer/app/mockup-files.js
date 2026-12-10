@@ -112,22 +112,23 @@ async function resolveCard(hub, thread, card, { exact = false } = {}) {
       throw missing();
     }
   } else {
+    let result;
     try {
       const input = { slug: card.plan, file: `${dir}/${name}.html`, source };
       if (exact) input.exact = true;
       if (source === 'worktree') input.worktree = repo.worktree;
       if (source === 'commit') input.commit = thread.checkout_sha;
-      const result = await remote.call(hub, thread, 'read-mockup', input);
-      if (exact && (!result || typeof result !== 'object' || Array.isArray(result))) throw missing();
-      if (exact && result.absent === true) throw absent();
-      if (exact && result.unsafe === true) throw unsafe();
-      content = result.content;
-      if (exact && (typeof content !== 'string' || Buffer.byteLength(content) > LIMIT)) throw missing();
+      result = await remote.call(hub, thread, 'read-mockup', input);
     } catch (error) {
-      if (exact && (error.absent || error.unsafe)) throw error;
-      if (error.status === 400 || error.status === 404) throw missing();
+      if (error.status === 400 || (!exact && error.status === 404)) throw missing();
       throw appError(502, `Couldn't reach ${thread.machine}`);
     }
+    if (exact && (!result || typeof result !== 'object' || Array.isArray(result))) throw missing();
+    if (!exact && result == null) throw appError(502, `Couldn't reach ${thread.machine}`);
+    if (exact && result.absent === true) throw absent();
+    if (exact && result.unsafe === true) throw unsafe();
+    content = result.content;
+    if (exact && (typeof content !== 'string' || Buffer.byteLength(content) > LIMIT)) throw missing();
   }
   return { content, name, width: card.width, height: card.height, title: card.title };
 }

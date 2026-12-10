@@ -178,7 +178,7 @@ test('local exact permission failure retries pinned bytes and confirmed absence 
   await assert.rejects(f.get(), isStatus(404));
 });
 
-test('legacy fallback keeps the artifact binding when that exact source is temporarily unavailable', async () => {
+test('legacy fallback keeps the graph binding when the proposed artifact is temporarily unavailable', async () => {
   const f = await fixture();
   f.thread.machine = 'remote';
   const files = [];
@@ -189,10 +189,11 @@ test('legacy fallback keeps the artifact binding when that exact source is tempo
   };
   const pending = await media.prepare(f.hub, f.thread, { graph: 'screen', ...dimensions });
   assert.equal(pending.availability, 'retryable');
-  assert.equal(pending.file, 'docs/plans/plan/artifacts/screen.html');
+  assert.equal(pending.file, 'docs/plans/plan/graphs/screen.html');
   f.thread.comparison_groups = [group(pending)];
-  await assert.rejects(f.get(), isStatus(503));
-  assert.deepEqual(files, ['graphs/screen.html', 'artifacts/screen.html', 'artifacts/screen.html']);
+  await assert.rejects(f.get(), isStatus(404));
+  assert.equal(f.thread.comparison_groups[0].entries[0].mockup.file, pending.file);
+  assert.deepEqual(files, ['graphs/screen.html', 'artifacts/screen.html', 'graphs/screen.html']);
 });
 
 test('remote exact typed outcomes retain their source and classification', async () => {
@@ -208,10 +209,18 @@ test('remote exact typed outcomes retain their source and classification', async
   };
   const pinned = await media.prepare(f.hub, f.thread, { id: 'member' });
   f.thread.comparison_groups = [group(pinned)];
-  reply = Error('offline');
+  reply = Object.assign(Error('ambiguous remote 404'), { status: 404 });
   await assert.rejects(f.get(), isStatus(503));
   const pending = await media.prepare(f.hub, f.thread, { id: 'member' });
   f.thread.comparison_groups = [group(pending)];
+  assert.equal(pending.availability, 'retryable');
+  await assert.rejects(f.get(), isStatus(503));
+  reply = { content: 123 };
+  await assert.rejects(f.get(), isStatus(404));
+  reply = { content: 'x'.repeat(2 * 1024 * 1024 + 1) };
+  await assert.rejects(f.get(), isStatus(404));
+  reply = Object.assign(Error('bad request'), { status: 400 });
+  await assert.rejects(f.get(), isStatus(404));
   reply = { absent: true };
   await assert.rejects(f.get(), isStatus(404));
   reply = { unsafe: true };

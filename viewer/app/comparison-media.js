@@ -107,9 +107,9 @@ async function prepare(hub, thread, ref, { primaryCommit, primaryPlan = thread.s
     if (error.absent && !fallback) return unavailable();
     if (error.absent) {
       const artifact = { kind: 'artifact', format: 'mockup', plan: card.plan, artifact: card.graph, width: card.width, height: card.height };
-      binding.card = card = artifact;
       try {
         readResult = await resolveCard(hub, context, artifact, { exact: true });
+        binding.card = card = artifact;
       } catch (fallbackError) {
         if (fallbackError.status !== 502) return unavailable();
       }
