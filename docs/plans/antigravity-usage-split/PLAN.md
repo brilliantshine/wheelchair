@@ -168,6 +168,8 @@ Document the settings and machine request/response changes in the corresponding 
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | major | A saved but unaccepted third-party turn may first execute after the sign-in changes. | upheld | Re-admit first execution under the current generation only after confirming the earlier admission is absent. |
+| Intent | major | A confirmed missing replacement model could leave a restart stopped. | upheld | Include target catalog availability in the pre-stop model check. |
 
 ## Prior Work
 
