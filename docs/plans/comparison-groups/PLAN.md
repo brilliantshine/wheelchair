@@ -306,16 +306,22 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 | T7 | tricky: Retain an accepted build’s mode through waiting, retry and replacement | Hub approved press, launch orchestration and fixtures | Standard / gpt-6.1-terra xhigh | wc-d1ba1ff177aa-worker-18 | Hub approval and guarded launch fixtures | in_progress |
 | T8 | tricky: Check upload authorization against the opened source | New shared machine upload-source guard and fixture | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-7 | Opened-file, session root and dummy credential fixtures | done |
 | T9 | tricky: Preserve exact managed capture and connector source scope | Machine capture records, upload scope helper and focused fixtures | Standard / gpt-6.1-terra xhigh | wc-d1ba1ff177aa-worker-24 | Capture eligibility, restart and scoped connector fixtures | done |
-| T10 | Finish exact full-size comparison navigation | Picture page, screenshot and spot-comment fixtures | Standard / gpt-6.1-terra xhigh | wc-d1ba1ff177aa-worker-20 | Approved picture and comments browser fixtures | in_progress |
+| T10 | Finish exact full-size comparison navigation | Picture page, screenshot and spot-comment fixtures | Standard / gpt-6.1-terra xhigh | wc-d1ba1ff177aa-worker-20 | Approved picture and comments browser fixtures | done |
 | T11 | tricky: Project allowlisted comparison chat and exact page targets | Hub chat projection, paging, cache, polling and related Node fixtures | Standard / gpt-6.1-terra xhigh | wc-d1ba1ff177aa-worker-23 | Approved chat commands and public projections for Check Once Built 4 | in_progress |
 | T12 | Record planned verifier rounds and the exact child roster | Independent hub round policy and focused fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-15 | Comparison round and child identity fixtures | done |
 | T13 | Send private comparison intake, checkpoint and status commands | Agent card CLI and isolated CLI fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-16 | CLI request, legacy compatibility and receipt fixtures | done |
 | T14 | tricky: Wire report intake, sharing and cleanup into the running workflow | Machine and hub entry points after T1–T3, T6–T9 and T12–T17 | Standard / pending hub selection | — | Approved custody commands and Check Once Built 1, 3 and 5 | pending |
 | T15 | tricky: Bind hidden result receipts to authoritative reporting attempts | Hub comparison result identity, cards and focused fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-21 | Hidden result identity, persistence and retry fixtures | in_progress |
 | T16 | tricky: Commit a comparison group, image cards and receipt atomically | Hub delivery policy and focused fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-26 | Archive lock and immutable report admission fixtures | in_progress |
-| T17 | tricky: Enforce opened-source privacy on ordinary card copies | Machine upload wiring, authenticated replacement grant and fixtures | Standard / pending hub selection | — | Approved upload access checks and Check Once Built 5 | pending |
+| T17 | tricky: Enforce opened-source privacy on ordinary card copies | Machine upload wiring, authenticated replacement grant and fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-29 | Approved upload access checks and Check Once Built 5 | in_progress |
 
 ## Log
+
+- 2026-12-09 — T10 accepted (band: scout): independently passed 83 picture and spot-comment cases with one existing Firefox touch-only skip. Matched the compact projection's retryable state in the integrated worktree and reran 14 comparison cases in Chromium and Firefox. The combined exact return against real chat projection remains an integrated build check.
+- 2026-12-09 — Choice: T10, retry: use the agreed retryable availability state in the integrated picture view.
+- 2026-12-09 — Choice: T10, comments: use the entry name, then title, then file basename for the label when no separate mockup title is supplied.
+- 2026-12-09 — Choice: T10, Built source: accept an embedded redacted image card or resolve it from public card metadata, applying type, file and retraction checks either way.
+- 2026-12-09 — Choice: T10, validation: reject a mismatched compact entry and retracted Built card, and test a point and rectangle across two full-size entries using the same mockup.
 
 - 2026-12-09 — T9 accepted (band: self): reviewed registered capture creation and identity matching, and independently passed all 5 source and capture fixture tests. T17 connects the captured identity to the opened upload descriptor.
 - 2026-12-09 — Choice: T9, registration: key by exact thread, session and authenticated instance, store canonical path and string-encoded device and inode, and skip unbound sessions.
