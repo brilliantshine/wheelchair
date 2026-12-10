@@ -10,7 +10,11 @@ created: 2026-12-10
 
 ## Open Questions
 
-(none yet; first Spec draft in progress)
+### Q1: Overlap with 7cbb5fd6db18 (Split Antigravity model usage): its branch (verifying) changes balancer.js, usage.js, usage-poll.js, harnesses.js, settings.js, succession-policy.js, sessions.js, threads.js and hub.js, which S2/S3 also change, and adds one more `allThreads()` call.
+- **Recommendation:** keep the plan; build after it merges (or merge main in before building) and convert its new call too.
+
+### Q2: Overlap with d1ba1ff177aa (Group built-versus-mockup comparisons): its branch (verifying) changes cards.js, chat.js, polling.js, hub.js, threads.js, sessions.js and adds an `allThreads()` scan on a card path.
+- **Recommendation:** same as Q1.
 
 ## Watch List
 
@@ -27,20 +31,189 @@ created: 2026-12-10
 | 4 | Large hidden `sent` entries (measured on hearth: restart/succession context messages of 0.7-1.4 MB each, 5 MB of the 7.7 MB `7cbb5fd6db18.json`) move their bodies out of the thread file; `sent` also gets a byte bound, not only the 500-entry count. Nothing a user can see today is dropped. | Hearth measurement; IDEA constraint on chat history. | defaulted |
 | 5 | Ended sessions' bulky fields (steps, turns and similar) leave the main thread file, kept where the Agents screen and history can still load them on demand. | Sessions are the other large record; ended ones are never needed on hot paths. | defaulted |
 | 6 | Hot callers listed in MAP.md's "Hot paths" and "Timers" tables are in scope; startup-only, one-off and fallback callers go to Deferred. | Two-part mode. | defaulted |
+| 7 | Corrections adopted from the Spec draft: D3 also covers `retryWaiting` on every reading event (`hub.js:348`), `project-lead.machineSeen` on every machine call (`project-lead.js:399`) and `autoUpdate.activeTurns`; D4's bound on `sent` is per entry (large hidden context bodies offloaded, duplicate `visible_text` dropped), not a total byte bound, because several readers only see in-memory `sent` (total bound goes to Deferred D9); D5 keeps the last 5 public steps inline (what the Agents screen shows, `agents.js:22-37`) and moves the rest to an append-only sidecar nothing reads yet. Supersedes the matching parts of 3-5. | Draft checked against code: `hub.js:348`, `project-lead.js:395-400`, `lead-input.js:624-626`. | defaulted |
+| 8 | Migration is eager: the startup sweep compacts every thread file once (about 60 MB written once). | `compactThread` already reads every file at startup; one code path. | defaulted |
+| 9 | The non-compact thread API returns the short stand-in for offloaded hidden context bodies, not the full body. | Pages use the compact form; nothing user-visible depends on those hidden bodies. | defaulted |
+| 10 | Offload threshold for hidden context bodies: 16 KiB. | Measured contexts are 375-1,400 KB; normal entries average 2 KB. | defaulted |
 
 ## Spec
 
-(first draft pending)
+### Goal
+
+Routine hub work reads only the thread files it acts on. Hot thread files stop carrying multi-megabyte hidden bodies. What users see stays the same: chat, Agents screen, cards, exports.
+
+### S1. Session name -> thread (Decision 2)
+
+- Add a session-name index to `ThreadWork` (`viewer/app/thread-work.js`): `name -> threadId`, plus `threadId -> Set(name)` so removal works. Every session name of every thread goes in, ended and archived ones included. `_applyRaw` (startup sweep, `hub.js:111-114`, and `afterThreadWrite`, `hub.js:58`) replaces the thread's names, and `remove(id)` (`afterThreadDelete`) drops them.
+- Rewrite `threadBySession(hub, name)` (`threads.js:144`):
+  1. id = the index hit; else, if `name` matches `^wc-([0-9a-f]{12})-`, that id; else, if the index is not seeded yet, seed it once the way `candidateIds` does (`thread-work.js:139-143`) and look again.
+  2. No id -> 404 `calling session is unknown`, with the same status and message as today.
+  3. `hub.threadSnapshot(id)` (404 -> the same 404), then confirm `sessions.some(s => s.name === name)` (else 404), and return `structuredClone(snapshot)`.
+  4. It never calls `allThreads()`.
+- Callers that change no code but now take this path: `Hub.sessionRequest` (`hub.js:350`), `sessions.sessionRequest` (`sessions.js:2389`), board POST (`routes.js:943`), `/sessions/<n>/brief` (`routes.js:1368`) and `/keys` (`routes.js:1389`).
+- `cards.js:511` (a message card to another lead) uses the same lookup in place of its scan. A 404 maps to the existing 422 `no lead by that name`, and the checks after it stay as they are (`cards.js:512-516`).
+- A session that lives in an archived thread still resolves, because the brief view needs it. That costs one read of that one file.
+
+### S2. The 60 s jobs and the per-event retry (Decision 3)
+
+Add these kinds to `WORK_PREDICATES` (`thread-work.js:23`). Each predicate copies today's filter exactly. A predicate that throws counts the thread in, so a bucket can only be too wide. Each job loops over `await hub.threadWork.candidateIds(hub, kind)`. Where today's code reads a field from the scan record before taking the lock, it reads `hub.threadSnapshot(id)` instead and skips the thread on a 404. Everything after that (lock, `hub.thread(id)`, re-checks, actions) stays as it is.
+
+| Job (file:line) | New kind and predicate (copied from) | Notes |
+|---|---|---|
+| `pollWaiting` (`threads.js:1327`) | `waiting_on_parent`: `depends_on_parent && !ready && !archived && sessions.length === 0 && parent` (`:1333`) | It reads the parent by id, as today. |
+| `releaseLimits` (`sessions.js:2837`) | `limited_live`: `sessions.some(s => s.live && s.limited_until)`. No archived test, as today. | The time, `restart_hold`, `blocksDelivery` and `frozen` checks stay in the job (`:2840-2841`). |
+| `expireCommands` (`hub.js:524`) | `waiting_command`: `!archived && cards.some(c => c.kind==='command' && c.state==='waiting' && !c.replaced && !c.retracted_at)` (the time-free part of `cards.js:825-827`) | The expiry time and `handoff.frozen` are checked on the snapshot, then under the lock, as today. |
+| `pollMerged` part 1 (`threads.js:1286-1288`) | `merge_watch`: `!special && (!archived \|\| package_of) && ((selected && !sameSnapshot(_completion_sweeps?.[selected.identity]?.snapshot, selected)) \|\| pending.length)`, using `completion-merges.js:13-35` | Each worker builds `{thread, canonical, selected, pending}` from the snapshot. |
+| `pollMerged` part 2 (`threads.js:1303-1305`) | `package_merge_watch`: `packages.ownedHere(t) && !archived && !special && package?.repository && package.items.some(i => i.thread && !i.merged_url)` | `map.get(item.thread)` becomes `await hub.pollingThread(item.thread).catch(() => null)`. The projection keeps `handed_off` (`polling.js:11` does not omit it), and a missing member gives `null`, as today. |
+| `packages.reconcileAll` (`packages.js:476`), periodic path only | `package_reconcile`: `(package && ownedHere && !archived && !special && (_package_reconcile?.pending \|\| package.finished_at)) \|\| (_package_reconcile?.pending && (package_of \|\| _package_reconcile.coordinator))` (`:480-486`) | `startup: true` keeps its full scan. It runs once per process, and `hub.js:148` calls it. |
+| `sessions.retryWaiting` (`sessions.js:2776`): timer, every reading event (`hub.js:348`), usage probe (`usage-poll.js:48`), startup | `retry_waiting`: any one of (a) `sessions.some(s => s.live && s.status==='waiting')`; (b) `succession.needsReconcile(t)`; (c) `gatedPending(t) \|\| (!archived && active_lead's init_gate && gate.state!=='open' && !gate.freeze_retired_at)` (the persisted part of `succession.js:1224-1229`); (d) `!archived && currentLiveLead(t)?.queue?.length`; (e) `!archived && sessions.some(s => s.live && s.recovery)` | Snapshots of the candidates stand in for `threads`. The waiting list keeps its global `created_at` sort. `needsGatedReconcile(hub, snapshot)` still runs, including the in-memory `frozen` check.  `succession.gatedPending` is already exported. |
+| `autoUpdate.flushPending` -> `activeTurns` (`auto-update.js:8`) | the existing `non_archived` bucket + `threadSnapshot` | Archived threads are already skipped there. |
+| `project-lead.machineSeen` (`project-lead.js:399`), on every machine call | `project_lead_stop`: `project_lead && stop_pending` | The machine-key comparison and the lock body stay as they are. |
+
+Then add one shared helper next to `ThreadWork`, `snapshotsFor(hub, kind)`. It takes `candidateIds`, reads each with `threadSnapshot`, drops 404s and keeps records for which the predicate still holds. Its order must not affect results: every job either sorts on its own or acts on each thread separately.
+
+### S3. Other hot callers in this build (Decision 6)
+
+| Site | Change |
+|---|---|
+| live-session counters: `usage.js:538` (`/usage`, every 30 s on the page), `settings.js:687`, `harnesses.js:15` (every 5 s while a machine is unreachable), `balancer.js:115`, `:133`, `:166` (every placement or switch), `succession-policy.js:51`, `usage-poll.js:44`, `:53` | New kind `has_live_session`: `sessions.some(s => s.live)`, with no archived test (today's counts include archived threads). Pass `await snapshotsFor(hub, 'has_live_session')` where `allThreads()` was passed. These are full records, so `account`, `provider`, `cli`, `template_id`, `recovery` and `switching` are all present (`usage-poll.js:13` needs `recovery`, which the polling projection strips, per `sessions.js:307`). |
+| `peers.js:47` `listLeads` (`wc.js session leads`) | `snapshotsFor(hub, 'non_archived')`. `reachable()` already drops archived ones. It needs `cards`, `pinned` and `context`, which the projection omits (`polling.js:11`). |
+| `peers.js:19`, `cards.js:888`, `assistant-actions.js:15`, `routes.js:1097` (each a lookup by id) | `hub.threadSnapshot(id)`. A 404 gives the same result as today's failed `.find` (undefined or null). |
+| `assistant-actions.js:10` | `hub.pollingThreads()` finds the assistant thread's id, then `threadSnapshot(id)` gives the full record passed on as `policy.source`. |
+| `cards.js:38` `permitContext`, `consultation.js:43`, `boards.js:131` `moveItems`, `hub.js:285` `saveWithLeadName` | `hub.pollingThreads()`. Every field they read is in the projection (`archived`, `project`, `branch`, `multi_repo`, `target_pr`, `machine`, `lead_name`, `package_of`, `stub`, live sessions' role, status and name). `boards.js:55` already does this. |
+
+Everything else that calls `allThreads()` is listed in Deferred.
+
+### S4. Thread file size (Decisions 4, 5)
+
+One function, `compactRecord(stateDir, thread)`, runs in `State.save`, `updateThread` and `compactThread` next to `sessionBriefs.compactThreadSessions` (`state.js:511`, `:542`, `:605`). It does four things:
+
+1. **Duplicate `visible_text`.** Delete `visible_text` from a `sent` entry when it equals `text`. Every reader already falls back to `text` (`chat-sent.js:43-45`, `:67`; `succession.js:337`; `follow-through-publication.js:186`, `:198`).
+2. **Hidden context bodies.** The rule covers a `sent` entry with source `initialize` or `context` whose `text` starts with `[wc:init]\n` or `[wc:context ` and is over 16 KiB.
+   - Save the full text with `sessionBriefs.ensureSaved(stateDir, thread.id, text)` (`session-briefs.js:160`). The save is durable and finishes before the thread file is written. It is addressed by content, so the live lead's identical `brief` shares the same file.
+   - Set `text_ref` and `text_bytes` on the entry, and replace `text` with a **stand-in** that keeps the first line(s) up to and including the marker, then the JSON of only the facts the chat labels use: `thread`, `title`, `assistant`, `project_lead`, `by`, `predecessor.name` (`hub-common.js:242-262`, `follow-through-publication.js:180-199`). If the JSON does not parse, keep the marker alone (the same fallback as `publicContext`).
+   - Leave `submit_id`, `queue_id`, `at`, `to`, `source`, `transcript_record` and `receipt_binding` as they are.
+   - Add `state.readSentBody(id, entry)`, which returns the full text from `text_ref`, or `text` when there is no ref.
+   - Strip `text_ref` and `text_bytes` from every API output (`chat.js:467`, `publicEntries`).
+3. **Ended sessions.** The rule covers a session with `live === false` and `!sessionBriefs.isRecoverable(session, thread)` that has no `history_archived` flag.
+   - Append one JSON line `{name, archived_at, steps, turns}` (the full arrays) to `threads/<id>.sessions.jsonl` (mode 0600, flushed with fsync before the thread file is written, like `appendSent`, `state.js:460`).
+   - Set `steps` to the raw entries of the last 5 steps that pass `publicSteps` (`follow-through-publication.js:156`). Delete `turns` and set `history_archived: true`.
+   - Keep `step_counts`, `switches`, `queue`, `command`, `planning` and the rest: pages read ended leads' `queue` (`pages/thread.js:796`).
+   - Add `state.readSessionHistory(id)`: the parsed lines, with the last line per name winning and bad lines skipped (as `readSent` does).
+   - `deleteThread` also removes `<id>.sessions.jsonl` (`state.js:568`). The file name ends in `.jsonl`, so thread listings that keep only `.json` names ignore it (`state.js:293`).
+4. **Compact JSON.** Thread files (`save`, `updateThread`, `compactThread`) are written with `JSON.stringify(record) + '\n'`. Settings and other files keep the `json()` helper (`state.js:21`).
+
+**Migration.** `compactThread` (the startup sweep) also rewrites a file when rule 1, 2 or 3 applies, or when the file is not compact. Every file is fixed at the next restart, archived ones included, and any thread is also fixed on its next save. A second sweep rewrites nothing.
+
+**What readers get.**
+- Chat history: rows come from the transcript or from the stand-in, which renders the same label. `chat-sent.js:41` already hides `context` rows.
+- Submit-id dedup: `submit_id` is unchanged.
+- `history.js` decision times and the handoff export: these only use `user` or `card` entries, which are never offloaded.
+- Agents screen: `activity()` gives identical output.
+- The non-compact thread API: `sent[].text` for offloaded entries becomes the stand-in. Its consumers are unchecked, so this is Open choice 2.
+
+**Expected size** (simulated on a copy, read-only): `7cbb5fd6db18.json` goes from 7.89 to 2.10 MB, non-archived files from 11.8 to 4.1 MB, and the whole store from 101.7 to 60.5 MB.
+
+### S5. Edge cases
+
+- **External edits.** A thread file edited by hand while the viewer runs is not seen by the buckets or the name index until a hub save or a restart, which is how the existing ThreadWork timers already behave (`thread-work.js:36`). That gap goes in Accepted Risks. A 12-hex session name still resolves through the name parse.
+- **A stale bucket entry** costs one `threadSnapshot`. The job then re-checks under the lock, as today.
+- **A crash between the sidecar write and the thread write** leaves an orphan body or a duplicate history line: harmless, because the last line wins. A thread file is never written before its sidecar is safe on disk.
+- **Hooks that arrive after a session ended** may add steps or turns back. They stay inline and are bounded by the existing caps (`sessions.js:63-69`, `:85`).
+
+### S6. Non-goals
+
+- No change to what any page, card or export shows.
+- No database.
+- No change to restart-context content.
+- No save-path rework (the re-read, the second parse, the projection rebuild).
+- No change to the live lead's inline `brief`.
+- The startup-only and rare callers stay as they are (see Deferred).
+
+### S7. Routers and docs
+
+- `viewer/AGENTS.md`: update the rows for `app/thread-work.js` (new kinds, name index, `snapshotsFor`), `app/state.js` (compact thread JSON, `readSentBody`, `readSessionHistory`, the sessions sidecar) and `app/session-briefs.js` (it also stores sent bodies).
+- `docs/guide`: no entry changes, because the user sees no change.
+
+### Validation
+
+Tests, as a numbered list the worker must map in its report:
+
+New `viewer/test/app-scan-hot-paths.test.js`:
+- **Fixture.** About 40 threads, 30 of them archived with sessions and steps, plus one thread that qualifies for each new kind.
+- **Seeding.** Seed the hub the way `app-polling-index.test.js:62-72` does, with no timers.
+- **Recorder.** Wrap `fs.readFile` for `threadsDir/*.json` and record basenames (`app-polling-index.test.js:73-76`). Also wrap `hub.state.allThreads` to count calls.
+- **What each test asserts.** Zero `allThreads` calls. The files read are a subset of the expected ids. No archived file is read unless that test names it.
+
+The tests:
+1. `sessionRequest` by a 12-hex name.
+2. `sessionRequest` by a fixture-style name (index).
+3. An unknown name returns 404 without a scan.
+4. Index seeded lazily, once.
+5. `/sessions/<n>/brief` for a session in an archived thread reads only that file.
+6. `/keys` and board POST.
+7. A cross-thread message card resolves the target lead.
+8. `pollWaiting`
+9. `releaseLimits`
+10. `expireCommands`
+11. `pollMerged`, both parts, with a stubbed `gh`.
+12. `packages.reconcileAll` on the periodic path.
+13. `retryWaiting`, for each of (a) to (e).
+14. `Hub.event` with a reading.
+15. `markMachineSeen` -> `machineSeen`
+16. `flushPending` with an update pending.
+17. `usage.summary`, `settings.describe`, `harnesses.describe`, `balancer.choose` and `chooseSuccessor`.
+18. `listLeads`, `reachTarget` and `commandOutcome`.
+19. **Behavior holds:** for 8-13, a qualifying thread is still acted on, and a thread that stops qualifying after a save leaves its bucket.
+
+In `viewer/test/app-thread-work.test.js`:
+
+20. Each new kind enters and leaves its bucket on `apply`/`remove`, a throwing predicate counts the thread in, and the name index is replaced on apply and cleared on remove.
+
+New `viewer/test/app-thread-storage.test.js`:
+
+21. A >16 KiB `initialize` entry is offloaded, `readSentBody` returns the full text, and it shares one file with an identical `brief`.
+22. The chat row ("Lead restarted", "Lead took over from X (account change)") is the same before and after, for unmatched rows.
+23. `visible_text` equal to `text` is dropped, and the chat text is unchanged.
+24. An ended non-recoverable session is trimmed, `buildAgents` activity deep-equals the result before, the sidecar holds the full arrays, and a recoverable session is left alone.
+25. The startup sweep migrates a legacy pretty file to compact and makes it smaller. A second sweep writes nothing.
+26. `deleteThread` removes `<id>.sessions.jsonl`.
+27. Handoff export history is identical before and after.
+28. `hasRecordedSentWithSpill` still finds an offloaded entry's `submit_id`.
+29. The API output never contains `text_ref` or `text_bytes`.
+
+Commands:
+```bash
+npm --prefix viewer test -- test/app-scan-hot-paths.test.js test/app-thread-storage.test.js test/app-thread-work.test.js test/app-polling-index.test.js test/app-snapshot.test.js
+npm --prefix viewer test -- test/app-hub.test.js test/app-merged.test.js test/app-packages.test.js test/app-command-card.test.js test/app-auto-update.test.js test/multi-repo-projects.test.js test/assistant.test.js
+npm --prefix viewer test -- test/app-balancer.test.js test/app-switch.test.js test/app-usage.test.js test/app-harnesses.test.js test/app-succession-policy.test.js test/app-lead-list.test.js test/project-board.test.js test/project-lead.test.js
+npm --prefix viewer test -- test/app-session-history.test.js test/app-post-verify.test.js test/app-compaction.test.js test/app-chat-sent.test.js test/app-chat.test.js test/app-activity.test.js test/app-durable-lead-delivery.test.js test/app-follow-through-publication.test.js
+npm --prefix viewer test -- test/app-handoff.test.js test/app-handoff-ops.test.js test/app-lead-succession.test.js test/app-lead-succession-init.test.js test/app-live-restart.test.js test/app-codex-stop.test.js test/app-follow-through-quota.test.js
+node test-support/pick-tests.js --base <merge-base>   # run every command it prints that is not above
+```
+
+**Check once built.** On hearth, after the restart that migrates the files, measure for 10 minutes. Disk reads by the viewer should be near idle with no agent activity. CPU and writes per event should be well below today's figures. This is the IDEA's measure. It is not a test.
 
 ## Deferred
 
 | # | Item | Why it can wait | Source | Notes for the follow-up |
-|---|------|-----------------|--------|-------------------------|
+|---|---|---|---|---|
+| D1 | `cards.js:814` `sudoOutcome` scan | runs once per sudo outcome, which is a rare user action | planning | needs an index from `sudo_index` request id to thread (`cards.js:692` writes it) |
+| D2 | `project-lead-actions.js:48` | project leads are off by default; the leak filter legitimately needs `cards` from outside threads, archived included | planning | needs an index of done-card PR URLs |
+| D3 | `consultation.js:68`, `:100` | consults are occasional; `discoverExisting` was not traced (`project-lead.js:72-96`) | planning | likely `non_archived` snapshots |
+| D4 | `routes.js:965` (non-lean `/threads`), `:176`, `:330`, `:387`, `:510`; `assistant.js:34`; `project-lead.js:114`, `:370` | user actions and toggles | planning | most can use the polling projection; `:330` needs archived threads |
+| D5 | startup scans (`hub.js:128`, `:139`, `:154`), `auto-merge.js:195`, `handoff.js:374`, `sessions.js:3003`, `reconcileAll({startup})`; one-off `handoff.js:278`, `threads.js:651`; the pre-seed fallbacks and `chat.js:358` | each runs once per process or once per action | planning | — |
+| D6 | Save-path costs: the full re-read of the previous file (`state.js:499`), the second `JSON.parse` (`:516`) and the projection rebuild per write | file sizes drop about 4x in this build | planning | measure again after shipping |
+| D7 | The live lead's inline `brief` (716 KB on hearth) and queued `initialize` text | 17 `.brief` readers in 8 files, and recovery depends on them | planning | move to `brief_ref` while live, behind a reader helper |
+| D8 | Restart context carries both `cards` and `open_cards` (327 KB each, `succession.js:351`) | changes what a restarted lead is told | planning | product decision |
+| D9 | Total byte bound on `sent`, and the readers that only see the newest 500 entries in memory (`handoff.js:114`, `:214`, `cards.js:187`, `:220`, `:616`, `lead-recovery.js:364`, `threads.js:359`). The export already loses user history past 500 entries | the measured bulk is gone after S4; the export bug predates this plan | planning | make the readers spill-aware first, then add the bound |
+| D10 | `delivered_ids` (3.9 MB across the store) and `cards` (19.8 MB) growth | not on hot paths after this build | planning | — |
 
 ## Accepted Risks
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
+| A thread file edited outside the hub while the viewer runs is missed by the new buckets and name index until a restart | Only State writes thread files; a hand edit mid-run is a rare path; existing ThreadWork timers share the gap | planning |
 
 ## Review Rounds
 
