@@ -46,13 +46,15 @@ async function pollIdle(hub) {
     const eligible = Object.keys(states).filter((name) => states[name].reachable && states[name].accounts[account.id]).sort();
     if (eligible.includes(localName)) eligible.unshift(eligible.splice(eligible.indexOf(localName), 1)[0]);
     if (!eligible.length) continue;
-    const refreshRequested = Boolean(hub.usageRefresh?.delete(account.id));
+    const accountRefresh = Boolean(hub.usageRefresh?.delete(account.id));
     const choices = splitProvider || manifest.usage?.tryEveryMachine ? eligible : eligible.slice(0, 1);
     for (const machine of choices) {
       const support = states[machine]?.status;
       const generation = support?.sign_in_generation;
       const split = splitProvider && support?.split_quotas === 1 && typeof generation === 'string' && generation.length > 0;
       if (splitProvider && !split && machine !== choices[0]) continue;
+      const targetRefresh = splitProvider && hub.agyUsageRefresh?.delete(agyUsage.key(account.id, machine));
+      const refreshRequested = accountRefresh || targetRefresh;
       if (splitProvider) {
         if (split) {
           const entry = agyThirdParty[agyUsage.key(account.id, machine)];

@@ -1166,6 +1166,16 @@ test('one split poll publishes both pools while legacy machines leave third part
   assert.equal((await usage.readings(hub))['default-gemini'].week.used, 90);
   assert.equal((await usage.thirdPartyEligibility(hub, { account: 'default-gemini', machine: 'remote', sign_in_generation: 'g' })).eligible, true);
   assert.equal((await usage.thirdPartyEligibility(hub, { account: 'default-gemini', machine: 'hub', sign_in_generation: 'g' })).eligible, false);
+  calls.length = 0;
+  const conflict = await usage.recordPoolEvent(hub, {
+    account: 'default-gemini', machine: 'remote', quota_pool: 'third-party',
+    actual_model: 'gemini-3.8-flash', sign_in_generation: 'g', at: new Date().toISOString(),
+  });
+  assert.equal(conflict.conflict, true);
+  assert.equal(conflict.recorded, false);
+  await pollIdle(hub);
+  assert.deepEqual(calls.map(call => call.machine), ['remote']);
+  assert.equal((await usage.readings(hub))['default-gemini'].week.used, 90);
 });
 
 test('old and unproven admissions cannot hold a new generation with a partial probe', async () => {
@@ -1276,7 +1286,8 @@ test('pool helpers expose reserve eligibility, absent history retention, retry h
   assert.equal(conflict.conflict, true);
   const unknown = await usage.recordPoolEvent(hub, { account: 'default-gemini', machine: 'hub', model: 'custom-unclassified', at: new Date(clock + 2000).toISOString() });
   assert.equal(unknown.recorded, false);
-  assert.equal(unknown.refresh_requested, false);
+  assert.equal(unknown.refresh_requested, true);
+  assert.equal(hub.agyUsageRefresh.has(JSON.stringify(['default-gemini', 'hub'])), true);
   const retryEvent = await usage.recordPoolEvent(hub, { account: 'default-gemini', machine: 'hub', quota_pool: 'third-party', sign_in_generation: 'g', at: new Date(clock + 2000).toISOString() });
   assert.equal(retryEvent.recorded, true);
   const heldPlacement = await usage.poolPlacement(hub, { selection_key: 'gemini-third-party', machine: 'hub', sign_in_generation: 'g', now: clock + 2000 });

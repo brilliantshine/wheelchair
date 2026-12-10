@@ -702,20 +702,20 @@ async function recordPoolEvent(hub, reading) {
   const explicitPool = reading.quota_pool ?? null;
   const modelPool = reading.model ? poolForModel(reading.model) : null;
   const actualPool = reading.actual_model ? poolForModel(reading.actual_model) : null;
+  const machine = await canonicalAgyMachine(hub, reading.machine);
+  if (machine) (hub.agyUsageRefresh ||= new Set()).add(agyUsage.key(reading.account, machine));
+  else (hub.usageRefresh ||= new Set()).add(reading.account);
   if ((explicitPool && actualPool && explicitPool !== actualPool) || (explicitPool && modelPool && explicitPool !== modelPool) || (modelPool && actualPool && modelPool !== actualPool)) {
-    return { recorded: false, pool: null, conflict: true, refresh_requested: false, reason: 'model evidence conflicts with quota pool' };
+    return { recorded: false, pool: null, conflict: true, refresh_requested: true, reason: 'model evidence conflicts with quota pool' };
   }
   const pool = explicitPool || actualPool || modelPool;
   if (pool !== PHYSICAL_PROVIDER && pool !== THIRD_PARTY_POOL) {
-    return { recorded: false, pool: null, conflict: false, refresh_requested: false, reason: 'quota pool is unknown' };
+    return { recorded: false, pool: null, conflict: false, refresh_requested: true, reason: 'quota pool is unknown' };
   }
   await reconcileAgyLegacy(hub);
-  const machine = await canonicalAgyMachine(hub, reading.machine);
   const hasLimit = Number.isFinite(Date.parse(reading.limited_until));
   const limited_until = hasLimit ? reading.limited_until : new Date(Date.parse(reading.at) + HOUR).toISOString();
   const retry_hold = hasLimit ? Boolean(reading.retry_hold) : true;
-  clearUsageAttempts(hub, reading.account);
-  (hub.usageRefresh ||= new Set()).add(reading.account);
   if (pool === THIRD_PARTY_POOL) {
     const states = typeof hub.machines === 'function' ? await machineAccounts(hub, { fresh: true }) : null;
     if (!reading.sign_in_generation || !states || states[machine]?.status?.split_quotas !== 1 || states[machine]?.status?.sign_in_generation !== reading.sign_in_generation) {
