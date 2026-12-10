@@ -322,6 +322,9 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 
 ## Log
 
+- 2026-12-09 — Remediation dispatch R2-1, R2-2 and R2-3 to `wc-d1ba1ff177aa-worker-54`, Standard / gpt-6.1-terra. These three browser fixes share the exact media reader.
+- 2026-12-09 — Remediation dispatch R2-4 to `wc-d1ba1ff177aa-worker-55`, Standard / gpt-6.1-terra. R2-5 guide citations follow the final renderer line changes.
+
 - 2026-12-09 — R1-5 accepted (band: self). The 1440 × 900 comparison renders at approximately 810 px versus the approved 812 px, and the approved phone arrangement stays intact. Posted the desktop and phone build captures.
 - 2026-12-09 — R1-2 accepted (band: self). The starter passed 20 Chromium and Firefox comparison tests covering initial 503, reselect, stale completion, 404, retry, unchanged Built and retained controls and draft.
 - 2026-12-09 — Choice: R1-5, viewer/pages/thread.css: center the comparison row into existing desktop chat padding and cap it at 812 px.
