@@ -1,0 +1,397 @@
+'use strict';
+// Keep service instances independent of the host's WSL and interop setup.
+const noWsl = { procRoot: __dirname, etcRoot: __dirname, runRoot: __dirname };
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { MachineService } = require('../service.js');
+const { makeTemp } = require('../../test-support/run-dir');
+const { closeHttpServer } = require('../../test-support/http-teardown');
+
+function createMockGate(operationName, { timeoutMs = 5000 } = {}) {
+  let entered = false;
+  let released = false;
+  let resolveReady;
+  let resolveRelease;
+  let rejectRelease;
+  const readyPromise = new Promise((resolve) => { resolveReady = resolve; });
+  const releasePromise = new Promise((resolve, reject) => {
+    resolveRelease = resolve;
+    rejectRelease = reject;
+  });
+  releasePromise.catch(() => {});
+  return {
+    async hold() {
+      entered = true;
+      resolveReady();
+      return releasePromise;
+    },
+    async waitForReady(operationPromise) {
+      let timer;
+      try {
+        await Promise.race([
+          readyPromise,
+          Promise.resolve(operationPromise).then(
+            () => {
+              if (!entered) {
+                throw new Error(`${operationName}: operation settled before invoking mocked callback`);
+              }
+            },
+            (error) => {
+              if (!entered) {
+                throw new Error(
+                  `${operationName}: operation rejected before invoking mocked callback: ${error?.message || error}`,
+                  { cause: error },
+                );
+              }
+            },
+          ),
+          new Promise((_, reject) => {
+            timer = setTimeout(
+              () => reject(new Error(`${operationName}: timed out waiting for mocked callback after ${timeoutMs}ms`)),
+              timeoutMs,
+            );
+          }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+    release(value) {
+      if (released) return;
+      released = true;
+      resolveRelease(value);
+    },
+    abort(error = new Error(`${operationName}: aborted`)) {
+      if (released) return;
+      released = true;
+      rejectRelease(error);
+    },
+  };
+}
+
+const hubHeader = { 'x-wheelchair-machine-secret': 'correct-secret' };
+const readyClaude = 'auto mode on\n❯ Try anything\n';
+const machineVersion = 'a'.repeat(40);
+const otherVersion = 'b'.repeat(40);
+
+async function temp() { return makeTemp('wheelchair-machine-test-'); }
+async function write(file, data, mode) { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, data, { mode }); }
+async function fakeBin(root) {
+  const bin = path.join(root, 'bin');
+  const log = path.join(root, 'commands.log');
+  const tmux = path.join(root, 'tmux');
+  await fs.mkdir(tmux, { recursive: true });
+  const script = `#!/usr/bin/env bash
+set -eu
+echo "$(basename "$0") $*" >> "$FAKE_LOG"
+case "$(basename "$0"):$1" in
+  tmux:capture-pane) printf '%s' '${readyClaude}' ;;
+  tmux:list-sessions)
+    if [ -f "$FAKE_TMUX_DIR/unknown" ]; then echo 'tmux unavailable' >&2; exit 1; fi
+    for file in "$FAKE_TMUX_DIR"/wc-*; do [ ! -f "$file" ] || basename "$file"; done ;;
+  tmux:new-session)
+    name= marker=
+    while [ "$#" -gt 1 ]; do
+      case "$1" in
+        -s) name="$2"; shift ;;
+        -e) marker="$2"; shift ;;
+      esac
+      shift
+    done
+    if [ -f "$FAKE_TMUX_DIR/refuse-start" ]; then exit 1; fi
+    (set -C; printf '%s\\n' "$marker" > "$FAKE_TMUX_DIR/$name") ;;
+  tmux:show-environment) cat "$FAKE_TMUX_DIR/\${3#=}" ;;
+  tmux:kill-session)
+    target="\${3#=}"
+    rm -f -- "$FAKE_TMUX_DIR/\${target%:}" ;;
+  systemd-run:*)
+    if [ -f "$FAKE_TMUX_DIR/run-scoped" ]; then shift 3; "$@"; exit 1; fi
+    exit 1 ;;
+  git:*) if [[ " $* " == *" rev-parse "* ]]; then echo '${machineVersion}'; fi ;;
+  claude:--version) echo claude-test ;;
+  claude:auth) echo '{"loggedIn":true}' ;;
+esac
+`;
+  for (const name of ['tmux', 'systemd-run', 'systemctl', 'git', 'gh', 'claude', 'codex', 'agy', 'tailscale', 'sh']) await write(path.join(bin, name), script, 0o755);
+  return { bin, log, tmux };
+}
+
+function restoreEnv(prior) {
+  for (const [key, value] of Object.entries(prior)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+}
+
+async function service(root) {
+  const fake = await fakeBin(root); const state = path.join(root, 'state'); const secret = path.join(root, 'secret');
+  await write(secret, 'correct-secret\n', 0o600);
+  await write(path.join(state, 'machine.json'), JSON.stringify({ secret_file: secret }));
+  const prior = { PATH: process.env.PATH, FAKE_LOG: process.env.FAKE_LOG, FAKE_TMUX_DIR: process.env.FAKE_TMUX_DIR };
+  process.env.PATH = `${fake.bin}:${prior.PATH}`; process.env.FAKE_LOG = fake.log; process.env.FAKE_TMUX_DIR = fake.tmux;
+  const instance = new MachineService({ win: noWsl, stateDir: state, host: '127.0.0.1', port: 0 });
+  try { await instance.listen(); } catch (error) { restoreEnv(prior); throw error; }
+  return { instance, state, fake, base: `http://127.0.0.1:${instance.server.address().port}`, async close() {
+    // Stop accepting new HTTP connections and dispose active sockets immediately, then drain
+    // pending starts before PATH drops the fake tmux so they cannot launch real sessions.
+    try {
+      await closeHttpServer(instance.server);
+      while (instance.startingNames.size) await Promise.allSettled([...instance.startingNames.values()]);
+    } finally {
+      restoreEnv(prior);
+    }
+  } };
+}
+async function api(env, method, endpoint, body, headers = {}) {
+  const response = await fetch(`${env.base}${endpoint}`, { method, headers: { 'content-type': 'application/json', ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
+  return { status: response.status, body: await response.json() };
+}
+async function start(env, input = {}) {
+  const { serviceWorktree, ...requested } = input;
+  const worktree = serviceWorktree ? undefined : (requested.worktree || path.join(path.dirname(env.state), `work-${requested.thread_id || 't'}-${requested.role || 'lead'}`));
+  if (worktree) await fs.mkdir(worktree, { recursive: true });
+  const body = { role: 'lead', cli: 'claude', thread_id: 't', token: 'alpha', ...(worktree ? { worktree } : {}), ...requested };
+  const result = await api(env, 'POST', '/v1/sessions', body, hubHeader); assert.equal(result.status, 201, JSON.stringify(result.body)); return result.body;
+}
+
+test('guarded launch version, identity, private receipts and legacy recovery', async () => {
+  const root = await temp(); const env = await service(root);
+  const worktree = path.join(root, 'work'); await fs.mkdir(worktree);
+  const build = { run_id: 'run-1', approval_id: 'approval-1', mode: 'comparison' };
+  const report = { task_id: 'T1', roster: ['one'], revision: 'a'.repeat(40) };
+  const body = { name: 'wc-t-worker-1', role: 'worker', cli: 'claude', thread_id: 't', token: 'private-token', worktree,
+    expected_version: env.instance.version, attempt_id: 'attempt-1', comparison_build: build, comparison_report: report };
+  const post = input => api(env, 'POST', '/v1/sessions', input, hubHeader);
+  const receipt = (thread = 't', role = 'worker', attempt = 'attempt-1', headers = hubHeader, name = body.name) =>
+    api(env, 'GET', `/v1/sessions/${name}/start-receipt?thread_id=${thread}&role=${role}&attempt_id=${attempt}`, undefined, headers);
+  try {
+    assert.equal((await api(env, 'GET', '/health')).body.comparison_launch, 1);
+    assert.equal((await api(env, 'GET', '/v1/status', undefined, hubHeader)).body.comparison_launch, 1);
+    assert.equal((await receipt()).status, 404);
+    assert.equal((await receipt('t', 'worker', 'attempt-1', {})).status, 401);
+    assert.equal((await receipt('t', 'worker', 'attempt-1', { 'x-wheelchair-session-token': body.token })).status, 401);
+    assert.equal((await api(env, 'POST', '/v1/sessions', body, { 'x-wheelchair-session-token': body.token })).status, 401);
+    const versionGate = env.instance.versionGate.bind(env.instance);
+    let preflights = 0;
+    env.instance.versionGate = (...args) => { preflights++; return versionGate(...args); };
+    for (const wrong of [
+      { expected_version: 'bad' }, { role: 'reviewer' }, { role: 'lead', assistant: true },
+      { role: 'lead', package_coordinator: true }, { prompt_role: 'project-lead' },
+      { role: 'sub-lead', purpose: 'planning', input_commit: machineVersion, project_dir: root },
+      { comparison_report: [] }, { comparison_build: { ...build, extra: 'unrecognized' } },
+    ]) assert.equal((await post({ ...body, ...wrong })).status, 400, JSON.stringify(wrong));
+    const mismatch = { ...body, expected_version: otherVersion };
+    assert.equal((await post(mismatch)).status, 409);
+    assert.equal((await post(mismatch)).status, 409); // exact resend never reached provisioning
+    assert.equal(env.instance.startingNames.size, 0);
+    assert.equal(env.instance.sessions[body.name], undefined);
+    const originalVersion = env.instance.version; env.instance.version = otherVersion;
+    assert.equal((await post(body)).status, 409); // reverse direction
+    assert.equal(preflights, 0);
+    assert.equal(await countLaunches(env), 0);
+    env.instance.version = originalVersion;
+    const gate = createMockGate('launch');
+    const original = env.instance.prepareLaunch.bind(env.instance);
+    env.instance.prepareLaunch = async (...args) => { await gate.hold(); return original(...args); };
+    const first = post(body);
+    let pendingRetry;
+    try {
+      await gate.waitForReady(first);
+      env.instance.version = otherVersion;
+      const pending = await receipt();
+      assert.equal(pending.status, 200); assert.equal(pending.body.state, 'starting'); assert.deepEqual(pending.body.comparison_build, build);
+      assert.equal((await receipt('other')).status, 409);
+      assert.equal((await receipt('t', 'lead')).status, 409);
+      assert.equal((await receipt('t', 'worker', 'other')).status, 409);
+      assert.equal((await post({ ...body, attempt_id: 'other' })).status, 409);
+      assert.equal((await post({ ...body, comparison_build: { ...build, mode: 'standalone' } })).status, 409);
+      assert.equal((await post({ ...body, expected_version: undefined, comparison_build: undefined, comparison_report: undefined })).status, 409);
+      const list = await api(env, 'GET', '/v1/sessions', undefined, hubHeader);
+      assert.equal(list.body.some(session => session.name === body.name), false);
+      const retryGate = createMockGate('exact concurrent retry');
+      const startRequest = env.instance.start.bind(env.instance);
+      env.instance.start = input => {
+        const reply = startRequest(input);
+        retryGate.hold();
+        return reply;
+      };
+      pendingRetry = post(body);
+      await retryGate.waitForReady(pendingRetry);
+      retryGate.release();
+      env.instance.start = startRequest;
+    } finally { gate.release(); }
+    const launched = await first; assert.equal(launched.status, 201, JSON.stringify(launched.body));
+    assert.deepEqual(await pendingRetry, launched);
+    assert.equal(launched.body.comparison_build, undefined); assert.equal(launched.body.comparison_report, undefined); assert.equal(launched.body.token, undefined);
+    const stored = JSON.parse(await fs.readFile(env.instance.sessionsPath, 'utf8'))[body.name];
+    assert.deepEqual(stored.comparison_build, build); assert.deepEqual(stored.comparison_report, report); assert.equal(stored.attempt_id, body.attempt_id);
+    const started = await receipt(); assert.equal(started.body.state, 'started'); assert.deepEqual(started.body.comparison_build, build);
+    assert.equal(started.body.session.token, undefined); assert.equal(started.body.session.comparison_report, undefined);
+    assert.equal((await post(body)).status, 201);
+    const listed = (await api(env, 'GET', '/v1/sessions', undefined, hubHeader)).body.find(session => session.name === body.name);
+    for (const key of ['comparison_build', 'comparison_report', 'comparison_launch', 'comparison_instance', 'attempt_id', 'token']) assert.equal(listed[key], undefined);
+    assert.equal(await countLaunches(env), 1);
+    env.instance.version = originalVersion;
+    const legacy = await start(env, { name: 'wc-legacy-sub-lead', role: 'sub-lead', thread_id: 'legacy', token: 'legacy-token' });
+    env.instance.version = otherVersion;
+    assert.equal((await receipt('legacy', 'sub-lead', 'legacy-attempt', hubHeader, legacy.name)).status, 409);
+    assert.equal((await receipt('legacy', 'sub-lead', 'legacy-attempt', { ...hubHeader, 'x-wheelchair-start-token': 'wrong' }, legacy.name)).status, 409);
+    const recovered = await receipt('legacy', 'sub-lead', 'legacy-attempt', { ...hubHeader, 'x-wheelchair-start-token': 'legacy-token' }, legacy.name);
+    assert.equal(recovered.status, 200); assert.equal(recovered.body.state, 'started'); assert.equal(recovered.body.session.token, undefined);
+    assert.equal(recovered.body.comparison_build, undefined);
+  } finally { await env.close(); }
+});
+
+async function guardedBody(root, mode = 'comparison') {
+  const worktree = path.join(root, 'checkout');
+  await fs.mkdir(worktree);
+  return {
+    name: 'wc-restart-worker', role: 'worker', cli: 'claude', thread_id: 'restart', token: 'restart-token',
+    worktree, expected_version: machineVersion, attempt_id: 'attempt-restart',
+    comparison_build: { run_id: 'run-restart', approval_id: 'approval-restart', mode },
+  };
+}
+
+function postStart(env, body) {
+  return api(env, 'POST', '/v1/sessions', body, hubHeader);
+}
+
+function probe(env, body) {
+  const query = new URLSearchParams({ thread_id: body.thread_id, role: body.role, attempt_id: body.attempt_id });
+  return api(env, 'GET', `/v1/sessions/${body.name}/start-receipt?${query}`, undefined, hubHeader);
+}
+
+async function countLaunches(env) {
+  const log = await fs.readFile(env.fake.log, 'utf8');
+  return (log.match(/^tmux new-session /gm) || []).length;
+}
+
+test('a matching tmux pane recovers the persisted exact launch on restart', async () => {
+  const root = await temp();
+  const body = await guardedBody(root);
+  let env = await service(root);
+  let interrupted;
+  const persist = env.instance.persistSessions.bind(env.instance);
+  env.instance.persistSessions = async () => {
+    await persist();
+    if (env.instance.sessions[body.name]?.comparison_launch === 'starting') {
+      interrupted = await fs.readFile(env.instance.sessionsPath, 'utf8');
+    }
+  };
+  try {
+    assert.equal((await postStart(env, body)).status, 201);
+    assert.ok(interrupted);
+    assert.equal(await countLaunches(env), 1);
+    await fs.writeFile(env.instance.sessionsPath, interrupted);
+  } finally { await env.close(); }
+
+  env = await service(root);
+  try {
+    env.instance.version = otherVersion;
+    const recovered = await probe(env, body);
+    assert.equal(recovered.status, 200);
+    assert.deepEqual(recovered.body, {
+      state: 'started', thread_id: body.thread_id, role: body.role, name: body.name, attempt_id: body.attempt_id,
+      comparison_build: body.comparison_build, session: recovered.body.session,
+    });
+    assert.equal(recovered.body.session.session_instance, JSON.parse(interrupted)[body.name].session_instance);
+    assert.equal((await postStart(env, body)).status, 201);
+    assert.equal((await postStart(env, { ...body, token: 'other-token' })).status, 409);
+    assert.equal(await countLaunches(env), 1);
+    assert.equal((await api(env, 'DELETE', `/v1/sessions/${body.name}`, undefined, hubHeader)).status, 200);
+    await assert.rejects(fs.stat(path.join(env.fake.tmux, body.name)), { code: 'ENOENT' });
+  } finally { await env.close(); }
+});
+
+for (const phase of ['prepared', 'starting']) {
+  test(`restart reconciles an interrupted ${phase} marker without duplicating launch`, async () => {
+    const root = await temp();
+    const body = await guardedBody(root, 'standalone');
+    let env = await service(root);
+    const persist = env.instance.persistSessions.bind(env.instance);
+    env.instance.persistSessions = async () => {
+      await persist();
+      if (env.instance.sessions[body.name]?.comparison_launch === phase) throw new Error('fake service interruption');
+    };
+    try {
+      const interrupted = await postStart(env, body);
+      assert.equal(interrupted.status, 500);
+      assert.equal(interrupted.body.error, 'fake service interruption');
+      assert.equal(await countLaunches(env), 0);
+    } finally { await env.close(); }
+
+    env = await service(root);
+    try {
+      const unknown = path.join(env.fake.tmux, 'unknown');
+      await fs.writeFile(unknown, '');
+      assert.equal((await probe(env, body)).body.state, 'starting');
+      assert.equal((await postStart(env, body)).status, 409);
+      await fs.unlink(unknown);
+      const sameName = path.join(env.fake.tmux, body.name);
+      await fs.writeFile(sameName, 'WHEELCHAIR_COMPARISON_INSTANCE=other-instance\n');
+      assert.equal((await probe(env, body)).body.state, 'starting');
+      assert.equal((await postStart(env, body)).status, 409);
+      assert.equal((await api(env, 'DELETE', `/v1/sessions/${body.name}`, undefined, hubHeader)).status, 202);
+      assert.ok(await fs.stat(sameName));
+      await fs.unlink(sameName);
+      assert.equal(await countLaunches(env), 0);
+
+      if (phase === 'prepared') {
+        const saved = await fs.readFile(env.instance.sessionsPath, 'utf8');
+        assert.equal((await probe(env, body)).status, 404);
+        assert.equal(await fs.readFile(env.instance.sessionsPath, 'utf8'), saved);
+        env.instance.version = otherVersion;
+        const mismatch = await postStart(env, body);
+        assert.match(mismatch.body.error, /version mismatch/);
+        assert.equal(mismatch.status, 409);
+        env.instance.version = machineVersion;
+        assert.equal((await postStart(env, { ...body, attempt_id: 'another-attempt' })).status, 409);
+        assert.equal((await postStart(env, { ...body, comparison_build: { ...body.comparison_build, mode: 'comparison' } })).status, 409);
+        env.instance.createWorktree = () => assert.fail('retry should reuse the saved checkout');
+        assert.equal((await postStart(env, body)).status, 201);
+        assert.deepEqual((await probe(env, body)).body.comparison_build, body.comparison_build);
+        assert.equal(await countLaunches(env), 1);
+      } else {
+        assert.equal((await probe(env, body)).body.state, 'starting');
+        assert.equal((await postStart(env, body)).status, 409);
+        assert.equal(await countLaunches(env), 0);
+      }
+    } finally { await env.close(); }
+  });
+}
+
+test('stop cancels a guarded launch that is still preparing', async () => {
+  const root = await temp();
+  const body = await guardedBody(root);
+  const env = await service(root);
+  const gate = createMockGate('cancel launch');
+  env.instance.prepareLaunch = () => gate.hold();
+  const first = postStart(env, body);
+  try {
+    await gate.waitForReady(first);
+    assert.equal((await api(env, 'DELETE', `/v1/sessions/${body.name}`, undefined, hubHeader)).status, 202);
+    gate.release({ commandText: 'dummy' });
+    assert.match((await first).body.error, /cancelled/);
+    assert.equal((await probe(env, body)).status, 409);
+    assert.equal((await postStart(env, body)).status, 409);
+    assert.equal(await countLaunches(env), 0);
+  } finally { gate.release({ commandText: 'dummy' }); await env.close(); }
+});
+
+test('a failed scope that entered tmux never falls back to a second invocation', { skip: process.platform === 'darwin' }, async () => {
+  const root = await temp();
+  const body = await guardedBody(root);
+  const env = await service(root);
+  try {
+    await fs.writeFile(path.join(env.fake.tmux, 'run-scoped'), '');
+    assert.equal((await postStart(env, body)).status, 201);
+    assert.equal(await countLaunches(env), 1);
+    await fs.writeFile(path.join(env.fake.tmux, 'refuse-start'), '');
+    const refused = { ...body, name: 'wc-restart-worker-2', attempt_id: 'another-attempt', worktree: root };
+    assert.equal((await postStart(env, refused)).status, 409);
+    assert.equal((await probe(env, refused)).body.state, 'starting');
+    assert.equal(await countLaunches(env), 2);
+  } finally { await env.close(); }
+});
