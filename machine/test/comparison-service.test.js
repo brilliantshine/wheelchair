@@ -5,6 +5,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { makeTemp } = require('../../test-support/run-dir');
 const { createComparisonService } = require('../lib/comparison-service');
+const { createComparisonJournal } = require('../lib/comparison-custody');
 
 // Faithful journal seam: durable intake, replay conflict, preparation and checkpoint.
 function fixture() {
@@ -114,6 +115,37 @@ test('intake distinguishes explicit legacy list and same-entry correction', asyn
   await assert.rejects(g.adapter.intake('valid', { result_id: 'other', entries: [] }));
   await assert.rejects(g.adapter.intake('valid', { result_id: 'result', entries: [{ id: 'screen', mockup: { artifact: '../private', width: 800, height: 600 } }] }));
   await assert.rejects(g.adapter.intake('valid', { result_id: 'result', entries: [{ id: 'screen', note: '/private/path' }] }));
+});
+
+test('report preparation survives restart and seals a withdrawn mockup in the real journal', async () => {
+  const f = fixture();
+  const root = await makeTemp('comparison-preparation-');
+  let sealed;
+  const options = {
+    journalPath: path.join(root, 'journal.json'), uploadsDir: path.join(root, 'uploads'),
+    relay: async body => {
+      sealed = JSON.parse(body);
+      return { ok: true, receipt: { id: 'receipt', group_id: 'group', entries: sealed.entries.map(entry => ({
+        id: entry.id, screenshot_card_id: null, built_status: 'unavailable', mockup_status: 'unavailable'
+      })) } };
+    }
+  };
+  let journal = createComparisonJournal(options);
+  const worker = await journal.intakeWorker({ scope: f.scope, attachment: { version: 1, entries: [{
+    id: 'screen', screen: 'Screen', screenshot: { unavailable: 'missing' }, mockup: { member_id: 'original' }
+  }] } });
+  await journal.bindResult({ worker_key: worker.worker_key, hiddenResultId: 'result' });
+  let adapter = createComparisonService({ journal, authority: f.authority, service: {} });
+  await adapter.intake('valid', { result_id: 'result', entries: [{ id: 'screen', note: 'Retain note' }] });
+  await adapter.intake('valid', { result_id: 'result', entries: [{ id: 'screen', mockup: null }] });
+  journal = createComparisonJournal(options);
+  adapter = createComparisonService({ journal, authority: f.authority, service: {} });
+  const checkpoint = await adapter.publish('valid', req);
+  assert.equal(sealed, undefined);
+  assert.deepEqual(await adapter.publish('valid', req), checkpoint);
+  await journal.reconcile();
+  assert.equal(sealed.entries[0].note, 'Retain note');
+  assert.deepEqual(sealed.entries[0].mockup, { unavailable: 'mockup unavailable' });
 });
 
 test('status empty request filters authorized reports and only returns allowlisted fields', async () => {

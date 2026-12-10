@@ -231,6 +231,24 @@ function createComparisonJournal({ journalPath, uploadsDir, openSource, relay, c
     });
     return receipt(findReport(state, input.result_id));
   }
+  async function prepare({ result_id: resultId, entries }) {
+    const report = findReport(state, resultId);
+    if (report.checkpoint_id || report.abandoned) throw new Error('comparison preparation is closed');
+    if (!Array.isArray(entries) || entries.length > 100) throw new Error('invalid comparison preparation');
+    const prepared = new Map((report.preparation?.entries || []).map(entry => [entry.id, entry]));
+    for (const entry of entries) {
+      if (!entry || !report.entries.some(item => item.entry.id === entry.id)) throw new Error('unknown comparison entry');
+      const next = { ...prepared.get(entry.id), id: entry.id };
+      if (Object.hasOwn(entry, 'note')) next.note = textPublic(entry.note, 1000);
+      if (Object.hasOwn(entry, 'mockup')) {
+        next.mockup = entry.mockup === null ? null : parseMockup(entry.mockup);
+        if (next.mockup === undefined) throw new Error('invalid comparison mockup');
+      }
+      prepared.set(entry.id, next);
+    }
+    await mutate(next => { findReport(next, resultId).preparation = { entries: [...prepared.values()] }; });
+    return { result_id: resultId, prepared: true };
+  }
   function markAbandoned(report) {
     report.abandoned = true;
     report.disposition = 'abandoned';
@@ -454,6 +472,7 @@ function createComparisonJournal({ journalPath, uploadsDir, openSource, relay, c
     intakeVerifier: input => serial(() => intake('verifier', input)),
     intakeLegacy: input => serial(() => intake(input.kind === 'worker' ? 'worker' : 'verifier', { ...input, attachment: null, reportText: null })),
     disposeLegacy: input => serial(() => disposeLegacy(input)),
+    prepare: input => serial(() => prepare(input)),
     bindResult: input => serial(() => bindResult(input)),
     abandon: input => serial(() => abandon(input)),
     abandonAttempt: input => serial(() => abandonAttempt(input)),

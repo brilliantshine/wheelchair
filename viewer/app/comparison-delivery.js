@@ -18,8 +18,13 @@ function dimension(x) { return Number.isSafeInteger(x) && x > 0 && x <= 100000; 
 function size(x) { return (x.width === undefined || dimension(x.width)) && (x.height === undefined || dimension(x.height)); }
 function canonical(x) { if (Array.isArray(x)) return '[' + x.map(canonical).join(',') + ']'; if (obj(x)) return '{' + Object.keys(x).sort().map(k => JSON.stringify(k) + ':' + canonical(x[k])).join(',') + '}'; return JSON.stringify(x); }
 function digest(x) { return crypto.createHash('sha256').update(canonical(x)).digest('hex'); }
+function sharedTime(value) {
+  if (!(Number.isSafeInteger(value) && value >= 0) && !text(value)) return null;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? date.toISOString() : null;
+}
 function validPayload(p) {
-  if (!keys(p, ['version','thread_id','local_run_id','sharing_session','checkpoint_id','result_id','shared_at','sequence','order','entries','summary']) || p.version !== 1 || !['thread_id','local_run_id','sharing_session','checkpoint_id','result_id'].every(k => id(p[k])) || !text(p.shared_at) || !Number.isFinite(Date.parse(p.shared_at)) || !Number.isSafeInteger(p.sequence) || p.sequence < 0 || !Number.isSafeInteger(p.order) || p.order < 0 || !Array.isArray(p.entries) || p.entries.length > 100 || (p.summary !== undefined && !text(p.summary, 2000))) return false;
+  if (!keys(p, ['version','thread_id','local_run_id','sharing_session','checkpoint_id','result_id','shared_at','sequence','order','entries','summary']) || p.version !== 1 || !['thread_id','local_run_id','sharing_session','checkpoint_id','result_id'].every(k => id(p[k])) || !sharedTime(p.shared_at) || !Number.isSafeInteger(p.sequence) || p.sequence < 0 || !Number.isSafeInteger(p.order) || p.order < 0 || !Array.isArray(p.entries) || p.entries.length > 100 || (p.summary !== undefined && !text(p.summary, 2000))) return false;
   const seen = new Set();
   for (const e of p.entries) {
     if (!keys(e, ['id','screen','device','state','screenshot','mockup','observations','note']) || !id(e.id) || seen.has(e.id) || !text(e.screen) || ['device','state','note'].some(k => e[k] !== undefined && !text(e[k], k === 'note' ? 2000 : 200))) return false;
@@ -74,7 +79,7 @@ async function publish(hub, request, p, adapters) {
     const sharer = (t.sessions || []).find(s => s.name === authority.sharing_session);
     if (!sharer || sharer.role !== 'sub-lead' || sharer.purpose === 'planning' || sharer.local_run_id !== p.local_run_id) fail(403, 'invalid sharing session');
     const groupId = p.entries.length ? crypto.randomUUID() : null;
-    const group = {id:groupId, shared_at:p.shared_at, seq:p.sequence, order:p.order, byline:authority.byline, ...(p.summary ? {summary:p.summary} : {}), entries:[]};
+    const group = {id:groupId, shared_at:sharedTime(p.shared_at), seq:p.sequence, order:p.order, byline:authority.byline, ...(p.summary ? {summary:p.summary} : {}), entries:[]};
     const cards = [], outcomes = [];
     for (const e of p.entries) {
       const cardId = e.screenshot.file ? crypto.randomUUID() : null;
@@ -87,7 +92,7 @@ async function publish(hub, request, p, adapters) {
         entry.mockup = prepared ? structuredClone(prepared) : {availability:'unavailable', reason:'Mockup unavailable'};
         Object.assign(entry, status(e.observations));
       }
-      if (cardId) cards.push({id:cardId, kind:'image', session:authority.sharing_session, file:e.screenshot.file, title:e.screen, at:p.shared_at, created_at:p.shared_at, answered:false, system:false, _comparison_group:groupId, ...(e.screenshot.width ? {width:e.screenshot.width} : {}), ...(e.screenshot.height ? {height:e.screenshot.height} : {})});
+      if (cardId) cards.push({id:cardId, kind:'image', session:authority.sharing_session, file:e.screenshot.file, title:e.screen, at:group.shared_at, created_at:group.shared_at, answered:false, system:false, _comparison_group:groupId, ...(e.screenshot.width ? {width:e.screenshot.width} : {}), ...(e.screenshot.height ? {height:e.screenshot.height} : {})});
       group.entries.push(entry);
       outcomes.push({id:e.id, screenshot_card_id:cardId, built_status:built.availability, mockup_status:entry.mockup?.availability || 'unpaired'});
     }

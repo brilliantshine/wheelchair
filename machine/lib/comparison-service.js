@@ -82,13 +82,13 @@ function createComparisonService({ journal, authority, service, openSource = ope
       choices(prepared);
       const merged = new Map(prepared.map(e => [e.id, clone(e)]));
       for (const e of r.entries || []) merged.set(e.id, { ...(merged.get(e.id) || {}), ...clone(e) });
-      const notes = {}, mockups = {};
+      const notes = new Map(), mockups = new Map();
       for (const e of merged.values()) {
         if (!stored.entries.some(item => item.entry?.id === e.id)) fail();
-        if (has(e, 'note')) notes[e.id] = e.note;
-        if (has(e, 'mockup')) mockups[e.id] = clone(e.mockup);
+        if (has(e, 'note')) notes.set(e.id, e.note);
+        if (has(e, 'mockup')) mockups.set(e.id, clone(e.mockup));
       }
-      return { result_id: r.result_id, disposition: stored.entries.length ? 'publish' : 'no_evidence', ...(has(r, 'summary') ? { summary: r.summary } : {}), notes, mockups };
+      return { result_id: r.result_id, disposition: stored.entries.length ? 'publish' : 'no_evidence', ...(has(r, 'summary') ? { summary: r.summary } : {}), notes: Object.fromEntries(notes), mockups: Object.fromEntries(mockups) };
     });
     return journal.checkpoint({ checkpoint_id: body.checkpoint_id, scope: { thread_id: a.thread_id, local_run_id: a.local_run_id, sharing_session: a.session, cohort_id: c.id }, roster: c.members.map(m => ({ result_id: m.result_id, scope: clone(m.scope) })), reports });
   }
@@ -143,18 +143,19 @@ function createComparisonService({ journal, authority, service, openSource = ope
     return journal.abandonAttempt({ scope: clone(scope) });
   }
   async function open(scope, sourcePath) {
+    const refuseSource = () => { throw Object.assign(new Error('source refused'), { status: 422 }); };
     const s = await authority.sourceScope(scope);
-    if (!s || !['sessionRoots', 'capturePaths', 'captureRecords', 'protectedSources', 'allowedRoots', 'allowedPaths'].every(k => Array.isArray(s[k]))) fail();
+    if (!s || !['sessionRoots', 'capturePaths', 'captureRecords', 'protectedSources', 'allowedRoots', 'allowedPaths'].every(k => Array.isArray(s[k]))) refuseSource();
     const validIdentity = record => { try { return BigInt(record.dev) > 0n && BigInt(record.ino) > 0n; } catch { return false; } };
-    if (!s.protectedSources.every(validIdentity) || !s.captureRecords.every(record => typeof record.path === 'string' && validIdentity(record))) fail();
+    if (!s.protectedSources.every(validIdentity) || !s.captureRecords.every(record => typeof record.path === 'string' && validIdentity(record))) refuseSource();
     const opened = await openSource({ sourcePath, stateDir: service.stateDir, sessionRoots: s.sessionRoots, capturePaths: s.capturePaths, allowedRoots: s.allowedRoots, allowedPaths: s.allowedPaths, protectedSources: s.protectedSources, captureRecords: s.captureRecords, credentialPaths: [service.config?.secret_file, ...(s.credentialPaths || [])].filter(Boolean), image: true });
     try {
       const stat = await opened.handle.stat({ bigint: true });
       const same = record => { try { return BigInt(record.dev) === stat.dev && BigInt(record.ino) === stat.ino && stat.dev > 0n && stat.ino > 0n; } catch { return false; } };
-      if ((s.protectedSources || []).some(same)) fail();
+      if (s.protectedSources.some(same)) refuseSource();
       const captures = (s.captureRecords || []).filter(record => record.path === sourcePath || record.path === opened.realPath);
-      if ((s.capturePaths.includes(sourcePath) || s.capturePaths.includes(opened.realPath) || captures.length) && !captures.some(same)) fail();
-      if (opened.stat && !same(opened.stat)) fail();
+      if ((s.capturePaths.includes(sourcePath) || s.capturePaths.includes(opened.realPath) || captures.length) && !captures.some(same)) refuseSource();
+      if (opened.stat && !same(opened.stat)) refuseSource();
       return opened.handle;
     } catch (error) { await opened.handle.close().catch(() => {}); throw error; }
   }

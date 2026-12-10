@@ -16,6 +16,10 @@ test('authenticated authority, active run and ended enrolled sharer', async () =
   const f=fixture(); await assert.rejects(f.send(f.payload,{machine:'other'}), {status:403});
   const wrong=structuredClone(f.payload); wrong.result_id='forged'; await assert.rejects(f.send(wrong), {status:403});
   assert.equal((await f.send()).ok,true);
+  const journalPayload = fixture();
+  journalPayload.payload.shared_at = Date.parse('2026-12-09T01:00:00Z');
+  await journalPayload.send();
+  assert.equal(journalPayload.state.comparison_groups[0].shared_at, '2026-12-09T01:00:00.000Z');
 });
 test('atomic publication, concurrent replay and immutable digest', async () => {
   const f=fixture(); const [a,b]=await Promise.all([f.send(),f.send()]); assert.deepEqual(a,b); assert.equal(f.saves,1);
