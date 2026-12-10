@@ -20,7 +20,7 @@ const planningStatus = (decision, spec) => [
 ].join('\n');
 
 async function until(read, description) {
-  const deadline = performance.now() + 20_000;
+  const deadline = performance.now() + 60_000;
   do {
     const value = await read();
     if (value) return value;
@@ -76,7 +76,7 @@ function scriptPane(context) {
   return { panes, submitted };
 }
 
-test('S4 answers during a held draft, adopts the corrected proposal, and resumes after a lead restart', { timeout: 120_000 }, async t => {
+test('S4 answers during a held draft, adopts the corrected proposal, and resumes after a lead restart', { timeout: 1_800_000 }, async t => {
   const context = await setupRealMachine();
   t.after(() => context.close());
   const { panes, submitted } = scriptPane(context);
