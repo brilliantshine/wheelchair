@@ -1407,3 +1407,156 @@ for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900
     });
   });
 }
+
+test.describe('comparison row fixture', () => {
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
+  async function comparisonFixture(page, width, { forceFull = false } = {}) {
+    const made = await seed();
+    const card = await seedImage(made);
+    const reference = !forceFull && SHOTS && width !== 320 && path.join(SHOTS, 'reference-' + width);
+    const referenceFiles = reference && await Promise.allSettled([fs.access(reference + '-built.png'), fs.access(reference + '-screen.html')]);
+    const media = referenceFiles && referenceFiles.every((result) => result.status === 'fulfilled') && reference;
+    const viewport = width === 1440 ? { width: 140, height: 220 } : { width: 90, height: 130 };
+    const dimensions = media ? viewport : { width: 390, height: 844 };
+    const key = 'comparison:group';
+    const names = ['Today', 'Thread', 'Settings'];
+    const entries = Array.from({ length: width === 320 ? 12 : 3 }, (_, i) => ({
+      id: 'e' + i, name: names[i] || 'Screen with a long wrapping name',
+      ...(i > 2 ? { device: 'Phone', ...(i > 7 ? { state: 'Loading' } : {}) } : {}),
+      status: i === 1 ? 'gaps' : i > 2 ? 'unreported' : 'matches',
+      gap_count: i === 1 ? 1 : 0,
+      note: i === 1 ? 'Message button sits 8px lower than the mockup.' : '',
+      built: { card, ...dimensions, availability: 'available' },
+      mockup: { member: 'same', file: 'docs/plans/historical/artifacts/thread-v3.html', ...dimensions, availability: 'available' },
+    }));
+    const at = new Date().toISOString();
+    const comparison = {
+      id: 'group', byline: 'Verifier · build check',
+      summary: 'The built screens match the approved mockups, except one spacing gap on Thread.',
+      entries,
+    };
+    await ctx.patch(made.id, (t) => { t.title = 'Larger phone buttons'; });
+    await page.route(url => isChatPoll(url, made.id), async route => {
+      if (forceFull) {
+        const { response, json } = await fetchUnconditionalChat(route);
+        json.comparison_rows = [{ key, kind: 'comparison', comparison: { ...comparison, entries: [{ ...entries[0], mockup: undefined }] }, at }];
+        json.comparison_card_ids = [card.id];
+        return fulfillChatJson(route, response, json);
+      }
+      const headers = { ...route.request().headers() };
+      delete headers['if-none-match'];
+      const response = await route.fetch({ headers });
+      const json = await response.json();
+      const row = width === 320 ? { key, item: { kind: 'comparison', comparison, at } } : { key, comparison, at };
+      json.page.rows = json.page.rows.filter((row) => row.card_id !== card.id).concat(row);
+      await fulfillChatJson(route, response, json);
+    });
+    if (media) await page.route('**/files/**', route => route.fulfill({ path: media + '-built.png' }));
+    await page.route('**/comparison/group/*/mockup', route => route.fulfill(media
+      ? { contentType: 'text/html', path: media + '-screen.html' }
+      : { contentType: 'text/html', body: '<body style="margin:0;background:white"><h1 id="comparison-proof">Exact mockup</h1></body>' }));
+    return { made, group: page.locator('[data-key="comparison:group"]'), entries };
+  }
+
+  for (const [width, height] of [[390, 844], [1440, 900], [320, 900]]) {
+    test(`selected comparison and below-list geometry at ${width}px`, async ({ page, browserName }) => {
+      await page.setViewportSize({ width, height });
+      const { made, group } = await comparisonFixture(page, width);
+      await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+      await expect(group.locator('.comparison-half')).toHaveCount(2);
+      await expect(group.locator('.mg-item')).toHaveCount(width === 320 ? 12 : 3);
+      const thread = group.getByRole('button', { name: /Thread/ });
+      await thread.focus();
+      await thread.press('Enter');
+      await expect(group.locator('.mg-title')).toHaveText('Thread');
+      await expect(group.locator('.comparison-note')).toHaveText('Message button sits 8px lower than the mockup.');
+      await expect(thread).toHaveText(/1 gap/);
+      await expect(thread).toHaveAttribute('aria-current', 'true');
+      await expect(thread).toBeFocused();
+      const panes = group.locator('.comparison-half');
+      const [first, second, list] = await Promise.all([boxOf(panes.nth(0)), boxOf(panes.nth(1)), boxOf(group.locator('.mg-list'))]);
+      await expect(panes.nth(0).locator('.mg-eyebrow')).toHaveText('Built');
+      if (width === 320) expect(second.top).toBeGreaterThanOrEqual(first.bottom);
+      else expect(Math.abs(second.top - first.top)).toBeLessThan(1);
+      expect(list.top).toBeGreaterThanOrEqual(Math.max(first.bottom, second.bottom));
+      await expect(group.getByRole('link', { name: /Open full size.*Built/ })).toHaveAttribute('href', /comparison=group&entry=e1&view=image$/);
+      await expect(group.getByRole('link', { name: /Open full size.*Mockup/ })).toHaveAttribute('href', /comparison=group&entry=e1&view=mockup$/);
+      const iframe = group.locator('iframe');
+      const frame = await iframe.elementHandle();
+      await thread.press('Space');
+      expect(await iframe.evaluate((node, original) => node === original, frame)).toBe(true);
+
+      if (width === 320) {
+        const last = group.getByRole('button', { name: /12 Screen/ });
+        await last.press('Space');
+        await expect(last).toHaveAttribute('aria-current', 'true');
+        await expect(last).toHaveText(/Unreported/);
+        expect(await group.locator('.mg-list').evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
+      } else if (SHOTS && browserName === 'chromium') {
+        await thread.click();
+        await expect(group.locator('img')).toHaveJSProperty('complete', true);
+        await expect(page.frameLocator('[data-key="comparison:group"] iframe').locator('#comparison-proof')).toBeVisible();
+        await group.evaluate((node) => window.scrollTo(0, node.getBoundingClientRect().top + window.scrollY - 145));
+        await shot(page, 'comparison-' + width);
+      }
+    });
+  }
+
+  test('full chat renders one Built-only pane and resolves the original image card link', async ({ page }) => {
+    const { made, group, entries } = await comparisonFixture(page, 320, { forceFull: true });
+    const card = entries[0].built.card;
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}#card-${card.id}`);
+    await expect(group).toBeFocused();
+    await expect(group.locator('.comparison-half')).toHaveCount(1);
+    await expect(group.locator('.mg-list')).toBeHidden();
+    await expect(group.getByText('Matches')).toHaveCount(0);
+    await expect(page.locator('#chat #card-' + card.id)).toHaveCount(0);
+    await expect(group.getByRole('link', { name: /Open full size.*Built/ })).toBeVisible();
+  });
+
+  test('repeated mockup comments keep distinct entry drafts and exact CSS coordinates', async ({ page }) => {
+    const { made, group } = await comparisonFixture(page, 320);
+    const bodies = [];
+    await page.route('**/messages', async (route) => {
+      bodies.push(route.request().postDataJSON());
+      await route.fulfill({ json: { id: 'comment-' + bodies.length } });
+    });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    const spot = group.getByRole('button', { name: 'Comment on a spot' });
+    const layer = group.locator('.spot-layer');
+    const text = group.locator('.spot-text');
+    const send = group.locator('.spot-box').getByRole('button', { name: 'Send' });
+    async function mark(start, end = start) {
+      await layer.evaluate((node) => node.scrollIntoView({ block: 'center' }));
+      const bounds = await layer.boundingBox();
+      const point = ([x, y]) => [Math.round(bounds.x + x * bounds.width), Math.round(bounds.y + y * bounds.height)];
+      const css = ([x, y]) => [Math.round((x - bounds.x) * 390 / bounds.width), Math.round((y - bounds.y) * 844 / bounds.height)];
+      const a = point(start), b = point(end);
+      await page.mouse.move(...a);
+      await page.mouse.down();
+      await page.mouse.move(...b);
+      await page.mouse.up();
+      return [css(a), css(b)];
+    }
+    await spot.click();
+    const [[x, y]] = await mark([0.4, 0.4]);
+    await text.fill('Point draft');
+    await group.getByRole('button', { name: /Thread/ }).click();
+    await spot.click();
+    await expect(text).toHaveValue('');
+    const [[x1, y1], [x2, y2]] = await mark([0.25, 0.3], [0.7, 0.7]);
+    await text.fill('Area draft');
+    await group.getByRole('button', { name: /Today/ }).click();
+    await expect(text).toHaveValue('Point draft');
+    await send.click();
+    await group.getByRole('button', { name: /Thread/ }).click();
+    await expect(text).toHaveValue('Area draft');
+    await send.click();
+    const file = 'docs/plans/historical/artifacts/thread-v3.html, 390x844';
+    await expect.poll(() => bodies).toEqual([
+      { text: `Comment on mockup "Today" (${file}) at x=${x}, y=${y}: Point draft` },
+      { text: `Comment on mockup "Thread" (${file}) at x=${x1}..${x2}, y=${y1}..${y2}: Area draft` },
+    ]);
+  });
+});

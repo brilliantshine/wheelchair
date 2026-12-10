@@ -96,6 +96,13 @@
     return { notices: [...sourceNotices.values()].filter((item) => sourceNoticeRevealed.has(item.id) || visible.has(item.id))
       .sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id)), remaining: history.length > sourceNoticeLimit };
   }
+  const comparisonOf = (row) => row.comparison || row.item?.comparison;
+  const comparisonCard = (row) => ({
+    id: row.key || 'comparison:' + comparisonOf(row).id,
+    kind: 'comparison',
+    comparison: comparisonOf(row),
+    at: row.at || row.item?.at || comparisonOf(row).at,
+  });
   function compactData(out, view) {
     const bodies = { ...view.bodies, ...out.card_bodies };
     const order = { ...view.order, ...out.card_order };
@@ -107,20 +114,25 @@
       const noticeRow = (item) => ({ key: 'notice:' + item.id, item });
       rows = [];
       for (const row of view.rows) {
-        const at = row.item?.at || bodies[row.card_id]?.at || '';
+        const at = row.at || row.item?.at || comparisonOf(row)?.at || bodies[row.card_id]?.at || '';
         while (next < notices.length && notices[next].at < at) rows.push(noticeRow(notices[next++]));
         rows.push(row);
       }
       while (next < notices.length) rows.push(noticeRow(notices[next++]));
     }
-    const items = rows.filter((r) => r.item).map((r) => r.item);
-    const timelineCards = rows.map((r) => r.gallery ? { id: 'gallery', kind: 'gallery', at: out.gallery?.members[out.gallery.anchor]?.at } : r.mockup_reply ? { id: r.key, kind: 'mockup_reply', reply: r.mockup_reply, at: r.at } : bodies[r.card_id]).filter(Boolean);
+    const items = rows.filter((row) => row.item && !comparisonOf(row)).map((row) => row.item);
+    const timelineCards = rows.map((row) => {
+      if (comparisonOf(row)) return comparisonCard(row);
+      if (row.gallery) return { id: 'gallery', kind: 'gallery', at: out.gallery?.members[out.gallery.anchor]?.at };
+      if (row.mockup_reply) return { id: row.key, kind: 'mockup_reply', reply: row.mockup_reply, at: row.at };
+      return bodies[row.card_id];
+    }).filter(Boolean);
     const keys = new Set(rows.map((r) => r.key));
     const pins = new Set(out.pinned);
     for (const [cardId, target] of Object.entries(out.replacement_targets || {})) {
       if (!keys.has(target) || dismissedExposedWarnings[target]) pins.add(cardId);
     }
-    const ids = [...new Set([...timelineCards.filter((c) => c.kind !== 'gallery' && c.kind !== 'mockup_reply').map((c) => c.id), ...out.active, ...pins])];
+    const ids = [...new Set([...timelineCards.filter((c) => c.kind !== 'gallery' && c.kind !== 'mockup_reply' && c.kind !== 'comparison').map((c) => c.id), ...out.active, ...pins])];
     ids.sort((a, b) => (order[a] ?? Infinity) - (order[b] ?? Infinity));
     return { ...out, items, cards: ids.map((id) => bodies[id]).filter(Boolean), pinned: [...pins].map((id) => bodies[id]).filter(Boolean),
       _rows: rows, _moreNotices: moreNotices, _timelineCards: timelineCards, _activeCards: out.active.map((id) => bodies[id]).filter(Boolean) };
@@ -226,7 +238,22 @@
     item.click();
   }
   async function focusChatTarget(mode, value, defaultGallery = false) {
+    if (!data) return null;
     let mockupTarget = null;
+    let comparisonEntry = null;
+    let comparisonKey = null;
+    if (mode === 'card' || (mode === 'row' && value.startsWith('comparison:'))) {
+      for (const row of data._timelineCards || fallbackTimeline(data)) {
+        if (row.kind !== 'comparison') continue;
+        const entry = row.comparison.entries.find((candidate) => mode === 'card'
+          ? candidate.built?.card?.id === value : row.id + ':' + candidate.id === value);
+        if (entry) {
+          comparisonEntry = entry.id;
+          comparisonKey = row.id;
+          break;
+        }
+      }
+    }
     if (mode === 'card' && data?.gallery) {
       const gallery = data.gallery;
       const member = gallery.aliases?.[value] || value;
@@ -243,7 +270,7 @@
       }
     }
     const token = ++navigationToken;
-    let node = mockupTarget ? chatTarget('row', mockupTarget.key) : mode === 'card' && data?.gallery?.anchor === value && !compactView ? chatEl.querySelector('[data-key=gallery]') : chatTarget(mode, value);
+    let node = comparisonKey ? chatTarget('row', comparisonKey) : mockupTarget ? chatTarget('row', mockupTarget.key) : mode === 'card' && data?.gallery?.anchor === value && !compactView ? chatEl.querySelector('[data-key=gallery]') : chatTarget(mode, value);
     const wanted = mode === 'card' && data?.gallery ? (data.gallery.aliases?.[value] || value) : null;
     if ((!node || (compactView && wanted && data.gallery.members[wanted])) && compactView) {
       const cutoff = compactView.cutoff;
@@ -257,7 +284,11 @@
             supersedeView();
             installView(pageView(out));
             render({ keepPlace: true });
-            if (out.mockup_target) {
+            if (out.comparison_target) {
+              const target = out.comparison_target;
+              comparisonEntry = target.entry?.id || target.entry;
+              node = chatTarget('row', target.key || 'comparison:' + target.group);
+            } else if (out.mockup_target) {
               mockupTarget = out.mockup_target;
               node = chatTarget('row', out.mockup_target.key);
             } else {
@@ -282,11 +313,15 @@
       if (v) { openMockups({ version: v.id, member, opener: null }); return overlay?.dialog || null; }
     }
     if (!node || token !== navigationToken) return null;
-    if (mockupTarget) {
+    if (comparisonEntry) {
+      selectInGroup(node, comparisonEntry);
+      const item = node.querySelector('.mg-item[aria-current="true"]');
+      if (item && !item.closest('[hidden]')) node = item;
+    } else if (mockupTarget) {
       selectInGroup(node, mockupTarget.member);
       node = node.querySelector('.mg-item[aria-current="true"]') || node.querySelector('.mg-eyebrow') || node;
     } else if (node.dataset.key === 'gallery') node = node.querySelector('.gallery-heading');
-    node.tabIndex = -1;
+    if (!node.matches('button')) node.tabIndex = -1;
     node.focus({ preventScroll: true });
     node.scrollIntoView({ block: 'center' });
     syncJump();
@@ -1713,16 +1748,18 @@
   // ---- chat ----
   // Without compact rows, show the same single gallery row: mockup cards give way to one entry at the anchor's place.
   function fallbackTimeline(d) {
-    const timeline = fallbackGallery(d);
-    const replies = (d.mockup_replies || []).map((r) => ({ id: r.key, kind: 'mockup_reply', reply: r.mockup_reply, at: r.at }));
-    if (!replies.length) return timeline;
-    const out = [...timeline];
-    for (const reply of replies) {
-      const when = Date.parse(reply.at);
-      const at = out.findIndex((c) => Date.parse(c.at) > when);
-      out.splice(at < 0 ? out.length : at, 0, reply);
+    const comparisons = (d.comparison_rows || (d.items || []).filter(comparisonOf)).map(comparisonCard);
+    const grouped = new Set(d.comparison_card_ids || []);
+    for (const row of comparisons) {
+      for (const entry of row.comparison.entries) if (entry.built?.card?.id) grouped.add(entry.built.card.id);
     }
-    return out;
+    const timeline = fallbackGallery(d).filter((card) => !grouped.has(card.id));
+    const replies = (d.mockup_replies || []).map((row) => ({ id: row.key, kind: 'mockup_reply', reply: row.mockup_reply, at: row.at }));
+    for (const row of [...replies, ...comparisons]) {
+      const at = timeline.findIndex((card) => Date.parse(card.at) > Date.parse(row.at));
+      timeline.splice(at < 0 ? timeline.length : at, 0, row);
+    }
+    return timeline;
   }
   function fallbackGallery(d) {
     if (!d.gallery) return d.cards;
@@ -1778,6 +1815,7 @@
     for (const node of [...chatEl.children]) {
       const e = want.get(node.dataset.key);
       if (e && node._sig === e.sig && !kept.has(e.key)) kept.set(e.key, node);
+      else if (e && e.comparison && node._updateComparison && !kept.has(e.key)) { node._updateComparison(e.comparison); node._sig = e.sig; kept.set(e.key, node); changed = true; }
       else {
         const focused = node.dataset.kind === 'command' && node.querySelector('.actions button');
         if (e && focused && focused.contains(document.activeElement)) actionFocus.add(e.key);
@@ -1924,7 +1962,7 @@
   let chatRenderSeq = 0;
   function renderChat() {
     chatRenderSeq += 1;
-    const items = data.items.filter((i) => sinceImport(i.at));
+    const items = data.items.filter((i) => !comparisonOf(i) && sinceImport(i.at));
     // An import that moves the cutoff makes every bubble sent before it moot (Advance needs an
     // empty queue), so this tab's pending bubbles are dropped then, transcript or not; after
     // that, only messages since the import can match one. The same move redraws the chat whole.
@@ -1940,7 +1978,7 @@
     const used = new Map();
     const uniq = (base) => { const n = (used.get(base) || 0) + 1; used.set(base, n); return base + '#' + n; };
     const rowKey = new Map((data._rows || []).filter((r) => r.item).map((r) => [r.item, r.key]));
-    const rowOrder = new Map((data._rows || []).map((r, i) => [r.item || (r.gallery ? 'gallery' : r.mockup_reply ? r.key : r.card_id), i]));
+    const rowOrder = new Map((data._rows || []).map((r, i) => [comparisonOf(r) ? r.key : r.item || (r.gallery ? 'gallery' : r.mockup_reply ? r.key : r.card_id), i]));
     const itemKey = (item) => rowKey.get(item) || item._rowKey || item.type + ':' + (item.id || '') + item.at + ':' + String(item.text || item.title || '').slice(0, 60);
     const leadName = () => thread().assistant ? 'Assistant' : thread().project_lead ? thread().title : thread().lead_name || 'Lead';
     // Who wrote the next message: the lead's first letter in a circle, then its name.
@@ -1963,6 +2001,13 @@
         if (card.kind === 'gallery') {
           if (!lastAssistant) leadBy('gallery:' + data.gallery.anchor);
           add('gallery', gallerySignature(), () => renderGallery());
+          continue;
+        }
+        if (card.kind === 'comparison') {
+          if (!card.comparison.entries.length) continue;
+          const visibility = card.comparison.entries.map((entry) => entry.built?.card && sentAvailable(entry.built.card));
+          entries.push({ key: card.id, sig: JSON.stringify([card.comparison, visibility]), comparison: card.comparison, make: () => renderComparison(card.comparison, card.id) });
+          lastAssistant = false;
           continue;
         }
         if (card.kind === 'mockup_reply') {
@@ -3172,11 +3217,20 @@
       const parts = card ? String(card.title || '').split(' · ').map((x) => x.trim()).filter(Boolean) : [];
       return { id, card, name: card ? (parts[0] || card.title || window.WCDiagram.artifactName(card)) : 'Unavailable screen', chips: parts.slice(1).map(cap) };
     });
-    for (const extra of [(r) => r.card.width + '×' + r.card.height, (r) => window.WCDiagram.artifactName(r.card)]) {
-      const count = new Map();
-      const key = (r) => r.name + '|' + r.chips.join('|');
-      for (const r of rows) count.set(key(r), (count.get(key(r)) || 0) + 1);
-      for (const r of rows) if (r.card && count.get(key(r)) > 1) r.chips.push(extra(r));
+    return screenLabels(rows, [
+      (row) => row.card && row.card.width + '×' + row.card.height,
+      (row) => row.card && window.WCDiagram.artifactName(row.card),
+    ]);
+  }
+  function screenLabels(rows, extras) {
+    for (const extra of extras) {
+      const counts = new Map();
+      const key = (row) => row.name + '|' + row.chips.join('|');
+      for (const row of rows) counts.set(key(row), (counts.get(key(row)) || 0) + 1);
+      for (const row of rows) {
+        const value = counts.get(key(row)) > 1 && extra(row);
+        if (value) row.chips.push(value);
+      }
     }
     return rows;
   }
@@ -3316,6 +3370,210 @@
       },
       refresh() { paintList(); paintSelection(false); },
     };
+  }
+
+  function comparisonFile(path) {
+    const match = /^docs\/plans\/([^/]+)\/(artifacts|graphs)\/([^/]+)\.html$/.exec(path || '');
+    if (!match) return null;
+    const [, plan, dir, name] = match;
+    return { plan, [dir === 'artifacts' ? 'artifact' : 'graph']: name };
+  }
+
+  function comparisonStatus(entry) {
+    if (!entry.mockup) return null;
+    const count = entry.gap_count || 0;
+    if (entry.status === 'gaps') return chip(count + (count === 1 ? ' gap' : ' gaps'), 'comparison-gap');
+    if (entry.status === 'difference') return chip('Difference reported', 'comparison-gap');
+    if (entry.status === 'matches') return chip('Matches', 'ok');
+    return chip('Unreported', 'mut');
+  }
+
+  function renderComparison(group, key) {
+    const occ = key;
+    let entries = group.entries;
+    const outer = el('div', 'mockup-reply comparison-reply');
+    const byline = el('div', 'lead-by'), avatar = el('span', 'lead-avatar'), reporter = el('span', 'lead-by-name');
+    byline.append(avatar, reporter);
+    const summary = el('p', 'mg-caption');
+    outer.append(byline, summary);
+    const box = el('section', 'mgroup mgroup-comparison');
+    box.dataset.group = occ;
+    box.setAttribute('aria-label', 'Built versus mockup');
+    const top = el('div', 'mg-top'), titles = el('div', 'mg-titles');
+    const title = el('div', 'mg-title'), position = chip('', 'blue');
+    const singleStatus = el('span', 'comparison-single-status');
+    titles.append(el('div', 'mg-eyebrow', 'Built vs mockup'), title, singleStatus);
+    top.append(titles, position);
+    const main = el('div', 'comparison-main'), pair = el('div', 'comparison-pair');
+    const note = el('div', 'comparison-note'), list = el('ol', 'mg-list'), controls = el('div', 'comparison-controls');
+    list.setAttribute('aria-label', 'Screens');
+    const live = el('div', 'mg-live');
+    live.setAttribute('aria-live', 'polite');
+    main.append(pair, note, list, controls);
+    box.append(top, main, live);
+    outer.append(box);
+
+    const mounted = {};
+    const recovered = new Set();
+    const selected = () => entries.find((entry) => entry.id === groupPicks.get(occ)) || entries[0];
+    const pickButton = (entryId) => list.querySelector('.mg-item[data-member="' + CSS.escape(entryId) + '"]');
+    const media = (entry, action) => T + '/comparison/' + encodeURIComponent(group.id) + '/' + encodeURIComponent(entry.id) + '/' + action;
+    function picture(entry, side) {
+      const params = new URLSearchParams({ thread: id, comparison: group.id, entry: entry.id, view: side === 'built' ? 'image' : 'mockup' });
+      return '/wheelchair/app/picture?' + params;
+    }
+
+    function pane(entry, side, info, identity, accessible) {
+      const built = side === 'built', label = built ? 'Built' : 'Mockup';
+      const host = el('div', 'comparison-half'), sideControls = el('div', 'comparison-side-controls');
+      const stage = el('div', 'mg-stage comparison-stage'), actions = el('div', 'mg-actions');
+      host.append(el('div', 'mg-eyebrow', label), stage);
+      sideControls.append(actions);
+      const { card, width, height } = info || {};
+      const file = !built && comparisonFile(info?.file);
+      const url = built ? card?.file && accessible && T + '/files/' + encodeURIComponent(card.file)
+        : file && width > 0 && height > 0 && media(entry, 'mockup');
+      function unavailable(retryable) {
+        const reason = el('p', 'mg-unavailable', info?.reason || (built ? 'Built image unavailable.' : 'Mockup unavailable.'));
+        stage.replaceChildren(reason);
+        actions.replaceChildren();
+        if (!retryable || !url) return;
+        const retry = button('Retry', 'btn small', async () => {
+          retry.disabled = true;
+          try {
+            const response = await fetch(url, { cache: 'reload' });
+            if (!response.ok) throw new Error('Media unavailable');
+            recovered.add(identity);
+            if (stage.isConnected) {
+              mount();
+              mounted[side]?.controls.querySelector('a')?.focus({ preventScroll: true });
+            }
+          } catch {
+            reason.textContent = 'Still unavailable. Please try again.';
+            retry.disabled = false;
+          }
+        });
+        retry.setAttribute('aria-label', 'Retry ' + label.toLowerCase());
+        actions.append(retry);
+      }
+      if (!url || (info.availability !== 'available' && !recovered.has(identity))) {
+        unavailable(info?.availability === 'retryable');
+        return { node: host, controls: sideControls };
+      }
+      const link = el('a', 'btn small', 'Open ' + label);
+      link.href = picture(entry, side);
+      link.setAttribute('aria-label', 'Open full size — ' + label);
+      actions.append(link);
+      if (built) {
+        const img = el('img', 'comparison-image');
+        img.alt = entry.name + ' built';
+        if (width > 0 && height > 0) { img.width = width; img.height = height; }
+        img.addEventListener('error', () => { recovered.delete(identity); unavailable(true); });
+        img.src = url;
+        stage.append(img);
+      } else {
+        const frame = window.WCDiagram.mockup({ ...file, width, height, title: 'Mockup: ' + entry.name }, stage, { id, worktree: planRoot(thread()) });
+        frame.style.setProperty('--mw', width + 'px');
+        frame.style.setProperty('--ar', String(width / height));
+        const iframe = frame.querySelector('iframe');
+        iframe.tabIndex = -1;
+        iframe.src = url;
+        const spot = spotButton(frame, { id: JSON.stringify([info.member, info.file]) }, file.plan, file, width, height, entry.name, JSON.stringify([occ, entry.id]));
+        actions.append(spot);
+        sideControls.append(frame.nextElementSibling);
+      }
+      return { node: host, controls: sideControls };
+    }
+
+    function mount() {
+      const entry = selected();
+      if (!entry) return;
+      const index = entries.indexOf(entry);
+      title.textContent = entry.name;
+      position.textContent = (index + 1) + ' of ' + entries.length;
+      note.textContent = entry.note || '';
+      note.hidden = !entry.note;
+      const badge = entries.length === 1 && comparisonStatus(entry);
+      singleStatus.replaceChildren(...(badge ? [badge] : []));
+      for (const side of ['built', 'mockup']) {
+        const info = entry[side];
+        const accessible = side !== 'built' || !info?.card || sentAvailable(info.card);
+        const identity = JSON.stringify([entry.id, side, info, accessible]);
+        const available = accessible && (info?.availability === 'available' || recovered.has(identity));
+        // When retry succeeds, the server's next available projection describes the same mounted media.
+        const sig = JSON.stringify(available
+          ? [entry.id, entry.name, info.card?.id, info.card?.file, info.member, info.file, info.width, info.height]
+          : [identity, entry.name]);
+        const previous = mounted[side];
+        if (previous?.sig === sig) continue;
+        const next = info || side === 'built' ? pane(entry, side, info, identity, accessible) : null;
+        previous?.node.remove();
+        previous?.controls.remove();
+        if (next && side === 'built') { pair.prepend(next.node); controls.prepend(next.controls); }
+        if (next && side === 'mockup') { pair.append(next.node); controls.append(next.controls); }
+        mounted[side] = next ? { ...next, sig } : null;
+      }
+      for (const item of list.querySelectorAll('.mg-item')) {
+        if (item.dataset.member === entry.id) item.setAttribute('aria-current', 'true');
+        else item.removeAttribute('aria-current');
+      }
+    }
+
+    function scrollSelection() {
+      const item = list.querySelector('.mg-item[aria-current="true"]')?.parentElement;
+      if (!item || list.hidden) return;
+      if (item.offsetTop < list.scrollTop) list.scrollTop = item.offsetTop;
+      else if (item.offsetTop + item.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = item.offsetTop + item.offsetHeight - list.clientHeight;
+    }
+
+    function paintList() {
+      const focused = list.contains(document.activeElement) && document.activeElement.dataset.member;
+      const labels = screenLabels(entries.map((entry) => ({
+        ...entry, chips: [entry.device, entry.state].filter(Boolean),
+      })), [
+        (entry) => { const { width, height } = entry.mockup || entry.built || {}; return width && height ? width + '×' + height : ''; },
+        (entry) => entry.mockup?.file?.split('/').at(-1) || entry.built?.card?.title,
+      ]);
+      list.replaceChildren(...labels.map((entry, i) => {
+        const li = el('li', 'mg-row');
+        const b = button('', 'mg-item', () => {
+          groupPicks.set(occ, entry.id);
+          mount();
+          b.focus({ preventScroll: true });
+          scrollSelection();
+          live.textContent = entry.name + ', ' + (i + 1) + ' of ' + entries.length;
+        });
+        b.dataset.member = entry.id;
+        const label = el('span', 'mg-label');
+        label.append(el('span', 'mg-num', String(i + 1)), el('span', 'mg-name', entry.name));
+        for (const value of entry.chips) label.append(chip(value, 'mut'));
+        b.append(label);
+        const badge = comparisonStatus(entry);
+        if (badge) b.append(badge);
+        li.append(b);
+        return li;
+      }));
+      list.hidden = entries.length < 2;
+      if (focused && !list.hidden) (pickButton(focused) || pickButton(selected()?.id))?.focus({ preventScroll: true });
+    }
+
+    let listSig;
+    outer._updateComparison = (next) => {
+      group = next;
+      entries = group.entries;
+      reporter.textContent = group.byline || '';
+      avatar.textContent = Array.from(group.byline || '')[0] || '';
+      byline.hidden = !group.byline;
+      summary.textContent = group.summary || '';
+      summary.hidden = !group.summary;
+      const nextListSig = JSON.stringify(entries.map(({ note, ...entry }) => entry));
+      if (listSig !== nextListSig) { listSig = nextListSig; paintList(); }
+      mount();
+      scrollSelection();
+    };
+    outer._updateComparison(group);
+    queueMicrotask(scrollSelection);
+    return outer;
   }
 
   // ---- a designer reply in the chat ----
@@ -4661,7 +4919,7 @@
       prunePrivateSecretForms();
       schedulePrivateEntryExpiry();
       const chatContent = data._rows ? [timelineVersion, sourceNoticeVersion] : data.items;
-      const chatSig = JSON.stringify([chatContent, pending, leads().map((s) => [s.name, s.queue]), takingBack, leadNow && [leadNow.queue, leadNow.ready, leadNow.permission_open, leadNow.needs_open, leadNow.limited_until], sendingNow, slug(), t.archived, t.handed_off, t.handoff_op, Boolean(t.restart_pending), Boolean(t.restart_send_now_blocked), t.imported, t.kept_files, data.cards, gallerySignature(), data.cards.filter((c) => c.kind === 'post_verify').map((c) => [c.state, c.answered, c.retracted_at, Boolean(pressing[c.id])]), data.cards.filter((c) => c.kind === 'private_secret').map((c) => [c.id, isEligiblePrivateRequest(c)]), data.pinned.map((c) => c.id), pinsFolded, ideaOpen, deferredOpen, chatProgressOpen, cardErrors, declining, commandAsk, commandSending, Object.entries(privateSecretForms).map(([id, f]) => [id, f.mode, f.error, f.openedRaw]), privateEntryStorageRev, privateEntryExpiryTick, data.cards.filter((c) => c.prs).map((c) => [...mergedRepos(c)]), t.pr_states, groupNamesRead]);
+      const chatSig = JSON.stringify([chatContent, pending, leads().map((s) => [s.name, s.queue]), takingBack, leadNow && [leadNow.queue, leadNow.ready, leadNow.permission_open, leadNow.needs_open, leadNow.limited_until], sendingNow, slug(), t.archived, t.handed_off, t.handoff_op, Boolean(t.restart_pending), Boolean(t.restart_send_now_blocked), t.imported, t.kept_files, data.cards, gallerySignature(), data.cards.filter((c) => c.kind === 'post_verify').map((c) => [c.state, c.answered, c.retracted_at, Boolean(pressing[c.id])]), data.cards.filter((c) => c.kind === 'private_secret').map((c) => [c.id, isEligiblePrivateRequest(c)]), data.pinned.map((c) => c.id), pinsFolded, ideaOpen, deferredOpen, chatProgressOpen, cardErrors, declining, commandAsk, commandSending, Object.entries(privateSecretForms).map(([id, f]) => [id, f.mode, f.error, f.openedRaw]), privateEntryStorageRev, privateEntryExpiryTick, data.cards.filter((c) => c.prs).map((c) => [...mergedRepos(c)]), t.pr_states, groupNamesRead, data.comparison_rows, data.comparison_card_ids]);
       // An import moving the cutoff (or a hand-off starting) must not wait for the selection:
       // what came before the import has to leave the chat at once.
       const cutoff = JSON.stringify([t.imported && t.imported.at, Boolean(t.handed_off)]);
