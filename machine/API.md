@@ -110,11 +110,13 @@ is the hub's handed-off head. Claim results other than `unknown` include the obs
 `remote_tip`; the revoke push uses an exact lease on the claim. `known` includes sessions,
 worktrees, and durable archiving or archived markers. `reopen` clears both markers.
 
-Every queued card and event has a `delivery_id`, the UUID in its spool filename. The service sends
-queued cards and events in order, retrying every 5 seconds while either spool is non-empty, to
-`POST {hub_url}/api/machine/cards` and `/api/machine/events`, and forwards agent session requests
-to `POST {hub_url}/api/machine/session`. At most one drain per kind runs at a time. A successful
-2xx acknowledgement removes a spool item; a hub 4xx moves it to `spool/rejected/<kind>/`, logs the
+Every queued card and event has a `delivery_id`, the UUID in its spool filename. The service retries
+every 5 seconds while either spool is non-empty. It sends cards in queue order to
+`POST {hub_url}/api/machine/cards` and events to `POST {hub_url}/api/machine/events`. At most one drain
+per kind runs at a time. If an event times out or the hub returns a retryable error, later events
+for its thread wait for the next drain while events for other threads can still be sent. The
+service forwards agent session requests to `POST {hub_url}/api/machine/session`. A successful 2xx
+acknowledgement removes a spool item. A hub 4xx moves it to `spool/rejected/<kind>/`, logs the
 reason, and continues with later items. Preparing an offline hook event runs the normal hook handler,
 rebinding it to its managed session, transcript, prompt state, and `thread_id`.
 Spooled events are enriched once and rewritten before the first delivery, so retries send the identical body.

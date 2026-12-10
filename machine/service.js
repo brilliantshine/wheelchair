@@ -4176,9 +4176,14 @@ class MachineService {
       }
     }
     const files = (await fsp.readdir(dir).catch(() => [])).filter(f => f.endsWith('.json')).sort();
+    const pausedThreads = new Set();
     for (const file of files) {
       const receivedAt = nowIso();
       let payload = await readJson(path.join(dir, file), null); if (!payload) continue;
+      const threadId = kind === 'events' && (payload.prepared === true
+        ? payload.thread_id
+        : this.sessions[payload.session]?.thread_id);
+      if (pausedThreads.has(threadId)) continue;
       payload.delivery_id ||= this.deliveryId(file);
       if (kind === 'events' && payload.prepared !== true) {
         const spooledMatch = /^(\d{13,15})-/.exec(file);
@@ -4232,8 +4237,12 @@ class MachineService {
           await this.rejectSpool(kind, file, reason);
           continue;
         }
-        break;
-      } catch { break; }
+      } catch {
+        // The original file and delivery id are retained for the next drain.
+      }
+      // A slow hub operation for one thread must not hold up another thread's ready event.
+      if (!threadId) break;
+      pausedThreads.add(threadId);
     }
   }
   async hook(session, event, { spooled = false, receivedAt = null, receiptSource = null, deliveryId = null, spooledAt = null, lockHeld = false, connectorCursor = null, stoppedReconcile = false, stableIdleTurnId = null } = {}) {
