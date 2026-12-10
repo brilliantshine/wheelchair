@@ -225,7 +225,7 @@ Document the settings and machine request/response changes in the corresponding 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 
-| T1 | tricky — Split pin storage, raw migration and shared family mapping | codex/model.sh, codex/test/run.sh, connectors/agy/selection.js | Standard · gpt-6.1-terra · high | wc-7cbb5fd6db18-worker-7 | codex fixtures | in_progress |
+| T1 | tricky — Split pin storage, raw migration and shared family mapping | codex/model.sh, codex/test/run.sh, connectors/agy/selection.js | Standard · gpt-6.1-terra · high | wc-7cbb5fd6db18-worker-7 | codex fixtures | done |
 | T2 | tricky — Machine protocol, durable sign-in and admission/retirement | machine/service.js, machine/API.md, machine sign-in and launch fixture files | Standard · gpt-6.1-terra · high | wc-7cbb5fd6db18-worker-8 | machine accounts and launch; #2 | in_progress |
 | T3 | tricky — Hub quota polling, migration, placement state and history | viewer/app/usage.js, usage-poll.js, new agy-usage module, viewer/test/app-usage.test.js | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-3 | usage tests; #1 | in_progress |
 | T4 | tricky — Model options, order, Settings and Usage interface | viewer/app/settings.js, routes.js (all shared HTTP wiring), harnesses.js (catalog), viewer/pages/settings.js, settings/options and accounts fixtures | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-4 | model options, settings, harnesses and browser checks | in_progress |
@@ -238,6 +238,10 @@ Document the settings and machine request/response changes in the corresponding 
 | T9 | tricky — Expose authoritative target discovery and accept hub-observed custom aliases | codex/model.sh and codex/test/run.sh, after T1 | Standard | — | strict catalog and remote alias fixtures | pending |
 
 ## Log
+
+- 2026-12-09 — T1 accepted (band: self): 254e8c9dc landed pin storage, raw migration, and shared selection mapping. Independent fixture rerun: 235 passed, zero failed. Strict discovery and remote custom aliases are T9.
+- 2026-12-09 — Choice: T1, pin storage: retain sparse raw cells in the versioned file so unset sub-lead slots continue to inherit.
+- 2026-12-09 — Choice: T1, legacy migration: consult the bounded discovery cache to classify legacy custom aliases before projecting the raw cells.
 
 - 2026-12-09 — T8 stopped at 85e2075b3. Its focused fixtures passed, but the catalog adapter could treat stale discovery as current. T9 owns the authoritative catalog data and remote alias evidence in the pin script. The T8 retry uses that API and corrects durability on an unsuccessful retirement write.
 
