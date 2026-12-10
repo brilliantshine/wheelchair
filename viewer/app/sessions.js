@@ -13,6 +13,7 @@ const { appError } = require('./state.js');
 const { special } = require('./assistant.js');
 const { outOfDate } = require('./ready.js');
 const planning = require('./planning.js');
+const comparisonWorkflow = require('./comparison-workflow.js');
 const { isPlanningNotice } = require('./planning-contract.js');
 const settingsStore = require('./settings.js');
 const projectLead = require('./project-lead.js');
@@ -307,7 +308,7 @@ function publicQueues(queues) {
 function publicSession(session) {
   const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, internal_agents, internal_agent_pending, sign_in_request, recovery, last_switch, completed_switch_ids, active_submit_id, reconciled_submit_ids, source_effort, pending_submit_reconcile, managed_turn_generation, managed_turn_guard, handled_managed_generations, local_run_id, restart_hold, retain_queue, restart_attempt, launch_confirmed, awaiting_turn_end_seq, awaiting_restart_context_start_seq, restart_context_min_turn_end_seq, applied_turn_end_seq, applied_turn_end_seqs, applied_restart_submit_id, _lead_input_enrollment, active_completion_hold, legacy_completion_hold, active_turns, deferred_switch, _prompt_guard, _early_prompt_clears, _retired_prompt_ids, _highest_prompt_epoch, _legacy_prompt_clear_acked, _legacy_prompt_guard, _legacy_untracked_prompt_card, _permission_stop_requested, _early_legacy_prompt_clears, _retired_legacy_prompt_ids, _applied_prompt_delivery_ids, _superseded_prompt_delivery_ids, session_instance, limit_observed_at, brief_ref, brief_title, applied_structured_submit_ids, structured_model_reassessment, managed_turn_retry_generation, follow_check_at, turn_visibility, private_spans, planning: _assignment, inheriting, ...value } = session;
   if (value.init_gate) value.init_gate = { state: value.init_gate.state };
-  for (const key of ['_comparison_build', 'comparison_build', 'comparison_report', 'comparison_launch', 'comparison_instance', 'capture_grant', 'comparison_capture_grant', 'comparison_capture_sources', 'expected_version']) delete value[key];
+  for (const key of ['_comparison_build', 'comparison_build', 'comparison_report', 'comparison_launch', 'comparison_instance', 'capture_grant', 'comparison_capture_grant', 'comparison_capture_sources', '_comparison_plan', 'expected_version']) delete value[key];
   if (value.steps) value.steps = publicSteps(value.steps);
   if (value.queue) value.queue = value.queue.filter(isPublicEntry).map(publicQueueEntry);
   if (sign_in_request?.active) value.waiting_for_sign_in = true;
@@ -612,6 +613,25 @@ async function provisionBuild(hub, thread, body) {
   return checkedBuildStart(body, await hub.call(thread.machine, '/v1/sessions', 'POST', body, START_TIMEOUT_MS));
 }
 
+function comparisonPlan(input) {
+  return input.role === 'worker' ? { task: input.task, ...(input.replaces !== undefined ? { replaces: input.replaces } : {}) } : {
+    round_id: input.verification_round, slot: input.verification_slot,
+    ...(input.verification_replaces !== undefined ? { replaces: input.verification_replaces } : {}),
+  };
+}
+
+function bindComparisonChild(thread, session, input, body) {
+  if (!isBuildChild(session.role) || session.comparison_build?.mode !== 'comparison') return;
+  const caller = thread.sessions.find(s => s.name === session.started_by);
+  const plan = comparisonPlan(input);
+  if (session._comparison_plan && !isDeepStrictEqual(session._comparison_plan, plan)) throw appError(409, 'comparison start conflicts');
+  const acceptance = session.comparison_report?.acceptance_id || crypto.randomUUID();
+  comparisonWorkflow.bind(thread, caller, session, body, plan, {
+    activeTask: session.role === 'worker' ? { task: plan.task, acceptance_id: acceptance, started_by: caller?.name, local_run_id: thread.local_run_id } : undefined,
+  });
+  session._comparison_plan = plan;
+}
+
 async function startSession(hub, thread, input) {
   if (input.post_verify) {
     const card = thread.cards.find(c => c.id === input.post_verify && c.kind === 'post_verify' && c.state === 'running' && !c.answered && !c.retracted_at);
@@ -651,9 +671,13 @@ async function startSession(hub, thread, input) {
     }
   }
   const approval = input.build_press && thread.cards.find(card => card.id === input.build_press.card);
-  const binding = reserved?.comparison_build || input.comparison_build || (approval
-    ? approval._comparison_build || standaloneBuild(thread.local_run_id, input.build_press)
-    : null);
+  const priorBuild = role === 'sub-lead' && thread.comparison_build?.run_id === thread.local_run_id
+    && thread.sessions.some(s => s.role === 'sub-lead' && !planning.is(s) && s.local_run_id === thread.local_run_id && (s.launch_confirmed || s.worktree) && isDeepStrictEqual(s.comparison_build, thread.comparison_build)) ? thread.comparison_build : null;
+  const legacyStarted = role === 'sub-lead' && thread.sessions.some(s => s.role === 'sub-lead' && !planning.is(s) && s.local_run_id === thread.local_run_id && !s.comparison_build && (s.launch_confirmed || s.worktree));
+  const binding = reserved?.comparison_build || input.comparison_build || priorBuild || (approval
+    ? (legacyStarted ? standaloneBuild(thread.local_run_id, input.build_press) : approval._comparison_build || standaloneBuild(thread.local_run_id, input.build_press))
+    : legacyStarted ? standaloneBuild(thread.local_run_id, null) : null);
+  if (binding && (binding.run_id !== thread.local_run_id || !['standalone', 'comparison'].includes(binding.mode))) throw appError(409, 'stale build binding');
   if (binding && isBuildChild(role)) {
     try { assertBuildStarter(thread, input.started_by, binding); }
     catch (error) {
@@ -664,6 +688,11 @@ async function startSession(hub, thread, input) {
       }
       throw error;
     }
+  }
+  if (role === 'sub-lead' && binding) {
+    if (thread.comparison_build && thread.comparison_build.run_id === thread.local_run_id && !isDeepStrictEqual(thread.comparison_build, binding)) throw appError(409, 'build binding conflicts');
+    thread.comparison_build = structuredClone(binding);
+    await hub.save(thread);
   }
   const placement = await preparePlacement(hub, thread, role, input);
   if (placement.wait) {
@@ -682,6 +711,9 @@ async function startSession(hub, thread, input) {
     const { _waiting, ...startInput } = input;
     Object.assign(waiting, { live: true, status: 'waiting', waiting_until: selection.wait.until, waiting_reason: selection.wait.reason, waiting_provider: selection.wait.provider, pending_start: waiting.pending_start || startInput });
     if (!input._waiting) thread.sessions.push(waiting);
+    try {
+      bindComparisonChild(thread, waiting, input, { thread_id: thread.id, role, name: waiting.name, attempt_id: waiting.attempt_id, started_by: waiting.started_by });
+    } catch (error) { if (!input._waiting) thread.sessions.splice(thread.sessions.indexOf(waiting), 1); throw error; }
     if (role === 'lead') await require('./signin-requests.js').reconcileSelection(hub, thread, waiting, selection);
     if (role === 'lead' && !thread.lead_name) await hub.saveWithLeadName(thread);
     else await hub.save(thread);
@@ -745,6 +777,19 @@ async function startSession(hub, thread, input) {
   let started;
   const startBody = buildStartBody(thread, session, { role, cli, selection, resolved, sessionEffort, layers }, settings, input);
   if (binding) {
+    session.comparison_build = binding;
+    try { bindComparisonChild(thread, session, input, startBody); }
+    catch (error) { if (!input._waiting) thread.sessions.splice(thread.sessions.indexOf(session), 1); throw error; }
+    if (role === 'sub-lead' && !session.comparison_capture_grant) {
+      const predecessor = [...thread.sessions].reverse().find(s => s !== session && s.role === 'sub-lead' && !s.live && s.status === 'stopped' && !planning.is(s) && !s.post_verify_card && s.local_run_id === thread.local_run_id && (!s.machine || s.machine === thread.machine) && (isDeepStrictEqual(s.comparison_build, binding) || (!s.comparison_build && binding.mode === 'standalone')) && s.worktree && s.worktree === thread.worktree && (s.attempt_id || binding.mode === 'standalone'));
+      if (predecessor) {
+        const grant = comparisonWorkflow.captureGrant(thread, session, predecessor, { thread_id: thread.id, machine: thread.machine, local_run_id: thread.local_run_id, name: predecessor.name, attempt_id: predecessor.attempt_id, replacement_name: session.name, replacement_attempt_id: session.attempt_id, build: binding });
+        grant.predecessors = grant.predecessors.filter(parent => thread.sessions.some(s => s.name === parent.name && s.attempt_id === parent.attempt_id && s.status === 'stopped' && !s.live && s.worktree === thread.worktree));
+        for (const parent of grant.predecessors) parent.reporters = parent.reporters.filter(reporter => thread.sessions.some(s => s.name === reporter.name && s.attempt_id === reporter.attempt_id && s.status === 'stopped' && !s.live));
+        session.comparison_capture_grant = grant;
+      }
+    }
+    if (session.comparison_capture_grant) startBody.comparison_capture_grant = session.comparison_capture_grant;
     startBody.comparison_build = binding;
     startBody.expected_version = hub.codeVersion;
     session.comparison_build = binding;
@@ -2507,6 +2552,26 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   return { ok: true, ...(receiptResult ? { accepted_turn_end: appliedTurnEnd && !stalePaneEvent, follow_end_reason: followEndReason } : {}) };
 }
 
+async function verificationOpen(hub, threadId, payload) {
+  const prepared = await hub.withThread(threadId, async () => {
+    const thread = await hub.thread(threadId);
+    const caller = session(thread, payload.calling_session);
+    const existing = thread.comparison_rounds?.find(r => r.starter === caller.name && r.starter_attempt === caller.attempt_id && r.open_attempt === payload.attempt);
+    const slotLimit = existing ? existing.slots.length : (await reviewFamilies(hub, thread)) === 'both' ? 2 : 1;
+    const trial = structuredClone(thread), trialCaller = trial.sessions[thread.sessions.indexOf(caller)];
+    const result = await comparisonWorkflow.open(trial, trialCaller, payload, { slotLimit, resolveRevision: async () => 'a'.repeat(40) });
+    return { existing: existing ? result : null, slotLimit, machine: thread.machine, run: thread.local_run_id, caller: { name: caller.name, attempt_id: caller.attempt_id, token: caller.token, created_at: caller.created_at }, build: structuredClone(thread.comparison_build) };
+  });
+  const response = prepared.existing ? null : await hub.call(prepared.machine, '/v1/comparisons/heads', 'POST', { thread_id: threadId, session: prepared.caller.name, attempt_id: prepared.caller.attempt_id, local_run_id: prepared.run });
+  return hub.withThread(threadId, async () => {
+    const thread = await hub.thread(threadId), caller = session(thread, payload.calling_session);
+    if (thread.machine !== prepared.machine || thread.local_run_id !== prepared.run || caller.name !== prepared.caller.name || caller.attempt_id !== prepared.caller.attempt_id || caller.token !== prepared.caller.token || caller.created_at !== prepared.caller.created_at || !isDeepStrictEqual(thread.comparison_build, prepared.build)) throw appError(409, 'verification starter changed');
+    const result = await comparisonWorkflow.open(thread, caller, payload, { slotLimit: prepared.slotLimit, resolveRevision: async () => response?.revision });
+    await hub.save(thread);
+    return result;
+  });
+}
+
 async function sessionRequest(hub, payload) {
   const thread = await hub.threadBySession(payload.calling_session);
   if (thread.project_lead) throw appError(403, "a project lead can't do that");
@@ -2564,6 +2629,8 @@ async function sessionRequest(hub, payload) {
   if (thread.sessions.some((item) => sameAttempt(item) && planning.is(item))) throw appError(409, 'that attempt id already names a planning assignment');
   const unanswered = thread.sessions.find((item) => sameAttempt(item) && item.unanswered_start);
   const duplicate = thread.sessions.find((item) => sameAttempt(item) && item.live);
+  const prior = unanswered || duplicate;
+  if (prior?._comparison_plan && (prior.role !== payload.role || !isDeepStrictEqual(prior._comparison_plan, comparisonPlan(payload)))) throw appError(409, 'comparison start conflicts');
   if (duplicate && !hasUnansweredBuild(duplicate)) return finishStart({ session: publicSession(duplicate), duplicate: true });
   if (unanswered && unanswered.role !== payload.role) throw appError(409, 'that attempt id names a different role');
   if (unanswered) return finishStart({ session: publicSession(await resumeUnanswered(hub, thread, unanswered)), duplicate: true });
@@ -2584,6 +2651,11 @@ async function sessionRequest(hub, payload) {
     started_by: caller.name,
     attempt_id: payload.attempt_id,
     ...(payload.round !== undefined ? { round: Number(payload.round) } : {}),
+    ...(payload.task !== undefined ? { task: payload.task } : {}),
+    ...(payload.replaces !== undefined ? { replaces: payload.replaces } : {}),
+    ...(payload.verification_round !== undefined ? { verification_round: payload.verification_round } : {}),
+    ...(payload.verification_slot !== undefined ? { verification_slot: payload.verification_slot } : {}),
+    ...(payload.verification_replaces !== undefined ? { verification_replaces: payload.verification_replaces } : {}),
     brief: payload.brief,
     ...(payload.role === 'sub-lead' ? { build_press } : {}),
     ...(caller.role === 'sub-lead' && isBuildChild(payload.role) && caller.comparison_build ? { comparison_build: caller.comparison_build } : {}),
@@ -3304,6 +3376,7 @@ module.exports = {
   markIdleIfFresh,
   session,
   sessionRequest,
+  verificationOpen,
   startSession,
   stopManagedSession,
   exactStopped,
