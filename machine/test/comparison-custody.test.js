@@ -382,3 +382,36 @@ test('mockup assertions refuse extra or malformed identity without leaking it an
   assert.ok(parsed.entries.every(e => e.screenshot.path === '/capture.png'));
   assert.doesNotMatch(JSON.stringify(parsed), /foreign|private|member/);
 });
+
+test('normalizes optional public text for unsealed persisted choices without changing checkpoint identity', async () => {
+  const seen = [];
+  const f = await fixture({ relay: bytes => { seen.push(bytes); throw new Error('retry'); } });
+  const s = scope();
+  const result = await admit(f.journal, { scope: s, attachment: shot(f.file) });
+  await f.journal.prepare({ result_id: result.result_id, entries: [{ id: 'screen1', note: ' Prepared note. ' }] });
+  const input = cp('padded', [s], [result.result_id], [{ result_id: result.result_id, disposition: 'publish', summary: ' Summary. ', notes: { screen1: ' Note. ' } }]);
+  await assert.rejects(f.journal.checkpoint({ ...input, reports: [{ ...input.reports[0], summary: ' secret ' }] }), /invalid public text/);
+  await assert.rejects(f.journal.checkpoint({ ...input, reports: [{ ...input.reports[0], notes: { screen1: 'note\n' } }] }), /invalid public text/);
+  const receipt = await f.journal.checkpoint(input);
+  assert.deepEqual(await f.journal.checkpoint(input), receipt);
+  await assert.rejects(f.journal.checkpoint({ ...input, reports: [{ ...input.reports[0], summary: 'Summary.' }] }), /conflict/);
+  // Simulate a journal written before normalization, after checkpoint but before sealing.
+  const state = JSON.parse(await fs.readFile(f.config.journalPath, 'utf8'));
+  state.reports[0].choice.summary = ' Summary. ';
+  state.reports[0].choice.notes.screen1 = ' Note. ';
+  await fs.writeFile(f.config.journalPath, JSON.stringify(state));
+  const restarted = createComparisonJournal(f.config);
+  await restarted.reconcile();
+  assert.equal(JSON.parse(seen[0]).summary, 'Summary.');
+  assert.equal(JSON.parse(seen[0]).entries[0].note, 'Note.');
+  await createComparisonJournal(f.config).reconcile();
+  assert.deepEqual(seen, [seen[0], seen[0]]);
+
+  const empty = await fixture();
+  const other = await admit(empty.journal, { scope: s, attachment: shot(empty.file) });
+  await empty.journal.checkpoint(cp('empty', [s], [other.result_id], [{ result_id: other.result_id, disposition: 'publish', summary: '   ', notes: { screen1: '   ' } }]));
+  await empty.journal.reconcile();
+  const batch = JSON.parse((await empty.journal.status()).reports[0].sealed);
+  assert.equal(Object.hasOwn(batch, 'summary'), false);
+  assert.equal(Object.hasOwn(batch.entries[0], 'note'), false);
+});

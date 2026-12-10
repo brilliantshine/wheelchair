@@ -171,7 +171,7 @@ test('real machine and hub deliver the original stopped verifier capture after d
   await machine.persistSessions();
   const select = machine.comparison.verifierReport;
   machine.comparison.verifierReport = async () => { throw Object.assign(new Error('hold intake'), { status: 503 }); };
-  const report = 'VERDICT: PASS\n<!-- wheelchair:comparison start -->\n' + JSON.stringify({ version: 1, entries: [{ id: 'screen', screen: 'Overview', screenshot: { path: screenshot } }] }) + '\n<!-- wheelchair:comparison end -->';
+  const report = 'VERDICT: PASS\n<!-- wheelchair:comparison start -->\n' + JSON.stringify({ version: 1, entries: [{ id: 'screen', screen: 'Overview', screenshot: { path: screenshot } }, { id: 'sibling', screen: 'Sibling', screenshot: { path: screenshot } }] }) + '\n<!-- wheelchair:comparison end -->';
   const event = await machinePost(ctx, '/machine/events', { thread_id: saved.id, session: verifier.name, delivery_id: 'selected-report', type: 'turn-ended', 'last-assistant-message': report });
   assert.ok(event.status < 300, JSON.stringify(event.body));
   const pending = (await hub.thread(saved.id)).comparison_rounds[0]._registrations[0];
@@ -188,7 +188,7 @@ test('real machine and hub deliver the original stopped verifier capture after d
   assert.equal((await hub.thread(saved.id)).comparison_rounds[0]._registrations[0].state, 'accepted');
   const checkpoint = await fetch('http://127.0.0.1:' + ctx.machine.port + '/v1/agent/comparisons/publish', {
     method: 'POST', headers: { 'content-type': 'application/json', 'x-wheelchair-session-token': builderRecord.token },
-    body: JSON.stringify({ checkpoint_id: 'whole-round', cohort_id: 'round', reports: [{ result_id: pending.result_id }] }),
+    body: JSON.stringify({ checkpoint_id: 'whole-round', cohort_id: 'round', reports: [{ result_id: pending.result_id, summary: ' Built the overview. ', entries: [{ id: 'screen', note: ' Visible note. ' }, { id: 'sibling', note: '   ' }] }] }),
   });
   assert.equal(checkpoint.status, 200, await checkpoint.text());
   await machine.comparison.journal.reconcile();
@@ -197,6 +197,15 @@ test('real machine and hub deliver the original stopped verifier capture after d
   assert.equal(published.comparison_groups?.length, 1);
   assert.equal(published.comparison_rounds[0].sealed, true);
   assert.equal(published.comparison_groups[0].byline, 'Verifier · attempt 2 · verifier 1');
+  const sealed = (await machine.comparison.journal.status()).reports[0].sealed;
+  const batch = JSON.parse(sealed);
+  assert.equal(batch.summary, 'Built the overview.');
+  assert.equal(batch.entries[0].note, 'Visible note.');
+  assert.equal(Object.hasOwn(batch.entries[1], 'note'), false);
+  assert.equal(published.comparison_groups[0].entries.length, 2);
+  assert.ok(published.comparison_groups[0].entries.every(entry => entry.built.card));
+  assert.equal((await machinePost(ctx, '/machine/comparisons', batch)).status, 200);
+  assert.equal((await machine.comparison.journal.status()).reports[0].sealed, sealed);
   const image = published.cards.find(card => card.id === published.comparison_groups[0].entries[0].built.card);
   for (const suffix of ['/chat', '/chat?compact=1']) {
     const chat = await api(ctx, '/threads/' + saved.id + suffix);
