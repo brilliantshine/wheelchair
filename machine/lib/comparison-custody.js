@@ -464,6 +464,12 @@ function createComparisonJournal({ journalPath, uploadsDir, openSource, relay, c
     return state.reports.some(report => attemptKey(report.scope) === key
       && (report.legacy_hold_until != null || report.entries.some(entry => entry.state === 'pending')));
   }
+  function sourceDisposition(scope) {
+    const key = attemptKey(scopeKey(scope));
+    if (holdsAttempt(scope)) return 'held';
+    if (state.abandoned_attempts.includes(key) || state.reports.some(report => attemptKey(report.scope) === key)) return 'settled';
+    return 'unregistered';
+  }
   async function deferCleanup(input) {
     scopeKey(input.scope); required(input.id, 'cleanup id');
     if (!Array.isArray(input.targets) || !input.targets.length || new Set(input.targets.map(stable)).size !== input.targets.length) throw new Error('invalid cleanup targets');
@@ -491,6 +497,7 @@ function createComparisonJournal({ journalPath, uploadsDir, openSource, relay, c
     },
     deferCleanup: input => serial(() => deferCleanup(input)),
     holdsAttempt: scope => serial(() => holdsAttempt(scope)),
+    sourceDisposition: scope => serial(() => sourceDisposition(scope)),
     status: () => serial(() => state)
   };
 }

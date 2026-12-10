@@ -281,7 +281,7 @@ async function readJson(file, fallback) {
 }
 function publicSession(record) {
   const copy = { ...record };
-  for (const key of ['kimi_session_id', 'source_transcript', 'transcript_source', 'kimi_log_id', 'kimi_offset', 'kimi_last_turn', 'kimi_missing_since', 'internal_agent_files', 'managed_turn', 'accepted_submits', 'protected_submit', 'protected_submits', 'source_effort', 'previous_pane', 'pane_baseline', 'pane_started_ms', 'structured_stops', 'structured_completions', 'startup_role_marker', 'lead_input', 'comparison_build', 'comparison_report', 'comparison_launch', 'comparison_instance', 'comparison_capture_grant', 'comparison_capture_sources', 'started_by_instance', ...PRIVATE_TERMINAL_FIELDS]) delete copy[key];
+  for (const key of ['kimi_session_id', 'source_transcript', 'transcript_source', 'kimi_log_id', 'kimi_offset', 'kimi_last_turn', 'kimi_missing_since', 'internal_agent_files', 'managed_turn', 'accepted_submits', 'protected_submit', 'protected_submits', 'source_effort', 'previous_pane', 'pane_baseline', 'pane_started_ms', 'structured_stops', 'structured_completions', 'startup_role_marker', 'lead_input', 'comparison_build', 'comparison_report', 'comparison_launch', 'comparison_instance', 'comparison_capture_grant', 'comparison_capture_sources', 'comparison_source_exit_ms', 'started_by_instance', ...PRIVATE_TERMINAL_FIELDS]) delete copy[key];
   if (record.comparison_launch) { delete copy.token; delete copy.attempt_id; }
   return copy;
 }
@@ -996,12 +996,63 @@ class MachineService {
     this.log(`tmux list-sessions failed: ${ls.stderr.trim() || `exit ${ls.status}`}`);
     return null;
   }
-  sweepTmp() {
+  async sweepTmp() {
     if (this.tmpSweeping) return;
     this.tmpSweeping = true;
-    try { this.tmpCleanup.sweep({ liveTmux: this.liveTmux(), startingNames: new Set(this.startingNames.keys()) }); }
+    try {
+      const live = this.liveTmux();
+      const comparisonSources = Object.values(this.sessions).filter(s => s.comparison_build?.mode === 'comparison' && ['worker', 'verifier'].includes(s.role));
+      const releasable = new Map();
+      let observedExit = false;
+      if (live) for (const source of comparisonSources) {
+        if (live.has(source.name) || this.startingNames.has(source.name)) continue;
+        if (!source.comparison_source_exit_ms && source.role === 'verifier') {
+          source.comparison_source_exit_ms = Date.parse(source.stopped_at) || Date.now();
+          observedExit = true;
+        }
+        if (!await this.comparisonSourceHeld(source)) releasable.set(source.name, source.session_instance);
+      }
+      if (observedExit) await this.persistSessions();
+      this.tmpCleanup.sweep({ liveTmux: live, startingNames: new Set(this.startingNames.keys()), holdManaged: (key, directory) => {
+        return comparisonSources.some(source => this.tmpCleanup.sessionDirKey(source.name) === key
+          && this.tmpCleanup.sessionDir(source.name) === directory && (this.sessions[source.name] !== source || releasable.get(source.name) !== source.session_instance));
+      } });
+      for (const source of comparisonSources) {
+        if (source.role !== 'verifier' || !source.created_worktree || source.worktree_removed || releasable.get(source.name) !== source.session_instance) continue;
+        await this.withSessionLock(source.name, async () => {
+          const active = this.liveTmux();
+          if (!active || active.has(source.name) || this.startingNames.has(source.name) || this.sessions[source.name] !== source || await this.comparisonSourceHeld(source)) return;
+          if (await this.removeVerifierCheckout(source)) { source.worktree_removed = true; await this.persistSessions(); }
+        });
+      }
+    }
     catch (error) { this.log(error); }
     finally { this.tmpSweeping = false; }
+  }
+  async comparisonSourceHeld(session) {
+    if (!this.comparison?.journal) return true;
+    const scope = { thread_id: session.thread_id, local_run_id: session.comparison_build.run_id, reporter: session.name, attempt: session.attempt_id };
+    const disposition = await this.comparison.journal.sourceDisposition(scope);
+    if (disposition !== 'unregistered') return disposition === 'held';
+    return session.role === 'verifier' && Date.now() < session.comparison_source_exit_ms + 86_400_000;
+  }
+  async removeVerifierCheckout(session) {
+    if (!session.created_worktree) return true;
+    const members = session.repos ? Object.values(session.repos) : [{ path: session.worktree, worktree: session.worktree }];
+    for (const member of members) {
+      if (session.comparison_build?.mode === 'comparison') {
+        try { await fsp.lstat(member.worktree); } catch (error) { if (error.code === 'ENOENT') continue; throw error; }
+      }
+      const removed = command('git', ['-C', member.path, 'worktree', 'remove', '--force', member.worktree]);
+      if (!removed.ok && session.comparison_build?.mode === 'comparison') return false;
+      if (removed.ok && !session.repos) await this.win.onWorktreeRemoved(session, { kind: 'verifier' }).catch(error => this.log(error));
+    }
+    if (session.repos) await fsp.rmdir(session.worktree).catch(() => {});
+    return true;
+  }
+  async retireVerifierCheckout(session) {
+    if (session.comparison_build?.mode === 'comparison') setImmediate(() => this.sweepTmp());
+    else await this.removeVerifierCheckout(session);
   }
   sweepAgyTools() {
     if (!this.stateDir) return;
@@ -2478,15 +2529,7 @@ class MachineService {
     if (session.compacting) await this.finishCompaction(session, false, 'session ended during compaction', { wait: false });
     await this.persistSessions();
     if (planning.isPlanning(session)) await this.removePlanningCheckout(session.name);
-    else if (session.role === 'verifier' && session.created_worktree) {
-      if (session.repos) {
-        for (const member of Object.values(session.repos)) command('git', ['-C', member.path, 'worktree', 'remove', '--force', member.worktree]);
-        await fsp.rmdir(session.worktree).catch(() => {});
-      } else {
-        const removed = command('git', ['-C', session.worktree, 'worktree', 'remove', '--force', session.worktree]);
-        if (removed.ok) this.win.onWorktreeRemoved(session, { kind: 'verifier' }).catch(error => this.log(error));
-      }
-    }
+    else if (session.role === 'verifier' && session.created_worktree) await this.retireVerifierCheckout(session);
     return { ok: true, end_reason: session.end_reason };
   }
   async bindTranscript(session) { return adapters[session.cli].bindTranscript.call(this, session); }
@@ -3501,15 +3544,7 @@ class MachineService {
         this.win?.onStop(session);
         await this.persistSessions();
         if (planning.isPlanning(session)) await this.removePlanningCheckout(name);
-        else if (session.role === 'verifier' && session.created_worktree) {
-          if (session.repos) {
-            for (const member of Object.values(session.repos)) command('git', ['-C', member.path, 'worktree', 'remove', '--force', member.worktree]);
-            await fsp.rmdir(session.worktree).catch(() => {});
-          } else {
-            const removed = command('git', ['-C', session.worktree, 'worktree', 'remove', '--force', session.worktree]);
-            if (removed.ok) this.win.onWorktreeRemoved(session, { kind: 'verifier' }).catch(error => this.log(error));
-          }
-        }
+        else if (session.role === 'verifier' && session.created_worktree) await this.retireVerifierCheckout(session);
         await fsp.rm(path.join(this.stateDir, 'settings', `${name}.mcp.json`), { force: true });
         this.sweepAgyTools();
       });

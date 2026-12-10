@@ -128,13 +128,13 @@ function restoreEnv(prior) {
   }
 }
 
-async function service(root) {
+async function service(root, options = {}) {
   const fake = await fakeBin(root); const state = path.join(root, 'state'); const secret = path.join(root, 'secret');
   await write(secret, 'correct-secret\n', 0o600);
   await write(path.join(state, 'machine.json'), JSON.stringify({ secret_file: secret }));
   const prior = { PATH: process.env.PATH, FAKE_LOG: process.env.FAKE_LOG, FAKE_TMUX_DIR: process.env.FAKE_TMUX_DIR };
   process.env.PATH = `${fake.bin}:${prior.PATH}`; process.env.FAKE_LOG = fake.log; process.env.FAKE_TMUX_DIR = fake.tmux;
-  const instance = new MachineService({ win: noWsl, stateDir: state, host: '127.0.0.1', port: 0 });
+  const instance = new MachineService({ win: noWsl, stateDir: state, host: '127.0.0.1', port: 0, ...options });
   try { await instance.listen(); } catch (error) { restoreEnv(prior); throw error; }
   return { instance, state, fake, base: `http://127.0.0.1:${instance.server.address().port}`, async close() {
     // Stop accepting new HTTP connections and dispose active sockets immediately, then drain
@@ -476,4 +476,53 @@ test('checked worker HTTP result recovers a lost acknowledgement from its privat
     assert.equal((await submit(report)).body.id, first.body.id);
     assert.equal((await journal.status()).reports.length, 1);
   } finally { await env.close(); await closeHttpServer(hub); }
+});
+
+test('a stopped planned verifier keeps its TMPDIR screenshot past cleanup grace before intake', async () => {
+  const root = await temp();
+  const env = await service(root, { tmpManagedGraceMs: 5 });
+  try {
+    const repo = await comparisonRepo(root, env);
+    git(repo, 'remote', 'add', 'origin', repo);
+    const revision = git(repo, 'rev-parse', 'HEAD');
+    const build = { run_id: 'run', approval_id: 'approval', mode: 'comparison' };
+    const expected_version = env.instance.version;
+    const starter = await start(env, { name: 'wc-capture-sub-lead', role: 'sub-lead', thread_id: 'capture', worktree: repo, comparison_build: build, expected_version, attempt_id: 'starter' });
+    const verifier = { role: 'verifier', cli: 'claude', thread_id: 'capture', token: 'verifier-token', name: 'wc-capture-verifier', attempt_id: 'first', started_by: starter.name, project_dir: repo,
+      comparison_build: build, expected_version, comparison_report: { round_id: 'round', pass: 1, slot: 1, slot_count: 1, revision } };
+    assert.equal((await postStart(env, verifier)).status, 201);
+    const directory = env.instance.tmpCleanup.sessionDir(verifier.name);
+    const screenshot = path.join(directory, 'screen.png');
+    const original = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64');
+    await fs.writeFile(screenshot, original);
+    const scope = { thread_id: 'capture', local_run_id: 'run', reporter: verifier.name, attempt: 'first', started_by: starter.name, build, round_id: 'round', pass: 1, slot: 1, revision };
+    const reportText = 'VERDICT: PASS\n<!-- wheelchair:comparison start -->\n' + JSON.stringify({ version: 1, entries: [{ id: 'screen', screen: 'Screen', screenshot: { path: screenshot } }] }) + '\n<!-- wheelchair:comparison end -->';
+    const shared = [];
+    const uploadsDir = path.join(env.state, 'test-uploads');
+    const journal = createComparisonJournal({ journalPath: path.join(env.state, 'test-custody.json'), uploadsDir,
+      openSource: (_scope, file) => fs.open(file, 'r'), relay: async wire => {
+        const batch = JSON.parse(wire);
+        const [entry] = batch.entries;
+        shared.push(await fs.readFile(path.join(uploadsDir, 'capture', entry.screenshot.file)));
+        return { ok: true, receipt: { id: 'receipt', group_id: 'group', entries: [{ id: entry.id, screenshot_card_id: 'card', built_status: 'available', mockup_status: 'absent' }] } };
+      } });
+    env.instance.comparison = { ...env.instance.comparison, journal };
+    assert.equal((await api(env, 'DELETE', '/v1/sessions/' + verifier.name, undefined, hubHeader)).status, 200);
+    await env.instance.sweepTmp();
+    await new Promise(resolve => setTimeout(resolve, 30));
+    await env.instance.sweepTmp();
+    assert.deepEqual(await fs.readFile(screenshot), original);
+    const checkout = env.instance.sessions[verifier.name].worktree;
+    await fs.access(checkout);
+    assert.equal(shared.length, 0);
+    await journal.intakeVerifier({ scope, hiddenResultId: 'selected', reportText });
+    await journal.checkpoint({ checkpoint_id: 'checkpoint', scope: { thread_id: 'capture', local_run_id: 'run', sharing_session: starter.name, cohort_id: 'round' },
+      roster: [{ result_id: 'selected', scope }], reports: [{ result_id: 'selected', disposition: 'publish' }] });
+    await journal.reconcile();
+    await journal.reconcile();
+    assert.deepEqual(shared, [original]);
+    await env.instance.sweepTmp();
+    await assert.rejects(fs.access(screenshot), { code: 'ENOENT' });
+    await assert.rejects(fs.access(checkout), { code: 'ENOENT' });
+  } finally { await env.close(); }
 });
