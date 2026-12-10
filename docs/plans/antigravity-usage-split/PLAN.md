@@ -146,13 +146,16 @@ Document the settings and machine request/response changes in the corresponding 
 
 **Lanes:** Intent gpt gpt-6.2-sol; mechanics gpt gpt-6.2-sol. Cross-family: no.
 
-**Input:** `22b6c08074ae5a3838b72707aa09ffba88e37638`. **State:** reserved.
+**Input:** `22b6c08074ae5a3838b72707aa09ffba88e37638`. **Outcome:** unclean.
 
 **Changed since Round 2:** Populate remote catalog on Models entry, resolve pool before restart stop, add scoped Retry choice, match carried-forward hold evidence, close old sign-in blockers and enforce the version gate before new aside dispatch.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
 | Intent | major | Known-pool legacy events could be charged to a later sign-in when their generation is unknown. | upheld | Bind current third-party holds to the admitted generation. Preserve reporting and request a probe when generation cannot be proven. |
+| Mechanics | major | An unadmitted legacy first aside turn can lack both a pool and conversation ID. | upheld | Allow the same Retry selection after confirming the old turn is absent on the target. |
+| Mechanics | major | Repeated login completion does not identify a new Google sign-in. | upheld | Use durable identity from the machine login attempt and positive sign-out evidence. |
+| Mechanics | major | A known restart pool can have no available lead model cell. | upheld | Check that cell before stopping and preserve the queue if availability changes after stop. |
 
 ## Prior Work
 
