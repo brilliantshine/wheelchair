@@ -355,6 +355,7 @@ class Hub {
     const comparisonList = payload.action === 'list' && caller?.role === 'sub-lead' && caller.comparison_build?.mode === 'comparison';
     if (authenticatedMachine && (comparisonStart || verification || comparisonList) && await authenticatedMachine() !== thread.machine) throw appError(403, 'comparison machine authority required');
     if (payload.action === 'verification-open') return sessions.verificationOpen(this, thread.id, payload);
+    if (payload.action === 'verification-omit') return sessions.verificationOmit(this, thread.id, payload);
     return this.withThread(thread.id, () => sessions.sessionRequest(this, payload));
   }
   // One poll at a time: an overlapping poll would act on a listing older than the one before it.

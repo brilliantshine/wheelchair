@@ -282,7 +282,7 @@ async function readJson(file, fallback) {
 }
 function publicSession(record) {
   const copy = { ...record };
-  for (const key of ['kimi_session_id', 'source_transcript', 'transcript_source', 'kimi_log_id', 'kimi_offset', 'kimi_last_turn', 'kimi_missing_since', 'internal_agent_files', 'managed_turn', 'accepted_submits', 'protected_submit', 'protected_submits', 'source_effort', 'previous_pane', 'pane_baseline', 'pane_started_ms', 'structured_stops', 'structured_completions', 'startup_role_marker', 'lead_input', 'comparison_build', 'comparison_report', 'comparison_launch', 'comparison_instance', 'comparison_capture_grant', 'comparison_capture_sources', 'comparison_source_exit_ms', 'comparison_omission', 'started_by_instance', ...PRIVATE_TERMINAL_FIELDS]) delete copy[key];
+  for (const key of ['kimi_session_id', 'source_transcript', 'transcript_source', 'kimi_log_id', 'kimi_offset', 'kimi_last_turn', 'kimi_missing_since', 'internal_agent_files', 'managed_turn', 'accepted_submits', 'protected_submit', 'protected_submits', 'source_effort', 'previous_pane', 'pane_baseline', 'pane_started_ms', 'structured_stops', 'structured_completions', 'startup_role_marker', 'lead_input', 'comparison_build', 'comparison_report', 'comparison_launch', 'comparison_instance', 'comparison_omission', 'comparison_capture_grant', 'comparison_capture_sources', 'comparison_source_exit_ms', 'started_by_instance', ...PRIVATE_TERMINAL_FIELDS]) delete copy[key];
   if (record.comparison_launch) { delete copy.token; delete copy.attempt_id; }
   return copy;
 }
@@ -1611,6 +1611,7 @@ class MachineService {
     if (omittedSlot(children, { ...input, started_by_instance: starter.session_instance }, current.slot)) die('comparison verification slot was omitted');
     if (children.some(s => s.comparison_report.pass !== current.pass || s.comparison_report.slot_count !== current.slot_count
       || !isDeepStrictEqual(s.comparison_report.revision, current.revision))) die('comparison verification round conflicts');
+    if (children.some(s => s.comparison_omission?.round_id === current.round_id && s.comparison_omission?.slot === current.slot)) die('comparison verification slot is omitted');
     const slot = children.filter(s => s.comparison_report.slot === current.slot);
     const predecessor = slot.find(s => s.name === current.replaces);
     if ((!current.replaces && slot.length) || (current.replaces && (!predecessor || predecessor.status !== 'stopped'

@@ -30,7 +30,7 @@ function bind(thread, caller, session, body, input, { activeTask } = {}) {
   if (session.role === 'verifier') {
     const round = thread.comparison_rounds?.find(r => r.id === input.round_id);
     const slot = round?.slots.find(s => s.slot === input.slot);
-    if (!slot) fail('invalid verifier slot');
+    if (!slot || slot.omission) fail('invalid verifier slot');
     const prior = slot.children.at(-1);
     const previous = prior && thread.sessions.find(s => s.name === prior.name && s.attempt_id === prior.attempt_id && s.role === 'verifier' && s.started_by === caller.name && s.local_run_id === thread.local_run_id && equal(s.comparison_build, thread.comparison_build));
     bindInput = { round_id: input.round_id, slot: input.slot, name: session.name, attempt_id: session.attempt_id, machine: thread.machine, revision: round.revision, ...(input.replaces !== undefined ? { replaces: input.replaces } : {}), ...(previous && (previous.status === 'blocked' || previous.outcome === 'blocked') ? { replaced_outcome: 'blocked' } : {}) };

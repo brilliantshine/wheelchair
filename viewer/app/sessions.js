@@ -14,6 +14,7 @@ const { special } = require('./assistant.js');
 const { outOfDate } = require('./ready.js');
 const planning = require('./planning.js');
 const comparisonWorkflow = require('./comparison-workflow.js');
+const comparisonFallback = require('./comparison-fallback.js');
 const { isPlanningNotice } = require('./planning-contract.js');
 const settingsStore = require('./settings.js');
 const projectLead = require('./project-lead.js');
@@ -2573,6 +2574,117 @@ async function verificationOpen(hub, threadId, payload) {
   });
 }
 
+function applyOmissionReceipt(thread, roundId, expectedOmission, reply) {
+  const verified = comparisonFallback.verifyOmitReply(expectedOmission.request, reply);
+  const round = (thread.comparison_rounds || []).find(r => r.id === roundId);
+  const slot2 = round?.slots?.[1];
+  if (!round || !Array.isArray(round.slots) || round.slots.length !== 2 || slot2?.slot !== 2) {
+    throw appError(409, 'comparison omission target changed');
+  }
+  if (slot2.omission?.state === 'accepted' && isDeepStrictEqual(slot2.omission.receipt, verified)
+    && comparisonFallback.isAuthenticatedOmission(thread, round, slot2)) {
+    return { alreadyAccepted: true, receipt: structuredClone(slot2.omission.receipt) };
+  }
+  if (!slot2.omission || slot2.omission.state !== 'pending' || !isDeepStrictEqual(slot2.omission, expectedOmission)) {
+    throw appError(409, 'comparison omission state changed');
+  }
+  slot2.omission = { ...structuredClone(expectedOmission), state: 'accepted', receipt: verified };
+  round._closed_children ||= [];
+  for (const child of slot2.children || []) {
+    if (!round._closed_children.includes(child.name)) round._closed_children.push(child.name);
+    for (const reg of round._registrations || []) {
+      if (reg.payload?.session === child.name && reg.payload?.attempt_id === child.attempt_id && reg.state !== 'abandoned') {
+        reg.state = 'abandoned';
+      }
+    }
+  }
+  if (!comparisonFallback.isAuthenticatedOmission(thread, round, slot2)) {
+    throw appError(409, 'comparison omission failed authentication');
+  }
+  return { alreadyAccepted: false, receipt: verified };
+}
+
+async function confirmSlot2Stopped(hub, machine, slot2Sessions) {
+  if (!slot2Sessions.length) return;
+  let listed;
+  try {
+    listed = await hub.call(machine, '/v1/sessions', 'GET');
+  } catch (error) {
+    const status = Number(error?.status);
+    if (status === 400 || status === 403 || status === 409 || status === 422) throw error;
+    throw appError(503, error?.message || 'machine unavailable');
+  }
+  for (const child of slot2Sessions) {
+    if (!exactStopped(listed, child.name)) throw appError(409, `slot 2 verifier ${child.name} is still running on machine`);
+  }
+}
+
+async function deliverComparisonOmission(hub, machine, threadSnapshot, roundId, omission, slot2Sessions) {
+  for (const child of slot2Sessions) {
+    const abandoned = await comparisonWorkflow.closeAttempt(threadSnapshot, roundId, child,
+      body => hub.call(machine, '/v1/comparisons/abandon', 'POST', body));
+    if (abandoned?.abandoned !== true) throw appError(503, 'slot 2 abandonment not confirmed');
+  }
+  const reply = await hub.call(machine, '/v1/comparisons/omit', 'POST', omission.request);
+  return comparisonFallback.verifyOmitReply(omission.request, reply);
+}
+
+async function verificationOmit(hub, threadId, payload) {
+  const prepared = await hub.withThread(threadId, async () => {
+    const thread = await hub.thread(threadId);
+    const caller = session(thread, payload.calling_session);
+    return comparisonFallback.authorizeOmission(thread, caller, payload);
+  });
+  if (prepared.replay) return prepared.reply;
+  await confirmSlot2Stopped(hub, prepared.machine, prepared.slot2Sessions);
+  const saved = await hub.withThread(threadId, async () => {
+    const thread = await hub.thread(threadId);
+    const caller = session(thread, payload.calling_session);
+    const current = comparisonFallback.authorizeOmission(thread, caller, payload);
+    if (current.replay) return { replay: true, reply: current.reply };
+    if (current.machine !== prepared.machine || !isDeepStrictEqual(current.omission, prepared.omission)) {
+      throw appError(409, 'comparison omission target changed');
+    }
+    const round = thread.comparison_rounds.find(r => r.id === current.roundId);
+    const slot2 = round.slots[1];
+    if (!slot2.omission) {
+      slot2.omission = structuredClone(current.omission);
+      await hub.save(thread);
+    }
+    const snapshot = structuredClone(thread);
+    const slot2Sessions = current.slot2Sessions.map(item =>
+      (snapshot.sessions || []).find(s => s.name === item.name && s.attempt_id === item.attempt_id));
+    return { ...current, slot2Sessions, snapshot };
+  });
+  if (saved.replay) return saved.reply;
+  let reply;
+  try {
+    reply = await deliverComparisonOmission(hub, saved.machine, saved.snapshot, saved.roundId, saved.omission, saved.slot2Sessions);
+  } catch (error) {
+    const status = Number(error?.status);
+    const permanent = status === 400 || status === 403 || status === 422 || (status === 409 && !saved.pending);
+    if (permanent) {
+      await hub.withThread(threadId, async () => {
+        const thread = await hub.thread(threadId);
+        const round = (thread.comparison_rounds || []).find(r => r.id === saved.roundId);
+        if (round?.slots?.[1]?.omission?.state === 'pending' && isDeepStrictEqual(round.slots[1].omission, saved.omission)) {
+          delete round.slots[1].omission;
+          await hub.save(thread);
+        }
+      }).catch(() => {});
+      throw error;
+    }
+    if (status === 409) throw error;
+    throw appError(503, error?.message || 'machine unavailable');
+  }
+  return hub.withThread(threadId, async () => {
+    const thread = await hub.thread(threadId);
+    const applied = applyOmissionReceipt(thread, saved.roundId, saved.omission, reply);
+    if (!applied.alreadyAccepted) await hub.save(thread);
+    return applied.receipt;
+  });
+}
+
 async function sessionRequest(hub, payload) {
   const thread = await hub.threadBySession(payload.calling_session);
   if (thread.project_lead) throw appError(403, "a project lead can't do that");
@@ -2824,6 +2936,7 @@ function needsQueueRetry(thread) {
   if (thread.archived) return false;
   if (thread._deferred_completions?.length || planning.needsWork(thread)) return true;
   if ((thread.comparison_rounds || []).some(round => (round._registrations || []).some(item => item.state === 'pending'))) return true;
+  if ((thread.comparison_rounds || []).some(round => round.slots?.some(slot => slot.omission?.state === 'pending'))) return true;
   if (comparisonAttemptsToClose(thread).length) return true;
   return thread.sessions.some((target) => {
     if (!target) return false;
@@ -3236,7 +3349,8 @@ function comparisonAttemptsToClose(thread) {
   const rounds = (thread.comparison_rounds || []).filter(round => round.local_run_id === thread.local_run_id && isDeepStrictEqual(round.build, thread.comparison_build));
   const latest = rounds.at(-1)?.id;
   return rounds.flatMap(round => round.slots.flatMap(slot => {
-    const retired = latest === round.id ? slot.children.slice(0, -1) : slot.children;
+    if (slot.omission?.state === 'pending') return [];
+    const retired = latest === round.id && !slot.omission ? slot.children.slice(0, -1) : slot.children;
     return retired.filter(child => !(round._closed_children || []).includes(child.name)).flatMap(child => {
       const reporter = thread.sessions.find(s => s.name === child.name && s.attempt_id === child.attempt_id);
       return reporter && !reporter.live && reporter.launch_confirmed !== false ? [{ round, reporter }] : [];
@@ -3269,8 +3383,13 @@ async function closeComparisonAttempts(hub, id, snapshot) {
 // Keep transport outside the coordinated thread lock, then verify the saved registration.
 async function retryVerifierRegistrations(hub, id, snapshot) {
   const closing = new Set(comparisonAttemptsToClose(snapshot).map(item => item.reporter.name));
+  const omitted = new Set((snapshot?.comparison_rounds || []).flatMap(round => {
+    const slot2 = round?.slots?.[1];
+    return slot2?.omission ? (slot2.children || []).map(child => `${round.id}\0${child.name}\0${child.attempt_id}`) : [];
+  }));
   const candidates = (snapshot?.comparison_rounds || []).flatMap(round =>
-    (round._registrations || []).filter(item => item.state === 'pending' && !closing.has(item.payload.session))
+    (round._registrations || []).filter(item => item.state === 'pending' && !closing.has(item.payload.session)
+      && !omitted.has(`${round.id}\0${item.payload.session}\0${item.payload.attempt_id}`))
       .map(item => ({ round: round.id, item: structuredClone(item) })));
   for (const { round, item } of candidates) {
     let receipt;
@@ -3289,6 +3408,50 @@ async function retryVerifierRegistrations(hub, id, snapshot) {
   }
 }
 
+async function retryComparisonOmissions(hub, id, snapshot) {
+  if (!snapshot || snapshot.archived || snapshot.frozen) return;
+  const rounds = (snapshot.comparison_rounds || []).filter(round =>
+    round.local_run_id === snapshot.local_run_id
+    && isDeepStrictEqual(round.build, snapshot.comparison_build)
+    && round.slots?.[1]?.omission?.state === 'pending');
+  for (const round of rounds) {
+    const omission = structuredClone(round.slots[1].omission);
+    const slot2Sessions = (round.slots[1].children || []).map(child =>
+      (snapshot.sessions || []).find(s => s.name === child.name && s.attempt_id === child.attempt_id));
+    if (slot2Sessions.some(s => !s || s.live || s.status !== 'stopped' || s.role !== 'verifier')) continue;
+    let reply;
+    try {
+      await confirmSlot2Stopped(hub, snapshot.machine, slot2Sessions);
+      reply = await deliverComparisonOmission(hub, snapshot.machine, snapshot, round.id, omission, slot2Sessions);
+    } catch (error) {
+      const status = Number(error?.status);
+      if (status === 400 || status === 403 || status === 422) {
+        await hub.withCoordinatedThread(id, async () => {
+          const current = await readThreadForWork(hub, id);
+          const target = (current?.comparison_rounds || []).find(r => r.id === round.id);
+          if (current && current.machine === snapshot.machine && target?.slots?.[1]?.omission?.state === 'pending'
+            && isDeepStrictEqual(target.slots[1].omission, omission)) {
+            delete target.slots[1].omission;
+            await hub.save(current);
+          }
+        }).catch(() => {});
+      }
+      continue;
+    }
+    await hub.withCoordinatedThread(id, async () => {
+      const current = await readThreadForWork(hub, id);
+      if (!current || current.archived || current.frozen || current.machine !== snapshot.machine
+        || current.local_run_id !== snapshot.local_run_id
+        || !isDeepStrictEqual(current.comparison_build, snapshot.comparison_build)) return;
+      const target = (current.comparison_rounds || []).find(r => r.id === round.id);
+      if (target?.slots?.[1]?.omission?.state !== 'pending') return;
+      let applied;
+      try { applied = applyOmissionReceipt(current, round.id, omission, reply); } catch { return; }
+      if (!applied.alreadyAccepted) await hub.save(current);
+    });
+  }
+}
+
 // Retry only queues that could have accepted a message now. Each thread gets its existing
 // lock, and one bad machine must not stop the timer from reaching another thread.
 async function retryQueues(hub) {
@@ -3298,7 +3461,11 @@ async function retryQueues(hub) {
   await Promise.all(candidateIds.map(async (id) => {
     try {
       const snapshot = await readSnapshotForWork(hub, id);
-      if (snapshot) await Promise.all([retryVerifierRegistrations(hub, id, snapshot), closeComparisonAttempts(hub, id, snapshot)]);
+      if (snapshot) await Promise.all([
+        retryVerifierRegistrations(hub, id, snapshot),
+        closeComparisonAttempts(hub, id, snapshot),
+        retryComparisonOmissions(hub, id, snapshot),
+      ]);
       if (snapshot && succession.needsReconcile(snapshot)) await succession.reconcile(hub, id, snapshot._succession.attempt_id);
       if (snapshot && succession.needsGatedReconcile(hub, snapshot)) await succession.reconcileGated(hub, id);
       await hub.withCoordinatedThread(id, async () => {
@@ -3380,6 +3547,7 @@ module.exports = {
   session,
   sessionRequest,
   verificationOpen,
+  verificationOmit,
   startSession,
   stopManagedSession,
   exactStopped,
