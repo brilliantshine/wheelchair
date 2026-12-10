@@ -1401,3 +1401,114 @@ test('Gemini partial split probes show omitted windows as unknown while keeping 
   display = (await usage.summary(hub, false, clock + 4000)).providers.gemini.accounts[0];
   assert.equal(display.reading.five_hour.used, 10);
 });
+
+test('third-party resetless retry holds publish retry_at across stale, absent, and unusable probes while rejecting old generations and clearing expired holds', async () => {
+  const { State } = require('../app/state.js');
+  const state = new State(await makeTemp('agy-retry-stale-'));
+  state.resolveMachine = async (machines, name) => machines[name];
+  let generation = 'g';
+  const hub = {
+    state,
+    machines: async () => ({ hub: { name: 'hub' } }),
+    allThreads: async () => [],
+    call: async () => ({ split_quotas: 1, sign_in_generation: generation, agy: { installed: true, logged_in: true } }),
+  };
+  const clock = now;
+  const fixture = { account: 'default-gemini', machine: 'hub' };
+  const probeAt = (ms, gen, pool) => usage.recordSplitProbe(hub, {
+    ...fixture,
+    generation: gen,
+    at: new Date(clock + ms).toISOString(),
+    pools: { 'third-party': pool },
+  }, { publishCurrent: true });
+  const place = (ms, gen = generation) => usage.poolPlacement(hub, {
+    ...fixture,
+    quota_pool: 'third-party',
+    sign_in_generation: gen,
+    now: clock + ms,
+  });
+
+  // 1. Stale (19-minute-old) reading with active resetless retry hold publishes retry_at, keeps stale reason and null blocked_until.
+  await probeAt(-19 * 60000, 'g', { state: 'present', five_hour: { used: 25, resets_at: null } });
+  const retryEvent = await usage.recordPoolEvent(hub, {
+    ...fixture,
+    quota_pool: 'third-party',
+    sign_in_generation: 'g',
+    at: new Date(clock).toISOString(),
+  });
+  assert.equal(retryEvent.recorded, true);
+  const expectedRetry = new Date(clock + 3600000).toISOString();
+  const staleOutcome = await place(0);
+  assert.equal(staleOutcome.eligible, false);
+  assert.equal(staleOutcome.reason, 'third-party quota is stale');
+  assert.equal(staleOutcome.reading, null);
+  assert.equal(staleOutcome.blocked_until, null);
+  assert.equal(staleOutcome.retry_at, expectedRetry);
+  const staleSummary = (await usage.summary(hub, true, clock)).providers['gemini-third-party'].accounts[0];
+  assert.equal(staleSummary.state, 'stale');
+  assert.equal(staleSummary.eligible, false);
+  assert.equal(staleSummary.blocked_until, null);
+  assert.equal(staleSummary.retry_at, expectedRetry);
+
+  // 2. Absent and unusable (no valid windows / invalid) probes on current generation also preserve retry_at.
+  await probeAt(1000, 'g', { state: 'absent' });
+  const absentOutcome = await place(1000);
+  assert.equal(absentOutcome.eligible, false);
+  assert.equal(absentOutcome.reason, 'third-party quota absent');
+  assert.equal(absentOutcome.reading, null);
+  assert.equal(absentOutcome.blocked_until, null);
+  assert.equal(absentOutcome.retry_at, expectedRetry);
+
+  await probeAt(2000, 'g', { state: 'present' });
+  const noWinOutcome = await place(2000);
+  assert.equal(noWinOutcome.eligible, false);
+  assert.equal(noWinOutcome.reason, 'third-party quota has no usable windows');
+  assert.equal(noWinOutcome.reading, null);
+  assert.equal(noWinOutcome.blocked_until, null);
+  assert.equal(noWinOutcome.retry_at, expectedRetry);
+
+  await probeAt(3000, 'g', { state: 'invalid' });
+  const invalidOutcome = await place(3000);
+  assert.equal(invalidOutcome.eligible, false);
+  assert.equal(invalidOutcome.reason, 'third-party quota invalid');
+  assert.equal(invalidOutcome.reading, null);
+  assert.equal(invalidOutcome.blocked_until, null);
+  assert.equal(invalidOutcome.retry_at, expectedRetry);
+
+  // 3. Expired hold clears retry_at.
+  const expiredOutcome = await place(3600000);
+  assert.equal(expiredOutcome.eligible, false);
+  assert.equal(expiredOutcome.blocked_until, null);
+  assert.equal(expiredOutcome.retry_at, undefined);
+
+  // 4. Old or unproven generation never publishes retry_at.
+  generation = 'g2';
+  const oldGenOutcome = await place(4000, 'g');
+  assert.equal(oldGenOutcome.eligible, false);
+  assert.equal(oldGenOutcome.blocked_until, null);
+  assert.equal(oldGenOutcome.retry_at, undefined);
+  const unprovenOutcome = await place(4000, undefined);
+  assert.equal(unprovenOutcome.eligible, false);
+  assert.equal(unprovenOutcome.blocked_until, null);
+  assert.equal(unprovenOutcome.retry_at, undefined);
+
+  // 5. Measured reset (non-retry hold) keeps blocked_until when fresh and does not fabricate blocked_until or retry_at when stale.
+  const measuredLimit = new Date(clock + 1800000).toISOString();
+  await probeAt(5000, 'g2', { state: 'present', five_hour: { used: 20, resets_at: null } });
+  assert.equal(await usage.recordPoolLimit(hub, {
+    ...fixture,
+    quota_pool: 'third-party',
+    sign_in_generation: 'g2',
+    at: new Date(clock + 6000).toISOString(),
+    limited_until: measuredLimit,
+  }), true);
+  const freshMeasured = await place(6000, 'g2');
+  assert.equal(freshMeasured.eligible, false);
+  assert.equal(freshMeasured.blocked_until, measuredLimit);
+  assert.equal(freshMeasured.retry_at, undefined);
+  const staleMeasured = await place(5000 + 19 * 60000, 'g2');
+  assert.equal(staleMeasured.eligible, false);
+  assert.equal(staleMeasured.reason, 'third-party quota is stale');
+  assert.equal(staleMeasured.blocked_until, null);
+  assert.equal(staleMeasured.retry_at, undefined);
+});
