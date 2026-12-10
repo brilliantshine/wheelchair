@@ -260,6 +260,7 @@ const fields = {
   retract: { card: text, note: (value) => text(value) && !/[\r\n]/.test(value) },
   message: { to: text, text, asks: (value) => value === undefined || typeof value === 'boolean', passes_on: (value) => value === undefined || text(value) },
   result: {
+    comparison: v => v === undefined || comparisonAttachment(v),
     manifest: value => value === undefined || (Array.isArray(value) && value.length >= 1 && value.length <= 50 && value.every(e => object(e) && ((Object.keys(e).length === 1 && text(e.card)) || (Object.keys(e).sort().join(',') === 'artifact,height,title,width' && artifactName(e.artifact) && line(e.title) && dimension(e.width) && dimension(e.height))))),
     task: text,
     outcome: (value) => ['done', 'blocked'].includes(value),
@@ -269,6 +270,43 @@ const fields = {
     commits: (value) => value === undefined || (object(value) && Object.entries(value).every(([alias, sha]) => text(alias) && typeof sha === 'string' && /^[0-9a-f]{40}$/.test(sha))),
   },
 };
+
+// Bound the envelope here; the machine normalizes individual optional fields at intake.
+const COMPARISON_MAX_BYTES = 128 * 1024;
+const COMPARISON_MAX_ENTRIES = 100;
+const boundedComparison = value => Buffer.byteLength(JSON.stringify(value), 'utf8') <= COMPARISON_MAX_BYTES;
+const comparisonAttachment = value => object(value) && value.version === 1
+  && Object.keys(value).every(k => ['version', 'entries'].includes(k))
+  && Array.isArray(value.entries) && value.entries.length <= COMPARISON_MAX_ENTRIES
+  && boundedComparison(value);
+const onlyKeys = (value, keys) => object(value) && Object.keys(value).every(k => keys.includes(k));
+const comparisonId = value => text(value) && value.length <= 128;
+function comparisonInput(kind, file, rest) {
+  if (rest.length) throw new Error(`usage: card.js ${kind} <json-file>`);
+  let input;
+  try {
+    const bytes = fs.readFileSync(file);
+    if (bytes.length > COMPARISON_MAX_BYTES) throw new Error('too large');
+    input = JSON.parse(bytes.toString('utf8'));
+  } catch { throw new Error('comparison file is invalid JSON or exceeds 128 KiB'); }
+  const entry = e => onlyKeys(e, ['id', 'screen', 'device', 'state', 'screenshot', 'mockup', 'observations']);
+  const selection = e => onlyKeys(e, ['id', 'note', 'mockup']) && comparisonId(e.id)
+    && (e.note === undefined || text(e.note));
+  let valid = false;
+  if (kind === 'comparison-status') valid = onlyKeys(input, ['cohort_id', 'result_id'])
+    && (input.cohort_id === undefined || comparisonId(input.cohort_id))
+    && (input.result_id === undefined || comparisonId(input.result_id));
+  if (kind === 'intake-comparisons') valid = onlyKeys(input, ['result_id', 'entries'])
+    && comparisonId(input.result_id) && array(input.entries, entry) && input.entries.length <= COMPARISON_MAX_ENTRIES;
+  if (kind === 'publish-comparisons') valid = onlyKeys(input, ['checkpoint_id', 'cohort_id', 'reports'])
+    && comparisonId(input.checkpoint_id) && comparisonId(input.cohort_id)
+    && array(input.reports, r => onlyKeys(r, ['result_id', 'summary', 'entries']) && comparisonId(r.result_id)
+      && (r.summary === undefined || text(r.summary))
+      && (r.entries === undefined || (array(r.entries, selection) && r.entries.length <= COMPARISON_MAX_ENTRIES)), 1)
+    && input.reports.length <= COMPARISON_MAX_ENTRIES;
+  if (!valid) throw new Error('invalid comparison request');
+  return input;
+}
 
 const fileMachineFields = { ...fields.file, name: text, size: (value) => Number.isSafeInteger(value) && value >= 0 };
 
@@ -368,7 +406,7 @@ function validate(kind, card, role, options = {}) {
   }
   if (kind === 'result' && card.task === 'planning') {
     if (!line(card.summary) || card.summary.length > SUMMARY_MAX) return { ok: false, reason: `a planning summary is one line of at most ${SUMMARY_MAX} characters` };
-    if (card.commit !== undefined || card.commits !== undefined || card.manifest !== undefined) return { ok: false, reason: 'a planning result carries no commit or manifest' };
+    if (card.commit !== undefined || card.commits !== undefined || card.manifest !== undefined || card.comparison !== undefined) return { ok: false, reason: 'a planning result carries no commit or manifest' };
     if (card.outcome === 'done' && !text(card.report)) return { ok: false, reason: 'a planning result needs its report text' };
     if (Buffer.byteLength(card.report || '', 'utf8') > REPORT_MAX) return { ok: false, reason: `a planning report is at most ${REPORT_MAX} bytes` };
   }
@@ -534,6 +572,20 @@ function galleryInput(kind, file, rest) {
 async function main(argv) {
   const [kind, file] = argv;
   if (!kind || !file) throw new Error('usage: card.js <kind> <json-file>');
+  const comparisonRoutes = { 'publish-comparisons': 'publish', 'comparison-status': 'status', 'intake-comparisons': 'intake' };
+  if (Object.hasOwn(comparisonRoutes, kind)) {
+    const input = comparisonInput(kind, file, argv.slice(2));
+    const token = process.env.WHEELCHAIR_SESSION_TOKEN;
+    if (!token) throw new Error('WHEELCHAIR_SESSION_TOKEN is required');
+    const origin = process.env.WHEELCHAIR_MACHINE_URL || process.env.WHEELCHAIR_MACHINE_ORIGIN || 'http://127.0.0.1:7374';
+    const endpoint = new URL(`/v1/agent/comparisons/${comparisonRoutes[kind]}`, origin).toString();
+    let response;
+    try { response = await post(endpoint, token, input, { timeout: 30000 }); } catch { throw new Error('could not confirm acceptance; run the same command again with the same file'); }
+    if (response.status >= 500) throw new Error('could not confirm acceptance; run the same command again with the same file');
+    if (response.status < 200 || response.status >= 300) throw new Error(response.body);
+    process.stdout.write(`${JSON.stringify(JSON.parse(response.body))}\n`);
+    return;
+  }
   if (['publish-mockups', 'recover-mockups', 'agree-mockups', 'restore-mockups', 'restore-baseline'].includes(kind)) {
     const token = process.env.WHEELCHAIR_SESSION_TOKEN;
     if (!token) throw new Error('WHEELCHAIR_SESSION_TOKEN is required');
