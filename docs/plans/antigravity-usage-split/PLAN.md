@@ -233,7 +233,7 @@ Document the settings and machine request/response changes in the corresponding 
 | T6 | tricky — Aside admission, recovery and Retry UI | viewer/app/asides.js, viewer/pages/aside.js and necessary adjacent assets, aside Node/browser suites | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-6 | aside Node and browser checks; integrated #5 with sub-lead | in_progress |
 | T7 | Update API and guide and validate citations | viewer/app/API.md, docs/guide/ | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-10 | citation and diff checks | in_progress |
 
-| T8 | tricky — Versioned probe parser, target catalog adapter and aside ledger | connectors/agy/machine.js and manifest, connector contract and registry, machine/lib/aside-turns.js, machine/test/aside-turns.test.js, machine/test/connectors-contract.test.js, dedicated parser fixture | Standard · gpt-6.1-terra · high | wc-7cbb5fd6db18-worker-11 | connector and aside ledger fixtures | in_progress |
+| T8 | tricky — Versioned probe parser, target catalog adapter and aside ledger | connectors/agy/machine.js and manifest, connector contract and registry, machine/lib/aside-turns.js, machine/test/aside-turns.test.js, machine/test/connectors-contract.test.js, dedicated parser fixture | Standard · gpt-6.1-terra · high | wc-7cbb5fd6db18-worker-11 | connector and aside ledger fixtures | pending |
 
 | T9 | tricky — Expose authoritative target discovery and accept hub-observed custom aliases | codex/model.sh and codex/test/run.sh, after T1 | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-12 | strict catalog and remote alias fixtures | in_progress |
 
@@ -241,6 +241,8 @@ Document the settings and machine request/response changes in the corresponding 
 | T11 | tricky — Coalesce target model catalogs and project the signed-in union | viewer/app/agy-catalog.js and dedicated unit fixtures | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-14 | cold, failed and stale catalog fixture checks | in_progress |
 
 ## Log
+
+- 2026-12-09 — T8 checkpoint af1720db7 passed the connector and ledger fixtures. Integrated review found a missing adapter export required by T2, and the combined name guard still fails on the T1 model script. T9 is fixing the guard at its source. The T8 retry has the exact adapter and partial-window contract.
 
 - 2026-12-09 — Factored a shared target model/catalog admission boundary for starts, restart and asides. T10 owns the fixed-target admission helper. T11 owns the authenticated catalog cache and eligible-machine options projection. Existing task owners retain their entry points and validation scenarios.
 
