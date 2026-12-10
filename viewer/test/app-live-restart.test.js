@@ -2858,6 +2858,97 @@ test('split start requests keep explicit pools apart from legacy CLI requests', 
   assert.equal(f.state.chosen.at(-1).cli, 'agy');
 });
 
+// Spec 5: a saved split dispatch meets the same-commit gate on its own target before any
+// replay, retirement or replacement. The status shapes are the machine's own.
+test('a lost split start sends nothing while its target runs another commit, then repeats the saved dispatch', async (t) => {
+  const f = await splitStartFixture(t);
+  f.loseFirst();
+  await assert.rejects(f.hub.sessionRequest(f.request), /did not answer/);
+  const frozen = (await f.saved()).unanswered_start;
+  f.machine.status.version = 'other-commit';
+  // A changed pin would retire and replace; on another commit neither happens.
+  f.state.pin = 'gemini-new';
+  const chosenBefore = f.state.chosen.length;
+  await assert.rejects(f.hub.sessionRequest(f.request), /did not answer/);
+  let held = await f.saved();
+  assert.match(held.error, /machine service out of date/);
+  assert.equal(held.status, 'waiting');
+  assert.deepEqual(wire(held.unanswered_start), wire(frozen));
+  assert.equal(f.posts().length, 2, 'no new POST while versions differ');
+  assert.equal(f.retirements().length, 0);
+  assert.equal(f.state.chosen.length, chosenBefore, 'no fresh placement is tried');
+
+  f.machine.status.version = 'commit-1';
+  f.state.pin = 'gemini-old';
+  const replay = await f.hub.sessionRequest(f.request);
+  assert.equal(replay.session.status, 'ready');
+  assert.equal(replay.session.model, 'gemini-old');
+  assert.equal(f.posts().length, 3);
+  assert.deepEqual(wire(f.posts()[2]), wire(frozen.body));
+  assert.equal(f.retirements().length, 0);
+  held = await f.saved();
+  assert.equal(held.unanswered_start, undefined);
+  assert.equal(held.dispatch_attempt_id, undefined);
+});
+
+test('a lost split start sends nothing while its target status is unavailable', async (t) => {
+  const f = await splitStartFixture(t);
+  f.loseFirst();
+  await assert.rejects(f.hub.sessionRequest(f.request), /did not answer/);
+  const frozen = (await f.saved()).unanswered_start;
+  const call = f.hub.client.call;
+  let down = true;
+  f.hub.client.call = (machineName, route, method, body, timeout) => (down && route === '/v1/status'
+    ? Promise.reject(new Error('connect ECONNREFUSED'))
+    : call(machineName, route, method, body, timeout));
+  await assert.rejects(f.hub.sessionRequest(f.request), /did not answer/);
+  const held = await f.saved();
+  assert.match(held.error, /status unavailable/);
+  assert.deepEqual(wire(held.unanswered_start), wire(frozen));
+  assert.equal(f.posts().length, 2);
+  assert.equal(f.retirements().length, 0);
+  down = false;
+  const replay = await f.hub.sessionRequest(f.request);
+  assert.equal(replay.session.status, 'ready');
+  assert.equal(f.posts().length, 3);
+  assert.deepEqual(wire(f.posts()[2]), wire(frozen.body));
+});
+
+test('an admitted split start is adopted from an outdated target\'s listing with no POST or retirement', async (t) => {
+  const f = await splitStartFixture(t);
+  f.loseFirst();
+  await assert.rejects(f.hub.sessionRequest(f.request), /did not answer/);
+  const before = await f.saved();
+  // The machine admitted the exact dispatch; only its reply was lost.
+  f.machine.sessions.set(before.name, { name: before.name, role: 'mapper', thread_id: f.thread.id, attempt_id: 'split-start', cli: 'agy', account: 'default-gemini', model: 'gemini-old', status: 'ready' });
+  f.machine.status.version = 'other-commit';
+  f.state.pin = 'gemini-new';
+  const replay = await f.hub.sessionRequest(f.request);
+  assert.equal(replay.session.status, 'ready');
+  assert.equal(replay.session.model, 'gemini-old');
+  assert.equal(f.posts().length, 2);
+  assert.equal(f.retirements().length, 0);
+  const after = await f.saved();
+  assert.equal(after.unanswered_start, undefined);
+  assert.equal(after.quota_pool, 'gemini');
+  assert.equal(after.managed, undefined, 'listing fields are not adopted');
+});
+
+test('a listed session under another dispatch ID is no receipt: the outdated target holds the start', async (t) => {
+  const f = await splitStartFixture(t);
+  f.loseFirst();
+  await assert.rejects(f.hub.sessionRequest(f.request), /did not answer/);
+  const before = await f.saved();
+  f.machine.sessions.set(before.name, { name: before.name, role: 'mapper', thread_id: f.thread.id, attempt_id: 'other-dispatch', cli: 'agy', status: 'ready' });
+  f.machine.status.version = 'other-commit';
+  await assert.rejects(f.hub.sessionRequest(f.request), /did not answer/);
+  const held = await f.saved();
+  assert.ok(held.unanswered_start);
+  assert.equal(held.status, 'waiting');
+  assert.equal(f.posts().length, 2);
+  assert.equal(f.retirements().length, 0);
+});
+
 // Live restart of an Antigravity lead whose pool must come from its own identity.
 async function agyLiveFixture(t, source) {
   const balancer = require('../app/balancer.js'), admission = require('../app/agy-admission.js');

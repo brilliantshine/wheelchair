@@ -434,6 +434,30 @@ async function retireSplitStart(hub, thread, pending) {
   } catch (error) { return { state: 'unknown', error: error.body?.error || error.message }; }
 }
 
+// Spec 5: a saved split dispatch is sent, replayed or retired only while its physical target
+// runs this hub's commit. Null when it may proceed, else why it is held; no answer holds it.
+async function splitTargetGate(hub, machine) {
+  let status;
+  try { status = await hub.call(machine, '/v1/status', 'GET'); }
+  catch (error) { return `machine service status unavailable: ${error.body?.error || error.message}`; }
+  if (!status || typeof status !== 'object') return 'machine service status unavailable';
+  if (await outOfDate(hub, status)) return 'machine service out of date';
+  return null;
+}
+
+// Read-only: the target's own listing of this exact dispatch, if it was admitted. It launches
+// and retires nothing, so a held start can still collect a receipt during an upgrade.
+async function admittedSplitReceipt(hub, machine, body) {
+  let listed;
+  try { listed = await hub.call(machine, '/v1/sessions', 'GET'); } catch { return null; }
+  if (!Array.isArray(listed)) return null;
+  const entry = listed.find((item) => item && typeof item === 'object' && item.managed !== false
+    && item.name === body.name && item.thread_id === body.thread_id && item.attempt_id === body.attempt_id);
+  if (!entry) return null;
+  const { managed: _managed, running: _running, ...receipt } = entry;
+  return receipt;
+}
+
 // Leaves a split start whose dispatch is still open to the waiting retry, which repeats it.
 function holdSplitStart(session, reason) {
   Object.assign(session, { live: true, status: 'waiting', waiting_until: new Date(Date.now() + 60000).toISOString(), waiting_reason: reason, error: reason });
@@ -452,6 +476,17 @@ function heldSplitStart(session) {
 // a fresh placement. The logical session, its caller's attempt and its queue stay the same.
 async function resumeSplitStart(hub, thread, session) {
   const pending = session.unanswered_start;
+  const machine = pending.machine || thread.machine;
+  // Nothing is sent or retired while the target is unknown or on another commit; an admitted
+  // receipt it already lists is still adopted, and the frozen dispatch waits for its return.
+  const gate = await splitTargetGate(hub, machine);
+  if (gate) {
+    const receipt = await admittedSplitReceipt(hub, machine, pending.body);
+    if (receipt) return adoptUnanswered(hub, thread, session, pending, receipt);
+    holdSplitStart(session, gate);
+    await hub.save(thread);
+    return heldSplitStart(session);
+  }
   let started;
   if (pending.refused || await splitTupleChanged(hub, thread, session, pending)) {
     const answer = await retireSplitStart(hub, thread, pending);
@@ -471,7 +506,7 @@ async function resumeSplitStart(hub, thread, session) {
     started = answer.session;
   } else {
     try {
-      started = await startOnMachine(hub, pending.machine || thread.machine, pending.body);
+      started = await startOnMachine(hub, machine, pending.body);
     } catch (error) {
       const reason = error.body?.error || error.message;
       if (error.status && error.status < 500 && error.status !== 409) {
@@ -3263,6 +3298,8 @@ module.exports = {
   applyProjectTools,
   refreshProjectTools,
   startOnMachine,
+  splitTargetGate,
+  admittedSplitReceipt,
   notifyEnded,
   sendNow,
   takeBack,

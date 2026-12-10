@@ -67,7 +67,12 @@ async function machineDouble(t) {
     if (req.headers['x-wheelchair-machine-secret'] !== SECRET) return reply(401, { error: 'unauthorized' });
     const url = new URL(req.url, 'http://machine');
     m.calls.push({ method: req.method, path: url.pathname, query: url.search, body });
-    if (req.method === 'GET' && url.pathname === '/v1/status') return reply(200, { version: m.version, split_quotas: 1, sign_in_generation: 'gen-1' });
+    if (req.method === 'GET' && url.pathname === '/v1/status') {
+      if (m.statusDown) return reply(503, { error: 'machine service is restarting' });
+      return reply(200, { version: m.version, split_quotas: 1, sign_in_generation: 'gen-1' });
+    }
+    // The machine's read-only listing: admitted sessions only, never one still being held.
+    if (req.method === 'GET' && url.pathname === '/v1/sessions') return reply(200, [...m.sessions.values()].map((s) => ({ ...s, managed: true, running: true })));
     if (req.method === 'POST' && url.pathname === '/v1/planning-input') return reply(200, { input_commit: body.input_commit, input_members: {} });
     if (req.method === 'POST' && url.pathname === '/v1/plan-files') return reply(200, { files: ['PLAN.md'], status: 'planning', plan_head: INPUT, plan_revision: INPUT });
     if (req.method === 'POST' && url.pathname === '/v1/sessions/retire-if-unadmitted') {
@@ -477,21 +482,43 @@ test('7. a definite first-admission refusal is retired and re-admitted under a n
   assert.equal(machine3.retires().length, 0);
 });
 
-test('8. no new dispatch meets an older machine version: the lost start is repeated exactly and a fresh start fails the same-commit gate', async (t) => {
+test('8. a saved dispatch sends nothing while its target is on another commit or unanswered, then repeats exactly once compatible', async (t) => {
   const machine = await machineDouble(t);
   const f = await fixture(t, machine);
   machine.next.push('lose');
   const { session: { name } } = await f.start('plan-old', { quota_pool: 'third-party' });
+  const frozen = (await f.session(name)).unanswered_start;
+  assert.equal(machine.posts().length, 1);
+  // A fresh placement would change the tuple, but no retirement or replacement runs either.
   f.placement = agy(PIN_B);
   machine.version = 'older-commit';
   await f.launch(name);
+  let held = await f.session(name);
+  assert.equal(held.planning.launch, 'sent');
+  assert.match(held.error, /machine service out of date/);
+  assert.deepEqual(held.unanswered_start, frozen);
+  machine.statusDown = true;
+  await f.launch(name);
+  held = await f.session(name);
+  assert.match(held.error, /machine service status unavailable/);
+  assert.deepEqual(held.unanswered_start, frozen);
+  assert.equal(machine.posts().length, 1, 'no POST while the target is outdated or unanswered');
+  assert.equal(machine.retires().length, 0);
+  assert.equal(machine.deletes().length, 0);
+  assert.equal(f.placements, 1, 'the gate is checked before any placement');
+
+  // Restored, with the placement unchanged: the exact saved identity is repeated.
+  machine.statusDown = false;
+  machine.version = VERSION;
+  f.placement = agy(PIN_A);
+  await f.launch(name);
   const saved = await f.session(name);
   assert.equal(saved.planning.launch, 'launched');
-  assert.equal(saved.quota_pool, 'third-party');
   const posts = machine.posts();
   assert.deepEqual(posts.map((p) => p.body.attempt_id), ['plan-old', 'plan-old']);
   assert.deepEqual(posts[1].body, posts[0].body);
   assert.equal(machine.retires().length, 0);
+  assert.equal(saved.planning.dispatch_attempt_id, undefined);
 
   const machine2 = await machineDouble(t);
   machine2.version = 'older-commit';
@@ -501,6 +528,25 @@ test('8. no new dispatch meets an older machine version: the lost start is repea
   assert.equal(failed.planning.launch, 'failed');
   assert.match(failed.planning.failure, /machine service out of date/);
   assert.equal(machine2.posts().length, 0);
+});
+
+test('8b. an admitted dispatch whose reply was lost is adopted from the outdated target\'s listing with no POST or retirement', async (t) => {
+  const machine = await machineDouble(t);
+  const f = await fixture(t, machine);
+  machine.next.push('admit-lose');
+  const { session: { name } } = await f.start('plan-admitted', { quota_pool: 'third-party' });
+  assert.equal((await f.session(name)).planning.launch, 'sent');
+  machine.version = 'older-commit';
+  f.placement = agy(PIN_B);
+  await f.launch(name);
+  const saved = await f.session(name);
+  assert.equal(saved.planning.launch, 'launched');
+  assert.equal(saved.unanswered_start, undefined);
+  assert.deepEqual(identity(saved), { provider: 'gemini', account: 'default-gemini', machine: 'far', quota_pool: 'third-party', model: 'claude-sonnet-4-6', effort: 'high', sign_in_generation: 'gen-1' });
+  assert.equal(machine.posts().length, 1);
+  assert.equal(machine.retires().length, 0);
+  assert.equal(machine.deletes().length, 0);
+  assert.equal(saved.managed, undefined, 'listing fields are not adopted');
 });
 
 test('9. a planning quota_pool must name a pool and agree with provider constraints', async (t) => {
