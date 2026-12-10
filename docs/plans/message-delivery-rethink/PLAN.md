@@ -283,6 +283,17 @@ round where knowing it matters most.
 | mechanics | major | Step 0 clears card before pane-generation/freshness checks; stale idle releases the queue | upheld | S1.4 step 0 drops stale verdicts first |
 | mechanics | major | Receipt-owned card auto-resolve vs dismissal both set answered; resend before Collin dismisses | upheld | S1.5: only user dismissal authorizes finalize; S1.8 keys off it |
 
+### Round 5 — 2026-12-10
+
+**Lanes:** intent (claude preferred); mechanics (other family); cross-family: yes.
+
+**Input:** `0f7efb742`. **State:** reserved.
+
+**Changed since Round 4:** diff `git diff 8d6e8dada 0f7efb742 -- docs/plans/message-delivery-rethink/PLAN.md`: S1.4 reordered (step 0 drops stale verdicts first; step 1 clears only a queue-held stuck card, even on an ended turn; steps renumbered 2-4); S1.5 receipt-owned cards, finalize only on user dismissal; S1.7 dismissal of a queue-held card keeps the hold until a valid `idle`, card wording; S1.8 retry eligibility keyed to a user-dismissed receipt card; Validation cases; Check Once Built 5 and Accepted Risk 3 wording.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 Reported severity is the reviewer's opinion; the lead verdict
 (`upheld`/`downgraded`/`declined`/`accepted-risk`/`check-once-built`/`user-decision`) is what gates the
 exit. Downgrades and declines cite evidence.
