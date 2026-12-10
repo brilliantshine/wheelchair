@@ -232,11 +232,17 @@ Document the settings and machine request/response changes in the corresponding 
 | T6 | tricky — Aside admission, recovery and Retry UI | viewer/app/asides.js, viewer/pages/aside.js and necessary adjacent assets, aside Node/browser suites | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-6 | aside Node and browser checks; integrated #5 with sub-lead | in_progress |
 | T7 | Update API and guide and validate citations | viewer/app/API.md, docs/guide/ | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-10 | citation and diff checks | in_progress |
 | T8 | tricky — Versioned probe parser, target catalog adapter and aside ledger | connectors/agy/machine.js and manifest, connector contract and registry, machine/lib/aside-turns.js, machine/test/aside-turns.test.js, machine/test/connectors-contract.test.js, dedicated parser fixture | Standard · gpt-6.1-terra · xhigh | wc-7cbb5fd6db18-worker-15 | connector and aside ledger fixtures | done |
-| T9 | tricky — Expose authoritative target discovery and accept hub-observed custom aliases | codex/model.sh and codex/test/run.sh, after T1 | Standard · gpt-6.1-terra · high | wc-7cbb5fd6db18-worker-18 | strict catalog and remote alias fixtures | in_progress |
-| T10 | tricky — Share fixed-target Antigravity model and quota admission | viewer/app/agy-admission.js and dedicated unit fixtures | Standard · gpt-6.1-terra · high | wc-7cbb5fd6db18-worker-16 | fixed-target model and quota admission tests | in_progress |
+| T9 | tricky — Expose authoritative target discovery and accept hub-observed custom aliases | codex/model.sh and codex/test/run.sh, after T1 | Standard · gpt-6.1-terra · high | wc-7cbb5fd6db18-worker-18 | strict catalog and remote alias fixtures | done |
+| T10 | tricky — Share fixed-target Antigravity model and quota admission | viewer/app/agy-admission.js and dedicated unit fixtures | Standard · gpt-6.1-terra · high | wc-7cbb5fd6db18-worker-16 | fixed-target model and quota admission tests | done |
 | T11 | tricky — Coalesce target model catalogs and project the signed-in union | viewer/app/agy-catalog.js and dedicated unit fixtures | Standard · gpt-6.1-terra · high | wc-7cbb5fd6db18-worker-17 | cold, failed and stale catalog fixture checks | done |
 
 ## Log
+
+- 2026-12-09 — T9 accepted (band: self): 6dd87c737. Independent rerun passed 246 Codex fixture assertions and both name-guard tests.
+- 2026-12-09 — Choice: T9, pin authority: retain authenticated catalog name evidence as per-cell comments in the versioned file. A catalog lock timeout preserves display data and reports target admission as unknown.
+- 2026-12-09 — T10 accepted (band: self): af6e8138a plus integration corrections a38652c8f and d30f78292. The fixture and helper use T2's actual top-level status fields. Five focused admission fixtures and the five catalog fixtures passed together.
+- 2026-12-09 — Choice: T10, eligibility results: retain typed target catalog failures and optional quota reset/retry metadata for caller waiting decisions.
+- 2026-12-09 — T11's follow-up 261c1a710 was merged after the equivalent registry import change landed. The merge retained the integrated code and added the follow-up report evidence.
 
 - 2026-12-09 — T8 accepted (band: self): b338c3e4f supplies both adapter exports required by T2 and independent partial-window semantics. Registry check and 24 owned fixture cases passed on independent rerun. The combined name guard remains an integrated gate with T9.
 - 2026-12-09 — Choice: T8, connector: report invalid window names separately and validate default pool and pool-list consistency with the manifest.
