@@ -26,9 +26,16 @@ const followThrough = require('./follow-through.js');
 const { publicContext, publicSteps } = require('./follow-through-publication.js');
 const leadInput = require('./lead-input.js');
 const succession = require('./succession.js');
+const agyPlacement = require('./agy-placement.js');
+const { PHYSICAL_PROVIDER, poolForModel, selectionKeyForPool } = connectors.antigravitySelection;
 const { nowIso, sanitizeHookTiming, createAsyncTraceLogger, resolveHookProvider, isTimingConsistent } = require('../../machine/lib/hook-timing.js');
 
 const execFileAsync = promisify(execFile);
+const validPool = (pool) => (selectionKeyForPool(pool) ? pool : null);
+// A start of a split-quota connector that names its pool. Only these may change an uncertain
+// dispatch, and only through retire-if-unadmitted; every other start is repeated exactly.
+const splitStart = (body) => Boolean(connectors.manifest(body?.cli)?.usage?.splitQuotas && validPool(body.quota_pool));
+const splitProvider = (provider) => Boolean(connectors.byProvider(provider)?.usage?.splitQuotas);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 let defaultTraceLogger = null;
 function traceLoggerFor(hub) {
@@ -305,7 +312,7 @@ function publicQueues(queues) {
 }
 
 function publicSession(session) {
-  const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, internal_agents, internal_agent_pending, sign_in_request, recovery, last_switch, completed_switch_ids, active_submit_id, reconciled_submit_ids, source_effort, pending_submit_reconcile, managed_turn_generation, managed_turn_guard, handled_managed_generations, local_run_id, restart_hold, retain_queue, restart_attempt, launch_confirmed, awaiting_turn_end_seq, awaiting_restart_context_start_seq, restart_context_min_turn_end_seq, applied_turn_end_seq, applied_turn_end_seqs, applied_restart_submit_id, _lead_input_enrollment, active_completion_hold, legacy_completion_hold, active_turns, deferred_switch, _prompt_guard, _early_prompt_clears, _retired_prompt_ids, _highest_prompt_epoch, _legacy_prompt_clear_acked, _legacy_prompt_guard, _legacy_untracked_prompt_card, _permission_stop_requested, _early_legacy_prompt_clears, _retired_legacy_prompt_ids, _applied_prompt_delivery_ids, _superseded_prompt_delivery_ids, session_instance, limit_observed_at, brief_ref, brief_title, applied_structured_submit_ids, structured_model_reassessment, managed_turn_retry_generation, follow_check_at, turn_visibility, private_spans, planning: _assignment, inheriting, ...value } = session;
+  const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, dispatch_attempt_id, retired_dispatches, internal_agents, internal_agent_pending, sign_in_request, recovery, last_switch, completed_switch_ids, active_submit_id, reconciled_submit_ids, source_effort, pending_submit_reconcile, managed_turn_generation, managed_turn_guard, handled_managed_generations, local_run_id, restart_hold, retain_queue, restart_attempt, launch_confirmed, awaiting_turn_end_seq, awaiting_restart_context_start_seq, restart_context_min_turn_end_seq, applied_turn_end_seq, applied_turn_end_seqs, applied_restart_submit_id, _lead_input_enrollment, active_completion_hold, legacy_completion_hold, active_turns, deferred_switch, _prompt_guard, _early_prompt_clears, _retired_prompt_ids, _highest_prompt_epoch, _legacy_prompt_clear_acked, _legacy_prompt_guard, _legacy_untracked_prompt_card, _permission_stop_requested, _early_legacy_prompt_clears, _retired_legacy_prompt_ids, _applied_prompt_delivery_ids, _superseded_prompt_delivery_ids, session_instance, limit_observed_at, brief_ref, brief_title, applied_structured_submit_ids, structured_model_reassessment, managed_turn_retry_generation, follow_check_at, turn_visibility, private_spans, planning: _assignment, inheriting, ...value } = session;
   if (value.init_gate) value.init_gate = { state: value.init_gate.state };
   if (value.steps) value.steps = publicSteps(value.steps);
   if (value.queue) value.queue = value.queue.filter(isPublicEntry).map(publicQueueEntry);
@@ -393,8 +400,99 @@ function adoptLeadReceipt(thread, role, started) {
     thread.default_branch = primaryRepo(thread).default_branch;
   } else if (started.default_branch) thread.default_branch = started.default_branch;
 }
+// The admission tuple of a split start: a change in any field is a different start for the machine.
+const SPLIT_TUPLE = ['cli', 'account', 'machine', 'quota_pool', 'model', 'effort', 'sign_in_generation'];
+const frozenTuple = (pending, thread) => ({
+  cli: pending.body.cli, account: pending.body.account?.id, machine: pending.machine || thread.machine,
+  quota_pool: pending.body.quota_pool, model: pending.body.model, effort: pending.body.effort, sign_in_generation: pending.body.sign_in_generation,
+});
+// True only when a fresh placement would start something else. A wait or an error is no
+// reason to change the dispatch, so the frozen request is repeated.
+async function splitTupleChanged(hub, thread, session, pending) {
+  let candidate;
+  try { candidate = await preparePlacement(hub, structuredClone(thread), session.role, pending.input, { saveOnError: false }); }
+  catch { return false; }
+  if (candidate.wait) return false;
+  const fresh = {
+    cli: candidate.cli, account: candidate.selection.account.id, machine: thread.machine,
+    quota_pool: candidate.selection.quota_pool, model: candidate.resolved.model, effort: candidate.sessionEffort, sign_in_generation: candidate.selection.sign_in_generation,
+  };
+  const stored = frozenTuple(pending, thread);
+  return SPLIT_TUPLE.some((field) => (stored[field] ?? null) !== (fresh[field] ?? null));
+}
+
+// Asks the target to admit nothing more under the exact frozen dispatch. Only an admitted
+// receipt for that dispatch or a durable retirement is an answer; anything else keeps it.
+async function retireSplitStart(hub, thread, pending) {
+  const { body } = pending;
+  try {
+    const answer = await hub.call(pending.machine || thread.machine, '/v1/sessions/retire-if-unadmitted', 'POST', { name: body.name, thread_id: body.thread_id, attempt_id: body.attempt_id }, 10_000);
+    const admitted = answer?.session;
+    if (answer?.state === 'admitted' && admitted && typeof admitted === 'object' && admitted.name === body.name && (admitted.attempt_id ?? body.attempt_id) === body.attempt_id) return answer;
+    if (answer?.state === 'retired') return answer;
+    return { state: 'unknown', error: 'the machine gave no retirement receipt' };
+  } catch (error) { return { state: 'unknown', error: error.body?.error || error.message }; }
+}
+
+// Leaves a split start whose dispatch is still open to the waiting retry, which repeats it.
+function holdSplitStart(session, reason) {
+  Object.assign(session, { live: true, status: 'waiting', waiting_until: new Date(Date.now() + 60000).toISOString(), waiting_reason: reason, error: reason });
+  delete session.ended_at;
+}
+
+// A caller with an attempt runs the same command again; a start without one is left waiting.
+function heldSplitStart(session) {
+  if (!session.attempt_id) return session;
+  throw appError(503, UNANSWERED);
+}
+
+// A split start whose reply never came, or whose first admission was refused. The frozen
+// request is repeated while its tuple is unchanged; otherwise the exact dispatch is retired.
+// An admitted receipt is adopted, and only a durable retirement lets a new dispatch ID run
+// a fresh placement. The logical session, its caller's attempt and its queue stay the same.
+async function resumeSplitStart(hub, thread, session) {
+  const pending = session.unanswered_start;
+  let started;
+  if (pending.refused || await splitTupleChanged(hub, thread, session, pending)) {
+    const answer = await retireSplitStart(hub, thread, pending);
+    if (answer.state === 'retired') {
+      session.retired_dispatches = [...(session.retired_dispatches || []), { attempt_id: pending.body.attempt_id, at: new Date().toISOString() }];
+      session.dispatch_attempt_id = crypto.randomUUID();
+      session.pending_start = pending.input;
+      delete session.unanswered_start; delete session.error;
+      await hub.save(thread);
+      return startSession(hub, thread, { ...pending.input, _waiting: session });
+    }
+    if (answer.state !== 'admitted') {
+      holdSplitStart(session, answer.error);
+      await hub.save(thread);
+      return heldSplitStart(session);
+    }
+    started = answer.session;
+  } else {
+    try {
+      started = await startOnMachine(hub, pending.machine || thread.machine, pending.body);
+    } catch (error) {
+      const reason = error.body?.error || error.message;
+      if (error.status && error.status < 500 && error.status !== 409) {
+        Object.assign(session, { status: 'failed', live: false, ended_at: new Date().toISOString(), error: reason });
+        delete session.unanswered_start; delete session.waiting_until; delete session.waiting_reason;
+        await hub.save(thread);
+        throw error;
+      }
+      // A refusal at first admission is kept: retirement settles it before any replacement.
+      if (error.status === 409) pending.refused = String(reason).slice(0, 300);
+      holdSplitStart(session, reason);
+      await hub.save(thread);
+      return heldSplitStart(session);
+    }
+  }
+  return adoptUnanswered(hub, thread, session, pending, started);
+}
+
 async function resumeUnanswered(hub, thread, session) {
   const pending = session.unanswered_start;
+  if (splitStart(pending.body) && pending.input) return resumeSplitStart(hub, thread, session);
   let started;
   try {
     started = await startOnMachine(hub, thread.machine, pending.body);
@@ -404,11 +502,18 @@ async function resumeUnanswered(hub, thread, session) {
     await hub.save(thread);
     throw error.status ? error : appError(503, UNANSWERED);
   }
+  return adoptUnanswered(hub, thread, session, pending, started);
+}
+
+async function adoptUnanswered(hub, thread, session, pending, started) {
   delete session.unanswered_start;
   delete session.error;
+  delete session.pending_start; delete session.waiting_until; delete session.waiting_reason; delete session.waiting_provider;
   const identity = { name: session.name, attempt_id: session.attempt_id, started_by: session.started_by, queue: session.queue || [] };
   Object.assign(session, started, identity, {
     token: pending.body.token,
+    // The admitted identity is the frozen dispatch, never a later reading of the pins.
+    ...(splitStart(pending.body) ? { model: pending.body.model, effort: pending.body.effort || null, quota_pool: pending.body.quota_pool, sign_in_generation: pending.body.sign_in_generation || null, account: pending.body.account?.id } : {}),
     launch_confirmed: true,
     ready: started.status === 'ready',
     live: true,
@@ -442,6 +547,12 @@ function sessionProject(thread) {
 }
 
 async function preparePlacement(hub, thread, role, input = {}, { saveOnError = true } = {}) {
+  if (input.quota_pool !== undefined) {
+    // An explicit entry request: refuse a bad pool or a conflicting provider or CLI before
+    // anything is chosen or saved. Without a pool, the Antigravity CLI stays a legacy request.
+    if (input.not_provider !== undefined) throw appError(400, `quota_pool "${input.quota_pool}" conflicts with not_provider "${input.not_provider}"`);
+    await agyPlacement.resolveSelection(hub, { quota_pool: input.quota_pool, provider: input.provider, cli: input.cli });
+  }
   if (role === 'lead' && input._waiting?.sign_in_request?.active) {
     const local = await require('./signin-requests.js').reconcileLocal(hub, thread, input._waiting, input.tier);
     if (local.changed && saveOnError) await hub.save(thread);
@@ -487,7 +598,25 @@ async function preparePlacement(hub, thread, role, input = {}, { saveOnError = t
   }
   await usage.recordChosen(hub, selection.provider, selection.account.id);
   if (role === 'lead' && (!thread.provider || thread.assistant || thread.project_lead)) { thread.provider = selection.provider; thread.cli = cli; }
-  const resolved = await resolveModel(hub, cli, role, input.tier, thread, selection.slot);
+  let resolved;
+  if (splitProvider(selection.provider) && validPool(selection.quota_pool)) {
+    // Recheck the model placement chose on the target itself, just before the start.
+    const effort = input.effort ?? selection.effort;
+    const admission = await require('./agy-admission.js').resolveAntigravityAdmission(hub, {
+      machine: thread.machine, account: selection.account.id, quota_pool: selection.quota_pool, slot: selection.slot,
+      ...(selection.model ? { model: selection.model } : {}),
+      ...(effort != null ? { effort } : {}),
+    });
+    if (!admission.ok) {
+      const wait = { provider: selection.provider, quota_pool: selection.quota_pool, until: new Date(Date.now() + 60000).toISOString(), reason: admission.reason };
+      return { wait, selection: { ...selection, wait } };
+    }
+    selection.model = admission.model;
+    selection.effort = admission.effort;
+    if (admission.sign_in_generation) selection.sign_in_generation = admission.sign_in_generation;
+    else delete selection.sign_in_generation;
+    resolved = { model: admission.model, effort: admission.effort, slot: selection.slot };
+  } else resolved = await resolveModel(hub, cli, role, input.tier, thread, selection.slot);
   const settings = await settingsStore.load(hub);
   // Worked out before the scouts, so they read the list this may refresh.
   const levels = role === 'sub-lead' ? await settingsStore.levelLines(hub, settings) : [];
@@ -497,7 +626,7 @@ async function preparePlacement(hub, thread, role, input = {}, { saveOnError = t
     if (role === 'sub-lead') scout.heavy = await resolveScout(hub, selection.provider, settings.other_agents['scout-heavy']);
   }
   const layers = settingsStore.roleLayers(settings, role, thread.project, scout, selection.provider, false, { projectLead: thread.project_lead, assistant: Boolean(thread.assistant), multiRepo: isMultiRepoThread(thread) ? thread.multi_repo : undefined, levels, verification: !special(thread) && ['lead', 'sub-lead'].includes(role) ? settingsStore.effectiveVerification(thread, settings) : undefined });
-  const sessionEffort = PROVIDERS[selection.provider].effort ? (input.effort || resolved.effort || null) : null;
+  const sessionEffort = PROVIDERS[selection.provider].effort ? (splitProvider(selection.provider) && validPool(selection.quota_pool) ? (resolved.effort || null) : (input.effort || resolved.effort || null)) : null;
   return { wait: null, selection, cli, resolved, settings, scout, levels, layers, sessionEffort };
 }
 
@@ -518,7 +647,8 @@ function buildStartBody(thread, session, placement, settings, input = {}) {
     thread_id: thread.id,
     token: session.token,
     name: session.name,
-    attempt_id: session.attempt_id,
+    // A retired split dispatch is replaced under a new ID; the logical attempt never changes.
+    attempt_id: session.dispatch_attempt_id || session.attempt_id,
     ...(session.restart_attempt ? { restart_attempt: session.restart_attempt } : {}),
     started_by: session.started_by,
     ...sessionProject(thread),
@@ -531,6 +661,8 @@ function buildStartBody(thread, session, placement, settings, input = {}) {
         }),
     brief: input.brief || '',
     model,
+    ...((placement.selection?.quota_pool || placement.quota_pool) ? { quota_pool: placement.selection?.quota_pool || placement.quota_pool } : {}),
+    ...((placement.selection?.sign_in_generation || placement.sign_in_generation) ? { sign_in_generation: placement.selection?.sign_in_generation || placement.sign_in_generation } : {}),
     ...(sessionEffort ? { effort: sessionEffort } : {}),
     permission_mode: settings.permission_mode,
     codex_mode: thread.project_lead ? 'sandboxed' : settings.codex_mode,
@@ -543,6 +675,8 @@ function buildStartBody(thread, session, placement, settings, input = {}) {
 }
 
 async function startSession(hub, thread, input) {
+  // A frozen split dispatch is reconciled before anything is placed again.
+  if (input._waiting?.unanswered_start && splitStart(input._waiting.unanswered_start.body) && input._waiting.unanswered_start.input) return resumeUnanswered(hub, thread, input._waiting);
   if (input.post_verify) {
     const card = thread.cards.find(c => c.id === input.post_verify && c.kind === 'post_verify' && c.state === 'running' && !c.answered && !c.retracted_at);
     if (!card) {
@@ -632,29 +766,49 @@ async function startSession(hub, thread, input) {
   if (title) session.title = title;
   if (typeof input.brief === 'string') session.brief = input.brief;
   if (!input._waiting) thread.sessions.push(session);
+  const split = splitProvider(selection.provider) && validPool(selection.quota_pool);
+  // Retirement needs an exact dispatch ID, so a split start without a caller attempt gets one.
+  if (split && !session.attempt_id) session.dispatch_attempt_id ||= crypto.randomUUID();
   // A provider without an effort setting (Kimi) never carries one, even when the start request did.
-  Object.assign(session, { live: true, model: resolved.model, effort: sessionEffort, status: 'starting', cli, provider: selection.provider, account: selection.account.id, template_id: layers.template?.id || null, ...(role === 'lead' ? { style_version: settings.style_version } : {}) });
+  Object.assign(session, { live: true, model: resolved.model, effort: sessionEffort, ...(split ? { quota_pool: selection.quota_pool, sign_in_generation: selection.sign_in_generation || null } : {}), status: 'starting', cli, provider: selection.provider, account: selection.account.id, template_id: layers.template?.id || null, ...(role === 'lead' ? { style_version: settings.style_version } : {}) });
   if (selection.note) session.note = selection.note;
   delete session.pending_start; delete session.waiting_until; delete session.waiting_reason; delete session.waiting_provider;
+  const firstMessage = PROVIDERS[selection.provider].typesRoleMessage || Boolean(input.brief);
+  const startBody = buildStartBody(thread, session, { role, cli, selection, resolved, sessionEffort, layers }, settings, input);
+  // A split start is frozen before its first POST: account, machine, pool, model, effort,
+  // generation and the exact request. A crash or lost reply can only repeat or retire it.
+  if (split) {
+    const { _waiting, ...request } = input;
+    session.unanswered_start = { body: startBody, machine: thread.machine, input: request, first_message: firstMessage };
+  }
   if (role === 'lead' && !thread.lead_name) await hub.saveWithLeadName(thread);
   else await hub.save(thread);
 
   let started;
-  const startBody = buildStartBody(thread, session, { role, cli, selection, resolved, sessionEffort, layers }, settings, input);
   try {
     started = await startOnMachine(hub, thread.machine, startBody);
   } catch (error) {
+    if (split && (!error.status || error.status >= 500 || error.status === 409)) {
+      // Still open: the waiting retry repeats it, or retires it after a refusal or a change.
+      const reason = error.body?.error || error.message;
+      if (error.status === 409) session.unanswered_start.refused = String(reason).slice(0, 300);
+      holdSplitStart(session, reason);
+      await hub.save(thread);
+      return heldSplitStart(session);
+    }
     // Leave no session claiming to be "starting" forever: record why it never started.
     Object.assign(session, { status: 'failed', live: false, ended_at: new Date().toISOString(), error: error.message });
     refreshProjectTools(thread);
+    delete session.unanswered_start;
     if (!error.status) {
-      session.unanswered_start = { body: startBody, first_message: PROVIDERS[selection.provider].typesRoleMessage || Boolean(input.brief) };
+      session.unanswered_start = { body: startBody, first_message: firstMessage };
       await hub.save(thread);
       throw appError(503, UNANSWERED);
     }
     await hub.save(thread);
     throw error;
   }
+  delete session.unanswered_start;
   applyProjectTools(thread, started);
   const identity = { name: session.name, attempt_id: session.attempt_id, started_by: session.started_by, queue: session.queue };
   Object.assign(session, started, {
@@ -2042,14 +2196,22 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     target.applied_structured_submit_ids = [...accepted.filter(id => id !== payload.submission.id), payload.submission.id].slice(-50);
   }
   const unstampedPostSwitch = Boolean(leadRecovery.isProtectedLead(target) && (target.last_switch || target.switching) && payload.reading && (!payload.reading.account || payload.pane_generation == null));
-  const olderThanCurrentLimit = leadInput.matchesNewerLimit(
+  // A split-quota session charges only the pool its bound identity names. Trusted actual-model
+  // evidence that disagrees withholds attribution, and the account reading is Gemini's own.
+  const splitTarget = splitProvider(target.provider);
+  const evidence = payload.model_evidence;
+  const trustedModel = evidence?.model && evidence.account === target.account && evidence.generation != null
+    && (target.pane_generation == null || evidence.generation === target.pane_generation) ? evidence.model : null;
+  const boundPools = splitTarget ? new Set([validPool(target.quota_pool), poolForModel(target.model), trustedModel && poolForModel(trustedModel)].filter(Boolean)) : null;
+  const accountReading = !splitTarget || (boundPools.size === 1 && boundPools.has(PHYSICAL_PROVIDER));
+  const olderThanCurrentLimit = accountReading && leadInput.matchesNewerLimit(
     mismatchedReadingAccount ? null : target,
     payload,
     hasObservedAccountLimit ? await loadReadings() : null,
   );
   const staleOrMismatchedLimit = stalePaneEvent || mismatchedReadingAccount || unstampedPostSwitch || olderThanCurrentLimit;
   // A reported account can update its own usage, but cannot change the emitting pane's limit.
-  if (payload.reading && !stalePaneEvent && !unstampedPostSwitch && !olderThanCurrentLimit) {
+  if (accountReading && payload.reading && !stalePaneEvent && !unstampedPostSwitch && !olderThanCurrentLimit) {
     await usage.record(hub, { ...payload.reading, machine: thread.machine }, { receivedAt });
   }
   if ((!structured || !effectiveStaleTurnEnd) && payload.model_evidence && leadRecovery.isProtectedLead(target) && !leadRecovery.isDowngradedModel(target, payload.model_evidence.model)) {
@@ -2071,6 +2233,21 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     && await leadRecovery.handleDowngradeEvent(hub, thread, target, structured ? { ...payload, recovered } : payload, receivedAt);
   const limit = structured ? payload.reading?.limited_until : type === 'limit-hit' ? payload.limited_until : payload.reading?.limited_until;
   const limitEnded = structured ? Boolean(limit) : type === 'limit-hit' || Boolean(limit);
+  if (splitTarget && limitEnded && !staleOrMismatchedLimit && !effectiveStaleTurnEnd) {
+    // The bound identity names the pool; usage scopes the requested probe to this target.
+    const result = await usage.recordPoolEvent(hub, {
+      account: target.account, machine: thread.machine,
+      ...(validPool(target.quota_pool) ? { quota_pool: target.quota_pool } : {}),
+      ...(target.model ? { model: target.model } : {}),
+      ...(trustedModel ? { actual_model: trustedModel } : {}),
+      ...(target.sign_in_generation ? { sign_in_generation: target.sign_in_generation } : {}),
+      at: leadInput.eventObservedAt(payload) || receivedAt,
+      ...(limit ? { limited_until: limit } : { retry_hold: true }),
+    });
+    // Shown with the session: its limit was not charged to either quota.
+    if (result?.conflict) target.quota_attribution_error = `Hit the usage limit; ${result.reason || 'model evidence conflicts with quota pool'}, so quota was not attributed`;
+    else if (result?.recorded) delete target.quota_attribution_error;
+  }
   if (downgradeHandled || target.recovery) {
     if (!effectiveStaleTurnEnd && (turnEnded || type === 'limit-hit')) {
       endTurn(target, new Date().toISOString());
@@ -2088,7 +2265,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     const observedAt = leadInput.eventObservedAt(payload) || receivedAt;
     const readings = await loadReadings();
     const prior = readings[target.account] || { account: target.account, machine: thread.machine, five_hour: null, week: null };
-    if (!structured) await usage.record(hub, { ...prior, at: observedAt, limited_until: limit }, { receivedAt, limitOnly: true });
+    if (!structured && !splitTarget) await usage.record(hub, { ...prior, at: observedAt, limited_until: limit }, { receivedAt, limitOnly: true });
     target.limited_until = limit;
     target.limit_observed_at = observedAt;
     if (structured && !succession.gateClosed(target)) target.limit_resume = payload.quota_interrupted === true && resumeGuard;
@@ -2440,7 +2617,7 @@ async function sessionRequest(hub, payload) {
     return result;
   };
   if (thread.sessions.some((item) => sameAttempt(item) && planning.is(item))) throw appError(409, 'that attempt id already names a planning assignment');
-  const duplicate = thread.sessions.find((item) => sameAttempt(item) && item.live);
+  const duplicate = thread.sessions.find((item) => sameAttempt(item) && item.live && !item.unanswered_start);
   if (duplicate) return finishStart({ session: publicSession(duplicate), duplicate: true });
   const unanswered = thread.sessions.find((item) => sameAttempt(item) && item.unanswered_start);
   if (unanswered) return finishStart({ session: publicSession(await resumeUnanswered(hub, thread, unanswered)), duplicate: true });
@@ -2455,6 +2632,8 @@ async function sessionRequest(hub, payload) {
     post_verify: payload.post_verify,
     provider: payload.provider,
     not_provider: payload.not_provider,
+    // An explicit pool is checked against any CLI the request names; otherwise the CLI is ignored.
+    ...(payload.quota_pool !== undefined ? { quota_pool: payload.quota_pool, ...(payload.cli !== undefined ? { cli: payload.cli } : {}) } : {}),
     started_by: caller.name,
     attempt_id: payload.attempt_id,
     ...(payload.round !== undefined ? { round: Number(payload.round) } : {}),
