@@ -156,7 +156,7 @@ Check 2 belongs to the approved archive and handoff follow-up.
 
 ### Full run and later checks
 
-The first Full run failed on the fourth verified candidate. Its exact summary and the confirmed baseline failure are recorded in Remediation 4. The second Full run passed eight suites and surfaced a new Projects board browser failure. Its exact summary and baseline comparisons are recorded in Remediation 5.
+The first Full run failed on the fourth verified candidate. Its exact summary and the confirmed baseline failure are recorded in Remediation 4. The second Full run passed eight suites and surfaced a Projects board browser failure. Remediation 5 records that run, the baseline comparisons and the targeted fixture repair. Fresh Full coverage is required on the repaired candidate.
 
 ## Known gaps / residual risks
 
@@ -274,3 +274,5 @@ viewer-browser: [firefox] viewer/test/app-accounts.spec.js:747, :755 and :762
 All three matching waiting-lead cases failed on the comparison checkout. The first two expect /^Waiting for GPT to refill, about \d/; the third expects /^Waiting for room, about \d/. Both revisions rendered the expected prefix followed by the weekday Thu instead of an initial digit, and all six failures timed out at 5000 ms on #lead-wait. Each fixture sets a refill three hours from runtime, which crossed into Thursday. Candidate time strings were Thu 12:09 AM and Thu 12:10 AM. Comparison time strings were Thu 12:11 AM.
 Comparison command: npm --prefix viewer run test:browser -- test/app-accounts.spec.js --project firefox --grep 'a waiting lead (shows when the provider refills|pinned to a provider names it when the lead has none|with no provider anywhere says it is waiting for room)'
 ```
+
+The final fixture repair uses Playwright’s tracked hover to resolve the active card and position the pointer before the existing 460 ms hold. Placement, PUT count, reload persistence, chevrons, breakpoint, and viewport assertions are unchanged. The worker and starter independently passed the complete 25-case Chromium board file and 12 repeats of the exact case. The scout confirmed the bounded action preserves the real pointer input. The app code was unchanged by this repair.
