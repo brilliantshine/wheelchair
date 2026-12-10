@@ -298,16 +298,20 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | tricky: Guard provisioning and expose exact launch receipts | Machine start, version guard and authenticated receipt, machine launch fixtures | Heavy / gpt-6.2-sol | wc-d1ba1ff177aa-worker-9 | Machine launch and version gate fixtures, approved custody commands | in_progress |
-| T2 | tricky: Admit comparison reports and protect media and chat projection | Hub comparison admission, exact media, paging/privacy, lifecycle compatibility and hub fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-3 | Approved hub, chat and lifecycle commands and Check Once Built 4 | in_progress |
+| T2 | tricky: Admit comparison reports and authorize exact media | Hub comparison admission, exact media, lifecycle and dedicated hub fixtures | Standard / awaiting retry | — | Approved hub and lifecycle commands, first half of Check Once Built 4 | pending |
 | T3 | tricky: Journal private comparison evidence and durable delivery | New machine comparison custody and report modules and journal fixtures | Standard / gpt-6.1-terra xhigh | wc-d1ba1ff177aa-worker-8 | Custody journal fixture checks | in_progress |
-| T4 | tricky: Render comparison groups and exact picture navigation | Viewer browser pages and focused browser fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker | Approved browser commands and both v3 sizes | in_progress |
+| T4 | tricky: Render the selected comparison pair and screen list | Thread renderer, styles and gallery/stability browser fixtures | Standard / awaiting retry | — | Approved browser commands at both v3 sizes | pending |
 | T5 | Complete canonical workflow, API, guide and test-picker upkeep | Protocol, API docs, routers, guide and picker | Standard / pending hub selection | — | Protocol fixtures, guide citation audit, picker, git diff --check | pending |
 | T6 | tricky: Carry authenticated evidence through normal intake, sharing and cleanup | Machine and hub result/cleanup/checkpoint integration after T1–T3 and T7–T9; agent commands and integrated custody fixtures | Standard / pending hub selection | — | Approved custody commands and Check Once Built 1, 3 and 5 | pending |
 | T7 | tricky: Retain an accepted build’s mode through waiting, retry and replacement | Hub approved press, launch orchestration and planned verifier roster and fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-5 | Hub approval and guarded launch fixtures | in_progress |
 | T8 | tricky: Check upload authorization against the opened source | New shared machine upload-source guard and fixture | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-7 | Opened-file, session root and dummy credential fixtures | done |
 | T9 | tricky: Preserve exact managed capture and connector source scope | Machine capture records, upload scope helper and focused fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-10 | Capture eligibility, restart and scoped connector fixtures | in_progress |
+| T10 | Finish exact full-size comparison navigation | Picture page, screenshot and spot-comment fixtures | Standard / pending hub selection | — | Approved picture and comments browser fixtures | pending |
+| T11 | tricky: Project allowlisted comparison chat and exact page targets | Hub chat projection, paging, cache and related Node fixtures | Standard / pending hub selection | — | Approved chat commands and public projections for Check Once Built 4 | pending |
 
 ## Log
+
+- 2026-12-09 — T2 and T4 ended with no result and their follow-up messages remained queued. T2 had a route stub and fixture in its worktree and T4 had no edits. Stopped both attempts. Rebriefed T2 for admission and private media and T4 for the comparison renderer, with projection and full-size navigation split off.
 
 - 2026-12-09 — T1 second attempt stopped at `ed969093d` after the focused test double counted its systemd fallback. The candidate was unverified. Rebriefed at Heavy to verify the machine guard and reconcile a persisted pending launch after restart.
 
@@ -322,7 +326,7 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 
 - 2026-12-09 — T1 first attempt committed a blocked report at `bca5d10ff9209db3b7edaaf20788a2e43a8beb42` and no production changes. Existing launch suites passed as a baseline. Narrowed T1 to machine guarded launch and exact read-only recovery. Carved hub accepted-press and roster work into T7.
 
-- 2026-12-09 — Checks Once Built 1, 3 and 5 belong to T3. Check 4 belongs to T2, with integration confirmation before verification. Check 2 remains with the accepted follow-up.
+- 2026-12-09 — Checks Once Built 1, 3 and 5 belong to T3. Check 4 belongs to the integrated build, with T2 and T11 fixture evidence. Check 2 remains with the accepted follow-up.
 
 - The default branch already includes parent PR #359 at `be105cff3`.
 - The map checks the merged parent at `be105cff3`. The approved HTML and pre-split prose differ on the pane and list placement. Decision 4 follows the approved HTML.
