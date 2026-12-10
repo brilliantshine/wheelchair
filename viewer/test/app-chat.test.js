@@ -2742,3 +2742,72 @@ test('keeps a saved planning report out of tool steps that repeat its text', () 
   const step = { type: 'tool', text: 'Bash', detail: 'Input:\ngit status\n\nResult:\nDone. Nothing to commit.' };
   assert.deepEqual(withoutReportSteps([human, step], [short, 'Done.']), [human, step]);
 });
+
+test('comparison rows page as one public group, retain targets and revise on backfill or media changes', () => {
+  const { at, item, fixture, project } = galleryProjection;
+  const built = { id: 'built-1', kind: 'image', title: 'Screen', file: 'comparison-1.png', at: at(70), session: 'PRIVATE-SESSION', path: '/PRIVATE-PATH', token: 'PRIVATE-TOKEN' };
+  const f = fixture([built, { id: 'standalone', kind: 'image', title: 'Other', at: at(71) }], Array.from({ length: 140 }, (_, i) => item(i + 1)));
+  f.thread.comparison_groups = [{ id: 'g1', byline: 'Worker', shared_at: at(70), seq: 1, report_id: 'PRIVATE-REPORT', entries: [{ id: 'e1', name: 'Screen', status: 'gaps', gap_count: 1, raw_gaps: 'PRIVATE-GAP', built: { card: 'built-1', availability: 'available', width: 300, height: 500 }, mockup: { member: 'm1', availability: 'available', file: 'docs/plans/demo/artifacts/screen.html', token: 'PRIVATE-TOKEN' } }] }];
+  f.thread.comparison_receipts = ['PRIVATE-RECEIPT'];
+  const center = project(f, 'row=comparison:g1:e1');
+  const row = center.page.rows.find(r => r.key === 'comparison:g1');
+  assert.equal(row.comparison.entries[0].built.card.id, 'built-1');
+  assert.equal(row.comparison.entries[0].mockup.file, 'docs/plans/demo/artifacts/screen.html');
+  assert.deepEqual(center.comparison_target, { group: 'g1', entry: 'e1' });
+  assert.doesNotMatch(JSON.stringify(center), /PRIVATE-(SESSION|PATH|TOKEN|REPORT|GAP|RECEIPT)/);
+  assert.ok(project(f, 'card=built-1').page.rows.some(r => r.key === row.key));
+  const all = []; let page = project(f);
+  do { all.push(...page.page.rows); page = page.page.older ? project(f, `older=${page.page.older}`) : null; } while (page);
+  assert.equal(all.filter(r => r.key === row.key).length, 1);
+  assert.equal(all.filter(r => r.card_id === 'built-1').length, 0);
+  assert.equal(all.filter(r => r.card_id === 'standalone').length, 1);
+  const revision = project(f).page.revision;
+  f.items.push(item(150));
+  assert.equal(project(f).page.revision, revision);
+  f.thread.comparison_groups.push({ id: 'late', byline: 'Worker', shared_at: at(30), seq: 2, entries: [] });
+  assert.notEqual(project(f).page.revision, revision);
+  const changed = project(f).page.revision;
+  built.retracted_at = at(151);
+  assert.notEqual(project(f).page.revision, changed);
+  assert.equal(project(f, 'row=comparison:g1').page.rows.find(r => r.key === row.key).comparison.entries[0].built.availability, 'unavailable');
+  f.thread.imported = { at: at(100) };
+  assert.throws(() => project(f, 'row=comparison:g1'), /chat row not found/);
+});
+
+
+test('Check 4: full, compact, Files and polling omit grouped image owner and comparison custody', () => {
+  const { assembleChatFromDeps } = require('../app/chat.js');
+  const { projectThread, POLLING_FACTS } = require('../app/polling.js');
+  const { serializeChatJson } = require('../app/chat-cache.js');
+  const { at, project } = galleryProjection;
+  const card = { id: 'image', kind: 'image', title: 'Built screen', file: 'comparison-image.png', at: at(1), session: 'PRIVATE-OWNER', path: '/PRIVATE-SOURCE' };
+  const session = { name: 'worker', role: 'worker', live: true, comparison_build: 'PRIVATE-BUILD', comparison_report: 'PRIVATE-REPORT', queue: [{ text: 'queued', comparison_report: 'PRIVATE-QUEUE' }] };
+  const group = { id: 'g', byline: 'Build · T1', shared_at: at(1), seq: 1, order: 1, entries: [{ id: 'e', name: 'Screen', built: { card: 'image', availability: 'available' }, mockup: { file: 'docs/plans/demo/artifacts/design.html', availability: 'available', binding: 'PRIVATE-BINDING' } }] };
+  const thread = { id: 'check-four', cards: [card], sessions: [session], queues: { worker: session.queue }, sent: [], pinned: { image: card }, asides: [], taken_back: [], comparison_groups: [group], comparison_receipts: ['PRIVATE-RECEIPT'], comparison_receipt_index: 'PRIVATE-INDEX', comparison_rounds: 'PRIVATE-ROUNDS', comparison_build: 'PRIVATE-THREAD-BUILD' };
+  const deps = { thread, sessionParsed: [[]], settings: { tool_steps: 'show' }, notices: null, parent: null, isSpecial: true, planStatus: null, board: undefined, documents: [] };
+  const { result } = assembleChatFromDeps({ now: () => 0 }, deps, { now: 0, frozen: false });
+  const compact = project(result, 'row=comparison:g:e');
+  assert.deepEqual(result.comparison_rows[0].comparison, compact.page.rows.find(r => r.key === 'comparison:g').comparison);
+  assert.equal(result.cards[0].file, 'comparison-image.png');
+  assert.equal(compact.card_bodies.image.file, 'comparison-image.png');
+  const poll = projectThread(thread);
+  for (const body of [result, compact, poll, poll[POLLING_FACTS]]) assert.doesNotMatch(JSON.stringify(body), /PRIVATE-(OWNER|SOURCE|BUILD|REPORT|QUEUE|BINDING|RECEIPT|INDEX|ROUNDS|THREAD-BUILD)/);
+  assert.doesNotMatch(serializeChatJson({ nested: { comparison_build: 'PRIVATE-SERIALIZED' } }), /PRIVATE-SERIALIZED/);
+});
+
+
+test('comparison ties follow ordinary and design rows, then sequence and saved order', () => {
+  const { at, item, fixture, project } = galleryProjection;
+  const { rv, card } = replyProjection;
+  const a = rv('tie', 70, { added: ['design'] });
+  const f = fixture([{ id: 'ordinary', kind: 'image', at: at(70) }, card('design', 69)], [item(1)], { current: a.version.id, versions: [a.version], replies: [a.reply] });
+  f.thread.comparison_groups = [
+    { id: 'later', byline: 'B', shared_at: at(70), seq: 2, order: 0, entries: [] },
+    { id: 'second', byline: 'B', shared_at: at(70), seq: 1, order: 2, entries: [] },
+    { id: 'first', byline: 'B', shared_at: at(70), seq: 1, order: 1, entries: [] },
+  ];
+  const keys = project(f).page.rows.map(r => r.key);
+  assert.ok(keys.indexOf('card:ordinary:1') < keys.indexOf('reply:tie'));
+  assert.ok(keys.indexOf('reply:tie') < keys.indexOf('comparison:first'));
+  assert.deepEqual(keys.filter(key => key.startsWith('comparison:')), ['comparison:first', 'comparison:second', 'comparison:later']);
+});

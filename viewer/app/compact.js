@@ -68,7 +68,7 @@ class RevisionIndex {
     return hash(JSON.stringify(value));
   }
   revision(id, cutoff, rows, sequence, gallery) {
-    const proof = rows.map((row) => row.key + ':' + this.fingerprint(row.item || row.card || row.galleryProof || row.mockup_reply));
+    const proof = rows.map((row) => row.key + ':' + this.fingerprint(row.item || row.card || row.galleryProof || row.mockup_reply || row.comparison));
     const previous = this.threads.get(id);
     const galleryFingerprint = this.fingerprint(gallery ?? null);
     const append = previous?.galleryFingerprint === galleryFingerprint && previous?.cutoff === cutoff && previous.proof.length <= proof.length && previous.proof.every((v, i) => v === proof[i]);
@@ -139,19 +139,24 @@ function projectChat(result, query, { revisionIndex, sequence = 0 } = {}) {
   const anchor = showGallery && result.thread.cards?.find((card) => card.id === (legacy ? legacy[0].id : gallery.anchor));
   const effectiveAt = anchor?.gallery_at || anchor?.at;
   const atBoundary = showGallery && cutoff && (!anchor || !cards.some((card) => card.id === anchor.id) || !since(effectiveAt, cutoff));
-  const events = [...cards, ...importedApprovals].filter((card) => !isMockupCard(card)).map((card) => ({ card, at: card.at }));
+  const comparisonRows = result.comparison_rows || require('./chat-comparisons.js').rows(result.thread, result.cards);
+  const groupedIds = new Set(result.comparison_card_ids || require('./chat-comparisons.js').groupedIds(result.thread));
+  for (const row of comparisonRows) for (const entry of row.comparison.entries) if (entry.built.card?.id) groupedIds.add(entry.built.card.id);
+  const events = [...cards, ...importedApprovals].filter((card) => !isMockupCard(card) && !groupedIds.has(card.id)).map((card) => ({ card, at: card.at }));
   if (showGallery) events.push({ gallery: true, at: atBoundary && since(effectiveAt, cutoff) ? 0 : effectiveAt });
   events.forEach((event, index) => { event.rank = 0; event.order = index; });
   for (const row of historical) events.push({ hist: row, at: row.item.at, rank: 0, order: events.length });
   for (const reply of replies) events.push({ reply, at: reply.at, rank: 1, order: reply.order });
+  for (const comparison of comparisonRows) events.push({ comparison, at: comparison.at, rank: 2, order: comparison.order, seq: comparison.seq });
   // Time first; at a tie, ordinary events keep their order and replies follow in saved acceptance order.
-  events.sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0) || a.rank - b.rank || a.order - b.order);
+  events.sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0) || a.rank - b.rank || (a.seq || 0) - (b.seq || 0) || a.order - b.order);
   const rows = []; let next = 0;
   const addCards = (when) => {
     while (next < events.length && (when === undefined || Date.parse(events[next].at) < when)) {
       const event = events[next++], card = event.card;
       if (event.gallery) rows.push({ key: 'gallery', gallery: true, galleryProof: legacy ? legacyProof(gallery, new Set(legacy.map((c) => c.id))) : gallery });
       else if (event.hist) rows.push(event.hist);
+      else if (event.comparison) rows.push({ key: event.comparison.key, kind: 'comparison', comparison: event.comparison.comparison });
       else if (event.reply) rows.push({ key: event.reply.key, mockup_reply: event.reply.mockup_reply });
       else if (KINDS.has(card.kind) && !replacementTargets[card.id]) rows.push({ key: unique(`card:${card.id}`), card_id: card.id, card });
     }
@@ -165,11 +170,13 @@ function projectChat(result, query, { revisionIndex, sequence = 0 } = {}) {
   const approvalCard = new Map(cards.concat(importedApprovals).flatMap((card) => { const a = mockups.approvalOf(card); return a ? [[mockups.approvalKey(a), card.id]] : []; }));
   const revision = revisionIndex ? revisionIndex.revision(result.thread.id, JSON.stringify(result.thread.imported || null), rows, sequence, [legacy && gallery ? legacyProof(gallery, new Set(legacy.map((c) => c.id))) : gallery, galleryWarning]) : hash(JSON.stringify([cutoff, rows, gallery, galleryWarning]));
   let start = Math.max(0, rows.length - 50), end = rows.length;
+  let comparisonTarget;
   if (query.mode !== 'latest') {
     const key = ['older', 'newer'].includes(query.mode) ? decodeCursor(query.value) : query.value;
-    const matches = (row) => query.mode === 'item' ? row.item?.type === 'assistant' && row.item.id === key
+    comparisonTarget = rows.find((row) => row.comparison && (query.mode === 'card' ? row.comparison.entries.some((entry) => entry.built.card?.id === key) : query.mode === 'row' && row.comparison.entries.some((entry) => `${row.key}:${entry.id}` === key)));
+    const matches = (row) => row === comparisonTarget || (query.mode === 'item' ? row.item?.type === 'assistant' && row.item.id === key
       : query.mode === 'card' ? (mockupTarget ? row.key === mockupTarget.key : (target && row.gallery)) || row.card_id === key || (approvalCard.has(key) && row.card_id === approvalCard.get(key)) || row.key === replacementTargets[key]
-      : row.key === key || (approvalCard.has(key) && row.card_id === approvalCard.get(key));
+      : row.key === key || (approvalCard.has(key) && row.card_id === approvalCard.get(key)));
     const index = rows.findIndex(matches);
     // A design card nothing presented in a row is opened from the overlay history, so the page stays at the latest rows.
     if (index < 0 && !(query.mode === 'card' && target)) throw appError(404, 'chat row not found');
@@ -185,11 +192,12 @@ function projectChat(result, query, { revisionIndex, sequence = 0 } = {}) {
   const byId = new Map(shown.map((c) => [c.id, c]));
   const pinned = result.pinned.map((c) => c.id).filter((id) => byId.has(id));
   const ids = new Set([...pageRows.map((r) => r.card_id).filter(Boolean), ...active.map((c) => c.id), ...pinned]);
-  const card_bodies = Object.fromEntries([...ids].filter((id) => byId.has(id)).map((id) => [id, byId.get(id)]));
+  const card_bodies = Object.fromEntries([...ids].filter((id) => byId.has(id)).map((id) => [id, groupedIds.has(id) ? require('./chat-comparisons.js').publicCard(byId.get(id)) : byId.get(id)]));
   const card_order = Object.fromEntries(shown.flatMap((card, index) => ids.has(card.id) ? [[card.id, index]] : []));
   const merged_pr_urls = [...new Set(cards.filter((card) => card.kind === 'merged')
     .flatMap((card) => (card.prs || []).map((pr) => pr.pr_url)))];
   const thread = { ...result.thread }; delete thread.cards; delete thread.pinned; delete thread.sent; delete thread.peer_log; delete thread.asides; delete thread.taken_back;
+  for (const key of require('./chat-comparisons.js').PRIVATE_KEYS) delete thread[key];
   if (thread.gallery) thread.gallery = mockups.publicGallery(thread.gallery);
   const delivered = new Set(), deliveredTimes = new Set();
   if (query.pending.length || query.pendingAt?.length) {
@@ -202,8 +210,9 @@ function projectChat(result, query, { revisionIndex, sequence = 0 } = {}) {
     }
   }
   return { thread, asides: result.asides, taken_back: result.taken_back, documents: result.documents, queued: result.queued,
-    page: { rows: pageRows.map(({ key, item, card_id, gallery, mockup_reply }) => item ? { key, item } : gallery ? { key, gallery: true } : mockup_reply ? { key, mockup_reply } : { key, card_id }), older: start > 0 && pageRows.length ? cursor(pageRows[0].key) : null, newer: end < rows.length && pageRows.length ? cursor(pageRows.at(-1).key) : null, revision },
+    page: { rows: pageRows.map(({ key, item, card_id, gallery, mockup_reply, comparison }) => comparison ? { key, kind: 'comparison', comparison } : item ? { key, item } : gallery ? { key, gallery: true } : mockup_reply ? { key, mockup_reply } : { key, card_id }), older: start > 0 && pageRows.length ? cursor(pageRows[0].key) : null, newer: end < rows.length && pageRows.length ? cursor(pageRows.at(-1).key) : null, revision },
     ...(galleryWarning ? { gallery_warning: galleryWarning } : {}),
+    ...(comparisonTarget ? { comparison_target: { group: comparisonTarget.comparison.id, entry: comparisonTarget.comparison.entries.find((entry) => query.mode === 'card' ? entry.built.card?.id === query.value : `${comparisonTarget.key}:${entry.id}` === query.value)?.id } } : {}),
     ...(gallery ? { gallery } : {}), ...(target ? { gallery_target: { card: query.value, ...target } } : {}), ...(mockupTarget ? { mockup_target: mockupTarget } : {}),
     card_bodies, card_order, merged_pr_urls, active: active.map((c) => c.id), pinned,
     delivered: [...delivered], delivered_at: [...deliveredTimes], replacement_targets: replacementTargets };
