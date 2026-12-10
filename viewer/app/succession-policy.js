@@ -70,11 +70,11 @@ function pooledChoice(selected, reason) {
 
 // quotaPool keeps the choice inside one Antigravity entry. pinned resolves that entry from the
 // thread's own lead pin, so a ladder without the entry still finds it.
-async function chooseSuccessor(hub, thread, predecessor, { machineStatus, excludeAccounts = [predecessor.account], now = Date.now(), quotaPool, pinned = false } = {}) {
+async function chooseSuccessor(hub, thread, predecessor, { machineStatus, excludeAccounts = [predecessor.account], now = Date.now(), quotaPool, pinned = false, requireModelAvailable = false } = {}) {
   if (!isReceiptCapableLead(predecessor.provider, machineStatus)) return { none: true, reason: 'machine or provider lacks receipts' };
   const providerFilter = provider => isReceiptCapableLead(provider, machineStatus);
   if (quotaPool) {
-    const selected = await balancer.choose(hub, thread, 'lead', 'top', { quota_pool: quotaPool, ignorePin: !pinned, excludeAccounts, providerFilter, now });
+    const selected = await balancer.choose(hub, thread, 'lead', 'top', { quota_pool: quotaPool, ignorePin: !pinned, excludeAccounts, providerFilter, now, ...(requireModelAvailable ? { requireModelAvailable: true } : {}) });
     if (!selected.account || selected.quota_pool !== quotaPool) {
       return { none: true, reason: selected.wait?.reason || `Antigravity (${quotaPool}) is unavailable`, ...(selected.wait ? { wait: selected.wait } : {}) };
     }
