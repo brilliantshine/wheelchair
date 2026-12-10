@@ -76,6 +76,31 @@ function chooseWeekly(data, id) {
   if (probe) return normalizeWeek(probe.week);
   return null;
 }
+function chooseFiveHour(data, id) {
+  const raw = data?.readings?.[id];
+  const cur = raw && Number.isFinite(Date.parse(raw.at)) && isValidWeek(raw.five_hour)
+    ? { at: raw.at, five_hour: normalizeWeek(raw.five_hour) }
+    : null;
+  const probeRaw = data?.five_hour_probes?.[id];
+  const probe = probeRaw && Number.isFinite(Date.parse(probeRaw.at)) && isValidWeek(probeRaw.five_hour) ? probeRaw : null;
+  if (cur && probe) {
+    return Date.parse(probe.at) > Date.parse(cur.at) ? normalizeWeek(probe.five_hour) : normalizeWeek(cur.five_hour);
+  }
+  if (cur) return normalizeWeek(cur.five_hour);
+  if (probe) return normalizeWeek(probe.five_hour);
+  return null;
+}
+function displayWeekly(data, id) {
+  const raw = data?.readings?.[id];
+  const chosen = chooseWeekly(data, id);
+  if (!raw?.split || isValidWeek(raw.week)) return chosen;
+  const rawAt = Date.parse(raw.at);
+  if (!Number.isFinite(rawAt)) return chosen;
+  const cur = currentWeeklyFor(data, id);
+  const probeRaw = data?.weekly_probes?.[id];
+  const probe = probeRaw && Number.isFinite(Date.parse(probeRaw.at)) && isValidWeek(probeRaw.week) ? probeRaw : null;
+  return (cur && Date.parse(cur.at) > rawAt) || (probe && Date.parse(probe.at) > rawAt) ? chosen : null;
+}
 function laterIso(a, b) {
   const aMs = a ? Date.parse(a) : NaN;
   const bMs = b ? Date.parse(b) : NaN;
@@ -90,17 +115,21 @@ function buildPlacementReadings(data) {
     ...Object.keys(data.readings || {}),
     ...Object.keys(data.current_weekly || {}),
     ...Object.keys(data.weekly_probes || {}),
+    ...Object.keys(data.five_hour_probes || {}),
     ...Object.keys(data.probe_limits || {}),
     ...Object.keys(data.recovery_limits || {}),
   ]);
   for (const id of ids) {
     const base = data.readings?.[id];
     const chosenWeek = chooseWeekly(data, id);
+    const chosenFiveHour = chooseFiveHour(data, id);
     const probeHold = data.probe_limits?.[id];
     const regularLimit = laterIso(base?.limited_until, probeHold && typeof probeHold === 'object' ? probeHold.limited_until : null);
     const limit = laterIso(regularLimit, data.recovery_limits?.[id]?.limited_until);
-    if (!base && !chosenWeek && !limit) continue;
+    if (!base && !chosenWeek && !chosenFiveHour && !limit) continue;
     const entry = base ? { ...base } : { account: id };
+    if (chosenFiveHour) entry.five_hour = chosenFiveHour;
+    else delete entry.five_hour;
     if (chosenWeek) entry.week = chosenWeek;
     else delete entry.week;
     if (limit) entry.limited_until = limit;
@@ -377,7 +406,7 @@ async function recordProbe(hub, reading, { publishCurrent = false, snapshotAtLau
   if (publishedSnapshot.value) await adoptReportedPlan(hub, reading);
   return recorded;
 }
-function applyProbe(data, reading, { publishCurrent = false, snapshotAtLaunch, hasSnapshot = true, recoveryOnly = false, weeklyObserved = true, clearLimit = false } = {}, publishedSnapshot = { value: false }) {
+function applyProbe(data, reading, { publishCurrent = false, snapshotAtLaunch, hasSnapshot = true, recoveryOnly = false, fiveHourObserved = true, weeklyObserved = true, clearLimit = false } = {}, publishedSnapshot = { value: false }) {
   const id = reading.account;
   const probeMs = Date.parse(reading.at);
   let any = recordOrdinary(data, reading, { probe: true });
@@ -399,6 +428,16 @@ function applyProbe(data, reading, { publishCurrent = false, snapshotAtLaunch, h
         data.probe_limits[id] = { at: reading.at, limited_until: reading.limited_until };
         any = true;
       }
+    }
+  }
+  if (fiveHourObserved && isValidWeek(reading.five_hour)) {
+    const fiveHour = normalizeWeek(reading.five_hour);
+    data.five_hour_probes ||= {};
+    const prevFiveHour = data.five_hour_probes[id];
+    const prevFiveHourMs = prevFiveHour ? Date.parse(prevFiveHour.at) : NaN;
+    if (!(prevFiveHourMs >= probeMs)) {
+      data.five_hour_probes[id] = { at: reading.at, five_hour: fiveHour };
+      any = true;
     }
   }
   if (weeklyObserved && isValidWeek(reading.week)) {
@@ -577,15 +616,23 @@ async function recordSplitProbe(hub, { account, machine, generation, at, pools }
     const gemini = pools?.[PHYSICAL_PROVIDER];
     if (options.geminiEnabled !== false && gemini?.state === 'present') {
       const old = data.readings[account] || {};
-      const reading = { ...old, account, machine, at };
+      const reading = { ...old, account, machine, at, split: true };
+      delete reading.five_hour;
+      delete reading.week;
       let valid = 0;
+      const windows = {};
       for (const name of ['five_hour', 'week']) {
         const value = agyUsage.windowValue(gemini[name]);
-        if (value) { reading[name] = value; valid++; }
+        if (value) {
+          reading[name] = value;
+          windows[name] = value;
+          valid++;
+        }
       }
       const atMs = Date.parse(at);
-      const clearLimit = valid > 0 && Number.isFinite(Date.parse(old.at)) && Date.parse(old.at) < atMs && ['five_hour', 'week'].every((name) => {
-        const w = reading[name];
+      const knownFiveHour = windows.five_hour || chooseFiveHour(data, account);
+      const knownWeek = windows.week || chooseWeekly(data, account);
+      const clearLimit = valid > 0 && Number.isFinite(Date.parse(old.at)) && Date.parse(old.at) < atMs && [knownFiveHour, knownWeek].every((w) => {
         return !w || w.used < 100 || (w.resets_at && Date.parse(w.resets_at) <= atMs);
       });
       if (clearLimit) {
@@ -593,7 +640,7 @@ async function recordSplitProbe(hub, { account, machine, generation, at, pools }
         delete reading.retry_hold;
         if (data.probe_limits?.[account] && Date.parse(data.probe_limits[account].at) < atMs) delete data.probe_limits[account];
       }
-      if (valid) any = applyProbe(data, reading, { ...options, hasSnapshot, clearLimit, weeklyObserved: Boolean(agyUsage.windowValue(gemini.week)) }, published) || any;
+      if (valid) any = applyProbe(data, reading, { ...options, hasSnapshot, clearLimit, fiveHourObserved: Boolean(windows.five_hour), weeklyObserved: Boolean(windows.week) }, published) || any;
     }
     return agyUsage.apply(data, { account, machine, generation, at, pool: pools?.[THIRD_PARTY_POOL] }) || any;
   });
@@ -871,7 +918,7 @@ async function summary(hub, includeMachines = true, now = Date.now()) {
     const below_notify = f.left !== null && f.left < settings.notify_below / 100;
     const ranked = rank(accounts, placement, machines, settings, localName, now, data.last_chosen);
     const manifest = connectors.byProvider(provider), cli = manifest.cli;
-    providers[provider] = { ...(manifest.capabilities.spend && includeMachines ? { spend: await spend(hub) } : {}), label: manifest.usage?.splitQuotas ? 'Antigravity (Gemini)' : info.label, left: f.left, amber: f.amber, runs_out_at: f.runs_out_at, first_refill: f.first_refill, below_notify, all_paused: manifest.capabilities.spend ? accounts.every((a) => a.paused) : f.all_paused, accounts: ranked.map((a) => { const chosen = chooseWeekly(data, a.id); const weekly = chosen ? (chosen.resets_at && Date.parse(chosen.resets_at) <= nowMs ? { used: 0, resets_at: null } : chosen) : null; return { ...a, machines: Object.fromEntries(Object.entries(machines).map(([name, m]) => [name, machinePresence(m, a.id, cli)])), reading: data.readings?.[a.id] || null, weekly }; }) };
+    providers[provider] = { ...(manifest.capabilities.spend && includeMachines ? { spend: await spend(hub) } : {}), label: manifest.usage?.splitQuotas ? 'Antigravity (Gemini)' : info.label, left: f.left, amber: f.amber, runs_out_at: f.runs_out_at, first_refill: f.first_refill, below_notify, all_paused: manifest.capabilities.spend ? accounts.every((a) => a.paused) : f.all_paused, accounts: ranked.map((a) => { const chosen = displayWeekly(data, a.id); const weekly = chosen ? (chosen.resets_at && Date.parse(chosen.resets_at) <= nowMs ? { used: 0, resets_at: null } : chosen) : null; return { ...a, machines: Object.fromEntries(Object.entries(machines).map(([name, m]) => [name, machinePresence(m, a.id, cli)])), reading: data.readings?.[a.id] || null, weekly }; }) };
   }
   const physical = settings.accounts.find((a) => a.provider === PHYSICAL_PROVIDER);
   const splitManifest = connectors.byProvider(PHYSICAL_PROVIDER);

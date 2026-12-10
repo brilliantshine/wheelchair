@@ -1297,3 +1297,80 @@ test('pool helpers expose reserve eligibility, absent history retention, retry h
   const clearedPlacement = await usage.poolPlacement(hub, { selection_key: 'gemini-third-party', machine: 'hub', sign_in_generation: 'g', now: clock + 3000 });
   assert.equal(clearedPlacement.eligible, true);
 });
+
+test('Gemini partial split probes show omitted windows as unknown while keeping blockers, forecast, and failed-probe preservation', async () => {
+  const { State } = require('../app/state.js');
+  const state = new State(await makeTemp('agy-gemini-partial-'));
+  state.resolveMachine = async (machines, name) => machines[name];
+  const clock = now;
+  const futureReset = new Date(clock + 86400000).toISOString();
+  const iso = (ms) => new Date(clock + ms).toISOString();
+  const hub = {
+    state,
+    machines: async () => ({ hub: { name: 'hub' }, remote: { name: 'remote' } }),
+    allThreads: async () => [],
+    call: async () => ({ split_quotas: 1, sign_in_generation: 'g', agy: { installed: true, logged_in: true } }),
+  };
+  const probe = (ms, gemini, options = {}) => usage.recordSplitProbe(hub, {
+    account: 'default-gemini',
+    machine: options.machine || 'hub',
+    generation: 'g',
+    at: iso(ms),
+    pools: { gemini },
+  }, { publishCurrent: true, ...options });
+
+  // Build sustained weekly forecast history before an exhausted resetless weekly observation.
+  for (const [hours, used] of [[-6, 10], [-5.9, 20], [-0.5, 20]]) {
+    await probe(hours * 3600000, { state: 'present', five_hour: { used: 10, resets_at: null }, week: { used, resets_at: futureReset } });
+  }
+  await probe(-2000, { state: 'present', five_hour: { used: 15, resets_at: null }, week: { used: 100, resets_at: null } });
+  await usage.recordPoolLimit(hub, { account: 'default-gemini', machine: 'hub', quota_pool: 'gemini', at: iso(-1500), limited_until: iso(60000) });
+
+  // Five-hour-only split probe: weekly display must be unknown (null) without a false reset, while weekly blocker and limit remain in force.
+  await probe(0, { state: 'present', five_hour: { used: 20, resets_at: null }, week: { used: 'bad' } });
+  let placement = await usage.poolPlacement(hub, { selection_key: 'gemini', machine: 'hub', now: clock });
+  assert.equal(placement.eligible, false);
+  assert.equal(placement.blocked_until, null);
+  assert.equal(placement.reading.limited_until, iso(60000));
+  let sum = await usage.summary(hub, false, clock);
+  let display = sum.providers.gemini.accounts[0];
+  assert.equal(display.reading.at, iso(0));
+  assert.equal(display.reading.five_hour.used, 20);
+  assert.equal(display.reading.week, undefined);
+  assert.equal(display.weekly, null);
+  assert.equal(sum.providers.gemini.left, 0);
+
+  // Invalid Gemini probe or non-selected machine probe preserves earlier displayed data/timestamps.
+  assert.equal(await probe(500, { state: 'invalid' }), false);
+  assert.equal(await probe(600, { state: 'present', week: { used: 5, resets_at: futureReset } }, { machine: 'remote', geminiEnabled: false, publishCurrent: false }), false);
+  display = (await usage.summary(hub, false, clock)).providers.gemini.accounts[0];
+  assert.equal(display.reading.at, iso(0));
+  assert.equal(display.weekly, null);
+  assert.equal((await usage.poolPlacement(hub, { selection_key: 'gemini', machine: 'hub', now: clock })).eligible, false);
+
+  // Newer known weekly evidence restores both display and eligibility, and clears the stale limit.
+  await probe(1000, { state: 'present', five_hour: { used: 20, resets_at: null }, week: { used: 15, resets_at: futureReset } });
+  placement = await usage.poolPlacement(hub, { selection_key: 'gemini', machine: 'hub', now: clock + 1000 });
+  assert.equal(placement.eligible, true);
+  assert.equal(placement.reading.limited_until, undefined);
+  display = (await usage.summary(hub, false, clock + 1000)).providers.gemini.accounts[0];
+  assert.equal(display.reading.week.used, 15);
+  assert.deepEqual(display.weekly, { used: 15, resets_at: futureReset });
+
+  // Symmetric case: exhausted resetless five-hour window followed by week-only probe omits five_hour in display while keeping five-hour blocker.
+  await probe(2000, { state: 'present', five_hour: { used: 100, resets_at: null }, week: { used: 15, resets_at: futureReset } });
+  await probe(3000, { state: 'present', week: { used: 18, resets_at: futureReset } });
+  placement = await usage.poolPlacement(hub, { selection_key: 'gemini', machine: 'hub', now: clock + 3000 });
+  assert.equal(placement.eligible, false);
+  assert.equal(placement.blocked_until, null);
+  display = (await usage.summary(hub, false, clock + 3000)).providers.gemini.accounts[0];
+  assert.equal(display.reading.five_hour, undefined);
+  assert.deepEqual(display.weekly, { used: 18, resets_at: futureReset });
+
+  // Newer known five-hour evidence restores five-hour display and eligibility.
+  await probe(4000, { state: 'present', five_hour: { used: 10, resets_at: null }, week: { used: 18, resets_at: futureReset } });
+  placement = await usage.poolPlacement(hub, { selection_key: 'gemini', machine: 'hub', now: clock + 4000 });
+  assert.equal(placement.eligible, true);
+  display = (await usage.summary(hub, false, clock + 4000)).providers.gemini.accounts[0];
+  assert.equal(display.reading.five_hour.used, 10);
+});
