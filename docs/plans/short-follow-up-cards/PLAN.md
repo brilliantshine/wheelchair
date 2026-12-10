@@ -71,7 +71,7 @@ created: 2026-12-09
 
 **Lanes:** Intent (GPT / gpt-6.2-sol); mechanics (GPT / gpt-6.2-sol); cross-family: no.
 
-**Input:** `b160ac78752c056c620f53b23c90f88cf57ecabc`. **State:** reserved.
+**Input:** `b160ac78752c056c620f53b23c90f88cf57ecabc`. **Outcome:** unclean.
 
 **Changed since prior round:** n/a (initial whole-Spec review)
 
@@ -80,6 +80,12 @@ created: 2026-12-09
 | Intent | blocking | A new or revised follow-up can lack a prior question with the same exact scope. | upheld | Allow its own consent question to freeze a fresh brief. Use a prior-question reference for a repeat of an existing proposal. |
 | Intent | blocking | An older ordinary consent confirmation can contain a full prose brief without the five labeled fields. | upheld | Specify a display-only path for reliably identified prose briefs, without treating one as exact-scope approval evidence. |
 | Intent | major | A scoped open-follow-up decision could post `adds_to` and change an existing stub. | upheld | Require a new child and reject redirecting that decision to another stub before any mutation. |
+| Mechanics | blocking | The same `adds_to` redirect can bypass the displayed choice. | declined | Duplicate of the intent finding. One fix covers both. |
+| Mechanics | blocking | The original offer and its confirmation can independently create two children for the same proposal. | upheld | Share a stable proposal identity and its single child across both approval paths. |
+| Mechanics | blocking | A revised brief has no way to obtain its own scoped ordinary consent. | declined | Duplicate of the intent finding about fresh scope. |
+| Mechanics | blocking | A saved group name can resolve to another board group by the time the child is created. | upheld | Freeze a stable group ID and handle an unavailable group before placement. |
+| Mechanics | minor | A restart between saving the child and recording the parent result can create a duplicate. | check-once-built | Verify recovery at the partial-save boundary using the durable proposal identity. |
+| Mechanics | minor | The Spec omits machine checks selected for prompt and viewer changes. | upheld | Add the four targeted machine test files. |
 
 ## Prior Work
 
