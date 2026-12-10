@@ -6,7 +6,7 @@ These optional helpers answer in their own threads, conversations for working wi
 
 Turn these helpers on in **Settings → Assistant and project leads**. Turn on **Personal assistant** or **Project leads**. A project lead starts when you first message it, or in the background to group a saved idea.
 
-Source: `viewer/app/project-lead.js:300-347`, `viewer/pages/settings.js:1369`, `viewer/pages/settings.js:1371`
+Source: `viewer/app/project-lead.js:300-347`, `viewer/pages/settings.js:1368`, `viewer/pages/settings.js:1370`
 
 ### Where do I open a project lead?
 
@@ -46,7 +46,7 @@ If sign-in is confirmed when an ordinary thread first starts waiting, the assist
 
 Notices are recorded only while the assistant is on; turning it on does not backfill earlier events. Earlier notices stay in history across restarts and archiving, and are hidden while the assistant is off. Recording does not start an agent or call a model. Each notice has a time, reason, project and link to its source thread, where you can see the latest state and, for Done, PR and verification details. The notice describes the event as it was recorded.
 
-Source: `viewer/app/assistant-notices.js:7-17`, `viewer/app/assistant-notices.js:20-58`, `viewer/app/assistant-notices.js:60-115`, `viewer/app/cards.js:683-690`, `viewer/app/threads.js:1302-1309`, `viewer/app/state.js:510`, `viewer/app/state.js:541`, `viewer/app/chat.js:411-414`, `viewer/pages/nav.js:28-34`, `connectors/kimi/machine.js:73-81`, `connectors/kimi/manifest.js:4`, `viewer/app/balancer.js:76-113`, `viewer/app/signin-requests.js:7-12`, `viewer/app/signin-requests.js:38-117`, `viewer/app/sessions.js:445-487`, `viewer/pages/settings.js:2520-2528`, `viewer/pages/thread.js:4451`
+Source: `viewer/app/assistant-notices.js:7-17`, `viewer/app/assistant-notices.js:20-58`, `viewer/app/assistant-notices.js:60-115`, `viewer/app/cards.js:683-690`, `viewer/app/threads.js:1302-1309`, `viewer/app/state.js:510`, `viewer/app/state.js:541`, `viewer/app/chat.js:411-414`, `viewer/pages/nav.js:28-34`, `connectors/kimi/machine.js:73-81`, `connectors/kimi/manifest.js:4`, `viewer/app/balancer.js:76-113`, `viewer/app/signin-requests.js:7-12`, `viewer/app/signin-requests.js:38-117`, `viewer/app/sessions.js:445-487`, `viewer/pages/settings.js:2519-2527`, `viewer/pages/thread.js:4451`
 
 ### When does the assistant consult a project lead?
 
@@ -110,7 +110,7 @@ If **Permission needed** stays open after an update and the prompt has disappear
 
 A project lead that needs sign-in shows **Waiting for sign-in** and posts its request in the project-lead thread. Use the provider, account, and machine named there in **Settings → AI providers → Accounts → Sign in**. The personal assistant records sign-in notices for ordinary threads.
 
-Source: `viewer/app/sessions.js:2765`, `viewer/app/project-lead.js:239-250`, `viewer/app/project-lead.js:253-274`, `viewer/app/threads.js:649-669`, `viewer/app/signin-requests.js:89-103`, `viewer/pages/thread.js:4451`, `viewer/pages/settings.js:2527`
+Source: `viewer/app/sessions.js:2765`, `viewer/app/project-lead.js:239-250`, `viewer/app/project-lead.js:253-274`, `viewer/app/threads.js:649-669`, `viewer/app/signin-requests.js:89-103`, `viewer/pages/thread.js:4451`, `viewer/pages/settings.js:2526`
 
 ### Where do I see a failed start, and how do I restart?
 

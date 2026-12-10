@@ -12,7 +12,7 @@ Source: `protocol/app/lead.md:879`, `protocol/app/lead.md:881`, `protocol/app/le
 
 In Settings, turn **Merge pull requests when done** On; it defaults to Off. While it is On, **Delete the branch after merging** appears as a separate choice. It applies to pull requests checked after you turn it on, not earlier checks. A branch is the thread's separate line of changes. If selected, deletion is attempted only after the app merges and only when GitHub identifies the repository holding the branch; the thread keeps its local copy.
 
-Source: `viewer/app/settings.js:413`, `viewer/pages/settings.js:1379`, `viewer/pages/settings.js:1408`, `viewer/pages/settings.js:1409`, `viewer/pages/settings.js:1411`, `viewer/app/auto-merge.js:103`, `viewer/app/auto-merge.js:183`
+Source: `viewer/app/settings.js:413`, `viewer/pages/settings.js:1378`, `viewer/pages/settings.js:1407`, `viewer/pages/settings.js:1408`, `viewer/pages/settings.js:1410`, `viewer/app/auto-merge.js:103`, `viewer/app/auto-merge.js:183`
 
 ### When does the app try to merge?
 
