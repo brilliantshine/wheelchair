@@ -74,7 +74,7 @@ const { isTurnSuppressed, invalidateManagedTurn, hasActiveManagedState, managedS
 const { prepareStructuredCompletion, pollStructuredHooks, acknowledgeStructuredCompletion } = require('./lib/structured-turns');
 const privateSecret = require('./lib/private-secret');
 const { openUploadSource } = require('./lib/upload-source');
-const { readCaptures, matchesCapture } = require('./lib/upload-scope');
+const { readCaptures } = require('./lib/upload-scope');
 
 const ROOT = path.resolve(__dirname, '..');
 const updateGit = require('./update-runner');
@@ -789,17 +789,12 @@ class MachineService {
       credentials.push(...Object.values(adapter.loginEnv(null) || {}));
     }
     const roots = [path.join(this.stateDir, 'worktrees'), agent.worktree, ...Object.values(agent.repos || {}).map(r => r.worktree)].filter(Boolean);
-    let opened;
     try {
-      const captures = this.uploadCaptureSources(agent);
-      opened = await openUploadSource({ sourcePath, stateDir: this.stateDir, image, maxBytes: UPLOAD_LIMIT,
-        sessionRoots: roots, capturePaths: captures.map(c => c.path),
+      return await openUploadSource({ sourcePath, stateDir: this.stateDir, image, maxBytes: UPLOAD_LIMIT,
+        sessionRoots: roots, captureRecords: this.uploadCaptureSources(agent),
         ...(agent.project_lead ? { allowedRoots: [agent.worktree] } : {}),
         credentialPaths: credentials.filter(p => typeof p === 'string' && path.isAbsolute(p)) });
-      if (captures.some(c => c.path === opened.realPath) && !matchesCapture(captures, opened.realPath, opened.stat)) throw new Error('source refused');
-      return opened;
     } catch (error) {
-      if (opened) await opened.handle.close().catch(() => {});
       if (agent.project_lead) throw Object.assign(new Error('a project lead can only send files from its own folder'), { status: 403 });
       throw Object.assign(new Error(image ? 'source refused' : 'file is inside the wheelchair state folder'), { status: 422 });
     }

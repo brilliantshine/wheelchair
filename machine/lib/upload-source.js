@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const fsp = fs.promises;
 const path = require('node:path');
 const os = require('node:os');
+const { matchesCapture } = require('./upload-scope');
 
 const refused = () => Object.assign(new Error('source refused'), { status: 422 });
 const within = (root, file) => {
@@ -18,7 +19,7 @@ async function canonical(p) {
 
 // All arguments besides sourcePath must come from authenticated machine state, never the request.
 // The caller owns the returned handle and must close it after copying.
-async function openUploadSource({ sourcePath, stateDir, sessionRoots = [], capturePaths = [], allowedRoots, allowedPaths = [], image = false, maxBytes = 25 * 1024 * 1024, homeDir = os.homedir(), environment = process.env, credentialPaths = [] }) {
+async function openUploadSource({ sourcePath, stateDir, sessionRoots = [], captureRecords = [], allowedRoots, allowedPaths = [], image = false, maxBytes = 25 * 1024 * 1024, homeDir = os.homedir(), environment = process.env, credentialPaths = [] }) {
   let handle;
   try {
     if (typeof sourcePath !== 'string' || !path.isAbsolute(sourcePath) || !Number.isSafeInteger(maxBytes) || maxBytes < 0) throw refused();
@@ -51,7 +52,8 @@ async function openUploadSource({ sourcePath, stateDir, sessionRoots = [], captu
       for (const p of list) { try { if (within(await canonical(p), realPath)) return true; } catch (error) { if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error; } }
       return false;
     };
-    const exactCapture = await matchesPath(capturePaths);
+    const exactCapture = matchesCapture(captureRecords, realPath, stat);
+    if (!exactCapture && captureRecords.some(record => record.path === realPath)) throw refused();
     if (within(state, realPath) && !exactCapture && !await matchesRoot(sessionRoots)) throw refused();
     if (allowedRoots !== undefined && !await matchesRoot(allowedRoots) && !await matchesPath(allowedPaths)) throw refused();
     return { handle, stat, realPath };

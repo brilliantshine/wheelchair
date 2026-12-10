@@ -30,9 +30,12 @@ test('denies state, credentials, symlink and hardlink aliases; permits exact cap
   await Promise.all([fs.mkdir(path.join(state, 'screens'), { recursive: true }), fs.mkdir(path.join(home, '.codex'), { recursive: true }), fs.mkdir(project, { recursive: true })]);
   const capture = path.join(state, 'screens', 'capture.png'), secret = path.join(home, '.codex', 'auth.json');
   await fs.writeFile(capture, 'image'); await fs.writeFile(secret, 'dummy');
-  const opts = { stateDir: state, homeDir: home, environment: {}, sessionRoots: [], sourcePath: capture, capturePaths: [capture] };
+  const captureStat = await fs.stat(capture, { bigint: true });
+  const record = { path: await fs.realpath(capture), dev: String(captureStat.dev), ino: String(captureStat.ino) };
+  const opts = { stateDir: state, homeDir: home, environment: {}, sessionRoots: [], sourcePath: capture, captureRecords: [record] };
   const opened = await openUploadSource(opts); await opened.handle.close();
-  await assert.rejects(openUploadSource({ ...opts, capturePaths: [] }), /source refused/);
+  await assert.rejects(openUploadSource({ ...opts, captureRecords: [] }), /source refused/);
+  await assert.rejects(openUploadSource({ ...opts, captureRecords: [{ ...record, ino: '0' }] }), /source refused/);
   await assert.rejects(openUploadSource({ ...opts, sourcePath: secret }), /source refused/);
   const sym = path.join(project, 'link'); await fs.symlink(secret, sym);
   await assert.rejects(openUploadSource({ ...opts, sourcePath: sym }), /source refused/);
