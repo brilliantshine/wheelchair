@@ -1,6 +1,6 @@
 ---
 slug: antigravity-usage-split
-status: ready-for-review
+status: approved
 created: 2026-12-09
 ---
 
@@ -37,6 +37,15 @@ None.
 | D13 | Treat authenticated login attempts and positive sign-out as the evidence for quota generation changes. | Repeated login status and an older turn’s model cannot identify who is signed in now. | review-round-3 |
 
 ## Spec
+
+```mermaid
+flowchart TD
+  A[Sign in to Antigravity once] --> B{Choose an Antigravity model entry}
+  B -->|Gemini| C[Gemini models use the Gemini quota]
+  B -->|Third party| D[Claude and GPT models share the third-party quota]
+  C --> E[Start the chosen model when it is available and has room]
+  D --> E
+```
 
 ### 1. Models, Usage and provider settings
 
