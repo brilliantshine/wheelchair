@@ -10,10 +10,6 @@ created: 2026-12-10
 
 ## Open Questions
 
-### Q1: Overlap with 7cbb5fd6db18 (Split Antigravity model usage): its branch (verifying) changes balancer.js, usage.js, usage-poll.js, harnesses.js, settings.js, succession-policy.js, sessions.js, threads.js and hub.js, which S2/S3 also change, and adds one more `allThreads()` call.
-- **Peer lead says:** PR expected within about a day. Its new scan is `usage.js:559 reconcileAgyLegacy`, a one-time migration (returns early once `agy_split_migrated` is set), so not a hot path. It also adds a `retryPlacement` helper in routes.js that calls `retryWaiting` on settings/provider-order writes; that goes through S2's bucketed `retryWaiting` automatically.
-- **Recommendation:** keep the plan; build after it merges (or merge main in before building) and convert its new call too.
-
 ### Q2: Overlap with d1ba1ff177aa (Group built-versus-mockup comparisons): its branch (verifying) changes cards.js, chat.js, polling.js, hub.js, threads.js, sessions.js and adds an `allThreads()` scan on a card path.
 - **Peer lead says:** no reliable merge time (Full run ~24 min still pending). Its new scan is `comparison-media.js:84`: once per named mockup reference missing from the current thread, on POST /api/machine/comparison-check and fresh POST /api/machine/comparisons (`comparison-publication.js:94,118`), and machine reconciliation (`machine/service.js:5693`) can retry it. Keyed by mockup card id, so the session-name index does not cover it; it would need a card-id lookup or the `non_archived`... (archived cards matter for refusal) path. Occasional, not a timer.
 - **Recommendation:** same as Q1; once merged, add its scan to Deferred unless it proves hot.
@@ -37,6 +33,7 @@ created: 2026-12-10
 | 8 | Migration is eager: the startup sweep compacts every thread file once (about 60 MB written once). | `compactThread` already reads every file at startup; one code path. | defaulted |
 | 9 | The non-compact thread API returns the short stand-in for offloaded hidden context bodies, not the full body. | Pages use the compact form; nothing user-visible depends on those hidden bodies. | defaulted |
 | 10 | Offload threshold for hidden context bodies: 16 KiB. | Measured contexts are 375-1,400 KB; normal entries average 2 KB. | defaulted |
+| 11 | Overlap with 7cbb5fd6db18: keep the plan as it is; before building, merge main (with that thread if merged) and convert any new hot scan it adds. Shared work: balancer/usage/usage-poll/harnesses/settings/succession-policy scans stay in this plan; that thread was not doing them. (overlap card 91661fa8-ca9d-4ddb-95b6-e98cbe2d4499) | Collin picked it. | user |
 
 ## Spec
 
