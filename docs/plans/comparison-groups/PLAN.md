@@ -297,14 +297,17 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
-| T1 | tricky: Bind comparison mode and guard authenticated launch/recovery | Hub and machine launch orchestration, launch and approval tests | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-2 | Launch and version gate fixtures, approved custody commands | in_progress |
+| T1 | tricky: Guard provisioning and expose exact launch receipts | Machine start, version guard and authenticated receipt, machine launch fixtures | Standard / awaiting retry | — | Machine launch and version gate fixtures, approved custody commands | pending |
 | T2 | tricky: Admit comparison reports and protect media and chat projection | Hub comparison admission, exact media, paging/privacy, lifecycle compatibility and hub fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-3 | Approved hub, chat and lifecycle commands and Check Once Built 4 | in_progress |
 | T3 | tricky: Implement private evidence custody and source protection | New machine custody, report parsing and upload-source modules and focused fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-4 | Custody library and opened-source fixture checks | in_progress |
 | T4 | tricky: Render comparison groups and exact picture navigation | Viewer browser pages and focused browser fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker | Approved browser commands and both v3 sizes | in_progress |
 | T5 | Complete canonical workflow, API, guide and test-picker upkeep | Protocol, API docs, routers, guide and picker | Standard / pending hub selection | — | Protocol fixtures, guide citation audit, picker, git diff --check | pending |
-| T6 | tricky: Carry authenticated evidence through normal intake, sharing and cleanup | Machine and hub result/cleanup/checkpoint integration after T1–T3; agent commands and integrated custody fixtures | Standard / pending hub selection | — | Approved custody commands and Check Once Built 1, 3 and 5 | pending |
+| T6 | tricky: Carry authenticated evidence through normal intake, sharing and cleanup | Machine and hub result/cleanup/checkpoint integration after T1–T3 and T7; agent commands and integrated custody fixtures | Standard / pending hub selection | — | Approved custody commands and Check Once Built 1, 3 and 5 | pending |
+| T7 | tricky: Retain an accepted build’s mode through waiting, retry and replacement | Hub approved press, launch orchestration and planned verifier roster and fixtures | Standard / pending hub selection | — | Hub approval and guarded launch fixtures | pending |
 
 ## Log
+
+- 2026-12-09 — T1 first attempt committed a blocked report at `bca5d10ff9209db3b7edaaf20788a2e43a8beb42` and no production changes. Existing launch suites passed as a baseline. Narrowed T1 to machine guarded launch and exact read-only recovery. Carved hub accepted-press and roster work into T7.
 
 - 2026-12-09 — Checks Once Built 1, 3 and 5 belong to T3. Check 4 belongs to T2, with integration confirmation before verification. Check 2 remains with the accepted follow-up.
 
