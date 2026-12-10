@@ -239,7 +239,7 @@ Document the settings and machine request/response changes in the corresponding 
 | T13 | tricky — Resolve Antigravity ladder entries and lead reserve choices | viewer/app/agy-placement.js and dedicated placement tests | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-22 | pool selection and lead reserve tests | done |
 | T14 | tricky — Separate Models and Usage rows with a single sign-in | viewer/pages/settings.js, settings.css and Settings/Accounts browser fixtures | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-24 | isolated Settings and Accounts browsers | done |
 | T15 | tricky — Wire both quota entries into placement and lead reserve | viewer/app/balancer.js and new provider placement fixture | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-25 | balancer suite, target and quota checks | done |
-| T16 | tricky — Preserve planning dispatch identity and safe retirement | viewer/app/planning.js and dedicated planning fixtures | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-26 | planning experience and remote suites | pending |
+| T16 | tricky — Preserve planning dispatch identity and safe retirement | viewer/app/planning.js and dedicated planning fixtures | Standard · claude-sonnet-5-5 · high | wc-7cbb5fd6db18-worker-28 | planning experience and remote suites | in_progress |
 
 ## Log
 
