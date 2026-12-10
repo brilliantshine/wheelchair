@@ -227,7 +227,7 @@ Document the settings and machine request/response changes in the corresponding 
 | T1 | tricky — Split pin storage, raw migration and shared family mapping | codex/model.sh, codex/test/run.sh, connectors/agy/selection.js | Standard · gpt-6.1-terra · high | wc-7cbb5fd6db18-worker-7 | codex fixtures | done |
 | T2 | tricky — Machine protocol, durable sign-in and admission/retirement | machine/service.js, machine/API.md, machine sign-in and launch fixture files | Standard · gpt-6.1-terra · high | wc-7cbb5fd6db18-worker-8 | machine accounts and launch; #2 | done |
 | T3 | tricky — Hub quota polling, migration, placement state and history | viewer/app/usage.js, usage-poll.js, new agy-usage module, viewer/test/app-usage.test.js | Standard · gemini-4-hydrogen · high | wc-7cbb5fd6db18-worker-20 | usage tests; #1 | in_progress |
-| T4 | tricky — Model options, order, Settings and Usage interface | viewer/app/settings.js, routes.js (all shared HTTP wiring), harnesses.js (catalog), viewer/pages/settings.js, settings/options and accounts fixtures | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-4 | model options, settings, harnesses and browser checks | in_progress |
+| T4 | tricky — Model options, persisted order and Settings API | viewer/app/settings.js, routes.js, associated Node fixtures and model.sh read-only cache seam if required | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-4 | model options, settings API and harness checks | pending |
 | T5 | tricky — Placement, start and restart identities and retirement | viewer/app/balancer.js, sessions.js, planning.js, live-restart.js, machine-client.js, viewer/app/wc.js, matching Node suites | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-5 | placement, planning and live-restart tests; #3 and #4 | in_progress |
 | T6 | tricky — Aside admission, recovery and Retry UI | viewer/app/asides.js, viewer/pages/aside.js and necessary adjacent assets, aside Node/browser suites | Standard · gemini-4-hydrogen · high | wc-7cbb5fd6db18-worker-21 | aside Node and browser checks; integrated #5 with sub-lead | in_progress |
 | T7 | Update API and guide and validate citations | viewer/app/API.md, docs/guide/ | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-10 | citation and diff checks | in_progress |
@@ -237,8 +237,11 @@ Document the settings and machine request/response changes in the corresponding 
 | T11 | tricky — Coalesce target model catalogs and project the signed-in union | viewer/app/agy-catalog.js and dedicated unit fixtures | Standard · gpt-6.1-terra · high | wc-7cbb5fd6db18-worker-17 | cold, failed and stale catalog fixture checks | done |
 | T12 | tricky — Keep the original Antigravity pool when restarting a stopped lead | viewer/app/hub.js, threads.js and dedicated stopped-restart test | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-19 | stopped lead restart, handoff and queue tests | in_progress |
 | T13 | tricky — Resolve Antigravity ladder entries and lead reserve choices | viewer/app/agy-placement.js and dedicated placement tests | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-22 | pool selection and lead reserve tests | in_progress |
+| T14 | tricky — Separate Models and Usage rows with a single sign-in | viewer/pages/settings.js and Settings/Accounts browser fixtures | Standard | — | isolated Settings and Accounts browsers | pending |
 
 ## Log
+
+- 2026-12-09 — T4 stopped at fb246383b after its focused Node gate failed twice and the browser suite failed. T4 now owns backend settings/order/HTTP and T14 owns the browser surface. The retry uses the existing T11 catalog helper and keeps model-save checks on existing cache evidence.
 
 - 2026-12-09 — T6 checkpoint 6b8f99503 passed the integrated lost-reply preview with a restarted machine service and delayed old POST. It still requires fixes for definite admission refusals, parent-machine inheritance, generic retry timing and evidence from an unadmitted legacy turn. The fixture will rerun on the accepted build.
 
