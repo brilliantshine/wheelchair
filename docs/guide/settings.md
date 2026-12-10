@@ -30,13 +30,13 @@ Source: `viewer/pages/settings.js:26`, `viewer/pages/settings.js:27`, `viewer/pa
 
 Existing Gemini pins stay in **Antigravity (Gemini)**; recognized Claude and GPT pins move to **Antigravity (third party)** with their effort settings. Third-party cells start off unless migrated. A saved model that cannot be classified remains visible for repair, and its cell is unavailable until it is identified or replaced. Existing standalone Claude and GPT settings are separate. You can save a valid pin before a remote machine reports that it supports the model, but the target machine must confirm third-party availability before launch.
 
-Source: `codex/model.sh:28`, `codex/model.sh:136-150`, `codex/model.sh:164-183`, `codex/model.sh:703-714`, `viewer/app/agy-admission.js:51-67`
+Source: `codex/model.sh:28`, `codex/model.sh:136-150`, `codex/model.sh:164-183`, `codex/model.sh:703-714`, `viewer/app/agy-admission.js:58-74`
 
 ### Can I save capacity for leads?
 
 Yes. Under **Usage and balancing**, **Keep for leads (%)** sets a margin for the provider whose capacity is reserved for leads, and checkboxes select workers, reviewers, verifiers, mappers, designers and researchers to hold back when capacity falls below it. Both comparisons require a known future refill. With an estimate, Wheelchair compares the projected capacity left at refill with the margin. With too little evidence for an estimate, it compares the current capacity left with the margin. **Save for leads** changes which provider is tried first for sessions without a provider preference. Work can wait when every suitable account lacks room.
 
-Source: `viewer/pages/settings.js:13`, `viewer/pages/settings.js:2703`, `viewer/pages/settings.js:2821-2826`, `viewer/app/balancer.js:148-150`, `viewer/app/balancer.js:424-429`, `viewer/app/usage.js:226-227`
+Source: `viewer/pages/settings.js:13`, `viewer/pages/settings.js:2703`, `viewer/pages/settings.js:2821-2826`, `viewer/app/balancer.js:148-150`, `viewer/app/balancer.js:424-429`, `viewer/app/usage.js:257-258`
 
 ### How often will agents draw diagrams?
 
