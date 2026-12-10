@@ -323,6 +323,9 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 
 ## Log
 
+- 2026-12-10 — R7-1 accepted (band: scout). The rollback test now writes a marker from the child HTTP server's own `close` event through a test-local preload. That event fires only after the rollback's `server.close()` releases the listener, so port reuse cannot affect the result. The exit code 1 and `.server` absence assertions remain. The starter passed the lifecycle file (31/31), 12 exact repeats and `git diff --check`. The worker's no-op `close` mutation failed the test before it was restored.
+- 2026-12-10 — Choice: R7-1, `viewer/test/lifecycle.test.js`: generated preload patching `http.createServer` via `NODE_OPTIONS` (existing value kept) with a marker file, rather than a new mode in `viewer/test/hooks/lifecycle.js`; also asserts the injected rename error text; 10 s exit deadline with `stop()` in `finally`; the port probe is removed entirely.
+
 - 2026-12-10 — Remediation dispatch R7-1 to `wc-d1ba1ff177aa-worker-72` and R7-2 to `wc-d1ba1ff177aa-worker-73`, Standard / gpt-6.1-terra, on the original GPT provider. The ownership boundaries are disjoint, so the two run in parallel.
 
 - 2026-12-10 — Verification attempt 7 passed both verifiers (Claude `wc-d1ba1ff177aa-verifier-13` and GPT `wc-d1ba1ff177aa-verifier-14`) on `d3ff9cfdb`. The fourth Full run on that commit failed only in viewer Node, with two timing failures (a lifecycle port-reuse check and the S4 planning story's 20 s wait). Neither reproduced on either commit. Both are not confirmed on main, so both go to Remediation 7 (R7-1, R7-2) and count toward the two-attempt budget.
