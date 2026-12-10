@@ -189,8 +189,7 @@ async function dragStart(page, source, target) {
   await page.mouse.move(b.x + b.width / 2, b.y + 15, { steps: 5 });
 }
 async function hold(page, target) {
-  await target.scrollIntoViewIfNeeded(); const box = await target.boundingBox();
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down();
+  await target.hover({ timeout: 5000 }); await page.mouse.down();
   await page.waitForTimeout(460); await page.mouse.up();
 }
 async function loadedReload(page) { await page.reload(); await expect(page.locator('.board-card')).toHaveCount(2); }
