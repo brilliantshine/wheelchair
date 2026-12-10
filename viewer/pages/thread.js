@@ -1,7 +1,9 @@
 (function () {
   'use strict';
   const LESSON_ROLE_PLURAL = { lead: 'leads', 'sub-lead': 'sub-leads', worker: 'workers', reviewer: 'reviewers', verifier: 'verifiers', mapper: 'mappers', designer: 'designers', researcher: 'researchers' };
-  const PROVIDER_LABEL = Object.fromEntries((window.WHEELCHAIR_TOOLS || []).map((t) => [t.provider, t.label]));
+  const tools = window.WHEELCHAIR_TOOLS || [];
+  const PROVIDER_LABEL = Object.fromEntries(tools.map((t) => [t.provider, t.label]));
+  const splitProviders = new Set(tools.filter(tool => tool.usage?.splitQuotas).map(tool => tool.provider));
   const API = '/wheelchair/api';
   const id = new URLSearchParams(location.search).get('id') || '';
   const T = API + '/threads/' + encodeURIComponent(id);
@@ -4464,6 +4466,11 @@
       const provider = [lead.waiting_provider, lead.provider, thread().provider].find((p) => PROVIDER_LABEL[p]);
       if (!provider) return 'Waiting for room, about ' + clock(lead.waiting_until);
       const label = PROVIDER_LABEL[provider];
+      if (splitProviders.has(provider) || lead.waiting_quota_pool) {
+        if (Number.isFinite(Date.parse(lead.waiting_blocked_until))) return 'Waiting for ' + label + ' to refill, about ' + clock(lead.waiting_blocked_until);
+        if (Number.isFinite(Date.parse(lead.waiting_retry_at))) return 'Waiting for ' + label + '. Retrying about ' + clock(lead.waiting_retry_at) + '.';
+        return lead.waiting_reason ? lead.waiting_reason.replace(/\.$/, '') + '.' : 'Waiting for ' + label + ' quota.';
+      }
       return 'Waiting for ' + label + ' to refill, about ' + clock(lead.waiting_until);
     }
     if (lead.live && lead.limited_until && Date.parse(lead.limited_until) > Date.now()) {
