@@ -220,7 +220,7 @@ node test-support/pick-tests.js --base <merge-base>   # run every command it pri
 
 **Lanes:** intent: pending; mechanics: pending; cross-family: pending.
 
-**Input:** `SPEC_REV`. **State:** reserved.
+**Input:** `d682993bd`. **State:** reserved.
 
 **Changed since Round 0:** n/a (initial whole-Spec review)
 
