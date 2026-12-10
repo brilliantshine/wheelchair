@@ -914,9 +914,19 @@ async function handleAccounts(hub, request, response, bits, body) {
 async function handleMachine(hub, request, response, bits, body, authenticated) {
   if (!authenticated) throw appError(401, 'machine secret required');
   if (bits[1] === 'comparisons' && bits.length === 2 && request.method === 'POST') return send(response, 200, await require('./comparison-publication.js').publish(hub, request, body));
+  if (bits[1] === 'comparison-check' && bits.length === 2 && request.method === 'POST') return send(response, 200, await require('./comparison-publication.js').checkPairs(hub, request, body));
   if (bits[1] === 'gallery' && request.method === 'POST') return send(response, 200, await hub.gallery(body));
   if (bits[1] === 'cards' && request.method === 'POST') {
-    const result = await hub.acceptCard(body);
+    const { comparison_result: adjunct, ...payload } = body;
+    let authority;
+    if (adjunct !== undefined) {
+      const machine = await hub.client.authenticatedMachine(request);
+      if (!machine || !adjunct || typeof adjunct !== 'object' || Array.isArray(adjunct)
+        || Object.keys(adjunct).some(key => !['key', 'id', 'report', 'revision'].includes(key))) throw appError(403, 'comparison machine authority required');
+      authority = { machine, key: adjunct.key, id: adjunct.id, report: adjunct.report, revision: adjunct.revision };
+      if (payload.delivery_id !== authority.id) throw appError(409, 'comparison result identity rejected');
+    }
+    const result = await hub.acceptCard(payload, authority);
     return send(response, result[cards.REPLAY] ? 200 : 202, result);
   }
   if (bits[1] === 'events' && request.method === 'POST') {

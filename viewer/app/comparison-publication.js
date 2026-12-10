@@ -72,6 +72,34 @@ function resultAuthority(thread, machine, proof) {
   return { trusted, byline, roundId };
 }
 
+async function checkPairs(hub, request, input) {
+  const machine = await hub.client.authenticatedMachine(request);
+  if (!machine || !input || !['thread_id', 'local_run_id', 'sharing_session', 'result_id'].every(key => typeof input[key] === 'string')
+    || !Array.isArray(input.entries) || input.entries.length > 100) refuse();
+  const thread = await hub.thread(input.thread_id);
+  const sharer = thread?.sessions.find(session => session.name === input.sharing_session);
+  const result = thread?._comparison_results?.find(result => result.id === input.result_id);
+  if (!sharer || !result || thread.machine !== machine || result.machine !== machine || thread.local_run_id !== input.local_run_id
+    || !sharer.live || sharer.role !== 'sub-lead' || sharer.local_run_id !== thread.local_run_id || !equal(sharer.comparison_build, thread.comparison_build)
+    || result.binding.started_by !== sharer.name || result.binding.run_id !== input.local_run_id || result.binding.approval_id !== thread.comparison_build?.approval_id) refuse();
+  const { alias } = primaryRepo(thread);
+  const revision = result.binding.revision;
+  const primaryCommit = typeof revision === 'string' ? revision : revision[alias];
+  const entries = await Promise.all(input.entries.map(async entry => {
+    if (!entry || typeof entry.id !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(entry.id) || !Object.hasOwn(entry, 'mockup')) refuse();
+    if (entry.mockup === null) return { id: entry.id, state: 'withdrawn' };
+    const ref = entry.mockup?.member_id && Object.keys(entry.mockup).length === 1 ? { id: entry.mockup.member_id } : entry.mockup;
+    try {
+      const checked = await media.prepare(hub, thread, ref, { primaryAlias: alias, primaryCommit });
+      return { id: entry.id, state: checked.availability };
+    } catch (error) {
+      if (error.status !== 422) throw error;
+      return { id: entry.id, state: 'refused' };
+    }
+  }));
+  return { entries };
+}
+
 async function publish(hub, request, payload) {
   return delivery.publish(hub, request, payload, {
     authenticate: request => hub.client.authenticatedMachine(request),
@@ -106,4 +134,4 @@ async function publish(hub, request, payload) {
   });
 }
 
-module.exports = { publish };
+module.exports = { publish, checkPairs };

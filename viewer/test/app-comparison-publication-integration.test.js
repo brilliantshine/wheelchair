@@ -7,7 +7,6 @@ const path = require('node:path');
 const fs = require('node:fs/promises');
 const { setup, close, thread, api, machinePost } = require('./helpers/app');
 const { Hub } = require('../app/hub');
-const { reserveWorker } = require('../app/comparison-results');
 const { closeHttpServer } = require('../../test-support/http-teardown');
 
 test('authenticated comparison survives ended sharing session and existing Archive keeps the stored owner', { timeout: 30000 }, async t => {
@@ -57,12 +56,12 @@ test('authenticated comparison survives ended sharing session and existing Archi
   const file = '0-wc-comparison-build.png';
   const alternate = '0-wc-comparison-late.png';
   const privateSource = '/tmp/protected-screenshot-source.png';
+  const results = [];
   const make = (id, file) => {
     const worker = { name: id + '-worker', role: 'worker', live: false, local_run_id: run, attempt_id: id, started_by: sharer.name, comparison_build: build, comparison_report: { task: 'T1', acceptance_id: id + '-accepted' } };
     saved.sessions.push(worker);
     const card = { kind: 'result', task: 'T1', outcome: 'done', report: 'report.md', summary: privateSource, commit: revision };
-    reserveWorker(saved, worker, card, { machine: 'hub', id, key: id + '-key', revision, report: { path: 'report.md' } });
-    saved.cards.push({ ...card, id, session: worker.name });
+    results.push({ ...card, session: worker.name, thread_id: saved.id, delivery_id: id, comparison_result: { id, key: id + '-key', revision, report: { path: 'report.md' } } });
     const payload = { version: 1, thread_id: saved.id, local_run_id: run, checkpoint_id: id + '-checkpoint',
       result_id: id, sharing_session: sharer.name, shared_at: Date.now(), sequence: 1, order: 0,
       entries: [{ id: id + '-entry', screen: 'Overview', screenshot: { file, width: 390, height: 844 }, mockup: { member_id: 'not-a-mockup' } }] };
@@ -73,6 +72,12 @@ test('authenticated comparison survives ended sharing session and existing Archi
   };
   const payload = make('report-result', file), late = make('late-result', alternate);
   await hub.save(saved);
+  for (const report of results) {
+    const result = await machinePost(ctx, '/machine/cards', report);
+    assert.equal(result.status, 202, JSON.stringify(result.body));
+    assert.equal(result.body.id, report.delivery_id);
+  }
+  assert.equal((await machinePost(ctx, '/machine/cards', results[0])).status, 200);
   const route = '/machine/comparisons';
   const staged = await fetch(ctx.server.url + '/api/threads/' + made.id + '/files/' + file + '?token=' + ctx.server.token);
   assert.equal(staged.status, 404);

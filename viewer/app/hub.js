@@ -366,7 +366,7 @@ class Hub {
     return this.usagePolling;
   }
   retryQueues() { return sessions.retryQueues(this); }
-  async acceptCard(payload) {
+  async acceptCard(payload, comparisonAuthority) {
     if (payload?.kind === 'private_secret') {
       const thread = await this.state.thread(payload.thread_id);
       const session = this.session(thread, payload.session);
@@ -426,7 +426,7 @@ class Hub {
       if (deadline) {
         if (Date.now() >= deadline) throw appError(422, 'timed out checking pull requests on GitHub; try again');
       }
-      return cards.acceptCard(this, payload, head, deadline, observations);
+      return cards.acceptCard(this, payload, head, deadline, observations, comparisonAuthority);
     });
     if (result?._privateSecretCancel) {
       const admissionId = result._privateSecretCancel;

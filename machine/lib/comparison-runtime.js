@@ -91,7 +91,26 @@ function createComparisonRuntime(service, { requestJson, commandAsync, hubHeader
   return {
     journal, wake,
     holdsAttempt: s => journal.holdsAttempt({ thread_id: s.thread_id, local_run_id: s.comparison_build?.run_id, reporter: s.name, attempt: s.attempt_id }),
-    intake: (s, body) => service.withThreadLock(s.thread_id, () => adapter.intake(s, body)), status: (s, body) => adapter.status(s, body),
+    intake: async (s, body) => {
+      const result = await service.withThreadLock(s.thread_id, () => adapter.intake(s, body));
+      wake();
+      const entries = (body.entries || []).filter(entry => entry?.id && Object.hasOwn(entry, 'mockup')).map(({ id, mockup }) => ({ id, mockup }));
+      if (!entries.length) return result;
+      try {
+        if (service.config.hub_url) {
+          const check = await requestJson(`${service.config.hub_url.replace(/\/$/, '')}/api/machine/comparison-check`, 'POST', { [hubHeader]: await service.secret() }, {
+            thread_id: s.thread_id, local_run_id: s.comparison_build.run_id, sharing_session: s.name, result_id: result.result_id, entries,
+          });
+          const body = check.status === 200 ? JSON.parse(check.body) : null;
+          if (body && Array.isArray(body.entries) && body.entries.length === entries.length) {
+            const states = ['withdrawn', 'available', 'unavailable', 'retryable', 'refused'];
+            if (body.entries.every((entry, i) => entry.id === entries[i].id && states.includes(entry.state))) return { ...result, pairs: body.entries.map(({ id, state }) => ({ id, state })) };
+          }
+        }
+      } catch { /* Pair preflight is optional and cannot revoke preparation. */ }
+      return { ...result, pairs: entries.map(({ id }) => ({ id, state: 'retryable' })) };
+    },
+    status: (s, body) => adapter.status(s, body),
     publish: async (s, body) => { const result = await service.withThreadLock(s.thread_id, () => { if (service.closingThreads.has(s.thread_id) || service.archivingThreads.has(s.thread_id) || service.archivedThreads.has(s.thread_id)) fail(); return adapter.publish(s, body); }); wake(); return result; },
     checkpoint: body => { if (!exact(body, ['thread_id', 'local_run_id', 'checkpoint_id', 'result_id'])) fail(); return checkpointProof(journal, body); },
     verifierReport: async body => {
