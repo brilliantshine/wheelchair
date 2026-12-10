@@ -126,7 +126,7 @@ Document the settings and machine request/response changes in the corresponding 
 
 **Lanes:** Intent gpt gpt-6.2-sol; mechanics gpt gpt-6.2-sol. Cross-family: no.
 
-**Input:** `e8878c42e1b5b3daab26c087d3fa44968d9e73f5`. **State:** reserved.
+**Input:** `e8878c42e1b5b3daab26c087d3fa44968d9e73f5`. **Outcome:** unclean.
 
 **Changed since Round 1:** Explicit start pool and remote catalog choices, lead reserve slot, same-commit launch gate, restart and legacy aside pool continuity, migration of old generic holds, missing telemetry and sign-in generation.
 
@@ -136,6 +136,9 @@ Document the settings and machine request/response changes in the corresponding 
 | Mechanics | major | Restart could stop the source before finding out its pool is unknown. | upheld | Resolve and save the pool before requesting stop. |
 | Mechanics | major | Retry cannot record a deliberate pool choice for an unknown legacy aside. | upheld | Add the choice to the existing retry controls for this specific failure. |
 | Mechanics | major | A later probe can advance the reading timestamp while carrying an older generic limit. | upheld | Match retained bound evidence using expiry and ordered times, with an ambiguity fallback. |
+| Intent | major | The picker may remain empty before any launch is attempted. | declined | Same finding as cold-cache discovery in mechanics. |
+| Intent | major | A blocker from the previous sign-in can survive via a missing window in the new observation. | upheld | End active third-party readings and blockers with their sign-in generation. |
+| Intent | minor | New Gemini aside dispatch may pass during a hub-first update. | upheld | Apply the same-commit gate before new Antigravity aside dispatch while preserving result collection. |
 
 ## Prior Work
 
