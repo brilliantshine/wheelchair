@@ -99,6 +99,7 @@ Document the settings and machine request/response changes in the corresponding 
 
 | # | What to check | Round |
 |---|---------------|-------|
+| 2 | Save a start or aside dispatch, advance the target sign-in generation before the first POST, then replay. No process starts using the previous quota. An already admitted attempt still returns its receipt or result. | 4 |
 | 1 | Start a third-party probe, sign out and back in, then return the old response with room in both windows. The target stays ineligible until a probe started after sign-in returns usable quota. | 1 |
 
 ## Review Rounds
@@ -162,7 +163,7 @@ Document the settings and machine request/response changes in the corresponding 
 
 **Lanes:** Intent gpt gpt-6.2-sol; mechanics gpt gpt-6.2-sol. Cross-family: no.
 
-**Input:** `8b880fc88f5465653644aa431851bbdf230891ba`. **State:** reserved.
+**Input:** `8b880fc88f5465653644aa431851bbdf230891ba`. **Outcome:** unclean.
 
 **Changed since Round 3:** Durable login and admission generation evidence, pre-stop lead cell validation, Retry recovery for a legacy first turn only after confirmed absence.
 
@@ -170,6 +171,9 @@ Document the settings and machine request/response changes in the corresponding 
 |------|----------|---------|--------------|------------|
 | Intent | major | A saved but unaccepted third-party turn may first execute after the sign-in changes. | upheld | Re-admit first execution under the current generation only after confirming the earlier admission is absent. |
 | Intent | major | A confirmed missing replacement model could leave a restart stopped. | upheld | Include target catalog availability in the pre-stop model check. |
+| Mechanics | major | A known-unavailable model passes the pre-stop cell check. | declined | Same finding as the intent catalog check. |
+| Mechanics | major | Login prompt evidence can disappear on service restart before completion is recorded. | upheld | Persist the authentication challenge observation on the same durable login attempt. |
+| Mechanics | minor | A saved dispatch can reach the machine after a sign-in change. | check-once-built | Verify generation mismatch blocks first admission and preserves an existing receipt. |
 
 ## Prior Work
 
