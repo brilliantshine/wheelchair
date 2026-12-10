@@ -284,7 +284,7 @@ async function call(hub, id, item) {
     if (item.retire) return retire(item.retireReason);
     try { await hub.call(item.machine, '/v1/aside-turns', 'POST', item.body); return { state: 'running' }; }
     catch (postError) {
-      if (postError?.status === 409) return retire(postError.message || 'Antigravity model is unavailable');
+      if (isSplit(item.provider) && postError?.status === 409) return retire(postError.message || 'Antigravity model is unavailable');
       return null;
     }
   }
@@ -341,7 +341,7 @@ async function applyResult(hub, thread, aside, result) {
         if (canHold) {
           if (!turn.limit_at) { turn.limit_at = now(); await hub.save(thread); }
           const reset = result.limited_until || result.resets_at || null;
-          await require('./usage.js').recordPoolLimit?.(hub, {
+          await require('./usage.js').recordPoolLimit(hub, {
             account: turn.account || aside.account,
             machine: turn.machine || aside.machine || thread.machine,
             quota_pool: pool,
