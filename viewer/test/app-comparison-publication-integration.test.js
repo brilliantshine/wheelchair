@@ -209,3 +209,19 @@ test('real machine and hub deliver the original stopped verifier capture after d
   assert.equal(file.status, 200);
   assert.deepEqual(Buffer.from(await file.arrayBuffer()), original);
 });
+
+
+test('authorized pair check distinguishes sanitized refusal from intentional unavailability', async () => {
+  const { checkPairs } = require('../app/comparison-publication');
+  const build = { run_id: 'run', approval_id: 'approval', mode: 'comparison' };
+  const sharer = { name: 'sharer', role: 'sub-lead', live: true, local_run_id: 'run', comparison_build: build };
+  const record = { id: 'result', machine: 'machine', binding: { started_by: 'sharer', run_id: 'run', approval_id: 'approval', revision: 'a'.repeat(40) } };
+  const saved = { id: 'thread', machine: 'machine', local_run_id: 'run', comparison_build: build, sessions: [sharer], _comparison_results: [record], project: '/tmp/project' };
+  const hub = { client: { authenticatedMachine: async () => 'machine' }, thread: async () => saved };
+  const response = await checkPairs(hub, {}, { thread_id: 'thread', local_run_id: 'run', sharing_session: 'sharer', result_id: 'result', entries: [
+    { id: 'bad', mockup: { unavailable: 'invalid mockup reference' } },
+    { id: 'lost', mockup: { unavailable: 'mockup unavailable' } },
+    { id: 'withdrawn', mockup: null },
+  ] });
+  assert.deepEqual(response.entries, [{ id: 'bad', state: 'refused' }, { id: 'lost', state: 'unavailable' }, { id: 'withdrawn', state: 'withdrawn' }]);
+});

@@ -10,6 +10,7 @@ const plain = value => value && typeof value === 'object' && !Array.isArray(valu
 const text = (value, max = 256) => typeof value === 'string' && value.length > 0 && value.length <= max && !/[\u0000-\u001f\u007f]/.test(value);
 
 const opaqueId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
+const REFUSED_MOCKUP = 'invalid mockup reference';
 const dimension = value => Number.isInteger(value) && value >= 200 && value <= 2560;
 
 function parseMockup(value) {
@@ -17,7 +18,9 @@ function parseMockup(value) {
   const keys = ['member_id', 'artifact', 'graph', 'unavailable'].filter(key => Object.hasOwn(value, key));
   if (keys.length !== 1) return undefined;
   const [key] = keys;
-  if (key === 'unavailable') return text(value.unavailable, 512) ? { unavailable: 'mockup unavailable' } : undefined;
+  const allowed = key === 'artifact' || key === 'graph' ? [key, 'width', 'height'] : [key];
+  if (Object.keys(value).some(field => !allowed.includes(field))) return undefined;
+  if (key === 'unavailable') return text(value.unavailable, 512) ? { unavailable: value.unavailable === REFUSED_MOCKUP ? REFUSED_MOCKUP : 'mockup unavailable' } : undefined;
   if (key === 'member_id') return opaqueId(value.member_id) ? { member_id: value.member_id } : undefined;
   const name = value[key];
   if (typeof name !== 'string' || !/^(?:(?:docs\/plans\/[A-Za-z0-9][A-Za-z0-9._-]*\/)?(?:artifacts|graphs)\/)?[A-Za-z0-9][A-Za-z0-9._-]{0,511}$/.test(name) || name.includes('..') || !dimension(value.width) || !dimension(value.height)) return undefined;
@@ -52,7 +55,7 @@ function parseAttachment(value) {
     for (const field of ['device', 'state']) if (text(raw[field])) entry[field] = raw[field];
     const mockup = parseMockup(raw.mockup);
     if (mockup) entry.mockup = mockup;
-    else if (Object.hasOwn(raw, 'mockup')) entry.mockup = { unavailable: 'mockup unavailable' };
+    else if (Object.hasOwn(raw, 'mockup')) entry.mockup = { unavailable: REFUSED_MOCKUP };
     const observations = parseObservations(raw.observations);
     if (observations) entry.observations = observations;
     return entry;
