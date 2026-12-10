@@ -389,3 +389,51 @@ test('preserved standalone review/roles and deduplicated signInEligibility', asy
   const eligDisabled = await signInEligibility(hub, { machine: 'remote' }, 'top');
   assert.equal(eligDisabled.accounts.some((a) => a.provider === 'gemini'), false);
 });
+
+test('Ready and dispatch resolve the installer-registered hostname for a local Antigravity start', async (t) => {
+  const { hub, state } = await makeFixture(t);
+  const http = require('node:http');
+  const fs = require('node:fs/promises');
+  const { closeHttpServer } = require('../../test-support/http-teardown.js');
+  const posts = [];
+  const server = http.createServer(async (request, response) => {
+    assert.equal(request.url, '/v1/sessions');
+    assert.equal(request.method, 'POST');
+    assert.equal(request.headers['x-wheelchair-machine-secret'], 'alias-fixture');
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const body = JSON.parse(Buffer.concat(chunks));
+    posts.push(body);
+    response.writeHead(201, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({ name: body.name, status: 'ready' }));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => closeHttpServer(server));
+  const { port } = server.address();
+  const entry = { name: 'workstation', address: '127.0.0.1', port, secret: 'alias-fixture' };
+  hub.machines = async () => ({ workstation: entry });
+  await fs.writeFile(hub.state.machinesPath, JSON.stringify({ workstation: entry }));
+  await fs.writeFile(path.join(hub.state.dir, 'machine.json'), JSON.stringify({ host: '127.0.0.1', port }));
+  state.settings.harnesses = { ...state.settings.harnesses, claude: false, gpt: false, kimi: false, openrouter: false };
+  state.settings.worker_order = ['gemini'];
+  state.settings.lead_order = ['gemini'];
+
+  const originalCall = hub.call;
+  const catalogs = [];
+  hub.call = async (machine, route, ...args) => {
+    if (route === '/v1/model-catalog') catalogs.push(machine);
+    if (route === '/v1/sessions') return hub.client.call(machine, route, ...args);
+    return originalCall(machine, route, ...args);
+  };
+  const preview = await require('../app/harnesses.js').describe(hub);
+  assert.equal(preview.can_start.worker.ok, true);
+  const thread = { id: 'alias-thread', machine: 'hub', project: '/tmp/example', sessions: [], cards: [], pinned: {}, queues: {} };
+  const session = await require('../app/sessions.js').startSession(hub, thread, { role: 'worker', tier: 'standard' });
+  assert.equal(session.status, 'ready');
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].model, 'gemini-3.8-flash');
+  assert.equal(posts[0].quota_pool, 'gemini');
+  assert.equal(posts[0].sign_in_generation, 'gen-1');
+  assert.ok(catalogs.length);
+  assert.ok(catalogs.every(machine => machine === 'workstation'));
+});

@@ -83,7 +83,7 @@ function createAntigravityAdmission(deps = {}) {
     }
     if (!modelOnly) {
       const decision = await placement(hub, { quota_pool, account: accountId, machine, sign_in_generation: generation, leave: leave ?? value.leave, now: Date.now(), machines: { [machine]: state } });
-      if (decision?.eligible !== true) return { ...fail(decision?.reason || 'Antigravity third-party quota is unavailable'), ...(decision && 'blocked_until' in decision ? { blocked_until: decision.blocked_until } : {}), ...(decision && 'retry_at' in decision ? { retry_at: decision.retry_at } : {}) };
+      if (decision?.eligible !== true) return { ...fail(decision?.reason || `Antigravity ${quota_pool} quota is unavailable`), ...(decision && 'blocked_until' in decision ? { blocked_until: decision.blocked_until } : {}), ...(decision && 'retry_at' in decision ? { retry_at: decision.retry_at } : {}) };
     }
     return { ok: true, quota_pool, model, effort: effort || null, ...(typeof generation === 'string' && generation ? { sign_in_generation: generation } : {}) };
   };
