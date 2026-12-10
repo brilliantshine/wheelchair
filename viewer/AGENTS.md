@@ -83,6 +83,8 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/internal-agents.js` | Private provider child lifecycle and retention, with the opaque Internal tile projection used by the Agents tree. |
 | `app/providers.js` | Hub provider names, CLI mappings and labels, built from the connector manifests in `connectors/` (the user-facing names are Claude, GPT, Antigravity, Kimi Code and OpenRouter; provider ids and CLIs are in `connectors/README.md`). |
 | `app/harnesses.js` | Harness status, placement eligibility and first-run checklist. |
+| `app/agy-catalog.js` | Authenticated Antigravity target model discovery, per-machine cache and Models options. |
+| `app/agy-admission.js` | Fixed-target Antigravity model and quota checks for launches, restart and asides. |
 | `app/balancer.js` | Provider and account placement, constraints and waiting decisions. |
 | `app/usage-poll.js` | Account usage polling, including live weekly forecast probes, and machine selection. |
 | `app/usage.js` | Account usage persistence, machine sign-in state, forecasts and ranking. |
