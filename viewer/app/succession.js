@@ -1036,7 +1036,7 @@ async function retireIfUnadmitted(hub, thread, op) {
 // A pooled replacement whose first admission was refused, or whose uncertain dispatch outlived
 // its deadline before any admission was seen, is settled without stopping admitted work: an
 // admitted receipt is reconciled as the replacement, and only a retirement receipt fails it.
-async function settleUnadmitted(hub, thread, op, fallbackReason = 'Lead startup deadline expired') {
+async function settleUnadmitted(hub, thread, op, fallbackReason = 'Lead startup deadline expired', { rerank = false } = {}) {
   const answer = await retireIfUnadmitted(hub, thread, op);
   if (answer.state === 'unknown' || hub.closed) return;
   await hub.withCoordinatedThread(thread.id, async () => {
@@ -1047,6 +1047,18 @@ async function settleUnadmitted(hub, thread, op, fallbackReason = 'Lead startup 
     if (answer.state === 'admitted') {
       // The original dispatch won admission: it is the replacement, under one more startup window.
       markGatedAdmitted(active);
+    } else if (rerank && !active.unadmitted) {
+      // The retired dispatch was fenced because a changed pin makes a different start. The same
+      // logical restart goes on automatically: the retired identity is the new source, and
+      // placement picks again inside the saved pool, or waits there.
+      const restartEntry = lead.init_gate?.restart_entry;
+      markGatedStopped(current, lead);
+      for (const key of ['name', 'launch_id', 'deadline_at', 'dispatch', 'unadmitted', 'admitted', 'posts', 'waiting_reason']) delete active[key];
+      if (active.request) delete active.request.replacement;
+      if (restartEntry) active.restart_entry = restartEntry;
+      if (lead.init_gate) delete lead.init_gate.restart_entry;
+      active.from = lead.name;
+      active.phase = 'placement';
     } else {
       const reason = active.unadmitted || fallbackReason;
       delete active.unadmitted;
@@ -1064,6 +1076,7 @@ async function settleUnadmitted(hub, thread, op, fallbackReason = 'Lead startup 
 function markGatedAdmitted(op) {
   delete op.unadmitted;
   delete op.dispatch;
+  delete op.waiting_reason;
   op.admitted = true;
   if (expired(op)) op.deadline_at = new Date(Date.now() + PREPARATION_MS).toISOString();
 }
@@ -1295,8 +1308,9 @@ function gatedTuple(session, machine) {
   };
 }
 
-// The same-pool placement a fresh reservation would make now. Only a successful selection
-// that differs from the frozen tuple names a change; a wait or an error repeats the dispatch.
+// The same-pool placement a fresh reservation would make now. A successful selection that
+// differs from the frozen tuple names a change; one that says wait names the wait; an error
+// or an unchanged selection names neither and the exact dispatch may repeat.
 async function gatedTupleChange(hub, thread, op, status) {
   const origin = thread.sessions.find(lead => lead.name === op.from);
   if (!origin) return null;
@@ -1307,13 +1321,13 @@ async function gatedTupleChange(hub, thread, op, status) {
       machineStatus: status, excludeAccounts: excluded, quotaPool: op.quota_pool, pinned: true,
     });
   } catch { return null; }
-  if (!placement?.account) return null;
+  if (!placement?.account) return { wait: placement?.reason || `Antigravity (${op.quota_pool}) has no room yet` };
   const fresh = gatedTuple({
     cli: cliOf(placement.provider), account: placement.account.id, quota_pool: placement.quota_pool,
     model: placement.model, effort: placement.effort, sign_in_generation: placement.sign_in_generation,
   }, op.dispatch.machine);
   const changed = GATED_TUPLE.filter(field => (op.dispatch.tuple[field] ?? null) !== (fresh[field] ?? null));
-  return changed.length ? changed.join(', ') : null;
+  return changed.length ? { changed: changed.join(', ') } : null;
 }
 
 // Sends the saved pooled dispatch, exactly, once the target runs the hub's commit. Nothing is
@@ -1324,7 +1338,19 @@ async function sendGatedDispatch(hub, thread, op, { replay }) {
   if (replay) {
     const change = await gatedTupleChange(hub, thread, op, status);
     // A changed tuple never authorizes a new dispatch here: the exact one is fenced first.
-    if (change) return settleUnadmitted(hub, thread, op, `Lead placement changed before admission (${change})`);
+    if (change?.changed) return settleUnadmitted(hub, thread, op, `Lead placement changed before admission (${change.changed})`, { rerank: true });
+    // No room in the pool now: keep the frozen request, post nothing, and say why.
+    if (change?.wait) {
+      await hub.withCoordinatedThread(thread.id, async () => {
+        const current = await hub.thread(thread.id);
+        const active = current._gated_restart;
+        if (hub.closed || active?.launch_id !== op.launch_id || active.phase !== 'dispatched' || active.cancel_for || active.admitted
+            || active.waiting_reason === change.wait) return;
+        active.waiting_reason = change.wait;
+        await hub.save(current);
+      });
+      return;
+    }
   }
   let body;
   await hub.withCoordinatedThread(thread.id, async () => {
@@ -1335,6 +1361,7 @@ async function sendGatedDispatch(hub, thread, op, { replay }) {
         || current.archived || require('./handoff.js').frozen(hub, current)) return;
     if (replay && !await recoveryAdmitted(hub, current)) return;
     active.posts = (active.posts || 0) + 1;
+    delete active.waiting_reason;
     // A replay gives the repeated dispatch its own startup window.
     if (replay) active.deadline_at = new Date(Date.now() + PREPARATION_MS).toISOString();
     await hub.save(current);
