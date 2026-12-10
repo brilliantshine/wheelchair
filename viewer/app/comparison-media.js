@@ -72,6 +72,7 @@ async function prepare(hub, thread, ref, { primaryCommit, primaryPlan = thread.s
   if (!ref || typeof ref !== 'object' || Array.isArray(ref) || Object.keys(ref).some(key => !REF_FIELDS.has(key))) throw refuse();
   if (Object.hasOwn(ref, 'unavailable')) {
     if (Object.keys(ref).length !== 1 || typeof ref.unavailable !== 'string' || !ref.unavailable.trim()) throw refuse();
+    if (ref.unavailable === 'invalid mockup reference') throw refuse();
     return unavailable();
   }
   let card;

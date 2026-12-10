@@ -186,7 +186,7 @@ function createComparisonJournal({ journalPath, uploadsDir, openSource, relay, c
       for (const note of Object.values(notes)) textPublic(note, 1000);
       const mockups = choice.mockups ?? {};
       if (typeof mockups !== 'object' || Array.isArray(mockups) || Object.keys(mockups).some(k => !report.entries.some(e => e.entry.id === k))) throw new Error('invalid mockup choices');
-      const selections = Object.fromEntries(Object.entries(mockups).map(([key, value]) => [key, parseMockup(value) || { unavailable: 'mockup unavailable' }]));
+      const selections = Object.fromEntries(Object.entries(mockups).map(([key, value]) => [key, parseMockup(value) || { unavailable: value === null ? 'mockup unavailable' : 'invalid mockup reference' }]));
       return { result_id: report.result_id, disposition: choice.disposition, order, summary, notes: clone(notes), mockups: selections };
     });
     const sharedAt = input.shared_at ?? now();

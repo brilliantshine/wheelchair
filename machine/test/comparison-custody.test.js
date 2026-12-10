@@ -176,7 +176,7 @@ test('cleanup survives restart and partial removal, rechecking exact target', as
 test('parser retains screenshot when optional data are malformed and filters observations', () => {
   const value = shot('/source.png', { device: 42, state: {}, mockup: 'bad', observations: [{ type: 'match' }, { type: 'gap', id: 'g1' }, { type: 'gap' }, { type: 'invented' }] });
   const parsed = parseAttachment(value); assert.equal(parsed.entries[0].screenshot.path, '/source.png');
-  assert.equal(parsed.entries[0].device, undefined); assert.deepEqual(parsed.entries[0].mockup, { unavailable: 'mockup unavailable' });
+  assert.equal(parsed.entries[0].device, undefined); assert.deepEqual(parsed.entries[0].mockup, { unavailable: 'invalid mockup reference' });
   assert.deepEqual(parsed.entries[0].observations, [{ type: 'match' }, { type: 'gap', id: 'g1' }]);
   assert.deepEqual(parseReport(`GAP: [g1] — issue — evidence\n${BEGIN}${JSON.stringify(value)}${END}`), parsed);
   assert.deepEqual(parseReport(`${BEGIN}${JSON.stringify(value)}${END}`).entries[0].observations, [{ type: 'match' }]);
@@ -265,7 +265,7 @@ ${END}`;
     version: 1, thread_id: 'thread1', local_run_id: 'run1', sharing_session: 'lead', checkpoint_id: 'explicit',
     result_id: 'accepted-verifier', shared_at: 123, sequence: 1, order: 0, summary: 'Shared summary',
     entries: [
-      { id: one, screen: 'Overview', device: 'Phone', state: 'Expanded', screenshot: built(0), mockup: { member_id: 'member-1' },
+      { id: one, screen: 'Overview', device: 'Phone', state: 'Expanded', screenshot: built(0), mockup: { unavailable: 'invalid mockup reference' },
         observations: [{ type: 'gap', id: 'g1' }, { type: 'difference' }, { type: 'match' }], note: 'Published note' },
       { id: two, screen: 'List', screenshot: { unavailable: 'capture unavailable' }, mockup: { graph: 'old-mobile', width: 360, height: 830 } },
       { id: three, screen: 'Settings', screenshot: built(2), mockup: { artifact: 'settings', width: 800, height: 600 } },
@@ -361,7 +361,24 @@ test('direct capture keeps bounded labels, exact mockups and a safe refused half
   await f.journal.reconcile();
   assert.deepEqual(sent.entries.map(e => e.screen), [label, 'Short', 'Other']);
   assert.equal(sent.entries[0].device, label); assert.equal(sent.entries[0].state, label);
-  assert.deepEqual(sent.entries.map(e => e.mockup), [entries[0].mockup, entries[1].mockup, {unavailable:'mockup unavailable'}]);
+  assert.deepEqual(sent.entries.map(e => e.mockup), [entries[0].mockup, entries[1].mockup, {unavailable:'invalid mockup reference'}]);
   assert.ok(sent.entries.every(e => e.screenshot.file));
   assert.doesNotMatch(JSON.stringify(sent), /private\.html/);
+});
+
+
+test('mockup assertions refuse extra or malformed identity without leaking it and survive parsing twice', () => {
+  const invalid = [
+    { artifact: 'header.html', width: 1200, height: 800, plan: 'foreign' },
+    { member_id: 'member', width: 1200 },
+    { artifact: '../private.html', width: 1200, height: 800 },
+    { artifact: 'header.html', graph: 'header', width: 1200, height: 800 },
+  ];
+  const entries = invalid.map((mockup, i) => ({ id: String(i), screen: 'Screen', screenshot: { path: '/capture.png' }, mockup }));
+  entries.push({ id: 'ok', screen: 'Screen', screenshot: { path: '/capture.png' }, mockup: { unavailable: 'capture failed' } });
+  const parsed = parseAttachment({ version: 1, entries });
+  assert.deepEqual(parsed.entries.map(e => e.mockup), [...invalid.map(() => ({ unavailable: 'invalid mockup reference' })), { unavailable: 'mockup unavailable' }]);
+  assert.deepEqual(parseAttachment(parsed), parsed);
+  assert.ok(parsed.entries.every(e => e.screenshot.path === '/capture.png'));
+  assert.doesNotMatch(JSON.stringify(parsed), /foreign|private|member/);
 });
