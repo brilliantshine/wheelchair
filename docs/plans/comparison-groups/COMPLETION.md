@@ -162,7 +162,7 @@ Check 2 belongs to the approved archive and handoff follow-up.
 
 ### Full run and later checks
 
-The first Full run failed on the fourth verified candidate. Its exact summary and the confirmed baseline failure are recorded in Remediation 4. The second Full run passed eight suites and surfaced a Projects board browser failure. Remediation 5 records that run, the baseline comparisons and the targeted fixture repair. The third Full run surfaced a delayed-intake integration fixture state race. Remediation 6 records the finding. The checked candidate still needs passing Full coverage.
+The first Full run failed on the fourth verified candidate. Its exact summary and the confirmed baseline failure are recorded in Remediation 4. The second Full run passed eight suites and surfaced a Projects board browser failure. Remediation 5 records that run, the baseline comparisons and the targeted fixture repair. The third Full run surfaced a delayed-intake integration fixture state race. Remediation 6 records the finding. Remediation 7 repaired two viewer Node timing tests from the fourth run. The fifth Full run passed every suite, as recorded below.
 
 ## Known gaps / residual risks
 
@@ -363,3 +363,27 @@ app-planning-experience.test.js "S4 answers during a held draft ..." isolated: 4
 ```
 
 Both fixes are test-only. R7-1 (`viewer/test/lifecycle.test.js`) now proves rollback from the child server's own `close` event instead of probing a port another test may reuse. The exit code and `.server` absence assertions are unchanged. The starter passed the file (31 tests), 12 exact repeats and the diff check. R7-2 (`viewer/test/app-planning-experience.test.js`) raised S4's per-wait deadline from 20 s to 60 s and its test timeout to 1,800 s, with every step and assertion unchanged. The starter passed the file and 12 exact repeats.
+
+### Exact verification after Remediation 7
+
+Claude Opus and GPT verified `e3d45a2998e5eab6454b0f644b0c6120f4052e9d` with picker base `d3ff9cfdb68e61dd38c0ba262fa8f364df40b8fe` and comparison commit `be105cff311f4e3129934264e79c6c69a27b378f`. Both passed the picked retry command (32 tests) and 12 isolated repeats of each exact case, and both diff checks exited 0. Each confirmed by mutation that the lifecycle test fails when the server never closes its listener. GPT also showed that a replacement listener on the released port leaves it passing, and that withholding the first S4 question still fails at the deadline with the original message. GPT reported that the lifecycle test fails when `TMPDIR` contains a space, because the observer path is unquoted in `NODE_OPTIONS`. That condition is a rare path, recorded in Accepted Risks as verification-8. Neither verifier reported any other gap.
+
+### Full run
+
+The fifth Full run tested `ae6f3d299e5869dfbce21289099d9b38348cb89c`. It differs from the verified commit `e3d45a299…` only by the PLAN.md Accepted Risks and Log record. Every suite exited 0, with no failures to compare against main.
+
+Fifth Full run `summary.txt`
+
+```text
+commit ae6f3d299e5869dfbce21289099d9b38348cb89c
+suite viewer-browser exit 0 seconds 1231
+suite viewer-node exit 0 seconds 369
+suite machine exit 0 seconds 761
+suite test-support exit 0 seconds 78
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 15
+suite install exit 0 seconds 37
+suite sudo-helper exit 0 seconds 9
+suite secret-helper exit 0 seconds 34
+```
+
