@@ -97,6 +97,8 @@ Document the settings and machine request/response changes in the corresponding 
 
 ### Round 1 — 2026-12-09
 
+**Lanes:** Intent and mechanics both GPT gpt-6.2-sol. Cross-family: no.
+
 **Input:** `390df50f56997d02b95f19c2e0f26eea60e739d4`. **State:** reserved.
 
 **Changed since previous round:** Initial whole-Spec review.
