@@ -177,6 +177,8 @@ Document the settings and machine request/response changes in the corresponding 
 
 ### Round 5 — 2026-12-09
 
+**Lanes:** Intent gpt gpt-6.2-sol; mechanics gpt gpt-6.2-sol. Cross-family: no.
+
 **Input:** `0d46ab352c7b44129625a9de29a07ce4a78779da`. **State:** reserved.
 
 **Changed since Round 4:** Reject a stale first admission before spawn, reconcile prior admissions, reject known-unavailable replacement models before stop, persist the login challenge observation.
