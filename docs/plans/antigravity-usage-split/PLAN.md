@@ -226,7 +226,7 @@ Document the settings and machine request/response changes in the corresponding 
 |---|-----------|--------------------|------|------------|------------|--------|
 
 | T1 | tricky — Split pin storage, raw migration and shared family mapping | codex/model.sh, codex/test/run.sh, connectors/agy/selection.js | Standard · gpt-6.1-terra · high | wc-7cbb5fd6db18-worker-7 | codex fixtures | done |
-| T2 | tricky — Machine protocol, durable sign-in and admission/retirement | machine/service.js, machine/API.md, machine sign-in and launch fixture files | Standard · gpt-6.1-terra · high | wc-7cbb5fd6db18-worker-8 | machine accounts and launch; #2 | in_progress |
+| T2 | tricky — Machine protocol, durable sign-in and admission/retirement | machine/service.js, machine/API.md, machine sign-in and launch fixture files | Standard · gpt-6.1-terra · high | wc-7cbb5fd6db18-worker-8 | machine accounts and launch; #2 | done |
 | T3 | tricky — Hub quota polling, migration, placement state and history | viewer/app/usage.js, usage-poll.js, new agy-usage module, viewer/test/app-usage.test.js | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-3 | usage tests; #1 | in_progress |
 | T4 | tricky — Model options, order, Settings and Usage interface | viewer/app/settings.js, routes.js (all shared HTTP wiring), harnesses.js (catalog), viewer/pages/settings.js, settings/options and accounts fixtures | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-4 | model options, settings, harnesses and browser checks | in_progress |
 | T5 | tricky — Placement, start and restart identities and retirement | viewer/app/balancer.js, sessions.js, planning.js, live-restart.js, machine-client.js, viewer/app/wc.js, matching Node suites | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-5 | placement, planning and live-restart tests; #3 and #4 | in_progress |
@@ -241,6 +241,10 @@ Document the settings and machine request/response changes in the corresponding 
 | T11 | tricky — Coalesce target model catalogs and project the signed-in union | viewer/app/agy-catalog.js and dedicated unit fixtures | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-14 | cold, failed and stale catalog fixture checks | in_progress |
 
 ## Log
+
+- 2026-12-09 — T2 accepted (band: self): 3985bb102. Re-ran the machine accounts, launch, real pin round trip and name-guard suite on the task branch with 21 passed. Check #2 passed over authenticated HTTP with an isolated adapter and tmux fixture, including returning the same session instance after the generation advanced. The integrated connector and ledger run is still required.
+- 2026-12-09 — Choice: T2, machine admission: use adapter-provided pool metadata and classification; the safe retirement operation returns the admitted session or a durable retired receipt.
+- 2026-12-09 — Choice: T2, sign-in state: write attempt and challenge/completion flags with the generation and last definite observation in one atomic, nonsecret record.
 
 - 2026-12-09 — T8 checkpoint af1720db7 passed the connector and ledger fixtures. Integrated review found a missing adapter export required by T2, and the combined name guard still fails on the T1 model script. T9 is fixing the guard at its source. The T8 retry has the exact adapter and partial-window contract.
 
