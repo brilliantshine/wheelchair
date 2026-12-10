@@ -322,6 +322,8 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 
 ## Log
 
+- 2026-12-09 — Remediation dispatch R1-3 remaining pair-refusal work to `wc-d1ba1ff177aa-worker-52`, Standard / gpt-6.1-terra. The first patch resolved exact paths. A direct check found that conflicting asserted metadata was still stripped before binding.
+
 - 2026-12-09 — R1-6 accepted (band: scout). The task corrected the three build verification links and the starter independently passed all 77 protocol tests.
 - 2026-12-09 — R1-1 and R1-4 accepted (band: self). The starter reran 20 machine checks and 24 hub checks and inspected the authoritative binding diff. The same branch established exact path support for R1-3, with malformed and conflicting metadata still pending.
 - 2026-12-09 — Choice: R1-4, comparison labels: trim label whitespace at public projection while retaining the existing credential guard and 256-character machine/hub boundary.
