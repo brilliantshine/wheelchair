@@ -5,6 +5,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 ## Threads
 
 - [What is a thread?](threads.md#what-is-a-thread)
+- [Where do built screen comparisons appear?](threads.md#where-do-built-screen-comparisons-appear)
 - [How do I read older messages in a long thread?](threads.md#how-do-i-read-older-messages-in-a-long-thread) Includes browser Find scope.
 - [How can I see what the thread’s helpers are doing?](threads.md#how-can-i-see-what-the-threads-helpers-are-doing)
 - [How do I try a thread in my own copy?](threads.md#how-do-i-try-a-thread-in-my-own-copy)
@@ -147,6 +148,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [How do I ask about part of an answer?](asides-diagrams-mockups.md#how-do-i-ask-about-part-of-an-answer)
 - [How do I bring an aside back to the thread?](asides-diagrams-mockups.md#how-do-i-bring-an-aside-back-to-the-thread)
 - [When will I see a diagram?](asides-diagrams-mockups.md#when-will-i-see-a-diagram)
+- [How do I compare a built screen with its mockup?](asides-diagrams-mockups.md#how-do-i-compare-a-built-screen-with-its-mockup)
 - [Where can I find pictures?](asides-diagrams-mockups.md#where-can-i-find-pictures)
 - [Can I see a screen before it is built?](asides-diagrams-mockups.md#can-i-see-a-screen-before-it-is-built)
 - [How do I get back to the mockups?](asides-diagrams-mockups.md#how-do-i-get-back-to-the-mockups)

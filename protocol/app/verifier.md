@@ -96,6 +96,14 @@ font rendering and sub-pixel differences are not gaps. If either half has no cap
 the comparison is not a gap and does not change the verdict. After the verdict say “visual
 comparison not tried for <mockup>: <reason>”.
 
+For planned verification, add a structured section to the final report when visual evidence
+exists. Delimit it with `<!-- wheelchair:comparison start -->` and
+`<!-- wheelchair:comparison end -->`; use the version 1 ordered entries described in
+`{"version":1,"entries":[{"id":"header","screen":"Header","screenshot":{"path":"/absolute/capture.png"}}]}`, with report-local IDs. Optional fields are `device`, `state`, `mockup` and `observations`; use `{"unavailable":"reason"}` when capture failed. Link a gap observation to an existing `GAP: [id]` line;
+match and difference observations need no gap ID. Preserve the normal verdict and report.
+The starter shares the complete attempt after all verifiers return. Other verifier flows
+keep their existing screenshot workflow.
+
 ## Quick verification
 
 When the brief says `Quick verification` and not `steps only`, this section overrides the
