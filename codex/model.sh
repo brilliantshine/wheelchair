@@ -14,6 +14,8 @@ import tempfile
 with open(os.environ.get("WHEELCHAIR_REGISTRY") or os.path.join(
         os.path.dirname(os.path.dirname(os.path.realpath(sys.argv[2]))), "connectors", "registry.json"), encoding="utf-8") as handle:
     TOOLS = json.load(handle)["tools"]
+AGY = next((tool for tool in TOOLS if (tool.get("settings", {}).get("modelOptions") or {}).get("listedKey") == "agy_visible"), None)
+AGY_PROVIDER = AGY["provider"] if AGY else None
 PHYSICAL_PROVIDERS = tuple(tool["provider"] for tool in TOOLS)
 PROVIDERS = PHYSICAL_PROVIDERS + ("gemini-third-party",)
 SLOTS = ("light", "standard", "heavy", "critical", "lead", "sub-lead")
@@ -24,9 +26,9 @@ FORMATS = {tool["provider"]: re.compile(tool["models"]["format"]) for tool in TO
 EFFORTS = {tool["provider"]: set(tool["models"]["efforts"]) for tool in TOOLS}
 LABELS = {tool["provider"]: tool["label"] for tool in TOOLS}
 DEFAULTS["gemini-third-party"] = {slot: ("none", None) for slot in ("light", "standard", "heavy", "critical", "lead")}
-FORMATS["gemini-third-party"] = FORMATS["gemini"]
-EFFORTS["gemini-third-party"] = EFFORTS["gemini"]
-LABELS["gemini-third-party"] = LABELS["gemini"]
+FORMATS["gemini-third-party"] = FORMATS[AGY_PROVIDER]
+EFFORTS["gemini-third-party"] = EFFORTS[AGY_PROVIDER]
+LABELS["gemini-third-party"] = LABELS[AGY_PROVIDER]
 # model-script: GPT and Claude retain their tier aliases and discovery formats.
 ALIASES = {"luna": "light", "terra": "standard", "sol": "heavy", "astra": "critical"}
 CLAUDE_ALIASES = {"haiku": "light", "sonnet": "standard", "opus": "heavy"}
@@ -43,7 +45,7 @@ provider_usage = "|".join(PROVIDERS)
 USAGE = (f"usage: model.sh <light|standard|heavy|critical> | <{provider_usage}> <slot> | "
          f"effort <{provider_usage}> <slot> | family claude <slot> | "
          "set [<provider> <slot> | <tier>] <model|none> [effort] | "
-         "levels gemini <model> | agy-refresh | agy-launch <model> [effort] | "
+         "levels gemini <model> | agy-refresh | agy-catalog | agy-launch <model> [effort] | "
          "skip <model> | init | reset | check [--json] | show --json")
 
 
@@ -66,7 +68,7 @@ def slot_for(provider, name):
 
 
 def blank_pins():
-    return {provider: {} for provider in PROVIDERS}
+    return {**{provider: {} for provider in PROVIDERS}, "_catalog_names": {}}
 
 
 PIN_MODEL = re.compile(r"[a-z0-9][a-z0-9._/:-]*")
@@ -77,6 +79,16 @@ def parse_pins(text):
     pins, skipped, seen = blank_pins(), [], set()
     for raw in text.splitlines():
         line = raw.strip()
+        if line.startswith("# catalog-name "):
+            try:
+                record = json.loads(line[len("# catalog-name "):])
+                provider, slot, name = record["provider"], record["slot"], record["name"]
+                if provider not in (AGY_PROVIDER, "gemini-third-party") or slot not in SLOTS or not isinstance(name, str):
+                    return None
+                pins["_catalog_names"][(provider, slot)] = name
+            except (ValueError, KeyError, TypeError):
+                return None
+            continue
         if not line or line.startswith("#"):
             continue
         skip = re.fullmatch(r"skip\s*=\s*([a-z0-9][a-z0-9._-]*)", line)
@@ -122,6 +134,8 @@ def family(value):
 
 
 def pool_for_model(model, row=None):
+    if row is not None and "pool" in row:
+        return row["pool"]
     if model.lower() == "auto":
         return None
     name = (row or {}).get("name") or (row or {}).get("label") or ""
@@ -131,7 +145,7 @@ def pool_for_model(model, row=None):
     if a and b and a != b:
         return None
     matched = a or b
-    return "gemini" if matched == "gemini" else "third-party" if matched else None
+    return "gemini" if matched == AGY_PROVIDER else "third-party" if matched else None
 
 
 def read_source(path):
@@ -157,15 +171,21 @@ def read_pins(path):
     # Migrate the raw cells first, before resolving lead inheritance.
     listed = agy_models(path)
     rows = {row["value"]: row for row in listed}
-    for slot, (model, effort) in list(pins["gemini"].items()):
+    for slot, (model, effort) in list(pins[AGY_PROVIDER].items()):
         normalized, _ = agy_normalize(model, effort, listed)
         if model != "none" and pool_for_model(normalized, rows.get(normalized)) == "third-party":
-            pins["gemini"][slot] = ("none", None)
+            pins[AGY_PROVIDER][slot] = ("none", None)
             pins["gemini-third-party"][slot] = (model, effort)
         elif slot == "sub-lead":
             # An explicit sub-lead must not inherit the other entry's lead.
             pins["gemini-third-party"][slot] = ("none", None)
     return pins, skipped, False
+
+
+def cell_name(pins, provider, slot):
+    if slot == "sub-lead" and slot not in pins[provider]:
+        slot = "lead"
+    return pins["_catalog_names"].get((provider, slot))
 
 
 def cell(pins, provider, slot):
@@ -183,6 +203,8 @@ def rendered(pins, skipped):
             model, effort = pins[provider][slot]
             suffix = f" @{effort}" if model != "none" and effort else ""
             lines.append(f"{provider}.{slot} = {model}{suffix}\n")
+    for (provider, slot), name in pins["_catalog_names"].items():
+        lines.append("# catalog-name " + json.dumps({"provider": provider, "slot": slot, "name": name}, separators=(",", ":")) + "\n")
     lines.extend(f"skip = {model}\n" for model in skipped)
     return "".join(lines)
 
@@ -318,8 +340,6 @@ def kimi_models():
 # model-script: Antigravity model discovery
 AGY_TTL = 30
 LEVELS = ("low", "medium", "high", "xhigh", "max")
-AGY = next((tool for tool in TOOLS if (tool.get("settings", {}).get("modelOptions") or {}).get("listedKey") == "agy_visible"), None)
-AGY_PROVIDER = AGY["provider"] if AGY else None
 
 
 def agy_valid(models):
@@ -359,6 +379,13 @@ def agy_parse(text):
                 continue
             values.add(model)
             result.append({"value": model, "label": f"{name} · {model}" if name else model, "efforts": []})
+    for row in result:
+        pool = pool_for_model(row["value"], row)
+        if row["value"] in groups and len(groups[row["value"]]) >= 2:
+            pools = {pool_for_model(row["value"], {"name": name}) for _, name in groups[row["value"]]}
+            if len(pools) != 1:
+                pool = None
+        row["pool"] = pool
     return result
 
 
@@ -380,57 +407,94 @@ def agy_models(pin_path, mode="demand", model=None, effort=None, timeout=10):
     import subprocess
     import time
     if AGY is None:
-        return []
+        return {"state": "unknown", "models": []} if mode == "catalog" else []
     path, cached = agy_cache(pin_path)
     failure_path = path + ".failed"
-    now = time.time()
-    listed = cached["models"] if cached else []
-    age = now - cached["at"] if cached else float("inf")
-    complete = bool(cached) and all("efforts" in entry for entry in listed)
-    refresh = not complete or (mode == "show" and not 0 <= age < AGY_TTL)
-    if mode == "refresh" and complete:
-        refresh = age > 3600
-    if mode == "launch" and complete:
-        normalized, requested = agy_normalize(model, effort, listed)
-        entry = next ( (e for e in listed if e["value"] == normalized), None)
-        refresh = age > 3600 or (age > 30 and (entry is None or (requested and requested not in entry.get("efforts", []))))
+
+    def assess(cached):
+        now = time.time()
+        listed = cached["models"] if cached else []
+        age = now - cached["at"] if cached else float("inf")
+        complete = bool(cached) and all("efforts" in entry for entry in listed)
+        refresh = not complete or (mode in ("show", "catalog") and not 0 <= age < AGY_TTL)
+        if mode == "refresh" and complete:
+            refresh = age > 3600
+        if mode == "launch" and complete:
+            normalized, requested = agy_normalize(model, effort, listed)
+            entry = next((e for e in listed if e["value"] == normalized), None)
+            refresh = age > 3600 or (age > 30 and (entry is None or (requested and requested not in entry.get("efforts", []))))
+        return listed, refresh
+
+    def answer(cached, known):
+        listed = cached["models"] if cached else []
+        # Reclassify old cache rows as well; conflicting and Auto rows are not choices.
+        rows = []
+        for row in listed:
+            row = dict(row)
+            pool = pool_for_model(row["value"], row)
+            if pool:
+                row["pool"] = pool
+            rows.append(row)
+        if mode == "catalog":
+            return {"state": "known" if known else "unknown", "models": [r for r in rows if r.get("pool")] if known else []}
+        return rows
+
+    listed, refresh = assess(cached)
     if not refresh:
-        return listed
-    failed_at = cached.get("failed_at") if cached else None
-    if failed_at is None:
-        try:
-            with open(failure_path, encoding="utf-8") as handle:
-                failed_at = float(handle.read())
-        except (OSError, ValueError):
-            pass
-    if isinstance(failed_at, (int, float)) and 0 <= now - failed_at < 60:
-        return listed
-    name = AGY["install"]["binary"]
-    binary = os.environ.get("WHEELCHAIR_AGY", shutil.which(name) or os.path.expanduser(f"~/.local/bin/{name}"))
-    if not binary or not os.path.isfile(binary) or not os.access(binary, os.X_OK):
-        return listed
-    fresh = []
+        return answer(cached, True)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    # Separate discovery lock from the pin writer; bounded wait coalesces simultaneous callers.
     try:
-        run = subprocess.run([binary, "models"], capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
-        if run.returncode == 0:
-            fresh = agy_parse(run.stdout)
-    except Exception:
-        pass
-    try:
-        if fresh:
-            atomic_write(path, json.dumps({"at": time.time(), "models": fresh}) + "\n")
+        with open(path + ".lock", "a+", encoding="utf-8") as lock:
+            deadline = time.monotonic() + timeout + 1
+            while True:
+                try:
+                    fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        return answer(cached, False)
+                    time.sleep(0.05)
+            _, cached = agy_cache(pin_path)
+            listed, refresh = assess(cached)
+            if not refresh:
+                return answer(cached, True)
+            failed_at = cached.get("failed_at") if cached else None
+            if failed_at is None:
+                try:
+                    with open(failure_path, encoding="utf-8") as handle:
+                        failed_at = float(handle.read())
+                except (OSError, ValueError):
+                    pass
+            if isinstance(failed_at, (int, float)) and 0 <= time.time() - failed_at < 60:
+                return answer(cached, False)
+            name = AGY["install"]["binary"]
+            binary = os.environ.get("WHEELCHAIR_AGY", shutil.which(name) or os.path.expanduser(f"~/.local/bin/{name}"))
+            if not binary or not os.path.isfile(binary) or not os.access(binary, os.X_OK):
+                return answer(cached, False)
+            success, fresh = False, []
             try:
-                os.unlink(failure_path)
-            except FileNotFoundError:
+                run = subprocess.run([binary, "models"], capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+                if run.returncode == 0:
+                    fresh, success = agy_parse(run.stdout), True
+            except (OSError, subprocess.SubprocessError):
                 pass
-        elif cached:
-            cached["failed_at"] = time.time()
-            atomic_write(path, json.dumps(cached) + "\n")
-        else:
-            atomic_write(failure_path, str(time.time()) + "\n")
+            if success:
+                cached = {"at": time.time(), "models": fresh}
+                atomic_write(path, json.dumps(cached) + "\n")
+                try:
+                    os.unlink(failure_path)
+                except FileNotFoundError:
+                    pass
+                return answer(cached, True)
+            if cached:
+                cached["failed_at"] = time.time()
+                atomic_write(path, json.dumps(cached) + "\n")
+            else:
+                atomic_write(failure_path, str(time.time()) + "\n")
+            return answer(cached, False)
     except OSError:
-        pass
-    return fresh or listed
+        return answer(cached, False)
 
 
 def agy_normalize(model, effort, listed):
@@ -532,13 +596,16 @@ def write(path, change):
         raise SystemExit(1)
 
 
-def write_pin(path, provider, slot, model, effort):
+def write_pin(path, provider, slot, model, effort, catalog_name=None):
     def change():
         pins, skipped, malformed = read_pins(path)
         if malformed:
             print("model: malformed pins file", file=sys.stderr)
             raise SystemExit(1)
         pins[provider][slot] = model, effort
+        pins["_catalog_names"].pop ( (provider, slot), None)
+        if catalog_name:
+            pins["_catalog_names"][(provider, slot)] = catalog_name
         atomic_write(path + ".v2", rendered(pins, [item for item in skipped if item != model]))
     write(path, change)
 
@@ -555,11 +622,12 @@ def main(root, argv):
         return
     if len(argv) == 2 and argv[0] in PROVIDERS and (slot := slot_for(argv[0], argv[1])) is not None:
         model, effort = read_cell(pin_path, argv[0], slot)
+        pins, _, _ = read_pins(pin_path)
         if argv[0] in (AGY_PROVIDER, "gemini-third-party"):
             model, effort = agy_normalize(model, effort, agy_models(pin_path))
         if argv[0] in (AGY_PROVIDER, "gemini-third-party") and model != "none":
             row = next((e for e in agy_models(pin_path) if e["value"] == model), None)
-            if pool_for_model(model, row) != ("gemini" if argv[0] == AGY_PROVIDER else "third-party"):
+            if pool_for_model(model, row or {"name": cell_name(pins, argv[0], slot)}) != ("gemini" if argv[0] == AGY_PROVIDER else "third-party"):
                 print(f"{argv[0]} model at {slot} has an unresolved family", file=sys.stderr)
                 raise SystemExit(3)
         if model == "none":
@@ -590,6 +658,9 @@ def main(root, argv):
         for level in LEVELS:
             if level in entry["efforts"]:
                 print(level)
+        return
+    if argv == ["agy-catalog"]:
+        print(json.dumps(agy_models(pin_path, "catalog"), separators=(",", ":")))
         return
     if argv == ["agy-refresh"]:
         agy_models(pin_path, "refresh")
@@ -629,7 +700,8 @@ def main(root, argv):
                 if provider in (AGY_PROVIDER, "gemini-third-party") and model != "none":
                     normalized, _ = agy_normalize(model, effort, listed)
                     row = next((e for e in listed if e["value"] == normalized), None)
-                    unresolved = pool_for_model(normalized, row) != ("gemini" if provider == AGY_PROVIDER else "third-party")
+                    saved_name = cell_name(pins, provider, slot)
+                    unresolved = pool_for_model(normalized, row or {"name": saved_name}) != ("gemini" if provider == AGY_PROVIDER else "third-party")
                     if not unresolved:
                         model, effort = agy_fix(model, effort, listed)
                 result[provider][slot] = None if model == "none" else {
@@ -647,6 +719,9 @@ def main(root, argv):
             die_usage()
         write_pin(pin_path, "gpt", slot, model, None)
         return
+    catalog_name = None
+    if len(argv) >= 2 and argv[-2] == "--catalog-name":
+        catalog_name, argv = argv[-1], argv[:-2]
     if len(argv) in (4, 5) and argv[0] == "set" and argv[1] in PROVIDERS:
         _, provider, raw_slot, model, *tail = argv
         slot = slot_for(provider, raw_slot)
@@ -662,13 +737,22 @@ def main(root, argv):
                 or (model == "none" and effort is not None)
                 or (effort is not None and effort not in EFFORTS[provider])):
             die_usage()
+        if catalog_name is not None and (provider not in (AGY_PROVIDER, "gemini-third-party") or model == "none" or not catalog_name.strip()):
+            die_usage()
         if provider in (AGY_PROVIDER, "gemini-third-party") and model != "none":
             listed = agy_models(pin_path)
             row = next((e for e in listed if e["value"] == model), None)
-            if pool_for_model(model, row) != ("gemini" if provider == AGY_PROVIDER else "third-party"):
+            supplied = {"name": catalog_name} if catalog_name is not None else None
+            if supplied and pool_for_model(model, supplied) != ("gemini" if provider == AGY_PROVIDER else "third-party"):
+                print("model: catalog name conflicts with this Antigravity pool", file=sys.stderr)
+                raise SystemExit(2)
+            if row and supplied and pool_for_model(model, row) != pool_for_model(model, supplied):
+                print("model: catalog name conflicts with local discovery", file=sys.stderr)
+                raise SystemExit(2)
+            if pool_for_model(model, row or supplied) != ("gemini" if provider == AGY_PROVIDER else "third-party"):
                 print("model: model does not belong to this Antigravity pool", file=sys.stderr)
                 raise SystemExit(2)
-        write_pin(pin_path, provider, slot, model, effort)
+        write_pin(pin_path, provider, slot, model, effort, catalog_name)
         return
     if len(argv) == 2 and argv[0] == "skip" and VALUE.match(argv[1]) and argv[1] != "none":
         model = argv[1]
