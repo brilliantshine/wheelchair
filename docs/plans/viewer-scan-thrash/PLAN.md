@@ -218,7 +218,7 @@ node test-support/pick-tests.js --base <merge-base>   # run every command it pri
 
 ### Round 1 — 2026-12-10
 
-**Lanes:** intent: pending; mechanics: pending; cross-family: pending.
+**Lanes:** intent: claude / opus-5-5; mechanics: gpt / gpt-6.2-sol; cross-family: yes.
 
 **Input:** `d682993bd`. **State:** reserved.
 
