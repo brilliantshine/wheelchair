@@ -289,8 +289,8 @@ node test-support/pick-tests.js --base <merge-base>   # run every command it pri
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | S2: 60 s jobs, per-event retry and `activeTurns`/`machineSeen` on ThreadWork buckets; new kinds + `snapshotsFor` (tests 8-16, 19, 20) | `thread-work.js`, `threads.js` (pollWaiting/pollMerged), `sessions.js`, `hub.js` (expireCommands), `packages.js`, `auto-update.js`, `project-lead.js`, `test/app-scan-hot-paths.test.js`, `test/app-thread-work.test.js` | standard (Claude Code helper, claude-opus-5-5) | helper wc-T1 | brief cmds 1-3 | done |
-| T2 | tricky. S4: `compactRecord` (offload context bodies, trim ended sessions, compact JSON), migration, API stripping (tests 21-29) | `state.js`, `session-briefs.js`, `chat.js`, `chat-sent.js`, `follow-through-publication.js`, `routes.js` (strip sites), `hub-common.js`, `test/app-thread-storage.test.js` | standard (Claude Code helper, claude-opus-5-5) | helper wc-T2 | brief cmds 1-3 | in_progress |
-| T3 | S1 name lookup + S3 hot callers + S7 routers (tests 1-3, 5-7, 17, 18); after T1 and T2 | `threads.js` (threadBySession), `cards.js`, `usage.js`, `settings.js`, `harnesses.js`, `balancer.js`, `succession-policy.js`, `usage-poll.js`, `peers.js`, `assistant-actions.js`, `routes.js`, `consultation.js`, `boards.js`, `hub.js` (saveWithLeadName), `viewer/AGENTS.md`, `test/app-scan-hot-paths.test.js` | standard | — | brief cmds | pending |
+| T2 | tricky. S4: `compactRecord` (offload context bodies, trim ended sessions, compact JSON), migration, API stripping (tests 21-29) | `state.js`, `session-briefs.js`, `chat.js`, `chat-sent.js`, `follow-through-publication.js`, `routes.js` (strip sites), `hub-common.js`, `test/app-thread-storage.test.js` | standard (Claude Code helper, claude-opus-5-5) | helper wc-T2 | brief cmds 1-3 | done |
+| T3 | S1 name lookup + S3 hot callers + S7 routers (tests 1-3, 5-7, 17, 18); after T1 and T2 | `threads.js` (threadBySession), `cards.js`, `usage.js`, `settings.js`, `harnesses.js`, `balancer.js`, `succession-policy.js`, `usage-poll.js`, `peers.js`, `assistant-actions.js`, `routes.js`, `consultation.js`, `boards.js`, `hub.js` (saveWithLeadName), `viewer/AGENTS.md`, `test/app-scan-hot-paths.test.js` | standard (Claude Code helper, claude-opus-5-5) | helper wc-T3 | brief cmds | in_progress |
 
 ## Log
 - 2026-12-10 — Merged origin/main (`7f1ad0856`) cleanly into the branch. New `allThreads()` calls from it: `usage.js` `reconcileAgyLegacy` (one-time migration, stays) and `routes.js` `handleSettings` repo-law PUT (user action, like D4, stays); `comparison-media.js` stays (D11). No new hot scan to convert.
@@ -304,3 +304,12 @@ node test-support/pick-tests.js --base <merge-base>   # run every command it pri
 - 2026-12-10 — Choice: T1, `pollWaiting`/`releaseLimits`: non-qualifying threads skipped before the lock (under-lock checks unchanged).
 - 2026-12-10 — Choice: T1, tests 13(a) and 14 stub `balancer.choose` (still scanning until T3).
 - 2026-12-10 — T1 accepted (band: bigger-scout): validation re-run by sub-lead (64/64, 433/433); scout found no Spec deviation; weak spots (13(b)/(c) behaviour, sixth arm untested) go to T3.
+- 2026-12-10 — Choice: T2, `compactRecord` lives in `session-briefs.js` (next to `ensureSaved`, now exported), called from `state.js` with `{now}`.
+- 2026-12-10 — Choice: T2, rule 2 offloads only when a `[wc:context <kind>]` marker is present (at start or after `[wc:init]\n`); an init entry without one stays inline.
+- 2026-12-10 — Choice: T2, stand-in parses like the renderer (style trailer stripped, ` Thread state:` kept); object JSON gives marker + facts (possibly `{}`), else marker alone.
+- 2026-12-10 — Choice: T2, migration treats a body equal to `JSON.stringify(record)` with or without a final newline as compact.
+- 2026-12-10 — Choice: T2, rule 3 adds no `steps` field to a session that had none.
+- 2026-12-10 — Choice: T2, a failed body save or sidecar append leaves that entry/session unchanged; `save` does not throw.
+- 2026-12-10 — Choice: T2, `routes.js` strip via a `withoutSentRefs` helper; tests `app-snapshot.test.js` (clean fixture now compact) and `project-lead.test.js` (matches compact JSON) adjusted.
+- 2026-12-10 — T2 accepted (band: self): sub-lead read the code diff; helper's validation 53/53, 229/229, 242/242; integrated re-run pending with T3.
+- 2026-12-10 — T3 dispatched as helper agent on branch `wc-T3` from the merged T1+T2 tip.
