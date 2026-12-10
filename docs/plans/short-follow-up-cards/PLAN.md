@@ -225,6 +225,16 @@ created: 2026-12-09
 
 ## Log
 
+### Review-limit candidate
+
+**Spec revision:** `9ca89905ab0734ef27e9fc5c9bf49b36f7aa6bad`
+
+**Acceptance:** short follow-up choices with the exact scope available before approval, including legacy cards. Approval binds the exact operation, and ordinary questions keep their existing behavior.
+
+**Checks carried into the build:** Check Once Built 1–9. They cover one child through retries, lost replies and board placement. They also cover typed approval recovery, later stops and private delivery.
+
+**Choice:** awaiting card receipt.
+
 ### Agreed mockup set
 
 Question `157061cf-008e-46db-bb4d-40eae15e4ead`, group `ga-001c489b-e44e-45cb-827b-62919be2c2c5`, version `gv-e9be0842-925e-4fb0-8cf1-004e5053f640`.
