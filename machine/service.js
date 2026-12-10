@@ -115,6 +115,48 @@ async function planFiles(input, sessions = {}) {
   const git = async (...args) => (await gitAsync('git', ['-C', project, ...args], { maxBuffer: 4 * 1024 * 1024 })).stdout;
   const missing = () => Object.assign(new Error('not found'), { status: 404 });
   try { await git('rev-parse', '--git-dir'); if (default_branch) await git('check-ref-format', '--branch', default_branch); } catch { die('invalid project or default branch'); }
+  // Exact reads distinguish a missing source from a refused source and from
+  // transient I/O failures, which must remain retryable by the caller.
+  const exactResult = async fn => {
+    try { return { content: await fn() }; }
+    catch (error) {
+      if (error.exactAbsent) return { absent: true };
+      if (error.exactUnsafe) return { unsafe: true };
+      throw Object.assign(new Error('exact mockup read failed'), { status: 503 });
+    }
+  };
+  const exactAbsent = () => Object.assign(new Error('absent'), { exactAbsent: true });
+  const exactUnsafe = () => Object.assign(new Error('unsafe'), { exactUnsafe: true });
+  const exactWorktree = async name => {
+    if (typeof input.worktree !== 'string' || !path.isAbsolute(input.worktree)) throw exactUnsafe();
+    const root = await fsp.realpath(input.worktree);
+    const registered = Object.values(sessions).some(s => s.thread_id === thread_id && s.status !== 'stopped' && s.worktree === input.worktree);
+    if (!registered) {
+      const common = (await git('rev-parse', '--git-common-dir')).trim();
+      const wt = async (...args) => (await gitAsync('git', ['-C', root, ...args])).stdout.trim();
+      const wtCommon = await wt('rev-parse', '--git-common-dir');
+      if (await fsp.realpath(path.resolve(project, common)) !== await fsp.realpath(path.resolve(root, wtCommon)) || await wt('branch', '--show-current') !== branch) throw exactUnsafe();
+    }
+    const parts = ['docs', 'plans', slug, ...name.split('/')];
+    let target = root;
+    let stat;
+    for (const [i, part] of parts.entries()) {
+      target = path.join(target, part);
+      try { stat = await fsp.lstat(target); } catch (e) { if (e.code === 'ENOENT') throw exactAbsent(); throw e; }
+      if (stat.isSymbolicLink() || (i < parts.length - 1 ? !stat.isDirectory() : !stat.isFile())) throw exactUnsafe();
+    }
+    const handle = await fsp.open(target, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK | fs.constants.O_NOFOLLOW);
+    try {
+      const opened = await handle.stat();
+      if (!opened.isFile() || opened.dev !== stat.dev || opened.ino !== stat.ino || await fsp.realpath(target) !== target) throw exactUnsafe();
+      if (opened.size > 2 * 1024 * 1024) throw Error('too large');
+      const bytes = Buffer.alloc(opened.size + 1);
+      let length = 0;
+      while (length < bytes.length) { const r = await handle.read(bytes, length, bytes.length - length, length); if (!r.bytesRead) break; length += r.bytesRead; }
+      if (length !== opened.size) throw Error('changed');
+      return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes.subarray(0, length));
+    } finally { await handle.close(); }
+  };
   const worktreeRead = async name => {
     try {
       if (typeof input.worktree !== 'string' || !path.isAbsolute(input.worktree)) throw Error();
@@ -137,6 +179,7 @@ async function planFiles(input, sessions = {}) {
   };
   if ((action === 'check-mockups' && input.worktree !== undefined) || (action === 'read-mockup' && input.source === 'worktree')) {
     if (action === 'check-mockups') { for (const name of input.files) await worktreeRead(name); return { ok: true }; }
+    if (input.exact === true) return exactResult(() => exactWorktree(file));
     return { content: await worktreeRead(file) };
   }
   if ((action === 'check-mockups' && !input.commit) || (action === 'read-mockup' && input.source === 'commit' && !input.commit)) die('invalid commit');
@@ -168,6 +211,25 @@ async function planFiles(input, sessions = {}) {
       } catch { throw Object.assign(new Error(`invalid or missing file: ${name}`), { status: action === 'check-mockups' ? 400 : 404 }); }
     };
     if (action === 'check-mockups') { for (const name of input.files) await mockupBlob(name); return { ok: true }; }
+    if (action === 'read-mockup' && input.exact === true) return exactResult(async () => {
+      const target = `docs/plans/${slug}/${file}`;
+      const listed = await git('ls-tree', '-z', ref, '--', target);
+      if (!listed) {
+        const parts = target.split('/');
+        for (let i = 1; i < parts.length; i++) {
+          const parent = await git('ls-tree', '-z', ref, '--', parts.slice(0, i).join('/'));
+          if (!parent) throw exactAbsent();
+          if (!parent.startsWith('040000 tree ')) throw exactUnsafe();
+        }
+        throw exactAbsent();
+      }
+      const match = /^100(?:644|755) blob ([0-9a-f]+)\t([^\0]+)\0$/.exec(listed);
+      if (!match || match[2] !== target) throw exactUnsafe();
+      const size = Number((await git('cat-file', '-s', match[1])).trim());
+      if (!Number.isSafeInteger(size) || size > 2 * 1024 * 1024) throw Error('invalid size');
+      const { stdout } = await gitAsync('git', ['-C', project, 'cat-file', 'blob', match[1]], { maxBuffer: 2 * 1024 * 1024 + 1024, encoding: 'buffer' });
+      return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(stdout);
+    });
     if (action === 'read-mockup') return { content: await mockupBlob(file) };
     if (action === 'read') { if (!await eligible(file)) throw missing(); return { content: await git('show', object(file)) }; }
     const checks = await Promise.all(PLAN_FILES.map(eligible));
