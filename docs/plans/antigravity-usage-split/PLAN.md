@@ -191,6 +191,15 @@ Document the settings and machine request/response changes in the corresponding 
 | Intent | major | A delayed first POST and a new ID could both run the same input. | declined | Same finding as the mechanics delayed-dispatch race. |
 | Intent | minor | Verify catalog absence leaves the source lead running without a stop request. | check-once-built | Same pre-stop scenario already recorded. |
 
+### Round 6 — 2026-12-09
+
+**Input:** `24db6f1969d124b69138394c0e08d6abad15688e`. **State:** reserved.
+
+**Changed since Round 5:** Retire unadmitted dispatch IDs durably before sending replacements. Reconcile accepted attempts under their original ID.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
