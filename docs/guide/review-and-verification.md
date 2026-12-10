@@ -32,7 +32,7 @@ Source: `AGENTS.md:85`, `AGENTS.md:93`, `test-support/pick-tests.js:33-47`, `pro
 
 The build team fixes gaps and checks again, recording repair attempts in the plan. A gap surviving two fix attempts comes to you for a decision. In lighter plan modes suitable hardening can be deferred, but failed required validation and items you pulled back must be fixed; the done card identifies work pushed as it is.
 
-Source: `protocol/app/sub-lead.md:410-418`, `protocol/app/sub-lead.md:437-452`, `protocol/app/lead.md:852-869`, `protocol/app/lead.md:974`
+Source: `protocol/app/sub-lead.md:413-421`, `protocol/app/sub-lead.md:440-455`, `protocol/app/lead.md:852-869`, `protocol/app/lead.md:974`
 
 ### What is Check it yourself?
 
