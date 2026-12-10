@@ -323,6 +323,9 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 
 ## Log
 
+- 2026-12-10 — R7-2 accepted (band: scout). S4's `until` deadline rose from 20 s to 60 s and its test timeout from 120 s to 1,800 s. Its steps, assertions and failure message are unchanged, and S4 is the file's only test. The starter passed the file and 12 exact repeats, and the diff check exited 0. The worker's forced `see` failure reported the descriptive message at the deadline.
+- 2026-12-10 — Choice: R7-2, `viewer/test/app-planning-experience.test.js`: 60 s per wait and a 1,800 s test timeout, sized for 26 sequential waits (1,560 s worst case) plus overhead.
+
 - 2026-12-10 — R7-1 accepted (band: scout). The rollback test now writes a marker from the child HTTP server's own `close` event through a test-local preload. That event fires only after the rollback's `server.close()` releases the listener, so port reuse cannot affect the result. The exit code 1 and `.server` absence assertions remain. The starter passed the lifecycle file (31/31), 12 exact repeats and `git diff --check`. The worker's no-op `close` mutation failed the test before it was restored.
 - 2026-12-10 — Choice: R7-1, `viewer/test/lifecycle.test.js`: generated preload patching `http.createServer` via `NODE_OPTIONS` (existing value kept) with a marker file, rather than a new mode in `viewer/test/hooks/lifecycle.js`; also asserts the injected rename error text; 10 s exit deadline with `stop()` in `finally`; the port probe is removed entirely.
 
