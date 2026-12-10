@@ -79,9 +79,9 @@ function makeFixture() {
       f.calls.push(['catalog', args]);
       return f.catalog;
     },
-    thirdPartyEligibility: async (_hub, args) => {
+    poolPlacement: async (_hub, args) => {
       f.calls.push(['quota', args]);
-      return f.eligible;
+      return args.quota_pool === 'third-party' ? f.eligible : { eligible: true };
     },
   });
 
@@ -250,6 +250,10 @@ test('third-party quota dry while Gemini available preserves wait evidence and k
   assert.equal(res[GEMINI_KEY].model, 'gemini-3.8-flash');
   assert.equal(res[GEMINI_KEY].effort, 'low');
   assert.equal(res[GEMINI_KEY].sign_in_generation, 'gen-1');
+  assert.deepEqual(f.calls.filter(([type]) => type === 'quota').map(([, args]) => [args.quota_pool, args.account, args.machine, args.sign_in_generation]), [
+    ['gemini', 'default-gemini', 'remote', 'gen-1'],
+    ['third-party', 'default-gemini', 'remote', 'gen-1'],
+  ]);
 });
 
 test('worker-only pin cannot move lead reserve and reserve uses configured lead slot', async () => {

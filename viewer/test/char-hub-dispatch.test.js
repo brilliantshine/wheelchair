@@ -101,10 +101,13 @@ test('model routes validate each provider, aliases, efforts and review choices',
     for (const [provider] of tools) {
       const invalid = await put({ provider, model: provider === 'openrouter' ? `a/${'x'.repeat(127)}` : 'a'.repeat(65) });
       assert.equal(invalid.status, 400, provider); assert.equal(invalid.body.detail, 'model is invalid', provider);
-      const model = provider === 'openrouter' ? 'vendor/model' : provider === 'kimi' ? 'vendor/model' : 'model-1';
+      const model = provider === 'openrouter' ? 'vendor/model' : provider === 'kimi' ? 'vendor/model' : provider === 'gemini' ? 'gemini-3.8-flash' : 'model-1';
       assert.equal((await put({ provider, model })).status, 200, provider);
       const bad = await put({ provider, model, effort: 'ultra' });
       assert.equal(bad.body.detail, provider === 'gpt' ? 'effort for GPT must be one of low, medium, high, xhigh' : provider === 'kimi' ? 'Kimi Code has no effort setting' : 'effort is invalid', provider);
+    }
+    for (const model of ['model-1', 'claude-sonnet-4']) {
+      assert.equal((await put({ provider: 'gemini', model })).status, 400);
     }
     assert.equal((await put({ provider: 'gpt', model: 'a'.repeat(64) })).status, 200);
     assert.equal((await put({ provider: 'kimi', model: 'vendor/model' })).status, 200);
@@ -191,7 +194,7 @@ test('worker effort ceilings apply to every provider with effort', async () => {
     for (const [provider,cli] of tools) {
       c.machine.status[cli] = { installed: true, logged_in: true };
       if (!c.machine.status.accounts.some(a => a.id === `default-${provider}`)) c.machine.status.accounts.push({ id: `default-${provider}`, cli, logged_in: true });
-      const model = provider === 'openrouter' ? 'vendor/model' : 'model';
+      const model = provider === 'openrouter' ? 'vendor/model' : provider === 'gemini' ? 'gemini-3.8-flash' : 'model';
       const r = await api(c, '/settings/models', { method: 'PUT', body: { provider, slot: 'standard', model } }); assert.equal(r.status, 200, provider);
     }
     const made = (await api(c, '/threads', { method: 'POST', body: { project: '/tmp/char-hub-effort' } })).body;
