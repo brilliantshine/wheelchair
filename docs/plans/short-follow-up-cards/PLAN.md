@@ -134,6 +134,17 @@ created: 2026-12-09
 | Mechanics | major | A new approval after destination deletion can create another child while its unfinished predecessor remains visible. | declined | Duplicate of the intent finding about retiring a child whose placement cannot finish. |
 | Mechanics | minor | A lost reply can cause generic delivery replay to return a different ID for a completed repeat. | check-once-built | Verify replay returns the original stub card ID and that `done` accepts it for the repeat. |
 
+### Round 4 — 2026-12-09
+
+**Lanes:** Intent and mechanics, cross-family requested.
+
+**Input:** `95f14385cb49ee37081c8500bb2bfa51d04def5a`. **State:** reserved.
+
+**Changed since Round 3:** Exact addition text, publication after placement, retirement of an unpublished reservation, and delivery replay checks.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
