@@ -94,7 +94,7 @@ function createComparisonRuntime(service, { requestJson, commandAsync, hubHeader
     setImmediate(async () => {
       try {
         await journal.reconcile();
-        if (typeof service.comparisonCleanup?.reconcile === 'function') await service.comparisonCleanup.reconcile();
+        await service.comparisonCleanup().reconcile();
       } catch (error) { service.log(error); }
       finally { scheduled = false; }
     });

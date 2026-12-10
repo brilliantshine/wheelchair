@@ -4507,7 +4507,12 @@ class MachineService {
     return outcome;
   }
   comparisonCleanup() {
-    return require('./lib/comparison-cleanup').createComparisonCleanup(this, command);
+    const cleanup = require('./lib/comparison-cleanup').createComparisonCleanup(this, command);
+    return { ...cleanup, reconcile: async () => {
+      for (const session of Object.values(this.sessions)) {
+        if (session.role === 'verifier' && session.created_worktree && !session.worktree_removed && session.comparison_source_exit_ms && !await this.comparisonSourceHeld(session)) return this.sweepTmp();
+      }
+    } };
   }
   async deferComparisonWorkerCleanup(caller, worker, branch) {
     const journal = this.comparison?.journal;

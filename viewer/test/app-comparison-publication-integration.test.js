@@ -94,6 +94,11 @@ test('authenticated comparison survives ended sharing session and existing Archi
     assert.match(JSON.stringify(chat.body), new RegExp(imageId));
     assert.doesNotMatch(JSON.stringify(chat.body), /protected-screenshot-source|comparison_receipts|"session":"ended-builder"/);
   }
+  for (const suffix of ['', '?view=list']) {
+    const history = await api(ctx, '/threads' + suffix);
+    assert.equal(history.status, 200);
+    assert.doesNotMatch(JSON.stringify(history.body), /protected-screenshot-source|comparison_receipts|_comparison_results|"session":"ended-builder"/);
+  }
   const concurrent = machinePost(ctx, route, late);
   await waiting;
   assert.equal(blockedInput.checkpoint_id, late.checkpoint_id);

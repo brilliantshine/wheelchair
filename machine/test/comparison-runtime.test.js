@@ -37,7 +37,7 @@ test('authenticated routes use saved reporter roster, real preparation, checkpoi
     service = await start();
     let cleanupPasses = 0;
     const firstService = service;
-    service.comparisonCleanup = { reconcile: async () => { assert.ok(Array.isArray((await firstService.comparison.journal.status()).abandoned_attempts)); cleanupPasses++; } };
+    service.comparisonCleanup = () => ({ reconcile: async () => { assert.ok(Array.isArray((await firstService.comparison.journal.status()).abandoned_attempts)); cleanupPasses++; } });
     service.comparison.wake();
     const cleanupDeadline = Date.now() + 5000;
     while (!cleanupPasses && Date.now() < cleanupDeadline) await new Promise(resolve => setTimeout(resolve, 25));

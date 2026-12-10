@@ -1027,9 +1027,10 @@ async function listThreads(hub, lean = true, options = {}) {
       delete thread.private_secret_admissions;
       delete thread.private_secret_admissions_by_delivery;
       delete thread.private_secret_notice_keys;
-      if (!lean) return { ...thread, queues: publicQueues(thread.queues || {}), handed_off: thread.handed_off || null, sessions: thread.sessions.map(publicSession) };
+      if (!lean) return require('./chat-comparisons.js').publicSnapshot({ ...thread, queues: publicQueues(thread.queues || {}), handed_off: thread.handed_off || null, sessions: thread.sessions.map(publicSession) });
       if (thread.package) thread.package = { title: thread.title, stopped_at: thread.package.stopped_at || null, items: packages.itemStates(thread, byId).map(i => ({ ...i, id: i.item_id, thread: i.thread_id })) };
       const { cards, sent, delivered_ids, context, pinned, archive, queues, sudo_index, uploaded_files, ...summary } = thread;
+      for (const key of require('./chat-comparisons.js').PRIVATE_KEYS) delete summary[key];
       const { activeProgress, doneBoundary, progressStage: stageOf } = require('./status.js');
       const facts = thread[POLLING_FACTS];
       const pStage = facts ? facts.progress : stageOf(activeProgress(thread, doneBoundary(thread)));
@@ -1359,7 +1360,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
       delete copy.private_secret_notice_keys;
       for (const field of privateCompletionFields) delete copy[field];
       for (const field of require('./packages.js').privateFields) delete copy[field];
-      return copy;
+      return require('./chat-comparisons.js').publicSnapshot(copy);
     };
     return send(response, 200, result.waiting ? { ...result, thread: clean(result.thread) } : clean(result));
   }

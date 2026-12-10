@@ -1,10 +1,12 @@
 [
   {
-    "glob": "machine/lib/comparison-{authority,custody,report,service,worker-results}.js",
+    "glob": "machine/lib/comparison-{authority,cleanup,custody,report,runtime,service,worker-results}.js",
     "tests": [
       "machine/test/comparison-authority.test.js",
       "machine/test/comparison-custody.test.js",
+      "machine/test/comparison-runtime.test.js",
       "machine/test/comparison-service.test.js",
+      "machine/test/comparison-worker-cleanup.test.js",
       "machine/test/comparison-worker-results.test.js"
     ]
   },
@@ -23,7 +25,12 @@
       "viewer/test/app-comparison-results.test.js",
       "viewer/test/app-comparison-rounds.test.js",
       "viewer/test/app-comparison-delivery.test.js",
-      "viewer/test/app-comparison-launch.test.js"
+      "viewer/test/app-comparison-launch.test.js",
+      "viewer/test/app-comparison-launch-integration.test.js",
+      "viewer/test/app-comparison-publication-integration.test.js",
+      "viewer/test/app-comparison-verifier-delivery.test.js",
+      "viewer/test/app-comparison-workflow.test.js",
+      "viewer/test/app-comparison-workflow-integration.test.js"
     ]
   },
   {
@@ -37,7 +44,7 @@
   {
     "glob": "machine/service.js",
     "additive": true,
-    "tests": ["machine/test/comparison-launch.test.js", "machine/test/upload-source-integration.test.js"]
+    "tests": ["machine/test/comparison-exact-entrypoint.test.js", "machine/test/comparison-launch.test.js", "machine/test/comparison-runtime.test.js", "machine/test/comparison-worker-cleanup.test.js", "machine/test/upload-source-integration.test.js"]
   },
   {
     "glob": "viewer/app/card.js",
