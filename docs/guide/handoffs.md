@@ -12,7 +12,7 @@ Source: `viewer/app/handoff.js:196`, `viewer/app/handoff-ops.js:27`, `viewer/app
 
 The file holds the thread's stage, its point in the workflow, and readable history, along with branch details, lessons saved from the thread and its package links, if any. Export pushes the branch to GitHub; committed code and plan documents travel there. The handoff carries the mockup gallery, designer replies and approval questions. Imported approval questions are read-only and show their recorded status, including pending, withdrawn and replaced questions. If you agreed to a set, the question shows the agreed version. Replies link back to your messages only when those messages travel in the file. If a file from an older wheelchair has agreed mockups that could not be restored, the thread shows a short notice. The file does not contain code, live cards or sessions.
 
-Source: `viewer/app/handoff.js:157`, `viewer/app/handoff.js:166`, `viewer/app/handoff.js:113`, `viewer/app/handoff.js:127`, `viewer/app/handoff.js:128`, `viewer/app/handoff.js:295`, `viewer/app/handoff.js:147-151`, `viewer/app/handoff-ops.js:77-86`, `viewer/app/handoff-ops.js:157`, `viewer/app/chat.js:491`, `viewer/app/handoff-ops.js:94-95`, `viewer/pages/thread.js:1147-1150`, `viewer/app/handoff-groups.js:97`, `viewer/app/handoff-groups.js:110-118`, `viewer/app/handoff.js:280`
+Source: `viewer/app/handoff.js:157`, `viewer/app/handoff.js:166`, `viewer/app/handoff.js:113`, `viewer/app/handoff.js:127`, `viewer/app/handoff.js:128`, `viewer/app/handoff.js:295`, `viewer/app/handoff.js:147-151`, `viewer/app/handoff-ops.js:77-86`, `viewer/app/handoff-ops.js:157`, `viewer/app/chat.js:492`, `viewer/app/handoff-ops.js:94-95`, `viewer/pages/thread.js:1147-1150`, `viewer/app/handoff-groups.js:97`, `viewer/app/handoff-groups.js:110-118`, `viewer/app/handoff.js:280`
 
 ### How do I import a handoff?
 
@@ -42,4 +42,4 @@ Source: `viewer/app/handoff.js:190`, `viewer/app/handoff.js:193`, `viewer/app/ha
 
 A claim commit is an empty Git save that Import or Undo pushes to the branch to show who holds the work. If you take the branch by hand without wheelchair, push an empty commit named `handoff: picked up <time>` too.
 
-Source: `viewer/app/handoff-ops.js:60`, `viewer/app/handoff-ops.js:65`, `machine/service.js:4715`
+Source: `viewer/app/handoff-ops.js:60`, `viewer/app/handoff-ops.js:65`, `machine/service.js:4922`
