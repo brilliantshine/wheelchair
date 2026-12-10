@@ -50,6 +50,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 10 | Start-check window 60 s of non-working time; activity sampled every 10 s; both injectable for tests | Implementation tuning inside Decisions 2 and 3 | defaulted |
 | 11 | Detection runs on the machine service and reports to the hub as events; an idle end goes through the hub's normal turn-end path; leads keep their own start evidence and get only the backstop | Machine already samples panes and reads CLI logs; the shared end path gives quiet, follow-through and reports the same treatment (Decision 7); leads already have durable receipts | defaulted |
 | 12 | Overlap with bfc0e1891165: keep the plan as it is. Shared work: thread.sent bounding/offload, which that thread is doing; this plan only appends to sent as today and retypes from its own ledger copy (overlap card 7cab5714-38c6-4274-967e-fd13e842031c) | Their change keeps ids, kinds, order and once-per-message append | user |
+| 13 | The stuck-on-screen hold (S1.7 `prompt_hold`) does not block Send now; Send now stays the user's override | Keeps a lever Collin has today; holds ordinary delivery only | defaulted |
 
 ## Spec
 
@@ -64,132 +65,128 @@ Spec is still churning. See `protocol/diagrams.md`.
 
 ### S0. Shape
 
-Both halves run on the machine service, which sees the pane and the CLI's log; the hub applies what it reports via the event spool (`machine/service.js:2195`, FIFO `:3688-3700`). S1: after 5 minutes with no activity the machine reports `idle` and the hub ends the turn through the real turn-end code. S2: after an ordinary submit the machine looks for start evidence and reports `submit-started` / `submit-unstarted`; the hub retries once, then alerts. Delivery still goes only through `canDeliver` (`viewer/app/sessions.js:1133`); holds, Send now and `midTurn` are unchanged; ordinary messages are never typed mid-turn.
+Both halves run on the machine service; the hub applies its reports via the event spool (`machine/service.js:2195`, FIFO `:3688-3700`). S1: after 5 quiet minutes the machine reports `idle`/`idle-blocked` and the hub ends the turn through the real turn-end code. S2: an ordinary submit to a non-lead is reserved on the hub, watched on the machine, retried at most once and only onto a clean composer, else alerted. Delivery still goes only through `canDeliver` (`viewer/app/sessions.js:1133`); holds, Send now and `midTurn` unchanged; no ordinary message is typed mid-turn; this plan never sends a key while a prompt, modal or unreadable screen shows.
 
-New code goes in `machine/lib/activity.js` (tracker and start watches, called from `pollReadiness`, `machine/service.js:2419`) and `viewer/app/delivery-checks.js` (hub handling). `event()` sends the four new event types to `delivery-checks.js` early, the way it already does for `internal_agent` (`viewer/app/sessions.js:2117`). Add both files to `machine/AGENTS.md` and `viewer/AGENTS.md`, and add their tests to `test-support/test-map.json`.
+New code: `machine/lib/activity.js` (tracker, start watches; called from `pollReadiness`, `machine/service.js:2419`) and `viewer/app/delivery-checks.js` (hub side, ledger, retry-tick work). `event()` routes `idle`, `idle-blocked`, `submit-started`, `submit-unstarted` there early, like `internal_agent` (`viewer/app/sessions.js:2117`). Add both to `machine/AGENTS.md`, `viewer/AGENTS.md` and their tests to `test-support/test-map.json`.
 
-### S1. Idle backstop (Decisions 1, 3, 5, 7)
+**Reading the screen** (`observeTerminalState`): working means `run.active === true`; absent `run` is not working (Claude omits it when idle, `connectors/claude/machine.js:426`). `focus` is `composer`, `prompt`, `modal` or `unknown`; any other value, a missing one or a thrown call is `unknown` (Codex/Kimi return it for unreadable screens, `connectors/codex/managed-turn.js:535`, `connectors/kimi/machine.js:566,651`). **Empty composer**: `focus === 'composer' && composer.empty === true`. **Holding exactly T**: `focus === 'composer'` and `composer.draft_text` equals T after trimming trailing whitespace; a paste indicator never counts.
 
-**S1.1 Where it runs.** Every 10 s (`activitySampleMs`, injectable for tests), `pollReadiness` samples every session with `status === 'ready'` that has no `end_reason` and is not `compacting`. Nothing on the hub polls.
+### S1. Idle backstop (Decisions 1, 3, 5, 7, 9, 11)
 
-**S1.2 What counts as activity.** A sample counts as activity when any of these holds:
-1. **The CLI's log grew.** The size of the session's transcript or rollout changed: `session.source_transcript`, or else `adapter.findTranscript(session, session.account_dir)`, with the found path cached and looked up again at most once a minute. (Codex `connectors/codex/machine.js:571`, Claude `connectors/claude/machine.js:350`, Antigravity `connectors/agy/machine.js:338`, Kimi `connectors/kimi/machine.js:276`, Pi `connectors/pi/machine.js:174`).
-2. **The screen changed.** A hash of the visible pane (`this.pane(name)`, `machine/service.js:1090`, no history) changed after every run of digits is replaced by `#`. Masking digits keeps a ticking clock or counter from making an idle CLI look busy. A spinner glyph changing still counts.
-3. **The CLI shows it is working.** The adapter has `observeTerminalState` and it returns `run.active === true`. (Claude `connectors/claude/machine.js:407-426`, Codex `connectors/codex/managed-turn.js:497` with `isCodexWorking` `:17-21`, Antigravity `connectors/agy/machine.js:494`, Kimi `connectors/kimi/machine.js:553`). So a working CLI's timer or spinner is activity on every sample, even in a long silent tool run.
-4. **A submit or key press reached the session.** That is a submit through any path, including enrolled lead input (`machine/lib/lead-input.js:744`) or a keys request. Each path already clears `idleSince` (`machine/service.js:3036`), and the same spot resets the tracker.
+**S1.1 Sampling.** Every 10 s (`activitySampleMs`, injectable), `pollReadiness` samples each session that is `ready`, has no `end_reason` and is not `compacting`. The hub never samples.
 
-The tracker is in memory; a machine restart costs at most another 5 minutes.
+**S1.2 Activity** is any of: (1) the CLI's log grew (`session.source_transcript`, else `adapter.findTranscript(session, session.account_dir)`, path cached, re-looked-up at most once a minute; Codex `connectors/codex/machine.js:571`, Claude `connectors/claude/machine.js:350`, Antigravity `connectors/agy/machine.js:338`, Kimi `connectors/kimi/machine.js:276`, Pi `connectors/pi/machine.js:174`); (2) the visible-pane hash (`machine/service.js:1090`) changed after digit runs become `#`; (3) the CLI is working; (4) a submit or key press reached the session (the paths that clear `idleSince`, `machine/service.js:3036`, reset the tracker). In memory; a machine restart costs at most 5 more minutes.
 
-**S1.3 The verdict.** When `now - last_activity_at >= 300000` (`idleBackstopMs`, injectable), the machine decides once for that quiet stretch:
-- **ready:** either the adapter has no `observeTerminalState` (Pi), or `focus === 'composer'`, the composer is empty (`composer.empty !== false`) and `run.active` is false. The machine spools `{type:'idle', session, thread_id, pane_generation, idle_since}`.
-- **blocked:** `focus` is `prompt` or `modal`, or the composer holds text. The machine spools `{type:'idle-blocked', session, thread_id, pane_generation, reason:'prompt'|'draft', idle_since}`. It never presses keys (Decision 4).
+**S1.3 Verdict.** At `now - last_activity_at >= 300000` (`idleBackstopMs`), once per quiet stretch (next activity re-arms):
+- **ready** (no `observeTerminalState`, i.e. Pi; or empty composer and not working): spool `{type:'idle', session, thread_id, pane_generation, idle_since}`. For an enrolled lead, add `unstarted_receipts`: receipts still `pending` with `enter_attempted` after `reconcileReceiptLocked` (`machine/lib/lead-input.js:218`) finds no evidence.
+- **blocked** (any other screen): spool `{type:'idle-blocked', …, reason}`, reason `prompt` (prompt/modal), `draft` (composer text) or `unknown`. No keys (Decision 4).
 
-The machine emits at most one of these per quiet stretch. The next activity re-arms it. It emits whatever the machine believes about `turn_active`, so a turn the hub alone thinks is running is covered too. Locally the machine then sets `turn_active = false` and records `session.idle_backstop = { at, submitted_since: false }`. It does not change `turn_end_seq`, which keeps counting real hook ends (`machine/service.js:3931-3933`).
+Then set `turn_active = false` and `session.idle_backstop = { at, submitted_since:false }`; `turn_end_seq` untouched (`:3931-3933`). New route `GET /v1/sessions/:name/quiet` → `{ quiet_since, pane_generation }` (start of the current unbroken quiet stretch, or null).
 
-**S1.4 Hub: applying `idle`.** In `delivery-checks.js`:
-1. Ignore the event (but record its `delivery_id`) when any of these holds: the `delivery_id` is a duplicate; the pane generation is stale; the session is not `live` and `ready`; `turn_ended` is already true; `turn_started_at > idle_since`; or any of `switching`, `recovery`, `restart_hold`, `compacting`, `permission_open`, `needs_open`, an active `limited_until`, `succession.blocksDelivery` / gate closed, a frozen handoff or `_archive_input_hold` is set. Those flows own the turn state (Decision 7). Permission and needs are on this list because a turn end clears `permission_open` (`viewer/app/sessions.js:2494-2499`).
-2. Enrolled leads: if `leadInput.hasUnresolvedEnrolledReceipt` or `hasUnsettledCompletionHold` is true (`viewer/app/lead-input.js:121,146`), the hub does nothing. The machine handles that case in S1.5.
-3. Otherwise call `event(hub, { type:'turn-ended', session, thread_id, pane_generation, delivery_id, end_reason:'idle' }, …)`, carrying no `turn_end_seq`, no `turn_id` and no `structured_stop`. With those fields absent, the stale-sequence, `last_turn_id`, restart-replay and deferral guards do not fire (`viewer/app/sessions.js:2147-2198`). For a protected lead with `active_submit_id`, add `submission:{id: active_submit_id, state:'done'}` so the existing terminal-submission match settles it (`:2216-2229`).
+**S1.4 Hub: applying `idle`.**
+1. **Ignore** (recording `delivery_id`): duplicate `delivery_id`, stale pane generation, session not live and ready, `turn_ended` already true, or `turn_started_at > idle_since`.
+2. **Pending idle.** If a hold is set (`switching`, `recovery`, `restart_hold`, `compacting`, `permission_open`, `needs_open`, active `limited_until`, `succession.blocksDelivery`/closed gate, frozen handoff, `_archive_input_hold`; these flows own the turn state, Decision 7, and a turn end clears `permission_open`, `viewer/app/sessions.js:2494-2499`), store `target.pending_idle = { idle_since, pane_generation }`. Any turn end, `beginTurn` or new pane generation deletes it. On a retry tick with no hold left, the hub calls the quiet route once: same pane generation and `quiet_since <= idle_since` → step 4; otherwise drop it; machine unreachable → keep it.
+3. **Enrolled leads:** if `hasUnresolvedEnrolledReceipt` or `hasUnsettledCompletionHold` (`viewer/app/lead-input.js:121,146`), do not end the turn; see S1.5.
+4. **End:** `event(hub, { type:'turn-ended', session, thread_id, pane_generation, delivery_id, end_reason:'idle' }, …)` with no `turn_end_seq`, `turn_id` or `structured_stop`, so the sequence, turn-id, replay and deferral guards stay quiet (`viewer/app/sessions.js:2147-2198`); for a protected lead with `active_submit_id` add `submission:{id, state:'done'}` (`:2216-2229`).
 
-A real end and an idle end therefore have the same effects: `endTurn`, `turn_ended = true`, `deliverReport` (which reads the transcript when there is no hook text, `:905-935`), `quiet.arm` (`:2465`), `followThrough.boundary` (`:2558`), the compaction check, then `deliver`. This is how quiet and follow-through "treat it the same" (Decision 7).
+Effects equal a real end: `endTurn`, `deliverReport` (reads the transcript, `:905-935`), `quiet.arm`, `followThrough.boundary`, compaction check, `deliver`. The hub sets `turn_end_reason = 'idle'` and `idle_ended_at`; every other turn end deletes `turn_end_reason`.
 
-The hub also sets `target.turn_end_reason = 'idle'` and `target.idle_ended_at`, and every other path that ends a turn deletes `turn_end_reason`.
+**S1.5 Enrolled leads.** Otherwise unchanged.
+- **Accepted receipt, no completion:** a ready verdict is stable-idle evidence for the existing implicit completion: `this.hook(name, { type:'turn-ended', turn_id, source_id:'idle-backstop:<receipt id>', implicit:true, source_evidence }, { spooled:true, lockHeld:true, stableIdleTurnId: turn_id })` under the session and hook locks, as at `machine/service.js:2531-2595` and `:2441-2463`; the `source_id` keeps replays to one (`machine/lib/lead-input.js:1215-1222`).
+- **Pending receipt, Enter attempted, no evidence** (a `submit_id` in `unstarted_receipts`): the hub posts the S2.5 card for the lead (one open per receipt), adding no hold; the receipt pin already holds the queue. On dismissal the retry tick calls the existing finalize route (`viewer/app/lead-input.js:780`) with new flag `stable_idle_unstarted: true`. In the machine's `pending` branch (`machine/lib/lead-input.js:1111-1120`), under the lock: (1) re-run evidence; a start settles normally and the card resolves "Picked up"; (2) still pending, not working, empty composer → `unsent`, `permanent`, reason `stable_idle_no_start`, and the hub's existing `unsent` handling (`viewer/app/lead-input.js:916-920`) clears the reservation so the entry is sent once more under a new id; (3) composer holds exactly the text → `buffered`, the existing Enter-only path (`:983-989`); (4) anything else → no change; the next ready verdict reposts the card. Guarantees: no double send (released only after a fresh check on an empty composer, under the lock); take-back works on the now-ordinary entry (`viewer/app/sessions.js:1915`); Send now gains no hold.
 
-**S1.5 Enrolled leads.** Enrolled dispatch, receipts, take-back and Send now are not changed. For an enrolled session with an accepted receipt that has no completion, a `ready` verdict is passed as stable-idle evidence into the existing implicit-completion path. The call is `this.hook(name, { type:'turn-ended', turn_id, source_id:'idle-backstop:<receipt id>', implicit:true, source_evidence: await buildImplicitSourceEvidence(...) }, { spooled:true, lockHeld:true, stableIdleTurnId: turn_id })`, under `withSessionLock` and `withHookLock`, the same pattern as `reconcileEnrolledInterrupt` (`machine/service.js:2531-2595`) and the Claude/Antigravity idle path (`:2441-2463`). The `source_id` keeps replays to one (`machine/lib/lead-input.js:1215-1222`). Whether each adapter's `leadInputCompletion` accepts it is a Check Once Built row.
+**S1.6 Late real end.**
+- **Hub, no new turn** (`turn_end_reason === 'idle'`, `turn_started_at <= idle_ended_at`): a later `turn-ended` runs through `event()` in late mode. Applied: `delivered_ids`, the usage reading including the `reading.limited_until` quota branch (`viewer/app/sessions.js:2294-2352`), `context_tokens`, provider ids, and `deliverReport`, which is a no-op once `target.finished` (`:906`), so it reports only if the idle end produced none. Skipped: `endTurn`, turn timestamps, `quiet.arm`, `followThrough.boundary`. Delivery runs only for a report recipient. Then delete `turn_end_reason`. `turn-failed` and `limit-hit` take the normal path.
+- **Machine, new turn started:** a submit after an idle end sets `idle_backstop.submitted_since`. In `hook()` before `:3931`, a non-enrolled terminal `turn-ended` while that is set and the CLI is working belongs to the earlier turn: log it, do not count or forward it, clear `idle_backstop` (once per idle end). Any other terminal hook clears `idle_backstop` and proceeds as today.
 
-**S1.6 Late real turn end after an idle end.**
-- **On the hub, when no new turn has started:** `turn_end_reason === 'idle'` and `turn_started_at <= idle_ended_at`. A later `turn-ended` for the session is taken as the late end of that same turn. Record its `delivery_id`, usage reading, `context_tokens` and provider ids, delete `turn_end_reason`, and return `{ok:true, late:true}`. Skip `endTurn`, `deliverReport`, `quiet.arm`, follow-through and delivery. `turn-failed` and `limit-hit` still go through the normal path, because the holds they set matter.
-- **On the machine, when a new turn has started:** a submit after the idle end sets `idle_backstop.submitted_since = true`. In `hook()` for a non-enrolled terminal `turn-ended` (before `machine/service.js:3931`): if `idle_backstop.submitted_since` is set and `observeTerminalState(pane).run.active` is true, the end must belong to the earlier turn. Log it, do not increment `turn_end_seq`, do not forward it, and clear `idle_backstop`. This happens at most once per idle end. Any other terminal hook clears `idle_backstop` and is processed as today.
+**S1.7 Stuck-on-screen card.** On `idle-blocked` for a session with queued entries or an open start-check record, post one card (none while one is open): `addCard(thread, { kind:'needs', title:'An agent is stuck on its screen', reason:'prompt_stuck', body }, { system:true, session })`. Body for `prompt`: "<name> has messages waiting, but its screen is showing a question, so nothing will be typed in. Open it from the Agents tab and answer it, then dismiss this card." For `draft`: "…has unfinished text in its message box… clear or send it…". For `unknown`: "…is showing something the app cannot read… check it…". Set `target.prompt_hold = { card, reason }`: `canDeliver` and `held` hold ordinary delivery only (Send now unchanged; see open choice). Nothing is dequeued. Dismissal releases only the hold (retry tick deletes it once answered); a later `idle` resolves the card ("Cleared") and deletes the hold. With no queued work the event is ignored.
 
-**S1.7 `idle-blocked` on the hub.** If the session has queued entries or a start check (S2), the hub posts the alert from S2.5 with the reason `prompt` or `draft`, once per stretch (deduplicated by the open card). Otherwise it ignores the event.
+### S2. Start check (Decisions 2, 8, 10)
 
-### S2. Start check (Decision 2)
+**S2.1 Scope.** Entries ordinary `deliver` sends via `/v1/sessions/:name/submit` (`viewer/app/sessions.js:1719-1723`) to any non-lead role on every CLI (incl. the incident sub-lead and designers). Excluded (own evidence): `midTurn`/Send now, `restart_context`, `consultation`, `_lead_input`, managed-turn submits (`:1604`). Enrolled leads: S1.5.
 
-**S2.1 Scope.** The start check covers entries dispatched by ordinary `deliver` through `/v1/sessions/:name/submit` (`viewer/app/sessions.js:1719-1723`) to a session whose role is not `lead`. That is every non-lead role on every CLI, and it includes the incident sub-lead and the designer. These are excluded because they already have their own start evidence and retries:
-- `midTurn` / Send now
-- `restart_context` entries
-- `consultation`
-- `_lead_input` entries (enrolled or legacy pin)
-- managed-turn submits (Codex leads, `:329`, with protected-submit outcomes at `machine/service.js:2921-2946`)
+**S2.2 The ledger.** `target.start_checks[submit_id] = { state, entry (deep copy), attempt: 1|2|'final', retry_of?, pane_generation, at }`. The states:
 
-Leads keep their existing guarantees and code paths.
+| State | Meaning |
+|---|---|
+| `reserved` | The entry is still at the queue head |
+| `watching` | Dequeued |
+| `retrying` | The retry entry is queued |
+| `failed` | The card is open, and the entry exists only here |
 
-**S2.2 Request.** For an entry in scope the hub adds `start_check: true` to the submit payload. A machine that supports it answers `{…, start_check: 'watching'}`. With no such answer (an older machine, or an adapter that cannot check), the hub keeps today's behaviour, and the backstop still applies.
+Nothing is dequeued without its record, and records have no age sweep. A record leaves only by settling: a start, a dismissal that requeues, or a late start.
 
-**S2.3 The machine's start watch.** Just before the paste, in `submit` (`machine/service.js:2858`, body from `:2900`), the machine captures `boundary = await adapter.leadInputBoundary(session, pane, {})`. That method exists for Codex `:596`, Claude `:482`, Antigravity `:515` and Kimi `:657`. If it returns `null` (Pi, or a transcript not yet bound), the machine answers without `start_check` and no watch is made: an explicit "unavailable", not an implied success.
+**S2.3 Durable dispatch.**
+1. **Reserve.** Before the submit call, the hub gives the head entry a `submit_id` if it has none, writes a `reserved` record and saves. Then it calls submit with `start_check:true`, plus `retry_of` on a retry.
+2. **Accept.** When the answer carries `start_check` (`watching`, `started` or `unstarted`), one `hub.save` does three things together: it dequeues the entry, appends to `sent` (`:1808, 1893-1909`), and moves the record to that state.
+3. **No start check in the answer.** An old machine, or a null boundary, answers without `start_check`. The same save deletes the record, and delivery goes on as today.
+4. **Thrown errors.** The entry keeps its `submit_id` and its `reserved` record, and the next tick sends the same id again. Where the existing catch clears a `submit_id` after a definite refusal (`:1801-1802`), that same save deletes the record.
 
-When `finishAccepted` runs (`:3001`), the machine persists `session.start_watches[submit_id] = { text, boundary, pasted_at, pane_generation, attempt, retry_of, reported:null }` with `persistSessions`. The watch survives a machine restart.
+**S2.4 The machine watch.** In `runSubmit` (`machine/service.js:2893`) with `start_check`:
+1. **Replay:** if `session.start_watches[submit_id]` exists, answer `{ok:true, duplicate:true, start_check:<state>}` and type nothing, even when not ready.
+2. **Boundary:** after the existing pre-checks, `adapter.leadInputBoundary(session, pane, {})` (Codex `connectors/codex/machine.js:596`, Claude `:482`, Antigravity `:515`, Kimi `:657`). Null (Pi, unbound transcript) → no watch, no `start_check` in the answer.
+3. **Persist before any key:** write `start_watches[submit_id] = { state:'watching', text, boundary, pane_generation, attempt, retry_of }` with `persistSessions`, then paste. After this the watch owns the outcome, including a tmux error and Antigravity's `submitCheck` running out (`:3046-3072`), which for a start-checked submit answers `{ok:true, start_check:'watching'}` instead of 503. A failure before the persist typed nothing and is not a try. So the watch plus ledger is the single owner of the one-retry budget; Antigravity's in-call tries (`submitMaxRetries`) are one attempt.
 
-Each `pollReadiness` checks every watch with `adapter.leadInputEvidence(session, { id: submit_id, text, boundary }, pane)` (Codex `connectors/codex/machine.js:612-733`, Claude `:514`, Antigravity `:529`, Kimi `connectors/kimi/machine.js:673`). These are the matchers enrolled leads already use, and they look for the exact text after the boundary:
-- **Started:** `disposition` is `accepted` or `queued`. For Codex that means a matching user message tied to a `task_started` / `turn_context` turn. The machine spools `{type:'submit-started', submit_id, turn_id}` and drops the watch.
-- **Not started:** the watch has passed 60 s (`startCheckMs`, injectable) of time in which `run.active` was false, with no match. Time while the CLI shows working does not count, so text the CLI queued behind real work is never retried. The machine spools `{type:'submit-unstarted', submit_id, reason}` once (`reason`: `prompt` if focus is a prompt or modal, `draft` if the composer still holds the text, else `no_evidence`) and sets `reported:'unstarted'`. It keeps watching without saying anything, so a late start still sends `submit-started`.
-- The machine drops a watch 30 minutes after the paste, or when `pane_generation` changes, without reporting.
+Each poll checks `watching` watches with `adapter.leadInputEvidence(session, { id, text, boundary }, pane)` (Codex `connectors/codex/machine.js:612-733`, Claude `:514`, Antigravity `:529`, Kimi `connectors/kimi/machine.js:673`):
+- **Started** (`accepted`/`queued`): state `started`, spool `submit-started {submit_id, turn_id}`.
+- **Unstarted:** 60 s (`startCheckMs`) of not-working time without a match (working time never counts): state `unstarted`, spool `submit-unstarted {submit_id, reason}` once (`prompt`, `draft`, `unknown`, `no_evidence`); keep watching, and a late match still spools `submit-started`.
+- **Pane replaced:** one last check on the old boundary, then `started` or `unstarted` (`pane_replaced`).
 
-Incident: only `thread_settings_applied` after the Enter matches nothing, so after 60 s idle it is `submit-unstarted` (`no_evidence`, or `prompt`). Log growth alone never proves a start.
+An open watch has no time limit. A finished one is kept for replays and retry checks until 35 minutes after its last change and no watch names it in `retry_of`. Incident: only `thread_settings_applied` follows the Enter, so it is `unstarted` after 60 idle seconds.
 
-**S2.4 The hub ledger and the one retry.** When `deliver` accepts an in-scope submit that answered `watching`, the same `hub.save` that removes the head and appends `sent` (`viewer/app/sessions.js:1808, 1893-1909`) also stores `target.start_checks[submit_id] = { entry: <the dispatched entry, deep copy>, attempt, at }`.
-- **`submit-started`:** delete the ledger record for that id, and also its `retry_of` record when it has one.
-- **`submit-unstarted` on attempt 1:**
-  - Set `turn_ended = true` and `turn_end_reason = 'not_started'`, without the turn-end effects (no turn ran: no `endTurn` report, no quiet, no follow-through).
-  - Put the stored entry back at the queue head, after any unresolved pinned entries, using the same insertion rule as `enqueue(…, first=true)` (`:1065-1083`). Delete its `submit_id` and set `start_retry = { of: <id>, attempt: 2 }`.
-  - Keep the ledger record as `{state:'retrying'}`, and save.
-  - `deliver` then gives it a new submit id, which must be new because the machine's id cache would otherwise answer `duplicate` without pasting (`machine/service.js:2946`), and sends `retry_of: <first id>`.
-  - On the second attempt, do not append a second `sent` record, a second `peer-log` line or a second designer reopen (`:1817-1823`).
-- **Retry on the machine:**
-  - Before pasting, the machine runs evidence once more for the `retry_of` watch. If that shows the first try started, it answers `{ok:true, already_started:true}` without typing anything, and the hub settles it like `submit-started`.
-  - If the composer holds exactly this text (the `draft` case), the machine presses Enter only. This reuses the `pendingPastes` / `enter()` logic (`machine/service.js:2976-3000, 3048-3051`) and adds no second paste.
-  - If the composer holds other text, the machine refuses with 409 `composer holds other text`. The hub treats that as the second try failing.
-- **`submit-unstarted` on attempt 2, or the second try refused:** go to the alert (S2.5). The entry is not requeued.
+**S2.5 Settling, the one retry, the alert.** Each handler checks the record exists in an expected state; unknown or settled ids are ignored, which with `delivered_ids` (`viewer/app/sessions.js:2101`) makes replays harmless.
+- **`submit-started` (any attempt):** delete the record and its `retry_of` record, remove a queued unsent retry entry for it, resolve any open card ("Picked up"), and clear `start_hold` once no `failed` record remains.
+- **`submit-unstarted`, attempt 1:** set `turn_ended = true`, `turn_end_reason = 'not_started'` without turn-end effects; requeue the stored entry at the head after unresolved pinned entries (rule of `enqueue(…, first=true)`, `:1065-1083`) with a new id (the machine's id cache would answer `duplicate`, `machine/service.js:2946`) and `start_retry:{of, attempt:2}`; mark the record `retrying`; save. Retries and final attempts add no second `sent`, `peer-log` line or designer reopen (`:1817-1823`).
+- **Retry on the machine** (a submit with `retry_of`, under the session lock, before any key): (1) `retry_of` watch `started`, or fresh evidence shows it → `{ok:true, already_started:true}`, settled as started; (2) not working, empty composer → paste as S2.4; (3) not working, composer holds exactly this text → persist the watch, Enter only via `enter()` (`machine/service.js:2976`); (4) anything else (prompt, modal, unknown, other text, working) → 409 `not safe to retry` with the reason, no key.
+- **Alert** (attempt 2 or final `unstarted`, or that 409), by the hub, not the lead:
+  1. `addCard(thread, { kind:'needs', title:'An agent is not picking up messages', reason:'not_taking_messages', body:'<name> was sent a message but did not start on it. Its screen may be showing a question. Open it from the Agents tab and sort it out, then dismiss this card to send the message once more.' }, { system:true, session })` (pattern `viewer/app/quiet.js:31`).
+  2. To the sender: `[wc:from app] Your message to <name> was not picked up and the user has been told. Do not send it again: the app keeps it and sends it once more when the user clears the problem.` Sender from a new `from` field set by `cards.js` on `message` and `result` queue entries (`viewer/app/cards.js:706-712,726`), else the `[wc:from <name>]` marker; user/app/card entries get only the card.
+  3. Record `{state:'failed', card}`; `target.start_hold` holds all delivery in `canDeliver` and `held` while any `failed` record is open.
+- **After it:** on dismissal (`viewer/app/threads.js:1237-1248`) the retry tick requeues the entry at the head as one `final` attempt, deletes the record and clears `start_hold`; the final attempt passes the same machine checks and its failure reposts the card, so each dismissal sends at most once more (Decision 8). A late `submit-started` resolves the card without resending. Failed records survive pane replacement, restarts and the session ending.
 
-Every handler checks that the `submit_id` has a ledger record in the expected state. Unknown or already-settled ids are ignored, which together with `delivered_ids` (`viewer/app/sessions.js:2101`) makes replays harmless. Ledger records older than 35 minutes, or from an older pane generation when a new `ready` arrives, are dropped on the retry tick (`viewer/app/sessions.js:3260`).
+**S2.6 Retry eligibility.** `needsQueueRetry` (`viewer/app/sessions.js:2857`) also feeds the thread-work index (`viewer/app/thread-work.js:28`). It returns true for a live target with any of the following, even when its queue is empty:
+- `pending_idle`;
+- a `reserved` record;
+- a record whose card has been answered;
+- an answered `prompt_hold`;
+- an answered S1.5 card.
 
-**S2.5 The alert.** The hub (the app, not the lead) does three things:
-1. It posts a system needs card: `addCard(thread, { kind:'needs', title:'An agent is not picking up messages', reason:'not_taking_messages', body:'<name> was sent a message twice but did not start on it. Its screen may be showing a prompt. Open it from the Agents tab; dismiss this card to send the message once more.' }, { system:true, session: target.name })`. (pattern: `viewer/app/quiet.js:31`, `viewer/app/sessions.js:2385`).
-2. It sends the sender a message with `enqueue(hub, thread, sender, '[wc:from app] your message to <name> was typed in twice but <name> did not start on it; the user has been told. It will be sent again once they clear the problem.', 'app')`. The sender comes from a new `from` field that `cards.js` sets on `message` and `result` queue entries (`viewer/app/cards.js:706-712, 726`), falling back to the leading `[wc:from <name>]` marker. User/app/card entries get only the card.
-3. It stores `{ state:'failed', card }` on the ledger record.
-
-While that card is unanswered, `canDeliver` and `held` treat the session as held (`start_hold`). Once it is answered (dismiss, `viewer/app/threads.js:1241-1248`), the retry tick requeues the entry at the head as a fresh attempt 1 and deletes the record. A late `submit-started` for the failed id resolves the card (`resolveCard(card,'app','Picked up')`) and deletes the record without requeueing.
+`retryQueues` (`:3260`) does this work before its `canDeliver` check.
 
 ### S3. Exactly once
 
-The backstop types nothing; entries leave the queue only on machine acceptance (`viewer/app/sessions.js:1808`). A message is retyped only after `submit-unstarted`, once, after a machine re-check. Ledger, queue and `sent` save together; events wait in the spool until acknowledged; watches persist across a machine restart; replays are stopped by `delivery_id` dedup plus ledger-state checks.
+Keys come only from a dispatch whose `reserved` record was saved first, or a retry a fresh machine check allowed; the backstop types nothing. A watch is persisted before any key and a replayed `submit_id` returns its stored state untyped. An entry leaves the queue only in the save recording its ledger state (ledger, queue and `sent` together). Events wait in the spool until acked; `delivery_id` plus ledger-state checks stop replays.
 
 ### S4. Interaction with existing paths
 
-- **Enrolled lead input:** unchanged apart from S1.5; take-back (`viewer/app/sessions.js:1915`) and Send now (`:1261`, `:1583`) untouched. **Managed turns:** outside S2; backstop via S1.4 step 3.
-- **The keys route** still marks a turn started on Enter (`viewer/app/routes.js:1553-1564`). If that start is wrong, the backstop ends it after 5 minutes, and the key press itself counts as activity.
-- **quiet.js, follow-through:** no code change; they see `turn_ended` via the shared end path. **Results** (`source:'result'`) are ordinary entries and get both halves; reviewer/verifier/researcher reports come via `deliverReport`. **Cross-thread messages** land on a lead: backstop only.
-- **Holds** (Decision 7): S1.4 step 1, and `canDeliver` is unchanged apart from adding `start_hold`.
+Enrolled lead input: only S1.5; take-back (`viewer/app/sessions.js:1915`) and Send now (`:1261`, `:1583`) untouched. Managed turns: S1 only. Keys route still marks a start on Enter (`viewer/app/routes.js:1553-1564`); the backstop ends a wrong one. quiet.js and follow-through: no code change. Results get S1 and S2; reviewer/verifier/researcher reports go through `deliverReport`; cross-thread messages land on a lead (S1). `canDeliver` gains only `start_hold` and `prompt_hold`.
 
 ### S5. The idle designer (Decision 5) and the incident
 
-- **Designer:** a Codex designer posts its result (`finished = true`, `viewer/app/cards.js:720`) and its Stop hook is missed. The lead's feedback queues. Five minutes later the backstop ends the turn, `deliver` reopens the designer (`viewer/app/sessions.js:1819-1823`) and types the feedback in. If Codex does not start on it, S2 retries and then alerts. At done, tell Collin that stub 27ee29b777e4 can be archived.
-- **Incident:** the 06:30 paste eaten by the model prompt is reported unstarted at about 06:31 and retried once (Enter only if the text is still in the composer); a second failure gives the card, the sender message and a held queue. A plain missed hook is ended by the backstop within about 5 minutes and the queue then drains turn by turn.
+- **Designer:** a Codex designer posts its result (`viewer/app/cards.js:720`) and its Stop hook is missed; after 5 minutes the backstop ends the turn, `deliver` reopens it (`viewer/app/sessions.js:1819-1823`) and types the feedback; if it does not start, S2 retries once onto a clean composer or alerts. At done, tell Collin stub 27ee29b777e4 can be archived.
+- **Incident:** the 06:30 paste eaten by the model prompt is `unstarted` (`prompt`) at about 06:31; the retry check sees the prompt and answers 409, so no key is sent: card, sender told not to resend, queue held. A plain missed hook is ended within about 5 minutes.
 
 ### S6. Non-goals
 
-- No hook fixes and no investigation of the late signal (Decision 6).
-- No auto-answering CLI prompts (Decision 4, stub 85b10ddf4e08).
-- No change to card schemas or to what agents say to each other.
-- No mid-turn handover of ordinary messages.
-- No start check for Pi or before a transcript is bound.
+No hook fixes or late-signal investigation (Decision 6); no auto-answering prompts (Decision 4); no card-schema or agent-wording change; no mid-turn handover; no start check for Pi or before a transcript is bound.
 
 ### S7. Docs
 
-`docs/guide/threads.md`: a Q&A in the queue section (an agent gone quiet gets its messages within about 5 minutes; what the "not picking up messages" card means and how to clear it) and the "may be stuck" line (`:22`). No protocol rule change.
+`docs/guide/threads.md`: a queue-section Q&A (a quiet agent gets its messages within about 5 minutes; what the "not picking up messages" and "stuck on its screen" cards mean and how to clear each) and the "may be stuck" line (`:22`); add the Q&A to the `docs/guide/README.md` index (`CONTRIBUTING.md:43`). No protocol rule change.
 
 ### Validation
 
-Repo law: CONTRIBUTING.md validation for machine/ and viewer/ is covered by the targeted commands below; whole suites are the full run's.
+Repo law: targeted commands only; whole suites are the full run's.
 
-- **S1** (tracker, verdicts, emission, late end on the machine): `bash machine/test/run.sh machine/test/idle-backstop.test.js` (new). Required cases: (1) A Codex fake that stays still for longer than an injected threshold emits one `idle`. (2) A Codex pane showing "Working (… esc to interrupt)" for longer than the threshold emits nothing. (3) A pane with a ticking clock and nothing else changing still emits `idle`. (4) Log growth delays the verdict. (5) A prompt or modal on screen emits `idle-blocked` with reason `prompt`; a draft in the composer emits reason `draft`. (6) Only one event per quiet stretch. (7) A late real hook while working after a submit is dropped once; the next one is forwarded. (8) An enrolled Claude receipt gets an implicit completion with `source_id` `idle-backstop:*`.
-- **S1 on the hub:** `npm --prefix viewer test -- app-idle-backstop.test.js` (new). Cases: (1) An idle event ends the turn and delivers the queue head. (2) It is ignored under each hold in S1.4 step 1. (3) It is ignored for an unresolved enrolled receipt. (4) A reviewer's report is delivered from the transcript. (5) A quiet worker is armed and later reminded. (6) A lead's follow-through boundary runs. (7) A late real `turn-ended` causes no second report, quiet arm or delivery. (8) A duplicate `delivery_id` changes nothing. (9) The designer case. (10) The incident case with more than 100 queued entries delivering the head.
-- **S2 on the machine:** `bash machine/test/run.sh machine/test/submit-start-check.test.js` (new). Cases: (1) A Codex rollout gaining only `thread_settings_applied` gives `unstarted/no_evidence`. (2) A Codex rollout with a user message and `task_started` gives `started`. (3) Claude, Antigravity and Kimi transcript fakes each start. (4) Working time does not count toward 60 s. (5) A watch survives a service restart. (6) A `retry_of` whose first try has started answers `already_started` with no paste. (7) The draft case presses Enter only. (8) Other text in the composer gives 409. (9) A null boundary (Pi) answers without `start_check`.
-- **S2 and S3 on the hub:** `npm --prefix viewer test -- app-start-check.test.js` (new). Cases: (1) The ledger is saved with the dequeue. (2) Attempt 1 unstarted requeues with a new submit id and appends no second `sent`. (3) Attempt 2 unstarted posts one `not_taking_messages` card and one sender message, and holds the queue. (4) Dismissing the card requeues once. (5) A late `submit-started` resolves the card without a resend. (6) Replayed events and a hub restart between the ledger write and the event produce no duplicate. (7) Lead, Send now, restart-context and consultation entries carry no `start_check`. (8) An old machine with no `watching` behaves as today.
-- **Existing tests, all items:**
-  - `bash machine/test/run.sh machine/test/codex-missed-turn-end.test.js machine/test/codex-stop-completion.test.js machine/test/agy-submit-recovery.test.js machine/test/lead-input.test.js machine/test/lead-delivery-integration.test.js machine/test/lead-send-now-evidence.test.js machine/test/kimi-turns.test.js machine/test/pi-guard.test.js machine/test/service.test.js`
-  - `npm --prefix viewer test -- app-durable-lead-delivery.test.js app-hub.test.js app-restart-queue.test.js app-state-queue.test.js app-quiet.test.js app-follow-through.test.js char-hub-dispatch.test.js`
-  - `npm --prefix viewer run test:browser -- app-send-now.spec.js`
+- `bash machine/test/run.sh machine/test/idle-backstop.test.js` (new): still Codex fake → one `idle`; working pane → nothing; ticking clock → `idle`; log growth delays; prompt/modal, draft, unknown focus → `idle-blocked` with matching reason; Claude pane without `run` = not working; one event per stretch; late hook while working after a submit dropped once; enrolled accepted receipt → `idle-backstop:*` completion; pending `enter_attempted` receipt in `unstarted_receipts`; quiet route resets on activity; finalize with `stable_idle_unstarted` → `unsent` (empty composer), `buffered` (exact draft), unchanged (prompt).
+- `npm --prefix viewer test -- app-idle-backstop.test.js` (new): idle ends turn and delivers head; each hold stores `pending_idle`, applied when `quiet_since` unchanged, dropped when moved; unresolved enrolled receipt not ended; reviewer report from transcript; quiet armed and follow-through boundary runs; late end: no second report/arm/delivery, reports when idle end had none, applies `limited_until`; duplicate `delivery_id` no-op; designer case; incident with >100 entries; stable-idle pending lead receipt → one card, dismissal requeues once, take-back works after; `idle-blocked` → one `prompt_stuck` card, hold without dequeue, dismissal releases only the hold; empty queue with `pending_idle` is a retry candidate.
+- `bash machine/test/run.sh machine/test/submit-start-check.test.js` (new): Codex `thread_settings_applied` only → `unstarted/no_evidence`; user message + `task_started` → `started`; Claude, Antigravity, Kimi fakes start; working time not counted; watch persisted before paste, survives restart; replayed id → stored state, no paste; exhausted Antigravity `submitCheck` → `watching`; retry of a started try → `already_started`; exact draft → Enter only; prompt/modal/unknown/other text → 409, no tmux keys; null boundary → no `start_check`; pane replacement → final check and report.
+- `npm --prefix viewer test -- app-start-check.test.js` (new): `reserved` saved before the call; dequeue and record in one save; hub restart after acceptance replays the same id, dequeues once; attempt 1 unstarted → new id, no second `sent`; attempt 1 started cancels a queued retry; attempt 2 unstarted or 409 → one card, one notice containing "Do not send it again", `start_hold`; dismissal requeues one final attempt; late start resolves without resend; failed records survive new pane generation and hub restart; lead, Send now, restart-context, consultation carry no `start_check`; old machine as today.
+**Existing tests:**
+- `bash machine/test/run.sh machine/test/codex-missed-turn-end.test.js machine/test/codex-stop-completion.test.js machine/test/agy-submit-recovery.test.js machine/test/lead-input.test.js machine/test/lead-delivery-integration.test.js machine/test/lead-send-now-evidence.test.js machine/test/kimi-turns.test.js machine/test/pi-guard.test.js machine/test/service.test.js`
+- `bash machine/test/run.sh machine/test/name-guard.test.js`
+- `npm --prefix viewer test -- app-durable-lead-delivery.test.js app-hub.test.js app-restart-queue.test.js app-state-queue.test.js app-quiet.test.js app-follow-through.test.js char-hub-dispatch.test.js`
+- `npm --prefix viewer run test:browser -- app-send-now.spec.js`
 
 ## Deferred
 
@@ -226,6 +223,9 @@ review rounds and stays as review history.
 | 3 | Each adapter's `leadInputCompletion` accepts the S1.5 stable-idle implicit completion for an enrolled lead whose transcript has no terminal record | planning |
 | 4 | `leadInputEvidence` matches a non-lead's `[wc:from ...]`-prefixed multi-line message in Codex, Claude, Antigravity and Kimi logs | planning |
 | 5 | A new machine sending the four new event types to an old hub does nothing harmful (older hub ignores them and only tries `deliver`) | planning |
+| 6 | Each adapter's idle screen reads as an empty composer; otherwise that CLI gets the stuck card instead of its messages | review-round-1 |
+| 7 | `draft_text` matches a multi-line `[wc:from ...]` paste in Codex, Antigravity and Kimi; otherwise the draft case alerts instead of pressing Enter | review-round-1 |
+| 8 | An old machine ignores `start_check`, `retry_of` and `stable_idle_unstarted` without harm | review-round-1 |
 
 ## Review Rounds
 
