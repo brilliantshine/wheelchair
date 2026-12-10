@@ -41,6 +41,7 @@ agents own neither tmux nor the machine secret.
 | `lib/screen.js` | Per-session invisible X screens for `POST /v1/agent/screen`: Xvfb with a per-screen cookie, app launch (sandboxed for Codex), screenshots, validated xdotool input, one systemd user slice per screen for teardown, the 60 s sweep and startup cleanup. `test/screen-live.sh` drives it against real Xvfb. |
 | `lib/screen-input.js` | X-tool layer for screens: window listing, screenshots, pointer, typing, key deadlines and releases, auto-focus. |
 | `lib/screen-args.js` | Pure validation of `wc.js screen` arguments (fixed key list, limits) and `xwininfo` output parsing. |
+| `lib/agy-sign-in.js` | Durable nonsecret Antigravity sign-in generation and login challenge evidence. |
 | `lib/usage-probe.js` | Asynchronous, timed CLI usage probe runner. |
 | `lib/folder-tools.js` | Discovers and validates folder tools and builds MCP entries. |
 | `lib/tool-run.js` | Runs script tools and manages their process groups. |
