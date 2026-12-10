@@ -323,6 +323,8 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 
 ## Log
 
+- 2026-12-09 — Remediation dispatch R5-1 to `wc-d1ba1ff177aa-worker-67`. Requested the original GPT viewer implementation provider. The hub selected Standard / claude-sonnet-5-5. The second Full run passed viewer Node and the machine suite, including Windows Stop and Archive. Four browser failures matched the comparison commit. The phone board gesture failure remains a required fixture repair.
+
 - 2026-12-09 — R4-5 accepted (band: self, lifecycle). Requested the original GPT implementation provider. The hub selected Standard / gemini-4-hydrogen for `wc-d1ba1ff177aa-worker-66`. The two-line change schedules Windows reconciliation after Linux checkout removal without awaiting it in Stop. The starter independently passed all 196 machine checks, including the exact Windows stop and archive test and guarded comparison cleanup. Worker listed no unbriefed choices.
 
 - 2026-12-09 — R4-4 accepted (band: scout). The Kimi fixture now initializes the map that the production constructor already owns. The starter passed 29 direct Kimi tests and 216 service/Kimi tests. The existing input refusal and confirmed absence assertions stay in the fixture.
