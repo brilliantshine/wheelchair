@@ -12,6 +12,7 @@ const { special } = require('./assistant.js');
 const { isMultiRepoThread, primaryRepo } = require('./multi-repo.js');
 const { cliOf, PROVIDERS } = require('./providers.js');
 const { appError } = require('./state.js');
+const connectors = require('../../connectors');
 
 const PREPARATION_MS = 60_000;
 const INITIALIZATION_MS = 120_000;
@@ -54,7 +55,8 @@ function recordOwnedLimit(thread, lead, limitedUntil) {
 }
 
 async function refreshOwnedLimit(hub, thread, predecessor) {
-  if (!predecessor?.account) return;
+  // The physical account's reading is the Gemini pool's; it says nothing of a third-party lead.
+  if (!predecessor?.account || policy.leadQuotaPool(predecessor) === 'third-party') return;
   const reading = (await usage.readings(hub))[predecessor.account];
   if (!(Date.parse(reading?.limited_until) > Date.now())
       || reading.limited_until === predecessor.limited_until
@@ -83,6 +85,38 @@ function idleEnrollment(lead, status) {
     && status?.protocol === 1 && status.enrolled === true && !status.turn_id && status.idle_boundary
     && !leadInput.hasIdentityDisagreement(lead, status)
     && (!status.enrollment_id || status.enrollment_id === lead._lead_input_enrollment.id);
+}
+
+// The usage that can trigger succession of this lead: a third-party Antigravity lead reads
+// its own pool on its own machine and admission generation, never the Gemini account.
+async function leadReading(hub, thread, lead, readings, settings) {
+  if (policy.leadQuotaPool(lead) !== 'third-party') return readings[lead.account];
+  if (typeof lead.sign_in_generation !== 'string' || !lead.sign_in_generation) return null;
+  const decision = await usage.thirdPartyEligibility(hub, {
+    account: lead.account, machine: lead.machine || thread.machine,
+    sign_in_generation: lead.sign_in_generation, leave: settings.leave,
+  }).catch(() => null);
+  return decision?.reading || null;
+}
+
+// The durable start identity of an Antigravity placement: its pool, admission generation and
+// target machine, saved on the session and sent explicitly in the start body.
+function poolIdentity(selection, machine) {
+  if (!selection?.quota_pool) return {};
+  return {
+    quota_pool: selection.quota_pool, machine,
+    ...(selection.sign_in_generation ? { sign_in_generation: selection.sign_in_generation } : {}),
+  };
+}
+
+function poolBody(session) {
+  if (!session?.quota_pool) return {};
+  return { quota_pool: session.quota_pool, ...(session.sign_in_generation ? { sign_in_generation: session.sign_in_generation } : {}) };
+}
+
+// Only a pooled start of a split-quota connector goes through retire-if-unadmitted.
+function splitStart(session) {
+  return Boolean(session?.quota_pool && connectors.manifest(session.cli)?.usage?.splitQuotas);
 }
 
 async function projectAdmitted(hub, thread) {
@@ -128,7 +162,7 @@ async function tryReserve(hub, thread, lead, { queueDeliverable, coordinated = f
   if (!queueDeliverable || !lead.account || gatedPending(thread) || needsReconcile(thread) || lead.role !== 'lead' || !admitted(hub, thread, lead)
       || !leadInput.isEnrollableLead(thread, lead) || !settled(thread, lead)) return false;
   const [settings, readings] = await Promise.all([settingsStore.load(hub), usage.readings(hub)]);
-  const reading = readings[lead.account];
+  const reading = await leadReading(hub, thread, lead, readings, settings);
   const limit = ownedLimit(thread, lead);
   if (!limit && !policy.usageTrigger({ ...reading, provider: lead.provider }, settings).trigger) return false;
 
@@ -156,10 +190,11 @@ async function tryReserve(hub, thread, lead, { queueDeliverable, coordinated = f
   const now = Date.now(), id = crypto.randomUUID();
   const { account, provider, model, effort } = selected;
   const name = sessions.newSessionName(thread, 'lead');
+  const pool = poolIdentity(selected, thread.machine);
   const candidate = {
     name, role: 'lead', started_by: null, token: crypto.randomBytes(32).toString('hex'),
     succession_candidate: id, restart_attempt: id, provider, cli: cliOf(provider),
-    account: account.id, model: model ?? null, effort: effort ?? null,
+    account: account.id, model: model ?? null, effort: effort ?? null, ...pool,
     worktree: thread.worktree || lead.worktree, branch: thread.branch || lead.branch, local_run_id: thread.local_run_id,
     status: 'starting', live: true, ready: false, first_message: false, queue: [],
     created_at: new Date(now).toISOString(),
@@ -167,6 +202,7 @@ async function tryReserve(hub, thread, lead, { queueDeliverable, coordinated = f
   thread._succession = {
     attempt_id: id, state: 'pending', phase: 'reserved', predecessor: lead.name, candidate: name,
     account: { id: account.id, name: account.name }, provider, model: candidate.model, effort: candidate.effort,
+    ...(pool.quota_pool ? { quota_pool: pool.quota_pool, ...(pool.sign_in_generation ? { sign_in_generation: pool.sign_in_generation } : {}) } : {}),
     deadline_at: new Date(now + PREPARATION_MS).toISOString(), decision: null,
     ...(limit ? { limit_owned: { limited_until: limit } } : {}),
   };
@@ -238,9 +274,11 @@ async function revalidationFailure(hub, thread, op, fence, inspection) {
   // Recheck the reserved account on its own. A change in ranking does not make
   // an otherwise eligible running candidate invalid.
   const excludeAccounts = [predecessor.account, ...settings.accounts.filter(account => account.id !== op.account.id).map(account => account.id)];
-  const selected = await policy.chooseSuccessor(hub, thread, predecessor, { machineStatus, excludeAccounts });
+  const selected = await policy.chooseSuccessor(hub, thread, predecessor, { machineStatus, excludeAccounts, quotaPool: op.quota_pool });
   if (selected.account?.id !== op.account.id || selected.provider !== op.provider
       || await require('./ready.js').outOfDate(hub, machineStatus)) return 'candidate account no longer eligible';
+  // A candidate admitted under an earlier sign-in cannot carry the new sign-in's quota.
+  if (op.quota_pool === 'third-party' && selected.sign_in_generation !== op.sign_in_generation) return 'candidate sign-in changed';
   if (!await require('./sessions.js').hasSuccessionWork(hub, thread, predecessor)) return 'no deliverable work remains';
   return null;
 }
@@ -409,6 +447,12 @@ async function promote(hub, threadId, attemptId) {
     (thread.lead_succession ||= []).push(edge);
     Object.assign(op, { state: 'promoted', decision: 'promoted', phase: 'promoted', promoted_at: at });
     const canonicalMachine = await settingsStore.canonicalMachine(hub, thread.machine);
+    // A third-party successor is measured by its own pool, not the Gemini account's reading.
+    const thirdParty = op.quota_pool === 'third-party';
+    const poolRoom = thirdParty && (await usage.thirdPartyEligibility(hub, {
+      account: op.account.id, machine: thread.machine, sign_in_generation: op.sign_in_generation,
+      leave: (await settingsStore.load(hub)).leave,
+    }).catch(() => null))?.eligible === true;
     const saved = await hub.save(thread, {
       shouldCommit: async (raw, previous) => {
         const settings = settingsStore.normalize(raw);
@@ -418,8 +462,8 @@ async function promote(hub, threadId, attemptId) {
           && !settingsStore.isDisconnected(settings, canonicalMachine, thread.project)
           && !hub.removingProjects?.has(settingsStore.projectKey(canonicalMachine, thread.project))
           && account?.provider === op.provider && !account.paused && settings.harnesses[op.provider] !== false
-          && !(Date.parse(reading?.limited_until) > Date.now())
-          && usage.hasRoom(account, reading, { loggedIn: true, leave: settings.leave });
+          && (thirdParty ? poolRoom : !(Date.parse(reading?.limited_until) > Date.now())
+            && usage.hasRoom(account, reading, { loggedIn: true, leave: settings.leave }));
       },
       beforeCommit: (_record, _previous, raw) => {
         const { accounts } = settingsStore.normalize(raw);
@@ -831,7 +875,7 @@ async function advance(hub, id, attemptId) {
     op.phase = 'launch_dispatched';
     await hub.save(thread);
     // Let the next sweep expire or cancel the attempt even if this POST hangs.
-    work = () => { launch(hub, thread, op, { ...body, idle_start: true }).catch(() => {}); };
+    work = () => { launch(hub, thread, op, { ...body, ...poolBody(candidate), idle_start: true }).catch(() => {}); };
   });
   if (work && !hub.closed) await work();
 }
@@ -922,6 +966,8 @@ async function requestGatedRestart(hub, thread, lead, { by, attemptId, recovery 
     throw appError(409, 'Thread is archiving or archived');
   }
   require('./handoff.js').refuseFrozen(hub, thread);
+  // Resolved before the stop is saved: a refusal leaves the source lead running.
+  const quotaPool = await gatedQuotaPool(hub, thread, lead, { check: !automatic });
   const previous = thread._gated_restart;
   if (previous?.request) {
     const history = thread._live_restart_history ||= [];
@@ -939,12 +985,71 @@ async function requestGatedRestart(hub, thread, lead, { by, attemptId, recovery 
   if (thread._succession?.candidate === lead.name) delete thread._succession.recovery_required;
   thread._gated_restart = {
     from: lead.name, phase: 'stopping', by,
+    ...(quotaPool ? { quota_pool: quotaPool } : {}),
     ...(restartEntry ? { restart_entry: restartEntry } : {}),
     ...(attemptId ? { request: { attempt_id: attemptId, expected_lead: lead.name, state: 'pending' } } : {}),
   };
   await hub.save(thread);
   scheduleGated(hub, thread.id);
   return thread._gated_restart;
+}
+
+// The Antigravity pool a gated replacement must stay in. A requested restart also checks,
+// before anything stops, that the current lead cell of that pool resolves and that the
+// target has not confirmed its model missing. An automatic recovery, whose source already
+// exited, keeps the pool it can prove and otherwise waits for evidence.
+async function gatedQuotaPool(hub, thread, lead, { check }) {
+  if (!policy.isAntigravityLead(lead)) return null;
+  const pool = policy.leadQuotaPool(lead);
+  if (!check) return pool;
+  if (!pool) throw appError(409, 'Cannot restart: this Antigravity lead has no saved model or pool to keep');
+  const slot = await require('./balancer.js').slotFor(hub, 'lead', 'top', thread);
+  const admission = await require('./agy-admission.js').resolveAntigravityAdmission(hub, {
+    machine: thread.machine, quota_pool: pool, slot, modelOnly: true,
+  });
+  if (!admission.ok) throw appError(409, `Cannot restart: ${admission.reason || `Antigravity (${pool}) has no usable lead model`}`);
+  return pool;
+}
+
+// Asks the target to admit nothing more under this exact dispatch. Only `admitted` with its
+// session or `retired` is an answer; anything else leaves the old identity to reconcile.
+async function retireIfUnadmitted(hub, thread, op) {
+  try {
+    const answer = await hub.call(thread.machine, '/v1/sessions/retire-if-unadmitted', 'POST',
+      { name: op.name, thread_id: thread.id, attempt_id: op.launch_id }, CALL_MS);
+    if (answer?.state === 'admitted' && answer.session && typeof answer.session === 'object') return answer;
+    if (answer?.state === 'retired') return { state: 'retired' };
+  } catch {}
+  return { state: 'unknown' };
+}
+
+// A pooled replacement whose first admission was refused, or whose uncertain dispatch outlived
+// its deadline before any admission was seen, is settled without stopping admitted work: an
+// admitted receipt is reconciled as the replacement, and only a retirement receipt fails it.
+async function settleUnadmitted(hub, thread, op) {
+  const answer = await retireIfUnadmitted(hub, thread, op);
+  if (answer.state === 'unknown' || hub.closed) return;
+  await hub.withCoordinatedThread(thread.id, async () => {
+    const current = await hub.thread(thread.id);
+    const active = current._gated_restart;
+    if (hub.closed || active?.launch_id !== op.launch_id || active.phase !== 'dispatched' || active.cancel_for) return;
+    const lead = current.sessions.find(item => item.name === op.name);
+    if (answer.state === 'admitted') {
+      // The original dispatch won admission: it is the replacement, under one more startup window.
+      delete active.unadmitted;
+      active.admitted = true;
+      if (expired(active)) active.deadline_at = new Date(Date.now() + PREPARATION_MS).toISOString();
+    } else {
+      const reason = active.unadmitted || 'Lead startup deadline expired';
+      delete active.unadmitted;
+      recoverInitialization(lead, reason);
+      finishGatedRequest(active, 'failed', reason);
+      markGatedStopped(current, lead);
+      active.phase = 'recovery';
+    }
+    await hub.save(current);
+    scheduleGated(hub, thread.id);
+  });
 }
 
 function retirement(hub, thread, lead) {
@@ -969,6 +1074,8 @@ function failGatedLaunch(thread, op, lead, reason) {
 
 async function gatedReady(hub, thread, op, lead, info) {
   if (op.phase !== 'dispatched' || op.cancel_for || thread.archived || require('./handoff.js').frozen(hub, thread)) return;
+  // A late pooled start is first reconciled through retire-if-unadmitted, which keeps it.
+  if (expired(op) && splitStart(lead) && !op.admitted) return scheduleGated(hub, thread.id);
   if (expired(op)) {
     failGatedLaunch(thread, op, lead, 'Lead startup deadline expired');
   } else {
@@ -1030,8 +1137,21 @@ async function reserveGatedLaunch(hub, thread, op) {
   const status = await hub.call(thread.machine, '/v1/status', 'GET', undefined, CALL_MS).catch(() => null);
   if (!policy.isReceiptCapableLead(origin.provider, status) || await require('./ready.js').outOfDate(hub, status)) return;
   const excluded = Date.parse(origin.limited_until) > Date.now() ? [origin.account] : [];
-  const placement = await policy.chooseSuccessor(hub, thread, origin, { machineStatus: status, excludeAccounts: excluded });
-  if (!placement.account || !await recoveryAdmitted(hub, thread)) return;
+  // An Antigravity replacement waits in its source's pool; it never moves to the other entry.
+  const pooled = policy.isAntigravityLead(origin);
+  const placement = pooled && !op.quota_pool
+    ? { none: true, reason: 'Antigravity quota pool of the previous lead is unknown' }
+    : await policy.chooseSuccessor(hub, thread, origin, {
+      machineStatus: status, excludeAccounts: excluded, ...(pooled ? { quotaPool: op.quota_pool, pinned: true } : {}),
+    });
+  if (!placement.account) {
+    if (pooled && op.waiting_reason !== placement.reason) {
+      op.waiting_reason = placement.reason;
+      await hub.save(thread);
+    }
+    return;
+  }
+  if (!await recoveryAdmitted(hub, thread)) return;
 
   const sessions = require('./sessions.js');
   const now = Date.now();
@@ -1041,6 +1161,7 @@ async function reserveGatedLaunch(hub, thread, op) {
     name, role: 'lead', started_by: null, token: crypto.randomBytes(32).toString('hex'),
     restart_attempt: id, provider: placement.provider, cli: cliOf(placement.provider), account: placement.account.id,
     model: placement.model ?? null, effort: placement.effort ?? null, local_run_id: thread.local_run_id,
+    ...poolIdentity(placement, thread.machine),
     worktree: thread.worktree || origin.worktree, branch: thread.branch || origin.branch,
     status: 'starting', live: true, ready: false, first_message: false, turn_ended: true, queue: [],
     created_at: new Date(now).toISOString(),
@@ -1055,6 +1176,7 @@ async function reserveGatedLaunch(hub, thread, op) {
   thread.provider = lead.provider;
   thread.cli = lead.cli;
   Object.assign(op, { phase: 'reserved', name, launch_id: id, deadline_at: new Date(now + PREPARATION_MS).toISOString() });
+  delete op.waiting_reason;
   if (op.request) op.request.replacement = name;
   await hub.save(thread);
   scheduleGated(hub, thread.id);
@@ -1109,7 +1231,10 @@ async function launchGated(hub, thread, op, body) {
         const current = await hub.thread(thread.id);
         const active = current._gated_restart;
         if (hub.closed || active?.launch_id !== op.launch_id || active.phase !== 'dispatched' || active.cancel_for) return;
-        failGatedLaunch(current, active, current.sessions.find(item => item.name === op.name), error.message);
+        const lead = current.sessions.find(item => item.name === op.name);
+        // Kept, not failed: retire-if-unadmitted settles a refused pooled start first.
+        if (splitStart(lead) && !active.admitted) active.unadmitted = String(error.message).slice(0, 300);
+        else failGatedLaunch(current, active, lead, error.message);
         await hub.save(current);
       });
     }
@@ -1178,6 +1303,10 @@ async function advanceGated(hub, id) {
       return;
     }
     if (op.phase === 'placement') return reserveGatedLaunch(hub, thread, op);
+    if (op.phase === 'dispatched' && splitStart(target) && !op.admitted && (op.unadmitted || expired(op))) {
+      work = () => settleUnadmitted(hub, thread, op);
+      return;
+    }
     if (ownsStartup(thread, target) && expired(op)) {
       failGatedLaunch(thread, op, target, 'Lead startup deadline expired');
       await hub.save(thread);
@@ -1216,7 +1345,7 @@ async function advanceGated(hub, id) {
     op.phase = 'dispatched';
     await hub.save(thread);
     // Machine callbacks can acquire the lock while the start is in flight.
-    work = () => { launchGated(hub, thread, op, { ...body, idle_start: true }).catch(() => {}); };
+    work = () => { launchGated(hub, thread, op, { ...body, ...poolBody(target), idle_start: true }).catch(() => {}); };
   });
   if (work && !hub.closed) await work();
 }
