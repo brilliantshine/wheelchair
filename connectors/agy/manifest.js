@@ -1,6 +1,6 @@
 'use strict';
 module.exports = {
-  "usage": { "probeWhileLive": true },
+  "usage": { "probeWhileLive": true, "splitQuotas": true, "pools": ["gemini", "third-party"] },
   "cli": "agy",
   "provider": "gemini",
   "label": "Antigravity",

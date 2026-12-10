@@ -2,6 +2,7 @@
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { spawn, execFileSync } = require('node:child_process');
 const connectors = require('../../connectors');
 const forProvider = provider => { const m = connectors.byProvider(provider); return m?.capabilities.aside ? connectors.machine(m.cli) : null; };
@@ -38,13 +39,20 @@ function createProc({ hasProc = fs.existsSync('/proc'), exec = execFileSync, sig
   };
 }
 const proc = createProc();
+function canonical(value) {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value && typeof value === 'object') return Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])]));
+  return value;
+}
 class AsideTurns {
-  constructor(stateDir, atomicWrite, accountDir, { problem = async () => null } = {}) { this.problem = problem; this.file = path.join(stateDir, 'aside-turns.json'); this.atomicWrite = atomicWrite; this.accountDir = accountDir; this.turns = {}; this.proc = proc; this.timeoutMs = 900000; this.writes = Promise.resolve(); }
-  save() { const data = JSON.stringify(this.turns) + '\n'; this.writes = this.writes.then(() => this.atomicWrite(this.file, data)); return this.writes; }
+  constructor(stateDir, atomicWrite, accountDir, { problem = async () => null, admit = async () => {} } = {}) { this.problem = problem; this.admit = admit; this.retiredFile = path.join(stateDir, 'aside-retired.json'); this.retired = {}; this.admission = Promise.resolve(); this.file = path.join(stateDir, 'aside-turns.json'); this.atomicWrite = atomicWrite; this.accountDir = accountDir; this.turns = {}; this.proc = proc; this.timeoutMs = 900000; this.writes = Promise.resolve(); }
+  save() { const data = JSON.stringify(this.turns) + '\n'; this.writes = this.writes.catch(() => {}).then(() => this.atomicWrite(this.file, data)); return this.writes; }
   async load() {
+    try { this.retired = JSON.parse(await fsp.readFile(this.retiredFile, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') throw e; }
     try { this.turns = JSON.parse(await fsp.readFile(this.file, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') throw e; }
     for (const [id, t] of Object.entries(this.turns)) {
       const expired = Date.now() - Date.parse(t.started_at) > 30 * 86400000;
+      if (expired && !this.retired[id]) this.retired[id] = this.receipt(t.input);
       if (t.state !== 'running') { if (expired) delete this.turns[id]; continue; }
       const pids = new Set(this.proc.marked(id));
       if (t.pid && t.pid_start && this.proc.start(t.pid) === t.pid_start) pids.add(t.pid);
@@ -55,7 +63,15 @@ class AsideTurns {
       if (expired) delete this.turns[id];
       else Object.assign(t, { state: 'failed', error: 'the machine restarted', finished_at: new Date().toISOString() });
     }
+    await this.saveRetired();
     await this.save();
+  }
+  saveRetired() { return this.atomicWrite(this.retiredFile, JSON.stringify(this.retired) + '\n'); }
+  synchronized(fn) { const result = this.admission.then(fn); this.admission = result.catch(() => {}); return result; }
+  receipt(input) {
+    if (!input) return { admitted: true, identity: null };
+    const { prompt, style, ...identity } = input;
+    return { admitted: true, identity, fingerprint: crypto.createHash('sha256').update(JSON.stringify(canonical(input))).digest('hex') };
   }
   validate(i) {
     const bad = msg => { throw Object.assign(new Error(msg), { status: 400 }); };
@@ -77,17 +93,43 @@ class AsideTurns {
   }
   result(t) { return { state: t.state, reply: t.reply ?? null, conversation_id: t.conversation_id ?? null, error: t.error ?? null, limit: t.limit ?? false }; }
   get(id) { const t = this.turns[id]; if (!t) throw Object.assign(new Error('not found'), { status: 404 }); return t; }
+  async retireIfUnadmitted(id) {
+    if (!uuid(id)) throw Object.assign(new Error('invalid turn_id'), { status: 400 });
+    return this.synchronized(async () => {
+      const t = this.turns[id], receipt = this.retired[id];
+      if (t) return { state: 'admitted', identity: this.receipt(t.input).identity, result: this.result(t) };
+      if (receipt?.admitted) return { state: 'admitted', identity: receipt.identity };
+      if (!receipt) {
+        const next = { ...this.retired, [id]: { retired_at: new Date().toISOString() } };
+        await this.atomicWrite(this.retiredFile, JSON.stringify(next) + '\n');
+        this.retired = next;
+      }
+      return { state: 'retired' };
+    });
+  }
   async start(i) {
-    if (this.turns[i.turn_id]) return { status: 200, body: { turn_id: i.turn_id, state: this.turns[i.turn_id].state } };
-    const dir = this.validate(i);
-    const t = this.turns[i.turn_id] = { input: i, state: 'running', pid: null, pid_start: null, started_at: new Date().toISOString(), finished_at: null, reply: null, conversation_id: null, error: null, limit: false };
-    await this.save();
-    if (t.state !== 'running') return { status: 202, body: { turn_id: i.turn_id, state: t.state } };
-    this.run(t, dir).catch(e => this.finish(t, { state: 'failed', error: redact(forProvider(i.provider), e.message) }).catch(() => {}));
-    return { status: 202, body: { turn_id: i.turn_id, state: 'running' } };
+    return this.synchronized(async () => {
+      const prior = this.turns[i.turn_id], receipt = this.retired[i.turn_id];
+      if (prior) {
+        if (prior.input && this.receipt(i).fingerprint !== this.receipt(prior.input).fingerprint) throw Object.assign(new Error('aside turn identity conflict'), { status: 409 });
+        return { status: 200, body: { turn_id: i.turn_id, state: prior.state } };
+      }
+      if (receipt) {
+        if (!receipt.admitted || (receipt.fingerprint && receipt.fingerprint !== this.receipt(i).fingerprint)) throw Object.assign(new Error('aside turn was retired or identity conflicts'), { status: 409 });
+        return { status: 200, body: { turn_id: i.turn_id, state: 'acknowledged' } };
+      }
+      const dir = this.validate(i);
+      await this.admit(i, dir);
+      const t = this.turns[i.turn_id] = { input: i, state: 'running', pid: null, pid_start: null, started_at: new Date().toISOString(), finished_at: null, reply: null, conversation_id: null, error: null, limit: false };
+      try { await this.save(); } catch (error) { delete this.turns[i.turn_id]; throw error; }
+      if (t.state !== 'running') return { status: 202, body: { turn_id: i.turn_id, state: t.state } };
+      this.run(t, dir).catch(e => this.finish(t, { state: 'failed', error: redact(forProvider(i.provider), e.message) }).catch(() => {}));
+      return { status: 202, body: { turn_id: i.turn_id, state: 'running' } };
+    });
   }
   async finish(t, result) { if (t.state !== 'running') return; Object.assign(t, result, { finished_at: new Date().toISOString() }); await this.save(); }
-  async stop(id) {
+  async stop(id) { return this.synchronized(async () => {
+    if (this.retired[id] && !this.retired[id].admitted && !this.turns[id]) return;
     const t = Object.hasOwn(this.turns, id) ? this.turns[id] : null;
     if (!t) {
       if (!uuid(id)) throw Object.assign(new Error('invalid turn_id'), { status: 400 });
@@ -95,8 +137,18 @@ class AsideTurns {
       this.turns[id] = { input: null, state: 'failed', error: 'stopped', pid: null, pid_start: null, started_at: now, finished_at: now, reply: null, conversation_id: null, limit: false };
       await this.save();
     } else if (t.state === 'running') { if (t.pid) this.proc.kill(t.pid); await this.finish(t, { state: 'failed', error: 'stopped' }); }
-  }
-  async ack(id) { this.get(id); delete this.turns[id]; await this.save(); }
+  }); }
+  async ack(id) { return this.synchronized(async () => {
+    const t = this.turns[id];
+    if (!t) { if (this.retired[id]?.admitted) return; this.get(id); }
+    if (!this.retired[id]) {
+      const next = { ...this.retired, [id]: this.receipt(t.input) };
+      await this.atomicWrite(this.retiredFile, JSON.stringify(next) + '\n');
+      this.retired = next;
+    }
+    delete this.turns[id];
+    try { await this.save(); } catch (error) { this.turns[id] = t; throw error; }
+  }); }
   async run(t, dir) {
     if (t.state !== 'running') return;
     const i = t.input, adapter = forProvider(i.provider);

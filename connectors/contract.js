@@ -21,7 +21,7 @@ const CAPABILITIES = Object.fromEntries(Object.entries(members).map(([name, mach
 const PIN_MODEL = /^[a-z0-9][a-z0-9._/:-]*$/;
 // Keep aligned with machine/service.js EFFORTS and viewer/app/sessions.js checkEffort.
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
-const OPTIONAL = { machine: ['submitBaseline', 'submitCheck', 'submitEvidence', 'idleTurnState', 'sandboxWrapTool', 'prepare', 'shellToolsOnly', 'keyedToolsReason', 'keyedToolsByMachine', 'sessionNameEnv', 'promptText', 'retryStartupEnter', 'onTurnEnded', 'loginCwd', 'loginPrompt', 'loginDone', 'codeNeedsPrompt', 'resolveCli', 'redact', 'stepVocabulary', 'bindTranscript', 'spoolWaiting', 'validTranscript', 'disableProjectServers', 'asideNewId', 'asidePrepare', 'asideMessage', 'asideProblem', 'stylePreviewArgv', 'recordLaunch', 'launchPath', 'launchContext', 'failureNote', 'beforeTurnEvent', 'internalAgentHook', 'internalAgentSource', 'loginResult', 'loginState', 'startupCheck', 'tmpEnv', 'versionObservation', 'checkPiVersion', 'piVersionStatus', 'checkKimiVersion', 'kimiLaunchPath', 'kimiVersionStatus', 'managedTurnBaseline', 'managedTurnPreSubmitCheck', 'managedTurnScan', 'managedTurnClassifyKey', 'managedTurnMatchHook', 'leadInputComposer', 'leadInputBoundary', 'leadInputEvidence', 'leadInputTurn', 'leadInputCompletion', 'observeTerminalState', 'structuredStopObservation', 'verifyStructuredStop', 'structuredStopGuard'], hub: ['managedTurnRecovery', 'createChatState', 'appendChat'] };
+const OPTIONAL = { machine: ['splitQuotas', 'poolForModel', 'modelCatalog', 'parseSplitUsage', 'submitBaseline', 'submitCheck', 'submitEvidence', 'idleTurnState', 'sandboxWrapTool', 'prepare', 'shellToolsOnly', 'keyedToolsReason', 'keyedToolsByMachine', 'sessionNameEnv', 'promptText', 'retryStartupEnter', 'onTurnEnded', 'loginCwd', 'loginPrompt', 'loginDone', 'codeNeedsPrompt', 'resolveCli', 'redact', 'stepVocabulary', 'bindTranscript', 'spoolWaiting', 'validTranscript', 'disableProjectServers', 'asideNewId', 'asidePrepare', 'asideMessage', 'asideProblem', 'stylePreviewArgv', 'recordLaunch', 'launchPath', 'launchContext', 'failureNote', 'beforeTurnEvent', 'internalAgentHook', 'internalAgentSource', 'loginResult', 'loginState', 'startupCheck', 'tmpEnv', 'versionObservation', 'checkPiVersion', 'piVersionStatus', 'checkKimiVersion', 'kimiLaunchPath', 'kimiVersionStatus', 'managedTurnBaseline', 'managedTurnPreSubmitCheck', 'managedTurnScan', 'managedTurnClassifyKey', 'managedTurnMatchHook', 'leadInputComposer', 'leadInputBoundary', 'leadInputEvidence', 'leadInputTurn', 'leadInputCompletion', 'observeTerminalState', 'structuredStopObservation', 'verifyStructuredStop', 'structuredStopGuard'], hub: ['managedTurnRecovery', 'createChatState', 'appendChat'] };
 function validate(manifest, half, mod) {
   const fail = member => { throw new Error(`${manifest.cli}: ${member}`); };
   if (half === 'machine' && ('submitBaseline' in mod || 'submitCheck' in mod) && (typeof mod.submitBaseline !== 'function' || typeof mod.submitCheck !== 'function')) fail('submitBaseline/submitCheck');
@@ -37,6 +37,9 @@ function validate(manifest, half, mod) {
   if (half === 'hub' && ('createChatState' in mod || 'appendChat' in mod)
       && (typeof mod.createChatState !== 'function' || typeof mod.appendChat !== 'function')) fail('createChatState/appendChat');
   if (half === 'machine') for (const member of ['internalAgentHook', 'internalAgentSource']) if (member in mod && typeof mod[member] !== 'function') fail(member);
+  if (half === 'machine' && manifest.usage?.splitQuotas) {
+    if (mod.splitQuotas?.defaultPool !== manifest.provider || JSON.stringify(mod.splitQuotas?.pools) !== JSON.stringify(manifest.usage.pools) || typeof mod.poolForModel !== 'function') fail('splitQuotas/poolForModel');
+  } else if (half === 'machine' && ('splitQuotas' in mod || 'poolForModel' in mod)) fail('splitQuotas/poolForModel');
   if (half === 'machine' && 'provider' in mod) fail('provider');
   if (half === 'machine' && (manifest.stylePreview ? typeof mod.stylePreviewArgv !== 'function' : 'stylePreviewArgv' in mod)) fail('stylePreviewArgv');
   for (const member of REQUIRED[half]) if (typeof mod[member] !== 'function') fail(member);
@@ -61,6 +64,9 @@ function validateManifest(m) {
   check('settings.plans', v => arr(v) && v.every(pair => arr(pair) && pair.length === 2 && pair.every(s => str(s) && s.length > 0)) && v.some(([key]) => key === 'unknown') && v.every(([key]) => Object.hasOwn(m.settings.weights, key)));
   check('models.efforts',v=>arr(v)&&v.every((word, i) => str(word) && EFFORTS.indexOf(word) >= 0 && (i === 0 || EFFORTS.indexOf(word) > EFFORTS.indexOf(v[i - 1])))); check('placement.workerRank',v=>v===null||typeof v==='number');
   for (const f of ['stylePreview','wrapProjectTools','injectProjectKeys','joinPaneLines','hook.sessionFromEnv','report.useHookText','stopWhenEnded','install.sensitivity','placement.leadDefault','placement.seenByDefault','placement.addOnMigration','placement.appendWhenRequested','models.familyCommand','models.bareTierSet','usage.showWarning','usage.probeWhileLive','usage.tryEveryMachine','settings.monoModelNames','usage.defaultProblem']) check(f,bool,false);
+  check('usage.splitQuotas', bool, false);
+  check('usage.pools', v => arr(v) && v.length > 0 && v.every(str), false);
+  if (m.usage?.splitQuotas && (!m.capabilities.usageProbe || !m.usage.pools)) throw new Error(`${m.cli}: usage.splitQuotas`);
   check('shortName',str,false);
   check('leadRecoveryFallbackPattern', v => str(v) && v.startsWith('^') && v.endsWith('$'), false);
   if (m.capabilities.aside) check('asideParentField',str); else if ('asideParentField' in m) throw new Error(`${m.cli}: asideParentField`);

@@ -158,3 +158,18 @@ test('leadInput group and observeTerminalState are optional and validated consis
   const allLead = Object.fromEntries(leadMembers.map(m => [m, () => {}]));
   assert.doesNotThrow(() => contract.validate(piManifest, 'machine', { ...piHalf, ...allLead, observeTerminalState: () => ({}) }));
 });
+
+test('split usage capability requires a probe and pool names', () => {
+  const contract = require('../../connectors/contract');
+  const agy = require('../../connectors/agy/manifest');
+  assert.equal(agy.usage.splitQuotas, true);
+  assert.deepEqual(agy.usage.pools, ['gemini', 'third-party']);
+  assert.throws(() => contract.validateManifest({ ...agy, usage: { splitQuotas: true } }), /usage.splitQuotas/);
+  const adapter = connectors.machine('agy');
+  assert.deepEqual(adapter.splitQuotas, { defaultPool: 'gemini', pools: ['gemini', 'third-party'] });
+  assert.equal(adapter.poolForModel('gemini-test'), 'gemini');
+  assert.equal(adapter.poolForModel('claude-test'), 'third-party');
+  assert.equal(adapter.poolForModel('custom', { label: 'GPT model' }), 'third-party');
+  assert.equal(adapter.poolForModel('gemini-test', { label: 'Claude model' }), null);
+  assert.throws(() => contract.validate(agy, 'machine', { ...adapter, poolForModel: undefined }), /splitQuotas\/poolForModel/);
+});
