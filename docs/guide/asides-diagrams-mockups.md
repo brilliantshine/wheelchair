@@ -10,7 +10,7 @@ Source: `viewer/pages/aside.js:112`, `viewer/pages/aside.js:124`, `protocol/app/
 
 ### What if an Antigravity aside cannot continue?
 
-An existing aside keeps its recognized Antigravity model group when it continues. If its group cannot be recovered, Retry offers a choice before sending the next turn. The chosen model must be available on the target machine; third-party turns also need a current usable third-party quota reading. If the target confirms that a saved third-party model is unavailable before it accepts the turn, the aside keeps your input. Retry uses the current model for that group.
+An existing aside keeps its recognized Antigravity model group when it continues. If its group cannot be recovered, Retry offers a choice before sending the next turn. The chosen model must be available on the target machine; third-party turns also need a current usable third-party quota reading. If the target confirms that the saved Antigravity model is unavailable before it accepts the turn, the aside keeps your input. Retry uses the current model for that group.
 
 Source: `viewer/app/asides.js:32-40`, `viewer/app/asides.js:124-135`, `viewer/app/asides.js:185-206`, `viewer/app/asides.js:295-307`, `viewer/app/asides.js:430-444`, `viewer/pages/aside.js:74-88`, `viewer/app/agy-admission.js:58-90`
 

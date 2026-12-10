@@ -297,7 +297,7 @@ async function call(hub, id, item) {
       if (!item.body.model) return retire('Antigravity model is unresolved');
       const admission = await agyAdmission.resolveAntigravityAdmission(hub, {
         machine: item.machine, account: item.account, quota_pool: item.body.quota_pool,
-        model: item.body.model, effort: item.body.effort,
+        model: item.body.model, effort: item.body.effort, requireModelAvailable: true,
       });
       if (admission.model_missing) return retire(admission.reason);
       if (!admission.ok) return { state: 'waiting', reason: admission.reason };

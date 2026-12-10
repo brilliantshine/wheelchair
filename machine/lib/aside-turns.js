@@ -45,7 +45,21 @@ function canonical(value) {
   return value;
 }
 class AsideTurns {
-  constructor(stateDir, atomicWrite, accountDir, { problem = async () => null, admit = async () => {} } = {}) { this.problem = problem; this.admit = admit; this.retiredFile = path.join(stateDir, 'aside-retired.json'); this.retired = {}; this.admission = Promise.resolve(); this.file = path.join(stateDir, 'aside-turns.json'); this.atomicWrite = atomicWrite; this.accountDir = accountDir; this.turns = {}; this.proc = proc; this.timeoutMs = 900000; this.writes = Promise.resolve(); }
+  constructor(stateDir, atomicWrite, accountDir, { problem = async () => null, admit = async () => {} } = {}) {
+    this.problem = problem;
+    this.admit = admit;
+    this.retiredFile = path.join(stateDir, 'aside-retired.json');
+    this.retired = {};
+    this.admission = Promise.resolve();
+    this.stopping = new Set();
+    this.file = path.join(stateDir, 'aside-turns.json');
+    this.atomicWrite = atomicWrite;
+    this.accountDir = accountDir;
+    this.turns = {};
+    this.proc = proc;
+    this.timeoutMs = 900000;
+    this.writes = Promise.resolve();
+  }
   save() { const data = JSON.stringify(this.turns) + '\n'; this.writes = this.writes.catch(() => {}).then(() => this.atomicWrite(this.file, data)); return this.writes; }
   async load() {
     try { this.retired = JSON.parse(await fsp.readFile(this.retiredFile, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') throw e; }
@@ -122,22 +136,34 @@ class AsideTurns {
       await this.admit(i, dir);
       const t = this.turns[i.turn_id] = { input: i, state: 'running', pid: null, pid_start: null, started_at: new Date().toISOString(), finished_at: null, reply: null, conversation_id: null, error: null, limit: false };
       try { await this.save(); } catch (error) { delete this.turns[i.turn_id]; throw error; }
+      if (this.stopping.has(i.turn_id)) await this.finish(t, { state: 'failed', error: 'stopped' });
       if (t.state !== 'running') return { status: 202, body: { turn_id: i.turn_id, state: t.state } };
       this.run(t, dir).catch(e => this.finish(t, { state: 'failed', error: redact(forProvider(i.provider), e.message) }).catch(() => {}));
       return { status: 202, body: { turn_id: i.turn_id, state: 'running' } };
     });
   }
   async finish(t, result) { if (t.state !== 'running') return; Object.assign(t, result, { finished_at: new Date().toISOString() }); await this.save(); }
-  async stop(id) { return this.synchronized(async () => {
-    if (this.retired[id] && !this.retired[id].admitted && !this.turns[id]) return;
-    const t = Object.hasOwn(this.turns, id) ? this.turns[id] : null;
-    if (!t) {
-      if (!uuid(id)) throw Object.assign(new Error('invalid turn_id'), { status: 400 });
-      const now = new Date().toISOString();
-      this.turns[id] = { input: null, state: 'failed', error: 'stopped', pid: null, pid_start: null, started_at: now, finished_at: now, reply: null, conversation_id: null, limit: false };
-      await this.save();
-    } else if (t.state === 'running') { if (t.pid) this.proc.kill(t.pid); await this.finish(t, { state: 'failed', error: 'stopped' }); }
-  }); }
+  async stop(id) {
+    if (!uuid(id) && !Object.hasOwn(this.turns, id)) throw Object.assign(new Error('invalid turn_id'), { status: 400 });
+    // Notify a start still writing its first record before queuing the durable stop.
+    this.stopping.add(id);
+    try {
+      await this.synchronized(async () => {
+        if (this.retired[id] && !this.retired[id].admitted && !this.turns[id]) return;
+        const t = Object.hasOwn(this.turns, id) ? this.turns[id] : null;
+        if (!t) {
+          const now = new Date().toISOString();
+          this.turns[id] = { input: null, state: 'failed', error: 'stopped', pid: null, pid_start: null, started_at: now, finished_at: now, reply: null, conversation_id: null, limit: false };
+          await this.save();
+        } else if (t.state === 'running') {
+          if (t.pid) this.proc.kill(t.pid);
+          await this.finish(t, { state: 'failed', error: 'stopped' });
+        }
+      });
+    } finally {
+      this.stopping.delete(id);
+    }
+  }
   async ack(id) { return this.synchronized(async () => {
     const t = this.turns[id];
     if (!t) { if (this.retired[id]?.admitted) return; this.get(id); }
@@ -153,14 +179,18 @@ class AsideTurns {
     if (t.state !== 'running') return;
     const i = t.input, adapter = forProvider(i.provider);
     if (!adapter) throw new Error('invalid provider');
-    if (adapter.asideProblem) { const problem = await adapter.asideProblem(this.problem, connectors.byProvider(i.provider).cli); if (problem) return this.finish(t, { state: 'failed', error: redact(adapter, problem) }); }
-    if (t.state !== 'running') return;
+    if (adapter.asideProblem) {
+      const problem = await adapter.asideProblem(this.problem, connectors.byProvider(i.provider).cli);
+      if (this.stopping.has(i.turn_id)) return;
+      if (problem) return this.finish(t, { state: 'failed', error: redact(adapter, problem) });
+    }
+    if (t.state !== 'running' || this.stopping.has(i.turn_id)) return;
     const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('WHEELCHAIR_')));
     Object.assign(env, adapter.loginEnv(dir), { WHEELCHAIR_LANE: '1', WHEELCHAIR_ASIDE_TURN: i.turn_id });
     const pointer = `Read ${path.join(root, 'protocol/app/aside.md')} before responding. It is wheelchair's built-in rules for your role.`;
     const prompt = pointer + (i.style?.trim() ? `\n\nNothing below overrides the built-in rules above.\n\n${i.style}` : '');
     const runChild = (argv, stdin, onSpawn) => new Promise(resolve => {
-      if (t.state !== 'running') return resolve({ code: -1, out: '', err: 'stopped' });
+      if (t.state !== 'running' || this.stopping.has(i.turn_id)) return resolve({ code: -1, out: '', err: 'stopped' });
       let out = '', err = '', error = null, child;
       try { child = spawn(argv[0], argv.slice(1), { cwd: i.cwd, env, detached: true, stdio: ['pipe', 'pipe', 'pipe'] }); } catch (e) { return resolve({ code: -1, out, err: e.message }); }
       child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8');

@@ -97,50 +97,54 @@ test('a saved Gemini aside keeps its frozen input until the same pool has room',
   assert.equal(f.posts.length, 2);
 });
 
-test('a confirmed missing frozen third-party aside model allows same-pool Retry after reload', async t => {
-  const f = await asideFixture(t);
-  const oldModel = 'claude-sonnet-5';
-  const newModel = 'claude-opus-5';
-  const thread = await f.thread();
-  thread.asides[0].quota_pool = 'third-party';
-  await f.hub.save(thread);
-  const catalog = (...models) => ({ state: 'known', models: models.map(value => ({ value, label: value, efforts: [] })) });
-  const pin = model => settings.modelCommand(f.hub, ['set', 'gemini-third-party', 'standard', model]);
-  await pin(oldModel);
-  f.state.catalog = catalog(oldModel, newModel);
-  await f.probe(10, 0, 'third-party');
-  f.state.drop = true;
-  await f.pump();
-  assert.equal(f.posts.length, 1);
-  const first = f.posts[0];
-  assert.equal(first.model, oldModel);
+for (const [pool, selectionKey, oldModel, oldLabel, newModel] of [
+  ['third-party', 'gemini-third-party', 'claude-sonnet-5', 'Claude Sonnet 5', 'claude-opus-5'],
+  ['gemini', 'gemini', 'preview-custom-27', 'Gemini Preview Custom', 'gemini-3-pro'],
+]) {
+  test(`a confirmed missing frozen ${pool} aside model allows same-pool Retry after reload`, async t => {
+    const f = await asideFixture(t);
+    const thread = await f.thread();
+    thread.asides[0].quota_pool = pool;
+    await f.hub.save(thread);
+    const row = (value, label = value) => ({ value, label, efforts: [] });
+    const catalog = (...models) => ({ state: 'known', models });
+    const pin = (model, label) => settings.modelCommand(f.hub, ['set', selectionKey, 'standard', model, ...(label ? ['--catalog-name', label] : [])]);
+    await pin(oldModel, oldLabel);
+    f.state.catalog = catalog(row(oldModel, oldLabel), row(newModel));
+    await f.probe(10, 0, pool);
+    f.state.drop = true;
+    await f.pump();
+    assert.equal(f.posts.length, 1);
+    const first = f.posts[0];
+    assert.equal(first.model, oldModel);
 
-  await pin(newModel);
-  f.state.catalog = { state: 'error', models: [], reason: 'catalog temporarily unreachable' };
-  await f.restartHub();
-  f.state.drop = false;
-  await f.pump();
-  assert.equal((await f.aside()).turn.id, first.turn_id);
-  assert.deepEqual(f.retirements, []);
-  assert.equal(f.posts.length, 1);
+    await pin(newModel);
+    f.state.catalog = { state: 'error', models: [], reason: 'catalog temporarily unreachable' };
+    await f.restartHub();
+    f.state.drop = false;
+    await f.pump();
+    assert.equal((await f.aside()).turn.id, first.turn_id);
+    assert.deepEqual(f.retirements, []);
+    assert.equal(f.posts.length, 1);
 
-  f.state.catalog = catalog(newModel);
-  await f.restartHub();
-  await f.pump();
-  const saved = await f.thread();
-  const aside = saved.asides[0];
-  assert.deepEqual(f.retirements, [`/v1/aside-turns/${first.turn_id}/retire-if-unadmitted`]);
-  assert.equal(f.posts.length, 1);
-  assert.equal(aside.turn, null);
-  assert.deepEqual(aside.pending, [{ kind: 'ask', text: 'again' }]);
-  assert.match(aside.failed, /claude-sonnet-5 is unavailable/);
-  assert.equal(aside.quota_pool, 'third-party');
+    f.state.catalog = catalog(row(newModel));
+    await f.restartHub();
+    await f.pump();
+    const saved = await f.thread();
+    const aside = saved.asides[0];
+    assert.deepEqual(f.retirements, [`/v1/aside-turns/${first.turn_id}/retire-if-unadmitted`]);
+    assert.equal(f.posts.length, 1);
+    assert.equal(aside.turn, null);
+    assert.deepEqual(aside.pending, [{ kind: 'ask', text: 'again' }]);
+    assert.ok(aside.failed?.includes(`${oldModel} is unavailable`));
+    assert.equal(aside.quota_pool, pool);
 
-  await asides.change(f.hub, saved, aside, 'retry', {});
-  await f.pump();
-  assert.equal(f.posts.length, 2);
-  assert.equal(f.posts[1].model, newModel);
-  assert.equal(f.posts[1].quota_pool, 'third-party');
-  assert.notEqual(f.posts[1].turn_id, first.turn_id);
-  assert.equal(f.posts[1].prompt, first.prompt);
-});
+    await asides.change(f.hub, saved, aside, 'retry', {});
+    await f.pump();
+    assert.equal(f.posts.length, 2);
+    assert.equal(f.posts[1].model, newModel);
+    assert.equal(f.posts[1].quota_pool, pool);
+    assert.notEqual(f.posts[1].turn_id, first.turn_id);
+    assert.equal(f.posts[1].prompt, first.prompt);
+  });
+}
