@@ -175,6 +175,15 @@ Document the settings and machine request/response changes in the corresponding 
 | Mechanics | major | Login prompt evidence can disappear on service restart before completion is recorded. | upheld | Persist the authentication challenge observation on the same durable login attempt. |
 | Mechanics | minor | A saved dispatch can reach the machine after a sign-in change. | check-once-built | Verify generation mismatch blocks first admission and preserves an existing receipt. |
 
+### Round 5 — 2026-12-09
+
+**Input:** `0d46ab352c7b44129625a9de29a07ce4a78779da`. **State:** reserved.
+
+**Changed since Round 4:** Reject a stale first admission before spawn, reconcile prior admissions, reject known-unavailable replacement models before stop, persist the login challenge observation.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
