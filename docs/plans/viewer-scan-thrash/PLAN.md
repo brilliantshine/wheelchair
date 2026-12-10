@@ -11,6 +11,7 @@ created: 2026-12-10
 ## Open Questions
 
 ### Q1: Overlap with 7cbb5fd6db18 (Split Antigravity model usage): its branch (verifying) changes balancer.js, usage.js, usage-poll.js, harnesses.js, settings.js, succession-policy.js, sessions.js, threads.js and hub.js, which S2/S3 also change, and adds one more `allThreads()` call.
+- **Peer lead says:** PR expected within about a day. Its new scan is `usage.js:559 reconcileAgyLegacy`, a one-time migration (returns early once `agy_split_migrated` is set), so not a hot path. It also adds a `retryPlacement` helper in routes.js that calls `retryWaiting` on settings/provider-order writes; that goes through S2's bucketed `retryWaiting` automatically.
 - **Recommendation:** keep the plan; build after it merges (or merge main in before building) and convert its new call too.
 
 ### Q2: Overlap with d1ba1ff177aa (Group built-versus-mockup comparisons): its branch (verifying) changes cards.js, chat.js, polling.js, hub.js, threads.js, sessions.js and adds an `allThreads()` scan on a card path.
