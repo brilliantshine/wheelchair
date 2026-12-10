@@ -2,6 +2,8 @@
 
 // Small machine-service double; archive response matches the T2b service contract.
 const http = require('node:http');
+const { isDeepStrictEqual } = require('node:util');
+const comparisonRoles = new Set(['sub-lead', 'worker', 'verifier']);
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
@@ -40,6 +42,7 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
   const status = {
     // The hub's own commit: this repo, the same checkout the test server runs from.
     version: execFileSync('git', ['-C', __dirname, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
+    comparison_launch: 1,
     claude: { installed: true, logged_in: true },
     codex: { installed: true, logged_in: true },
     accounts: [{ id: 'default-claude', cli: 'claude', logged_in: true }, { id: 'default-gpt', cli: 'codex', logged_in: true }],
@@ -145,7 +148,41 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
       if (response.destroyed || response.writableEnded) return;
       return send(response, 200, { ok: true, commit: 'a'.repeat(40) });
     }
+    const receiptName = url.pathname.match(/^\/v1\/sessions\/([^/]+)\/start-receipt$/)?.[1];
+    if (request.method === 'GET' && receiptName) {
+      if (status.comparison_launch !== 1) return send(response, 404, { error: 'not found' });
+      const name = decodeURIComponent(receiptName);
+      const { thread_id, role, attempt_id } = Object.fromEntries(url.searchParams);
+      const session = sessions.get(name);
+      if (!session) return send(response, 404, { error: 'start receipt not found' });
+      const exact = session.attempt_id ? session.attempt_id === attempt_id
+        : session.token && session.token === request.headers['x-wheelchair-start-token'];
+      if (!comparisonRoles.has(role) || session.purpose === 'planning' || session.thread_id !== thread_id
+        || session.role !== role || !exact) return send(response, 409, { error: 'start receipt identity mismatch or incompatible legacy receipt' });
+      const publicSession = startProjection(session);
+      delete publicSession.token;
+      return send(response, 200, { state: 'started', name, thread_id, role, attempt_id,
+        comparison_build: session.comparison_build, session: publicSession });
+    }
     if (request.method === 'POST' && url.pathname === '/v1/sessions') {
+      const guarded = ['expected_version', 'comparison_build', 'comparison_report'].some(key => Object.hasOwn(input, key));
+      const prior = sessions.get(input.name);
+      if (guarded && status.comparison_launch !== 1) return send(response, 422, { error: 'guarded launch unsupported' });
+      if (guarded || prior?.comparison_build) {
+        const build = input.comparison_build;
+        if (!guarded || !comparisonRoles.has(input.role) || input.purpose !== undefined
+          || !input.token || !input.attempt_id || !build || Object.keys(build).sort().join(',') !== 'approval_id,mode,run_id'
+          || !build.run_id || !build.approval_id || !['comparison', 'standalone'].includes(build.mode)) {
+          return send(response, 409, { error: 'invalid comparison launch' });
+        }
+        if (prior) {
+          const identity = ['thread_id', 'role', 'attempt_id', 'token', 'comparison_build', 'comparison_report'];
+          if (identity.some(key => !isDeepStrictEqual(prior[key], input[key]))) return send(response, 409, { error: 'comparison launch identity mismatch' });
+          return send(response, 201, startProjection(prior));
+        }
+        if (input.expected_version !== status.version) return send(response, 409, { error: 'comparison launch version mismatch' });
+      }
+
       if (!startOk) return send(response, 503, { error: 'start refused' });
       if (dropNextStart > 0) {
         dropNextStart -= 1;
@@ -159,7 +196,7 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
     }
     if (request.method === 'GET' && url.pathname === '/v1/sessions') {
       if (!sessionsAvailable) return send(response, 503, { error: 'machine unavailable' });
-      return send(response, 200, [...sessions.values(), UNMANAGED]);
+      return send(response, 200, [...Array.from(sessions.values(), startProjection), UNMANAGED]);
     }
     if (url.pathname.startsWith('/v1/lead-input/')) {
       const [, , , encodedName, action, inputId] = url.pathname.split('/');
@@ -235,7 +272,7 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
       const accounts = Array.isArray(status.accounts)
         ? status.accounts.map((a) => a.id.startsWith('default-') && status[a.cli] ? { ...a, logged_in: status[a.cli].logged_in } : a)
         : status.accounts;
-      return send(response, 200, { ...status, ...(accounts !== undefined ? { accounts } : {}), sessions: [...sessions.values(), UNMANAGED] });
+      return send(response, 200, { ...status, ...(accounts !== undefined ? { accounts } : {}), sessions: [...Array.from(sessions.values(), startProjection), UNMANAGED] });
     }
     if (request.method === 'POST' && url.pathname === '/v1/preflight') {
       const ok = typeof preflightOk === 'function' ? preflightOk(input) : preflightOk;
@@ -326,9 +363,15 @@ function projectsReply(response, url, projects) {
   return send(response, 200, reply);
 }
 
+function startProjection(session) {
+  const { comparison_build, comparison_report, expected_version, ...publicSession } = session;
+  if (comparison_build) { delete publicSession.attempt_id; delete publicSession.token; }
+  return publicSession;
+}
+
 // Like the real service, a start of a name it already runs answers with that session.
 function startSession(response, sessions, input) {
-  if (sessions.has(input.name)) return response && send(response, 201, sessions.get(input.name));
+  if (sessions.has(input.name)) return response && send(response, 201, startProjection(sessions.get(input.name)));
   const session = {
     ...input,
     status: 'ready',
@@ -337,7 +380,7 @@ function startSession(response, sessions, input) {
     default_branch: input.default_branch || 'main',
   };
   sessions.set(input.name, session);
-  if (response) send(response, 201, session);
+  if (response) send(response, 201, startProjection(session));
 }
 
 const APP_TRAILER = /\n\n\[wc:follow-through\]\nref: [\w-]+(?:\nid: wcft-[0-9a-f]{32}\nproof: wcft-[0-9a-f]{32}\n[\s\S]*)?$/;

@@ -8,7 +8,7 @@ const { DESIGNER_FEEDBACK_MARKER, currentLiveLead, resolveLeadRecipient } = requ
 const quiet = require('./quiet.js');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
-const { promisify } = require('node:util');
+const { isDeepStrictEqual, promisify } = require('node:util');
 const { appError } = require('./state.js');
 const { special } = require('./assistant.js');
 const { outOfDate } = require('./ready.js');
@@ -307,6 +307,7 @@ function publicQueues(queues) {
 function publicSession(session) {
   const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, internal_agents, internal_agent_pending, sign_in_request, recovery, last_switch, completed_switch_ids, active_submit_id, reconciled_submit_ids, source_effort, pending_submit_reconcile, managed_turn_generation, managed_turn_guard, handled_managed_generations, local_run_id, restart_hold, retain_queue, restart_attempt, launch_confirmed, awaiting_turn_end_seq, awaiting_restart_context_start_seq, restart_context_min_turn_end_seq, applied_turn_end_seq, applied_turn_end_seqs, applied_restart_submit_id, _lead_input_enrollment, active_completion_hold, legacy_completion_hold, active_turns, deferred_switch, _prompt_guard, _early_prompt_clears, _retired_prompt_ids, _highest_prompt_epoch, _legacy_prompt_clear_acked, _legacy_prompt_guard, _legacy_untracked_prompt_card, _permission_stop_requested, _early_legacy_prompt_clears, _retired_legacy_prompt_ids, _applied_prompt_delivery_ids, _superseded_prompt_delivery_ids, session_instance, limit_observed_at, brief_ref, brief_title, applied_structured_submit_ids, structured_model_reassessment, managed_turn_retry_generation, follow_check_at, turn_visibility, private_spans, planning: _assignment, inheriting, ...value } = session;
   if (value.init_gate) value.init_gate = { state: value.init_gate.state };
+  for (const key of ['_comparison_build', 'comparison_build', 'comparison_report', 'comparison_launch', 'comparison_instance', 'capture_grant', 'expected_version']) delete value[key];
   if (value.steps) value.steps = publicSteps(value.steps);
   if (value.queue) value.queue = value.queue.filter(isPublicEntry).map(publicQueueEntry);
   if (sign_in_request?.active) value.waiting_for_sign_in = true;
@@ -393,14 +394,68 @@ function adoptLeadReceipt(thread, role, started) {
     thread.default_branch = primaryRepo(thread).default_branch;
   } else if (started.default_branch) thread.default_branch = started.default_branch;
 }
+const hasUnansweredBuild = session => Boolean(session.unanswered_start
+  && ((session.role === 'sub-lead' && !planning.is(session))
+    || (isBuildChild(session.role) && session.unanswered_start.body.comparison_build)));
+
+function isBuildChild(role) {
+  return role === 'worker' || role === 'verifier';
+}
+
+function assertBuildStarter(thread, name, binding) {
+  const starter = thread.sessions.find(item => item.name === name);
+  if (binding.run_id !== thread.local_run_id || !starter?.live || starter.role !== 'sub-lead'
+    || !isDeepStrictEqual(starter.comparison_build, binding)) throw appError(409, 'the build that reserved this session is no longer active');
+}
+
+function standaloneBuild(runId, press) {
+  return { run_id: runId, approval_id: press?.card || 'legacy', mode: 'standalone' };
+}
+
 async function resumeUnanswered(hub, thread, session) {
   const pending = session.unanswered_start;
+  const build = hasUnansweredBuild(session);
   let started;
   try {
-    started = await startOnMachine(hub, thread.machine, pending.body);
+    if (build) {
+      const body = pending.body;
+      const receipt = await hub.client.startReceipt(thread.machine, body);
+      if (receipt.status === 200) {
+        const found = receipt.body;
+        if (found?.thread_id !== body.thread_id || found.role !== body.role || found.name !== body.name || found.attempt_id !== body.attempt_id
+          || !isDeepStrictEqual(found.comparison_build, body.comparison_build)) throw appError(409, 'start receipt identity mismatch');
+        if (found.state !== 'started') throw appError(503, UNANSWERED);
+        started = checkedBuildStart(body, found.session);
+      } else if (receipt.status === 404) {
+        const status = await hub.call(thread.machine, '/v1/status', 'GET');
+        if (status.comparison_launch !== 1 || await outOfDate(hub, status)) throw appError(503, UNANSWERED);
+        // A generic 404 from a replaced or legacy service proves nothing about this start.
+        if (receipt.body?.error !== 'start receipt not found') throw appError(503, UNANSWERED);
+        const press = Object.hasOwn(pending, 'build_press') ? pending.build_press : planning.pressAtReservation(thread, session);
+        try {
+          if (session.role === 'sub-lead') {
+            await planning.assertBuild(hub, thread, { waiting: { pending_start: { build_press: press } } });
+          } else assertBuildStarter(thread, session.started_by, body.comparison_build);
+        } catch (error) {
+          if (error.status === 409) {
+            delete session.unanswered_start;
+            Object.assign(session, { status: 'stopped', live: false, ended_at: new Date().toISOString() });
+          }
+          throw error;
+        }
+        thread.local_run_id ||= crypto.randomUUID();
+        session.local_run_id ||= thread.local_run_id;
+        body.comparison_build ||= standaloneBuild(session.local_run_id, press);
+        session.comparison_build = body.comparison_build;
+        pending.build_press = press;
+        body.expected_version = hub.codeVersion;
+        await hub.save(thread);
+        started = await provisionBuild(hub, thread, body);
+      } else throw appError(receipt.status === 409 ? 409 : 503, UNANSWERED);
+    } else started = await startOnMachine(hub, thread.machine, pending.body);
   } catch (error) {
     session.error = error.message;
-    if (error.status) delete session.unanswered_start;
+    if (error.status && !build) delete session.unanswered_start;
     await hub.save(thread);
     throw error.status ? error : appError(503, UNANSWERED);
   }
@@ -416,12 +471,17 @@ async function resumeUnanswered(hub, thread, session) {
   });
   if (thread.project_lead) session.consultation_supported = started.project_lead_consultation === true;
   delete session.project_tools;
-  if (session.first_message) { session.turn_started_at = new Date().toISOString(); beginTurn(session, session.turn_started_at); }
-  delete session.ended_at;
+  if (build && started.status === 'stopped') {
+    session.live = false;
+    session.ended_at = started.stopped_at || new Date().toISOString();
+  } else {
+    if (session.first_message) { session.turn_started_at = new Date().toISOString(); beginTurn(session, session.turn_started_at); }
+    delete session.ended_at;
+  }
   adoptLeadReceipt(thread, session.role, started);
   applyProjectTools(thread, started);
   refreshProjectTools(thread);
-  if (quiet.watched(session) && session.first_message) session.owes_reply = true;
+  if (session.live && quiet.watched(session) && session.first_message) session.owes_reply = true;
   markIdleIfFresh(session);
   await hub.save(thread);
   if (session.role === 'lead' && thread.slug && primaryRepo(thread).worktree && hub.registerPlan) {
@@ -542,6 +602,16 @@ function buildStartBody(thread, session, placement, settings, input = {}) {
   };
 }
 
+function checkedBuildStart(body, started) {
+  if (started?.name !== body.name || started.role !== body.role || started.thread_id !== body.thread_id
+    || typeof started.status !== 'string') throw appError(503, UNANSWERED);
+  return started;
+}
+
+async function provisionBuild(hub, thread, body) {
+  return checkedBuildStart(body, await hub.call(thread.machine, '/v1/sessions', 'POST', body, START_TIMEOUT_MS));
+}
+
 async function startSession(hub, thread, input) {
   if (input.post_verify) {
     const card = thread.cards.find(c => c.id === input.post_verify && c.kind === 'post_verify' && c.state === 'running' && !c.answered && !c.retracted_at);
@@ -563,6 +633,38 @@ async function startSession(hub, thread, input) {
     if (settingsStore.WORK_TIERS.indexOf(slot) > settingsStore.WORK_TIERS.indexOf(maxTier)) throw appError(400, `tier ${slot} is above the highest tier in Settings (${maxTier})`);
   }
   thread.local_run_id ||= crypto.randomUUID();
+  const reserved = input._waiting;
+  if (role === 'sub-lead' && reserved) {
+    if (!Object.hasOwn(reserved.pending_start, 'build_press')) {
+      reserved.pending_start.build_press = planning.pressAtReservation(thread, reserved);
+      input.build_press = reserved.pending_start.build_press;
+      if (input.build_press) reserved.comparison_build ||= standaloneBuild(reserved.local_run_id || thread.local_run_id, input.build_press);
+    }
+    try { await planning.assertBuild(hub, thread, { waiting: input._waiting }); }
+    catch (error) {
+      if (error.status === 409) {
+        Object.assign(input._waiting, { live: false, status: 'stopped', ended_at: new Date().toISOString(), error: error.message });
+        delete input._waiting.pending_start; delete input._waiting.waiting_until; delete input._waiting.waiting_reason; delete input._waiting.waiting_provider;
+        await hub.save(thread);
+      }
+      throw error;
+    }
+  }
+  const approval = input.build_press && thread.cards.find(card => card.id === input.build_press.card);
+  const binding = reserved?.comparison_build || input.comparison_build || (approval
+    ? approval._comparison_build || standaloneBuild(thread.local_run_id, input.build_press)
+    : null);
+  if (binding && isBuildChild(role)) {
+    try { assertBuildStarter(thread, input.started_by, binding); }
+    catch (error) {
+      if (reserved) {
+        Object.assign(reserved, { live: false, status: 'stopped', ended_at: new Date().toISOString(), error: error.message });
+        delete reserved.pending_start; delete reserved.waiting_until; delete reserved.waiting_reason; delete reserved.waiting_provider;
+        await hub.save(thread);
+      }
+      throw error;
+    }
+  }
   const placement = await preparePlacement(hub, thread, role, input);
   if (placement.wait) {
     const { selection } = placement;
@@ -572,6 +674,7 @@ async function startSession(hub, thread, input) {
       queue: [], ready: false, live: true, created_at: new Date().toISOString(),
     };
     waiting.local_run_id ||= thread.local_run_id;
+    if (binding) waiting.comparison_build = binding;
     if (input.post_verify) waiting.post_verify_card = input.post_verify;
     if (input.round !== undefined && waiting.round === undefined) waiting.round = input.round;
     if (title) waiting.title = title;
@@ -589,6 +692,9 @@ async function startSession(hub, thread, input) {
   // A service that can't be reached falls through to the start, which records the failure.
   const current = await hub.call(thread.machine, '/v1/status', 'GET').catch(() => null);
   if (current && await outOfDate(hub, current)) throw appError(409, 'machine service out of date');
+  if (binding && current?.comparison_launch !== 1) {
+    throw appError(409, 'machine service does not support guarded build launches');
+  }
   if (role === 'lead' && isMultiRepoThread(thread) && !thread.worktree && thread.sessions.some(s => s !== input._waiting && s.role === 'lead')) {
     const running = await hub.client.handoff(thread.machine, { action: 'running', thread_id: thread.id });
     const prefix = `wc-${thread.id}-lead`;
@@ -599,7 +705,7 @@ async function startSession(hub, thread, input) {
     // Placement can launch now. Revalidate once more, against the committed plan, immediately
     // before this builder's first machine request, whether it ran straight on or waited.
     const waiting = input._waiting;
-    try { await planning.assertBuild(hub, thread, { waiting }); }
+    try { await planning.assertBuild(hub, thread, { waiting: waiting || { pending_start: { build_press: input.build_press } } }); }
     catch (error) {
       if (error.status === 409 && waiting) {
         Object.assign(waiting, { live: false, status: 'stopped', ended_at: new Date().toISOString(), error: error.message });
@@ -636,25 +742,33 @@ async function startSession(hub, thread, input) {
   Object.assign(session, { live: true, model: resolved.model, effort: sessionEffort, status: 'starting', cli, provider: selection.provider, account: selection.account.id, template_id: layers.template?.id || null, ...(role === 'lead' ? { style_version: settings.style_version } : {}) });
   if (selection.note) session.note = selection.note;
   delete session.pending_start; delete session.waiting_until; delete session.waiting_reason; delete session.waiting_provider;
+  let started;
+  const startBody = buildStartBody(thread, session, { role, cli, selection, resolved, sessionEffort, layers }, settings, input);
+  if (binding) {
+    startBody.comparison_build = binding;
+    startBody.expected_version = hub.codeVersion;
+    session.comparison_build = binding;
+    session.unanswered_start = { body: startBody, build_press: input.build_press, from_waiting: Boolean(reserved),
+      first_message: PROVIDERS[selection.provider].typesRoleMessage || Boolean(input.brief) };
+  }
   if (role === 'lead' && !thread.lead_name) await hub.saveWithLeadName(thread);
   else await hub.save(thread);
 
-  let started;
-  const startBody = buildStartBody(thread, session, { role, cli, selection, resolved, sessionEffort, layers }, settings, input);
   try {
-    started = await startOnMachine(hub, thread.machine, startBody);
+    started = binding ? await provisionBuild(hub, thread, startBody) : await startOnMachine(hub, thread.machine, startBody);
   } catch (error) {
     // Leave no session claiming to be "starting" forever: record why it never started.
     Object.assign(session, { status: 'failed', live: false, ended_at: new Date().toISOString(), error: error.message });
     refreshProjectTools(thread);
     if (!error.status) {
-      session.unanswered_start = { body: startBody, first_message: PROVIDERS[selection.provider].typesRoleMessage || Boolean(input.brief) };
+      session.unanswered_start ||= { body: startBody, build_press: input.build_press, first_message: PROVIDERS[selection.provider].typesRoleMessage || Boolean(input.brief) };
       await hub.save(thread);
       throw appError(503, UNANSWERED);
     }
     await hub.save(thread);
     throw error;
   }
+  delete session.unanswered_start;
   applyProjectTools(thread, started);
   const identity = { name: session.name, attempt_id: session.attempt_id, started_by: session.started_by, queue: session.queue };
   Object.assign(session, started, {
@@ -2440,10 +2554,14 @@ async function sessionRequest(hub, payload) {
     return result;
   };
   if (thread.sessions.some((item) => sameAttempt(item) && planning.is(item))) throw appError(409, 'that attempt id already names a planning assignment');
-  const duplicate = thread.sessions.find((item) => sameAttempt(item) && item.live);
-  if (duplicate) return finishStart({ session: publicSession(duplicate), duplicate: true });
   const unanswered = thread.sessions.find((item) => sameAttempt(item) && item.unanswered_start);
+  const duplicate = thread.sessions.find((item) => sameAttempt(item) && item.live);
+  if (duplicate && !hasUnansweredBuild(duplicate)) return finishStart({ session: publicSession(duplicate), duplicate: true });
+  if (unanswered && unanswered.role !== payload.role) throw appError(409, 'that attempt id names a different role');
   if (unanswered) return finishStart({ session: publicSession(await resumeUnanswered(hub, thread, unanswered)), duplicate: true });
+  if (payload.role === 'sub-lead' && thread.sessions.some(item => item.role === 'sub-lead' && hasUnansweredBuild(item))) {
+    throw appError(409, 'a previous build launch is still unanswered');
+  }
   if (payload.role === 'sub-lead' && thread.sessions.some((item) => item.role === 'sub-lead' && item.live)) {
     throw appError(409, 'a live sub-lead already exists');
   }
@@ -2459,7 +2577,8 @@ async function sessionRequest(hub, payload) {
     attempt_id: payload.attempt_id,
     ...(payload.round !== undefined ? { round: Number(payload.round) } : {}),
     brief: payload.brief,
-    ...(build_press ? { build_press } : {}),
+    ...(payload.role === 'sub-lead' ? { build_press } : {}),
+    ...(caller.role === 'sub-lead' && isBuildChild(payload.role) && caller.comparison_build ? { comparison_build: caller.comparison_build } : {}),
     title: payload.title,
     tier: payload.tier,
     effort: payload.effort,
@@ -2552,6 +2671,7 @@ async function stopManagedSession(hub, thread, target) {
     throw appError(409, `cannot confirm ${target.name} stopped; try again`);
   }
   if (result?.end_reason) target.end_reason = result.end_reason;
+  if (hasUnansweredBuild(target)) delete target.unanswered_start;
   target.ended_at = new Date().toISOString();
   endTurn(target, target.ended_at);
   target.live = false;
@@ -2706,7 +2826,7 @@ async function pollDead(hub) {
     }
     const early = liveNames(listed);
     const missing = (thread, live) => thread.sessions.filter((item) => (
-      item.live && item.status !== 'waiting' && !planning.unsettled(item) && !item.restart_hold && !item.succession_candidate && !item.superseded_at && !succession.ownsStartup(thread, item) && !live.has(item.name)
+      item.live && item.status !== 'waiting' && !hasUnansweredBuild(item) && !planning.unsettled(item) && !item.restart_hold && !item.succession_candidate && !item.superseded_at && !succession.ownsStartup(thread, item) && !live.has(item.name)
     ));
     for (const listedThread of threads) {
       if (recovering(listedThread.id)) continue;
@@ -2715,7 +2835,7 @@ async function pollDead(hub) {
         if (!thread || thread.archived) return;
         let changed = false;
         for (const target of thread.sessions) {
-          if (target.succession_candidate || succession.ownsStartup(thread, target)) continue;
+          if (target.succession_candidate || succession.ownsStartup(thread, target) || hasUnansweredBuild(target)) continue;
           const remote = listed.find((item) => item.name === target.name);
           if (target.live && early.has(target.name) && !target.launch_confirmed) { target.launch_confirmed = true; changed = true; }
           for (const key of ['cli_session_id', 'codex_thread_id', 'agy_conversation_id']) if (remote?.[key] && remote[key] !== target[key]) { target[key] = remote[key]; changed = true; }
@@ -2775,6 +2895,17 @@ async function pollDead(hub) {
 
 async function retryWaiting(hub) {
   const threads = await hub.allThreads();
+  const awaitingReceipt = target => hasUnansweredBuild(target) && target.unanswered_start.from_waiting;
+  // Once capacity freed the reservation, no foreground command remained to retry its lost reply.
+  for (const snapshot of threads.filter(thread => !thread.archived && thread.sessions.some(awaitingReceipt))) {
+    await hub.withThread(snapshot.id, async () => {
+      const thread = await hub.thread(snapshot.id);
+      if (thread.archived || require('./handoff.js').frozen(hub, thread)) return;
+      for (const target of thread.sessions.filter(awaitingReceipt)) {
+        await resumeUnanswered(hub, thread, target).catch(() => {});
+      }
+    }).catch(() => {});
+  }
   const waiting = threads.flatMap((t) => t.sessions.filter((s) => s.live && s.status === 'waiting').map((s) => ({ thread: t.id, name: s.name, role: s.role, package_of: t.package_of || null, restart_attempt: s.restart_attempt || null, at: s.created_at }))).sort((a, b) => a.at.localeCompare(b.at));
   for (const item of waiting) {
     if (threads.some((t) => t.id === item.thread && t.sessions.some((s) => s.name === item.name && planning.is(s)))) {

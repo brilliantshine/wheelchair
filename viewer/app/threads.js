@@ -1056,6 +1056,7 @@ async function press(hub, id, cardId, input, by) {
   }
   if (input.action === 'start-building' && thread.package) throw appError(422, 'this thread is a package');
   let pressedRevision = null;
+  let comparisonBuild = null;
   if (input.action === 'start-building') {
     if (card.kind !== 'approval') throw appError(400, 'start building requires an approval card');
     const ready = await readyCheck(hub, thread);
@@ -1067,6 +1068,14 @@ async function press(hub, id, cardId, input, by) {
     if (!ready.ok) return { queued: false, ready };
     // On a delegated thread the press accepts only the plan revision this card was posted on.
     pressedRevision = await require('./planning.js').bindPress(hub, thread, card);
+    const machineStatus = await hub.call(thread.machine, '/v1/status', 'GET').catch(() => null);
+    thread.local_run_id ||= crypto.randomUUID();
+    const previousStandalone = (thread.sessions || []).some(session => session.role === 'sub-lead'
+      && !require('./planning.js').is(session) && (!session.local_run_id || session.local_run_id === thread.local_run_id)
+      && session.comparison_build?.mode !== 'comparison'
+      && (session.launch_confirmed || session.worktree || session.unanswered_start || session.status === 'waiting'));
+    comparisonBuild = { run_id: thread.local_run_id, approval_id: card.id,
+      mode: !previousStandalone && machineStatus?.comparison_launch === 1 ? 'comparison' : 'standalone' };
   }
   if (card.kind === 'needs' && (card.system || card.answered)) {
     throw appError(422, card.system ? 'a system needs card closes itself' : 'card is already answered');
@@ -1134,6 +1143,7 @@ async function press(hub, id, cardId, input, by) {
   if (input.action === 'start-building') {
     card._build_approved_at ||= new Date().toISOString();
     if (pressedRevision) card._plan_revision_pressed = pressedRevision;
+    card._comparison_build = comparisonBuild;
   }
   // An answered offer leaves the pin; it stays in the conversation.
   if (card.kind === 'offer' && thread.pinned.offer?.id === card.id) delete thread.pinned.offer;
