@@ -302,7 +302,7 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 | T3 | tricky: Journal private comparison evidence and durable delivery | New machine comparison custody and report modules and journal fixtures | Standard / gpt-6.1-terra xhigh | wc-d1ba1ff177aa-worker-8 | Custody journal fixture checks | in_progress |
 | T4 | tricky: Render the selected comparison pair and screen list | Thread renderer, styles and gallery/stability browser fixtures | Standard / gpt-6.1-terra xhigh | wc-d1ba1ff177aa-worker-11 | Approved browser commands at both v3 sizes | in_progress |
 | T5 | Complete canonical workflow, API, guide and test-picker upkeep | Protocol, API docs, routers, guide and picker | Standard / pending hub selection | — | Protocol fixtures, guide citation audit, picker, git diff --check | pending |
-| T6 | tricky: Carry authenticated evidence through normal intake, sharing and cleanup | Machine and hub result/cleanup/checkpoint integration after T1–T3, T7–T9, T12 and T13; agent commands and integrated custody fixtures | Standard / pending hub selection | — | Approved custody commands and Check Once Built 1, 3 and 5 | pending |
+| T6 | tricky: Authenticate machine evidence intake and local checkpoints | New comparison service adapter and isolated integration fixtures | Standard / pending hub selection | — | Role, reporter, roster and private transport tests | pending |
 | T7 | tricky: Retain an accepted build’s mode through waiting, retry and replacement | Hub approved press, launch orchestration and fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-5 | Hub approval and guarded launch fixtures | in_progress |
 | T8 | tricky: Check upload authorization against the opened source | New shared machine upload-source guard and fixture | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-7 | Opened-file, session root and dummy credential fixtures | done |
 | T9 | tricky: Preserve exact managed capture and connector source scope | Machine capture records, upload scope helper and focused fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-10 | Capture eligibility, restart and scoped connector fixtures | in_progress |
@@ -310,6 +310,7 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 | T11 | tricky: Project allowlisted comparison chat and exact page targets | Hub chat projection, paging, cache, polling and related Node fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-14 | Approved chat commands and public projections for Check Once Built 4 | in_progress |
 | T12 | Record planned verifier rounds and the exact child roster | Independent hub round policy and focused fixtures | Standard / pending hub selection | — | Comparison round and child identity fixtures | pending |
 | T13 | Send private comparison intake, checkpoint and status commands | Agent card CLI and isolated CLI fixtures | Standard / pending hub selection | — | CLI request, legacy compatibility and receipt fixtures | pending |
+| T14 | tricky: Wire report intake, sharing and cleanup into the running workflow | Machine and hub entry points after T1–T3, T6–T9 and T12–T13 | Standard / pending hub selection | — | Approved custody commands and Check Once Built 1, 3 and 5 | pending |
 
 ## Log
 
