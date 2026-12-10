@@ -6,19 +6,25 @@ Use a side conversation to explore an answer, and pictures to see a sequence of 
 
 Ask about part of an answer by selecting text in the lead's message. Select text in a message from the lead, the agent running your thread, and choose Ask about this, Say it simpler or Draw it. Ask about this message is a control on each message for the whole message. An aside is a separate conversation; its messages do not reach the main thread automatically.
 
-Source: `viewer/pages/aside.js:91`, `viewer/pages/aside.js:103`, `protocol/app/aside.md:3`, `protocol/app/aside.md:17`
+Source: `viewer/pages/aside.js:107`, `viewer/pages/aside.js:119`, `protocol/app/aside.md:3`, `protocol/app/aside.md:17`
+
+### What if an Antigravity aside cannot continue?
+
+An existing aside keeps its recognized Antigravity model group when it continues. If its group cannot be recovered, Retry offers a choice before sending the next turn. The chosen model must be available on the target machine; third-party turns also need a current usable third-party quota reading.
+
+Source: `viewer/app/asides.js:32-40`, `viewer/app/asides.js:124-135`, `viewer/app/asides.js:185-206`, `viewer/pages/aside.js:69-83`, `viewer/app/agy-admission.js:51-79`
 
 ### How do I bring an aside back to the thread?
 
 Bring an aside back by sending a draft to the main thread. Choose **This changes my answer** to draft what you settled, edit it and send it to the main thread. Done, back to the thread closes the aside without sending its conversation.
 
-Source: `viewer/pages/aside.js:70`, `viewer/pages/aside.js:75`, `protocol/app/aside.md:56`
+Source: `viewer/pages/aside.js:86`, `viewer/pages/aside.js:91`, `protocol/app/aside.md:56`
 
 ### When will I see a diagram?
 
 Once a feature has a plan directory, the lead draws or updates a proposed flow, a sequence or arrangement of steps, when a turn discusses that design. Under Settings, You, Diagrams, Ask draws only when you ask or a lead draws a proposed flow, Default draws when the arrangement itself is the answer, and High draws whenever the answer has a shape. A shape means three or more related things, a branch, or an order that matters; an answer without one gets no picture at any setting.
 
-Source: `protocol/app/lead.md:1822`, `viewer/pages/settings.js:479`, `viewer/pages/settings.js:480`, `viewer/pages/settings.js:481`, `protocol/sensitivity.md:28`, `protocol/sensitivity.md:29`
+Source: `protocol/app/lead.md:1822`, `viewer/pages/settings.js:490`, `viewer/pages/settings.js:491`, `viewer/pages/settings.js:492`, `protocol/sensitivity.md:28`, `protocol/sensitivity.md:29`
 
 ### Where can I find pictures?
 
