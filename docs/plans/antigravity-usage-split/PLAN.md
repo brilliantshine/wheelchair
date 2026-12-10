@@ -193,6 +193,8 @@ Document the settings and machine request/response changes in the corresponding 
 
 ### Round 6 — 2026-12-09
 
+**Lanes:** Intent gpt gpt-6.2-sol; mechanics gpt gpt-6.2-sol. Cross-family: no.
+
 **Input:** `24db6f1969d124b69138394c0e08d6abad15688e`. **State:** reserved.
 
 **Changed since Round 5:** Retire unadmitted dispatch IDs durably before sending replacements. Reconcile accepted attempts under their original ID.
