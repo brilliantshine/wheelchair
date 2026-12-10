@@ -240,8 +240,11 @@ Document the settings and machine request/response changes in the corresponding 
 | T14 | tricky — Separate Models and Usage rows with a single sign-in | viewer/pages/settings.js, settings.css and Settings/Accounts browser fixtures | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-24 | isolated Settings and Accounts browsers | done |
 | T15 | tricky — Wire both quota entries into placement and lead reserve | viewer/app/balancer.js and new provider placement fixture | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-25 | balancer suite, target and quota checks | done |
 | T16 | tricky — Preserve planning dispatch identity and safe retirement | viewer/app/planning.js and dedicated planning fixtures | Standard · claude-sonnet-5-5 · high | wc-7cbb5fd6db18-worker-28 | planning experience and remote suites; #4 | done |
+| T17 | tricky — Keep split admission in gated and automatic lead succession | viewer/app/succession.js, succession-policy.js and dedicated succession fixtures | Standard · claude-sonnet-5-5 · high | wc-7cbb5fd6db18-worker-29 | succession policy, gated restart and live restart fixtures | in_progress |
 
 ## Log
+
+- 2026-12-09 — T17 owns the remaining gated and automatic lead paths. Review found those placements still obtained a generic model and discarded the Antigravity pool; the assignment applies Spec 3 without changing standalone succession. T16 supplied additional integrated evidence at e17b19244 for both timings of an original POST racing retirement.
 
 - 2026-12-09 — T16 accepted (band: self): c397cc355 plus the integrated fresh-admission correction. The held real HTTP POST test pauses the original planning request beyond a missing lookup and a pin change, then releases it as safe retirement reaches the target. The hub adopts the original receipt with one POST and no stop. The authenticated MachineService fixture independently exercises this ordering, records the same receipt identity and spawns once. Required check #4 is assigned to T16 with T2 machine coverage.
 - 2026-12-09 — Choice: T16 integration: retain the logical planning attempt across retirement, save a new dispatch ID with the receipt, and read placement again before issuing the replacement. A pin change during retirement is reflected in the new dispatch. Exact and non-Antigravity replays retain their existing IDs.
