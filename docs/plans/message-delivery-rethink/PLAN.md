@@ -293,12 +293,20 @@ round where knowing it matters most.
 
 **Lanes:** intent (claude preferred); mechanics (other family); cross-family: yes.
 
-**Input:** `5c2e59282`. **State:** reserved.
+**Input:** `5c2e59282`. **Outcome:** unclean (2 blocking, 3 major upheld, all in S2).
 
 **Changed since Round 2:** Spec revised to resolve Round 2 (diff `git diff 522f01243 5c2e59282 -- docs/plans/message-delivery-rethink/PLAN.md`): S0 screen rule before every key on watched submits; S1.3 periodic verdicts every 5 minutes (removed `pending_idle` and the quiet route), `unstarted_receipts` on both verdicts; S1.4 ignore-and-wait under holds; S1.5 lead unstarted receipt on either verdict and finalize ends the stale turn; S1.7 one delivery card per session; S2.2 one ledger record per message chain; S2.3 dispatch; S2.4 replay, earlier-attempt check, screen rule, watches kept until the hub sends `start-settled`; S2.5 single `settleStart` table; S2.6 Send now passes both holds, retry eligibility. Decision 14 and Check Once Built 9-10 added.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | Antigravity in-call re-press for a collapsed long paste unclear under the screen rule | upheld | pending split decision |
+| intent | minor | S1.7 "Cleared" can be skipped by S1.4's ignore list | upheld | resolve before ignore checks |
+| intent | minor | Lost cross-reference: a turn end clears permission_open | upheld | restore clause |
+| mechanics | blocking | S2.4 null-boundary fallback runs before chain and screen checks; retry after pane replacement can resend a started message | upheld | pending split decision |
+| mechanics | blocking | 409 not_safe never reaches settleStart: machine client throws and drops fields (viewer/app/machine-client.js:79-81) | upheld | pending split decision |
+| mechanics | major | Attempt 2 exact draft: dismissal leaves turn_ended=false, final attempt never reaches Enter-only | upheld | pending split decision |
+| mechanics | major | started-from-reserved skips normal turn-start effects | upheld | pending split decision |
+| mechanics | major | Ledger entry copies and watch text exposed through session projections (viewer/app/sessions.js:314-320) | upheld | pending split decision |
 
 Reported severity is the reviewer's opinion; the lead verdict
 (`upheld`/`downgraded`/`declined`/`accepted-risk`/`check-once-built`/`user-decision`) is what gates the
@@ -334,6 +342,8 @@ Filled by Stage 3. One row per worker brief.
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
 
 ## Log
+
+- 2026-12-10, after Round 3: S2 (start check and retry) drew upheld blocking/major findings in rounds 1, 2 and 3 and nothing else did in round 3. Pending review decision: split offer for S2 (round 3), card id to be recorded below.
 
 Free-form running notes: deviations discovered mid-implementation, scope events,
 anything a future session needs that fits nowhere above.
