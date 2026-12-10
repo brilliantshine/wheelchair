@@ -290,5 +290,3 @@ node test-support/pick-tests.js --base <merge-base>   # run every command it pri
 |---|-----------|--------------------|------|-----------|------------|--------|
 
 ## Log
-
-Build accepted: approval 95ad2471-d9aa-48b7-a225-b579d5b07a68 (2026-12-10)
