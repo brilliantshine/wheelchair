@@ -324,6 +324,8 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 
 ## Log
 
+- 2026-12-10 — The fifth Full run passed every suite on `ae6f3d299`, the verified code plus this plan record. COMPLETION.md records the summary. Verification is clean, with one rare path accepted (verification-8).
+
 - 2026-12-10 — Verification attempt 8 on `e3d45a299`: Claude (`wc-d1ba1ff177aa-verifier-15`) passed. GPT (`wc-d1ba1ff177aa-verifier-16`) passed every retry command, repeat and mutation probe, and reported one gap: the R7-1 test fails when `TMPDIR` contains a space. That condition is a rare path, so it is recorded in Accepted Risks (verification-8). The merged gap list is empty, so attempt 8 passes. The Full run starts next.
 
 - 2026-12-10 — R7-2 accepted (band: scout). S4's `until` deadline rose from 20 s to 60 s and its test timeout from 120 s to 1,800 s. Its steps, assertions and failure message are unchanged, and S4 is the file's only test. The starter passed the file and 12 exact repeats, and the diff check exited 0. The worker's forced `see` failure reported the descriptive message at the deadline.
