@@ -225,7 +225,7 @@ Document the settings and machine request/response changes in the corresponding 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 
-| T1 | tricky — Split pin storage, migration and family classification | codex/model.sh, codex/test/run.sh, connectors/agy/selection.js | Standard | — | codex fixtures | pending |
+| T1 | tricky — Split pin storage, migration and family classification | codex/model.sh, codex/test/run.sh, connectors/agy/selection.js | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker | codex fixtures | in_progress |
 | T2 | tricky — Machine protocol, durable sign-in and admission/retirement | machine/service.js, machine/lib, machine/API.md, named machine fixtures, connectors/agy/machine.js and manifest, connector contract and registry | Standard | — | machine fixtures and connector registry; #2 | pending |
 | T3 | tricky — Hub quota polling, migration, placement state and history | viewer/app/usage.js, usage-poll.js, new agy-usage module, viewer/test/app-usage.test.js | Standard | — | usage tests; #1 | pending |
 | T4 | tricky — Model options, order, Settings and Usage interface | viewer/app/settings.js, routes.js (settings and catalog), harnesses.js (catalog), viewer/pages/settings.js, settings/options and accounts fixtures | Standard | — | model options, settings, harnesses and browser checks | pending |
