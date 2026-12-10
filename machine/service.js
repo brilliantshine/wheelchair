@@ -73,6 +73,8 @@ const { nowIso, sanitizeIsoTimestamp, isTimingConsistent, sanitizeHookTiming, cr
 const { isTurnSuppressed, invalidateManagedTurn, hasActiveManagedState, managedSubmit, managedRecover, correlateGenuineHook } = require('./lib/managed-turns');
 const { prepareStructuredCompletion, pollStructuredHooks, acknowledgeStructuredCompletion } = require('./lib/structured-turns');
 const privateSecret = require('./lib/private-secret');
+const { openUploadSource } = require('./lib/upload-source');
+const { readCaptures, matchesCapture } = require('./lib/upload-scope');
 
 const ROOT = path.resolve(__dirname, '..');
 const updateGit = require('./update-runner');
@@ -216,7 +218,7 @@ async function readJson(file, fallback) {
 }
 function publicSession(record) {
   const copy = { ...record };
-  for (const key of ['kimi_session_id', 'source_transcript', 'transcript_source', 'kimi_log_id', 'kimi_offset', 'kimi_last_turn', 'kimi_missing_since', 'internal_agent_files', 'managed_turn', 'accepted_submits', 'protected_submit', 'protected_submits', 'source_effort', 'previous_pane', 'pane_baseline', 'pane_started_ms', 'structured_stops', 'structured_completions', 'startup_role_marker', 'lead_input', 'comparison_build', 'comparison_report', 'comparison_launch', 'comparison_instance', ...PRIVATE_TERMINAL_FIELDS]) delete copy[key];
+  for (const key of ['kimi_session_id', 'source_transcript', 'transcript_source', 'kimi_log_id', 'kimi_offset', 'kimi_last_turn', 'kimi_missing_since', 'internal_agent_files', 'managed_turn', 'accepted_submits', 'protected_submit', 'protected_submits', 'source_effort', 'previous_pane', 'pane_baseline', 'pane_started_ms', 'structured_stops', 'structured_completions', 'startup_role_marker', 'lead_input', 'comparison_build', 'comparison_report', 'comparison_launch', 'comparison_instance', 'comparison_capture_grant', 'comparison_capture_sources', 'started_by_instance', ...PRIVATE_TERMINAL_FIELDS]) delete copy[key];
   if (record.comparison_launch) { delete copy.token; delete copy.attempt_id; }
   return copy;
 }
@@ -770,53 +772,71 @@ class MachineService {
       if (!requests.size) this.uploadRequests.delete(id);
     }
   }
+  // Capture authority comes only from machine-owned session records.
+  uploadCaptureSources(agent) {
+    const records = [agent, ...Object.values(this.sessions).filter(s => s.thread_id === agent.thread_id
+      && s.started_by === agent.name && s.started_by_instance === agent.session_instance && ['worker', 'verifier'].includes(s.role))];
+    for (const source of agent.comparison_capture_sources || []) {
+      const current = this.sessions[source.name];
+      if (current && current.thread_id === agent.thread_id && current.session_instance === source.session_instance) records.push(current);
+    }
+    return records.filter(s => s.session_instance).flatMap(s => readCaptures(this.stateDir, s));
+  }
+  async openCardSource(agent, sourcePath, image) {
+    const credentials = [typeof this.config.secret_file === 'string' && this.config.secret_file ? path.resolve(this.config.secret_file) : null, ...Object.values(this.sessions).map(s => s.account_dir)];
+    for (const adapter of Object.values(adapters)) {
+      if (adapter.usual) credentials.push(adapter.usual());
+      credentials.push(...Object.values(adapter.loginEnv(null) || {}));
+    }
+    const roots = [path.join(this.stateDir, 'worktrees'), agent.worktree, ...Object.values(agent.repos || {}).map(r => r.worktree)].filter(Boolean);
+    let opened;
+    try {
+      const captures = this.uploadCaptureSources(agent);
+      opened = await openUploadSource({ sourcePath, stateDir: this.stateDir, image, maxBytes: UPLOAD_LIMIT,
+        sessionRoots: roots, capturePaths: captures.map(c => c.path),
+        ...(agent.project_lead ? { allowedRoots: [agent.worktree] } : {}),
+        credentialPaths: credentials.filter(p => typeof p === 'string' && path.isAbsolute(p)) });
+      if (captures.some(c => c.path === opened.realPath) && !matchesCapture(captures, opened.realPath, opened.stat)) throw new Error('source refused');
+      return opened;
+    } catch (error) {
+      if (opened) await opened.handle.close().catch(() => {});
+      if (agent.project_lead) throw Object.assign(new Error('a project lead can only send files from its own folder'), { status: 403 });
+      throw Object.assign(new Error(image ? 'source refused' : 'file is inside the wheelchair state folder'), { status: 422 });
+    }
+  }
+  async copyCardSource(agent, input, image) {
+    return this.withThreadLock(agent.thread_id, async () => {
+      const current = this.sessions[agent.name];
+      if (!current || current.session_instance !== agent.session_instance || current.archived_pending || current.status === 'stopped') throw Object.assign(new Error('session is not writable'), { status: 409 });
+      const label = image ? 'image' : 'file';
+      if (typeof input.path !== 'string' || !path.isAbsolute(input.path)) throw Object.assign(new Error(label + ' path must be absolute'), { status: 422 });
+      if (image && !IMAGE_TYPES[path.extname(input.path).toLowerCase()]) throw Object.assign(new Error('unsupported image extension'), { status: 422 });
+      let before;
+      try { before = await (image || current.project_lead ? fsp.stat(input.path) : fsp.lstat(input.path)); }
+      catch { throw Object.assign(new Error(label + ' does not exist'), { status: 422 }); }
+      if (!before.isFile()) throw Object.assign(new Error(label + ' is not a regular file'), { status: 422 });
+      if (before.size > UPLOAD_LIMIT) throw Object.assign(new Error(label + ' exceeds 25 MB'), { status: 422 });
+      const opened = await this.openCardSource(current, input.path, image);
+      let target, file;
+      try {
+        if (this.options.afterUploadOpen) await this.options.afterUploadOpen();
+        ({ target, file } = await this.reserveUpload(agent.thread_id, path.basename(input.path)));
+        await pipeline(opened.handle.createReadStream({ autoClose: false }), file.createWriteStream());
+        await fsp.rename(target + '.part', target);
+      } catch (error) {
+        if (file) await file.close().catch(() => {});
+        if (target) await fsp.unlink(target + '.part').catch(() => {});
+        throw error;
+      } finally { await opened.handle.close().catch(() => {}); }
+      if (image) return { ...input, path: target };
+      return { kind: 'file', path: target, title: input.title, name: uploadName(path.basename(input.path)), size: Number(opened.stat.size) };
+    });
+  }
   async copyImage(agent, input) {
     if (this.options.beforeImageLock) await this.options.beforeImageLock();
-    return this.withThreadLock(agent.thread_id, async () => {
-      const current = this.sessions[agent.name];
-      if (!current || current.archived_pending || current.status === 'stopped') throw Object.assign(new Error('session is not writable'), { status: 409 });
-      if (typeof input.path !== 'string' || !path.isAbsolute(input.path)) throw Object.assign(new Error('image path must be absolute'), { status: 422 });
-      const ext = path.extname(typeof input.path === 'string' ? input.path : '').toLowerCase();
-      if (!IMAGE_TYPES[ext]) throw Object.assign(new Error('unsupported image extension'), { status: 422 });
-      let stat;
-      try { stat = await fsp.stat(input.path); } catch { throw Object.assign(new Error('image does not exist'), { status: 422 }); }
-      if (!stat.isFile()) throw Object.assign(new Error('image is not a regular file'), { status: 422 });
-      if (stat.size > UPLOAD_LIMIT) throw Object.assign(new Error('image exceeds 25 MB'), { status: 422 });
-      const { target, file } = await this.reserveUpload(agent.thread_id, path.basename(input.path));
-      try {
-        await pipeline(fs.createReadStream(input.path), file.createWriteStream());
-      } catch (error) { await file.close().catch(() => {}); await fsp.unlink(`${target}.part`).catch(() => {}); throw error; }
-      await fsp.rename(`${target}.part`, target);
-      return { ...input, path: target };
-    });
+    return this.copyCardSource(agent, input, true);
   }
-  async copyFile(agent, input) {
-    return this.withThreadLock(agent.thread_id, async () => {
-      const current = this.sessions[agent.name];
-      if (!current || current.archived_pending || current.status === 'stopped') throw Object.assign(new Error('session is not writable'), { status: 409 });
-      if (typeof input.path !== 'string' || !path.isAbsolute(input.path)) throw Object.assign(new Error('file path must be absolute'), { status: 422 });
-      let stat;
-      try { stat = await fsp.lstat(input.path); } catch { throw Object.assign(new Error('file does not exist'), { status: 422 }); }
-      if (!stat.isFile()) throw Object.assign(new Error('file is not a regular file'), { status: 422 });
-      if (stat.size > UPLOAD_LIMIT) throw Object.assign(new Error('file exceeds 25 MB'), { status: 422 });
-      const real = await fsp.realpath(input.path);
-      const state = await fsp.realpath(this.stateDir);
-      const worktrees = await fsp.realpath(path.join(this.stateDir, 'worktrees')).catch(error => {
-        if (error.code === 'ENOENT') return path.join(state, 'worktrees');
-        throw error;
-      });
-      const inside = (base, target) => { const relative = path.relative(base, target); return relative === '' || (!relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative)); };
-      const memberRoots = await Promise.all(Object.values(agent.repos || {}).map(r => fsp.realpath(r.worktree).catch(() => null)));
-      if (inside(state, real) && !inside(worktrees, real) && !memberRoots.some(root => root && inside(root, real))) throw Object.assign(new Error('file is inside the wheelchair state folder'), { status: 422 });
-      const name = uploadName(path.basename(input.path));
-      const { target, file } = await this.reserveUpload(agent.thread_id, path.basename(input.path));
-      try {
-        await pipeline(fs.createReadStream(input.path), file.createWriteStream());
-        await fsp.rename(`${target}.part`, target);
-      } catch (error) { await file.close().catch(() => {}); await fsp.unlink(`${target}.part`).catch(() => {}); throw error; }
-      return { kind: 'file', path: target, title: input.title, name, size: stat.size };
-    });
-  }
+  async copyFile(agent, input) { return this.copyCardSource(agent, input, false); }
   async init() {
     this.startingUp = true;
     await mkdir(this.stateDir);
@@ -837,6 +857,18 @@ class MachineService {
     let backfilledInstances = false;
     for (const s of Object.values(this.sessions)) {
       if (s && !s.session_instance) { s.session_instance = crypto.randomUUID(); backfilledInstances = true; }
+    }
+    // Bind pre-upgrade children only when the saved lifetimes prove they belong to
+    // this exact starter instance. Ambiguous names do not confer authority.
+    for (const child of Object.values(this.sessions)) {
+      if (!child || child.started_by_instance || !child.started_by || !['worker', 'verifier'].includes(child.role)) continue;
+      const parent = this.sessions[child.started_by];
+      const born = Date.parse(child.created_at), start = Date.parse(parent?.created_at), end = parent?.stopped_at ? Date.parse(parent.stopped_at) : Infinity;
+      if (parent && parent.thread_id === child.thread_id && parent.session_instance && Number.isFinite(born)
+        && Number.isFinite(start) && born >= start && born <= end) {
+        child.started_by_instance = parent.session_instance;
+        backfilledInstances = true;
+      }
     }
     if (backfilledInstances) await this.persistSessions();
     const succession = await readJson(this.successionPath, []);
@@ -1436,6 +1468,45 @@ class MachineService {
     threadName(input.thread_id);
     return { comparison_build: structuredClone(build), ...(input.comparison_report !== undefined ? { comparison_report: structuredClone(input.comparison_report) } : {}) };
   }
+  validateCaptureGrant(input, worktree) {
+    const grant = input.comparison_capture_grant;
+    if (grant === undefined) return null;
+    const invalid = () => { throw Object.assign(new Error('invalid comparison capture grant'), { status: 409 }); };
+    const id = value => typeof value === 'string' && /^[A-Za-z0-9._-]{1,128}$/.test(value);
+    const exact = (obj, required, optional = []) => obj && typeof obj === 'object' && !Array.isArray(obj)
+      && required.every(k => Object.hasOwn(obj, k)) && Object.keys(obj).every(k => required.includes(k) || optional.includes(k));
+    if (input.role !== 'sub-lead' || input.purpose || input.assistant || input.project_lead || input.prompt_role
+      || !exact(grant, ['thread_id', 'local_run_id', 'predecessors']) || grant.thread_id !== input.thread_id
+      || !id(grant.local_run_id) || !Array.isArray(grant.predecessors) || !grant.predecessors.length
+      || (input.comparison_build && input.comparison_build.run_id !== grant.local_run_id)) invalid();
+    const sources = [];
+    let knownBuild = input.comparison_build;
+    const match = (spec, role) => {
+      if (!exact(spec, ['name'], ['attempt_id', ...(role === 'sub-lead' ? ['reporters'] : [])])
+        || typeof spec.name !== 'string' || !/^wc-[A-Za-z0-9_-]+$/.test(spec.name)
+        || (spec.attempt_id !== undefined && !id(spec.attempt_id))) invalid();
+      const record = this.sessions[spec.name];
+      if (!record || record.role !== role || record.status !== 'stopped' || record.thread_id !== grant.thread_id
+        || !record.session_instance || (spec.attempt_id !== undefined && record.attempt_id !== spec.attempt_id)
+        || (record.comparison_build && (record.comparison_build.run_id !== grant.local_run_id
+          || (knownBuild && !isDeepStrictEqual(record.comparison_build, knownBuild))))) invalid();
+      if (record.comparison_build) knownBuild ||= record.comparison_build;
+      return record;
+    };
+    for (const predecessor of grant.predecessors) {
+      const parent = match(predecessor, 'sub-lead');
+      if (!Array.isArray(predecessor.reporters) || !parent.worktree || path.resolve(parent.worktree) !== path.resolve(worktree)) invalid();
+      sources.push({ name: parent.name, session_instance: parent.session_instance });
+      for (const reporter of predecessor.reporters) {
+        const record = this.sessions[reporter?.name];
+        if (!record || !['worker', 'verifier'].includes(record.role)) invalid();
+        match(reporter, record.role);
+        if (record.started_by !== parent.name || (record.started_by_instance && record.started_by_instance !== parent.session_instance)) invalid();
+        sources.push({ name: record.name, session_instance: record.session_instance });
+      }
+    }
+    return { grant: structuredClone(grant), sources };
+  }
   comparisonPaneMatches(record) {
     if (!record.comparison_instance) return false;
     const marker = this.tmux(['show-environment', '-t', `=${record.name}`, COMPARISON_TMUX_INSTANCE]);
@@ -1484,6 +1555,7 @@ class MachineService {
   async start(input) {
     if (!input || typeof input !== 'object' || Array.isArray(input)) die('invalid start body');
     const comparison = this.comparisonInput(input);
+    if (Object.hasOwn(input, 'comparison_capture_grant') && (input.role !== 'sub-lead' || input.purpose || input.assistant || input.project_lead || input.prompt_role)) die('invalid comparison capture grant');
     if (Object.hasOwn(input, 'package_coordinator') && (typeof input.package_coordinator !== 'boolean'
       || (input.package_coordinator === true && (input.role !== 'lead' || ['prompt_role', 'project_lead', 'assistant'].some(key => Object.hasOwn(input, key)))))) die('invalid start body');
     if (input.project_lead === true || input.prompt_role === 'project-lead') {
@@ -1511,6 +1583,11 @@ class MachineService {
     if (drafting && (this.closingThreads?.has(input.thread_id) || this.archivingThreads?.has(input.thread_id) || this.archivedThreads?.has(input.thread_id))) throw Object.assign(new Error('thread is archiving'), { status: 409 });
     const sameKind = item => (!drafting && !planning.isPlanning(item)) || planning.sameStart(item, input);
     const checkComparison = item => {
+      if (!isDeepStrictEqual(item?.comparison_capture_grant, input.comparison_capture_grant)
+        || (input.comparison_capture_grant !== undefined && (!item || item.name !== name || item.thread_id !== input.thread_id
+          || item.role !== input.role || item.token !== input.token || (item.attempt_id || null) !== (input.attempt_id || null)))) {
+        throw Object.assign(new Error('comparison launch identity mismatch'), { status: 409 });
+      }
       if (!comparison && !item?.comparison_launch) return;
       if (!comparison || !item || item.thread_id !== input.thread_id || item.role !== input.role
         || item.attempt_id !== input.attempt_id || item.token !== input.token
@@ -1559,7 +1636,7 @@ class MachineService {
       }
     }
     this.startingMeta.set(name, { name, role: input.role, thread_id: input.thread_id, restart_attempt: restartAttempt, cli: input.cli, model: input.model || null,
-      attempt_id: input.attempt_id, token: input.token,
+      attempt_id: input.attempt_id, token: input.token, ...(input.comparison_capture_grant !== undefined ? { comparison_capture_grant: structuredClone(input.comparison_capture_grant) } : {}),
       ...(drafting ? { purpose: input.purpose, input_commit: input.input_commit, input_members: input.input_members || {} } : {}),
       ...(comparison ? { ...comparison, comparison_launch: 'starting' } : {}) });
     const starting = this.startNamed(input, name, restartAttempt, prepared);
@@ -1601,7 +1678,7 @@ class MachineService {
         const { worktree, branch, default_branch: defaultBranch, repos, primary_worktree } = prepared;
         created = { worktree, branch, defaultBranch, repos, primary_worktree };
       } else created = await this.createWorktree(input, name);
-      return await this.startIn(input, name, adapter, account, dir, options, createdWorktree, created, promptPath, rolePrompt, restartAttempt);
+      return await this.startIn(input, name, adapter, account, dir, options, createdWorktree, created, promptPath, rolePrompt, restartAttempt, prepared);
     } catch (error) {
       if (input._multiTransaction && !this.sessions[name]) await this.rollbackMulti(input._multiTransaction);
       if (planning.isPlanning(input) && !this.sessions[name]) await this.removePlanningCheckout(name).catch(cleanup => this.log(cleanup));
@@ -1624,11 +1701,14 @@ class MachineService {
     }
     return env;
   }
-  async startIn(input, name, adapter, account, dir, options, createdWorktree, created, promptPath, rolePrompt, restartAttempt = null) {
+  async startIn(input, name, adapter, account, dir, options, createdWorktree, created, promptPath, rolePrompt, restartAttempt = null, prepared = null) {
     const worktree = created.worktree;
     const guard = restartAttempt || (planning.isPlanning(input) ? input.attempt_id : null);
-    const session = { name, role: input.role, cli: input.cli, account: account.id, account_dir: dir, permission_mode: options.permission_mode, codex_mode: input.project_lead === true ? 'sandboxed' : options.codex_mode, model: input.model || null, effort: options.effort, compaction_limit: options.compaction_limit, thread_id: input.thread_id, token: input.token, pane_generation: 1, pane_started_ms: Date.now(), pane_baseline: { generation: 1, offset: 0 }, session_instance: crypto.randomUUID(),
+    const captureGrant = prepared ? (prepared.comparison_capture_grant ? { grant: prepared.comparison_capture_grant, sources: prepared.comparison_capture_sources } : null) : this.validateCaptureGrant(input, worktree);
+    const session = { name, role: input.role, cli: input.cli, account: account.id, account_dir: dir, permission_mode: options.permission_mode, codex_mode: input.project_lead === true ? 'sandboxed' : options.codex_mode, model: input.model || null, effort: options.effort, compaction_limit: options.compaction_limit, thread_id: input.thread_id, token: input.token, pane_generation: 1, pane_started_ms: Date.now(), pane_baseline: { generation: 1, offset: 0 }, session_instance: prepared?.session_instance || crypto.randomUUID(),
+      ...(captureGrant ? { comparison_capture_grant: captureGrant.grant, comparison_capture_sources: captureGrant.sources } : {}),
       worktree, created_worktree: createdWorktree, attempt_id: input.attempt_id || null, started_by: input.started_by || null,
+      ...(input.started_by && this.sessions[input.started_by]?.thread_id === input.thread_id && this.sessions[input.started_by]?.session_instance ? { started_by_instance: this.sessions[input.started_by].session_instance } : {}),
       ...(input.comparison_build ? { comparison_build: structuredClone(input.comparison_build), ...(input.comparison_report !== undefined ? { comparison_report: structuredClone(input.comparison_report) } : {}), comparison_launch: 'prepared', comparison_instance: crypto.randomUUID() } : {}),
       ...(restartAttempt ? { restart_attempt: restartAttempt } : {}),
       ...(input.idle_start === true ? { idle_start: true } : {}),
@@ -5214,12 +5294,7 @@ class MachineService {
         if (planning.isPlanning(agent) && !(input.kind === 'result' && input.task === 'planning' && input.commit === undefined && input.commits === undefined)) throw Object.assign(new Error('a planning drafter can only send its planning result'), { status: 403 });
         if (agent.project_lead) {
           if (!['question', 'needs', 'resolve', 'retract', 'file', 'image'].includes(input.kind)) throw Object.assign(new Error("a project lead can't do that"), { status: 403 });
-          if (['file', 'image'].includes(input.kind)) {
-            const real = typeof input.path === 'string' ? await fsp.realpath(input.path).catch(() => null) : null;
-            const root = await fsp.realpath(agent.worktree);
-            const relative = real && path.relative(root, real);
-            if (!real || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) throw Object.assign(new Error('a project lead can only send files from its own folder'), { status: 403 });
-          }
+
         }
         if (input.kind !== 'file') delete input.warnings;
         if (input.kind === 'approval' && agent.role === 'lead') {
