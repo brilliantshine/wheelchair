@@ -24,7 +24,9 @@ test('OpenRouter settings defaults, migration and page display', () => {
   const saved = settings.normalize({ worker_order: ['openrouter', 'gpt'], lead_order: ['openrouter', 'any'] });
   assert.ok(saved.worker_order.includes('openrouter')); assert.ok(saved.lead_order.includes('openrouter'));
   assert.equal(settings.normalize({ review_families: 'openrouter' }).review_families, 'openrouter');
-  assert.match(source, /const PROVIDERS = TOOLS\.map\(\(t\) => \[t\.provider, t\.label, t\.settings\.cliLabel\]\)/);
+  const selectionCode = source.slice(source.indexOf('const TOOLS ='), source.indexOf('const PHYSICAL_PROVIDER'));
+  const pageEntry = vm.runInNewContext(`${selectionCode}\nPROVIDERS.find(([key]) => key === 'openrouter');`, { window: { WHEELCHAIR_TOOLS: tools } });
+  assert.deepEqual([...pageEntry], ['openrouter', 'OpenRouter', 'Pi', 'openrouter']);
   assert.deepEqual([pi.provider, pi.label, pi.settings.cliLabel], ['openrouter', 'OpenRouter', 'Pi']);
   assert.ok(source.includes("text: tool.settings.familyHint"));
   assert.equal(pi.settings.familyHint, 'Counts as its own family for cross-checked reviews, even when it runs a Claude or GPT model.');

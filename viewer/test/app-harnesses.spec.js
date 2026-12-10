@@ -568,7 +568,7 @@ for (const [label, size] of [['phone', { width: 390, height: 844 }], ['desktop',
       const wo = page.locator('[data-order="worker_order"]');
       await expect(wo.locator('li')).toHaveCount(3);
       await wo.getByRole('button', { name: 'Move Claude down' }).click();
-      await expect(wo.locator('li > span').first()).toHaveText('Antigravity');
+      await expect(wo.locator('li > span').first()).toHaveText('Antigravity (Gemini)');
       await expect.poll(() => saved && saved.worker_order).toEqual(['gpt', 'gemini', 'claude', 'kimi']);
       saved = null;
       await page.locator('[data-order="lead_order"]').getByRole('button', { name: 'Move Claude down' }).click();

@@ -61,7 +61,7 @@ test('placement ranks accounts and respects provider policy', async (t) => {
     const hub = new Hub({ stateDir: await makeDir('balance-') });
     await hub.state.init();
     hub.machines = async () => ({ hub: { name: 'hub' } });
-    hub.call = async () => ({ claude: { installed: true }, codex: { installed: true }, agy: { installed: true }, kimi: { installed: true }, pi: { installed: true }, accounts: signed.map((id) => ({ id, cli: id.includes('gpt') ? 'codex' : id.includes('gemini') ? 'agy' : 'claude', logged_in: true })) });
+    hub.call = async () => ({ version: hub.codeVersion, claude: { installed: true }, codex: { installed: true }, agy: { installed: true }, kimi: { installed: true }, pi: { installed: true }, accounts: signed.map((id) => ({ id, cli: id.includes('gpt') ? 'codex' : id.includes('gemini') ? 'agy' : 'claude', logged_in: true })) });
     hub.allThreads = async () => [];
     await settings.update(hub, (s) => { s.accounts.push({ id: 'gpt-two', provider: 'gpt', name: 'two', plan: 'unknown', weight: 1, paused: false }); Object.assign(s, changes); });
     for (const [id, reading] of Object.entries(readings)) await usage.record(hub, { account: id, at: new Date().toISOString(), ...reading });
@@ -724,4 +724,71 @@ test('weekly probe values and holds reach both placement paths', async (t) => {
     assert.equal((await choose(hub, { machine: 'hub' }, 'worker')).provider, 'gpt');
     assert.equal((await choose(hub, { machine: 'hub' }, 'lead')).provider, 'claude');
   });
+});
+
+test('quota pool start input rejects invalid values and conflicting transports', async () => {
+  const { preparePlacement } = require('../app/sessions.js');
+  for (const input of [
+    { quota_pool: 'unknown' },
+    { quota_pool: 'third-party', provider: 'claude' },
+    { quota_pool: 'gemini', cli: 'codex' },
+    { quota_pool: 'gemini', not_provider: 'gemini' },
+  ]) {
+    await assert.rejects(preparePlacement({}, {}, 'worker', input), error => error.status === 400 && /quota_pool/.test(error.message));
+  }
+});
+
+test('session CLI forwards an explicit quota pool', () => {
+  const fs = require('node:fs');
+  const file = path.join(makeTempSync('pool-brief-'), 'brief');
+  fs.writeFileSync(file, 'test');
+  const { sessionRequest } = require('../app/wc.js');
+  const request = sessionRequest('start', ['--role', 'worker', '--brief-file', file, '--attempt', 'one', '--quota-pool', 'third-party']);
+  assert.equal(request.body.quota_pool, 'third-party');
+});
+
+
+test('split placement rechecks the model placement chose and keeps a pool-less CLI legacy', async () => {
+  const { Hub } = require('../app/hub.js');
+  const balancer = require('../app/balancer.js');
+  const admission = require('../app/agy-admission.js');
+  const agyPlacement = require('../app/agy-placement.js');
+  const { preparePlacement } = require('../app/sessions.js');
+  const { makeDir } = require('./helpers/server.js');
+  const originalChoose = balancer.choose, originalAdmission = admission.resolveAntigravityAdmission;
+  const chosen = [], checked = [];
+  let verdict = { ok: true };
+  balancer.choose = async (_hub, _thread, _role, _tier, input) => {
+    chosen.push(input);
+    return { provider: 'gemini', account: { id: 'default-gemini' }, slot: 'standard', quota_pool: 'third-party', model: 'claude-picked', effort: 'high', sign_in_generation: 'stale' };
+  };
+  admission.resolveAntigravityAdmission = async (_hub, args) => {
+    checked.push(args);
+    return verdict.ok ? { ok: true, quota_pool: args.quota_pool, model: args.model, effort: 'medium', sign_in_generation: 'gen-2' } : { ok: false, reason: 'Antigravity model claude-picked is unavailable on hub' };
+  };
+  try {
+    const hub = new Hub({ stateDir: await makeDir('split-prepare-'), codeVersion: 'fixture' });
+    await hub.state.init();
+    const thread = { id: 't1', machine: 'hub', project: '/tmp/p', sessions: [] };
+    const placed = await preparePlacement(hub, thread, 'worker', { quota_pool: 'third-party', effort: 'xhigh' }, { saveOnError: false });
+    assert.equal(checked.length, 1);
+    assert.equal(checked[0].model, 'claude-picked', 'the target recheck uses the model placement chose');
+    assert.equal(checked[0].effort, 'xhigh', 'a requested effort is checked against the target');
+    assert.equal(checked[0].quota_pool, 'third-party');
+    assert.equal(placed.resolved.model, 'claude-picked');
+    assert.equal(placed.sessionEffort, 'medium');
+    assert.equal(placed.selection.sign_in_generation, 'gen-2', 'the generation comes from the recheck');
+    verdict = { ok: false };
+    const waiting = await preparePlacement(hub, thread, 'worker', { quota_pool: 'third-party' }, { saveOnError: false });
+    assert.match(waiting.wait.reason, /claude-picked is unavailable/);
+    assert.equal(waiting.wait.quota_pool, 'third-party');
+    // The Antigravity CLI without a pool reaches placement as the legacy transport request.
+    await preparePlacement(hub, thread, 'worker', { cli: 'agy' }, { saveOnError: false });
+    assert.equal(chosen.at(-1).cli, 'agy');
+    assert.equal(chosen.at(-1).quota_pool, undefined);
+    const legacy = await agyPlacement.resolveSelection(hub, { cli: 'agy', slot: 'standard', pins: { 'gemini-third-party': { standard: { model: 'claude-moved' } } } });
+    assert.equal(legacy.explicit, false);
+    const explicit = await agyPlacement.resolveSelection(hub, { cli: 'agy', quota_pool: 'gemini' });
+    assert.equal(explicit.explicit, true);
+  } finally { balancer.choose = originalChoose; admission.resolveAntigravityAdmission = originalAdmission; }
 });

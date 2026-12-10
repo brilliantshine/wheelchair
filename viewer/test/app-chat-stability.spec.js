@@ -1202,3 +1202,77 @@ test('a bottom follower reaches the latest page after a historical edit and disj
   await page.getByRole('button', { name: 'Load older messages' }).click();
   await expect(page.locator('#card-history-189')).toHaveCount(1);
 });
+
+test('an off-page comparison keeps its selected media and focus across a report revision', async ({ page }) => {
+  const { made, start } = await longCardHistory();
+  const marker = 'card:history-5:1', key = 'comparison:report', exact = key + ':second';
+  const at = new Date(start + 5000).toISOString();
+  const built = { availability: 'unavailable', reason: 'Built image was removed.' };
+  const mockup = { file: 'docs/plans/dark/graphs/home.html', width: 390, height: 844 };
+  const entries = [
+    { id: 'first', name: 'Today', built },
+    { id: 'second', name: 'Thread', status: 'unreported', built, mockup: { ...mockup, availability: 'retryable', reason: 'Mockup source is temporarily unreachable.' } },
+  ];
+  const lookups = [];
+  const revisions = [];
+  let mediaReadable = false;
+  await page.route((url) => url.pathname.endsWith(`/api/threads/${made.id}/chat`), async (route) => {
+    const request = route.request(), url = new URL(request.url());
+    const target = url.searchParams.get('row');
+    const headers = { ...request.headers() };
+    delete headers['if-none-match'];
+    if (target === key || target === exact) {
+      url.searchParams.set('row', marker);
+      lookups.push(target);
+    }
+    const response = await route.fetch({ url: url.toString(), headers });
+    const json = await response.json();
+    const rowIndex = json.page.rows.findIndex((row) => row.key === marker);
+    if (rowIndex >= 0) {
+      // Edit the real marker's public title to evolve the hub's prefix proof. Every page
+      // shares that revision, while the timestamp and the projected row identity stay fixed.
+      const summary = json.card_bodies['history-5'].title;
+      const publicEntries = summary === 'Updated report summary.'
+        ? [entries[0], { ...entries[1], mockup: { ...mockup, availability: 'available' } }]
+        : entries;
+      json.page.rows[rowIndex] = { key, kind: 'comparison', at, comparison: { id: 'report', byline: 'Verifier · attempt 2 · verifier 1', summary, entries: publicEntries } };
+      if (target === exact) json.comparison_target = { group: 'report', entry: 'second' };
+    }
+    revisions.push(json.page.revision);
+    await fulfillChatJson(route, response, json);
+  });
+  await page.route('**/comparison/report/second/mockup', (route) => route.fulfill(mediaReadable
+    ? { contentType: 'text/html', body: '<h1>Exact mockup</h1>' }
+    : { status: 503, body: 'Unavailable' }));
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  const group = page.locator(`[data-key="${key}"]`);
+  await expect(page.locator('#card-history-129')).toBeVisible();
+  await expect(group).toHaveCount(0);
+  await page.evaluate((hash) => { location.hash = hash; }, '#row-' + encodeURIComponent(exact));
+  const choice = group.getByRole('button', { name: /Thread/ });
+  await expect(choice).toBeFocused();
+  await expect(choice).toHaveAttribute('aria-current', 'true');
+  expect(lookups).toContain(exact);
+  await expect(group.locator('.mg-caption')).toHaveText('History marker 5');
+  await expect(group.getByText('Built image was removed.')).toBeVisible();
+  const retry = group.getByRole('button', { name: 'Retry mockup' });
+  await retry.click();
+  await expect(group.getByText('Still unavailable. Please try again.')).toBeVisible();
+  mediaReadable = true;
+  await retry.click();
+  await expect(page.frameLocator(`[data-key="${key}"] iframe`).getByText('Exact mockup')).toBeVisible();
+  await expect(group.getByRole('link', { name: /Open full size.*Mockup/ })).toBeFocused();
+  await choice.focus();
+  const iframe = group.locator('iframe');
+  const initialFrame = await iframe.elementHandle();
+  const before = await group.evaluate((node) => node.getBoundingClientRect().top);
+  const previousRevision = revisions.at(-1);
+
+  await ctx.patch(made.id, (thread) => { thread.cards.find((card) => card.id === 'history-5').title = 'Updated report summary.'; });
+  await expect(group.locator('.mg-caption')).toHaveText('Updated report summary.', { timeout: 10000 });
+  expect(revisions.at(-1)).not.toBe(previousRevision);
+  await expect(group.locator('.mg-title')).toHaveText('Thread');
+  await expect(choice).toBeFocused();
+  expect(await iframe.evaluate((node, original) => node === original, initialFrame)).toBe(true);
+  expect(Math.abs((await group.evaluate((node) => node.getBoundingClientRect().top)) - before)).toBeLessThanOrEqual(3);
+});

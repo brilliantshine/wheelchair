@@ -27,7 +27,12 @@ const ROLE_REPO_LAW = new Set(['lead', 'sub-lead', 'worker', 'mapper', 'designer
 const STALE_DAYS = 90, HISTORY_MAX = 20, REMOVED_MAX = 50;
 const MODEL_MAX = 64;
 const LEAD_FAMILY_ROLES = ['lead', 'sub-lead', 'assistant', 'project-lead'];
-const validProviderOrder = (value, { allowAny = false } = {}) => value === 'lead' || value === 'worker' || (Array.isArray(value) && value.length > 0 && new Set(value).size === value.length && value.every((v, i) => Object.hasOwn(PROVIDERS, v) || (allowAny && v === 'any' && i === value.length - 1)));
+const { antigravitySelection } = connectors;
+const { PHYSICAL_PROVIDER, poolForModel, selectionKeyForPool } = antigravitySelection;
+const THIRD_PARTY_KEY = selectionKeyForPool('third-party');
+const AGY_KEYS = [THIRD_PARTY_KEY, PHYSICAL_PROVIDER];
+const isSelection = (value) => Object.hasOwn(PROVIDERS, value) || value === THIRD_PARTY_KEY;
+const validProviderOrder = (value, { allowAny = false } = {}) => value === 'lead' || value === 'worker' || (Array.isArray(value) && value.length > 0 && new Set(value).size === value.length && value.every((v, i) => isSelection(v) || (allowAny && v === 'any' && i === value.length - 1)));
 const WORK_TIERS = ['light', 'standard', 'heavy', 'critical'];
 const TIER_ALIASES = { luna: 'light', terra: 'standard', sol: 'heavy', astra: 'critical' };
 const ESCALATION_VALUES = { first: ['effort', 'model'], max_effort: ['high', 'xhigh', 'max'], max_tier: ['standard', 'heavy', 'critical'], ask_before: ['never', 'critical', 'any'] };
@@ -99,7 +104,7 @@ const compactionLimits = (saved) => Object.fromEntries(compactionConnectors().ma
 const COMMAND_EXPIRY_OPTIONS = [15, 30, 60, 240, 1440, 0];
 
 function defaults() {
-  return { command_expiry_minutes: 60, auto_update: { enabled: false, channel: 'release' }, compaction_limits: compactionLimits(), project_verification: {}, project_repo_law: {}, project_pr_ci_wait: {}, project_ci_seen: {}, theme: { mode: 'dark', preset: 'default', accent: null, custom: [], revision: 0 }, background: { image_id: null, media_type: null, opacity: 35, revision: 0 }, harnesses: Object.fromEntries(Object.keys(PROVIDERS).map((p) => [p, true])), onboarding_done: false, lead_name_list: 'greek', lead_names: [], retired_accounts: [], accounts: Object.keys(PROVIDERS).map((provider) => ({ id: `default-${provider}`, provider, name: 'default', plan: 'unknown', weight: PLANS[provider].unknown, paused: false })), lead_order: [...connectors.list().filter(m => m.placement.leadDefault).map(m => m.provider), 'any'], worker_order: connectors.list().filter(m => m.placement.workerRank !== null).sort((a, b) => a.placement.workerRank - b.placement.workerRank).map(m => m.provider), worker_order_seen: Object.keys(PROVIDERS), within: 'soonest', leave: 10, notify_below: 25, save_for_leads: true, margin: 5, held_back: { worker: true, reviewer: true, verifier: true, mapper: true, designer: true, researcher: true }, permission_mode: 'auto', codex_mode: 'sandboxed', shared_tools_repo: null, aside_access: 'read-only', assistant: 'off', project_leads: 'off', auto_merge: 'off', auto_merge_delete_branch: 'off', tool_steps: 'hide', review_families: 'both', lead_tier_notice_dismissed: false, provider_orders: { lead: 'lead', 'sub-lead': 'lead', assistant: 'lead', 'project-lead': 'lead', reviewer: 'worker', verifier: 'worker', mapper: 'worker', designer: 'worker', researcher: 'worker' }, other_agents: { lead: 'heavy', 'sub-lead': 'heavy', assistant: 'heavy', 'project-lead': 'heavy', reviewer: 'heavy', verifier: 'heavy', mapper: 'standard', designer: 'standard', researcher: 'light', scout: 'light', 'scout-heavy': 'standard' }, escalation: { first: 'effort', max_effort: 'xhigh', max_tier: 'critical', ask_before: 'critical' }, templates: [], lesson_history: {}, lesson_waiting: [], lessons: Object.fromEntries([...ROLES].map((role) => [role, []])), style: structuredClone(DEFAULT_STYLE), style_version: 0, default_project_folder: '', user_name: '', saved_dirs: [], disconnected_projects: [], multi_repo_projects: [] };
+  return { command_expiry_minutes: 60, auto_update: { enabled: false, channel: 'release' }, compaction_limits: compactionLimits(), project_verification: {}, project_repo_law: {}, project_pr_ci_wait: {}, project_ci_seen: {}, theme: { mode: 'dark', preset: 'default', accent: null, custom: [], revision: 0 }, background: { image_id: null, media_type: null, opacity: 35, revision: 0 }, harnesses: Object.fromEntries(Object.keys(PROVIDERS).map((p) => [p, true])), onboarding_done: false, agy_order_split: true, lead_name_list: 'greek', lead_names: [], retired_accounts: [], accounts: Object.keys(PROVIDERS).map((provider) => ({ id: `default-${provider}`, provider, name: 'default', plan: 'unknown', weight: PLANS[provider].unknown, paused: false })), lead_order: [...connectors.list().filter(m => m.placement.leadDefault).flatMap(m => m.provider === PHYSICAL_PROVIDER ? AGY_KEYS : [m.provider]), 'any'], worker_order: connectors.list().filter(m => m.placement.workerRank !== null).sort((a, b) => a.placement.workerRank - b.placement.workerRank).flatMap(m => m.provider === PHYSICAL_PROVIDER ? AGY_KEYS : [m.provider]), worker_order_seen: Object.keys(PROVIDERS), within: 'soonest', leave: 10, notify_below: 25, save_for_leads: true, margin: 5, held_back: { worker: true, reviewer: true, verifier: true, mapper: true, designer: true, researcher: true }, permission_mode: 'auto', codex_mode: 'sandboxed', shared_tools_repo: null, aside_access: 'read-only', assistant: 'off', project_leads: 'off', auto_merge: 'off', auto_merge_delete_branch: 'off', tool_steps: 'hide', review_families: 'both', lead_tier_notice_dismissed: false, provider_orders: { lead: 'lead', 'sub-lead': 'lead', assistant: 'lead', 'project-lead': 'lead', reviewer: 'worker', verifier: 'worker', mapper: 'worker', designer: 'worker', researcher: 'worker' }, other_agents: { lead: 'heavy', 'sub-lead': 'heavy', assistant: 'heavy', 'project-lead': 'heavy', reviewer: 'heavy', verifier: 'heavy', mapper: 'standard', designer: 'standard', researcher: 'light', scout: 'light', 'scout-heavy': 'standard' }, escalation: { first: 'effort', max_effort: 'xhigh', max_tier: 'critical', ask_before: 'critical' }, templates: [], lesson_history: {}, lesson_waiting: [], lessons: Object.fromEntries([...ROLES].map((role) => [role, []])), style: structuredClone(DEFAULT_STYLE), style_version: 0, default_project_folder: '', user_name: '', saved_dirs: [], disconnected_projects: [], multi_repo_projects: [] };
 }
 
 function fail(message) { throw appError(400, message); }
@@ -396,6 +401,7 @@ function normalize(saved) {
     lead_names: Array.isArray(saved.lead_names) ? saved.lead_names : [],
     lead_name_list: LIST_KEYS.includes(saved.lead_name_list) ? saved.lead_name_list : (Array.isArray(saved.lead_names) && saved.lead_names.length ? 'custom' : 'greek'),
     worker_order_seen: Object.keys(PROVIDERS),
+    agy_order_split: saved.agy_order_split === true,
     accounts, retired_accounts: retired, ...balancing,
     permission_mode: saved.permission_mode === 'bypass' ? 'bypass' : 'auto',
     compaction_limits: compactionLimits(saved.compaction_limits),
@@ -511,7 +517,7 @@ async function keepLesson(hub, role, id) { return update(hub, (value) => { const
 async function waitingAction(hub, role, wid, action) { let result; const value = await update(hub, (s) => { const index = s.lesson_waiting.findIndex((v) => v.role === role && v.wid === wid); if (index < 0) throw appError(409, 'This lesson changed; reload to see its history'); const item = s.lesson_waiting[index]; if (action === 'discard') result = 'discarded'; else if (action !== 'add') throw appError(400, 'invalid waiting action'); else if (matchesCurrent(s, role, item)) result = 'already'; else { if (s.lessons[role].length >= 12) throw appError(422, 'Remove one first'); addIncoming(s, role, item); result = 'added'; } s.lesson_waiting.splice(index, 1); }); return { value, result }; }
 
 function validBalancing(key, value) {
-  if (key === 'lead_order' || key === 'worker_order') return Array.isArray(value) && value.length > 0 && new Set(value).size === value.length && value.every((v, i) => Object.hasOwn(PROVIDERS, v) || (key === 'lead_order' && v === 'any' && i === value.length - 1));
+  if (key === 'lead_order' || key === 'worker_order') return Array.isArray(value) && value.length > 0 && new Set(value).size === value.length && value.every((v, i) => isSelection(v) || (key === 'lead_order' && v === 'any' && i === value.length - 1));
   if (key === 'held_back') {
     const roles = ['worker', 'reviewer', 'verifier', 'mapper', 'designer', 'researcher'];
     return value !== null && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype && Reflect.ownKeys(value).length === roles.length && roles.every((role) => Object.hasOwn(value, role) && typeof value[role] === 'boolean');
@@ -556,8 +562,34 @@ async function withProjectDispatch(hub, machine, project, fn) {
   return typeof hub?.withProjectDispatch === 'function' ? hub.withProjectDispatch(key, fn) : fn();
 }
 
+async function upgradeAgyOrder(hub, saved, value) {
+  if (!saved || saved.agy_order_split === true) { value.agy_order_split = true; return; }
+  let pins;
+  try { pins = await modelsCached(hub); } catch { return; }
+  if (pins?.malformed) return;
+  const moved = Object.values(pins?.[THIRD_PARTY_KEY] || {}).some(cell => cell?.model && !cell.unresolved);
+  if (moved) {
+    const insert = order => {
+      if (!Array.isArray(order) || !order.includes(PHYSICAL_PROVIDER) || order.includes(THIRD_PARTY_KEY)) return order;
+      const next = order.slice();
+      next.splice(next.indexOf(PHYSICAL_PROVIDER), 0, THIRD_PARTY_KEY);
+      return next;
+    };
+    value.lead_order = insert(value.lead_order);
+    value.worker_order = insert(value.worker_order);
+    for (const role of Object.keys(value.provider_orders)) value.provider_orders[role] = insert(value.provider_orders[role]);
+  }
+  value.agy_order_split = true;
+}
+
 async function load(hub) {
-  return normalize(await hub.state.settings(null));
+  const saved = await hub.state.settings(null);
+  if (!saved || saved.agy_order_split === true || typeof hub?.state?.updateSettings !== 'function') return normalize(saved);
+  return hub.state.updateSettings(async (current) => {
+    const value = normalize(current);
+    await upgradeAgyOrder(hub, current, value);
+    return value;
+  });
 }
 
 async function save(hub, settings) { assertFits(settings); await hub.state.saveSettings(settings); return settings; }
@@ -567,6 +599,7 @@ async function save(hub, settings) { assertFits(settings); await hub.state.saveS
 async function update(hub, change) {
   const result = await hub.state.updateSettings(async (saved) => {
     const value = normalize(saved);
+    await upgradeAgyOrder(hub, saved, value);
     await change(value);
     assertFits(value);
     return value;
@@ -595,6 +628,7 @@ async function modelCommand(hub, args) {
 }
 
 async function models(hub) { return JSON.parse((await modelCommand(hub, ['show', '--json'])).stdout); }
+async function modelsCached(hub) { return JSON.parse((await modelCommand(hub, ['show', '--json', '--cached-agy'])).stdout); }
 async function headsUp(hub) { return JSON.parse((await modelCommand(hub, ['check', '--json'])).stdout); }
 
 // The provider whose models list their own levels (the one `model.sh levels` answers for).
@@ -644,12 +678,65 @@ async function levelLines(hub, settings) {
   return lines;
 }
 
-function options(models) {
+function agyFamily(value) {
+  return typeof value === 'string' ? value.trim().match(/^(gemini|claude|gpt)(?:[-\s]|$)/i)?.[1].toLowerCase() || null : null;
+}
+
+function agyCatalogMap(localRows = [], remoteRows = []) {
+  const byId = new Map();
+  for (const row of [...(Array.isArray(localRows) ? localRows : []), ...(Array.isArray(remoteRows) ? remoteRows : [])]) {
+    if (!row || typeof row.value !== 'string' || !row.value) continue;
+    if (row.label !== undefined && typeof row.label !== 'string') continue;
+    const pool = poolForModel(row.value, row);
+    const rowFamily = agyFamily(row.value) || agyFamily(row.label);
+    const rowEfforts = Array.isArray(row.efforts) ? row.efforts : null;
+    const prior = byId.get(row.value);
+    if (!prior) {
+      byId.set(row.value, {
+        value: row.value,
+        label: row.label || row.value,
+        pool,
+        family: rowFamily,
+        conflict: !pool,
+        efforts: rowEfforts ? [...new Set(rowEfforts)] : null,
+      });
+    } else if (!pool || prior.pool !== pool || prior.family !== rowFamily) {
+      prior.conflict = true;
+    } else {
+      if (rowEfforts) prior.efforts = [...new Set([...(prior.efforts || []), ...rowEfforts])];
+      if (prior.label === prior.value && row.label) prior.label = row.label;
+    }
+  }
+  return byId;
+}
+
+function options(models, remote = []) {
   const result = {};
+  const agy = levelTool();
   for (const manifest of connectors.list()) {
     const spec = manifest.settings.modelOptions;
     if (!spec) continue;
     if (spec.fixed) { result[manifest.provider] = spec.fixed.map(([value, label]) => ({ value, label })); continue; }
+    if (agy && manifest.provider === agy.provider) {
+      const catalog = agyCatalogMap(models[spec.listedKey], remote);
+      for (const key of [PHYSICAL_PROVIDER, THIRD_PARTY_KEY]) {
+        const list = [];
+        const seenValues = new Set();
+        for (const entry of catalog.values()) {
+          if (entry.conflict || selectionKeyForPool(entry.pool) !== key) continue;
+          seenValues.add(entry.value);
+          list.push({ value: entry.value, label: entry.label, ...(entry.efforts !== null ? { efforts: entry.efforts } : {}) });
+        }
+        for (const cell of Object.values(models[key] || {})) {
+          if (cell?.model && !seenValues.has(cell.model)) {
+            seenValues.add(cell.model);
+            list.push({ value: cell.model, label: cell.model });
+          }
+        }
+        result[key] = list;
+      }
+      continue;
+    }
     const listed = Array.isArray(models[spec.listedKey]) ? models[spec.listedKey] : [];
     const current = spec.includePins ? Object.values(models[manifest.provider] || {}).map(cell => cell?.model).filter(Boolean) : [];
     if (spec.listedShape === 'strings') result[manifest.provider] = [...new Set([...listed, ...current])].map(value => ({ value, label: value }));
@@ -665,13 +752,15 @@ function legacyLeadDiffs(value, modelValues) {
   if (value.lead_tier_notice_dismissed) return [];
   const diffs = [];
   const equal = (a, b) => (a?.model ?? null) === (b?.model ?? null) && (a?.effort ?? null) === (b?.effort ?? null);
-  for (const provider of Object.keys(PROVIDERS)) {
-    if (!value.harnesses[provider]) continue;
+  for (const provider of [...Object.keys(PROVIDERS), THIRD_PARTY_KEY]) {
+    const physical = provider === THIRD_PARTY_KEY ? PHYSICAL_PROVIDER : provider;
+    if (!value.harnesses[physical]) continue;
+    const label = provider === THIRD_PARTY_KEY ? `${PROVIDERS[PHYSICAL_PROVIDER].label} (third party)` : provider === PHYSICAL_PROVIDER ? `${PROVIDERS[PHYSICAL_PROVIDER].label} (Gemini)` : PROVIDERS[provider].label;
     const cells = modelValues[provider] || {};
     for (const role of ['lead', 'sub-lead']) {
       const tier = value.other_agents[role], legacy = cells[role], target = cells[tier];
       if (role === 'sub-lead' && tier === value.other_agents.lead && equal(legacy, cells.lead)) continue;
-      if (!equal(legacy, target)) diffs.push({ provider, label: PROVIDERS[provider].label, role, legacy_model: legacy?.model ?? null, legacy_effort: legacy?.effort ?? null, tier, tier_model: target?.model ?? null, tier_effort: target?.effort ?? null });
+      if (!equal(legacy, target)) diffs.push({ provider, label, role, legacy_model: legacy?.model ?? null, legacy_effort: legacy?.effort ?? null, tier, tier_model: target?.model ?? null, tier_effort: target?.effort ?? null });
     }
   }
   return diffs;
@@ -706,4 +795,4 @@ async function preview(hub, style) {
   } catch (error) { throw appError(502, `Preview failed: ${error.message}`); }
 }
 
-module.exports = { accountDisplayName, normalizeRepoLawPath, projectRepoLawFor, COMMAND_EXPIRY_OPTIONS, PR_CI_WAIT_MODES, projectPrCiWaitFor, projectCiSeenFor, recordProjectCiSeen, compactionConnectors, validCompactionLimit, listMultiRepoProjects, getMultiRepoProject, createMultiRepoProject, updateMultiRepoProject, deleteMultiRepoProject, canonicalMachine, projectKey, isDisconnected, projectAdmission, withProject, withProjectDispatch, VERIFICATION_LEVELS, projectVerificationFor, effectiveVerification, LEAD_FAMILY_ROLES, validProviderOrder, legacyLeadDiffs, isLessonStale, STALE_DAYS, HISTORY_MAX, REMOVED_MAX, recordHistory, mergeLessons, mergeIncoming, exportLessons, restoreLesson, keepLesson, waitingAction, applyLesson, validLessonText, MODEL_MAX, ESCALATION_VALUES, escalationSentences, PLANS, reportedPlan, BALANCING, validBalancing, DEFAULT_STYLE, ROLES, SAMPLE, TIER_ALIASES, WORK_TIERS, assertFits, defaults, describe, fullPrompt, headsUp, knownProjects, levelLines, levelTool, load, modelCommand, modelLevels, models, normalizeLevelModel, normalize, options, preview, renderStyle, roleLayers, save, switchSentences, templateFor, tier, update, validateStyle, validateTemplate, validUserName };
+module.exports = { accountDisplayName, agyCatalogMap, normalizeRepoLawPath, projectRepoLawFor, COMMAND_EXPIRY_OPTIONS, PR_CI_WAIT_MODES, projectPrCiWaitFor, projectCiSeenFor, recordProjectCiSeen, compactionConnectors, validCompactionLimit, listMultiRepoProjects, getMultiRepoProject, createMultiRepoProject, updateMultiRepoProject, deleteMultiRepoProject, canonicalMachine, projectKey, isDisconnected, projectAdmission, withProject, withProjectDispatch, VERIFICATION_LEVELS, projectVerificationFor, effectiveVerification, LEAD_FAMILY_ROLES, validProviderOrder, legacyLeadDiffs, isLessonStale, STALE_DAYS, HISTORY_MAX, REMOVED_MAX, recordHistory, mergeLessons, mergeIncoming, exportLessons, restoreLesson, keepLesson, waitingAction, applyLesson, validLessonText, MODEL_MAX, ESCALATION_VALUES, escalationSentences, PLANS, reportedPlan, BALANCING, validBalancing, DEFAULT_STYLE, ROLES, SAMPLE, TIER_ALIASES, WORK_TIERS, assertFits, defaults, describe, fullPrompt, headsUp, knownProjects, levelLines, levelTool, load, modelCommand, modelLevels, models, modelsCached, normalizeLevelModel, normalize, options, preview, renderStyle, roleLayers, save, switchSentences, templateFor, tier, update, validateStyle, validateTemplate, validUserName };

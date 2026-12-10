@@ -20,6 +20,9 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/session-briefs.js` | Private content-addressed session brief storage outside `threads/`, fallback titles, and compaction of finished, non-recoverable session payloads. |
 | `app/thread-work.js` | Write-driven per-work-kind thread ID index for frequent scheduled hub ticks (`aside_pump`, `aside_cancel`, `private_secret`, `queue_retry`, `quiet_check`, `live_restart`, `post_verify_cancel`, `non_archived`). |
 | `app/machine-client.js` | The authenticated client for machine-service routes, including JSON status and body pass-through. |
+| `app/comparison-media.js`, `app/comparison-results.js`, `app/comparison-rounds.js`, `app/comparison-delivery.js`, `app/chat-comparisons.js` | Exact mockup bindings and published media, private result identity, planned verifier roster, atomic admission and receipts, and allowlisted chat projection. |
+| `app/comparison-workflow.js`, `app/comparison-fallback.js`, `app/comparison-publication.js` | Bind and retire planned verification attempts, record provider fallback, register selected reports, and authorize machine checkpoint proof and pair checks. |
+| `test/app-comparison-{delivery,fallback,launch,launch-integration,publication-integration,results,rounds,verifier-delivery,workflow,workflow-integration}.test.js`, `test/app-comparisons.test.js`, `test/card-comparisons.test.js` | Focused comparison admission, launch, identity, roster, media and CLI fixtures. |
 | `app/completion-merges.js` | Completion snapshots and attribution of merge evidence. |
 | `app/polling.js` | Pure compact thread projections for read-only polling routes; ordered history is reduced to public output and derived facts. |
 | `app/status.js` | Canonical thread status, action needs, working state and finished boundaries. |
@@ -83,9 +86,13 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/internal-agents.js` | Private provider child lifecycle and retention, with the opaque Internal tile projection used by the Agents tree. |
 | `app/providers.js` | Hub provider names, CLI mappings and labels, built from the connector manifests in `connectors/` (the user-facing names are Claude, GPT, Antigravity, Kimi Code and OpenRouter; provider ids and CLIs are in `connectors/README.md`). |
 | `app/harnesses.js` | Harness status, placement eligibility and first-run checklist. |
+| `app/agy-catalog.js` | Authenticated Antigravity target model discovery, per-machine cache and Models options. |
+| `app/agy-admission.js` | Fixed-target Antigravity model and quota checks for launches, restart and asides. |
+| `app/agy-placement.js` | Antigravity entry selection and eligibility for the placement ladder and lead reserve. |
 | `app/balancer.js` | Provider and account placement, constraints and waiting decisions. |
 | `app/usage-poll.js` | Account usage polling, including live weekly forecast probes, and machine selection. |
 | `app/usage.js` | Account usage persistence, machine sign-in state, forecasts and ranking. |
+| `app/agy-usage.js` | Third-party Antigravity quota readings, history and holds scoped to a machine and sign-in generation. |
 | `app/ready.js` | The Ready check before Start building: each machine reachable, on the hub's commit, and its CLIs logged in. |
 | `index.html` | The graph page, at `/wheelchair/?path=<graph>`; `/wheelchair/` with no path redirects to the app's Threads page. Holds the second copy of the box and group size constants the server's layout reserves room for |
 | `doc.html`, `doc.js` | The plan document page, read from a plan's `docs/plans/<slug>/`; its Markdown renderer is the shared `pages/markdown.js` |

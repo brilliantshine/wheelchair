@@ -343,7 +343,7 @@ test('Codex binding rejects title notify and requires literal role marker plus r
     result = await api(env, 'POST', '/v1/agent/hooks', { type: 'turn-ended', 'thread-id': 'none', 'input-messages': ['[wc:role] work'] }, { 'x-wheelchair-session-token': 'alpha' }); assert.equal(result.body.ignored, true);
     await write(path.join(process.env.CODEX_HOME, 'sessions', '2026', '11', '14', 'rollout-x-real.jsonl'), '{}\n');
     result = await api(env, 'POST', '/v1/agent/hooks', { type: 'turn-ended', 'thread-id': 'real', 'input-messages': ['[wc:role] work'] }, { 'x-wheelchair-session-token': 'alpha' }); assert.equal(result.body.ok, true); assert.equal(env.instance.sessions['wc-t-lead'].codex_thread_id, 'real');
-  } finally { process.env.CODEX_HOME = prior; await env.close(); }
+  } finally { if (prior === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = prior; await env.close(); }
 });
 test('transcript copy dedupes content after source shrinks', async () => {
   const env = await service(await temp()); try { await start(env); const source = path.join(path.dirname(env.state), 'source.jsonl'); await write(source, '{"one":1}\n{"two":2}\n'); const session = env.instance.sessions['wc-t-lead']; await env.instance.copyTranscript(session, source); await write(source, '{"one":1}\n'); await env.instance.copyTranscript(session, source); assert.equal((await fs.readFile(session.transcript_path, 'utf8')).trim().split('\n').length, 2); } finally { await env.close(); }
@@ -1174,7 +1174,7 @@ test('Codex and Antigravity first messages point to prompt files', async () => {
   try { for (const cli of ['codex', 'agy']) {
     const env = await service(await temp(), { pane: cli === 'codex' ? readyCodex : '? for shortcuts' }); try {
       const brief = 'x'.repeat(100000);
-      const session = await start(env, { cli, role: 'worker', brief });
+      const session = await start(env, { cli, role: 'worker', brief, ...(cli === 'agy' ? { model: 'gemini-3-pro' } : {}) });
       const message = env.instance.sessions[session.name].pending_initial || await log(env);
       const pointer = `[wc:role] Role: worker\nRead ${path.join(env.state, 'prompts', `${session.name}.md`)} before responding: it holds your role rules and card rules. Read it again only if it is no longer in your context.\n\n${brief}`;
       assert.ok(message.includes(pointer)); assert.ok(pointer.length - brief.length < 1000);
@@ -1634,7 +1634,7 @@ test('Antigravity start, prompt polling, status and login completion', async () 
     try {
       const tmux = env.instance.tmux.bind(env.instance);
       env.instance.tmux = (args, options) => { const result = tmux(args, options); if (args[0] === 'send-keys' && args.at(-1) === 'Enter' && args[2] === 'wc-t-lead') require('node:fs').writeFileSync(env.fake.pane, require('node:fs').readFileSync(path.join(__dirname, 'fixtures/agy/working.txt'))); return result; };
-      const session = await start(env, { cli: 'agy' });
+      const session = await start(env, { cli: 'agy', model: 'gemini-3-pro' });
       assert.deepEqual(JSON.parse(await fs.readFile(path.join(env.state, 'settings', `${session.name}.json`))), { trustedWorkspaces: [session.worktree], queuedMessages: 'send-immediately' });
       assert.match(await log(env), /WHEELCHAIR_SESSION_NAME=wc-t-lead/);
       assert.ok(JSON.parse(await fs.readFile(path.join(root, '.gemini/config/hooks.json'))).wheelchair);

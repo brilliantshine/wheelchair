@@ -88,6 +88,16 @@ class MachineClient {
     return send();
   }
 
+  // This operation fences a dispatch that has not been admitted.  Unlike session
+  // cancellation it never stops an accepted process; callers must reconcile that receipt.
+  async retireUnadmittedSession(machineName, identity) {
+    return this.call(machineName, '/v1/sessions/retire-if-unadmitted', 'POST', {
+      name: identity.name,
+      thread_id: identity.thread_id,
+      attempt_id: identity.attempt_id,
+    }, 10_000);
+  }
+
   async tryCheckout(machineName, input) {
     let timer;
     try {
@@ -107,6 +117,15 @@ class MachineClient {
     if (signal?.aborted) throw new Error('machine timeout');
     return requestJson(this.url(machine, suffix), method,
       { 'x-wheelchair-machine-secret': secret }, body, timeout, true, signal);
+  }
+
+  async startReceipt(machineName, identity) {
+    const machine = await this.state.machine(machineName);
+    const secret = await this.secret(machine);
+    const query = new URLSearchParams({ thread_id: identity.thread_id, role: identity.role, attempt_id: identity.dispatch_attempt_id || identity.attempt_id });
+    return requestJson(this.url(machine, `/v1/sessions/${encodeURIComponent(identity.name)}/start-receipt?${query}`), 'GET',
+      { 'x-wheelchair-machine-secret': secret, ...(identity.token ? { 'x-wheelchair-start-token': identity.token } : {}) },
+      undefined, 5000, true);
   }
 
   // Spec "Decline": one synchronous call, ten seconds overall (not merely idle) before the hub

@@ -5,11 +5,12 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const { test, expect } = require('@playwright/test');
-const { isChatPoll, startWorld, signIn } = require('./helpers/app-threads-world');
+const { isChatPoll, startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
 
 let ctx;
 test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
 test.afterAll(async () => { await ctx?.close(); });
+test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
 test.beforeEach(async ({ page }) => { await ctx.reset(); ctx.machine.uploadsDir = path.join(ctx.state, 'uploads'); await signIn(page, ctx); });
 test.use({ viewport: { width: 390, height: 844 } });
 
@@ -101,4 +102,121 @@ test('a file removed on archive shows the removal text', async ({ page }) => {
   await page.goto(`${ctx.server.url}/app/picture?thread=${made.id}&card=${card.id}&view=image`);
   await expect(page.locator('#message')).toHaveText('Image removed when the thread was archived');
   await expect(page.locator('#picture img')).toHaveCount(0);
+});
+
+test('an exact comparison built target opens its image and returns to the entry', async ({ page }) => {
+  const { made, card } = await seed();
+  await page.route(`**/threads/${made.id}/chat?*`, async (route) => {
+    const { response, json: body } = await fetchUnconditionalChat(route);
+    body.page = { rows: [{ key: 'comparison:group1', comparison: { entries: [{ id: 'entry2', built: { card, availability: 'available' } }] } }] };
+    await fulfillChatJson(route, response, body);
+  });
+  await page.goto(`${ctx.server.url}/app/picture?thread=${made.id}&comparison=group1&entry=entry2&view=image`);
+  await expect(page.locator('#picture img')).toBeVisible();
+  await expect(page.locator('#back')).toHaveAttribute('href', `/wheelchair/app/thread?id=${made.id}#row-comparison%3Agroup1%3Aentry2`);
+  await expect(page.locator('#download')).toHaveAttribute('href', new RegExp(`/threads/${made.id}/files/`));
+});
+
+test('comparison return link has no target until picture.js computes it, then the exact one', async ({ page }) => {
+  const { made } = await seed();
+  const script = '**/assets/pages/picture.js';
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  await page.route(script, async (route) => {
+    await gate;
+    await route.continue();
+  });
+  try {
+    await Promise.all([
+      page.waitForRequest(script),
+      page.goto(`${ctx.server.url}/app/picture?thread=${made.id}&comparison=group1&entry=entry2&view=image`, { waitUntil: 'commit' }),
+    ]);
+    await expect(page.locator('#back')).toBeAttached();
+    // With picture.js held, neither return anchor has a route to activate.
+    expect(await page.locator('#back').getAttribute('href')).toBeNull();
+    expect(await page.locator('#spot-back').getAttribute('href')).toBeNull();
+  } finally {
+    release();
+  }
+  await expect(page.locator('#back')).toHaveAttribute('href', `/wheelchair/app/thread?id=${made.id}#row-comparison%3Agroup1%3Aentry2`);
+  await expect(page.locator('#spot-back')).toHaveAttribute('href', new RegExp(`/wheelchair/app/thread\\?id=${made.id}#row-comparison%3Agroup1%3Aentry2$`));
+});
+
+test('comparison picture without a thread keeps the thread list as its return fallback', async ({ page }) => {
+  await page.goto(`${ctx.server.url}/app/picture?comparison=group1&entry=entry2&view=image`);
+  await expect(page.locator('#back')).toHaveAttribute('href', '/wheelchair/app/threads');
+});
+
+test('an unavailable comparison half explains its state', async ({ page }) => {
+  const { made } = await seed();
+  await page.route(`**/threads/${made.id}/chat?*`, async (route) => {
+    const { response, json: body } = await fetchUnconditionalChat(route);
+    body.page = { rows: [{ key: 'comparison:group1', comparison: { entries: [{ id: 'entry2', built: { availability: 'unavailable', reason: 'File missing' } }] } }] };
+    await fulfillChatJson(route, response, body);
+  });
+  await page.goto(`${ctx.server.url}/app/picture?thread=${made.id}&comparison=group1&entry=entry2&view=image`);
+  await expect(page.locator('#message')).toHaveText('Built image unavailable: File missing');
+  await expect(page.locator('#download')).toBeHidden();
+});
+
+test('comparison temporary half retries through its exact compact target', async ({ page }) => {
+  const { made, card } = await seed(); let calls = 0;
+  await page.route(`**/threads/${made.id}/chat?*`, async (route) => {
+    const { response, json } = await fetchUnconditionalChat(route);
+    calls++;
+    json.page = { rows: [] };
+    json.comparison_target = { group: 'group1', entry: { id: 'entry2', built: calls === 1 ? { availability: 'retryable', reason: 'Try again' } : { availability: 'available', card: card.id } } };
+    json.cards = []; json.card_bodies = { [card.id]: card };
+    await fulfillChatJson(route, response, json);
+  });
+  await page.goto(`${ctx.server.url}/app/picture?thread=${made.id}&comparison=group1&entry=entry2&view=image`);
+  await expect(page.locator('#message')).toHaveText('Built image unavailable: Try again');
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.locator('#picture img')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Retry' })).toHaveCount(0);
+  expect(calls).toBe(2);
+});
+
+test('comparison ignores a compact target for another entry', async ({ page }) => {
+  const { made, card } = await seed();
+  await page.route(`**/threads/${made.id}/chat?*`, async (route) => {
+    const { response, json } = await fetchUnconditionalChat(route);
+    json.page = { rows: [] }; json.comparison_target = { group: 'other', entry: { id: 'entry2', built: { availability: 'available', card } } };
+    await fulfillChatJson(route, response, json);
+  });
+  await page.goto(`${ctx.server.url}/app/picture?thread=${made.id}&comparison=group1&entry=entry2&view=image`);
+  await expect(page.locator('#message')).toHaveText('This comparison was not found in the thread.');
+});
+
+
+test('comparison does not open a retracted built card embedded in the target', async ({ page }) => {
+  const { made, card } = await seed();
+  await page.route(`**/threads/${made.id}/chat?*`, async (route) => {
+    const { response, json } = await fetchUnconditionalChat(route);
+    json.page = { rows: [] }; json.comparison_target = { group: 'group1', entry: { id: 'entry2', built: { availability: 'available', card: { ...card, retracted_at: '2026-01-01' } } } };
+    await fulfillChatJson(route, response, json);
+  });
+  await page.goto(`${ctx.server.url}/app/picture?thread=${made.id}&comparison=group1&entry=entry2&view=image`);
+  await expect(page.locator('#message')).toHaveText('This picture was not found in the thread.');
+});
+
+
+test('comparison retry reads the exact mockup even when compact state stays retryable', async ({ page }) => {
+  const { made } = await seed();
+  await page.route(url => url.pathname === `/wheelchair/api/threads/${made.id}/chat`, async route => {
+    expect(new URL(route.request().url()).searchParams.get('row')).toBe('comparison:group1:entry2');
+    const { response, json } = await fetchUnconditionalChat(route);
+    json.page = { rows: [] };
+    json.comparison_target = { group: 'group1', entry: { id: 'entry2', name: 'Home', mockup: { file: 'docs/plans/dark/graphs/home.html', width: 600, height: 900, availability: 'retryable' } } };
+    await fulfillChatJson(route, response, json);
+  });
+  let reads = 0;
+  await page.route(`**/threads/${made.id}/comparison/group1/entry2/mockup`, route => { reads++; return route.fulfill(reads === 1 ? { status: 503 } : { contentType: 'text/html', body: '<h1>Recovered</h1>' }); });
+  await page.goto(`${ctx.server.url}/app/picture?thread=${made.id}&comparison=group1&entry=entry2&view=mockup`);
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.frameLocator('#picture iframe').getByText('Recovered')).toBeVisible();
+  await expect(page.locator('#download-html')).toBeFocused();
+  expect(reads).toBe(2);
 });

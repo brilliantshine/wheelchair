@@ -244,8 +244,51 @@ else console.log('warning\\n' + JSON.stringify({status:'SUCCESS', conversation_i
   assert.deepEqual(row.args, [`-p=${forkPrompt}`, '--output-format', 'json', '--disable-slash-commands', '--settings', JSON.stringify({ trustedWorkspaces: [dir] }), '--dangerously-skip-permissions', '--model', 'resolved-model', '--effort', 'low']);
   assert.equal(row.prompt, forkPrompt); assert.equal(row.input, ''); assert.ok(!row.args.includes('--conversation'));
   result = await run({ mode: 'resume', prompt: '- follow-up' }); assert.equal(result.state, 'ok'); row = rows().at(-1); assert.deepEqual(row.args.slice(-2), ['--conversation', 'parent']); assert.equal(row.args[0], '-p=- follow-up\n\nYour access is full.'); assert.equal(row.prompt, '- follow-up\n\nYour access is full.'); assert.equal(row.input, '');
+  result = await run({ quota_pool: 'gemini' }); assert.equal(result.state, 'ok'); row = rows().at(-1); assert.deepEqual(row.args.slice(-4), ['--model', 'gemini-3.8-flash', '--effort', 'low']);
   result = await run({ prompt: 'LIMIT' }); assert.equal(result.state, 'failed'); assert.equal(result.limit, true);
   result = await run({ prompt: 'DENIED' }); assert.equal(result.state, 'failed'); assert.equal(result.limit, false); assert.equal(result.error, 'Antigravity blocked a tool action in headless mode');
   await fsp.writeFile(script, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
   result = await run({}); assert.equal(result.state, 'ok'); row = rows().at(-1); assert.deepEqual(row.args.slice(-4), ['--model', 'gemini-3.8-flash', '--effort', 'high']);
+});
+
+test('admission and retirement preserve compact identities across acknowledgement and restart', async () => {
+  const dir = await makeTemp('aside-retire-'); let admissions = 0, runs = 0;
+  const options = { admit: async input => { admissions++; if (input.sign_in_generation === 'stale') throw Object.assign(Error('stale'), { status: 409 }); } };
+  let store = new AsideTurns(dir, atomic, x => x, options); await store.load();
+  store.run = async () => { runs++; };
+  const input = { turn_id: uuid(), provider: 'gemini', mode: 'resume', from: 'parent', cwd: dir, model: 'gemini-test', prompt: 'large private prompt', access: 'full', quota_pool: 'gemini', sign_in_generation: 'good' };
+  await assert.rejects(store.start({ ...input, sign_in_generation: 'stale' }), /stale/);
+  assert.equal(runs, 0); assert.equal((await store.start(input)).status, 202);
+  assert.equal((await store.start(input)).status, 200); assert.equal(admissions, 2);
+  assert.equal((await store.retireIfUnadmitted(input.turn_id)).identity.model, input.model);
+  await store.ack(input.turn_id); await store.ack(input.turn_id); assert.throws(() => store.get(input.turn_id), { status: 404 });
+  assert.equal((await store.start(Object.fromEntries(Object.entries(input).reverse()))).status, 200);
+  assert.ok(!(await fsp.readFile(store.retiredFile, 'utf8')).includes(input.prompt));
+  const lost = uuid(); assert.equal((await store.retireIfUnadmitted(lost)).state, 'retired');
+  store = new AsideTurns(dir, atomic, x => x, options); await store.load(); store.run = async () => { runs++; };
+  assert.equal((await store.retireIfUnadmitted(lost)).state, 'retired');
+  await assert.rejects(store.start({ ...input, turn_id: lost }), { status: 409 });
+  assert.equal((await store.start(input)).status, 200); assert.equal((await store.retireIfUnadmitted(input.turn_id)).identity.model, input.model);
+  await assert.rejects(store.start({ ...input, model: 'gemini-other' }), { status: 409 }); assert.equal(runs, 1);
+});
+
+
+test('failed retirement and admission writes cannot publish success', async () => {
+  const dir = await makeTemp('aside-write-failure-'); let fail = '', runs = 0;
+  const write = async (file, data) => { if (file.endsWith(fail) && fail) { fail = ''; throw Error('injected write failure'); } await atomic(file, data); };
+  let store = new AsideTurns(dir, write, x => x); await store.load(); store.run = async () => { runs++; };
+  const id = uuid(); fail = 'aside-retired.json';
+  await assert.rejects(store.retireIfUnadmitted(id), /injected/);
+  fail = 'aside-retired.json'; await assert.rejects(store.retireIfUnadmitted(id), /injected/);
+  assert.equal((await store.retireIfUnadmitted(id)).state, 'retired');
+  store = new AsideTurns(dir, write, x => x); await store.load(); store.run = async () => { runs++; };
+  const input = { turn_id: id, provider: 'gemini', mode: 'resume', from: 'parent', cwd: dir, model: 'gemini-test', prompt: 'secret', access: 'full' };
+  await assert.rejects(store.start(input), { status: 409 }); assert.equal(runs, 0);
+  const fresh = { ...input, turn_id: uuid() }; fail = 'aside-turns.json';
+  await assert.rejects(store.start(fresh), /injected/); assert.throws(() => store.get(fresh.turn_id), { status: 404 }); assert.equal(runs, 0);
+  assert.equal((await store.start(fresh)).status, 202); assert.equal(runs, 1);
+  assert.deepEqual((await store.retireIfUnadmitted(fresh.turn_id)).identity, Object.fromEntries(Object.entries(fresh).filter(([key]) => key !== 'prompt')));
+  await store.ack(fresh.turn_id); await store.ack(fresh.turn_id);
+  assert.equal((await store.retireIfUnadmitted(fresh.turn_id)).state, 'admitted');
+  await assert.rejects(store.ack(uuid()), { status: 404 });
 });

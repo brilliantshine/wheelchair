@@ -9,6 +9,15 @@ const path = require('node:path');
 const { Hub } = require('../app/hub.js');
 const asides = require('../app/asides.js');
 const settings = require('../app/settings.js');
+const usage = require('../app/usage.js');
+const { AsideTurns } = require('../../machine/lib/aside-turns.js');
+const connectors = require('../../connectors');
+
+test('public aside omits the saved private dispatch prompt', () => {
+  const aside = { seed_context: 'private', turn: { id: 'turn', dispatch: { prompt: 'private' } } };
+  assert.deepEqual(asides.publicAside(aside), { turn: { id: 'turn' } });
+  assert.equal(aside.turn.dispatch.prompt, 'private');
+});
 
 test('assistant ids count hidden transcript text before filtering', () => {
   const { transcriptItems } = require('../app/hub.js');
@@ -576,21 +585,23 @@ test('seed context retains parsed main-thread messages through the anchor within
 });
 
 test('full access gates new turns but preserves accepted turns and refreshes dispatch access', async () => {
-  const dir = await makeTemp('wc-asides-agy-'); const hub = new Hub({ stateDir: dir }); await hub.state.init();
-  const original = settings.modelCommand; settings.modelCommand = async () => ({ stdout: 'model' });
+  const dir = await makeTemp('wc-asides-agy-'); const hub = new Hub({ stateDir: dir, codeVersion: 'test' }); await hub.state.init();
   const message = { kind: 'start', text: 'question' };
-  const aside = { id: 'a', anchor: { quote: 'anchor' }, action: 'ask', provider: 'gemini', account: 'default-gemini', fork_parent: 'parent', cli_id: null, slot: 'standard', status: 'open', pending: [message], turn: null, history: [], failed: null, seed_context: 'User:\nhello' };
+  const aside = { id: 'a', anchor: { quote: 'anchor' }, action: 'ask', provider: 'gemini', account: 'default-gemini', quota_pool: 'gemini', fork_parent: 'parent', cli_id: null, slot: 'standard', status: 'open', pending: [message], turn: null, history: [], failed: null, seed_context: 'User:\nhello' };
   await hub.save({ id: 'agy', project: '/tmp/repo', worktree: '/tmp/repo', machine: 'hub', sessions: [], asides: [aside], cards: [], pinned: {}, queues: {}, sent: [] });
   let posts = [], result = null, flip = false;
   hub.call = async (_, route, method, body) => {
+    if (route === '/v1/status') return { version: 'test', split_quotas: 1, sign_in_generation: 'generation', agy: { installed: true, logged_in: true } };
+    if (route === '/v1/model-catalog') return { state: 'known', models: [{ value: 'gemini-3.8-flash', label: 'Gemini Flash', efforts: ['medium'], pool: 'gemini' }] };
+    if (route.endsWith('/retire-if-unadmitted')) return { state: 'retired' };
     if (method === 'GET') { if (flip) await settings.update(hub, s => { s.aside_access = 'full'; }); if (result) return result; const e = new Error('missing'); e.status = 404; throw e; }
     if (route === '/v1/aside-turns' && method === 'POST') { posts.push(body); return {}; } return {};
   };
   try {
     await asides.pump(hub, 'agy'); let a = (await hub.thread('agy')).asides[0]; assert.deepEqual(a.pending, [message]); assert.match(a.failed, /require Full access/); assert.equal(posts.length, 0);
-    let t = await hub.thread('agy'); a = t.asides[0]; a.failed = null; a.pending = []; a.turn = { id: 'turn', state: 'dispatching', message, model: 'model' }; await hub.save(t);
+    let t = await hub.thread('agy'); a = t.asides[0]; a.failed = null; a.pending = []; a.turn = { id: 'turn', state: 'dispatching', message, model: 'gemini-3.8-flash', quota_pool: 'gemini', sign_in_generation: 'generation' }; await hub.save(t);
     await asides.pump(hub, 'agy'); a = (await hub.thread('agy')).asides[0]; assert.deepEqual(a.pending, [message]); assert.equal(a.turn, null); assert.equal(posts.length, 0);
-    t = await hub.thread('agy'); a = t.asides[0]; a.failed = null; a.pending = []; a.turn = { id: 'turn2', state: 'dispatching', message, model: 'model' }; await hub.save(t);
+    t = await hub.thread('agy'); a = t.asides[0]; a.failed = null; a.pending = []; a.turn = { id: 'turn2', state: 'dispatching', message, model: 'gemini-3.8-flash', quota_pool: 'gemini', sign_in_generation: 'generation' }; await hub.save(t);
     flip = true; await asides.pump(hub, 'agy'); flip = false; assert.equal(posts[0].access, 'full'); assert.equal(posts[0].mode, 'fork'); assert.match(posts[0].prompt, /^\[Main thread context/);
     await settings.update(hub, s => { s.aside_access = 'read-only'; }); result = { state: 'ok', reply: 'answer', conversation_id: 'fork' };
     await asides.pump(hub, 'agy'); a = (await hub.thread('agy')).asides[0]; assert.equal(a.history[0].reply, 'answer'); assert.equal(posts.length, 1);
@@ -598,7 +609,7 @@ test('full access gates new turns but preserves accepted turns and refreshes dis
     await asides.pump(hub, 'agy'); assert.equal(posts[1].mode, 'resume'); assert.doesNotMatch(posts[1].prompt, /Main thread context/);
     t = await hub.thread('agy'); t.asides[0].turn.state = 'dispatching'; await hub.save(t); await settings.update(hub, s => { s.aside_access = 'read-only'; }); result = { state: 'running' }; await asides.pump(hub, 'agy');
     result = { state: 'ok', reply: 'second', conversation_id: 'fork' }; await asides.pump(hub, 'agy'); a = (await hub.thread('agy')).asides[0]; assert.equal(a.history[1].reply, 'second'); assert.equal(posts.length, 2);
-  } finally { settings.modelCommand = original; }
+  } finally { usage.clearCache(hub); }
 });
 
 
@@ -1037,4 +1048,400 @@ test('non-thread 404 does not prune aside candidate and 404 probe does not drop 
   await pumping;
   assert.equal(hub.threadWork.has('aside_pump', 'raced-new'), true);
   await hub.close();
+});
+
+test('create inherits lead.machine before thread.machine and lead pool', async () => {
+  const chat = require('../app/chat.js'), originalChat = chat.chat, originalModel = settings.modelCommand, originalLoad = settings.load;
+  chat.chat = async () => ({ items: [{ type: 'assistant', id: 'lead#0', text: 'reply' }] });
+  settings.modelCommand = async (_, args) => ({ stdout: args[0] === 'effort' ? 'high' : `${args[0]}-${args[1]}` });
+  settings.load = async () => ({ aside_access: 'full' });
+  try {
+    const thread = { id: 'inherit-machine', machine: 'thread-box', sessions: [{ role: 'lead', live: true, provider: 'gemini', machine: 'lead-box', quota_pool: 'third-party', agy_conversation_id: 'parent' }], asides: [] };
+    const aside = await asides.create({ save: async () => {} }, thread, { message_id: 'lead#0', start: 0, end: 5, quote: 'reply', action: 'ask' });
+    assert.equal(aside.machine, 'lead-box');
+    assert.equal(aside.quota_pool, 'third-party');
+  } finally { chat.chat = originalChat; settings.modelCommand = originalModel; settings.load = originalLoad; }
+});
+
+test('legacy unadmitted turn ignores saved turn model, reconciles GET/retire first, and requires explicit recovery', async () => {
+  const dir = await makeTemp('wc-aside-retire-');
+  const hub = new Hub({ stateDir: dir, graphCacheRoot: dir }); await hub.state.init();
+  const aside = { id: 'a', number: 1, anchor: { quote: 'words' }, action: 'ask', provider: 'gemini', account: 'default-gemini', fork_parent: 'parent', cli_id: null, slot: 'standard', status: 'open', pending: [], turn: { id: 'old', state: 'dispatching', message: { kind: 'start', text: 'preserved' }, model: 'claude-sonnet' }, history: [], failed: null };
+  await hub.save({ id: 'legacy-retire', machine: 'hub', worktree: '/tmp/repo', sessions: [{ role: 'lead', live: true, quota_pool: 'gemini', machine: 'lead-box' }], asides: [aside], cards: [], pinned: {}, queues: {}, sent: [] });
+  let retires = 0, posts = 0;
+  hub.call = async (_, route, method) => {
+    if (route === '/v1/aside-turns' && method === 'POST') { posts++; return {}; }
+    if (route.endsWith('/retire-if-unadmitted')) { retires++; if (retires === 1) throw new Error('reply lost'); return { state: 'retired' }; }
+    const error = new Error('missing'); error.status = 404; throw error;
+  };
+  await asides.pump(hub, 'legacy-retire');
+  let current = (await hub.thread('legacy-retire')).asides[0]; assert.equal(current.turn.id, 'old'); assert.equal(current.pending.length, 0);
+  await asides.pump(hub, 'legacy-retire');
+  let t = await hub.thread('legacy-retire'); current = t.asides[0];
+  assert.equal(current.turn, null); assert.equal(current.pending[0].text, 'preserved'); assert.equal(current.needs_pool_choice, true); assert.equal(current.quota_pool, undefined); assert.equal(posts, 0);
+  // Subsequent pump without Retry must NOT inherit parent lead's pool.
+  await asides.pump(hub, 'legacy-retire');
+  t = await hub.thread('legacy-retire'); current = t.asides[0]; assert.equal(current.quota_pool, undefined); assert.equal(posts, 0);
+  await assert.rejects(() => asides.change(hub, t, current, 'retry', {}), { status: 400 });
+  await asides.change(hub, t, current, 'retry', { quota_pool: 'third-party' });
+  assert.equal(current.quota_pool, 'third-party'); assert.equal(current.pending[0].text, 'preserved'); assert.equal(current.needs_pool_choice, undefined);
+
+  // Accepted GET or admitted retirement wins before requiring explicit Retry.
+  await hub.save({ id: 'legacy-accepted-get', machine: 'hub', worktree: '/tmp/repo', sessions: [], asides: [{ id: 'g', number: 1, anchor: { quote: 'w' }, action: 'ask', provider: 'gemini', account: 'default-gemini', fork_parent: 'parent', cli_id: null, slot: 'standard', status: 'open', pending: [], turn: { id: 'old-get', state: 'dispatching', message: { kind: 'start', text: 'q' }, model: 'claude-sonnet' }, history: [], failed: null }], cards: [], pinned: {}, queues: {}, sent: [] });
+  hub.call = async (_, route) => route.endsWith('/ack') ? {} : { state: 'ok', reply: 'accepted via get', conversation_id: 'c-get' };
+  await asides.pump(hub, 'legacy-accepted-get');
+  current = (await hub.thread('legacy-accepted-get')).asides[0];
+  assert.equal(current.history[0].reply, 'accepted via get'); assert.equal(current.cli_id, 'c-get'); assert.equal(current.quota_pool, 'third-party');
+
+  await hub.save({ id: 'legacy-accepted-retire', machine: 'hub', worktree: '/tmp/repo', sessions: [], asides: [{ id: 'r', number: 1, anchor: { quote: 'w' }, action: 'ask', provider: 'gemini', account: 'default-gemini', fork_parent: 'parent', cli_id: null, slot: 'standard', status: 'open', pending: [], turn: { id: 'old-ret', state: 'dispatching', message: { kind: 'start', text: 'q' }, model: 'claude-sonnet' }, history: [], failed: null }], cards: [], pinned: {}, queues: {}, sent: [] });
+  hub.call = async (_, route) => {
+    if (route.endsWith('/retire-if-unadmitted')) return { state: 'admitted', identity: { model: 'claude-sonnet' }, result: { state: 'ok', reply: 'accepted via retire', conversation_id: 'c-ret' } };
+    if (route.endsWith('/ack')) return {};
+    const error = new Error('missing'); error.status = 404; throw error;
+  };
+  await asides.pump(hub, 'legacy-accepted-retire');
+  current = (await hub.thread('legacy-accepted-retire')).asides[0];
+  assert.equal(current.history[0].reply, 'accepted via retire'); assert.equal(current.cli_id, 'c-ret'); assert.equal(current.quota_pool, 'third-party');
+});
+
+test('existing aside uses its own bound pool for resume and Think harder with real admission', async () => {
+  const dir = await makeTemp('wc-aside-bound-pool-');
+  const prevModels = process.env.WHEELCHAIR_MODELS;
+  process.env.WHEELCHAIR_MODELS = path.join(dir, 'models');
+  const hub = new Hub({ stateDir: dir, graphCacheRoot: dir, codeVersion: 'same' }); await hub.state.init();
+  await settings.update(hub, value => { value.aside_access = 'full'; });
+  await settings.modelCommand(hub, ['set', 'gemini-third-party', 'standard', 'claude-sonnet', 'high']);
+  await settings.modelCommand(hub, ['set', 'gemini-third-party', 'heavy', 'claude-opus', 'high']);
+  const statusCalls = [], posts = [], turns = new Map();
+  hub.call = async (machine, route, method, body) => {
+    assert.equal(machine, 'hub');
+    if (route === '/v1/status') { statusCalls.push(machine); return { version: 'same', split_quotas: 1, sign_in_generation: 'g1', agy: { installed: true, logged_in: true } }; }
+    if (route === '/v1/model-catalog') return { state: 'known', models: [{ value: 'claude-sonnet', label: 'Claude Sonnet', efforts: ['high'], pool: 'third-party' }, { value: 'claude-opus', label: 'Claude Opus', efforts: ['high'], pool: 'third-party' }] };
+    if (route === '/v1/aside-turns' && method === 'POST') { posts.push(body); turns.set(body.turn_id, { state: 'running' }); return {}; }
+    if (route.endsWith('/ack')) return {};
+    const id = route.split('/')[3]; if (turns.has(id)) return turns.get(id);
+    const e = new Error('missing'); e.status = 404; throw e;
+  };
+  await usage.recordSplitProbe(hub, { account: 'default-gemini', machine: 'hub', generation: 'g1', at: new Date().toISOString(), pools: { gemini: { state: 'present', five_hour: { used: 10, resets_at: null } }, 'third-party': { state: 'present', five_hour: { used: 10, resets_at: null } } } });
+  const aside = { id: 'a', anchor: { quote: 'x' }, action: 'ask', provider: 'gemini', account: 'default-gemini', machine: 'hub', fork_parent: 'parent', cli_id: 'conversation', slot: 'standard', status: 'open', pending: [{ kind: 'ask', text: 'again' }], turn: null, history: [{ kind: 'ask', text: 'earlier', reply: 'answer', model: 'claude-sonnet' }], failed: null };
+  await hub.save({ id: 'bound-pool', machine: 'other', worktree: '/tmp/repo', sessions: [{ role: 'lead', live: true, quota_pool: 'gemini', machine: 'other' }], asides: [aside], cards: [], pinned: {}, queues: {}, sent: [] });
+  try {
+    await asides.pump(hub, 'bound-pool'); let current = (await hub.thread('bound-pool')).asides[0];
+    assert.ok(statusCalls.length > 0);
+    assert.equal(posts[0].quota_pool, 'third-party'); assert.equal(posts[0].model, 'claude-sonnet'); assert.equal(posts[0].from, 'conversation'); assert.equal(posts[0].mode, 'resume');
+    turns.set(current.turn.id, { state: 'ok', reply: '[wc:step-up] hard', conversation_id: 'conversation' });
+    await asides.pump(hub, 'bound-pool'); current = (await hub.thread('bound-pool')).asides[0];
+    assert.equal(posts[1].quota_pool, 'third-party'); assert.equal(posts[1].model, 'claude-opus'); assert.match(posts[1].prompt, /slot=heavy/); assert.match(posts[1].prompt, /again/);
+    turns.set(current.turn.id, { state: 'ok', reply: 'deep answer', conversation_id: 'conversation' });
+    await asides.pump(hub, 'bound-pool'); current = (await hub.thread('bound-pool')).asides[0];
+    assert.equal(current.history.at(-1).reply, 'deep answer');
+    // Explicit think-harder requires same-entry heavy cell even when parent pool has heavy enabled.
+    const t = await hub.thread('bound-pool'); t.asides[0].slot = 'standard';
+    await settings.modelCommand(hub, ['set', 'gemini-third-party', 'heavy', 'none']);
+    await assert.rejects(() => asides.change(hub, t, t.asides[0], 'think-harder', {}), { status: 409 });
+    await settings.modelCommand(hub, ['set', 'gemini-third-party', 'heavy', 'claude-opus', 'high']);
+    await asides.change(hub, t, t.asides[0], 'think-harder', {});
+    await asides.pump(hub, 'bound-pool'); current = (await hub.thread('bound-pool')).asides[0];
+    turns.set(current.turn.id, { state: 'failed', error: 'unavailable' }); await asides.pump(hub, 'bound-pool');
+    current = (await hub.thread('bound-pool')).asides[0]; assert.equal(current.pending[0].text, 'again'); assert.equal(current.quota_pool, 'third-party');
+  } finally { process.env.WHEELCHAIR_MODELS = prevModels; usage.clearCache(hub); }
+});
+
+test('known catalog rejecting between admission and POST retires safely, uncertain failure keeps ID, and admitted result wins', async () => {
+  const dir = await makeTemp('wc-aside-post-409-');
+  const prevModels = process.env.WHEELCHAIR_MODELS;
+  process.env.WHEELCHAIR_MODELS = path.join(dir, 'models');
+  const stateDir = path.join(dir, 'machine'), hubDir = path.join(dir, 'hub'), repo = path.join(dir, 'repo');
+  await fs.mkdir(stateDir, { recursive: true }); await fs.mkdir(repo, { recursive: true });
+  const atomicWrite = async (file, data) => { await fs.writeFile(file, data); };
+  let catalogModels = [{ value: 'claude-sonnet', label: 'Claude Sonnet', efforts: ['high'], pool: 'third-party' }];
+  const asideTurns = new AsideTurns(stateDir, atomicWrite, () => null, {
+    admit: async (input) => {
+      if (!catalogModels.some((m) => m.value === input.model)) {
+        throw Object.assign(new Error('model availability is unknown or unavailable'), { status: 409 });
+      }
+    },
+  });
+  asideTurns.run = async () => {};
+  await asideTurns.load();
+  const hub = new Hub({ stateDir: hubDir, codeVersion: 'same' }); await hub.state.init();
+  await settings.update(hub, value => { value.aside_access = 'full'; });
+  await settings.modelCommand(hub, ['set', 'gemini-third-party', 'standard', 'claude-sonnet', 'high']);
+  let dropFirstPost = true, dropFirstRetire = true, posts = 0;
+  hub.call = async (_, route, method, body) => {
+    if (route === '/v1/status') return { version: 'same', split_quotas: 1, sign_in_generation: 'g1', agy: { installed: true, logged_in: true } };
+    if (route === '/v1/model-catalog') return { state: 'known', models: catalogModels };
+    if (route === '/v1/aside-turns' && method === 'POST') {
+      posts++;
+      // Drop catalog between hub admission and POST.
+      catalogModels = [];
+      if (dropFirstPost) { dropFirstPost = false; throw new Error('uncertain post timeout'); }
+      try { const res = await asideTurns.start(body); return res.body; }
+      catch (err) { throw Object.assign(new Error(err.message), { status: err.status || 500 }); }
+    }
+    if (route.endsWith('/retire-if-unadmitted') && method === 'POST') {
+      if (dropFirstRetire) { dropFirstRetire = false; throw new Error('dropped retirement reply'); }
+      return asideTurns.retireIfUnadmitted(decodeURIComponent(route.split('/')[3]));
+    }
+    if (route.endsWith('/ack') && method === 'POST') { await asideTurns.ack(decodeURIComponent(route.split('/')[3])); return {}; }
+    if (method === 'GET') {
+      const id = decodeURIComponent(route.split('/')[3]);
+      return asideTurns.result(asideTurns.get(id));
+    }
+    return {};
+  };
+  await usage.recordSplitProbe(hub, { account: 'default-gemini', machine: 'hub', generation: 'g1', at: new Date().toISOString(), pools: { gemini: { state: 'present', five_hour: { used: 10, resets_at: null } }, 'third-party': { state: 'present', five_hour: { used: 10, resets_at: null } } } });
+  try {
+    const aside = { id: 'a', anchor: { quote: 'x' }, action: 'ask', provider: 'gemini', account: 'default-gemini', quota_pool: 'third-party', fork_parent: 'parent', cli_id: null, slot: 'standard', status: 'open', pending: [{ kind: 'start', text: 'preserve me' }], turn: null, history: [], failed: null };
+    await hub.save({ id: 'post-409', machine: 'hub', worktree: repo, sessions: [], asides: [aside], cards: [], pinned: {}, queues: {}, sent: [] });
+    // 1. Admission succeeds from known catalog, then POST fails uncertainly (timeout): keeps original ID and pending empty.
+    await asides.pump(hub, 'post-409');
+    let current = (await hub.thread('post-409')).asides[0];
+    const originalId = current.turn.id;
+    assert.equal(posts, 1); assert.equal(current.turn.state, 'dispatching'); assert.equal(current.pending.length, 0); assert.equal(current.failed, null);
+    // 2. Next pump gets 409 from machine admission, then retirement reply drops: still keeps original ID without exposing reason or restoring pending.
+    await asides.pump(hub, 'post-409');
+    current = (await hub.thread('post-409')).asides[0];
+    assert.equal(current.turn.id, originalId); assert.equal(current.pending.length, 0); assert.equal(current.failed, null);
+    // 3. Next pump gets 409 and durable retired receipt: exposes refusal reason, restores pending, keeps quota_pool, and blocks late old POST.
+    await asides.pump(hub, 'post-409');
+    current = (await hub.thread('post-409')).asides[0];
+    assert.equal(current.turn, null); assert.equal(current.pending[0].text, 'preserve me');
+    assert.equal(current.failed, 'model availability is unknown or unavailable');
+    assert.equal(current.quota_pool, 'third-party');
+    await assert.rejects(() => asideTurns.start({ turn_id: originalId, provider: 'gemini', mode: 'fork', from: 'parent', new_id: originalId, model: 'claude-sonnet', cwd: repo, prompt: 'late', access: 'full' }), { status: 409 });
+
+    // 4. When POST returns 409 but the turn was already admitted on machine, admitted result wins.
+    const wonId = require('node:crypto').randomUUID();
+    asideTurns.turns[wonId] = { input: { turn_id: wonId, provider: 'gemini', model: 'claude-sonnet', quota_pool: 'third-party', sign_in_generation: 'g1' }, state: 'ok', reply: 'admitted result won', conversation_id: 'conv-won', error: null, limit: false };
+    await hub.save({ id: 'post-409-won', machine: 'hub', worktree: repo, sessions: [], asides: [{ id: 'w', anchor: { quote: 'x' }, action: 'ask', provider: 'gemini', account: 'default-gemini', quota_pool: 'third-party', fork_parent: 'parent', cli_id: null, slot: 'standard', status: 'open', pending: [], turn: { id: wonId, state: 'dispatching', message: { kind: 'start', text: 'win' }, model: 'claude-sonnet', quota_pool: 'third-party', sign_in_generation: 'g1' }, history: [], failed: null }], cards: [], pinned: {}, queues: {}, sent: [] });
+    hub.call = async (_, route, method) => {
+      if (route === '/v1/status') return { version: 'same', split_quotas: 1, sign_in_generation: 'g1', agy: { installed: true, logged_in: true } };
+      if (route === '/v1/aside-turns' && method === 'POST') throw Object.assign(new Error('late conflict'), { status: 409 });
+      if (route.endsWith('/retire-if-unadmitted') && method === 'POST') return asideTurns.retireIfUnadmitted(wonId);
+      if (route.endsWith('/ack') && method === 'POST') { await asideTurns.ack(wonId); return {}; }
+      const err = new Error('missing'); err.status = 404; throw err;
+    };
+    await asides.pump(hub, 'post-409-won');
+    const won = (await hub.thread('post-409-won')).asides[0];
+    assert.equal(won.turn, null); assert.equal(won.history[0].reply, 'admitted result won'); assert.equal(won.failed, null);
+  } finally { process.env.WHEELCHAIR_MODELS = prevModels; usage.clearCache(hub); }
+});
+
+test('quota results charge proven and custom-alias pools once, preserve missing reset, and reject conflicts or unproven holds', async () => {
+  const dir = await makeTemp('wc-aside-quota-result-'); const hub = new Hub({ stateDir: dir, graphCacheRoot: dir }); await hub.state.init();
+  hub.pollIdle = async () => {};
+  const original = usage.recordPoolLimit, recorded = [];
+  usage.recordPoolLimit = async (_, value) => { recorded.push(value); };
+  const make = (id, turn) => ({ id, anchor: { quote: 'x' }, provider: 'gemini', account: 'default-gemini', fork_parent: 'parent', cli_id: 'conversation', slot: 'standard', status: 'open', pending: [], turn: { id, state: 'running', message: { kind: 'ask', text: 'input' }, ...turn }, history: [], failed: null });
+  const asidesList = [
+    make('proven', { model: 'claude-sonnet', quota_pool: 'third-party', sign_in_generation: 'g1' }),
+    make('proven-reset', { model: 'claude-sonnet', quota_pool: 'third-party', sign_in_generation: 'g1' }),
+    make('custom-alias', { model: 'custom-alias', quota_pool: 'third-party', sign_in_generation: 'g1' }),
+    make('result-conflict', { model: 'claude-sonnet', quota_pool: 'third-party', sign_in_generation: 'g1' }),
+    make('turn-conflict', { model: 'gemini-flash', quota_pool: 'third-party', sign_in_generation: 'g1' }),
+    make('legacy-no-gen', { model: 'claude-sonnet' }),
+    make('unknown', { model: 'custom-model' }),
+  ];
+  await hub.save({ id: 'quota-results', machine: 'hub', worktree: '/tmp/repo', sessions: [], asides: asidesList, cards: [], pinned: {}, queues: {}, sent: [] });
+  let statusCalls = 0;
+  hub.call = async (_, route) => {
+    if (route === '/v1/status') { statusCalls++; throw new Error('unexpected status'); }
+    if (route.endsWith('/ack')) return {};
+    const id = route.split('/')[3];
+    if (id === 'proven-reset') return { state: 'failed', limit: true, limited_until: '2026-12-10T01:00:00.000Z' };
+    if (id === 'result-conflict') return { state: 'failed', limit: true, model: 'gemini-flash' };
+    return { state: 'failed', limit: true };
+  };
+  try {
+    await asides.pump(hub, 'quota-results'); await asides.pump(hub, 'quota-results');
+    const current = (await hub.thread('quota-results')).asides;
+    assert.equal(statusCalls, 0);
+    assert.equal(recorded.length, 3);
+    assert.equal(recorded[0].quota_pool, 'third-party'); assert.equal(recorded[0].sign_in_generation, 'g1'); assert.equal(Object.hasOwn(recorded[0], 'limited_until'), false);
+    assert.equal(recorded[1].limited_until, '2026-12-10T01:00:00.000Z');
+    assert.equal(recorded[2].quota_pool, 'third-party'); assert.equal(recorded[2].sign_in_generation, 'g1'); assert.equal(Object.hasOwn(recorded[2], 'limited_until'), false);
+    assert.ok(current.every(a => a.pending[0].text === 'input' && a.failed.startsWith('Hit the usage limit')));
+    assert.equal(current[2].failed, 'Hit the usage limit');
+    assert.match(current[3].failed, /identity conflicts/);
+    assert.match(current[4].failed, /identity conflicts/);
+    assert.equal(current[5].failed, 'Hit the usage limit');
+    assert.equal(current[6].failed, 'Hit the usage limit');
+  } finally { usage.recordPoolLimit = original; }
+
+  // Verify real usage.recordPoolLimit supplies bounded retry hold when limited_until is omitted.
+  await usage.recordSplitProbe(hub, { account: 'default-gemini', machine: 'hub', generation: 'g1', at: new Date().toISOString(), pools: { gemini: { state: 'present', five_hour: { used: 10, resets_at: null } }, 'third-party': { state: 'present', five_hour: { used: 10, resets_at: null } } } });
+  await hub.save({ id: 'quota-real-hold', machine: 'hub', worktree: '/tmp/repo', sessions: [], asides: [make('real-hold', { model: 'custom-alias', quota_pool: 'third-party', sign_in_generation: 'g1' })], cards: [], pinned: {}, queues: {}, sent: [] });
+  hub.call = async (_, route) => route === '/v1/status'
+    ? { version: 'same', split_quotas: 1, sign_in_generation: 'g1', agy: { installed: true, logged_in: true } }
+    : route.endsWith('/ack') ? {} : { state: 'failed', limit: true };
+  await asides.pump(hub, 'quota-real-hold');
+  const elig = await usage.thirdPartyEligibility(hub, { account: 'default-gemini', machine: 'hub', sign_in_generation: 'g1' });
+  assert.equal(elig.eligible, false);
+  assert.equal(elig.reason, 'third-party quota retry hold');
+  assert.ok(elig.retry_at);
+  usage.clearCache(hub);
+});
+
+test('stale generation keeps its ID until retirement then admits the input once under a new ID', async () => {
+  const dir = await makeTemp('wc-aside-generation-');
+  const prevModels = process.env.WHEELCHAIR_MODELS;
+  process.env.WHEELCHAIR_MODELS = path.join(dir, 'models');
+  const stateDir = path.join(dir, 'machine'), hubDir = path.join(dir, 'hub'), repo = path.join(dir, 'repo');
+  await fs.mkdir(stateDir, { recursive: true }); await fs.mkdir(repo, { recursive: true });
+  const atomicWrite = async (file, data) => { await fs.writeFile(file, data); };
+  let asideTurns = new AsideTurns(stateDir, atomicWrite, () => null);
+  asideTurns.run = async () => {};
+  await asideTurns.load();
+  const hub = new Hub({ stateDir: hubDir, codeVersion: 'same' }); await hub.state.init();
+  await settings.update(hub, value => { value.aside_access = 'full'; });
+  await settings.modelCommand(hub, ['set', 'gemini-third-party', 'standard', 'claude-sonnet', 'high']);
+  const oldId = require('node:crypto').randomUUID();
+  const aside = { id: 'a', anchor: { quote: 'x' }, action: 'ask', provider: 'gemini', account: 'default-gemini', quota_pool: 'third-party', fork_parent: 'parent', cli_id: null, slot: 'standard', status: 'open', pending: [], turn: { id: oldId, state: 'dispatching', message: { kind: 'start', text: 'saved' }, model: 'claude-sonnet', quota_pool: 'third-party', sign_in_generation: 'old' }, history: [], failed: null };
+  await hub.save({ id: 'generation', machine: 'hub', worktree: repo, sessions: [], asides: [aside], cards: [], pinned: {}, queues: {}, sent: [] });
+  let retire = 0; const posts = [];
+  hub.call = async (_, route, method, body) => {
+    if (route === '/v1/status') return { version: 'same', split_quotas: 1, sign_in_generation: 'new', agy: { installed: true, logged_in: true } };
+    if (route === '/v1/model-catalog') return { state: 'known', models: [{ value: 'claude-sonnet', label: 'Claude Sonnet', efforts: ['high'], pool: 'third-party' }] };
+    if (route.endsWith('/retire-if-unadmitted')) {
+      const id = decodeURIComponent(route.split('/')[3]);
+      const res = await asideTurns.retireIfUnadmitted(id);
+      if (++retire === 1) throw new Error('lost reply');
+      return res;
+    }
+    if (route === '/v1/aside-turns' && method === 'POST') {
+      posts.push(body);
+      const res = await asideTurns.start(body);
+      return res.body;
+    }
+    if (method === 'GET') return asideTurns.result(asideTurns.get(decodeURIComponent(route.split('/')[3])));
+    return {};
+  };
+  await usage.recordSplitProbe(hub, { account: 'default-gemini', machine: 'hub', generation: 'new', at: new Date().toISOString(), pools: { gemini: { state: 'present', five_hour: { used: 10, resets_at: null } }, 'third-party': { state: 'present', five_hour: { used: 10, resets_at: null } } } });
+  try {
+    await asides.pump(hub, 'generation'); assert.equal((await hub.thread('generation')).asides[0].turn.id, oldId); assert.equal(posts.length, 0);
+    // Simulate machine service restart before replay; durable retirement receipt survives.
+    asideTurns = new AsideTurns(stateDir, atomicWrite, () => null);
+    asideTurns.run = async () => {};
+    await asideTurns.load();
+    await asides.pump(hub, 'generation'); const current = (await hub.thread('generation')).asides[0];
+    assert.notEqual(current.turn.id, oldId); assert.equal(posts.length, 1); assert.equal(posts[0].sign_in_generation, 'new'); assert.match(posts[0].prompt, /saved/);
+    await assert.rejects(() => asideTurns.start({ turn_id: oldId, provider: 'gemini', mode: 'fork', from: 'parent', new_id: oldId, model: 'claude-sonnet', cwd: repo, prompt: 'delayed old', access: 'full' }), { status: 409 });
+  } finally { process.env.WHEELCHAIR_MODELS = prevModels; usage.clearCache(hub); }
+});
+
+test('Retry resolves an unknown conversation explicitly and never overrides bound evidence', async () => {
+  const hub = { save: async () => {} }, thread = {};
+  const unresolved = { provider: 'gemini', cli_id: 'existing', history: [], pending: [{ kind: 'ask', text: 'keep' }], failed: 'Choose', needs_pool_choice: true };
+  await assert.rejects(() => asides.change(hub, thread, unresolved, 'retry', {}), { status: 400 });
+  await asides.change(hub, thread, unresolved, 'retry', { quota_pool: 'third-party' });
+  assert.equal(unresolved.quota_pool, 'third-party'); assert.equal(unresolved.pending[0].text, 'keep');
+  const bound = { provider: 'gemini', cli_id: 'existing', history: [{ model: 'gemini-flash' }], pending: [], failed: 'Choose', needs_pool_choice: true };
+  await assert.rejects(() => asides.change(hub, thread, bound, 'retry', { quota_pool: 'third-party' }), { status: 409 });
+  assert.equal(bound.quota_pool, 'gemini');
+});
+
+test('new dispatch retires unadmitted ID on out-of-date machine status', async () => {
+  const dir = await makeTemp('wc-aside-outdated-'); const hub = new Hub({ stateDir: dir, codeVersion: 'new-commit' }); await hub.state.init();
+  await settings.update(hub, value => { value.aside_access = 'full'; });
+  const aside = { id: 'a', anchor: { quote: 'x' }, action: 'ask', provider: 'gemini', account: 'default-gemini', quota_pool: 'gemini', fork_parent: 'parent', cli_id: null, slot: 'standard', status: 'open', pending: [], turn: { id: 'old', state: 'dispatching', message: { kind: 'start', text: 'saved' }, model: 'gemini-flash', quota_pool: 'gemini' }, history: [], failed: null };
+  await hub.save({ id: 'outdated', machine: 'hub', worktree: '/tmp/repo', sessions: [], asides: [aside], cards: [], pinned: {}, queues: {}, sent: [] });
+  let posts = 0;
+  hub.call = async (_, route, method) => {
+    if (route === '/v1/status') return { version: 'old-commit', split_quotas: 1, sign_in_generation: 'g1' };
+    if (route.endsWith('/retire-if-unadmitted')) return { state: 'retired' };
+    if (route === '/v1/aside-turns' && method === 'POST') { posts++; return {}; }
+    const err = new Error('missing'); err.status = 404; throw err;
+  };
+  await asides.pump(hub, 'outdated');
+  const current = (await hub.thread('outdated')).asides[0];
+  assert.equal(posts, 0); assert.equal(current.turn, null); assert.equal(current.pending[0].text, 'saved');
+  assert.equal(current.failed, 'The machine service is out of date');
+});
+
+test('legacy GET recovery rejects conflicting or unbound evidence, ignores error text, and keeps unknown generation', async () => {
+  const dir = await makeTemp('wc-aside-conflict-unbound-');
+  const hub = new Hub({ stateDir: dir, graphCacheRoot: dir, codeVersion: 'same' });
+  await hub.state.init();
+  await settings.update(hub, (value) => { value.aside_access = 'full'; });
+  const originalRecord = usage.recordPoolLimit, recorded = [];
+  usage.recordPoolLimit = async (_, value) => { recorded.push(value); };
+
+  const unboundId = '11111111-1111-4111-8111-111111111111';
+  const conflictId = '22222222-2222-4222-8222-222222222222';
+  const mismatchId = '33333333-3333-4333-8333-333333333333';
+  const noGenId = '44444444-4444-4444-8444-444444444444';
+  await hub.save({
+    id: 'conflict-unbound',
+    machine: 'hub',
+    worktree: '/tmp/repo',
+    sessions: [],
+    cards: [],
+    pinned: {},
+    queues: {},
+    sent: [],
+    asides: [
+      { id: 'unbound', anchor: { quote: 'x' }, action: 'ask', provider: 'gemini', account: 'default-gemini', fork_parent: 'parent', cli_id: null, slot: 'standard', status: 'open', pending: [], turn: { id: unboundId, state: 'running', message: { kind: 'start', text: 'unbound-q' } }, history: [], failed: null },
+      { id: 'conflict', anchor: { quote: 'x' }, action: 'ask', provider: 'gemini', account: 'default-gemini', fork_parent: 'parent', cli_id: null, slot: 'standard', status: 'open', pending: [], turn: { id: conflictId, state: 'dispatching', model: 'claude-sonnet', message: { kind: 'start', text: 'conflict-q' } }, history: [], failed: null },
+      { id: 'mismatch', anchor: { quote: 'x' }, action: 'ask', provider: 'gemini', account: 'default-gemini', fork_parent: 'parent', cli_id: null, slot: 'standard', status: 'open', pending: [], turn: { id: mismatchId, state: 'running', message: { kind: 'start', text: 'mismatch-q' } }, history: [], failed: null },
+      { id: 'nogen', anchor: { quote: 'x' }, action: 'ask', provider: 'gemini', account: 'default-gemini', fork_parent: 'parent', cli_id: null, slot: 'standard', status: 'open', pending: [], turn: { id: noGenId, state: 'running', message: { kind: 'start', text: 'nogen-q' } }, history: [], failed: null },
+    ],
+  });
+
+  let posts = 0;
+  hub.call = async (_, route, method) => {
+    if (route === '/v1/status') return { version: 'same', split_quotas: 1, sign_in_generation: 'current-gen', agy: { installed: true, logged_in: true } };
+    if (route === '/v1/aside-turns' && method === 'POST') { posts++; return {}; }
+    if (route.endsWith('/ack')) return {};
+    const id = route.split('/')[3];
+    if (route.endsWith('/retire-if-unadmitted')) {
+      if (id === unboundId) return { state: 'admitted', identity: null };
+      if (id === conflictId) return { state: 'admitted', identity: { turn_id: conflictId, provider: 'gemini', model: 'gemini-4-hydrogen' } };
+      if (id === mismatchId) return { state: 'admitted', identity: { turn_id: '99999999-9999-4999-8999-999999999999', provider: 'gemini', model: 'gemini-4-hydrogen' } };
+      if (id === noGenId) return { state: 'admitted', identity: { turn_id: noGenId, provider: 'gemini', model: 'claude-sonnet' } };
+    }
+    if (id === unboundId) return { state: 'failed', limit: true, error: 'quota exceeded on gemini-4-hydrogen' };
+    if (id === conflictId) return { state: 'ok', reply: 'ok reply', conversation_id: 'c-conf' };
+    if (id === mismatchId) return { state: 'ok', reply: 'mismatch reply', conversation_id: 'c-mis' };
+    if (id === noGenId) return { state: 'failed', limit: true, error: 'rate limit' };
+    const err = new Error('missing'); err.status = 404; throw err;
+  };
+
+  try {
+    await asides.pump(hub, 'conflict-unbound');
+    let thread = await hub.thread('conflict-unbound');
+    const [unbound, conflict, mismatch, nogen] = thread.asides;
+
+    // 1. Unbound receipt ignores model names in error text and leaves pool unset.
+    assert.equal(unbound.quota_pool, undefined);
+    assert.equal(unbound.pending[0].text, 'unbound-q');
+    await asides.change(hub, thread, unbound, 'retry', {});
+    await asides.pump(hub, 'conflict-unbound');
+    thread = await hub.thread('conflict-unbound');
+    assert.equal(thread.asides[0].needs_pool_choice, true);
+    assert.equal(posts, 0);
+
+    // 2. Conflicting model between hub turn and machine receipt does not persist either model/pool.
+    assert.equal(conflict.quota_pool, undefined);
+    assert.equal(conflict.history[0].model, null);
+    assert.equal(conflict.cli_id, 'c-conf');
+
+    // 3. Unrelated turn_id in receipt is treated as conflicting and not persisted.
+    assert.equal(mismatch.quota_pool, undefined);
+    assert.equal(mismatch.history[0].model, null);
+
+    // 4. Legacy third-party receipt without sign_in_generation recovers pool/model, keeps generation unknown, and does not fabricate a hold from status.
+    assert.equal(nogen.quota_pool, 'third-party');
+    assert.equal(nogen.pending[0].text, 'nogen-q');
+    assert.equal(recorded.length, 0);
+
+    // Next turn on conflict/mismatch asks for pool choice and sends 0 POSTs.
+    await asides.change(hub, thread, thread.asides[1], 'messages', { text: 'next' });
+    await asides.pump(hub, 'conflict-unbound');
+    thread = await hub.thread('conflict-unbound');
+    assert.equal(thread.asides[1].needs_pool_choice, true);
+    assert.equal(posts, 0);
+  } finally {
+    usage.recordPoolLimit = originalRecord;
+  }
 });

@@ -1807,8 +1807,7 @@ A restart context's `cross_thread_messages` lists recent messages you sent to an
 
 See the `artifact` section of `cards-lead.md` for the forms and how to pick one. Show an image
 with an `image` card. You may post an `image` card to show the user what an agent saw on its
-screen, using a screenshot path the agent reported. The sub-lead posts build screenshots
-itself with `image` cards.
+screen, using a screenshot path the agent reported. The sub-lead shares build screenshots at the passing-task and planned-verification checkpoints; comparison-enabled builds publish grouped evidence, while older standalone builds use `image` cards.
 
 Follow the diagram-sensitivity dial in your global instructions. When an answer earns a
 picture, write the graph with `<root>/protocol/artifacts.md`: its schema, where graph files
