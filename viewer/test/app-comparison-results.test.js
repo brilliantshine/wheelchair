@@ -9,7 +9,7 @@ function fixture() {
   const worker = { name: 'worker', role: 'worker', attempt_id: 'attempt', started_by: 'builder', local_run_id: 'run', comparison_build, comparison_report: { task: 'T1', acceptance_id: 'accept', revision: sha } };
   const thread = { machine: 'machine', local_run_id: 'run', comparison_build, sessions: [builder, worker], cards: [] };
   const card = { kind: 'result', task: 'T1', outcome: 'done', report: 'reports/T1.md', commit: sha };
-  const adjunct = { machine: 'machine', key: 'key', id: 'result', report: { path: 'reports/T1.md' } };
+  const adjunct = { machine: 'machine', key: 'key', id: 'result', revision: sha, report: { path: 'reports/T1.md' } };
   const checkpoint = { machine: 'machine', sharing_session: 'builder', run_id: 'run', result_ids: ['result'] };
   return { thread, builder, worker, card, adjunct, checkpoint };
 }
@@ -30,10 +30,11 @@ test('worker reservation survives rolling eviction and rejects changed retries',
 });
 test('different committed report and replacement reserve distinct identities', () => {
   const f = fixture(); results.reserveWorker(f.thread, f.worker, f.card, f.adjunct);
-  const next = 'b'.repeat(40); f.worker.comparison_report.revision = next;
-  assert.equal(results.reserveWorker(f.thread, f.worker, { ...f.card, commit: next }, { ...f.adjunct, id: 'next', key: 'next' }).entry.id, 'next');
+  const next = 'b'.repeat(40);
+  assert.throws(() => results.reserveWorker(f.thread, f.worker, { ...f.card, commit: next }, f.adjunct));
+  assert.equal(results.reserveWorker(f.thread, f.worker, { ...f.card, commit: next }, { ...f.adjunct, id: 'next', key: 'next', revision: next }).entry.id, 'next');
   f.worker.attempt_id = 'replacement';
-  assert.equal(results.reserveWorker(f.thread, f.worker, { ...f.card, commit: next }, { ...f.adjunct, id: 'replacement', key: 'replacement' }).entry.id, 'replacement');
+  assert.equal(results.reserveWorker(f.thread, f.worker, { ...f.card, commit: next }, { ...f.adjunct, id: 'replacement', key: 'replacement', revision: next }).entry.id, 'replacement');
 });
 test('same revision verifiers have distinct identities and sealed final cohort', () => {
   const f = fixture();
@@ -44,7 +45,7 @@ test('same revision verifiers have distinct identities and sealed final cohort',
   const round = { id: 'round', local_run_id: 'run', build: f.thread.comparison_build, pass: 1, revision: sha, sealed: true, slots: [{ slot: 1, children: [child(one)] }, { slot: 2, children: [child(two)] }] };
   f.thread.comparison_rounds = [round];
   const a = results.reserveVerifier(f.thread, one, 'machine', { event_id: 'event1', report: { path: 'one.md' } });
-  const b = results.reserveVerifier(f.thread, two, 'machine', { event_id: 'event2', report: { path: 'two.md' } });
+  const b = results.reserveVerifier(f.thread, two, 'machine', { event_id: 'event2' });
   assert.notEqual(a.id, b.id);
   const checkpoint = { ...f.checkpoint, result_ids: [a.id, b.id], cohort: round.slots.map(s => ({ slot: s.slot, ...s.children.at(-1) })) };
   assert.equal(results.resolve(f.thread, 'machine', a.id, f.builder, checkpoint).id, a.id);
@@ -64,13 +65,14 @@ test('real card acceptance uses private receipt before rolling dedup and keeps l
   Object.assign(f.thread, { id: 'thread', pinned: {}, queues: {}, delivered_ids: [] });
   f.builder.queue = [];
   const hub = { thread: async () => f.thread, updateThread: async (_id, fn) => fn(f.thread), session: (thread, name) => thread.sessions.find(s => s.name === name), deliver: async () => {} };
-  const payload = { ...f.card, summary: 'Completed.', thread_id: 'thread', session: 'worker', delivery_id: 'result' };
+  const payload = { ...f.card, summary: 'Completed.', thread_id: 'thread', session: 'worker', delivery_id: 'result', comparison: { private: 'private-machine-path' } };
   const first = await acceptCard(hub, payload, null, null, null, f.adjunct);
   assert.equal(first.id, 'result');
   f.thread.delivered_ids = Array.from({ length: 500 }, (_, i) => String(i));
   const again = await acceptCard(hub, payload, null, null, null, f.adjunct);
   assert.equal(again.id, first.id);
   assert.equal(f.thread.cards.length, 1);
+  assert.doesNotMatch(JSON.stringify(f.thread.cards), /private-machine-path/);
   await assert.rejects(acceptCard(hub, { ...payload, summary: 'Changed.' }, null, null, null, f.adjunct));
   const legacy = { name: 'legacy', role: 'worker', started_by: 'builder' }; f.thread.sessions.push(legacy);
   const ordinary = await acceptCard(hub, { kind: 'result', task: 'T2', outcome: 'done', summary: 'Done.', thread_id: 'thread', session: 'legacy', delivery_id: 'legacy-id' });
@@ -82,7 +84,7 @@ test('multi-repository report binds its alias and full revision map', () => {
   const revisions = { app: sha, lib: 'b'.repeat(40) };
   f.worker.comparison_report.revision = revisions;
   const card = { ...f.card, report: 'app:reports/T1.md', commits: revisions }; delete card.commit;
-  const adjunct = { ...f.adjunct, report: { alias: 'app', path: 'reports/T1.md' } };
+  const adjunct = { ...f.adjunct, revision: revisions, report: { alias: 'app', path: 'reports/T1.md' } };
   assert.equal(results.reserveWorker(f.thread, f.worker, card, adjunct).entry.id, 'result');
   assert.throws(() => results.reserveWorker(f.thread, f.worker, card, { ...adjunct, report: { alias: 'other', path: 'reports/T1.md' } }));
 });

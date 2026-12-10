@@ -16,10 +16,11 @@ function build(thread, session) {
   if (!b || b.mode !== 'comparison' || !string(b.run_id) || !string(b.approval_id) || thread.local_run_id !== b.run_id || session.local_run_id !== b.run_id || !equal(session.comparison_build, b)) reject();
   return b;
 }
-function binding(thread, session) {
+function binding(thread, session, checkedWorkerRevision) {
   const b = build(thread, session), r = session.comparison_report;
-  if (!r || !revision(r.revision) || !string(session.name) || !string(session.attempt_id) || !string(session.started_by)) reject();
-  const common = { run_id: b.run_id, approval_id: b.approval_id, role: session.role, reporter: session.name, attempt_id: session.attempt_id, started_by: session.started_by, revision: structuredClone(r.revision) };
+  const checkedRevision = session.role === 'worker' ? checkedWorkerRevision : r?.revision;
+  if (!r || !revision(checkedRevision) || !string(session.name) || !string(session.attempt_id) || !string(session.started_by)) reject();
+  const common = { run_id: b.run_id, approval_id: b.approval_id, role: session.role, reporter: session.name, attempt_id: session.attempt_id, started_by: session.started_by, revision: structuredClone(checkedRevision) };
   if (session.role === 'worker' && string(r.task) && string(r.acceptance_id)) return { ...common, task: r.task, acceptance_id: r.acceptance_id };
   if (session.role === 'verifier' && string(r.round_id) && Number.isSafeInteger(r.slot) && r.slot > 0 && Number.isSafeInteger(r.pass) && r.pass > 0) return { ...common, round_id: r.round_id, slot: r.slot, pass: r.pass };
   reject();
@@ -31,7 +32,7 @@ function reportIdentity(report, rev) {
   return { path: report.path, ...(report.alias === undefined ? {} : { alias: report.alias }) };
 }
 function reserveWorker(thread, session, card, adjunct) {
-  const b = binding(thread, session);
+  const b = binding(thread, session, adjunct?.revision);
   if (b.role !== 'worker' || card.kind !== 'result' || card.outcome !== 'done' || card.task !== b.task || !equal(card.commits ?? card.commit, b.revision) || !adjunct || !string(adjunct.machine) || adjunct.machine !== thread.machine || !string(adjunct.key) || !string(adjunct.id)) reject();
   const report = reportIdentity(adjunct.report, b.revision);
   if (card.report !== report.path && card.report !== (report.alias ? `${report.alias}:${report.path}` : report.path)) reject();
@@ -49,7 +50,7 @@ function reserveVerifier(thread, session, machine, selected) {
   const round = (thread.comparison_rounds || []).find(r => r.id === b.round_id);
   const child = round?.slots?.find(s => s.slot === b.slot)?.children?.at(-1);
   if (!round || round.local_run_id !== b.run_id || round.pass !== b.pass || !equal(round.revision, b.revision) || !equal(round.build, thread.comparison_build) || !child || child.name !== b.reporter || child.attempt_id !== b.attempt_id || child.started_by !== b.started_by || child.machine !== machine || !equal(child.revision, b.revision) || child.replaces !== session.comparison_report.replaces) reject();
-  const report = reportIdentity(selected.report, b.revision);
+  const report = selected.report ? reportIdentity(selected.report, b.revision) : null;
   const entries = thread._comparison_results ||= [];
   const old = entries.find(x => x.binding?.role === 'verifier' && x.binding.attempt_id === b.attempt_id && (x.event_id === selected.event_id || (equal(x.binding, b) && equal(x.report, report))));
   const data = { machine, report, binding: b, event_id: selected.event_id };
@@ -60,7 +61,7 @@ function resolve(thread, machine, id, sharing, checkpoint) {
   const e = (thread._comparison_results || []).find(x => x.id === id);
   if (!e || !string(machine) || e.machine !== machine || thread.machine !== machine || !sharing || !thread.sessions?.includes(sharing) || sharing.role !== 'sub-lead' || sharing.local_run_id !== e.binding.run_id || thread.local_run_id !== e.binding.run_id || !equal(sharing.comparison_build, thread.comparison_build) || !checkpoint || checkpoint.machine !== machine || checkpoint.sharing_session !== sharing.name || checkpoint.run_id !== e.binding.run_id || !Array.isArray(checkpoint.result_ids) || !checkpoint.result_ids.includes(id)) reject();
   const s = (thread.sessions || []).find(x => x.name === e.binding.reporter && x.attempt_id === e.binding.attempt_id);
-  if (!s || !equal(binding(thread, s), e.binding)) reject();
+  if (!s || !equal(binding(thread, s, e.binding.revision), e.binding)) reject();
   if (e.binding.role === 'worker') {
     const card = thread.cards.find(c => c.id === id && c.kind === 'result' && c.session === s.name);
     if (!card || card.outcome !== 'done' || card.task !== e.binding.task || !equal(card.commits ?? card.commit, e.binding.revision) || !Object.entries(e.payload).every(([key, value]) => equal(card[key], value))) reject();
