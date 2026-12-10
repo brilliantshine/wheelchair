@@ -826,6 +826,12 @@ async function deliverReport(hub, thread, target, payload) {
     }
   }
   if (!text) return;
+  if (target.role === 'verifier' && target.comparison_build?.mode === 'comparison' && target.comparison_report) {
+    try {
+      require('./comparison-workflow.js').selectVerifier(thread, target, thread.machine, { event_id: payload.delivery_id || crypto.randomUUID(), report_text: text });
+      if (/^VERDICT: BLOCKED\s*$/m.test(text)) target.outcome = 'blocked';
+    } catch { /* A stale or invalid binding must not block the ordinary report. */ }
+  }
   const commit = text.match(/^COMMIT:\s*([0-9a-f]{7,40})/m)?.[1];
   addCard(
     thread,
@@ -2740,6 +2746,7 @@ function needsQueueRetry(thread) {
   if (succession.needsReconcile(thread) || succession.needsGatedReconcile(null, thread)) return true;
   if (thread.archived) return false;
   if (thread._deferred_completions?.length || planning.needsWork(thread)) return true;
+  if ((thread.comparison_rounds || []).some(round => (round._registrations || []).some(item => item.state === 'pending'))) return true;
   return thread.sessions.some((target) => {
     if (!target) return false;
     if (target.init_gate?.state === 'pending' || (target.name === thread.active_lead && target.init_gate?.state === 'recovering' && !target.init_gate.notice_id)) return true;
@@ -3147,6 +3154,28 @@ async function reconcileStartup(hub) {
   }
 }
 
+// Keep transport outside the coordinated thread lock, then verify the saved registration.
+async function retryVerifierRegistrations(hub, id, snapshot) {
+  const candidates = (snapshot?.comparison_rounds || []).flatMap(round =>
+    (round._registrations || []).filter(item => item.state === 'pending')
+      .map(item => ({ round: round.id, item: structuredClone(item) })));
+  for (const { round, item } of candidates) {
+    let receipt;
+    try { receipt = await hub.call(item.machine, '/v1/comparisons/verifier-report', 'POST', item.payload); }
+    catch { continue; }
+    await hub.withCoordinatedThread(id, async () => {
+      const thread = await readThreadForWork(hub, id);
+      if (!thread) return;
+      const workflow = require('./comparison-workflow.js');
+      let current;
+      try { current = workflow.registration(thread, round, item.result_id); } catch { return; }
+      if (!isDeepStrictEqual(current, item) || thread.machine !== item.machine) return;
+      try { workflow.reconcile(thread, round, item.result_id, receipt); } catch { return; }
+      await hub.save(thread);
+    });
+  }
+}
+
 // Retry only queues that could have accepted a message now. Each thread gets its existing
 // lock, and one bad machine must not stop the timer from reaching another thread.
 async function retryQueues(hub) {
@@ -3156,6 +3185,7 @@ async function retryQueues(hub) {
   await Promise.all(candidateIds.map(async (id) => {
     try {
       const snapshot = await readSnapshotForWork(hub, id);
+      if (snapshot) await retryVerifierRegistrations(hub, id, snapshot);
       if (snapshot && succession.needsReconcile(snapshot)) await succession.reconcile(hub, id, snapshot._succession.attempt_id);
       if (snapshot && succession.needsGatedReconcile(hub, snapshot)) await succession.reconcileGated(hub, id);
       await hub.withCoordinatedThread(id, async () => {
