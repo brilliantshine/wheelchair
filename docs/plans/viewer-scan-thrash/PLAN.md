@@ -1,6 +1,6 @@
 ---
 slug: viewer-scan-thrash
-status: ready-for-review   # planning | ready-for-review | approved | implementing | verifying | done
+status: approved   # planning | ready-for-review | approved | implementing | verifying | done
 created: 2026-12-10
 ---
 
@@ -36,6 +36,17 @@ created: 2026-12-10
 | 13 | No session-name index: lookup parses `wc-<12hex>-`; only non-matching names (test fixtures) fall back to a one-call scan. Supersedes the index fallback in 2. Ended sessions are trimmed only 10 minutes after ending. | Round 1: index served no production name; trim delay avoids late-hook miscounts. | review-round-1 |
 
 ## Spec
+
+```mermaid
+flowchart LR
+  A[Agent tool call] -->|parse wc-id-| S1[threadSnapshot of its own thread]
+  T[60 s timer / reading event / machine call] --> B[ThreadWork bucket for that job]
+  B --> C[threadSnapshot of each candidate only]
+  C --> J[Job runs as today under the lock]
+  W[Thread save] --> K[compactRecord: offload big hidden sent bodies, trim ended sessions, compact JSON]
+  K --> F[Smaller thread file]
+  K --> X[Side files: brief store, sessions.jsonl]
+```
 
 ### Goal
 
