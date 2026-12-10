@@ -36,7 +36,7 @@ Source: `codex/model.sh:28`, `codex/model.sh:136-150`, `codex/model.sh:164-183`,
 
 Yes. Under **Usage and balancing**, **Keep for leads (%)** sets a margin for the provider whose capacity is reserved for leads, and checkboxes select workers, reviewers, verifiers, mappers, designers and researchers to hold back when capacity falls below it. Both comparisons require a known future refill. With an estimate, Wheelchair compares the projected capacity left at refill with the margin. With too little evidence for an estimate, it compares the current capacity left with the margin. **Save for leads** changes which provider is tried first for sessions without a provider preference. Work can wait when every suitable account lacks room.
 
-Source: `viewer/pages/settings.js:13`, `viewer/pages/settings.js:2703`, `viewer/pages/settings.js:2821-2826`, `viewer/app/balancer.js:148-150`, `viewer/app/balancer.js:421-426`, `viewer/app/usage.js:226-227`
+Source: `viewer/pages/settings.js:13`, `viewer/pages/settings.js:2703`, `viewer/pages/settings.js:2821-2826`, `viewer/app/balancer.js:148-150`, `viewer/app/balancer.js:424-429`, `viewer/app/usage.js:226-227`
 
 ### How often will agents draw diagrams?
 

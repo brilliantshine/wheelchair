@@ -239,6 +239,34 @@ test('recovers persisted quota_pool on stopped lead even when another pool wins 
   assert.equal(f.startCalls[0].input.quota_pool, 'gemini');
 });
 
+test('a confirmed target catalog miss for the configured lead tier leaves the Antigravity lead live', async (t) => {
+  const f = await setupColdRestartFixture(t, {
+    pins: { gemini: {
+      lead: { model: 'gemini-legacy-lead', effort: 'high' },
+      heavy: { model: 'gemini-replacement', effort: 'high' },
+    } },
+    machineOptions: {
+      statusOverrides: { live_restart: 1 },
+      catalog: [{ value: 'gemini-legacy-lead', label: 'Gemini legacy lead', efforts: ['high'] }],
+    },
+  });
+  const thread = makeThreadRecord('111111111111', {
+    quota_pool: 'gemini', model: 'gemini-legacy-lead', account: 'default-gemini',
+    live: true, ready: true, status: 'ready', launch_confirmed: true, ended_at: undefined,
+  });
+  const source = thread.sessions[0].name;
+  await f.hub.save(thread);
+
+  await assert.rejects(f.hub.liveRestartLead(thread.id, { expected_lead: source, attempt_id: 'missing-configured-model' }),
+    error => error.status === 409 && /gemini-replacement.*unavailable/.test(error.message));
+  assert.ok(f.machine.calls.some(call => call.path === '/v1/model-catalog'));
+  assert.ok(!f.machine.calls.some(call => call.body?.action === 'stop' || call.path === '/v1/sessions'));
+  const saved = await f.hub.thread(thread.id);
+  assert.equal(saved.sessions[0].live, true);
+  assert.equal(saved.sessions[0].name, source);
+  assert.equal(saved._live_restart, undefined);
+});
+
 test('recovers pool from legacy lead trusted model evidence regardless of current pins', async (t) => {
   const f = await setupColdRestartFixture(t, {
     pins: {

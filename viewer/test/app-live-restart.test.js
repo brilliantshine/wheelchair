@@ -2849,10 +2849,10 @@ test('split start requests keep explicit pools apart from legacy CLI requests', 
   }
   await assert.rejects(f.hub.sessionRequest({ ...f.request, attempt_id: 'bad-pool', quota_pool: 'everything' }), error => error.status === 400);
   assert.equal(f.state.chosen.length, 0, 'conflicts are refused before placement');
-  // Without a pool the CLI field is not a request; the placement sees no pool.
+  // The old CLI selects the transport and leaves the pool to legacy placement.
   await f.hub.sessionRequest({ calling_session: caller, action: 'start', role: 'mapper', attempt_id: 'legacy', cli: 'agy', brief: 'work' });
   assert.equal(f.state.chosen.at(-1).quota_pool, undefined);
-  assert.equal(f.state.chosen.at(-1).cli, undefined);
+  assert.equal(f.state.chosen.at(-1).cli, 'agy');
   await f.hub.sessionRequest({ ...f.request, attempt_id: 'explicit', cli: 'agy' });
   assert.equal(f.state.chosen.at(-1).quota_pool, 'gemini');
   assert.equal(f.state.chosen.at(-1).cli, 'agy');
@@ -2958,4 +2958,42 @@ test('a pooled replacement refused at first admission is retired and waits in it
   assert.equal(replacement.quota_pool, 'gemini');
   assert.equal(replacement.restart_attempt, 'refused-replacement');
   assert.equal(f.chosen.at(-1).quota_pool, 'gemini');
+});
+
+test('an absent lookup with an unchanged pooled replacement replays the frozen launch', async (t) => {
+  const sessions = require('../app/sessions.js');
+  const { hub, machine } = await makeFixture();
+  const thread = await seedLiveThread(hub);
+  Object.assign(thread, { provider: 'gemini', cli: 'agy' });
+  Object.assign(thread.sessions[0], { live: false, status: 'stopped' });
+  const oldName = 'wc-t1-lead-2';
+  const attempt = 'exact-pooled-live';
+  const body = {
+    name: oldName, thread_id: thread.id, role: 'lead', cli: 'agy', attempt_id: attempt, restart_attempt: attempt,
+    token: 'old-token', account: { id: 'default-gemini', dir: null }, model: 'gemini-old', effort: 'high',
+    quota_pool: 'gemini', sign_in_generation: 'g1',
+  };
+  thread.sessions.push({ ...body, account: body.account.id, provider: 'gemini', status: 'starting', live: true, restart_hold: true, queue: [] });
+  thread._live_restart = {
+    attempt_id: attempt, expected_lead: thread.sessions[0].name, state: 'pending', phase: 'reconciling_launch',
+    stop_dispatched: true, launch_dispatched: true, quota_pool: 'gemini', replacement_name: oldName,
+    replacement_token: body.token, placement: { provider: 'gemini', account: body.account.id, cli: body.cli, model: body.model, effort: body.effort, quota_pool: body.quota_pool, sign_in_generation: body.sign_in_generation },
+    launch_permissions: { permission_mode: 'auto', codex_mode: 'sandboxed' }, launch_body: body,
+  };
+  await hub.save(thread);
+  machine.inspectHandler = async () => ({ state: 'absent' });
+  machine.startHandler = async posted => {
+    assert.deepEqual(posted, body);
+    return { ...posted, account: body.account.id, status: 'ready', worktree: thread.worktree };
+  };
+  const prepare = sessions.preparePlacement;
+  sessions.preparePlacement = async () => ({
+    selection: { account: { id: body.account.id }, quota_pool: body.quota_pool, sign_in_generation: body.sign_in_generation },
+    resolved: { model: body.model }, sessionEffort: body.effort,
+  });
+  t.after(() => { sessions.preparePlacement = prepare; });
+  const response = await api(hub, 'POST', '/threads/t1/restart', { expected_lead: thread.sessions[0].name, attempt_id: attempt });
+  assert.equal(response.status, 200, JSON.stringify(response.body));
+  assert.equal(machine.calls.filter(({ route, method }) => route === '/v1/sessions' && method === 'POST').length, 1);
+  assert.ok(!machine.calls.some(({ route }) => route === '/v1/sessions/retire-if-unadmitted'));
 });

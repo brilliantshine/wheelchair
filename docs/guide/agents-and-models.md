@@ -18,7 +18,7 @@ On success, **Agents** refreshes and selects the replacement lead (or shows it w
 
 An Antigravity lead restarts in its original quota pool. Before stopping it, the app checks the lead model configured for that pool on the machine running the thread. If the pool is unknown, its lead model is off or unresolved, or the machine confirms that the model is unavailable, **Agents** shows the reason and leaves the lead running. If the same pool becomes unavailable after the lead stops, the replacement waits in that pool.
 
-Source: `viewer/pages/agents.js:557`, `viewer/pages/agents.js:592`, `viewer/pages/agents.js:605`, `viewer/pages/agents.js:8-23`, `viewer/app/API.md:43`, `viewer/app/API.md:230`, `protocol/app/lead.md:1590`, `protocol/app/cards.md:205`, `protocol/app/cards.md:213`
+Source: `viewer/pages/agents.js:557`, `viewer/pages/agents.js:592`, `viewer/pages/agents.js:605`, `viewer/pages/agents.js:8-23`, `viewer/app/API.md:43`, `viewer/app/API.md:230`, `protocol/app/lead.md:1590`, `protocol/app/cards.md:205`, `protocol/app/cards.md:213`, `viewer/app/live-restart.js:235`
 
 ### Which AI providers can I use?
 
@@ -42,14 +42,14 @@ The app chooses an available account with room, or waits for a reset when no sui
 
 At a usage limit, Codex can run a GPT lead's turn on Luna. When Wheelchair detects the downgrade, it pauses queued messages and lets any newer input Codex already accepted finish. It resumes the same conversation on the assigned model using another eligible GPT account or waits for ordinary usage to become available on the current account. It restores the original reasoning effort when known. If the first turn fell back to Luna and Wheelchair has no record of the original effort, the continuation says Codex is using its default. The queued messages go through after recovery.
 
-Source: `viewer/app/balancer.js:148-165`, `viewer/app/sessions.js:2833-2843`, `connectors/codex/machine.js:437-477`, `viewer/app/lead-recovery.js:125-136`, `viewer/app/lead-recovery.js:251-358`, `viewer/app/lead-recovery.js:621-802`
+Source: `viewer/app/balancer.js:148-165`, `viewer/app/sessions.js:3012-3022`, `connectors/codex/machine.js:437-477`, `viewer/app/lead-recovery.js:125-136`, `viewer/app/lead-recovery.js:251-358`, `viewer/app/lead-recovery.js:621-802`
 
 
 ### What happens when a lead account nears its limit?
 
 When queued work is ready and usage reaches the **Leave for you (%)** reserve, wheelchair can switch the lead to another eligible receipt-capable account before the next turn. It waits while a build approval is active. Pi/OpenRouter and machines without receipt support continue using existing limit handling.
 
-Source: `viewer/app/succession-policy.js:18`, `viewer/app/succession-policy.js:24`, `viewer/app/succession-policy.js:69`, `viewer/app/succession-policy.js:70`, `viewer/app/succession-policy.js:71`, `viewer/app/succession-policy.js:73`, `viewer/app/succession-policy.js:57`, `viewer/app/succession-policy.js:60`, `viewer/app/lead-input.js:56`, `connectors/pi/manifest.js:21`
+Source: `viewer/app/succession-policy.js:20`, `viewer/app/succession-policy.js:26`, `viewer/app/succession-policy.js:106`, `viewer/app/succession-policy.js:107`, `viewer/app/succession-policy.js:108`, `viewer/app/succession-policy.js:110`, `viewer/app/succession-policy.js:94`, `viewer/app/succession-policy.js:95`, `viewer/app/lead-input.js:56`, `connectors/pi/manifest.js:21`
 
 ### How are lead account handoffs shown?
 
@@ -61,13 +61,13 @@ Source: `viewer/pages/agents.js:386-404`
 
 **Observed usage** is the freshest weekly reading per account. The provider bar combines those readings by account weight. **The weekly forecast** estimates whether the provider will run out before its first refill if the observed pace continues. A short burst counts toward usage. A forecast warning requires evidence of sustained use. **Provider limits** can end a turn and hold an account until its reset. Wheelchair also checks **Leave for you (%)** when choosing an account for a start or switch. Both checks apply independently of the forecast.
 
-Source: `viewer/pages/settings.js:2452`, `viewer/pages/settings.js:2458`, `viewer/pages/settings.js:2745`, `viewer/pages/settings.js:2790`, `viewer/app/usage.js:68-77`, `viewer/app/usage.js:153-186`, `viewer/app/usage.js:212-224`, `viewer/app/usage.js:50-53`, `viewer/app/sessions.js:2082-2093`
+Source: `viewer/pages/settings.js:2452`, `viewer/pages/settings.js:2458`, `viewer/pages/settings.js:2745`, `viewer/pages/settings.js:2790`, `viewer/app/usage.js:68-77`, `viewer/app/usage.js:153-186`, `viewer/app/usage.js:212-224`, `viewer/app/usage.js:50-53`, `viewer/app/sessions.js:2261-2272`
 
 ### How are models chosen?
 
 The app chooses a model using the job's tier, provider order and available accounts on the thread's machine. A tier is a model level: **Light**, **Standard**, **Heavy** or **Critical**. Settings maps models to tiers and sets role preferences; the thread lead stays with its chosen provider, except when an account handoff moves the lead to another provider because no account for the current one has room (see the handoff answer above).
 
-Source: `viewer/pages/settings.js:26`, `viewer/pages/settings.js:27`, `viewer/pages/settings.js:28`, `viewer/pages/settings.js:29`, `viewer/pages/settings.js:1299`, `viewer/pages/settings.js:1324`, `viewer/app/balancer.js:205`, `viewer/app/balancer.js:245`, `viewer/app/balancer.js:309-312`, `viewer/pages/settings.js:1335`, `viewer/app/settings.js:36`, `viewer/app/balancer.js:309-312`, `viewer/app/succession-policy.js:59`
+Source: `viewer/pages/settings.js:26`, `viewer/pages/settings.js:27`, `viewer/pages/settings.js:28`, `viewer/pages/settings.js:29`, `viewer/pages/settings.js:1299`, `viewer/pages/settings.js:1324`, `viewer/app/balancer.js:205`, `viewer/app/balancer.js:245`, `viewer/app/balancer.js:309-312`, `viewer/pages/settings.js:1335`, `viewer/app/settings.js:36`, `viewer/app/balancer.js:309-312`, `viewer/app/succession-policy.js:95`
 
 ### Where can I see agents and their terminals?
 

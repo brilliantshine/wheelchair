@@ -800,10 +800,42 @@ async function retirePooledReplacement(hub, id, attemptId, machineName, replacem
     op.launch_dispatched = false;
     op.retired_replacements = [...(op.retired_replacements || []), replacementName].slice(-20);
     delete op.replacement_name; delete op.replacement_token; delete op.replacement;
-    delete op.placement; delete op.launch_permissions; delete op.error;
+    delete op.placement; delete op.launch_permissions; delete op.launch_body; delete op.error;
     await hub.save(thread);
   });
   return latest();
+}
+
+async function replayPooledReplacement(hub, id, attemptId, machineName, replacementName) {
+  const sessions = require('./sessions.js');
+  const thread = await hub.threadSnapshot(id).catch(() => null);
+  const op = thread?._live_restart;
+  if (op?.attempt_id !== attemptId || op.replacement_name !== replacementName || op.phase === 'retiring') return latestOutcome(thread);
+  if (!op.launch_body) return (await retirePooledReplacement(hub, id, attemptId, machineName, replacementName))?.outcome;
+  const pending = op.launch_body;
+  const machine = op.placement.machine || machineName;
+  try {
+    const placement = await sessions.preparePlacement(hub, structuredClone(thread), 'lead', {
+      role: 'lead', cli: op.placement.cli, quota_pool: op.placement.quota_pool || op.quota_pool,
+    }, { saveOnError: false });
+    if (!placement.wait && (placement.selection.account.id !== pending.account.id || placement.resolved.model !== pending.model
+      || (placement.sessionEffort || null) !== (pending.effort || null)
+      || (placement.selection.sign_in_generation || null) !== (pending.sign_in_generation || null)
+      || machine !== machineName)) {
+      return (await retirePooledReplacement(hub, id, attemptId, machine, replacementName))?.outcome;
+    }
+    await checkMachineCompatibility(hub, machine);
+    await settingsStore.projectAdmission(hub, thread.machine, thread.project);
+    require('./handoff.js').refuseFrozen(hub, thread);
+  } catch { return latestOutcome(await hub.threadSnapshot(id).catch(() => null)); }
+  let receipt;
+  try { receipt = await sessions.startOnMachine(hub, machine, pending); }
+  catch (error) {
+    if (error.status === 409) return (await retirePooledReplacement(hub, id, attemptId, machine, replacementName))?.outcome;
+    return latestOutcome(await hub.threadSnapshot(id).catch(() => null));
+  }
+  if (matchesExpectedReplacement(id, op, receipt)) return tryAdoptWithReceipt(hub, id, attemptId, pickSafeReceipt(receipt));
+  return latestOutcome(await hub.threadSnapshot(id).catch(() => null));
 }
 
 async function reconcileDispatchedLaunch(hub, id, attemptId, initialReceipt = null) {
@@ -948,8 +980,11 @@ async function reconcileDispatchedLaunch(hub, id, attemptId, initialReceipt = nu
   }
 
   if (inspectReply?.state === 'absent') {
-    const pooled = await retirePooledReplacement(hub, id, attemptId, machineName, replacementName);
-    if (pooled) return pooled.outcome;
+    const thread = await hub.threadSnapshot(id).catch(() => null);
+    const op = thread?._live_restart;
+    if (validPool(op?.placement?.quota_pool || op?.quota_pool)) {
+      return replayPooledReplacement(hub, id, attemptId, machineName, replacementName);
+    }
   }
 
   if (['stopped', 'absent', 'retired'].includes(inspectReply?.state)) {
@@ -1326,6 +1361,7 @@ async function advanceAttemptLocked(hub, id, attemptId) {
     op.placement = {
       provider: placement.selection.provider,
       account: placement.selection.account.id,
+      ...(placement.selection.quota_pool ? { machine: thread.machine } : {}),
       cli: placement.cli,
       model: placement.resolved.model,
       effort: placement.sessionEffort,
@@ -1447,6 +1483,7 @@ async function advanceAttemptLocked(hub, id, attemptId) {
                 brief: '',
               },
             );
+            if (startBody.quota_pool) nextOp.launch_body = startBody;
             nextOp.launch_permissions = {
               permission_mode: startBody.permission_mode,
               codex_mode: startBody.codex_mode,
@@ -1746,7 +1783,7 @@ async function startOrReplay(hub, id, { expected_lead: expectedLead, attempt_id:
         throw appError(409, 'Machine cannot initialize a replacement lead');
       }
       // The explicit pool is passed on for gated succession to apply under its own rules.
-      const op = await succession.requestGatedRestart(hub, thread, currentLead, { attemptId, ...(explicitPool !== undefined ? { quota_pool: explicitPool } : {}) });
+      const op = await succession.requestGatedRestart(hub, thread, currentLead, { attemptId, quotaPool: explicitPool });
       action = { replay: publicOutcome(op.request) };
       return;
     }

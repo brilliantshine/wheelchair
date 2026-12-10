@@ -27,7 +27,7 @@ const { publicContext, publicSteps } = require('./follow-through-publication.js'
 const leadInput = require('./lead-input.js');
 const succession = require('./succession.js');
 const agyPlacement = require('./agy-placement.js');
-const { PHYSICAL_PROVIDER, poolForModel, selectionKeyForPool } = connectors.antigravitySelection;
+const { PHYSICAL_PROVIDER, PHYSICAL_CLI, poolForModel, selectionKeyForPool } = connectors.antigravitySelection;
 const { nowIso, sanitizeHookTiming, createAsyncTraceLogger, resolveHookProvider, isTimingConsistent } = require('../../machine/lib/hook-timing.js');
 
 const execFileAsync = promisify(execFile);
@@ -2632,8 +2632,8 @@ async function sessionRequest(hub, payload) {
     post_verify: payload.post_verify,
     provider: payload.provider,
     not_provider: payload.not_provider,
-    // An explicit pool is checked against any CLI the request names; otherwise the CLI is ignored.
-    ...(payload.quota_pool !== undefined ? { quota_pool: payload.quota_pool, ...(payload.cli !== undefined ? { cli: payload.cli } : {}) } : {}),
+    ...(payload.quota_pool !== undefined ? { quota_pool: payload.quota_pool } : {}),
+    ...(payload.cli === PHYSICAL_CLI || (payload.quota_pool !== undefined && payload.cli !== undefined) ? { cli: payload.cli } : {}),
     started_by: caller.name,
     attempt_id: payload.attempt_id,
     ...(payload.round !== undefined ? { round: Number(payload.round) } : {}),
