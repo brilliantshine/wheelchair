@@ -1057,7 +1057,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
     const member = await require('./comparison-media.js').read(hub, id, bits[3], bits[4]);
     const download = bits[5] === 'download';
     response.writeHead(200, { ...HTML_HEADERS, 'cache-control': 'no-store', ...(download ? { 'content-disposition': `attachment; filename="${member.name}.html"` } : {}) });
-    response.end(download ? require('./html-download.js').htmlDownload(member.content) : member.content);
+    response.end(download || request.headers['x-wheelchair-inline'] === '1' ? require('./html-download.js').htmlDownload(member.content) : member.content);
     return;
   }
   if (request.method === 'GET' && bits[2] === 'mockups' && bits.length === 5 && ['html', 'download'].includes(bits[4])) {

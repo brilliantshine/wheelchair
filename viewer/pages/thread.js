@@ -3441,11 +3441,11 @@
         const retry = button('Retry', 'btn small', async () => {
           retry.disabled = true;
           try {
-            const response = await fetch(url, { cache: 'reload' });
+            const response = built ? await fetch(url, { cache: 'reload' }) : await window.WCDiagram.comparisonHtml(url);
             if (response.status === 404 && !built) { if (stage.isConnected) unavailable(false); return; }
             if (!response.ok) throw new Error('Media unavailable');
             if (!stage.isConnected) return;
-            if (!built) { recovered.add(identity); showMedia(); actions.querySelector('a')?.focus({ preventScroll: true }); return; }
+            if (!built) { recovered.add(identity); mounted[side].sig = availableSignature(entry, info); showMedia(response.html); actions.querySelector('a')?.focus({ preventScroll: true }); return; }
             recovered.add(identity);
             mounted[side].sig = null;
             mount();
@@ -3464,16 +3464,16 @@
         return { node: host, controls: sideControls };
       }
       if (!built) {
-        fetch(url, { cache: 'no-store' }).then((response) => {
+        window.WCDiagram.comparisonHtml(url).then((response) => {
           if (!stage.isConnected) return;
           if (!response.ok) { unavailable(response.status !== 404); return; }
           recovered.add(identity);
-          showMedia();
+          showMedia(response.html);
         }).catch(() => { if (stage.isConnected) unavailable(true); });
         return { node: host, controls: sideControls };
       }
       showMedia();
-      function showMedia() {
+      function showMedia(html) {
         stage.replaceChildren();
         actions.replaceChildren();
         const link = el('a', 'btn small', 'Open ' + label);
@@ -3488,12 +3488,11 @@
           img.src = url;
           stage.append(img);
         } else {
-          const frame = window.WCDiagram.mockup({ ...file, width, height, title: 'Mockup: ' + entry.name }, stage, { id, worktree: planRoot(thread()) });
+          const frame = window.WCDiagram.mockup({ ...file, width, height, title: 'Mockup: ' + entry.name }, stage, { id, worktree: planRoot(thread()) }, html);
           frame.style.setProperty('--mw', width + 'px');
           frame.style.setProperty('--ar', String(width / height));
           const iframe = frame.querySelector('iframe');
           iframe.tabIndex = -1;
-          iframe.src = url;
           const spot = spotButton(frame, { id: JSON.stringify([info.member, info.file]) }, file.plan, file, width, height, entry.name, JSON.stringify([occ, entry.id]));
           actions.append(spot);
           sideControls.append(frame.nextElementSibling);
@@ -3502,6 +3501,9 @@
       return { node: host, controls: sideControls };
     }
 
+    function availableSignature(entry, info) {
+      return JSON.stringify([entry.id, entry.name, info.card?.id, info.card?.file, info.member, info.file, info.width, info.height]);
+    }
     function mount() {
       const entry = selected();
       if (!entry) return;
@@ -3518,9 +3520,7 @@
         const identity = JSON.stringify([entry.id, side, info, accessible]);
         const available = accessible && (info?.availability === 'available' || recovered.has(identity));
         // When retry succeeds, the server's next available projection describes the same mounted media.
-        const sig = JSON.stringify(available
-          ? [entry.id, entry.name, info.card?.id, info.card?.file, info.member, info.file, info.width, info.height]
-          : [identity, entry.name]);
+        const sig = available ? availableSignature(entry, info) : JSON.stringify([identity, entry.name]);
         const previous = mounted[side];
         if (previous?.sig === sig) continue;
         const next = info || side === 'built' ? pane(entry, side, info, identity, accessible) : null;
