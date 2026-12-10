@@ -226,7 +226,7 @@ Document the settings and machine request/response changes in the corresponding 
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | tricky — Split pin storage, raw migration and shared family mapping | codex/model.sh, codex/test/run.sh, connectors/agy/selection.js | Standard · gpt-6.1-terra · high | wc-7cbb5fd6db18-worker-7 | codex fixtures | done |
 | T2 | tricky — Machine protocol, durable sign-in and admission/retirement | machine/service.js, machine/API.md, machine sign-in and launch fixture files | Standard · gpt-6.1-terra · high | wc-7cbb5fd6db18-worker-8 | machine accounts and launch; #2 | done |
-| T3 | tricky — Hub quota polling, migration, placement state and history | viewer/app/usage.js, usage-poll.js, new agy-usage module, viewer/test/app-usage.test.js | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-3 | usage tests; #1 | in_progress |
+| T3 | tricky — Hub quota polling, migration, placement state and history | viewer/app/usage.js, usage-poll.js, new agy-usage module, viewer/test/app-usage.test.js | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-3 | usage tests; #1 | pending |
 | T4 | tricky — Model options, order, Settings and Usage interface | viewer/app/settings.js, routes.js (all shared HTTP wiring), harnesses.js (catalog), viewer/pages/settings.js, settings/options and accounts fixtures | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-4 | model options, settings, harnesses and browser checks | in_progress |
 | T5 | tricky — Placement, start and restart identities and retirement | viewer/app/balancer.js, sessions.js, planning.js, live-restart.js, machine-client.js, viewer/app/wc.js, matching Node suites | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-5 | placement, planning and live-restart tests; #3 and #4 | in_progress |
 | T6 | tricky — Aside admission, recovery and Retry UI | viewer/app/asides.js, viewer/pages/aside.js and necessary adjacent assets, aside Node/browser suites | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-6 | aside Node and browser checks; integrated #5 with sub-lead | in_progress |
@@ -238,6 +238,8 @@ Document the settings and machine request/response changes in the corresponding 
 | T12 | tricky — Keep the original Antigravity pool when restarting a stopped lead | viewer/app/hub.js, threads.js and dedicated stopped-restart test | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-19 | stopped lead restart, handoff and queue tests | in_progress |
 
 ## Log
+
+- 2026-12-09 — T3 returned checkpoint b01b9efe7. The stale-sign-in probe case passed, but the usage suite stopped after two failures. The retry corrects the forecast fixture separation and checks that legacy evidence uses the bound target.
 
 - 2026-12-09 — The required integrated machine suite plus the split parser passed 45 tests, the connector registry check passed, and the isolated Codex suite passed 246 assertions on 49dcf5c09. Check #2 is included. The Settings lane identified a separate stopped lead restart entry point, now assigned to T12.
 
