@@ -172,3 +172,34 @@ The exact full run found the branch-specific fixture failures recorded in [REMED
 Claude independently passed `29a38d734386173aab83a115048a398fa84c1dbf`. Its four focused reruns passed 4 browser, 3 viewer Node, 15 machine, 219 installer and 49 bootstrap checks. It confirmed that the original fixture assertions were preserved. The requested GPT lane resolved to the same Claude family and the duplicate was stopped. The exact repository run passed all five required scenarios and the repaired fixture checks.
 
 The full browser run exposed a Lessons fixture that seeds a legacy settings shape. Its direct disk write could arrive while the migration held an earlier snapshot. T60 seeds current settings and retains the original Lessons assertions. The controlled reproduction clobbered the seed only with the old shape on the candidate. The 26 focused Lessons browser checks passed with the current shape. The comparison reproduced the waiting-line date failures and the Chromium private-entry poll teardown error. [REMEDIATION-8.md](REMEDIATION-8.md) records the failed commit, summary, evidence and owner.
+
+### Round 9
+
+Claude (verifier-16) independently passed `75d4c7c174cd24fa3d7b061e74809948595c975e`. GPT (verifier-17) checked the same commit and returned FAIL with two gaps. Both verifiers passed all five Check Once Built rows. They also passed the approved 249 Codex, 43 machine and 219 viewer Node checks, the registry check and the 26 Lessons browser checks. Settings, Accounts and Asides passed 392 browser checks, with 8 waiting-line failures that the comparison commit `be105cff3` reproduces.
+
+The sub-lead judged both GPT gaps rare paths and recorded them in Accepted Risks (`verification-9`), so no remediation round was needed:
+
+- **Restart and the machine's bound model.** The hub must have no saved model for a live Antigravity lead, and the user must send a `quota_pool` that contradicts the machine's report. The hub always saves the resolved model at launch. With no explicit pool, the lead stays live and the restart is refused with a reason.
+- **Mixed-family alias.** `agy models` would have to label the variants of one alias with different families, which the real CLI never does.
+
+The first full run on `75d4c7c17` had two failures, in files the branch does not change:
+
+- `machine/test/screen.test.js:345` hit ENOENT on its umask output file.
+- `viewer/test/app-mockups.spec.js:1377` (Chromium) found no `.mo-title` after Back.
+
+Rerun alone on the same commit, the screen file passed 3 of 3 runs (46 tests each) and the mockups test passed 12 of 12 across both browsers. These failures were not confirmed on main, so they were not counted as baseline. The full run was repeated on the plan-only descendant `5780592dd`, which has the same code:
+
+```text
+commit 5780592dd896db1cc464cf11744f10d42ecf9ee5
+suite viewer-browser exit 0 seconds 1354
+suite viewer-node exit 0 seconds 442
+suite machine exit 0 seconds 777
+suite test-support exit 0 seconds 79
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 19
+suite install exit 0 seconds 88
+suite sudo-helper exit 0 seconds 10
+suite secret-helper exit 0 seconds 33
+```
+
+That full run tested `5780592dd896db1cc464cf11744f10d42ecf9ee5`, and every suite exited 0. Later commits change only plan files.
