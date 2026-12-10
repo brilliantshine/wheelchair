@@ -33,8 +33,12 @@ test('same commit and physical enable, pause, login and split gates', async () =
 test('unknown catalog permits recognizable Gemini, known empty blocks restart but not new custom launch', async () => {
   const f = fixture(); f.catalog = { state: 'error', models: [] };
   assert.equal((await f.run({ modelOnly: true })).ok, true);
+  assert.equal((await f.run({ requireModelAvailable: true })).ok, true);
   f.catalog = { state: 'known', models: [] };
   assert.match((await f.run({ modelOnly: true })).reason, /unavailable/);
+  const replacement = await f.run({ requireModelAvailable: true });
+  assert.equal(replacement.ok, false);
+  assert.equal(replacement.model_missing, true);
   assert.equal((await f.run({ model: 'gemini-custom' })).ok, true);
 });
 
