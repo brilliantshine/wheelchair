@@ -241,6 +241,12 @@ Document the settings and machine request/response changes in the corresponding 
 | T15 | tricky — Wire both quota entries into placement and lead reserve | viewer/app/balancer.js and new provider placement fixture | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-25 | balancer suite, target and quota checks | done |
 | T16 | tricky — Preserve planning dispatch identity and safe retirement | viewer/app/planning.js and dedicated planning fixtures | Standard · claude-sonnet-5-5 · high | wc-7cbb5fd6db18-worker-28 | planning experience and remote suites; #4 | done |
 | T17 | tricky — Keep split admission in gated and automatic lead succession | viewer/app/succession.js, succession-policy.js and dedicated succession fixtures | Standard · claude-sonnet-5-5 · high | wc-7cbb5fd6db18-worker-29 | succession policy, gated restart and live restart fixtures | done |
+| T18 | tricky — Canonicalize the fixed Antigravity admission target | viewer/app/agy-admission.js and its fixtures | Standard · GPT | — | registered hostname resolves for launch | pending |
+| T19 | tricky — Replay unchanged gated replacements | viewer/app/succession.js and gated restart fixtures | Standard · Claude | — | restart, exact replay, safe receipt | pending |
+| T20 | tricky — Gate saved ordinary and planning POSTs on deployed commit | viewer/app/sessions.js, planning.js and their fixtures | Standard · Claude | — | same-commit retry and durable receipts | pending |
+| T21 | tricky — Enforce measured Gemini quota through shared aside admission | viewer/app/agy-admission.js and its fixtures, shared lane with T18 | Standard · GPT | — | exhausted unknown-reset aside stays pending | pending |
+| T22 | tricky — Recover bound evidence on admitted legacy aside results | viewer/app/asides.js and its fixtures | Standard · Gemini | — | result-first recovery and exact aside retirement | pending |
+| T23 | tricky — Show omitted Gemini usage windows as unknown | viewer/app/usage.js and its fixtures | Standard · Gemini | — | display and measured eligibility | pending |
 
 ## Log
 
