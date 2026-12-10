@@ -46,6 +46,8 @@ function publicOutcome(op) {
     ...(op.replacement ? { replacement: op.replacement } : {}),
     ...(op.error ? { error: op.error } : {}),
     ...(op.recovery !== undefined ? { recovery: Boolean(op.recovery) } : {}),
+    ...(op.state === 'pending' && typeof op.request?.waiting_reason === 'string' && op.request.waiting_reason
+      ? { waiting_reason: op.request.waiting_reason } : {}),
   };
 }
 
@@ -753,6 +755,19 @@ async function retirePooledReplacement(hub, id, attemptId, machineName, replacem
   const currentOp = snapshot?._live_restart;
   if (currentOp?.attempt_id !== attemptId || currentOp.replacement_name !== replacementName || !validPool(currentOp.placement?.quota_pool || currentOp.quota_pool)) return null;
   const latest = async () => ({ outcome: latestOutcome(await hub.threadSnapshot(id).catch(() => null)) });
+  // Save the exact intent before the call so a lost reply is recovered from the target's
+  // durable retirement, even after a hub restart.
+  let intentSaved = false;
+  await hub.withCoordinatedThread(id, async () => {
+    const thread = await hub.thread(id);
+    const op = thread._live_restart;
+    if (!op || op.attempt_id !== attemptId || op.state !== 'pending' || op.replacement_name !== replacementName || op.phase === 'retiring') return;
+    intentSaved = true;
+    if (op.pool_retire_intent?.replacement_name === replacementName) return;
+    op.pool_retire_intent = { replacement_name: replacementName, attempt_id: attemptId };
+    await hub.save(thread);
+  });
+  if (!intentSaved) return latest();
   let fenced;
   try {
     fenced = await hub.client.retireUnadmittedSession(machineName, { name: replacementName, thread_id: id, attempt_id: attemptId });
@@ -797,6 +812,7 @@ async function retirePooledReplacement(hub, id, attemptId, machineName, replacem
     op.retired_replacements = [...(op.retired_replacements || []), replacementName].slice(-20);
     delete op.replacement_name; delete op.replacement_token; delete op.replacement;
     delete op.placement; delete op.launch_permissions; delete op.launch_body; delete op.error;
+    delete op.pool_retire_intent;
     await hub.save(thread);
   });
   return latest();
@@ -1025,6 +1041,19 @@ async function reconcileDispatchedLaunch(hub, id, attemptId, initialReceipt = nu
     const op = thread?._live_restart;
     if (validPool(op?.placement?.quota_pool || op?.quota_pool)) {
       return replayPooledReplacement(hub, id, attemptId, machineName, replacementName);
+    }
+  }
+
+  if (inspectReply?.state === 'retired') {
+    // A saved retirement intent means this retirement is ours: recover its receipt by asking
+    // the target again and continue the same logical restart, never failing it.
+    const thread = await hub.threadSnapshot(id).catch(() => null);
+    const op = thread?._live_restart;
+    if (op?.attempt_id === attemptId && op.state === 'pending' && op.phase !== 'retiring'
+      && op.pool_retire_intent?.replacement_name === replacementName && op.pool_retire_intent.attempt_id === attemptId
+      && validPool(op.placement?.quota_pool || op.quota_pool)) {
+      const pooled = await retirePooledReplacement(hub, id, attemptId, machineName, replacementName);
+      if (pooled) return pooled.outcome;
     }
   }
 
