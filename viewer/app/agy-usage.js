@@ -89,11 +89,20 @@ function limit(data, { account, machine, sign_in_generation, at, limited_until, 
 
 function eligibility(entry, { generation, leave = 10, now = Date.now() }) {
   const nowMs = typeof now === 'number' ? now : Date.parse(now);
-  const fail = (reason) => ({ eligible: false, reason, reading: null });
+  const hold = entry?.holds?.generic;
+  const held = Boolean(hold && Date.parse(hold.limited_until) > nowMs);
+  const retryAt = held && hold.retry_hold ? hold.limited_until : null;
+  const fail = (reason, allowRetry = false) => ({
+    eligible: false,
+    reason,
+    reading: null,
+    blocked_until: null,
+    ...(allowRetry && retryAt ? { retry_at: retryAt } : {}),
+  });
   if (!generation || entry?.sign_in_generation !== generation) return fail('sign-in generation needs a fresh usage probe');
-  if (entry.state !== 'present') return fail(`third-party quota ${entry.state}`);
-  if (!(entry.valid_windows > 0)) return fail('third-party quota has no usable windows');
-  if (nowMs - Date.parse(entry.at) > 2 * INTERVAL) return fail('third-party quota is stale');
+  if (entry.state !== 'present') return fail(`third-party quota ${entry.state}`, true);
+  if (!(entry.valid_windows > 0)) return fail('third-party quota has no usable windows', true);
+  if (nowMs - Date.parse(entry.at) > 2 * INTERVAL) return fail('third-party quota is stale', true);
   const reading = { account: entry.account, machine: entry.machine, at: entry.at };
   for (const name of ['five_hour', 'week']) {
     const value = entry.windows?.[name]?.value;
@@ -101,11 +110,9 @@ function eligibility(entry, { generation, leave = 10, now = Date.now() }) {
       reading[name] = value.resets_at && Date.parse(value.resets_at) <= nowMs ? { used: 0, resets_at: null } : value;
     }
   }
-  const hold = entry.holds?.generic;
   const blockers = ['five_hour', 'week']
     .map((name) => entry.windows?.[name]?.value)
     .filter((value) => value && !(value.resets_at && Date.parse(value.resets_at) <= nowMs) && value.used >= 100 - leave);
-  const held = Boolean(hold && Date.parse(hold.limited_until) > nowMs);
   if (held) {
     reading.limited_until = hold.limited_until;
     if (hold.retry_hold) reading.retry_hold = true;
