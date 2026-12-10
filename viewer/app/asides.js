@@ -341,10 +341,12 @@ async function applyResult(hub, thread, aside, result) {
         if (canHold) {
           if (!turn.limit_at) { turn.limit_at = now(); await hub.save(thread); }
           const reset = result.limited_until || result.resets_at || null;
-          await require('./usage.js').recordPoolLimit?.(hub, {
+          await require('./usage.js').recordPoolLimit(hub, {
             account: turn.account || aside.account,
             machine: turn.machine || aside.machine || thread.machine,
             quota_pool: pool,
+            ...(turn.model ? { model: turn.model } : {}),
+            ...(result.model ? { actual_model: result.model } : {}),
             sign_in_generation: turn.sign_in_generation || null,
             at: turn.limit_at,
             ...(reset ? { limited_until: reset } : {}),
