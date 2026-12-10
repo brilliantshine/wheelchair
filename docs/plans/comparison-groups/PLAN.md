@@ -307,7 +307,7 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 | T8 | tricky: Check upload authorization against the opened source | New shared machine upload-source guard and fixture | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-7 | Opened-file, session root and dummy credential fixtures | done |
 | T9 | tricky: Preserve exact managed capture and connector source scope | Machine capture records, upload scope helper and focused fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-10 | Capture eligibility, restart and scoped connector fixtures | in_progress |
 | T10 | Finish exact full-size comparison navigation | Picture page, screenshot and spot-comment fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-13 | Approved picture and comments browser fixtures | in_progress |
-| T11 | tricky: Project allowlisted comparison chat and exact page targets | Hub chat projection, paging, cache and related Node fixtures | Standard / pending hub selection | — | Approved chat commands and public projections for Check Once Built 4 | pending |
+| T11 | tricky: Project allowlisted comparison chat and exact page targets | Hub chat projection, paging, cache and related Node fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-14 | Approved chat commands and public projections for Check Once Built 4 | in_progress |
 
 ## Log
 
