@@ -705,7 +705,7 @@ async function poolPlacement(hub, { selection_key, quota_pool, account = PHYSICA
       const hardLimit = Date.parse(reading?.limited_until);
       const blockers = ['five_hour', 'week'].map((k) => reading?.[k]).filter((w) => w && w.used >= 100 - effLeave);
       const times = [];
-      if (hardLimit > nowMs) times.push(reading.limited_until);
+      if (hardLimit > nowMs && !reading.retry_hold) times.push(reading.limited_until);
       const unknown = blockers.some((w) => !w.resets_at || Date.parse(w.resets_at) <= nowMs);
       for (const w of blockers) if (w.resets_at && Date.parse(w.resets_at) > nowMs) times.push(w.resets_at);
       blockedUntil = !unknown && times.length ? times.sort((a, b) => Date.parse(b) - Date.parse(a))[0] : null;

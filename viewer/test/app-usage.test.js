@@ -1280,7 +1280,8 @@ test('pool helpers expose reserve eligibility, absent history retention, retry h
   assert.equal(reserveBlocked.held_back, true);
   assert.equal(reserveBlocked.eligible, false);
   // Generic retry hold without reset creates 1h retry_at, cleared by newer probe with room; conflicting actual_model or unknown pool leaves pools untouched.
-  await probeAt(1000, { 'third-party': { state: 'present', week: { used: 10, resets_at: resetAt } } });
+  const window = (used) => ({ state: 'present', week: { used, resets_at: resetAt } });
+  await probeAt(1000, { gemini: window(10), 'third-party': window(10) });
   const conflict = await usage.recordPoolEvent(hub, { account: 'default-gemini', machine: 'hub', quota_pool: 'third-party', actual_model: 'gemini-3.8-flash', sign_in_generation: 'g', at: new Date(clock + 2000).toISOString() });
   assert.equal(conflict.recorded, false);
   assert.equal(conflict.conflict, true);
@@ -1288,14 +1289,31 @@ test('pool helpers expose reserve eligibility, absent history retention, retry h
   assert.equal(unknown.recorded, false);
   assert.equal(unknown.refresh_requested, true);
   assert.equal(hub.agyUsageRefresh.has(JSON.stringify(['default-gemini', 'hub'])), true);
-  const retryEvent = await usage.recordPoolEvent(hub, { account: 'default-gemini', machine: 'hub', quota_pool: 'third-party', sign_in_generation: 'g', at: new Date(clock + 2000).toISOString() });
-  assert.equal(retryEvent.recorded, true);
-  const heldPlacement = await usage.poolPlacement(hub, { selection_key: 'gemini-third-party', machine: 'hub', sign_in_generation: 'g', now: clock + 2000 });
-  assert.equal(heldPlacement.eligible, false);
-  assert.equal(heldPlacement.retry_at, new Date(clock + 2000 + 3600000).toISOString());
-  await probeAt(3000, { 'third-party': { state: 'present', week: { used: 12, resets_at: resetAt } } });
-  const clearedPlacement = await usage.poolPlacement(hub, { selection_key: 'gemini-third-party', machine: 'hub', sign_in_generation: 'g', now: clock + 3000 });
-  assert.equal(clearedPlacement.eligible, true);
+  const pools = ['gemini', 'third-party'];
+  const eventAt = new Date(clock + 2000).toISOString();
+  const retryAt = new Date(clock + 2000 + 3600000).toISOString();
+  const place = (quota_pool, ms) => usage.poolPlacement(hub, { quota_pool, machine: 'hub', sign_in_generation: 'g', now: clock + ms });
+  for (const quota_pool of pools) {
+    const retryEvent = await usage.recordPoolEvent(hub, { account: 'default-gemini', machine: 'hub', quota_pool, sign_in_generation: 'g', at: eventAt });
+    assert.equal(retryEvent.recorded, true, quota_pool);
+    const held = await place(quota_pool, 2000);
+    assert.equal(held.eligible, false, quota_pool);
+    assert.equal(held.retry_at, retryAt, quota_pool);
+    assert.equal(held.blocked_until, null, quota_pool);
+  }
+  await probeAt(2500, { gemini: window(100), 'third-party': window(100) });
+  for (const quota_pool of pools) {
+    const measured = await place(quota_pool, 2500);
+    assert.equal(measured.eligible, false, quota_pool);
+    assert.equal(measured.blocked_until, resetAt, quota_pool);
+    assert.equal(measured.retry_at, retryAt, quota_pool);
+  }
+  await probeAt(3000, { gemini: window(12), 'third-party': window(12) });
+  for (const quota_pool of pools) {
+    const cleared = await place(quota_pool, 3000);
+    assert.equal(cleared.eligible, true, quota_pool);
+    assert.equal(cleared.retry_at, undefined, quota_pool);
+  }
 });
 
 test('Gemini partial split probes show omitted windows as unknown while keeping blockers, forecast, and failed-probe preservation', async () => {

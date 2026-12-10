@@ -113,7 +113,7 @@ function eligibility(entry, { generation, leave = 10, now = Date.now() }) {
   if (held || blockers.length) {
     const unknown = blockers.some((value) => !value.resets_at);
     const times = blockers.map((value) => value.resets_at).filter(Boolean);
-    if (held) times.push(hold.limited_until);
+    if (held && !hold.retry_hold) times.push(hold.limited_until);
     const blocked_until = !unknown && times.length ? times.sort((a, b) => Date.parse(b) - Date.parse(a))[0] : null;
     return {
       eligible: false,
