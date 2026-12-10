@@ -663,6 +663,7 @@ async function preparePlacement(hub, thread, role, input = {}, { saveOnError = t
     const admission = await require('./agy-admission.js').resolveAntigravityAdmission(hub, {
       machine: thread.machine, account: selection.account.id, quota_pool: selection.quota_pool, slot: selection.slot,
       ...(selection.model ? { model: selection.model } : {}),
+      ...(input.requireModelAvailable === true ? { requireModelAvailable: true } : {}),
       ...(effort != null ? { effort } : {}),
     });
     if (!admission.ok) {

@@ -132,6 +132,7 @@ function createAntigravityPlacement(deps = {}) {
     effort,
     now = Date.now(),
     preview = false,
+    requireModelAvailable = false,
   } = {}) {
     const settings = givenSettings || await loadSettings(hub);
     const machines = givenMachines || await machineAccounts(hub);
@@ -161,6 +162,7 @@ function createAntigravityPlacement(deps = {}) {
         model,
         effort,
         leave: settings.leave,
+        ...(requireModelAvailable ? { requireModelAvailable: true } : {}),
         ...(preview ? { targetState: machines[machine] } : {}),
       });
 

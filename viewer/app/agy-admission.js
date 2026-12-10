@@ -19,7 +19,7 @@ function createAntigravityAdmission(deps = {}) {
     ? (deps.thirdPartyEligibility || usage.thirdPartyEligibility)(hub, args)
     : usage.poolPlacement(hub, args));
 
-  return async function resolveAntigravityAdmission(hub, { machine, account = PHYSICAL_ACCOUNT, quota_pool, slot, model, effort, modelOnly = false, leave, targetState } = {}) {
+  return async function resolveAntigravityAdmission(hub, { machine, account = PHYSICAL_ACCOUNT, quota_pool, slot, model, effort, modelOnly = false, requireModelAvailable = false, leave, targetState } = {}) {
     const key = selectionKeyForPool(quota_pool);
     if (!key) return fail('Antigravity quota pool is unknown');
     const accountId = typeof account === 'string' ? account : account?.id;
@@ -70,7 +70,7 @@ function createAntigravityAdmission(deps = {}) {
     const row = rows.find((entry) => entry.value === model);
     const family = poolForModel(model, row);
     if (cell?.unresolved && (!row || row.pool !== quota_pool || family !== quota_pool)) return fail(`Antigravity model ${model} is unresolved`);
-    if (known && !row && (quota_pool === 'third-party' || modelOnly)) {
+    if (known && !row && (quota_pool === 'third-party' || modelOnly || requireModelAvailable)) {
       return { ...fail(`Antigravity model ${model} is unavailable on ${machine}`), model_missing: true };
     }
     if (family !== quota_pool || (row?.pool && row.pool !== family)) return fail(`Antigravity model ${model} is unresolved or belongs to another pool`);
