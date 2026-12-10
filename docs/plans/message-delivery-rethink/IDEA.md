@@ -38,7 +38,7 @@ agent role and every CLI is exposed.
 ## Not doing
 
 - Noticing and re-sending a message a non-lead agent never started on. Split to its own
-  thread, "Confirm agents start on delivered messages" (split offer card d23a248d).
+  thread, "Confirm agents start on delivered messages" (split offer card d23a248d; stub card a98ecfd5).
 - Another round of fixes to make each CLI's stop hook more reliable. Hooks stay as a fast
   path; the design must not depend on them being right.
 - Changing what agents say to each other or the card rules; only how and when messages are
