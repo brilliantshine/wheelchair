@@ -300,7 +300,7 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 | T1 | tricky: Bind comparison mode and guard authenticated launch/recovery | Hub and machine launch orchestration, launch and approval tests | Standard / pending hub selection | — | Launch and version gate fixtures, approved custody commands | pending |
 | T2 | tricky: Admit comparison reports and protect media and chat projection | Hub comparison admission, exact media, paging/privacy, lifecycle compatibility and hub fixtures | Standard / pending hub selection | — | Approved hub, chat and lifecycle commands and Check Once Built 4 | pending |
 | T3 | tricky: Save and reconcile private evidence on the source machine | Machine custody, upload copy, result intake, cleanup and checkpoint plumbing and machine fixtures | Standard / pending hub selection | — | Approved custody commands and Check Once Built 1, 3 and 5 | pending |
-| T4 | tricky: Render comparison groups and exact picture navigation | Viewer browser pages and focused browser fixtures | Standard / pending hub selection | — | Approved browser commands and both v3 sizes | pending |
+| T4 | tricky: Render comparison groups and exact picture navigation | Viewer browser pages and focused browser fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker | Approved browser commands and both v3 sizes | in_progress |
 | T5 | Complete canonical workflow, API, guide and test-picker upkeep | Protocol, API docs, routers, guide and picker | Standard / pending hub selection | — | Protocol fixtures, guide citation audit, picker, git diff --check | pending |
 
 ## Log
