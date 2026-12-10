@@ -440,8 +440,9 @@ function assembleChatFromDeps(hub, deps, sample) {
   const approvals = new Map((galleryView?.approvals || []).map((a) => [a.question_id, a]));
   const comparisons = require('./chat-comparisons.js');
   const groupedCardIds = comparisons.groupedIds(thread);
+  const privateResultIds = new Set((thread._comparison_results || []).map(result => result.id));
   const comparisonRows = comparisons.rows(thread, cards);
-  const publicCards = cards.filter((card) => !card.replaced).map((card) => {
+  const publicCards = cards.filter((card) => !card.replaced && !(card.kind === 'result' && privateResultIds.has(card.id))).map((card) => {
     if (groupedCardIds.has(card.id)) return comparisons.publicCard(card);
     if (!card.mockups) return card;
     const { mockups, ...rest } = card, settled = approvals.get(card.id);

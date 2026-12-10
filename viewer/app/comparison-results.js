@@ -68,7 +68,7 @@ function resolve(thread, machine, id, sharing, checkpoint) {
   } else {
     const r = (thread.comparison_rounds || []).find(x => x.id === e.binding.round_id);
     const child = r?.slots?.find(x => x.slot === e.binding.slot)?.children?.at(-1);
-    if (!r?.sealed || r.local_run_id !== e.binding.run_id || r.pass !== e.binding.pass || !equal(r.revision, e.binding.revision) || !equal(r.build, thread.comparison_build) || !child || child.name !== s.name || child.attempt_id !== s.attempt_id || child.machine !== machine || child.replaces !== s.comparison_report.replaces || !equal(child.revision, e.binding.revision) || !Array.isArray(checkpoint.cohort) || !equal(checkpoint.cohort, r.slots.map(slot => ({ slot: slot.slot, ...slot.children.at(-1) })))) reject();
+    if (!r?.sealed || r.local_run_id !== e.binding.run_id || r.pass !== e.binding.pass || !equal(r.revision, e.binding.revision) || !equal(r.build, thread.comparison_build) || !child || child.name !== s.name || child.attempt_id !== s.attempt_id || child.machine !== machine || child.replaces !== s.comparison_report.replaces || !equal(child.revision, e.binding.revision) || !Array.isArray(checkpoint.cohort) || !equal(checkpoint.cohort, r.slots.filter(slot => !slot.omitted).map(slot => ({ slot: slot.slot, ...slot.children.at(-1) })))) reject();
   }
   return structuredClone(e);
 }

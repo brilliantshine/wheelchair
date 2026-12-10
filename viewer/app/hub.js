@@ -346,8 +346,13 @@ class Hub {
   readSent(thread) { return this.state.readSent(thread.id); }
   async gallery(payload) { return this.withThread(payload.thread_id, () => this.updateThread(payload.thread_id, thread => require('./gallery.js').accept(this, thread, payload))); }
   async event(payload) { const receivedAt = new Date().toISOString(); const result = await this.withThread(payload.thread_id, () => sessions.event(this, payload, receivedAt)); if (payload.reading && !result.duplicate) await sessions.retryWaiting(this); return result; }
-  async sessionRequest(payload) {
+  async sessionRequest(payload, authenticatedMachine) {
     const thread = await threads.threadBySession(this, payload.calling_session);
+    const caller = thread.sessions.find(session => session.name === payload.calling_session);
+    const comparisonStart = payload.action === 'start' && (caller?.comparison_build?.mode === 'comparison'
+      || (payload.role === 'sub-lead' && thread.cards?.some(card => card._comparison_build?.mode === 'comparison')));
+    const verification = typeof payload.action === 'string' && payload.action.startsWith('verification-');
+    if (authenticatedMachine && (comparisonStart || verification) && await authenticatedMachine() !== thread.machine) throw appError(403, 'comparison machine authority required');
     if (payload.action === 'verification-open') return sessions.verificationOpen(this, thread.id, payload);
     return this.withThread(thread.id, () => sessions.sessionRequest(this, payload));
   }

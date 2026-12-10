@@ -100,6 +100,7 @@ async function publish(hub, request, p, adapters) {
     const saved = {machine, local_run_id:p.local_run_id, checkpoint_id:p.checkpoint_id, result_id:p.result_id, digest:hash, receipt};
     // Mutate a private copy so a failed save cannot leave the in-memory record half written.
     const next = structuredClone(t);
+    if (authority.roundId) next.comparison_rounds.find(round => round.id === authority.roundId).sealed = true;
     next.cards ||= []; next.cards.push(...cards);
     next.comparison_groups ||= []; if (groupId) next.comparison_groups.push(group);
     next.comparison_receipts ||= []; next.comparison_receipts.push(saved);

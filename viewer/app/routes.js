@@ -913,6 +913,7 @@ async function handleAccounts(hub, request, response, bits, body) {
 
 async function handleMachine(hub, request, response, bits, body, authenticated) {
   if (!authenticated) throw appError(401, 'machine secret required');
+  if (bits[1] === 'comparisons' && bits.length === 2 && request.method === 'POST') return send(response, 200, await require('./comparison-publication.js').publish(hub, request, body));
   if (bits[1] === 'gallery' && request.method === 'POST') return send(response, 200, await hub.gallery(body));
   if (bits[1] === 'cards' && request.method === 'POST') {
     const result = await hub.acceptCard(body);
@@ -954,7 +955,7 @@ async function handleMachine(hub, request, response, bits, body, authenticated) 
     catch (error) { if (!error.status) throw error; return send(response, error.status, { error: error.message }); }
   }
   if (bits[1] === 'session' && request.method === 'POST') {
-    return send(response, 200, await hub.sessionRequest(body));
+    return send(response, 200, await hub.sessionRequest(body, () => hub.client.authenticatedMachine(request)));
   }
   throw appError(404, 'route not found');
 }

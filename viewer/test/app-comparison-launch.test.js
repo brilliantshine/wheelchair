@@ -80,7 +80,9 @@ test('direct accepted press persists its exact supported comparison binding', as
   const launched = context.machine.sessions.get(started.body.session.name);
   assert.deepEqual(launched.comparison_build, { run_id: saved.local_run_id, approval_id: posted.body.id, mode: 'comparison' });
   assert.equal(launched.expected_version, context.machine.status.version);
-  const worker = await machinePost(context, '/machine/session', { action: 'start', calling_session: launched.name, role: 'worker', attempt_id: 'worker' });
+  const progress = await card(context, made.id, launched.name, { kind: 'progress', done: 0, total: 1, machines: ['hub'], choice_waiting: false, tasks: [{ id: 'T1', title: 'Task', status: 'pending' }] });
+  assert.equal(progress.status, 202, JSON.stringify(progress.body));
+  const worker = await machinePost(context, '/machine/session', { action: 'start', calling_session: launched.name, role: 'worker', attempt_id: 'worker', task: 'T1' });
   assert.equal(worker.status, 200, JSON.stringify(worker.body));
   assert.deepEqual(context.machine.sessions.get(worker.body.session.name).comparison_build, launched.comparison_build);
   const chat = await api(context, `/threads/${made.id}/chat?compact=1`);
