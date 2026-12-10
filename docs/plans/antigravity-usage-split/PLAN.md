@@ -132,6 +132,10 @@ Document the settings and machine request/response changes in the corresponding 
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Mechanics | major | The initial Models visit may have no catalog for a signed-in remote machine. | upheld | Load empty catalogs when Models requests its options and refresh the displayed choices. |
+| Mechanics | major | Restart could stop the source before finding out its pool is unknown. | upheld | Resolve and save the pool before requesting stop. |
+| Mechanics | major | Retry cannot record a deliberate pool choice for an unknown legacy aside. | upheld | Add the choice to the existing retry controls for this specific failure. |
+| Mechanics | major | A later probe can advance the reading timestamp while carrying an older generic limit. | upheld | Match retained bound evidence using expiry and ordered times, with an ambiguity fallback. |
 
 ## Prior Work
 
