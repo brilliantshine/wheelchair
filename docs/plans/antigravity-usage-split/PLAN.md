@@ -107,7 +107,7 @@ Document the settings and machine request/response changes in the corresponding 
 ## Check Once Built
 
 | # | What to check | Round | Validation owner |
-|---|---------------|-------|
+|---|---------------|-------|------------------|
 | 3 | Request a restart with an enabled pin whose model is missing from a successful target catalog response. The source remains live, the machine receives no stop request, and the user sees the model availability reason. | 5 | T5 (hub starts) |
 | 2 | Save a start or aside dispatch, advance the target sign-in generation before the first POST, then replay. No process starts using the previous quota. An already admitted attempt still returns its receipt or result. | 4 | T2 (machine admission) |
 | 1 | Start a third-party probe, sign out and back in, then return the old response with room in both windows. The target stays ineligible until a probe started after sign-in returns usable quota. | 1 | T3 (hub usage) |
@@ -228,9 +228,9 @@ Document the settings and machine request/response changes in the corresponding 
 | T1 | tricky — Split pin storage, migration and family classification | codex/model.sh, codex/test/run.sh, connectors/agy/selection.js | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker | codex fixtures | in_progress |
 | T2 | tricky — Machine protocol, durable sign-in and admission/retirement | machine/service.js, machine/lib, machine/API.md, named machine fixtures, connectors/agy/machine.js and manifest, connector contract and registry | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-2 | machine fixtures and connector registry; #2 | in_progress |
 | T3 | tricky — Hub quota polling, migration, placement state and history | viewer/app/usage.js, usage-poll.js, new agy-usage module, viewer/test/app-usage.test.js | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-3 | usage tests; #1 | in_progress |
-| T4 | tricky — Model options, order, Settings and Usage interface | viewer/app/settings.js, routes.js (settings and catalog), harnesses.js (catalog), viewer/pages/settings.js, settings/options and accounts fixtures | Standard | — | model options, settings, harnesses and browser checks | pending |
-| T5 | tricky — Placement, start and restart identities and retirement | viewer/app/balancer.js, sessions.js, planning.js, live-restart.js, start client and routes, viewer/app/wc.js, matching Node suites | Standard | — | placement, planning and live-restart tests; #3 and #4 | pending |
-| T6 | tricky — Aside admission, recovery and Retry UI | viewer/app/asides.js, routes/client (aside only), viewer/pages/aside.js and necessary adjacent assets, aside Node/browser suites | Standard | — | aside Node and browser checks; integrated #5 with sub-lead | pending |
+| T4 | tricky — Model options, order, Settings and Usage interface | viewer/app/settings.js, routes.js (all shared HTTP wiring), harnesses.js (catalog), viewer/pages/settings.js, settings/options and accounts fixtures | Standard | — | model options, settings, harnesses and browser checks | pending |
+| T5 | tricky — Placement, start and restart identities and retirement | viewer/app/balancer.js, sessions.js, planning.js, live-restart.js, machine-client.js, viewer/app/wc.js, matching Node suites | Standard | — | placement, planning and live-restart tests; #3 and #4 | pending |
+| T6 | tricky — Aside admission, recovery and Retry UI | viewer/app/asides.js, viewer/pages/aside.js and necessary adjacent assets, aside Node/browser suites | Standard | — | aside Node and browser checks; integrated #5 with sub-lead | pending |
 | T7 | Update API and guide and validate citations | viewer/app/API.md, docs/guide/ | Standard | — | citation and diff checks | pending |
 
 ## Log
