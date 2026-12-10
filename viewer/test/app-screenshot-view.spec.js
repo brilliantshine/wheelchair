@@ -173,7 +173,8 @@ test('comparison does not open a retracted built card embedded in the target', a
 
 test('comparison retry reads the exact mockup even when compact state stays retryable', async ({ page }) => {
   const { made } = await seed();
-  await page.route(url => isChatPoll(url, made.id), async route => {
+  await page.route(url => url.pathname === `/wheelchair/api/threads/${made.id}/chat`, async route => {
+    expect(new URL(route.request().url()).searchParams.get('row')).toBe('comparison:group1:entry2');
     const { response, json } = await fetchUnconditionalChat(route);
     json.page = { rows: [] };
     json.comparison_target = { group: 'group1', entry: { id: 'entry2', name: 'Home', mockup: { file: 'docs/plans/dark/graphs/home.html', width: 600, height: 900, availability: 'retryable' } } };
