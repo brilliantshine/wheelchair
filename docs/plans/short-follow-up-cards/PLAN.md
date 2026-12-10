@@ -27,6 +27,7 @@ Review the split offer and its later confirmation on phone and desktop. Check bo
 | 2 | Cover split offers and follow-up confirmations, including older cards with a saved brief | The phone and desktop screenshots show the same long brief across two different question paths. | user |
 | 3 | A confirmation of the same proposal references the saved scope on the original question and keeps its own consent receipt | The same brief stays readable on both cards, and each approval can be checked against what that card displayed. | defaulted |
 | 4 | Keep the change limited to follow-up questions and explicitly check the neighboring question workflows | Question cards carry decisions throughout wheelchair. A presentation change must preserve how answers and approvals advance those workflows. | user |
+| 5 | Approved the three previews in question 157061cf-008e-46db-bb4d-40eae15e4ead, group ga-001c489b-e44e-45cb-827b-62919be2c2c5, version gv-e9be0842-925e-4fb0-8cf1-004e5053f640. | Put the short choice up front and make the full scope available through its own control. The ordered files and sizes are recorded below. | user |
 
 ## Spec
 
