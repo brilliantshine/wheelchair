@@ -240,6 +240,17 @@ node test-support/pick-tests.js --base <merge-base>   # run every command it pri
 | mechanics | minor | `listLeads` order would change | upheld | S3: keep newest-updated sort; test 18 |
 | mechanics | minor (rare path) | Sidecar append after a torn write | accepted-risk | Accepted Risks |
 
+### Round 2 — 2026-12-10
+
+**Lanes:** intent: pending; mechanics: pending; cross-family: pending.
+
+**Input:** `12daff4cc`. **State:** reserved.
+
+**Changed since Round 1** (diff `d682993bd..12daff4cc` on PLAN.md): S1 name index removed (parse name; scan fallback only for non-matching names); S2 `reconcileInto` loads linked members + new `package_reconcile_mark` bucket; S2 `flushPending` uses new `maybe_active` bucket; S2 `retry_waiting` may reuse `needsQueueRetry`; S3 `listLeads` keeps its sort; S3 by-id lookups skip a null id; S4 rule 1 stand-in for differing `visible_text`; S4 rule 3 trims only 10 min after end; S5 late-hook text; tests 2-4, 11, 12, 16, 18, 20, 24 changed; two Accepted Risks added; Decision 13.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
