@@ -180,7 +180,7 @@ Document the settings and machine request/response changes in the corresponding 
 
 **Lanes:** Intent gpt gpt-6.2-sol; mechanics gpt gpt-6.2-sol. Cross-family: no.
 
-**Input:** `0d46ab352c7b44129625a9de29a07ce4a78779da`. **State:** reserved.
+**Input:** `0d46ab352c7b44129625a9de29a07ce4a78779da`. **Outcome:** unclean.
 
 **Changed since Round 4:** Reject a stale first admission before spawn, reconcile prior admissions, reject known-unavailable replacement models before stop, persist the login challenge observation.
 
@@ -188,6 +188,8 @@ Document the settings and machine request/response changes in the corresponding 
 |------|----------|---------|--------------|------------|
 | Mechanics | major | A lookup can report missing while the first POST is still in flight. | upheld | Require durable retirement of an unadmitted identity before any replacement dispatch. |
 | Mechanics | minor | Verify confirmed catalog absence leaves the current lead live. | check-once-built | Added pre-stop scenario. |
+| Intent | major | A delayed first POST and a new ID could both run the same input. | declined | Same finding as the mechanics delayed-dispatch race. |
+| Intent | minor | Verify catalog absence leaves the source lead running without a stop request. | check-once-built | Same pre-stop scenario already recorded. |
 
 ## Prior Work
 
