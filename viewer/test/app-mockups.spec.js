@@ -1459,6 +1459,18 @@ test.describe('comparison row fixture', () => {
     return { made, group: page.locator('[data-key="comparison:group"]'), entries };
   }
 
+  test('comparison retries a failed Built image without remounting the Mockup', async ({ page }) => {
+    const { made, group, entries } = await comparisonFixture(page, 390);
+    const file = entries[0].built.card.file;
+    await page.route(url => url.pathname.endsWith('/files/' + encodeURIComponent(file)), route => route.abort(), { times: 1 });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    const mockup = group.locator('iframe');
+    await mockup.evaluate(frame => { frame.dataset.testMounted = 'yes'; });
+    await group.getByRole('button', { name: 'Retry built' }).click();
+    await expect.poll(() => group.locator('.comparison-image').evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+    await expect(mockup).toHaveAttribute('data-test-mounted', 'yes');
+  });
+
   for (const [width, height] of [[390, 844], [1440, 900], [320, 900]]) {
     test(`selected comparison and below-list geometry at ${width}px`, async ({ page, browserName }) => {
       await page.setViewportSize({ width, height });

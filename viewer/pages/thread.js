@@ -3445,6 +3445,7 @@
             if (!response.ok) throw new Error('Media unavailable');
             recovered.add(identity);
             if (stage.isConnected) {
+              mounted[side].sig = null;
               mount();
               mounted[side]?.controls.querySelector('a')?.focus({ preventScroll: true });
             }
