@@ -164,6 +164,17 @@ created: 2026-12-09
 | Intent | minor | A repeat can show the original group after the existing child has moved or its group was deleted. | upheld | Label the reused result up front and preserve the original approved scope in the disclosure. |
 | Mechanics | major | Placement can be durable before publication, while retirement is still possible. | upheld | Gate all eligibility on durable publication, with placement as a prerequisite. |
 
+### Round 6 — 2026-12-09
+
+**Lanes:** Intent and mechanics, cross-family requested.
+
+**Input:** `bf55cc4b66c8e96964a617eb491b327dec7c7d76`. **State:** reserved.
+
+**Changed since Round 5:** Durable publication gate, preserving mixed choices, and wording about an existing follow-up's location.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
