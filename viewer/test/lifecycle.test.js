@@ -340,11 +340,28 @@ test('--service gives up after three takeovers', { timeout: 30000 }, async () =>
 });
 
 test('a post-bind .server rename failure rolls back listener and record', async () => {
-  const root = await makeDir(); const port = await freePort(); const child = launch(['--cache-root', root, '--port', String(port)], 'fail-server-rename');
+  const root = await makeDir(); const port = await freePort();
+  const observer = path.join(root, 'observe-close.js'); const marker = path.join(root, 'listener-closed');
+  await fs.writeFile(observer, `
+    const http = require('node:http');
+    const createServer = http.createServer;
+    http.createServer = function (...args) {
+      const server = createServer.apply(this, args);
+      server.once('close', () => require('node:fs').writeFileSync(process.env.GRAPH_CLOSE_MARKER, 'closed'));
+      return server;
+    };
+  `);
+  const child = launch(['--cache-root', root, '--port', String(port)], 'fail-server-rename', {
+    NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --require=${observer}`, GRAPH_CLOSE_MARKER: marker,
+  });
   child.ready.catch(() => {});
-  const code = await exit(child.child);
-  assert.equal(code, 1); await assert.rejects(() => new Promise((resolve, reject) => { const socket = net.connect(port, '127.0.0.1'); socket.once('connect', resolve); socket.once('error', reject); }));
-  await assert.rejects(fs.access(path.join(root, '.server')));
+  let timer;
+  try {
+    const code = await Promise.race([exit(child.child), new Promise((resolve) => { timer = setTimeout(() => resolve('timed out'), 10000); })]);
+    assert.equal(code, 1); assert.match(child.output().stderr, /injected \.server rename failure/);
+    assert.equal(await fs.readFile(marker, 'utf8'), 'closed');
+    await assert.rejects(fs.access(path.join(root, '.server')));
+  } finally { clearTimeout(timer); await stop(child.child); }
 });
 
 test('--open waits a closing server out and succeeds', async () => {
