@@ -15,6 +15,7 @@ const fs = require('node:fs/promises');
 const { makeTemp } = require('../../test-support/run-dir.js');
 const { closeHttpServer, trackHttpConnections } = require('../../test-support/http-teardown.js');
 const { freePort } = require('./helpers/server.js');
+const { MachineService } = require('../../machine/service.js');
 const { Hub } = require('../app/hub.js');
 const planning = require('../app/planning.js');
 const sessions = require('../app/sessions.js');
@@ -143,6 +144,53 @@ const claude = (model) => ({
 const PIN_A = { pool: 'third-party', model: 'claude-sonnet-4-6', effort: 'high', gen: 'gen-1' };
 const PIN_B = { pool: 'gemini', model: 'gemini-3-pro', effort: 'low', gen: 'gen-1' };
 
+// The real MachineService admission (start, its in-flight join, retire-if-unadmitted and the
+// durable retirement record) behind a proxy that answers the plan reads. Only the process
+// launch, startNamed, is replaced: it is held until release() and then records the session.
+async function realAdmission(t) {
+  const stateDir = await makeTemp('wheelchair-planning-split-machine-');
+  await fs.writeFile(path.join(stateDir, 'secret'), SECRET);
+  const noWsl = { procRoot: __dirname, etcRoot: __dirname, runRoot: __dirname };
+  const service = new MachineService({ win: noWsl, stateDir });
+  service.config.secret_file = path.join(stateDir, 'secret');
+  const m = { service, calls: [], launches: [], gates: [] };
+  service.startNamed = async (input, name) => {
+    m.launches.push({ attempt_id: input.attempt_id, model: input.model, quota_pool: input.quota_pool });
+    await new Promise((resolve) => m.gates.push(resolve));
+    const session = {
+      name, role: input.role, cli: input.cli, thread_id: input.thread_id, attempt_id: input.attempt_id, token: input.token,
+      purpose: input.purpose, input_commit: input.input_commit, input_members: input.input_members || {},
+      model: input.model, effort: input.effort || null, quota_pool: input.quota_pool || null,
+      sign_in_generation: input.sign_in_generation || null, status: 'ready', worktree: '/tmp/split-planning-worktree',
+    };
+    service.sessions[name] = session;
+    return session;
+  };
+  m.release = () => { for (const resolve of m.gates.splice(0)) resolve(); };
+  const server = http.createServer(async (req, res) => {
+    const url = new URL(req.url, 'http://machine');
+    m.calls.push({ method: req.method, path: url.pathname, query: url.search });
+    if (url.pathname.startsWith('/v1/sessions')) return service.handle(req, res);
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = chunks.length ? JSON.parse(Buffer.concat(chunks)) : null;
+    const reply = (status, value) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); };
+    if (req.headers['x-wheelchair-machine-secret'] !== SECRET) return reply(401, { error: 'unauthorized' });
+    if (url.pathname === '/v1/status') return reply(200, { version: VERSION, split_quotas: 1, sign_in_generation: 'gen-1' });
+    if (url.pathname === '/v1/planning-input') return reply(200, { input_commit: body.input_commit, input_members: {} });
+    if (url.pathname === '/v1/plan-files') return reply(200, { files: ['PLAN.md'], status: 'planning', plan_head: INPUT, plan_revision: INPUT });
+    return reply(404, { error: 'not found' });
+  });
+  trackHttpConnections(server);
+  m.port = await freePort();
+  await new Promise((resolve) => server.listen(m.port, '127.0.0.1', resolve));
+  t.after(async () => { m.release(); await closeHttpServer(server); });
+  m.retires = () => m.calls.filter((c) => c.path === '/v1/sessions/retire-if-unadmitted');
+  m.posts = () => m.calls.filter((c) => c.method === 'POST' && c.path === '/v1/sessions');
+  m.deletes = () => m.calls.filter((c) => c.method === 'DELETE');
+  return m;
+}
+
 async function fixture(t, machine) {
   const root = await makeTemp('wheelchair-planning-split-');
   const stateDir = path.join(root, 'hub-state');
@@ -178,7 +226,7 @@ async function fixture(t, machine) {
   sessions.buildStartBody = (thread, session, placement, settings, input = {}) => ({
     role: 'sub-lead', cli: placement.cli, account: { id: placement.selection.account.id, dir: null },
     thread_id: thread.id, token: session.token, name: session.name, attempt_id: session.attempt_id,
-    started_by: session.started_by, brief: input.brief || '', model: placement.resolved.model,
+    started_by: session.started_by, project_dir: thread.worktree, brief: input.brief || '', model: placement.resolved.model,
     ...(placement.sessionEffort ? { effort: placement.sessionEffort } : {}),
   });
   sessions.startOnMachine = (h, name, body) => h.call(name, '/v1/sessions', 'POST', body, START_TIMEOUT_MS);
@@ -466,3 +514,51 @@ test('9. a planning quota_pool must name a pool and agree with provider constrai
   const saved = await f.session(name);
   assert.equal(saved.planning.launch, 'launched');
 });
+
+// Check Once Built #4 for planning, on the machine's own admission code.
+for (const order of ['admitted just before retirement', 'retirement arrives while the start is held']) {
+  test(`10. real machine admission: a held original planning POST wins (${order}) and is reconciled without a stop or new dispatch`, async (t) => {
+    const machine = await realAdmission(t);
+    const f = await fixture(t, machine);
+    const attempt = order.startsWith('admitted') ? 'plan-cob4-before' : 'plan-cob4-during';
+    // start() returns at once; the scheduled launch posts the start, which the machine holds.
+    let name;
+    await f.hub.withThread(f.threadId, async () => {
+      const thread = await f.hub.thread(f.threadId);
+      ({ session: { name } } = await planning.start(f.hub, thread, thread.sessions.find((s) => s.name === f.leadName), {
+        role: 'sub-lead', purpose: 'planning', input_commit: INPUT, attempt_id: attempt, brief: 'Draft it.', quota_pool: 'third-party',
+      }));
+    });
+    await until(() => machine.gates.length === 1, 'the machine to hold the first start');
+    await f.idle();
+    assert.equal((await f.session(name)).planning.launch, 'sent', 'the hub has no answer for the held start');
+    f.placement = agy(PIN_B);
+
+    let relaunch;
+    if (order.startsWith('admitted')) {
+      machine.release();
+      await until(() => machine.service.sessions[name] && !machine.service.startingNames.has(name), 'the original start to be admitted');
+      assert.equal(machine.retires().length, 0, 'admission happened before any retirement request');
+      relaunch = f.launch(name);
+    } else {
+      relaunch = f.launch(name);
+      await until(() => machine.retires().length === 1, 'retire-if-unadmitted to reach the machine');
+      assert.ok(machine.service.startingNames.has(name), 'the original start is still in flight');
+      machine.release();
+    }
+    await relaunch;
+
+    const saved = await f.session(name);
+    assert.equal(saved.planning.launch, 'launched');
+    assert.equal(saved.attempt_id, attempt);
+    assert.equal(saved.planning.dispatch_attempt_id, undefined);
+    assert.equal(saved.planning.retired_dispatches, undefined);
+    assert.deepEqual(identity(saved), { provider: 'gemini', account: 'default-gemini', machine: 'far', quota_pool: 'third-party', model: 'claude-sonnet-4-6', effort: 'high', sign_in_generation: 'gen-1' });
+    assert.equal(machine.retires().length, 1);
+    assert.equal(machine.posts().length, 1, 'no replacement dispatch');
+    assert.equal(machine.deletes().length, 0, 'admitted work is never stopped');
+    assert.deepEqual(machine.launches, [{ attempt_id: attempt, model: 'claude-sonnet-4-6', quota_pool: 'third-party' }]);
+    assert.equal(machine.service.sessions[name].attempt_id, attempt, 'the original session keeps running');
+    assert.equal(machine.service.isRetiredStart(name, f.threadId, attempt), false, 'no retirement was recorded for admitted work');
+  });
+}
