@@ -3216,6 +3216,17 @@ test('a lost retirement reply on a normal pooled restart is recovered from the d
   assert.equal(saved._live_restart.state, 'pending');
   assert.deepEqual(saved._live_restart.pool_retire_intent, { replacement_name: oldName, attempt_id: attempt });
   assert.equal(posts(), 0);
+  // A delayed retirement with the pin reverted: an absent inspection must keep settling the
+  // requested fence and never replay the same dispatch.
+  sessions.preparePlacement = async () => ({
+    selection: { account: { id: body.account.id }, quota_pool: 'gemini', sign_in_generation: 'g1' },
+    resolved: { model: body.model }, sessionEffort: body.effort,
+  });
+  await liveRestart.reconcilePending(hub);
+  assert.equal(posts(), 0, 'no replay of the dispatch while the retirement intent is saved');
+  assert.equal(retireCalls, 2);
+  assert.equal((await hub.thread(thread.id))._live_restart.state, 'pending');
+  retireCalls = 1;
   // Next pass (as after a hub restart): the target now reports the dispatch retired.
   machine.inspectHandler = async () => ({ state: 'retired' });
   const wait = { reason: 'Gemini quota exhausted', until: null, provider: 'gemini', quota_pool: 'gemini' };
