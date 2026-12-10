@@ -16,7 +16,8 @@ async function open(thread, caller, input, { resolveRevision, slotLimit }) {
   const trial = copy(thread), trialCaller = trial.sessions[thread.sessions.indexOf(caller)];
   trial.comparison_rounds = [];
   rounds.open(trial, trialCaller, { attempt: input.attempt, pass: input.pass, slots: input.slots, revision: 'a'.repeat(40) });
-  const revision = await resolveRevision({ thread_id: thread.id, sharing_session: caller.name, attempt_id: caller.attempt_id });
+  const existing = thread.comparison_rounds?.find(round => round.starter === caller.name && round.starter_attempt === caller.attempt_id && round.open_attempt === input.attempt);
+  const revision = existing?.revision ?? await resolveRevision({ thread_id: thread.id, session: caller.name, attempt_id: caller.attempt_id, local_run_id: thread.local_run_id });
   const round = rounds.open(thread, caller, { attempt: input.attempt, pass: input.pass, slots: input.slots, revision });
   return { round_id: round.id, slots: round.slots.map(s => s.slot) };
 }
@@ -52,20 +53,23 @@ function bind(thread, caller, session, body, input, { activeTask } = {}) {
 // It is not inferred from the predecessor name or supplied by the agent.
 function captureGrant(thread, replacement, predecessor, proof) {
   const build = replacement.comparison_build;
-  if (!thread.sessions?.includes(replacement) || !thread.sessions.includes(predecessor) || replacement === predecessor || replacement.role !== 'sub-lead' || predecessor.role !== 'sub-lead' || predecessor.live || predecessor.planning || predecessor.post_verify_card || replacement.planning || replacement.post_verify_card || !text(thread.machine) || !text(thread.id) || !text(thread.local_run_id) || !text(predecessor.name) || !text(replacement.name) || !text(replacement.attempt_id) || replacement.local_run_id !== thread.local_run_id || predecessor.local_run_id !== thread.local_run_id || (replacement.machine && replacement.machine !== thread.machine) || (predecessor.machine && predecessor.machine !== thread.machine) || build?.mode !== 'comparison' || build.run_id !== thread.local_run_id || !equal(build, thread.comparison_build) || (predecessor.comparison_build && !equal(predecessor.comparison_build, build)) || !proof || proof.thread_id !== thread.id || proof.machine !== thread.machine || proof.local_run_id !== thread.local_run_id || proof.name !== predecessor.name || proof.attempt_id !== predecessor.attempt_id || proof.replacement_name !== replacement.name || proof.replacement_attempt_id !== replacement.attempt_id || !equal(proof.build, build)) fail('invalid predecessor');
+  const sameRun = session => session.local_run_id === thread.local_run_id && (!session.machine || session.machine === thread.machine);
+  const sameBuild = session => equal(session.comparison_build, build) || (!session.comparison_build && build?.mode === 'standalone');
+  if (!thread.sessions?.includes(replacement) || !thread.sessions.includes(predecessor) || replacement === predecessor || replacement.role !== 'sub-lead' || predecessor.role !== 'sub-lead' || predecessor.live || predecessor.planning || predecessor.post_verify_card || replacement.planning || replacement.post_verify_card || !text(thread.machine) || !text(thread.id) || !text(thread.local_run_id) || !text(predecessor.name) || !text(replacement.name) || !text(replacement.attempt_id) || !sameRun(replacement) || !sameRun(predecessor) || !['comparison', 'standalone'].includes(build?.mode) || build.run_id !== thread.local_run_id || !equal(build, thread.comparison_build) || (predecessor.comparison_build && !sameBuild(predecessor)) || !proof || proof.thread_id !== thread.id || proof.machine !== thread.machine || proof.local_run_id !== thread.local_run_id || proof.name !== predecessor.name || proof.attempt_id !== predecessor.attempt_id || proof.replacement_name !== replacement.name || proof.replacement_attempt_id !== replacement.attempt_id || !equal(proof.build, build)) fail('invalid predecessor');
   const identity = s => ({ name: s.name, ...(s.attempt_id ? { attempt_id: s.attempt_id } : {}) });
-  const reporters = thread.sessions.filter(s => s.started_by === predecessor.name && ['worker', 'verifier'].includes(s.role) && s.local_run_id === thread.local_run_id && (!s.machine || s.machine === thread.machine) && equal(s.comparison_build, build) && text(s.name) && text(s.attempt_id)).map(identity);
+  const reportFrom = (s, starter) => s.started_by === starter.name && ['worker', 'verifier'].includes(s.role) && !s.live && sameRun(s) && sameBuild(s) && text(s.name) && (text(s.attempt_id) || build.mode === 'standalone');
+  const reporters = thread.sessions.filter(s => reportFrom(s, predecessor)).map(identity);
   const old = predecessor.comparison_capture_grant;
-  if (old && (old.thread_id !== thread.id || old.local_run_id !== thread.local_run_id || old.machine !== thread.machine || !equal(old.build, build) || !Array.isArray(old.predecessors))) fail('invalid predecessor grant');
+  if (old && (old.thread_id !== thread.id || old.local_run_id !== thread.local_run_id || !Array.isArray(old.predecessors))) fail('invalid predecessor grant');
   const predecessors = old ? old.predecessors.flatMap(p => {
     const saved = thread.sessions.find(s => s.name === p.name && s.attempt_id === p.attempt_id && s.role === 'sub-lead' && s.local_run_id === thread.local_run_id && (!s.machine || s.machine === thread.machine) && (!s.comparison_build || equal(s.comparison_build, build)));
     if (!saved || !Array.isArray(p.reporters)) return [];
-    const retained = p.reporters.filter(r => thread.sessions.some(s => s.name === r.name && s.attempt_id === r.attempt_id && s.started_by === saved.name && ['worker', 'verifier'].includes(s.role) && s.local_run_id === thread.local_run_id && (!s.machine || s.machine === thread.machine) && equal(s.comparison_build, build)));
+    const retained = p.reporters.filter(r => thread.sessions.some(s => s.name === r.name && s.attempt_id === r.attempt_id && reportFrom(s, saved)));
     return [{ ...identity(saved), reporters: copy(retained) }];
   }) : [];
   if (predecessors.some(p => p.name === predecessor.name)) fail('duplicate predecessor');
   predecessors.push({ ...identity(predecessor), reporters });
-  return { thread_id: thread.id, local_run_id: thread.local_run_id, machine: thread.machine, build: copy(build), predecessors };
+  return { thread_id: thread.id, local_run_id: thread.local_run_id, predecessors };
 }
 
 // Selection and ordinary result notice must be saved independently of transport.

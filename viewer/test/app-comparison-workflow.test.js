@@ -17,7 +17,7 @@ test('private roster opens under authenticated build and exact retries retain ch
   assert.deepEqual(first.slots, [1, 2]);
   assert.deepEqual(await workflow.open(thread, caller, input, deps), first);
   assert.equal(thread.comparison_rounds[0].revision, revision);
-  await assert.rejects(workflow.open(thread, caller, input, { ...deps, resolveRevision: async () => 'b'.repeat(40) }), /conflicts/);
+  assert.deepEqual(await workflow.open(thread, caller, input, { ...deps, resolveRevision: async () => 'b'.repeat(40) }), first);
   await assert.rejects(workflow.open(thread, caller, {...input, slots: 3}, deps), /slot count/);
   caller.local_run_id = 'old';
   await assert.rejects(workflow.open(thread, caller, input, deps), /stale/);
@@ -34,9 +34,17 @@ function launch(f, name, role = 'verifier', attempt = name) {
 }
 async function opened(f, attempt = 'round', revisionValue = revision) {
   return workflow.open(f.thread, f.caller, { attempt, pass: 1, slots: 1 }, { slotLimit: 2, resolveRevision: async request => {
-    assert.deepEqual(request, { thread_id: 'thread', sharing_session: 'builder', attempt_id: 'build-attempt' }); return revisionValue;
+    assert.deepEqual(request, { thread_id: 'thread', session: 'builder', attempt_id: 'build-attempt', local_run_id: 'run' }); return revisionValue;
   } });
 }
+test('an open receipt survives a later HEAD change or machine outage', async () => {
+  const f = fixture(), initial = await opened(f);
+  const resolveRevision = () => assert.fail('exact replay must use the recorded revision');
+  const input = { attempt: 'round', pass: 1, slots: 1 };
+  const authority = { slotLimit: 2, resolveRevision };
+  assert.deepEqual(await workflow.open(f.thread, f.caller, input, authority), initial);
+  await assert.rejects(workflow.open(f.thread, f.caller, { ...input, pass: 2 }, authority), /conflicts/);
+});
 test('binds trusted alias heads, exact child and blocked replacement atomically', async () => {
   const f = fixture(), heads = { one: revision, two: 'b'.repeat(40) };
   const { round_id } = await opened(f, 'open', heads), one = launch(f, 'one');
@@ -84,6 +92,14 @@ test('capture grant requires exact saved machine proof and carries same-run ance
   const second = workflow.captureGrant(f.thread, next, replacement, { ...proof, name: 'next', attempt_id: 'next-attempt', replacement_name: 'last', replacement_attempt_id: 'last-attempt' });
   assert.deepEqual(second.predecessors[0], grant.predecessors[0]);
   f.thread.local_run_id = 'old'; assert.throws(() => workflow.captureGrant(f.thread, next, replacement, proof), /predecessor/);
+  f.thread.local_run_id = 'run';
+  const standalone = { ...f.thread.comparison_build, mode: 'standalone' };
+  f.thread.comparison_build = replacement.comparison_build = standalone;
+  delete worker.session.comparison_build;
+  delete worker.session.attempt_id;
+  assert.deepEqual(workflow.captureGrant(f.thread, replacement, f.caller, { ...proof, build: standalone }), {
+    thread_id: 'thread', local_run_id: 'run', predecessors: [{ name: 'builder', attempt_id: 'build-attempt', reporters: [{ name: 'worker' }] }],
+  });
 });
 test('selected transcript registration is private, stable and requires exact receipt', async () => {
   const f = fixture(), { round_id } = await opened(f), one = launch(f, 'one');
