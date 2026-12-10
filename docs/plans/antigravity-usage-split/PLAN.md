@@ -92,6 +92,7 @@ Document the settings and machine request/response changes in the corresponding 
 
 | # | What to check | Round |
 |---|---------------|-------|
+| 1 | Start a third-party probe, sign out and back in, then return the old response with room in both windows. The target stays ineligible until a probe started after sign-in returns usable quota. | 1 |
 
 ## Review Rounds
 
@@ -99,7 +100,7 @@ Document the settings and machine request/response changes in the corresponding 
 
 **Lanes:** Intent and mechanics both GPT gpt-6.2-sol. Cross-family: no.
 
-**Input:** `390df50f56997d02b95f19c2e0f26eea60e739d4`. **State:** reserved.
+**Input:** `390df50f56997d02b95f19c2e0f26eea60e739d4`. **Outcome:** unclean.
 
 **Changed since previous round:** Initial whole-Spec review.
 
@@ -110,6 +111,12 @@ Document the settings and machine request/response changes in the corresponding 
 | Intent | major | A worker pin could change the lead reserve. | upheld | Select between the Antigravity entries for lead reserve using an enabled lead cell, independent of worker-only pins. |
 | Intent | major | A remote-only catalog model may be absent from the picker. | upheld | Give Models options from observed eligible-machine catalogs, with target-specific admission. |
 | Intent | major | Legacy transport and explicit Gemini selection both look like `provider: gemini`. | upheld | Use an explicit pool field for Antigravity start requests and preserve the legacy field semantics. |
+| Mechanics | blocking | Old generic limit events may have charged both model families to the Gemini account. | upheld | Keep measured Gemini quota. Carry generic holds only when the bound source proves the pool. |
+| Mechanics | major | Explicit Gemini and old provider-only starts are indistinguishable. | declined | Same resolution as the intent finding about the start request field. |
+| Mechanics | major | Fresh restart could switch the source lead's quota pool. | upheld | Pin restart admission to the source lead's pool and wait on that pool if unavailable. |
+| Mechanics | major | An existing aside may already use a different pool from its parent. | upheld | Recover the existing conversation's pool from its own bound model evidence first. |
+| Mechanics | major | A shared sign-in without a lead slot check could move lead reserve. | declined | Same resolution as the intent finding about the lead reserve. |
+| Mechanics | minor | An in-flight probe can complete after sign-out and re-sign-in. | check-once-built | Verify that an observation from an earlier sign-in cannot restore eligibility. |
 
 ## Prior Work
 
