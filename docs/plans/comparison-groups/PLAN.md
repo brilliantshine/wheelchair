@@ -145,6 +145,7 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
+| Removing read permission from an individual object inside the local Git database makes a pinned Mockup show a terminal 404 until the object is readable and the page is reopened. | Reproduction directly changed the permissions of a private Git object. Ordinary worktree permission failures and remote read interruptions remain retryable. The verifier restored the original bytes at the same pinned SHA and digest. | verification-4 |
 
 ## Check Once Built
 
