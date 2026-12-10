@@ -221,7 +221,12 @@ ending never does.
 | `report` | string | no | Path of the report file in the repository, when you wrote one |
 | `commit` | string | no | The commit the result is about, when there is one |
 | `commits` | object | no | Multi-repo result: `{ [alias]: sha }` for the commits the result is about |
+| `comparison` | object | no | Worker visual evidence: version 1 ordered entries (see below) |
 | `manifest` | array | no | Designer result with task `mockups`: 1–50 ordered entries, each exactly `{artifact, title, width, height}` for a new `artifacts/<artifact>.html` file (title one line, dimensions 200–2560), or `{card}` with an existing gallery mockup card id to reuse its stored file and metadata |
+
+Worker comparison evidence has the shape `{"version":1,"entries":[{"id":"header","screen":"Header","device":"desktop","state":"loaded","screenshot":{"path":"/absolute/capture.png"},"mockup":{"artifact":"header.html","width":1200,"height":800},"observations":[{"type":"match"}]}]}`. `device`, `state`, `mockup` and `observations` are optional; a screenshot may instead be `{"unavailable":"reason"}`. A mockup can be an exact `{member_id}`, `{artifact,width,height}`, `{graph,width,height}`, or `{unavailable}`. Observations are `{type:"gap",id}` (referencing an existing `GAP: [id]` line), `{type:"difference"}` or `{type:"match"}`. Entry IDs are local to the report.
+
+For comparison-enabled builds the sub-lead uses `node <root>/viewer/app/card.js publish-comparisons <json-file>` at the sharing checkpoint. The body is `{"checkpoint_id":"stable-key","cohort_id":"machine-authoritative-id","reports":[{"result_id":"accepted-result-id","summary":"Built header","entries":[{"id":"header","note":"Ready"}]}]}`. The accepted worker instance or sealed planned verifier round supplies the cohort ID; entries can override a note or mockup. `node <root>/viewer/app/card.js comparison-status <json-file>` accepts `{ "cohort_id": "...", "result_id": "..." }` (omit both for all eligible reports, or provide one filter; do not combine them). `node <root>/viewer/app/card.js intake-comparisons <json-file>` accepts `{ "result_id": "...", "entries": [...] }` with evidence entries for private intake of legacy reports. Preparation of existing entries can select their IDs and optional mockups; notes can be supplied in the checkpoint. An acknowledged checkpoint is local enrollment, not a hub publication receipt; repeat the same key and payload after an uncertain response.
 
 A planning assignment's result (`task: planning`) differs from the table:
 

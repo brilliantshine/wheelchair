@@ -12,7 +12,7 @@ that makes it checkable: `viewer/app/card.js` validates against it.
 | `coordinator.md` | a lead whose thread became a package; the machine adds it after `lead.md` for such leads | Coordinating the roadmap and member threads |
 | `project-lead.md` | a project lead | Acting for the user in one project: where its threads stand, questions about its code and history, its actions, and what it refuses |
 | `planning-sub-lead.md` | a sub-lead on a planning assignment, instead of `sub-lead.md` | Drafting plan material from a disposable snapshot and returning it to the lead as a private result |
-| `sub-lead.md` | the sub-lead the lead starts at Start building | Running the build: decompose, brief, tier rules, escalation on evidence, merging workers, verification and its two-attempts rule, resuming after a restart |
+| `sub-lead.md` | the sub-lead the lead starts at Start building | Running the build: decompose, brief, tier rules, escalation on evidence, merging workers, verification and its two-attempts rule, comparison sharing checkpoints and resuming after a restart |
 | `designer.md` | a design session | Drafting and revising mockups for the lead |
 | `mapper.md` | a mapping session | Building or reusing `docs/maps/` and the plan's MAP.md, committing only those paths |
 | `worker.md` | a worker | Doing one briefed task inside its ownership boundary, asking the lead when the plan is silent, reporting |
@@ -22,7 +22,7 @@ that makes it checkable: `viewer/app/card.js` validates against it.
 | `realism.md` | lead, sub-lead, reviewer, verifier | The realism bar: normal use vs rare path, the always-fixed list, check once built; the machine loads it into those four roles' starting instructions |
 | `repo-law.md` | lead, sub-lead, worker, mapper, designer, reviewer, verifier | The shared project law, and wheelchair's Full-run coverage rule for whether a commit may be pushed without a new full run. The machine loads it after `realism.md`'s place for those seven roles, not asides or a `role_prompt` override |
 | `aside.md` | an aside: one headless turn of a side conversation about part of a lead message | Who it is (a read-only copy or seeded excerpt of the lead's conversation; full access when enabled), the `[wc:aside …]` message headers, the ask, simpler and draw actions, stepping up, and the one-line summary for the main thread |
-| `cards.md` | every card-posting role: lead, sub-lead, worker, mapper, designer, project lead | Shared card rules, kinds, markers and commands |
+| `cards.md` | every card-posting role: lead, sub-lead, worker, mapper, designer, project lead | Shared card rules, comparison evidence and private checkpoint commands, kinds, markers and commands |
 | `cards-lead.md` | lead and project lead only | Lead-only card kind sections and fields |
 
 ## Boundaries
