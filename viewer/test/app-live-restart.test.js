@@ -3174,3 +3174,100 @@ test('an absent normal live replacement waits visibly without a POST while place
   const after = (await hub.thread(thread.id)).sessions.find(item => item.name === oldName);
   for (const field of ['waiting_quota_pool', 'waiting_blocked_until', 'waiting_retry_at', 'waiting_until']) assert.equal(Object.hasOwn(after, field), false);
 });
+
+test('a lost retirement reply on a normal pooled restart is recovered from the durable retirement and continues in its pool', async (t) => {
+  const sessions = require('../app/sessions.js');
+  const { hub, machine } = await makeFixture();
+  const thread = await seedLiveThread(hub);
+  Object.assign(thread, { provider: 'gemini', cli: 'agy' });
+  Object.assign(thread.sessions[0], { live: false, status: 'stopped' });
+  const oldName = 'wc-t1-lead-2', attempt = 'lost-retire-live';
+  const body = {
+    name: oldName, thread_id: thread.id, role: 'lead', cli: 'agy', attempt_id: attempt, restart_attempt: attempt,
+    token: 'old-token', account: { id: 'default-gemini', dir: null }, model: 'gemini-old', effort: 'high',
+    quota_pool: 'gemini', sign_in_generation: 'g1',
+  };
+  thread.sessions.push({ ...body, account: body.account.id, provider: 'gemini', status: 'starting', live: true, restart_hold: true, queue: [] });
+  thread._live_restart = {
+    attempt_id: attempt, expected_lead: thread.sessions[0].name, state: 'pending', phase: 'reconciling_launch',
+    stop_dispatched: true, launch_dispatched: true, quota_pool: 'gemini', replacement_name: oldName,
+    replacement_token: body.token, placement: { provider: 'gemini', account: body.account.id, cli: body.cli, model: body.model, effort: body.effort, quota_pool: body.quota_pool, sign_in_generation: body.sign_in_generation },
+    launch_permissions: { permission_mode: 'auto', codex_mode: 'sandboxed' }, launch_body: body,
+  };
+  await hub.save(thread);
+  const prepare = sessions.preparePlacement;
+  t.after(() => { sessions.preparePlacement = prepare; });
+  // The pin changed inside the saved pool, so the unsent dispatch must be retired.
+  sessions.preparePlacement = async () => ({
+    selection: { account: { id: body.account.id }, quota_pool: 'gemini', sign_in_generation: 'g1' },
+    resolved: { model: 'gemini-new' }, sessionEffort: body.effort,
+  });
+  machine.inspectHandler = async () => ({ state: 'absent' });
+  let retireCalls = 0, durable = false;
+  machine.unadmittedHandler = async () => {
+    retireCalls++;
+    durable = true; // the target retired the dispatch durably, but the reply is lost
+    if (retireCalls === 1) throw new Error('socket hang up');
+    return { state: 'retired' };
+  };
+  const posts = () => machine.calls.filter(({ route, method }) => route === '/v1/sessions' && method === 'POST').length;
+  await liveRestart.reconcilePending(hub);
+  assert.equal(durable, true);
+  let saved = await hub.thread(thread.id);
+  assert.equal(saved._live_restart.state, 'pending');
+  assert.deepEqual(saved._live_restart.pool_retire_intent, { replacement_name: oldName, attempt_id: attempt });
+  assert.equal(posts(), 0);
+  // Next pass (as after a hub restart): the target now reports the dispatch retired.
+  machine.inspectHandler = async () => ({ state: 'retired' });
+  const wait = { reason: 'Gemini quota exhausted', until: null, provider: 'gemini', quota_pool: 'gemini' };
+  sessions.preparePlacement = async () => ({ wait, selection: { wait } });
+  await liveRestart.reconcilePending(hub);
+  assert.equal(retireCalls, 2, 'the receipt is recovered by asking the target again');
+  saved = await hub.thread(thread.id);
+  const op = saved._live_restart;
+  assert.equal(op.state, 'pending');
+  assert.equal(op.phase, 'waiting_slot');
+  assert.equal(op.quota_pool, 'gemini');
+  assert.deepEqual(op.retired_replacements, [oldName]);
+  assert.equal(op.pool_retire_intent, undefined);
+  assert.equal(op.replacement_name, undefined);
+  assert.equal(saved.sessions.find(item => item.name === oldName).retired_unadmitted, true);
+  assert.equal(posts(), 0, 'nothing is dispatched before the recovery fence');
+  assert.ok(!machine.calls.some(({ route, body: b }) => route.endsWith('/restart') && b?.action === 'retire'));
+  // Room returns: the next granted placement sends exactly one new dispatch, in the same pool, under a new name.
+  sessions.preparePlacement = async () => ({
+    cli: 'agy', layers: {}, settings: {},
+    selection: { provider: 'gemini', account: { id: body.account.id }, quota_pool: 'gemini', sign_in_generation: 'g1' },
+    resolved: { model: 'gemini-new' }, sessionEffort: body.effort,
+  });
+  machine.startHandler = null;
+  await liveRestart.reconcilePending(hub);
+  const sent = machine.calls.filter(({ route, method }) => route === '/v1/sessions' && method === 'POST');
+  assert.equal(sent.length, 1);
+  assert.notEqual(sent[0].body.name, oldName);
+  assert.equal(sent[0].body.quota_pool, 'gemini');
+  assert.equal(sent[0].body.attempt_id, attempt);
+  assert.equal(sent[0].body.model, 'gemini-new');
+});
+
+test('a retired inspection without saved retirement intent still fails the attempt', async () => {
+  const { hub, machine } = await makeFixture();
+  const thread = await seedLiveThread(hub);
+  Object.assign(thread, { provider: 'gemini', cli: 'agy' });
+  Object.assign(thread.sessions[0], { live: false, status: 'stopped' });
+  const oldName = 'wc-t1-lead-2', attempt = 'no-intent-live';
+  thread.sessions.push({ name: oldName, role: 'lead', token: 't', attempt_id: attempt, restart_attempt: attempt, restart_hold: true, cli: 'agy', provider: 'gemini', account: 'default-gemini', model: 'gemini-old', status: 'starting', live: true, created_at: new Date().toISOString(), queue: [] });
+  thread._live_restart = { attempt_id: attempt, expected_lead: thread.sessions[0].name, state: 'pending', phase: 'reconciling_launch', stop_dispatched: true, launch_dispatched: true, quota_pool: 'gemini', replacement_name: oldName, replacement_token: 't', placement: { provider: 'gemini', account: 'default-gemini', cli: 'agy', model: 'gemini-old' }, launch_permissions: { permission_mode: 'auto', codex_mode: 'sandboxed' } };
+  await hub.save(thread);
+  machine.inspectHandler = async () => ({ state: 'retired' });
+  await liveRestart.reconcilePending(hub);
+  assert.ok(!machine.calls.some(({ route }) => route === '/v1/sessions/retire-if-unadmitted'));
+  assert.notEqual((await hub.thread(thread.id))._live_restart?.phase, 'waiting_slot');
+});
+
+test('latestOutcome carries a gated pending request waiting_reason and nothing private', () => {
+  const request = { attempt_id: 'a', expected_lead: 'l', state: 'pending', waiting_reason: 'Gemini quota exhausted', launch_body: { token: 'tok' }, replacement_token: 'tok', body: 'secret' };
+  assert.deepEqual(liveRestart.latestOutcome({ _gated_restart: { request } }), { attempt_id: 'a', expected_lead: 'l', state: 'pending', waiting_reason: 'Gemini quota exhausted' });
+  assert.equal(Object.hasOwn(liveRestart.latestOutcome({ _gated_restart: { request: { ...request, state: 'failed' } } }), 'waiting_reason'), false);
+  assert.equal(Object.hasOwn(liveRestart.latestOutcome({ _gated_restart: { request: { ...request, waiting_reason: '' } } }), 'waiting_reason'), false);
+});
