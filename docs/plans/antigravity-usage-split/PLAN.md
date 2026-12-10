@@ -235,8 +235,11 @@ Document the settings and machine request/response changes in the corresponding 
 | T9 | tricky — Expose authoritative target discovery and accept hub-observed custom aliases | codex/model.sh and codex/test/run.sh, after T1 | Standard · gpt-6.1-terra · high | wc-7cbb5fd6db18-worker-18 | strict catalog and remote alias fixtures | done |
 | T10 | tricky — Share fixed-target Antigravity model and quota admission | viewer/app/agy-admission.js and dedicated unit fixtures | Standard · gpt-6.1-terra · high | wc-7cbb5fd6db18-worker-16 | fixed-target model and quota admission tests | done |
 | T11 | tricky — Coalesce target model catalogs and project the signed-in union | viewer/app/agy-catalog.js and dedicated unit fixtures | Standard · gpt-6.1-terra · high | wc-7cbb5fd6db18-worker-17 | cold, failed and stale catalog fixture checks | done |
+| T12 | tricky — Keep the original Antigravity pool when restarting a stopped lead | viewer/app/hub.js, threads.js and dedicated stopped-restart test | Standard | — | stopped lead restart, handoff and queue tests | pending |
 
 ## Log
+
+- 2026-12-09 — The required integrated machine suite plus the split parser passed 45 tests, the connector registry check passed, and the isolated Codex suite passed 246 assertions on 49dcf5c09. Check #2 is included. The Settings lane identified a separate stopped lead restart entry point, now assigned to T12.
 
 - 2026-12-09 — T9 accepted (band: self): 6dd87c737. Independent rerun passed 246 Codex fixture assertions and both name-guard tests.
 - 2026-12-09 — Choice: T9, pin authority: retain authenticated catalog name evidence as per-cell comments in the versioned file. A catalog lock timeout preserves display data and reports target admission as unknown.
