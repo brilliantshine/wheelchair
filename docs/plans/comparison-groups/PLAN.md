@@ -322,6 +322,8 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 
 ## Log
 
+- 2026-12-09 — Remediation dispatch R3-1 completion to `wc-d1ba1ff177aa-worker-61`, Standard / gpt-6.1-terra. The physical reader fix passed its reproduction. Review required preserving the meaning of ambiguous remote 404 and accepting the legacy artifact fallback only after an exact successful read.
+
 - 2026-12-09 — R3-2 accepted (band: scout). The original merge-base audit reviewed 415 citations; six new displaced anchors were reattached to the exact code. The starter passed all 77 protocol tests.
 
 - 2026-12-09 — Remediation dispatch R3-1 to `wc-d1ba1ff177aa-worker-60`, Standard / gpt-6.1-terra, for terminal and temporary exact reader outcomes.
