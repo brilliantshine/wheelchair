@@ -238,10 +238,13 @@ Document the settings and machine request/response changes in the corresponding 
 | T12 | tricky — Keep the original Antigravity pool when restarting a stopped lead | viewer/app/hub.js, threads.js and dedicated stopped-restart test | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-19 | stopped lead restart, handoff and queue tests | done |
 | T13 | tricky — Resolve Antigravity ladder entries and lead reserve choices | viewer/app/agy-placement.js and dedicated placement tests | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-22 | pool selection and lead reserve tests | done |
 | T14 | tricky — Separate Models and Usage rows with a single sign-in | viewer/pages/settings.js and Settings/Accounts browser fixtures | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-24 | isolated Settings and Accounts browsers | in_progress |
-| T15 | tricky — Wire both quota entries into placement and lead reserve | viewer/app/balancer.js and new provider placement fixture | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-25 | balancer suite, target and quota checks | in_progress |
+| T15 | tricky — Wire both quota entries into placement and lead reserve | viewer/app/balancer.js and new provider placement fixture | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-25 | balancer suite, target and quota checks | done |
 | T16 | tricky — Preserve planning dispatch identity and safe retirement | viewer/app/planning.js and dedicated planning fixtures | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-26 | planning experience and remote suites | in_progress |
 
 ## Log
+
+- 2026-12-09 — T15 accepted (band: self): c84061ed8 and integration fixes for explicit lead and verifier requests. The combined balancer, stopped-restart and aside suites passed 106 tests. The existing in-process balancer fixture now reports its same-commit version.
+- 2026-12-09 — Choice: T15, lead reserve: apply the shared per-pool forecast for Antigravity entries and preserve the existing forecast and ranking for other providers. Wait responses retain a missing quota reset independently of the retry time.
 
 - 2026-12-09 — T4 checkpoint 11dcd7346 passed the pin and name-guard suites and 65 of 66 focused Node checks. The counter fixture sampled its baseline after the first of the three writes it counted, so the next attempt checks each placement retry individually and covers the old order fixtures.
 
