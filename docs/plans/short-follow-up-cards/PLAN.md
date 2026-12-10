@@ -93,6 +93,17 @@ created: 2026-12-09
 | Mechanics | minor | A restart between saving the child and recording the parent result can create a duplicate. | check-once-built | Verify recovery at the partial-save boundary using the durable proposal identity. |
 | Mechanics | minor | The Spec omits machine checks selected for prompt and viewer changes. | upheld | Add the four targeted machine test files. |
 
+### Round 2 — 2026-12-09
+
+**Lanes:** Intent and mechanics, cross-family requested.
+
+**Input:** `36a6061690497aa096dad27b24a61a26d43c74b0`. **State:** reserved.
+
+**Changed since Round 1:** Fresh and referenced consent scope, verified board destination, single-child creation and restart, older prose display, and targeted machine checks.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
