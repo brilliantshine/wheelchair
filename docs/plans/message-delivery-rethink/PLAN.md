@@ -1,6 +1,6 @@
 ---
 slug: message-delivery-rethink
-status: planning   # planning | ready-for-review | approved | implementing | verifying | done
+status: ready-for-review   # planning | ready-for-review | approved | implementing | verifying | done
 created: 2026-12-10
 ---
 
@@ -15,9 +15,7 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Overlap with bfc0e1891165 (Stop the viewer re-reading every thread): it plans to bound or offload the growing thread.sent record "without breaking delivery, dedup or the UI"; this plan relies on sent (no second sent record on retry, S2.4) and delivered_ids for replay safety (S3)
-- **Their lead (2026-12-10):** delivered_ids untouched; sent keeps the same entries, order, once-per-message append and 500 cap. On save, `visible_text` is dropped when equal to `text`, and initialize/context entries over 16 KiB move their body to the brief store (`readSentBody()`). This plan retypes from its own ledger copy (S2.4), never from sent, so neither change affects it.
-- **Recommendation:** keep the plan as it is; this plan only reads and appends to sent as today.
+None.
 
 ## Watch List
 
@@ -51,6 +49,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 9 | An agent sitting at an unknown prompt or with a stuck draft for 5 minutes while messages wait gets the same card (S1.7) | Cheap and exactly the incident's trigger | defaulted |
 | 10 | Start-check window 60 s of non-working time; activity sampled every 10 s; both injectable for tests | Implementation tuning inside Decisions 2 and 3 | defaulted |
 | 11 | Detection runs on the machine service and reports to the hub as events; an idle end goes through the hub's normal turn-end path; leads keep their own start evidence and get only the backstop | Machine already samples panes and reads CLI logs; the shared end path gives quiet, follow-through and reports the same treatment (Decision 7); leads already have durable receipts | defaulted |
+| 12 | Overlap with bfc0e1891165: keep the plan as it is. Shared work: thread.sent bounding/offload, which that thread is doing; this plan only appends to sent as today and retypes from its own ledger copy (overlap card 7cab5714-38c6-4274-967e-fd13e842031c) | Their change keeps ids, kinds, order and once-per-message append | user |
 
 ## Spec
 
