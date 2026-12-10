@@ -135,7 +135,7 @@ test('comparison temporary half retries through its exact compact target', async
     const { response, json } = await fetchUnconditionalChat(route);
     calls++;
     json.page = { rows: [] };
-    json.comparison_target = { entry: { id: 'entry2', built: calls === 1 ? { availability: 'temporary', reason: 'Try again' } : { availability: 'available', card: card.id } } };
+    json.comparison_target = { entry: { id: 'entry2', built: calls === 1 ? { availability: 'retryable', reason: 'Try again' } : { availability: 'available', card: card.id } } };
     json.cards = []; json.card_bodies = { [card.id]: card };
     await fulfillChatJson(route, response, json);
   });
