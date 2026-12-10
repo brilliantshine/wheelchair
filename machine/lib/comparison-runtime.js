@@ -139,6 +139,9 @@ function createComparisonRuntime(service, { requestJson, commandAsync, hubHeader
       if (body?.slot !== 2 || !exact(Object.fromEntries(Object.entries(body).filter(([key]) => key !== 'slot')), ['thread_id', 'local_run_id', 'session', 'attempt_id', 'round_id'])) fail();
       return service.withThreadLock(body.thread_id, async () => {
         const anchor = reporter(body);
+        const parent = service.sessions[anchor.started_by];
+        active(parent);
+        if (service.closingThreads.has(body.thread_id) || service.archivingThreads.has(body.thread_id) || service.archivedThreads.has(body.thread_id)) fail();
         const binding = anchor.comparison_report;
         if (binding.slot !== 1 || binding.slot_count !== 2 || binding.round_id !== body.round_id) fail();
         const receipt = { ...body, omitted: true };
@@ -160,6 +163,7 @@ function createComparisonRuntime(service, { requestJson, commandAsync, hubHeader
         const children = checkChildren();
         for (const child of children) await journal.abandonAttempt({ scope: scopeFor(child) });
         if (reporter(body) !== anchor || !equal(checkChildren(), children)) fail();
+        active(parent);
         anchor.comparison_omission = receipt;
         await service.persistSessions();
         wake();

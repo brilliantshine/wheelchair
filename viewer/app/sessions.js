@@ -690,7 +690,7 @@ async function startSession(hub, thread, input) {
     }
   }
   if (role === 'sub-lead' && binding) {
-    if (thread.comparison_build && thread.comparison_build.run_id === thread.local_run_id && !isDeepStrictEqual(thread.comparison_build, binding)) throw appError(409, 'build binding conflicts');
+    if (priorBuild && !isDeepStrictEqual(priorBuild, binding)) throw appError(409, 'build binding conflicts');
     thread.comparison_build = structuredClone(binding);
     await hub.save(thread);
   }
