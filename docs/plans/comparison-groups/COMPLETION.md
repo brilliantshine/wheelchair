@@ -361,3 +361,5 @@ Candidate d3ff9cfdb68e61dd38c0ba262fa8f364df40b8fe, same command: # tests 2566  
 lifecycle.test.js "a post-bind .server rename failure ..." isolated: 6/6 pass on each commit
 app-planning-experience.test.js "S4 answers during a held draft ..." isolated: 4/4 pass on the candidate, 3/3 on the comparison commit
 ```
+
+Both fixes are test-only. R7-1 (`viewer/test/lifecycle.test.js`) now proves rollback from the child server's own `close` event instead of probing a port another test may reuse. The exit code and `.server` absence assertions are unchanged. The starter passed the file (31 tests), 12 exact repeats and the diff check. R7-2 (`viewer/test/app-planning-experience.test.js`) raised S4's per-wait deadline from 20 s to 60 s and its test timeout to 1,800 s, with every step and assertion unchanged. The starter passed the file and 12 exact repeats.
