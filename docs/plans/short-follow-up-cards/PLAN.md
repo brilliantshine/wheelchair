@@ -244,6 +244,10 @@ flowchart TD
 
 ## Log
 
+### Build paused at the user's request — 2026-12-10
+
+The user paused the build before restarting the app. Wait for an explicit request from the user to resume. The build session and both active work sessions were stopped. The main worktree was clean at `ae11d72d2` with task assignments saved. The two worktrees were clean, with partial work saved at `e50d57ed6` on `wc-b70fd500c6ff-w1` and `075471b1c` on `wc-b70fd500c6ff-w2`. Leave both worktrees in place. Reconcile their commits and reports before dispatching tasks if the user later resumes. No work was integrated, verified as a build, or pushed before the pause.
+
 ### Review-limit candidate
 
 **Spec revision:** `9ca89905ab0734ef27e9fc5c9bf49b36f7aa6bad`
