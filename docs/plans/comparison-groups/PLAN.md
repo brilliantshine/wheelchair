@@ -309,10 +309,16 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 | T10 | Finish exact full-size comparison navigation | Picture page, screenshot and spot-comment fixtures | Standard / gpt-6.1-terra xhigh | wc-d1ba1ff177aa-worker-20 | Approved picture and comments browser fixtures | in_progress |
 | T11 | tricky: Project allowlisted comparison chat and exact page targets | Hub chat projection, paging, cache, polling and related Node fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-14 | Approved chat commands and public projections for Check Once Built 4 | in_progress |
 | T12 | Record planned verifier rounds and the exact child roster | Independent hub round policy and focused fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-15 | Comparison round and child identity fixtures | done |
-| T13 | Send private comparison intake, checkpoint and status commands | Agent card CLI and isolated CLI fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-16 | CLI request, legacy compatibility and receipt fixtures | in_progress |
+| T13 | Send private comparison intake, checkpoint and status commands | Agent card CLI and isolated CLI fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-16 | CLI request, legacy compatibility and receipt fixtures | done |
 | T14 | tricky: Wire report intake, sharing and cleanup into the running workflow | Machine and hub entry points after T1–T3, T6–T9 and T12–T13 | Standard / pending hub selection | — | Approved custody commands and Check Once Built 1, 3 and 5 | pending |
+| T15 | tricky: Bind hidden result receipts to authoritative reporting attempts | Hub comparison result identity, cards and focused fixtures | Standard / pending hub selection | — | Hidden result identity, persistence and retry fixtures | pending |
 
 ## Log
+
+- 2026-12-09 — T13 accepted (band: scout): independently passed 78 CLI and protocol checks. The retry fixture returns an explicit HTTP 503 and checks identical retries. A lost response after durable acceptance remains a journal and integrated service check.
+- 2026-12-09 — Choice: T13, result envelope: validate 128 KiB and 100 entries at the CLI, leaving per-entry normalization to machine intake.
+- 2026-12-09 — Choice: T13, private commands: permit empty status filter, preserve the private server receipt and accept a null mockup as withdrawal.
+- 2026-12-09 — Choice: T13, validation: run the command process against an isolated HTTP endpoint, including a temporary bad route check.
 
 - 2026-12-09 — T12 accepted (band: scout): checked helper boundaries against the plan and independently passed all 4 policy tests. T14 must supply the authoritative blocked outcome, cap allocated slots to the approved roster size and save bindings before starting.
 - 2026-12-09 — Choice: T12, round store: synchronous policy methods with detached results and 409 errors. The adapter saves under the thread lock.
