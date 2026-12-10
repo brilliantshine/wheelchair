@@ -17,7 +17,7 @@ const { currentLiveLead, resolveLeadRecipient } = require('./lead-recipient.js')
 const { isMultiRepoThread, primaryRepo } = require('./multi-repo.js');
 const { PRIVATE_PLANNING_RESULT } = require('../../connectors/hub-common.js');
 const connectors = require('../../connectors');
-const { PHYSICAL_PROVIDER, selectionKeyForPool } = connectors.antigravitySelection;
+const { PHYSICAL_PROVIDER, PHYSICAL_CLI, selectionKeyForPool } = connectors.antigravitySelection;
 const { REPORT_MAX, NOTICE_TAG } = require('./planning-contract.js');
 
 const STATUSES = new Set(['planning', 'ready-for-review']);
@@ -245,6 +245,7 @@ async function start(hub, thread, caller, payload) {
     const key = selectionKeyForPool(payload.quota_pool);
     if (!key) throw appError(400, `invalid Antigravity quota_pool "${payload.quota_pool}"`);
     if (payload.provider && payload.provider !== PHYSICAL_PROVIDER && payload.provider !== key) throw appError(400, `quota_pool "${payload.quota_pool}" conflicts with provider "${payload.provider}"`);
+    if (payload.cli && payload.cli !== PHYSICAL_CLI) throw appError(400, `quota_pool "${payload.quota_pool}" conflicts with cli "${payload.cli}"`);
     if (payload.not_provider && (payload.not_provider === PHYSICAL_PROVIDER || payload.not_provider === key)) throw appError(400, `quota_pool "${payload.quota_pool}" conflicts with not_provider "${payload.not_provider}"`);
   }
   const answer = (session, extra = {}) => ({ session: { ...publicSession(session), assignment: metadata(session) }, ...extra });
@@ -272,6 +273,7 @@ async function start(hub, thread, caller, payload) {
     pending_start: {
       role: 'sub-lead', started_by: caller.name, attempt_id: payload.attempt_id, brief: payload.brief, title: payload.title,
       tier: payload.tier, provider: payload.provider, not_provider: payload.not_provider,
+      ...(payload.cli ? { cli: payload.cli } : {}),
       ...(payload.quota_pool !== undefined ? { quota_pool: payload.quota_pool } : {}),
     },
     planning: { launch: 'reserved', plan_slug: thread.slug, requested_commit: payload.input_commit, ...snapshot },
@@ -385,6 +387,7 @@ async function place(hub, thread, input) {
   const placement = await require('./sessions.js').preparePlacement(hub, thread, 'sub-lead', input, { saveOnError: false });
   if (placement.wait) return placement;
   const status = await hub.call(thread.machine, '/v1/status', 'GET').catch(() => null);
+  if (!status && placement.selection.quota_pool) throw appError(503, 'machine service status unavailable');
   if (status && await require('./ready.js').outOfDate(hub, status)) throw appError(409, 'machine service out of date');
   return placement;
 }
@@ -518,8 +521,8 @@ async function launch(hub, threadId, name) {
     return refused;
   };
   try {
-    // A refusal is reconciled once more in the same call; a second refusal waits for the next.
-    for (let pass = 0; pass < 2; pass++) {
+    let rotated = false;
+    for (;;) {
       const step = await locked(hub, threadId, name, async (thread, session) => {
         if (!session.live || !unsettled(session) || await cancelled(thread, session)) return null;
         const reservation = { thread: structuredClone(thread), input: { ...session.pending_start }, token: session.token };
@@ -537,7 +540,7 @@ async function launch(hub, threadId, name) {
         // A wait, an error or an unchanged tuple is no reason to change the dispatch.
         const fresh = placement && !placement.wait ? identityOf(placement, step.thread.machine) : null;
         if (!step.refused && !(fresh && !sameIdentity(step.stored, fresh))) {
-          if (await send(step.body, step.machine)) continue;
+          if (await send(step.body, step.machine) && !rotated) continue;
           break;
         }
         const definite = failure?.status && failure.status < 500;
@@ -548,19 +551,17 @@ async function launch(hub, threadId, name) {
           break;
         }
         if (answer.state !== 'retired') { await remember(step.body, answer.error); break; }
-        next = await locked(hub, threadId, name, async (thread, session) => {
-          if (!session.live || !unsettled(session) || session.token !== step.token || !current(session, step.body)) return null;
+        rotated = await locked(hub, threadId, name, async (thread, session) => {
+          if (!session.live || !unsettled(session) || session.token !== step.token || !current(session, step.body)) return false;
           rotateDispatch(session, step.body.attempt_id);
           delete session.unanswered_start; delete session.error;
           session.planning.launch = 'reserved';
-          if (await cancelled(thread, session)) return null;
-          if (!failure) {
-            try { const body = await applyPlacement(hub, thread, session, placement); return body && { body, machine: thread.machine }; }
-            catch (error) { failure = error; }
-          }
-          await failed(thread, session, failure.body?.error || failure.message);
-          return null;
+          if (await cancelled(thread, session)) return false;
+          await hub.save(thread);
+          return true;
         });
+        if (rotated) continue;
+        break;
       } else {
         // Applied only while this reservation is still the one that was prepared.
         next = await locked(hub, threadId, name, async (thread, session) => {
@@ -574,7 +575,7 @@ async function launch(hub, threadId, name) {
           return null;
         });
       }
-      if (!next || !await send(next.body, next.machine)) break;
+      if (!next || !await send(next.body, next.machine) || rotated) break;
     }
   } finally { launches.delete(slot); }
   if (retiring) await retire(hub, threadId, name);

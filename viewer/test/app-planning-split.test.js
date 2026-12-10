@@ -80,6 +80,7 @@ async function machineDouble(t) {
       if (existing && existing.thread_id === body.thread_id && existing.attempt_id === body.attempt_id) return reply(200, { state: 'admitted', session: existing });
       if (existing) return reply(409, { error: 'session identity mismatch' });
       m.retired.add(key);
+      m.onRetired?.();
       return reply(200, { state: 'retired' });
     }
     if (req.method === 'POST' && url.pathname === '/v1/sessions') {
@@ -141,7 +142,7 @@ const claude = (model) => ({
   resolved: { model }, sessionEffort: null, settings: {}, layers: { template: null },
 });
 const PIN_A = { pool: 'third-party', model: 'claude-sonnet-4-6', effort: 'high', gen: 'gen-1' };
-const PIN_B = { pool: 'gemini', model: 'gemini-3-pro', effort: 'low', gen: 'gen-1' };
+const PIN_B = { pool: 'third-party', model: 'gpt-test', effort: 'low', gen: 'gen-1' };
 
 async function fixture(t, machine) {
   const root = await makeTemp('wheelchair-planning-split-');
@@ -329,6 +330,8 @@ test('5. a never-admitted dispatch keeps its ID until a durable retirement recei
   assert.equal(saved.planning.dispatch_attempt_id, undefined);
   assert.equal(machine.posts().length, 1);
 
+  const pinAfterReceipt = { ...PIN_B, model: 'claude-after-retirement' };
+  machine.onRetired = () => { f.placement = agy(pinAfterReceipt); };
   await f.launch(name);
   saved = await f.session(name);
   assert.equal(saved.planning.launch, 'launched');
@@ -336,7 +339,7 @@ test('5. a never-admitted dispatch keeps its ID until a durable retirement recei
   assert.deepEqual(saved.planning.retired_dispatches.map((item) => item.attempt_id), ['plan-rotate']);
   const fresh = saved.planning.dispatch_attempt_id;
   assert.match(fresh, /^plan-rotate\.r1\.[0-9a-f]{8}$/);
-  assert.deepEqual(identity(saved), { provider: 'gemini', account: 'default-gemini', machine: 'far', quota_pool: 'gemini', model: 'gemini-3-pro', effort: 'low', sign_in_generation: 'gen-1' });
+  assert.deepEqual(identity(saved), { provider: 'gemini', account: 'default-gemini', machine: 'far', quota_pool: 'third-party', model: pinAfterReceipt.model, effort: 'low', sign_in_generation: 'gen-1' });
   const posts = machine.posts();
   assert.equal(posts.length, 2);
   assert.equal(posts[1].body.attempt_id, fresh);
@@ -459,7 +462,7 @@ test('9. a planning quota_pool must name a pool and agree with provider constrai
   await assert.rejects(f.start('bad-provider', { quota_pool: 'third-party', provider: 'claude' }), /conflicts with provider/);
   await assert.rejects(f.start('bad-not', { quota_pool: 'third-party', not_provider: 'gemini' }), /conflicts with not_provider/);
   assert.equal(machine.posts().length, 0);
-  f.placement = agy(PIN_B);
+  f.placement = agy({ ...PIN_B, pool: 'gemini', model: 'gemini-3-pro' });
   const { session: { name } } = await f.start('pool-key', { quota_pool: 'gemini', provider: 'gemini' });
   assert.equal(f.lastInput.role, 'sub-lead');
   assert.equal(f.lastInput.quota_pool, 'gemini', 'the requested pool reaches placement');
