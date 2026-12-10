@@ -172,6 +172,12 @@ test('real machine and hub deliver the original stopped verifier capture after d
   assert.equal(published.comparison_groups?.length, 1);
   assert.equal(published.comparison_rounds[0].sealed, true);
   const image = published.cards.find(card => card.id === published.comparison_groups[0].entries[0].built.card);
+  for (const suffix of ['/chat', '/chat?compact=1']) {
+    const chat = await api(ctx, '/threads/' + saved.id + suffix);
+    assert.equal(chat.status, 200);
+    assert.ok(!JSON.stringify(chat.body).includes(screenshot));
+    assert.ok(!JSON.stringify(chat.body).includes(pending.result_id));
+  }
   const file = await fetch(ctx.server.url + '/api/threads/' + saved.id + '/files/' + image.file + '?token=' + ctx.server.token);
   assert.equal(file.status, 200);
   assert.deepEqual(Buffer.from(await file.arrayBuffer()), original);

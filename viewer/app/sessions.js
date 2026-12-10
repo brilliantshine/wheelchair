@@ -880,11 +880,12 @@ async function deliverReport(hub, thread, target, payload) {
     } catch { /* A stale or invalid binding must not block the ordinary report. */ }
   }
   const commit = text.match(/^COMMIT:\s*([0-9a-f]{7,40})/m)?.[1];
-  addCard(
+  const card = addCard(
     thread,
     { kind: 'result', task: target.role, outcome: 'done', summary: text, ...(commit ? { commit } : {}) },
-    { session: target.name },
+    { session: target.name, ...(comparisonResult ? { deliveryId: comparisonResult.id } : {}) },
   );
+  if (planned) card._comparison_private_report = true;
   target.finished = true;
   target.owes_reply = false; quiet.reset(thread, target);
   let recipient = resolveLeadRecipient(thread, target.started_by);

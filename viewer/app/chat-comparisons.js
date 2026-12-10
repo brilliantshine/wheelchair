@@ -56,7 +56,7 @@ function publicSnapshot(thread) {
   const reports = new Set((thread._comparison_results || []).map(result => result.id));
   const snapshot = { ...thread };
   for (const key of PRIVATE_KEYS) delete snapshot[key];
-  if (Array.isArray(snapshot.cards)) snapshot.cards = snapshot.cards.filter(card => card.kind !== 'result' || !reports.has(card.id)).map(card => grouped.has(card.id) ? publicCard(card) : publicRecord(card));
+  if (Array.isArray(snapshot.cards)) snapshot.cards = snapshot.cards.filter(card => card.kind !== 'result' || (!reports.has(card.id) && !card._comparison_private_report)).map(card => grouped.has(card.id) ? publicCard(card) : publicRecord(card));
   if (snapshot.pinned) snapshot.pinned = Object.fromEntries(Object.entries(snapshot.pinned).map(([key, card]) => [key, grouped.has(card?.id) ? publicCard(card) : publicRecord(card)]));
   return snapshot;
 }
