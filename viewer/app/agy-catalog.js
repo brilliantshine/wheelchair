@@ -1,6 +1,6 @@
 'use strict';
 
-const { PHYSICAL_ACCOUNT, PHYSICAL_CLI, PHYSICAL_PROVIDER, poolForModel } = require('../../connectors/agy/selection.js');
+const { PHYSICAL_ACCOUNT, PHYSICAL_CLI, PHYSICAL_PROVIDER, poolForModel } = require('../../connectors').antigravitySelection;
 const settings = require('./settings.js');
 const usage = require('./usage.js');
 
