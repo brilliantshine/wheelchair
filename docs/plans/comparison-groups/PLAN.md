@@ -322,6 +322,8 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 
 ## Log
 
+- 2026-12-09 — R3-2 accepted (band: scout). The original merge-base audit reviewed 415 citations; six new displaced anchors were reattached to the exact code. The starter passed all 77 protocol tests.
+
 - 2026-12-09 — Remediation dispatch R3-1 to `wc-d1ba1ff177aa-worker-60`, Standard / gpt-6.1-terra, for terminal and temporary exact reader outcomes.
 - 2026-12-09 — Remediation dispatch R3-2 to `wc-d1ba1ff177aa-worker-59`, Standard / gpt-6.1-terra, for the additional guide anchor findings and original merge-base audit.
 
