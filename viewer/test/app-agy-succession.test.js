@@ -359,8 +359,6 @@ test('generation changes between frozen gated dispatch and first admission', asy
   assert.notEqual(f.starts[1].restart_attempt, refused.restart_attempt);
 });
 
-const balancerHonorsModelAvailability = require('node:fs').readFileSync(require.resolve('../app/balancer.js'), 'utf8').includes('requireModelAvailable');
-
 test('gated restart placements ask the balancer for confirmed model availability', async t => {
   const balancer = require('../app/balancer.js');
   const f = await fixture(t);
@@ -374,8 +372,7 @@ test('gated restart placements ask the balancer for confirmed model availability
   assert.ok(calls.every(options => options?.requireModelAvailable === true), JSON.stringify(calls));
 });
 
-// Needs the strict catalog omission from the balancer, owned by the shared placement stack.
-test('a Gemini gated restart does not allocate another ID while the fresh catalog still omits its configured model', { skip: !balancerHonorsModelAvailability && 'balancer lacks requireModelAvailable' }, async t => {
+test('a Gemini gated restart does not allocate another ID while the fresh catalog still omits its configured model', async t => {
   const f = await fixture(t, { lead: { quota_pool: 'gemini', model: 'gemini-3-pro' } });
   await f.restart();
   f.refuseStart = 'model is unavailable on this machine';
@@ -394,6 +391,17 @@ test('a Gemini gated restart does not allocate another ID while the fresh catalo
   const op = (await f.saved())._gated_restart;
   assert.ok(f.catalogs > catalogsBefore, 'fresh catalog read');
   assert.equal(f.starts.length, 1, 'no new POST while fresh catalog omits the configured model');
+  assert.ok(op.waiting_reason, 'a pending reason stays visible');
+  // The model returns: the same restart starts once, under a fresh exact identity.
+  f.refuseStart = null;
+  f.catalog = CATALOG;
+  // The 30s catalog cache window ends: the next read is fresh.
+  await require('../app/agy-catalog.js').invalidateModelCatalog(f.hub, { machine: 'hub' });
+  await f.change(thread => { if (thread._gated_restart.retry_after) thread._gated_restart.retry_after = past; });
+  await until(async () => { await f.tick(); const o = (await f.saved())._gated_restart; return f.starts.length >= 2; }, 'restored model starts');
+  for (let i = 0; i < 3; i++) await f.tick();
+  assert.equal(f.starts.length, 2);
+  assert.notEqual(f.starts[1].restart_attempt, f.starts[0].restart_attempt);
 });
 
 test('an original replacement POST that wins admission before retire-if-unadmitted keeps running', async t => {
