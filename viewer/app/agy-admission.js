@@ -68,11 +68,11 @@ function createAntigravityAdmission(deps = {}) {
       effort ||= suffix[2];
     }
     const row = rows.find((entry) => entry.value === model);
+    const family = poolForModel(model, row);
+    if (cell?.unresolved && (!row || row.pool !== quota_pool || family !== quota_pool)) return fail(`Antigravity model ${model} is unresolved`);
     if (known && !row && (quota_pool === 'third-party' || modelOnly)) {
       return { ...fail(`Antigravity model ${model} is unavailable on ${machine}`), model_missing: true };
     }
-    const family = poolForModel(model, row);
-    if (cell?.unresolved && (!row || row.pool !== quota_pool || family !== quota_pool)) return fail(`Antigravity model ${model} is unresolved`);
     if (family !== quota_pool || (row?.pool && row.pool !== family)) return fail(`Antigravity model ${model} is unresolved or belongs to another pool`);
     if (quota_pool === 'third-party' && (!known || row.pool !== quota_pool)) return fail(!known && result?.reason || `Antigravity model ${model} is unavailable on ${machine}`);
     if (row && Array.isArray(row.efforts) && effort) {
