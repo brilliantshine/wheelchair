@@ -15,7 +15,8 @@ created: 2026-12-10
 - **Recommendation:** keep the plan; build after it merges (or merge main in before building) and convert its new call too.
 
 ### Q2: Overlap with d1ba1ff177aa (Group built-versus-mockup comparisons): its branch (verifying) changes cards.js, chat.js, polling.js, hub.js, threads.js, sessions.js and adds an `allThreads()` scan on a card path.
-- **Recommendation:** same as Q1.
+- **Peer lead says:** no reliable merge time (Full run ~24 min still pending). Its new scan is `comparison-media.js:84`: once per named mockup reference missing from the current thread, on POST /api/machine/comparison-check and fresh POST /api/machine/comparisons (`comparison-publication.js:94,118`), and machine reconciliation (`machine/service.js:5693`) can retry it. Keyed by mockup card id, so the session-name index does not cover it; it would need a card-id lookup or the `non_archived`... (archived cards matter for refusal) path. Occasional, not a timer.
+- **Recommendation:** same as Q1; once merged, add its scan to Deferred unless it proves hot.
 
 ## Watch List
 
