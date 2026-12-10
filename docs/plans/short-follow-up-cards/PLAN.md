@@ -118,7 +118,7 @@ created: 2026-12-09
 
 **Lanes:** Intent (GPT / gpt-6.2-sol); mechanics (GPT / gpt-6.2-sol); cross-family: no.
 
-**Input:** `2fbd0ec3e074806426b741e3b21bf8b905e42f4b`. **State:** reserved.
+**Input:** `2fbd0ec3e074806426b741e3b21bf8b905e42f4b`. **Outcome:** unclean.
 
 **Changed since Round 2:** Explicit open versus add operations, prior offer compatibility, historical group ID evidence, repeat completion receipt, and restart during board placement.
 
@@ -126,6 +126,9 @@ created: 2026-12-09
 |------|----------|---------|--------------|------------|
 | Intent | blocking | The add-to offer records the destination but permits a different addition to that same thread. | upheld | Freeze the proposed addition text and verify it with the target before applying any change. |
 | Intent | major | An interrupted group placement can leave a child visible if the approved group is deleted before recovery. | upheld | Keep unfinished children out of the lists and unavailable to open until approved placement is complete. Cancel the unpublished reservation if the destination is lost. This protects the exact approval boundary even during the rare combined failure. |
+| Mechanics | blocking | A matching addition destination can still receive a different summary. | declined | Duplicate of the intent finding about binding the addition text. |
+| Mechanics | major | A new approval after destination deletion can create another child while its unfinished predecessor remains visible. | declined | Duplicate of the intent finding about retiring a child whose placement cannot finish. |
+| Mechanics | minor | A lost reply can cause generic delivery replay to return a different ID for a completed repeat. | check-once-built | Verify replay returns the original stub card ID and that `done` accepts it for the repeat. |
 
 ## Prior Work
 
