@@ -247,15 +247,17 @@ Document the settings and machine request/response changes in the corresponding 
 | T21 | tricky — Enforce measured Gemini quota through shared aside admission | viewer/app/agy-admission.js and its fixtures, shared lane with T18 | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-31 | exhausted unknown-reset aside stays pending | done |
 | T22 | tricky — Recover bound evidence on admitted legacy aside results | viewer/app/asides.js and its fixtures | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-33 | result-first recovery and exact aside retirement | done |
 | T23 | tricky — Show omitted Gemini usage windows as unknown | viewer/app/usage.js and its fixtures | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-32 | display and measured eligibility | done |
-| T24 | tricky — Recheck quota before saved ordinary, planning and live POSTs | viewer/app/sessions.js, planning.js, live-restart.js and their fixtures | Standard · Claude | — | no out-of-room first admission or changed ID | pending |
-| T25 | tricky — Continue a gated restart after quota wait or retirement | viewer/app/succession.js, succession-policy.js and gated fixtures | Standard · Claude | — | no POST while exhausted; automatic continuation after receipt | pending |
-| T26 | tricky — Recheck quota before a saved aside POST | viewer/app/asides.js and aside fixtures | Standard · Gemini | — | same-generation quota wait and admitted result | pending |
-| T27 | Show only known quota reset times in the thread page | viewer/pages/thread.js and thread browser fixtures | Sub-lead | wc-7cbb5fd6db18-sub-lead-2 | two browser engines, reset/retry/null | in_progress |
-| T28 | Update shared admission placement fixtures to provide quota evidence | viewer/test/app-agy-placement.test.js | Standard · GPT | — | placement checks run against intended evidence | pending |
-| T29 | Cover the approved model family HTTP validation in characterization tests | viewer/test/char-hub-dispatch.test.js | Standard · GPT | — | valid family and explicit unknown rejection | pending |
+| T24 | tricky — Recheck quota before saved ordinary, planning and live POSTs | viewer/app/sessions.js, planning.js, live-restart.js and their fixtures | Standard · claude-sonnet-5-5 | wc-7cbb5fd6db18-worker-38 | no out-of-room first admission or changed ID | in_progress |
+| T25 | tricky — Continue a gated restart after quota wait or retirement | viewer/app/succession.js, succession-policy.js and gated fixtures | Standard · claude-sonnet-5-5 | wc-7cbb5fd6db18-worker-37 | no POST while exhausted; automatic continuation after receipt | in_progress |
+| T26 | tricky — Recheck quota before a saved aside POST | viewer/app/asides.js and aside fixtures | Standard · Gemini | wc-7cbb5fd6db18-worker-39 | same-generation quota wait and admitted result | in_progress |
+| T27 | Show only known quota reset times in the thread page | viewer/pages/thread.js and thread browser fixtures | Sub-lead | wc-7cbb5fd6db18-sub-lead-2 | two browser engines, reset/retry/null | done |
+| T28 | Update shared admission placement fixtures to provide quota evidence | viewer/test/app-agy-placement.test.js | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-36 | placement checks run against intended evidence | in_progress |
+| T29 | Cover the approved model family HTTP validation in characterization tests | viewer/test/char-hub-dispatch.test.js | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-36 | valid family and explicit unknown rejection | in_progress |
 | T30 | Refresh guide references after integration | docs/guide/ | Sub-lead | wc-7cbb5fd6db18-sub-lead-2 | source-reference and diff audit | in_progress |
 
 ## Log
+
+- 2026-12-09 — T27 accepted: 3eb3c301f. Four browser checks in Chromium and Firefox confirmed that the thread labels a measured reset, a retry, and an unknown reset distinctly and preserves the sign-in waiting message. T24 carries the observed reset and retry fields to the rendered session.
 
 - 2026-12-09 — T19 accepted (band: self): d7e2d308f. The integrated live and gated restart, succession, initialization and routing checks passed all 172 cases. The first gated POST was dropped before reaching the target. After a hub restart, the same name and body replayed once with no retirement. All six verifier reproductions passed after remediation.
 
