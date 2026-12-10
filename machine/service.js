@@ -475,11 +475,11 @@ function send(response, status, data) {
   response.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
   response.end(json(data));
 }
-function requestJson(urlText, method, headers, payload, timeout = 5000) {
+function requestJson(urlText, method, headers, payload, timeout = 5000, raw = false) {
   return new Promise((resolve, reject) => {
     const url = new URL(urlText);
     const transport = url.protocol === 'https:' ? https : http;
-    const data = payload === undefined ? '' : json(payload);
+    const data = payload === undefined ? '' : raw ? payload : json(payload);
     const request = transport.request(url, { method, timeout, headers: { ...headers, 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } }, response => {
       let answer = '';
       response.on('data', chunk => { answer += chunk; });
@@ -582,6 +582,7 @@ class MachineService {
     this.archiveMarkerWrites = Promise.resolve();
     this.uploadRequests = new Map();
     this.options = options;
+    this.comparison = require('./lib/comparison-runtime').createComparisonRuntime(this, { requestJson, commandAsync, hubHeader: HUB_HEADER });
     this.sudo = new SudoRequests(this, atomicWrite, readJson, requestJson);
     this.commands = new CommandRequests(this, atomicWrite, readJson, requestJson);
     this.screens = new ScreenManager(this);
@@ -844,18 +845,22 @@ class MachineService {
     }
     return records.filter(s => s.session_instance).flatMap(s => readCaptures(this.stateDir, s));
   }
-  async openCardSource(agent, sourcePath, image) {
+  uploadCredentialPaths() {
     const credentials = [typeof this.config.secret_file === 'string' && this.config.secret_file ? path.resolve(this.config.secret_file) : null, ...Object.values(this.sessions).map(s => s.account_dir)];
     for (const adapter of Object.values(adapters)) {
       if (adapter.usual) credentials.push(adapter.usual());
       credentials.push(...Object.values(adapter.loginEnv(null) || {}));
     }
+    return credentials.filter(p => typeof p === 'string' && path.isAbsolute(p));
+  }
+  async openCardSource(agent, sourcePath, image) {
+    const credentials = this.uploadCredentialPaths();
     const roots = [path.join(this.stateDir, 'worktrees'), agent.worktree, ...Object.values(agent.repos || {}).map(r => r.worktree)].filter(Boolean);
     try {
       return await openUploadSource({ sourcePath, stateDir: this.stateDir, image, maxBytes: UPLOAD_LIMIT,
         sessionRoots: roots, captureRecords: this.uploadCaptureSources(agent),
         ...(agent.project_lead ? { allowedRoots: [agent.worktree] } : {}),
-        credentialPaths: credentials.filter(p => typeof p === 'string' && path.isAbsolute(p)) });
+        credentialPaths: credentials });
     } catch (error) {
       if (agent.project_lead) throw Object.assign(new Error('a project lead can only send files from its own folder'), { status: 403 });
       throw Object.assign(new Error(image ? 'source refused' : 'file is inside the wheelchair state folder'), { status: 422 });
@@ -5321,10 +5326,20 @@ class MachineService {
         const result = await privateSecret.handleHubAction(privateSecret.defaultSocketPath(this.privateSecretSocket), await bodyOf(request));
         return send(response, result.status, result.body);
       }
+      if (request.method === 'POST' && ['/v1/comparisons/checkpoint', '/v1/comparisons/verifier-report', '/v1/comparisons/heads', '/v1/comparisons/abandon'].includes(url.pathname)) {
+        await this.authorize(request, 'hub');
+        const op = { checkpoint: 'checkpoint', 'verifier-report': 'verifierReport', heads: 'heads', abandon: 'abandon' }[url.pathname.split('/').pop()];
+        return send(response, 200, await this.comparison[op](await bodyOf(request)));
+      }
       if (url.pathname.startsWith('/v1/agent/')) {
         const agent = await this.authorize(request, 'agent');
         if (agent.project_lead && !['/v1/agent/project-lead', '/v1/agent/hooks', '/v1/agent/cards'].includes(url.pathname)) throw Object.assign(new Error("a project lead can't do that"), { status: 403 });
         if (planning.isPlanning(agent) && !planning.AGENT_ROUTES.has(url.pathname)) throw Object.assign(new Error("a planning drafter can't do that"), { status: 403 });
+      }
+      if (request.method === 'POST' && ['/v1/agent/comparisons/intake', '/v1/agent/comparisons/status', '/v1/agent/comparisons/publish'].includes(url.pathname)) {
+        const agent = await this.authorize(request, 'agent');
+        const op = url.pathname.split('/').pop();
+        return send(response, 200, await this.comparison[op](agent, await bodyOf(request)));
       }
       if (request.method === 'POST' && url.pathname === '/v1/agent/gallery') {
         const agent = await this.authorize(request, 'agent');
@@ -5522,6 +5537,10 @@ class MachineService {
     // With port 0, sessions must be pointed at the port actually bound (not written to machine.json).
     this.config.port = this.server.address().port;
     // Spec "Machine service on the hub": spools are retried until the hub acknowledges them.
+    this.comparison.wake();
+    this.comparisonTimer = setInterval(() => this.comparison.wake(), this.spoolInterval);
+    this.comparisonTimer.unref();
+    this.server.once('close', () => clearInterval(this.comparisonTimer));
     this.spoolTimer = setInterval(() => { for (const kind of ['events', 'cards']) this.drainSpool(kind).catch(error => this.log(error)); }, this.spoolInterval);
     this.spoolTimer.unref();
     this.structuredHookTimer = setInterval(() => {

@@ -1,0 +1,81 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const http = require('node:http');
+const { execFileSync } = require('node:child_process');
+const { MachineService } = require('../service');
+const { makeTemp } = require('../../test-support/run-dir');
+const { BEGIN, END } = require('../lib/comparison-report');
+
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64');
+
+test('authenticated routes use saved reporter roster, real preparation, checkpoint proof and restart relay', async () => {
+  const root = await makeTemp('comparison-runtime-');
+  const state = path.join(root, 'state'), repo = path.join(root, 'repo');
+  await fs.mkdir(state); await fs.mkdir(repo);
+  const secret = path.join(root, 'secret'); await fs.writeFile(secret, 'secret');
+  const git = (...args) => execFileSync('git', ['-C', repo, ...args], { stdio: 'pipe' }).toString().trim();
+  git('init'); git('config', 'user.name', 'Test'); git('config', 'user.email', 'test@example.com');
+  await fs.writeFile(path.join(repo, 'file'), 'test'); git('add', '.'); git('commit', '-m', 'test'); const revision = git('rev-parse', 'HEAD');
+  let service; let hubMode = 'closed'; const calls = [];
+  const hub = http.createServer(async (req, res) => {
+    let raw = ''; for await (const chunk of req) raw += chunk;
+    const body = JSON.parse(raw); calls.push({ raw, body, secret: req.headers['x-wheelchair-machine-secret'], url: req.url });
+    if (hubMode === 'closed') { res.writeHead(409, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: 'comparison admission is closed' })); return; }
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ ok: true, receipt: { id: 'receipt', group_id: 'group', entries: body.entries.map(e => ({ id: e.id, screenshot_card_id: 'card', built_status: 'available', mockup_status: 'unpaired' })) } }));
+  });
+  await new Promise(resolve => hub.listen(0, '127.0.0.1', resolve));
+  const config = { secret_file: secret, host: '127.0.0.1', port: 0 };
+  await fs.writeFile(path.join(state, 'machine.json'), JSON.stringify(config));
+  const start = async () => { const instance = new MachineService({ stateDir: state }); instance.liveTmux = () => new Set(['wc-thread-sub']); await instance.listen(); return instance; };
+  const post = async (url, body, auth) => { const response = await fetch(`http://127.0.0.1:${service.server.address().port}${url}`, { method: 'POST', headers: { 'content-type': 'application/json', ...auth }, body: JSON.stringify(body) }); return [response.status, await response.json()]; };
+  const machine = { 'x-wheelchair-machine-secret': 'secret' }, agent = { 'x-wheelchair-session-token': 'sub-token' };
+  try {
+    service = await start();
+    const build = { run_id: 'run', approval_id: 'approval', mode: 'comparison' };
+    const sub = { name: 'wc-thread-sub', thread_id: 'thread', role: 'sub-lead', attempt_id: 'sub-attempt', token: 'sub-token', session_instance: 'sub-instance', status: 'ready', created_at: '2026-01-01T00:00:00Z', worktree: repo, comparison_build: build, comparison_launch: 'started' };
+    const verifier = { name: 'wc-thread-verifier', thread_id: 'thread', role: 'verifier', attempt_id: 'attempt', session_instance: 'verifier-instance', status: 'stopped', created_at: '2026-01-01T00:01:00Z', started_by: sub.name, started_by_instance: sub.session_instance, worktree: repo, comparison_build: build, comparison_launch: 'started', comparison_report: { round_id: 'round', slot: 1, slot_count: 1, pass: 1, revision } };
+    service.sessions = { [sub.name]: sub, [verifier.name]: verifier }; await service.persistSessions();
+    const dir = service.tmpCleanup.ensureSessionDir(verifier.name); const file = path.join(dir, 'screen.png'); await fs.writeFile(file, png);
+    const report = `${BEGIN}\n${JSON.stringify({ version: 1, entries: [{ id: 'screen', screen: 'Screen', screenshot: { path: file } }] })}\n${END}`;
+    const selected = { thread_id: 'thread', local_run_id: 'run', session: verifier.name, attempt_id: 'attempt', result_id: 'result', report_text: report };
+    assert.equal((await post('/v1/comparisons/verifier-report', selected, agent))[0], 401);
+    assert.equal((await post('/v1/agent/comparisons/status', {}, machine))[0], 401);
+    assert.equal((await post('/v1/comparisons/verifier-report', { ...selected, attempt_id: 'foreign' }, machine))[0], 403);
+    assert.deepEqual(await post('/v1/comparisons/verifier-report', selected, machine), [200, { accepted: true, result_id: 'result' }]);
+    assert.deepEqual(await post('/v1/comparisons/heads', { thread_id: 'thread', local_run_id: 'run', session: sub.name, attempt_id: 'sub-attempt' }, machine), [200, { revision }]);
+    assert.deepEqual(await post('/v1/agent/comparisons/intake', { result_id: 'result', entries: [{ id: 'screen', note: 'Checked' }] }, agent), [200, { result_id: 'result', prepared: true }]);
+    const cp = { checkpoint_id: 'checkpoint', cohort_id: 'round', reports: [{ result_id: 'result' }] };
+    assert.equal((await post('/v1/agent/comparisons/publish', { ...cp, reports: [] }, agent))[0], 403);
+    assert.deepEqual(await post('/v1/agent/comparisons/publish', cp, agent), [200, { checkpoint_id: 'checkpoint', report_ids: ['result'] }]);
+    await service.comparison.journal.reconcile();
+    const [proofStatus, proof] = await post('/v1/comparisons/checkpoint', { thread_id: 'thread', local_run_id: 'run', checkpoint_id: 'checkpoint', result_id: 'result' }, machine);
+    assert.equal(proofStatus, 200); assert.deepEqual(proof.report_ids, ['result']); assert.equal(JSON.parse(proof.sealed).entries[0].note, 'Checked');
+    assert.equal(JSON.stringify((await post('/v1/agent/comparisons/status', {}, agent))[1]).includes(file), false);
+    const old = { ...verifier, name: 'wc-thread-old', attempt_id: 'old', session_instance: 'old-instance', comparison_report: { ...verifier.comparison_report, round_id: 'next' } };
+    const replacement = { ...old, name: 'wc-thread-new', attempt_id: 'new', session_instance: 'new-instance', created_at: '2026-01-01T00:02:00Z', comparison_report: { ...old.comparison_report, replaces: old.name } };
+    service.sessions[old.name] = old; service.sessions[replacement.name] = replacement;
+    const later = { ...selected, session: old.name, attempt_id: old.attempt_id, result_id: 'old-result' };
+    assert.equal((await post('/v1/comparisons/verifier-report', later, machine))[0], 403);
+    const close = { thread_id: 'thread', local_run_id: 'run', session: replacement.name, attempt_id: replacement.attempt_id, round_id: 'next' };
+    sub.status = 'stopped';
+    assert.deepEqual(await post('/v1/comparisons/verifier-report', { ...later, session: replacement.name, attempt_id: replacement.attempt_id, result_id: 'new-result' }, machine), [200, { accepted: true, result_id: 'new-result' }]);
+    assert.deepEqual(await post('/v1/comparisons/abandon', close, machine), [200, { abandoned: true }]);
+    assert.equal((await post('/v1/comparisons/verifier-report', { ...later, session: replacement.name, attempt_id: replacement.attempt_id, result_id: 'new-result' }, machine))[0], 403);
+    sub.status = 'ready';
+    await new Promise(resolve => service.server.close(resolve)); service = null;
+    await fs.writeFile(path.join(state, 'machine.json'), JSON.stringify({ ...config, hub_url: `http://127.0.0.1:${hub.address().port}` }));
+    service = await start();
+    const deadline = Date.now() + 5000;
+    while (!calls.length && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 25));
+    assert.equal(calls.length, 1); await service.comparison.journal.reconcile();
+    assert.equal((await service.comparison.journal.status()).reports.find(r => r.result_id === 'result').terminal, undefined);
+    hubMode = 'open'; await service.comparison.journal.reconcile();
+    assert.ok(calls.length >= 2); assert.equal(calls[0].secret, 'secret'); assert.equal(calls[0].url, '/api/machine/comparisons'); assert.ok(calls.every(call => call.raw === proof.sealed));
+    assert.equal(calls[0].body.entries[0].note, 'Checked');
+    assert.equal((await service.comparison.journal.status()).reports.find(r => r.result_id === 'result').terminal.ok, true);
+  } finally { if (service) await new Promise(resolve => service.server.close(resolve)); await new Promise(resolve => hub.close(resolve)); }
+});
