@@ -168,13 +168,16 @@ created: 2026-12-09
 
 **Lanes:** Intent (GPT / gpt-6.2-sol); mechanics (GPT / gpt-6.2-sol); cross-family: no.
 
-**Input:** `bf55cc4b66c8e96964a617eb491b327dec7c7d76`. **State:** reserved.
+**Input:** `bf55cc4b66c8e96964a617eb491b327dec7c7d76`. **Outcome:** unclean.
 
 **Changed since Round 5:** Durable publication gate, preserving mixed choices, and wording about an existing follow-up's location.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
 | Intent | blocking | A repeat can be offered before there is a published child to reuse. | upheld | Use conditional copy until a matching published child is verified. Then describe reuse without promising another placement. |
+| Mechanics | major | Repeat copy can promise an existing child when it might create the first one. | declined | Duplicate of the intent finding. The same conditional wording covers both. |
+| Mechanics | minor | The scope-specific own-words rule could be read as applying to a fix or plan choice on the same card. | upheld | Clarify that only classification as `follow-up` checks acceptance of the exact follow-up payload. |
+| Mechanics | minor | Group deletion can overlap the last publication write. | check-once-built | Verify both durable orderings of deletion and publication. |
 
 ## Prior Work
 
