@@ -438,7 +438,11 @@ function assembleChatFromDeps(hub, deps, sample) {
   // The gallery view needs the stored snapshots (for approvals); everything else sees the public cards.
   const galleryView = require('./gallery.js').view({ ...followThrough.publicRecord(thread), cards });
   const approvals = new Map((galleryView?.approvals || []).map((a) => [a.question_id, a]));
-  const publicCards = cards.map((card) => {
+  const comparisons = require('./chat-comparisons.js');
+  const groupedCardIds = comparisons.groupedIds(thread);
+  const comparisonRows = comparisons.rows(thread, cards);
+  const publicCards = cards.filter((card) => !card.replaced).map((card) => {
+    if (groupedCardIds.has(card.id)) return comparisons.publicCard(card);
     if (!card.mockups) return card;
     const { mockups, ...rest } = card, settled = approvals.get(card.id);
     // Public state and settled version only; imported snapshots are read-only and carry no approval proof.
@@ -452,7 +456,7 @@ function assembleChatFromDeps(hub, deps, sample) {
     project_verification: settingsStore.projectVerificationFor(settings, thread.project),
     effective_verification: settingsStore.effectiveVerification(thread, settings),
     verification_locked: Boolean(isSpecial || thread.archived || frozen || planStatus === 'verifying' || (thread.sessions || []).some(s => s.live && s.role === 'verifier')),
-    sessions: thread.sessions.filter((session) => !deps.compact || session.live || session.role === 'lead').map(publicSession).map(followThrough.publicRecord).map((item) => (item.queue ? { ...item, queue: followThrough.publicEntries(item.queue, thread) } : item)),
+    sessions: thread.sessions.filter((session) => !deps.compact || session.live || session.role === 'lead').map(publicSession).map(require('./chat-comparisons.js').publicRecord).map(followThrough.publicRecord).map((item) => (item.queue ? { ...item, queue: followThrough.publicEntries(item.queue, thread) } : item)),
     cards: publicCards,
     pr_url: prOf(thread),
     ...(require('./multi-repo.js').isMultiRepoThread(thread) ? { prs: require('./cards.js').currentDone(thread)?.prs, pr_states: thread.pr_states_head === require('./cards.js').currentDone(thread)?.head ? thread.pr_states : undefined } : {}),
@@ -463,13 +467,14 @@ function assembleChatFromDeps(hub, deps, sample) {
     delete publicThread.queues;
     delete publicThread.sent;
   } else {
-    publicThread.queues = Object.fromEntries(Object.entries(publicQueues(thread.queues || {})).map(([name, queue]) => [name, Array.isArray(queue) ? followThrough.publicEntries(queue, thread) : queue]));
-    publicThread.sent = followThrough.publicEntries((thread.sent || []).filter(entry => entry.source !== 'consultation'), thread);
+    publicThread.queues = comparisons.publicRecord(Object.fromEntries(Object.entries(publicQueues(thread.queues || {})).map(([name, queue]) => [name, Array.isArray(queue) ? followThrough.publicEntries(queue, thread) : queue])));
+    publicThread.sent = comparisons.publicRecord(followThrough.publicEntries((thread.sent || []).filter(entry => entry.source !== 'consultation'), thread));
   }
   if (publicThread.taken_back) publicThread.taken_back = followThrough.publicEntries(publicThread.taken_back, thread);
-  if (publicThread.pinned) publicThread.pinned = Object.fromEntries(Object.entries(publicThread.pinned).map(([name, card]) => [name, followThrough.publicRecord(card)]));
+  if (publicThread.pinned) publicThread.pinned = Object.fromEntries(Object.entries(publicThread.pinned).map(([name, card]) => [name, groupedCardIds.has(card.id) ? comparisons.publicCard(card) : followThrough.publicRecord(card)]));
   delete publicThread._assistant_notices;
   delete publicThread._assistant_notice_episodes;
+  for (const key of comparisons.PRIVATE_KEYS) delete publicThread[key];
   delete publicThread.local_run_id;
   delete publicThread.private_secret_admissions;
   delete publicThread.private_secret_admissions_by_delivery;
@@ -486,6 +491,8 @@ function assembleChatFromDeps(hub, deps, sample) {
     ...(thread.gallery?.warning ? { gallery_warning: thread.gallery.warning } : {}),
     ...(galleryView ? { gallery: galleryView } : {}),
     items: shown,
+    comparison_rows: comparisonRows,
+    comparison_card_ids: [...groupedCardIds],
     cards: publicCards.filter((card) => !card.replaced),
     pinned: shownPins(thread).map((card) => publicCards.find((projected) => projected.id === card.id) || followThrough.publicRecord(card)),
     // Only messages waiting for a lead count: the note under the composer is about what the

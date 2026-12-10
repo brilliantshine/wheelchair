@@ -16,6 +16,7 @@ const PRIVATE_CHAT_KEYS = new Set([
   '_live_restart_history',
   '_ended_restart_identities',
   ...FOLLOW_THROUGH_KEYS,
+  ...require('./chat-comparisons.js').PRIVATE_KEYS,
 ]);
 
 function serializeChatJson(body) {
