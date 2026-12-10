@@ -224,7 +224,6 @@ Document the settings and machine request/response changes in the corresponding 
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
-
 | T1 | tricky — Split pin storage, raw migration and shared family mapping | codex/model.sh, codex/test/run.sh, connectors/agy/selection.js | Standard · gpt-6.1-terra · high | wc-7cbb5fd6db18-worker-7 | codex fixtures | done |
 | T2 | tricky — Machine protocol, durable sign-in and admission/retirement | machine/service.js, machine/API.md, machine sign-in and launch fixture files | Standard · gpt-6.1-terra · high | wc-7cbb5fd6db18-worker-8 | machine accounts and launch; #2 | done |
 | T3 | tricky — Hub quota polling, migration, placement state and history | viewer/app/usage.js, usage-poll.js, new agy-usage module, viewer/test/app-usage.test.js | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-3 | usage tests; #1 | in_progress |
@@ -232,15 +231,14 @@ Document the settings and machine request/response changes in the corresponding 
 | T5 | tricky — Placement, start and restart identities and retirement | viewer/app/balancer.js, sessions.js, planning.js, live-restart.js, machine-client.js, viewer/app/wc.js, matching Node suites | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-5 | placement, planning and live-restart tests; #3 and #4 | in_progress |
 | T6 | tricky — Aside admission, recovery and Retry UI | viewer/app/asides.js, viewer/pages/aside.js and necessary adjacent assets, aside Node/browser suites | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-6 | aside Node and browser checks; integrated #5 with sub-lead | in_progress |
 | T7 | Update API and guide and validate citations | viewer/app/API.md, docs/guide/ | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-10 | citation and diff checks | in_progress |
-
 | T8 | tricky — Versioned probe parser, target catalog adapter and aside ledger | connectors/agy/machine.js and manifest, connector contract and registry, machine/lib/aside-turns.js, machine/test/aside-turns.test.js, machine/test/connectors-contract.test.js, dedicated parser fixture | Standard · gpt-6.1-terra · xhigh | wc-7cbb5fd6db18-worker-15 | connector and aside ledger fixtures | in_progress |
-
-| T9 | tricky — Expose authoritative target discovery and accept hub-observed custom aliases | codex/model.sh and codex/test/run.sh, after T1 | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-12 | strict catalog and remote alias fixtures | pending |
-
+| T9 | tricky — Expose authoritative target discovery and accept hub-observed custom aliases | codex/model.sh and codex/test/run.sh, after T1 | Standard · gpt-6.1-terra · high | wc-7cbb5fd6db18-worker-18 | strict catalog and remote alias fixtures | in_progress |
 | T10 | tricky — Share fixed-target Antigravity model and quota admission | viewer/app/agy-admission.js and dedicated unit fixtures | Standard · gpt-6.1-terra · high | wc-7cbb5fd6db18-worker-16 | fixed-target model and quota admission tests | in_progress |
 | T11 | tricky — Coalesce target model catalogs and project the signed-in union | viewer/app/agy-catalog.js and dedicated unit fixtures | Standard · gpt-6.1-terra · high | wc-7cbb5fd6db18-worker-17 | cold, failed and stale catalog fixture checks | in_progress |
 
 ## Log
+
+- 2026-12-09 — Integration exposes the shared Antigravity model selection data through the one connector registry (011b09a70). Consumers use the registry rather than import a connector directly. Module smoke check passed. Worker tasks are contiguous in the progress table.
 
 - 2026-12-09 — T9 checkpoint 68ff3e6fe passed 246 model fixtures but still failed the provider-name guard. The T9 retry updates the pin script to derive the physical provider from the existing manifest.
 
