@@ -266,6 +266,9 @@ Document the settings and machine request/response changes in the corresponding 
 | T40 | tricky — Hold normal and gated Gemini replacement while the model is confirmed missing | normal and gated restart paths and related fixtures | Standard · claude-sonnet-5-5 | wc-7cbb5fd6db18-worker-46 and wc-7cbb5fd6db18-worker-48 | no repeated POST during confirmed omission; one same-pool replacement after restoration | done |
 | T41 | tricky — Preserve active resetless retry deadline when measured windows are stale | viewer/app/agy-usage.js and usage fixtures | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-47 | actual placement publishes a retry deadline without a reset or old-generation hold | done |
 | T42 | Propagate confirmed model omission checks for restarts | viewer/app/agy-admission.js, agy-placement.js, balancer.js, sessions.js and guide references | Sub-lead | wc-7cbb5fd6db18-sub-lead-2 | scoped behavior for restart placement and unchanged regular launches | done |
+| T43 | tricky — Diagnose a removed catalog-named model before family validation | machine/service.js and focused machine fixtures | GPT | pending assignment | target rejects before spawn with the existing model-unavailable reason | pending |
+| T44 | tricky — Prevent overlapping gated senders from duplicating a completed check | viewer/app/succession.js and gated fixtures | Claude | pending assignment | one new identity and spawn under load, controlled overlap and exact-retry coverage | pending |
+| T45 | Validate catalog-named model loss across both restart modes and refresh guide citations | isolated hub/machine integration fixtures and docs/guide/ | Sub-lead | wc-7cbb5fd6db18-sub-lead-2 | both modes wait and resume once when the target model returns | pending |
 
 ## Log
 
