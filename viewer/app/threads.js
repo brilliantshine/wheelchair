@@ -564,7 +564,7 @@ async function restartLead(hub, id, by, options = {}) {
   await assertPackageMemberStartAllowed(hub, thread);
   const previous = thread.sessions.find(session => session.name === thread.active_lead);
   if (!options.preparationCancelled && !previous?.live && succession.inSuccessionLineage(thread, previous)) {
-    await succession.requestGatedRestart(hub, thread, previous, { by });
+    await succession.requestGatedRestart(hub, thread, previous, { by, quotaPool: options.quota_pool });
     return previous;
   }
   const liveLead = thread.sessions.some((session) => session.role === 'lead' && session.live);

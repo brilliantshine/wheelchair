@@ -225,6 +225,23 @@ test('an unknown source pool leaves the lineage lead live without consulting cur
   assert.equal(f.catalogs, 0);
 });
 
+test('an explicit pool resolves an unknown lineage lead', async t => {
+  const unknown = await fixture(t, { lead: { quota_pool: undefined, model: 'auto' } });
+  const succession = require('../app/succession.js');
+  await unknown.change((thread, lead) =>
+    succession.requestGatedRestart(unknown.hub, thread, lead, { quotaPool: 'third-party', attemptId: 'chosen-pool' }));
+  assert.equal((await unknown.saved())._gated_restart.quota_pool, 'third-party');
+});
+
+test('a selected pool cannot override the pool of a bound lineage lead', async t => {
+  const succession = require('../app/succession.js');
+  const bound = await fixture(t);
+  await assert.rejects(bound.change((thread, lead) =>
+    succession.requestGatedRestart(bound.hub, thread, lead, { quotaPool: 'gemini' })), /cannot restart with quota_pool/);
+  assert.equal((await bound.saved())._gated_restart, undefined);
+  assert.equal(active(await bound.saved()).live, true);
+});
+
 test('an off same-pool lead cell leaves the lineage lead live even when the other pool is set', async t => {
   const f = await fixture(t, { cells: { gemini: { model: 'gemini-3-pro', effort: 'high' }, 'gemini-third-party': null } });
   await refused(f, /Cannot restart: Antigravity gemini-third-party model is not used for heavy/);

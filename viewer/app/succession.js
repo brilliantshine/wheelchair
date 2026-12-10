@@ -13,6 +13,7 @@ const { isMultiRepoThread, primaryRepo } = require('./multi-repo.js');
 const { cliOf, PROVIDERS } = require('./providers.js');
 const { appError } = require('./state.js');
 const connectors = require('../../connectors');
+const { selectionKeyForPool } = connectors.antigravitySelection;
 
 const PREPARATION_MS = 60_000;
 const INITIALIZATION_MS = 120_000;
@@ -960,14 +961,14 @@ async function pressRecovery(hub, thread, card) {
   return { ok: true };
 }
 
-async function requestGatedRestart(hub, thread, lead, { by, attemptId, recovery = false, automatic = false } = {}) {
+async function requestGatedRestart(hub, thread, lead, { by, attemptId, recovery = false, automatic = false, quotaPool: requestedPool } = {}) {
   if (gatedPending(thread)) throw appError(409, 'A gated lead restart is already in progress');
   if (thread.archived || thread._archive_input_hold || thread._gated_restart?.cancel_for === 'archive') {
     throw appError(409, 'Thread is archiving or archived');
   }
   require('./handoff.js').refuseFrozen(hub, thread);
   // Resolved before the stop is saved: a refusal leaves the source lead running.
-  const quotaPool = await gatedQuotaPool(hub, thread, lead, { check: !automatic });
+  const quotaPool = await gatedQuotaPool(hub, thread, lead, { check: !automatic, requestedPool });
   const previous = thread._gated_restart;
   if (previous?.request) {
     const history = thread._live_restart_history ||= [];
@@ -998,9 +999,15 @@ async function requestGatedRestart(hub, thread, lead, { by, attemptId, recovery 
 // before anything stops, that the current lead cell of that pool resolves and that the
 // target has not confirmed its model missing. An automatic recovery, whose source already
 // exited, keeps the pool it can prove and otherwise waits for evidence.
-async function gatedQuotaPool(hub, thread, lead, { check }) {
-  if (!policy.isAntigravityLead(lead)) return null;
-  const pool = policy.leadQuotaPool(lead);
+async function gatedQuotaPool(hub, thread, lead, { check, requestedPool }) {
+  if (requestedPool !== undefined && !selectionKeyForPool(requestedPool)) throw appError(400, 'invalid quota_pool; use gemini or third-party');
+  if (!policy.isAntigravityLead(lead)) {
+    if (requestedPool !== undefined) throw appError(400, 'quota_pool applies only to Antigravity sessions');
+    return null;
+  }
+  const bound = policy.leadQuotaPool(lead);
+  if (bound && requestedPool && bound !== requestedPool) throw appError(409, `Antigravity session belongs to ${bound} and cannot restart with quota_pool ${requestedPool}`);
+  const pool = bound || requestedPool;
   if (!check) return pool;
   if (!pool) throw appError(409, 'Cannot restart: this Antigravity lead has no saved model or pool to keep');
   const slot = await require('./balancer.js').slotFor(hub, 'lead', 'top', thread);
