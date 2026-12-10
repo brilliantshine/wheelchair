@@ -51,10 +51,13 @@ test('service round trip fences stale admissions, retains accepted receipt, and 
     input.sign_in_generation = machine.signInGeneration.generation;
     assert.equal((await api('POST', '/v1/sessions', { ...input, model: 'claude-missing' })).status, 409);
     assert.equal((await api('POST', '/v1/sessions', { ...input, quota_pool: undefined })).status, 409);
+    assert.equal((await api('POST', '/v1/sessions', { ...input, role: 'lead', restart_attempt: 'restart-one', quota_pool: 'gemini', model: 'gemini-missing' })).status, 409);
     assert.equal(fs.existsSync(log), false);
     const accepted = await api('POST', '/v1/sessions', input); assert.equal(accepted.status, 201);
     machine.signInGeneration.observe('signed_out'); machine.signInGeneration.observe('signed_in');
     const replay = await api('POST', '/v1/sessions', input); assert.equal(replay.status, 201); assert.equal(replay.body.session_instance, accepted.body.session_instance);
+    const changedAccount = await api('POST', '/v1/sessions', { ...input, account: { id: 'other', dir: null } });
+    assert.equal(changedAccount.status, 409); assert.equal(changedAccount.body.error, 'session identity mismatch');
     const retiredAccepted = await api('POST', '/v1/sessions/retire-if-unadmitted', { name: input.name, thread_id: input.thread_id, attempt_id: input.attempt_id });
     assert.equal(retiredAccepted.body.state, 'admitted'); assert.equal(retiredAccepted.body.session.session_instance, accepted.body.session_instance);
     assert.equal(fs.readFileSync(log, 'utf8').trim().split('\n').length, 1);

@@ -1422,11 +1422,13 @@ class MachineService {
       return;
     }
     const pool = input.quota_pool;
+    if (dir || (input.account?.id && input.account.id !== defaultAccount(cli))) die('Antigravity uses the default account');
     if (pool != null && !spec.pools.includes(pool)) die('invalid quota pool');
     const catalog = await this.modelCatalog(cli, dir);
     const row = catalog.models.find(item => item?.value === input.model || item?.id === input.model);
     const family = adapters[cli].poolForModel(input.model, row);
     if (!family || (pool && family !== pool) || (!pool && family !== spec.defaultPool)) throw Object.assign(new Error('model pool unavailable; upgrade or choose a supported model'), { status: 409 });
+    if (pool === spec.defaultPool && input.restart_attempt && catalog.state === 'known' && !row) throw Object.assign(new Error('model is unavailable on this machine'), { status: 409 });
     if (pool && pool !== spec.defaultPool) {
       const login = adapters[cli].loginStatus(dir);
       this.signInGeneration.observe(login.login_observation);
@@ -1483,7 +1485,10 @@ class MachineService {
     const sameKind = item => (!drafting && !planning.isPlanning(item)) || planning.sameStart(item, input);
     const sameAdmission = item => {
       if (!item || (!guard && !item.attempt_id && !item.restart_attempt)) return true;
+      if (!adapters[input.cli]?.splitQuotas && !adapters[item.cli]?.splitQuotas) return true;
       return item.thread_id === input.thread_id && (item.restart_attempt || item.attempt_id || null) === guard && item.role === input.role && item.cli === input.cli &&
+        (item.account || defaultAccount(item.cli)) === (input.account?.id || defaultAccount(input.cli)) &&
+        (item.account_dir || null) === (input.account?.dir || null) &&
         (item.model || null) === (input.model || null) && (item.quota_pool || null) === (input.quota_pool || null) &&
         (item.sign_in_generation || null) === (input.sign_in_generation || null) && (item.effort || null) === (input.effort || null);
     };
@@ -1510,7 +1515,7 @@ class MachineService {
       return publicSession(started);
     }
     this.startingMeta.set(name, { name, role: input.role, thread_id: input.thread_id, restart_attempt: restartAttempt, cli: input.cli, model: input.model || null, effort: input.effort || null, quota_pool: input.quota_pool || null, sign_in_generation: input.sign_in_generation || null,
-      attempt_id: input.attempt_id || null,
+      attempt_id: input.attempt_id || null, account: input.account?.id || defaultAccount(input.cli), account_dir: input.account?.dir || null,
       ...(drafting ? { purpose: input.purpose, token: input.token, input_commit: input.input_commit, input_members: input.input_members || {} } : {}) });
     const starting = this.startNamed(input, name, restartAttempt);
     this.startingNames.set(name, starting);
