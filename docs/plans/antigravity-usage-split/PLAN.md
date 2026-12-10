@@ -235,7 +235,7 @@ Document the settings and machine request/response changes in the corresponding 
 
 | T8 | tricky — Versioned probe parser, target catalog adapter and aside ledger | connectors/agy/machine.js and manifest, connector contract and registry, machine/lib/aside-turns.js, machine/test/aside-turns.test.js, machine/test/connectors-contract.test.js, dedicated parser fixture | Standard · gpt-6.1-terra · high | wc-7cbb5fd6db18-worker-11 | connector and aside ledger fixtures | in_progress |
 
-| T9 | tricky — Expose authoritative target discovery and accept hub-observed custom aliases | codex/model.sh and codex/test/run.sh, after T1 | Standard | — | strict catalog and remote alias fixtures | pending |
+| T9 | tricky — Expose authoritative target discovery and accept hub-observed custom aliases | codex/model.sh and codex/test/run.sh, after T1 | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-12 | strict catalog and remote alias fixtures | in_progress |
 
 ## Log
 
