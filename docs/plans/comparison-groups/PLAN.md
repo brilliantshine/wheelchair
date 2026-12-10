@@ -310,10 +310,12 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 | T11 | tricky: Project allowlisted comparison chat and exact page targets | Hub chat projection, paging, cache, polling and related Node fixtures | Standard / gpt-6.1-terra xhigh | wc-d1ba1ff177aa-worker-23 | Approved chat commands and public projections for Check Once Built 4 | done |
 | T12 | Record planned verifier rounds and the exact child roster | Independent hub round policy and focused fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-15 | Comparison round and child identity fixtures | done |
 | T13 | Send private comparison intake, checkpoint and status commands | Agent card CLI and isolated CLI fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-16 | CLI request, legacy compatibility and receipt fixtures | done |
-| T14 | tricky: Wire report intake, sharing and cleanup into the running workflow | Machine and hub entry points after T1–T3, T6–T9 and T12–T17 | Standard / pending hub selection | — | Approved custody commands and Check Once Built 1, 3 and 5 | pending |
+| T14 | tricky: Coordinate source custody, checkpoint and report workflow on the machine | Machine comparison runtime module and real adapter/journal fixtures | Standard / pending hub selection | — | Runtime authority, custody, receipt and cleanup fixtures | pending |
 | T15 | tricky: Bind hidden result receipts to authoritative reporting attempts | Hub comparison result identity, cards and focused fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-21 | Hidden result identity, persistence and retry fixtures | in_progress |
 | T16 | tricky: Commit a comparison group, image cards and receipt atomically | Hub delivery policy and focused fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-26 | Archive lock and immutable report admission fixtures | done |
 | T17 | tricky: Enforce opened-source privacy on ordinary card copies | Machine upload wiring, authenticated replacement grant and fixtures | Standard / gpt-6.1-terra xhigh | wc-d1ba1ff177aa-worker-31 | Approved upload access checks and Check Once Built 5 | in_progress |
+| T18 | tricky: Connect existing hub starts and result events to comparison evidence | Hub runtime session and publication route wiring after T2, T7, T15 and T16 | Standard / pending hub selection | — | Approved hub, lifecycle, privacy and Check Once Built 4 | pending |
+| T19 | tricky: Connect existing machine result, cleanup and relay entry points | Machine service and temp cleanup integration after T14 and T17 | Standard / pending hub selection | — | Approved custody and end-to-end Check Once Built 1 and 3 | pending |
 
 ## Log
 
