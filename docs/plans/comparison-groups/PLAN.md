@@ -146,6 +146,7 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 | Risk | Why accepted | Round |
 |------|--------------|-------|
 | Removing read permission from an individual object inside the local Git database makes a pinned Mockup show a terminal 404 until the object is readable and the page is reopened. | Reproduction directly changed the permissions of a private Git object. Ordinary worktree permission failures and remote read interruptions remain retryable. The verifier restored the original bytes at the same pinned SHA and digest. | verification-4 |
+| The R7-1 lifecycle test fails with `MODULE_NOT_FOUND` when `TMPDIR` contains a space, because its observer preload path is unquoted in `NODE_OPTIONS`. | Test-only, and it needs a temp folder path with a space, which neither the project's runners nor the default Linux and macOS temp folders produce. The product is unaffected. | verification-8 |
 
 ## Check Once Built
 
@@ -322,6 +323,8 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 | T22 | tricky: Connect planned launch and final reports to the existing hub lifecycle | Hub session entry points after T7 and T20 | Standard / gemini-4-hydrogen and sub-lead | wc-d1ba1ff177aa-worker-47 | Approved launch, verifier report, trusted roster and placement fixtures | done |
 
 ## Log
+
+- 2026-12-10 — Verification attempt 8 on `e3d45a299`: Claude (`wc-d1ba1ff177aa-verifier-15`) passed. GPT (`wc-d1ba1ff177aa-verifier-16`) passed every retry command, repeat and mutation probe, and reported one gap: the R7-1 test fails when `TMPDIR` contains a space. That condition is a rare path, so it is recorded in Accepted Risks (verification-8). The merged gap list is empty, so attempt 8 passes. The Full run starts next.
 
 - 2026-12-10 — R7-2 accepted (band: scout). S4's `until` deadline rose from 20 s to 60 s and its test timeout from 120 s to 1,800 s. Its steps, assertions and failure message are unchanged, and S4 is the file's only test. The starter passed the file and 12 exact repeats, and the diff check exited 0. The worker's forced `see` failure reported the descriptive message at the deadline.
 - 2026-12-10 — Choice: R7-2, `viewer/test/app-planning-experience.test.js`: 60 s per wait and a 1,800 s test timeout, sized for 26 sequential waits (1,560 s worst case) plus overhead.
