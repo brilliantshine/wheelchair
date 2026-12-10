@@ -238,7 +238,7 @@ a round's reports for a reopened plan.
 
 **Lanes:** intent (claude preferred); mechanics (other family); cross-family: yes.
 
-**Input:** `9d6729191`. **State:** reserved.
+**Input:** `9d6729191`. **Outcome:** unclean (4 blocking, 6 major upheld).
 <!-- Replace **State:** reserved with **Outcome:** clean | unclean on triage, or **State:** abandoned if discarded. -->
 
 Written for every round, including one where the table below stays empty. The table gets a row
@@ -251,6 +251,23 @@ round where knowing it matters most.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | major | Enrolled leads: a pending receipt (Enter attempted, no evidence) never settles, S1.4 step 2 then ignores idle, no card: the incident on a lead (machine/lib/lead-input.js:254, viewer/app/lead-input.js:124) | upheld | Spec: stable-idle pending lead receipt gets the alert and a settle path |
+| intent | minor | S2.4 retry can paste and press Enter into the prompt that ate attempt 1 | upheld | merged with mech-3 |
+| intent | minor | S7 omits guide index docs/guide/README.md (CONTRIBUTING.md:43) | upheld | add index |
+| intent | minor | Sender may resend after the app notice, causing a double | upheld | message text says not to resend |
+| mechanics | blocking | Idle verdict consumed while a hub hold blocks it; never re-applied when the hold clears | upheld | hub keeps a pending idle and re-applies on the retry tick |
+| mechanics | blocking | Lost submit response or restart: no durable reservation before input; dequeue without ledger; possible second paste | upheld | ledger reservation before submit; machine watch persisted before paste; duplicate id replays persisted outcome |
+| mechanics | blocking | Retry may send Enter or paste into a prompt/modal | upheld | retry only after a fresh check shows an empty or matching composer with composer focus; else straight to alert |
+| mechanics | blocking | 35-minute sweep can delete the only copy of a twice-failed entry | upheld | failed records kept until explicitly settled, across pane replacement |
+| mechanics | major | S1.7 prompt alert has no ledger record; card text wrong; release undefined | upheld | separate prompt-stuck card holding the queue head; dismissal releases the hold only |
+| mechanics | major | Retry index ignores pending start checks and holds with an empty queue | upheld | include them in retry eligibility |
+| mechanics | major | Antigravity pre-watch 503 retries forever outside the one-retry budget | upheld | define owner and count definite pre-watch failures |
+| mechanics | major | Late real end suppressed even when the idle end produced no report | upheld | report settlement independent of turn-end effects |
+| mechanics | major | Late end carrying reading.limited_until skips quota hold | upheld | late end still applies quota handling |
+| mechanics | minor | Started watch dropped before retry preflight can see it | upheld | keep positive outcome through retry settlement |
+| mechanics | minor | focus unknown and absent run undefined | upheld | define both |
+| mechanics | minor | S7 guide index (dup of intent) | upheld | as above |
+| mechanics | minor | Validation omits machine/test/name-guard.test.js | upheld | add |
 
 Reported severity is the reviewer's opinion; the lead verdict
 (`upheld`/`downgraded`/`declined`/`accepted-risk`/`check-once-built`/`user-decision`) is what gates the
