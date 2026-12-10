@@ -105,6 +105,11 @@ Document the settings and machine request/response changes in the corresponding 
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | blocking | Mixed-version launch conflicts with same-commit check. | upheld | Keep the existing Ready, planning, start and restart gates. Limit mixed-version hub compatibility to usage reads and existing sessions. |
+| Intent | major | Missing telemetry could block Gemini. | upheld | Apply fresh observation eligibility to third party only and retain known Gemini blockers. |
+| Intent | major | A worker pin could change the lead reserve. | upheld | Select between the Antigravity entries for lead reserve using an enabled lead cell, independent of worker-only pins. |
+| Intent | major | A remote-only catalog model may be absent from the picker. | upheld | Give Models options from observed eligible-machine catalogs, with target-specific admission. |
+| Intent | major | Legacy transport and explicit Gemini selection both look like `provider: gemini`. | upheld | Use an explicit pool field for Antigravity start requests and preserve the legacy field semantics. |
 
 ## Prior Work
 
