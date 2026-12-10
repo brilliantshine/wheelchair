@@ -387,9 +387,8 @@ async function place(hub, thread, input) {
   const placement = await require('./sessions.js').preparePlacement(hub, thread, 'sub-lead', input, { saveOnError: false });
   if (placement.wait) return placement;
   const status = await hub.call(thread.machine, '/v1/status', 'GET').catch(() => null);
-  // Marked as the same-commit gate, so a saved dispatch is held rather than replayed on it.
-  if (!status && placement.selection.quota_pool) throw Object.assign(appError(503, 'machine service status unavailable'), { gate: true });
-  if (status && await require('./ready.js').outOfDate(hub, status)) throw Object.assign(appError(409, 'machine service out of date'), { gate: true });
+  if (!status && placement.selection.quota_pool) throw appError(503, 'machine service status unavailable');
+  if (status && await require('./ready.js').outOfDate(hub, status)) throw appError(409, 'machine service out of date');
   return placement;
 }
 
@@ -556,24 +555,18 @@ async function launch(hub, threadId, name) {
       catch (error) { failure = error; }
       let next;
       if (step.body) {
-        // A placement the same-commit gate rejected is no answer: hold, never replay.
-        if (failure?.gate) { await remember(step.body, failure.message); break; }
-        // A wait for room is no evidence against the dispatch and sends nothing: an admitted
-        // receipt is still adopted read-only, else the original request keeps waiting visibly.
-        if (placement?.wait && !step.refused) {
+        // Without confirmed placement, keep the frozen request and reconcile read-only.
+        if (failure || (placement?.wait && !step.refused)) {
           const receipt = await require('./sessions.js').admittedSplitReceipt(hub, step.machine, step.body);
           if (receipt) await locked(hub, threadId, name, async (thread, session) => { if (current(session, step.body)) await confirm(thread, session, receipt); });
-          else await remember(step.body, placement.wait.reason, placement.wait);
+          else await remember(step.body, failure?.message || placement.wait.reason, placement?.wait);
           break;
         }
-        // An error or an unchanged tuple is no reason to change the dispatch.
-        const fresh = placement && !placement.wait ? identityOf(placement, step.thread.machine) : null;
+        const fresh = !placement.wait ? identityOf(placement, step.thread.machine) : null;
         if (!step.refused && !(fresh && !sameIdentity(step.stored, fresh))) {
           if (await send(step.body, step.machine) && !rotated) continue;
           break;
         }
-        const definite = failure?.status && failure.status < 500;
-        if (failure && !definite) { await remember(step.body, failure.message); break; }
         const answer = await retireIfUnadmitted(hub, step.machine, threadId, name, step.body.attempt_id);
         if (answer.state === 'admitted') {
           await locked(hub, threadId, name, async (thread, session) => { if (current(session, step.body)) await confirm(thread, session, answer.session); });

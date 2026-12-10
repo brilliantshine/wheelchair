@@ -6,19 +6,19 @@ Use a side conversation to explore an answer, and pictures to see a sequence of 
 
 Ask about part of an answer by selecting text in the lead's message. Select text in a message from the lead, the agent running your thread, and choose Ask about this, Say it simpler or Draw it. Ask about this message is a control on each message for the whole message. An aside is a separate conversation; its messages do not reach the main thread automatically.
 
-Source: `viewer/pages/aside.js:107`, `viewer/pages/aside.js:119`, `protocol/app/aside.md:3`, `protocol/app/aside.md:17`
+Source: `viewer/pages/aside.js:112`, `viewer/pages/aside.js:124`, `protocol/app/aside.md:3`, `protocol/app/aside.md:17`
 
 ### What if an Antigravity aside cannot continue?
 
 An existing aside keeps its recognized Antigravity model group when it continues. If its group cannot be recovered, Retry offers a choice before sending the next turn. The chosen model must be available on the target machine; third-party turns also need a current usable third-party quota reading.
 
-Source: `viewer/app/asides.js:32-40`, `viewer/app/asides.js:124-135`, `viewer/app/asides.js:185-206`, `viewer/pages/aside.js:69-83`, `viewer/app/agy-admission.js:58-88`
+Source: `viewer/app/asides.js:32-40`, `viewer/app/asides.js:124-135`, `viewer/app/asides.js:185-206`, `viewer/pages/aside.js:74-88`, `viewer/app/agy-admission.js:58-88`
 
 ### How do I bring an aside back to the thread?
 
 Bring an aside back by sending a draft to the main thread. Choose **This changes my answer** to draft what you settled, edit it and send it to the main thread. Done, back to the thread closes the aside without sending its conversation.
 
-Source: `viewer/pages/aside.js:86`, `viewer/pages/aside.js:91`, `protocol/app/aside.md:56`
+Source: `viewer/pages/aside.js:91`, `viewer/pages/aside.js:96`, `protocol/app/aside.md:56`
 
 ### When will I see a diagram?
 

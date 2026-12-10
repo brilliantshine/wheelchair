@@ -418,12 +418,11 @@ const frozenTuple = (pending, thread) => ({
   cli: pending.body.cli, account: pending.body.account?.id, machine: pending.machine || thread.machine,
   quota_pool: pending.body.quota_pool, model: pending.body.model, effort: pending.body.effort, sign_in_generation: pending.body.sign_in_generation,
 });
-// What a fresh placement says about a frozen split start: a wait to honour, whether it would
-// start something else, or nothing at all (an error is no reason to change the dispatch).
+// A fresh placement either confirms the frozen start, identifies a change, or keeps it waiting.
 async function splitPlacement(hub, thread, session, pending) {
   let candidate;
   try { candidate = await preparePlacement(hub, structuredClone(thread), session.role, pending.input, { saveOnError: false }); }
-  catch { return { changed: false, wait: null }; }
+  catch (error) { return { changed: false, wait: { provider: PHYSICAL_PROVIDER, quota_pool: pending.body.quota_pool, reason: error.message } }; }
   if (candidate.wait) return { changed: false, wait: candidate.selection?.wait || candidate.wait };
   const fresh = {
     cli: candidate.cli, account: candidate.selection.account.id, machine: thread.machine,

@@ -51,7 +51,7 @@ While a Claude, Codex, or Antigravity lead is working, tap **Send now** to try s
 
 Wheelchair starts Antigravity sessions with `queuedMessages: 'send-immediately'`. To send a browser-terminal draft to an enrolled lead, copy it to chat, clear the terminal draft, and use **Send now** on the queued message. The terminal shows this guidance if you press Enter on a draft. On an older machine or an unenrolled session, terminal input follows the legacy path. Sessions started before the Antigravity setting need a restart to pick it up.
 
-Source: `machine/test/lead-send-now-evidence.test.js:252-272`, `viewer/app/sessions.js:1048-1057`, `viewer/app/sessions.js:1108-1150`, `viewer/app/sessions.js:1238-1261`, `viewer/app/sessions.js:1945-2000`, `connectors/agy/machine.js:332`, `machine/lib/lead-terminal.js:1018-1029`, `viewer/pages/term-view.js:5-8`, `viewer/pages/term-view.js:94-100`
+Source: `machine/test/lead-send-now-evidence.test.js:252-272`, `viewer/app/sessions.js:1072-1081`, `viewer/app/sessions.js:1132-1174`, `viewer/app/sessions.js:1262-1285`, `viewer/app/sessions.js:1969-2024`, `connectors/agy/machine.js:332`, `machine/lib/lead-terminal.js:1018-1029`, `viewer/pages/term-view.js:5-8`, `viewer/pages/term-view.js:94-100`
 
 ### Can I take back a queued message?
 
@@ -61,7 +61,7 @@ If the message was already delivered, the app tells you. If delivery already sta
 
 While a live lead restart is in progress (including when no live lead is running yet), you can still write messages and upload attachments into the held queue. Card actions that require a live lead stay unavailable until one is running. If sending a message fails after attachments have uploaded, your thread draft keeps both the text and the uploaded attachment chips across a reload or retry.
 
-Source: `viewer/pages/thread.js:2184`, `viewer/app/sessions.js:1929`, `viewer/app/sessions.js:1934`, `viewer/pages/thread.js:2349`, `viewer/pages/thread.js:2352-2354`, `viewer/pages/thread.js:2359`, `viewer/pages/thread.js:2361`, `viewer/pages/thread.js:4884-4896`, `viewer/pages/thread.js:4971-4985`, `viewer/pages/assistant-popup.js:514`, `viewer/pages/assistant-popup.js:516`, `viewer/pages/thread.js:2384`, `viewer/pages/assistant-popup.js:551`, `viewer/pages/thread.js:2186`, `viewer/pages/assistant-popup.js:293`
+Source: `viewer/pages/thread.js:2184`, `viewer/app/sessions.js:1953`, `viewer/app/sessions.js:1958`, `viewer/pages/thread.js:2349`, `viewer/pages/thread.js:2352-2354`, `viewer/pages/thread.js:2359`, `viewer/pages/thread.js:2361`, `viewer/pages/thread.js:4884-4896`, `viewer/pages/thread.js:4971-4985`, `viewer/pages/assistant-popup.js:514`, `viewer/pages/assistant-popup.js:516`, `viewer/pages/thread.js:2384`, `viewer/pages/assistant-popup.js:551`, `viewer/pages/thread.js:2186`, `viewer/pages/assistant-popup.js:293`
 
 ### How do I copy a code block from chat?
 
@@ -101,7 +101,7 @@ The **Group** picker sits at the top of the **⋯** menu for open, non-special t
 
 A project's **Work** tab lists features by stage; **Settings** holds its verification default and Tools, and the project page lists machines. **Agents** lists sessions and opens their browser terminals. See [projects and tools](projects-and-tools.md) and [agents](agents-and-models.md).
 
-Source: `viewer/pages/thread.js:1022-1036`, `viewer/pages/thread.js:875`, `viewer/app/boards.js:124`, `viewer/pages/thread.html:25`, `viewer/pages/thread.html:92`, `viewer/pages/thread.css:572`, `viewer/pages/thread.css:579`, `viewer/pages/app.css:152`, `viewer/pages/thread.css:580`, `viewer/pages/thread.css:581`, `viewer/pages/app.css:164`, `viewer/pages/thread.js:504`, `viewer/pages/thread.js:513`, `viewer/pages/thread.js:521`, `viewer/pages/thread.js:522`, `viewer/pages/nav.js:164`, `viewer/pages/projects.js:19`, `viewer/app/status.js:11`, `viewer/app/status.js:12`, `viewer/app/status.js:13`, `viewer/pages/thread.js:939-955`, `viewer/pages/thread.js:1015-1018`, `viewer/pages/thread.js:1039-1094`, `viewer/pages/thread.js:1225-1242`, `viewer/pages/thread.js:1482-1499`, `viewer/pages/thread.css:260-276`, `viewer/pages/thread.css:294-299`, `viewer/pages/thread.css:345-362`, `viewer/pages/aside.js:86`, `viewer/pages/aside.js:91`, `viewer/pages/aside.js:107`, `viewer/pages/aside.js:119`, `viewer/pages/thread.js:1422`, `viewer/pages/projects.html:54`, `viewer/pages/projects.html:46`, `viewer/pages/agents.js:294`, `viewer/pages/agents.js:313`, `viewer/pages/agents.js:478`, `viewer/pages/agents.js:90`, `viewer/pages/projects.html:110`, `viewer/pages/projects.js:293`
+Source: `viewer/pages/thread.js:1022-1036`, `viewer/pages/thread.js:875`, `viewer/app/boards.js:124`, `viewer/pages/thread.html:25`, `viewer/pages/thread.html:92`, `viewer/pages/thread.css:572`, `viewer/pages/thread.css:579`, `viewer/pages/app.css:152`, `viewer/pages/thread.css:580`, `viewer/pages/thread.css:581`, `viewer/pages/app.css:164`, `viewer/pages/thread.js:504`, `viewer/pages/thread.js:513`, `viewer/pages/thread.js:521`, `viewer/pages/thread.js:522`, `viewer/pages/nav.js:164`, `viewer/pages/projects.js:19`, `viewer/app/status.js:11`, `viewer/app/status.js:12`, `viewer/app/status.js:13`, `viewer/pages/thread.js:939-955`, `viewer/pages/thread.js:1015-1018`, `viewer/pages/thread.js:1039-1094`, `viewer/pages/thread.js:1225-1242`, `viewer/pages/thread.js:1482-1499`, `viewer/pages/thread.css:260-276`, `viewer/pages/thread.css:294-299`, `viewer/pages/thread.css:345-362`, `viewer/pages/aside.js:91`, `viewer/pages/aside.js:96`, `viewer/pages/aside.js:112`, `viewer/pages/aside.js:124`, `viewer/pages/thread.js:1422`, `viewer/pages/projects.html:54`, `viewer/pages/projects.html:46`, `viewer/pages/agents.js:294`, `viewer/pages/agents.js:313`, `viewer/pages/agents.js:478`, `viewer/pages/agents.js:90`, `viewer/pages/projects.html:110`, `viewer/pages/projects.js:293`
 
 ### How do I collapse projects, search, or sort the thread list?
 
@@ -182,7 +182,7 @@ When a successful turn uses the last of the ordinary quota, waiting messages res
 
 Scanner recovery requires an enrolled turn with an existing session record. If a pre-upgrade lead is already stuck, let it exit cleanly and press **Restart lead** to move its waiting queue to a replacement.
 
-Source: `connectors/codex/machine.js:498`, `machine/lib/structured-turns.js:192`, `connectors/codex/stop-evidence.js:158`, `viewer/app/sessions.js:1152`, `viewer/app/sessions.js:1199`, `machine/lib/managed-turns.js:349`, `viewer/pages/thread.js:1697`
+Source: `connectors/codex/machine.js:498`, `machine/lib/structured-turns.js:192`, `connectors/codex/stop-evidence.js:158`, `viewer/app/sessions.js:1176`, `viewer/app/sessions.js:1223`, `machine/lib/managed-turns.js:349`, `viewer/pages/thread.js:1697`
 
 
 ### What if the new lead cannot finish starting?

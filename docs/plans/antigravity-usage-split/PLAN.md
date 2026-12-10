@@ -247,15 +247,18 @@ Document the settings and machine request/response changes in the corresponding 
 | T21 | tricky — Enforce measured Gemini quota through shared aside admission | viewer/app/agy-admission.js and its fixtures, shared lane with T18 | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-31 | exhausted unknown-reset aside stays pending | done |
 | T22 | tricky — Recover bound evidence on admitted legacy aside results | viewer/app/asides.js and its fixtures | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-33 | result-first recovery and exact aside retirement | done |
 | T23 | tricky — Show omitted Gemini usage windows as unknown | viewer/app/usage.js and its fixtures | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-32 | display and measured eligibility | done |
-| T24 | tricky — Recheck quota before saved ordinary, planning and live POSTs | viewer/app/sessions.js, planning.js, live-restart.js and their fixtures | Standard · claude-sonnet-5-5 | wc-7cbb5fd6db18-worker-38 | no out-of-room first admission or changed ID | in_progress |
+| T24 | tricky — Recheck quota before saved ordinary, planning and live POSTs | viewer/app/sessions.js, planning.js, live-restart.js and their fixtures | Standard · claude-sonnet-5-5 | wc-7cbb5fd6db18-worker-38 | no out-of-room first admission or changed ID | done |
 | T25 | tricky — Continue a gated restart after quota wait or retirement | viewer/app/succession.js, succession-policy.js and gated fixtures | Standard · claude-sonnet-5-5 | wc-7cbb5fd6db18-worker-37 | no POST while exhausted; automatic continuation after receipt | done |
 | T26 | tricky — Recheck quota before a saved aside POST | viewer/app/asides.js and aside fixtures | Sub-lead (Gemini lane unavailable) | wc-7cbb5fd6db18-sub-lead-2 | same-generation quota wait and admitted result | done |
 | T27 | Show only known quota reset times in the thread page | viewer/pages/thread.js and thread browser fixtures | Sub-lead | wc-7cbb5fd6db18-sub-lead-2 | two browser engines, reset/retry/null | done |
 | T28 | Update shared admission placement fixtures to provide quota evidence | viewer/test/app-agy-placement.test.js | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-36 | placement checks run against intended evidence | done |
 | T29 | Cover the approved model family HTTP validation in characterization tests | viewer/test/char-hub-dispatch.test.js | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-36 | valid family and explicit unknown rejection | done |
-| T30 | Refresh guide references after integration | docs/guide/ | Sub-lead | wc-7cbb5fd6db18-sub-lead-2 | source-reference and diff audit | in_progress |
+| T30 | Refresh guide references after integration | docs/guide/ | Sub-lead | wc-7cbb5fd6db18-sub-lead-2 | source-reference and diff audit | done |
 
 ## Log
+
+- 2026-12-09 — T24 accepted (band: self): 6d197d217 plus fail-closed placement errors. All 142 integrated checks passed. When usage changed while an ordinary, planning, or live replacement dispatch was still unadmitted, fresh placement held the frozen request. Previously admitted results could still be reconciled. The original verifier fixtures also passed.
+- 2026-12-09 — T30 accepted: remapped guide sources through both remediation rounds and reviewed the affected admission and Usage citations in source. The final audit checked 1,205 citations across 19 files.
 
 - 2026-12-09 — T25 accepted (band: self): e99372433 and a fail-closed integrated placement recheck. All 173 integrated gated restart and succession checks passed. A changed pin now continues the same request in its saved pool after a durable retirement. A previously missing POST stays frozen while there is no room.
 - 2026-12-09 — T26 accepted: the Gemini worker could not start within the build window because the app reported no account room. The sub-lead used an isolated fallback. All 43 viewer aside, 13 machine and six browser tests passed. The frozen turn survived same-generation quota exhaustion and posted exactly once when allowance returned.
