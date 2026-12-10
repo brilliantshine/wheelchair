@@ -30,8 +30,6 @@ agent role and every CLI is exposed.
 
 - An agent that is really idle gets its waiting messages within a few minutes, even if the
   app never received its "turn ended" signal.
-- A message handed to an agent that the agent never actually starts on is noticed and handed
-  over again, rather than counted as delivered.
 - No message, worker result or user message reaches an agent twice, including when it is
   handed over again or after the app or machine service restarts.
 - A worker's finished result reaches its sub-lead without someone having to nudge it.
@@ -39,6 +37,8 @@ agent role and every CLI is exposed.
 
 ## Not doing
 
+- Noticing and re-sending a message a non-lead agent never started on. Split to its own
+  thread, "Confirm agents start on delivered messages" (split offer card d23a248d).
 - Another round of fixes to make each CLI's stop hook more reliable. Hooks stay as a fast
   path; the design must not depend on them being right.
 - Changing what agents say to each other or the card rules; only how and when messages are
