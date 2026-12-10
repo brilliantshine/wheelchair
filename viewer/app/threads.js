@@ -488,7 +488,7 @@ function migrateEndedLeadQueues(hub, thread, targetLead, by = null, { contextEnt
 }
 
 function validQuotaPool(value) {
-  return value === 'gemini' || value === 'third-party' ? value : null;
+  return antigravitySelection.selectionKeyForPool(value) ? value : null;
 }
 
 function recoverLeadQuotaPool(session) {
@@ -535,11 +535,7 @@ async function resolveStoppedRestartQuotaPool(hub, thread, previousLead, options
     throw appError(409, 'Antigravity quota_pool is required to restart a legacy lead without model evidence');
   }
 
-  const loadedSettings = await require('./settings.js').load(hub);
-  const prefRole = thread.assistant ? 'assistant' : thread.project_lead ? 'project-lead' : 'lead';
-  const slot = Object.hasOwn(loadedSettings.provider_orders || {}, prefRole)
-    ? loadedSettings.other_agents?.[prefRole]
-    : 'heavy';
+  const slot = await require('./balancer.js').slotFor(hub, 'lead', 'top', thread);
   const admission = await require('./agy-admission.js').resolveAntigravityAdmission(hub, {
     machine: thread.machine,
     quota_pool: effectivePool,
