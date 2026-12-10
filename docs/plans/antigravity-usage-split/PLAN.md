@@ -124,6 +124,8 @@ Document the settings and machine request/response changes in the corresponding 
 
 ### Round 2 — 2026-12-09
 
+**Lanes:** Intent gpt gpt-6.2-sol; mechanics gpt gpt-6.2-sol. Cross-family: no.
+
 **Input:** `e8878c42e1b5b3daab26c087d3fa44968d9e73f5`. **State:** reserved.
 
 **Changed since Round 1:** Explicit start pool and remote catalog choices, lead reserve slot, same-commit launch gate, restart and legacy aside pool continuity, migration of old generic holds, missing telemetry and sign-in generation.
