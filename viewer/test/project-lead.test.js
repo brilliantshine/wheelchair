@@ -1411,7 +1411,7 @@ test('consultation deadline prevents publication after staging the target thread
   const staged = new Promise(resolve => { entered = resolve; });
   const resume = new Promise(resolve => { release = resolve; });
   fs.writeFile = async (file, value, options) => {
-    if (String(file).includes(`/.${target.id}.`) && String(value).includes('"source": "consultation"')) {
+    if (String(file).includes(`/.${target.id}.`) && /"source": ?"consultation"/.test(String(value))) {
       entered();
       await resume;
     }
