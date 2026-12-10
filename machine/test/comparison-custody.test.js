@@ -244,7 +244,9 @@ test('seal contains exact public fields and stores the hub receipt after a lost 
     { id: 'two', screen: 'List', screenshot: { unavailable: '/private/capture' }, mockup: { graph: 'old-mobile', width: 360, height: 830 } },
     { id: 'three', screen: 'Settings', screenshot: { path: file }, mockup: { artifact: 'settings', width: 800, height: 600 } },
     { id: 'four', screen: 'Details', screenshot: { path: file }, mockup: { member_id: 'withdrawn-id' } },
-    { id: 'five', screen: 'Other', screenshot: { path: file } }
+    { id: 'five', screen: 'Other', screenshot: { path: file } },
+    { id: 'constructor', screen: 'Inherited', screenshot: { path: file } },
+    { id: 'toString', screen: 'Own note', screenshot: { path: file } }
   ];
   const reportText = `GAP: [g1] — private finding
 ${BEGIN}
@@ -253,13 +255,13 @@ ${END}`;
   const result = await journal.intakeVerifier({ scope: s, hiddenResultId: 'accepted-verifier', reportText });
   const resultId = result.result_id;
   await journal.checkpoint(cp('explicit', [s], [resultId], [{
-    result_id: resultId, disposition: 'publish', summary: 'Shared summary', notes: { one: 'Published note' }, mockups: { four: null }
+    result_id: resultId, disposition: 'publish', summary: 'Shared summary', notes: { one: 'Published note', toString: ' Own note ' }, mockups: { four: null }
   }]));
   await journal.reconcile();
   const report = (await journal.status()).reports[0];
   assert.equal(report.terminal, undefined);
   const envelope = JSON.parse(seen[0]);
-  const [one, two, three, four, five] = report.entries.map(e => e.public_id);
+  const [one, two, three, four, five, inherited, ownNote] = report.entries.map(e => e.public_id);
   const built = index => ({ file: report.entries[index].basename, width: 1, height: 1 });
   assert.deepEqual(envelope, {
     version: 1, thread_id: 'thread1', local_run_id: 'run1', sharing_session: 'lead', checkpoint_id: 'explicit',
@@ -270,7 +272,9 @@ ${END}`;
       { id: two, screen: 'List', screenshot: { unavailable: 'capture unavailable' }, mockup: { graph: 'old-mobile', width: 360, height: 830 } },
       { id: three, screen: 'Settings', screenshot: built(2), mockup: { artifact: 'settings', width: 800, height: 600 } },
       { id: four, screen: 'Details', screenshot: built(3), mockup: { unavailable: 'mockup unavailable' } },
-      { id: five, screen: 'Other', screenshot: built(4) }
+      { id: five, screen: 'Other', screenshot: built(4) },
+      { id: inherited, screen: 'Inherited', screenshot: built(5) },
+      { id: ownNote, screen: 'Own note', screenshot: built(6), note: 'Own note' }
     ]
   });
   const restarted = createComparisonJournal(config);

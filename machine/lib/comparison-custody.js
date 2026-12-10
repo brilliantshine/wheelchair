@@ -444,7 +444,7 @@ function createComparisonJournal({ journalPath, uploadsDir, openSource, relay, c
       const mockup = Object.hasOwn(r.choice.mockups, e.entry.id) ? r.choice.mockups[e.entry.id] : e.entry.mockup;
       if (mockup) item.mockup = clone(mockup);
       if (e.entry.observations) item.observations = clone(e.entry.observations);
-      const note = textPublic(r.choice.notes[e.entry.id], 1000);
+      const note = Object.hasOwn(r.choice.notes, e.entry.id) ? textPublic(r.choice.notes[e.entry.id], 1000) : undefined;
       if (note) item.note = note;
       return item;
     });
