@@ -144,6 +144,7 @@ created: 2026-12-09
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | major (rare path) | An unfinished reservation could appear in peer discovery or accept an addition by ID even while ordinary opening is blocked. | downgraded to minor | The publication rule already makes the reservation unavailable. Clarify that peer discovery and direct addition eligibility enforce the same gate at offer and application. Do not rely on the combined placement failure and later group deletion to surface the issue. |
 
 ## Prior Work
 
