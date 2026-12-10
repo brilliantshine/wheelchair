@@ -1,6 +1,6 @@
 ---
 slug: viewer-scan-thrash
-status: planning   # planning | ready-for-review | approved | implementing | verifying | done
+status: ready-for-review   # planning | ready-for-review | approved | implementing | verifying | done
 created: 2026-12-10
 ---
 
@@ -10,9 +10,7 @@ created: 2026-12-10
 
 ## Open Questions
 
-### Q2: Overlap with d1ba1ff177aa (Group built-versus-mockup comparisons): its branch (verifying) changes cards.js, chat.js, polling.js, hub.js, threads.js, sessions.js and adds an `allThreads()` scan on a card path.
-- **Peer lead says:** no reliable merge time (Full run ~24 min still pending). Its new scan is `comparison-media.js:84`: once per named mockup reference missing from the current thread, on POST /api/machine/comparison-check and fresh POST /api/machine/comparisons (`comparison-publication.js:94,118`), and machine reconciliation (`machine/service.js:5693`) can retry it. Keyed by mockup card id, so the session-name index does not cover it; it would need a card-id lookup or the `non_archived`... (archived cards matter for refusal) path. Occasional, not a timer.
-- **Recommendation:** same as Q1; once merged, add its scan to Deferred unless it proves hot.
+(none)
 
 ## Watch List
 
@@ -34,6 +32,7 @@ created: 2026-12-10
 | 9 | The non-compact thread API returns the short stand-in for offloaded hidden context bodies, not the full body. | Pages use the compact form; nothing user-visible depends on those hidden bodies. | defaulted |
 | 10 | Offload threshold for hidden context bodies: 16 KiB. | Measured contexts are 375-1,400 KB; normal entries average 2 KB. | defaulted |
 | 11 | Overlap with 7cbb5fd6db18: keep the plan as it is; before building, merge main (with that thread if merged) and convert any new hot scan it adds. Shared work: balancer/usage/usage-poll/harnesses/settings/succession-policy scans stay in this plan; that thread was not doing them. (overlap card 91661fa8-ca9d-4ddb-95b6-e98cbe2d4499) | Collin picked it. | user |
+| 12 | Overlap with d1ba1ff177aa: keep the plan as it is; merge main before building. Its new card-id scan (`comparison-media.js:84`) is occasional and goes to Deferred (D11). Shared work: cards/chat/hub scan changes stay in this plan; that thread was not doing them. (overlap card 75318690-a49d-47f8-bd7b-2ac069fa85f3) | Collin picked it. | user |
 
 ## Spec
 
@@ -207,6 +206,7 @@ node test-support/pick-tests.js --base <merge-base>   # run every command it pri
 | D8 | Restart context carries both `cards` and `open_cards` (327 KB each, `succession.js:351`) | changes what a restarted lead is told | planning | product decision |
 | D9 | Total byte bound on `sent`, and the readers that only see the newest 500 entries in memory (`handoff.js:114`, `:214`, `cards.js:187`, `:220`, `:616`, `lead-recovery.js:364`, `threads.js:359`). The export already loses user history past 500 entries | the measured bulk is gone after S4; the export bug predates this plan | planning | make the readers spill-aware first, then add the bound |
 | D10 | `delivered_ids` (3.9 MB across the store) and `cards` (19.8 MB) growth | not on hot paths after this build | planning | — |
+| D11 | `comparison-media.js:84` card-id scan from the comparisons thread (only once that thread is merged) | runs per comparison post naming another thread's mockup, not on a timer | planning | needs a mockup card id -> thread index; archived owners matter for the refusal |
 
 ## Accepted Risks
 
@@ -215,6 +215,17 @@ node test-support/pick-tests.js --base <merge-base>   # run every command it pri
 | A thread file edited outside the hub while the viewer runs is missed by the new buckets and name index until a restart | Only State writes thread files; a hand edit mid-run is a rare path; existing ThreadWork timers share the gap | planning |
 
 ## Review Rounds
+
+### Round 1 — 2026-12-10
+
+**Lanes:** intent: pending; mechanics: pending; cross-family: pending.
+
+**Input:** `SPEC_REV`. **State:** reserved.
+
+**Changed since Round 0:** n/a (initial whole-Spec review)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Implementation Tasks
 
