@@ -323,6 +323,8 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 
 ## Log
 
+- 2026-12-09 — Remediation dispatch R4-1 to `wc-d1ba1ff177aa-worker-62`. Requested the original GPT provider. The hub selected Standard / claude-sonnet-5-5 as its available fallback.
+
 - 2026-12-09 — R3-1 accepted (band: self). The starter passed 28 Node and 32 comparison browser checks and reran the red physical regression successfully in Chromium and Firefox.
 - 2026-12-09 — Choice: R3-1, exact source reads: classify local file permission failures as temporary and keep ambiguous remote errors separate from typed absence, unsafe sources and malformed bodies. The legacy artifact fallback is adopted only after the exact artifact read succeeds.
 - 2026-12-09 — Choice: R3-1, fixtures: inject permission denial for deterministic Node coverage even under a privileged runner, and rerun the authenticated physical file-permission and deletion scenario in both browsers.
