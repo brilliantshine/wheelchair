@@ -152,6 +152,7 @@ Document the settings and machine request/response changes in the corresponding 
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | major | Known-pool legacy events could be charged to a later sign-in when their generation is unknown. | upheld | Bind current third-party holds to the admitted generation. Preserve reporting and request a probe when generation cannot be proven. |
 
 ## Prior Work
 
