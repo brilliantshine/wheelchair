@@ -386,4 +386,3 @@ suite install exit 0 seconds 37
 suite sudo-helper exit 0 seconds 9
 suite secret-helper exit 0 seconds 34
 ```
-
