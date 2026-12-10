@@ -410,7 +410,7 @@ fake_agy=$case_dir/agy
 printf '%s\n' '#!/bin/sh' 'echo "Fetching available models..." >&2' 'printf "gemini-3.8-flash-high\tGemini 3.8 Flash (High)\nclaude-opus-4-6-thinking\tClaude Opus 4.6 (Thinking)\nBad Model\tx\nnone\tNone\ngpt-oss-120b\n"' > "$fake_agy"
 chmod +x "$fake_agy"
 output=$(WHEELCHAIR_AGY="$fake_agy" WHEELCHAIR_MODELS="$pins" WHEELCHAIR_MODELS_CACHE="$cache" "$model" show --json)
-assert 'show JSON lists Antigravity models from agy models' json_assert 'import json,sys; assert json.load(sys.stdin)["agy_visible"] == [{"value":"gemini-3.8-flash-high","label":"Gemini 3.8 Flash (High) · gemini-3.8-flash-high","efforts":[]},{"value":"claude-opus-4-6-thinking","label":"Claude Opus 4.6 (Thinking) · claude-opus-4-6-thinking","efforts":[]},{"value":"gpt-oss-120b","label":"gpt-oss-120b","efforts":[]}]'
+assert 'show JSON lists Antigravity models from agy models' json_assert 'import json,sys; assert json.load(sys.stdin)["agy_visible"] == [{"value":"gemini-3.8-flash-high","label":"Gemini 3.8 Flash (High) · gemini-3.8-flash-high","efforts":[],"pool":"gemini"},{"value":"claude-opus-4-6-thinking","label":"Claude Opus 4.6 (Thinking) · claude-opus-4-6-thinking","efforts":[],"pool":"third-party"},{"value":"gpt-oss-120b","label":"gpt-oss-120b","efforts":[],"pool":"third-party"}]'
 assert 'show caches the Antigravity list beside the pins' test -s "$case_dir/agy-models.json"
 printf '%s\n' '#!/bin/sh' 'exit 1' > "$fake_agy"
 python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["at"]=0; json.dump(d,open(p,"w"))' "$case_dir/agy-models.json"
@@ -459,7 +459,7 @@ printf '#!/bin/sh\necho call >> "%s"\ncat "%s"\n' "$case_dir/calls" "$listing" >
 chmod +x "$fake_agy"
 export WHEELCHAIR_AGY=$fake_agy
 run_model show --json
-assert 'groups level models in first-member order and keeps singles' json_assert 'import json,sys; a=json.load(sys.stdin)["agy_visible"]; assert [x["value"] for x in a]==["gemini-4-hydrogen","gemini-4-neon","gemini-4-carbon","gemini-4-argon","gemini-3.8-flash","orchestrator-one","orchestrator-two","orchestrator-three","claude-sonnet-4-6","claude-opus-4-6-thinking","gpt-oss-120b-medium","lone-low"]; assert a[0]=={"value":"gemini-4-hydrogen","label":"Gemini 4 Hydrogen · gemini-4-hydrogen","efforts":["low","medium","high","xhigh"]} and a[2]["efforts"]==["low","medium","high"] and a[-1]["efforts"]==[]'
+assert 'groups level models in first-member order and keeps singles' json_assert 'import json,sys; a=json.load(sys.stdin)["agy_visible"]; assert [x["value"] for x in a]==["gemini-4-hydrogen","gemini-4-neon","gemini-4-carbon","gemini-4-argon","gemini-3.8-flash","orchestrator-one","orchestrator-two","orchestrator-three","claude-sonnet-4-6","claude-opus-4-6-thinking","gpt-oss-120b-medium","lone-low"]; assert a[0]=={"value":"gemini-4-hydrogen","label":"Gemini 4 Hydrogen · gemini-4-hydrogen","efforts":["low","medium","high","xhigh"],"pool":"gemini"} and a[2]["efforts"]==["low","medium","high"] and a[-1]["efforts"]==[]'
 run_model show --json
 assert 'fresh list reused for 30 seconds' bash -c '[[ $(wc -l < "$1") == 1 ]]' _ "$case_dir/calls"
 run_model levels gemini gemini-4-hydrogen
@@ -790,6 +790,55 @@ assert 'registry extension rejects uppercase pin with usage exit' test "$status"
 run_model show --json
 assert 'rejected uppercase pin preserves GPT override' json_assert 'import json,sys; x=json.load(sys.stdin); assert x["malformed"] is False and x["gpt"]["standard"]["model"] == "gpt-override"'
 unset WHEELCHAIR_REGISTRY
+
+
+# Strict catalog authority distinguishes current empty lists from stale presentation.
+new_case
+fake_agy=$case_dir/agy
+printf '#!/bin/sh\nexit 0\n' > "$fake_agy"
+chmod +x "$fake_agy"
+export WHEELCHAIR_AGY=$fake_agy
+run_model agy-catalog
+assert 'successful empty catalog is known' json_assert 'import json,sys; assert json.load(sys.stdin) == {"state":"known","models":[]}'
+python3 -c 'import json,sys; json.dump({"at":0,"models":[{"value":"claude-old","label":"Claude Old","efforts":[]}]},open(sys.argv[1],"w"))' "$case_dir/agy-models.json"
+printf '#!/bin/sh\nexit 1\n' > "$fake_agy"
+run_model agy-catalog
+assert 'failed stale refresh is unknown' json_assert 'import json,sys; assert json.load(sys.stdin) == {"state":"unknown","models":[]}'
+run_model show --json
+assert 'failed refresh retains stale display' json_assert 'import json,sys; assert json.load(sys.stdin)["agy_visible"][0]["value"] == "claude-old"'
+new_case
+fake_agy=$case_dir/agy
+printf '#!/bin/sh\nprintf "remote-id\tClaude Remote\ngemini-wrong\tClaude Wrong\nauto\tAuto\n"\n' > "$fake_agy"
+chmod +x "$fake_agy"
+export WHEELCHAIR_AGY=$fake_agy
+run_model agy-catalog
+assert 'catalog excludes Auto and conflicting rows and carries pool' json_assert 'import json,sys; a=json.load(sys.stdin); assert a["state"] == "known" and [(r["value"],r["pool"]) for r in a["models"]] == [("remote-id","third-party")]'
+new_case
+fake_agy=$case_dir/agy
+printf '#!/bin/sh\necho call >> "%s"\nsleep 1\nprintf "claude-one\tClaude One\n"\n' "$case_dir/calls" > "$fake_agy"
+chmod +x "$fake_agy"
+export WHEELCHAIR_AGY=$fake_agy
+for n in 1 2 3; do
+  WHEELCHAIR_MODELS="$pins" WHEELCHAIR_MODELS_CACHE="$cache" "$model" agy-catalog > "$case_dir/out$n" &
+done
+wait
+assert 'concurrent catalog requests coalesce' bash -c '[[ $(wc -l < "$1") == 1 ]] && cmp -s "$2" "$3" && cmp -s "$2" "$4"' _ "$case_dir/calls" "$case_dir/out1" "$case_dir/out2" "$case_dir/out3"
+new_case
+export WHEELCHAIR_AGY=$case_dir/missing
+printf 'gpt.light = legacy-pin\n' > "$pins"
+cp "$pins" "$case_dir/original"
+run_model set gemini-third-party standard remote-id high --catalog-name 'Claude Remote'
+assert 'remote catalog name accepted' test "$status" -eq 0
+assert 'remote catalog write preserves unversioned file' cmp -s "$pins" "$case_dir/original"
+run_model show --json
+assert 'remote alias evidence survives reload' json_assert 'import json,sys; x=json.load(sys.stdin); assert x["gemini-third-party"]["standard"] == {"model":"remote-id","effort":"high"} and x["gpt"]["light"]["model"] == "legacy-pin" and x["gemini"]["light"]["model"] == "gemini-3.8-flash"'
+run_model gemini-third-party standard
+assert 'remote alias remains readable without catalog' equals "$output" remote-id
+run_model set gemini-third-party light gemini-wrong --catalog-name 'Claude Wrong'
+assert 'disagreeing remote name is rejected' test "$status" -eq 2
+run_model set gemini-third-party light auto --catalog-name 'Claude Auto'
+assert 'remote Auto is rejected' test "$status" -eq 2
+export WHEELCHAIR_AGY=
 
 printf 'RESULT %d passed, %d failed\n' "$passes" "$failures"
 (( failures == 0 ))
