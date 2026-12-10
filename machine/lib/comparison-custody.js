@@ -162,7 +162,7 @@ function createComparisonJournal({ journalPath, uploadsDir, openSource, relay, c
   }
   function findRecord(s, key) { return s.reports.find(r => r.key === key); }
   function safeThread(thread) { if (!/^[A-Za-z0-9_-]{1,128}$/.test(thread)) throw new Error('invalid thread'); return thread; }
-  function textPublic(value, max = 512) { if (value == null) return undefined; if (typeof value !== 'string' || !value || value.length > max || !publicText(value)) throw new Error('invalid public text'); return value; }
+  function textPublic(value, max = 512) { if (value == null) return undefined; if (typeof value !== 'string' || value.length > max || !publicText(value)) throw new Error('invalid public text'); return value.trim() || undefined; }
   async function checkpoint(input) {
     const { scope, roster, reports, checkpoint_id: checkpointId } = input;
     if (!scope || !Array.isArray(roster) || !Array.isArray(reports) || !roster.length) throw new Error('missing trusted roster');
@@ -183,11 +183,11 @@ function createComparisonJournal({ journalPath, uploadsDir, openSource, relay, c
       const summary = textPublic(choice.summary, 2000);
       const notes = choice.notes ?? {};
       if (!notes || typeof notes !== 'object' || Array.isArray(notes) || Object.keys(notes).some(k => !report.entries.some(e => e.entry.id === k))) throw new Error('invalid notes');
-      for (const note of Object.values(notes)) textPublic(note, 1000);
+      const normalizedNotes = Object.fromEntries(Object.entries(notes).map(([key, note]) => [key, textPublic(note, 1000)]).filter(([, note]) => note !== undefined));
       const mockups = choice.mockups ?? {};
       if (typeof mockups !== 'object' || Array.isArray(mockups) || Object.keys(mockups).some(k => !report.entries.some(e => e.entry.id === k))) throw new Error('invalid mockup choices');
       const selections = Object.fromEntries(Object.entries(mockups).map(([key, value]) => [key, parseMockup(value) || { unavailable: value === null ? 'mockup unavailable' : 'invalid mockup reference' }]));
-      return { result_id: report.result_id, disposition: choice.disposition, order, summary, notes: clone(notes), mockups: selections };
+      return { result_id: report.result_id, disposition: choice.disposition, order, summary, notes: normalizedNotes, mockups: selections };
     });
     const sharedAt = input.shared_at ?? now();
     const lastSequence = state.checkpoints.reduce((max, item) =>
@@ -444,10 +444,12 @@ function createComparisonJournal({ journalPath, uploadsDir, openSource, relay, c
       const mockup = Object.hasOwn(r.choice.mockups, e.entry.id) ? r.choice.mockups[e.entry.id] : e.entry.mockup;
       if (mockup) item.mockup = clone(mockup);
       if (e.entry.observations) item.observations = clone(e.entry.observations);
-      if (Object.hasOwn(r.choice.notes, e.entry.id) && r.choice.notes[e.entry.id]) item.note = r.choice.notes[e.entry.id];
+      const note = Object.hasOwn(r.choice.notes, e.entry.id) ? textPublic(r.choice.notes[e.entry.id], 1000) : undefined;
+      if (note) item.note = note;
       return item;
     });
-    return { version: 1, thread_id: cp.scope.thread_id, local_run_id: cp.scope.local_run_id, sharing_session: cp.scope.sharing_session, checkpoint_id: cp.checkpoint_id, result_id: r.result_id, shared_at: cp.shared_at, sequence: cp.sequence, order: r.choice.order, entries, ...(r.choice.summary ? { summary: r.choice.summary } : {}) };
+    const summary = textPublic(r.choice.summary, 2000);
+    return { version: 1, thread_id: cp.scope.thread_id, local_run_id: cp.scope.local_run_id, sharing_session: cp.scope.sharing_session, checkpoint_id: cp.checkpoint_id, result_id: r.result_id, shared_at: cp.shared_at, sequence: cp.sequence, order: r.choice.order, entries, ...(summary ? { summary } : {}) };
   }
   function reportCheckpoint(report) {
     return state.checkpoints.find(c => c.checkpoint_id === report.checkpoint_id && sameRun(c.scope, report.scope));
