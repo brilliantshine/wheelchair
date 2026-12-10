@@ -105,7 +105,12 @@ async function resolveCard(hub, thread, card, { exact = false } = {}) {
         if (await fs.realpath(directory) !== directory) throw missing();
         content = (await require('../server.js').readDiagramFile(path.join(directory, `${name}.html`), plan, 'html', true)).bytes.toString('utf8');
       }
-    } catch (error) { throw exact && (error.absent || error.unsafe) ? error : missing(); }
+    } catch (error) {
+      if (exact && (error.absent || error.unsafe)) throw error;
+      if (exact && source === 'worktree' && ['EACCES', 'EPERM'].includes(error.code)) throw appError(502, 'mockup source temporarily unavailable');
+      if (exact && source === 'worktree' && error.code === 'ENOENT') throw absent();
+      throw missing();
+    }
   } else {
     try {
       const input = { slug: card.plan, file: `${dir}/${name}.html`, source };
@@ -113,6 +118,7 @@ async function resolveCard(hub, thread, card, { exact = false } = {}) {
       if (source === 'worktree') input.worktree = repo.worktree;
       if (source === 'commit') input.commit = thread.checkout_sha;
       const result = await remote.call(hub, thread, 'read-mockup', input);
+      if (exact && (!result || typeof result !== 'object' || Array.isArray(result))) throw missing();
       if (exact && result.absent === true) throw absent();
       if (exact && result.unsafe === true) throw unsafe();
       content = result.content;
