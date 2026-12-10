@@ -322,6 +322,11 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 
 ## Log
 
+- 2026-12-09 — R2-1, R2-2 and R2-3 accepted (band: self). The starter passed 41 route tests and 40 integrated comparison browser tests, including preserved iframe identity on the next poll, one authorized response, off-page full-size retry, exact comments and recovery focus.
+- 2026-12-09 — Choice: R2-2, exact preview: select the inline representation on the authenticated media GET with X-Wheelchair-Inline, apply the existing HTML sandbox policy and embed the same checked response once.
+- 2026-12-09 — Choice: R2-2, page CSP: preserve embedded data font behavior on Thread and Picture while retaining the default app policy on other pages.
+- 2026-12-09 — Choice: R2-3, picture keyboard recovery: focus the existing HTML download action after successful Retry. In chat, focus the recovered Mockup action.
+
 - 2026-12-09 — Remediation dispatch R2-5 to `wc-d1ba1ff177aa-worker-58`, Standard / gpt-6.1-terra, after the final renderer code landed.
 
 - 2026-12-09 — Remediation dispatch R2-1, R2-2 and R2-3 completion to `wc-d1ba1ff177aa-worker-57`, Standard / gpt-6.1-terra. The first worker reported its browser gate after two failures. The tightened brief identifies the missing exact chat route interception and scopes inline font CSP to the pages that use it.
