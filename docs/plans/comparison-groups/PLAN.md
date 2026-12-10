@@ -322,6 +322,8 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 
 ## Log
 
+- 2026-12-09 — R1-7 accepted (band: scout). With provider config variables unset, the starter passed the approved custody command at 218/218, including the two image and file tests. The fixture restores the original environment state.
+
 - 2026-12-09 — Remediation dispatch R1-3 remaining pair-refusal work to `wc-d1ba1ff177aa-worker-52`, Standard / gpt-6.1-terra. The first patch resolved exact paths. A direct check found that conflicting asserted metadata was still stripped before binding.
 
 - 2026-12-09 — R1-6 accepted (band: scout). The task corrected the three build verification links and the starter independently passed all 77 protocol tests.
