@@ -41,23 +41,6 @@ function matchesPhysicalProvider(entry, filterProvider) {
   return entry === filterProvider || (filterProvider === PHYSICAL_PROVIDER && isAntigravityKey(entry));
 }
 
-function preferenceRole(role, thread) {
-  return role === 'lead' ? (thread?.assistant ? 'assistant' : thread?.project_lead ? 'project-lead' : 'lead') : role;
-}
-
-async function defaultSlotFor(hub, role, requestedTier = 'top', thread = null, loadedSettings = null, loadSettings = settingsStore.load) {
-  const settings = loadedSettings || await loadSettings(hub);
-  const prefRole = preferenceRole(role, thread);
-  if (Object.hasOwn(settings.provider_orders || {}, prefRole)) return settings.other_agents[prefRole];
-  const tier = ({ haiku: 'light', sonnet: 'standard', opus: 'heavy' })[requestedTier] || requestedTier;
-  try {
-    const slot = settingsStore.tier(tier, 'tier', true);
-    return slot === 'top' ? 'heavy' : slot;
-  } catch {
-    throw appError(400, `unknown tier "${requestedTier}"; use light, standard, heavy, critical, or top`);
-  }
-}
-
 function physicalSignedIn(settings, machines, machineName, provider) {
   const states = machineName == null ? Object.values(machines || {}) : [machines?.[machineName]];
   return (settings.accounts || []).some(
@@ -103,13 +86,13 @@ function createAntigravityPlacement(deps = {}) {
   const machineAccounts = deps.machineAccounts || usage.machineAccounts;
   const rank = deps.rank || usage.rank;
   const effective = deps.effective || usage.effective;
-  const slotFor = deps.slotFor || ((hub, role, tier, thread, loaded) => defaultSlotFor(hub, role, tier, thread, loaded, loadSettings));
+  const slotFor = deps.slotFor || ((...args) => require('./balancer.js').slotFor(...args));
 
   async function resolveSelection(hub, { quota_pool, provider, cli, slot, pins } = {}) {
-    if (quota_pool !== undefined && quota_pool !== null && quota_pool !== '') {
+    if (quota_pool !== undefined) {
       const key = selectionKeyForPool(quota_pool);
       if (!key) throw appError(400, `invalid Antigravity quota_pool "${quota_pool}"`);
-      if (provider && physicalProviderFor(provider) !== PHYSICAL_PROVIDER) {
+      if (provider && (physicalProviderFor(provider) !== PHYSICAL_PROVIDER || (provider === THIRD_PARTY_KEY && key !== THIRD_PARTY_KEY))) {
         throw appError(400, `quota_pool "${quota_pool}" conflicts with provider "${provider}"`);
       }
       if (cli && cli !== PHYSICAL_CLI) {
