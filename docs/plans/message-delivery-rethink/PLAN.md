@@ -303,12 +303,17 @@ round where knowing it matters most.
 
 **Lanes:** intent (claude preferred); mechanics (other family); cross-family: yes.
 
-**Input:** `b9853fa86`. **State:** reserved.
+**Input:** `b9853fa86`. **Outcome:** unclean (2 major upheld, both in S1.5 unstarted lead receipts).
 
 **Changed since Round 5:** diff `git diff 0f7efb742 b9853fa86 -- docs/plans/message-delivery-rethink/PLAN.md`: S1.4 step 1 clears `prompt_hold` whatever its card's state; S1.5 `resolved_by === 'user'`, one finalize per dismissal (`finalize: pending|done`), uncertain responses retry on the same dismissal; S1.7 receipt-owned cards always end with the dismiss sentence; S1.8 eligibility (pending finalize, or a `prompt_hold`); Validation cases.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | S1.8 `prompt_hold` retry condition does nothing and can pin the thread in the retry bucket | upheld | drop the condition |
+| intent | minor | S1.5 card field vs S6 "no change to the card schema" | upheld | pending split decision |
+| intent | minor | S1.4 step 1 wording self-contradicts | upheld | reword: always delete the hold, resolve the card only if open |
+| mechanics | major | Uncertain finalize retry has no durable outcome keyed to the dismissal; lost no-change reply lets a later retry release the receipt | upheld | pending split decision |
+| mechanics | major | Ordinary receipt reconciliation can consume a lost `unsent` before S1.5 settles reservation, dismissal and stale turn together (viewer/app/sessions.js:3237,3272) | upheld | pending split decision |
 
 Reported severity is the reviewer's opinion; the lead verdict
 (`upheld`/`downgraded`/`declined`/`accepted-risk`/`check-once-built`/`user-decision`) is what gates the
@@ -346,6 +351,7 @@ Session id = the `thread_id` of a `codex exec` lane, so remediation can resume i
 ## Log
 
 - 2026-12-10, after Round 3: S2 (start check and retry) drew upheld blocking/major findings in rounds 1, 2 and 3 and nothing else did in round 3. Split offer card d23a248d-42ba-4b41-96bb-6de3727ee85e answered "Split it off" (Decision 15). Outstanding stub handoff: post stub with review_approval d23a248d, details exactly: {"title": "Confirm agents start on delivered messages", "summary": "Split from plan message-delivery-rethink (docs/plans/message-delivery-rethink/PLAN.md on branch wc/dac98b9e3e0d). Build the start check for messages to non-lead agents: after the app types a message in, confirm from the agent's own log that it started on it; if not, retry once and only onto a clear input box, otherwise alert the user and the sender (Decisions 2, 8, 10 and 14; Spec S2 and the screen rule as they stood at the split). The open findings that drove the split are in that plan's Review Rounds table, rounds 1 to 3. Builds on the parent's idle backstop, so wait for it to merge.", "depends_on_parent": true}. Stub card a98ecfd5-a563-46a0-b753-f47cdcf1f1d3 posted; handoff complete.
+- 2026-12-10, after Round 6: S1.5's unstarted-lead-receipt path (card, dismissal, finalize) drew upheld blocking/major findings in rounds 4, 5 and 6 and nothing else did in round 6. Pending review decision: split offer for that path (round 6), card id to be recorded below.
 
 Free-form running notes: deviations discovered mid-implementation, scope events,
 anything a future session needs that fits nowhere above.
