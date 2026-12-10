@@ -330,6 +330,7 @@ These private machine routes require the owning hub's machine authentication. Un
 | `/v1/comparisons/verifier-report` | `{thread_id,local_run_id,session,attempt_id,result_id,report_text}` names the exact provider-selected final report. Returns `{accepted:true,result_id}` after private intake, independently of upload status. |
 | `/v1/comparisons/checkpoint` | `{thread_id,local_run_id,checkpoint_id,result_id}` returns `{thread_id,local_run_id,checkpoint_id,result_id,sharing_session,cohort_id,report_ids,scope,sealed}` only for an enrolled and sealed report. `report_ids` contains the complete ordered roster. |
 | `/v1/comparisons/abandon` | `{thread_id,local_run_id,session,attempt_id,round_id}` closes an exact attempt and returns `{abandoned:true}`. A checkpointed report retains its original delivery. |
+| `/v1/comparisons/omit` | `{thread_id,local_run_id,session,attempt_id,round_id,slot:2}` names the recorded first-slot verifier and the approved second-slot provider fallback. Returns the same fields with `omitted:true` after an exact durable disposition. An existing checkpoint or a still-running second slot prevents omission. |
 
 Existing-entry intake accepts `{id,note?,mockup?}` and `mockup:null` withdraws a pairing. When requested, the response adds `pairs:[{id,state}]` with the linked entry's available, unavailable, retryable, refused or withdrawn state. Pair preparation and delivery reconcile independently.
 

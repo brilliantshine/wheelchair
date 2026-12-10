@@ -6,6 +6,7 @@ const { primaryRepo } = require('./multi-repo');
 const delivery = require('./comparison-delivery');
 const results = require('./comparison-results');
 const media = require('./comparison-media');
+const { eligibleRoundSlots } = require('./comparison-fallback');
 
 function refuse() {
   throw appError(403, 'comparison authority conflict');
@@ -48,7 +49,7 @@ function resultAuthority(thread, machine, proof) {
       || scope.pass !== binding.pass || scope.replaces !== reporter.comparison_report?.replaces) refuse();
     const round = thread.comparison_rounds?.find(round => round.id === binding.round_id);
     if (!round || round.starter !== sharing.name || round.starter_attempt !== sharing.attempt_id) refuse();
-    const slots = round.slots.filter(slot => !slot.omitted);
+    const slots = eligibleRoundSlots(thread, round);
     if (slots.length !== proof.report_ids.length) refuse();
     const cohort = slots.map((slot, index) => {
       const eligible = thread._comparison_results.find(result => result.id === proof.report_ids[index]);

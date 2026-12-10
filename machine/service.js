@@ -75,7 +75,6 @@ const { prepareStructuredCompletion, pollStructuredHooks, acknowledgeStructuredC
 const privateSecret = require('./lib/private-secret');
 const { openUploadSource } = require('./lib/upload-source');
 const { prepareWorkerResult, bindWorkerResult, workerRelay } = require('./lib/comparison-worker-results');
-const { omittedSlot } = require('./lib/comparison-authority');
 const { readCaptures } = require('./lib/upload-scope');
 
 const ROOT = path.resolve(__dirname, '..');
@@ -1608,7 +1607,6 @@ class MachineService {
     const current = input.comparison_report;
     const children = [...Object.values(this.sessions), ...this.startingMeta.values()].filter(s => s.role === 'verifier' && s.name !== input.name && s.thread_id === input.thread_id
       && s.started_by === starter.name && s.started_by_instance === starter.session_instance && s.comparison_report?.round_id === current.round_id);
-    if (omittedSlot(children, { ...input, started_by_instance: starter.session_instance }, current.slot)) die('comparison verification slot was omitted');
     if (children.some(s => s.comparison_report.pass !== current.pass || s.comparison_report.slot_count !== current.slot_count
       || !isDeepStrictEqual(s.comparison_report.revision, current.revision))) die('comparison verification round conflicts');
     if (children.some(s => s.comparison_omission?.round_id === current.round_id && s.comparison_omission?.slot === current.slot)) die('comparison verification slot is omitted');

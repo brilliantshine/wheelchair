@@ -21,8 +21,8 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/thread-work.js` | Write-driven per-work-kind thread ID index for frequent scheduled hub ticks (`aside_pump`, `aside_cancel`, `private_secret`, `queue_retry`, `quiet_check`, `live_restart`, `post_verify_cancel`, `non_archived`). |
 | `app/machine-client.js` | The authenticated client for machine-service routes, including JSON status and body pass-through. |
 | `app/comparison-media.js`, `app/comparison-results.js`, `app/comparison-rounds.js`, `app/comparison-delivery.js`, `app/chat-comparisons.js` | Exact mockup bindings and published media, private result identity, planned verifier roster, atomic admission and receipts, and allowlisted chat projection. |
-| `app/comparison-workflow.js`, `app/comparison-publication.js` | Bind and retire planned verification attempts, register selected reports, and authorize machine checkpoint proof and pair checks. |
-| `test/app-comparison-{delivery,launch,launch-integration,publication-integration,results,rounds,verifier-delivery,workflow,workflow-integration}.test.js`, `test/app-comparisons.test.js`, `test/card-comparisons.test.js` | Focused comparison admission, launch, identity, roster, media and CLI fixtures. |
+| `app/comparison-workflow.js`, `app/comparison-fallback.js`, `app/comparison-publication.js` | Bind and retire planned verification attempts, record provider fallback, register selected reports, and authorize machine checkpoint proof and pair checks. |
+| `test/app-comparison-{delivery,fallback,launch,launch-integration,publication-integration,results,rounds,verifier-delivery,workflow,workflow-integration}.test.js`, `test/app-comparisons.test.js`, `test/card-comparisons.test.js` | Focused comparison admission, launch, identity, roster, media and CLI fixtures. |
 | `app/completion-merges.js` | Completion snapshots and attribution of merge evidence. |
 | `app/polling.js` | Pure compact thread projections for read-only polling routes; ordered history is reduced to public output and derived facts. |
 | `app/status.js` | Canonical thread status, action needs, working state and finished boundaries. |
