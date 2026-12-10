@@ -235,11 +235,16 @@ Document the settings and machine request/response changes in the corresponding 
 | T9 | tricky — Expose authoritative target discovery and accept hub-observed custom aliases | codex/model.sh and codex/test/run.sh, after T1 | Standard · gpt-6.1-terra · high | wc-7cbb5fd6db18-worker-18 | strict catalog and remote alias fixtures | done |
 | T10 | tricky — Share fixed-target Antigravity model and quota admission | viewer/app/agy-admission.js and dedicated unit fixtures | Standard · gpt-6.1-terra · high | wc-7cbb5fd6db18-worker-16 | fixed-target model and quota admission tests | done |
 | T11 | tricky — Coalesce target model catalogs and project the signed-in union | viewer/app/agy-catalog.js and dedicated unit fixtures | Standard · gpt-6.1-terra · high | wc-7cbb5fd6db18-worker-17 | cold, failed and stale catalog fixture checks | done |
-| T12 | tricky — Keep the original Antigravity pool when restarting a stopped lead | viewer/app/hub.js, threads.js and dedicated stopped-restart test | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-19 | stopped lead restart, handoff and queue tests | in_progress |
-| T13 | tricky — Resolve Antigravity ladder entries and lead reserve choices | viewer/app/agy-placement.js and dedicated placement tests | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-22 | pool selection and lead reserve tests | in_progress |
-| T14 | tricky — Separate Models and Usage rows with a single sign-in | viewer/pages/settings.js and Settings/Accounts browser fixtures | Standard | — | isolated Settings and Accounts browsers | pending |
+| T12 | tricky — Keep the original Antigravity pool when restarting a stopped lead | viewer/app/hub.js, threads.js and dedicated stopped-restart test | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-19 | stopped lead restart, handoff and queue tests | done |
+| T13 | tricky — Resolve Antigravity ladder entries and lead reserve choices | viewer/app/agy-placement.js and dedicated placement tests | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-22 | pool selection and lead reserve tests | done |
+| T14 | tricky — Separate Models and Usage rows with a single sign-in | viewer/pages/settings.js and Settings/Accounts browser fixtures | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-24 | isolated Settings and Accounts browsers | in_progress |
 
 ## Log
+
+- 2026-12-09 — T12 accepted (band: self): 520100d84 with 7ebf1f42e using the shared role-slot resolver. Independently reran all 38 stopped-lead, handoff and queue tests and both name-guard checks successfully.
+- 2026-12-09 — Choice: T12, stopped leads: if active lead identity is absent, use the latest non-candidate lead. Validate conflicts and resolve the source model before mutating restart state.
+- 2026-12-09 — T13 accepted (band: self): db7358263 and integration commit de7efcad4. Five placement fixtures passed before and after integration, and the worker-branch name guard passed.
+- 2026-12-09 — Choice: T13, selection: keep placement test dependencies injectable and return wait metadata from Gemini account ranking and third-party eligibility through the same caller interface.
 
 - 2026-12-09 — T4 stopped at fb246383b after its focused Node gate failed twice and the browser suite failed. T4 now owns backend settings/order/HTTP and T14 owns the browser surface. The retry uses the existing T11 catalog helper and keeps model-save checks on existing cache evidence.
 
