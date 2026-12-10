@@ -1822,6 +1822,40 @@ test('spooled Codex turn end drains without blocking later Claude events', async
   } finally { await hub.close(); }
 });
 
+test('an event timeout holds its own thread while another lead becomes ready', async () => {
+  const root = await temp();
+  const service = new MachineService({ win: noWsl, stateDir: root });
+  const lead = { name: 'wc-other-lead', cli: 'claude', thread_id: 'other' };
+  service.sessions[lead.name] = lead;
+  const received = [];
+  let stall = true;
+  const hub = http.createServer(async (request, response) => {
+    let body = '';
+    for await (const chunk of request) body += chunk;
+    const event = JSON.parse(body);
+    received.push(event.delivery_id);
+    if (stall && event.thread_id === 'slow') return;
+    response.writeHead(202);
+    response.end('{}');
+  });
+  await new Promise(resolve => hub.listen(0, '127.0.0.1', resolve));
+  service.config.hub_url = `http://127.0.0.1:${hub.address().port}`;
+  service.secret = async () => 'test-secret';
+  try {
+    const step = await service.spool('events', { type: 'step', session: 'wc-slow-worker', thread_id: 'slow', prepared: true });
+    const turnEnd = await service.spool('events', { type: 'turn-ended', session: 'wc-slow-lead', thread_id: 'slow', prepared: true });
+    const ready = await service.spool('events', { type: 'ready', session: lead.name, thread_id: lead.thread_id });
+    await service.drainSpool('events');
+    assert.deepEqual(received, [step.payload.delivery_id, ready.payload.delivery_id]);
+    assert.deepEqual((await fs.readdir(path.dirname(step.file))).sort(), [path.basename(step.file), path.basename(turnEnd.file)]);
+
+    stall = false;
+    await service.drainSpool('events');
+    assert.deepEqual(received, [step.payload.delivery_id, ready.payload.delivery_id, step.payload.delivery_id, turnEnd.payload.delivery_id]);
+    assert.deepEqual(await fs.readdir(path.dirname(step.file)), []);
+  } finally { await closeHttpServer(hub); }
+});
+
 test('live Codex turn end flushes every bounded chunk before the turn event', async (t) => {
   const root = await temp(), file = path.join(root, 'rollout.jsonl'), hub = await hubServer();
   const svc = new MachineService({ win: noWsl, stateDir:root, codexStepChunkSize:256}); svc.config.hub_url = hub.url; svc.secret = async () => 'secret';
