@@ -304,9 +304,16 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 | T5 | Complete canonical workflow, API, guide and test-picker upkeep | Protocol, API docs, routers, guide and picker | Standard / pending hub selection | — | Protocol fixtures, guide citation audit, picker, git diff --check | pending |
 | T6 | tricky: Carry authenticated evidence through normal intake, sharing and cleanup | Machine and hub result/cleanup/checkpoint integration after T1–T3, T7 and T8; agent commands and integrated custody fixtures | Standard / pending hub selection | — | Approved custody commands and Check Once Built 1, 3 and 5 | pending |
 | T7 | tricky: Retain an accepted build’s mode through waiting, retry and replacement | Hub approved press, launch orchestration and planned verifier roster and fixtures | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-5 | Hub approval and guarded launch fixtures | in_progress |
-| T8 | tricky: Check upload authorization against the opened source | New shared machine upload-source guard and fixture | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-7 | Opened-file, session root and dummy credential fixtures | in_progress |
+| T8 | tricky: Check upload authorization against the opened source | New shared machine upload-source guard and fixture | Standard / gpt-6.1-terra | wc-d1ba1ff177aa-worker-7 | Opened-file, session root and dummy credential fixtures | done |
 
 ## Log
+
+- 2026-12-09 — T8 accepted (band: self): inspected the opened-source helper and fixtures and independently passed all 3 focused tests. T6 will supply the real configured and connector-derived defaults and exact authorized capture records to the shared guard at each copy entry point.
+- 2026-12-09 — Choice: T8, opened source: returned a Node FileHandle and bigint stat with explicit caller close ownership; reused the existing extension policy and default 25 MiB cap.
+- 2026-12-09 — Choice: T8, source aliases: refused multiply linked sources and required a stable descriptor device/inode.
+- 2026-12-09 — Choice: T8, credentials: accepted machine-derived configured and environment roots in addition to conventional provider and named account storage.
+- 2026-12-09 — Choice: T8, role restriction: an omitted allowedRoots makes no additional role restriction; an empty list permits only exact allowed paths.
+- 2026-12-09 — Choice: T8, descriptor fixture: swapped the pathname after authorization and checked that the opened handle still reads the original bytes.
 
 - 2026-12-09 — T3 first attempt returned an unfinished prototype at `6f33fef0772e468e00aa288180aa1d74942f2095`. The gated fixtures failed, so it was not integrated. Split source authorization into T8; T3 retains the custody journal and format.
 
