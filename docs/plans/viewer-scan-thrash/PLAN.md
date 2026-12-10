@@ -288,5 +288,10 @@ node test-support/pick-tests.js --base <merge-base>   # run every command it pri
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | S2: 60 s jobs, per-event retry and `activeTurns`/`machineSeen` on ThreadWork buckets; new kinds + `snapshotsFor` (tests 8-16, 19, 20) | `thread-work.js`, `threads.js` (pollWaiting/pollMerged), `sessions.js`, `hub.js` (expireCommands), `packages.js`, `auto-update.js`, `project-lead.js`, `test/app-scan-hot-paths.test.js`, `test/app-thread-work.test.js` | standard | — | brief cmds 1-3 | pending |
+| T2 | tricky. S4: `compactRecord` (offload context bodies, trim ended sessions, compact JSON), migration, API stripping (tests 21-29) | `state.js`, `session-briefs.js`, `chat.js`, `chat-sent.js`, `follow-through-publication.js`, `routes.js` (strip sites), `hub-common.js`, `test/app-thread-storage.test.js` | standard | — | brief cmds 1-3 | pending |
+| T3 | S1 name lookup + S3 hot callers + S7 routers (tests 1-3, 5-7, 17, 18); after T1 and T2 | `threads.js` (threadBySession), `cards.js`, `usage.js`, `settings.js`, `harnesses.js`, `balancer.js`, `succession-policy.js`, `usage-poll.js`, `peers.js`, `assistant-actions.js`, `routes.js`, `consultation.js`, `boards.js`, `hub.js` (saveWithLeadName), `viewer/AGENTS.md`, `test/app-scan-hot-paths.test.js` | standard | — | brief cmds | pending |
 
 ## Log
+- 2026-12-10 — Merged origin/main (`7f1ad0856`) cleanly into the branch. New `allThreads()` calls from it: `usage.js` `reconcileAgyLegacy` (one-time migration, stays) and `routes.js` `handleSettings` repo-law PUT (user action, like D4, stays); `comparison-media.js` stays (D11). No new hot scan to convert.
+- 2026-12-10 — Decomposed into T1 (S2) and T2 (S4) in parallel, then T3 (S1, S3, S7), which shares `threads.js`/`hub.js` with T1, `routes.js` with T2 and needs `snapshotsFor`.
