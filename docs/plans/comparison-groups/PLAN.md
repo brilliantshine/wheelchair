@@ -323,6 +323,8 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 
 ## Log
 
+- 2026-12-09 — R4-4 accepted (band: scout). The Kimi fixture now initializes the map that the production constructor already owns. The starter passed 29 direct Kimi tests and 216 service/Kimi tests. The existing input refusal and confirmed absence assertions stay in the fixture.
+
 - 2026-12-09 — R4-2 accepted (band: self). The worker and starter passed 44 focused Chromium and Firefox cases, and the revised exact navigation and delayed-script tests passed all six integrated cases.
 - 2026-12-09 — Choice: R4-2, picture return: leave Back anchors without a placeholder href until the exact route is ready. With JavaScript disabled the anchors are inert. The normal no-thread fallback is installed by the same initialization function.
 - 2026-12-09 — Choice: R4-2, delayed-script fixture: use the requested script as the synchronization point and release the held request even if the assertion fails. Remap three guide Source references after the markup change.
