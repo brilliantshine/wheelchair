@@ -1759,7 +1759,7 @@ async function servePage(response, name, csp = false) {
 // libraries in viewer/vendor/; both are public assets like doc.js, matched by a narrow name.
 const APP_PAGES = new Set(['threads', 'thread', 'new', 'doc', 'file', 'picture', 'features', 'projects', 'sessions', 'agents', 'settings', 'terminal']);
 // The thread page embeds the graph page for `diagram` cards, so app pages may frame this origin.
-const APP_PAGE_CSP = `${PAGE_CSP}; frame-src 'self'`;
+const APP_PAGE_CSP = `${PAGE_CSP.replace("font-src 'self'", "font-src 'self' data:")}; frame-src 'self'`;
 // The app's fonts: served name -> file under node_modules/@fontsource (latin subset, normal style).
 // Only these four are servable; nothing else under node_modules is reachable.
 const FONT_FILES = {
