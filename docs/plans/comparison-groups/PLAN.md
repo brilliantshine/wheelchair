@@ -322,6 +322,9 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 
 ## Log
 
+- 2026-12-09 — R2-5 accepted (band: scout). Updated 25 Source rows in eight guide files. The starter passed 77 protocol tests and the scout verified the off-page gallery and comparison controls, sidebar and full-size anchors.
+- 2026-12-09 — Choice: R2-5, gallery citations: use the exact surviving header and control ranges where the old endpoints were replaced, and consolidate adjoining anchors where they describe the same action.
+
 - 2026-12-09 — R2-1, R2-2 and R2-3 accepted (band: self). The starter passed 41 route tests and 40 integrated comparison browser tests, including preserved iframe identity on the next poll, one authorized response, off-page full-size retry, exact comments and recovery focus.
 - 2026-12-09 — Choice: R2-2, exact preview: select the inline representation on the authenticated media GET with X-Wheelchair-Inline, apply the existing HTML sandbox policy and embed the same checked response once.
 - 2026-12-09 — Choice: R2-2, page CSP: preserve embedded data font behavior on Thread and Picture while retaining the default app policy on other pages.
