@@ -349,3 +349,15 @@ test('lead diagnostics name the owning ladder and show configuration waits', asy
   await settings.update(hub, s => { s.harnesses.claude = false; });
   assert.match((await harnesses.describe(hub)).can_start.lead.reason, /No enabled provider.*in Settings → Models$/);
 });
+
+test('lead ladder guard treats gemini-third-party as governed by the physical gemini harness switch', async () => {
+  const c = await setup();
+  try {
+    const put = await api(c, '/settings/balancing', { method: 'PUT', body: { lead_order: ['gemini-third-party'] } });
+    assert.equal(put.status, 200);
+    const off = await api(c, '/settings/harnesses/gemini', { method: 'PUT', body: { enabled: false } });
+    assert.equal(off.status, 409);
+    const rolePut = await api(c, '/settings/preferences', { method: 'PUT', body: { provider_orders: { lead: ['gemini-third-party'] } } });
+    assert.equal(rolePut.status, 200);
+  } finally { await close(c); }
+});

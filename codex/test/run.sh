@@ -838,6 +838,18 @@ run_model set gemini-third-party light gemini-wrong --catalog-name 'Claude Wrong
 assert 'disagreeing remote name is rejected' test "$status" -eq 2
 run_model set gemini-third-party light auto --catalog-name 'Claude Auto'
 assert 'remote Auto is rejected' test "$status" -eq 2
+new_case
+fake_agy=$case_dir/agy
+printf '#!/bin/sh\necho call >> "%s"\nprintf "gemini-live\\tGemini Live\\n"\n' "$case_dir/calls" > "$fake_agy"
+chmod +x "$fake_agy"
+export WHEELCHAIR_AGY=$fake_agy
+run_model show --json --cached-agy
+assert 'cached show skips missing cache without running agy' bash -c '[[ ! -e $1 ]] && python3 -c "import json,sys; x=json.load(sys.stdin); assert x[\"agy_visible\"] == []" <<<"$2"' _ "$case_dir/calls" "$output"
+run_model set gemini-third-party standard remote-id high --catalog-name 'Claude Remote' --cached-agy
+assert 'cached set writes remote alias without running agy' bash -c '[[ $1 == 0 && ! -e $2 ]]' _ "$status" "$case_dir/calls"
+python3 -c 'import json,sys; json.dump({"at":0,"models":[{"value":"gemini-stale","label":"Gemini Stale","efforts":[]}]},open(sys.argv[1],"w"))' "$case_dir/agy-models.json"
+run_model show --json --cached-agy
+assert 'cached show reads stale cache without running agy' bash -c '[[ ! -e $1 ]] && python3 -c "import json,sys; x=json.load(sys.stdin); assert [r[\"value\"] for r in x[\"agy_visible\"]] == [\"gemini-stale\"]" <<<"$2"' _ "$case_dir/calls" "$output"
 export WHEELCHAIR_AGY=
 
 printf 'RESULT %d passed, %d failed\n' "$passes" "$failures"
