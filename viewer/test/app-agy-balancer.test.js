@@ -195,6 +195,18 @@ test('explicit Gemini vs legacy third party and no cross-entry fallback', async 
   await assert.rejects(choose(hub, { machine: 'remote' }, 'worker', 'light', { quota_pool: 'third-party', not_provider: 'claude' }), { status: 400 });
 });
 
+test('explicit Antigravity requests retain the entry for leads and verifiers', async (t) => {
+  const { hub } = await makeFixture(t, {
+    settingsPatch: { lead_order: ['gemini', 'gpt'], worker_order: ['gemini', 'gpt'], review_families: 'gpt' },
+  });
+  const thread = { machine: 'remote' };
+  const lead = await choose(hub, thread, 'lead', 'top', { provider: 'gemini', quota_pool: 'gemini' });
+  const verifier = await choose(hub, thread, 'verifier', 'top', { quota_pool: 'gemini' });
+  assert.equal(lead.quota_pool, 'gemini');
+  assert.equal(verifier.quota_pool, 'gemini');
+  assert.equal(verifier.account.id, 'default-gemini');
+});
+
 test('separation with other quota dry and physical filter mapping', async (t) => {
   const future = (hours) => new Date(Date.now() + hours * 3600000).toISOString();
   const { hub, state } = await makeFixture(t, {

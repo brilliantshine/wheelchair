@@ -61,7 +61,7 @@ test('placement ranks accounts and respects provider policy', async (t) => {
     const hub = new Hub({ stateDir: await makeDir('balance-') });
     await hub.state.init();
     hub.machines = async () => ({ hub: { name: 'hub' } });
-    hub.call = async () => ({ claude: { installed: true }, codex: { installed: true }, agy: { installed: true }, kimi: { installed: true }, pi: { installed: true }, accounts: signed.map((id) => ({ id, cli: id.includes('gpt') ? 'codex' : id.includes('gemini') ? 'agy' : 'claude', logged_in: true })) });
+    hub.call = async () => ({ version: hub.codeVersion, claude: { installed: true }, codex: { installed: true }, agy: { installed: true }, kimi: { installed: true }, pi: { installed: true }, accounts: signed.map((id) => ({ id, cli: id.includes('gpt') ? 'codex' : id.includes('gemini') ? 'agy' : 'claude', logged_in: true })) });
     hub.allThreads = async () => [];
     await settings.update(hub, (s) => { s.accounts.push({ id: 'gpt-two', provider: 'gpt', name: 'two', plan: 'unknown', weight: 1, paused: false }); Object.assign(s, changes); });
     for (const [id, reading] of Object.entries(readings)) await usage.record(hub, { account: id, at: new Date().toISOString(), ...reading });

@@ -28,6 +28,13 @@ function newId() {
 }
 
 function defaultProjectTools() { return { boot: null, seq: 0, created_at: null, state: null, card: null, card_names: [] }; }
+function antigravityStartConstraints(input) {
+  const { PHYSICAL_PROVIDER, PHYSICAL_CLI } = antigravitySelection;
+  const { provider, cli, quota_pool } = input;
+  if (provider !== PHYSICAL_PROVIDER && cli !== PHYSICAL_CLI && quota_pool === undefined) return {};
+  return { ...(provider === undefined ? {} : { provider }), ...(cli === undefined ? {} : { cli }), ...(quota_pool === undefined ? {} : { quota_pool }) };
+}
+
 function emptyThread(input) {
   return {
     id: newId(),
@@ -135,9 +142,8 @@ async function createThread(hub, input) {
     const current = await hub.thread(thread.id);
     const started = await startSession(hub, current, {
       role: 'lead',
-      cli: input.cli ?? current.cli,
-      ...(input.provider ? { provider: input.provider } : {}),
-      ...(input.quota_pool !== undefined ? { quota_pool: input.quota_pool } : {}),
+      cli: current.cli,
+      ...antigravityStartConstraints(input),
       brief: '',
       tier: 'top',
     });
@@ -313,9 +319,8 @@ async function openStub(hub, id, input = {}) {
   delete thread.saving_files;
   const lead = await startSession(hub, thread, {
     role: 'lead',
-    cli: input.cli ?? thread.cli,
-    ...(input.provider ? { provider: input.provider } : {}),
-    ...(input.quota_pool !== undefined ? { quota_pool: input.quota_pool } : {}),
+    cli: thread.cli,
+    ...antigravityStartConstraints(input),
     brief: '',
     tier: 'top',
   });

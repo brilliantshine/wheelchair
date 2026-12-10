@@ -199,7 +199,8 @@ async function chooseRecovery(hub, thread, target, { source, since, destination 
 }
 async function choose(hub, thread, role, tier, constraints = {}) {
   let { provider, not_provider: excluded, quota_pool: quotaPool, cli } = constraints;
-  if ((provider || excluded) && (!['worker', 'reviewer', 'verifier'].includes(role) || (provider && excluded) || (provider && !Object.hasOwn(PROVIDERS, provider)) || (excluded && !Object.hasOwn(PROVIDERS, excluded)))) throw appError(400, 'invalid provider constraint');
+  const physicalLeadRequest = role === 'lead' && provider === PHYSICAL_PROVIDER && !excluded;
+  if ((provider || excluded) && ((!physicalLeadRequest && !['worker', 'reviewer', 'verifier'].includes(role)) || (provider && excluded) || (provider && !Object.hasOwn(PROVIDERS, provider)) || (excluded && !Object.hasOwn(PROVIDERS, excluded)))) throw appError(400, 'invalid provider constraint');
   if (quotaPool !== undefined && excluded) throw appError(400, 'invalid provider constraint');
   const slot = await slotFor(hub, role, tier, thread);
   let requestedSelection = null;
@@ -214,7 +215,7 @@ async function choose(hub, thread, role, tier, constraints = {}) {
   const reserved = await agyPlacement.resolveLeadReserve(hub, { settings, machines, machine: machineName, thread, tier: 'top' });
   let fallbackReview = null, droppedProvider = null, strictReview = null;
   const families = effectiveFamilies(settings, machines, machineName);
-  if (['reviewer', 'verifier'].includes(role) && families !== 'both') {
+  if (!explicitPool && ['reviewer', 'verifier'].includes(role) && families !== 'both') {
     const family = families;
     let used = settings.harnesses[family] && signedIn(settings, machines, machineName, family);
     if (used) {
@@ -267,7 +268,7 @@ async function choose(hub, thread, role, tier, constraints = {}) {
   const available = {};
   const margin = {};
   const appendRequested = requestedKey && harnessEnabled(settings, requestedKey) && connectors.byProvider(physicalProviderFor(requestedKey))?.placement.appendWhenRequested && !order.includes(requestedKey);
-  const candidates = appendRequested ? [...order, requestedKey] : order;
+  const candidates = explicitPool ? order.filter((entry) => entry === requestedKey) : (appendRequested ? [...order, requestedKey] : order);
   const configuredProviders = await configuredForSlot(hub, candidates, slot);
   const configuredCount = configuredProviders.length;
   const agyEntries = configuredProviders.filter(isAntigravityKey);
@@ -383,7 +384,7 @@ async function choose(hub, thread, role, tier, constraints = {}) {
       },
     };
   }
-  const relevant = requestedKey && (role === 'worker' || explicitPool) && !margin[requestedKey] ? [requestedKey] : excluded && role === 'worker' ? order.filter((p) => !matchesPhysicalProvider(p, excluded)) : order;
+  const relevant = requestedKey && (explicitPool || (role === 'worker' && !margin[requestedKey])) ? [requestedKey] : excluded && role === 'worker' ? order.filter((p) => !matchesPhysicalProvider(p, excluded)) : order;
   const resets = [];
   for (const entry of relevant) {
     if (isAntigravityKey(entry)) {
