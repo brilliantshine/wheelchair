@@ -150,6 +150,17 @@ created: 2026-12-09
 | Mechanics | major | The deleted-group refusal contradicts reuse of a child published before that deletion. | upheld | Limit refusal and retirement to unpublished children. Reuse the published child before checking placement for new work. |
 | Mechanics | minor | A board read can straddle publication and splice old placement into a new visible thread. | check-once-built | Verify a read either omits the child or shows its durable approved placement. |
 
+### Round 5 — 2026-12-09
+
+**Lanes:** Intent and mechanics, cross-family requested.
+
+**Input:** `1b15c92c71da774154fdf34d9f1ff758c143459c`. **State:** reserved.
+
+**Changed since Round 4:** One exact affirmative option, unpublished destinations are ineligible for additions, reuse of already-published children after group deletion, and board read visibility during publication.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
