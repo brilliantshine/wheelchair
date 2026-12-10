@@ -1174,3 +1174,80 @@ test('promoted lead exposes its initialization context as a brief', async t => {
   assert.equal(response.status, 200);
   assert.match(body.brief, /^\[wc:init\]/);
 });
+
+test('an Antigravity successor carries its split-aware pool, model and admission generation into the start', async t => {
+  const f = await fixture(t);
+  const policy = require('../app/succession-policy.js');
+  t.mock.method(policy, 'chooseSuccessor', async () => ({ account: { id: 'default-gemini', name: 'Antigravity' }, provider: 'gemini',
+    model: 'claude-sonnet-5', effort: 'medium', quota_pool: 'third-party', sign_in_generation: 'g1', reason: 'ladder' }));
+  await f.low();
+  await f.message('queued');
+  const op = await f.op();
+  assert.deepEqual([op.provider, op.quota_pool, op.model, op.effort, op.sign_in_generation], ['gemini', 'third-party', 'claude-sonnet-5', 'medium', 'g1']);
+  const candidate = (await f.saved()).sessions.find(session => session.name === op.candidate);
+  assert.deepEqual([candidate.cli, candidate.account, candidate.quota_pool, candidate.sign_in_generation, candidate.machine],
+    ['agy', 'default-gemini', 'third-party', 'g1', 'hub']);
+  await f.waitStart();
+  assert.deepEqual([f.starts[0].cli, f.starts[0].account.id, f.starts[0].quota_pool, f.starts[0].model, f.starts[0].sign_in_generation],
+    ['agy', 'default-gemini', 'third-party', 'claude-sonnet-5', 'g1']);
+});
+
+test('a third-party Antigravity lead is succeeded on its own pool usage, not the Gemini account reading', async t => {
+  const f = await fixture(t);
+  Object.assign(f.machine.status, { split_quotas: 1, sign_in_generation: 'g1', agy: { installed: true, logged_in: true } });
+  f.machine.status.accounts = [{ id: 'default-gemini', cli: 'agy', logged_in: true }, { id: 'claude-two', cli: 'claude', logged_in: true }];
+  for (const [name, pane] of f.machine.sessions) if (name === leadName) Object.assign(pane, { cli: 'agy', provider: 'gemini' });
+  Object.assign(f.admission, { account: 'default-gemini' });
+  await f.change((thread, lead) => {
+    Object.assign(thread, { provider: 'gemini', cli: 'agy' });
+    Object.assign(lead, { provider: 'gemini', cli: 'agy', account: 'default-gemini', model: 'claude-sonnet-5', quota_pool: 'third-party', sign_in_generation: 'g1', machine: 'hub' });
+  });
+  const at = () => new Date().toISOString();
+  // The Gemini pool is nearly used up while the lead's own third-party pool has room.
+  await usage.record(f.hub, { account: 'default-gemini', provider: 'gemini', at: at(), week: { used: 98, resets_at: expires() } });
+  await usage.recordSplitProbe(f.hub, { account: 'default-gemini', machine: 'hub', generation: 'g1', at: at(),
+    pools: { gemini: { state: 'present', week: { used: 98, resets_at: expires() } }, 'third-party': { state: 'present', week: { used: 20, resets_at: expires() } } } });
+  await f.message('first');
+  assert.equal(await f.op(), undefined, 'Gemini usage does not move a third-party lead');
+  assert.equal(f.submits().length, 1);
+  await f.complete(leadName);
+  // Its own pool reaches the margin: succession reserves a replacement.
+  await usage.recordSplitProbe(f.hub, { account: 'default-gemini', machine: 'hub', generation: 'g1', at: at(),
+    pools: { gemini: { state: 'present', week: { used: 98, resets_at: expires() } }, 'third-party': { state: 'present', week: { used: 95, resets_at: expires() } } } });
+  await f.message('second');
+  const op = await f.op();
+  assert.equal(op?.state, 'pending');
+  assert.equal(op.provider, 'claude');
+});
+
+for (const changed of [false, true]) {
+  test(`a third-party successor ${changed ? 'is not promoted after its sign-in changes' : 'promotes on its own pool room while Gemini is full'}`, async t => {
+    const f = await fixture(t);
+    Object.assign(f.machine.status, { split_quotas: 1, sign_in_generation: 'g1', agy: { installed: true, logged_in: true } });
+    f.machine.status.accounts.push({ id: 'default-gemini', cli: 'agy', logged_in: true });
+    let generation = 'g1';
+    const policy = require('../app/succession-policy.js');
+    t.mock.method(policy, 'chooseSuccessor', async () => ({ account: { id: 'default-gemini', name: 'Antigravity' }, provider: 'gemini',
+      model: 'claude-sonnet-5', effort: 'medium', quota_pool: 'third-party', sign_in_generation: generation, reason: 'ladder' }));
+    const at = new Date().toISOString();
+    await usage.record(f.hub, { account: 'default-gemini', provider: 'gemini', at, week: { used: 99, resets_at: expires() } });
+    await usage.recordSplitProbe(f.hub, { account: 'default-gemini', machine: 'hub', generation: 'g1', at,
+      pools: { gemini: { state: 'present', week: { used: 99, resets_at: expires() } }, 'third-party': { state: 'present', week: { used: 10, resets_at: expires() } } } });
+    const op = await preparing(f);
+    assert.equal(op.quota_pool, 'third-party');
+    if (!changed) {
+      await finishPromotion(f, op);
+      assert.equal((await f.saved()).provider, 'gemini');
+      return;
+    }
+    generation = 'g2';
+    await f.ready(op);
+    const aborted = await until(async () => {
+      await f.hub.retryQueues();
+      const current = await f.op();
+      return current.decision === 'aborted' && current;
+    });
+    assert.equal(aborted.abort_reason, 'candidate sign-in changed');
+    assert.equal((await f.saved()).active_lead ?? leadName, leadName);
+  });
+}

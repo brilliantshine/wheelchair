@@ -1,0 +1,354 @@
+'use strict';
+
+// Antigravity leads in succession lineage: gated live restart and its replacement placement.
+// The fixture reuses the gated-restart shape of app-lead-succession-init.test.js with an
+// isolated machine fixture that reports split quotas, a sign-in generation and a model catalog.
+require('./helpers/isolate-models.js');
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { execFile } = require('node:child_process');
+const { promisify } = require('node:util');
+const { makeTemp } = require('../../test-support/run-dir.js');
+const { startMachine } = require('./helpers/app-machine.js');
+const { Hub } = require('../app/hub.js');
+const { appError } = require('../app/state.js');
+const usage = require('../app/usage.js');
+const settings = require('../app/settings.js');
+
+const execFileAsync = promisify(execFile);
+const root = path.resolve(__dirname, '../..');
+const threadId = 'a9a5ccce5510';
+const original = `wc-${threadId}-lead`;
+const successor = `${original}-2`;
+const past = new Date(0).toISOString();
+const future = () => new Date(Date.now() + 60_000).toISOString();
+const active = thread => thread.sessions.find(lead => lead.name === thread.active_lead);
+const CATALOG = [
+  { value: 'gemini-3-pro', label: 'Gemini 3 Pro', efforts: ['low', 'high'] },
+  { value: 'claude-sonnet-5', label: 'Claude Sonnet 5', efforts: ['medium', 'high'] },
+];
+
+async function until(check, label = 'expected state') {
+  const deadline = Date.now() + 5_000;
+  while (Date.now() < deadline) {
+    const found = await check();
+    if (found) return found;
+    await new Promise(resolve => setTimeout(resolve, 15));
+  }
+  assert.fail(`gated restart did not reach the ${label}`);
+}
+
+function latch() {
+  let release;
+  const wait = new Promise(resolve => { release = resolve; });
+  return { wait, release };
+}
+
+// Pins live in their own file per test; codex/model.sh is the pin authority.
+async function pins(dir, cells) {
+  const env = { ...process.env, WHEELCHAIR_MODELS: path.join(dir, 'models'), WHEELCHAIR_MODELS_CACHE: path.join(dir, 'models-cache.json'), WHEELCHAIR_AGY: '' };
+  Object.assign(process.env, { WHEELCHAIR_MODELS: env.WHEELCHAIR_MODELS, WHEELCHAIR_MODELS_CACHE: env.WHEELCHAIR_MODELS_CACHE });
+  await fs.writeFile(env.WHEELCHAIR_MODELS_CACHE, JSON.stringify({ models: [] }));
+  const sh = path.join(root, 'codex', 'model.sh');
+  await execFileAsync(sh, ['init'], { env });
+  for (const [key, cell] of Object.entries(cells)) {
+    await execFileAsync(sh, ['set', key, 'heavy', ...(cell ? [cell.model, ...(cell.effort ? [cell.effort] : [])] : ['none'])], { env });
+  }
+}
+
+async function fixture(t, { lead: leadFields = {}, cells, catalog = CATALOG, gate = 'open', thirdPartyRoom = true } = {}) {
+  const machine = await startMachine();
+  t.after(() => machine.stop());
+  Object.assign(machine.status, {
+    lead_succession: 1, lead_input_protocol: 1, live_restart: 1, split_quotas: 1, sign_in_generation: 'g1',
+    agy: { installed: true, logged_in: true },
+    accounts: [{ id: 'default-gemini', cli: 'agy', logged_in: true }],
+  });
+  const dir = await makeTemp('agy-succession-');
+  await pins(dir, cells || {
+    gemini: { model: 'gemini-3-pro', effort: 'high' },
+    'gemini-third-party': { model: 'claude-sonnet-5', effort: 'high' },
+  });
+  await fs.writeFile(path.join(dir, 'machines.json'), JSON.stringify({
+    hub: { name: 'hub', address: '127.0.0.1', port: machine.port, secret: machine.secret },
+  }));
+  const f = {
+    machine, starts: [], stops: [], retires: [], unadmitted: [], catalogs: 0, retirements: new Set(), submits: [],
+    catalog, retireAnswer: null,
+  };
+  const admission = (name, account) => ({
+    status: { protocol: 1, enrolled: false, session_instance: name, pane_generation: 1, idle_boundary: 'idle', account, turn_id: null },
+    receipts: new Map(),
+  });
+  async function open() {
+    const hub = new Hub({ stateDir: dir, root, codeVersion: machine.status.version });
+    await hub.state.init();
+    const call = hub.client.call.bind(hub.client);
+    hub.client.call = async (host, route, method, body, timeout) => {
+      const name = route.split('/')[3];
+      if (route === '/v1/model-catalog') {
+        f.catalogs++;
+        return f.catalog ? { state: 'known', models: f.catalog } : { state: 'unknown' };
+      }
+      if (route === '/v1/sessions/retire-if-unadmitted') {
+        f.unadmitted.push(structuredClone(body));
+        await f.blockUnadmitted?.wait;
+        if (f.retireAnswer === 'unknown') throw new Error('retirement reply lost');
+        const pane = machine.sessions.get(body.name);
+        if (pane && pane.restart_attempt === body.attempt_id) return { state: 'admitted', session: { ...pane, account: pane.account?.id } };
+        f.retirements.add(body.attempt_id);
+        return { state: 'retired' };
+      }
+      if (route === '/v1/sessions' && method === 'POST') {
+        f.starts.push(structuredClone(body));
+        if (f.refuseStart) throw appError(409, f.refuseStart);
+        await f.blockStart?.wait;
+        if (f.retirements.has(body.restart_attempt)) {
+          f.refusedLateStart = true;
+          throw appError(409, 'replacement start was retired');
+        }
+        const result = await call(host, route, method, body, timeout);
+        machine.sessions.get(body.name).status = 'starting';
+        machine.leadInputs.set(body.name, admission(body.name, body.account.id));
+        if (f.loseStartReply) throw new Error('socket closed');
+        return result;
+      }
+      if (route.endsWith('/restart')) {
+        const pane = machine.sessions.get(name);
+        const id = body.restart_attempt;
+        if (body.action === 'retire') {
+          f.retires.push({ name, id });
+          f.retirements.add(id);
+          if (pane) pane.running = false;
+          return { state: 'retired' };
+        }
+        if (body.action === 'stop') {
+          f.stops.push(name);
+          if (pane) pane.running = false;
+          return { state: pane ? 'stopped' : 'absent' };
+        }
+        if (f.retirements.has(id)) return { state: 'retired' };
+        if (!pane) return { state: 'absent' };
+        return { state: pane.running ? 'running' : 'stopped', session: { ...pane, account: pane.account?.id } };
+      }
+      if (route.endsWith('/succession')) return { state: 'activated' };
+      if (route.endsWith('/enroll')) {
+        const info = machine.leadInputs.get(name);
+        Object.assign(info.status, { enrolled: true, enrollment_id: body.enrollment_id });
+        return info.status;
+      }
+      if (route.startsWith('/v1/lead-input/') && route.endsWith('/submit')) {
+        f.submits.push({ name, ...structuredClone(body) });
+        machine.leadInputs.get(name).status.turn_id = `turn-${body.id}`;
+      }
+      return call(host, route, method, body, timeout);
+    };
+    f.hub = hub;
+    t.after(() => hub.close());
+  }
+  await open();
+  f.restartHub = async () => { await f.hub.close(); await open(); };
+  await settings.update(f.hub, config => {
+    config.lead_order = ['gemini', 'gemini-third-party', 'claude'];
+  });
+  if (thirdPartyRoom) await probe(f.hub);
+  f.saved = () => f.hub.thread(threadId);
+  f.change = async change => f.hub.withThread(threadId, async () => {
+    const thread = await f.saved();
+    await change(thread, active(thread));
+    await f.hub.save(thread);
+  });
+  f.tick = () => f.hub.retryQueues();
+  f.waitLaunch = () => until(async () => {
+    await f.tick();
+    const op = (await f.saved())._gated_restart;
+    return op?.phase === 'dispatched' && f.starts.some(start => start.name === op.name) && op;
+  }, 'dispatched replacement');
+  f.restart = (attempt = 'click') => f.hub.liveRestartLead(threadId, { expected_lead: successor, attempt_id: attempt });
+  const at = new Date().toISOString();
+  const lead = {
+    name: successor, role: 'lead', cli: 'agy', provider: 'gemini', account: 'default-gemini',
+    model: 'claude-sonnet-5', effort: 'high', quota_pool: 'third-party', sign_in_generation: 'g1', machine: 'hub',
+    restart_attempt: 'handoff', created_at: at,
+    live: true, ready: true, status: 'ready', turn_ended: true,
+    launch_confirmed: true, session_instance: successor, pane_generation: 1,
+    init_gate: { state: gate, submit_id: 'first-init', deadline_at: future() },
+    _lead_input_enrollment: { state: 'committed', id: 'enroll' },
+    queue: [],
+    ...leadFields,
+  };
+  for (const [key, value] of Object.entries(leadFields)) if (value === undefined) delete lead[key];
+  machine.sessions.set(successor, { ...lead, running: true, idle_start: true });
+  machine.leadInputs.set(successor, admission(successor, lead.account));
+  await f.hub.save({
+    id: threadId, title: 'Antigravity lineage', machine: 'hub', project: dir, worktree: dir, branch: `wc/${threadId}`,
+    cli: 'agy', provider: 'gemini', created_at: at, user_at: at, cards: [], pinned: {},
+    sessions: [{ name: original, role: 'lead', live: false, superseded_at: at, created_at: at }, lead],
+    queues: { [successor]: lead.queue }, active_lead: successor,
+    lead_succession: [{ attempt_id: 'handoff', from: original, to: successor, at }],
+    _succession: { attempt_id: 'handoff', state: 'promoted', candidate: successor, predecessor: original,
+      activated_at: at, predecessor_stopped_at: at },
+  });
+  return f;
+}
+
+// Room in both pools under sign-in generation g1, read by the third-party placement.
+function probe(hub) {
+  return usage.recordSplitProbe(hub, { account: 'default-gemini', machine: 'hub', generation: 'g1', at: new Date().toISOString(),
+    pools: { gemini: { state: 'present', five_hour: { used: 10, resets_at: null } }, 'third-party': { state: 'present', five_hour: { used: 10, resets_at: null } } } });
+}
+
+async function refused(f, pattern) {
+  await assert.rejects(() => f.restart(), error => error.status === 409 && pattern.test(error.message));
+  const saved = await f.saved();
+  assert.equal(saved._gated_restart, undefined, 'no gated stop was saved');
+  assert.equal(active(saved).name, successor);
+  assert.equal(active(saved).live, true);
+  assert.equal(active(saved).restart_hold, undefined);
+  assert.deepEqual(f.stops, [], 'no stop request reached the machine');
+  assert.deepEqual(f.retires, [], 'no retire request reached the machine');
+  assert.deepEqual(f.starts, []);
+  assert.equal(f.machine.sessions.get(successor).running, true);
+}
+
+test('a successful catalog missing the third-party lead model leaves the lineage lead live with the reason', async t => {
+  const f = await fixture(t, { catalog: [CATALOG[0]] });
+  await refused(f, /Cannot restart: Antigravity model claude-sonnet-5 is unavailable on hub/);
+  assert.ok(f.catalogs >= 1, 'the target catalog was consulted before stop');
+});
+
+test('an unknown source pool leaves the lineage lead live without consulting current pins', async t => {
+  const f = await fixture(t, { lead: { model: 'auto', quota_pool: undefined } });
+  await refused(f, /Cannot restart: this Antigravity lead has no saved model or pool to keep/);
+  assert.equal(f.catalogs, 0);
+});
+
+test('an off same-pool lead cell leaves the lineage lead live even when the other pool is set', async t => {
+  const f = await fixture(t, { cells: { gemini: { model: 'gemini-3-pro', effort: 'high' }, 'gemini-third-party': null } });
+  await refused(f, /Cannot restart: Antigravity gemini-third-party model is not used for heavy/);
+});
+
+test('a bound Gemini model keeps the Gemini pool, saves it before stop and sends it explicitly', async t => {
+  // No saved pool: the bound model identifies Gemini although the third-party cell is set.
+  const f = await fixture(t, { lead: { model: 'gemini-3-pro', quota_pool: undefined, sign_in_generation: undefined } });
+  assert.equal((await f.restart()).state, 'pending');
+  const stopping = (await f.saved())._gated_restart;
+  assert.equal(stopping.quota_pool, 'gemini');
+  const op = await f.waitLaunch();
+  const saved = await f.saved();
+  const replacement = active(saved);
+  assert.equal(replacement.name, op.name);
+  assert.deepEqual([replacement.quota_pool, replacement.model, replacement.effort, replacement.sign_in_generation, replacement.machine],
+    ['gemini', 'gemini-3-pro', 'high', 'g1', 'hub']);
+  const body = f.starts.at(-1);
+  assert.deepEqual([body.cli, body.account.id, body.quota_pool, body.model, body.effort, body.sign_in_generation, body.restart_attempt],
+    ['agy', 'default-gemini', 'gemini', 'gemini-3-pro', 'high', 'g1', op.launch_id]);
+  assert.deepEqual(f.unadmitted, []);
+});
+
+test('a third-party replacement waits in its own pool after stop and launches there when quota returns', async t => {
+  const f = await fixture(t, { thirdPartyRoom: false });
+  assert.equal((await f.restart()).state, 'pending');
+  const waiting = await until(async () => {
+    await f.tick();
+    const op = (await f.saved())._gated_restart;
+    return op?.phase === 'placement' && op.waiting_reason && op;
+  }, 'pool wait');
+  assert.equal(waiting.quota_pool, 'third-party');
+  assert.deepEqual(f.starts, [], 'Gemini had room but the replacement stayed in the third-party pool');
+  // The source is stopped through its own exact launch, once, before the wait.
+  assert.deepEqual(f.retires, [{ name: successor, id: 'handoff' }]);
+  await probe(f.hub);
+  const op = await f.waitLaunch();
+  assert.equal(op.waiting_reason, undefined);
+  const body = f.starts.at(-1);
+  assert.deepEqual([body.quota_pool, body.model, body.sign_in_generation], ['third-party', 'claude-sonnet-5', 'g1']);
+});
+
+test('a refused pooled replacement is retired with retire-if-unadmitted, never stopped, before recovery', async t => {
+  const f = await fixture(t);
+  f.refuseStart = 'sign-in generation changed or is unknown';
+  await f.restart();
+  const op = await f.waitLaunch();
+  const recovered = await until(async () => {
+    await f.tick();
+    const saved = await f.saved();
+    return saved._gated_restart.phase === 'recovery' && saved;
+  }, 'recovery');
+  assert.deepEqual(f.unadmitted, [{ name: op.name, thread_id: threadId, attempt_id: op.launch_id }]);
+  assert.ok(!f.retires.some(item => item.id === op.launch_id), 'no killing retire for the refused start');
+  assert.equal(f.starts.length, 1, 'no replacement dispatch before the retirement receipt');
+  assert.equal(active(recovered).init_gate.state, 'recovering');
+  assert.equal(active(recovered).init_gate.failure, 'sign-in generation changed or is unknown');
+  assert.equal(recovered._gated_restart.request.state, 'failed');
+});
+
+test('an original replacement POST that wins admission before retire-if-unadmitted keeps running', async t => {
+  const f = await fixture(t);
+  f.loseStartReply = true;
+  await f.restart();
+  const op = await f.waitLaunch();
+  await until(() => f.machine.sessions.has(op.name), 'machine admission');
+  // The start deadline passes while the hub still has no reply for the original POST.
+  await f.change(thread => { thread._gated_restart.deadline_at = past; });
+  await until(async () => {
+    await f.tick();
+    return (await f.saved())._gated_restart.admitted;
+  }, 'admitted receipt');
+  const saved = await f.saved();
+  assert.equal(saved._gated_restart.phase, 'dispatched');
+  assert.ok(Date.parse(saved._gated_restart.deadline_at) > Date.now());
+  assert.deepEqual(f.unadmitted.map(item => item.attempt_id), [op.launch_id]);
+  assert.ok(!f.retires.some(item => item.id === op.launch_id), 'the admitted replacement is not stopped');
+  assert.equal(f.starts.length, 1, 'no replacement dispatch begins');
+  // The admitted pane reports ready, and the same replacement initializes.
+  f.machine.sessions.get(op.name).status = 'ready';
+  await f.hub.event({ type: 'ready', thread_id: threadId, session: op.name, idle_start: true,
+    restart_attempt: op.launch_id, pane_generation: 1, session_instance: op.name });
+  await until(async () => {
+    await f.tick();
+    return f.submits.find(input => input.name === op.name && input.kind === 'initialize');
+  }, 'initialization');
+  assert.equal(active(await f.saved()).name, op.name);
+  assert.equal(f.starts.length, 1);
+});
+
+test('an unanswered retire-if-unadmitted keeps reconciling the original dispatch', async t => {
+  const f = await fixture(t);
+  f.blockStart = latch();
+  t.after(f.blockStart.release);
+  f.retireAnswer = 'unknown';
+  await f.restart();
+  const op = await f.waitLaunch();
+  await f.change(thread => { thread._gated_restart.deadline_at = past; });
+  await until(async () => { await f.tick(); return f.unadmitted.length >= 2; }, 'repeated retirement request');
+  const saved = await f.saved();
+  assert.equal(saved._gated_restart.phase, 'dispatched');
+  assert.equal(saved._gated_restart.launch_id, op.launch_id);
+  assert.equal(active(saved).init_gate.state, 'pending');
+  assert.ok(!f.retires.some(item => item.id === op.launch_id), 'the uncertain replacement is not stopped');
+  assert.equal(f.starts.length, 1);
+  // The reply arrives: the target retires the exact dispatch and the delayed POST cannot start.
+  f.retireAnswer = null;
+  await until(async () => { await f.tick(); return (await f.saved())._gated_restart.phase === 'recovery'; }, 'recovery');
+  f.blockStart.release();
+  await until(() => f.refusedLateStart, 'late start refusal');
+  assert.equal(f.starts.length, 1);
+});
+
+test('a standalone Claude lineage lead keeps its ordinary gated restart', async t => {
+  const f = await fixture(t, { lead: { cli: 'claude', provider: 'claude', account: 'default-claude', model: 'saved-model', quota_pool: undefined, sign_in_generation: undefined, machine: undefined } });
+  f.machine.status.accounts.push({ id: 'default-claude', cli: 'claude', logged_in: true });
+  await f.change(thread => { thread.provider = 'claude'; thread.cli = 'claude'; });
+  await f.restart();
+  const op = await f.waitLaunch();
+  const body = f.starts.at(-1);
+  assert.equal(body.cli, 'claude');
+  assert.equal(body.model, 'saved-model');
+  assert.equal(body.quota_pool, undefined);
+  assert.equal((await f.saved())._gated_restart.quota_pool, undefined);
+  assert.equal(f.catalogs, 0);
+  assert.equal(op.quota_pool, undefined);
+});
