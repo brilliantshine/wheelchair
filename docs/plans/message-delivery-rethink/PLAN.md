@@ -289,6 +289,17 @@ round where knowing it matters most.
 | mechanics | major | Blocked verdict before the first message queues is lost; later message waits with no card | upheld | resolved by periodic re-send of idle-blocked |
 | mechanics | major | Finalizing a pending lead receipt leaves a stale turn_ended=false | upheld | finalize releases the stale turn / periodic idle ends it |
 
+### Round 3 — 2026-12-10
+
+**Lanes:** intent (claude preferred); mechanics (other family); cross-family: yes.
+
+**Input:** `5c2e59282`. **State:** reserved.
+
+**Changed since Round 2:** Spec revised to resolve Round 2 (diff `git diff 522f01243 5c2e59282 -- docs/plans/message-delivery-rethink/PLAN.md`): S0 screen rule before every key on watched submits; S1.3 periodic verdicts every 5 minutes (removed `pending_idle` and the quiet route), `unstarted_receipts` on both verdicts; S1.4 ignore-and-wait under holds; S1.5 lead unstarted receipt on either verdict and finalize ends the stale turn; S1.7 one delivery card per session; S2.2 one ledger record per message chain; S2.3 dispatch; S2.4 replay, earlier-attempt check, screen rule, watches kept until the hub sends `start-settled`; S2.5 single `settleStart` table; S2.6 Send now passes both holds, retry eligibility. Decision 14 and Check Once Built 9-10 added.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 Reported severity is the reviewer's opinion; the lead verdict
 (`upheld`/`downgraded`/`declined`/`accepted-risk`/`check-once-built`/`user-decision`) is what gates the
 exit. Downgrades and declines cite evidence.
