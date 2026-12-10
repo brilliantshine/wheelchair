@@ -3,8 +3,7 @@
 const settings = require('./settings.js');
 const usage = require('./usage.js');
 const ready = require('./ready.js');
-const path = require('node:path');
-const { poolForModel, selectionKeyForPool, PHYSICAL_ACCOUNT, PHYSICAL_PROVIDER, PHYSICAL_CLI } = require(path.join(__dirname, '../../connectors', 'agy/selection.js'));
+const { poolForModel, selectionKeyForPool, PHYSICAL_ACCOUNT, PHYSICAL_PROVIDER, PHYSICAL_CLI } = require('../../connectors').antigravitySelection;
 
 const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const fail = (reason) => ({ ok: false, reason });
