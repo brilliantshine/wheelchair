@@ -298,7 +298,7 @@ function settle(thread, session, status = 'stopped') {
   sessions.endTurn(session, at);
   Object.assign(session, { live: false, status, ended_at: at, compacting: false });
   if (unsettled(session)) session.planning.launch = 'cancelled';
-  for (const field of ['unanswered_start', 'pending_start', 'error', 'waiting_until', 'waiting_reason', 'waiting_provider', 'compacting_since', 'managed_turn_generation', 'managed_turn_guard']) delete session[field];
+  for (const field of ['unanswered_start', 'pending_start', 'error', 'waiting_until', 'waiting_reason', 'waiting_provider', 'waiting_quota_pool', 'waiting_blocked_until', 'waiting_retry_at', 'compacting_since', 'managed_turn_generation', 'managed_turn_guard']) delete session[field];
   if (session.internal_agents?.length) require('./internal-agents.js').markRecovered(session, at);
   sessions.refreshProjectTools(thread);
   require('./quiet.js').reset(thread, session, true);
@@ -398,6 +398,7 @@ async function applyPlacement(hub, thread, session, placement) {
   if (placement.wait) {
     const { wait } = placement.selection;
     Object.assign(session, { status: 'waiting', waiting_until: wait.until, waiting_reason: wait.reason, waiting_provider: wait.provider });
+    require('./sessions.js').setWaitDetail(session, wait);
     await hub.save(thread);
     return null;
   }
@@ -405,7 +406,7 @@ async function applyPlacement(hub, thread, session, placement) {
   const input = session.pending_start || {};
   const { selection, cli, resolved, settings, layers } = placement;
   const identity = identityOf(placement, thread.machine);
-  delete session.waiting_until; delete session.waiting_reason; delete session.waiting_provider;
+  require('./sessions.js').clearWait(session);
   Object.assign(session, { status: 'starting', cli, provider: identity.provider, account: identity.account, model: identity.model, effort: identity.effort, template_id: layers.template?.id || null });
   // The durable start identity of a pooled start: its machine, pool and admission generation.
   for (const field of ['machine', 'quota_pool', 'sign_in_generation']) delete session[field];
@@ -444,6 +445,7 @@ function confirmLaunch(thread, session, started) {
   Object.assign(session, started, identity, { ready, status, live: true, launch_confirmed: true });
   session.planning.launch = 'launched';
   delete session.unanswered_start; delete session.pending_start; delete session.error; delete session.ended_at; delete session.project_tools;
+  sessions.clearWait(session);
   sessions.applyProjectTools(thread, started);
   sessions.refreshProjectTools(thread);
   if (require('./quiet.js').watched(session) && session.first_message && !session.finished) session.owes_reply = true;
@@ -496,9 +498,14 @@ async function launch(hub, threadId, name) {
     await hub.save(thread);
   };
   // Keeps the old identity to reconcile later, with the reason it is still open.
-  const remember = (body, reason) => locked(hub, threadId, name, async (thread, session) => {
+  const remember = (body, reason, wait = null) => locked(hub, threadId, name, async (thread, session) => {
     if (!current(session, body) || await cancelled(thread, session)) return;
     session.error = reason;
+    if (wait) {
+      // A wait for room is visible and retried; the saved request itself is untouched.
+      Object.assign(session, { status: 'waiting', waiting_until: wait.until || new Date(Date.now() + 60000).toISOString(), waiting_reason: reason, ...(wait.provider ? { waiting_provider: wait.provider } : {}) });
+    }
+    require('./sessions.js').setWaitDetail(session, wait);
     await hub.save(thread);
   });
   // Sends one saved body. True when a split-quota start was refused at first admission.
@@ -551,7 +558,15 @@ async function launch(hub, threadId, name) {
       if (step.body) {
         // A placement the same-commit gate rejected is no answer: hold, never replay.
         if (failure?.gate) { await remember(step.body, failure.message); break; }
-        // A wait, an error or an unchanged tuple is no reason to change the dispatch.
+        // A wait for room is no evidence against the dispatch and sends nothing: an admitted
+        // receipt is still adopted read-only, else the original request keeps waiting visibly.
+        if (placement?.wait && !step.refused) {
+          const receipt = await require('./sessions.js').admittedSplitReceipt(hub, step.machine, step.body);
+          if (receipt) await locked(hub, threadId, name, async (thread, session) => { if (current(session, step.body)) await confirm(thread, session, receipt); });
+          else await remember(step.body, placement.wait.reason, placement.wait);
+          break;
+        }
+        // An error or an unchanged tuple is no reason to change the dispatch.
         const fresh = placement && !placement.wait ? identityOf(placement, step.thread.machine) : null;
         if (!step.refused && !(fresh && !sameIdentity(step.stored, fresh))) {
           if (await send(step.body, step.machine) && !rotated) continue;
@@ -569,6 +584,7 @@ async function launch(hub, threadId, name) {
           if (!session.live || !unsettled(session) || session.token !== step.token || !current(session, step.body)) return false;
           rotateDispatch(session, step.body.attempt_id);
           delete session.unanswered_start; delete session.error;
+          require('./sessions.js').clearWait(session);
           session.planning.launch = 'reserved';
           if (await cancelled(thread, session)) return false;
           await hub.save(thread);

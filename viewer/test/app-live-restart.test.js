@@ -3088,3 +3088,89 @@ test('an absent lookup with an unchanged pooled replacement replays the frozen l
   assert.equal(machine.calls.filter(({ route, method }) => route === '/v1/sessions' && method === 'POST').length, 1);
   assert.ok(!machine.calls.some(({ route }) => route === '/v1/sessions/retire-if-unadmitted'));
 });
+
+test('a frozen ordinary split start sends nothing while placement says wait, shows the pool wait, then repeats exactly', async (t) => {
+  const f = await splitStartFixture(t);
+  const balancer = require('../app/balancer.js');
+  const choose = balancer.choose;
+  f.loseFirst();
+  await assert.rejects(f.hub.sessionRequest(f.request), /did not answer/);
+  const before = f.posts().length;
+  const frozen = (await f.saved()).unanswered_start.body;
+  balancer.choose = async () => ({ wait: { reason: 'Gemini quota exhausted', until: null, quota_pool: 'gemini', provider: 'gemini', blocked_until: null, retry_at: '2099-01-01T00:00:00.000Z' } });
+  await assert.rejects(f.hub.sessionRequest(f.request), /did not answer/);
+  const waiting = await f.saved();
+  assert.equal(f.posts().length, before, 'no POST while placement says wait');
+  assert.equal(f.retirements().length, 0);
+  assert.equal(waiting.status, 'waiting');
+  assert.deepEqual({ pool: waiting.waiting_quota_pool, blocked: waiting.waiting_blocked_until, retry: waiting.waiting_retry_at }, { pool: 'gemini', blocked: null, retry: '2099-01-01T00:00:00.000Z' });
+  assert.ok(Object.hasOwn(waiting, 'waiting_blocked_until'));
+  assert.deepEqual(wire(waiting.unanswered_start.body), wire(frozen));
+  balancer.choose = choose;
+  const replay = await f.hub.sessionRequest(f.request);
+  assert.equal(replay.session.status, 'ready');
+  assert.equal(f.posts().length, before + 1);
+  assert.deepEqual(wire(f.posts().at(-1)), wire(frozen));
+  const done = await f.saved();
+  for (const field of ['waiting_quota_pool', 'waiting_blocked_until', 'waiting_retry_at', 'waiting_until']) assert.equal(Object.hasOwn(done, field), false);
+});
+
+test('a frozen ordinary split start already admitted is adopted from the read-only listing while placement says wait', async (t) => {
+  const f = await splitStartFixture(t);
+  const balancer = require('../app/balancer.js');
+  f.loseFirst();
+  await assert.rejects(f.hub.sessionRequest(f.request), /did not answer/);
+  const before = f.posts().length;
+  const frozen = (await f.saved()).unanswered_start.body;
+  f.machine.sessionsHandler = async () => [{ name: frozen.name, role: frozen.role, thread_id: frozen.thread_id, attempt_id: frozen.attempt_id, cli: frozen.cli, account: frozen.account.id, model: frozen.model, status: 'ready', managed: true, running: true }];
+  balancer.choose = async () => ({ wait: { reason: 'Gemini quota exhausted', until: null, quota_pool: 'gemini', provider: 'gemini' } });
+  const replay = await f.hub.sessionRequest(f.request);
+  assert.equal(replay.session.status, 'ready');
+  assert.equal(f.posts().length, before);
+  assert.equal(f.retirements().length, 0);
+});
+
+test('an absent normal live replacement waits visibly without a POST while placement says wait, and sends once room returns', async (t) => {
+  const sessions = require('../app/sessions.js');
+  const { hub, machine } = await makeFixture();
+  const thread = await seedLiveThread(hub);
+  Object.assign(thread, { provider: 'gemini', cli: 'agy' });
+  Object.assign(thread.sessions[0], { live: false, status: 'stopped' });
+  const oldName = 'wc-t1-lead-2';
+  const attempt = 'waiting-pooled-live';
+  const body = {
+    name: oldName, thread_id: thread.id, role: 'lead', cli: 'agy', attempt_id: attempt, restart_attempt: attempt,
+    token: 'old-token', account: { id: 'default-gemini', dir: null }, model: 'gemini-old', effort: 'high',
+    quota_pool: 'gemini', sign_in_generation: 'g1',
+  };
+  thread.sessions.push({ ...body, account: body.account.id, provider: 'gemini', status: 'starting', live: true, restart_hold: true, queue: [] });
+  thread._live_restart = {
+    attempt_id: attempt, expected_lead: thread.sessions[0].name, state: 'pending', phase: 'reconciling_launch',
+    stop_dispatched: true, launch_dispatched: true, quota_pool: 'gemini', replacement_name: oldName,
+    replacement_token: body.token, placement: { provider: 'gemini', account: body.account.id, cli: body.cli, model: body.model, effort: body.effort, quota_pool: body.quota_pool, sign_in_generation: body.sign_in_generation },
+    launch_permissions: { permission_mode: 'auto', codex_mode: 'sandboxed' }, launch_body: body,
+  };
+  await hub.save(thread);
+  machine.inspectHandler = async () => ({ state: 'absent' });
+  machine.startHandler = async posted => ({ ...posted, account: body.account.id, status: 'ready', worktree: thread.worktree });
+  const posts = () => machine.calls.filter(({ route, method }) => route === '/v1/sessions' && method === 'POST');
+  const prepare = sessions.preparePlacement;
+  t.after(() => { sessions.preparePlacement = prepare; });
+  const wait = { reason: 'Gemini quota exhausted', until: null, provider: 'gemini', quota_pool: 'gemini', blocked_until: null, retry_at: '2099-01-01T00:00:00.000Z' };
+  sessions.preparePlacement = async () => ({ wait, selection: { wait } });
+  await liveRestart.reconcilePending(hub);
+  const waiting = (await hub.thread(thread.id)).sessions.find(item => item.name === oldName);
+  assert.equal(posts().length, 0);
+  assert.ok(!machine.calls.some(({ route }) => route === '/v1/sessions/retire-if-unadmitted'));
+  assert.equal(waiting.status, 'waiting');
+  assert.deepEqual({ pool: waiting.waiting_quota_pool, blocked: waiting.waiting_blocked_until, retry: waiting.waiting_retry_at }, { pool: 'gemini', blocked: null, retry: wait.retry_at });
+  assert.ok(Object.hasOwn(waiting, 'waiting_blocked_until'));
+  assert.equal((await hub.thread(thread.id))._live_restart.launch_body.attempt_id, attempt);
+  // Already admitted under the exact identity: adopted from the read-only listing, no POST.
+  sessions.preparePlacement = async () => ({ selection: { account: { id: body.account.id }, quota_pool: body.quota_pool, sign_in_generation: body.sign_in_generation }, resolved: { model: body.model }, sessionEffort: body.effort });
+  await liveRestart.reconcilePending(hub);
+  assert.equal(posts().length, 1, 'the identical request is sent once room returns');
+  assert.deepEqual(posts()[0].body, body);
+  const after = (await hub.thread(thread.id)).sessions.find(item => item.name === oldName);
+  for (const field of ['waiting_quota_pool', 'waiting_blocked_until', 'waiting_retry_at', 'waiting_until']) assert.equal(Object.hasOwn(after, field), false);
+});

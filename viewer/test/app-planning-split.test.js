@@ -549,6 +549,48 @@ test('8b. an admitted dispatch whose reply was lost is adopted from the outdated
   assert.equal(saved.managed, undefined, 'listing fields are not adopted');
 });
 
+const POOL_WAIT = { reason: 'third-party quota has insufficient room', until: null, quota_pool: 'third-party', provider: 'gemini', blocked_until: null, retry_at: '2099-01-01T00:00:00.000Z' };
+
+test('8c. a frozen planning start waits visibly while the pool is full, then repeats the identical request', async (t) => {
+  const machine = await machineDouble(t);
+  const f = await fixture(t, machine);
+  machine.next.push('lose');
+  const { session: { name } } = await f.start('plan-exhausted', { quota_pool: 'third-party' });
+  const first = machine.posts()[0].body;
+  const frozen = (await f.session(name)).unanswered_start;
+  const original = f.placement;
+  f.placement = { wait: POOL_WAIT };
+  await f.launch(name);
+  const waiting = await f.session(name);
+  assert.equal(machine.posts().length, 1, 'no POST while the pool says wait');
+  assert.equal(machine.retires().length, 0, 'a wait is no evidence to replace the old identity');
+  assert.equal(waiting.status, 'waiting');
+  assert.deepEqual({ pool: waiting.waiting_quota_pool, blocked: waiting.waiting_blocked_until, retry: waiting.waiting_retry_at, reason: waiting.waiting_reason }, { pool: 'third-party', blocked: null, retry: POOL_WAIT.retry_at, reason: POOL_WAIT.reason });
+  assert.ok(Object.hasOwn(waiting, 'waiting_blocked_until'), 'an explicit null is kept');
+  assert.deepEqual(waiting.unanswered_start.body, frozen.body, 'the original request is kept');
+  f.placement = original;
+  await f.launch(name);
+  const sent = await f.session(name);
+  assert.equal(machine.posts().length, 2);
+  assert.deepEqual(machine.posts()[1].body, first, 'the identical request is sent');
+  assert.equal(sent.planning.launch, 'launched');
+  for (const field of ['waiting_quota_pool', 'waiting_blocked_until', 'waiting_retry_at', 'waiting_until', 'waiting_reason']) assert.equal(Object.hasOwn(sent, field), false, `${field} is cleared`);
+});
+
+test('8d. a frozen planning start whose dispatch was admitted is adopted read-only while the pool is full', async (t) => {
+  const machine = await machineDouble(t);
+  const f = await fixture(t, machine);
+  machine.next.push('admit-lose');
+  const { session: { name } } = await f.start('plan-exhausted-admitted', { quota_pool: 'third-party' });
+  f.placement = { wait: POOL_WAIT };
+  await f.launch(name);
+  const saved = await f.session(name);
+  assert.equal(saved.planning.launch, 'launched');
+  assert.equal(machine.posts().length, 1);
+  assert.equal(machine.retires().length, 0);
+  assert.equal(Object.hasOwn(saved, 'waiting_quota_pool'), false);
+});
+
 test('9. a planning quota_pool must name a pool and agree with provider constraints', async (t) => {
   const machine = await machineDouble(t);
   const f = await fixture(t, machine);

@@ -400,25 +400,37 @@ function adoptLeadReceipt(thread, role, started) {
     thread.default_branch = primaryRepo(thread).default_branch;
   } else if (started.default_branch) thread.default_branch = started.default_branch;
 }
+// The public view of a split wait: its pool and both times, explicit null kept, cleared when it ends.
+const WAIT_FIELDS = { quota_pool: 'waiting_quota_pool', blocked_until: 'waiting_blocked_until', retry_at: 'waiting_retry_at' };
+function setWaitDetail(session, wait) {
+  for (const [key, field] of Object.entries(WAIT_FIELDS)) {
+    if (wait && Object.hasOwn(wait, key)) session[field] = wait[key];
+    else delete session[field];
+  }
+}
+function clearWait(session) {
+  for (const field of ['waiting_until', 'waiting_reason', 'waiting_provider', ...Object.values(WAIT_FIELDS)]) delete session[field];
+}
+
 // The admission tuple of a split start: a change in any field is a different start for the machine.
 const SPLIT_TUPLE = ['cli', 'account', 'machine', 'quota_pool', 'model', 'effort', 'sign_in_generation'];
 const frozenTuple = (pending, thread) => ({
   cli: pending.body.cli, account: pending.body.account?.id, machine: pending.machine || thread.machine,
   quota_pool: pending.body.quota_pool, model: pending.body.model, effort: pending.body.effort, sign_in_generation: pending.body.sign_in_generation,
 });
-// True only when a fresh placement would start something else. A wait or an error is no
-// reason to change the dispatch, so the frozen request is repeated.
-async function splitTupleChanged(hub, thread, session, pending) {
+// What a fresh placement says about a frozen split start: a wait to honour, whether it would
+// start something else, or nothing at all (an error is no reason to change the dispatch).
+async function splitPlacement(hub, thread, session, pending) {
   let candidate;
   try { candidate = await preparePlacement(hub, structuredClone(thread), session.role, pending.input, { saveOnError: false }); }
-  catch { return false; }
-  if (candidate.wait) return false;
+  catch { return { changed: false, wait: null }; }
+  if (candidate.wait) return { changed: false, wait: candidate.selection?.wait || candidate.wait };
   const fresh = {
     cli: candidate.cli, account: candidate.selection.account.id, machine: thread.machine,
     quota_pool: candidate.selection.quota_pool, model: candidate.resolved.model, effort: candidate.sessionEffort, sign_in_generation: candidate.selection.sign_in_generation,
   };
   const stored = frozenTuple(pending, thread);
-  return SPLIT_TUPLE.some((field) => (stored[field] ?? null) !== (fresh[field] ?? null));
+  return { changed: SPLIT_TUPLE.some((field) => (stored[field] ?? null) !== (fresh[field] ?? null)), wait: null };
 }
 
 // Asks the target to admit nothing more under the exact frozen dispatch. Only an admitted
@@ -459,8 +471,10 @@ async function admittedSplitReceipt(hub, machine, body) {
 }
 
 // Leaves a split start whose dispatch is still open to the waiting retry, which repeats it.
-function holdSplitStart(session, reason) {
-  Object.assign(session, { live: true, status: 'waiting', waiting_until: new Date(Date.now() + 60000).toISOString(), waiting_reason: reason, error: reason });
+function holdSplitStart(session, reason, wait = null) {
+  Object.assign(session, { live: true, status: 'waiting', waiting_until: wait?.until || new Date(Date.now() + 60000).toISOString(), waiting_reason: reason, error: reason });
+  if (wait?.provider) session.waiting_provider = wait.provider;
+  setWaitDetail(session, wait);
   delete session.ended_at;
 }
 
@@ -488,7 +502,17 @@ async function resumeSplitStart(hub, thread, session) {
     return heldSplitStart(session);
   }
   let started;
-  if (pending.refused || await splitTupleChanged(hub, thread, session, pending)) {
+  const fresh = await splitPlacement(hub, thread, session, pending);
+  // Fresh placement saying wait is no evidence against the frozen dispatch: nothing is sent or
+  // retired. An admitted receipt the target already lists is still adopted, read-only.
+  if (fresh.wait && !pending.refused) {
+    const receipt = await admittedSplitReceipt(hub, machine, pending.body);
+    if (receipt) return adoptUnanswered(hub, thread, session, pending, receipt);
+    holdSplitStart(session, fresh.wait.reason, fresh.wait);
+    await hub.save(thread);
+    return heldSplitStart(session);
+  }
+  if (pending.refused || fresh.changed) {
     const answer = await retireSplitStart(hub, thread, pending);
     if (answer.state === 'retired') {
       session.retired_dispatches = [...(session.retired_dispatches || []), { attempt_id: pending.body.attempt_id, at: new Date().toISOString() }];
@@ -511,7 +535,7 @@ async function resumeSplitStart(hub, thread, session) {
       const reason = error.body?.error || error.message;
       if (error.status && error.status < 500 && error.status !== 409) {
         Object.assign(session, { status: 'failed', live: false, ended_at: new Date().toISOString(), error: reason });
-        delete session.unanswered_start; delete session.waiting_until; delete session.waiting_reason;
+        delete session.unanswered_start; clearWait(session);
         await hub.save(thread);
         throw error;
       }
@@ -543,7 +567,7 @@ async function resumeUnanswered(hub, thread, session) {
 async function adoptUnanswered(hub, thread, session, pending, started) {
   delete session.unanswered_start;
   delete session.error;
-  delete session.pending_start; delete session.waiting_until; delete session.waiting_reason; delete session.waiting_provider;
+  delete session.pending_start; clearWait(session);
   const identity = { name: session.name, attempt_id: session.attempt_id, started_by: session.started_by, queue: session.queue || [] };
   Object.assign(session, started, identity, {
     token: pending.body.token,
@@ -643,7 +667,7 @@ async function preparePlacement(hub, thread, role, input = {}, { saveOnError = t
       ...(effort != null ? { effort } : {}),
     });
     if (!admission.ok) {
-      const wait = { provider: selection.provider, quota_pool: selection.quota_pool, until: new Date(Date.now() + 60000).toISOString(), reason: admission.reason };
+      const wait = { provider: selection.provider, quota_pool: selection.quota_pool, until: new Date(Date.now() + 60000).toISOString(), reason: admission.reason, ...('blocked_until' in admission ? { blocked_until: admission.blocked_until } : {}), ...('retry_at' in admission ? { retry_at: admission.retry_at } : {}) };
       return { wait, selection: { ...selection, wait } };
     }
     selection.model = admission.model;
@@ -747,6 +771,7 @@ async function startSession(hub, thread, input) {
     if (typeof input.brief === 'string') waiting.brief = input.brief;
     const { _waiting, ...startInput } = input;
     Object.assign(waiting, { live: true, status: 'waiting', waiting_until: selection.wait.until, waiting_reason: selection.wait.reason, waiting_provider: selection.wait.provider, pending_start: waiting.pending_start || startInput });
+    setWaitDetail(waiting, selection.wait);
     if (!input._waiting) thread.sessions.push(waiting);
     if (role === 'lead') await require('./signin-requests.js').reconcileSelection(hub, thread, waiting, selection);
     if (role === 'lead' && !thread.lead_name) await hub.saveWithLeadName(thread);
@@ -772,7 +797,7 @@ async function startSession(hub, thread, input) {
     catch (error) {
       if (error.status === 409 && waiting) {
         Object.assign(waiting, { live: false, status: 'stopped', ended_at: new Date().toISOString(), error: error.message });
-        delete waiting.pending_start; delete waiting.waiting_until; delete waiting.waiting_reason; delete waiting.waiting_provider;
+        delete waiting.pending_start; clearWait(waiting);
         await hub.save(thread);
       }
       throw error;
@@ -807,7 +832,7 @@ async function startSession(hub, thread, input) {
   // A provider without an effort setting (Kimi) never carries one, even when the start request did.
   Object.assign(session, { live: true, model: resolved.model, effort: sessionEffort, ...(split ? { quota_pool: selection.quota_pool, sign_in_generation: selection.sign_in_generation || null } : {}), status: 'starting', cli, provider: selection.provider, account: selection.account.id, template_id: layers.template?.id || null, ...(role === 'lead' ? { style_version: settings.style_version } : {}) });
   if (selection.note) session.note = selection.note;
-  delete session.pending_start; delete session.waiting_until; delete session.waiting_reason; delete session.waiting_provider;
+  delete session.pending_start; clearWait(session);
   const firstMessage = PROVIDERS[selection.provider].typesRoleMessage || Boolean(input.brief);
   const startBody = buildStartBody(thread, session, { role, cli, selection, resolved, sessionEffort, layers }, settings, input);
   // A split start is frozen before its first POST: account, machine, pool, model, effort,
@@ -3278,6 +3303,8 @@ async function retryQueues(hub) {
 }
 
 module.exports = {
+  setWaitDetail,
+  clearWait,
   COMPACT_HOLD_TIMEOUT_MS,
   isCompacting,
   ALLOWED_START,
