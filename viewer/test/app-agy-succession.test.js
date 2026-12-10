@@ -456,26 +456,53 @@ test('a lost first pooled POST is repeated exactly once after a hub restart, und
   assert.equal(f.starts.length, 1);
 });
 
-test('a changed same-pool tuple fences the lost dispatch through retire-if-unadmitted, with no new dispatch', async t => {
+test('a changed same-pool tuple fences the lost dispatch, then the same restart continues in the saved pool', async t => {
   const f = await fixture(t);
   const op = await lostDispatch(f);
-  const names = (await f.saved()).sessions.map(lead => lead.name);
   await f.pin('gemini-third-party', 'claude-opus-5', 'high');
   // Still uncertain: the change authorizes nothing yet.
   for (let i = 0; i < 4; i++) await f.tick();
   assert.deepEqual([f.starts.length, f.unadmitted.length], [0, 0]);
   f.inspectFails = false;
-  const recovered = await until(async () => {
+  const next = await until(async () => {
     await f.tick();
     const saved = await f.saved();
-    return saved._gated_restart.phase === 'recovery' && saved;
-  }, 'recovery');
+    const current = saved._gated_restart;
+    return current?.name && current.name !== op.name && current.phase === 'dispatched' && f.starts.length && saved;
+  }, 'automatic continuation');
   assert.deepEqual(f.unadmitted, [{ name: op.name, thread_id: threadId, attempt_id: op.launch_id }]);
-  assert.equal(f.starts.length, 0, 'neither the old nor a changed dispatch is sent');
   assert.ok(!f.retires.some(item => item.id === op.launch_id), 'no killing retire');
-  assert.match(recovered._gated_restart.request.state, /failed/);
-  assert.match(active(recovered).init_gate.failure, /placement changed before admission \(model\)/);
-  assert.deepEqual(recovered.sessions.map(lead => lead.name), names, 'no new identity before the user presses recovery');
+  const request = next._gated_restart.request;
+  assert.ok(!request || request.state === 'pending', 'the logical restart did not fail');
+  assert.notEqual(active(next).name, op.name);
+  assert.equal(next.sessions.find(lead => lead.name === op.name).live, false, 'the fenced identity is ended');
+  assert.deepEqual([f.starts.length, f.starts[0].quota_pool, f.starts[0].model], [1, 'third-party', 'claude-opus-5']);
+  assert.notEqual(f.starts[0].restart_attempt, op.launch_id);
+});
+
+test('a fresh placement wait keeps the lost dispatch, posts nothing, and replays exactly when room returns', async t => {
+  const f = await fixture(t);
+  const op = await lostDispatch(f);
+  const names = (await f.saved()).sessions.map(lead => lead.name);
+  await usage.recordSplitProbe(f.hub, { account: 'default-gemini', machine: 'hub', generation: 'g1', at: new Date().toISOString(),
+    pools: { 'third-party': { state: 'present', five_hour: { used: 100, resets_at: null } } } });
+  f.inspectFails = false;
+  const waiting = await until(async () => {
+    await f.tick();
+    const saved = (await f.saved())._gated_restart;
+    return saved.waiting_reason && saved;
+  }, 'wait');
+  for (let i = 0; i < 3; i++) await f.tick();
+  assert.equal(f.starts.length, 0, 'no POST while the pool has no room');
+  assert.deepEqual(f.unadmitted, [], 'no retirement either');
+  assert.deepEqual([waiting.phase, waiting.name, waiting.launch_id, waiting.quota_pool], ['dispatched', op.name, op.launch_id, 'third-party']);
+  assert.deepEqual((await f.saved()).sessions.map(lead => lead.name), names);
+  await probe(f.hub);
+  await until(async () => { await f.tick(); return f.starts.length; }, 'exact replay');
+  const saved = await f.saved();
+  assert.deepEqual(f.starts[0], f.dropped);
+  assert.equal(saved._gated_restart.waiting_reason, undefined);
+  assert.equal(saved._gated_restart.launch_id, op.launch_id);
 });
 
 test('a changed tuple keeps the original dispatch when retire-if-unadmitted finds it admitted', async t => {
