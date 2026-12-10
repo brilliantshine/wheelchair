@@ -88,8 +88,7 @@ test('legacy fallback uses the exact artifact only after definitive graph absenc
   assert.equal(prepared.file, 'docs/plans/plan/graphs/screen.html');
   await fs.writeFile(path.join(graphs, 'screen.html'), Buffer.alloc(2 * 1024 * 1024 + 1));
   const readFailure = await media.prepare(f.hub, f.thread, legacy);
-  assert.equal(readFailure.availability, 'retryable');
-  assert.equal(readFailure.file, prepared.file);
+  assert.equal(readFailure.availability, 'unavailable');
   f.thread.comparison_groups = [group(fallback)];
   assert.equal((await f.get()).body, '<p>first</p>');
 });
@@ -117,7 +116,7 @@ test('a retry pins the first successful read under the lock and refuses later ch
   f.hub.client.call = async (_machine, _endpoint, _method, input) => {
     assert.equal(f.locked(), false);
     assert.equal(input.file, 'graphs/screen.html');
-    if (!response) throw Object.assign(Error('ambiguous machine 404'), { status: 404 });
+    if (!response) throw Error('machine offline');
     return { content: response };
   };
   const mockup = await media.prepare(f.hub, f.thread, { graph: 'screen', ...dimensions });
@@ -150,6 +149,78 @@ test('a retry racing Advance cannot update or serve the old group', async () => 
   };
   await assert.rejects(f.get(), isStatus(404));
   assert.equal(f.thread.comparison_groups[0].entries[0].mockup.availability, 'retryable');
+});
+
+test('local exact permission failure retries pinned bytes and confirmed absence is terminal', async () => {
+  const f = await fixture();
+  const pinned = await media.prepare(f.hub, f.thread, { id: 'member' });
+  f.thread.comparison_groups = [group(pinned)];
+  const open = fs.open;
+  fs.open = async (file, ...args) => {
+    if (file === f.source) throw Object.assign(Error('permission denied'), { code: 'EACCES' });
+    return open(file, ...args);
+  };
+  try {
+    await assert.rejects(f.get(), isStatus(503));
+    const pending = await media.prepare(f.hub, f.thread, { id: 'member' });
+    assert.equal(pending.availability, 'retryable');
+    f.thread.comparison_groups = [group(pending)];
+    await assert.rejects(f.get(), isStatus(503));
+  } finally { fs.open = open; }
+  f.thread.comparison_groups = [group(pinned)];
+  assert.equal((await f.get()).body, '<p>first</p>');
+  const pending = { ...pinned, availability: 'retryable', privateBinding: { ...pinned.privateBinding } };
+  delete pending.privateBinding.digest;
+  f.thread.comparison_groups = [group(pending)];
+  await fs.unlink(f.source);
+  await assert.rejects(f.get(), isStatus(404));
+  await fs.symlink(path.join(f.root, 'outside.html'), f.source);
+  await assert.rejects(f.get(), isStatus(404));
+});
+
+test('legacy fallback keeps the artifact binding when that exact source is temporarily unavailable', async () => {
+  const f = await fixture();
+  f.thread.machine = 'remote';
+  const files = [];
+  f.hub.client.call = async (_machine, _endpoint, _method, input) => {
+    files.push(input.file);
+    if (input.file === 'graphs/screen.html') return { absent: true };
+    throw Error('offline');
+  };
+  const pending = await media.prepare(f.hub, f.thread, { graph: 'screen', ...dimensions });
+  assert.equal(pending.availability, 'retryable');
+  assert.equal(pending.file, 'docs/plans/plan/artifacts/screen.html');
+  f.thread.comparison_groups = [group(pending)];
+  await assert.rejects(f.get(), isStatus(503));
+  assert.deepEqual(files, ['graphs/screen.html', 'artifacts/screen.html', 'artifacts/screen.html']);
+});
+
+test('remote exact typed outcomes retain their source and classification', async () => {
+  const f = await fixture();
+  f.thread.machine = 'remote';
+  let reply = { content: '<p>first</p>' };
+  const files = [];
+  f.hub.client.call = async (_machine, _endpoint, _method, input) => {
+    files.push(input.file);
+    assert.equal(input.exact, true);
+    if (reply instanceof Error) throw reply;
+    return reply;
+  };
+  const pinned = await media.prepare(f.hub, f.thread, { id: 'member' });
+  f.thread.comparison_groups = [group(pinned)];
+  reply = Error('offline');
+  await assert.rejects(f.get(), isStatus(503));
+  const pending = await media.prepare(f.hub, f.thread, { id: 'member' });
+  f.thread.comparison_groups = [group(pending)];
+  reply = { absent: true };
+  await assert.rejects(f.get(), isStatus(404));
+  reply = { unsafe: true };
+  await assert.rejects(f.get(), isStatus(404));
+  f.thread.comparison_groups = [group(pinned)];
+  await assert.rejects(f.get(), isStatus(404));
+  reply = { content: '<p>first</p>' };
+  assert.equal((await f.get()).body, '<p>first</p>');
+  assert.ok(files.every(file => file === 'artifacts/screen.html'));
 });
 
 test('exact committed primary media uses the admitted plan and alias', async () => {

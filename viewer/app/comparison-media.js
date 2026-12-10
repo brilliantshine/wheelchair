@@ -107,13 +107,13 @@ async function prepare(hub, thread, ref, { primaryCommit, primaryPlan = thread.s
     if (error.absent && !fallback) return unavailable();
     if (error.absent) {
       const artifact = { kind: 'artifact', format: 'mockup', plan: card.plan, artifact: card.graph, width: card.width, height: card.height };
+      binding.card = card = artifact;
       try {
         readResult = await resolveCard(hub, context, artifact, { exact: true });
-        binding.card = card = artifact;
       } catch (fallbackError) {
-        if (fallbackError.absent || fallbackError.unsafe) return unavailable();
+        if (fallbackError.status !== 502) return unavailable();
       }
-    }
+    } else if (error.status !== 502) return unavailable();
   }
   if (readResult) binding.digest = digest(readResult.content);
   return {
@@ -156,7 +156,7 @@ async function read(hub, id, groupId, entryId) {
   if (pending && (thread.archived || frozen(hub, thread))) throw missing();
   let member;
   try { member = await resolveCard(hub, binding.context, binding.card, { exact: true }); }
-  catch (error) { throw !error.unsafe && (pending || error.status === 502) ? retry() : missing(); }
+  catch (error) { throw error.status === 502 ? retry() : missing(); }
   const observed = digest(member.content);
   if (!pending) {
     const current = bindingFor(await hub.threadSnapshot(id), groupId, entryId);
