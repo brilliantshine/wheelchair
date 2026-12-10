@@ -48,9 +48,12 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync, spawn, execFile } = require('node:child_process');
 const { pipeline } = require('node:stream/promises');
-const { promisify } = require('node:util');
+const { promisify, isDeepStrictEqual } = require('node:util');
 const gitAsync = promisify(execFile);
 const connectors = require('../connectors');
+const COMPARISON_ROLES = new Set(['sub-lead', 'worker', 'verifier']);
+const COMPARISON_TMUX_INSTANCE = 'WHEELCHAIR_COMPARISON_INSTANCE';
+const COMPARISON_SCOPE_ENTERED = 'wheelchair entered tmux launch';
 const { planState } = require('./lib/plan-revision.js');
 const defaultAccount = cli => `default-${connectors.manifest(cli).provider}`;
 const { scrubOutput } = require('../connectors/common');
@@ -213,7 +216,8 @@ async function readJson(file, fallback) {
 }
 function publicSession(record) {
   const copy = { ...record };
-  for (const key of ['kimi_session_id', 'source_transcript', 'transcript_source', 'kimi_log_id', 'kimi_offset', 'kimi_last_turn', 'kimi_missing_since', 'internal_agent_files', 'managed_turn', 'accepted_submits', 'protected_submit', 'protected_submits', 'source_effort', 'previous_pane', 'pane_baseline', 'pane_started_ms', 'structured_stops', 'structured_completions', 'startup_role_marker', 'lead_input', ...PRIVATE_TERMINAL_FIELDS]) delete copy[key];
+  for (const key of ['kimi_session_id', 'source_transcript', 'transcript_source', 'kimi_log_id', 'kimi_offset', 'kimi_last_turn', 'kimi_missing_since', 'internal_agent_files', 'managed_turn', 'accepted_submits', 'protected_submit', 'protected_submits', 'source_effort', 'previous_pane', 'pane_baseline', 'pane_started_ms', 'structured_stops', 'structured_completions', 'startup_role_marker', 'lead_input', 'comparison_build', 'comparison_report', 'comparison_launch', 'comparison_instance', ...PRIVATE_TERMINAL_FIELDS]) delete copy[key];
+  if (record.comparison_launch) { delete copy.token; delete copy.attempt_id; }
   return copy;
 }
 function paneSnapshot(record, cli, defaultAcct) {
@@ -980,7 +984,14 @@ class MachineService {
   // stale file) is adopted again, so it can still be read, typed into and stopped.  It has no token.
   async recoverFromTmux() {
     let changed = false;
-    for (const name of this.liveTmux() || []) {
+    const live = this.liveTmux();
+    for (const session of Object.values(this.sessions)) {
+      if (session.comparison_launch === 'starting' && this.comparisonLaunchState(session, live) === 'started') {
+        this.confirmComparisonLaunch(session);
+        changed = true;
+      }
+    }
+    for (const name of live || []) {
       if (!name.startsWith('wc-') || name.startsWith('wc-login-') || this.sessions[name]) continue;
       const parsed = /^wc-(.+?)-(sub-lead|lead|worker|reviewer|verifier|[a-z]+)(?:-\d+)?$/.exec(name);
       if (!parsed) continue;
@@ -1072,7 +1083,7 @@ class MachineService {
     const found = Object.values(this.sessions).find(session => {
       if (!session.token) return false; // a recovered session has no token and must not match an empty one
       const got = Buffer.from(token || ''); const expected = Buffer.from(session.token || '');
-      return got.length === expected.length && crypto.timingSafeEqual(got, expected);
+      return got.length === expected.length && crypto.timingSafeEqual(got, expected) && this.hasManagedLaunch(session);
     });
     if (!found || (sessionName && found.name !== sessionName)) throw Object.assign(new Error('session token required'), { status: 401 });
     return found;
@@ -1081,6 +1092,9 @@ class MachineService {
   managed(name) {
     const session = this.sessions[name];
     if (!session || !name.startsWith('wc-')) throw Object.assign(new Error('unknown managed session'), { status: 404 });
+    if (!this.hasManagedLaunch(session)) {
+      throw Object.assign(new Error('comparison launch is unsettled'), { status: 409 });
+    }
     return session;
   }
   // `color` keeps the escape codes (capture-pane -e) for the terminal page; the internal
@@ -1404,7 +1418,72 @@ class MachineService {
     session.project_tools = JSON.parse(json({ boot: this.projectToolsBoot, ...state, ...(session.repos ? { folder } : {}) }));
   }
 
+  // Only authenticated hub requests can supply these bindings. Keep their data private.
+  comparisonInput(input) {
+    const guarded = ['expected_version', 'comparison_build', 'comparison_report'].some(key => Object.hasOwn(input, key));
+    if (!guarded) return null;
+    const id = value => typeof value === 'string' && /^[A-Za-z0-9._-]{1,128}$/.test(value);
+    const build = input.comparison_build;
+    if (!COMPARISON_ROLES.has(input.role) || input.purpose !== undefined || input.prompt_role !== undefined
+      || input.assistant || input.project_lead || input.package_coordinator || input.restart_attempt || input.idle_start
+      || typeof input.name !== 'string' || !/^wc-[A-Za-z0-9_-]+$/.test(input.name)
+      || typeof input.token !== 'string' || !input.token || !id(input.attempt_id)
+      || !build || typeof build !== 'object' || Array.isArray(build)
+      || Object.keys(build).sort().join(',') !== 'approval_id,mode,run_id'
+      || !id(build.run_id) || !id(build.approval_id) || !['comparison', 'standalone'].includes(build.mode)) die('invalid comparison launch');
+    if (input.comparison_report !== undefined && (!input.comparison_report || typeof input.comparison_report !== 'object'
+      || Array.isArray(input.comparison_report) || Buffer.byteLength(json(input.comparison_report)) > 16384)) die('invalid comparison report');
+    threadName(input.thread_id);
+    return { comparison_build: structuredClone(build), ...(input.comparison_report !== undefined ? { comparison_report: structuredClone(input.comparison_report) } : {}) };
+  }
+  comparisonPaneMatches(record) {
+    if (!record.comparison_instance) return false;
+    const marker = this.tmux(['show-environment', '-t', `=${record.name}`, COMPARISON_TMUX_INSTANCE]);
+    return marker.ok && marker.stdout.trim() === `${COMPARISON_TMUX_INSTANCE}=${record.comparison_instance}`;
+  }
+  hasManagedLaunch(session) {
+    return !session.comparison_launch || session.comparison_launch === 'started'
+      || (session.comparison_launch === 'starting' && this.comparisonPaneMatches(session));
+  }
+  transferWorkerWorktree(session) {
+    const replaced = Object.values(this.sessions).find(s => s !== session && s.role === 'worker' && s.thread_id === session.thread_id && s.created_worktree && s.worktree === session.worktree);
+    if (replaced) { replaced.created_worktree = false; session.created_worktree = true; }
+  }
+  confirmComparisonLaunch(session) {
+    session.comparison_launch = 'started';
+    if (session.repos && session.role === 'worker' && !session.created_worktree) this.transferWorkerWorktree(session);
+  }
+  comparisonLaunchState(record, live = this.liveTmux()) {
+    if (record.comparison_launch === 'starting' && live?.has(record.name) && this.comparisonPaneMatches(record)) return 'started';
+    if (record.comparison_launch === 'prepared' && live && !live.has(record.name)) return 'absent';
+    // A dispatched command may still reach tmux after the service restarts, or its pane may
+    // already have exited. Even a successful empty tmux listing cannot prove it never started.
+    return 'starting';
+  }
+  comparisonReceipt(name, threadId, role, attemptId, token) {
+    safeName(name, 'session name');
+    if (!name.startsWith('wc-') || name.startsWith('wc-login-')) die('invalid session name');
+    threadName(threadId);
+    if (typeof role !== 'string' || !/^[a-z-]{1,40}$/.test(role) || typeof attemptId !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(attemptId)) die('invalid receipt identity');
+    const pending = this.startingMeta.get(name);
+    const record = pending || this.sessions[name];
+    if (!record) throw Object.assign(new Error('start receipt not found'), { status: 404 });
+    const matches = COMPARISON_ROLES.has(role) && !planning.isPlanning(record) && record.thread_id === threadId && record.role === role && (record.attempt_id
+      ? record.attempt_id === attemptId
+      : typeof token === 'string' && !!token && !!record.token && token === record.token);
+    if (!matches) throw Object.assign(new Error('start receipt identity mismatch or incompatible legacy receipt'), { status: 409 });
+    if (record.comparison_launch === 'cancelled' || this.cancelledStarts.has(name)) throw Object.assign(new Error('session start was cancelled'), { status: 409 });
+    const state = pending ? 'starting' : ['prepared', 'starting'].includes(record.comparison_launch)
+      ? this.comparisonLaunchState(record) : 'started';
+    if (state === 'absent') throw Object.assign(new Error('start receipt not found'), { status: 404 });
+    const result = { state, thread_id: threadId, role, name, attempt_id: attemptId };
+    if (record.comparison_build) result.comparison_build = structuredClone(record.comparison_build);
+    if (state === 'started') { result.session = publicSession(record); delete result.session.token; }
+    return result;
+  }
   async start(input) {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) die('invalid start body');
+    const comparison = this.comparisonInput(input);
     if (Object.hasOwn(input, 'package_coordinator') && (typeof input.package_coordinator !== 'boolean'
       || (input.package_coordinator === true && (input.role !== 'lead' || ['prompt_role', 'project_lead', 'assistant'].some(key => Object.hasOwn(input, key)))))) die('invalid start body');
     if (input.project_lead === true || input.prompt_role === 'project-lead') {
@@ -1431,19 +1510,38 @@ class MachineService {
     if (this.isRetiredStart(name, input.thread_id, guard)) throw retiredError();
     if (drafting && (this.closingThreads?.has(input.thread_id) || this.archivingThreads?.has(input.thread_id) || this.archivedThreads?.has(input.thread_id))) throw Object.assign(new Error('thread is archiving'), { status: 409 });
     const sameKind = item => (!drafting && !planning.isPlanning(item)) || planning.sameStart(item, input);
-    if (this.sessions[name]) {
+    const checkComparison = item => {
+      if (!comparison && !item?.comparison_launch) return;
+      if (!comparison || !item || item.thread_id !== input.thread_id || item.role !== input.role
+        || item.attempt_id !== input.attempt_id || item.token !== input.token
+        || !isDeepStrictEqual(item.comparison_build, comparison.comparison_build)
+        || !isDeepStrictEqual(item.comparison_report, comparison.comparison_report)) throw Object.assign(new Error('comparison launch identity mismatch'), { status: 409 });
+    };
+    let prepared = null;
+    if (this.sessions[name] && (!this.startingNames.has(name) || !comparison)) {
       const existing = this.sessions[name];
+      checkComparison(existing);
       if (!sameKind(existing)) throw Object.assign(new Error('session identity mismatch'), { status: 409 });
       if ((restartAttempt || existing.restart_attempt)
         && (existing.thread_id !== input.thread_id || existing.role !== input.role || (existing.restart_attempt || null) !== restartAttempt)) {
         throw Object.assign(new Error('session identity mismatch'), { status: 409 });
       }
-      return publicSession(existing);
+      if (existing.comparison_launch === 'cancelled') throw Object.assign(new Error('session start was cancelled'), { status: 409 });
+      if (!['prepared', 'starting'].includes(existing.comparison_launch)) return publicSession(existing);
+      const state = this.comparisonLaunchState(existing);
+      if (state === 'started') {
+        this.confirmComparisonLaunch(existing);
+        await this.persistSessions();
+        return publicSession(existing);
+      }
+      if (state !== 'absent') throw Object.assign(new Error('comparison launch outcome is uncertain'), { status: 409 });
+      prepared = existing;
     }
     // The hub repeats a start it got no answer to, under the same name. Join the one still
     // running rather than create a second worktree and tmux session for it.
     if (this.startingNames.has(name)) {
       const meta = this.startingMeta?.get(name) || null;
+      checkComparison(meta);
       if (!sameKind(meta)) throw Object.assign(new Error('session identity mismatch'), { status: 409 });
       if ((restartAttempt || meta?.restart_attempt)
         && (!meta || meta.thread_id !== input.thread_id || meta.role !== input.role || (meta.restart_attempt || null) !== restartAttempt)) {
@@ -1453,9 +1551,18 @@ class MachineService {
       if (this.isRetiredStart(name, input.thread_id, guard)) throw retiredError();
       return publicSession(started);
     }
+    if (comparison) {
+      if (typeof input.expected_version !== 'string' || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(input.expected_version)) die('invalid expected_version');
+      if (input.expected_version !== this.version) throw Object.assign(new Error('comparison launch version mismatch'), { status: 409 });
+      if (this.closingThreads?.has(input.thread_id) || this.archivingThreads?.has(input.thread_id) || this.archivedThreads?.has(input.thread_id)) {
+        throw Object.assign(new Error('thread is archiving'), { status: 409 });
+      }
+    }
     this.startingMeta.set(name, { name, role: input.role, thread_id: input.thread_id, restart_attempt: restartAttempt, cli: input.cli, model: input.model || null,
-      ...(drafting ? { purpose: input.purpose, attempt_id: input.attempt_id, token: input.token, input_commit: input.input_commit, input_members: input.input_members || {} } : {}) });
-    const starting = this.startNamed(input, name, restartAttempt);
+      attempt_id: input.attempt_id, token: input.token,
+      ...(drafting ? { purpose: input.purpose, input_commit: input.input_commit, input_members: input.input_members || {} } : {}),
+      ...(comparison ? { ...comparison, comparison_launch: 'starting' } : {}) });
+    const starting = this.startNamed(input, name, restartAttempt, prepared);
     this.startingNames.set(name, starting);
     try {
       const started = await starting;
@@ -1463,7 +1570,7 @@ class MachineService {
       return publicSession(started);
     } finally { this.startingNames.delete(name); this.startingMeta.delete(name); this.sweepAgyTools(); this.cancelledStarts.delete(name); }
   }
-  async startNamed(input, name, restartAttempt = null) {
+  async startNamed(input, name, restartAttempt = null, prepared = null) {
     const adapter = adapters[input.cli];
     if (!adapter) die(`cli must be ${listWords(connectors.list().map(m => m.cli))}`);
     await this.versionGate(input.cli);
@@ -1477,15 +1584,23 @@ class MachineService {
     if (this.cancelledStarts.has(name)) die('session start was cancelled');
     const options = startOptions(input);
     if (!connectors.manifest(input.cli).models.efforts.length) options.effort = null;
-    const createdWorktree = input.assistant !== true && input.project_lead !== true && !input.worktree;
-    const reserved = input.role === 'worker' && input.worktree ? path.resolve(input.worktree) : null;
+    const createdWorktree = prepared?.created_worktree ?? (input.assistant !== true && input.project_lead !== true && !input.worktree);
+    const workerWorktree = prepared?.worktree || input.worktree;
+    const reserved = input.role === 'worker' && workerWorktree ? path.resolve(workerWorktree) : null;
     if (reserved) this.refuseSharedWorktree(reserved, name);
     let created = null;
     try {
       const rolePrompt = composeRolePrompt(input.project_lead ? { ...input, project_lead_folder: input.multi_repo ? this.projectLead().multiFolder(input.multi_repo, input.thread_id) : this.projectLead().folder(input.project_dir, input.thread_id) } : input);
       const promptPath = path.join(this.stateDir, 'prompts', `${name}.md`);
       await atomicWrite(promptPath, rolePrompt);
-      created = await this.createWorktree(input, name);
+      if (prepared) {
+        const stat = await fsp.stat(prepared.worktree).catch(() => null);
+        if (!stat?.isDirectory() || (input.worktree && path.resolve(input.worktree) !== prepared.worktree)) {
+          throw Object.assign(new Error('saved comparison checkout is unavailable or changed'), { status: 409 });
+        }
+        const { worktree, branch, default_branch: defaultBranch, repos, primary_worktree } = prepared;
+        created = { worktree, branch, defaultBranch, repos, primary_worktree };
+      } else created = await this.createWorktree(input, name);
       return await this.startIn(input, name, adapter, account, dir, options, createdWorktree, created, promptPath, rolePrompt, restartAttempt);
     } catch (error) {
       if (input._multiTransaction && !this.sessions[name]) await this.rollbackMulti(input._multiTransaction);
@@ -1514,6 +1629,7 @@ class MachineService {
     const guard = restartAttempt || (planning.isPlanning(input) ? input.attempt_id : null);
     const session = { name, role: input.role, cli: input.cli, account: account.id, account_dir: dir, permission_mode: options.permission_mode, codex_mode: input.project_lead === true ? 'sandboxed' : options.codex_mode, model: input.model || null, effort: options.effort, compaction_limit: options.compaction_limit, thread_id: input.thread_id, token: input.token, pane_generation: 1, pane_started_ms: Date.now(), pane_baseline: { generation: 1, offset: 0 }, session_instance: crypto.randomUUID(),
       worktree, created_worktree: createdWorktree, attempt_id: input.attempt_id || null, started_by: input.started_by || null,
+      ...(input.comparison_build ? { comparison_build: structuredClone(input.comparison_build), ...(input.comparison_report !== undefined ? { comparison_report: structuredClone(input.comparison_report) } : {}), comparison_launch: 'prepared', comparison_instance: crypto.randomUUID() } : {}),
       ...(restartAttempt ? { restart_attempt: restartAttempt } : {}),
       ...(input.idle_start === true ? { idle_start: true } : {}),
       ...(planning.isPlanning(input) ? { purpose: input.purpose, input_commit: input.input_commit, input_members: input.input_members || {} } : {}),
@@ -1527,10 +1643,7 @@ class MachineService {
     this.startingToolPins ||= new Set();
     this.startingToolPins.add(session);
     try {
-    const prepared = await this.prepareLaunch(input, session, adapter, worktree, promptPath, rolePrompt, false);
-    const commandText = prepared.commandText;
-    windowsTools = prepared.windowsTools;
-    const tmuxArgs = ['new-session', '-d', '-s', name, '-x', '200', '-y', '50', '-c', worktree, commandText];
+    const guarded = Boolean(session.comparison_launch);
     // systemd-run scope prevents service restarts killing tmux; installer sets KillMode=process too.
     // Both asynchronous, like the git above: a slow systemd-run must not hold up the service.
     const checkCancelledOrRetired = (kill = false) => {
@@ -1538,26 +1651,68 @@ class MachineService {
         if (kill) this.tmux(['kill-session', '-t', `=${name}`]);
         throw Object.assign(new Error('replacement start was retired'), { status: 409 });
       }
-      if (this.cancelledStarts.has(name)) {
-        if (kill) this.tmux(['kill-session', '-t', `=${name}`]);
+      if (this.cancelledStarts.has(name) || session.comparison_launch === 'cancelled'
+        || (guarded && (this.closingThreads?.has(input.thread_id) || this.archivingThreads?.has(input.thread_id) || this.archivedThreads?.has(input.thread_id)))) {
+        if (guarded ? this.comparisonPaneMatches(session) : kill) this.tmux(['kill-session', '-t', `=${name}`]);
         die('session start was cancelled');
       }
     };
     checkCancelledOrRetired();
-    const scoped = process.platform === 'darwin' ? { ok: false } : await commandAsync('systemd-run', ['--user', '--scope', `--description=wheelchair ${name}`, 'tmux', ...tmuxArgs]);
+    if (guarded) { this.sessions[name] = session; await this.persistSessions(); }
+    const prepared = await this.prepareLaunch(input, session, adapter, worktree, promptPath, rolePrompt, false);
+    windowsTools = prepared.windowsTools;
+    const tmuxArgs = ['new-session', '-d', '-s', name, '-x', '200', '-y', '50', '-c', worktree,
+      ...(guarded ? ['-e', `${COMPARISON_TMUX_INSTANCE}=${session.comparison_instance}`] : []), prepared.commandText];
+    checkCancelledOrRetired();
+    if (guarded) {
+      const live = this.liveTmux();
+      if (!live || live.has(name)) throw Object.assign(new Error('comparison launch target is occupied or unknown'), { status: 409 });
+      // A restart may reuse a prepared record. Once dispatch is recorded, absence alone is
+      // ambiguous because the launch command can outlive the machine service.
+      session.comparison_launch = 'starting';
+      await this.persistSessions();
+    }
+    checkCancelledOrRetired();
+    const scopeCommand = guarded
+      // The wrapper can itself fail before running tmux. An acknowledgement on its stdout
+      // distinguishes that case from a tmux failure or an interrupted wrapper.
+      ? ['/bin/sh', '-c', 'printf "%s\\n" "$1" && shift && exec tmux "$@"', 'wheelchair-scope', COMPARISON_SCOPE_ENTERED, ...tmuxArgs]
+      : ['tmux', ...tmuxArgs];
+    let scoped = process.platform === 'darwin' ? { ok: false } : await commandAsync('systemd-run', ['--user', '--scope', `--description=wheelchair ${name}`, ...scopeCommand]);
     checkCancelledOrRetired(scoped.ok);
+    if (guarded && process.platform !== 'darwin' && !scoped.ok) {
+      if (this.comparisonPaneMatches(session)) scoped = { ok: true };
+      else {
+        const live = this.liveTmux();
+        if (scoped.status === null || scoped.stdout.split('\n').includes(COMPARISON_SCOPE_ENTERED) || !live || live.has(name)) {
+          throw Object.assign(new Error('comparison launch outcome is uncertain'), { status: 409 });
+        }
+      }
+    }
     const result = scoped.ok ? scoped : await commandAsync('tmux', tmuxArgs);
     checkCancelledOrRetired(result.ok);
-    if (!result.ok) die(result.stderr.trim() || 'tmux session failed to start');
+    if (!result.ok && !(guarded && this.comparisonPaneMatches(session))) {
+      if (guarded) throw Object.assign(new Error('comparison launch outcome is uncertain'), { status: 409 });
+      die(result.stderr.trim() || 'tmux session failed to start');
+    }
     if (input.project_lead === true) session.project_lead_consultation = true;
     this.sessions[name] = session;
-    if (created.repos && input.role === 'worker' && input.worktree) {
-      const replaced = Object.values(this.sessions).find(s => s !== session && s.role === 'worker' && s.thread_id === session.thread_id && s.created_worktree && s.worktree === session.worktree);
-      if (replaced) { replaced.created_worktree = false; session.created_worktree = true; }
-    }
+    if (guarded) this.confirmComparisonLaunch(session);
+    else if (created.repos && input.role === 'worker' && input.worktree) this.transferWorkerWorktree(session);
     } catch (error) {
-      try { await this.win?.removeReady(name); } catch (cleanupError) { this.log(cleanupError); }
-      await this.removeMcpConfig(name);
+      if (this.cancelledStarts.has(name) && this.sessions[name] === session && session.comparison_launch) {
+        const live = this.liveTmux();
+        if (live && !live.has(name)) {
+          session.comparison_launch = 'cancelled';
+          session.status = 'stopped';
+          session.stopped_at = new Date().toISOString();
+          await this.persistSessions();
+        }
+      }
+      if (session.comparison_launch !== 'starting') {
+        try { await this.win?.removeReady(name); } catch (cleanupError) { this.log(cleanupError); }
+        await this.removeMcpConfig(name);
+      }
       throw error;
     } finally { this.startingToolPins.delete(session); }
     if (windowsTools) this.win?.afterLaunch(session);
@@ -2249,10 +2404,15 @@ class MachineService {
     if (!spoolOnly) await this.drainSpool('events');
   }
   async checkReady(session) {
+    if (!this.hasManagedLaunch(session)) return false;
     this.readyChecks ||= new Set();
     if (this.readyChecks.has(session.name)) return false;
     this.readyChecks.add(session.name);
     try {
+    if (session.comparison_launch === 'starting' && !this.startingNames.has(session.name)) {
+      this.confirmComparisonLaunch(session);
+      await this.persistSessions();
+    }
     if (planning.isPlanning(session) && this.isRetiredStart(session.name, session.thread_id, session.attempt_id)) {
       this.tmux(['kill-session', '-t', `=${session.name}`]);
       return false;
@@ -3109,6 +3269,22 @@ class MachineService {
     }
   }
   async stop(name) {
+    if (this.startingMeta.get(name)?.comparison_launch && this.sessions[name]?.comparison_launch !== 'started') {
+      this.cancelledStarts.add(name);
+      return { pending: true, state: 'starting' };
+    }
+    const saved = this.sessions[name];
+    if (saved?.comparison_launch === 'cancelled') return;
+    if (saved && ['prepared', 'starting'].includes(saved.comparison_launch)) {
+      const state = this.comparisonLaunchState(saved);
+      if (state === 'starting') return { pending: true, state: 'unknown' };
+      if (state === 'absent') {
+        // Fence this exact saved retry before asynchronously cleaning up its worktree.
+        saved.comparison_launch = 'cancelled';
+        return this.finalizeConfirmedStop(saved);
+      }
+      this.confirmComparisonLaunch(saved);
+    }
     this.managed(name);
     return this.withSessionLock(name, async () => {
       const pre = this.managed(name);
@@ -3125,8 +3301,8 @@ class MachineService {
           };
         }
       } else if (!pre.end_reason) {
-        // Exact match for a drafter: a bare name also matches a longer one once it has exited.
-        this.tmux(['kill-session', '-t', planning.isPlanning(pre) ? `=${name}` : name]);
+        // Exact targeting avoids matching a longer name once this session exits.
+        this.tmux(['kill-session', '-t', planning.isPlanning(pre) || pre.comparison_launch ? `=${name}` : name]);
       }
       if (enrolled && typeof adapter?.reconcileSessionOnStop !== 'function' && typeof adapter?.turnPoller === 'function') {
         await adapter.turnPoller.call(this, pre.cli, { sessionName: name }).catch(error => this.log(error));
@@ -3378,11 +3554,12 @@ class MachineService {
     }
     for (const session of sessions) {
       if (session.archived_pending || session.end_reason) continue;
-      await this.stop(session.name);
-      stopped.push(session.name);
+      const result = await this.stop(session.name);
+      if (session.comparison_launch && result?.pending) pending.push(session);
+      else stopped.push(session.name);
     }
     const bridge = this.win.archiveCheck(threadId);
-    if (bridge.pending.length) return { pending: true, pending_sessions: [...new Set(bridge.pending)], stopped, committed: [], removed: [], kept: [], ...(aside_turns_stopped.length ? { aside_turns_stopped } : {}) };
+    if (bridge.pending.length || pending.length) return { pending: true, pending_sessions: [...new Set([...bridge.pending, ...pending.map(session => session.name)])], stopped, committed: [], removed: [], kept: [], ...(aside_turns_stopped.length ? { aside_turns_stopped } : {}) };
     const candidates = sessions.filter(session => !planning.isPlanning(session)).flatMap(session => session.repos
       ? Object.values(session.repos).map(member => ({ session, worktree: member.worktree, detached: session.role === 'verifier' }))
       : session.created_worktree && session.role !== 'verifier' ? [{ session, worktree: session.worktree, detached: false }] : []);
@@ -4258,7 +4435,8 @@ class MachineService {
   sessionList() {
     const live = this.liveTmux();
     const others = [...(live || [])].filter(name => !name.startsWith('wc-login-') && !this.sessions[name]).map(name => ({ name, managed: false, running: true }));
-    return [...Object.values(this.sessions).filter(s => !s.name.startsWith('wc-login-')).map(({ project_tools, ...s }) => ({ ...publicSession(s), codex_thread_id: s.codex_thread_id || null, managed: true, ...(live ? { running: live.has(s.name) } : {}) })), ...others];
+    return [...Object.values(this.sessions).filter(s => !s.name.startsWith('wc-login-')
+      && (!s.comparison_launch || s.comparison_launch === 'started')).map(({ project_tools, ...s }) => ({ ...publicSession(s), codex_thread_id: s.codex_thread_id || null, managed: true, ...(live ? { running: live.has(s.name) } : {}) })), ...others];
   }
   status() {
     const defaults = Object.fromEntries(Object.entries(adapters).map(([cli, adapter]) => [cli, adapter.loginStatus(null)]));
@@ -4283,9 +4461,10 @@ class MachineService {
     }
     for (const entry of accounts) delete entry.authenticated;
     for (const entry of accounts) if (statuses[entry.cli].problem && connectors.manifest(entry.cli)?.capabilities.versionCheck) { entry.logged_in = false; delete entry.problem; }
-    return { version: this.version, live_restart: 1, lead_input_protocol: 1, lead_succession: 1, ...statuses, recipes: Object.fromEntries(providers.map(p => [p, !!loadRecipes()[p]])), accounts, account_inventory: { complete: inventoryComplete, slots }, sessions: this.sessionList() };
+    return { version: this.version, comparison_launch: 1, live_restart: 1, lead_input_protocol: 1, lead_succession: 1, ...statuses, recipes: Object.fromEntries(providers.map(p => [p, !!loadRecipes()[p]])), accounts, account_inventory: { complete: inventoryComplete, slots }, sessions: this.sessionList() };
   }
   async checkStartupExit(session) {
+    if (session.comparison_launch && session.comparison_launch !== 'started') return;
     const reason = adapters[session.cli]?.startupCheck?.(session);
     if (!reason) return;
     session.end_reason = reason;
@@ -4698,7 +4877,7 @@ class MachineService {
           } finally { this.updateOpInFlight = false; }
         }
       }
-      if (request.method === 'GET' && url.pathname === '/health') return send(response, 200, { ok: true });
+      if (request.method === 'GET' && url.pathname === '/health') return send(response, 200, { ok: true, comparison_launch: 1 });
       if (url.pathname === '/v1/diagram-sensitivity' && ['GET', 'POST'].includes(request.method)) {
         await this.authorize(request, 'hub');
         const script = this.options.sensitivityScript || path.join(ROOT, 'sensitivity', 'set.sh');
@@ -4872,6 +5051,10 @@ class MachineService {
       }
       if (request.method === 'POST' && url.pathname === '/v1/planning-input') { await this.authorize(request, 'hub'); return send(response, 200, await planning.admit(await bodyOf(request), this.sessions, commandAsync)); }
       if (request.method === 'POST' && url.pathname === '/v1/sessions') { await this.authorize(request, 'hub'); return send(response, 201, await this.start(await bodyOf(request))); }
+      if (request.method === 'GET' && pathBits[0] === 'v1' && pathBits[1] === 'sessions' && pathBits.length === 4 && pathBits[3] === 'start-receipt') {
+        await this.authorize(request, 'hub');
+        return send(response, 200, this.comparisonReceipt(decodeURIComponent(pathBits[2]), url.searchParams.get('thread_id'), url.searchParams.get('role'), url.searchParams.get('attempt_id'), request.headers['x-wheelchair-start-token']));
+      }
       if (request.method === 'GET' && url.pathname === '/v1/sessions') { await this.authorize(request, 'hub'); await this.reconcilePiExits(); return send(response, 200, this.sessionList()); }
       if (request.method === 'POST' && url.pathname === '/v1/uploads') {
         await this.authorize(request, 'hub');
