@@ -154,7 +154,7 @@ created: 2026-12-09
 
 **Lanes:** Intent (GPT / gpt-6.2-sol); mechanics (GPT / gpt-6.2-sol); cross-family: no.
 
-**Input:** `1b15c92c71da774154fdf34d9f1ff758c143459c`. **State:** reserved.
+**Input:** `1b15c92c71da774154fdf34d9f1ff758c143459c`. **Outcome:** unclean.
 
 **Changed since Round 4:** One exact affirmative option, unpublished destinations are ineligible for additions, reuse of already-published children after group deletion, and board read visibility during publication.
 
@@ -162,6 +162,7 @@ created: 2026-12-09
 |------|----------|---------|--------------|------------|
 | Intent | minor | Requiring all other options to be `none` would reject a valid plan or fix choice beside a follow-up. | upheld | Scope only the designated follow-up option. Keep the usual rules for other actions on the same card. |
 | Intent | minor | A repeat can show the original group after the existing child has moved or its group was deleted. | upheld | Label the reused result up front and preserve the original approved scope in the disclosure. |
+| Mechanics | major | Placement can be durable before publication, while retirement is still possible. | upheld | Gate all eligibility on durable publication, with placement as a prerequisite. |
 
 ## Prior Work
 
