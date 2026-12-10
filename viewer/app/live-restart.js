@@ -1046,6 +1046,13 @@ async function reconcileDispatchedLaunch(hub, id, attemptId, initialReceipt = nu
     const thread = await hub.threadSnapshot(id).catch(() => null);
     const op = thread?._live_restart;
     if (validPool(op?.placement?.quota_pool || op?.quota_pool)) {
+      // A saved retirement intent means the fence is already requested: keep settling it
+      // (an admitted receipt is still adopted) and never replay a dispatch that may be retired.
+      if (op.attempt_id === attemptId && op.state === 'pending' && op.phase !== 'retiring'
+        && op.pool_retire_intent?.replacement_name === replacementName && op.pool_retire_intent.attempt_id === attemptId) {
+        const pooled = await retirePooledReplacement(hub, id, attemptId, machineName, replacementName);
+        if (pooled) return pooled.outcome;
+      }
       return replayPooledReplacement(hub, id, attemptId, machineName, replacementName);
     }
   }
