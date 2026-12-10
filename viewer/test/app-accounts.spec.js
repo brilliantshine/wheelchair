@@ -490,7 +490,8 @@ for (const [label, size] of [['phone', { width: 375, height: 800 }], ['desktop',
       await mock(page, state);
       await open(page, 'models');
       const editor = page.locator('[data-order="lead_order"]');
-      await expect(editor.getByRole('button', { name: '+ Antigravity' })).toBeVisible();
+      await expect(editor.getByRole('button', { name: '+ Antigravity (Gemini)' })).toBeVisible();
+      await expect(editor.getByRole('button', { name: '+ Antigravity (third party)' })).toBeVisible();
       await expect(editor.locator('li').first()).toContainText('Claude');
       await editor.getByRole('button', { name: '+ GPT' }).click();
       await editor.getByRole('button', { name: 'Move Claude down' }).click();
@@ -898,5 +899,86 @@ test.describe('live refresh', () => {
     await expect(page.locator('.add-form')).toHaveCount(0);
     await expect(page.locator('.acct-name', { hasText: 'Second draft' })).toHaveCount(1);
     await expect(banner(page)).toHaveCount(0);
+  });
+});
+
+test.describe('Antigravity usage split', () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+  test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); });
+
+  test('one Antigravity switch and sign-in control, with independent usage percentages and explicit unknown reset', async ({ page }) => {
+    const usage = {
+      providers: {
+        gemini: {
+          label: 'Antigravity (Gemini)',
+          left: 0.18,
+          amber: false,
+          below_notify: false,
+          all_paused: false,
+          accounts: [{
+            id: 'default-gemini',
+            provider: 'gemini',
+            name: 'default',
+            plan: 'pro',
+            weight: 1,
+            paused: false,
+            machines: { beelink: 'signed_out' },
+            reading: { at: iso(-60000), five_hour: { used: 35, resets_at: iso(2 * HOUR) }, week: { used: 82, resets_at: iso(48 * HOUR) } },
+            weekly: { used: 82, resets_at: iso(48 * HOUR) },
+            live_sessions: 0,
+            next: true,
+          }],
+        },
+        'gemini-third-party': {
+          label: 'Antigravity (third party)',
+          left: 0,
+          amber: false,
+          below_notify: false,
+          all_paused: false,
+          accounts: [{
+            id: 'default-gemini:beelink',
+            provider: 'gemini',
+            name: 'beelink',
+            plan: 'pro',
+            weight: 1,
+            paused: false,
+            machines: { beelink: 'signed_in' },
+            reading: { at: iso(-60000), five_hour: { used: 100, resets_at: null }, week: { used: 64, resets_at: null } },
+            weekly: { used: 64, resets_at: null },
+            live_sessions: 0,
+            next: false,
+            reason: '5-hour window exhausted',
+          }],
+        },
+      },
+      seen: {},
+    };
+    await mock(page, { usage });
+    await open(page, 'providers');
+    await expect(page.getByRole('switch', { name: 'Use Antigravity', exact: true })).toHaveCount(1);
+    await expect(page.locator('.prov-group[data-provider="gemini"]')).toHaveCount(1);
+    await expect(page.locator('.prov-group[data-provider="gemini-third-party"]')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Sign in default on beelink/ })).toHaveCount(1);
+
+    await open(page, 'usage');
+    const geminiBar = page.locator('.usage-prov[data-provider="gemini"]');
+    const thirdPartyBar = page.locator('.usage-prov[data-provider="gemini-third-party"]');
+    await expect(geminiBar.locator('.usage-name')).toHaveText('Antigravity (Gemini)');
+    await expect(geminiBar.locator('.usage-left')).toHaveText('18% left');
+    await expect(thirdPartyBar.locator('.usage-name')).toHaveText('Antigravity (third party)');
+    await expect(thirdPartyBar.locator('.usage-left')).toHaveText('0% left');
+
+    await thirdPartyBar.locator('.usage-toggle').click();
+    const tpRow = thirdPartyBar.locator('tr[data-account="default-gemini:beelink"]');
+    await expect(tpRow.locator('td[data-label="5-hour used"]')).toHaveText('100%');
+    await expect(tpRow.locator('td[data-label="5-hour resets"]')).toHaveText('unknown');
+    await expect(tpRow.locator('td[data-label="Week used"]')).toHaveText('64%');
+    await expect(tpRow.locator('td[data-label="Week resets"]')).toHaveText('unknown');
+
+    await geminiBar.locator('.usage-toggle').click();
+    const gRow = geminiBar.locator('tr[data-account="default-gemini"]');
+    await expect(gRow.locator('td[data-label="5-hour used"]')).toHaveText('35%');
+    await expect(gRow.locator('td[data-label="5-hour resets"]')).not.toHaveText('unknown');
+    await expect(gRow.locator('td[data-label="Week used"]')).toHaveText('82%');
   });
 });
