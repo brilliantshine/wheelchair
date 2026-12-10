@@ -316,8 +316,9 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 | T17 | tricky: Enforce opened-source privacy on ordinary card copies | Machine upload wiring, authenticated replacement grant and fixtures | Standard / gpt-6.1-terra xhigh | wc-d1ba1ff177aa-worker-31 | Approved upload access checks and Check Once Built 5 | in_progress |
 | T18 | tricky: Expose authoritative publication and result transport | Hub publication and machine-card HTTP routes after T2, T15 and T16 | Standard / pending hub selection | — | Approved hub, lifecycle, privacy and Check Once Built 4 | pending |
 | T19 | tricky: Connect existing machine result, cleanup and relay entry points | Machine service and temp cleanup integration after T14, T17 and T21 | Standard / pending hub selection | — | Approved custody and end-to-end Check Once Built 1 and 3 | pending |
-| T20 | tricky: Bind planned verification and replacement ancestry in the running hub | Hub session launch, roster CLI and final report intake after T7 | Standard / pending hub selection | — | Planned launch, transcript results and runtime authority fixtures | pending |
+| T20 | tricky: Bind planned verification and replacement ancestry at launch | Hub comparison workflow helper, roster CLI and focused fixtures | Standard / pending hub selection | — | Planned launch, transcript results and runtime authority fixtures | pending |
 | T21 | tricky: Scope local comparison authority and planned verifier intake | Machine authority and trusted cohort helpers and fixtures | Standard / pending hub selection | — | Comparison roster and verifier source-hold fixture evidence | pending |
+| T22 | tricky: Connect planned launch and final reports to the existing hub lifecycle | Hub session entry points after T7 and T20 | Standard / pending hub selection | — | Approved launch, verifier report, trusted roster and placement fixtures | pending |
 
 ## Log
 
