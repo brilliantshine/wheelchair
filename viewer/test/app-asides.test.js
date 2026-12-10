@@ -1358,3 +1358,90 @@ test('new dispatch retires unadmitted ID on out-of-date machine status', async (
   assert.equal(posts, 0); assert.equal(current.turn, null); assert.equal(current.pending[0].text, 'saved');
   assert.equal(current.failed, 'The machine service is out of date');
 });
+
+test('legacy GET recovery rejects conflicting or unbound evidence, ignores error text, and keeps unknown generation', async () => {
+  const dir = await makeTemp('wc-aside-conflict-unbound-');
+  const hub = new Hub({ stateDir: dir, graphCacheRoot: dir, codeVersion: 'same' });
+  await hub.state.init();
+  await settings.update(hub, (value) => { value.aside_access = 'full'; });
+  const originalRecord = usage.recordPoolLimit, recorded = [];
+  usage.recordPoolLimit = async (_, value) => { recorded.push(value); };
+
+  const unboundId = '11111111-1111-4111-8111-111111111111';
+  const conflictId = '22222222-2222-4222-8222-222222222222';
+  const mismatchId = '33333333-3333-4333-8333-333333333333';
+  const noGenId = '44444444-4444-4444-8444-444444444444';
+  await hub.save({
+    id: 'conflict-unbound',
+    machine: 'hub',
+    worktree: '/tmp/repo',
+    sessions: [],
+    cards: [],
+    pinned: {},
+    queues: {},
+    sent: [],
+    asides: [
+      { id: 'unbound', anchor: { quote: 'x' }, action: 'ask', provider: 'gemini', account: 'default-gemini', fork_parent: 'parent', cli_id: null, slot: 'standard', status: 'open', pending: [], turn: { id: unboundId, state: 'running', message: { kind: 'start', text: 'unbound-q' } }, history: [], failed: null },
+      { id: 'conflict', anchor: { quote: 'x' }, action: 'ask', provider: 'gemini', account: 'default-gemini', fork_parent: 'parent', cli_id: null, slot: 'standard', status: 'open', pending: [], turn: { id: conflictId, state: 'dispatching', model: 'claude-sonnet', message: { kind: 'start', text: 'conflict-q' } }, history: [], failed: null },
+      { id: 'mismatch', anchor: { quote: 'x' }, action: 'ask', provider: 'gemini', account: 'default-gemini', fork_parent: 'parent', cli_id: null, slot: 'standard', status: 'open', pending: [], turn: { id: mismatchId, state: 'running', message: { kind: 'start', text: 'mismatch-q' } }, history: [], failed: null },
+      { id: 'nogen', anchor: { quote: 'x' }, action: 'ask', provider: 'gemini', account: 'default-gemini', fork_parent: 'parent', cli_id: null, slot: 'standard', status: 'open', pending: [], turn: { id: noGenId, state: 'running', message: { kind: 'start', text: 'nogen-q' } }, history: [], failed: null },
+    ],
+  });
+
+  let posts = 0;
+  hub.call = async (_, route, method) => {
+    if (route === '/v1/status') return { version: 'same', split_quotas: 1, sign_in_generation: 'current-gen', agy: { installed: true, logged_in: true } };
+    if (route === '/v1/aside-turns' && method === 'POST') { posts++; return {}; }
+    if (route.endsWith('/ack')) return {};
+    const id = route.split('/')[3];
+    if (route.endsWith('/retire-if-unadmitted')) {
+      if (id === unboundId) return { state: 'admitted', identity: null };
+      if (id === conflictId) return { state: 'admitted', identity: { turn_id: conflictId, provider: 'gemini', model: 'gemini-4-hydrogen' } };
+      if (id === mismatchId) return { state: 'admitted', identity: { turn_id: '99999999-9999-4999-8999-999999999999', provider: 'gemini', model: 'gemini-4-hydrogen' } };
+      if (id === noGenId) return { state: 'admitted', identity: { turn_id: noGenId, provider: 'gemini', model: 'claude-sonnet' } };
+    }
+    if (id === unboundId) return { state: 'failed', limit: true, error: 'quota exceeded on gemini-4-hydrogen' };
+    if (id === conflictId) return { state: 'ok', reply: 'ok reply', conversation_id: 'c-conf' };
+    if (id === mismatchId) return { state: 'ok', reply: 'mismatch reply', conversation_id: 'c-mis' };
+    if (id === noGenId) return { state: 'failed', limit: true, error: 'rate limit' };
+    const err = new Error('missing'); err.status = 404; throw err;
+  };
+
+  try {
+    await asides.pump(hub, 'conflict-unbound');
+    let thread = await hub.thread('conflict-unbound');
+    const [unbound, conflict, mismatch, nogen] = thread.asides;
+
+    // 1. Unbound receipt ignores model names in error text and leaves pool unset.
+    assert.equal(unbound.quota_pool, undefined);
+    assert.equal(unbound.pending[0].text, 'unbound-q');
+    await asides.change(hub, thread, unbound, 'retry', {});
+    await asides.pump(hub, 'conflict-unbound');
+    thread = await hub.thread('conflict-unbound');
+    assert.equal(thread.asides[0].needs_pool_choice, true);
+    assert.equal(posts, 0);
+
+    // 2. Conflicting model between hub turn and machine receipt does not persist either model/pool.
+    assert.equal(conflict.quota_pool, undefined);
+    assert.equal(conflict.history[0].model, null);
+    assert.equal(conflict.cli_id, 'c-conf');
+
+    // 3. Unrelated turn_id in receipt is treated as conflicting and not persisted.
+    assert.equal(mismatch.quota_pool, undefined);
+    assert.equal(mismatch.history[0].model, null);
+
+    // 4. Legacy third-party receipt without sign_in_generation recovers pool/model, keeps generation unknown, and does not fabricate a hold from status.
+    assert.equal(nogen.quota_pool, 'third-party');
+    assert.equal(nogen.pending[0].text, 'nogen-q');
+    assert.equal(recorded.length, 0);
+
+    // Next turn on conflict/mismatch asks for pool choice and sends 0 POSTs.
+    await asides.change(hub, thread, thread.asides[1], 'messages', { text: 'next' });
+    await asides.pump(hub, 'conflict-unbound');
+    thread = await hub.thread('conflict-unbound');
+    assert.equal(thread.asides[1].needs_pool_choice, true);
+    assert.equal(posts, 0);
+  } finally {
+    usage.recordPoolLimit = originalRecord;
+  }
+});
