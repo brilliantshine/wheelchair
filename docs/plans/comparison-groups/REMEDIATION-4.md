@@ -25,3 +25,13 @@ Keep the existing exact comparison entry, legacy screenshot and Mockups version 
 Ownership. Picture return navigation and the existing affected browser fixture.
 
 Validation. `npm --prefix viewer run test:browser -- test/app-mockups.spec.js test/app-screenshot-view.spec.js test/app-spot-comment.spec.js --grep 'full-size link follows the viewed version|comparison'`, including the initialization regression.
+
+GAP: Full viewer-node suite — `viewer/test/app-post-verify.test.js:63` and `:171` fail on older unanswered start state. Confirmed cancellation leaves the verifier `ready` instead of `stopped`, and polling throws reading `comparison_build` from the missing legacy request body. The two exact isolated tests reproduce both failures on the candidate and both pass on the comparison commit.
+
+### R4-3 · Preserve standalone cancellation of legacy unanswered starts
+
+Recognize a planned comparison case only when a verifier or worker has its actual saved comparison binding. Keep exact build recovery and existing post-verification retirement behavior.
+
+Ownership. Session reconciliation helper and narrow post-verification fixtures.
+
+Validation. Existing post-verification and planned comparison launch, fallback and roster tests. Retain `viewer/test/app-post-verify.test.js` in the next independent verifier's brief.
