@@ -95,7 +95,7 @@ created: 2026-12-09
 
 ### Round 2 — 2026-12-09
 
-**Lanes:** Intent and mechanics, cross-family requested.
+**Lanes:** Intent (GPT / gpt-6.2-sol); mechanics (GPT / gpt-6.2-sol); cross-family: no.
 
 **Input:** `36a6061690497aa096dad27b24a61a26d43c74b0`. **State:** reserved.
 
