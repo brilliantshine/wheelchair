@@ -322,6 +322,12 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 
 ## Log
 
+- 2026-12-09 — R1-5 accepted (band: self). The 1440 × 900 comparison renders at approximately 810 px versus the approved 812 px, and the approved phone arrangement stays intact. Posted the desktop and phone build captures.
+- 2026-12-09 — R1-2 accepted (band: self). The starter passed 20 Chromium and Firefox comparison tests covering initial 503, reselect, stale completion, 404, retry, unchanged Built and retained controls and draft.
+- 2026-12-09 — Choice: R1-5, viewer/pages/thread.css: center the comparison row into existing desktop chat padding and cap it at 812 px.
+- 2026-12-09 — Choice: R1-2, viewer/pages/thread.js: treat a confirmed 404 as terminal and preserve a local recovered identity for projection stability while still probing each newly mounted pane.
+- 2026-12-09 — Choice: R1-2, browser fixture: compare the original screen-control nodes and a thread composer draft across Retry.
+
 - 2026-12-09 — Remediation dispatch R1-2 remaining reselect behavior to `wc-d1ba1ff177aa-worker-53`, Standard / gpt-6.1-terra. The first patch fixed initial 503. The review identified that reselecting a previously available entry bypassed the HTTP check.
 
 - 2026-12-09 — R1-3 accepted (band: self). The starter passed 21 machine and 20 hub checks after inspecting exact reference parsing, refusal, withdrawal, and source privacy.
