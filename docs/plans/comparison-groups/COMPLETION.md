@@ -2,7 +2,13 @@
 slug: comparison-groups
 date: 2026-12-09
 implemented-by: "Standard gpt-6.1-terra, Heavy gpt-6.2-sol, Standard gemini-4-hydrogen, and the build sub-lead"
-verified-by: []
+verified-by:
+  - round: 1
+    lane: gpt-6.2-sol
+    checks: GPT and Gemini implementation, FAIL on 36e5c14e725b882a49330bbcadf76c8fb850c69a
+  - round: 1
+    lane: claude-opus-5-5
+    checks: GPT and Gemini implementation, FAIL on 36e5c14e725b882a49330bbcadf76c8fb850c69a
 ---
 
 # Completion Report — Comparison groups
@@ -134,4 +140,8 @@ Comparison-specific archive and handoff boundary recovery, structured handoff an
 
 ## Remediation rounds
 
-None at the start of verification.
+### Remediation 1
+
+Both independent verifiers checked `36e5c14e725b882a49330bbcadf76c8fb850c69a` and confirmed Checks Once Built 1, 3, 4 and 5. GPT found six gaps in report labels, Mockup retry, exact references, screenshot delivery, desktop geometry and guide citations. Claude independently reproduced two failing custody tests with `CODEX_HOME` initially unset (216 pass, 2 fail). The same `service.test.js` baseline run on `be105cff311f4e3129934264e79c6c69a27b378f` passed 187/187. Claude passed the hub (306), chat (104), lifecycle (129) and browser (297 with one skip) commands. The Gemini verifier request resolved to Claude, a different provider from the first verifier, so both reports were used.
+
+[Remediation 1](REMEDIATION-1.md) records the seven findings. The original reviewer captures were saved before stopping each verifier and posted after both reports arrived. Standalone Built cards linked from chat are `9b1e0a40-7279-4daf-9013-1fd09b0e512f`, `1c1ece11-9a9c-413c-b273-7dd0a02f18ae`, `e9a9247e-93e5-4b29-bbd3-5aabd62114e1` and `bb95a2a5-53b1-4225-86a8-d24a76ccb8d6`. The installed standalone upload path returned 422 for cross-plan v3 pairings. The approved mockups remain linked in PLAN.md.
