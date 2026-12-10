@@ -16,7 +16,7 @@ Source: `viewer/pages/settings.js:1244`, `protocol/app/lead.md:512-515`, `protoc
 
 For quick to be recorded as passed, a passing result must name the checked commit, the done version, the commit reported as finished, may differ only in plan documents, and no surviving gap may have been pushed as it is. Otherwise the done card, the box reporting finished work, explains the limitation. Quick and skip normally omit Check it yourself and are left for you to merge.
 
-Source: `protocol/app/lead.md:228-242`, `protocol/app/lead.md:244-250`, `protocol/app/verifier.md:6`, `protocol/app/verifier.md:109`, `protocol/app/sub-lead.md:89-95`, `protocol/app/sub-lead.md:290-312`, `protocol/app/lead.md:992-995`, `viewer/app/auto-merge.js:32`
+Source: `protocol/app/lead.md:228-242`, `protocol/app/lead.md:244-250`, `protocol/app/verifier.md:6`, `protocol/app/verifier.md:111`, `protocol/app/sub-lead.md:89-95`, `protocol/app/sub-lead.md:292-320`, `protocol/app/lead.md:992-995`, `viewer/app/auto-merge.js:32`
 
 ### Does a docs or prompt fix run the full test suite again?
 
@@ -32,7 +32,7 @@ Source: `AGENTS.md:85`, `AGENTS.md:93`, `test-support/pick-tests.js:33-47`, `pro
 
 The build team fixes gaps and checks again, recording repair attempts in the plan. A gap surviving two fix attempts comes to you for a decision. In lighter plan modes suitable hardening can be deferred, but failed required validation and items you pulled back must be fixed; the done card identifies work pushed as it is.
 
-Source: `protocol/app/sub-lead.md:401-409`, `protocol/app/sub-lead.md:428-443`, `protocol/app/lead.md:852-869`, `protocol/app/lead.md:974`
+Source: `protocol/app/sub-lead.md:410-418`, `protocol/app/sub-lead.md:437-452`, `protocol/app/lead.md:852-869`, `protocol/app/lead.md:974`
 
 ### What is Check it yourself?
 
