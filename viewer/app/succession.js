@@ -18,6 +18,9 @@ const { selectionKeyForPool } = connectors.antigravitySelection;
 const PREPARATION_MS = 60_000;
 const INITIALIZATION_MS = 120_000;
 const CALL_MS = 5_000;
+// Between launches of a restart whose model the machine refused: the hub's catalog and the
+// machine disagree until a fresh catalog settles it, so at most one attempt per interval.
+const UNAVAILABLE_RETRY_MS = 30_000;
 const advancing = new WeakMap();
 const cleaning = new WeakMap();
 const restarting = new WeakMap();
@@ -1066,6 +1069,7 @@ async function settleUnadmitted(hub, thread, op, fallbackReason = 'Lead startup 
     active.fence = {
       // A changed pin, or a refusal because the model is unavailable, goes on in the saved pool.
       rerank: Boolean(active.unavailable || (rerank && !active.unadmitted)),
+      unavailable: Boolean(active.unavailable),
       reason: active.unadmitted || fallbackReason,
     };
     await hub.save(current);
@@ -1097,7 +1101,13 @@ function applyGatedFence(current, active, lead, fallbackReason) {
     const restartEntry = lead.init_gate?.restart_entry;
     markGatedStopped(current, lead);
     for (const key of ['name', 'launch_id', 'deadline_at', 'dispatch', 'unadmitted', 'unavailable', 'fence', 'admitted', 'posts']) delete active[key];
+    const refused = fence.unavailable ? active.waiting_reason : null;
     clearGatedWait(active);
+    if (refused) {
+      // The refusal stays the visible wait, and no new launch starts before the retry interval.
+      setGatedWait(active, refused);
+      active.retry_after = new Date(Date.now() + UNAVAILABLE_RETRY_MS).toISOString();
+    }
     if (active.request) delete active.request.replacement;
     if (restartEntry) active.restart_entry = restartEntry;
     if (lead.init_gate) delete lead.init_gate.restart_entry;
@@ -1218,6 +1228,13 @@ async function reserveGatedLaunch(hub, thread, op) {
   if (thread.active_lead !== origin?.name || thread.sessions.some(lead => lead.role === 'lead' && lead.live && !lead.superseded_at)) return;
   const predecessor = thread._succession;
   if (predecessor?.state === 'promoted' && !predecessor.predecessor_stopped_at) return;
+  if (op.retry_after) {
+    if (Date.parse(op.retry_after) > Date.now()) return;
+    // The interval is over: a fresh catalog decides, not the one the machine just contradicted.
+    await require('./agy-catalog.js').invalidateModelCatalog(hub, { machine: thread.machine });
+    delete op.retry_after;
+    await hub.save(thread);
+  }
   const status = await hub.call(thread.machine, '/v1/status', 'GET', undefined, CALL_MS).catch(() => null);
   if (!policy.isReceiptCapableLead(origin.provider, status) || await require('./ready.js').outOfDate(hub, status)) return;
   const excluded = Date.parse(origin.limited_until) > Date.now() ? [origin.account] : [];
@@ -1336,7 +1353,12 @@ async function launchGated(hub, thread, op, body) {
         // Kept, not failed: retire-if-unadmitted settles a refused pooled start first.
         if (splitStart(lead) && !active.admitted) {
           active.unadmitted = String(error.message).slice(0, 300);
-          if (/model is unavailable on this machine|model availability is unknown or unavailable/.test(error.message)) active.unavailable = true;
+          if (/model is unavailable on this machine|model availability is unknown or unavailable/.test(error.message)) {
+            // Published at once; the cached catalog the hub trusted is dropped so placement asks again.
+            active.unavailable = true;
+            setGatedWait(active, `Antigravity model ${lead.model} is unavailable on ${thread.machine}`);
+            await require('./agy-catalog.js').invalidateModelCatalog(hub, { machine: thread.machine });
+          }
         }
         else failGatedLaunch(current, active, lead, error.message);
         await hub.save(current);

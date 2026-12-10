@@ -590,8 +590,9 @@ test('a lost retirement reply with a durable retired lookup continues the same r
   const saved = await waitFor(f, thread => f.starts.length && thread, 'continued replacement');
   assert.deepEqual(f.unadmitted.length > 0 && f.unadmitted[0], { name: old.name, thread_id: threadId, attempt_id: old.launch_id });
   assert.ok(f.retirements.has(old.launch_id));
-  assert.equal(saved._gated_restart.request, undefined === saved._gated_restart.request ? undefined : saved._gated_restart.request);
-  assert.notEqual(saved._gated_restart.request?.state, 'failed');
+  assert.equal(saved._gated_restart.request.state, 'pending');
+  assert.equal(saved._gated_restart.request.attempt_id, 'click');
+  assert.equal(saved._gated_restart.request.expected_lead, successor);
   assert.deepEqual([f.starts.length, f.starts[0].model, f.starts[0].quota_pool], [1, 'claude-opus-5', 'third-party']);
   assert.notEqual(f.starts[0].restart_attempt, old.launch_id);
 });
@@ -644,6 +645,8 @@ test('a refusal because the model is unavailable fences the start, waits in the 
   const before = f.starts.length;
   for (let i = 0; i < 3; i++) await f.tick();
   assert.equal(f.starts.length, before, 'no launch while the pool has no room');
+  // The refusal's retry interval is over and room is back.
+  await f.change(thread => { thread._gated_restart.retry_after = past; });
   await probe(f.hub);
   const next = await f.waitLaunch();
   assert.notEqual(next.name, refused.name);
@@ -687,4 +690,38 @@ test('a continued replacement keeps the stopped lead as predecessor with its rec
   assert.equal(brief.predecessor.name, successor);
   assert.ok(brief.recent_messages.some(row => row.text === marker));
   assert.equal(f.starts.length, 1);
+});
+
+test('a model the machine refuses while the hub caches it present waits visibly, bounds retries and resumes', async t => {
+  const f = await fixture(t);
+  // The pre-stop check cached the model as present in the hub.
+  await f.restart();
+  f.refuseStart = 'model availability is unknown or unavailable';
+  f.onRefuse = async () => {
+    f.refuseStart = null;
+    // The refusal reflects the machine: its catalog now really omits the model.
+    f.catalog = CATALOG.filter(row => row.value !== 'claude-sonnet-5');
+  };
+  await until(async () => { await f.tick(); return f.starts.length; }, 'refused POST');
+  const old = f.starts[0];
+  const waiting = await waitFor(f, thread => thread._gated_restart.phase === 'placement' && thread._gated_restart.request.waiting_reason && thread, 'visible wait');
+  assert.match(waiting._gated_restart.request.waiting_reason, /claude-sonnet-5 is unavailable/);
+  assert.ok(waiting._gated_restart.retry_after, 'the next attempt is bounded');
+  for (let i = 0; i < 5; i++) await f.tick();
+  assert.equal(f.starts.length, 1, 'no repeat POST during the interval');
+  // The interval is over, the machine still omits the model: a fresh catalog, not the cached one, keeps it waiting.
+  await f.change(thread => { thread._gated_restart.retry_after = past; });
+  for (let i = 0; i < 5; i++) await f.tick();
+  assert.equal(f.starts.length, 1, 'the cached catalog is not trusted again');
+  const still = (await f.saved())._gated_restart;
+  assert.match(still.request.waiting_reason, /unavailable/);
+  assert.equal(still.request.state, 'pending');
+  // The model returns: the same restart resumes in its pool without another action.
+  f.catalog = CATALOG;
+  await require('../app/agy-catalog.js').invalidateModelCatalog(f.hub, { machine: 'hub' });
+  const next = await f.waitLaunch();
+  assert.notEqual(next.name, old.name);
+  assert.equal(f.starts.length, 2);
+  assert.deepEqual([f.starts[1].quota_pool, f.starts[1].model], ['third-party', 'claude-sonnet-5']);
+  assert.equal((await f.saved())._gated_restart.request.waiting_reason, undefined);
 });

@@ -128,4 +128,18 @@ async function modelCatalogOptions(hub) {
   }
   return { models: [...byId.values()].filter(row => !row.conflict).map(({ family: _family, conflict: _conflict, ...row }) => row), loading };
 }
-module.exports = { requestModelCatalog, modelCatalogOptions };
+
+// Drops what this hub believes about the target's catalog, so the next request asks the machine.
+// Used when the machine's own launch contradicts a cached catalog; an in-flight answer is discarded.
+async function invalidateModelCatalog(hub, { machine, account = PHYSICAL_ACCOUNT } = {}) {
+  const name = await target(hub, machine).catch(() => null);
+  const entry = name && cacheFor(hub).get(`${name}\0${account}`);
+  if (!entry) return false;
+  entry.serial++;
+  entry.current = null;
+  entry.failedAt = 0;
+  entry.inflight = null;
+  return true;
+}
+
+module.exports = { requestModelCatalog, modelCatalogOptions, invalidateModelCatalog };
