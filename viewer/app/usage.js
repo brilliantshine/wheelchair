@@ -5,6 +5,10 @@ const connectors = require('../../connectors');
 const { atomicWrite, readJson } = require('./state.js');
 const { PROVIDERS } = require('./providers.js');
 const settingsModule = require('./settings.js');
+const agyUsage = require('./agy-usage.js');
+const { PHYSICAL_PROVIDER, PHYSICAL_ACCOUNT, poolForModel, selectionKeyForPool } = connectors.antigravitySelection;
+const THIRD_PARTY_POOL = connectors.byProvider(PHYSICAL_PROVIDER)?.usage?.pools?.find((p) => p !== PHYSICAL_PROVIDER) || 'third-party';
+const THIRD_PARTY_KEY = selectionKeyForPool(THIRD_PARTY_POOL);
 const HOUR = 3600000;
 const DAY = 24 * HOUR;
 const MAX_HISTORY_RUNS = 512;
@@ -355,9 +359,10 @@ async function probeState(hub) {
   for (const [id, entry] of Object.entries(data.weekly_probes || {})) {
     if (entry?.at && isValidWeek(entry.week)) latestWeeklyProbeAt[id] = entry.at;
   }
-  return { readings: data.readings || {}, latestWeeklyProbeAt };
+  return { readings: data.readings || {}, latestWeeklyProbeAt, agyThirdParty: data.agy_third_party || {} };
 }
 async function placementReadings(hub) {
+  await reconcileAgyLegacy(hub);
   const data = await store(hub);
   return buildPlacementReadings(data);
 }
@@ -366,63 +371,372 @@ async function recordProbe(hub, reading, { publishCurrent = false, snapshotAtLau
   const id = reading.account;
   const probeMs = Date.parse(reading.at);
   if (!Number.isFinite(probeMs)) return false;
-  let publishedSnapshot = false;
-  const recorded = await change(hub, (data) => {
-    let any = recordOrdinary(data, reading, { probe: true });
-    if (recoveryOnly || reading.quota_bucket === 'reserve') return any;
-    migrateLegacyCurrentWeekly(data, id);
-    const old = data.readings[id];
-    if (publishCurrent && sameSnapshot(old, snapshotAtLaunch) && (!old || probeMs > Date.parse(old.at))) {
-      data.readings[id] = { ...reading, ...(!reading.limited_until && Date.parse(old?.limited_until) > Date.now() ? { limited_until: old.limited_until } : {}) };
-      publishedSnapshot = true;
-      any = true;
-    }
-    if (!publishedSnapshot && reading.limited_until) {
-      const limitMs = Date.parse(reading.limited_until);
-      if (Number.isFinite(limitMs) && limitMs > probeMs) {
-        data.probe_limits ||= {};
-        const prev = data.probe_limits[id];
-        const prevAt = prev && typeof prev === 'object' ? Date.parse(prev.at) : NaN;
-        if (!(prevAt >= probeMs)) {
-          data.probe_limits[id] = { at: reading.at, limited_until: reading.limited_until };
-          any = true;
-        }
-      }
-    }
-    if (isValidWeek(reading.week)) {
-      const week = normalizeWeek(reading.week);
-      data.weekly_probes ||= {};
-      const prevProbe = data.weekly_probes[id];
-      const prevProbeMs = prevProbe ? Date.parse(prevProbe.at) : NaN;
-      if (!(prevProbeMs >= probeMs)) {
-        data.weekly_probes[id] = { at: reading.at, week };
-        any = true;
-        data.weekly_history ||= {};
-        const series = data.weekly_history[id];
-        const resetMs = week.resets_at ? Date.parse(week.resets_at) : NaN;
-        const timed = Number.isFinite(resetMs) && resetMs > probeMs;
-        const lastRun = series?.runs?.[series.runs.length - 1];
-        const lastMs = lastRun ? Date.parse(lastRun.last_at) : NaN;
-        const decreased = prevProbe && isValidWeek(prevProbe.week) && week.used < prevProbe.week.used;
-        if (!timed && (decreased || (Number.isFinite(resetMs) && series && Date.parse(series.resets_at) !== resetMs))) delete data.weekly_history[id];
-        if (timed && !(probeMs <= lastMs)) {
-          const continues = series && lastRun && !decreased && Date.parse(series.resets_at) === resetMs && week.used >= lastRun.used;
-          if (!continues) data.weekly_history[id] = { resets_at: week.resets_at, runs: [{ used: week.used, first_at: reading.at, last_at: reading.at }] };
-          else if (week.used === lastRun.used) lastRun.last_at = reading.at;
-          else series.runs.push({ used: week.used, first_at: reading.at, last_at: reading.at });
-        }
-        const kept = data.weekly_history[id];
-        if (kept?.runs) {
-          const cutoff = probeMs - DAY;
-          kept.runs = kept.runs.filter((r) => Date.parse(r.last_at) >= cutoff);
-          if (kept.runs.length > MAX_HISTORY_RUNS) kept.runs = kept.runs.slice(-MAX_HISTORY_RUNS);
-        }
-      }
-    }
-    return any;
-  });
-  if (publishedSnapshot) await adoptReportedPlan(hub, reading);
+  const publishedSnapshot = { value: false };
+  const hasSnapshot = arguments.length >= 3 && Object.prototype.hasOwnProperty.call(arguments[2], 'snapshotAtLaunch');
+  const recorded = await change(hub, (data) => applyProbe(data, reading, { publishCurrent, snapshotAtLaunch, hasSnapshot, recoveryOnly }, publishedSnapshot));
+  if (publishedSnapshot.value) await adoptReportedPlan(hub, reading);
   return recorded;
+}
+function applyProbe(data, reading, { publishCurrent = false, snapshotAtLaunch, hasSnapshot = true, recoveryOnly = false, weeklyObserved = true, clearLimit = false } = {}, publishedSnapshot = { value: false }) {
+  const id = reading.account;
+  const probeMs = Date.parse(reading.at);
+  let any = recordOrdinary(data, reading, { probe: true });
+  if (recoveryOnly || reading.quota_bucket === 'reserve') return any;
+  migrateLegacyCurrentWeekly(data, id);
+  const old = data.readings[id];
+  if (publishCurrent && (!hasSnapshot || sameSnapshot(old, snapshotAtLaunch)) && (!old || probeMs > Date.parse(old.at))) {
+    data.readings[id] = { ...reading, ...(!clearLimit && !reading.limited_until && Date.parse(old?.limited_until) > Date.now() ? { limited_until: old.limited_until } : {}) };
+    publishedSnapshot.value = true;
+    any = true;
+  }
+  if (!publishedSnapshot.value && reading.limited_until) {
+    const limitMs = Date.parse(reading.limited_until);
+    if (Number.isFinite(limitMs) && limitMs > probeMs) {
+      data.probe_limits ||= {};
+      const prev = data.probe_limits[id];
+      const prevAt = prev && typeof prev === 'object' ? Date.parse(prev.at) : NaN;
+      if (!(prevAt >= probeMs)) {
+        data.probe_limits[id] = { at: reading.at, limited_until: reading.limited_until };
+        any = true;
+      }
+    }
+  }
+  if (weeklyObserved && isValidWeek(reading.week)) {
+    const week = normalizeWeek(reading.week);
+    data.weekly_probes ||= {};
+    const prevProbe = data.weekly_probes[id];
+    const prevProbeMs = prevProbe ? Date.parse(prevProbe.at) : NaN;
+    if (!(prevProbeMs >= probeMs)) {
+      data.weekly_probes[id] = { at: reading.at, week };
+      any = true;
+      data.weekly_history ||= {};
+      const series = data.weekly_history[id];
+      const resetMs = week.resets_at ? Date.parse(week.resets_at) : NaN;
+      const timed = Number.isFinite(resetMs) && resetMs > probeMs;
+      const lastRun = series?.runs?.[series.runs.length - 1];
+      const lastMs = lastRun ? Date.parse(lastRun.last_at) : NaN;
+      const decreased = prevProbe && isValidWeek(prevProbe.week) && week.used < prevProbe.week.used;
+      if (!timed && (decreased || (Number.isFinite(resetMs) && series && Date.parse(series.resets_at) !== resetMs))) delete data.weekly_history[id];
+      if (timed && !(probeMs <= lastMs)) {
+        const continues = series && lastRun && !decreased && Date.parse(series.resets_at) === resetMs && week.used >= lastRun.used;
+        if (!continues) data.weekly_history[id] = { resets_at: week.resets_at, runs: [{ used: week.used, first_at: reading.at, last_at: reading.at }] };
+        else if (week.used === lastRun.used) lastRun.last_at = reading.at;
+        else series.runs.push({ used: week.used, first_at: reading.at, last_at: reading.at });
+      }
+      const kept = data.weekly_history[id];
+      if (kept?.runs) {
+        const cutoff = probeMs - DAY;
+        kept.runs = kept.runs.filter((r) => Date.parse(r.last_at) >= cutoff);
+        if (kept.runs.length > MAX_HISTORY_RUNS) kept.runs = kept.runs.slice(-MAX_HISTORY_RUNS);
+      }
+    }
+  }
+  return any;
+}
+function clearUsageAttempts(hub, account) {
+  if (!hub?.usageAttempts || !account) return;
+  hub.usageAttempts.delete(account);
+  for (const key of [...hub.usageAttempts.keys()]) {
+    if (typeof key === 'string' && key.startsWith(`${account}\0`)) hub.usageAttempts.delete(key);
+  }
+}
+async function canonicalAgyMachine(hub, machine, machines) {
+  if (!machine || typeof hub.machines !== 'function' || typeof hub.state.resolveMachine !== 'function') return machine;
+  const known = machines || await hub.machines();
+  const resolved = await hub.state.resolveMachine(known, machine);
+  if (!resolved) return machine;
+  return Object.entries(known).find(([, entry]) => entry === resolved || (entry.address === resolved.address && entry.port === resolved.port && entry.name === resolved.name))?.[0] || machine;
+}
+function classifyAgySourcePool(rawPool, model) {
+  const inferred = model ? poolForModel(model) : null;
+  if (rawPool && inferred && rawPool !== inferred) return null;
+  const pool = rawPool || inferred;
+  return pool === PHYSICAL_PROVIDER || pool === THIRD_PARTY_POOL ? pool : null;
+}
+function collectAgyLegacyObservations(threads, expiry, readingAtMs, canonical) {
+  const observations = [];
+  for (const thread of threads) {
+    for (const session of thread.sessions || []) {
+      if (session.account !== PHYSICAL_ACCOUNT || session.limited_until !== expiry) continue;
+      const obsMs = Date.parse(session.limit_observed_at);
+      if (!Number.isFinite(obsMs) || (Number.isFinite(readingAtMs) && obsMs > readingAtMs)) continue;
+      const model = session.model || session.model_id || '';
+      const rawMachine = session.machine || thread.machine;
+      observations.push({
+        pool: classifyAgySourcePool(session.quota_pool, model),
+        machine: canonical.get(rawMachine) || rawMachine,
+        generation: session.sign_in_generation || null,
+        at: session.limit_observed_at,
+      });
+    }
+    for (const aside of thread.asides || []) {
+      const asideAccount = aside.account || (aside.provider === PHYSICAL_PROVIDER ? PHYSICAL_ACCOUNT : null);
+      if (asideAccount !== PHYSICAL_ACCOUNT) continue;
+      const records = [];
+      if (aside.limited_until === expiry) records.push({ rec: aside, at: aside.limit_observed_at });
+      if (aside.turn?.limited_until === expiry) records.push({ rec: aside.turn, at: aside.turn.limit_observed_at || aside.turn.at });
+      for (const h of aside.history || []) {
+        if (h?.limited_until === expiry) records.push({ rec: h, at: h.limit_observed_at || h.at });
+      }
+      for (const { rec, at } of records) {
+        const obsMs = Date.parse(at);
+        if (!Number.isFinite(obsMs) || (Number.isFinite(readingAtMs) && obsMs > readingAtMs)) continue;
+        const rawMachine = rec.machine || aside.machine || thread.machine;
+        observations.push({
+          pool: classifyAgySourcePool(rec.quota_pool, rec.model),
+          machine: canonical.get(rawMachine) || rawMachine,
+          generation: rec.sign_in_generation ?? null,
+          at,
+        });
+      }
+    }
+  }
+  return observations;
+}
+function isMeasuredGeminiBlocker(data, reading, expiry, leave) {
+  const readingAtMs = Date.parse(reading?.at);
+  if (['five_hour', 'week'].some((k) => reading[k]?.used >= 100 - leave && reading[k]?.resets_at === expiry)) return true;
+  const chosenWeek = chooseWeekly(data, PHYSICAL_ACCOUNT);
+  if (chosenWeek && chosenWeek.used >= 100 - leave && chosenWeek.resets_at === expiry) return true;
+  if (data.probe_limits?.[PHYSICAL_ACCOUNT]?.limited_until === expiry) return true;
+  if (Number.isFinite(readingAtMs) && Date.parse(expiry) === readingAtMs + HOUR &&
+      ['five_hour', 'week'].some((k) => reading[k]?.used >= 100 && !reading[k]?.resets_at)) return true;
+  return false;
+}
+// Reconcile the old account-wide generic hold once, while holding the usage queue.
+async function reconcileAgyLegacy(hub) {
+  const prior = await store(hub);
+  if (prior.agy_split_migrated) return;
+  if (!prior.readings?.[PHYSICAL_ACCOUNT]?.limited_until) {
+    await change(hub, (data) => {
+      if (!data.agy_split_migrated && !data.readings?.[PHYSICAL_ACCOUNT]?.limited_until) data.agy_split_migrated = 1;
+    });
+    if ((await store(hub)).agy_split_migrated) return;
+  }
+  const [threads, knownMachines, states, settings] = await Promise.all([
+    typeof hub.allThreads === 'function' ? hub.allThreads() : [],
+    typeof hub.machines === 'function' ? hub.machines() : {},
+    typeof hub.machines === 'function' ? machineAccounts(hub) : {},
+    settingsModule.load(hub),
+  ]);
+  const rawMachines = new Set();
+  for (const thread of threads) {
+    if (thread.machine) rawMachines.add(thread.machine);
+    for (const session of thread.sessions || []) if (session.machine) rawMachines.add(session.machine);
+    for (const aside of thread.asides || []) {
+      if (aside.machine) rawMachines.add(aside.machine);
+      if (aside.turn?.machine) rawMachines.add(aside.turn.machine);
+      for (const h of aside.history || []) if (h?.machine) rawMachines.add(h.machine);
+    }
+  }
+  const canonical = new Map(await Promise.all([...rawMachines].map(async (name) => [name, await canonicalAgyMachine(hub, name, knownMachines)])));
+  await change(hub, (data) => {
+    if (data.agy_split_migrated) return;
+    const reading = data.readings?.[PHYSICAL_ACCOUNT];
+    const expiry = reading?.limited_until;
+    if (expiry && Number.isFinite(Date.parse(expiry))) {
+      const readingAtMs = Date.parse(reading.at);
+      const observations = collectAgyLegacyObservations(threads, expiry, readingAtMs, canonical);
+      const allProven = observations.length > 0 && observations.every((o) => Boolean(o.pool));
+      const distinct = new Set(observations.map((o) => JSON.stringify([o.pool, o.pool === THIRD_PARTY_POOL ? o.machine : null, o.pool === THIRD_PARTY_POOL ? o.generation : null])));
+      const source = allProven && distinct.size === 1
+        ? observations.reduce((best, cur) => (Date.parse(cur.at) > Date.parse(best.at) ? cur : best))
+        : null;
+      const measured = isMeasuredGeminiBlocker(data, reading, expiry, settings.leave);
+      (data.agy_legacy_holds ||= []).push({ ...reading, source: source || null });
+      if (!measured && source?.pool !== PHYSICAL_PROVIDER) {
+        delete reading.limited_until;
+        delete reading.retry_hold;
+      }
+      if (source?.pool === THIRD_PARTY_POOL && source.machine) {
+        const generation = states[source.machine]?.status?.sign_in_generation;
+        if (source.generation && source.generation === generation) {
+          const entries = (data.agy_third_party ||= {});
+          const id = agyUsage.key(PHYSICAL_ACCOUNT, source.machine);
+          entries[id] ||= { account: PHYSICAL_ACCOUNT, machine: source.machine, sign_in_generation: generation, at: source.at, state: 'invalid', windows: {}, holds: {}, history: [] };
+          agyUsage.limit(data, { account: PHYSICAL_ACCOUNT, machine: source.machine, sign_in_generation: generation, at: source.at, limited_until: expiry });
+        }
+      }
+      if ((!measured && !source) || source?.pool === THIRD_PARTY_POOL) {
+        clearUsageAttempts(hub, PHYSICAL_ACCOUNT);
+        (hub.usageRefresh ||= new Set()).add(PHYSICAL_ACCOUNT);
+      }
+    }
+    data.agy_split_migrated = 1;
+  });
+}
+// Both pool observations from one execution enter the same serialized update.
+async function recordSplitProbe(hub, { account, machine, generation, at, pools }, options = {}) {
+  if (!account || !machine || !generation || !Number.isFinite(Date.parse(at))) return false;
+  await reconcileAgyLegacy(hub);
+  machine = await canonicalAgyMachine(hub, machine);
+  const published = { value: false };
+  const hasSnapshot = Object.prototype.hasOwnProperty.call(options, 'snapshotAtLaunch');
+  const recorded = await change(hub, (data) => {
+    let any = false;
+    const gemini = pools?.[PHYSICAL_PROVIDER];
+    if (options.geminiEnabled !== false && gemini?.state === 'present') {
+      const old = data.readings[account] || {};
+      const reading = { ...old, account, machine, at };
+      let valid = 0;
+      for (const name of ['five_hour', 'week']) {
+        const value = agyUsage.windowValue(gemini[name]);
+        if (value) { reading[name] = value; valid++; }
+      }
+      const atMs = Date.parse(at);
+      const clearLimit = valid > 0 && Number.isFinite(Date.parse(old.at)) && Date.parse(old.at) < atMs && ['five_hour', 'week'].every((name) => {
+        const w = reading[name];
+        return !w || w.used < 100 || (w.resets_at && Date.parse(w.resets_at) <= atMs);
+      });
+      if (clearLimit) {
+        delete reading.limited_until;
+        delete reading.retry_hold;
+        if (data.probe_limits?.[account] && Date.parse(data.probe_limits[account].at) < atMs) delete data.probe_limits[account];
+      }
+      if (valid) any = applyProbe(data, reading, { ...options, hasSnapshot, clearLimit, weeklyObserved: Boolean(agyUsage.windowValue(gemini.week)) }, published) || any;
+    }
+    return agyUsage.apply(data, { account, machine, generation, at, pool: pools?.[THIRD_PARTY_POOL] }) || any;
+  });
+  return recorded;
+}
+async function thirdPartyEligibility(hub, { account = PHYSICAL_ACCOUNT, machine, sign_in_generation, leave = 10, now = Date.now(), machines } = {}) {
+  await reconcileAgyLegacy(hub);
+  machine = await canonicalAgyMachine(hub, machine);
+  const states = machines || (typeof hub.machines === 'function' ? await machineAccounts(hub, { fresh: true }) : null);
+  if (states) {
+    if (!states[machine]?.accounts?.[account] || states[machine]?.status?.split_quotas !== 1 || states[machine]?.status?.sign_in_generation !== sign_in_generation) {
+      return { eligible: false, reason: 'machine needs a current split sign-in', reading: null };
+    }
+  }
+  const data = await store(hub);
+  return agyUsage.eligibility(data.agy_third_party?.[agyUsage.key(account, machine)], { generation: sign_in_generation, leave, now: millis(now) });
+}
+function resolvePoolFromRequest({ selection_key, quota_pool } = {}) {
+  if (quota_pool === PHYSICAL_PROVIDER || quota_pool === THIRD_PARTY_POOL) return quota_pool;
+  if (selection_key === THIRD_PARTY_KEY) return THIRD_PARTY_POOL;
+  if (selection_key === PHYSICAL_PROVIDER) return PHYSICAL_PROVIDER;
+  return null;
+}
+function thirdPartyEntryForecast(entry, physicalAccount, result, nowMs) {
+  if (!entry || !result?.reading) return { left: null, used: 0, pace: 0, runs_out_at: null, first_refill: null, amber: false, all_paused: Boolean(physicalAccount?.paused) };
+  const series = agyUsage.weeklySeries(entry);
+  const values = { [physicalAccount.id]: result.reading };
+  Object.defineProperty(values, FORECAST_CTX, { value: { weekly_history: { [physicalAccount.id]: series }, current_weekly: {}, weekly_probes: {}, readings: values } });
+  return forecast([physicalAccount], values, nowMs);
+}
+async function poolPlacement(hub, { selection_key, quota_pool, account = PHYSICAL_ACCOUNT, machine, sign_in_generation, leave = 10, now = Date.now(), machines } = {}) {
+  await reconcileAgyLegacy(hub);
+  const pool = resolvePoolFromRequest({ selection_key, quota_pool });
+  const nowMs = millis(now);
+  const canonicalMachine = await canonicalAgyMachine(hub, machine);
+  if (!pool) return { eligible: false, reason: 'Antigravity quota pool is unknown', quota_pool: null, selection_key: null, account, machine: canonicalMachine, reading: null, blocked_until: null };
+  if (pool === THIRD_PARTY_POOL) {
+    const res = await thirdPartyEligibility(hub, { account, machine: canonicalMachine, sign_in_generation, leave, now: nowMs, machines });
+    return { ...res, quota_pool: pool, selection_key: THIRD_PARTY_KEY, account, machine: canonicalMachine, sign_in_generation: sign_in_generation || null, blocked_until: res.blocked_until ?? null };
+  }
+  const [settings, data, states] = await Promise.all([
+    settingsModule.load(hub),
+    store(hub),
+    machines || (typeof hub.machines === 'function' ? machineAccounts(hub) : {}),
+  ]);
+  const acct = settings.accounts.find((a) => a.id === account) || { id: account, provider: PHYSICAL_PROVIDER, paused: false };
+  const placement = buildPlacementReadings(data);
+  const reading = effective(placement[account], nowMs);
+  const loggedIn = states?.[canonicalMachine]?.reachable === false ? false : Boolean(states?.[canonicalMachine]?.accounts?.[account]);
+  const effLeave = leave ?? settings.leave;
+  const eligible = hasRoom(acct, placement[account], { loggedIn, leave: effLeave, now: nowMs });
+  let reason = 'has room';
+  let blockedUntil = null;
+  if (!eligible) {
+    if (acct.paused) reason = 'skipped: paused';
+    else if (!loggedIn) reason = `skipped: signed out on ${canonicalMachine}`;
+    else {
+      const hardLimit = Date.parse(reading?.limited_until);
+      const blockers = ['five_hour', 'week'].map((k) => reading?.[k]).filter((w) => w && w.used >= 100 - effLeave);
+      const times = [];
+      if (hardLimit > nowMs) times.push(reading.limited_until);
+      const unknown = blockers.some((w) => !w.resets_at || Date.parse(w.resets_at) <= nowMs);
+      for (const w of blockers) if (w.resets_at && Date.parse(w.resets_at) > nowMs) times.push(w.resets_at);
+      blockedUntil = !unknown && times.length ? times.sort((a, b) => Date.parse(b) - Date.parse(a))[0] : null;
+      reason = hardLimit > nowMs && !blockers.length ? (reading.retry_hold ? 'Gemini quota retry hold' : 'Gemini quota limit') : `skipped: under the ${effLeave}% left for you`;
+    }
+  }
+  return { eligible, reason, quota_pool: PHYSICAL_PROVIDER, selection_key: PHYSICAL_PROVIDER, account, machine: canonicalMachine, reading: placement[account] || null, blocked_until: blockedUntil, ...(reading?.retry_hold && Date.parse(reading.limited_until) > nowMs ? { retry_at: reading.limited_until } : {}) };
+}
+async function poolForecast(hub, { selection_key, quota_pool, account = PHYSICAL_ACCOUNT, machine, sign_in_generation, now = Date.now(), machines } = {}) {
+  await reconcileAgyLegacy(hub);
+  const pool = resolvePoolFromRequest({ selection_key, quota_pool });
+  const nowMs = millis(now);
+  const [settings, data] = await Promise.all([settingsModule.load(hub), store(hub)]);
+  const acct = settings.accounts.find((a) => a.id === account) || { id: account, provider: PHYSICAL_PROVIDER, weight: 1, paused: false };
+  if (pool === PHYSICAL_PROVIDER) return forecast([acct], buildPlacementReadings(data), nowMs);
+  if (pool === THIRD_PARTY_POOL) {
+    const canonicalMachine = await canonicalAgyMachine(hub, machine);
+    const states = machines || (typeof hub.machines === 'function' ? await machineAccounts(hub) : null);
+    const currentGen = sign_in_generation ?? states?.[canonicalMachine]?.status?.sign_in_generation;
+    const entry = data.agy_third_party?.[agyUsage.key(account, canonicalMachine)];
+    const res = agyUsage.eligibility(entry, { generation: currentGen, leave: settings.leave, now: nowMs });
+    const active = Boolean(currentGen && entry?.sign_in_generation === currentGen && entry?.state === 'present' && nowMs - Date.parse(entry.at) <= 2 * agyUsage.INTERVAL);
+    return active ? thirdPartyEntryForecast(entry, acct, res, nowMs) : { left: null, used: 0, pace: 0, runs_out_at: null, first_refill: null, amber: false, all_paused: Boolean(acct.paused) };
+  }
+  return { left: null, used: 0, pace: 0, runs_out_at: null, first_refill: null, amber: false, all_paused: Boolean(acct.paused) };
+}
+async function leadReserveEligibility(hub, { selection_key, quota_pool, account = PHYSICAL_ACCOUNT, machine, sign_in_generation, role, margin, held_back, leave, now = Date.now(), machines } = {}) {
+  const nowMs = millis(now);
+  const settings = await settingsModule.load(hub);
+  const states = machines || (typeof hub.machines === 'function' ? await machineAccounts(hub) : {});
+  const canonicalMachine = await canonicalAgyMachine(hub, machine);
+  const placement = await poolPlacement(hub, { selection_key, quota_pool, account, machine: canonicalMachine, sign_in_generation: sign_in_generation ?? states?.[canonicalMachine]?.status?.sign_in_generation, leave: leave ?? settings.leave, now: nowMs, machines: states });
+  const pool = resolvePoolFromRequest({ selection_key, quota_pool });
+  const poolF = await poolForecast(hub, { selection_key, quota_pool, account, machine: canonicalMachine, sign_in_generation: sign_in_generation ?? states?.[canonicalMachine]?.status?.sign_in_generation, now: nowMs, machines: states });
+  const effMargin = margin ?? settings.margin;
+  const effHeldBack = held_back ?? settings.held_back;
+  const below = belowMargin(poolF, effMargin, nowMs);
+  const held = Boolean(pool && role && !['lead', 'sub-lead'].includes(role) && effHeldBack?.[role] === true && below);
+  return { available: placement.eligible, eligible: placement.eligible && !held, held_back: held, below_margin: below, forecast: poolF, reason: held ? 'held back for leads' : placement.reason };
+}
+async function recordPoolEvent(hub, reading) {
+  if (!reading?.account || !Number.isFinite(Date.parse(reading.at))) {
+    return { recorded: false, pool: null, conflict: false, refresh_requested: false, reason: 'invalid pool event' };
+  }
+  const explicitPool = reading.quota_pool ?? null;
+  const modelPool = reading.model ? poolForModel(reading.model) : null;
+  const actualPool = reading.actual_model ? poolForModel(reading.actual_model) : null;
+  if ((explicitPool && actualPool && explicitPool !== actualPool) || (explicitPool && modelPool && explicitPool !== modelPool) || (modelPool && actualPool && modelPool !== actualPool)) {
+    return { recorded: false, pool: null, conflict: true, refresh_requested: false, reason: 'model evidence conflicts with quota pool' };
+  }
+  const pool = explicitPool || actualPool || modelPool;
+  if (pool !== PHYSICAL_PROVIDER && pool !== THIRD_PARTY_POOL) {
+    return { recorded: false, pool: null, conflict: false, refresh_requested: false, reason: 'quota pool is unknown' };
+  }
+  await reconcileAgyLegacy(hub);
+  const machine = await canonicalAgyMachine(hub, reading.machine);
+  const hasLimit = Number.isFinite(Date.parse(reading.limited_until));
+  const limited_until = hasLimit ? reading.limited_until : new Date(Date.parse(reading.at) + HOUR).toISOString();
+  const retry_hold = hasLimit ? Boolean(reading.retry_hold) : true;
+  clearUsageAttempts(hub, reading.account);
+  (hub.usageRefresh ||= new Set()).add(reading.account);
+  if (pool === THIRD_PARTY_POOL) {
+    const states = typeof hub.machines === 'function' ? await machineAccounts(hub, { fresh: true }) : null;
+    if (!reading.sign_in_generation || !states || states[machine]?.status?.split_quotas !== 1 || states[machine]?.status?.sign_in_generation !== reading.sign_in_generation) {
+      return { recorded: false, pool, conflict: false, refresh_requested: true, reason: 'sign-in generation mismatch or unknown' };
+    }
+    const recorded = await change(hub, (data) => agyUsage.limit(data, { account: reading.account, machine, sign_in_generation: reading.sign_in_generation, at: reading.at, limited_until, retry_hold }));
+    return { recorded, pool, conflict: false, refresh_requested: true, reason: recorded ? 'recorded' : 'stale event ignored' };
+  }
+  const recorded = await change(hub, (data) => {
+    const old = data.readings[reading.account];
+    if (old && Date.parse(old.at) > Date.parse(reading.at)) return false;
+    const next = { ...old, account: reading.account, at: reading.at, limited_until, ...(old?.machine ? {} : { machine }) };
+    if (retry_hold) next.retry_hold = true;
+    else delete next.retry_hold;
+    data.readings[reading.account] = next;
+    return true;
+  });
+  return { recorded, pool, conflict: false, refresh_requested: true, reason: recorded ? 'recorded' : 'stale event ignored' };
+}
+async function recordPoolLimit(hub, reading) {
+  return (await recordPoolEvent(hub, reading)).recorded;
 }
 // A CLI that reports its plan (Codex does) sets the account's plan and weight, unless the user typed a weight.
 async function adoptReportedPlan(hub, reading) {
@@ -534,7 +848,16 @@ function rank(accounts, readingsById, machineState, settings, machine, now = Dat
   if (selected) { selected.next = true; selected.reason = { soonest: 'next: refills soonest', spread: 'next: most room left', one: 'next: current account' }[settings.within]; }
   return ranked;
 }
+function machinePresence(m, accountId, cli) {
+  if (!m || !m.reachable) return 'unknown';
+  if (m.cliProblems?.[cli]) return { state: 'problem', text: m.cliProblems[cli] };
+  if (m.accounts?.[accountId]) return m.cliWarnings?.[cli] ? { state: 'signed_in', warning: m.cliWarnings[cli] } : 'signed_in';
+  if (m.problems?.[accountId]) return { state: 'problem', text: m.problems[accountId] };
+  if (m.cliWarnings?.[cli]) return { state: 'signed_out', warning: m.cliWarnings[cli] };
+  return 'signed_out';
+}
 async function summary(hub, includeMachines = true, now = Date.now()) {
+  await reconcileAgyLegacy(hub);
   const [settings, data, machines, threads] = await Promise.all([settingsModule.load(hub), store(hub), includeMachines ? machineAccounts(hub) : {}, includeMachines ? hub.allThreads() : []]);
   const providers = {};
   const placement = buildPlacementReadings(data);
@@ -548,7 +871,53 @@ async function summary(hub, includeMachines = true, now = Date.now()) {
     const below_notify = f.left !== null && f.left < settings.notify_below / 100;
     const ranked = rank(accounts, placement, machines, settings, localName, now, data.last_chosen);
     const manifest = connectors.byProvider(provider), cli = manifest.cli;
-    providers[provider] = { ...(manifest.capabilities.spend && includeMachines ? { spend: await spend(hub) } : {}), label: info.label, left: f.left, amber: f.amber, runs_out_at: f.runs_out_at, first_refill: f.first_refill, below_notify, all_paused: manifest.capabilities.spend ? accounts.every((a) => a.paused) : f.all_paused, accounts: ranked.map((a) => { const chosen = chooseWeekly(data, a.id); const weekly = chosen ? (chosen.resets_at && Date.parse(chosen.resets_at) <= nowMs ? { used: 0, resets_at: null } : chosen) : null; return { ...a, machines: Object.fromEntries(Object.entries(machines).map(([name, m]) => [name, !m.reachable ? 'unknown' : m.cliProblems?.[cli] ? { state: 'problem', text: m.cliProblems[cli] } : m.accounts[a.id] ? (m.cliWarnings?.[cli] ? { state: 'signed_in', warning: m.cliWarnings[cli] } : 'signed_in') : m.problems?.[a.id] ? { state: 'problem', text: m.problems[a.id] } : m.cliWarnings?.[cli] ? { state: 'signed_out', warning: m.cliWarnings[cli] } : 'signed_out'])), reading: data.readings?.[a.id] || null, weekly }; }) };
+    providers[provider] = { ...(manifest.capabilities.spend && includeMachines ? { spend: await spend(hub) } : {}), label: manifest.usage?.splitQuotas ? 'Antigravity (Gemini)' : info.label, left: f.left, amber: f.amber, runs_out_at: f.runs_out_at, first_refill: f.first_refill, below_notify, all_paused: manifest.capabilities.spend ? accounts.every((a) => a.paused) : f.all_paused, accounts: ranked.map((a) => { const chosen = chooseWeekly(data, a.id); const weekly = chosen ? (chosen.resets_at && Date.parse(chosen.resets_at) <= nowMs ? { used: 0, resets_at: null } : chosen) : null; return { ...a, machines: Object.fromEntries(Object.entries(machines).map(([name, m]) => [name, machinePresence(m, a.id, cli)])), reading: data.readings?.[a.id] || null, weekly }; }) };
+  }
+  const physical = settings.accounts.find((a) => a.provider === PHYSICAL_PROVIDER);
+  const splitManifest = connectors.byProvider(PHYSICAL_PROVIDER);
+  if (physical && splitManifest?.usage?.splitQuotas && THIRD_PARTY_KEY) {
+    const storedEntries = Object.values(data.agy_third_party || {}).filter((e) => e.account === physical.id && (!includeMachines || Object.hasOwn(machines, e.machine)));
+    const entries = [...storedEntries];
+    for (const name of Object.keys(machines)) if (!entries.some((e) => e.machine === name)) entries.push({ account: physical.id, machine: name, state: 'unknown', at: null, windows: {}, history: [] });
+    const machineCanonical = new Map(await Promise.all(threads.flatMap((t) => [t.machine, ...(t.sessions || []).map((s) => s.machine)]).filter(Boolean).map(async (name) => [name, await canonicalAgyMachine(hub, name, knownMachines)])));
+    const accounts = entries.map((entry) => {
+      const mState = machines[entry.machine];
+      const current = mState?.status?.sign_in_generation;
+      const splitSupported = Boolean(mState?.reachable && mState?.status?.split_quotas === 1 && typeof current === 'string' && current.length > 0);
+      const stale = Boolean(entry.at && nowMs - Date.parse(entry.at) > 2 * agyUsage.INTERVAL);
+      const state = !splitSupported || entry.sign_in_generation !== current
+        ? 'unknown'
+        : entry.state === 'invalid'
+          ? 'invalid'
+          : stale
+            ? 'stale'
+            : entry.state;
+      const result = agyUsage.eligibility(entry, { generation: splitSupported ? current : null, leave: settings.leave, now: nowMs });
+      const active = state === 'present';
+      const prediction = active ? thirdPartyEntryForecast(entry, physical, result, nowMs) : { left: null, used: 0, pace: 0, runs_out_at: null, first_refill: null, amber: false, all_paused: Boolean(physical.paused) };
+      const live_sessions = threads.reduce((n, t) => n + (t.sessions || []).filter((s) => {
+        if (!s.live || s.account !== physical.id) return false;
+        const pool = s.quota_pool || (s.model ? poolForModel(s.model) : null);
+        const sessMachine = machineCanonical.get(s.machine || t.machine) || s.machine || t.machine;
+        return pool === THIRD_PARTY_POOL && sessMachine === entry.machine;
+      }).length, 0);
+      return {
+        ...physical,
+        machine: entry.machine,
+        state,
+        reading: active ? result.reading : null,
+        weekly: active ? result.reading?.week || null : null,
+        forecast: prediction,
+        below_notify: Boolean(prediction.left !== null && prediction.left < settings.notify_below / 100),
+        eligible: result.eligible,
+        reason: result.reason,
+        blocked_until: result.blocked_until ?? null,
+        ...(result.retry_at ? { retry_at: result.retry_at } : {}),
+        live_sessions,
+        machines: { [entry.machine]: machinePresence(mState, physical.id, splitManifest.cli) },
+      };
+    });
+    providers[THIRD_PARTY_KEY] = { label: 'Antigravity (third party)', left: null, amber: false, runs_out_at: null, first_refill: null, below_notify: false, all_paused: physical.paused, accounts };
   }
   return { providers, seen: data.seen || {} };
 }
@@ -563,4 +932,4 @@ function weekKey(now) {
 async function alert(hub, now = Date.now()) { const { providers, seen } = await summary(hub, false, now); return { dot: Object.entries(providers).some(([p, f]) => (f.amber || f.below_notify) && seen[p] !== weekKey(now)) }; }
 async function seen(hub, now = Date.now()) { const { providers } = await summary(hub, false, now); await change(hub, (data) => { for (const [p, f] of Object.entries(providers)) if (f.amber || f.below_notify) data.seen[p] = weekKey(now); }); return { ok: true }; }
 function clearCache(hub) { cache.delete(hub); }
-module.exports = { clearCache, effective, hasRoom, forecast, belowMargin, record, recordProbe, recordRecoveryLimit, recoveryReading, recoveryPlacement, probeState, placementReadings, readings, lastChosen, recordChosen, machineAccounts, spend, rank, summary, alert, seen };
+module.exports = { recordSplitProbe, thirdPartyEligibility, poolPlacement, poolForecast, leadReserveEligibility, recordPoolEvent, recordPoolLimit, reconcileAgyLegacy, clearCache, effective, hasRoom, forecast, belowMargin, record, recordProbe, recordRecoveryLimit, recoveryReading, recoveryPlacement, probeState, placementReadings, readings, lastChosen, recordChosen, machineAccounts, spend, rank, summary, alert, seen };
