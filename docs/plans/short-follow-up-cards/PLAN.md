@@ -97,7 +97,7 @@ created: 2026-12-09
 
 **Lanes:** Intent (GPT / gpt-6.2-sol); mechanics (GPT / gpt-6.2-sol); cross-family: no.
 
-**Input:** `36a6061690497aa096dad27b24a61a26d43c74b0`. **State:** reserved.
+**Input:** `36a6061690497aa096dad27b24a61a26d43c74b0`. **Outcome:** unclean.
 
 **Changed since Round 1:** Fresh and referenced consent scope, verified board destination, single-child creation and restart, older prose display, and targeted machine checks.
 
@@ -106,6 +106,8 @@ created: 2026-12-09
 | Mechanics | blocking | The same ordinary `follow-up` action can create a child through a new unscoped card. | upheld | Distinguish newly posted offers in server-owned state and require saved scope for new child creation. Give existing offers a compatibility path and keep additions distinct. |
 | Mechanics | blocking | A legacy group name can resolve uniquely today to a different group than the user approved. | upheld | Require stable historical group ID evidence or fresh approval. A current name match is insufficient. |
 | Mechanics | major | A separately approved repeat needs its own completion evidence even when the child already exists. | upheld | Record the existing child against the repeat's accepted receipt and validate it as specific evidence on completion. |
+| Intent | major | A user can authorize adding work to an existing stub. New child-scope requirements must preserve that path. | upheld | Give new additions their own operation and destination in ordinary consent. Preserve existing eligibility, choice and delivery. |
+| Intent | minor | A restart after saving a grouped child can leave its placement unfinished. | check-once-built | Verify recovery completes the approved group placement on the already saved child. |
 
 ## Prior Work
 
