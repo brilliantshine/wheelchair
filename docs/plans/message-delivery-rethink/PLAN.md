@@ -1,6 +1,6 @@
 ---
 slug: message-delivery-rethink
-status: ready-for-review   # planning | ready-for-review | approved | implementing | verifying | done
+status: approved   # planning | ready-for-review | approved | implementing | verifying | done
 created: 2026-12-10
 ---
 
@@ -69,6 +69,26 @@ Spec is still churning. See `protocol/diagrams.md`.
 ### S0. Shape
 
 The machine detects; the hub applies its reports via the event spool (`machine/service.js:2195`, FIFO `:3688-3700`). While a session stays quiet, the machine reports `idle`/`idle-blocked` every 5 minutes and the hub ends the turn through the real turn-end code (S1), or shows a stuck-on-screen (`prompt_stuck`) card when the agent cannot take input (S1.7). Delivery still goes only through `canDeliver` (`viewer/app/sessions.js:1133`); holds, Send now and `midTurn` unchanged; no ordinary message is typed mid-turn; the backstop itself never sends a key. Confirming that a non-lead started on a typed message, and retrying it, is not in this plan (split to its own thread, Decision 15).
+
+```mermaid
+flowchart TD
+  A[Machine samples session every 10 s] --> B{Any activity in 5 min?<br/>log grew, screen changed,<br/>working indicator, key sent}
+  B -- yes --> A
+  B -- no --> C{Screen state}
+  C -- empty composer, not working --> D[idle verdict, repeated every 5 min]
+  C -- prompt, draft or unreadable --> E[idle-blocked verdict, repeated every 5 min]
+  D --> F{Hub: stale or duplicate?}
+  F -- yes --> X[Drop]
+  F -- no --> G[Clear prompt_hold and its card]
+  G --> H{Turn already ended or a hold set?}
+  H -- yes --> X2[Wait for next verdict]
+  H -- no --> I{Lead with unresolved receipt?}
+  I -- yes --> X2
+  I -- no --> J[Normal turn-end path:<br/>report, quiet, follow-through, deliver]
+  E --> K{Queued messages and no open card?}
+  K -- yes --> L[Post stuck-on-screen card, set prompt_hold]
+  K -- no --> X3[Ignore]
+```
 
 New code: `machine/lib/activity.js` (tracker; called from `pollReadiness`, `machine/service.js:2419`) and `viewer/app/delivery-checks.js` (hub side and retry-tick work). `event()` routes `idle` and `idle-blocked` there early, like `internal_agent` (`viewer/app/sessions.js:2117`). Add both to `machine/AGENTS.md`, `viewer/AGENTS.md` and their tests to `test-support/test-map.json`.
 
