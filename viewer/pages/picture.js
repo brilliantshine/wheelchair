@@ -134,7 +134,7 @@
     const half = view === 'image' ? item.built : view === 'mockup' ? item.mockup : null;
     if (!half || half.availability !== 'available') {
       say((view === 'image' ? 'Built image' : 'Mockup') + ' unavailable' + (half && half.reason ? ': ' + half.reason : '.'));
-      if (half && (half.availability === 'temporary' || half.temporary === true)) {
+      if (half?.availability === 'retryable') {
         const retry = document.createElement('button'); retry.type = 'button'; retry.textContent = 'Retry';
         retry.addEventListener('click', () => { retry.remove(); showComparison(); });
         pictureEl.appendChild(retry);
