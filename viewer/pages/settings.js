@@ -30,10 +30,21 @@
   ];
   // The tool list comes from the connector manifests (/wheelchair/assets/tools.js).
   const TOOLS = window.WHEELCHAIR_TOOLS || [];
-  const toolOf = (provider) => TOOLS.find((t) => t.provider === provider);
+  const SPLIT_POOL_LABELS = { gemini: 'Gemini', 'third-party': 'third party' };
+  const selectionEntries = (tool) => (tool.usage?.splitQuotas
+    ? (tool.usage.pools || []).map((pool) => [
+      pool === tool.provider ? tool.provider : `${tool.provider}-${pool}`,
+      `${tool.label} (${SPLIT_POOL_LABELS[pool] || pool})`,
+      tool.settings.cliLabel,
+      tool.provider,
+    ])
+    : [[tool.provider, tool.label, tool.settings.cliLabel, tool.provider]]);
+  const PROVIDERS = TOOLS.flatMap(selectionEntries);
+  const PHYSICAL_PROVIDER = Object.fromEntries(PROVIDERS.map(([key, , , physical]) => [key, physical]));
+  const physicalProviderOf = (provider) => PHYSICAL_PROVIDER[provider] || provider;
+  const toolOf = (provider) => TOOLS.find((t) => t.provider === physicalProviderOf(provider));
   const COMPACTION_TOOLS = TOOLS.filter((t) => t.settings?.compaction);
-  const PROVIDERS = TOOLS.map((t) => [t.provider, t.label, t.settings.cliLabel]);
-  const EFFORTS = Object.fromEntries(TOOLS.filter((t) => t.models.efforts.length).map((t) => [t.provider, t.models.efforts]));
+  const EFFORTS = Object.fromEntries(PROVIDERS.filter(([p]) => toolOf(p)?.models?.efforts?.length).map(([p]) => [p, toolOf(p).models.efforts]));
   const NONE = '__none';
   const OTHER = '__other';
   const ROLES = [
@@ -1240,7 +1251,7 @@
 
   function familyRow() {
     return h('div', { class: 'row-line m-family' },
-      h('div', { class: 'what' }, h('span', { text: 'Reviewers and checkers' }), h('span', { class: 'hint', text: data.review_families === 'both' ? 'Plan reviewers from two different families; the checker from a family other than the builder\'s. With only one family signed in, one plan reviewer.' : `One plan reviewer and the checker, both on ${PROVIDER_NAME[data.review_families]}.` })),
+      h('div', { class: 'what' }, h('span', { text: 'Reviewers and checkers' }), h('span', { class: 'hint', text: data.review_families === 'both' ? 'Plan reviewers from two different families; the checker from a family other than the builder\'s. With only one family signed in, one plan reviewer.' : `One plan reviewer and the checker, both on ${PHYSICAL_NAME[data.review_families] || data.review_families}.` })),
       modeGroup('agents', 'review_families', 'Reviewers and checkers', [['both', 'Mix families'], ...TOOLS.filter((t) => t.settings.reviewFamily).map((t) => [t.provider, t.label])].filter(([v]) => v === 'both' || harnessOn(v))));
   }
 
@@ -1718,7 +1729,7 @@
 
   function lessonMarkers(item) {
     const marks = [];
-    if (item.provider) marks.push('only on ' + ((PROVIDERS.find((p) => p[0] === item.provider) || [])[1] || item.provider));
+    if (item.provider) marks.push('only on ' + (PHYSICAL_NAME[item.provider] || item.provider));
     if (item.project) marks.push('only in ' + keyName(item.project));
     if (item.saved_by === 'user') marks.push('edited by the user');
     return marks;
@@ -2185,7 +2196,8 @@
 
   const PLAN_OPTIONS = Object.fromEntries(TOOLS.map((t) => [t.provider, t.settings.plans]));
   const planLabel = (provider, plan) => ((PLAN_OPTIONS[provider] || []).find((p) => p[0] === plan) || [0, plan])[1];
-  const PROVIDER_NAME = Object.fromEntries(TOOLS.map((t) => [t.provider, t.label]));
+  const PROVIDER_NAME = Object.fromEntries(PROVIDERS.map(([provider, label]) => [provider, label]));
+  const PHYSICAL_NAME = Object.fromEntries(TOOLS.map((t) => [t.provider, t.label]));
   const WITHIN = [['soonest', 'Soonest refill first'], ['spread', 'Spread evenly'], ['one', 'Stay on one account']];
   const SIGNIN_WAIT_MS = 30000;
   const SIGNIN_FINISH_MS = 10 * 60 * 1000;
@@ -2256,8 +2268,45 @@
 
   // Each category's live work runs only while it is open: Harnesses polling and the account
   // readings in AI providers, the readings in Usage and balancing.
+  let catalogVisit = 0;
+  let catalogTimer = null;
+  function stopModelOptions() {
+    catalogVisit += 1;
+    clearTimeout(catalogTimer);
+    catalogTimer = null;
+  }
+  function applyModelOptions(nextOptions) {
+    if (!nextOptions || !data) return;
+    data.model_options = nextOptions;
+    // Replace only the options, keeping the user's selection and any open editor intact.
+    for (const select of blockHost('tiers')?.querySelectorAll('select[aria-label$=" model"]') || []) {
+      const cell = select.closest('[data-cell]');
+      const [, provider, slot] = (cell?.dataset.cell || '').split(':');
+      if (!provider || !slot) continue;
+      const selected = select.value;
+      const current = data.models[provider]?.[slot]?.model;
+      select.replaceChildren(...optionList(provider, current, { allowNone: true }).map((o) => h('option', { value: o.value, text: o.label })));
+      select.value = selected;
+    }
+    if (renderedTiers && renderedSlice.has('tiers')) renderedSlice.set('tiers', sliceKey('tiers'));
+  }
+  async function discoverModelOptions() {
+    stopModelOptions();
+    const visit = catalogVisit;
+    const poll = async () => {
+      try {
+        const result = await api('/settings/model-options');
+        if (visit !== catalogVisit || section !== 'models' || !data) return;
+        if (result?.model_options) applyModelOptions(result.model_options);
+        if (result?.loading) catalogTimer = setTimeout(poll, 350);
+      } catch { /* Keep the currently displayed options when discovery fails. */ }
+    };
+    poll();
+  }
+
   function syncSection() {
     if (section === 'providers') enterHarnesses(); else stopHarnesses();
+    if (section === 'models') discoverModelOptions(); else stopModelOptions();
     if (section === 'updates') enterUpdates();
     const live = section === 'providers' || section === 'usage';
     if (live && !usageTimer) usageTimer = window.wcPoller(refreshUsage, 30000);
@@ -2496,7 +2545,7 @@
         h('button', { type: 'button', class: 'small', text: 'Cancel', 'data-focus': key('cancel'), onclick: () => { editing = null; paint('accounts'); } })),
       h('span', { class: 'hint', text: 'Weight is how big this account is next to the others. Leave it blank to use the plan\'s.' }));
     } else if (edit === 'remove') {
-      card.append(h('div', { class: 'actions' }, h('span', { text: isDefault ? `Remove the default login? Agents stop using this machine's own ${PROVIDER_NAME[a.provider]} login.` : `Remove ${displayName}?` }),
+      card.append(h('div', { class: 'actions' }, h('span', { text: isDefault ? `Remove the default login? Agents stop using this machine's own ${PHYSICAL_NAME[a.provider] || a.provider} login.` : `Remove ${displayName}?` }),
         h('button', { type: 'button', class: 'danger small', text: 'Remove', 'data-focus': key('confirm-remove'), onclick: () => mutate(card, () => api('/settings/accounts/' + encodeURIComponent(a.id), { method: 'DELETE' })) }),
         h('button', { type: 'button', class: 'small', text: 'Keep', 'data-focus': key('keep'), onclick: () => { editing = null; paint('accounts'); } })));
     } else {
@@ -2535,7 +2584,7 @@
     }
   }
 
-  function addProviders() { return Object.entries(PROVIDER_NAME).filter(([v]) => !toolOf(v).singleAccount && harnessOn(v)); }
+  function addProviders() { return TOOLS.filter((t) => !t.singleAccount && harnessOn(t.provider)).map((t) => [t.provider, t.label]); }
 
   function addButton(provider) {
     return h('div', { class: 'actions' }, h('button', {
@@ -2597,7 +2646,7 @@
         h('p', { class: 'lede', text: 'The logins agents run on. New sessions pick the account with the most room.' }),
         usageError && h('p', { class: 'inline-err', role: 'alert', text: 'Could not read usage: ' + usageError })),
       h('div', { id: 'signin-host' }, signCard && !signCard.atCards ? signCard.el : null),
-      Object.entries(PROVIDER_NAME).filter(([provider]) => harnessOn(provider)).map(([provider, label]) => h('section', { class: 'prov-group', 'data-provider': provider, 'aria-label': label },
+      TOOLS.filter((t) => harnessOn(t.provider)).map((t) => [t.provider, t.label]).map(([provider, label]) => h('section', { class: 'prov-group', 'data-provider': provider, 'aria-label': label },
         h('h3', { text: label }),
         toolOf(provider).settings.accountPolicy && h('p', { class: 'hint', text: toolOf(provider).settings.accountPolicy }),
         h('div', { class: 'prov-signin' }, signCard && signCard.atCards && signCard.provider === provider ? signCard.el : null),
@@ -2716,6 +2765,11 @@
       const week = weeklyWindow(a);
       const cell = (label, text) => h('td', { 'data-label': label, text });
       const gone = (w) => !w || (w.resets_at && Date.parse(w.resets_at) <= Date.now());
+      const resets = (w) => {
+        if (!w || gone(w)) return '–';
+        const ms = w.resets_at ? Date.parse(w.resets_at) : NaN;
+        return Number.isFinite(ms) ? when(w.resets_at) : 'unknown';
+      };
       const used = (label, w, windowName) => {
         if (!w) return cell(label, '–');
         const n = gone(w) ? 0 : w.used;
@@ -2727,9 +2781,9 @@
       return h('tr', { class: a.next ? 'next' : '', 'data-account': a.id },
         h('th', { scope: 'row', 'data-label': 'Account' }, accountDisplayName(a, f.accounts), a.next && h('span', { class: 'v-badge ok', text: 'next' })),
         used('5-hour used', r.five_hour, '5-hour'),
-        cell('5-hour resets', r.five_hour && r.five_hour.resets_at && !gone(r.five_hour) ? when(r.five_hour.resets_at) : '–'),
+        cell('5-hour resets', resets(r.five_hour)),
         used('Week used', week, 'week'),
-        cell('Week resets', week && week.resets_at && !gone(week) ? when(week.resets_at) : '–'),
+        cell('Week resets', resets(week)),
         h('td', { 'data-label': 'Why', class: 'why', text: a.reason || '' }));
     });
     return h('div', { class: 'box' }, h('table', { class: 'tiers usage-table' }, h('thead', {}, head), h('tbody', {}, rows)));
@@ -3036,7 +3090,7 @@
 
   const HARNESSES = TOOLS.map((t) => [t.provider, t.displayName, t.settings.vendor, t.settings.setupUrl]);
   // A switch the hub does not report counts as on (an older hub, or a fresh read still on its way).
-  function harnessOn(provider) { return !data || !data.harnesses || data.harnesses[provider] !== false; }
+  function harnessOn(provider) { return !data || !data.harnesses || data.harnesses[physicalProviderOf(provider)] !== false; }
 
   // hz: the Harnesses section's own state. `jobs` holds the last install state per "machine/provider",
   // `polls` the running install pollers.

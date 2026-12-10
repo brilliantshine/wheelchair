@@ -192,7 +192,7 @@ button.danger { color: var(--bad-text); }
 .usage-prov { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .usage-toggle { display: flex; align-items: center; gap: 10px 14px; width: 100%; padding: 12px 14px; text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
 .usage-prov.amber .usage-toggle { border-color: var(--warn-line); }
-.usage-name { flex: 0 0 64px; font-weight: 600; }
+.usage-name { flex: 0 0 112px; font-weight: 600; }
 .bar { flex: 1; min-width: 0; height: 12px; border-radius: 6px; background: var(--panel-2); overflow: hidden; }
 .usage-prov.amber .bar > span { background: var(--warn); }
 .usage-left { flex: 0 0 76px; text-align: right; font-size: 13px; }
