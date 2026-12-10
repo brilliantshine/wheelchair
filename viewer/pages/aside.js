@@ -46,6 +46,7 @@
     if (!current) return;
     const readOnly = !!data.thread.archived;
     const oldInput = panel.querySelector('.aside-input'); const oldValue = oldInput ? oldInput.value : '';
+    const oldPool = panel.querySelector('.aside-pool-choice')?.value || '';
     const oldDraft = panel.querySelector('.aside-draft textarea');
     const focused = document.activeElement === oldInput ? 'input' : document.activeElement === oldDraft ? 'draft' : null;
     const selectionStart = focused ? document.activeElement.selectionStart : null, selectionEnd = focused ? document.activeElement.selectionEnd : null;
@@ -65,7 +66,22 @@
       if (h.graph_error) body.appendChild(el('div', 'dim', h.graph_error));
     }
     if (current.turn) { const w = el('div', 'dim waiting'); w.append(el('span', 'spinner'), el('span', '', 'Thinking…')); body.appendChild(w); }
-    if (current.failed) { body.appendChild(el('div', 'dim', typeof current.failed === 'string' ? current.failed : (current.failed.message || current.failed.error || 'The aside failed'))); body.appendChild(button('Retry', 'small', () => act('/retry', {}), readOnly)); }
+    if (current.failed) {
+      body.appendChild(el('div', 'dim', typeof current.failed === 'string' ? current.failed : (current.failed.message || current.failed.error || 'The aside failed')));
+      if (current.needs_pool_choice) {
+        const splitTool = (window.WHEELCHAIR_TOOLS || []).find((t) => t.provider === current.provider && t.usage?.splitQuotas)
+          || (window.WHEELCHAIR_TOOLS || []).find((t) => t.usage?.splitQuotas);
+        const pools = splitTool?.usage?.pools || [];
+        const label = el('label', '', 'Antigravity model group '); const choice = el('select', 'aside-pool-choice');
+        choice.setAttribute('aria-label', 'Antigravity model group');
+        const options = [['', 'Choose a model group'], ...pools.map((p) => [p, p === splitTool.provider ? 'Gemini' : 'Third-party'])];
+        for (const [value, text] of options) { const option = el('option', '', text); option.value = value; choice.appendChild(option); }
+        if (oldPool && pools.includes(oldPool)) choice.value = oldPool;
+        label.appendChild(choice); body.appendChild(label);
+        const retry = button('Retry', 'small', () => act('/retry', { quota_pool: choice.value }), readOnly || !choice.value);
+        choice.disabled = readOnly; choice.addEventListener('change', () => { retry.disabled = readOnly || !choice.value; }); body.appendChild(retry);
+      } else body.appendChild(button('Retry', 'small', () => act('/retry', {}), readOnly));
+    }
     if (notice) body.appendChild(el('div', 'card-error', notice));
     if (draft !== null) { const box = el('div', 'aside-draft'); const area = el('textarea'); area.value = draft; area.disabled = readOnly; area.setAttribute('aria-label', 'Your changed answer'); area.addEventListener('input', () => { draft = area.value; }); box.append(area, button('Send', 'primary small', () => act('/close', { outcome: 'changed', line: area.value }, () => closePanel(false)), readOnly), button('Cancel', 'small', () => { draft = null; renderPanel(); }, readOnly)); body.appendChild(box); }
     panel.appendChild(body);
