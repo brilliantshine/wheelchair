@@ -322,6 +322,8 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 
 ## Log
 
+- 2026-12-09 — Remediation dispatch R1-2 remaining reselect behavior to `wc-d1ba1ff177aa-worker-53`, Standard / gpt-6.1-terra. The first patch fixed initial 503. The review identified that reselecting a previously available entry bypassed the HTTP check.
+
 - 2026-12-09 — R1-3 accepted (band: self). The starter passed 21 machine and 20 hub checks after inspecting exact reference parsing, refusal, withdrawal, and source privacy.
 - 2026-12-09 — Choice: R1-3, exact pair wire: carry one sanitized reserved reason for a refused pair through repeated parsing, with a generic unavailable public half.
 - 2026-12-09 — Choice: R1-3, withdrawal: keep the existing generic unavailable envelope for an explicit null checkpoint choice.
