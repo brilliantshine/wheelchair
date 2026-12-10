@@ -233,7 +233,7 @@ created: 2026-12-09
 
 **Checks carried into the build:** Check Once Built 1–9. They cover one child through retries, lost replies and board placement. They also cover typed approval recovery, later stops and private delivery.
 
-**Choice:** awaiting card receipt.
+**Choice:** `f665dd8f-d260-4d40-9ba9-4204b4882f85` is open for this Spec revision.
 
 ### Agreed mockup set
 
