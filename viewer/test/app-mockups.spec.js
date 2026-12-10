@@ -1488,6 +1488,31 @@ test.describe('comparison row fixture', () => {
     await expect(group.locator('.mg-item')).toHaveCount(3);
   });
 
+  test('comparison checks a previously displayed Mockup on reselect and retries in place', async ({ page }) => {
+    const { made, group } = await comparisonFixture(page, 390);
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await expect(page.frameLocator('[data-key="comparison:group"] iframe').locator('#comparison-proof')).toBeVisible();
+    await group.getByRole('button', { name: /Thread/ }).click();
+    await expect(page.frameLocator('[data-key="comparison:group"] iframe').locator('#comparison-proof')).toBeVisible();
+    await page.route('**/comparison/group/e0/mockup', route => route.fulfill({ status: 503 }), { times: 1 });
+    await group.getByRole('button', { name: /Today/ }).click();
+    await expect(group.getByRole('button', { name: 'Retry mockup' })).toBeVisible();
+    const built = await group.locator('.comparison-image').elementHandle();
+    const controls = await group.locator('.mg-item').all();
+    const controlHandles = await Promise.all(controls.map(control => control.elementHandle()));
+    const draft = page.locator('#msg');
+    await draft.fill('A draft to keep');
+    await group.getByRole('button', { name: 'Retry mockup' }).click();
+    await expect(page.frameLocator('[data-key="comparison:group"] iframe').locator('#comparison-proof')).toBeVisible();
+    await expect(group.getByRole('link', { name: 'Open full size — Mockup' })).toBeFocused();
+    expect(await group.locator('.comparison-image').evaluate((node, old) => node === old, built)).toBe(true);
+    for (let i = 0; i < controls.length; i++) {
+      expect(await controls[i].evaluate((node, old) => node === old, controlHandles[i])).toBe(true);
+    }
+    await expect(group.getByRole('button', { name: /Today/ })).toHaveAttribute('aria-current', 'true');
+    await expect(draft).toHaveValue('A draft to keep');
+  });
+
   test('comparison treats a missing Mockup as terminal', async ({ page }) => {
     const { made, group } = await comparisonFixture(page, 390);
     await page.route('**/comparison/group/*/mockup', route => route.fulfill({ status: 404 }));

@@ -55,7 +55,7 @@ exit 1
   ✓  300 [firefox] › test/app-spot-comment.spec.js:710:1 › comparison repeated mockup entries retain exact routes and send full-size point and rectangle (1.4s)
 
 
-  1) [chromium] › test/app-mockups.spec.js:1492:5 › comparison row fixture › selected comparison and below-list geometry at 1440px 
+  1) [chromium] › test/app-mockups.spec.js:1492:5 › comparison row fixture › selected comparison and below-list geometry at 1440px
 
     Error: expect(received).toBeGreaterThan(expected)
 
@@ -76,7 +76,7 @@ exit 1
 
     Error Context: test-results/app-mockups-comparison-row-70a40-low-list-geometry-at-1440px-chromium/error-context.md
 
-  2) [firefox] › test/app-mockups.spec.js:1492:5 › comparison row fixture › selected comparison and below-list geometry at 1440px 
+  2) [firefox] › test/app-mockups.spec.js:1492:5 › comparison row fixture › selected comparison and below-list geometry at 1440px
 
     Error: expect(received).toBeGreaterThan(expected)
 
@@ -98,8 +98,8 @@ exit 1
     Error Context: test-results/app-mockups-comparison-row-70a40-low-list-geometry-at-1440px-firefox/error-context.md
 
   2 failed
-    [chromium] › test/app-mockups.spec.js:1492:5 › comparison row fixture › selected comparison and below-list geometry at 1440px 
-    [firefox] › test/app-mockups.spec.js:1492:5 › comparison row fixture › selected comparison and below-list geometry at 1440px 
+    [chromium] › test/app-mockups.spec.js:1492:5 › comparison row fixture › selected comparison and below-list geometry at 1440px
+    [firefox] › test/app-mockups.spec.js:1492:5 › comparison row fixture › selected comparison and below-list geometry at 1440px
   1 skipped
   297 passed (4.1m)
 
