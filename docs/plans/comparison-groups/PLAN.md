@@ -322,6 +322,11 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 
 ## Log
 
+- 2026-12-09 — R1-3 accepted (band: self). The starter passed 21 machine and 20 hub checks after inspecting exact reference parsing, refusal, withdrawal, and source privacy.
+- 2026-12-09 — Choice: R1-3, exact pair wire: carry one sanitized reserved reason for a refused pair through repeated parsing, with a generic unavailable public half.
+- 2026-12-09 — Choice: R1-3, withdrawal: keep the existing generic unavailable envelope for an explicit null checkpoint choice.
+- 2026-12-09 — Choice: R1-3, focused fixtures: exercise conflicting and malformed fields, unaffected Built and the authenticated pair check.
+
 - 2026-12-09 — R1-7 accepted (band: scout). With provider config variables unset, the starter passed the approved custody command at 218/218, including the two image and file tests. The fixture restores the original environment state.
 
 - 2026-12-09 — Remediation dispatch R1-3 remaining pair-refusal work to `wc-d1ba1ff177aa-worker-52`, Standard / gpt-6.1-terra. The first patch resolved exact paths. A direct check found that conflicting asserted metadata was still stripped before binding.
