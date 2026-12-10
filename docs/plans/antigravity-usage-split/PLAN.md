@@ -144,6 +144,8 @@ Document the settings and machine request/response changes in the corresponding 
 
 ### Round 3 — 2026-12-09
 
+**Lanes:** Intent gpt gpt-6.2-sol; mechanics gpt gpt-6.2-sol. Cross-family: no.
+
 **Input:** `22b6c08074ae5a3838b72707aa09ffba88e37638`. **State:** reserved.
 
 **Changed since Round 2:** Populate remote catalog on Models entry, resolve pool before restart stop, add scoped Retry choice, match carried-forward hold evidence, close old sign-in blockers and enforce the version gate before new aside dispatch.
