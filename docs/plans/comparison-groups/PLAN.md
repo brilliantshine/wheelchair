@@ -323,6 +323,8 @@ Update canonical `protocol/app/sub-lead.md` sharing, retirement and restart step
 
 ## Log
 
+- 2026-12-09 — R4-5 accepted (band: self, lifecycle). Requested the original GPT implementation provider. The hub selected Standard / gemini-4-hydrogen for `wc-d1ba1ff177aa-worker-66`. The two-line change schedules Windows reconciliation after Linux checkout removal without awaiting it in Stop. The starter independently passed all 196 machine checks, including the exact Windows stop and archive test and guarded comparison cleanup. Worker listed no unbriefed choices.
+
 - 2026-12-09 — R4-4 accepted (band: scout). The Kimi fixture now initializes the map that the production constructor already owns. The starter passed 29 direct Kimi tests and 216 service/Kimi tests. The existing input refusal and confirmed absence assertions stay in the fixture.
 
 - 2026-12-09 — R4-2 accepted (band: self). The worker and starter passed 44 focused Chromium and Firefox cases, and the revised exact navigation and delayed-script tests passed all six integrated cases.

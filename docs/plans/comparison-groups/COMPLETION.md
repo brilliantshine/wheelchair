@@ -196,7 +196,7 @@ The first Full run used an isolated checkout at that exact SHA so the PLAN-only 
 
 The integrated Agents privacy projection passed 137 targeted cases. The legacy picture repair passed the existing 44-case focus, and six integrated browser checks preserved the exact return and delayed-script readiness in both engines. The 44 integrated browser assertions completed successfully before one outer runner returned 143; the six exact integrated cases then exited 0. All 37 comparison launch and standalone cancellation checks passed on the cancellation fix. Fresh independent verification and Full coverage are required on the repaired tip.
 
-The Kimi fixture repair passed 29 direct and 216 broader machine checks. The Windows timing repair remains in progress.
+The Kimi fixture repair passed 29 direct and 216 broader machine checks. The Windows timing repair restored nonblocking copy reconciliation after Linux checkout removal. The starter and worker independently passed all 196 focused machine checks, including the exact Stop and Archive case and guarded comparison cleanup.
 
 Original `summary.txt`
 
