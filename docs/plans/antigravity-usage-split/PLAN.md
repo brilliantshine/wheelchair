@@ -237,10 +237,12 @@ Document the settings and machine request/response changes in the corresponding 
 
 | T9 | tricky — Expose authoritative target discovery and accept hub-observed custom aliases | codex/model.sh and codex/test/run.sh, after T1 | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-12 | strict catalog and remote alias fixtures | in_progress |
 
-| T10 | tricky — Share fixed-target Antigravity model and quota admission | viewer/app/agy-admission.js and dedicated unit fixtures | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-13 | fixed-target model and quota admission tests | in_progress |
-| T11 | tricky — Coalesce target model catalogs and project the signed-in union | viewer/app/agy-catalog.js and dedicated unit fixtures | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-14 | cold, failed and stale catalog fixture checks | in_progress |
+| T10 | tricky — Share fixed-target Antigravity model and quota admission | viewer/app/agy-admission.js and dedicated unit fixtures | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-13 | fixed-target model and quota admission tests | pending |
+| T11 | tricky — Coalesce target model catalogs and project the signed-in union | viewer/app/agy-catalog.js and dedicated unit fixtures | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-14 | cold, failed and stale catalog fixture checks | pending |
 
 ## Log
+
+- 2026-12-09 — T10 and T11 fixture reruns passed, but review found a physical-provider literal in T10 and that T11 promotes an explicit unknown reply to a known empty catalog. Their branches are preserved while fresh attempts repair the scoped gaps.
 
 - 2026-12-09 — T2 accepted (band: self): 3985bb102. Re-ran the machine accounts, launch, real pin round trip and name-guard suite on the task branch with 21 passed. Check #2 passed over authenticated HTTP with an isolated adapter and tmux fixture, including returning the same session instance after the generation advanced. The integrated connector and ledger run is still required.
 - 2026-12-09 — Choice: T2, machine admission: use adapter-provided pool metadata and classification; the safe retirement operation returns the admitted session or a durable retired receipt.
