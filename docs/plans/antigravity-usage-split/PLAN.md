@@ -239,9 +239,11 @@ Document the settings and machine request/response changes in the corresponding 
 | T13 | tricky — Resolve Antigravity ladder entries and lead reserve choices | viewer/app/agy-placement.js and dedicated placement tests | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-22 | pool selection and lead reserve tests | done |
 | T14 | tricky — Separate Models and Usage rows with a single sign-in | viewer/pages/settings.js and Settings/Accounts browser fixtures | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-24 | isolated Settings and Accounts browsers | in_progress |
 | T15 | tricky — Wire both quota entries into placement and lead reserve | viewer/app/balancer.js and new provider placement fixture | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-25 | balancer suite, target and quota checks | done |
-| T16 | tricky — Preserve planning dispatch identity and safe retirement | viewer/app/planning.js and dedicated planning fixtures | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-26 | planning experience and remote suites | in_progress |
+| T16 | tricky — Preserve planning dispatch identity and safe retirement | viewer/app/planning.js and dedicated planning fixtures | Standard · gemini-4-hydrogen | wc-7cbb5fd6db18-worker-26 | planning experience and remote suites | pending |
 
 ## Log
+
+- 2026-12-09 — Review of T16 checkpoint a7719965c found unsafe rotation of unchanged and standalone planning retries. The retry keeps exact dispatches when unchanged and retires Antigravity IDs only before changing their admission tuple.
 
 - 2026-12-09 — T15 accepted (band: self): c84061ed8 and integration fixes for explicit lead and verifier requests. The combined balancer, stopped-restart and aside suites passed 106 tests. The existing in-process balancer fixture now reports its same-commit version.
 - 2026-12-09 — Choice: T15, lead reserve: apply the shared per-pool forecast for Antigravity entries and preserve the existing forecast and ranking for other providers. Wait responses retain a missing quota reset independently of the retry time.
