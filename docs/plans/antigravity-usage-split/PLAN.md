@@ -225,7 +225,7 @@ Document the settings and machine request/response changes in the corresponding 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 
-| T1 | tricky — Split pin storage, migration and family classification | codex/model.sh, codex/test/run.sh, connectors/agy/selection.js | Standard · gpt-6.1-terra · high | wc-7cbb5fd6db18-worker-7 | codex fixtures | in_progress |
+| T1 | tricky — Split pin storage, raw migration and shared family mapping | codex/model.sh, codex/test/run.sh, connectors/agy/selection.js | Standard · gpt-6.1-terra · high | wc-7cbb5fd6db18-worker-7 | codex fixtures | in_progress |
 | T2 | tricky — Machine protocol, durable sign-in and admission/retirement | machine/service.js, machine/API.md, machine sign-in and launch fixture files | Standard · gpt-6.1-terra · high | wc-7cbb5fd6db18-worker-8 | machine accounts and launch; #2 | in_progress |
 | T3 | tricky — Hub quota polling, migration, placement state and history | viewer/app/usage.js, usage-poll.js, new agy-usage module, viewer/test/app-usage.test.js | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-3 | usage tests; #1 | in_progress |
 | T4 | tricky — Model options, order, Settings and Usage interface | viewer/app/settings.js, routes.js (all shared HTTP wiring), harnesses.js (catalog), viewer/pages/settings.js, settings/options and accounts fixtures | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-4 | model options, settings, harnesses and browser checks | in_progress |
@@ -233,9 +233,13 @@ Document the settings and machine request/response changes in the corresponding 
 | T6 | tricky — Aside admission, recovery and Retry UI | viewer/app/asides.js, viewer/pages/aside.js and necessary adjacent assets, aside Node/browser suites | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-6 | aside Node and browser checks; integrated #5 with sub-lead | in_progress |
 | T7 | Update API and guide and validate citations | viewer/app/API.md, docs/guide/ | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-10 | citation and diff checks | in_progress |
 
-| T8 | tricky — Versioned probe parser, target catalog adapter and aside ledger | connectors/agy/machine.js and manifest, connector contract and registry, machine/lib/aside-turns.js, machine/test/aside-turns.test.js, machine/test/connectors-contract.test.js, dedicated parser fixture | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-9 | connector and aside ledger fixtures | in_progress |
+| T8 | tricky — Versioned probe parser, target catalog adapter and aside ledger | connectors/agy/machine.js and manifest, connector contract and registry, machine/lib/aside-turns.js, machine/test/aside-turns.test.js, machine/test/connectors-contract.test.js, dedicated parser fixture | Standard · gpt-6.1-terra | wc-7cbb5fd6db18-worker-9 | connector and aside ledger fixtures | pending |
+
+| T9 | tricky — Expose authoritative target discovery and accept hub-observed custom aliases | codex/model.sh and codex/test/run.sh, after T1 | Standard | — | strict catalog and remote alias fixtures | pending |
 
 ## Log
+
+- 2026-12-09 — T8 stopped at 85e2075b3. Its focused fixtures passed, but the catalog adapter could treat stale discovery as current. T9 owns the authoritative catalog data and remote alias evidence in the pin script. The T8 retry uses that API and corrects durability on an unsuccessful retirement write.
 
 - 2026-12-09 — T1 and T2 returned blocked with partial commits 81204384c and 3d4d33dc3. No implementation was accepted. T1 retries with exact fixture authority changes. T2 retries on the service boundary, with the independent connector and ledger work moved to T8.
 
