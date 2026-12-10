@@ -1181,7 +1181,10 @@ async function handleThreads(hub, request, response, url, bits, body) {
     const statusWithTitle = async (status) => ({
       ...status,
       ...(ownRoot ? { refused: refusal } : {}),
-      active_thread_title: (await hub.allThreads()).find((item) => item.id === status.active_thread_id)?.title ?? null,
+      active_thread_title: status.active_thread_id ? (await hub.threadSnapshot(status.active_thread_id).catch((error) => {
+        if (error?.status === 404 || error?.status === 400) return null;
+        throw error;
+      }))?.title ?? null : null,
     });
     const base = { thread_id: id, project: thread.project };
     const call = async (input) => {

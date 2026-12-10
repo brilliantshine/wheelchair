@@ -155,13 +155,24 @@ async function settle(hub, until = () => true, label = 'settled') {
   }
 }
 
-// Starting a waiting session places it through balancer.choose, whose scan is S3's (test 17).
-// These tests measure only the job's own selection, so placement refuses without scanning.
-function stubPlacement(t) {
+// Starting a waiting session places it through the real balancer.choose, which counts live
+// sessions from the has_live_session bucket (Spec S3). The spy only counts calls.
+function spyPlacement(t) {
   const balancer = require('../app/balancer');
   const choose = balancer.choose;
-  balancer.choose = async () => { throw Object.assign(new Error('placement is stubbed in this test'), { status: 503 }); };
+  const calls = [];
+  balancer.choose = async (...args) => { calls.push(args[1]?.id); return choose(...args); };
   t.after(() => { balancer.choose = choose; });
+  return calls;
+}
+
+// Records calls to a module function while still running it.
+function spyOn(t, module, name) {
+  const original = module[name];
+  const calls = [];
+  module[name] = (...args) => { calls.push(args); return original(...args); };
+  t.after(() => { module[name] = original; });
+  return calls;
 }
 
 const persisted = async (hub, id) => JSON.parse(await fs.readFile(hub.threadPath(id), 'utf8'));
@@ -255,11 +266,13 @@ test('12. periodic reconcileAll reads only the coordinator, its members and pend
 });
 
 test('13. retryWaiting reads only its bucket, one subtest per arm', async (t) => {
-  const arms = { a: 'retry-a', b: 'retry-b', c: 'retry-c', d: 'retry-d', e: 'retry-e' };
+  const arms = { a: 'retry-a', b: 'retry-b', c: 'retry-c', d: 'retry-d', e: 'retry-e', f: 'retry-f' };
   for (const [arm, id] of Object.entries(arms)) {
     await t.test(`(${arm}) ${id}`, async (st) => {
       // Only this arm's thread qualifies: the others are dropped from the fixture.
-      const { hub, rec } = await buildFixture(st, { edit: (threads) => {
+      const { hub, rec } = await buildFixture(st, { edit: (threads, project) => {
+        // (f): a sub-lead awaiting the reply to a start from waiting (awaitingWaitingReceipt).
+        threads['retry-f'] = baseThread('retry-f', project, { sessions: [{ name: 'retry-f-sl', role: 'sub-lead', live: true, status: 'starting', created_at: past(), unanswered_start: { body: { thread_id: 'retry-f', role: 'sub-lead', name: 'retry-f-sl' }, from_waiting: true } }] });
         for (const other of Object.values(arms)) if (other !== id) delete threads[other];
       } });
       assert.deepEqual(hub.threadWork.ids('retry_waiting'), [id]);
@@ -268,13 +281,24 @@ test('13. retryWaiting reads only its bucket, one subtest per arm', async (t) =>
         const original = hub[name].bind(hub);
         hub[name] = (lockId, work) => { locked.push(lockId); return original(lockId, work); };
       }
-      stubPlacement(st);
+      const placed = spyPlacement(st);
+      const succession = require('../app/succession');
+      const reconciled = spyOn(st, succession, 'reconcile');
+      const gated = spyOn(st, succession, 'reconcileGated');
+      const receipts = [];
+      hub.client.startReceipt = async (machine, body) => { receipts.push(body.thread_id); throw Object.assign(new Error('isolated'), { status: 503 }); };
+      // Placement for (a) counts live sessions, so it may read the has_live_session bucket too.
+      const allowed = arm === 'a' ? [id, ...hub.threadWork.ids('has_live_session')] : [id];
       rec.reset();
       await sessions.retryWaiting(hub).catch(() => {});
       await settle(hub);
-      assertNarrow(rec, [id], `retryWaiting (${arm})`);
+      assertNarrow(rec, allowed, `retryWaiting (${arm})`);
       assert.ok(rec.opened.has(id), `${id} is still read`);
-      if (['a', 'd', 'e'].includes(arm)) assert.ok(locked.includes(id), `${id} is still acted on under its lock`);
+      if (['a', 'd', 'e', 'f'].includes(arm)) assert.ok(locked.includes(id), `${id} is still acted on under its lock`);
+      if (arm === 'a') assert.deepEqual(placed, [id], 'the waiting start reached the real balancer');
+      if (arm === 'b') assert.deepEqual(reconciled.map((args) => args.slice(1)), [[id, 'att-b']], 'the promoted succession is still reconciled');
+      if (arm === 'c') assert.deepEqual(gated.map((args) => args[1]), [id], 'the gated restart is still reconciled');
+      if (arm === 'f') assert.deepEqual(receipts, [id], 'the start from waiting still asks for its receipt');
     });
   }
   await t.test('a thread that stops qualifying leaves the bucket', async (st) => {
@@ -295,13 +319,14 @@ test('14. Hub.event with a reading runs retryWaiting without a scan', async (t) 
   const retryWaiting = sessions.retryWaiting;
   sessions.retryWaiting = async (h) => { retried++; const before = rec.scans; try { return await retryWaiting(h); } finally { scansInRetry = rec.scans - before; } };
   t.after(() => { sessions.retryWaiting = retryWaiting; });
-  stubPlacement(t);
+  const placed = spyPlacement(t);
   rec.reset();
   await hub.event({ thread_id: 'reader', session: 'reader-w', type: 'usage', reading: { account: 'default-gpt', at: new Date().toISOString(), five_hour: null, week: { used: 1, resets_at: future() } } });
   await settle(hub);
   assert.equal(retried, 1, 'the reading triggered retryWaiting');
   assert.equal(scansInRetry, 0, 'retryWaiting made no allThreads call');
-  assertNarrow(rec, ['reader', ...hub.threadWork.ids('retry_waiting')], 'Hub.event');
+  assert.ok(placed.includes('retry-a'), 'the waiting start reached the real balancer');
+  assertNarrow(rec, ['reader', ...hub.threadWork.ids('retry_waiting'), ...hub.threadWork.ids('has_live_session')], 'Hub.event');
 });
 
 test('15. markMachineSeen -> machineSeen reads only project leads with a pending stop', async (t) => {
@@ -365,4 +390,179 @@ test('16. flushPending reads only maybe_active threads and the busy result equal
   assert.deepEqual(gotAfter, after);
   assert.ok(gotAfter.threads.some((row) => row.id === 'held-queue'), 'queued work counts once the limit passes');
   assert.deepEqual(gotAfter.threads.map((row) => row.id), after.threads.map((row) => row.id), 'newest-updated first');
+});
+
+// ---- Spec S1 and S3 ---------------------------------------------------------------------------
+
+// Production-style threads: 12-hex ids and `wc-<id>-` session names (Spec S1).
+const HA = 'a1a1a1a1a1a1', HB = 'b2b2b2b2b2b2', HC = 'c3c3c3c3c3c3', HX = 'ffffffffffff';
+const leadOf = (id) => `wc-${id}-lead`;
+function withHexThreads(threads, project) {
+  const lead = (id, extra = {}) => ({ name: leadOf(id), role: 'lead', live: true, status: 'idle', ready: true, turn_ended: true, queue: [], created_at: past(), ...extra });
+  threads[HA] = baseThread(HA, project, { title: 'Alpha', updated_at: past(30), cli: 'codex', sessions: [lead(HA, { account: 'default-gpt', provider: 'gpt', cli: 'codex', template_id: 'tpl-live' })] });
+  threads[HB] = baseThread(HB, project, { title: 'Beta', updated_at: past(20), cli: 'codex', sessions: [lead(HB)] });
+  // An archived thread whose ended lead still has a brief.
+  threads[HC] = baseThread(HC, project, { title: 'Gamma', archived: true, updated_at: past(25), sessions: [{ name: leadOf(HC), role: 'lead', live: false, status: 'ended', brief: 'the archived brief' }] });
+  // An archived thread with a live session: the live counters still count it.
+  threads['arch-live'] = baseThread('arch-live', project, { archived: true, updated_at: past(5), sessions: [{ name: 'arch-live-w', role: 'worker', live: true, ready: false, account: 'default-gpt', provider: 'gpt', cli: 'codex', template_id: 'tpl-live' }] });
+}
+
+async function callRoute(hub, method, urlPath, body, machineAuthenticated = false) {
+  let status = 200, payload = null;
+  const response = { setHeader() {}, writeHead(code) { status = code; }, end(text) { payload = text ? JSON.parse(text) : null; } };
+  const request = { method, url: `/wheelchair/api${urlPath}`, headers: { 'content-type': 'application/json' }, async *[Symbol.asyncIterator]() { if (body !== undefined) yield Buffer.from(JSON.stringify(body)); } };
+  try { await require('../app/routes').handle(hub, request, response, new URL(`http://localhost/wheelchair/api${urlPath}`), machineAuthenticated); }
+  catch (error) { return { status: error.status || 500, body: { error: error.message } }; }
+  return { status, body: payload };
+}
+
+test('1. sessionRequest by a 12-hex name reads only that thread', async (t) => {
+  const { hub, rec } = await buildFixture(t, { edit: withHexThreads });
+  rec.reset();
+  const listed = await hub.sessionRequest({ calling_session: leadOf(HA), action: 'list' });
+  assertNarrow(rec, [HA], 'sessionRequest');
+  assert.ok(JSON.stringify(listed).includes(leadOf(HA)), 'the caller thread resolved');
+  assert.deepEqual([...rec.opened].filter((id) => id !== HA), []);
+});
+
+test('2. sessionRequest by a fixture-style name still resolves with one scan per lookup', async (t) => {
+  const { hub, rec } = await buildFixture(t, { edit: (threads, project) => {
+    threads['plain-0'] = baseThread('plain-0', project, { sessions: [{ name: 'fixture-lead', role: 'lead', live: true, status: 'idle', ready: true, turn_ended: true, queue: [] }] });
+  } });
+  rec.reset();
+  const listed = await hub.sessionRequest({ calling_session: 'fixture-lead', action: 'list' });
+  assert.ok(JSON.stringify(listed).includes('fixture-lead'));
+  assert.equal(rec.scans, 2, 'Hub.sessionRequest and sessions.sessionRequest each scan once');
+});
+
+test('3. an unknown 12-hex-style name returns 404 without a scan', async (t) => {
+  const { hub, rec } = await buildFixture(t, { edit: withHexThreads });
+  const threads = require('../app/threads');
+  rec.reset();
+  for (const name of [leadOf(HX), `wc-${HA}-ghost`]) {
+    await assert.rejects(threads.threadBySession(hub, name), (error) => error.status === 404 && error.message === 'calling session is unknown');
+    await assert.rejects(hub.sessionRequest({ calling_session: name, action: 'list' }), (error) => error.status === 404 && error.message === 'calling session is unknown');
+  }
+  assertNarrow(rec, [HX, HA], 'unknown name');
+});
+
+test('5. /sessions/<n>/brief for a session in an archived thread reads only that file', async (t) => {
+  const { hub, rec } = await buildFixture(t, { edit: withHexThreads });
+  rec.reset();
+  const result = await callRoute(hub, 'GET', `/sessions/${leadOf(HC)}/brief`);
+  assert.equal(result.status, 200, JSON.stringify(result.body));
+  assert.equal(result.body.brief, 'the archived brief');
+  assertNarrow(rec, [HC], 'brief');
+});
+
+test('6. /keys and board POST resolve the caller from its name alone', async (t) => {
+  const { hub, rec } = await buildFixture(t, { edit: withHexThreads });
+  rec.reset();
+  const keys = await callRoute(hub, 'POST', `/sessions/${leadOf(HA)}/keys`, { keys: 'x' });
+  assert.notEqual(keys.body?.error, 'session is read-only', 'the session resolved');
+  assert.equal((await callRoute(hub, 'POST', `/sessions/${leadOf(HX)}/keys`, { keys: 'x' })).body.error, 'session is read-only');
+  assertNarrow(rec, [HA, HX], '/keys');
+  rec.reset();
+  const board = await callRoute(hub, 'POST', '/machine/board', { action: 'groups', calling_session: leadOf(HA) }, true);
+  assert.equal(board.status, 200, JSON.stringify(board.body));
+  assert.equal(board.body.ok, true);
+  const refused = await callRoute(hub, 'POST', '/machine/board', { action: 'groups', calling_session: leadOf(HX) }, true);
+  assert.equal(refused.status, 403);
+  assertNarrow(rec, [HA, HX], 'board POST');
+});
+
+test('7. a cross-thread message card resolves the target lead by name', async (t) => {
+  const { hub, rec } = await buildFixture(t, { edit: withHexThreads });
+  hub.deliver = async () => {};
+  rec.reset();
+  await hub.acceptCard({ thread_id: HA, session: leadOf(HA), kind: 'message', to: leadOf(HB), text: 'hello' });
+  await settle(hub);
+  assertNarrow(rec, [HA, HB], 'message card');
+  const target = await persisted(hub, HB);
+  assert.match(target.sessions[0].queue.at(-1).text, /hello/);
+  rec.reset();
+  await assert.rejects(hub.acceptCard({ thread_id: HA, session: leadOf(HA), kind: 'message', to: leadOf(HX), text: 'hello' }), (error) => error.status === 422 && error.message === 'no lead by that name');
+  assertNarrow(rec, [HA, HX], 'unknown target');
+});
+
+test('17. live-session counters read only the has_live_session bucket', async (t) => {
+  const { hub, rec } = await buildFixture(t, { edit: withHexThreads });
+  const live = hub.threadWork.ids('has_live_session');
+  assert.ok(live.includes(HA) && live.includes('arch-live'));
+  assert.equal(live.includes(HC), false);
+  const usage = require('../app/usage'), settings = require('../app/settings'), harnesses = require('../app/harnesses');
+  const balancer = require('../app/balancer'), policy = require('../app/succession-policy');
+  // References from a full scan, as the counters computed them before.
+  const all = await hub.state.allThreads();
+  const liveOn = (account) => all.reduce((n, row) => n + row.sessions.filter((s) => s.live && s.account === account).length, 0);
+  const gptThreads = all.filter((row) => row.sessions.some((s) => s.live && (s.provider || row.provider) === 'gpt')).length;
+
+  rec.reset();
+  const summary = await usage.summary(hub);
+  assertNarrow(rec, live, 'usage.summary');
+  const gpt = summary.providers.gpt.accounts.find((account) => account.id === 'default-gpt');
+  assert.equal(liveOn('default-gpt'), 2);
+  assert.equal(gpt.live_sessions, 2, 'counts the live lead and the live session in an archived thread');
+
+  rec.reset();
+  const described = await settings.describe(hub);
+  assertNarrow(rec, live, 'settings.describe');
+  assert.ok(JSON.stringify(described).length > 0);
+
+  rec.reset();
+  const harness = await harnesses.describe(hub);
+  assertNarrow(rec, live, 'harnesses.describe');
+  assert.equal(harness.threads_using.gpt, gptThreads);
+
+  const thread = await hub.thread(HA);
+  rec.reset();
+  await balancer.choose(hub, thread, 'worker', 'standard').catch(() => {});
+  assertNarrow(rec, live, 'balancer.choose');
+
+  rec.reset();
+  await policy.chooseSuccessor(hub, thread, thread.sessions[0], { excludeAccounts: [] }).catch(() => {});
+  assertNarrow(rec, live, 'chooseSuccessor');
+});
+
+test('18. listLeads, reachTarget, commandOutcome and project-switch status read only what they name', async (t) => {
+  const { hub, rec } = await buildFixture(t, { edit: withHexThreads });
+  const peers = require('../app/peers'), cards = require('../app/cards');
+  const caller = await hub.thread(HA);
+
+  const nonArchived = hub.threadWork.ids('non_archived');
+  rec.reset();
+  const { leads } = await peers.listLeads(hub, caller);
+  assertNarrow(rec, nonArchived, 'listLeads');
+  // The reference is today's code path: a full scan, already sorted newest-updated first.
+  hub.initialized = false;
+  const reference = await peers.listLeads(hub, caller);
+  hub.initialized = true;
+  assert.deepEqual(leads, reference.leads);
+  assert.ok(leads.some((entry) => entry.thread === HB));
+  const updated = Object.fromEntries((await hub.state.allThreads()).map((row) => [row.id, row.updated_at]));
+  const order = leads.map((entry) => entry.thread);
+  assert.deepEqual(order, [...order].sort((a, b) => String(updated[b]).localeCompare(String(updated[a]))), 'newest-updated first');
+
+  rec.reset();
+  assert.equal((await peers.reachTarget(hub, caller, HB)).target?.id, HB);
+  for (const id of [HX, 'Not An Id!', null]) assert.equal((await peers.reachTarget(hub, caller, id)).reason, 'no such thread');
+  assertNarrow(rec, [HB, HX], 'reachTarget');
+
+  rec.reset();
+  const outcome = await cards.commandOutcome(hub, { id: 'cmd-1', thread_id: 'cmd-wait', delivery_id: 'delivery', state: 'running' });
+  assert.equal(outcome.state, 'running');
+  for (const id of [HX, 'Not An Id!']) await assert.rejects(cards.commandOutcome(hub, { id: 'cmd-1', thread_id: id, delivery_id: 'delivery', state: 'running' }), (error) => error.status === 409);
+  assertNarrow(rec, ['cmd-wait', HX], 'commandOutcome');
+
+  const statuses = [{ active_thread_id: null }, { active_thread_id: HB }, { active_thread_id: HX }];
+  const titles = [];
+  hub.client.tryCheckout = async () => statuses.shift();
+  for (let i = 0; i < 3; i++) {
+    rec.reset();
+    const result = await callRoute(hub, 'GET', `/threads/${HA}/try`);
+    assert.equal(result.status, 200, JSON.stringify(result.body));
+    titles.push(result.body.active_thread_title);
+    assertNarrow(rec, [HA, HB, HX], 'project-switch status');
+  }
+  assert.deepEqual(titles, [null, 'Beta', null]);
 });

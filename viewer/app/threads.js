@@ -155,11 +155,22 @@ async function createThread(hub, input) {
   return thread;
 }
 
+// Spec S1: production session names carry their thread id (`wc-<12 hex>-...`), so the lookup
+// reads only that thread. Names that do not (test fixtures) fall back to one full scan.
+const SESSION_THREAD_ID = /^wc-([0-9a-f]{12})-/;
 async function threadBySession(hub, name) {
-  for (const thread of await hub.allThreads()) {
-    if (thread.sessions.some((session) => session.name === name)) return structuredClone(thread);
+  const id = typeof name === 'string' ? SESSION_THREAD_ID.exec(name)?.[1] : null;
+  if (!id) {
+    for (const thread of await hub.allThreads()) {
+      if (thread.sessions.some((session) => session.name === name)) return structuredClone(thread);
+    }
+    throw appError(404, 'calling session is unknown');
   }
-  throw appError(404, 'calling session is unknown');
+  let snapshot;
+  try { snapshot = await hub.threadSnapshot(id); }
+  catch (error) { if (error?.status === 404) throw appError(404, 'calling session is unknown'); throw error; }
+  if (!(snapshot?.sessions || []).some((session) => session.name === name)) throw appError(404, 'calling session is unknown');
+  return structuredClone(snapshot);
 }
 
 async function createStub(hub, parent, card) {

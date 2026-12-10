@@ -282,7 +282,7 @@ class Hub {
     const work = this.nameQueue.catch(() => {}).then(async () => {
       if (!thread.lead_name) {
         const { chooseName, namesFor } = require('./names.js');
-        thread.lead_name = chooseName(await this.allThreads(), namesFor(await require('./settings.js').load(this)));
+        thread.lead_name = chooseName(await this.pollingThreads(), namesFor(await require('./settings.js').load(this)));
       }
       await this.save(thread);
     });

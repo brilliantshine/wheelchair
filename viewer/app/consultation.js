@@ -40,7 +40,7 @@ function threadChanged(hub, thread) {
 }
 async function caller(hub, input, machine, kind) {
   if (!machine) throw appError(403, 'machine identity required');
-  const threads = await hub.allThreads();
+  const threads = await hub.pollingThreads();
   const source = threads.find(t => t[kind] && (kind === 'project_lead' ? latestLead(t) : t.sessions.filter(s => s.role === 'lead' && s.live).at(-1))?.name === input.calling_session);
   const registry = await hub.machines();
   if (!source || await settings.canonicalMachine(hub, source.machine, registry) !== machine) throw appError(403, 'session machine does not match');

@@ -82,7 +82,7 @@ async function chooseSuccessor(hub, thread, predecessor, { machineStatus, exclud
   }
   const [settings, readings, machines, last, threads, configured] = await Promise.all([
     settingsStore.load(hub), usage.placementReadings(hub), usage.machineAccounts(hub),
-    usage.lastChosen(hub), hub.allThreads(), hub.machines(),
+    usage.lastChosen(hub), require('./thread-work.js').snapshotsFor(hub, 'has_live_session'), hub.machines(),
   ]);
   const resolved = await hub.state.resolveMachine(configured, thread.machine);
   const machine = Object.keys(configured).find(name => configured[name] === resolved || configured[name].name === resolved?.name) || thread.machine;

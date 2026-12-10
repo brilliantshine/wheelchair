@@ -35,7 +35,7 @@ async function permitContext(hub, thread) {
   const registry = await hub.machines();
   const names = new Set([...Object.keys(registry), 'hub', thread.machine]);
   const resolved = new Map(await Promise.all([...names].map(async name => [name, await hub.state.resolveMachine(registry, name)])));
-  const others = await hub.allThreads(), mine = resolved.get(thread.machine);
+  const others = await hub.pollingThreads(), mine = resolved.get(thread.machine);
   const multiMachines = new Set(others.filter(item => item.multi_repo && mine && resolved.get(item.machine) === mine).map(item => item.id));
   return { others, multiMachines };
 }
@@ -516,7 +516,9 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
     let crossThread = null;
     if (checked.card.kind === 'message' && !thread.sessions.some((item) => item.name === checked.card.to) && session.role === 'lead') {
       const peers = require('./peers.js');
-      const match = (await hub.state.allThreads()).find((item) => item.sessions?.some((s) => s.name === checked.card.to));
+      let match = null;
+      try { match = await require('./threads.js').threadBySession(hub, checked.card.to); }
+      catch (error) { if (error?.status !== 404) throw error; }
       if (!match || !match.sessions.some((s) => s.name === checked.card.to && s.role === 'lead')) throw appError(422, 'no lead by that name');
       const target = await hub.state.thread(match.id);
       if (target.project_lead) throw appError(422, await require('./project-lead.js').inboundRefusal(hub));
@@ -894,7 +896,9 @@ function validCommandStatus(body, { allowDeclined = false } = {}) {
 async function commandOutcome(hub, body) {
   if (!body || typeof body.id !== 'string' || !body.id || typeof body.thread_id !== 'string' || !body.thread_id
     || typeof body.delivery_id !== 'string' || !body.delivery_id || !validCommandStatus(body)) throw appError(400, 'invalid command outcome');
-  const owner = (await hub.allThreads()).find((item) => item.id === body.thread_id);
+  let owner = null;
+  try { owner = await hub.threadSnapshot(body.thread_id); }
+  catch (error) { if (error?.status !== 404 && error?.status !== 400) throw error; }
   if (!owner) throw appError(409, 'unknown command card');
   return hub.withThread(owner.id, async () => {
     const thread = await hub.thread(owner.id);

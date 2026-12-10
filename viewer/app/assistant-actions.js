@@ -5,14 +5,21 @@ const { publicSession } = require('./sessions.js');
 const assistantHelpers = require('./assistant.js');
 const routes = require('./routes.js');
 
+// A by-id lookup that, like the scan's failed .find, gives nothing for a missing or invalid id.
+async function snapshotOrNull(hub, id) {
+  try { return await hub.threadSnapshot(id); }
+  catch (error) { if (error?.status === 404 || error?.status === 400) return null; throw error; }
+}
+
 async function dispatch(hub, input) {
   if (!await assistantHelpers.isOn(hub)) throw appError(403, 'the assistant is off');
-  const assistant = (await hub.allThreads()).find((thread) => thread.assistant);
+  const listed = (await hub.pollingThreads()).find((thread) => thread.assistant);
+  const assistant = listed ? await snapshotOrNull(hub, listed.id) : undefined;
   const lead = assistant?.sessions.filter((s) => s.role === 'lead' && s.live).at(-1);
   if (!lead || lead.name !== input.calling_session) throw appError(403, 'only the personal assistant may do that');
   return run(hub, input, { allowSettings: true, filterImported: true, source: assistant, target: async (id) => {
     if (id === assistant.id) throw appError(403, 'the assistant thread cannot be a target');
-    const target = (await hub.allThreads()).find((thread) => thread.id === id);
+    const target = id ? await snapshotOrNull(hub, id) : null;
     if (target?.project_lead) throw appError(403, "that's a project lead; talk to it directly");
   }, include: (t) => !assistantHelpers.special(t) });
 }

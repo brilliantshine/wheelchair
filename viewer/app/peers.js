@@ -16,7 +16,11 @@ function linked(a, b) { return (a.lead_links || []).includes(b.id) || (b.lead_li
 function threadName(thread) { return thread.title || thread.slug || String(thread.project || '').split('/').filter(Boolean).at(-1) || thread.id; }
 
 async function reachTarget(hub, thread, id) {
-  const match = (await hub.state.allThreads()).find(item => item.id === id);
+  let match = null;
+  if (id) {
+    try { match = await hub.threadSnapshot(id); }
+    catch (error) { if (error?.status !== 404 && error?.status !== 400) throw error; }
+  }
   if (!match) return { reason: 'no such thread' };
   let target;
   try { target = await hub.state.thread(match.id); }
@@ -44,7 +48,9 @@ function progressLabel(card) {
 async function listLeads(hub, callerThread, { allProjects = false } = {}) {
   const registry = await hub.state.machines();
   const leads = [];
-  for (const thread of await hub.state.allThreads()) {
+  const threads = (await require('./thread-work.js').snapshotsFor(hub, 'non_archived'))
+    .sort((left, right) => String(right.updated_at).localeCompare(String(left.updated_at)));
+  for (const thread of threads) {
     if (special(thread) || thread.id === callerThread.id || !reachable(hub, thread) || !(await sameMachine(hub, registry, callerThread.machine, thread.machine))) continue;
     const sameProject = thread.project === callerThread.project;
     const isLinked = !sameProject && linked(callerThread, thread);
