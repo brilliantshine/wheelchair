@@ -101,6 +101,8 @@ exists. Delimit it with `<!-- wheelchair:comparison start -->` and
 `<!-- wheelchair:comparison end -->`; use the version 1 ordered entries described in
 `{"version":1,"entries":[{"id":"header","screen":"Header","screenshot":{"path":"/absolute/capture.png"}}]}`, with report-local IDs. Optional fields are `device`, `state`, `mockup` and `observations`; use `{"unavailable":"reason"}` when capture failed. Link a gap observation to an existing `GAP: [id]` line;
 match and difference observations need no gap ID. Preserve the normal verdict and report.
+Write the JSON itself between the markers and put `GAP: [id]` on an ordinary gap line
+outside the section so the existing verifier reader selects the same final report.
 The starter shares the complete attempt after all verifiers return. Other verifier flows
 keep their existing screenshot workflow.
 
