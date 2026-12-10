@@ -75,6 +75,7 @@ const { prepareStructuredCompletion, pollStructuredHooks, acknowledgeStructuredC
 const privateSecret = require('./lib/private-secret');
 const { openUploadSource } = require('./lib/upload-source');
 const { prepareWorkerResult, bindWorkerResult, workerRelay } = require('./lib/comparison-worker-results');
+const { omittedSlot } = require('./lib/comparison-authority');
 const { readCaptures } = require('./lib/upload-scope');
 
 const ROOT = path.resolve(__dirname, '..');
@@ -281,7 +282,7 @@ async function readJson(file, fallback) {
 }
 function publicSession(record) {
   const copy = { ...record };
-  for (const key of ['kimi_session_id', 'source_transcript', 'transcript_source', 'kimi_log_id', 'kimi_offset', 'kimi_last_turn', 'kimi_missing_since', 'internal_agent_files', 'managed_turn', 'accepted_submits', 'protected_submit', 'protected_submits', 'source_effort', 'previous_pane', 'pane_baseline', 'pane_started_ms', 'structured_stops', 'structured_completions', 'startup_role_marker', 'lead_input', 'comparison_build', 'comparison_report', 'comparison_launch', 'comparison_instance', 'comparison_capture_grant', 'comparison_capture_sources', 'comparison_source_exit_ms', 'started_by_instance', ...PRIVATE_TERMINAL_FIELDS]) delete copy[key];
+  for (const key of ['kimi_session_id', 'source_transcript', 'transcript_source', 'kimi_log_id', 'kimi_offset', 'kimi_last_turn', 'kimi_missing_since', 'internal_agent_files', 'managed_turn', 'accepted_submits', 'protected_submit', 'protected_submits', 'source_effort', 'previous_pane', 'pane_baseline', 'pane_started_ms', 'structured_stops', 'structured_completions', 'startup_role_marker', 'lead_input', 'comparison_build', 'comparison_report', 'comparison_launch', 'comparison_instance', 'comparison_capture_grant', 'comparison_capture_sources', 'comparison_source_exit_ms', 'comparison_omission', 'started_by_instance', ...PRIVATE_TERMINAL_FIELDS]) delete copy[key];
   if (record.comparison_launch) { delete copy.token; delete copy.attempt_id; }
   return copy;
 }
@@ -1607,6 +1608,7 @@ class MachineService {
     const current = input.comparison_report;
     const children = [...Object.values(this.sessions), ...this.startingMeta.values()].filter(s => s.role === 'verifier' && s.name !== input.name && s.thread_id === input.thread_id
       && s.started_by === starter.name && s.started_by_instance === starter.session_instance && s.comparison_report?.round_id === current.round_id);
+    if (omittedSlot(children, { ...input, started_by_instance: starter.session_instance }, current.slot)) die('comparison verification slot was omitted');
     if (children.some(s => s.comparison_report.pass !== current.pass || s.comparison_report.slot_count !== current.slot_count
       || !isDeepStrictEqual(s.comparison_report.revision, current.revision))) die('comparison verification round conflicts');
     const slot = children.filter(s => s.comparison_report.slot === current.slot);
@@ -5466,9 +5468,9 @@ class MachineService {
         const result = await privateSecret.handleHubAction(privateSecret.defaultSocketPath(this.privateSecretSocket), await bodyOf(request));
         return send(response, result.status, result.body);
       }
-      if (request.method === 'POST' && ['/v1/comparisons/checkpoint', '/v1/comparisons/verifier-report', '/v1/comparisons/heads', '/v1/comparisons/abandon'].includes(url.pathname)) {
+      if (request.method === 'POST' && ['/v1/comparisons/checkpoint', '/v1/comparisons/verifier-report', '/v1/comparisons/heads', '/v1/comparisons/abandon', '/v1/comparisons/omit'].includes(url.pathname)) {
         await this.authorize(request, 'hub');
-        const op = { checkpoint: 'checkpoint', 'verifier-report': 'verifierReport', heads: 'heads', abandon: 'abandon' }[url.pathname.split('/').pop()];
+        const op = { checkpoint: 'checkpoint', 'verifier-report': 'verifierReport', heads: 'heads', abandon: 'abandon', omit: 'omit' }[url.pathname.split('/').pop()];
         return send(response, 200, await this.comparison[op](await bodyOf(request)));
       }
       if (url.pathname.startsWith('/v1/agent/')) {

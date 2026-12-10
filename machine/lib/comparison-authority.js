@@ -38,6 +38,17 @@ function matchReport(agent, session, report, requireBinding = true) {
   return id(binding.round_id) && Number.isSafeInteger(binding.slot) && binding.slot > 0 && Number.isSafeInteger(binding.pass) && binding.pass > 0 && s.round_id === binding.round_id && s.slot === binding.slot && s.pass === binding.pass && equal(s.revision, binding.revision) && s.replaces === binding.replaces;
 }
 function member(report) { return { kind: report.kind, result_id: report.result_id, scope: clone(report.scope) }; }
+function omittedSlot(sessions, subject, slot) {
+  const binding = subject.comparison_report;
+  return slot === 2 && binding?.slot_count === 2 && sessions.some(session => {
+    const omission = session.comparison_omission;
+    return omission?.omitted === true && omission.slot === 2 && omission.session === session.name && omission.attempt_id === session.attempt_id
+      && session.role === 'verifier' && session.thread_id === subject.thread_id && omission.thread_id === subject.thread_id
+      && session.started_by === subject.started_by && session.started_by_instance === subject.started_by_instance
+      && session.comparison_report?.slot === 1 && session.comparison_report?.round_id === binding.round_id && omission.round_id === binding.round_id
+      && omission.local_run_id === subject.comparison_build?.run_id && equal(session.comparison_build, subject.comparison_build);
+  });
+}
 function resolveReport(sharer, resultId, sessions, journalState) {
   const agent = normalizeActiveAgent(sharer, sessions);
   if (!id(resultId) || !Array.isArray(journalState?.reports)) fail();
@@ -62,6 +73,7 @@ function roundSessions(agent, roundId, sessions) {
   }
   const latest = [];
   for (let slot = 1; slot <= first.slot_count; slot++) {
+    if (omittedSlot(all, all[0], slot)) continue;
     const group = all.filter(s => s.comparison_report.slot === slot);
     const roots = group.filter(s => s.comparison_report.replaces === undefined);
     if (roots.length !== 1) fail();
@@ -107,4 +119,4 @@ function resolveAbandonment(sharer, olderRoundId, newerRoundId, sessions, journa
   if (!reports.length || reports.some(r => r.checkpoint_id || r.abandoned || !older.all.some(s => matchReport(agent, s, r, false)))) fail();
   return reports.map(r => clone(r.scope));
 }
-module.exports = { normalizeActiveAgent, resolveReport, resolveCohort, resolveAbandonment };
+module.exports = { normalizeActiveAgent, resolveReport, resolveCohort, resolveAbandonment, omittedSlot };

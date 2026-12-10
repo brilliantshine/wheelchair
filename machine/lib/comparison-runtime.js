@@ -4,7 +4,7 @@ const path = require('node:path');
 const { isDeepStrictEqual: equal } = require('node:util');
 const { createComparisonJournal } = require('./comparison-custody');
 const { createComparisonService } = require('./comparison-service');
-const { normalizeActiveAgent, resolveReport, resolveCohort } = require('./comparison-authority');
+const { normalizeActiveAgent, resolveReport, resolveCohort, omittedSlot } = require('./comparison-authority');
 const { checkpointProof } = require('./comparison-worker-results');
 const { readCaptures } = require('./upload-scope');
 
@@ -34,6 +34,7 @@ function createComparisonRuntime(service, { requestJson, commandAsync, hubHeader
   const selected = s => {
     const b = s.comparison_report;
     const peers = sessions().filter(p => p.role === 'verifier' && p.thread_id === s.thread_id && p.started_by === s.started_by && p.started_by_instance === s.started_by_instance && equal(p.comparison_build, s.comparison_build) && p.comparison_report?.round_id === b.round_id);
+    if (omittedSlot(peers, s, b.slot)) fail();
     if (peers.some(p => p.comparison_report.pass !== b.pass || p.comparison_report.slot_count !== b.slot_count || !equal(p.comparison_report.revision, b.revision))) fail();
     const group = peers.filter(p => p.comparison_report.slot === b.slot);
     const roots = group.filter(p => p.comparison_report.replaces === undefined);
@@ -134,6 +135,37 @@ function createComparisonRuntime(service, { requestJson, commandAsync, hubHeader
       wake(); return { accepted: true, result_id: body.result_id };
     },
     abandon: async body => { if (!exact(body, ['thread_id', 'local_run_id', 'session', 'attempt_id', 'round_id'])) fail(); const s = reporter(body); const scope = scopeFor(s); if (scope.round_id !== body.round_id) fail(); const result = await journal.abandonAttempt({ scope }); wake(); return result; },
+    omit: async body => {
+      if (body?.slot !== 2 || !exact(Object.fromEntries(Object.entries(body).filter(([key]) => key !== 'slot')), ['thread_id', 'local_run_id', 'session', 'attempt_id', 'round_id'])) fail();
+      return service.withThreadLock(body.thread_id, async () => {
+        const anchor = reporter(body);
+        const binding = anchor.comparison_report;
+        if (binding.slot !== 1 || binding.slot_count !== 2 || binding.round_id !== body.round_id) fail();
+        const receipt = { ...body, omitted: true };
+        if (anchor.comparison_omission) {
+          if (!equal(anchor.comparison_omission, receipt)) fail();
+          return receipt;
+        }
+        selected(anchor);
+        const sameSlot = child => child.role === 'verifier' && child.thread_id === anchor.thread_id && child.started_by_instance === anchor.started_by_instance
+          && equal(child.comparison_build, anchor.comparison_build) && child.comparison_report?.round_id === body.round_id && child.comparison_report?.slot === 2;
+        const checkChildren = () => {
+          const live = service.liveTmux();
+          const children = sessions().filter(sameSlot);
+          if (!live || [...service.startingMeta.values()].some(sameSlot) || children.some(child => child.status !== 'stopped' || live.has(child.name))) fail();
+          return children;
+        };
+        const state = await journal.status();
+        if (state.checkpoints.some(checkpoint => checkpoint.scope.thread_id === body.thread_id && checkpoint.scope.local_run_id === body.local_run_id && checkpoint.scope.cohort_id === body.round_id)) fail();
+        const children = checkChildren();
+        for (const child of children) await journal.abandonAttempt({ scope: scopeFor(child) });
+        if (reporter(body) !== anchor || !equal(checkChildren(), children)) fail();
+        anchor.comparison_omission = receipt;
+        await service.persistSessions();
+        wake();
+        return receipt;
+      });
+    },
     heads: async body => {
       if (!exact(body, ['thread_id', 'local_run_id', 'session', 'attempt_id'])) fail();
       const s = service.sessions[body.session]; const a = active(s);

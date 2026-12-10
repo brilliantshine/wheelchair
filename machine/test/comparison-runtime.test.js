@@ -62,6 +62,28 @@ test('authenticated routes use saved reporter roster, real preparation, checkpoi
     const [proofStatus, proof] = await post('/v1/comparisons/checkpoint', { thread_id: 'thread', local_run_id: 'run', checkpoint_id: 'checkpoint', result_id: 'result' }, machine);
     assert.equal(proofStatus, 200); assert.deepEqual(proof.report_ids, ['result']); assert.equal(JSON.parse(proof.sealed).entries[0].note, 'Checked');
     assert.equal(JSON.stringify((await post('/v1/agent/comparisons/status', {}, agent))[1]).includes(file), false);
+    for (const started of [false, true]) {
+      const roundId = 'fallback-' + started;
+      const first = { ...verifier, name: 'wc-' + roundId + '-one', attempt_id: roundId + '-one', session_instance: roundId + '-one', comparison_report: { ...verifier.comparison_report, round_id: roundId, slot_count: 2 } };
+      service.sessions[first.name] = first;
+      const second = { ...first, name: 'wc-' + roundId + '-two', attempt_id: roundId + '-two', session_instance: roundId + '-two', status: 'ready', comparison_report: { ...first.comparison_report, slot: 2 } };
+      if (started) service.sessions[second.name] = second;
+      const omit = { thread_id: 'thread', local_run_id: 'run', session: first.name, attempt_id: first.attempt_id, round_id: roundId, slot: 2 };
+      const emptyReport = { ...selected, session: first.name, attempt_id: first.attempt_id, result_id: roundId + '-result', report_text: 'VERDICT: PASS\nScreenshot: none' };
+      assert.equal((await post('/v1/comparisons/verifier-report', emptyReport, machine))[0], 200);
+      const fallback = { checkpoint_id: roundId + '-checkpoint', cohort_id: roundId, reports: [{ result_id: emptyReport.result_id }] };
+      assert.equal((await post('/v1/agent/comparisons/publish', fallback, agent))[0], 403);
+      assert.equal((await post('/v1/comparisons/omit', omit, agent))[0], 401);
+      assert.equal((await post('/v1/comparisons/omit', { ...omit, local_run_id: 'foreign' }, machine))[0], 403);
+      if (started) {
+        assert.equal((await post('/v1/comparisons/omit', omit, machine))[0], 403);
+        second.status = 'stopped';
+      }
+      assert.deepEqual(await post('/v1/comparisons/omit', omit, machine), [200, { ...omit, omitted: true }]);
+      assert.deepEqual(await post('/v1/comparisons/omit', omit, machine), [200, { ...omit, omitted: true }]);
+      assert.equal((await post('/v1/agent/comparisons/publish', fallback, agent))[0], 200);
+      assert.equal((await post('/v1/comparisons/verifier-report', { ...emptyReport, session: second.name, attempt_id: second.attempt_id, result_id: roundId + '-late' }, machine))[0], 403);
+    }
     const old = { ...verifier, name: 'wc-thread-old', attempt_id: 'old', session_instance: 'old-instance', comparison_report: { ...verifier.comparison_report, round_id: 'next' } };
     const replacement = { ...old, name: 'wc-thread-new', attempt_id: 'new', session_instance: 'new-instance', created_at: '2026-01-01T00:02:00Z', comparison_report: { ...old.comparison_report, replaces: old.name } };
     service.sessions[old.name] = old; service.sessions[replacement.name] = replacement;

@@ -111,3 +111,68 @@ test('authenticated comparison survives ended sharing session and existing Archi
   assert.deepEqual((await machinePost(ctx, route, payload)).body, added.body);
   assert.equal((await machinePost(ctx, route, { ...payload, summary: 'Changed.' })).status, 409);
 });
+
+test('real machine and hub deliver the original stopped verifier capture after delayed intake', { timeout: 30000 }, async t => {
+  const { setupRealMachine } = require('./helpers/real-machine');
+  const ctx = await setupRealMachine({ machineOptions: { tmpManagedGraceMs: 5 } });
+  t.after(() => ctx.close());
+  const machine = ctx.instance;
+  machine.config.hub_url = ctx.server.url;
+  const made = await thread(ctx, { project: ctx.project, cli: 'claude' });
+  const hub = new Hub({ stateDir: ctx.state });
+  const saved = await hub.thread(made.id);
+  const build = { run_id: saved.local_run_id, approval_id: 'approval', mode: 'comparison' };
+  const revision = 'a'.repeat(40);
+  const epoch = new Date().toISOString();
+  const starter = { name: 'wc-capture-builder', attempt_id: 'builder', role: 'sub-lead', live: true, ready: false, status: 'ready', local_run_id: build.run_id, comparison_build: build, queue: [], created_at: epoch };
+  const verifier = { name: 'wc-capture-reporter', attempt_id: 'reporter', role: 'verifier', cli: 'claude', live: true, local_run_id: build.run_id, started_by: starter.name, comparison_build: build,
+    comparison_report: { round_id: 'round', slot: 1, slot_count: 1, pass: 1, revision } };
+  saved.comparison_build = build;
+  saved.sessions.push(starter, verifier);
+  const child = { name: verifier.name, attempt_id: verifier.attempt_id, started_by: starter.name, machine: 'hub', revision };
+  saved.comparison_rounds = [{ id: 'round', starter: starter.name, starter_attempt: starter.attempt_id, local_run_id: build.run_id, build, pass: 1, revision, slots: [{ slot: 1, children: [child] }] }];
+  await hub.save(saved);
+  const common = { thread_id: saved.id, cli: 'claude', status: 'ready', created_at: epoch, worktree: ctx.project, comparison_launch: 'started' };
+  const builderRecord = { ...starter, ...common, token: 'private-fixture-token', session_instance: 'builder-instance', comparison_instance: 'builder-marker' };
+  machine.sessions[starter.name] = builderRecord;
+  machine.sessions[verifier.name] = { ...verifier, ...common, session_instance: 'verifier-instance', started_by_instance: builderRecord.session_instance, comparison_instance: 'verifier-marker' };
+  machine.liveTmux = () => new Set([starter.name, ...(!machine.sessions[verifier.name].stopped_at && !stopping ? [verifier.name] : [])]);
+  machine.comparisonPaneMatches = record => machine.sessions[record.name]?.comparison_instance === record.comparison_instance;
+  let stopping = false;
+  const screenshotDir = machine.tmpCleanup.ensureSessionDir(verifier.name);
+  const screenshot = path.join(screenshotDir, 'exact.png');
+  const original = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64');
+  await fs.writeFile(screenshot, original);
+  await machine.persistSessions();
+  const select = machine.comparison.verifierReport;
+  machine.comparison.verifierReport = async () => { throw Object.assign(new Error('hold intake'), { status: 503 }); };
+  const report = 'VERDICT: PASS\n<!-- wheelchair:comparison start -->\n' + JSON.stringify({ version: 1, entries: [{ id: 'screen', screen: 'Overview', screenshot: { path: screenshot } }] }) + '\n<!-- wheelchair:comparison end -->';
+  const event = await machinePost(ctx, '/machine/events', { thread_id: saved.id, session: verifier.name, delivery_id: 'selected-report', type: 'turn-ended', 'last-assistant-message': report });
+  assert.ok(event.status < 300, JSON.stringify(event.body));
+  const pending = (await hub.thread(saved.id)).comparison_rounds[0]._registrations[0];
+  assert.equal(pending.state, 'pending');
+  stopping = true;
+  const stop = await fetch('http://127.0.0.1:' + ctx.machine.port + '/v1/sessions/' + verifier.name, { method: 'DELETE', headers: { 'x-wheelchair-machine-secret': ctx.machine.secret } });
+  assert.equal(stop.status, 200);
+  await machine.sweepTmp();
+  await new Promise(resolve => setTimeout(resolve, 30));
+  await machine.sweepTmp();
+  assert.deepEqual(await fs.readFile(screenshot), original);
+  machine.comparison.verifierReport = select;
+  await hub.retryQueues();
+  assert.equal((await hub.thread(saved.id)).comparison_rounds[0]._registrations[0].state, 'accepted');
+  const checkpoint = await fetch('http://127.0.0.1:' + ctx.machine.port + '/v1/agent/comparisons/publish', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-wheelchair-session-token': builderRecord.token },
+    body: JSON.stringify({ checkpoint_id: 'whole-round', cohort_id: 'round', reports: [{ result_id: pending.result_id }] }),
+  });
+  assert.equal(checkpoint.status, 200, await checkpoint.text());
+  await machine.comparison.journal.reconcile();
+  await machine.comparison.journal.reconcile();
+  const published = await hub.thread(saved.id);
+  assert.equal(published.comparison_groups?.length, 1);
+  assert.equal(published.comparison_rounds[0].sealed, true);
+  const image = published.cards.find(card => card.id === published.comparison_groups[0].entries[0].built.card);
+  const file = await fetch(ctx.server.url + '/api/threads/' + saved.id + '/files/' + image.file + '?token=' + ctx.server.token);
+  assert.equal(file.status, 200);
+  assert.deepEqual(Buffer.from(await file.arrayBuffer()), original);
+});
