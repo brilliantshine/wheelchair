@@ -33,6 +33,12 @@ verified-by:
   - round: 5
     lane: gpt-6.2-sol
     checks: All five prior Full fixes and scoped verification, PASS on 99d4ec273dec2b6b1c9c7279e4b1529d4d5683af
+  - round: 6
+    lane: claude-opus-5-5
+    checks: Phone board fixture and picker, PASS on 757faf60d9c61ebfe8ccab56467c37df755dbf8b
+  - round: 6
+    lane: gpt-6.2-sol
+    checks: Exact approved commands, integration checks and board fixture, PASS on 757faf60d9c61ebfe8ccab56467c37df755dbf8b
 ---
 
 # Completion Report — Comparison groups
@@ -156,7 +162,7 @@ Check 2 belongs to the approved archive and handoff follow-up.
 
 ### Full run and later checks
 
-The first Full run failed on the fourth verified candidate. Its exact summary and the confirmed baseline failure are recorded in Remediation 4. The second Full run passed eight suites and surfaced a Projects board browser failure. Remediation 5 records that run, the baseline comparisons and the targeted fixture repair. Fresh Full coverage is required on the repaired candidate.
+The first Full run failed on the fourth verified candidate. Its exact summary and the confirmed baseline failure are recorded in Remediation 4. The second Full run passed eight suites and surfaced a Projects board browser failure. Remediation 5 records that run, the baseline comparisons and the targeted fixture repair. The third Full run surfaced a delayed-intake integration fixture state race. Remediation 6 records the finding. The checked candidate still needs passing Full coverage.
 
 ## Known gaps / residual risks
 
@@ -276,3 +282,17 @@ Comparison command: npm --prefix viewer run test:browser -- test/app-accounts.sp
 ```
 
 The final fixture repair uses Playwright’s tracked hover to resolve the active card and position the pointer before the existing 460 ms hold. Placement, PUT count, reload persistence, chevrons, breakpoint, and viewport assertions are unchanged. The worker and starter independently passed the complete 25-case Chromium board file and 12 repeats of the exact case. The scout confirmed the bounded action preserves the real pointer input. The app code was unchanged by this repair.
+
+### Exact verification after Remediation 5
+
+Claude Opus and GPT independently returned PASS on `757faf60d9c61ebfe8ccab56467c37df755dbf8b`. The picker base was the failed Full commit `99d4ec273dec2b6b1c9c7279e4b1529d4d5683af`, and the comparison commit was `be105cff311f4e3129934264e79c6c69a27b378f`. Both passed the documented 25 Chromium board cases, 12 exact phone repeats and the full browser picker file (49 passed, one existing Firefox touch skip). Claude's first picker run hit a one-time Chromium phone setup failure in the lane-checkbox test. The exact rerun and 20 focused repeats across both engines passed. GPT's interrupted command wrappers were replaced with clean reruns. The only code change since the preceding verification is one browser fixture helper. Claude scoped its reread and reruns to that fixture. GPT reran all five approved Spec commands and the applicable integrated check rows.
+
+GPT's exact approved commands exited 0, with custody 218, hub 306, chat 104, lifecycle 129, and browser 311 with one existing Firefox touch skip. GPT independently confirmed Check Once Built rows 1, 3, 4 and 5, including delayed original bytes, partial worktree removal recovery, Archive ownership and public image field omission, and replacement standalone sharing with protected-source refusal. GPT also verified that Advance drops the old group and retains the title. The starter repeated the exact integrated test set on this tip, with 11 viewer checks and four machine checks passed.
+
+GPT compared the live pane and list geometry with the approved v3 references at 390 × 844 and 1440 × 900, and verified Built-first stacking at 320 px in both browsers. The original captures and logs were saved privately before stopping each reporter. After both reports arrived, the installed standalone path returned HTTP 422 for the cross-plan mockup references. The originals were shared as Built cards `7de9a36e-9725-4535-b33e-7b68aeb43e26` (desktop) and `7d01f8f2-ef63-4172-b0fd-da05e55ce0f7` (phone).
+
+The starter passed the same five approved commands with 218 custody, 306 hub, 104 chat, 129 lifecycle, and 311 browser tests with one existing skip. The first browser attempt reproduced the exact desktop overlay drift from the comparison checkout, 40.828125 px against a limit of 1 px at `app-mockups.spec.js:1250`. The second hit a Firefox gallery-heading focus failure at `app-mockups.spec.js:1306`, which passed 12 isolated repeats on both commits. The third complete approved browser attempt exited 0.
+
+### Remediation 6
+
+The third Full run used five browser workers. The viewer Node suite failed the delayed-intake integration fixture on the exact verification commit, before it could observe pending intake. [Remediation 6](REMEDIATION-6.md) records the isolated test history and the required single-writer fixture repair. The suite code stayed at the exact checked revision while the remediation document was committed. The Full summary will be recorded after the remaining suites finish.
