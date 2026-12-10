@@ -265,6 +265,17 @@ round where knowing it matters most.
 | mechanics | major | started-from-reserved skips normal turn-start effects | upheld | moved with S2 to the split thread (Decision 15) |
 | mechanics | major | Ledger entry copies and watch text exposed through session projections (viewer/app/sessions.js:314-320) | upheld | moved with S2 to the split thread (Decision 15) |
 
+### Round 4 — 2026-12-10
+
+**Lanes:** intent (claude preferred); mechanics (other family); cross-family: yes.
+
+**Input:** `8d6e8dada`. **State:** reserved.
+
+**Changed since Round 3:** start check split off (Decision 15; diff `git diff 5c2e59282 8d6e8dada -- docs/plans/message-delivery-rethink/`): S2, S3 and the screen rule removed; S0 rewritten; S1.4 step 0 (an `idle` clears an open stuck card before the ignore checks) and the restored `permission_open` clause; S1.5 names its cards; S1.7 now defines both cards itself (the `not_taking_messages` card is leads only); S1.8 holds and retry eligibility (from old S2.6, `prompt_hold` only); S3-S7 and Validation trimmed to match; IDEA "What good looks like" loses the re-send bullet (now Not doing); Check Once Built 4, 7, 9, 10 and Accepted Risk 1 marked moved.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 Reported severity is the reviewer's opinion; the lead verdict
 (`upheld`/`downgraded`/`declined`/`accepted-risk`/`check-once-built`/`user-decision`) is what gates the
 exit. Downgrades and declines cite evidence.
