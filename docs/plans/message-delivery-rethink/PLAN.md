@@ -15,15 +15,10 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q2: What happens when a typed message never becomes a turn?
-- **Context:** The ordinary submit path treats an inconclusive check as success (`machine/service.js:3058`). In the incident, Enter answered a Codex popup instead.
-- **Options:** (a) put it back, retry once, then alert the sending agent and the user with a card; (b) keep retrying with growing gaps; (c) never retry, only alert.
-- **Recommendation:** (a). A retry fixes a dropped paste; repeated retries risk pressing keys into whatever prompt ate the first one.
-
 ### Q3: How long may a wrong "still working" delay a message?
 - **Context:** Sets the idle threshold; long silent commands (test runs) must not look idle too early.
-- **Options:** to settle after Q1.
-- **Recommendation:** pending.
+- **Options:** 2, 5 or 10 minutes of no activity (no new CLI log output and no change on screen; a working CLI's timer or spinner counts as activity).
+- **Recommendation:** 5 minutes.
 
 ## Watch List
 
@@ -47,6 +42,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | # | Decision | Rationale | Source |
 |---|----------|-----------|--------|
 | 1 | Delivery rule: keep waiting for the turn-end signal, but when the agent shows no activity for a set time, treat it as idle and deliver anyway, on every CLI. No mid-turn handover for ordinary messages. (card 22487041) | Works on every CLI with one rule and never interrupts a working agent; a missed signal costs minutes, not hours | user |
+| 2 | Message typed in but never started on: put it back in the queue and type it in once more; if that also does not take, alert the sending agent and the user with a card. (card ba3fc3d6) | One retry covers a dropped paste; repeated retries risk pressing keys into whatever prompt ate the first one | user |
 
 ## Spec
 
@@ -68,6 +64,15 @@ for activity independent of hooks. If the session shows no activity for the idle
 applies to every role and every CLI. Ordinary messages are never typed in mid-turn; the
 user's Send now keeps its current behaviour. Activity sources, holds that still block
 delivery, and exact-once rules: to be specified.
+
+### S2. A message that never becomes a turn (Decision 2)
+
+After typing a message in, the hub needs evidence the CLI started on it (to be specified
+per CLI). Without that evidence within a set time, the message is not counted as
+delivered: it goes back to the head of the queue and is typed in once more. If the second
+try also shows no start, it is not retried again; the sending agent gets a message and the
+user gets a `needs` card saying that agent is not picking up messages. Neither try may
+cause the agent to receive the message twice.
 
 ## Deferred
 
