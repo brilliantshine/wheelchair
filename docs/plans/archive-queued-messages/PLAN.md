@@ -238,7 +238,7 @@ flowchart TD
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 
-| T1 | tricky — Durable machine Archive fence, stop evidence and custody | `machine/**` | Standard, claude-sonnet-5-5 | wc-85af66abfc18-worker | Exact Machine Spec command | pending |
+| T1 | tricky — Durable machine Archive fence, stop evidence and custody | `machine/**` | Standard high, claude-sonnet-5-5 | wc-85af66abfc18-worker-8 | Exact Machine Spec command | in_progress |
 | T2 | tricky — Hub admission, recovery, warnings, projections, shutdown integration and fencing | `viewer/app/**` and `viewer/test/**` except T3, T4 and guide/API docs | Standard high, claude-sonnet-5-5 | wc-85af66abfc18-worker-6 | Hub Spec command except the four T3 files | in_progress |
 | T3 | tricky — Save handoff bytes and resolve exact ownership and package effects | `viewer/app/handoff{,-ops,-import}.js`, `viewer/app/{packages,package-completion}.js`, four corresponding Node test files | Standard high, claude-sonnet-5-5 | wc-85af66abfc18-worker-5 | Hub Spec handoff, handoff-import, handoff-ops, packages files, Check Once Built #2 and #3 | in_progress |
 | T4 | tricky — Existing Archive confirmation, status and browser cache | `viewer/pages/**`, exact three Browser Spec files, necessary browser-only helper files | Standard high, claude-sonnet-5-5 | wc-85af66abfc18-worker-7 | Exact Browser Spec command | in_progress |
@@ -253,3 +253,4 @@ flowchart TD
 - 2026-12-11 — T4 first attempt (self review) kept the shared confirmation and passed its reported browser gate. The replacement is required for uncertain successful responses, storage-denial receipt flooring and accurate retained artifact and attachment display. An isolated pre-integration smoke of the real browser and hub route passed on phone and desktop in Chromium and Firefox.
 - 2026-12-11 — Hub and browser contract also carries verified retained checkout and readable file projections for the archived artifact and attachment labels.
 - 2026-12-11 — T1 first attempt (self review) has Kimi final-copy evidence and a passing worker gate. The replacement closes unsafe release-first and reopen paths, proves prior child drain across restart, and handles a rejection at an already-matching remote tip as required.
+- 2026-12-11 — Machine reopen adds a read-only exact-incarnation custody check before a new claim. The hub also identifies new aside requests by owning thread at dispatch.
