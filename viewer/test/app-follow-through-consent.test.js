@@ -63,7 +63,14 @@ async function run(records, body, options) {
 async function authorize(f, id, action) {
   const source = `source-${id}`;
   await f.add(record(source));
-  const card = await f.post(question(source, {}, { fix: action, leave: 'none' }));
+  const card = await f.post({ ...question(source, {}, { fix: action, leave: 'none' }), ...(action === 'follow-up' ? { follow_up: { option: 'fix', open: { title: 'Follow-up', summary: 'More', depends_on_parent: false } } } : {}) });
+  // These tests cover decisions saved before offers carried a scope: store the offer as it was then.
+  if (action === 'follow-up') {
+    const old = structuredClone(await f.read());
+    for (const item of old.follow_through) if (item.offers?.[card.id]) delete item.offers[card.id].scope;
+    delete old.cards.find((item) => item.id === card.id).follow_up_scope;
+    await f.hub.save(old);
+  }
   await f.press(card.id, 'picked', 'Fix it');
   const thread = structuredClone(await f.read());
   const message = thread.sessions[1].queue.at(-1);
@@ -714,7 +721,7 @@ test('R14 completed thread requires the exact follow-up decision before mutation
       assert.equal((await f.hub.thread(target.id)).context, 'Original');
       assert.equal((await post({ kind: 'disposition', ...request, outcome: 'done', card: 'unlinked-stub' })).status, 422);
       const options = [{ id: 'open', label: 'Open a follow-up', consequence: 'Creates a thread' }, { id: 'leave', label: 'Leave it', consequence: 'No change' }];
-      const offer = await post(question(request.id, { proof: request.proof }, { open: 'follow-up', leave: 'none' }, options));
+      const offer = await post({ ...question(request.id, { proof: request.proof }, { open: 'follow-up', leave: 'none' }, options), follow_up: { option: 'open', open: { title: base.title, summary: base.summary, depends_on_parent: base.depends_on_parent } } });
       assert.equal(offer.status, 202);
       assert.equal((await api(f.context, `/threads/${f.id}/cards/${offer.body.id}/press`, { method: 'POST', body: { action: 'picked', value: 'Open a follow-up' } })).status, 202);
       const yes = await f.deliver(lead, 'picked: Open a follow-up');

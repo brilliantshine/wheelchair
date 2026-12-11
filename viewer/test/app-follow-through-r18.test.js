@@ -150,7 +150,7 @@ test('pre-Done chat-started missed merge needs a new decision', () => mergedFixt
   assert.equal(r.status, 422);
   assert.equal(children, 0);
   const options = [{ id: 'open', label: 'Open a follow-up', consequence: 'New thread' }, { id: 'leave', label: 'Leave it', consequence: 'No change' }];
-  const nextOffer = checked(await f.post(lead, question(fix.id, { proof: fix.proof }, { open: 'follow-up', leave: 'none' }, options)), 202, 'Offer follow-up');
+  const nextOffer = checked(await f.post(lead, { ...question(fix.id, { proof: fix.proof }, { open: 'follow-up', leave: 'none' }, options), follow_up: { option: 'open', open: { title: stub.title, summary: stub.summary, depends_on_parent: stub.depends_on_parent, commits: stub.commits } } }), 202, 'Offer follow-up');
   checked(await api(f.context, `/threads/${f.id}/cards/${nextOffer.id}/press`, { method: 'POST', body: { action: 'picked', value: 'Open a follow-up' } }), 202, 'Accept follow-up');
   const yes = await f.deliver(lead, 'picked: Open a follow-up');
   checked(await f.post(lead, { kind: 'disposition', ...yes, outcome: 'working', action: 'follow-up' }), 202, 'Start follow-up');

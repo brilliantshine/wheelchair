@@ -545,6 +545,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
     if (checked.card.kind === 'question' && checked.card.review_stub && thread.sessions.findLast(item => item.live && item.role === 'lead') !== session) {
       throw appError(409, 'the current lead must offer the review choice');
     }
+    if (checked.card.kind === 'question' && checked.card.review_stub) await require('./follow-through-consent.js').prepareReviewCard(hub, thread, checked.card);
     if (checked.card.kind === 'question' && checked.card.mockups) {
       const admitted = require('./gallery-approval.js').admit(thread, checked.card, session);
       if (admitted) return admitted;
@@ -559,7 +560,8 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
       const option = question?.options?.find(item => question.answered_action === 'answered' ? item.id === approval?.option : item.label === question.answered_value);
       const decision = workflowDecision;
       const picked = question?.answered === true && question.answered_action === 'picked';
-      const visibleScope = approval && reviewOptionMatches(approval.type, option, approval.stub);
+      // A card the hub stamped saved its scope itself; an older one needs the exact fields in its visible option.
+      const visibleScope = approval && (question._review_scope_saved === true ? option?.id === approval.option : reviewOptionMatches(approval.type, option, approval.stub));
       const recorded = picked && visibleScope && details === reviewStubDetails(approval.stub)
         && press?.notification && press.option === approval.option && option?.id === press.option;
       const typedRecord = decision && require('./follow-through.js').find(thread, decision.record);

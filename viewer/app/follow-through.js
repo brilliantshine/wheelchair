@@ -128,11 +128,13 @@ function publication(thread, target, entry, { midTurn = false } = {}) {
 
 function publish(thread, target, entry, record, text, { show = publication(thread, target, entry) } = {}) {
   if (!eligible(thread, target) || (!record && show === 'chat')) return text;
+  // A typed answer to a scoped card carries its frozen payload, as data, in the private receipt.
+  const scoped = record ? require('./follow-through-consent.js').scopedAnswerContext(thread, record) : '';
   return appendTrailer(thread, text, {
     show,
     ref: entry.submit_id,
     // Required here, not at the top: that module requires this one.
-    ...(record ? { body: `id: ${record.id}\nproof: ${record.proof}\n${chatOfferReply(record) ? chatOfferInstruction(record) : ''}\n${record.check_done ? 'This exact Check press authorizes a current in-place fix. If the PR is merged, offer Open a follow-up on a new consent card using this receipt; wait for its affirmative decision and use that decision for the linked follow-up. A stale Check authorizes neither.' : ''}\n${POLICY}\n${require('./follow-through-consent.js').CONSENT_POLICY}` } : {}),
+    ...(record ? { body: `id: ${record.id}\nproof: ${record.proof}\n${chatOfferReply(record) ? chatOfferInstruction(record) : ''}\n${record.check_done ? 'This exact Check press authorizes a current in-place fix. If the PR is merged, offer Open a follow-up on a new consent card using this receipt; wait for its affirmative decision and use that decision for the linked follow-up. A stale Check authorizes neither.' : ''}\n${POLICY}\n${require('./follow-through-consent.js').CONSENT_POLICY}${scoped ? `\n${scoped}` : ''}` } : {}),
   });
 }
 
