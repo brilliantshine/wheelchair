@@ -6,6 +6,9 @@ verified-by:
   - round: 1
     lane: GPT gpt-6.2-sol
     checks: Claude claude-sonnet-5-5 workers and Codex sub-lead integration
+  - round: 2
+    lane: GPT gpt-6.2-sol
+    checks: Claude workers and Codex direct remediation
 ---
 
 # Completion Report — Let Archive finish after confirmation
@@ -169,3 +172,7 @@ python3 -m unittest discover -s sudo-helper/test
 Ran 9 tests in 9.379s
 OK
 ```
+
+### Remediation 2
+
+The fresh independent verifier checked `4670abcbbe163f8fe33daaf4a1afeb6ffa49efcb`. All exact Spec checks (488 hub, 299 machine, 271 browser) and focused regressions passed. The verifier confirmed exact preserved upload bytes, correct stale receipt handling, accurate removed-checkout labels, and Kimi retry custody. It also passed Check Once Built #2 and #3 and the direct rejected-retry case. Four normal-use gaps remain in REMEDIATION-2.md. The full run is pending a clean independent verification attempt.
