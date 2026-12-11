@@ -240,7 +240,7 @@ flowchart TD
 
 | T1 | tricky — Durable machine Archive fence, stop evidence and custody | `machine/**` | Standard high, claude-sonnet-5-5 | wc-85af66abfc18-worker-8 | Exact Machine Spec command | in_progress |
 | T2 | tricky — Hub admission, recovery, warnings, projections, shutdown integration and fencing | `viewer/app/**` and `viewer/test/**` except T3, T4 and guide/API docs | Standard xhigh, claude-sonnet-5-5 | wc-85af66abfc18-worker-9 | Hub Spec command except the four T3 files | in_progress |
-| T3 | tricky — Save handoff bytes and resolve exact ownership and package effects | `viewer/app/handoff{,-ops,-import}.js`, `viewer/app/{packages,package-completion}.js`, four corresponding Node test files | Standard high, claude-sonnet-5-5 | wc-85af66abfc18-worker-5 | Hub Spec handoff, handoff-import, handoff-ops, packages files, Check Once Built #2 and #3 | in_progress |
+| T3 | tricky — Save handoff bytes and resolve exact ownership and package effects | `viewer/app/handoff{,-ops,-import}.js`, `viewer/app/{packages,package-completion}.js`, four corresponding Node test files | Standard high, claude-sonnet-5-5 | wc-85af66abfc18-worker-5 | Hub Spec handoff, handoff-import, handoff-ops, packages files, Check Once Built #2 and #3 | pending |
 | T4 | tricky — Existing Archive confirmation, status and browser cache | `viewer/pages/**`, exact three Browser Spec files, necessary browser-only helper files | Standard high, claude-sonnet-5-5 | wc-85af66abfc18-worker-7 | Exact Browser Spec command | done |
 
 ## Log
@@ -265,3 +265,4 @@ flowchart TD
 - 2026-12-11 — Choice: T4, browser: Retained-checkout label shows the path and keeps the branch in parentheses (`thread.js:4514`).
 - 2026-12-11 — Choice: T4, browser: `expect.configure({ timeout: 15000 })` per spec file for the Archive sections rather than a config change, since `playwright.config.js` is outside the boundary.
 - 2026-12-11 — T4 accepted (band: self): independently reran the exact Browser Spec command, 271 passed in Chromium and Firefox. Three visual captures enrolled at the accepted checkpoint.
+- 2026-12-11 — T3 replacement passed its worker-owned checks and the combined draft passes the three core handoff assertions. Its Download and startup paths still automatically restore a failed publication from staging. Because the approved split expressly leaves interrupted download writes in custody for the follow-up, the Standard xhigh attempt corrects only that scope and the final machine reopen wire.
