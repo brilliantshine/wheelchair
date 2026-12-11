@@ -1295,3 +1295,37 @@ test('historical stopped lead holds settle from receipts before a restarted lead
     });
   }
 });
+
+test('confirmed Archive freezes input without sending buffers, stops under the session locks and keeps unsettled receipts', async () => {
+  const root = await makeTemp('lead-input-confirmed-');
+  const env = await setupService(root);
+  env.instance.archiveConfirmed.drainWaitMs = 20;
+  const confirm = (step, extra = {}) => api(env, 'POST', '/v1/archive-confirmed', { thread_id: 't', operation_id: 'op', incarnation: 'inc', step, ...extra });
+  try {
+    const s = seedLead(env, { project_lead: true, project_dir: path.dirname(env.state) });
+    await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'e1' });
+    const stamp = new Date().toISOString();
+    const receipt = (id, disposition, extra = {}) => ({ id, kind: 'user', initial_intent: 'ordinary', intent: 'ordinary', session_instance: 'inst-1', pane_generation: 1, account: 'default-claude', text_fingerprint: id, disposition, permanent: false, enter_attempted: false, turn_id: null, turn_state: null, created_at: stamp, updated_at: stamp, ...extra });
+    s.lead_input.receipts['r-buf'] = receipt('r-buf', 'buffered', { text: 'unsent draft' });
+    s.lead_input.receipts['r-acc'] = receipt('r-acc', 'accepted', { enter_attempted: true, turn_id: 'turn-9', turn_state: 'started' });
+    s.lead_input.receipts['r-pend'] = receipt('r-pend', 'pending', { enter_attempted: true });
+    // The legacy path refuses on exactly this evidence; the confirmed one admits and stops.
+    assert.equal((await api(env, 'POST', '/v1/archive', { thread_id: 't' })).status, 409);
+    env.tmuxCalls.length = 0;
+    const first = await confirm('stop'); assert.equal(first.status, 202, JSON.stringify(first.body));
+    assert.equal(first.body.stopped, true); assert.deepEqual(first.body.stopped_sessions, ['wc-t-lead']);
+    // Nothing was pasted or submitted on the way, and later keys are frozen.
+    assert.equal(env.tmuxCalls.some(call => ['paste-buffer', 'load-buffer'].includes(call.args[0]) || (call.args[0] === 'send-keys' && call.args.includes('Enter'))), false);
+    assert.equal((await api(env, 'POST', '/v1/sessions/wc-t-lead/keys', { keys: 'Enter' })).status, 409);
+    assert.equal((await api(env, 'POST', '/v1/lead-input/wc-t-lead/consultation', { request_id: 'c', text: 'q', deadline: Date.now() + 5000, pane_generation: 1, session_instance: 'inst-1' })).status, 409);
+    // The stop settles what it can prove (the unsent draft, the accepted turn that can no longer
+    // complete) and claims nothing about a submit whose outcome is unknown.
+    assert.equal(s.lead_input.receipts['r-buf'].disposition, 'unsent'); assert.equal(s.lead_input.receipts['r-buf'].reason, 'pane_stopped_unsubmitted');
+    assert.equal(s.lead_input.receipts['r-acc'].turn_state, 'ended'); assert.equal(s.lead_input.receipts['r-acc'].no_completion_due, true); assert.equal(s.lead_input.receipts['r-acc'].turn_id, 'turn-9');
+    assert.equal(s.lead_input.receipts['r-pend'].disposition, 'pending');
+    assert.deepEqual(first.body.attention.map(a => [a.code, a.location]), [['input_unsettled', 'wc-t-lead']]);
+    const done = await confirm('preserve'); assert.equal(done.status, 202); assert.equal(done.body.complete, false);
+    assert.ok(env.instance.sessions['wc-t-lead'], 'the record with the receipts is kept for late evidence'); assert.equal(env.instance.sessions['wc-t-lead'].archived_pending, true);
+    assert.equal(env.instance.sessions['wc-t-lead'].lead_input.receipts['r-acc'].turn_id, 'turn-9');
+  } finally { await env.close(); }
+});

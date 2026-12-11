@@ -342,6 +342,12 @@ class WinBridge {
     return { pending };
   }
 
+  // Copies whose last reconcile failed: the copy and its checkout are both kept.
+  archiveFailed(threadId) {
+    return this.registry().filter(ctx => ctx.threadId === threadId && ctx.state.last_failed)
+      .map(ctx => ({ worktree: ctx.worktree, copy: ctx.copy.linux }));
+  }
+
   async archiveFinish(threadId) {
     const threadDirs = new Set();
     for (const ctx of this.registry().filter(item => item.threadId === threadId)) {
