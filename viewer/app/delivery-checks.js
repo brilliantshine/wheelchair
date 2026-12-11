@@ -6,9 +6,10 @@ const { addCard, resolveCard } = require('./cards.js');
 
 async function verdict(hub, thread, target, payload, { held, end }) {
   const record = () => { if (payload.delivery_id) thread.delivered_ids = [...thread.delivered_ids, payload.delivery_id].slice(-500); };
+  const sampledAt = payload.sampled_at ?? payload.idle_since;
   const stale = !target.live || !target.ready
     || (payload.pane_generation != null && target.pane_generation != null && payload.pane_generation !== target.pane_generation)
-    || (target.turn_started_at && Date.parse(target.turn_started_at) > Date.parse(payload.idle_since));
+    || (target.turn_started_at && Date.parse(target.turn_started_at) > Date.parse(sampledAt));
   if (stale) { record(); await hub.save(thread); return { ok: true }; }
   if (payload.type === 'idle-blocked') {
     const open = thread.cards.find(c => c.reason === 'prompt_stuck' && c.session === target.name && !c.answered);

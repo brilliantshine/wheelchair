@@ -2921,13 +2921,30 @@ class MachineService {
           if (leadInput.hasApplicablePendingCandidate(current, turnId) || leadInput.preparedGenuineCompletion(current, turnId)) continue;
           const sourceEvidence = await this.buildImplicitSourceEvidence(current, turnId, adapter);
           if (result.state.inputVersion !== result.version || this.sessions[current.name] !== current || (current.pane_generation || 1) !== generation) return;
-          const completion = await this.hook(current.name, { type: 'turn-ended', turn_id: turnId, source_id: `idle-backstop:${receipt.id}`, implicit: true, source_evidence: sourceEvidence }, { spooled: true, lockHeld: true, stableIdleTurnId: turnId });
+          const completionEvent = {
+            type: 'turn-ended',
+            turn_id: turnId,
+            source_id: `idle-backstop:${receipt.id}`,
+            implicit: true,
+            ...(sourceEvidence.provider_ids.conversation_id ? { conversation_id: sourceEvidence.provider_ids.conversation_id } : {}),
+            source_evidence: sourceEvidence,
+          };
+          const completion = await this.hook(current.name, completionEvent, { spooled: true, lockHeld: true, stableIdleTurnId: turnId });
           if (completion?.ok && completion.event) await this.spool('events', completion.event);
         }
       }
       if (result.state.inputVersion !== result.version || this.sessions[current.name] !== current || (current.pane_generation || 1) !== generation) return;
       const first = result.state.lastVerdict === null;
-      await this.spool('events', { type: result.reason ? 'idle-blocked' : 'idle', session: current.name, thread_id: current.thread_id, pane_generation: generation, idle_since: new Date(result.idleSince).toISOString(), ...(result.reason ? { reason: result.reason } : {}), prepared: true });
+      await this.spool('events', {
+        type: result.reason ? 'idle-blocked' : 'idle',
+        session: current.name,
+        thread_id: current.thread_id,
+        pane_generation: generation,
+        idle_since: new Date(result.idleSince).toISOString(),
+        sampled_at: new Date(result.now).toISOString(),
+        ...(result.reason ? { reason: result.reason } : {}),
+        prepared: true,
+      });
       this.activity.commit(result);
       if (first && result.state.inputVersion === result.version && this.sessions[current.name] === current && (current.pane_generation || 1) === generation) { current.turn_active = false; current.idle_backstop = { at: result.now, submitted_since: false }; }
     }));

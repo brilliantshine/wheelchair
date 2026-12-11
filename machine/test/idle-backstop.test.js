@@ -109,6 +109,7 @@ test('Codex idle: one verdict at five minutes, repeats with fresh delivery IDs, 
     assert.equal(events.length, 1);
     assert.equal(events[0].type, 'idle'); assert.equal(events[0].session, s.name); assert.equal(events[0].thread_id, 't');
     assert.equal(events[0].pane_generation, 1); assert.equal(events[0].idle_since, new Date(0).toISOString());
+    assert.equal(events[0].sampled_at, new Date(FIVE).toISOString());
     assert.equal(s.turn_active, false); assert.equal(s.turn_end_seq, 7); assert.equal(s.idle_backstop.submitted_since, false);
     for (let t = FIVE + 10000; t < 2 * FIVE; t += 10000) { setClock(t); await e.service.sampleActivity(s); }
     assert.equal((await spooled(e.root)).length, 1);
@@ -117,6 +118,7 @@ test('Codex idle: one verdict at five minutes, repeats with fresh delivery IDs, 
     events = await spooled(e.root);
     assert.equal(events.length, 3); assert.equal(new Set(events.map(x => x.delivery_id)).size, 3);
     assert.ok(events.every(x => x.type === 'idle' && x.idle_since === new Date(0).toISOString()));
+    assert.deepEqual(events.map(x => x.sampled_at).sort(), [1, 2, 3].map(n => new Date(n * FIVE).toISOString()));
     assert.equal(s.turn_end_seq, 7); assert.deepEqual(e.calls, []);
   });
 });
@@ -165,6 +167,7 @@ test('blocked screens spool a repeating idle-blocked verdict and send no key', a
     for (const reason of Object.keys(cases)) {
       const mine = events.filter(x => x.session === `wc-t-${reason}`);
       assert.equal(mine.length, 2, reason); assert.ok(mine.every(x => x.type === 'idle-blocked' && x.reason === reason), reason);
+      assert.deepEqual(mine.map(x => x.sampled_at).sort(), [1, 2].map(n => new Date(n * FIVE).toISOString()));
       assert.notEqual(mine[0].delivery_id, mine[1].delivery_id);
     }
     assert.deepEqual(e.calls, []);
@@ -290,6 +293,38 @@ test('accepted enrolled receipt is routed through implicit backstop while pendin
     b.service.hook = async (...args) => { bcalls.push(args); return { ok: true }; };
     setClock(0); await b.service.sampleActivity(blocked); setClock(FIVE); await b.service.sampleActivity(blocked);
     assert.equal(bcalls.length, 0); assert.deepEqual((await spooled(b.root)).map(x => [x.type, x.reason]), [['idle-blocked', 'draft']]);
+  });
+});
+
+test('the Antigravity idle backstop completes an accepted receipt through the real hook', async () => {
+  await withClock(async setClock => {
+    const e = await makeService();
+    const file = path.join(e.root, 'bound.jsonl');
+    await fs.writeFile(file, `${JSON.stringify({ type: 'USER_INPUT', content: 'hello', step_index: 1 })}\n`);
+    const { dev, ino } = await fs.stat(file);
+    const turnId = 'agy:conv:0';
+    const receipt = {
+      id: 'receipt', disposition: 'accepted', turn_id: turnId, turn_state: 'active',
+      boundary: { file, dev, ino, boundary_offset: 0 }, transcript_record: { offset: 0 },
+    };
+    const lead = e.add({
+      name: 'wc-t-lead', cli: 'agy', role: 'lead', source_transcript: file, agy_conversation_id: 'conv',
+      lead_input: { enrolled: true, active_turn_id: turnId, receipts: { receipt } },
+    }, agyIdle);
+
+    await e.service.sampleActivity(lead);
+    assert.deepEqual(await spooled(e.root), []);
+    setClock(FIVE);
+    await e.service.sampleActivity(lead);
+    assert.equal(receipt.turn_state, 'ended');
+    assert.ok(receipt.completion);
+    const events = await spooled(e.root);
+    assert.deepEqual(events.map(event => event.type).sort(), ['idle', 'turn-ended']);
+    assert.equal(events.find(event => event.type === 'turn-ended').receipt_turn_id, turnId);
+
+    setClock(2 * FIVE);
+    await e.service.sampleActivity(lead);
+    assert.deepEqual((await spooled(e.root)).map(event => event.type).sort(), ['idle', 'idle', 'turn-ended']);
   });
 });
 

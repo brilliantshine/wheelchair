@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
+const { ActivityTracker } = require('../../machine/lib/activity.js');
 const checks = require('../app/delivery-checks.js');
 const { resolveCard } = require('../app/cards.js');
 function fixture() {
@@ -53,6 +54,76 @@ async function app(work) {
 const entries = (n, source = 'session') => Array.from({ length: n }, (_, i) => ({ id: randomUUID(), text: `message ${i}`, source, at: new Date(Date.now() + i).toISOString() }));
 const reportTranscript = text => JSON.stringify({ type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] } });
 const asWorker = async f => { const sub = await f.start(f.lead, 'sub-lead', 'idle-sub'); return { sub, worker: await f.start(sub, 'worker', 'idle-worker') }; };
+
+async function waitForIdleAfterSubmit(f, observation) {
+  const { sub, worker } = await asWorker(f);
+  await f.end(worker);
+  await until(async () => (await f.sess(worker)).turn_ended);
+
+  const tracker = new ActivityTracker();
+  const adapter = { observeTerminalState: () => observation };
+  const pane = 'unchanged pane';
+  await tracker.sample(worker, adapter, pane, Date.now() - 20000);
+
+  // The fake machine records a submit before sending its HTTP reply to the hub.
+  const submits = [];
+  let inputAt;
+  submits.push = function (...messages) {
+    if (inputAt === undefined) {
+      inputAt = Date.now() - 1;
+      tracker.input(worker.name, inputAt);
+    }
+    return Array.prototype.push.apply(this, messages);
+  };
+  f.c.machine.sessions.get(worker.name).submits = submits;
+  const send = text => card(f.c, f.t.id, sub.name, { kind: 'message', to: worker.name, text });
+  assert.equal((await send('first message')).status, 202);
+  const started = await until(async () => {
+    const session = await f.sess(worker);
+    return !session.turn_ended && session.turn_started_at;
+  });
+  assert.ok(inputAt < Date.parse(started));
+  assert.equal((await send('next message')).status, 202);
+  await until(async () => (await f.sess(worker)).queue.length === 1);
+  assert.equal(submits.length, 1);
+
+  const sampleAt = inputAt + 300000;
+  await tracker.sample(worker, adapter, pane, sampleAt - tracker.sampleMs);
+  const sample = await tracker.sample(worker, adapter, pane, sampleAt);
+  assert.equal(sample.idleSince, inputAt);
+  const stamp = { idle_since: new Date(sample.idleSince).toISOString(), sampled_at: new Date(sample.now).toISOString() };
+  return { worker, started, sample, stamp, submits };
+}
+
+async function applyVerdict(f, worker, type, extra) {
+  const delivery_id = randomUUID();
+  assert.equal((await f.idle(worker, type, { ...extra, delivery_id })).status, 202);
+  await until(async () => (await f.read()).delivered_ids.includes(delivery_id));
+}
+
+test('a sample taken after the submit reply ends an unchanged quiet turn and releases the next message', () => app(async f => {
+  const { worker, sample, stamp, submits } = await waitForIdleAfterSubmit(f, { focus: 'composer', composer: { found: true, focused: true, empty: true } });
+  assert.equal(sample.reason, null);
+  await applyVerdict(f, worker, 'idle', stamp);
+  assert.equal((await f.sess(worker)).turn_end_reason, 'idle');
+  await until(() => submits.length === 2);
+  assert.match(submits[1], /next message$/);
+}));
+
+test('a fresh sample alerts on an unchanged prompt and an earlier sample cannot clear the hold', () => app(async f => {
+  const { worker, started, sample, stamp, submits } = await waitForIdleAfterSubmit(f, { focus: 'modal' });
+  assert.equal(sample.reason, 'prompt');
+  await applyVerdict(f, worker, 'idle-blocked', { ...stamp, reason: sample.reason });
+  const held = await f.sess(worker);
+  assert.equal((await f.prompts()).length, 1);
+  assert.equal(held.prompt_hold.reason, 'prompt');
+  assert.equal(held.queue.length, 1);
+  assert.equal(submits.length, 1);
+
+  await applyVerdict(f, worker, 'idle', { ...stamp, sampled_at: new Date(Date.parse(started) - 1).toISOString() });
+  assert.deepEqual((await f.sess(worker)).prompt_hold, held.prompt_hold);
+  assert.equal(submits.length, 1);
+}));
 
 test('idle event drains only the head of a 163-message queue and a duplicate delivery id does nothing', () => app(async f => {
   const { worker } = await asWorker(f);
