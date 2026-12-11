@@ -186,6 +186,17 @@ The first tap opens the existing confirmation with known consequences. The secon
 | Intent | minor | A successful ordinary export retry can leave an older marker behind. | upheld | Allow verified later publication to supersede drained attempts from the same thread. |
 | Mechanics | major | A rejected retry can overwrite ownership evidence for an earlier unresolved export. | upheld | Keep separate markers and staging until definitive per-attempt failure or superseding verified publication. An admitted Archive keeps custody while any prior attempt can affect ownership. |
 
+### Round 6 — 2026-12-11
+
+**Lanes:** pending.
+
+**Input:** `5754b8b594296456f562f67fa1597e29670f9464`. **State:** reserved.
+
+**Changed since Round 5:** Compare `d75c562c35468001b38c283d550be46e71eba510` with the input above. Keep active-thread export retries separate until prior attempts are definitively settled or a verified handoff supersedes them.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
