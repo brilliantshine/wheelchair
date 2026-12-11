@@ -77,7 +77,7 @@ If the screen shows something else, Wheelchair posts a needs card in the thread,
 
 To clear it, open the agent from **Agents** to see its browser terminal. Clear the terminal screen: answer the question, or clear or send the unfinished text, so the message box is empty and no prompt is waiting. Closing the card does not release the hold. The next check, within about 5 minutes, sees the clear screen, closes the card as **Cleared**, and messages resume unless another hold still applies. If the screen is still blocked, the card can come back, at most about every 5 minutes. For a lead, the card can end by saying a message to it may not have gone through; if its messages do not resume, restart it as described in [what if the lead stops or I am finished with a thread](#what-if-the-lead-stops-or-i-am-finished-with-a-thread).
 
-Source: `machine/lib/activity.js:8`, `machine/lib/activity.js:46-53`, `machine/service.js:2907`, `machine/service.js:2938`, `viewer/app/sessions.js:2304-2305`, `viewer/app/delivery-checks.js:14-25`, `viewer/app/delivery-checks.js:29-32`, `viewer/app/delivery-checks.js:34-36`, `viewer/app/sessions.js:1293-1294`, `viewer/app/sessions.js:1335`
+Source: `machine/lib/activity.js:8`, `machine/lib/activity.js:46-53`, `machine/service.js:2907`, `machine/service.js:2939`, `viewer/app/sessions.js:2304-2305`, `viewer/app/delivery-checks.js:14-25`, `viewer/app/delivery-checks.js:29-32`, `viewer/app/delivery-checks.js:34-36`, `viewer/app/sessions.js:1293-1294`, `viewer/app/sessions.js:1335`
 
 ### How do I copy a code block from chat?
 
@@ -169,7 +169,7 @@ If **Permission needed** is still open after an update, Wheelchair may be waitin
 
 A package coordinator can archive once every linked part owned here is archived or has merged its current work. A reopened part or a linked part still starting blocks archive. A finished confirmed roadmap also needs its current closing summary card.
 
-Source: `viewer/pages/thread.js:1732`, `viewer/pages/thread.js:1558`, `protocol/app/lead.md:1589`, `viewer/pages/thread.js:1108`, `viewer/app/threads.js:687`, `viewer/app/threads.js:689`, `protocol/app/lead.md:1879`, `viewer/app/threads.js:719-754`, `viewer/app/threads.js:782`, `viewer/app/threads.js:796`, `viewer/app/threads.js:814`, `viewer/app/threads.js:823`, `viewer/pages/threads.js:229`, `viewer/app/views.js:40`, `machine/service.js:3667`, `machine/service.js:3669`, `machine/service.js:3670`, `machine/service.js:3915`, `machine/service.js:3938`, `machine/service.js:3941`, `machine/service.js:3945`, `machine/service.js:3950`, `machine/service.js:3953`, `machine/service.js:3956`
+Source: `viewer/pages/thread.js:1732`, `viewer/pages/thread.js:1558`, `protocol/app/lead.md:1589`, `viewer/pages/thread.js:1108`, `viewer/app/threads.js:687`, `viewer/app/threads.js:689`, `protocol/app/lead.md:1879`, `viewer/app/threads.js:719-754`, `viewer/app/threads.js:782`, `viewer/app/threads.js:796`, `viewer/app/threads.js:814`, `viewer/app/threads.js:823`, `viewer/pages/threads.js:229`, `viewer/app/views.js:40`, `machine/service.js:3669`, `machine/service.js:3671`, `machine/service.js:3672`, `machine/service.js:3917`, `machine/service.js:3940`, `machine/service.js:3943`, `machine/service.js:3947`, `machine/service.js:3952`, `machine/service.js:3955`, `machine/service.js:3958`
 
 ### What if the lead ends a turn before finishing my request?
 

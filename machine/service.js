@@ -2935,6 +2935,7 @@ class MachineService {
       }
       if (result.state.inputVersion !== result.version || this.sessions[current.name] !== current || (current.pane_generation || 1) !== generation) return;
       const first = result.state.lastVerdict === null;
+      const contextTokens = result.reason ? null : adapter?.contextTokens?.(current);
       await this.spool('events', {
         type: result.reason ? 'idle-blocked' : 'idle',
         session: current.name,
@@ -2942,6 +2943,7 @@ class MachineService {
         pane_generation: generation,
         idle_since: new Date(result.idleSince).toISOString(),
         sampled_at: new Date(result.now).toISOString(),
+        ...(Number.isInteger(contextTokens) ? { context_tokens: contextTokens } : {}),
         ...(result.reason ? { reason: result.reason } : {}),
         prepared: true,
       });

@@ -328,6 +328,21 @@ test('the Antigravity idle backstop completes an accepted receipt through the re
   });
 });
 
+test('a ready idle verdict carries the count used by runtime compaction', async () => {
+  await withClock(async setClock => {
+    const e = await makeService();
+    const file = path.join(e.root, 'context.jsonl');
+    await fs.writeFile(file, `${JSON.stringify({ type: 'PLANNER_RESPONSE', input_tokens: 60, cache_read_tokens: 40 })}\n`);
+    const agent = e.add({ cli: 'agy', source_transcript: file }, agyIdle);
+    await e.service.sampleActivity(agent);
+    setClock(FIVE);
+    await e.service.sampleActivity(agent);
+    const [event] = await spooled(e.root);
+    assert.equal(event.type, 'idle');
+    assert.equal(event.context_tokens, 100);
+  });
+});
+
 // 8 (Decision 17): Claude proves a late Stop from its transcript, not from the working screen.
 const humanRow = (uuid, promptId, extra = {}) => ({ parentUuid: null, isSidechain: false, promptId, type: 'user', uuid, origin: { kind: 'human' }, turnPromptId: promptId, message: { role: 'user', content: 'hello' }, ...extra });
 const assistantRow = (uuid, parent) => ({ parentUuid: parent, isSidechain: false, type: 'assistant', uuid, message: { role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: 'ok' }] } });

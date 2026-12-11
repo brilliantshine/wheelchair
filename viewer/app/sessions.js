@@ -2307,6 +2307,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       end: () => event(hub, {
         type: 'turn-ended', session: payload.session, thread_id: payload.thread_id,
         pane_generation: payload.pane_generation, delivery_id: payload.delivery_id, end_reason: 'idle',
+        ...(Number.isInteger(payload.context_tokens) ? { context_tokens: payload.context_tokens } : {}),
         ...(target.active_submit_id ? { submission: { id: target.active_submit_id, state: 'done' } } : {}),
       }, receivedAt, { thread, deliver: shouldDeliver }),
     });
@@ -2333,7 +2334,9 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   const structured = payload.structured_stop === true;
   recovered ||= structured && payload.recovered === true;
   const turnEnded = ['turn-ended', 'turn_ended', 'turn ended'].includes(type);
-  const lateIdleEnd = turnEnded && payload.end_reason !== 'idle' && target.turn_end_reason === 'idle' && (!target.turn_started_at || Date.parse(target.turn_started_at) <= Date.parse(target.idle_ended_at));
+  const idleBackstopEnd = turnEnded && payload.end_reason === 'idle';
+  const lateIdleEnd = turnEnded && !idleBackstopEnd && target.turn_end_reason === 'idle' && (!target.turn_started_at || Date.parse(target.turn_started_at) <= Date.parse(target.idle_ended_at));
+  const hasContextTokens = Number.isInteger(payload.context_tokens);
   const isTurnHook = ['turn-ended', 'turn_ended', 'turn ended', 'turn-failed', 'limit-hit'].includes(type);
   const matchesTrackedTurn = leadInput.matchesTrackedTurn(target, payload);
   const matchesHoldTurn = Boolean(
@@ -2648,7 +2651,8 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       target.turn_ended_at = new Date().toISOString();
     }
     if (!stalePaneEvent && (!structured || !effectiveStaleTurnEnd)) {
-      target.context_tokens = Number.isInteger(payload.context_tokens) ? payload.context_tokens : null;
+      if (hasContextTokens) target.context_tokens = payload.context_tokens;
+      else if (!idleBackstopEnd && !lateIdleEnd) target.context_tokens = null;
       for (const key of ['cli_session_id', 'codex_thread_id', 'agy_conversation_id']) if (payload[key]) target[key] = payload[key];
       if (target.role === 'lead' && !endedRestartIdentity) {
         const isCurrentLiveLead = currentLiveLead(thread)?.name === target.name && !target.restart_hold;
@@ -2761,7 +2765,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       && !target.limited_until && !target.recovery) followThrough.wake(hub, thread);
   }
   let compact = false;
-  if (!lateIdleEnd && !effectiveStaleTurnEnd && turnEnded && target.live && target.ready && target.turn_ended && !held(target) && !succession.blocksDelivery(thread, target) && !target.finished && connectors.byProvider(target.provider)?.capabilities.runtimeCompact === true) {
+  if ((!lateIdleEnd || hasContextTokens) && !effectiveStaleTurnEnd && turnEnded && target.live && target.ready && target.turn_ended && !held(target) && !succession.blocksDelivery(thread, target) && !target.finished && connectors.byProvider(target.provider)?.capabilities.runtimeCompact === true) {
     const settings = await settingsStore.load(hub);
     const limit = settings.compaction_limits?.[target.provider] ?? null;
     if (Number.isInteger(limit) && limit > 0 && Number.isInteger(target.context_tokens) && target.context_tokens >= limit && target.last_compacted_turn_at !== target.turn_ended_at) {
@@ -2793,7 +2797,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   if (appliedTurnEnd && target.role === 'lead' && !endedRestartIdentity) planning.adopt(hub, thread);
   // A current end of any kind replaces the idle marker (a late real end consumes it); stale events leave it alone.
   if ((turnEnded ? !effectiveStaleTurnEnd : appliedTurnEnd) && !stalePaneEvent) {
-    if (turnEnded && payload.end_reason === 'idle') { target.turn_end_reason = 'idle'; target.idle_ended_at = target.turn_ended_at; }
+    if (idleBackstopEnd) { target.turn_end_reason = 'idle'; target.idle_ended_at = target.turn_ended_at; }
     else delete target.turn_end_reason;
   }
   await hub.save(thread);
