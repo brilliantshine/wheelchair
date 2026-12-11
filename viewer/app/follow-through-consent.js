@@ -158,7 +158,7 @@ async function checkSource(thread, record) {
 //   add:  { op: 'add', option, adds_to, add_text, target_title, repeat_of: null }
 // `proposal` is the durable identity every confirmation of one proposal shares. An offer stored before
 // this feature has actions but no scope and keeps its former rules. The card's own `follow_up_scope`
-// is the display-only projection: { option, kind: 'open'|'add'|'prose', ... }.
+// is the display-only projection: { option, kind: 'open'|'add', ... }.
 const stable = (value) => JSON.stringify(value, (key, item) => (item && typeof item === 'object' && !Array.isArray(item)
   ? Object.fromEntries(Object.keys(item).sort().map(k => [k, item[k]])) : item));
 const sha = (value) => crypto.createHash('sha256').update(String(value)).digest('hex');
@@ -215,21 +215,6 @@ function legacyFields(consequence) {
   } catch { return null; }
 }
 
-// A brief is "disclosed" only where its boundary is clear and no condition is hidden in the disclosure.
-const PROSE_MIN = 240;
-const CONDITION = /\b(?:if|unless|provided that|as long as|so long as|on (?:the )?condition|subject to|conditional on|contingent on|assuming|requir(?:e|es|ed)|must|needs? approval|except|but not|do not|don't|dont|never|must not|won't)\b/i;
-const TIMING_CONDITION = /\b(?:after|before|once|until|when)\b/i;
-function proseScope(option) {
-  const text = String(option.consequence || '').trim();
-  if (text.length <= PROSE_MIN) return null;
-  const boundary = text.search(/\n\s*\n/);
-  const head = boundary < 0 ? '' : text.slice(0, boundary).trim();
-  const hidden = boundary < 0 ? text : text.slice(boundary).trim();
-  if (CONDITION.test(hidden) || TIMING_CONDITION.test(hidden)) return null;
-  if (boundary >= 0 && (!head || head.length > PROSE_MIN)) return null;
-  return { kind: 'prose', summary: text, ...(head ? { short: head } : {}) };
-}
-
 // The affirmative follow-up option of an old card, from its saved action or an unambiguous stored
 // choice. Several candidates, or none, leave the card as it was saved.
 function legacyOption(thread, card) {
@@ -247,22 +232,19 @@ function legacyOption(thread, card) {
 function followUpScope(thread, card) {
   if (card.kind !== 'question' || card.mockups || card.roadmap_rev !== undefined) return null;
   if (card.follow_up_scope) return card.follow_up_scope;
-  let option = legacyOption(thread, card);
-  if (!entryFor(thread, card.id) && card.answered === true && card.answered_action === 'picked') {
-    const selected = card.options.filter(item => item.label === card.answered_value && Object.values(require('./card.js').REVIEW_LABELS).includes(item.label));
-    if (!option && selected.length === 1) option = selected[0];
-  }
+  const option = legacyOption(thread, card);
   if (!option || new Set(card.options.map(item => item.id)).size !== card.options.length || card.options.filter(item => item.label === option.label).length !== 1) return null;
   const fields = legacyFields(option.consequence);
-  if (!fields) return null;
-  if (fields.stub) {
-    const review = card.review_stub;
-    if (review && !require('./card.js').reviewOptionMatches(review.type, option, review.stub)) return null;
-    const s = fields.stub;
-    return { option: option.id, kind: 'open', title: s.title, summary: s.summary, depends_on_parent: s.depends_on_parent, commits: s.commits || [], group: s.group || null, ...(fields.short ? { short: fields.short } : {}), legacy: true };
-  }
-  const prose = proseScope(option);
-  return prose ? { option: option.id, ...prose, legacy: true } : null;
+  if (!fields?.stub) return null;
+  const { reviewStubDetails, reviewOptionMatches } = require('./card.js');
+  // A trailing canonical block separates the saved scope from the visible choice prose.
+  const s = fields.stub;
+  const text = option.consequence.replace(/\r\n/g, '\n').trimEnd();
+  const block = reviewStubDetails(s);
+  if (text !== block && !text.endsWith(`\n${block}`)) return null;
+  const review = card.review_stub;
+  if (review && !reviewOptionMatches(review.type, option, s)) return null;
+  return { option: option.id, kind: 'open', title: s.title, summary: s.summary, depends_on_parent: s.depends_on_parent, commits: s.commits || [], group: s.group || null, ...(fields.short ? { short: fields.short } : {}), legacy: true };
 }
 // A read path: a card or thread that does not look like a saved question is shown as it is.
 const withFollowUpScope = (thread, card) => {

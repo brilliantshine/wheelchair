@@ -220,7 +220,7 @@ test('5 short review copy and the old exact inline copy are both admitted; misma
 // 6 -------------------------------------------------------------------------------------------------
 const seed = (id, options, extra = {}) => ({ id, kind: 'question', session: 'x', at: '2026-01-01T00:00:00Z', created_at: '2026-01-01T00:00:00Z', fits: 'Old', question: 'Old?', options, leaning: options[0].id, why: 'Old', ...extra });
 const LONG = 'Move the dashboard export, its tests and its saved filters into their own thread so the parent can finish; keep the report layout and the schedule as they are today, and carry the open review comments across with it. The new thread starts from the parent branch and links back here. ';
-test('6 legacy cards: exact fields display separately, clear prose is disclosed, malformed and conditional text is left alone', () => fixture(async f => {
+test('6 legacy cards: only separated exact fields display separately; original prose stays visible', () => fixture(async f => {
   const labels = [{ id: 'yes', label: 'Split it off', consequence: detail }, { id: 'no', label: 'Keep it here', consequence: 'No change' }];
   const group = (await f.group());
   const offered = (cardId, actions) => ({ id: `r-${cardId}`, kind: 'chat', lead: f.lead, state: 'confirmed', input_id: `n-${cardId}`, at: '2026-01-01T00:00:00Z', budget: 1, waits: [], receipts: [], offers: { [cardId]: { actions, outcome: null } } });
@@ -229,8 +229,33 @@ test('6 legacy cards: exact fields display separately, clear prose is disclosed,
   const conditional = `Opens the export thread.\n\n${LONG}The change is subject to approval by the project lead.`;
   const requiredApproval = `Opens the export thread.\n\n${LONG}Migration approval is required before the follow-up can start.`;
   const midSentenceTiming = `Opens the export thread.\n\n${LONG}Start from the parent branch after the migration has been approved.`;
+  const ambiguous = [
+    `Opens the export thread.\n\n${LONG}`,
+    LONG,
+    afterApproval,
+    conditional,
+    requiredApproval,
+    midSentenceTiming,
+    ...[
+      'The follow-up is on hold pending migration approval.',
+      'Start as soon as the migration is approved.',
+      'Start it following approval of the migration.',
+      'This is gated on the migration approval.',
+      'Wait for the migration to be approved first.',
+    ].map(condition => `Opens the export thread.\n\n${LONG}${condition}`),
+    detail.replace('Summary:', 'Wait for migration sign-off.\nSummary:'),
+  ];
   await f.edit(s => {
     (s.follow_through ||= []);
+    for (const [index, text] of ambiguous.entries()) {
+      for (const answered of [false, true]) {
+        const id = `ambiguous-${index}-${answered}`;
+        const saved = prose(id, text, 'Split it off');
+        if (answered) Object.assign(saved, { answered: true, answered_action: 'picked', answered_value: 'Split it off' });
+        s.cards.push(saved);
+        s.follow_through.push(offered(id, { yes: 'follow-up', no: 'none' }));
+      }
+    }
     s.cards.push(
       seed('exact-short', [{ id: 'yes', label: 'Split it off', consequence: `Moves the export out.\n${detail}` }, labels[1]]),
       seed('exact-dup', [{ id: 'yes', label: 'Split it off', consequence: `${detail}\nTitle: "Again"` }, labels[1]]),
@@ -238,12 +263,7 @@ test('6 legacy cards: exact fields display separately, clear prose is disclosed,
       seed('exact-missing', [{ id: 'yes', label: 'Split it off', consequence: detail.split('\n').slice(0, 4).join('\n') }, labels[1]]),
       seed('exact-group', [{ id: 'yes', label: 'Open a replacement thread', consequence: detail.replace('Group: null', 'Group: "Exports"') }, labels[1]]),
       prose('prose-boundary', `Opens the export thread.\n\n${LONG}`),
-      prose('prose-whole', LONG),
       prose('prose-short', 'Opens a thread.'),
-      prose('prose-after-approval', afterApproval),
-      prose('prose-subject-to', conditional),
-      prose('prose-required-approval', requiredApproval),
-      prose('prose-midsentence-after', midSentenceTiming),
       prose('prose-condition', `Opens the export thread.\n\n${LONG}Only if the schedule work lands first.`),
       prose('selected-offer', `Opens the export thread.\n\n${LONG}`, 'Split it off'),
       prose('selected-prose', `Opens the export thread.\n\n${LONG}`, 'Split it off'),
@@ -254,7 +274,7 @@ test('6 legacy cards: exact fields display separately, clear prose is disclosed,
       prose('prose-noaction', LONG),
     );
     for (const id of ['selected-offer', 'selected-prose', 'selected-if', 'selected-condition', 'selected-ambiguous']) Object.assign(s.cards.find(item => item.id === id), { answered: true, answered_action: 'picked', answered_value: 'Split it off' });
-    for (const id of ['prose-boundary', 'prose-whole', 'prose-short', 'prose-condition', 'prose-after-approval', 'prose-subject-to', 'prose-required-approval', 'prose-midsentence-after', 'prose-noaction']) s.follow_through.push(offered(id, { yes: 'follow-up', no: 'none' }));
+    for (const id of ['prose-boundary', 'prose-short', 'prose-condition', 'prose-noaction']) s.follow_through.push(offered(id, { yes: 'follow-up', no: 'none' }));
     s.follow_through.push(offered('selected-offer', { yes: 'none', no: 'none' }));
     s.follow_through.push(offered('prose-twofollow', { yes: 'follow-up', no: 'follow-up' }));
     s.follow_through.push(offered('exact-short', { yes: 'follow-up', no: 'none' }));
@@ -267,18 +287,17 @@ test('6 legacy cards: exact fields display separately, clear prose is disclosed,
   // An inline card with no stored offer still displays its complete, verifiable block; the group is text, not identity.
   assert.deepEqual(await shown('exact-group'), { option: 'yes', kind: 'open', title: 'Export follow-up', summary: 'Move export', depends_on_parent: false, commits: [], group: 'Exports', legacy: true });
   for (const id of ['exact-dup', 'exact-badjson', 'exact-missing', 'prose-short', 'prose-condition', 'selected-offer', 'selected-if', 'selected-condition', 'selected-ambiguous', 'prose-twofollow', 'prose-noaction']) assert.equal(await shown(id), undefined, id);
-  assert.deepEqual(await shown('prose-boundary'), { option: 'yes', kind: 'prose', summary: `Opens the export thread.\n\n${LONG}`.trim(), short: 'Opens the export thread.', legacy: true });
-  assert.deepEqual(await shown('selected-prose'), { option: 'yes', kind: 'prose', summary: `Opens the export thread.\n\n${LONG}`.trim(), short: 'Opens the export thread.', legacy: true });
-  assert.deepEqual(await shown('prose-whole'), { option: 'yes', kind: 'prose', summary: LONG.trim(), legacy: true });
-  assert.equal(await shown('prose-after-approval'), undefined);
-  assert.equal((await f.public('prose-after-approval')).options[0].consequence, afterApproval);
-  assert.equal(await shown('prose-subject-to'), undefined);
-  assert.equal((await f.public('prose-subject-to')).options[0].consequence, conditional);
-  assert.equal(await shown('prose-required-approval'), undefined);
-  assert.equal((await f.public('prose-required-approval')).options[0].consequence, requiredApproval);
-  assert.equal(await shown('prose-midsentence-after'), undefined);
-  assert.equal((await f.public('prose-midsentence-after')).options[0].consequence, midSentenceTiming);
-  assert.equal(view.options[0].consequence, `Opens the export thread.\n\n${LONG}`);   // the saved text is untouched
+  for (const [index, text] of ambiguous.entries()) {
+    for (const answered of [false, true]) {
+      const id = `ambiguous-${index}-${answered}`;
+      const card = await f.public(id);
+      assert.equal(card.follow_up_scope, undefined, id);
+      assert.equal(card.options[0].consequence, text, id);
+      assert.equal(Boolean(card.answered), answered, id);
+    }
+  }
+  assert.equal(await shown('selected-prose'), undefined);
+  assert.equal(view.options[0].consequence, ambiguous[0]);
   // Display changes nothing stored: no scope appears on any offer, and the saved card has no projection.
   const saved = await f.read();
   assert.equal(saved.follow_through.some(item => Object.values(item.offers || {}).some(o => o.scope)), false);

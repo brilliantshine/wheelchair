@@ -138,14 +138,13 @@ the same way: its option copy may be short (it shows none of the five labelled f
 copy stays valid; fields that are shown must still match exactly. Cards posted before this feature keep their
 stored behaviour; nothing is inferred from their prose.
 
-The saved card exposes `follow_up_scope`, display-only: `{option, kind: 'open'|'add'|'prose', ...}`. `open` has
+The saved card exposes `follow_up_scope`, display-only: `{option, kind: 'open'|'add', ...}`. `open` has
 `title`, `summary`, `depends_on_parent`, `commits`, `group` (the readable name) and optionally `reuse`
 (`'existing'` only when a published child is verified for a repeat, otherwise `'conditional'`); `add` has
-`target_title` and `summary` (the exact text); `prose` has `summary` (the complete saved text of a legacy
-option) and no other fields. Any kind may carry `short` (the up-front option text) and a derived legacy card also
-has `legacy: true`. A legacy card is projected only when its five exact fields parse completely, or its long prose
-has a clear paragraph boundary with no condition hidden after it. The projection is computed on read for
-`GET /threads/:id/chat` and the compact chat; `GET /threads` carries only the stored projection of a new card.
+`target_title` and `summary` (the exact text). Both may carry `short` (the up-front option text).
+A derived legacy projection also has `legacy: true` and requires a complete canonical five-field block at the
+end of the option. Other older options retain their full text. The projection is computed on read for
+`GET /threads/:id/chat` and compact chat; `GET /threads` carries only the stored projection of a new card.
 The frozen scope, proposal identity, group ID, offer record, receipt and answer context are never exposed.
 
 An aside turn records its resolved `model` and `effort` alongside `id`, `state`, and `message`; retries reuse them and history records the model actually used. Aside-changing routes return 409 when the thread is archived. Chat `asides` holds each aside without its history, plus `graphs: [{entry, path}]`, one per history entry that has a `graph`: `entry` is that entry's index in the aside's `history` (the `entry` the app's picture page takes) and `path` is the saved graph file. The create route returns the same shape. Lead assistant text items have a stable `id` of `<session name>#<index>`.
