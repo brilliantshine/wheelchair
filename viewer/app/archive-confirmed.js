@@ -429,6 +429,15 @@ function protectArchive(previous, thread) {
   }
   if (!prev) return;
   if (explicitReopen(prev, thread)) return;
+  if (previous.active_lead === undefined) delete thread.active_lead;
+  else thread.active_lead = previous.active_lead;
+  const gated = previous._gated_restart;
+  const nextGated = thread._gated_restart;
+  if (!gated || nextGated?.cancel_for !== 'archive' || nextGated.launch_id !== gated.launch_id || nextGated.from !== gated.from
+      || (nextGated.phase !== gated.phase && nextGated.phase !== 'cancelled')) {
+    if (gated) thread._gated_restart = structuredClone(gated);
+    else delete thread._gated_restart;
+  }
   const previousRestart = previous._live_restart;
   const nextRestart = thread._live_restart;
   const retiringOldRestart = previousRestart?.state === 'pending' && nextRestart?.state === 'failed'
@@ -490,6 +499,10 @@ function protectArchive(previous, thread) {
     if (was.init_gate && session.init_gate) {
       if (was.init_gate.state !== 'open' && session.init_gate.state === 'open') session.init_gate = structuredClone(was.init_gate);
       else if (was.init_gate.stop_decision && !session.init_gate.stop_decision) session.init_gate.stop_decision = was.init_gate.stop_decision;
+      for (const key of ['activated_at', 'dispatched_at']) {
+        if (was.init_gate[key] === undefined) delete session.init_gate[key];
+        else session.init_gate[key] = was.init_gate[key];
+      }
     }
   }
   const cards = new Map((thread.cards || []).map((card, index) => [card.id, index]));

@@ -39,7 +39,7 @@ function latch() {
   return { wait, release };
 }
 
-async function fixture(t, { gate = 'pending', queued = true, gpt = false } = {}) {
+async function fixture(t, { gate = 'pending', queued = true, gpt = false, initialTick = true } = {}) {
   const machine = await startMachine();
   t.after(() => machine.stop());
   Object.assign(machine.status, {
@@ -70,7 +70,8 @@ async function fixture(t, { gate = 'pending', queued = true, gpt = false } = {})
     const prepare = hub.client.prepareCall.bind(hub.client);
     hub.client.prepareCall = async (host, route, method, body, ...args) => {
       const [pathname] = route.split('?');
-      if (pathname === '/v1/archive' || (pathname.endsWith('/restart') && ['stop', 'retire'].includes(body?.action))) {
+      if (pathname === '/v1/archive' || pathname.endsWith('/succession') || body?.kind === 'initialize'
+          || (pathname.endsWith('/restart') && ['stop', 'retire'].includes(body?.action))) {
         return () => hub.client.call(host, pathname, method, body, ...args);
       }
       return prepare(host, route, method, body, ...args);
@@ -112,6 +113,7 @@ async function fixture(t, { gate = 'pending', queued = true, gpt = false } = {})
         assert.equal(body.action, 'activate');
         assert.equal(machine.sessions.get(name).restart_attempt, body.attempt_id);
         assert.ok(active(await f.saved()).init_gate.deadline_at, 'initialization deadline precedes activation');
+        f.activations = (f.activations || 0) + 1;
         return { state: 'activated' };
       }
       if (route.endsWith('/enroll')) {
@@ -204,7 +206,7 @@ async function fixture(t, { gate = 'pending', queued = true, gpt = false } = {})
     _succession: { attempt_id: 'handoff', state: 'promoted', candidate: successor, predecessor: original,
       activated_at: at, predecessor_stopped_at: at },
   });
-  if (gate === 'pending') await f.tick();
+  if (gate === 'pending' && initialTick) await f.tick();
   return f;
 }
 
@@ -460,6 +462,61 @@ test('confirmed Archive owns a gated retirement while export is preparing its tr
     assert.equal(JSON.parse((await f.hub.handoffFile(threadId)).bytes).head, head);
   } finally { retiring.release(); await exporting; }
 });
+
+for (const mode of ['ordinary', 'prepare', 'reply', 'initialize']) {
+  test(`gated activation through prepared transport with ${mode === 'ordinary' ? 'no Archive' : `Archive holding ${mode}`}`, async t => {
+    const f = await fixture(t, { initialTick: false });
+    const archive = require('../app/archive-confirmed.js');
+    f.hub.archiveAutoSchedule = false;
+    await f.change(thread => {
+      thread._gated_restart = { from: original, name: successor, launch_id: 'handoff', phase: 'initializing' };
+    });
+    const proceed = latch();
+    let held = false;
+    const prepare = f.hub.client.prepareCall.bind(f.hub.client);
+    f.hub.client.prepareCall = async (machine, route, method, body, ...args) => {
+      const send = await prepare(machine, route, method, body, ...args);
+      if ((mode === 'prepare' && body?.action === 'activate') || (mode === 'initialize' && body?.kind === 'initialize')) {
+        held = true;
+        await proceed.wait;
+      }
+      if (mode === 'reply' && body?.action === 'activate') return async () => {
+        const result = await send(); held = true; await proceed.wait; return result;
+      };
+      return send;
+    };
+    const activating = succession.reconcileGated(f.hub, threadId);
+    try {
+      if (mode === 'ordinary') {
+        await activating;
+        assert.equal(f.activations, 1);
+        assert.ok(active(await f.saved()).init_gate.activated_at);
+        assert.deepEqual(f.submits.map(item => item.kind), ['initialize']);
+        return;
+      }
+      await until(() => held);
+      const before = await f.saved();
+      const url = new URL(`http://localhost/wheelchair/api/threads/${threadId}/archive-confirmed`);
+      const body = { confirmation_id: 'archive-gated-activation', incarnation: archive.incarnationOf(before) };
+      const request = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), { method: 'POST', url: url.pathname, headers: {} });
+      const response = { setHeader() {}, writeHead(status) { this.status = status; }, end() {} };
+      await handle(f.hub, request, response, url);
+      assert.equal(response.status, 202);
+      const admitted = (await f.saved())._archive_operation;
+      assert.deepEqual(admitted.cleanup_dispatches.map(({ target, action, attempt }) => ({ target, action, attempt })),
+        mode === 'reply' ? [{ target: successor, action: 'activate', attempt: 'handoff' }] : []);
+      proceed.release();
+      await activating;
+      const archived = await f.saved();
+      assert.equal(archived._archive_operation.operation_id, admitted.operation_id);
+      assert.equal(active(archived).init_gate.activated_at, active(before).init_gate.activated_at);
+      assert.deepEqual(active(archived).queue, []);
+      assert.deepEqual(f.submits, []);
+      assert.equal(f.activations || 0, mode === 'prepare' ? 0 : 1);
+      if (mode === 'reply') assert.ok(archived._archive_operation.cleanup_dispatches[0].confirmed_at);
+    } finally { proceed.release(); await activating; }
+  });
+}
 
 for (const admitted of [false, true]) {
   test(`confirmed Archive owns ordinary gated retirement while its ${admitted ? 'admitted reply' : 'transport preparation'} is held`, async t => {

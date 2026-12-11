@@ -1535,7 +1535,14 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
   }
 
   if (initializing) target.init_gate.dispatched_at ||= now;
-  await hub.save(thread);
+  if (initializing) {
+    const saved = await hub.save(thread, { shouldCommit: (_settings, previous) => {
+      const current = previous?.sessions.find(session => session.name === target.name && session.restart_attempt === target.restart_attempt);
+      return !previous?.archived && previous?.active_lead === target.name && current?.live
+        && current.init_gate?.state === 'pending' && !current.init_gate.stop_decision && current.init_gate.submit_id === next.submit_id;
+    } });
+    if (!saved) return false;
+  } else await hub.save(thread);
   // Input fence after the awaited setup: an Archive committed from another copy moved this entry to
   // the private history in that save, and nothing is sent.
   if (require('./archive-confirmed.js').closed(thread)) {
@@ -1558,8 +1565,21 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
 
   let res;
   try {
-    res = await hub.call(thread.machine, `/v1/lead-input/${encodeURIComponent(target.name)}/submit`, 'POST', body, 10_000);
+    const route = `/v1/lead-input/${encodeURIComponent(target.name)}/submit`;
+    if (initializing) {
+      const archive = require('./archive-confirmed.js');
+      const send = await hub.prepareCall(thread.machine, route, 'POST', body, 10_000);
+      const dispatch = await archive.dispatchPrepared(hub, thread.id, send, { beforeDispatch: fresh => {
+        const current = fresh.sessions.find(session => session.name === target.name && session.restart_attempt === target.restart_attempt);
+        return fresh.active_lead === target.name && fresh.machine === thread.machine && current?.live
+          && current.init_gate?.state === 'pending' && !current.init_gate.stop_decision && current.init_gate.submit_id === body.id;
+      } });
+      if (!dispatch.promise) return false;
+      res = await dispatch.promise;
+      if (await archive.closedNow(hub, thread.id)) return false;
+    } else res = await hub.call(thread.machine, route, 'POST', body, 10_000);
   } catch (error) {
+    if (initializing && await require('./archive-confirmed.js').closedNow(hub, thread.id)) return false;
     if (error.status === 409 && error.message?.includes('session is compacting')) {
       target.compacting = true;
       target.compacting_since = new Date().toISOString();

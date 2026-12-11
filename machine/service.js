@@ -700,7 +700,14 @@ class MachineService {
     this.successionWrites = pending.catch(() => {});
     await pending;
   }
+  assertSuccessionOpen(threadId) {
+    if (this.archiveConfirmed.fenced(threadId) || this.closingThreads.has(threadId)
+        || this.archivingThreads.has(threadId) || this.archivedThreads.has(threadId)) {
+      throw Object.assign(new Error('thread is archiving'), { status: 409 });
+    }
+  }
   assertSuccessionInput(session) {
+    if (session.idle_start) this.assertSuccessionOpen(session.thread_id);
     if (session.idle_start && this.successionAttempts?.get(`${session.thread_id}\0${session.restart_attempt}`)?.aborted) throw Object.assign(new Error('succession attempt aborted'), { status: 409 });
     if (session.idle_start && !session.succession_activated && this.successionAttempts?.get(`${session.thread_id}\0${session.restart_attempt}`)?.sessions?.[session.name] !== 'activated') throw Object.assign(new Error('succession candidate not activated'), { status: 409 });
     for (const attempt of this.successionAttempts?.values() || []) {
@@ -716,7 +723,7 @@ class MachineService {
     const threadId = threadName(input.thread_id);
     const matchesThread = item => !item || (item.thread_id === threadId && item.role === 'lead');
     if (!matchesThread(this.sessions[name]) || !matchesThread(this.startingMeta.get(name))) throw Object.assign(new Error('session identity mismatch'), { status: 409 });
-    const done = requestUrl && input.action === 'abort' ? this.enterCleanup(requestUrl, threadId, { required: true }) : null;
+    const done = requestUrl && input.action !== 'status' ? this.enterCleanup(requestUrl, threadId, { required: true }) : null;
     try {
       return await this.applySuccession(name, input, threadId);
     } finally { done?.(); }
@@ -745,6 +752,8 @@ class MachineService {
         }
       }
       if (input.action === 'activate' && (!session || !session.idle_start || session.restart_attempt !== input.attempt_id)) throw Object.assign(new Error('session is not the succession candidate'), { status: 409 });
+      // Lock acquisition and the predecessor's idle probe can outlast fence admission.
+      if (input.action !== 'abort') this.assertSuccessionOpen(threadId);
       if (!record) {
         record = { thread_id: threadId, attempt_id: input.attempt_id, sessions: {} };
         this.successionAttempts.set(key, record);
@@ -753,7 +762,11 @@ class MachineService {
       if (input.action === 'abort') record.aborted = true;
       else record.sessions[name] = { fence: 'fenced', release: 'released', activate: 'activated' }[input.action];
       await this.persistSuccession();
-      if (input.action === 'activate') { session.succession_activated = true; await this.persistSessions(); }
+      if (input.action === 'activate') {
+        this.assertSuccessionOpen(threadId);
+        session.succession_activated = true;
+        await this.persistSessions();
+      }
       return { state: input.action === 'abort' ? 'aborted' : record.sessions[name], ...(input.action === 'fence' ? { pane_generation: session.pane_generation || 1 } : {}) };
     })));
     if (input.action === 'abort') {

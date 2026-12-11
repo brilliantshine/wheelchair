@@ -4346,6 +4346,55 @@ test('succession idle candidate gates input and emits attempt readiness', async 
   } finally { await env.close(); await hub.close(); }
 });
 
+for (const admitted of [false, true]) {
+  test(`confirmed Archive refuses succession activation ${admitted ? 'waiting on the session lock' : 'while a prior stop drains'}`, async () => {
+    const env = fastDrain(await service(await temp()));
+    const stopGate = createMockGate('restart stop draining');
+    const activationGate = createMockGate('activation waiting on session ownership');
+    let priorStop, activation, locked;
+    try {
+      const id = 'cf-succession-activation', attempt = 'candidate-activation';
+      const original = await start(env, { thread_id: id, token: 'source-token' });
+      const candidate = await start(env, { name: `wc-${id}-lead-2`, thread_id: id, token: 'candidate-token', idle_start: true, restart_attempt: attempt });
+      const act = action => api(env, 'POST', `/v1/sessions/${candidate.name}/succession`, { action, thread_id: id, attempt_id: attempt }, hubHeader);
+      const finalize = env.instance.finalizeConfirmedStop.bind(env.instance);
+      env.instance.finalizeConfirmedStop = async (session, options) => {
+        if (session.name === original.name) await stopGate.hold();
+        return finalize(session, options);
+      };
+      priorStop = api(env, 'POST', `/v1/sessions/${original.name}/restart`, { action: 'stop', thread_id: id }, hubHeader);
+      await stopGate.waitForReady(Promise.race([priorStop, nap(1000)]));
+      if (admitted) {
+        locked = env.instance.withSessionLock(candidate.name, () => activationGate.hold());
+        await activationGate.waitForReady(locked);
+        activation = act('activate');
+        const deadline = Date.now() + 2000;
+        while (env.instance.archiveConfirmed.admissions.get(id)?.size !== 2 && Date.now() < deadline) await nap(10);
+        assert.equal(env.instance.archiveConfirmed.admissions.get(id)?.size, 2, 'activation reached machine admission');
+      }
+      const waiting = await confirm(env, id, 'stop');
+      assert.equal(waiting.status, 202);
+      assert.equal(waiting.body.legacy_drained, false);
+      const savedFence = JSON.parse(await fs.readFile(env.instance.archiveConfirmed.file, 'utf8'));
+      assert.equal(savedFence.records[id].operation_id, waiting.body.operation_id);
+      if (admitted) activationGate.release();
+      else activation = act('activate');
+      assert.equal((await activation).status, 409);
+      assert.equal((await act('release')).status, 409);
+      assert.equal((await act('status')).body.state, 'none');
+      assert.equal(env.instance.sessions[candidate.name].succession_activated, undefined);
+      assert.equal((await api(env, 'POST', `/v1/lead-input/${candidate.name}/enroll`, { enrollment_id: 'late-enrollment' }, hubHeader)).status, 409);
+      stopGate.release();
+      assert.equal((await priorStop).body.state, 'stopped');
+      assert.equal((await settled(env, id)).body.legacy_drained, true);
+    } finally {
+      activationGate.release(); stopGate.release();
+      await Promise.allSettled([locked, activation, priorStop]);
+      await env.close();
+    }
+  });
+}
+
 test('succession fence and terminal abort survive repeated requests', async () => {
   const env = await service(await temp());
   try {

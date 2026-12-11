@@ -76,6 +76,10 @@ query does not bypass the confirmed Archive fence. The fence returns `409` for n
 or retirement requests and drains admitted ones. Restart inspection remains read-only.
 Other scoped session and aside cleanup uses `cleanup_thread_id` and checks the known owner.
 
+Succession fence, release and activation also require an open thread at the mutation.
+The machine checks again after lock waits and asynchronous idle or persistence checks.
+An idle successor cannot enroll or take input while the thread is archiving or archived.
+
 ### Handoff actions
 
 All requests carry `action` and `thread_id` (12 lowercase hex characters). Git actions also

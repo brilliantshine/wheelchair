@@ -364,3 +364,23 @@ Approval `b487d525-26da-4c00-b688-47c3abfc851f` authorized one restart cleanup m
 | Prior production with the new initial-stop regression | Exit 1. Archive did not answer within 2500 ms while initial stop preparation was held. |
 
 Independent round 10 returned FAIL on `b990181fdb76eb9623fdd1f813b493adda35d158`. It passed all four earlier restart cleanup races, all required custody scenarios, and the exact Spec suites with 496 hub, 304 machine, and 271 browser tests. Both authenticated hub and real machine probes found that gated activation could still modify the archived thread after its fence. The exact mechanism and evidence are recorded in REMEDIATION-4.md. The full run did not start.
+
+### Succession activation and initialization
+
+The lead confirmed that approval `b487d525-26da-4c00-b688-47c3abfc851f` covers the first repair of the activation dispatch. Independent round 10 verified the four stop and retirement repairs and reproduced a different send after confirmation. Gated and promoted successors now prepare transport before short Archive admission. Dispatch requires the current attempt, target and pending initialization state. The machine rechecks its fence at succession state mutation. Archive records an already admitted activation reply as evidence for that identity. Readiness, promotion and initialization recheck current ownership before advancing.
+
+The prior hub code sent one activation after confirmation in the held-preparation control. The prior machine returned 200 instead of 409 when an unscoped activation arrived during Archive drain. The new regressions also cover a reply admitted before confirmation, held initialization transport, and ordinary activation and initialization.
+
+| Validation | Result |
+|---|---|
+| Exact Hub Spec command | Exit 0, 496 passed. |
+| Exact Machine Spec command | Exit 0, 306 passed. |
+| Exact Browser Spec command | Exit 0, 271 passed in Chromium and Firefox. |
+| Sudo helper contract | Exit 0, 9 passed. |
+| Focused succession, restart and Archive | Exit 0, 220 passed. |
+| Adjacent Archive and work-admission checks | Exit 0, 84 passed. |
+| Focused machine succession and Archive fence | Exit 0, 7 passed. |
+
+The prepared succession boundary is in `viewer/app/succession.js:680`. Initialization dispatch is checked in `viewer/app/sessions.js:1442`, with machine admission and mutation checks in `machine/service.js:703`. Automatic recovery of interrupted exports remains in the dependent follow-up.
+
+Check Once Built #1 passed with both final Kimi record copy and retained source on inaccessible discovery. #2 passed in the R21 and R21b cases, including real Archive admission during export and one restart yielding one outcome. #3 passed with earlier bytes retained after a same-head publication failure and exact later Download after drain. The coordinated direct Spec case passed with the earlier checkout and staging held and package still pending after a rejected retry.

@@ -76,11 +76,12 @@ async function fixture(t, { provider = 'claude', capability = 1, alternate = tru
   async function open() {
     const hub = new Hub({ stateDir: dir, root: path.resolve(__dirname, '../..'), codeVersion: machine.status.version });
     await hub.state.init();
-    const call = hub.client.call.bind(hub.client);
     const prepare = hub.client.prepareCall.bind(hub.client);
+    const call = async (...args) => (await prepare(...args))();
     hub.client.prepareCall = async (host, route, method, body, ...args) => {
       const [pathname, query] = route.split('?');
-      if (new URLSearchParams(query).has('cleanup_thread_id') || (pathname.endsWith('/restart') && ['stop', 'retire'].includes(body?.action))) {
+      if (new URLSearchParams(query).has('cleanup_thread_id') || body?.kind === 'initialize'
+          || (pathname.endsWith('/restart') && ['stop', 'retire'].includes(body?.action))) {
         return () => hub.client.call(host, pathname, method, body, ...args);
       }
       return prepare(host, route, method, body, ...args);
