@@ -73,12 +73,31 @@ including for a clearly separate direct request. Offer **Fix it**, **Plan the fi
 the pull request state first (step 9) and offer what it allows. Existing workflow approvals
 still govern their own steps.
 
+For an ordinary follow-up consent question, use `follow_up` with exactly one `open`,
+`repeat`, or `add` operation, as specified in `cards-lead.md`. Keep choice copy to one or
+two short sentences; the saved scope is disclosed separately. Use fresh scope for a first
+or changed proposal, repeat only a verifiable earlier proposal in this thread, and name an
+existing unopened target and exact addition text for an addition. Choose the board group
+before offering a fresh child; its stable ID is frozen, so a rename preserves placement and
+a deleted group or an old name without ID evidence requires resolution or fresh approval.
+A repeat reuses the verified child for that proposal; ambiguous prior effects block creation.
+Never substitute a target or open a child on an addition approval.
+
 **What counts as yes.** Accept approval of an offered action only from its exact consent
 card. The user can press the affirmative option or type words in that card’s box that
 clearly accept the action. The app relays a box answer as `[card <id>] answered: ...`.
 Record `disposition` with the action as `consent` if it clearly accepts the offer. When the
 box closes on a question or discussion, record `consent: none`, answer it, and reissue the
 card if the decision is still needed.
+
+For a scoped typed follow-up answer, the trusted private record delivered with the exact
+notification identifies the operation, affirmative option and frozen payload. Classify it as
+`follow-up` only for unconditional acceptance of that exact payload, using the exact receipt
+delivered with that context; a condition, different scope or target, question or decline is
+`none`. Keep the record and receipt private. Classify a separate plan or fix option under its
+existing rules. On replacement after an interrupted typed answer, honor queued stops and
+corrections first and use the redelivered context and newly issued receipt; if prior delivery
+cannot be verified, seek a new decision.
 
 For a go-ahead about an offer in regular chat, point to its card or ask which offer the user
 means. Honor the outcome already recorded on the card, including **Leave it**. This holds
@@ -665,9 +684,7 @@ the Spec (not ones moved to Deferred), and only rounds after their last answer t
 offer for that part. Post the offer as a `question` card before any other question from
 that round (a split may make them moot), and in place of the budget's `needs` card if
 both would fire. Name the part in their words and say what the rest does without it.
-Prepare the exact child scope before posting the question. Include all five saved
-stub fields in the affirmative consequence using the format in the card rules.
-Attach the same details as
+Prepare the exact child scope before posting the question. Keep the affirmative consequence short and attach all five saved stub fields as
 `review_stub: {type: "split", option, stub}`, where `option` is the affirmative
 option id. The approved child carries `review_approval` naming that question.
 Before posting a split `question`, soft check-in `needs`, or review `question`
@@ -730,8 +747,7 @@ defect, mandatory/always-fixed defect (`realism.md` / `repo-law.md`), or open
 concrete resolution, a narrower split where applicable, or pausing. A settled resolution can
 then take the capped approval path below. If the only viable resolution materially redesigns
 the plan and needs a fresh design review, offer a narrower split or, with the user's
-agreement (`question` card), a replacement thread for the redesigned scope. Include all
-five saved stub fields in the affirmative consequence using the card rules and
+agreement (`question` card), a replacement thread for the redesigned scope. Keep the affirmative consequence short and attach the exact child as
 `review_stub: {type: "replacement", option, stub}` on the
 question. After the affirmative choice, post the matching `stub` with the question
 id in `review_approval`, record the replacement in PLAN.md, and stop review here.
@@ -1471,7 +1487,7 @@ documents and pull request. Set `depends_on_parent` true when the work needs thi
 thread's unmerged work (an after-done fix does); a new idea or a split usually does not.
 No session starts for a stub; it waits until the user opens it.
 
-**Before posting a stub:** at any step, run `session leads` and compare the `summary` of entries with `stub: true`. The wait for PLAN.md in "Other leads on this machine" applies only to overlap looks.
+**Before posting a stub:** at any step, run `session leads` and compare the `summary` of entries with `stub: true`. For a scoped ordinary offer, do this before choosing the operation and offering it; after approval follow only that frozen operation. The wait for PLAN.md in "Other leads on this machine" applies only to overlap looks.
 
 - Skip this comparison for a **Start a thread about it** press, an exact review or
   proposal approval, a two-part follow-up stub, a missed-merge stub, or a stub needing
@@ -1483,8 +1499,8 @@ No session starts for a stub; it waits until the user opens it.
 - If the same or close work has an opened stub (`takes_additions: false`), post your own stub and name that thread as related in the summary. An opened stub never stops a new stub.
 - Otherwise post a new stub, naming any related stub in the summary.
 
-If a duplicate note or addition is refused, check its latest outcome. An approved follow-up
-can use a new stub naming the related one when its accepted same-scope action remains unused.
+If a duplicate note or addition is refused, check its latest outcome. For a scoped addition,
+do not substitute a new stub: changed text or an ineligible target needs a fresh offer.
 
 Before posting a new `stub` card without `adds_to`, run `node <root>/viewer/app/wc.js board groups` and set `group` on the card if an existing group clearly fits. Never create a group for it.
 

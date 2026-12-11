@@ -342,6 +342,15 @@ test('lead consent policy covers refusal, the card box, inspection and workflow 
 });
 
 
+test('scoped follow-up guidance binds short choices and typed answers to saved scope', () => {
+  const lead = read('lead');
+  const cards = read('cards-lead');
+  assert.ok(paragraphHas(lead, '`open`', '`repeat`', '`add`', 'stable ID', 'ambiguous'));
+  assert.ok(paragraphHas(lead, 'trusted private record', 'unconditional acceptance', 'exact receipt', 'plan or fix'));
+  assert.ok(paragraphHas(cards, 'one or two short sentences', 'Older agents', 'inline', 'match'));
+  assert.ok(paragraphHas(cards, 'fresh child', 'repeat', 'add', 'exact text', 'distinct option'));
+});
+
 test('mockup manifest and publication rules agree across role and card contracts', () => {
   const designer = read('designer');
   const lead = read('lead');
