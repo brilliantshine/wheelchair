@@ -1,0 +1,81 @@
+---
+slug: short-follow-up-cards
+date: 2026-12-10
+implemented-by: "Gemini / claude-sonnet-5-5 and GPT / gpt-6.1-terra, gpt-6.2-sol"
+verified-by: []
+---
+
+# Short follow-up cards completion report
+
+The accepted tasks are T1–T6 in PLAN.md. The branch incorporates main at 7875a831261fefd03280ca3910ee531ab16d00a8. The two original saved worker branches still point to e50d57ed6 and 075471b1c. The resumed tasks reused their validated admission and rendering work and adapted it to current main.
+
+## Spec coverage
+
+| Spec item | Origin | Implemented at | Validated by |
+|---|---|---|---|
+| Phone split choice with the scope closed at 390 × 844 | This run | viewer/pages/thread.js:1822 | Approved closed preview and built capture |
+| Phone split choice with the scope open at 390 × 844 | This run | viewer/pages/thread.js:1822 | Approved open preview and built capture |
+| Answered desktop confirmation with the scope closed at 1024 × 768 | This run | viewer/pages/thread.js:1822 | Approved desktop preview and built capture |
+| Short consequences and separate exact, wrapping scope | This run | viewer/pages/thread.js:1822, viewer/pages/assistant-popup.js:335 | Phone and desktop browser checks, T4 report |
+| Both surfaces, native keyboard behavior, same-card redraw and page refresh, read-only scope, separate submit controls | This run | viewer/pages/thread.js:1822, viewer/pages/assistant-popup.js:335 | Both browser suites in Chromium and Firefox |
+| Agent rules, user guide and page-facing API | This run | protocol/app/cards-lead.md:87, protocol/app/lead.md:70, docs/guide/stubs.md:11, viewer/app/API.md:127 | Protocol and machine gates |
+| Browser validation and neighboring controls | This run | viewer/test/app-threads.spec.js:1753, viewer/test/app-assistant-popup.spec.js:177 | Browser validation below |
+| Structured review accepts short copy and exact older inline copy | This run | viewer/app/card.js:350, viewer/app/follow-through-consent.js:187 | Scoped-offer and r21 tests |
+| Ordinary follow-up uses fresh or same-thread referenced scope | This run | viewer/app/follow-through-consent.js:337, viewer/app/follow-through-consent.js:365 | Scoped-offer and repeat tests |
+| New scope is server-bound to one affirmative option, with stored pre-upgrade decisions preserved | This run | viewer/app/card.js:377, viewer/app/follow-through-consent.js:419, viewer/app/follow-through-consent.js:442 | Scoped-offer, r19, r21, r25, and consent tests |
+| Private exact typed context and matching receipt, with plan and fix classification preserved | This run | viewer/app/follow-through-consent.js:404, viewer/app/follow-through-consent.js:610, connectors/hub-common.js:33 | Scoped-offer checks 8–11 and compatibility gates |
+| Confirmed usage interruption can transfer once independently of normal continuation budget | This run | viewer/app/follow-through.js:262, viewer/app/follow-through.js:283, viewer/app/follow-through-publication.js:182 | Check Once Built 7 and 8 |
+| Exact addition target and saved text, eligible unopened thread only | This run | viewer/app/follow-through-consent.js:365, viewer/app/follow-through-consent.js:386, viewer/app/cards.js:652 | Scoped-offer and reservation tests |
+| Frozen board group ID, rename, historical provenance and deleted-group behavior | This run | viewer/app/follow-through-consent.js:169, viewer/app/follow-up-children.js:18, viewer/app/boards.js:119 | r21, repeat and reservation tests |
+| Exact five-field and current authority checks before a scoped child effect | This run | viewer/app/follow-through-consent.js:386, viewer/app/follow-through-consent.js:485 | Scoped-offer and repeat tests |
+| Stable proposal and child IDs, serialized reservation and durable safe retry | This run | viewer/app/follow-up-children.js:18, viewer/app/follow-up-children.js:74 | Check Once Built 1 and 2 |
+| Publication gates board, lists, peers, open and addition, and retires a deleted destination safely | This run | viewer/app/follow-up-children.js:31, viewer/app/follow-up-children.js:58, viewer/app/boards.js:119, viewer/app/routes.js:1035 | Check Once Built 4, 5 and 6 |
+| Repeat message explains reuse, original placement stays readable, repeat completion links original card under current receipt | This run | viewer/pages/thread.js:1818, viewer/pages/assistant-popup.js:331, viewer/app/cards.js:722, viewer/app/follow-through-consent.js:551 | Check Once Built 1 and 3, browser cases, receipt rotation |
+| Repeat admission proves a published or recoverable child and rechecks before applying | This run | viewer/app/follow-through-consent.js:288, viewer/app/follow-through-consent.js:337, viewer/app/cards.js:700 | Repeat evidence tests |
+| Only scope display is public, with safe exact and prose disclosure of older cards | This run | viewer/app/follow-through-consent.js:246, viewer/app/follow-through-publication.js:182, viewer/app/chat.js:436 | Scoped-offer projection tests and legacy prose capture |
+| Targeted Node behavioral validation | This run | viewer/test/app-follow-up-scope.test.js:341, viewer/test/app-follow-up-repeat.test.js:76 | Named Spec commands and integrated Node run |
+| Ordinary cards preserve existing button, typed, dismissal and withdrawal behavior and workflow routing | This run | viewer/pages/thread.js:1822, viewer/app/card.js:350, viewer/app/follow-through-consent.js:610 | Plain and scoped browser cases, named compatibility suites |
+| Plain questions, plan/fix consent, mockup approval and package roadmap confirmation | This run | viewer/test/app-questions.test.js, viewer/test/app-follow-through-consent.test.js, viewer/test/app-gallery.test.js, viewer/test/app-packages.test.js | Named compatibility suites and browser validation |
+| Changed role prompt and machine behavior | This run | protocol/app/lead.md:70, protocol/app/cards-lead.md:87 | Named four-file machine run |
+
+## Deviations from plan
+
+The approved disclosure state, ordering, scope text and answered choice are represented in all three comparison pairs. The built app uses its existing theme, navigation, composer and disabled-answer styling. Its desktop conversation column sits within the existing three-pane page. The phone open capture shows the keyboard focus ring. The test fixture shows a workspace-status error in its desktop sidebar. The card behavior under test passed.
+
+## Routers
+
+viewer/AGENTS.md now identifies the helper that owns durable reservation, placement and publication.
+
+## Validation evidence
+
+| Required check | Result on the integrated build |
+|---|---|
+| 1 | Pass. Interrupted the original after child persistence, restarted, retried and separately approved a repeat. The one original child and original stub card were reused. viewer/test/app-follow-up-repeat.test.js:104 |
+| 2 | Pass. Restarted before group placement and recovered the same child in the exact approved group. viewer/test/app-follow-up-reservation.test.js:61 |
+| 3 | Pass. Discarded the response after the durable link, restarted and replayed. The original card returned, and done required the receipt-bound link. viewer/test/app-follow-up-repeat.test.js:76 |
+| 4 | Pass. Deletion before publication retired the unfinished child and its placement. New approval for another group produced one visible child. viewer/test/app-follow-up-reservation.test.js:80 |
+| 5 | Pass. Paused the board read at its earlier placement snapshot and paused the creation after durable placement. The reserved child stayed hidden from board, list and peers and refused direct open or addition until publication. viewer/test/app-follow-up-reservation.test.js:104 |
+| 6 | Pass. Exercised group deletion before and after publication. The deleted destination retired only the unpublished reservation. The published child stayed available for repeat reuse. viewer/test/app-follow-up-reservation.test.js:80, viewer/test/app-follow-up-repeat.test.js:76 |
+| 7 | Pass. Replaced the lead after confirmed typed delivery. The successor got the exact answer and brief, the old receipt was refused, and the new receipt applied the exact scope to one child. viewer/test/app-follow-up-recovery.test.js:395 |
+| 8 | Pass. Used the ordinary continuation, hit a verified usage hold, then launched the successor after expiry. A lost acknowledgment and restart preserved one recovery delivery, one public answer and one child. Queued stop and correction each beat the old approval. viewer/test/app-follow-up-recovery.test.js:498, viewer/test/app-follow-up-recovery.test.js:504, viewer/test/app-follow-up-recovery.test.js:552 |
+| 9 | Pass. A brief quoting reserved markers was delivered exactly as private data. The receipt remained usable and public chat contained the ordinary answer only. viewer/test/app-follow-up-scope.test.js:341 |
+
+The worker reports preserve per-task attempts and command evidence in reports/T1.md through reports/T6.md. The accepted worker gates were 409 Node checks for T1, 258 for T2, 252 for T3, 330 browser checks for T4, 78 protocol and 194 machine checks for T5, and 212 Node checks for T6. The merged viewer also passed 125 chat, storage and polling checks after the reservation merge.
+
+The integrated build at `3a7dda983eab8c18178b0946926af27fab5af42c` passed these gates.
+
+- Combined viewer Node checks covered all four new follow-up test files, the named r19, r21, r25 and protocol suites, lead succession and recovery, ordinary questions, consent, gallery, packages, board and polling. TAP summary: 702 tests, 702 passed, 0 failed, 0 skipped. The plan path included a decision-linked mode question. The fix path included scoped-card fix consent. The gallery path promoted and replayed the exact approved mockup snapshot. The package path allowed only the current roadmap confirmation and honored stopping.
+- `npm --prefix viewer run test:browser -- app-threads.spec.js app-assistant-popup.spec.js --workers=4` ran all 330 tests in both configured browsers. Output: `330 passed (3.8m)`. The default-concurrency merged run stopped with signal 15 after 323 passing cases. The four-worker retry exercised the identical spec files and cases. The browser cases include an ordinary option press, own-words answer, and withdrawal.
+- `bash machine/test/run.sh machine/test/service.test.js machine/test/package.test.js machine/test/assistant.test.js machine/test/name-guard.test.js` passed 194 tests with 0 failures.
+
+`git diff --check` passed for the comparison with main.
+
+### Full run and later checks
+
+Pending independent verification.
+
+## Known gaps / residual risks
+
+The approved behavior refuses to reconstruct an incomplete historical result without verifiable original evidence. No gap was deferred at build acceptance.
+
+## Remediation rounds
