@@ -9,6 +9,7 @@
 // `_archive_incarnation` (set by a reopen to retire the old fence; absent for ordinary threads).
 // state.js keeps these through stale whole-record saves (`protectArchive`).
 const crypto = require('node:crypto');
+const path = require('node:path');
 const { appError } = require('./state.js');
 
 const PROTOCOL = 1;
@@ -119,12 +120,52 @@ function warnings(thread, { machine } = {}) {
   return out.slice(0, MAX_LIST);
 }
 
+// The thread's own checkout while the Archive still holds it (cleanup pending, or kept with a reason):
+// only the thread's own recorded worktree, as an absolute path without control characters. Null once
+// the machine has removed it, for a legacy Archive and for an active thread.
+function retainedWorktree(thread) {
+  const held = checkoutState(thread);
+  const own = held.state === 'retained' ? held.path : null;
+  return typeof own === 'string' && own.length <= 1024 && path.isAbsolute(own) && !/[\x00-\x1f\x7f]/.test(own) ? own : null;
+}
+
+// The upload names the files route accepts (`GET /threads/:id/files/:file`).
+const UPLOAD_NAME = /^[0-9]+-[A-Za-z0-9._-]+$/;
+const MAX_FILES = 200;
+
+// Names of this thread's own uploads that a reader can open from the archived thread right now.
+// Kept files are the survivors the machine reported (or a legacy Archive recorded) and stay available.
+// While custody is pending and the machine has not been released to remove anything, every upload the
+// thread already refers to is still on the machine: file and image cards, the lead's keeps and queued
+// attachments. A private comparison upload counts only where the files route would serve it.
+function availableFiles(thread) {
+  if (!thread?.archived) return [];
+  const op = operationOf(thread);
+  const names = new Set();
+  const add = (name) => { if (typeof name === 'string' && UPLOAD_NAME.test(name)) names.add(name); };
+  for (const name of [...(Array.isArray(thread.kept_files) ? thread.kept_files : []), ...(op?.kept_files || [])]) add(name);
+  if (op && !op.machine_complete && !op.preserve_started) {
+    for (const card of thread.cards || []) if (['file', 'image'].includes(card.kind) && !card.retracted_at) add(card.file);
+    for (const name of op.keep || []) add(name);
+    for (const entry of thread._archived_queue || []) {
+      for (const ref of fileRefs(entry.text).files) {
+        const match = /(?:^|\/)uploads\/([^/]+)\/([^/]+)$/.exec(ref);
+        if (match && match[1] === thread.id) add(match[2]);
+      }
+    }
+  }
+  const media = require('./comparison-media.js');
+  return [...names].filter((name) => !media.reservedUpload(name) || media.canReadUpload(thread, name)).sort().slice(0, MAX_FILES);
+}
+
 function publicArchive(thread, ctx = {}) {
   return {
     archive_incarnation: incarnationOf(thread),
     archive_warnings: warnings(thread, ctx),
     archive_status: publicStatus(thread),
     archived_queue: publicQueue(thread),
+    archive_retained_worktree: retainedWorktree(thread),
+    archive_available_files: availableFiles(thread),
   };
 }
 
@@ -274,15 +315,54 @@ const union = (a, b) => [...new Set([...(Array.isArray(a) ? a : []), ...(Array.i
 const resolvedCard = (card) => Boolean(card && (card.answered || card.retracted_at));
 
 // `_handoff_exports` is keyed evidence owned by the handoff module, which bumps
-// `_handoff_export_revision` on every explicit mutation. A whole-record save carrying a revision no
-// newer than the stored one is a stale copy, whatever else it changes.
+// `_handoff_export_revision` on every explicit mutation, including the one that resolves and removes the
+// last marker. A whole-record save carrying a revision no newer than the stored one is a stale copy,
+// whatever else it changes: the stored markers win, and when the stored map is empty or gone the stale
+// copy's markers are deleted, so a retired staging marker can never come back after its files are gone.
+// A record that never stored a revision or a marker has nothing monotonic to defend.
 function protectExports(previous, thread) {
   const stored = previous?._handoff_exports;
-  if (!stored || typeof stored !== 'object' || !Object.keys(stored).length) return;
-  const storedRev = Number(previous._handoff_export_revision) || 0;
+  const hasStored = Boolean(stored && typeof stored === 'object' && Object.keys(stored).length);
+  const storedRev = Number(previous?._handoff_export_revision) || 0;
+  if (!hasStored && !storedRev) return;
   if ((Number(thread._handoff_export_revision) || 0) > storedRev) return;
-  thread._handoff_exports = structuredClone(stored);
-  if (storedRev) thread._handoff_export_revision = storedRev;
+  if (hasStored) thread._handoff_exports = structuredClone(stored); else delete thread._handoff_exports;
+  if (storedRev) thread._handoff_export_revision = storedRev; else delete thread._handoff_export_revision;
+}
+
+// Once a reopen has recorded a fresh incarnation, it moves again only through another explicit reopen
+// (the thread archived, then written unarchived with a valid new id and no operation). A copy read before
+// the reopen carries no id or an older one; it must not roll the thread back to a retired incarnation, or
+// the old confirmation would close the reopened thread.
+function guardIncarnation(previous, thread) {
+  const stored = previous?._archive_incarnation;
+  if (typeof stored !== 'string' || !stored || thread._archive_incarnation === stored) return;
+  const next = thread._archive_incarnation;
+  const reopening = typeof next === 'string' && next.length > 0 && next.length <= 128
+    && previous.archived === true && thread.archived !== true && !thread._archive_operation;
+  if (!reopening) thread._archive_incarnation = stored;
+}
+
+// An operation belongs to one incarnation. A copy whose operation names a different incarnation than the
+// persisted record's current one comes from an older archived life of the thread (a reopen has since
+// retired it) and is never authoritative; only an operation of the current incarnation carries durable
+// evidence. Newer incarnations arise only through an explicit reopen, which carries no operation.
+function olderIncarnation(previous, thread) {
+  const cur = thread._archive_operation;
+  if (!previous || !cur || typeof cur.incarnation !== 'string') return false;
+  return cur.incarnation !== (previous._archive_operation?.incarnation ?? incarnationOf(previous));
+}
+
+// The archive-owned fields of the persisted record replace the stale copy's. Used both for a reopened
+// thread (nothing archived any more) and for the current operation of a re-archived one.
+function adoptStoredArchive(previous, thread) {
+  for (const key of ['archived', 'archived_at', 'archived_by', 'archive', 'kept_files', '_archived_queue', '_archive_incarnation']) {
+    if (previous[key] === undefined) delete thread[key]; else thread[key] = structuredClone(previous[key]);
+  }
+  if (thread.package) {
+    if (previous.package?.stopped_at) thread.package.stopped_at = previous.package.stopped_at; else delete thread.package.stopped_at;
+  }
+  if (previous._archive_operation) thread._archive_operation = structuredClone(previous._archive_operation); else delete thread._archive_operation;
 }
 
 // A reopen is one explicit write: it carries a fresh opaque incarnation, drops the operation and
@@ -322,7 +402,14 @@ function mergeQueue(previous, thread) {
 function protectArchive(previous, thread) {
   if (!thread) return;
   protectExports(previous, thread);
+  guardIncarnation(previous, thread);
   const prev = previous?._archive_operation;
+  // A copy from an older archived life of the thread never restores that archive, its queue history or
+  // its kept files, whether the thread has since been reopened or has been archived again.
+  if (olderIncarnation(previous, thread)) {
+    adoptStoredArchive(previous, thread);
+    if (!prev) return;
+  }
   if (!prev) return;
   if (explicitReopen(prev, thread)) return;
   const cur = thread._archive_operation;
@@ -731,6 +818,9 @@ async function step(hub, id, opId, name, localPending) {
   const thread = await hub.thread(id);
   const op = operationOf(thread);
   if (!op || op.operation_id !== opId) return null;
+  // Durable mark made before the machine can start removing anything: from here the hub no longer
+  // claims an upload is readable unless a receipt proves it was kept.
+  if (name === 'preserve' && !op.preserve_started) await mutate(hub, id, (t, o) => { if (o.operation_id === opId) o.preserve_started = true; });
   let reply;
   try { reply = await callStep(hub, thread, op, name); }
   catch (error) {

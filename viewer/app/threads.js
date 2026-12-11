@@ -884,23 +884,17 @@ async function archivedMulti(hub, thread, file, error) {
 }
 
 // While the Archive keeps the thread's own checkout (cleanup pending, or kept with a reason), plan
-// files are read from it with the same exact path checks live documents use: a regular file of at most
-// 2 MiB whose real path stays inside the plan directory. A removed checkout, a remote machine or an
-// unsafe path falls back to the saved ref; the caller never guesses which one answered.
+// files are read from it only when `documents.retainedFile` proves the whole chain (checkout, docs,
+// plans, slug, any artifacts directory and the file) is real and inside the checkout: a regular file of at
+// most 2 MiB. A removed checkout, a remote machine or any link in the chain falls back to the saved ref;
+// the caller never guesses which one answered.
 async function retainedPlanFile(hub, thread, ...parts) {
   const held = require('./archive-confirmed.js').checkoutState(thread);
   if (held.state !== 'retained' || !require('./documents.js').validSlug(thread.slug) || multi.isMultiRepoThread(thread)) return null;
   try {
     if (await require('./remote-plan.js').isRemote(hub, thread)) return null;
-    const fsp = require('node:fs/promises');
-    const pathModule = require('node:path');
-    const dir = pathModule.join(held.path, 'docs', 'plans', thread.slug, ...parts.slice(0, -1));
-    const file = pathModule.join(dir, parts.at(-1));
-    const stat = await fsp.lstat(file);
-    if (!stat.isFile() || stat.size > 2 * 1024 * 1024) return null;
-    const [realDir, realFile] = await Promise.all([fsp.realpath(dir), fsp.realpath(file)]);
-    if (!realFile.startsWith(realDir + pathModule.sep)) return null;
-    return await fsp.readFile(file, 'utf8');
+    const file = await require('./documents.js').retainedFile(held.path, thread.slug, parts);
+    return file ? await require('node:fs/promises').readFile(file, 'utf8') : null;
   } catch { return null; }
 }
 

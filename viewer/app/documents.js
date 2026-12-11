@@ -24,6 +24,25 @@ async function eligible(thread, file) {
   } catch { return null; }
 }
 
+// A plan file inside a thread's retained Archive checkout. The checkout must be a real directory (never a
+// link), and every component from it down to the file must be real too: the file's canonical path has to
+// be exactly the checkout's canonical path plus docs/plans/<slug>/<parts>. A link anywhere in that chain
+// (the docs, plans, slug or artifacts directory, or the file) sends the read to the saved ref instead.
+const MAX_PLAN_FILE = 2 * 1024 * 1024;
+async function retainedFile(checkout, slug, parts) {
+  if (typeof checkout !== 'string' || !path.isAbsolute(checkout) || !validSlug(slug) || !parts.length) return null;
+  if (parts.some((part) => typeof part !== 'string' || !part || part === '.' || part === '..' || /[\\/]/.test(part))) return null;
+  try {
+    if (!(await fs.lstat(checkout)).isDirectory()) return null;
+    const root = await fs.realpath(checkout);
+    const candidate = path.join(root, 'docs', 'plans', slug, ...parts);
+    const stat = await fs.lstat(candidate);
+    if (!stat.isFile() || stat.size > MAX_PLAN_FILE) return null;
+    if (await fs.realpath(candidate) !== candidate) return null;
+    return candidate;
+  } catch { return null; }
+}
+
 async function readLive(thread, file) {
   const candidate = await eligible(thread, file);
   if (candidate) {
@@ -36,9 +55,10 @@ async function list(thread, hub) {
   if (!validSlug(thread.slug)) return [];
   if (hub && await require('./remote-plan.js').isRemote(hub, thread)) return require('./remote-plan.js').cached(hub, thread);
   // An Archive that still holds the thread's own checkout lists its files from there, then from the ref.
-  const retained = thread.archived && require('./archive-confirmed.js').checkoutState(thread).state === 'retained';
+  const held = thread.archived ? require('./archive-confirmed.js').checkoutState(thread) : null;
+  const retained = held?.state === 'retained';
   if (!thread.archived || retained) {
-    const results = await Promise.all(FILES.map((file) => eligible(thread, file)));
+    const results = await Promise.all(FILES.map((file) => (retained ? retainedFile(held.path, thread.slug, [file]) : eligible(thread, file))));
     const found = FILES.filter((_, i) => results[i]);
     if (!thread.archived || found.length) return found;
   }
@@ -54,4 +74,4 @@ async function list(thread, hub) {
   return cache.get(key);
 }
 function clearCache() { cache.clear(); }
-module.exports = { clearCache, FILES, eligible, list, readLive, validSlug };
+module.exports = { clearCache, FILES, eligible, list, readLive, retainedFile, validSlug };

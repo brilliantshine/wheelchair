@@ -218,8 +218,12 @@ async function claim(hub, id) {
         }
         const saved = await settings.load(hub);
         const style = settings.renderStyle(saved.style);
+        // `thread_id` scopes the start to its owner so an Archive of that thread can stop it. A body saved
+        // before this field existed is sent exactly as saved: the machine fingerprints the whole body, and
+        // a changed copy of an admitted turn would be an identity conflict.
         body = turn.dispatch || {
           turn_id: turn.id,
+          thread_id: thread.id,
           provider: aside.provider,
           account_dir: Object.hasOwn(aside, 'account_dir') ? aside.account_dir : (aside.account === `default-${aside.provider}` ? null : `~/.wheelchair/accounts/${aside.account}`),
           cwd: thread.worktree,
