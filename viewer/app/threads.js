@@ -695,6 +695,11 @@ const DEFINITIVE_PRE_CLEANUP_REFUSAL = new Set([400, 401, 403, 404, 409, 422]);
 async function archive(hub, id, by) {
   const leadInput = require('./lead-input.js');
   let thread = await hub.thread(id);
+  // A committed confirmed Archive owns every cleanup: a legacy caller gets its status (or a pending
+  // conflict) before any mutation or machine call.
+  const confirmed = require('./archive-confirmed.js');
+  const existing = confirmed.legacyReply(thread);
+  if (existing) return existing;
   if (require('./live-restart.js').isPending(thread)) throw appError(409, 'A lead restart is in progress. Wait for it to finish before archiving.');
   if (special(thread)) throw appError(409, thread.project_lead ? "a project lead can't be archived" : "the assistant can't be archived");
   if (require('./handoff.js').unfinished(hub, thread)) throw appError(409, 'Retry the unfinished import first');
@@ -733,6 +738,7 @@ async function archive(hub, id, by) {
     }
     await hub.save(thread);
   }
+  { const latest = await hub.thread(id); const taken = confirmed.legacyReply(latest); if (taken) return taken; }
   const machineStatus = await hub.call(thread.machine, '/v1/status', 'GET', undefined, 5000).catch(() => null);
   const machineProtectsArchive = machineStatus?.lead_input_protocol === 1;
   let archivePromise;
@@ -777,6 +783,8 @@ async function archive(hub, id, by) {
     }
     throw error;
   }
+  // A confirmed Archive committed while this legacy call was in flight: its operation owns the result.
+  { const latest = await hub.thread(id); const taken = confirmed.legacyReply(latest); if (taken) return taken; }
   const stoppedTurns = new Set(Array.isArray(result?.aside_turns_stopped) ? result.aside_turns_stopped : []);
   if (thread.package && !thread.package.finished_at) thread.package.stopped_at ||= new Date().toISOString();
   for (const aside of thread.asides || []) {

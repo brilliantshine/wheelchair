@@ -75,10 +75,12 @@ test('recent rewrites are reread and settled files reuse their cached record', a
 });
 test('list matches the captured response without rereading unchanged files', async () => {
   const hub = await setup(); const expected = JSON.parse(await fs.readFile(path.join(__dirname,'fixtures/thread-list-before.json')));
-  assert.deepEqual(await request(hub), expected);
+  // Every row carries its opaque Archive incarnation; the captured response predates it.
+  const bare = async () => { const r = await request(hub); for (const row of r.threads) { assert.equal(typeof row.archive_incarnation, 'string'); delete row.archive_incarnation; } return r; };
+  assert.deepEqual(await bare(), expected);
   hub.thread = () => { throw new Error('unexpected mutable read'); };
   const read = fs.readFile; let reads=0; fs.readFile = async (...args) => { if (String(args[0]).startsWith(hub.threadsDir)) reads++; return read(...args); };
-  try { assert.deepEqual(await request(hub), expected); assert.equal(reads,0); } finally { fs.readFile=read; }
+  try { assert.deepEqual(await bare(), expected); assert.equal(reads,0); } finally { fs.readFile=read; }
 });
 test('slug discovery is read-only and missing or already present slugs return null', async () => {
   const thread = Object.freeze({id:'x',slug:'already',worktree:'/missing'});

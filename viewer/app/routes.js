@@ -344,6 +344,10 @@ async function removeProject(hub, body) {
     if ((body.expected_active_thread_ids !== undefined && JSON.stringify([...new Set(body.expected_active_thread_ids)].sort()) !== JSON.stringify([...new Set(ids)].sort())) || (body.expected_live_sessions !== undefined && body.expected_live_sessions !== live)) return { status: 409, body: { error: 'Active threads or running agents changed while you were confirming; review the updated count and try again.', active_threads: active.length, active_thread_ids: ids, live_sessions: live } };
     for (const lead of leads) await hub.withThread(lead.id, async () => { const current = await hub.thread(lead.id); if (current.sessions.some((session) => session.live)) await projectLead.stop(hub, current); });
     let archived = 0; const failed = [];
+    // An already archived thread whose confirmed cleanup is unfinished would be stranded by removing its project.
+    for (const thread of matching) {
+      if (!special(thread) && thread.archived && require('./archive-confirmed.js').unfinished(thread)) failed.push({ id: thread.id, title: thread.title || thread.id, reason: 'archive cleanup is still pending', status: 409 });
+    }
     for (const thread of active) {
       try {
         const result = await hub.archive(thread.id);
@@ -1084,7 +1088,7 @@ async function listThreads(hub, lean = true, options = {}) {
       delete thread.private_secret_admissions;
       delete thread.private_secret_admissions_by_delivery;
       delete thread.private_secret_notice_keys;
-      if (!lean) return require('./chat-comparisons.js').publicSnapshot({ ...thread, ...withoutSentRefs(thread), queues: publicQueues(thread.queues || {}), handed_off: thread.handed_off || null, sessions: thread.sessions.map(publicSession) });
+      if (!lean) return require('./chat-comparisons.js').publicSnapshot({ ...thread, archive_incarnation: thread.archive_incarnation ?? require('./archive-confirmed.js').incarnationOf(thread), ...withoutSentRefs(thread), queues: publicQueues(thread.queues || {}), handed_off: thread.handed_off || null, sessions: thread.sessions.map(publicSession) });
       if (thread.package) thread.package = { title: thread.title, stopped_at: thread.package.stopped_at || null, items: packages.itemStates(thread, byId).map(i => ({ ...i, id: i.item_id, thread: i.thread_id })) };
       const { cards, sent, delivered_ids, context, pinned, archive, queues, sudo_index, uploaded_files, ...summary } = thread;
       for (const key of require('./chat-comparisons.js').PRIVATE_KEYS) delete summary[key];
@@ -1444,6 +1448,12 @@ async function handleThreads(hub, request, response, url, bits, body) {
     }
     const opts = body && Object.hasOwn(body, 'quota_pool') ? { quota_pool: body.quota_pool } : undefined;
     return send(response, 201, publicSession(opts ? await hub.restartLead(id, undefined, opts) : await hub.restartLead(id)));
+  }
+  // The second tap of the Archive confirmation. Its own route: nothing else (an action name, a card,
+  // an agent argument, bulk disconnect) carries this authority. An old hub answers 404.
+  if (request.method === 'POST' && bits.length === 3 && bits[2] === 'archive-confirmed') {
+    const confirmed = await require('./archive-confirmed.js').confirm(hub, id, body);
+    return send(response, confirmed.status, confirmed.body);
   }
   if (request.method === 'POST' && bits[2] === 'archive') {
     return send(response, 200, await hub.archive(id));
