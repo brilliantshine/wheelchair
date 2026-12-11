@@ -1,6 +1,6 @@
 ---
 slug: archive-queued-messages
-status: ready-for-review
+status: approved
 created: 2026-12-11
 ---
 
@@ -41,6 +41,16 @@ None.
 
 The first tap opens the existing confirmation with known consequences. The second durably closes the ordinary thread to new work and moves it into Archive. Shutdown and preservation continue there through offline machines, transient failures and work needing attention.
 
+```mermaid
+flowchart TD
+    Warn["Show warnings on the first tap"] --> Confirm["Confirm archive"]
+    Confirm --> Move["Move the thread to Archive"]
+    Move --> Clean["Stop agents and preserve work"]
+    Clean -->|Safe cleanup finished| Complete["Show cleanup complete"]
+    Clean -->|More time or attention needed| Pending["Show what is still waiting"]
+    Pending -->|When cleanup can continue| Clean
+```
+
 ### Admission, warnings and status
 
 - Add an authenticated browser POST at `/threads/:id/archive-confirmed`, using the existing cookie/origin boundary. Send a stable confirmation ID and opaque thread incarnation. After atomic commit return operation ID, original timestamp and public status. Retries and other tabs on the same incarnation get the same operation. Stale incarnations cannot close a reopened thread. The distinct route fails explicitly on an old hub. Do not derive this authority from the action name, a merged card, agent arguments or bulk disconnect.
@@ -80,7 +90,7 @@ The first tap opens the existing confirmation with known consequences. The secon
 ### Ownership and targeted validation
 
 - Hub/API owns admission, hub scheduler, projections and handoff/restart/package/private-secret integration. Machine owns fence/receipts, stop, command/sudo and custody. UI owns shared confirm/status/cache. Agree fake capability and exact receipt before splitting. Update both API docs, affected coordinator/card rules, guide/index and moved Source references.
-- Hub: `npm --prefix viewer test -- test/app-durable-lead-delivery.test.js test/app-uploads-archive.test.js test/app-live-restart.test.js test/app-lead-succession.test.js test/app-planning-split.test.js test/app-asides.test.js test/app-sudo.test.js test/app-private-secret-integration.test.js test/app-handoff.test.js test/app-handoff-import.test.js test/app-handoff-ops.test.js test/app-packages.test.js test/app-chat-wire.test.js`. Assert durable admission before an offline, blocked or held machine reply; hub kill/restart at commit and after remote completion; stale hold, replay, unsupported version, stale callbacks and duplicate acceptance; legacy Archive before fence delivery and an already-admitted legacy attempt with a lost reply and no marker; protected objects/callers and guarded disconnect; owned versus away member and concurrent in-flight package action; custody retention for uncertain exports, exact staged download retention across startup, error cleanup, and a failed active-thread retry, later successful publication superseding drained earlier attempts, and ordinary settlement of definitively rejected or landed exports, ownership-dependent package completion, uncertain or landed imports, final transcript copy retry, and no archived queue migration on reimport or Undo. Include an exact fake receipt and capability on new episodes.
+- Hub: `npm --prefix viewer test -- test/app-durable-lead-delivery.test.js test/app-uploads-archive.test.js test/app-live-restart.test.js test/app-lead-succession.test.js test/app-planning-split.test.js test/app-asides.test.js test/app-sudo.test.js test/app-private-secret-integration.test.js test/app-handoff.test.js test/app-handoff-import.test.js test/app-handoff-ops.test.js test/app-packages.test.js test/app-chat-wire.test.js`. Assert durable admission before an offline, blocked or held machine reply; hub kill/restart at commit and after remote completion; stale hold, replay, unsupported version, stale callbacks and duplicate acceptance; legacy Archive before fence delivery and an already-admitted legacy attempt with a lost reply and no marker; protected objects/callers and guarded disconnect; owned versus away member and concurrent in-flight package action; custody retention for uncertain exports, exact staged download retention across startup, error cleanup, and a failed active-thread retry, later successful publication superseding drained earlier attempts, and ordinary settlement of definitively rejected or landed exports, including a rejected retry that leaves an earlier unresolved attempt's checkout custody and package outcome pending, ownership-dependent package completion, uncertain or landed imports, final transcript copy retry, and no archived queue migration on reimport or Undo. Include an exact fake receipt and capability on new episodes.
 - Machine: `bash machine/test/run.sh machine/test/service.test.js machine/test/lead-input.test.js machine/test/commands.test.js machine/test/sudo.test.js machine/test/planning-sub-lead.test.js machine/test/multi-repo-workspace.test.js`. Hold start/admission/posting calls across fence; prove stale work cannot land. Kill/restart mid-stop and mid-removal or drop the reply, then replay; verify bytes/refs and per-step evidence. Include pre-upgrade sudo ledger entries linked by hub index or spool, and normal and fatal pane stop failures, aside error, Windows final sync held then failed, dirty detached verifier, rebase/merge/commit/status/remove failures, upload failures and matches for already kept files. Cover occupied or ambiguous sudo/secret ownership; use fake sockets/processes only. Existing helper contract coverage if relevant can be run with `python3 -m unittest discover -s sudo-helper/test`.
 - Browser: `npm --prefix viewer run test:browser -- app-thread-header-menu.spec.js app-merged.spec.js app-ui.spec.js`. Exercise both surfaces with meaningful pre-confirmation warnings, poll/retract while confirming, double-click/cross-tab, delayed stale 200/304, lost POST response, refresh/reload, active versus archived navigation and pending→attention→complete without reopening or additional confirmation. Verify queued user text/file availability and that actions stay fenced. Use existing isolated server fixtures and run focused picker commands against the eventual change.
 
@@ -209,12 +219,14 @@ The first tap opens the existing confirmation with known consequences. The secon
 
 **Lanes:** claude intent, gpt mechanics.
 
-**Input:** `2f766f48384734eb7bfb7d21d48f527d19241e18`. **State:** reserved.
+**Input:** `2f766f48384734eb7bfb7d21d48f527d19241e18`. **Outcome:** clean.
 
 **Changed since Round 6:** Compare `5754b8b594296456f562f67fa1597e29670f9464` with the input above. A failed export settles only that attempt. Keep earlier evidence, checkout custody and the package outcome pending while any relevant attempt remains unresolved. Carry the same-head download check.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+
+| Intent | minor | The per-attempt rejection needs a specific package and custody assertion. | upheld | Require the targeted hub test to verify both the checkout and package outcome stay pending. |
 
 ## Prior Work
 
