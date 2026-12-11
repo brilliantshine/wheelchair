@@ -241,7 +241,7 @@ flowchart TD
 | T1 | tricky — Durable machine Archive fence, stop evidence and custody | `machine/**` | Standard, claude-sonnet-5-5 | wc-85af66abfc18-worker | Exact Machine Spec command | in_progress |
 | T2 | tricky — Hub admission, recovery, warnings, projections, shutdown integration and fencing | `viewer/app/**` and `viewer/test/**` except T3, T4 and guide/API docs | Standard high, claude-sonnet-5-5 | wc-85af66abfc18-worker-6 | Hub Spec command except the four T3 files | in_progress |
 | T3 | tricky — Save handoff bytes and resolve exact ownership and package effects | `viewer/app/handoff{,-ops,-import}.js`, `viewer/app/{packages,package-completion}.js`, four corresponding Node test files | Standard high, claude-sonnet-5-5 | wc-85af66abfc18-worker-5 | Hub Spec handoff, handoff-import, handoff-ops, packages files, Check Once Built #2 and #3 | in_progress |
-| T4 | tricky — Existing Archive confirmation, status and browser cache | `viewer/pages/**`, exact three Browser Spec files, necessary browser-only helper files | Standard, claude-sonnet-5-5 | wc-85af66abfc18-worker-4 | Exact Browser Spec command | in_progress |
+| T4 | tricky — Existing Archive confirmation, status and browser cache | `viewer/pages/**`, exact three Browser Spec files, necessary browser-only helper files | Standard, claude-sonnet-5-5 | wc-85af66abfc18-worker-4 | Exact Browser Spec command | pending |
 
 ## Log
 
@@ -250,3 +250,4 @@ flowchart TD
 - 2026-12-11 — T3 first attempt (self review) needs a fresh attempt at Standard high effort. Generic legacy push failure, publication verification by inspecting a candidate rather than the Download path, and the split same-head scenario left required ownership and custody proofs open. The replacement keeps the prior implementation and closes those proof gaps.
 - 2026-12-11 — T2 first attempt (self review) showed atomic browser admission and a durable scheduler. Legacy cleanup still had a gap between its last fence check and dispatch, and late queue evidence and retained artifact checks were missing. The Standard high-effort replacement closes these integration gaps.
 - 2026-12-11 — Sub-lead reran the first T2 Spec subset (242 passed) and first T3 subset (215 passed, 1 failed). The T3 failure was the earlier/later bytes equality assertion, so the replacement brief explicitly changes source bytes between retries.
+- 2026-12-11 — T4 first attempt (self review) kept the shared confirmation and passed its reported browser gate. The replacement is required for uncertain successful responses, storage-denial receipt flooring and accurate retained artifact and attachment display. An isolated pre-integration smoke of the real browser and hub route passed on phone and desktop in Chromium and Firefox.
