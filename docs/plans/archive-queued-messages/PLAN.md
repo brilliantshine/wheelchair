@@ -239,7 +239,7 @@ flowchart TD
 |---|-----------|--------------------|------|-----------|------------|--------|
 
 | T1 | tricky — Durable machine Archive fence, stop evidence and custody | `machine/**` | Standard, claude-sonnet-5-5 | wc-85af66abfc18-worker | Exact Machine Spec command | in_progress |
-| T2 | tricky — Hub admission, recovery, warnings, projections, shutdown integration and fencing | `viewer/app/**` and `viewer/test/**` except T3, T4 and guide/API docs | Standard, pending placement | — | Hub Spec command except the four T3 files | pending |
+| T2 | tricky — Hub admission, recovery, warnings, projections, shutdown integration and fencing | `viewer/app/**` and `viewer/test/**` except T3, T4 and guide/API docs | Standard, claude-sonnet-5-5 | wc-85af66abfc18-worker-2 | Hub Spec command except the four T3 files | in_progress |
 | T3 | tricky — Save handoff bytes and resolve exact ownership and package effects | `viewer/app/handoff{,-ops,-import}.js`, `viewer/app/{packages,package-completion}.js`, four corresponding Node test files | Standard, pending placement | — | Hub Spec handoff, handoff-import, handoff-ops, packages files, Check Once Built #2 and #3 | pending |
 | T4 | tricky — Existing Archive confirmation, status and browser cache | `viewer/pages/**`, exact three Browser Spec files, necessary browser-only helper files | Standard, pending placement | — | Exact Browser Spec command | pending |
 
