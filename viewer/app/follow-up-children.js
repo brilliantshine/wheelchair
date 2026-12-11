@@ -50,15 +50,6 @@ async function transition(hub, parent, proposal, action) {
   if (result.state === 'retired') throw appError(422, 'the approved group no longer exists; offer fresh scope');
   return result;
 }
-// retire(hub, parent, proposal) removes unpublished placement; published children stay published.
-async function retire(hub, parent, proposal) {
-  return boards.change(hub, await key(hub, parent), board => {
-    const r = entry(board, parent.id, proposal);
-    if (!r) throw appError(409, 'follow-up reservation missing');
-    retireOnBoard(board, r);
-    return { ...r };
-  });
-}
 // place/publish(hub, parent, proposal) commit separately; deletion shares their queue.
 const place = (hub, parent, proposal) => transition(hub, parent, proposal, 'place');
 const publish = (hub, parent, proposal) => transition(hub, parent, proposal, 'publish');
@@ -99,4 +90,4 @@ async function lookup(hub, parent, proposal) {
   const r = entry(board, parent.id, proposal);
   return r ? { ...r } : null;
 }
-module.exports = { reserve, place, publish, retire, retireOnBoard, firstEffect, lookup, placement, snapshot, visible, assertPublished, witness };
+module.exports = { reserve, place, publish, retireOnBoard, firstEffect, lookup, placement, snapshot, visible, assertPublished, witness };

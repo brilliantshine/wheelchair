@@ -284,9 +284,7 @@ function proposalOf(thread, card) {
   return exact ? `legacy-review:${card.id}` : null;
 }
 
-// Repeat lookup seam. Reports what durable evidence says about the proposal's child: `none`,
-// `published` (a verified thread) or `blocked` (ambiguous or missing). T2 extends this with the
-// reservation ledger, placement and publication state; callers only read `state`.
+// Reconcile the saved approval, reservation, and original stub before offering or applying a repeat.
 async function repeatEvidence(hub, thread, proposal, excludeRecord = null) {
   const children = require('./follow-up-children.js');
   const reservation = await children.lookup(hub, thread, proposal);
@@ -329,11 +327,11 @@ async function repeatEvidence(hub, thread, proposal, excludeRecord = null) {
     if (!child || child.parent !== thread.id || child._proposal) return { state: 'blocked', reason: 'the original child cannot be verified' };
     return { state: 'published', child: child.id, card: card.id };
   }
-  if (unsettled) return { state: 'blocked', reason: 'an earlier decision started the follow-up without recording its result'  };
+  if (unsettled) return { state: 'blocked', reason: 'an earlier decision started the follow-up without recording its result' };
   return { state: 'none' };
 }
 
-// T2 replaces this with the publication gate: a reserved child is not an addition target until published.
+// A reserved child becomes an addition target once publication is durable.
 const unpublishedChild = async (hub, thread) => !require('./follow-up-children.js').visible(await require('./follow-up-children.js').snapshot(hub), thread);
 
 async function repeatScope(hub, thread, f) {

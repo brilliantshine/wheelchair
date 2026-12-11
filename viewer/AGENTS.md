@@ -38,6 +38,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/planning.js`, `app/planning-contract.js` | Background planning assignments (a sub-lead with `purpose: planning`): admission and slot, placement and launch outside the thread lock and their reconciliation, stop, supersede, archive and exact retirement, the private result, lead notices and adoption after a lead is replaced. The contract file holds the result limits and notice marker shared with `card.js` and the public projections. |
 | `app/follow-through.js`, `app/follow-through-consent.js` | Confirmed lead requests, bounded follow-through after accepted turn end, and linked consent, disposition and restart policy. |
 | `app/follow-through-publication.js` | Trusted follow-through transcript attribution, private input visibility and public projection filters. |
+| `app/follow-up-children.js` | Durable child reservation, approved board placement, and publication checks for scoped follow-ups. |
 | `app/lead-input.js` | Lead input enrollment, queue receipts, original-session reconciliation, and delivery holds used by Archive and Handoff. |
 | `app/lead-recovery.js` | Protected GPT lead downgrade detection, durable switch replay, submission boundary reconciliation, and recovery hold/card lifecycle. |
 | `app/signin-requests.js` | Waiting-lead sign-in request persistence, local/selection reconciliation, card text refresh and terminal cleanup. |
