@@ -57,7 +57,7 @@ async function getBoard(hub, { machine, project }) {
   const { isUnlinkedPackageStub } = require('./threads.js');
   const items = [];
   for (const t of allThreads) {
-    if (t.archived || special(t) || isUnlinkedPackageStub(t, byId) || await projectLead.identity(hub, resolved.registry, t.machine, t.project) !== resolved.identityKey) continue;
+    if (!require('./follow-up-children.js').visible({ projects: { [resolved.identityKey]: board } }, t) || t.archived || special(t) || isUnlinkedPackageStub(t, byId) || await projectLead.identity(hub, resolved.registry, t.machine, t.project) !== resolved.identityKey) continue;
     const stub = isStub(t), stored = board.items[t.id];
     const status = statusMod.resolveThreadStatus(t, await views.readStatus(t, { isRemote: await remotePlan.isRemote(hub, t) }));
     items.push({ id: t.id, title: t.title || t.slug || t.id, lane: LANES.includes(stored?.lane) ? stored.lane : defaultLane(t), group: validGroup(board, stored?.group), group_explicit: Boolean(stored?.group_explicit), is_stub: stub, package_of: t.package_of || null, saving_files: Boolean(t.saving_files), stage: stub ? 'Saved for later' : status.needs_you ? 'Needs you' : (status.label || 'Active'), needs_you: Boolean(status.needs_you), waiting_on_parent: Boolean(t.waiting_on_parent), depends_on_parent: Boolean(t.depends_on_parent), ready: Boolean(t.ready), updated_at: t.updated_at || t.created_at || '', created_at: t.created_at || '' });
@@ -121,6 +121,13 @@ async function deleteGroup(hub, { machine, project, groupRef }) {
   return change(hub, identityKey, board => {
     const group = resolveGroup(board, groupRef); if (!group) throw appError(404, 'group not found');
     board.groups = board.groups.filter(g => g.id !== group.id);
+    for (const proposals of Object.values(board.follow_up_reservations || {})) {
+      for (const reservation of Object.values(proposals)) {
+        if (reservation.group_id === group.id && reservation.state !== 'published' && reservation.state !== 'retired') {
+          require('./follow-up-children.js').retireOnBoard(board, reservation);
+        }
+      }
+    }
     for (const item of Object.values(board.items)) if (item.group === group.id) { item.group = null; delete item.group_explicit; }
     return { ok: true, deleted: group.id, groups: board.groups };
   });
@@ -131,10 +138,12 @@ async function moveItems(hub, { machine, project, moves, allowedIds }) {
   const allThreads = await hub.pollingThreads();
   const byId = new Map(allThreads.map(t => [t.id, t]));
   const { isUnopenedStub, isUnlinkedPackageStub } = require('./threads.js');
+  const publication = await require('./follow-up-children.js').snapshot(hub);
   const threads = [];
   for (const m of moves) {
     if (allowedIds && !allowedIds.has(m.thread)) throw appError(403, 'that thread is in another project; ask your assistant');
     const t = await hub.threadSnapshot(m.thread); if (!t) throw appError(404, 'thread not found');
+    if (!require('./follow-up-children.js').visible(publication, t)) throw appError(409, 'this follow-up is not yet available');
     if (special(t) || (t.archived && m.if_auto !== true)) throw appError(422, 'archived or special threads cannot be placed on the board');
     if (isUnlinkedPackageStub(t, byId) && m.if_auto !== true) throw appError(422, 'unlinked package stubs cannot be placed on the board');
     if (await projectLead.identity(hub, resolved.registry, t.machine, t.project) !== resolved.identityKey) throw appError(allowedIds ? 403 : 422, allowedIds ? 'that thread is in another project; ask your assistant' : 'thread does not belong to this project');
@@ -171,6 +180,7 @@ async function getThreadGroup(hub, thread) {
   return { groups: board.groups, group: validGroup(board, stored?.group), group_explicit: Boolean(stored?.group_explicit) };
 }
 async function placeThreadIfAuto(hub, thread, groupRef) {
+  await require('./follow-up-children.js').assertPublished(hub, thread);
   if (thread.archived || special(thread)) throw appError(422, 'archived or special threads cannot be placed on the board');
   if (typeof groupRef !== 'string' || !groupRef.trim() || ['none', 'ungrouped'].includes(groupRef.trim().toLowerCase())) throw appError(400, 'invalid group');
   const { identityKey } = await resolveProject(hub, thread.machine, thread.project);
@@ -205,4 +215,4 @@ async function setThreadLane(hub, thread, lane) {
     await change(hub, identityKey, board => { const existing = board.items[thread.id]; board.items[thread.id] = { lane, group: validGroup(board, existing?.group), group_explicit: Boolean(existing?.group_explicit) }; });
   } catch (error) { console.error('board lane:', error.message); }
 }
-module.exports = { LANES, DEFAULT_VISIBLE_LANES, visibleLanesOf, setLaneVisibility, threadListVisibility, resolveProject, resolveGroup, getBoard, getThreadGroup, placeThreadIfAuto, setThreadBoard, createGroup, renameGroup, deleteGroup, moveItems, setThreadLane };
+module.exports = { load, boardOf, change, LANES, DEFAULT_VISIBLE_LANES, visibleLanesOf, setLaneVisibility, threadListVisibility, resolveProject, resolveGroup, getBoard, getThreadGroup, placeThreadIfAuto, setThreadBoard, createGroup, renameGroup, deleteGroup, moveItems, setThreadLane };

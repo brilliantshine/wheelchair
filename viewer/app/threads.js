@@ -173,15 +173,16 @@ async function threadBySession(hub, name) {
   return structuredClone(snapshot);
 }
 
-async function createStub(hub, parent, card) {
+async function createStub(hub, parent, card, reservation = null) {
   const boards = require('./boards.js');
   let resolvedGroup = null;
-  if (card.group !== undefined) {
+  if (!reservation && card.group !== undefined) {
     resolvedGroup = boards.resolveGroup(await boards.getBoard(hub, { machine: parent.machine, project: parent.project }), card.group);
     if (!resolvedGroup) throw appError(422, 'no such group');
   }
   const child = {
     ...emptyThread({ project: parent.project, machine: parent.machine }),
+    ...(reservation ? { id: reservation.child_id, _proposal: { parent: parent.id, proposal: reservation.proposal } } : {}),
     stub: true,
     stub_attachments: [],
     title: card.title,
@@ -201,7 +202,18 @@ async function createStub(hub, parent, card) {
   await require('./settings.js').withProject(hub, child.machine, child.project, async () => {
     await require('./settings.js').projectAdmission(hub, child.machine, child.project);
     card.thread_id = child.id;
-    await hub.withThread(child.id, () => hub.save(child));
+    await hub.withThread(child.id, async () => {
+      if (reservation) {
+        let existing;
+        try { existing = await hub.thread(child.id); } catch (error) { if (error.status !== 404) throw error; }
+        if (existing) {
+          if (!require('./follow-up-children.js').witness(existing, parent.id, reservation.proposal)) throw appError(409, 'reserved child identity belongs to another thread');
+          return;
+        }
+      }
+      await hub.save(child);
+    });
+    if (reservation) return;
     if (resolvedGroup) await boards.setThreadBoard(hub, child, { lane: 'up_next', group: resolvedGroup.id, group_explicit: false, ifAuto: true });
     else await boards.setThreadLane(hub, child, 'up_next');
   });
@@ -279,6 +291,7 @@ async function updateStub(hub, id, input) {
   }
   if ((input.expected_title !== undefined && typeof input.expected_title !== 'string') || (input.expected_text !== undefined && typeof input.expected_text !== 'string')) throw appError(400, 'invalid expected stub state');
   const thread = await hub.thread(id);
+  await require('./follow-up-children.js').assertPublished(hub, thread);
   require('./handoff.js').refuseFrozen(hub, thread);
   if (thread.package_of) throw appError(409, 'package parts are managed by the coordinator');
   if (!isUnopenedStub(hub, thread)) throw appError(409, 'this thread is not an unopened stub');
@@ -317,6 +330,7 @@ function stubCommits(thread) {
 
 async function openStub(hub, id, input = {}) {
   const thread = await hub.thread(id);
+  await require('./follow-up-children.js').assertPublished(hub, thread);
   require('./handoff.js').refuseFrozen(hub, thread);
   if (thread.archived) throw appError(409, 'this thread is archived');
   if (!thread.stub || thread.sessions.length) return thread;
