@@ -724,6 +724,7 @@ module.exports = {
     const turnId = state?.turn_id || state?.active_turn_id || null;
     const inlineOffset = state?.inline_request_offset;
     const inline = Number.isInteger(inlineOffset);
+    const isHuman = row => isClaudeHumanUserRow(row) && (!inline || isClaudeMainSessionRow(row, session.cli_session_id));
     const file = await findBoundTranscript(session, module.exports.findTranscript);
     if (file) {
       const fromOffset = Number.isInteger(state?.offset) ? state.offset : 0;
@@ -741,7 +742,7 @@ module.exports = {
         };
         let humans = [];
         for (let i = 0; i < res.rows.length; i++) {
-          if (isClaudeHumanUserRow(res.rows[i].row)) humans.push(i);
+          if (isHuman(res.rows[i].row)) humans.push(i);
         }
         let targetRowIdx = turnId ? (humans.find(idx => matchesTurnId(res.rows[idx])) ?? -1) : -1;
         if (turnId && targetRowIdx === -1 && fromOffset > 0) {
@@ -749,7 +750,7 @@ module.exports = {
           if (fullRes.ok) {
             const fullHumans = [];
             for (let i = 0; i < fullRes.rows.length; i++) {
-              if (isClaudeHumanUserRow(fullRes.rows[i].row)) fullHumans.push(i);
+              if (isHuman(fullRes.rows[i].row)) fullHumans.push(i);
             }
             const fullTargetIdx = fullHumans.find(idx => matchesTurnId(fullRes.rows[idx])) ?? -1;
             if (fullTargetIdx !== -1) {
