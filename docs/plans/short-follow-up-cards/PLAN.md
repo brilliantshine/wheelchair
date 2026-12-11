@@ -239,7 +239,7 @@ flowchart TD
 | T1 | tricky: Scoped follow-up offers in the hub: `follow_up` question field, server stamp and option binding, repeat references, short `review_stub` copy, public `follow_up_scope` and legacy display projection, private typed-answer context and classification check (CoB 9) | `viewer/app/card.js`, `cards.js` (question admission), `follow-through-consent.js`, `follow-through-publication.js`, `follow-through.js`, `threads.js` (`press`), `connectors/hub-common.js` (prompt/trailer), `viewer/app/API.md`, `viewer/test/*.test.js` | Standard (Gemini / claude-sonnet-5-5) | wc-b70fd500c6ff-worker-3 | Spec targeted and compatibility Node checks + new `app-follow-up-scope.test.js` | in_progress |
 | T2 | tricky: One child per proposal: scoped stub acceptance, durable reservation, approved group placement by ID, publication gate (board, lists, discovery, open, `adds_to`), retirement, repeat completion link and `done`, frozen addition text (CoB 1–6) | `viewer/app/cards.js` (stub), `threads.js` (`createStub` and opening), `boards.js`, `peers.js`, `views.js`, `follow-through-consent.js`, `viewer/test/*.test.js` | Standard | — | Spec targeted Node checks + stub and board tests | pending |
 | T3 | tricky: Scoped typed answer across lead replacement and usage-limit interruption: transfer, fresh receipt, invalidate old receipt, stop and correction ordering (CoB 7–8) | `viewer/app/follow-through.js`, `succession.js`, `lead-input.js`, `lead-recovery.js`, `live-restart.js`, `viewer/test/*.test.js` | Standard | — | follow-through and succession Node tests | pending |
-| T4 | Short choice and separate full-scope disclosure on question cards, thread page and assistant popup | `viewer/pages/thread.js`, `assistant-popup.js`, `thread.css`, `assistant-popup.css`, the two browser specs | Standard (GPT / gpt-6.1-terra) | wc-b70fd500c6ff-worker-2 (stopped) | `npm --prefix viewer run test:browser -- app-threads.spec.js app-assistant-popup.spec.js` | pending |
+| T4 | Short choice and separate full-scope disclosure on question cards, thread page and assistant popup | `viewer/pages/thread.js`, `assistant-popup.js`, `thread.css`, `assistant-popup.css`, the two browser specs | Standard (Gemini / claude-sonnet-5-5) | wc-b70fd500c6ff-worker-4 | `npm --prefix viewer run test:browser -- app-threads.spec.js app-assistant-popup.spec.js` | in_progress |
 | T5 | Agent rules and user guide for scoped follow-up offers | `protocol/app/lead.md`, `protocol/app/cards-lead.md`, `docs/guide/`, `viewer/test/protocol-rules.test.js` | Standard | — | `protocol-rules.test.js` + Spec machine tests | pending |
 
 ## Log
@@ -256,6 +256,8 @@ The user asked to assess the machine before restarting the build. Viewer fix PR 
 - 2026-12-10 — A three-way preview against main `7875a8312` found conflicts for T1 in `viewer/app/API.md` and `viewer/app/follow-through-publication.js`, and for T4 in `viewer/pages/thread.css`. Other shared code changed in the same update. Integrate main on the feature branch, then adapt and verify saved work on new worker branches, preserving the original branches and worktrees at their recorded tips.
 
 - 2026-12-10 — Integrated main `7875a8312` in `8e1fac68a`. Dispatched T1 on a new branch to adapt and finish the saved WIP against that base.
+
+- 2026-12-10 — Dispatched T4 on a new branch to carry forward its saved rendering and browser tests, reconcile the updated UI, and capture the three approved preview states again.
 
 ### Review-limit candidate
 
