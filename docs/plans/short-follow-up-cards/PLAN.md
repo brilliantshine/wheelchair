@@ -232,16 +232,17 @@ flowchart TD
 | Spec item | State | Evidence (file:line) | Confidence |
 |-----------|-------|----------------------|------------|
 | T1 scoped offer admission, projection and initial receipt binding | partial | Accepted `e39734482`; `viewer/app/follow-through-consent.js:395`, `viewer/test/app-follow-up-scope.test.js`, `reports/T1.md`. T2 completes durable effects and T3 completes typed receipt recovery. | Re-ran 409 Node tests and confirmed Check Once Built 9. |
+| T5 scoped offer rules and user guide | implemented | Accepted `c29f49286`; `protocol/app/cards-lead.md`, `protocol/app/lead.md`, `docs/guide/stubs.md`, `reports/T5.md`. | Re-ran 78 protocol and 194 machine tests. Recheck source line references on the integrated build. |
 
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | tricky: Scoped follow-up offers in the hub: `follow_up` question field, server stamp and option binding, repeat references, short `review_stub` copy, public `follow_up_scope` and legacy display projection, private typed-answer context and classification check (CoB 9) | `viewer/app/card.js`, `cards.js` (question admission), `follow-through-consent.js`, `follow-through-publication.js`, `follow-through.js`, `threads.js` (`press`), `chat.js` (scope projection), `connectors/hub-common.js` (prompt/trailer), `viewer/app/API.md`, `viewer/test/*.test.js` | Standard (Gemini / claude-sonnet-5-5) | wc-b70fd500c6ff-worker-3 | Spec targeted and compatibility Node checks + new `app-follow-up-scope.test.js` | done |
-| T2 | tricky: Reserve one stable child and publish only after durable placement, retire unavailable destinations, and gate discovery, opening and adding (CoB 2, 4–6, first effect of 1) | `viewer/app/follow-up-children.js`, `cards.js` (first stub effect), `threads.js`, `boards.js`, `peers.js`, `views.js`, `routes.js`, polling projection, `follow-through-consent.js` (unpublished offer gate), reservation and existing stub/board tests | Standard (GPT / gpt-6.1-terra, high) | wc-b70fd500c6ff-worker-8 | Spec targeted Node checks + reservation and board tests | in_progress |
+| T2 | tricky: Reserve one stable child and publish only after durable placement, retire unavailable destinations, and gate discovery, opening and adding (CoB 2, 4–6, first effect of 1) | `viewer/app/follow-up-children.js`, `cards.js` (first stub effect), `threads.js`, `boards.js`, `peers.js`, `views.js`, `routes.js`, polling projection, `follow-through-consent.js` (unpublished offer gate), reservation and existing stub/board tests | Standard (GPT / gpt-6.1-terra, high) | wc-b70fd500c6ff-worker-8 (prior attempt) | Spec targeted Node checks + reservation and board tests | pending |
 | T3 | tricky: Scoped typed answer across lead replacement and usage-limit interruption: transfer, fresh receipt, invalidate old receipt, stop and correction ordering (CoB 7–8) | `viewer/app/follow-through.js`, `succession.js`, `lead-input.js`, `lead-recovery.js`, `live-restart.js`, `viewer/test/*.test.js` | Standard (GPT / gpt-6.1-terra) | wc-b70fd500c6ff-worker-9 | follow-through and succession Node tests | in_progress |
 | T4 | Short choice and separate full-scope disclosure on question cards, thread page and assistant popup | `viewer/pages/thread.js`, `assistant-popup.js`, `thread.css`, `assistant-popup.css`, the two browser specs | Standard (GPT / gpt-6.1-terra) | wc-b70fd500c6ff-worker-6 | `npm --prefix viewer run test:browser -- app-threads.spec.js app-assistant-popup.spec.js` | in_progress |
-| T5 | Agent rules and user guide for scoped follow-up offers | `protocol/app/lead.md`, `protocol/app/cards-lead.md`, `docs/guide/`, `viewer/test/protocol-rules.test.js` | Standard (GPT / gpt-6.1-terra) | wc-b70fd500c6ff-worker-7 | `protocol-rules.test.js` + Spec machine tests | in_progress |
+| T5 | Agent rules and user guide for scoped follow-up offers | `protocol/app/lead.md`, `protocol/app/cards-lead.md`, `docs/guide/`, `viewer/test/protocol-rules.test.js` | Standard (GPT / gpt-6.1-terra) | wc-b70fd500c6ff-worker-7 | `protocol-rules.test.js` + Spec machine tests | done |
 | T6 | tricky: Bind repeat approval to the verified original result and durable completion link, finish scoped addition and legacy display compatibility (CoB 1 and 3) | `viewer/app/follow-through-consent.js`, `cards.js` (repeat and addition), T2 helper as needed, repeat and scoped-offer tests | Standard | — | Spec targeted Node checks + reservation and repeat tests | pending |
 
 ## Log
@@ -294,6 +295,13 @@ The user asked to assess the machine before restarting the build. Viewer fix PR 
 - 2026-12-10 — Redispatched T2 at high effort on a fresh branch after the incomplete attempt. The brief specifies a durable parent reservation and placement/publication order, including the deterministic board-read pause and both deletion orderings.
 
 - 2026-12-10 — Dispatched T3 on accepted T1 with exclusive ownership of receipt recovery and succession. Re-run Check Once Built 7–8 after combining the result with the child publication and repeat work.
+
+- 2026-12-10 — T5 accepted (band: bigger-scout): checked the documented API and sampled source references, then reproduced 78 protocol and 194 machine checks with zero failures. The machine recorded the no-capture checkpoint. Final citation validation stays with the integrated build.
+- 2026-12-10 — T2 worker 8 stopped at `62255b957` without implementation. It correctly identified that a nested parent save inside `state.updateThread` would deadlock. Replace that design with a durable board-state reservation keyed by parent and proposal, using the existing distinct board transaction. The parent stub entry still serializes approval and reserves both IDs before side effects.
+- 2026-12-10 — Choice: T5, `docs/guide/stubs.md`: placed the standalone question in the existing stubs guide and linked it from the stubs index section.
+- 2026-12-10 — Choice: T5, `viewer/test/protocol-rules.test.js`: added one paragraph-level regression test covering the four guidance contracts.
+- 2026-12-10 — Choice: T5, `protocol/app/lead.md`: moved the existing stub comparison before scoped consent, so the approved operation is selected before the offer.
+- 2026-12-10 — Choice: T5, `docs/guide/review-and-verification.md`: manually remapped the changed source range to the current review-limit passage after the diff script flagged it.
 
 ### Review-limit candidate
 
