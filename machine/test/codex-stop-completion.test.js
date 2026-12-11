@@ -8,7 +8,7 @@ const { MachineService } = require('../service');
 const adapter = require('../../connectors').machine('codex');
 const { makeTemp } = require('../../test-support/run-dir');
 
-async function fixture(t) {
+async function fixture(t, { realVerifier = false } = {}) {
   const root = await makeTemp('codex-stop-completion-');
   const terminal = new Map();
   const saved = { observation: adapter.structuredStopObservation, verify: adapter.verifyStructuredStop, submission: adapter.submissionOutcome };
@@ -17,8 +17,10 @@ async function fixture(t) {
       if (value === undefined) delete adapter[key]; else adapter[key] = value;
     }
   });
-  adapter.structuredStopObservation = raw => ({ session_id: raw.session_id, turn_id: raw.turn_id });
-  adapter.verifyStructuredStop = async (pane, obs, cursor) => terminal.get(obs.turn_id) || { status: 'pending', cursor: cursor || { observed_at: obs.observed_at, offset: 0 } };
+  if (!realVerifier) {
+    adapter.structuredStopObservation = raw => ({ session_id: raw.session_id, turn_id: raw.turn_id });
+    adapter.verifyStructuredStop = async (pane, obs, cursor) => terminal.get(obs.turn_id) || { status: 'pending', cursor: cursor || { observed_at: obs.observed_at, offset: 0 } };
+  }
   const makeService = () => {
     const service = new MachineService({ stateDir: root, pasteSettleMs: 0, submitVerifyTimeoutMs: 0 });
     service.log = () => {};
@@ -38,6 +40,40 @@ async function fixture(t) {
   const restart = () => { const next = makeService(); next.sessions = JSON.parse(fs.readFileSync(next.sessionsPath)); return next; };
   return { service, terminal, raw, evidence, files, events, restart };
 }
+
+test('the next Stop on a long rollout reaches the event spool in one poll', async t => {
+  const f = await fixture(t, { realVerifier: true });
+  const session = f.service.sessions['wc-a'];
+  session.account_dir = f.service.stateDir;
+  session.worktree = '/work';
+  const dir = path.join(session.account_dir, 'sessions', '2026', '12', '11');
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, 'rollout-2026-12-11T00-00-00-thread-a.jsonl');
+  const write = rows => fs.appendFileSync(file, rows.map(row => JSON.stringify(row) + '\n').join(''));
+  const event = (type, turn_id, fields = {}) => ({ type: 'event_msg', payload: { type, turn_id, ...fields } });
+  write([
+    { type: 'session_meta', payload: { id: 'thread-a', cwd: session.worktree } },
+    event('task_started', 'turn-a'),
+    { type: 'response_item', payload: { content: 'x'.repeat(300000) } },
+    event('task_complete', 'turn-a', { last_agent_message: 'first' }),
+  ]);
+  await f.raw('wc-a', 'thread-a', 'turn-a', { transcript_path: file });
+  await f.service.pollStructuredHooks();
+  assert.deepEqual(f.events(), []);
+  await f.service.pollStructuredHooks();
+  assert.deepEqual(f.events().map(item => item.verified_answer), ['first']);
+
+  session.turn_active = true;
+  write([event('task_started', 'turn-next')]);
+  await f.raw('wc-a', 'thread-a', 'turn-next', { transcript_path: file });
+  await f.service.pollStructuredHooks();
+  assert.equal(session.turn_active, true);
+  assert.equal(f.events().length, 1);
+  write([event('task_complete', 'turn-next', { last_agent_message: 'next' })]);
+  await f.service.pollStructuredHooks();
+  assert.equal(session.turn_active, false);
+  assert.deepEqual(f.events().map(item => item.verified_answer), ['first', 'next']);
+});
 
 test('offline polling advances another pane and retains a pending Stop across restart', async t => {
   const f = await fixture(t);

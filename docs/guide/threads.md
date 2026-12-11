@@ -188,7 +188,7 @@ Source: `protocol/app/lead.md:61`, `protocol/app/lead.md:68`, `protocol/app/lead
 
 ### How does Wheelchair finish and recover Codex turns?
 
-Supported managed Codex panes use a Stop hook to tell Wheelchair a turn may have ended. Wheelchair saves the notice locally and waits for Codex’s session record to confirm the outcome. If Codex continues working after an initial Stop, the spinner stays on until the turn finishes. A fresh pane can establish its session record from its first verified Stop.
+Supported managed Codex panes use a Stop hook to tell Wheelchair a turn may have ended. Wheelchair saves the notice locally and waits for Codex’s session record to confirm the outcome. If Codex continues working after an initial Stop, the spinner stays on until the turn finishes. A fresh pane can establish its session record from its first verified Stop. Later Stops on the same log can reuse the verified position so earlier turns do not slow down the check.
 
 Queued messages, card answers, saved reviewer reports, **Send now**, and restart context use durable receipts on enrolled Claude, Codex, Antigravity, and Kimi Code leads. OpenRouter/Pi uses its existing delivery path.
 
@@ -198,7 +198,7 @@ When a successful turn uses the last of the ordinary quota, waiting messages res
 
 Scanner recovery requires an enrolled turn with an existing session record. If a pre-upgrade lead is already stuck, let it exit cleanly and press **Restart lead** to move its waiting queue to a replacement.
 
-Source: `connectors/codex/machine.js:498`, `machine/lib/structured-turns.js:192`, `connectors/codex/stop-evidence.js:158`, `viewer/app/sessions.js:1366`, `viewer/app/sessions.js:1413`, `machine/lib/managed-turns.js:349`, `viewer/pages/thread.js:1732`
+Source: `connectors/codex/machine.js:498`, `machine/lib/structured-turns.js:193`, `connectors/codex/stop-evidence.js:94`, `viewer/app/sessions.js:1366`, `viewer/app/sessions.js:1413`, `machine/lib/managed-turns.js:349`, `viewer/pages/thread.js:1732`
 
 
 ### What if the new lead cannot finish starting?

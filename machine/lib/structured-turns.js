@@ -243,7 +243,8 @@ async function pollStructuredHooks(service, adapters, defaultAccount) {
         const offset = pending.length ? (service.structuredOffsets.get(session.name) || 0) % pending.length : 0;
         service.structuredOffsets.set(session.name, offset + OBSERVATIONS_PER_PANE);
         for (const [key, item] of pending.slice(offset).concat(pending.slice(0, offset)).slice(0, OBSERVATIONS_PER_PANE)) {
-          const pane = originPane(session, item.origin, defaultAccount) || item.pane;
+          const origin = originPane(session, item.origin, defaultAccount);
+          const pane = origin || item.pane;
           if (!item.pane.codex_thread_id && pane.codex_thread_id === item.observation.session_id) {
             // A different pending Stop may have established this same pane binding.
             item.pane.codex_thread_id = pane.codex_thread_id;
@@ -251,7 +252,9 @@ async function pollStructuredHooks(service, adapters, defaultAccount) {
             delete item.cursor;
           }
           const { offset: oldOffset, visits: oldVisits } = item.cursor || {};
-          const evidence = await adapter.verifyStructuredStop({ ...item.pane, ...pane }, item.observation, item.cursor);
+          const evidence = await adapter.verifyStructuredStop(
+            { ...item.pane, ...pane }, item.observation, item.cursor, origin === session ? session : undefined,
+          );
           if (evidence.status === 'pending') {
             if (evidence.cursor !== item.cursor || evidence.cursor?.offset !== oldOffset || evidence.cursor?.visits !== oldVisits) {
               item.cursor = evidence.cursor;
