@@ -187,6 +187,9 @@ Record each task's lane in the table: the tier plus the resolved model
   The lead sets `choice_waiting` while a question is with the user. Once
   `status: verifying` is committed, dispatch re-posts the current `verify` line
   unchanged and acceptance re-posts it with `fixed` + 1.
+- For a build whose private `wc.js session list` reports `comparison_mode: comparison`,
+  include `--task <id>` when starting or replacing a worker. Use the saved task ID from
+  build progress so the machine can bind the worker's report to that exact attempt.
 - A worker that asks something the plan did not settle sends its question to the lead, not
   to you. If you hit something the plan does not settle, send the lead a `message` with `asks: true` too. If you pass on a question received from below, add `passes_on` with the id from its `[question <id>]` tag.
 - On a starter nudge about a quiet session, message the agent, or stop and replace it.
@@ -231,10 +234,18 @@ A worker's `result` card is a claim, not a fact. When one arrives:
    read the diff, check its list (3) against the report's choices section; if the report has
    no choices section, use list (3) as the list you log instead. A difference from a mockup
    left without a good reason is a reason to send the task back.
-3. If it passes and its report has screenshots, first post one `image` card per screenshot,
-   setting `mockup` when the report names one. Title each with the task and parts built, for
-   example "Built: header and filters (rest comes in later tasks)". For every passing
-   task, merge the worker's branch into the feature branch with
+3. At the existing passing-task screenshot sharing point, a comparison-enabled build
+   checkpoints the accepted worker result with `card.js publish-comparisons <json-file>`;
+   see `cards.md` for the payload and status and intake commands. The machine's receipt
+   acknowledges local enrollment, not publication. Retry an uncertain receipt with the same
+   checkpoint ID. Copying, pair checks and delivery do not delay task merge. A confirmed
+   checkpoint failure is visible in evidence status; retain the source for an exact retry.
+   For an old report whose screenshots could not be parsed, supply its ordered list with
+   `intake-comparisons` before cleanup and checkpoint; use an empty list when no capture
+   can be identified. Status and the private result notice identify eligible reports.
+   For a build already started without comparison binding, including after a restart or upgrade, retain its standalone mode: post one `image` card per screenshot, setting `mockup`
+   when named and titling it with the task and parts built. Do not enroll it mid-build or
+   fall back to standalone for a delayed comparison. For every passing task, merge the worker's branch into the feature branch with
    `wc.js git merge <worker branch>`. After the merge succeeds, mark the task `done`
    and record `- <date> — T<n> accepted (band: scout): ...` in the Log, using the
    actual band. Commit both changes to PLAN.md before stopping the worker and removing
@@ -298,7 +309,9 @@ COMPLETION.md`, `commit: <HEAD>`) with summary `Verification skipped`. The lead 
 For `quick`, once tasks finish and the task and integrated build checks pass, write
 `COMPLETION.md`, set `status: verifying` in PLAN.md and commit both. Start exactly one top-tier verifier, never two:
 use `--not-provider <builder>` if `review_families` is `both` and one family built, else
-no provider flag. Its brief says `Quick verification` and names PLAN.md, COMPLETION.md,
+no provider flag. For a comparison-enabled build, open a one-slot roster before starting
+the verifier and checkpoint that roster at the sharing step below. Its brief says
+`Quick verification` and names PLAN.md, COMPLETION.md,
 Accepted Risks and Check Once Built, plus Deferred in lighter plan modes. Do not run the
 repo `Test picker and full run` command. Remediation, surviving-gap escalation (two attempts),
 lighter-mode deferrals and restart recovery follow Full, with one Quick verifier and no
@@ -317,15 +330,25 @@ already run, not a whole-suite run; elsewhere run the full validation):
    sub-lead-owned), residual risks, the lanes that built it. Every spec item gets a row,
    including pre-existing ones. It is written for a hostile reader: every claim checkable.
 2. Set `status: verifying` and commit PLAN.md and COMPLETION.md.
-3. Read `review_families` and the builders in `sessions` from `wc.js session list`. If
+3. For a comparison-enabled build, open the planned verification roster before launching
+   its children with `wc.js session verification-open --attempt <stable-open-key> --pass
+   <display-number> --slots <count>`. Start each with `--verification-round <id>` and
+   `--verification-slot <slot>`. An explicit blocked-slot replacement adds
+   `--verification-replaces <prior-session>` and a fresh `--attempt`; `--round` is for
+   reviewers only. On restart recover the saved build mode, round, roster and any checkpoint; reuse their identities and do not launch duplicates.
+   Read `review_families` and the builders in `sessions` from `wc.js session list`. If
    `review_families` is `claude`, `gpt`, `gemini`, `kimi`, or `openrouter`, start exactly one top-tier verifier with no
    provider flag, whatever families built. If it is `both` and every builder ran on one
    provider, start one top-tier verifier with `--not-provider <that provider>`. If it is
    `both` and two or more providers built, start one top-tier verifier on each of the
    first two that built, in the order `claude`, `gpt`, `gemini`, `kimi`, `openrouter`, using `--provider` for each. If the first
-   start's output has a `note` saying its provider was not honoured, start no second verifier.
+   start's output has a `note` saying its provider was not honoured, start no second verifier,
+   and in a comparison-enabled build omit slot 2 with `wc.js session verification-omit
+   --verification-round <id> --verification-slot 2`.
    If the second start's output has such a note (it landed on the first verifier's provider),
-   stop the second verifier at once.
+   stop the second verifier at once (keeping any report it may have written private) and
+   in a comparison-enabled build omit slot 2 with `wc.js session verification-omit
+   --verification-round <id> --verification-slot 2`, retrying on an uncertain reply or restart.
    In a lighter mode its brief also names the mode and includes the Deferred table. Every
    verifier brief includes the plan's Accepted Risks and Check Once Built tables.
    In an opted-in project the brief also names the **comparison commit** (the merge-base of the
@@ -348,8 +371,12 @@ already run, not a whole-suite run; elsewhere run the full validation):
    `pass: N`, `phase: checking` and the machines used during the build.
    A verifier that reports `VERDICT: BLOCKED` hit a problem with its setup, not a gap: fix
    it or raise it to the lead, then start a fresh verifier (except a missing or rejected configured repo law file: do not start a fresh verifier; relay the repository and path to the lead with `asks: true` and pause retries until the lead tells you to resume). It never starts remediation.
-   Once every verifier has reported, post each screenshot path named in a verifier's report as
-   an `image` card, setting `mockup` when the verifier names the mockup it compared. Then merge
+   Once every verifier has reported, seal and checkpoint the entire eligible roster in one
+   `publish-comparisons` call, including no-evidence dispositions, before any batch delivery.
+   Use the machine-authoritative round as cohort ID. A local receipt confirms enrollment only;
+   retry an uncertain receipt with the same checkpoint ID. This checkpoint does not wait for
+   media or hub delivery and does not change triage. For a pre-upgrade standalone build,
+   post each reported screenshot as an `image` card with its named mockup instead. Then merge
    all their GAP lines into one list (duplicates merged) and judge each by `realism.md`, whether
    or not it starts `Rare path:`. Write each
    rare path to PLAN.md Accepted Risks with round `verification-N` and a one-line reason,

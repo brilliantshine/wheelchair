@@ -206,7 +206,10 @@ test('features and peer discovery exclude project leads but Needs you keeps thei
     kind: 'question', fits: 'Fits', question: 'Choose?', options: [{ id: 'a', label: 'Yes', consequence: 'Yes' }, { id: 'b', label: 'No', consequence: 'No' }], leaning: 'a', why: 'Why',
   });
   assert.equal(question.status, 202, JSON.stringify(question.body));
-  const control = await seed(c, { slug: 'control', sessions: [{ name: 'control-lead', role: 'lead', live: true }] });
+  // Created through the hub so its ThreadWork buckets know it; a file written behind the
+  // running hub's back is not seen by listLeads (viewer-scan-thrash, Accepted Risks).
+  const control = await thread(c);
+  await edit(c, control.id, (record) => { record.slug = 'control'; record.sessions = [{ name: 'control-lead', role: 'lead', live: true }]; });
   const features = await api(c, '/features');
   assert.equal(features.status, 200);
   const { needs, ...groups } = features.body;
@@ -1411,7 +1414,7 @@ test('consultation deadline prevents publication after staging the target thread
   const staged = new Promise(resolve => { entered = resolve; });
   const resume = new Promise(resolve => { release = resolve; });
   fs.writeFile = async (file, value, options) => {
-    if (String(file).includes(`/.${target.id}.`) && String(value).includes('"source": "consultation"')) {
+    if (String(file).includes(`/.${target.id}.`) && /"source": ?"consultation"/.test(String(value))) {
       entered();
       await resume;
     }
@@ -1445,7 +1448,8 @@ test('consultation checks expiry again after final project eligibility lookup', 
     let checks = 0;
     hub.allThreads = async () => {
       const snapshot = await allThreads();
-      if (++checks === (action === 'reply' ? 2 : 1)) request.deadline = Date.now() - 1;
+      // The caller lookup reads the polling projection now, so the eligibility lookup is the first scan.
+      if (++checks === 1) request.deadline = Date.now() - 1;
       return snapshot;
     };
     if (action === 'submit') {
@@ -2270,11 +2274,14 @@ test('consultation: enrolled project lead uses consultation entry point with req
   const leadInputPath = path.resolve(__dirname, '../app/lead-input.js');
   const hadPrevious = Object.hasOwn(require.cache, leadInputPath);
   const previous = require.cache[leadInputPath];
+  // The polling projection (read by the consultation caller lookup) needs this list.
+  const { PRIVATE_THREAD_FIELDS } = require(leadInputPath);
   require.cache[leadInputPath] = {
     id: leadInputPath,
     filename: leadInputPath,
     loaded: true,
     exports: {
+      PRIVATE_THREAD_FIELDS,
       canDispatchConsultation: () => ({ ok: true }),
       consultationSubmitRoute: (thread, session, payload) => ({
         path: `/v1/lead-input/${encodeURIComponent(session.name)}/consultation`,
@@ -2318,11 +2325,14 @@ test('consultation: canDispatchConsultation refusal blocks dispatch without call
   const leadInputPath = path.resolve(__dirname, '../app/lead-input.js');
   const hadPrevious = Object.hasOwn(require.cache, leadInputPath);
   const previous = require.cache[leadInputPath];
+  // The polling projection (read by the consultation caller lookup) needs this list.
+  const { PRIVATE_THREAD_FIELDS } = require(leadInputPath);
   require.cache[leadInputPath] = {
     id: leadInputPath,
     filename: leadInputPath,
     loaded: true,
     exports: {
+      PRIVATE_THREAD_FIELDS,
       canDispatchConsultation: () => ({ ok: false, reason: 'enrolled receipt owns the pane' }),
       consultationSubmitRoute: () => { throw new Error('should not build route'); },
     },

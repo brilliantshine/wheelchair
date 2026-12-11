@@ -21,6 +21,7 @@ contains() { [[ $1 == *"$2"* ]]; }
 new_case() {
   case_dir=$(mktemp -d "$fixture/case.XXXXXX")
   pins=$case_dir/models
+  split=$pins.v2
   cache=$case_dir/models_cache.json
   stderr=$case_dir/stderr
 }
@@ -67,6 +68,81 @@ default_pins() {
 }
 json_assert() { python3 -c "$1" <<<"$output"; }
 
+# Split migration projects raw cells before inheritance and leaves downgrade bytes intact.
+new_case
+printf '%s\n' 'gemini.light = claude-sonnet-4 @high' 'gemini.standard = gpt-oss-120b @medium' 'gemini.heavy = none' 'gemini.lead = claude-opus-4 @high' 'claude.light = standalone @low' > "$pins"
+cp "$pins" "$case_dir/legacy-snapshot"
+run_model show --json
+assert 'legacy partial migration and inherited lead' json_assert 'import json,sys; x=json.load(sys.stdin); assert x["gemini"]["light"] is None and x["gemini-third-party"]["light"] == {"model":"claude-sonnet-4","effort":"high"}; assert x["gemini-third-party"]["standard"]["model"] == "gpt-oss-120b" and x["gemini"]["heavy"] is None and x["gemini"]["critical"]["model"] == "gemini-3.8-flash"; assert x["gemini-third-party"]["sub-lead"] == x["gemini-third-party"]["lead"]; assert x["claude"]["light"]["model"] == "standalone"'
+run_model set gpt light test-model
+assert 'migration preserves legacy bytes' cmp -s "$pins" "$case_dir/legacy-snapshot"
+run_model show --json
+assert 'split reload preserves migration' json_assert 'import json,sys; x=json.load(sys.stdin); assert x["gemini-third-party"]["light"]["model"] == "claude-sonnet-4" and x["gpt"]["light"]["model"] == "test-model"'
+printf 'gemini.lead = gemini-new @low\n' > "$pins"
+run_model show --json
+assert 'split remains authoritative after legacy changes' json_assert 'import json,sys; assert json.load(sys.stdin)["gemini-third-party"]["lead"]["model"] == "claude-opus-4"'
+new_case
+printf '%s\n' 'gemini.lead = claude-opus-4 @high' 'gemini.sub-lead = gemini-3.8-flash @low' > "$pins"
+run_model show --json
+assert 'explicit sub-lead does not inherit third-party lead' json_assert 'import json,sys; x=json.load(sys.stdin); assert x["gemini-third-party"]["sub-lead"] is None and x["gemini"]["sub-lead"]["effort"] == "low"'
+new_case
+default_pins > "$pins"
+cp "$pins" "$case_dir/rendered-snapshot"
+run_model set gemini-third-party standard claude-sonnet-4 high
+assert 'rendered legacy file is preserved after split write' cmp -s "$pins" "$case_dir/rendered-snapshot"
+run_model show --json
+assert 'rendered legacy pins preserve explicit sub-lead and defaults' json_assert 'import json,sys; x=json.load(sys.stdin); assert x["gemini"]["sub-lead"]["model"] == "gemini-3.8-flash" and x["gemini-third-party"]["sub-lead"] is None and x["gemini-third-party"]["standard"]["effort"] == "high"'
+new_case
+printf 'gemini.light = custom-unknown @high\n' > "$pins"
+run_model show --json
+assert 'unknown legacy cell remains visible unresolved' json_assert 'import json,sys; assert json.load(sys.stdin)["gemini"]["light"] == {"model":"custom-unknown","effort":"high","unresolved":True}'
+run_model gemini light
+assert 'unknown legacy cell cannot launch' test "$status" -eq 3
+run_model set gemini light gemini-repair high
+assert 'unknown cell can be repaired' test "$status" -eq 0
+new_case
+fake_agy=$case_dir/agy
+printf '#!/bin/sh\nprintf "custom-id\tClaude Custom\\ngemini-disagree\tClaude Wrong\\nauto\tAuto\\n"\n' > "$fake_agy"
+chmod +x "$fake_agy"
+export WHEELCHAIR_AGY=$fake_agy
+printf 'gemini.standard = custom-id @high\n' > "$pins"
+run_model show --json
+assert 'fresh discovery migrates custom named third-party model' json_assert 'import json,sys; x=json.load(sys.stdin); assert x["gemini"]["standard"] is None and x["gemini-third-party"]["standard"]["model"] == "custom-id"'
+run_model set gemini-third-party light custom-id
+assert 'catalog name permits matching pool write' test "$status" -eq 0
+run_model set gemini light gemini-disagree
+assert 'catalog disagreement rejects write' test "$status" -eq 2
+run_model set gemini light auto
+assert 'Auto rejects write' test "$status" -eq 2
+export WHEELCHAIR_AGY=
+new_case
+printf 'bad legacy row\n' > "$pins"
+run_model set gpt light fixed
+assert 'malformed legacy rejects writes before v2 exists' bash -c '[[ $1 == 1 && ! -e $2 ]]' _ "$status" "$split"
+new_case
+printf 'gemini.light = gemini-valid\n' > "$pins"
+printf 'bad v2 row\n' > "$split"
+run_model set gpt light fixed
+assert 'malformed v2 rejects writes despite valid legacy' test "$status" -eq 1
+new_case
+for slot in light standard heavy critical lead; do
+  WHEELCHAIR_MODELS="$pins" WHEELCHAIR_MODELS_CACHE="$cache" "$model" set gpt "$slot" "gpt-concurrent-$slot" &
+done
+wait
+run_model show --json
+assert 'concurrent writes reload all independent cells' json_assert 'import json,sys; x=json.load(sys.stdin)["gpt"]; assert all(x[s]["model"] == "gpt-concurrent-"+s for s in ("light","standard","heavy","critical","lead"))'
+node - "$repo/connectors/agy/selection.js" <<'JS'
+const assert = require('assert');
+const {poolForModel, selectionKeyForPool, PHYSICAL_PROVIDER, PHYSICAL_CLI, PHYSICAL_ACCOUNT} = require(process.argv[2]);
+assert.equal(poolForModel('custom', {name:'Claude Example'}), 'third-party');
+assert.equal(poolForModel('gpt-foo', {name:'Gemini Foo'}), null);
+assert.equal(poolForModel('custom', {name:'Auto'}), null);
+assert.equal(poolForModel('gpt-oss-120b-medium'), 'third-party');
+assert.equal(selectionKeyForPool('third-party'), 'gemini-third-party');
+assert.deepEqual([PHYSICAL_PROVIDER, PHYSICAL_CLI, PHYSICAL_ACCOUNT], ['gemini','agy','default-gemini']);
+JS
+pass 'shared selection classifies names, disagreements, Auto and suffixes'
+
 # Model IDs have a 64-character limit in writes and pins files.
 new_case
 model64=$(printf '%064d' 0 | tr 0 x)
@@ -75,7 +151,7 @@ run_model set gpt light "$model64"
 assert 'set accepts a 64-character model' test "$status" -eq 0
 run_model set gpt light "$model65"
 assert 'set rejects a 65-character model with usage exit' test "$status" -eq 2
-printf 'gpt.light = %s\n' "$model65" > "$pins"
+printf 'gpt.light = %s\n' "$model65" > "$split"
 run_model show --json
 assert 'a 65-character pinned model is malformed' json_assert 'import json,sys; x=json.load(sys.stdin); assert x["malformed"] is True and x["gpt"]["light"]["model"] == "gpt-6-luna"'
 
@@ -98,7 +174,7 @@ run_model effort gpt sub-lead
 assert 'sub-lead effort reads back' equals "$output" high
 run_model show --json
 assert 'show includes sub-lead' json_assert 'import json,sys; assert json.load(sys.stdin)["gpt"]["sub-lead"] == {"model":"custom-sub","effort":"high"}'
-assert 'save writes inherited sub-lead' bash -c '[[ $(<"$1") == *"claude.sub-lead = custom-sonnet @high"* ]]' _ "$pins"
+assert 'save preserves missing inherited sub-lead' bash -c '! grep -q "claude.sub-lead" "$1"' _ "$split"
 
 # Gemini defaults and pins use the same effort range as Claude.
 new_case
@@ -118,7 +194,7 @@ assert 'Gemini max effort reads back' bash -c '[[ $1 == 0 && $2 == max ]]' _ "$s
 run_model set gemini light none
 run_model gemini light
 assert 'Gemini none exits 3' bash -c '[[ $1 == 3 && $2 == *"gemini is not used at light"* ]]' _ "$status" "$(<"$stderr")"
-printf 'gemini.heavy = gemini-x @xhigh\n' > "$pins"
+printf 'gemini.heavy = gemini-x @xhigh\n' > "$split"
 run_model gemini heavy
 assert 'Gemini pin line reads model' bash -c '[[ $1 == 0 && $2 == gemini-x ]]' _ "$status" "$output"
 run_model effort gemini heavy
@@ -142,10 +218,10 @@ done
 for value in "${or128}x" 'ab' 'a/b/c' 'a/b:' 'a/b::c'; do
   run_model set openrouter light "$value"
   assert "OpenRouter rejects $value" test "$status" -eq 2
-  printf 'openrouter.light = %s\n' "$value" > "$pins"
+  printf 'openrouter.light = %s\n' "$value" > "$split"
   run_model show --json
   assert "OpenRouter rejects pin $value" json_assert 'import json,sys; assert json.load(sys.stdin)["malformed"] is True'
-  printf 'openrouter.light = openrouter/auto\n' > "$pins"
+  printf 'openrouter.light = openrouter/auto\n' > "$split"
 done
 for level in low medium high xhigh max; do
   run_model set openrouter light a/b "$level"
@@ -183,19 +259,19 @@ run_model set gemini standard a/b
 assert 'set rejects a slashed non-Kimi model' test "$status" -eq 2
 run_model set kimi standard a/b/c
 assert 'set rejects two slashes for Kimi' test "$status" -eq 2
-printf 'gpt.light = a/b\n' > "$pins"
+printf 'gpt.light = a/b\n' > "$split"
 run_model show --json
 assert 'a slashed non-Kimi pin is malformed' json_assert 'import json,sys; assert json.load(sys.stdin)["malformed"] is True'
-printf 'kimi.heavy = kimi-code/x\n' > "$pins"
+printf 'kimi.heavy = kimi-code/x\n' > "$split"
 run_model kimi heavy
 assert 'Kimi pin line reads a slashed model' equals "$output" kimi-code/x
-printf 'kimi.heavy = kimi-code/x\n' > "$pins"
-before=$(cat "$pins")
+printf 'kimi.heavy = kimi-code/x\n' > "$split"
+before=$(cat "$split")
 run_model set kimi heavy kimi-code/y high
 assert 'set kimi with an effort is refused' test "$status" -ne 0
 assert 'the refusal says Kimi has no effort setting' bash -c '[[ $1 == *"Kimi Code has no effort setting"* ]]' _ "$(cat "$stderr")"
-assert 'the pin file is unchanged after the refusal' equals "$(cat "$pins")" "$before"
-printf 'kimi.heavy = kimi-code/x @high\n' > "$pins"
+assert 'the pin file is unchanged after the refusal' equals "$(cat "$split")" "$before"
+printf 'kimi.heavy = kimi-code/x @high\n' > "$split"
 run_model show --json
 assert 'a Kimi pin with an effort is malformed' json_assert 'import json,sys; assert json.load(sys.stdin)["malformed"] is True'
 run_model effort kimi light
@@ -230,8 +306,8 @@ run_model sol
 assert 'old command alias is accepted' equals "$output" old-heavy
 run_model set gpt luna replacement
 assert 'old provider slot alias writes successfully' test "$status" -eq 0
-assert 'old alias writes the new name' grep -Fxq 'gpt.light = replacement' "$pins"
-assert 'legacy first write rewrites every provider slot' bash -c 'grep -Fxq "claude.critical = claude-fable-5-2" "$1" && grep -Fxq "gpt.lead = gpt-6.1-sol" "$1"' _ "$pins"
+assert 'old alias writes the new name' grep -Fxq 'gpt.light = replacement' "$split"
+assert 'legacy first write preserves missing defaults' bash -c '! grep -q "claude.critical" "$1" && ! grep -q "gpt.lead" "$1"' _ "$split"
 
 new_case
 run_model set gpt heavy none
@@ -250,7 +326,7 @@ run_model effort claude sonnet
 assert 'Claude family alias resolves effort' equals "$output" high
 run_model set gpt heavy gpt-7-heavy xhigh
 assert 'set accepts GPT effort' test "$status" -eq 0
-assert 'GPT effort is written to the pins file' grep -Fxq 'gpt.heavy = gpt-7-heavy @xhigh' "$pins"
+assert 'GPT effort is written to the pins file' grep -Fxq 'gpt.heavy = gpt-7-heavy @xhigh' "$split"
 run_model effort gpt heavy
 assert 'GPT effort reads back' bash -c '[[ $1 == 0 && $2 == xhigh ]]' _ "$status" "$output"
 run_model show --json
@@ -273,15 +349,15 @@ assert 'GPT max in a pins file is malformed' json_assert 'import json,sys; asser
 # Init, set, skip and reset all render the complete new form.
 new_case
 run_model init
-assert 'init writes the shipped models file' cmp -s <(default_pins) "$pins"
+assert 'init writes split authority' grep -Fxq '# wheelchair model pins, split schema v2. Change with codex/model.sh.' "$split"
 run_model set heavy gpt-7-heavy
 run_model skip gpt-8-nova
-assert 'set and skip retain new rendering' bash -c 'grep -Fxq "gpt.heavy = gpt-7-heavy" "$1" && grep -Fxq "skip = gpt-8-nova" "$1"' _ "$pins"
+assert 'set and skip retain new rendering' bash -c 'grep -Fxq "gpt.heavy = gpt-7-heavy" "$1" && grep -Fxq "skip = gpt-8-nova" "$1"' _ "$split"
 run_model reset
-assert 'reset writes defaults and drops skips' cmp -s <(default_pins) "$pins"
-printf 'broken row\n' > "$pins"
+assert 'reset writes defaults and drops skips' bash -c '[[ $(wc -l < "$1") == 1 ]]' _ "$split"
+printf 'broken row\n' > "$split"
 run_model reset
-assert 'reset repairs a malformed file' bash -c '[[ $1 == 0 ]] && cmp -s <(printf "%s\\n" "# wheelchair'"'"'s model pins. Change them with codex/model.sh." "claude.light = claude-haiku-5-5") <(head -n 2 "$2")' _ "$status" "$pins"
+assert 'reset repairs a malformed file' bash -c '[[ $1 == 0 && $(wc -l < "$2") == 1 ]]' _ "$status" "$split"
 
 # Text heads-up uses renamed tiers and the provider-explicit switch command.
 new_case
@@ -334,7 +410,7 @@ fake_agy=$case_dir/agy
 printf '%s\n' '#!/bin/sh' 'echo "Fetching available models..." >&2' 'printf "gemini-3.8-flash-high\tGemini 3.8 Flash (High)\nclaude-opus-4-6-thinking\tClaude Opus 4.6 (Thinking)\nBad Model\tx\nnone\tNone\ngpt-oss-120b\n"' > "$fake_agy"
 chmod +x "$fake_agy"
 output=$(WHEELCHAIR_AGY="$fake_agy" WHEELCHAIR_MODELS="$pins" WHEELCHAIR_MODELS_CACHE="$cache" "$model" show --json)
-assert 'show JSON lists Antigravity models from agy models' json_assert 'import json,sys; assert json.load(sys.stdin)["agy_visible"] == [{"value":"gemini-3.8-flash-high","label":"Gemini 3.8 Flash (High) · gemini-3.8-flash-high","efforts":[]},{"value":"claude-opus-4-6-thinking","label":"Claude Opus 4.6 (Thinking) · claude-opus-4-6-thinking","efforts":[]},{"value":"gpt-oss-120b","label":"gpt-oss-120b","efforts":[]}]'
+assert 'show JSON lists Antigravity models from agy models' json_assert 'import json,sys; assert json.load(sys.stdin)["agy_visible"] == [{"value":"gemini-3.8-flash-high","label":"Gemini 3.8 Flash (High) · gemini-3.8-flash-high","efforts":[],"pool":"gemini"},{"value":"claude-opus-4-6-thinking","label":"Claude Opus 4.6 (Thinking) · claude-opus-4-6-thinking","efforts":[],"pool":"third-party"},{"value":"gpt-oss-120b","label":"gpt-oss-120b","efforts":[],"pool":"third-party"}]'
 assert 'show caches the Antigravity list beside the pins' test -s "$case_dir/agy-models.json"
 printf '%s\n' '#!/bin/sh' 'exit 1' > "$fake_agy"
 python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["at"]=0; json.dump(d,open(p,"w"))' "$case_dir/agy-models.json"
@@ -383,7 +459,7 @@ printf '#!/bin/sh\necho call >> "%s"\ncat "%s"\n' "$case_dir/calls" "$listing" >
 chmod +x "$fake_agy"
 export WHEELCHAIR_AGY=$fake_agy
 run_model show --json
-assert 'groups level models in first-member order and keeps singles' json_assert 'import json,sys; a=json.load(sys.stdin)["agy_visible"]; assert [x["value"] for x in a]==["gemini-4-hydrogen","gemini-4-neon","gemini-4-carbon","gemini-4-argon","gemini-3.8-flash","orchestrator-one","orchestrator-two","orchestrator-three","claude-sonnet-4-6","claude-opus-4-6-thinking","gpt-oss-120b-medium","lone-low"]; assert a[0]=={"value":"gemini-4-hydrogen","label":"Gemini 4 Hydrogen · gemini-4-hydrogen","efforts":["low","medium","high","xhigh"]} and a[2]["efforts"]==["low","medium","high"] and a[-1]["efforts"]==[]'
+assert 'groups level models in first-member order and keeps singles' json_assert 'import json,sys; a=json.load(sys.stdin)["agy_visible"]; assert [x["value"] for x in a]==["gemini-4-hydrogen","gemini-4-neon","gemini-4-carbon","gemini-4-argon","gemini-3.8-flash","orchestrator-one","orchestrator-two","orchestrator-three","claude-sonnet-4-6","claude-opus-4-6-thinking","gpt-oss-120b-medium","lone-low"]; assert a[0]=={"value":"gemini-4-hydrogen","label":"Gemini 4 Hydrogen · gemini-4-hydrogen","efforts":["low","medium","high","xhigh"],"pool":"gemini"} and a[2]["efforts"]==["low","medium","high"] and a[-1]["efforts"]==[]'
 run_model show --json
 assert 'fresh list reused for 30 seconds' bash -c '[[ $(wc -l < "$1") == 1 ]]' _ "$case_dir/calls"
 run_model levels gemini gemini-4-hydrogen
@@ -522,9 +598,9 @@ assert 'malformed pins reader warns on stderr' contains "$(<"$stderr")" 'malform
 
 new_case
 run_model init
-before=$(<"$pins")
+before=$(<"$split")
 run_model init
-assert 'init leaves an existing pins file unchanged' equals "$(<"$pins")" "$before"
+assert 'init leaves an existing pins file unchanged' equals "$(<"$split")" "$before"
 pins=/dev/null/models
 run_model init
 assert 'init reports a write failure' test "$status" -eq 1
@@ -532,15 +608,16 @@ assert 'init reports a write failure' test "$status" -eq 1
 new_case
 run_model set gpt heavy gpt-6.2-sol
 assert 'set succeeds' test "$status" -eq 0
-assert 'set creates the other default pins' bash -c 'grep -Fxq "gpt.light = gpt-6-luna" "$1" && grep -Fxq "gpt.critical = gpt-6-astra" "$1"' _ "$pins"
-printf 'gpt.heavy = gpt-6.1-sol\nskip = gpt-6.2-sol\nskip = gpt-6.3-sol\n' > "$pins"
+run_model gpt light
+assert 'set retains other defaults' equals "$output" gpt-6-luna
+printf 'gpt.heavy = gpt-6.1-sol\nskip = gpt-6.2-sol\nskip = gpt-6.3-sol\n' > "$split"
 run_model set gpt heavy gpt-6.2-sol
-assert 'set removes skips for its selected model' bash -c '! grep -Fxq "skip = gpt-6.2-sol" "$1" && grep -Fxq "skip = gpt-6.3-sol" "$1"' _ "$pins"
-printf 'bad row\n' > "$pins"
-before=$(<"$pins")
+assert 'set removes skips for its selected model' bash -c '! grep -Fxq "skip = gpt-6.2-sol" "$1" && grep -Fxq "skip = gpt-6.3-sol" "$1"' _ "$split"
+printf 'bad row\n' > "$split"
+before=$(<"$split")
 run_model set gpt heavy gpt-6.2-sol
 assert 'set rejects malformed pins' test "$status" -eq 1
-assert 'set leaves malformed pins unchanged' equals "$(<"$pins")" "$before"
+assert 'set leaves malformed pins unchanged' equals "$(<"$split")" "$before"
 run_model set gpt wrong gpt-6.2-sol
 assert 'set rejects a bad tier' test "$status" -eq 2
 run_model set gpt heavy bad/model
@@ -549,14 +626,14 @@ assert 'set rejects a bad model' test "$status" -eq 2
 new_case
 run_model skip gpt-7-nova
 assert 'skip succeeds' test "$status" -eq 0
-assert 'skip adds its model' grep -Fxq 'skip = gpt-7-nova' "$pins"
+assert 'skip adds its model' grep -Fxq 'skip = gpt-7-nova' "$split"
 run_model skip gpt-7-nova
-assert 'skip does not duplicate a model' bash -c '[[ $(grep -Fxc "skip = gpt-7-nova" "$1") == 1 ]]' _ "$pins"
-printf 'broken row\n' > "$pins"
-before=$(<"$pins")
+assert 'skip does not duplicate a model' bash -c '[[ $(grep -Fxc "skip = gpt-7-nova" "$1") == 1 ]]' _ "$split"
+printf 'broken row\n' > "$split"
+before=$(<"$split")
 run_model skip gpt-7-nova
 assert 'skip rejects malformed pins' test "$status" -eq 1
-assert 'skip leaves malformed pins unchanged' equals "$(<"$pins")" "$before"
+assert 'skip leaves malformed pins unchanged' equals "$(<"$split")" "$before"
 run_model skip bad/model
 assert 'skip rejects a bad model' test "$status" -eq 2
 
@@ -713,6 +790,67 @@ assert 'registry extension rejects uppercase pin with usage exit' test "$status"
 run_model show --json
 assert 'rejected uppercase pin preserves GPT override' json_assert 'import json,sys; x=json.load(sys.stdin); assert x["malformed"] is False and x["gpt"]["standard"]["model"] == "gpt-override"'
 unset WHEELCHAIR_REGISTRY
+
+
+# Strict catalog authority distinguishes current empty lists from stale presentation.
+new_case
+fake_agy=$case_dir/agy
+printf '#!/bin/sh\nexit 0\n' > "$fake_agy"
+chmod +x "$fake_agy"
+export WHEELCHAIR_AGY=$fake_agy
+run_model agy-catalog
+assert 'successful empty catalog is known' json_assert 'import json,sys; assert json.load(sys.stdin) == {"state":"known","models":[]}'
+python3 -c 'import json,sys; json.dump({"at":0,"models":[{"value":"claude-old","label":"Claude Old","efforts":[]}]},open(sys.argv[1],"w"))' "$case_dir/agy-models.json"
+printf '#!/bin/sh\nexit 1\n' > "$fake_agy"
+run_model agy-catalog
+assert 'failed stale refresh is unknown' json_assert 'import json,sys; assert json.load(sys.stdin) == {"state":"unknown","models":[]}'
+run_model show --json
+assert 'failed refresh retains stale display' json_assert 'import json,sys; assert json.load(sys.stdin)["agy_visible"][0]["value"] == "claude-old"'
+new_case
+fake_agy=$case_dir/agy
+printf '#!/bin/sh\nprintf "remote-id\tClaude Remote\ngemini-wrong\tClaude Wrong\nauto\tAuto\n"\n' > "$fake_agy"
+chmod +x "$fake_agy"
+export WHEELCHAIR_AGY=$fake_agy
+run_model agy-catalog
+assert 'catalog excludes Auto and conflicting rows and carries pool' json_assert 'import json,sys; a=json.load(sys.stdin); assert a["state"] == "known" and [(r["value"],r["pool"]) for r in a["models"]] == [("remote-id","third-party")]'
+new_case
+fake_agy=$case_dir/agy
+printf '#!/bin/sh\necho call >> "%s"\nsleep 1\nprintf "claude-one\tClaude One\n"\n' "$case_dir/calls" > "$fake_agy"
+chmod +x "$fake_agy"
+export WHEELCHAIR_AGY=$fake_agy
+for n in 1 2 3; do
+  WHEELCHAIR_MODELS="$pins" WHEELCHAIR_MODELS_CACHE="$cache" "$model" agy-catalog > "$case_dir/out$n" &
+done
+wait
+assert 'concurrent catalog requests coalesce' bash -c '[[ $(wc -l < "$1") == 1 ]] && cmp -s "$2" "$3" && cmp -s "$2" "$4"' _ "$case_dir/calls" "$case_dir/out1" "$case_dir/out2" "$case_dir/out3"
+new_case
+export WHEELCHAIR_AGY=$case_dir/missing
+printf 'gpt.light = legacy-pin\n' > "$pins"
+cp "$pins" "$case_dir/original"
+run_model set gemini-third-party standard remote-id high --catalog-name 'Claude Remote'
+assert 'remote catalog name accepted' test "$status" -eq 0
+assert 'remote catalog write preserves unversioned file' cmp -s "$pins" "$case_dir/original"
+run_model show --json
+assert 'remote alias evidence survives reload' json_assert 'import json,sys; x=json.load(sys.stdin); assert x["gemini-third-party"]["standard"] == {"model":"remote-id","effort":"high"} and x["gpt"]["light"]["model"] == "legacy-pin" and x["gemini"]["light"]["model"] == "gemini-3.8-flash"'
+run_model gemini-third-party standard
+assert 'remote alias remains readable without catalog' equals "$output" remote-id
+run_model set gemini-third-party light gemini-wrong --catalog-name 'Claude Wrong'
+assert 'disagreeing remote name is rejected' test "$status" -eq 2
+run_model set gemini-third-party light auto --catalog-name 'Claude Auto'
+assert 'remote Auto is rejected' test "$status" -eq 2
+new_case
+fake_agy=$case_dir/agy
+printf '#!/bin/sh\necho call >> "%s"\nprintf "gemini-live\\tGemini Live\\n"\n' "$case_dir/calls" > "$fake_agy"
+chmod +x "$fake_agy"
+export WHEELCHAIR_AGY=$fake_agy
+run_model show --json --cached-agy
+assert 'cached show skips missing cache without running agy' bash -c '[[ ! -e $1 ]] && python3 -c "import json,sys; x=json.load(sys.stdin); assert x[\"agy_visible\"] == []" <<<"$2"' _ "$case_dir/calls" "$output"
+run_model set gemini-third-party standard remote-id high --catalog-name 'Claude Remote' --cached-agy
+assert 'cached set writes remote alias without running agy' bash -c '[[ $1 == 0 && ! -e $2 ]]' _ "$status" "$case_dir/calls"
+python3 -c 'import json,sys; json.dump({"at":0,"models":[{"value":"gemini-stale","label":"Gemini Stale","efforts":[]}]},open(sys.argv[1],"w"))' "$case_dir/agy-models.json"
+run_model show --json --cached-agy
+assert 'cached show reads stale cache without running agy' bash -c '[[ ! -e $1 ]] && python3 -c "import json,sys; x=json.load(sys.stdin); assert [r[\"value\"] for r in x[\"agy_visible\"]] == [\"gemini-stale\"]" <<<"$2"' _ "$case_dir/calls" "$output"
+export WHEELCHAIR_AGY=
 
 printf 'RESULT %d passed, %d failed\n' "$passes" "$failures"
 (( failures == 0 ))

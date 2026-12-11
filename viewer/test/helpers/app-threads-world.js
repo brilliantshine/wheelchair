@@ -32,7 +32,9 @@ async function patch(ctx, id, fn) {
   const file = path.join(ctx.state, 'threads', `${id}.json`);
   const value = JSON.parse(await fs.readFile(file, 'utf8'));
   fn(value);
-  await fs.writeFile(file, JSON.stringify(value));
+  // Pretty-printed on purpose: the hub writes compact JSON, so this edit always changes the file
+  // size and the hub's stat identity sees it even within one coarse timestamp tick.
+  await fs.writeFile(file, JSON.stringify(value, null, 2));
 }
 
 async function post(ctx, id, value) {

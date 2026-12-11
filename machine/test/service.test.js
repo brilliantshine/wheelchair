@@ -343,7 +343,7 @@ test('Codex binding rejects title notify and requires literal role marker plus r
     result = await api(env, 'POST', '/v1/agent/hooks', { type: 'turn-ended', 'thread-id': 'none', 'input-messages': ['[wc:role] work'] }, { 'x-wheelchair-session-token': 'alpha' }); assert.equal(result.body.ignored, true);
     await write(path.join(process.env.CODEX_HOME, 'sessions', '2026', '11', '14', 'rollout-x-real.jsonl'), '{}\n');
     result = await api(env, 'POST', '/v1/agent/hooks', { type: 'turn-ended', 'thread-id': 'real', 'input-messages': ['[wc:role] work'] }, { 'x-wheelchair-session-token': 'alpha' }); assert.equal(result.body.ok, true); assert.equal(env.instance.sessions['wc-t-lead'].codex_thread_id, 'real');
-  } finally { process.env.CODEX_HOME = prior; await env.close(); }
+  } finally { if (prior === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = prior; await env.close(); }
 });
 test('transcript copy dedupes content after source shrinks', async () => {
   const env = await service(await temp()); try { await start(env); const source = path.join(path.dirname(env.state), 'source.jsonl'); await write(source, '{"one":1}\n{"two":2}\n'); const session = env.instance.sessions['wc-t-lead']; await env.instance.copyTranscript(session, source); await write(source, '{"one":1}\n'); await env.instance.copyTranscript(session, source); assert.equal((await fs.readFile(session.transcript_path, 'utf8')).trim().split('\n').length, 2); } finally { await env.close(); }
@@ -1174,7 +1174,7 @@ test('Codex and Antigravity first messages point to prompt files', async () => {
   try { for (const cli of ['codex', 'agy']) {
     const env = await service(await temp(), { pane: cli === 'codex' ? readyCodex : '? for shortcuts' }); try {
       const brief = 'x'.repeat(100000);
-      const session = await start(env, { cli, role: 'worker', brief });
+      const session = await start(env, { cli, role: 'worker', brief, ...(cli === 'agy' ? { model: 'gemini-3-pro' } : {}) });
       const message = env.instance.sessions[session.name].pending_initial || await log(env);
       const pointer = `[wc:role] Role: worker\nRead ${path.join(env.state, 'prompts', `${session.name}.md`)} before responding: it holds your role rules and card rules. Read it again only if it is no longer in your context.\n\n${brief}`;
       assert.ok(message.includes(pointer)); assert.ok(pointer.length - brief.length < 1000);
@@ -1634,7 +1634,7 @@ test('Antigravity start, prompt polling, status and login completion', async () 
     try {
       const tmux = env.instance.tmux.bind(env.instance);
       env.instance.tmux = (args, options) => { const result = tmux(args, options); if (args[0] === 'send-keys' && args.at(-1) === 'Enter' && args[2] === 'wc-t-lead') require('node:fs').writeFileSync(env.fake.pane, require('node:fs').readFileSync(path.join(__dirname, 'fixtures/agy/working.txt'))); return result; };
-      const session = await start(env, { cli: 'agy' });
+      const session = await start(env, { cli: 'agy', model: 'gemini-3-pro' });
       assert.deepEqual(JSON.parse(await fs.readFile(path.join(env.state, 'settings', `${session.name}.json`))), { trustedWorkspaces: [session.worktree], queuedMessages: 'send-immediately' });
       assert.match(await log(env), /WHEELCHAIR_SESSION_NAME=wc-t-lead/);
       assert.ok(JSON.parse(await fs.readFile(path.join(root, '.gemini/config/hooks.json'))).wheelchair);
@@ -1820,6 +1820,40 @@ test('spooled Codex turn end drains without blocking later Claude events', async
     assert.deepEqual(await fs.readdir(path.join(root, 'spool/events')), []);
     assert.equal(JSON.parse(await fs.readFile(svc.sessionsPath, 'utf8'))[session.name].steps_offset, Buffer.byteLength(row));
   } finally { await hub.close(); }
+});
+
+test('an event timeout holds its own thread while another lead becomes ready', async () => {
+  const root = await temp();
+  const service = new MachineService({ win: noWsl, stateDir: root });
+  const lead = { name: 'wc-other-lead', cli: 'claude', thread_id: 'other' };
+  service.sessions[lead.name] = lead;
+  const received = [];
+  let stall = true;
+  const hub = http.createServer(async (request, response) => {
+    let body = '';
+    for await (const chunk of request) body += chunk;
+    const event = JSON.parse(body);
+    received.push(event.delivery_id);
+    if (stall && event.thread_id === 'slow') return;
+    response.writeHead(202);
+    response.end('{}');
+  });
+  await new Promise(resolve => hub.listen(0, '127.0.0.1', resolve));
+  service.config.hub_url = `http://127.0.0.1:${hub.address().port}`;
+  service.secret = async () => 'test-secret';
+  try {
+    const step = await service.spool('events', { type: 'step', session: 'wc-slow-worker', thread_id: 'slow', prepared: true });
+    const turnEnd = await service.spool('events', { type: 'turn-ended', session: 'wc-slow-lead', thread_id: 'slow', prepared: true });
+    const ready = await service.spool('events', { type: 'ready', session: lead.name, thread_id: lead.thread_id });
+    await service.drainSpool('events');
+    assert.deepEqual(received, [step.payload.delivery_id, ready.payload.delivery_id]);
+    assert.deepEqual((await fs.readdir(path.dirname(step.file))).sort(), [path.basename(step.file), path.basename(turnEnd.file)]);
+
+    stall = false;
+    await service.drainSpool('events');
+    assert.deepEqual(received, [step.payload.delivery_id, ready.payload.delivery_id, step.payload.delivery_id, turnEnd.payload.delivery_id]);
+    assert.deepEqual(await fs.readdir(path.dirname(step.file)), []);
+  } finally { await closeHttpServer(hub); }
 });
 
 test('live Codex turn end flushes every bounded chunk before the turn event', async (t) => {

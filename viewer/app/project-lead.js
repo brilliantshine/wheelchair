@@ -396,7 +396,7 @@ function machineSeen(hub, machine) {
       const registry = await hub.machines();
       const key = await machineKey(hub, registry, machine);
       if (!key) return;
-      for (const thread of await hub.allThreads()) {
+      for (const thread of await require('./thread-work.js').snapshotsFor(hub, 'project_lead_stop')) {
         if (!thread.project_lead || !thread.stop_pending || await machineKey(hub, registry, thread.machine) !== key) continue;
         await hub.withThread(thread.id, async () => {
           const current = await hub.thread(thread.id);

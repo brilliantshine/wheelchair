@@ -15,7 +15,16 @@ const diagramSensitivity = require('./diagram-sensitivity.js');
 const usage = require('./usage.js');
 const balancer = require('./balancer.js');
 const harnesses = require('./harnesses.js');
+const agyCatalog = require('./agy-catalog.js');
 const { PROVIDERS, DISPLAY_NAMES, cliOf } = require('./providers.js');
+const { PHYSICAL_PROVIDER, poolForModel, selectionKeyForPool } = connectors.antigravitySelection;
+const THIRD_PARTY_KEY = selectionKeyForPool('third-party');
+const isSelection = (provider) => Object.hasOwn(PROVIDERS, provider) || provider === THIRD_PARTY_KEY;
+const SELECTION_LABELS = {
+  [PHYSICAL_PROVIDER]: `${PROVIDERS[PHYSICAL_PROVIDER].label} (Gemini)`,
+  [THIRD_PARTY_KEY]: `${PROVIDERS[PHYSICAL_PROVIDER].label} (third party)`,
+};
+const observedRemoteModels = new WeakMap();
 const threadsModule = require('./threads.js');
 const { guard, special, visible } = require('./assistant.js');
 const projectLead = require('./project-lead.js');
@@ -485,15 +494,20 @@ async function addSavedDir(hub, body) {
 
 async function reservedLabel(hub, value) {
   const provider = balancer.reservedProvider(value, await usage.machineAccounts(hub), null);
-  return provider ? PROVIDERS[provider].label : null;
+  return provider ? (SELECTION_LABELS[provider] || PROVIDERS[provider]?.label || null) : null;
 }
 
 const leadLadderError = "Leads would have no enabled provider left. Turn a provider on under Settings → AI providers or add another to Leads' provider ladder in Settings → Models first.";
-function guardLeadLadder(value) { if (!harnesses.enabledLeadOrder(value).length) throw appError(409, leadLadderError); }
+function guardLeadLadder(value) {
+  const enabled = [...new Set(balancer.expandOrder(value.provider_orders.lead, value))]
+    .filter((p) => value.harnesses[p === THIRD_PARTY_KEY ? PHYSICAL_PROVIDER : p]);
+  if (!enabled.length) throw appError(409, leadLadderError);
+}
 async function dismissEmptyLeadNotice(hub, value) {
-  if (!value.lead_tier_notice_dismissed && !settings.legacyLeadDiffs(value, await settings.models(hub)).length) value.lead_tier_notice_dismissed = true;
+  if (!value.lead_tier_notice_dismissed && !settings.legacyLeadDiffs(value, await settings.modelsCached(hub)).length) value.lead_tier_notice_dismissed = true;
 }
 async function handleSettings(hub, request, response, url, bits, body) {
+  const retryPlacement = () => { if (typeof hub?.allThreads === 'function') setImmediate(() => retryWaiting(hub).catch(() => {})); };
   if (bits[1] === 'project-repo-law' && bits.length === 2 && request.method === 'PUT') {
     const project = normalizeProjectPath(body?.project), parsed = settings.normalizeRepoLawPath(body?.path);
     if (typeof project !== 'string' || !project || project.startsWith('multi:')) throw appError(400, 'invalid project path');
@@ -552,7 +566,7 @@ async function handleSettings(hub, request, response, url, bits, body) {
   if (bits[1] === 'revision' && bits.length === 2 && request.method === 'GET') return send(response, 200, hub.settingsRevisions());
   if (bits[1] === 'projects' && bits.length === 2 && request.method === 'GET') {
     const settings_revision = hub.settingsRevisions().settings;
-    const value = await settings.load(hub);
+    const value = settings.normalize(await hub.state.settings(null));
     const { multi_repo_projects, project_verification, project_repo_law, project_pr_ci_wait,
       project_ci_seen, default_project_folder, saved_dirs, disconnected_projects } = value;
     return send(response, 200, { settings_revision, multi_repo_projects, project_verification,
@@ -561,7 +575,10 @@ async function handleSettings(hub, request, response, url, bits, body) {
   }
   if (bits.length === 1 && request.method === 'GET') {
     const settings_revision = hub.settingsRevisions().settings;
-    return send(response, 200, { ...await settings.describe(hub), reserved_provider: await reservedLabel(hub, await settings.load(hub)), settings_revision });
+    const described = await settings.describe(hub);
+    const remoteModels = observedRemoteModels.get(hub);
+    if (remoteModels?.length) described.model_options = settings.options(described.models, remoteModels);
+    return send(response, 200, { ...described, reserved_provider: await reservedLabel(hub, await settings.load(hub)), settings_revision });
   }
   if (bits[1] === 'harnesses' && bits.length === 3 && request.method === 'PUT') {
     const provider = bits[2];
@@ -572,6 +589,7 @@ async function handleSettings(hub, request, response, url, bits, body) {
       // Stop any install of this harness on every known machine; the answers are ignored.
       hub.machines().then((all) => { for (const name of Object.keys(all || {})) Promise.resolve().then(() => hub.client.passThrough(name, `/v1/harnesses/${provider}/install`, 'DELETE', {})).catch(() => {}); }).catch(() => {});
     }
+    retryPlacement();
     return send(response, 200, await settings.describe(hub));
   }
   if (bits[1] === 'lessons' && bits[2] === 'export' && bits.length === 3 && request.method === 'GET') {
@@ -598,7 +616,6 @@ async function handleSettings(hub, request, response, url, bits, body) {
     return send(response, 200, lessonResponse(value, role));
   }
   if (bits[1] === 'accounts') {
-    const retryPlacement = () => setImmediate(() => retryWaiting(hub).catch(() => {}));
     if (bits.length === 2 && request.method === 'POST') {
       let account;
       await settings.update(hub, (value) => {
@@ -649,30 +666,69 @@ async function handleSettings(hub, request, response, url, bits, body) {
   }
   if (bits[1] === 'balancing' && bits.length === 2 && request.method === 'PUT') {
     const value = await settings.update(hub, (value) => { for (const [key, v] of Object.entries(body)) { if (!settings.BALANCING.includes(key) || !settings.validBalancing(key, v)) throw appError(400, `invalid ${key}`); value[key] = v; } guardLeadLadder(value); });
+    retryPlacement();
     return send(response, 200, { ...Object.fromEntries(settings.BALANCING.map((key) => [key, value[key]])), reserved_provider: await reservedLabel(hub, value) });
   }
+  if (bits[1] === 'model-options' && bits.length === 2 && request.method === 'GET') {
+    const [modelValues, remote] = await Promise.all([
+      settings.modelsCached(hub),
+      agyCatalog.modelCatalogOptions(hub),
+    ]);
+    observedRemoteModels.set(hub, remote.models);
+    return send(response, 200, {
+      model_options: settings.options(modelValues, remote.models),
+      loading: remote.loading,
+    });
+  }
   if (bits[1] === 'models' && request.method === 'PUT') {
-    if (!Object.hasOwn(PROVIDERS, body.provider)) throw appError(400, `provider must be ${listWords(connectors.list().map(m => m.provider))}`);
+    if (!isSelection(body.provider)) throw appError(400, `provider must be ${listWords([...connectors.list().map(m => m.provider), THIRD_PARTY_KEY])}`);
+    const physical = body.provider === THIRD_PARTY_KEY ? PHYSICAL_PROVIDER : body.provider;
     let slot = settings.TIER_ALIASES[body.slot] || body.slot;
-    const manifest = connectors.byProvider(body.provider);
+    const manifest = connectors.byProvider(physical);
     slot = (manifest.models.slotAliases || {})[slot] || slot;
     if (!['light', 'standard', 'heavy', 'critical', 'lead', 'sub-lead'].includes(slot)) throw appError(400, 'slot is invalid');
     if (body.model !== null && (typeof body.model !== 'string' || !new RegExp(manifest.models.hubPattern).test(body.model))) throw appError(400, 'model is invalid');
-    if (!PROVIDERS[body.provider].effort && body.effort !== undefined) throw appError(400, `${PROVIDERS[body.provider].label} has no effort setting`);
+    if (!PROVIDERS[physical].effort && body.effort !== undefined) throw appError(400, `${PROVIDERS[physical].label} has no effort setting`);
     if (body.effort !== undefined && !manifest.models.efforts.includes(body.effort)) throw appError(400, manifest.models.effortError || 'effort is invalid');
     let { model, effort } = body;
-    if (model && body.provider === settings.levelTool()?.provider) {
-      ({ model, effort } = await settings.normalizeLevelModel(hub, body.provider, model, effort));
-      const levels = effort ? await settings.modelLevels(hub, body.provider, model) : null;
-      if (levels && !levels.includes(effort)) throw appError(400, levels.length ? `${model} has no ${effort} level; it has ${levels.join(', ')}` : `${model} takes no effort`);
+    let catalogName = null;
+    let cachedModels = null;
+    if (model && physical === settings.levelTool()?.provider) {
+      let remote = { models: [] };
+      [cachedModels, remote] = await Promise.all([
+        settings.modelsCached(hub),
+        agyCatalog.modelCatalogOptions(hub).catch(() => ({ models: [], loading: false })),
+      ]);
+      observedRemoteModels.set(hub, remote.models);
+      const catalog = settings.agyCatalogMap(cachedModels.agy_visible, remote.models);
+      const suffixed = /^(.+)-(low|medium|high|xhigh|max)$/.exec(model);
+      if (suffixed) {
+        const baseEntry = catalog.get(suffixed[1]);
+        if (baseEntry && !baseEntry.conflict && Array.isArray(baseEntry.efforts) && baseEntry.efforts.length >= 2) {
+          model = suffixed[1];
+          effort = effort || suffixed[2];
+        }
+      }
+      const entry = catalog.get(model);
+      const expectedPool = body.provider === THIRD_PARTY_KEY ? 'third-party' : PHYSICAL_PROVIDER;
+      if (entry?.conflict || poolForModel(model, entry) !== expectedPool) {
+        throw appError(400, 'model does not belong to this Antigravity entry');
+      }
+      if (effort && entry && Array.isArray(entry.efforts) && !entry.efforts.includes(effort)) {
+        throw appError(400, entry.efforts.length ? `${model} has no ${effort} level; it has ${entry.efforts.join(', ')}` : `${model} takes no effort`);
+      }
+      if (!poolForModel(model) && entry?.label) catalogName = entry.label;
     }
     await settings.update(hub, async (value) => {
-      const dismiss = !value.lead_tier_notice_dismissed && !settings.legacyLeadDiffs(value, await settings.models(hub)).length;
-      try { await settings.modelCommand(hub, ['set', body.provider, slot, model || 'none', ...(effort ? [effort] : [])]); }
+      const currentModels = cachedModels || await settings.modelsCached(hub);
+      const dismiss = !value.lead_tier_notice_dismissed && !settings.legacyLeadDiffs(value, currentModels).length;
+      const args = ['set', body.provider, slot, model || 'none', ...(effort ? [effort] : []), ...(catalogName ? ['--catalog-name', catalogName] : []), '--cached-agy'];
+      try { await settings.modelCommand(hub, args); }
       catch (error) { throw appError(400, (error.stderr || error.message).trim()); }
       if (dismiss) value.lead_tier_notice_dismissed = true;
     });
-    return send(response, 200, { models: await settings.models(hub) });
+    retryPlacement();
+    return send(response, 200, { models: await settings.modelsCached(hub) });
   }
   if (bits[1] === 'models' && bits[2] === 'heads-up' && request.method === 'POST') {
     let args;
@@ -820,6 +876,7 @@ async function handleSettings(hub, request, response, url, bits, body) {
       if (body.lead_tier_notice_dismissed !== undefined) { if (typeof body.lead_tier_notice_dismissed !== 'boolean') throw appError(400, 'lead_tier_notice_dismissed must be a boolean'); value.lead_tier_notice_dismissed = body.lead_tier_notice_dismissed; }
       guardLeadLadder(value);
     });
+    if (body.provider_orders !== undefined || body.other_agents !== undefined) retryPlacement();
     if (value.auto_update.enabled !== beforeAutoUpdate.enabled || value.auto_update.channel !== beforeAutoUpdate.channel) hub.bumpSettingsRevision('updates');
     if (body.auto_update?.enabled === false) require('./auto-update.js').pending(hub, false);
     let assistantError;
@@ -913,9 +970,20 @@ async function handleAccounts(hub, request, response, bits, body) {
 
 async function handleMachine(hub, request, response, bits, body, authenticated) {
   if (!authenticated) throw appError(401, 'machine secret required');
+  if (bits[1] === 'comparisons' && bits.length === 2 && request.method === 'POST') return send(response, 200, await require('./comparison-publication.js').publish(hub, request, body));
+  if (bits[1] === 'comparison-check' && bits.length === 2 && request.method === 'POST') return send(response, 200, await require('./comparison-publication.js').checkPairs(hub, request, body));
   if (bits[1] === 'gallery' && request.method === 'POST') return send(response, 200, await hub.gallery(body));
   if (bits[1] === 'cards' && request.method === 'POST') {
-    const result = await hub.acceptCard(body);
+    const { comparison_result: adjunct, ...payload } = body;
+    let authority;
+    if (adjunct !== undefined) {
+      const machine = await hub.client.authenticatedMachine(request);
+      if (!machine || !adjunct || typeof adjunct !== 'object' || Array.isArray(adjunct)
+        || Object.keys(adjunct).some(key => !['key', 'id', 'report', 'revision'].includes(key))) throw appError(403, 'comparison machine authority required');
+      authority = { machine, key: adjunct.key, id: adjunct.id, report: adjunct.report, revision: adjunct.revision };
+      if (payload.delivery_id !== authority.id) throw appError(409, 'comparison result identity rejected');
+    }
+    const result = await hub.acceptCard(payload, authority);
     return send(response, result[cards.REPLAY] ? 200 : 202, result);
   }
   if (bits[1] === 'events' && request.method === 'POST') {
@@ -954,7 +1022,7 @@ async function handleMachine(hub, request, response, bits, body, authenticated) 
     catch (error) { if (!error.status) throw error; return send(response, error.status, { error: error.message }); }
   }
   if (bits[1] === 'session' && request.method === 'POST') {
-    return send(response, 200, await hub.sessionRequest(body));
+    return send(response, 200, await hub.sessionRequest(body, () => hub.client.authenticatedMachine(request)));
   }
   throw appError(404, 'route not found');
 }
@@ -1016,9 +1084,10 @@ async function listThreads(hub, lean = true, options = {}) {
       delete thread.private_secret_admissions;
       delete thread.private_secret_admissions_by_delivery;
       delete thread.private_secret_notice_keys;
-      if (!lean) return { ...thread, queues: publicQueues(thread.queues || {}), handed_off: thread.handed_off || null, sessions: thread.sessions.map(publicSession) };
+      if (!lean) return require('./chat-comparisons.js').publicSnapshot({ ...thread, ...withoutSentRefs(thread), queues: publicQueues(thread.queues || {}), handed_off: thread.handed_off || null, sessions: thread.sessions.map(publicSession) });
       if (thread.package) thread.package = { title: thread.title, stopped_at: thread.package.stopped_at || null, items: packages.itemStates(thread, byId).map(i => ({ ...i, id: i.item_id, thread: i.thread_id })) };
       const { cards, sent, delivered_ids, context, pinned, archive, queues, sudo_index, uploaded_files, ...summary } = thread;
+      for (const key of require('./chat-comparisons.js').PRIVATE_KEYS) delete summary[key];
       const { activeProgress, doneBoundary, progressStage: stageOf } = require('./status.js');
       const facts = thread[POLLING_FACTS];
       const pStage = facts ? facts.progress : stageOf(activeProgress(thread, doneBoundary(thread)));
@@ -1026,6 +1095,17 @@ async function listThreads(hub, lean = true, options = {}) {
       const progressStage = !summary.slug && pStage && ['building', 'verifying', 'verified'].includes(pStage.key) ? pStage.key : null;
       return { ...summary, status, handed_off: thread.handed_off || null, done_card: status.done, progress_stage: progressStage, sessions: thread.sessions.map(({ name, role, live, ready, turn_ended, created_at }) => ({ name, role, live, ready, turn_ended, created_at })) };
     });
+}
+
+// Spec S4: `sent` entries whose hidden body moved out of the thread file keep `text_ref` and
+// `text_bytes` in the hub only. Returns the fields to spread over a response copy.
+function withoutSentRefs(thread) {
+  if (!Array.isArray(thread?.sent)) return {};
+  return { sent: thread.sent.map((entry) => {
+    if (!entry || typeof entry !== 'object' || !(Object.hasOwn(entry, 'text_ref') || Object.hasOwn(entry, 'text_bytes'))) return entry;
+    const { text_ref: _ref, text_bytes: _bytes, ...rest } = entry;
+    return rest;
+  }) };
 }
 
 async function handleThreads(hub, request, response, url, bits, body) {
@@ -1041,6 +1121,13 @@ async function handleThreads(hub, request, response, url, bits, body) {
   }
   if (!bits[1]) throw appError(404, 'route not found');
   const id = bits[1];
+  if (request.method === 'GET' && bits[2] === 'comparison' && bits.length === 6 && ['mockup', 'download'].includes(bits[5])) {
+    const member = await require('./comparison-media.js').read(hub, id, bits[3], bits[4]);
+    const download = bits[5] === 'download';
+    response.writeHead(200, { ...HTML_HEADERS, 'cache-control': 'no-store', ...(download ? { 'content-disposition': `attachment; filename="${member.name}.html"` } : {}) });
+    response.end(download || request.headers['x-wheelchair-inline'] === '1' ? require('./html-download.js').htmlDownload(member.content) : member.content);
+    return;
+  }
   if (request.method === 'GET' && bits[2] === 'mockups' && bits.length === 5 && ['html', 'download'].includes(bits[4])) {
     const thread = await hub.thread(id);
     const member = await require('./mockup-files.js').resolveMember(hub, thread, bits[3]);
@@ -1094,7 +1181,10 @@ async function handleThreads(hub, request, response, url, bits, body) {
     const statusWithTitle = async (status) => ({
       ...status,
       ...(ownRoot ? { refused: refusal } : {}),
-      active_thread_title: (await hub.allThreads()).find((item) => item.id === status.active_thread_id)?.title ?? null,
+      active_thread_title: status.active_thread_id ? (await hub.threadSnapshot(status.active_thread_id).catch((error) => {
+        if (error?.status === 404 || error?.status === 400) return null;
+        throw error;
+      }))?.title ?? null : null,
     });
     const base = { thread_id: id, project: thread.project };
     const call = async (input) => {
@@ -1144,7 +1234,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
       const aside = asides.find(thread, bits[3]);
       if (bits.length === 4 && request.method === 'GET') {
         for (const entry of aside.history) if (entry.graph && hub.registerGraph) await hub.registerGraph(entry.graph);
-        return { status: 200, body: { ...asides.publicAside(aside), heavy_usable: !!(await asides.model(hub, aside.provider, 'heavy')) } };
+        return { status: 200, body: { ...asides.publicAside(aside), heavy_usable: !!(await asides.model(hub, aside.provider, 'heavy', aside)) } };
       }
       if (bits.length !== 5 || request.method !== 'POST') throw appError(404, 'route not found');
       await asides.change(hub, thread, aside, bits[4], body);
@@ -1155,13 +1245,17 @@ async function handleThreads(hub, request, response, url, bits, body) {
   }
   if (request.method === 'GET' && bits[2] === 'files' && bits.length === 4) {
     const file = bits[3];
-    if (!/^[0-9]+-[A-Za-z0-9._-]+$/.test(file)) throw appError(400, 'invalid file name');
+    const media = require('./comparison-media.js');
+    const reserved = media.reservedUpload(file);
+    if (!reserved && !/^[0-9]+-[A-Za-z0-9._-]+$/.test(file)) throw appError(400, 'invalid file name');
     const thread = await hub.thread(id);
+    // Finalized comparison uploads are private until an image card commits with the group.
+    if (reserved && !media.canReadUpload(thread, file)) throw appError(404, 'file not found');
     const result = await hub.client.stream(thread.machine, `/v1/uploads/${encodeURIComponent(id)}/${encodeURIComponent(file)}`, 'GET');
     const headers = {};
     for (const key of ['content-type', 'content-disposition', 'x-content-type-options']) if (result.headers[key]) headers[key] = result.headers[key];
     // Reuse previews on thread navigation without caching direct file opens or downloads.
-    const cachePreview = result.status === 200 && headers['content-type']?.startsWith('image/')
+    const cachePreview = !reserved && result.status === 200 && headers['content-type']?.startsWith('image/')
       && !thread.archived && !special(thread) && request.headers['sec-fetch-dest'] === 'image'
       && !url.searchParams.has('token');
     headers['cache-control'] = cachePreview ? 'private, max-age=300, must-revalidate' : 'no-store';
@@ -1325,7 +1419,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
     if ((await hub.thread(id)).package_of) throw appError(409, 'the coordinator opens this part');
     const result = await hub.openStub(id, { start_now: body?.start_now });
     const clean = (thread) => {
-      const copy = { ...thread, ...(thread.asides ? { asides: thread.asides.map(require('./asides.js').publicAside) } : {}), queues: publicQueues(thread.queues || {}), sessions: thread.sessions.map(publicSession) };
+      const copy = { ...thread, ...withoutSentRefs(thread), ...(thread.asides ? { asides: thread.asides.map(require('./asides.js').publicAside) } : {}), queues: publicQueues(thread.queues || {}), sessions: thread.sessions.map(publicSession) };
       delete copy._assistant_notices;
       delete copy._assistant_notice_episodes;
       delete copy._live_restart;
@@ -1337,7 +1431,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
       delete copy.private_secret_notice_keys;
       for (const field of privateCompletionFields) delete copy[field];
       for (const field of require('./packages.js').privateFields) delete copy[field];
-      return copy;
+      return require('./chat-comparisons.js').publicSnapshot(copy);
     };
     return send(response, 200, result.waiting ? { ...result, thread: clean(result.thread) } : clean(result));
   }
@@ -1348,7 +1442,8 @@ async function handleThreads(hub, request, response, url, bits, body) {
     if (body && (Object.hasOwn(body, 'expected_lead') || Object.hasOwn(body, 'attempt_id'))) {
       return send(response, 200, await hub.liveRestartLead(id, body));
     }
-    return send(response, 201, publicSession(await hub.restartLead(id)));
+    const opts = body && Object.hasOwn(body, 'quota_pool') ? { quota_pool: body.quota_pool } : undefined;
+    return send(response, 201, publicSession(opts ? await hub.restartLead(id, undefined, opts) : await hub.restartLead(id)));
   }
   if (request.method === 'POST' && bits[2] === 'archive') {
     return send(response, 200, await hub.archive(id));

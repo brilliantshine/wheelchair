@@ -1,0 +1,117 @@
+{
+  "schema": 1,
+  "title": "Which Antigravity quota applies to a model?",
+  "source": "plan-proposal",
+  "source_detail": "Antigravity usage split PLAN.md sections 1, 3 and 4",
+  "explanation": "The model entry determines the quota even though both entries share one Google sign-in. The flow covers new launches. The plan covers existing settings and what happens on retry.",
+  "groups": [],
+  "nodes": [
+    {
+      "id": "gemini",
+      "label": "Gemini models use the Gemini quota",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 280
+    },
+    {
+      "id": "launch",
+      "label": "Start the chosen model when it is available and has room",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 420
+    },
+    {
+      "id": "models",
+      "label": "Choose an Antigravity model entry",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 140
+    },
+    {
+      "id": "sign-in",
+      "label": "Sign in to Antigravity once",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 0
+    },
+    {
+      "id": "third-party",
+      "label": "Claude and GPT models share the third-party quota",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 280
+    }
+  ],
+  "edges": [
+    {
+      "id": "gemini->launch",
+      "from": "gemini",
+      "to": "launch",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "models->gemini",
+      "from": "models",
+      "to": "gemini",
+      "label": "Gemini",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "models->third-party",
+      "from": "models",
+      "to": "third-party",
+      "label": "Third party",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "sign-in->models",
+      "from": "sign-in",
+      "to": "models",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "third-party->launch",
+      "from": "third-party",
+      "to": "launch",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    }
+  ]
+}

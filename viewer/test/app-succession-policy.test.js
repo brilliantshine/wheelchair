@@ -120,3 +120,56 @@ test('attempt requires ordinary lead, deliverable queue, no approval and usage o
   assert.equal(policy.shouldAttempt({ ...thread, _succession: { limit_owned: { limited_until: past } } }, lead, { ...opts, reading: null }).attempt, false);
   assert.equal(policy.shouldAttempt(thread, { ...lead, provider: 'openrouter' }, opts).attempt, false);
 });
+test('an Antigravity lead keeps its saved pool, else its bound model family, never current pins', () => {
+  assert.equal(policy.leadQuotaPool({ provider: 'gemini', quota_pool: 'gemini', model: 'claude-sonnet-5' }), 'gemini');
+  assert.equal(policy.leadQuotaPool({ cli: 'agy', model: 'claude-sonnet-5' }), 'third-party');
+  assert.equal(policy.leadQuotaPool({ provider: 'gemini', model: 'gpt-6' }), 'third-party');
+  assert.equal(policy.leadQuotaPool({ provider: 'gemini', model: 'gemini-3-pro' }), 'gemini');
+  assert.equal(policy.leadQuotaPool({ provider: 'gemini', model: 'auto' }), null);
+  assert.equal(policy.leadQuotaPool({ provider: 'gemini', quota_pool: 'bogus', model: 'custom-alias' }), null);
+  assert.equal(policy.leadQuotaPool({ provider: 'claude', quota_pool: 'gemini', model: 'gemini-3-pro' }), null);
+});
+test('a ladder choice of an Antigravity entry uses the split-aware selection, not a generic model lookup', async t => {
+  const hub = await fixture({}, {}, ['default-gpt']);
+  const balancer = require('../app/balancer.js');
+  const sessions = require('../app/sessions.js');
+  const calls = [];
+  t.mock.method(balancer, 'choose', async (_hub, _thread, role, tier, constraints) => {
+    calls.push({ role, tier, constraints });
+    return { provider: 'gemini', account: { id: 'default-gemini' }, slot: 'heavy', selection_key: 'gemini-third-party',
+      quota_pool: 'third-party', model: 'claude-sonnet-5', effort: 'medium', sign_in_generation: 'g1' };
+  });
+  t.mock.method(sessions, 'resolveModel', async () => assert.fail('the Gemini cell must not name a third-party successor'));
+  const choice = await policy.chooseSuccessor(hub, { machine: 'hub', provider: 'gpt' }, lead, { machineStatus: status, now });
+  assert.deepEqual(choice, { account: { id: 'default-gemini' }, provider: 'gemini', model: 'claude-sonnet-5', effort: 'medium',
+    quota_pool: 'third-party', sign_in_generation: 'g1', reason: 'ladder' });
+  assert.equal(calls[0].constraints.ignorePin, true);
+  assert.equal(calls[0].constraints.quota_pool, undefined, 'ordinary succession keeps its cross-provider ladder');
+});
+test('a pooled choice stays in its entry and reports the pool wait', async t => {
+  const hub = await fixture({}, {}, ['default-gpt']);
+  const balancer = require('../app/balancer.js');
+  const calls = [];
+  let reply = { wait: { provider: 'gemini', quota_pool: 'third-party', reason: 'third-party quota is stale' } };
+  t.mock.method(balancer, 'choose', async (_hub, _thread, _role, _tier, constraints) => { calls.push(constraints); return reply; });
+  const source = { provider: 'gemini', cli: 'agy', account: 'default-gemini', model: 'claude-sonnet-5', quota_pool: 'third-party' };
+  const waiting = await policy.chooseSuccessor(hub, { machine: 'hub', provider: 'gemini' }, source, { machineStatus: status, quotaPool: 'third-party', pinned: true, now });
+  assert.equal(waiting.none, true);
+  assert.equal(waiting.reason, 'third-party quota is stale');
+  assert.deepEqual([calls[0].quota_pool, calls[0].ignorePin], ['third-party', false]);
+  // A selection from the other entry is never accepted for this pool.
+  reply = { provider: 'gemini', account: { id: 'default-gemini' }, quota_pool: 'gemini', model: 'gemini-3-pro', effort: 'high' };
+  assert.equal((await policy.chooseSuccessor(hub, { machine: 'hub', provider: 'gemini' }, source, { machineStatus: status, quotaPool: 'third-party', now })).none, true);
+  reply = { provider: 'gemini', account: { id: 'default-gemini' }, quota_pool: 'third-party', model: 'claude-sonnet-5', effort: 'high', sign_in_generation: 'g2' };
+  const chosen = await policy.chooseSuccessor(hub, { machine: 'hub', provider: 'gemini' }, source, { machineStatus: status, quotaPool: 'third-party', now });
+  assert.deepEqual([chosen.reason, chosen.quota_pool, chosen.model, chosen.sign_in_generation], ['pool', 'third-party', 'claude-sonnet-5', 'g2']);
+});
+test('an Antigravity predecessor does not keep its model on a ranked Gemini account', async t => {
+  const hub = await fixture({}, {}, ['default-gemini', 'default-claude']);
+  const balancer = require('../app/balancer.js');
+  t.mock.method(balancer, 'choose', async () => ({ provider: 'claude', account: { id: 'default-claude' }, slot: 'heavy' }));
+  const source = { role: 'lead', provider: 'gemini', cli: 'agy', account: 'default-gemini', model: 'claude-sonnet-5', quota_pool: 'third-party' };
+  const choice = await policy.chooseSuccessor(hub, { machine: 'hub', provider: 'gemini' }, source, { machineStatus: status, excludeAccounts: [], now });
+  assert.equal(choice.provider, 'claude');
+  assert.equal(choice.reason, 'ladder');
+});

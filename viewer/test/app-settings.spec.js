@@ -202,8 +202,8 @@ test.describe('desktop', () => {
     await openPage(page, context, '/app/settings#models');
     await expect(page.getByLabel('Claude heavy model', { exact: true })).toBeVisible();
     await expect(pills(page, 'Claude heavy').getByRole('radio')).toHaveText(['CLI default', 'low', 'medium', 'high', 'xhigh', 'max']);
-    await tab(page, 'Antigravity');
-    await expect(pills(page, 'Antigravity light').getByRole('radio', { name: 'max' })).toBeVisible();
+    await tab(page, 'Antigravity (Gemini)');
+    await expect(pills(page, 'Antigravity (Gemini) light').getByRole('radio', { name: 'max' })).toBeVisible();
     await tab(page, 'GPT');
     await expect(pills(page, 'GPT standard').getByRole('radio')).toHaveText(['CLI default', 'low', 'medium', 'high', 'xhigh']);
     const request = page.waitForRequest((r) => r.url().endsWith('/api/settings/models') && r.method() === 'PUT');
@@ -716,8 +716,8 @@ test('the preview panes carry the mockup\u2019s text and are its height at 390px
 test('Models fits at 390px', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openPage(page, context, '/app/settings#models');
-  await tab(page, 'Antigravity');
-  await expect(page.getByLabel('Antigravity light model', { exact: true })).toBeVisible();
+  await tab(page, 'Antigravity (Gemini)');
+  await expect(page.getByLabel('Antigravity (Gemini) light model', { exact: true })).toBeVisible();
   await noSideScroll(page);
 });
 
@@ -1492,7 +1492,7 @@ test.describe('Antigravity levels', () => {
     const listing = [
       ...group('gemini-4-hydrogen', 'Gemini 4 Hydrogen', ['Low', 'Medium', 'High', 'XHigh']),
       ...group('gemini-3.8-flash', 'Gemini 3.8 Flash', ['Low', 'Medium', 'High']),
-      ['orchestrator', 'Orchestrator'],
+      ['gemini-base', 'Gemini Base'],
     ];
     const fake = path.join(state, 'agy');
     await fs.writeFile(fake, `#!/bin/sh\nprintf '${listing.map(([id, name]) => `${id}\\t${name}\\n`).join('')}'\n`, { mode: 0o755 });
@@ -1501,21 +1501,22 @@ test.describe('Antigravity levels', () => {
   });
   test.afterAll(async () => { await agy.server.stop(); });
 
-  const model = (page) => page.getByLabel('Antigravity light model', { exact: true });
-  const effort = (page) => pills(page, 'Antigravity light');
+  const model = (page) => page.getByLabel('Antigravity (Gemini) light model', { exact: true });
+  const effort = (page) => pills(page, 'Antigravity (Gemini) light');
   const levels = (page) => effort(page).getByRole('radio');
   const chosen = (page) => checked(effort(page));
-  const setEffort = (page, value) => pill(page, 'Antigravity light', value).click();
+  const setEffort = (page, value) => pill(page, 'Antigravity (Gemini) light', value).click();
   const saved = async (page) => (await settings(page)).models.gemini.light;
   async function open(page, pin) {
+    await fs.rm(agy.models + '.v2', { force: true });
     await fs.writeFile(agy.models, `gemini.light = ${pin}\n`);
     await openPage(page, agy, '/app/settings#models');
-    await tab(page, 'Antigravity');
+    await tab(page, 'Antigravity (Gemini)');
     await expect(model(page)).toBeVisible();
   }
   async function other(page, value) {
     await model(page).selectOption('__other');
-    await page.getByLabel('Antigravity light model, other').fill(value);
+    await page.getByLabel('Antigravity (Gemini) light model, other').fill(value);
     await page.getByRole('button', { name: 'Use', exact: true }).click();
   }
 
@@ -1542,10 +1543,10 @@ test.describe('Antigravity levels', () => {
   test('effort is disabled at CLI default for a model with no levels', async ({ page }) => {
     await open(page, 'gemini-3.8-flash @high');
     await expect(levels(page).first()).toBeEnabled();
-    await model(page).selectOption('orchestrator');
+    await model(page).selectOption('gemini-base');
     await expect(levels(page)).toHaveText(['CLI default']);
     await expect(levels(page)).toBeDisabled();
-    await expect.poll(() => saved(page)).toEqual({ model: 'orchestrator', effort: null });
+    await expect.poll(() => saved(page)).toEqual({ model: 'gemini-base', effort: null });
     await expect(page.locator('.inline-err')).toHaveCount(0);
   });
 
@@ -1580,15 +1581,15 @@ test.describe('Antigravity levels', () => {
     await expect(model(page).locator('option[value="gemini-new"]')).toHaveCount(1);
     await expect(page.getByText('Saved; the list could not be refreshed')).toHaveCount(0);
     // Another cell is left as drawn, and takes the new list the next time it is drawn.
-    const other = page.getByLabel('Antigravity standard model', { exact: true });
+    const other = page.getByLabel('Antigravity (Gemini) standard model', { exact: true });
     await expect(other.locator('option[value="gemini-new"]')).toHaveCount(0);
-    await pill(page, 'Antigravity standard', 'low').click();
+    await pill(page, 'Antigravity (Gemini) standard', 'low').click();
     await expect(other.locator('option[value="gemini-new"]')).toHaveCount(1);
   });
 
   test('effort save leaves the drafts typed in other cells', async ({ page }) => {
     await open(page, 'gemini-3.8-flash @low');
-    const drafts = [['Antigravity heavy model', 'agy-draft-heavy'], ['Antigravity critical model', 'agy-draft-critical']];
+    const drafts = [['Antigravity (Gemini) heavy model', 'agy-draft-heavy'], ['Antigravity (Gemini) critical model', 'agy-draft-critical']];
     for (const [label, text] of drafts) {
       await page.getByLabel(label, { exact: true }).selectOption('__other');
       await page.getByLabel(`${label}, other`).fill(text);
@@ -1613,7 +1614,7 @@ test.describe('Antigravity levels', () => {
     await page.route('**/api/settings', (route) => { held.push(route); });
     await setEffort(page, 'high');
     await expect.poll(() => held.length).toBe(1);
-    await pill(page, 'Antigravity standard', 'low').click();
+    await pill(page, 'Antigravity (Gemini) standard', 'low').click();
     await expect.poll(() => held.length).toBe(2);
     for (const route of held) {
       const response = await route.fetch();
@@ -1622,7 +1623,7 @@ test.describe('Antigravity levels', () => {
       await route.fulfill({ response, json: body });
     }
     await expect(model(page).locator('option[value="gemini-new"]')).toHaveCount(1);
-    await expect(page.getByLabel('Antigravity standard model', { exact: true }).locator('option[value="gemini-new"]')).toHaveCount(1);
+    await expect(page.getByLabel('Antigravity (Gemini) standard model', { exact: true }).locator('option[value="gemini-new"]')).toHaveCount(1);
   });
 
   test('effort stays saved, and says so, when the list cannot be re-read after a save', async ({ page }) => {
@@ -1635,6 +1636,16 @@ test.describe('Antigravity levels', () => {
     await expect(page.locator('.note').first()).toHaveText('Saved, applies to new sessions');
     await page.unroute('**/api/settings');
     expect((await saved(page)).effort).toBe('high');
+  });
+
+  test('authoritative .v2 pins override legacy bytes and preserve wrong-family choice visibly', async ({ page }) => {
+    await fs.writeFile(agy.models, 'gemini.light = gemini-3.8-flash @low\n');
+    await fs.writeFile(agy.models + '.v2', 'gemini.light = gemini-4-hydrogen @medium\ngemini.heavy = orchestrator\n');
+    await openPage(page, agy, '/app/settings#models');
+    await tab(page, 'Antigravity (Gemini)');
+    await expect(model(page)).toHaveValue('gemini-4-hydrogen');
+    await expect(chosen(page)).toHaveText('medium');
+    await expect(page.getByLabel('Antigravity (Gemini) heavy model', { exact: true })).toHaveValue('orchestrator');
   });
 });
 
@@ -1681,7 +1692,7 @@ test.describe('Models: tiers, ladders and notices', () => {
     await expect(disclosure(page, 'scout-heavy')).toHaveCount(0);
     const models = (await settings(page)).models;
     // The preview follows the role's ladder order: Lead for Leads, Worker for the reviewers.
-    await expect(preview(page, 'lead')).toHaveText(new RegExp(`^Claude: ${models.claude.heavy.model}.* · GPT: ${models.gpt.heavy.model}.* · Antigravity: `));
+    await expect(preview(page, 'lead')).toHaveText(new RegExp(`^Claude: ${models.claude.heavy.model}.* · GPT: ${models.gpt.heavy.model}.* · Antigravity \\(Gemini\\): `));
     await expect(preview(page, 'reviewer')).toHaveText(new RegExp(`^GPT: ${models.gpt.heavy.model}`));
     for (const [role, title] of [['lead', 'Leads'], ['sub-lead', 'Sub-leads'], ['reviewer', 'Plan reviewers'], ['verifier', 'Checker'], ['mapper', 'Code mapping'], ['designer', 'Mockups'], ['researcher', 'Research'], ['scout', 'Scout'], ['scout-heavy', 'Scout for bigger changes'], ['assistant', 'Personal assistant'], ['project-lead', 'Project leads']]) {
       const before = (await settings(page)).other_agents[role];
@@ -1743,7 +1754,7 @@ test.describe('Models: tiers, ladders and notices', () => {
     await expect(lead.locator('.order-resolved')).toHaveText('Uses Lead ladder: Claude → GPT → any');
     await expect(lead).toContainText('Applies to new threads');
     await mode(page, 'lead', 'Default: Worker').click();
-    await expect(lead.locator('.order-resolved')).toHaveText('Uses Worker ladder: GPT → Claude → Antigravity');
+    await expect(lead.locator('.order-resolved')).toHaveText('Uses Worker ladder: GPT → Claude → Antigravity (Gemini)');
     await expect.poll(async () => (await orders(page)).lead).toBe('worker');
     await mode(page, 'lead', 'Default: Lead').click();
     await expect.poll(async () => (await orders(page)).lead).toBe('lead');
@@ -1755,7 +1766,7 @@ test.describe('Models: tiers, ladders and notices', () => {
     await lead.getByRole('button', { name: 'Move Claude down' }).click();
     await expect(items(lead)).toHaveText(['GPT', 'Claude']);
     await expect(lead.locator('summary')).toContainText('Custom: GPT → Claude → any');
-    await lead.getByRole('button', { name: '+ Antigravity' }).click();
+    await lead.getByRole('button', { name: '+ Antigravity (Gemini)' }).click();
     await lead.getByRole('button', { name: 'Leave GPT out' }).click();
     await lead.getByRole('checkbox').uncheck();
     await expect.poll(async () => (await orders(page)).lead).toEqual(['claude', 'gemini']);
@@ -1812,7 +1823,7 @@ test.describe('Models: tiers, ladders and notices', () => {
   test('at 900px with every provider on and a custom ladder, the preview stays readable', async ({ page }) => {
     await page.setViewportSize({ width: 900, height: 900 });
     await openPage(page, own, '/app/settings#models');
-    await expect(page.getByRole('tab')).toHaveCount(5);
+    await expect(page.getByRole('tab')).toHaveCount(6);
     await disclosure(page, 'mapper').locator('summary').click();
     await mode(page, 'mapper', 'Custom').click();
     await expect(disclosure(page, 'mapper').locator('summary')).toContainText('Custom: ');
@@ -1820,7 +1831,7 @@ test.describe('Models: tiers, ladders and notices', () => {
     for (const box of await page.locator('.m-preview').all()) expect((await box.boundingBox()).width).toBeGreaterThanOrEqual(200);
     await noSideScroll(page);
     // The page can clip what sticks out without scrolling, so check each provider tab's edges too.
-    for (const name of ['Claude', 'GPT', 'Antigravity', 'Kimi Code', 'OpenRouter']) {
+    for (const name of ['Claude', 'GPT', 'Antigravity (Gemini)', 'Antigravity (third party)', 'Kimi Code', 'OpenRouter']) {
       await tab(page, name);
       const outside = await page.evaluate(() => [...document.querySelectorAll('[data-block] button, [data-block] select, [data-block] summary')]
         .filter((el) => el.offsetParent && el.getBoundingClientRect().right > el.closest('[data-block]').getBoundingClientRect().right + 1)
@@ -1857,25 +1868,25 @@ test.describe('Models: tiers, ladders and notices', () => {
     const request = page.waitForRequest((r) => r.url().endsWith('/api/settings/balancing') && r.method() === 'PUT');
     await worker.getByRole('button', { name: 'Move GPT down' }).click();
     expect((await request).postDataJSON()).toEqual({ worker_order: ['claude', 'gpt', 'gemini'] });
-    await expect(disclosure(page, 'reviewer').locator('.order-resolved')).toHaveText('Uses Worker ladder: Claude → GPT → Antigravity');
+    await expect(disclosure(page, 'reviewer').locator('.order-resolved')).toHaveText('Uses Worker ladder: Claude → GPT → Antigravity (Gemini)');
     await expect(preview(page, 'reviewer')).toHaveText(/^Claude: /);
     await expect(page.locator('.note[data-for="section"]')).toHaveText('Saved, applies to new sessions');
     await lead.getByRole('checkbox').uncheck();
-    await lead.getByRole('button', { name: '+ Antigravity' }).click();
+    await lead.getByRole('button', { name: '+ Antigravity (Gemini)' }).click();
     await lead.getByRole('button', { name: 'Leave Claude out' }).click();
     await expect.poll(async () => (await settings(page)).lead_order).toEqual(['gpt', 'gemini']);
     expect((await settings(page)).worker_order).toEqual(['claude', 'gpt', 'gemini']);
     await page.route('**/api/settings/balancing', (r) => r.fulfill({ status: 409, json: { error: 'no ladder left' } }));
     await worker.getByRole('button', { name: 'Move Claude down' }).click();
     await expect(page.locator('[data-row="ladder:worker_order"]').getByRole('alert')).toHaveText('no ladder left');
-    await expect(items(worker)).toHaveText(['Claude', 'GPT', 'Antigravity']);
+    await expect(items(worker)).toHaveText(['Claude', 'GPT', 'Antigravity (Gemini)']);
   });
 
   test('tabs list only enabled providers, and a Not used tier disables its pills', async ({ page }) => {
     await fs.writeFile(own.cache, JSON.stringify({ models: [{ slug: 'gpt-9-sol', visibility: 'list' }] }));
     await seed(page);
     await open(page);
-    await expect(page.getByRole('tab')).toHaveText(['Claude', 'GPT', 'Antigravity']);
+    await expect(page.getByRole('tab')).toHaveText(['Claude', 'GPT', 'Antigravity (Gemini)', 'Antigravity (third party)']);
     await expect(page.getByRole('tab', { name: 'Claude' })).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('#tier-panel .hu')).toHaveCount(0);
     await tab(page, 'GPT');
@@ -1918,14 +1929,14 @@ test.describe('Models: tiers, ladders and notices', () => {
     test.slow();
     await page.setViewportSize({ width: 390, height: 844 });
     await openPage(page, own, '/app/settings#models');
-    await expect(page.getByRole('tab')).toHaveCount(5, { timeout: 15000 });
+    await expect(page.getByRole('tab')).toHaveCount(6, { timeout: 15000 });
     await disclosure(page, 'lead').locator('summary').click();
     await mode(page, 'lead', 'Custom').click();
     await expect(disclosure(page, 'lead').getByRole('checkbox')).toBeVisible();
     await noSideScroll(page);
     const columns = page.locator('.ladder');
     expect((await columns.nth(1).boundingBox()).y).toBeGreaterThan((await columns.nth(0).boundingBox()).y + 40);
-    for (const name of ['Claude', 'Antigravity']) {
+    for (const name of ['Claude', 'Antigravity (Gemini)', 'Antigravity (third party)']) {
       await tab(page, name);
       await noSideScroll(page);
     }
@@ -2656,5 +2667,88 @@ test.describe('session compaction', () => {
     await page.evaluate(() => { location.hash = 'usage'; });
     await expect(field(page, a)).toHaveValue('600k');
     await expect(banner(page)).toHaveCount(0);
+  });
+});
+
+test.describe('Antigravity split models and discovery', () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+  test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); });
+  let srv;
+  test.beforeAll(async () => {
+    const state = await makeDir('app-settings-agy-split-');
+    const server = await startServer({ stateDir: state });
+    srv = { state, server };
+  });
+  test.afterAll(async () => { await srv.server.stop(); });
+
+  test('first-visit remote-only option loads in place without losing saved choice, and dropdowns stay separate', async ({ page }) => {
+    let optionCalls = 0;
+    const savedCalls = [];
+    await page.route('**/api/settings', async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      body.models.gemini = {
+        ...body.models.gemini,
+        light: { model: 'gemini-3.8-flash', effort: 'medium' },
+      };
+      body.models['gemini-third-party'] = {
+        light: { model: 'claude-sonnet-4-5', effort: 'high' },
+        standard: { model: null, effort: null },
+        heavy: { model: null, effort: null },
+        critical: { model: null, effort: null },
+      };
+      body.model_options.gemini = [{ value: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash · gemini-3.8-flash', efforts: ['low', 'medium', 'high'] }];
+      body.model_options['gemini-third-party'] = [];
+      await route.fulfill({ response, json: body });
+    });
+    await page.route('**/api/settings/model-options', async (route) => {
+      optionCalls += 1;
+      if (optionCalls === 1) {
+        await route.fulfill({
+          json: {
+            loading: true,
+            model_options: {
+              gemini: [{ value: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash · gemini-3.8-flash', efforts: ['low', 'medium', 'high'] }],
+              'gemini-third-party': [],
+            },
+          },
+        });
+        return;
+      }
+      await route.fulfill({
+        json: {
+          loading: false,
+          model_options: {
+            gemini: [
+              { value: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash · gemini-3.8-flash', efforts: ['low', 'medium', 'high'] },
+              { value: 'gemini-remote-only', label: 'Gemini Remote · gemini-remote-only', efforts: ['low', 'high'] },
+            ],
+            'gemini-third-party': [
+              { value: 'claude-sonnet-4-5', label: 'Claude Sonnet 4.5 · claude-sonnet-4-5', efforts: ['low', 'medium', 'high'] },
+              { value: 'gpt-oss-120b', label: 'GPT OSS 120B · gpt-oss-120b', efforts: [] },
+            ],
+          },
+        },
+      });
+    });
+    await page.route('**/api/settings/models', async (route) => {
+      savedCalls.push(route.request().postDataJSON());
+      await route.fulfill({ status: 200, json: { models: {} } });
+    });
+
+    await openPage(page, srv, '/app/settings#models');
+    await tab(page, 'Antigravity (Gemini)');
+    const geminiSelect = page.getByLabel('Antigravity (Gemini) light model', { exact: true });
+    await expect(geminiSelect).toHaveValue('gemini-3.8-flash');
+    await expect(geminiSelect.locator('option[value="gemini-remote-only"]')).toHaveCount(1);
+    await expect(geminiSelect).toHaveValue('gemini-3.8-flash');
+    expect(savedCalls).toEqual([]);
+
+    await tab(page, 'Antigravity (third party)');
+    const tpSelect = page.getByLabel('Antigravity (third party) light model', { exact: true });
+    await expect(tpSelect).toHaveValue('claude-sonnet-4-5');
+    await expect(tpSelect.locator('option[value="gpt-oss-120b"]')).toHaveCount(1);
+    await expect(tpSelect.locator('option[value="gemini-3.8-flash"]')).toHaveCount(0);
+    await expect(tpSelect.locator('option[value="gemini-remote-only"]')).toHaveCount(0);
   });
 });

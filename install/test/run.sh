@@ -51,11 +51,11 @@ file_state() {
 }
 
 # These are the lasting files install.sh and its children can write under ~/.wheelchair.
-# codex/model.sh init writes models only if absent, via a short-lived .models.* file
+# codex/model.sh init writes models.v2 only if absent, via a short-lived .models.* file
 # renamed into place, and writes .lock on every locked write. Add paths here when the
 # installer gains another write. The running app's accounts, agy-models.json and
 # installs/ are deliberately excluded because they change during a run.
-real_wheelchair_paths=(models .lock)
+real_wheelchair_paths=(models models.v2 .lock)
 real_wheelchair_state() {
   local dir=$1 path
   for path in "${real_wheelchair_paths[@]}"; do
@@ -79,7 +79,7 @@ no_retired_wrappers() {
   done
 }
 
-model_overrides_ignored() { [[ ! -e $1 && ! -e $2 && -e $3 ]]; }
+model_overrides_ignored() { [[ ! -e $1 && ! -e $1.v2 && ! -e $2 && ! -e $3 && -f $3.v2 ]]; }
 
 last_line_is() { [[ ${1##*$'\n'} == "$2" ]]; }
 
@@ -260,9 +260,9 @@ printf 'initial\n' > "$selfcheck_a/models"
 printf 'initial\n' > "$selfcheck_b/models"
 selfcheck_before=$(real_wheelchair_state "$selfcheck_a")
 printf 'changed\n' > "$selfcheck_a/models"
-touch "$selfcheck_a/.lock"
+touch "$selfcheck_a/models.v2" "$selfcheck_a/.lock"
 selfcheck_after=$(real_wheelchair_state "$selfcheck_a")
-assert 'real wheelchair mismatch names both changed files' test "$(real_wheelchair_mismatch "$selfcheck_before" "$selfcheck_after")" = 'real wheelchair file changed during suite: models, .lock'
+assert 'real wheelchair mismatch names each changed file' test "$(real_wheelchair_mismatch "$selfcheck_before" "$selfcheck_after")" = 'real wheelchair file changed during suite: models, models.v2, .lock'
 selfcheck_before=$(real_wheelchair_state "$selfcheck_b")
 touch "$selfcheck_b/agy-models.json" "$selfcheck_b/accounts/x/wheelchair-account.json"
 assert 'real wheelchair state ignores unlisted files' test "$selfcheck_before" = "$(real_wheelchair_state "$selfcheck_b")"
@@ -322,17 +322,35 @@ assert 'codex_only ignores model path overrides' model_overrides_ignored "$fixtu
 assert 'codex-only install succeeds and reports Codex' bash -c '[[ $1 == 0 && $2 == *"harness found: codex"* ]]' _ "${status[codex_only]}" "${output[codex_only]}"
 assert 'codex-only install creates no retired wrappers' no_retired_wrappers "${claude[codex_only]}" "${codex[codex_only]}"
 assert 'codex-only install does not create the absent Claude home' test ! -e "${claude[codex_only]}"
-assert 'codex-only install creates the default model pins' cmp -s <(printf "# wheelchair's model pins. Change them with codex/model.sh.\nclaude.light = claude-haiku-5-5\nclaude.standard = claude-sonnet-5-5\nclaude.heavy = claude-opus-5-5\nclaude.critical = claude-fable-5-2\nclaude.lead = claude-opus-5-5\nclaude.sub-lead = claude-opus-5-5\ngpt.light = gpt-6-luna\ngpt.standard = gpt-5.6-terra\ngpt.heavy = gpt-6.1-sol\ngpt.critical = gpt-6-astra\ngpt.lead = gpt-6.1-sol\ngpt.sub-lead = gpt-6.1-sol\ngemini.light = gemini-3.8-flash @low\ngemini.standard = gemini-3.8-flash @medium\ngemini.heavy = gemini-3.8-flash @high\ngemini.critical = gemini-3.8-flash @high\ngemini.lead = gemini-3.8-flash @high\ngemini.sub-lead = gemini-3.8-flash @high\nkimi.light = kimi-code/kimi-for-coding\nkimi.standard = kimi-code/k3\nkimi.heavy = kimi-code/k3.1-pro\nkimi.critical = kimi-code/k3.1-pro\nkimi.lead = kimi-code/k3.1-pro\nkimi.sub-lead = kimi-code/k3.1-pro\nopenrouter.light = openrouter/auto\nopenrouter.standard = openrouter/auto\nopenrouter.heavy = openrouter/auto\nopenrouter.critical = openrouter/auto\nopenrouter.lead = openrouter/auto\nopenrouter.sub-lead = openrouter/auto\n") "${home[codex_only]}/.wheelchair/models"
+assert 'codex-only install creates the default split model pins' cmp -s <(printf '%s\n' '# wheelchair model pins, split schema v2. Change with codex/model.sh.') "${home[codex_only]}/.wheelchair/models.v2"
+assert 'installed split file projects shipped defaults and an empty third-party entry' python3 - "$repo" "${home[codex_only]}" <<'PYDEFAULTS'
+import json, os, pathlib, subprocess, sys
+
+repo, fixture_home = map(pathlib.Path, sys.argv[1:])
+registry = json.loads((repo / "connectors/registry.json").read_text())
+output = subprocess.check_output(
+    [repo / "codex/model.sh", "show", "--json", "--cached-agy"],
+    env={**os.environ, "HOME": str(fixture_home)},
+)
+pins = json.loads(output)
+assert pins["malformed"] is False
+for tool in registry["tools"]:
+    expected = {slot: {"model": pin["model"], "effort": pin.get("effort")}
+                for slot, pin in tool["models"]["pins"].items()}
+    expected["sub-lead"] = expected["lead"]
+    assert pins[tool["provider"]] == expected, tool["provider"]
+assert pins["gemini-third-party"] == dict.fromkeys(pins["gemini"])
+PYDEFAULTS
 
 new_case kimi_only
 present[kimi_only]=kimi
 run_case kimi_only
-assert 'kimi-only install succeeds and initializes model pins' bash -c '[[ $1 == 0 && $2 == *"harness found: kimi"* && -f $3 ]]' _ "${status[kimi_only]}" "${output[kimi_only]}" "${home[kimi_only]}/.wheelchair/models"
+assert 'kimi-only install succeeds and initializes model pins' bash -c '[[ $1 == 0 && $2 == *"harness found: kimi"* && -f $3 ]]' _ "${status[kimi_only]}" "${output[kimi_only]}" "${home[kimi_only]}/.wheelchair/models.v2"
 
 new_case agy_only
 present[agy_only]=agy
 run_case agy_only
-assert 'agy-only install succeeds and initializes model pins' bash -c '[[ $1 == 0 && $2 == *"harness found: agy"* && -f $3 ]]' _ "${status[agy_only]}" "${output[agy_only]}" "${home[agy_only]}/.wheelchair/models"
+assert 'agy-only install succeeds and initializes model pins' bash -c '[[ $1 == 0 && $2 == *"harness found: agy"* && -f $3 ]]' _ "${status[agy_only]}" "${output[agy_only]}" "${home[agy_only]}/.wheelchair/models.v2"
 
 new_case pi_on_path
 detect_path[pi_on_path]=1
@@ -400,6 +418,7 @@ mkdir -p "${home[codex_pins_preserved]}/.wheelchair"
 printf 'sol = local-model\n' > "${home[codex_pins_preserved]}/.wheelchair/models"
 run_case codex_pins_preserved
 assert 'codex install never overwrites existing model pins' cmp -s <(printf 'sol = local-model\n') "${home[codex_pins_preserved]}/.wheelchair/models"
+assert 'codex install migrates the legacy pin into split storage' grep -Fxq 'gpt.heavy = local-model' "${home[codex_pins_preserved]}/.wheelchair/models.v2"
 
 names=(spine plan adopt plan-review implement verify graph diagram-sensitivity)
 files=(spine planning adopt plan-review implementation verification graphs sensitivity)

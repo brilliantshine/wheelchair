@@ -282,7 +282,7 @@ class Hub {
     const work = this.nameQueue.catch(() => {}).then(async () => {
       if (!thread.lead_name) {
         const { chooseName, namesFor } = require('./names.js');
-        thread.lead_name = chooseName(await this.allThreads(), namesFor(await require('./settings.js').load(this)));
+        thread.lead_name = chooseName(await this.pollingThreads(), namesFor(await require('./settings.js').load(this)));
       }
       await this.save(thread);
     });
@@ -346,8 +346,16 @@ class Hub {
   readSent(thread) { return this.state.readSent(thread.id); }
   async gallery(payload) { return this.withThread(payload.thread_id, () => this.updateThread(payload.thread_id, thread => require('./gallery.js').accept(this, thread, payload))); }
   async event(payload) { const receivedAt = new Date().toISOString(); const result = await this.withThread(payload.thread_id, () => sessions.event(this, payload, receivedAt)); if (payload.reading && !result.duplicate) await sessions.retryWaiting(this); return result; }
-  async sessionRequest(payload) {
+  async sessionRequest(payload, authenticatedMachine) {
     const thread = await threads.threadBySession(this, payload.calling_session);
+    const caller = thread.sessions.find(session => session.name === payload.calling_session);
+    const comparisonStart = payload.action === 'start' && (caller?.comparison_build?.mode === 'comparison'
+      || (payload.role === 'sub-lead' && thread.cards?.some(card => card._comparison_build?.mode === 'comparison')));
+    const verification = typeof payload.action === 'string' && payload.action.startsWith('verification-');
+    const comparisonList = payload.action === 'list' && caller?.role === 'sub-lead' && caller.comparison_build?.mode === 'comparison';
+    if (authenticatedMachine && (comparisonStart || verification || comparisonList) && await authenticatedMachine() !== thread.machine) throw appError(403, 'comparison machine authority required');
+    if (payload.action === 'verification-open') return sessions.verificationOpen(this, thread.id, payload);
+    if (payload.action === 'verification-omit') return sessions.verificationOmit(this, thread.id, payload);
     return this.withThread(thread.id, () => sessions.sessionRequest(this, payload));
   }
   // One poll at a time: an overlapping poll would act on a listing older than the one before it.
@@ -360,7 +368,7 @@ class Hub {
     return this.usagePolling;
   }
   retryQueues() { return sessions.retryQueues(this); }
-  async acceptCard(payload) {
+  async acceptCard(payload, comparisonAuthority) {
     if (payload?.kind === 'private_secret') {
       const thread = await this.state.thread(payload.thread_id);
       const session = this.session(thread, payload.session);
@@ -420,7 +428,7 @@ class Hub {
       if (deadline) {
         if (Date.now() >= deadline) throw appError(422, 'timed out checking pull requests on GitHub; try again');
       }
-      return cards.acceptCard(this, payload, head, deadline, observations);
+      return cards.acceptCard(this, payload, head, deadline, observations, comparisonAuthority);
     });
     if (result?._privateSecretCancel) {
       const admissionId = result._privateSecretCancel;
@@ -460,7 +468,7 @@ class Hub {
     }
     return this.withThread(id, operation);
   }
-  async restartLead(id, by) {
+  async restartLead(id, by, options = {}) {
     await require('./live-restart.js').reconcileThread(this, id);
     return require('./succession.js').withRestartAdmission(this, id, async ({ preparationCancelled } = {}) => {
       const projectLead = require('./project-lead.js');
@@ -477,7 +485,7 @@ class Hub {
       this._restartPreserved ||= new Map();
       if (preserved.length) this._restartPreserved.set(id, preserved);
       try {
-        const lead = await threads.restartLead(this, id, by, { preparationCancelled });
+        const lead = await threads.restartLead(this, id, by, { ...(options && typeof options === 'object' ? options : {}), preparationCancelled });
         if (preserved.length) {
           const fresh = await this.thread(id);
           const newLead = (fresh.sessions || []).find((s) => s.name === lead?.name);
@@ -525,7 +533,7 @@ class Hub {
     const settings = require('./settings.js');
     const expiry = (await settings.load(this)).command_expiry_minutes;
     if (expiry === 0) return;
-    for (const t of await this.allThreads()) {
+    for (const t of await require('./thread-work.js').snapshotsFor(this, 'waiting_command')) {
       if (t.archived || handoff.frozen(this, t) || !(t.cards || []).some(card => cards.isCommandExpired(card, expiry, now))) continue;
       await this.withThread(t.id, async () => {
         const thread = await this.thread(t.id);

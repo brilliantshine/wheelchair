@@ -1,14 +1,20 @@
 'use strict';
 const connectors = require('../../connectors');
+const { poolForModel, selectionKeyForPool, PHYSICAL_PROVIDER } = connectors.antigravitySelection;
 
 const crypto = require('node:crypto');
 const path = require('node:path');
 const { appError } = require('./state.js');
 const settings = require('./settings.js');
 const { PROVIDERS, providerOf } = require('./providers.js');
+const agyAdmission = require('./agy-admission.js');
 
 const now = () => new Date().toISOString();
-const publicAside = (aside) => { const { seed_context, ...rest } = aside; return rest; };
+const publicAside = (aside) => {
+  const { seed_context, ...rest } = aside;
+  if (rest.turn) { const { dispatch, ...turn } = rest.turn; rest.turn = turn; }
+  return rest;
+};
 const brief = (aside) => {
   const { history, ...rest } = publicAside(aside);
   const graphs = [];
@@ -16,7 +22,35 @@ const brief = (aside) => {
   return { ...rest, graphs };
 };
 const find = (thread, id) => { const aside = (thread.asides || []).find((a) => a.id === id); if (!aside) throw appError(404, 'aside not found'); return aside; };
-async function model(hub, provider, slot) {
+function splitSpec(provider) {
+  const manifest = connectors.byProvider(provider);
+  return manifest?.usage?.splitQuotas ? manifest.usage : null;
+}
+function isSplit(provider) { return Boolean(splitSpec(provider)); }
+function poolFromModel(value) { return poolForModel(value); }
+function boundPool(aside) {
+  if (aside.quota_pool) return aside.quota_pool;
+  if (aside.turn?.quota_pool) return aside.turn.quota_pool;
+  if (aside.turn?.state === 'running' && aside.turn?.model) {
+    const pool = poolFromModel(aside.turn.model);
+    if (pool) return pool;
+  }
+  for (const h of [...(aside.history || [])].reverse()) {
+    const pool = poolFromModel(h?.model);
+    if (pool) return pool;
+  }
+  return null;
+}
+function entry(aside, provider = aside?.provider) {
+  if (!isSplit(provider)) return provider;
+  const pool = boundPool(aside);
+  return pool ? selectionKeyForPool(pool) : null;
+}
+async function model(hub, provider, slot, aside = null) {
+  if (aside) {
+    provider = entry(aside, provider);
+    if (!provider) return null;
+  }
   try {
     const name = (await settings.modelCommand(hub, [provider, slot])).stdout.trim();
     const effort = (await settings.modelCommand(hub, ['effort', provider, slot])).stdout.trim();
@@ -60,10 +94,13 @@ async function create(hub, thread, input) {
   if (manifest?.asideRequiresFullAccess && (await settings.load(hub)).aside_access !== 'full') throw appError(400, `Side conversations on ${PROVIDERS[provider].label} require Full access in Settings`);
   const parent = lead?.[manifest?.asideParentField];
   if (!lead || !parent) throw appError(409, "the lead isn't ready yet");
-  const standard = await model(hub, provider, 'standard'), heavy = await model(hub, provider, 'heavy');
-  if (!standard && !heavy) throw appError(409, `asides need a Standard or Heavy model for ${provider} in Settings`);
-  const slot = input.action === 'draw' ? (heavy ? 'heavy' : 'standard') : (standard ? 'standard' : 'heavy');
-  const aside = { id: crypto.randomUUID(), number: (thread.asides || []).length + 1, anchor: { message_id: input.message_id, start: input.start, end: input.end, quote: input.quote }, action: input.action, created_at: now(), provider, account: lead.account, account_dir: lead.account_dir ?? null, fork_parent: parent, cli_id: null, slot, status: 'open', pending: input.action === 'ask' ? [] : [{ kind: 'start', text: '' }], turn: null, history: [], failed: null, closed_at: null, outcome: null, sent_line: null };
+  const inheritedPool = isSplit(provider) ? (lead.quota_pool || (lead.model ? poolFromModel(lead.model) : null)) : null;
+  const selection = { provider, quota_pool: inheritedPool };
+  const standard = await model(hub, provider, 'standard', selection), heavy = await model(hub, provider, 'heavy', selection);
+  if (!standard && !heavy && (!isSplit(provider) || inheritedPool)) throw appError(409, `asides need a Standard or Heavy model for ${entry(selection, provider) || provider} in Settings`);
+  const slot = !standard && !heavy ? (input.action === 'draw' ? 'heavy' : 'standard') : input.action === 'draw' ? (heavy ? 'heavy' : 'standard') : (standard ? 'standard' : 'heavy');
+  const aside = { id: crypto.randomUUID(), number: (thread.asides || []).length + 1, anchor: { message_id: input.message_id, start: input.start, end: input.end, quote: input.quote }, action: input.action, created_at: now(), provider, machine: lead.machine || thread.machine, account: lead.account, account_dir: lead.account_dir ?? null, fork_parent: parent, cli_id: null, slot, status: 'open', pending: input.action === 'ask' ? [] : [{ kind: 'start', text: '' }], turn: null, history: [], failed: null, closed_at: null, outcome: null, sent_line: null };
+  if (inheritedPool) aside.quota_pool = inheritedPool;
   if (manifest?.asideSeedContext) aside.seed_context = buildSeedContext(chat.items, input.message_id);
   (thread.asides ||= []).push(aside); await hub.save(thread); return aside;
 }
@@ -85,10 +122,21 @@ async function change(hub, thread, aside, action, input) {
     }
     close(aside, input.outcome);
   } else if (action === 'retry') {
-    if (!aside.failed) throw appError(409, 'nothing to retry'); aside.failed = null;
+    if (!aside.failed) throw appError(409, 'nothing to retry');
+    const split = splitSpec(aside.provider);
+    if (split) {
+      const known = boundPool(aside);
+      if (known) { aside.quota_pool = known; delete aside.needs_pool_choice; }
+      else if (aside.cli_id || (aside.history || []).length) aside.needs_pool_choice = true;
+    }
+    if (aside.needs_pool_choice) {
+      if (!split?.pools?.includes(input.quota_pool)) throw appError(400, 'choose an Antigravity model group');
+      aside.quota_pool = input.quota_pool; delete aside.needs_pool_choice;
+    } else if (input.quota_pool !== undefined) throw appError(409, 'the model group is already bound');
+    aside.failed = null;
   } else if (action === 'think-harder') {
     const last = [...aside.history].reverse().find((m) => ['start', 'ask'].includes(m.kind));
-    if (aside.status !== 'open' || aside.slot !== 'standard' || aside.turn || aside.failed || !last || !await model(hub, aside.provider, 'heavy')) throw appError(409, 'cannot think harder');
+    if (aside.status !== 'open' || aside.slot !== 'standard' || aside.turn || aside.failed || !last || !await model(hub, aside.provider, 'heavy', aside)) throw appError(409, 'cannot think harder');
     aside.slot = 'heavy'; aside.pending.push({ kind: last.kind, text: last.text });
   } else if (action === 'summary') {
     if (aside.status !== 'open' || !aside.cli_id || aside.turn || aside.failed) throw appError(409, 'cannot summarize yet');
@@ -132,34 +180,91 @@ async function claim(hub, id) {
         if (connectors.byProvider(aside.provider)?.asideRequiresFullAccess && (await settings.load(hub)).aside_access !== 'full') {
           aside.failed = `Side conversations on ${PROVIDERS[aside.provider].label} require Full access in Settings`; await hub.save(thread); continue;
         }
-        const resolved = await model(hub, aside.provider, aside.slot);
+        let resolved;
+        if (isSplit(aside.provider)) {
+          let known = boundPool(aside);
+          const lead = !known && !aside.cli_id && !(aside.history || []).length && !aside.needs_pool_choice
+            ? require('./lead-recipient.js').currentLiveLead(thread)
+            : null;
+          if (lead) {
+            known = lead.quota_pool || (lead.model ? poolFromModel(lead.model) : null);
+            if (!aside.machine && lead.machine) aside.machine = lead.machine;
+          }
+          if (known) aside.quota_pool = known;
+          if (!aside.quota_pool) { aside.needs_pool_choice = true; aside.failed = 'Choose an Antigravity model group to retry'; await hub.save(thread); continue; }
+          resolved = await agyAdmission.resolveAntigravityAdmission(hub, { machine: aside.machine || thread.machine, ...(aside.account ? { account: aside.account } : {}), quota_pool: aside.quota_pool, slot: aside.slot });
+          if (!resolved.ok) { aside.failed = resolved.reason || 'Antigravity model is unavailable'; await hub.save(thread); continue; }
+        } else resolved = await model(hub, aside.provider, aside.slot);
         if (!resolved) { aside.failed = 'the model is off in Settings'; await hub.save(thread); continue; }
-        aside.turn = { id: crypto.randomUUID(), state: 'dispatching', message: aside.pending.shift(), model: resolved.model, effort: resolved.effort || null }; await hub.save(thread);
+        aside.turn = {
+          id: crypto.randomUUID(),
+          state: 'dispatching',
+          message: aside.pending.shift(),
+          at: now(),
+          model: resolved.model,
+          effort: resolved.effort || null,
+          ...(isSplit(aside.provider) ? { quota_pool: aside.quota_pool, sign_in_generation: resolved.sign_in_generation || null, account: aside.account, machine: aside.machine || thread.machine } : {}),
+        };
+        await hub.save(thread);
       }
       if (!aside.turn) continue;
       const turn = aside.turn;
       let body;
       if (turn.state === 'dispatching') {
-        if (!turn.model) {
+        if (!turn.model && !isSplit(aside.provider)) {
           const resolved = await model(hub, aside.provider, aside.slot);
           if (!resolved) { aside.failed = 'the model is off in Settings'; aside.pending.unshift(turn.message); aside.turn = null; await hub.save(thread); continue; }
           Object.assign(turn, { model: resolved.model, effort: resolved.effort || null }); await hub.save(thread);
         }
         const saved = await settings.load(hub);
         const style = settings.renderStyle(saved.style);
-        body = { turn_id: turn.id, provider: aside.provider, account_dir: Object.hasOwn(aside, 'account_dir') ? aside.account_dir : (aside.account === `default-${aside.provider}` ? null : `~/.wheelchair/accounts/${aside.account}`), cwd: thread.worktree, model: turn.model, ...(turn.effort ? { effort: turn.effort } : {}), mode: aside.cli_id ? 'resume' : 'fork', from: aside.cli_id || aside.fork_parent, new_id: turn.id, prompt: prompt(aside, turn.message), access: saved.aside_access === 'full' ? 'full' : 'read-only', ...(style ? { style } : {}) };
+        body = turn.dispatch || {
+          turn_id: turn.id,
+          provider: aside.provider,
+          account_dir: Object.hasOwn(aside, 'account_dir') ? aside.account_dir : (aside.account === `default-${aside.provider}` ? null : `~/.wheelchair/accounts/${aside.account}`),
+          cwd: thread.worktree,
+          model: turn.model,
+          ...(turn.effort ? { effort: turn.effort } : {}),
+          ...(turn.quota_pool ? { quota_pool: turn.quota_pool, ...(turn.sign_in_generation ? { sign_in_generation: turn.sign_in_generation } : {}) } : {}),
+          mode: aside.cli_id ? 'resume' : 'fork',
+          from: aside.cli_id || aside.fork_parent,
+          new_id: turn.id,
+          prompt: prompt(aside, turn.message),
+          access: saved.aside_access === 'full' ? 'full' : 'read-only',
+          ...(style ? { style } : {}),
+        };
+        if (turn.quota_pool && !turn.dispatch) { turn.dispatch = body; await hub.save(thread); }
       }
-      items.push({ asideId: aside.id, turnId: turn.id, state: turn.state, machine: thread.machine, body });
+      items.push({ asideId: aside.id, turnId: turn.id, state: turn.state, provider: aside.provider, account: turn.account || aside.account, machine: turn.machine || aside.machine || thread.machine, body, retire: isSplit(aside.provider) && turn.state === 'dispatching' && !turn.quota_pool, hasTurnModel: Boolean(turn.model), hasTurnPool: Boolean(turn.quota_pool), needsIdentity: isSplit(aside.provider) && (!turn.model || !turn.quota_pool) });
     }
     return items;
   });
 }
 async function call(hub, id, item) {
   const base = `/v1/aside-turns/${encodeURIComponent(item.turnId)}`;
-  try { return await hub.call(item.machine, base, 'GET'); }
+  const retire = async (reason) => {
+    try {
+      const receipt = await hub.call(item.machine, `${base}/retire-if-unadmitted`, 'POST', {});
+      if (receipt.state === 'retired') return { ...receipt, reason };
+      if (receipt.state === 'admitted' && receipt.result) return { ...receipt.result, admission_identity: receipt.identity };
+    } catch { /* Keep reconciling the original ID until a durable receipt arrives. */ }
+    return null;
+  };
+  try {
+    const result = await hub.call(item.machine, base, 'GET');
+    if (result && result.state !== 'running' && item.needsIdentity) {
+      try {
+        const receipt = await hub.call(item.machine, `${base}/retire-if-unadmitted`, 'POST', {});
+        if (receipt?.state === 'admitted') return { ...result, admission_identity: receipt.identity ?? null };
+      } catch (receiptError) {
+        if (!item.hasTurnModel && !item.hasTurnPool && receiptError?.status !== 404 && receiptError?.status !== 400) return null;
+      }
+    }
+    return result;
+  }
   catch (error) {
     if (error.status !== 404) return null;
-    if (item.state === 'running') return { state: 'failed', error: 'the machine lost this turn' };
+    if (item.state === 'running') return isSplit(item.provider) ? null : { state: 'failed', error: 'the machine lost this turn' };
     const held = await hub.withThread(id, async () => {
       const thread = await readThreadLocked(hub, id);
       const aside = (thread.asides || []).find((a) => a.id === item.asideId);
@@ -168,36 +273,145 @@ async function call(hub, id, item) {
     if (!held) return null;
     if (connectors.byProvider(item.body.provider)?.asideRequiresFullAccess) {
       const saved = await settings.load(hub);
-      if (saved.aside_access !== 'full') return { state: 'failed', error: `Side conversations on ${PROVIDERS[item.body.provider].label} require Full access in Settings`, limit: false };
-      item.body.access = 'full';
+      if (saved.aside_access !== 'full') {
+        const reason = `Side conversations on ${PROVIDERS[item.body.provider].label} require Full access in Settings`;
+        if (!isSplit(item.provider)) return { state: 'failed', error: reason, limit: false };
+        item.retire = true; item.retireReason = reason;
+      } else item.body.access = 'full';
+    }
+    if (!item.retire && item.body?.quota_pool) {
+      let status;
+      try { status = await hub.call(item.machine, '/v1/status', 'GET'); } catch { return null; }
+      if (await require('./ready.js').outOfDate(hub, status)) {
+        item.retire = true; item.retireReason = 'The machine service is out of date';
+      } else if (item.body.quota_pool !== connectors.byProvider(item.provider)?.provider) {
+        if (status.split_quotas !== 1 || !status.sign_in_generation) {
+          item.retire = true; item.retireReason = `${item.machine} needs an Antigravity split quota upgrade or sign-in`;
+        } else if (status.sign_in_generation !== item.body.sign_in_generation) {
+          item.retire = true;
+        }
+      }
+    }
+    if (item.retire) return retire(item.retireReason);
+    if (item.body?.quota_pool) {
+      if (!item.body.model) return retire('Antigravity model is unresolved');
+      const admission = await agyAdmission.resolveAntigravityAdmission(hub, {
+        machine: item.machine, account: item.account, quota_pool: item.body.quota_pool,
+        model: item.body.model, effort: item.body.effort, requireModelAvailable: true,
+      });
+      if (admission.model_missing) return retire(admission.reason);
+      if (!admission.ok) return { state: 'waiting', reason: admission.reason };
+      if (item.body.quota_pool !== PHYSICAL_PROVIDER && admission.sign_in_generation !== item.body.sign_in_generation) {
+        return retire();
+      }
     }
     try { await hub.call(item.machine, '/v1/aside-turns', 'POST', item.body); return { state: 'running' }; }
-    catch { return null; }
+    catch (postError) {
+      if (isSplit(item.provider) && postError?.status === 409) return retire(postError.message || 'Antigravity model is unavailable');
+      return null;
+    }
   }
 }
 async function applyResult(hub, thread, aside, result) {
   const turn = aside.turn;
+  const split = isSplit(aside.provider);
+  const identity = result.admission_identity;
+  if (identity && typeof identity === 'object' && split) {
+    const priorPool = aside.quota_pool || (() => {
+      for (const h of [...(aside.history || [])].reverse()) {
+        const pool = poolFromModel(h?.model);
+        if (pool) return pool;
+      }
+      return null;
+    })();
+    const idModel = typeof identity.model === 'string' && identity.model ? identity.model : null;
+    const idPool = selectionKeyForPool(identity.quota_pool) ? identity.quota_pool : null;
+    const idGen = typeof identity.sign_in_generation === 'string' && identity.sign_in_generation ? identity.sign_in_generation : null;
+    const idAccount = typeof identity.account === 'string' && identity.account ? identity.account : null;
+    const account = turn.account || aside.account;
+    const actualPool = idModel ? poolFromModel(idModel) : null;
+    const turnActualPool = turn.model ? poolFromModel(turn.model) : null;
+    const resolvedPool = idPool || actualPool;
+    if (identity.turn_id && identity.turn_id !== turn.id) turn.bound_conflict = true;
+    if (identity.provider && identity.provider !== aside.provider) turn.bound_conflict = true;
+    if (identity.quota_pool != null && !idPool) turn.bound_conflict = true;
+    if (idModel && turn.model && idModel !== turn.model) turn.bound_conflict = true;
+    if (idPool && turn.quota_pool && idPool !== turn.quota_pool) turn.bound_conflict = true;
+    if (idGen && turn.sign_in_generation && idGen !== turn.sign_in_generation) turn.bound_conflict = true;
+    if (idAccount && account && idAccount !== account) turn.bound_conflict = true;
+    if (actualPool && idPool && actualPool !== idPool) turn.bound_conflict = true;
+    if (actualPool && turn.quota_pool && actualPool !== turn.quota_pool) turn.bound_conflict = true;
+    if (idPool && turnActualPool && idPool !== turnActualPool) turn.bound_conflict = true;
+    if (priorPool && resolvedPool && priorPool !== resolvedPool) turn.bound_conflict = true;
+    if (!turn.bound_conflict) {
+      if (idModel && !turn.model) turn.model = idModel;
+      if (idGen && !turn.sign_in_generation) turn.sign_in_generation = idGen;
+      if (idAccount && !turn.account) turn.account = idAccount;
+      const provedPool = turn.quota_pool || resolvedPool;
+      if (provedPool && !turn.quota_pool) turn.quota_pool = provedPool;
+      if (provedPool && !aside.quota_pool) {
+        aside.quota_pool = provedPool;
+        delete aside.needs_pool_choice;
+      }
+    }
+  }
+  const historyModel = turn.bound_conflict ? null : (turn.model || null);
   const message = turn.message;
   if (result.state === 'ok') {
     if (!aside.cli_id) aside.cli_id = result.conversation_id;
+    if (split && !turn.bound_conflict && !aside.quota_pool) {
+      const inferred = turn.quota_pool || (turn.model ? poolFromModel(turn.model) : null);
+      if (inferred) aside.quota_pool = inferred;
+    }
     let reply = String(result.reply || '');
     const marker = /^\s*\[wc:step-up\]\s*([^\n]*)\s*$/.exec(reply);
     if (message.kind !== 'control' && marker) {
       if (message.no_step_up) { result = { state: 'failed', error: "The aside couldn't answer" }; }
       else {
-        const heavy = await model(hub, aside.provider, 'heavy');
+        const heavy = await model(hub, aside.provider, 'heavy', aside);
         if (aside.status === 'open' && aside.slot === 'standard' && heavy) { aside.history.push({ kind: 'note', text: `Thinking harder: ${marker[1]}`, at: now() }); aside.slot = 'heavy'; aside.pending.unshift(message); }
-        else { if (!heavy) aside.history.push({ kind: 'note', text: "Can't think harder: the stronger model is off in Settings", at: now() }); if (aside.status === 'open') aside.pending.unshift({ ...message, no_step_up: true }); else aside.history.push({ kind: message.kind, text: message.text, reply, model: turn.model || null, at: now(), graph: null, graph_error: null }); }
+        else { if (!heavy) aside.history.push({ kind: 'note', text: "Can't think harder: the stronger model is off in Settings", at: now() }); if (aside.status === 'open') aside.pending.unshift({ ...message, no_step_up: true }); else aside.history.push({ kind: message.kind, text: message.text, reply, model: historyModel, at: now(), graph: null, graph_error: null }); }
       }
     } else {
       if (message.kind === 'control') reply = reply.replace(/^\s*\[wc:step-up\]\s*/, '');
       const drawn = await graph(hub, thread, aside, reply);
-      aside.history.push({ kind: message.kind, text: message.text, ...drawn, model: turn.model || null, at: now() });
+      aside.history.push({ kind: message.kind, text: message.text, ...drawn, model: historyModel, at: now() });
     }
   }
   if (result.state === 'failed') {
-    const notice = result.limit ? 'Hit the usage limit' : (result.error || 'The aside failed');
-    if (aside.status === 'closed') { aside.history.push({ kind: 'note', text: notice, at: now() }, { kind: message.kind, text: message.text, reply: null, model: turn.model || null, at: now(), graph: null, graph_error: null }); }
+    let conflict = Boolean(turn.bound_conflict);
+    if (split) {
+      const bound = turn.model ? poolFromModel(turn.model) : null;
+      const pool = turn.quota_pool || bound;
+      const actual = result.model ? poolFromModel(result.model) : null;
+      if (pool && bound && bound !== pool) conflict = true;
+      if (pool && actual && actual !== pool) conflict = true;
+      if (!conflict && !aside.quota_pool && pool) aside.quota_pool = pool;
+      if (result.limit) {
+        (hub.usageRefresh ||= new Set()).add(turn.account || aside.account);
+        hub.usageAttempts?.delete(turn.account || aside.account);
+        if (typeof hub.pollIdle === 'function') setImmediate(() => hub.pollIdle().catch(() => {}));
+        const canHold = !conflict && pool && (pool === PHYSICAL_PROVIDER || Boolean(turn.sign_in_generation));
+        if (canHold) {
+          if (!turn.limit_at) { turn.limit_at = now(); await hub.save(thread); }
+          const reset = result.limited_until || result.resets_at || null;
+          await require('./usage.js').recordPoolLimit(hub, {
+            account: turn.account || aside.account,
+            machine: turn.machine || aside.machine || thread.machine,
+            quota_pool: pool,
+            ...(turn.model ? { model: turn.model } : {}),
+            ...(result.model ? { actual_model: result.model } : {}),
+            sign_in_generation: turn.sign_in_generation || null,
+            at: turn.limit_at,
+            ...(reset ? { limited_until: reset } : {}),
+          });
+        }
+      }
+    }
+    const notice = result.limit
+      ? (conflict ? 'Hit the usage limit; model identity conflicts, so quota was not attributed' : 'Hit the usage limit')
+      : (result.error || 'The aside failed');
+    if (aside.status === 'closed') { aside.history.push({ kind: 'note', text: notice, at: now() }, { kind: message.kind, text: message.text, reply: null, model: historyModel, at: now(), graph: null, graph_error: null }); }
     else { aside.pending.unshift(message); aside.failed = notice; }
   }
   aside.turn = null; await hub.save(thread);
@@ -215,8 +429,24 @@ async function pass(hub, id) {
         if (item.result.state === 'running') cancels.push({ machine: item.machine, turnId: item.turnId });
         continue;
       }
-      if (item.result.state === 'running') {
-        if (aside.turn.state === 'dispatching') { aside.turn.state = 'running'; await hub.save(thread); }
+      if (item.result.state === 'retired') {
+        const known = isSplit(aside.provider) ? boundPool(aside) : null;
+        aside.pending.unshift(aside.turn.message); aside.turn = null;
+        if (!isSplit(aside.provider)) {
+          aside.failed = item.result.reason || 'The aside failed';
+        } else if (known) {
+          aside.quota_pool = known;
+          aside.failed = item.result.reason || null;
+        } else {
+          aside.needs_pool_choice = true;
+          aside.failed = item.result.reason ? `${item.result.reason}. Choose an Antigravity model group to retry` : 'Choose an Antigravity model group to retry';
+        }
+        await hub.save(thread); changed = true;
+      } else if (item.result.state === 'waiting') {
+        const reason = item.result.reason || 'Waiting for Antigravity quota';
+        if (aside.turn.waiting_reason !== reason) { aside.turn.waiting_reason = reason; await hub.save(thread); }
+      } else if (item.result.state === 'running') {
+        if (aside.turn.state === 'dispatching') { aside.turn.state = 'running'; delete aside.turn.waiting_reason; await hub.save(thread); }
       } else {
         await applyResult(hub, thread, aside, item.result);
         acks.push({ machine: item.machine, turnId: item.turnId }); changed = true;

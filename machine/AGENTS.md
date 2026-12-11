@@ -7,6 +7,11 @@ agents own neither tmux nor the machine secret.
 | File | Role |
 |---|---|
 | `service.js` | Dependency-free Node HTTP service, session registry, tmux/git boundary, worktrees (each new one links the clone's installed `node_modules` and lists the links in git's exclude file; `from_remote_branch` builds one at an exact pushed commit), `/v1/agent/{assistant,project-lead,package,board,gallery}` relays, role prompt composition including the package coordinator layer, the hub-only `/v1/handoff` actions (claims, branch inspection, kill/running) and durable archive markers, readiness, serialized transcript copies and append-proven range reads, durable spools, and lead succession (idle candidate starts, the per-attempt fence/release/activate/abort route, and Archive cancellation of gated launches). |
+| `lib/comparison-report.js`, `lib/comparison-custody.js` | Normalize worker and verifier evidence, retain captures privately, journal ordered checkpoint and independent delivery receipts. |
+| `lib/comparison-authority.js`, `lib/comparison-worker-results.js`, `lib/comparison-service.js` | Trusted session and cohort authority, worker result identity and checkpoint proof, and authenticated intake, preparation, status and checkpoint policy. |
+| `lib/comparison-runtime.js`, `lib/comparison-cleanup.js` | Machine-authenticated comparison HTTP and relay adapters, scoped capture sources, and restart-safe deferred worker retirement. |
+| `lib/upload-source.js`, `lib/upload-scope.js` | Shared opened-source and protected-identity checks, and capture scope for ordinary and comparison uploads. |
+| `test/comparison-{authority,custody,exact-entrypoint,fallback,launch,runtime,service,worker-cleanup,worker-results}.test.js`, `test/upload-{scope,source,source-integration}.test.js` | Focused comparison authority, custody, launch, provider fallback, HTTP, cleanup, exact mockup read and upload guard fixtures. |
 | `update-runner.js` | Detached self-update runner and shared Git safety checks; records update results and scrubs tokens from logs. |
 | `test/update.test.js` | Update endpoints and detached runner tests against isolated repositories. |
 | `../connectors/` (see its [README](../connectors/README.md)) | Every tool's commands, login folders, hook translation and usage parsing live in `connectors/<cli>/machine.js`; the service loads them through `connectors/index.js`. |
@@ -41,6 +46,7 @@ agents own neither tmux nor the machine secret.
 | `lib/screen.js` | Per-session invisible X screens for `POST /v1/agent/screen`: Xvfb with a per-screen cookie, app launch (sandboxed for Codex), screenshots, validated xdotool input, one systemd user slice per screen for teardown, the 60 s sweep and startup cleanup. `test/screen-live.sh` drives it against real Xvfb. |
 | `lib/screen-input.js` | X-tool layer for screens: window listing, screenshots, pointer, typing, key deadlines and releases, auto-focus. |
 | `lib/screen-args.js` | Pure validation of `wc.js screen` arguments (fixed key list, limits) and `xwininfo` output parsing. |
+| `lib/agy-sign-in.js` | Durable nonsecret Antigravity sign-in generation and login challenge evidence. |
 | `lib/usage-probe.js` | Asynchronous, timed CLI usage probe runner. |
 | `lib/folder-tools.js` | Discovers and validates folder tools and builds MCP entries. |
 | `lib/tool-run.js` | Runs script tools and manages their process groups. |

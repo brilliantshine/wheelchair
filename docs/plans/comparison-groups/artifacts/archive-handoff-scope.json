@@ -1,0 +1,86 @@
+{
+  "schema": 1,
+  "title": "Which thread would handle archive and handoff?",
+  "source": "plan-proposal",
+  "source_detail": "docs/plans/comparison-groups/PLAN.md — scope decision on archive and handoff",
+  "explanation": "Both choices deliver comparison groups in build and verification chat. Follow either route to see when archived and handed-off comparisons are covered. The picture leaves out file recovery details.",
+  "groups": [],
+  "nodes": [
+    {
+      "id": "choice",
+      "label": "Where should archive and handoff go?",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 0
+    },
+    {
+      "id": "keep",
+      "label": "Build comparison groups with archive and handoff in this thread",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 140
+    },
+    {
+      "id": "later",
+      "label": "Keep comparison history through archive and handoff in a follow-up",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 280
+    },
+    {
+      "id": "split",
+      "label": "Build comparison groups for build and verification chat in this thread",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 140
+    }
+  ],
+  "edges": [
+    {
+      "id": "choice-keep",
+      "from": "choice",
+      "to": "keep",
+      "label": "Keep it here",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "choice-split",
+      "from": "choice",
+      "to": "split",
+      "label": "Split it off",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "split-later",
+      "from": "split",
+      "to": "later",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    }
+  ]
+}

@@ -1306,6 +1306,33 @@ test.describe('sign-in waiting line', () => {
     });
     await expect(waitEl).toBeHidden({ timeout: 10000 });
   });
+
+  test('Antigravity displays real quota resets separately from background retries', async ({ page }) => {
+    const made = await ctx.make({ cli: 'agy' });
+    const retryAt = new Date(Date.now() + 3600_000).toISOString();
+    const resetAt = new Date(Date.now() + 7200_000).toISOString();
+    await ctx.patch(made.id, (thread) => {
+      thread.sessions = [{
+        name: 'wc-quota-wait-lead',
+        role: 'lead', live: true, status: 'waiting', provider: 'gemini',
+        waiting_provider: 'gemini', waiting_quota_pool: 'gemini',
+        waiting_until: retryAt, waiting_blocked_until: null,
+        waiting_reason: 'Antigravity quota reset is unknown',
+        created_at: new Date().toISOString(),
+      }];
+    });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    const wait = page.locator('#lead-wait');
+    await expect(wait).toHaveText('Antigravity quota reset is unknown.');
+
+    await ctx.patch(made.id, (thread) => { thread.sessions[0].waiting_retry_at = retryAt; });
+    await expect(wait).toContainText('Retrying about');
+    await expect(wait).not.toContainText('refill');
+
+    await ctx.patch(made.id, (thread) => { thread.sessions[0].waiting_blocked_until = resetAt; });
+    await expect(wait).toContainText('Waiting for Antigravity to refill, about');
+    await expect(wait).not.toContainText('Retrying');
+  });
 });
 
 test.describe('threads sidebar controls', () => {

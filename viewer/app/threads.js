@@ -15,6 +15,7 @@ const status = require('./status.js');
 const { truncateTitle } = require('./card.js');
 const { publicSession, startSession, newSessionName, deliver, confirmOriginalStopped } = require('./sessions.js');
 const { check: readyCheck, same: sameReady } = require('./ready.js');
+const { antigravitySelection } = require('../../connectors');
 
 const SAVED_IDEA = '(saved from the New thread screen)';
 
@@ -27,6 +28,13 @@ function newId() {
 }
 
 function defaultProjectTools() { return { boot: null, seq: 0, created_at: null, state: null, card: null, card_names: [] }; }
+function antigravityStartConstraints(input) {
+  const { PHYSICAL_PROVIDER, PHYSICAL_CLI } = antigravitySelection;
+  const { provider, cli, quota_pool } = input;
+  if (provider !== PHYSICAL_PROVIDER && cli !== PHYSICAL_CLI && quota_pool === undefined) return {};
+  return { ...(provider === undefined ? {} : { provider }), ...(cli === undefined ? {} : { cli }), ...(quota_pool === undefined ? {} : { quota_pool }) };
+}
+
 function emptyThread(input) {
   return {
     id: newId(),
@@ -132,7 +140,13 @@ async function createThread(hub, input) {
   let lead;
   try { lead = await hub.withThread(thread.id, async () => {
     const current = await hub.thread(thread.id);
-    const started = await startSession(hub, current, { role: 'lead', cli: current.cli, brief: '', tier: 'top' });
+    const started = await startSession(hub, current, {
+      role: 'lead',
+      cli: current.cli,
+      ...antigravityStartConstraints(input),
+      brief: '',
+      tier: 'top',
+    });
     if (input.message) await hub.enqueue(current, started.name, input.message, 'user');
     return started;
   });
@@ -141,11 +155,22 @@ async function createThread(hub, input) {
   return thread;
 }
 
+// Spec S1: production session names carry their thread id (`wc-<12 hex>-...`), so the lookup
+// reads only that thread. Names that do not (test fixtures) fall back to one full scan.
+const SESSION_THREAD_ID = /^wc-([0-9a-f]{12})-/;
 async function threadBySession(hub, name) {
-  for (const thread of await hub.allThreads()) {
-    if (thread.sessions.some((session) => session.name === name)) return structuredClone(thread);
+  const id = typeof name === 'string' ? SESSION_THREAD_ID.exec(name)?.[1] : null;
+  if (!id) {
+    for (const thread of await hub.allThreads()) {
+      if (thread.sessions.some((session) => session.name === name)) return structuredClone(thread);
+    }
+    throw appError(404, 'calling session is unknown');
   }
-  throw appError(404, 'calling session is unknown');
+  let snapshot;
+  try { snapshot = await hub.threadSnapshot(id); }
+  catch (error) { if (error?.status === 404) throw appError(404, 'calling session is unknown'); throw error; }
+  if (!(snapshot?.sessions || []).some((session) => session.name === name)) throw appError(404, 'calling session is unknown');
+  return structuredClone(snapshot);
 }
 
 async function createStub(hub, parent, card) {
@@ -303,7 +328,13 @@ async function openStub(hub, id, input = {}) {
   }
   await require('./boards.js').setThreadLane(hub, thread, input._lane || 'active');
   delete thread.saving_files;
-  const lead = await startSession(hub, thread, { role: 'lead', cli: thread.cli, brief: '', tier: 'top' });
+  const lead = await startSession(hub, thread, {
+    role: 'lead',
+    cli: thread.cli,
+    ...antigravityStartConstraints(input),
+    brief: '',
+    tier: 'top',
+  });
   const commits = stubCommits(thread);
   const context = `[wc:context stub] ${thread.parent ? '' : SAVED_IDEA + '\n'}${thread.context}${commits}`;
   await hub.enqueue(thread, lead.name, context, 'context', true, { followThrough: { first: true, text: thread.context } });
@@ -472,6 +503,65 @@ function migrateEndedLeadQueues(hub, thread, targetLead, by = null, { contextEnt
   return { context, queued: allQueued };
 }
 
+function validQuotaPool(value) {
+  return antigravitySelection.selectionKeyForPool(value) ? value : null;
+}
+
+function recoverLeadQuotaPool(session) {
+  if (!session) return null;
+  const { poolForModel } = antigravitySelection;
+  return validQuotaPool(session.quota_pool)
+    || validQuotaPool(session.pending_start?.quota_pool)
+    || poolForModel(session.model)
+    || poolForModel(session.pending_start?.model)
+    || poolForModel(session.recovery_start?.model)
+    || poolForModel(session.model_evidence?.model)
+    || null;
+}
+
+async function resolveStoppedRestartQuotaPool(hub, thread, previousLead, options = {}) {
+  const { PHYSICAL_PROVIDER, PHYSICAL_CLI } = antigravitySelection;
+  const hasExplicit = options.quota_pool !== undefined;
+  const explicitPool = hasExplicit ? validQuotaPool(options.quota_pool) : null;
+  if (hasExplicit && !explicitPool) throw appError(400, 'invalid quota_pool; use gemini or third-party');
+
+  const isAntigravityLead = Boolean(previousLead && (
+    previousLead.provider === PHYSICAL_PROVIDER
+    || previousLead.cli === PHYSICAL_CLI
+    || validQuotaPool(previousLead.quota_pool) !== null
+    || validQuotaPool(previousLead.pending_start?.quota_pool) !== null
+  ));
+  if (!isAntigravityLead) {
+    if (!previousLead && hasExplicit) {
+      if ((thread.provider && thread.provider !== PHYSICAL_PROVIDER) || (thread.cli && thread.cli !== PHYSICAL_CLI)) {
+        throw appError(400, 'quota_pool applies only to Antigravity sessions');
+      }
+      return explicitPool;
+    }
+    if (hasExplicit) throw appError(400, 'quota_pool applies only to Antigravity sessions');
+    return null;
+  }
+
+  const sourcePool = recoverLeadQuotaPool(previousLead);
+  if (sourcePool && explicitPool && explicitPool !== sourcePool) {
+    throw appError(409, `Antigravity session belongs to ${sourcePool} and cannot restart with quota_pool ${explicitPool}`);
+  }
+  const effectivePool = sourcePool || explicitPool;
+  if (!effectivePool) {
+    throw appError(409, 'Antigravity quota_pool is required to restart a legacy lead without model evidence');
+  }
+
+  const slot = await require('./balancer.js').slotFor(hub, 'lead', 'top', thread);
+  const admission = await require('./agy-admission.js').resolveAntigravityAdmission(hub, {
+    machine: thread.machine,
+    quota_pool: effectivePool,
+    slot,
+    modelOnly: true,
+  });
+  if (!admission.ok) throw appError(409, admission.reason || 'Antigravity restart is unavailable');
+  return effectivePool;
+}
+
 async function restartLead(hub, id, by, options = {}) {
   const thread = await hub.thread(id);
   const liveRestart = require('./live-restart.js');
@@ -485,13 +575,18 @@ async function restartLead(hub, id, by, options = {}) {
   await assertPackageMemberStartAllowed(hub, thread);
   const previous = thread.sessions.find(session => session.name === thread.active_lead);
   if (!options.preparationCancelled && !previous?.live && succession.inSuccessionLineage(thread, previous)) {
-    await succession.requestGatedRestart(hub, thread, previous, { by });
+    await succession.requestGatedRestart(hub, thread, previous, { by, quotaPool: options.quota_pool });
     return previous;
   }
   const liveLead = thread.sessions.some((session) => session.role === 'lead' && session.live);
   if (liveLead) {
     throw appError(409, 'lead is still live');
   }
+  const nonCandidateLeads = (thread.sessions || []).filter((session) => session.role === 'lead' && !session.succession_candidate && !session.succession_failed);
+  const previousLead = previous || nonCandidateLeads.at(-1) || null;
+  const restartQuotaPool = await resolveStoppedRestartQuotaPool(hub, thread, previousLead, options);
+  const { PHYSICAL_PROVIDER, PHYSICAL_CLI } = antigravitySelection;
+  const restartAntigravityInput = restartQuotaPool ? { provider: PHYSICAL_PROVIDER, quota_pool: restartQuotaPool } : {};
   const leadInput = require('./lead-input.js');
   const inheritedPermissionHolds = thread.sessions.filter((session) => leadInput.hasInheritedPermissionHold(thread, session)
     && !liveRestart.isEndedRestartIdentity(thread, session.name));
@@ -543,13 +638,13 @@ async function restartLead(hub, id, by, options = {}) {
       at: new Date().toISOString(),
     };
     thread.local_run_id ||= crypto.randomUUID();
-    const pending = { name: newSessionName(thread, 'lead'), role: 'lead', token: crypto.randomBytes(32).toString('hex'), started_by: null, attempt_id: null, local_run_id: thread.local_run_id, status: 'pending', live: false, ready: false, created_at: new Date().toISOString(), queue: [contextEntry, ...queued] };
+    const pending = { name: newSessionName(thread, 'lead'), role: 'lead', token: crypto.randomBytes(32).toString('hex'), started_by: null, attempt_id: null, local_run_id: thread.local_run_id, ...(restartQuotaPool ? { provider: PHYSICAL_PROVIDER, cli: PHYSICAL_CLI, quota_pool: restartQuotaPool } : {}), status: 'pending', live: false, ready: false, created_at: new Date().toISOString(), queue: [contextEntry, ...queued] };
     require('./planning.js').inherit(pending, queued);
     thread.sessions.push(pending);
     thread.queues[pending.name] = pending.queue;
     for (const card of thread.cards) if (card.kind === 'needs' && ['Sessions ended', "The lead's turn failed"].includes(card.title) && !card.answered) card.answered = true;
     await hub.save(thread);
-    const lead = await startSession(hub, thread, { role: 'lead', cli: thread.cli, brief: '', tier: 'top', worktree: thread.worktree, branch: thread.branch, ...(!thread.worktree && thread.checkout_sha ? { from_remote_branch: { sha: thread.checkout_sha } } : {}), _waiting: pending });
+    const lead = await startSession(hub, thread, { role: 'lead', cli: thread.cli, ...restartAntigravityInput, brief: '', tier: 'top', worktree: thread.worktree, branch: thread.branch, ...(!thread.worktree && thread.checkout_sha ? { from_remote_branch: { sha: thread.checkout_sha } } : {}), _waiting: pending });
     recordRestartLead(thread, lead);
     await hub.save(thread);
     if (lead.status !== 'waiting') await deliver(hub, thread, lead);
@@ -561,7 +656,7 @@ async function restartLead(hub, id, by, options = {}) {
   // The thread keeps its worktree across leads; asking for a new one would fail on the
   // existing wc/<thread-id> branch.
   const lead = await startSession(hub, thread, {
-    role: 'lead', cli: thread.cli, brief: '', tier: 'top', worktree: thread.worktree, branch: thread.branch,
+    role: 'lead', cli: thread.cli, ...restartAntigravityInput, brief: '', tier: 'top', worktree: thread.worktree, branch: thread.branch,
     ...(!thread.worktree && thread.checkout_sha ? { from_remote_branch: { sha: thread.checkout_sha } } : {}),
   });
   recordRestartLead(thread, lead);
@@ -1056,6 +1151,7 @@ async function press(hub, id, cardId, input, by) {
   }
   if (input.action === 'start-building' && thread.package) throw appError(422, 'this thread is a package');
   let pressedRevision = null;
+  let comparisonBuild = null;
   if (input.action === 'start-building') {
     if (card.kind !== 'approval') throw appError(400, 'start building requires an approval card');
     const ready = await readyCheck(hub, thread);
@@ -1067,6 +1163,14 @@ async function press(hub, id, cardId, input, by) {
     if (!ready.ok) return { queued: false, ready };
     // On a delegated thread the press accepts only the plan revision this card was posted on.
     pressedRevision = await require('./planning.js').bindPress(hub, thread, card);
+    const machineStatus = await hub.call(thread.machine, '/v1/status', 'GET').catch(() => null);
+    thread.local_run_id ||= crypto.randomUUID();
+    const previousStandalone = (thread.sessions || []).some(session => session.role === 'sub-lead'
+      && !require('./planning.js').is(session) && (!session.local_run_id || session.local_run_id === thread.local_run_id)
+      && session.comparison_build?.mode !== 'comparison'
+      && (session.launch_confirmed || session.worktree || session.unanswered_start || session.status === 'waiting'));
+    comparisonBuild = { run_id: thread.local_run_id, approval_id: card.id,
+      mode: !previousStandalone && machineStatus?.comparison_launch === 1 ? 'comparison' : 'standalone' };
   }
   if (card.kind === 'needs' && (card.system || card.answered)) {
     throw appError(422, card.system ? 'a system needs card closes itself' : 'card is already answered');
@@ -1134,6 +1238,7 @@ async function press(hub, id, cardId, input, by) {
   if (input.action === 'start-building') {
     card._build_approved_at ||= new Date().toISOString();
     if (pressedRevision) card._plan_revision_pressed = pressedRevision;
+    card._comparison_build = comparisonBuild;
   }
   // An answered offer leaves the pin; it stays in the conversation.
   if (card.kind === 'offer' && thread.pinned.offer?.id === card.id) delete thread.pinned.offer;
@@ -1283,7 +1388,8 @@ async function applyMergeUnderLock(hub, thread, canonical, selected, observation
 }
 
 async function pollMerged(hub) {
-  const eligible = (await hub.allThreads()).filter(t => !special(t) && (!t.archived || t.package_of))
+  const work = require('./thread-work.js');
+  const eligible = (await work.snapshotsFor(hub, 'merge_watch')).filter(t => !special(t) && (!t.archived || t.package_of))
     .map(thread => ({ thread, canonical: completion.canonical(thread), selected: completion.watchers(thread)[0], pending: completion.pending(thread) }))
     .filter(({ thread, selected, pending }) => (selected && !completion.sameSnapshot(thread._completion_sweeps?.[selected.identity]?.snapshot, selected)) || pending.length);
   let next = 0;
@@ -1301,10 +1407,15 @@ async function pollMerged(hub) {
   }
   await Promise.all(Array.from({ length: Math.min(4, eligible.length) }, worker));
   const packages = require('./packages.js');
-  const all = await hub.allThreads(), map = new Map(all.map(t => [t.id, t]));
-  for (const coordinator of all.filter(t => packages.ownedHere(t) && !t.archived && !special(t) && t.package?.repository)) {
+  for (const coordinator of (await work.snapshotsFor(hub, 'package_merge_watch')).filter(t => packages.ownedHere(t) && !t.archived && !special(t) && t.package?.repository)) {
     const repository = coordinator.package.repository.replace(/^github\.com\//, '');
-    for (const item of coordinator.package.items.filter(i => i.thread && !i.merged_url && !packages.ownedHere(map.get(i.thread)))) {
+    const unmerged = [];
+    for (const i of coordinator.package.items.filter(i => i.thread && !i.merged_url)) {
+      // The projection keeps handed_off; a missing member reads as null, as the scan's map did.
+      const member = hub.pollingThread ? await hub.pollingThread(i.thread).catch(() => null) : await hub.thread(i.thread).catch(() => null);
+      if (!packages.ownedHere(member)) unmerged.push(i);
+    }
+    for (const item of unmerged) {
       try {
         const result = await execFileAsync('gh', ['pr', 'list', '--repo', repository, '--head', `wc/${item.thread}`, '--state', 'merged', '--json', 'url'], { timeout: 15000 });
         const url = JSON.parse(result.stdout)[0]?.url;
@@ -1325,7 +1436,7 @@ async function pollMerged(hub) {
 }
 
 async function pollWaiting(hub) {
-  for (const listedThread of await hub.allThreads()) {
+  for (const listedThread of await require('./thread-work.js').snapshotsFor(hub, 'waiting_on_parent')) {
     await hub.withThread(listedThread.id, async () => {
       const thread = await hub.thread(listedThread.id);
     // Every stub that builds on an unmerged parent is watched, opened or not: leaving it alone

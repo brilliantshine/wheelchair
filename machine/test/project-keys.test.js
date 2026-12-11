@@ -50,15 +50,26 @@ test('session launcher passes only selected keys outside recorded commands', asy
   const log = path.join(root, 'tmux.log'), captured = path.join(root, 'captured');
   await fs.writeFile(path.join(bin, 'systemd-run'), '#!/bin/sh\nif [ x$1 = xload-buffer ]; then cat >/dev/null; fi\nexit 1\n', { mode: 0o755 });
   await fs.writeFile(path.join(bin, 'tmux'), `#!/bin/sh\nif [ x$1 = xload-buffer ]; then cat >/dev/null; fi\nif [ "$1" = new-session ]; then printf '%s\\n' "$@" >> "$FAKE_LOG"; for arg do last="$arg"; done; eval "$last"; elif [ "$1" = capture-pane ]; then printf 'auto mode on\\n❯ Ready\\n'; fi\n`, { mode: 0o755 });
-  for (const cli of ['claude', 'codex', 'agy']) await fs.writeFile(path.join(bin, cli), '#!/bin/sh\nif [ x$1 = xload-buffer ]; then cat >/dev/null; fi\nif [ "${1-}" = --version ]; then CAPTURED="$CAPTURED.probe"; fi\nprintf "%s|%s|%s|%s\\n" "${KEY-unset}" "${HOLD-unset}" "${UNUSED-unset}" "${HOME-unset}" >> "$CAPTURED"\n', { mode: 0o755 });
-  const previous = { PATH: process.env.PATH, FAKE_LOG: process.env.FAKE_LOG, CAPTURED: process.env.CAPTURED }; Object.assign(process.env, { PATH: `${bin}:${previous.PATH}`, FAKE_LOG: log, CAPTURED: captured });
+  for (const cli of ['claude', 'codex', 'agy']) await fs.writeFile(path.join(bin, cli), '#!/bin/sh\nif [ x$1 = xload-buffer ]; then cat >/dev/null; fi\nif [ "${1-}" = models ]; then exit 0; fi\nif [ "${1-}" = --version ]; then CAPTURED="$CAPTURED.probe"; fi\nprintf "%s|%s|%s|%s\\n" "${KEY-unset}" "${HOLD-unset}" "${UNUSED-unset}" "${HOME-unset}" >> "$CAPTURED"\n', { mode: 0o755 });
+  const environment = {
+    PATH: `${bin}:${process.env.PATH}`,
+    FAKE_LOG: log,
+    CAPTURED: captured,
+    WHEELCHAIR_AGY: path.join(bin, 'agy'),
+    WHEELCHAIR_MODELS: path.join(root, 'models'),
+  };
+  const previous = Object.fromEntries(Object.keys(environment).map(key => [key, process.env[key]]));
+  Object.assign(process.env, environment);
   const instance = new MachineService({ win: noWsl, stateDir: state, host: '127.0.0.1', port: 0 });
   const writeFile = fs.writeFile; const modes = [];
   fs.writeFile = async (...args) => { const result = await writeFile(...args); if (String(args[0]).endsWith('.json') && String(args[0]).includes('session-env')) modes.push((await fs.stat(args[0])).mode & 0o777); return result; };
   const agy = require('../../connectors/agy/machine.js'), prepare = agy.prepare; agy.prepare = () => {};
   try {
     for (const [role, cli, id] of [['worker', 'claude', 'one'], ['worker', 'codex', 'two'], ['reviewer', 'claude', 'three'], ['worker', 'agy', 'four']]) {
-      const session = await instance.start({ role, cli, thread_id: id, token: id, worktree: repo, name: `wc-${id}-${role}` });
+      const session = await instance.start({
+        role, cli, thread_id: id, token: id, worktree: repo, name: `wc-${id}-${role}`,
+        ...(cli === 'agy' ? { model: 'gemini-3-pro' } : {}),
+      });
       assert.doesNotMatch(JSON.stringify(session.command), /value'quoted|held-secret|unused-secret|reserved-secret/);
     }
     assert.match((await fs.readFile(`${captured}.probe`, 'utf8')).trim(), /^unset\|unset\|unset\|[^\n]+$/);

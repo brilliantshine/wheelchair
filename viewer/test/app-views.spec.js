@@ -1004,7 +1004,7 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       await page.route('**/api/agents', route => {
         if (phase === 'after-reload-pending') {
           currentLead = { name: 'wc-a-lead-2', role: 'lead', display_title: 'A thread', live: true, state: 'waiting', waiting_on: { label: 'Waiting for account slot' }, children: [] };
-          restartOutcome = { attempt_id: restartOutcome.attempt_id, expected_lead: 'wc-a-lead', state: 'pending', replacement: 'wc-a-lead-2' };
+          restartOutcome = { attempt_id: restartOutcome.attempt_id, expected_lead: 'wc-a-lead', state: 'pending', replacement: 'wc-a-lead-2', waiting_reason: 'Waiting for Antigravity (third party) quota' };
         } else if (phase === 'after-reload-succeeded') {
           currentLead = { name: 'wc-a-lead-2', role: 'lead', display_title: 'A thread', live: true, state: 'working', children: [] };
           restartOutcome = { attempt_id: restartOutcome.attempt_id, expected_lead: 'wc-a-lead', state: 'succeeded', replacement: 'wc-a-lead-2' };
@@ -1033,7 +1033,7 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       await page.reload();
       await expect(page).toHaveURL(/agent=wc-a-lead-2/);
       await expect(page.locator('#agents-side')).toContainText('Waiting for account slot');
-      await expect(page.locator('.agents-restart-status')).toHaveText('Restarting lead…');
+      await expect(page.locator('.agents-restart-status')).toHaveText('Waiting for Antigravity (third party) quota');
       expect(postCount).toBe(1);
 
       phase = 'after-reload-succeeded';

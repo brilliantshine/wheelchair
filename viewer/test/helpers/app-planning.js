@@ -13,7 +13,7 @@ const { closeHttpServer, trackHttpConnections } = require('../../../test-support
 const { execFileSync } = require('node:child_process');
 const { planState } = require('../../../machine/lib/plan-revision.js');
 const { Hub } = require('../../app/hub.js');
-const { api, card, close, event, machinePost, setup, thread: makeThread } = require('./app.js');
+const { api, card, close, event, setup, thread: makeThread } = require('./app.js');
 const { freePort, startServer } = require('./server.js');
 
 const INPUT = 'c'.repeat(40);
@@ -25,6 +25,8 @@ async function proxy(machine) {
     drafts: new Map(), retired: new Set(),
   };
   const server = http.createServer(async (request, response) => {
+    const headers = { ...request.headers };
+    if (headers['x-wheelchair-machine-secret'] === machine.secret + '-far') headers['x-wheelchair-machine-secret'] = machine.secret;
     const chunks = [];
     for await (const chunk of request) chunks.push(chunk);
     const raw = Buffer.concat(chunks);
@@ -54,7 +56,7 @@ async function proxy(machine) {
       for (const item of starting) item.cancelled = true;
       if (starting.length) return reply(202, { pending: true, state: 'starting' });
       if (control.retirePending) return reply(202, { pending: true, state: 'cleanup' });
-      await fetch(`http://127.0.0.1:${machine.port}${url.pathname}`, { method: 'DELETE', headers: { 'x-wheelchair-machine-secret': request.headers['x-wheelchair-machine-secret'] } }).catch(() => {});
+      await fetch(`http://127.0.0.1:${machine.port}${url.pathname}`, { method: 'DELETE', headers: { 'x-wheelchair-machine-secret': headers['x-wheelchair-machine-secret'] } }).catch(() => {});
       return reply(200, { ok: true, state: 'retired' });
     }
     if (request.method === 'POST' && request.url === '/v1/sessions' && body?.purpose === 'planning') {
@@ -69,7 +71,7 @@ async function proxy(machine) {
         if (item.cancelled) return reply(400, { error: 'session start was cancelled' });
       }
     }
-    const upstream = http.request({ host: '127.0.0.1', port: machine.port, path: request.url, method: request.method, headers: request.headers }, (answer) => {
+    const upstream = http.request({ host: '127.0.0.1', port: machine.port, path: request.url, method: request.method, headers }, (answer) => {
       response.writeHead(answer.statusCode, answer.headers);
       answer.pipe(response);
     });
@@ -111,7 +113,8 @@ async function withPlanning(body) {
   try {
     // `far` is the same double under a second entry, which the hub treats as a remote machine.
     const entry = { address: '127.0.0.1', port: machine.port, secret: context.machine.secret };
-    await fs.writeFile(path.join(context.state, 'machines.json'), JSON.stringify({ hub: { ...entry, name: 'hub' }, far: { ...entry, name: 'far' } }));
+    const farSecret = context.machine.secret + '-far';
+    await fs.writeFile(path.join(context.state, 'machines.json'), JSON.stringify({ hub: { ...entry, name: 'hub' }, far: { ...entry, name: 'far', secret: farSecret } }));
     const made = await makeThread(context, { cli: 'claude' });
     world.id = made.id;
     world.lead = made.sessions[0].name;
@@ -176,7 +179,8 @@ async function withPlanning(body) {
     // The ten-second dead-session sweep, run now. Call it only while the server is idle.
     world.sweep = () => hub.pollDead();
     world.record = async (name) => (await world.read()).sessions.find((item) => item.name === name);
-    world.request = (value, caller = world.lead) => machinePost(context, '/machine/session', { calling_session: caller, ...value });
+    world.request = async (value, caller = world.lead) => api(context, '/machine/session', { method: 'POST',
+      secret: (await world.read()).machine === 'far' ? farSecret : context.machine.secret, body: { calling_session: caller, ...value } });
     world.start = (attempt, extra = {}, caller = world.lead) => world.request({
       action: 'start', role: 'sub-lead', purpose: 'planning', input_commit: INPUT, attempt_id: attempt,
       brief: 'Draft the recovery section.', title: 'Draft recovery', ...extra,
