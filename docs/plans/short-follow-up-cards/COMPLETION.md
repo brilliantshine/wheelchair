@@ -15,6 +15,12 @@ verified-by:
   - round: 2
     lane: Gemini / claude-opus-5-5
     checks: GPT and Gemini implementation with remediation 1
+  - round: 3
+    lane: GPT / gpt-6.2-sol
+    checks: GPT and Gemini implementation with remediation 2
+  - round: 3
+    lane: Gemini / claude-opus-5-5
+    checks: GPT and Gemini implementation with remediation 2
 ---
 
 # Short follow-up cards completion report
