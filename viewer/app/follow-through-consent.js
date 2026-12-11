@@ -217,14 +217,15 @@ function legacyFields(consequence) {
 
 // A brief is "disclosed" only where its boundary is clear and no condition is hidden in the disclosure.
 const PROSE_MIN = 240;
-const CONDITION = /\b(?:if|on condition that|unless|provided that|as long as|except|but not|do not|don't|dont|never|must not|won't)\b/i;
+const CONDITION = /\b(?:if|unless|provided that|as long as|so long as|on (?:the )?condition|subject to|conditional on|contingent on|assuming|except|but not|do not|don't|dont|never|must not|won't)\b/i;
+const TIMING_CONDITION = /\bonly\s+(?:after|before|once|when|until)\b|(?:^|[.!?]\s+|\n)\s*(?:after|before|once|until|when)\b/i;
 function proseScope(option) {
   const text = String(option.consequence || '').trim();
   if (text.length <= PROSE_MIN) return null;
   const boundary = text.search(/\n\s*\n/);
   const head = boundary < 0 ? '' : text.slice(0, boundary).trim();
   const hidden = boundary < 0 ? text : text.slice(boundary).trim();
-  if (CONDITION.test(hidden)) return null;
+  if (CONDITION.test(hidden) || TIMING_CONDITION.test(hidden)) return null;
   if (boundary >= 0 && (!head || head.length > PROSE_MIN)) return null;
   return { kind: 'prose', summary: text, ...(head ? { short: head } : {}) };
 }

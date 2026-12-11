@@ -225,6 +225,8 @@ test('6 legacy cards: exact fields display separately, clear prose is disclosed,
   const group = (await f.group());
   const offered = (cardId, actions) => ({ id: `r-${cardId}`, kind: 'chat', lead: f.lead, state: 'confirmed', input_id: `n-${cardId}`, at: '2026-01-01T00:00:00Z', budget: 1, waits: [], receipts: [], offers: { [cardId]: { actions, outcome: null } } });
   const prose = (id, consequence, label = 'Open a follow-up') => seed(id, [{ id: 'yes', label, consequence }, { id: 'no', label: 'Leave it', consequence: 'No change' }]);
+  const afterApproval = `Opens the export thread.\n\n${LONG}Only after the migration has been approved.`;
+  const conditional = `Opens the export thread.\n\n${LONG}The change is subject to approval by the project lead.`;
   await f.edit(s => {
     (s.follow_through ||= []);
     s.cards.push(
@@ -236,6 +238,8 @@ test('6 legacy cards: exact fields display separately, clear prose is disclosed,
       prose('prose-boundary', `Opens the export thread.\n\n${LONG}`),
       prose('prose-whole', LONG),
       prose('prose-short', 'Opens a thread.'),
+      prose('prose-after-approval', afterApproval),
+      prose('prose-subject-to', conditional),
       prose('prose-condition', `Opens the export thread.\n\n${LONG}Only if the schedule work lands first.`),
       prose('selected-offer', `Opens the export thread.\n\n${LONG}`, 'Split it off'),
       prose('selected-prose', `Opens the export thread.\n\n${LONG}`, 'Split it off'),
@@ -246,7 +250,7 @@ test('6 legacy cards: exact fields display separately, clear prose is disclosed,
       prose('prose-noaction', LONG),
     );
     for (const id of ['selected-offer', 'selected-prose', 'selected-if', 'selected-condition', 'selected-ambiguous']) Object.assign(s.cards.find(item => item.id === id), { answered: true, answered_action: 'picked', answered_value: 'Split it off' });
-    for (const id of ['prose-boundary', 'prose-whole', 'prose-short', 'prose-condition', 'prose-noaction']) s.follow_through.push(offered(id, { yes: 'follow-up', no: 'none' }));
+    for (const id of ['prose-boundary', 'prose-whole', 'prose-short', 'prose-condition', 'prose-after-approval', 'prose-subject-to', 'prose-noaction']) s.follow_through.push(offered(id, { yes: 'follow-up', no: 'none' }));
     s.follow_through.push(offered('selected-offer', { yes: 'none', no: 'none' }));
     s.follow_through.push(offered('prose-twofollow', { yes: 'follow-up', no: 'follow-up' }));
     s.follow_through.push(offered('exact-short', { yes: 'follow-up', no: 'none' }));
@@ -262,6 +266,10 @@ test('6 legacy cards: exact fields display separately, clear prose is disclosed,
   assert.deepEqual(await shown('prose-boundary'), { option: 'yes', kind: 'prose', summary: `Opens the export thread.\n\n${LONG}`.trim(), short: 'Opens the export thread.', legacy: true });
   assert.deepEqual(await shown('selected-prose'), { option: 'yes', kind: 'prose', summary: `Opens the export thread.\n\n${LONG}`.trim(), short: 'Opens the export thread.', legacy: true });
   assert.deepEqual(await shown('prose-whole'), { option: 'yes', kind: 'prose', summary: LONG.trim(), legacy: true });
+  assert.equal(await shown('prose-after-approval'), undefined);
+  assert.equal((await f.public('prose-after-approval')).options[0].consequence, afterApproval);
+  assert.equal(await shown('prose-subject-to'), undefined);
+  assert.equal((await f.public('prose-subject-to')).options[0].consequence, conditional);
   assert.equal(view.options[0].consequence, `Opens the export thread.\n\n${LONG}`);   // the saved text is untouched
   // Display changes nothing stored: no scope appears on any offer, and the saved card has no projection.
   const saved = await f.read();
