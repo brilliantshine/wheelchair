@@ -132,6 +132,17 @@ The first tap opens the existing confirmation with known consequences. The secon
 | Mechanics | major | An unresolved export can count as member Archive before ownership settles. | upheld | Use one ownership boundary for package status, finish stamps, reconciliation and closing eligibility. |
 | Mechanics | minor | Ended Kimi copier can miss the final transcript record. | check-once-built | Check the final record or retained source and retry metadata on the built machine. |
 
+### Round 3 — 2026-12-11
+
+**Lanes:** intent and mechanics pending.
+
+**Input:** `5eacd3af96a0cc056b499d7874bdfb7752e4e440`. **State:** reserved.
+
+**Changed since Round 2:** Compare `cf85ccd5839d8a5ec6128173abe26d2660cb704b` with the input above. Specify the drain check for previously admitted legacy cleanup, settlement after a rejected export push, reopen with retained work, and package outcomes while handoff ownership is unresolved.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
