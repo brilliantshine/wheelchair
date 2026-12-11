@@ -207,7 +207,7 @@ The first tap opens the existing confirmation with known consequences. The secon
 
 ### Round 7 — 2026-12-11
 
-**Lanes:** pending.
+**Lanes:** claude intent, gpt mechanics.
 
 **Input:** `2f766f48384734eb7bfb7d21d48f527d19241e18`. **State:** reserved.
 
