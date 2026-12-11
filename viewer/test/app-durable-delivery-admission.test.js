@@ -113,6 +113,7 @@ test('archive admission refuses unsettled delivery before machine side effects',
   const made = await makeThread(hub, machine);
   await withMockLeadInput({
     archiveBlockReason: (current) => (current.id === made.id ? 'Wait for lead message delivery to settle before archiving.' : null),
+    hasUnresolvedEnrolledReceipt: () => false,
     beginArchiveInputHold: async () => { throw new Error('should not begin hold'); },
     clearArchiveInputHold: async () => { throw new Error('should not clear hold'); },
   }, async () => {

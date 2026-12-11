@@ -270,9 +270,16 @@ async function reconcileReceiptLocked(service, session, rec, adapter, defaultAcc
     }
   }
 
+  const inlineOffset = rec.transcript_record?.inline_request_offset;
+  const inline = Number.isInteger(inlineOffset);
   if (rec.disposition === 'accepted' && rec.turn_state !== 'ended') {
-    if (typeof adapter?.leadInputTurn === 'function' && pane !== null) {
-      const turn = await adapter.leadInputTurn(session, pane, buildAdapterState(li, { turn_id: rec.turn_id }));
+    if (typeof adapter?.leadInputTurn === 'function' && (pane !== null || inline)) {
+      const state = buildAdapterState(li, { turn_id: rec.turn_id });
+      if (inline) {
+        state.inline_request_offset = inlineOffset;
+        state.boundary = rec.boundary;
+      }
+      const turn = await adapter.leadInputTurn(session, pane, state);
       if (turn && turn.turn_id === rec.turn_id && turn.turn_state === 'ended') {
         rec.turn_state = 'ended';
         delete rec.text;
@@ -280,6 +287,13 @@ async function reconcileReceiptLocked(service, session, rec, adapter, defaultAcc
         changed = true;
       }
     }
+  }
+
+  // Inline input joins the existing turn and has no Stop event of its own.
+  if (inline && needsEndedReceiptSettlement(rec)) {
+    rec.no_completion_due = true;
+    delete rec.text;
+    changed = true;
   }
 
   if (rec.disposition === 'accepted' && !rec.completion && session.hook_transport === 'structured-stop') {
@@ -939,6 +953,10 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
           if (ev.transcript_record !== undefined) rec.transcript_record = ev.transcript_record;
           if (ev.boundary !== undefined) rec.boundary = ev.boundary;
           rec.reason = null;
+          if (rec.turn_state === 'ended' && Number.isInteger(rec.transcript_record?.inline_request_offset)) {
+            rec.no_completion_due = true;
+            delete rec.text;
+          }
           if (rec.turn_state === 'active') {
             li.active_turn_id = rec.turn_id;
             session.turn_active = true;

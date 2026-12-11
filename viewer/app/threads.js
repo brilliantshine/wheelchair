@@ -703,7 +703,13 @@ async function archive(hub, id, by) {
   const now = hub.now ? hub.now() : Date.now();
   if (commands.some(card => card.state === 'starting' && typeof card.starting_at === 'number' && now - card.starting_at < (hub.commandStartingCutoffMs ?? COMMAND_STARTING_CUTOFF_MS))) throw appError(409, 'A command may still be starting. Wait for it to finish or confirm its state before archiving.');
   if (require('./private-secrets.js').hasUnresolvedRequest(thread)) throw appError(409, 'A private secret request is still unresolved. Wait for it to finish or cancel it before archiving.');
-  const deliveryBlock = leadInput.archiveBlockReason(thread);
+  let deliveryBlock = leadInput.archiveBlockReason(thread);
+  if (deliveryBlock && !thread._archive_input_hold && thread.sessions?.some(session =>
+    leadInput.hasUnresolvedEnrolledReceipt(thread, session) || session.active_completion_hold?.submit_id
+  )) {
+    await require('./sessions.js').reconcileLeadThread(hub, thread);
+    deliveryBlock = leadInput.archiveBlockReason(thread);
+  }
   if (deliveryBlock) throw appError(409, deliveryBlock);
   const leads = new Set((thread.sessions || []).filter((s) => ['lead', 'sub-lead'].includes(s.role)).map((s) => s.name));
   const keep = [...new Set((thread.cards || []).filter((c) => ['file', 'image'].includes(c.kind) && !c.retracted_at && leads.has(c.session) && typeof c.file === 'string').map((c) => c.file))];

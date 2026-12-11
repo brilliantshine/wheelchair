@@ -243,6 +243,69 @@ test('Claude Send now same-run steering uses intended_turn_id across restart and
   }
 });
 
+test('Claude reconciles a stored queued receipt from an inline model request and settles it with the running turn', async () => {
+  const root = await makeTemp('wc-inline-claude-');
+  const logFile = path.join(root, 'inline.jsonl');
+  const writeRows = (...rows) => fs.appendFileSync(logFile, rows.map(row => JSON.stringify(row) + '\n').join(''));
+  writeRows({ type: 'user', uuid: 'original-turn', origin: { kind: 'human' }, message: { content: 'Original task' } });
+  let env = await setupService(root, { paneText: claudeWorkingPane });
+  try {
+    const session = seedLead(env, {
+      cli: 'claude',
+      account: 'default-claude',
+      cli_session_id: 'inline',
+      source_transcript: logFile,
+    });
+    const boundary = await claude.leadInputBoundary(session);
+    const prompt = 'Read the results\nand finish';
+    const reminder = `The user sent a new message while you were working:\n${prompt}\n\nAddress the message above as you continue this turn.`;
+    writeRows({
+      type: 'attachment', uuid: 'inline-attachment', sessionId: 'inline', renderedRole: 'system',
+      attachment: { type: 'queued_command', commandMode: 'prompt', origin: { kind: 'human' }, humanTurn: true, prompt },
+      rendered: [{ content: `<system-reminder>\n${reminder}\n</system-reminder>` }],
+    });
+    const receipt = { id: 'inline-receipt', disposition: 'queued', boundary, text: prompt };
+    const evidence = await claude.leadInputEvidence(session, receipt, claudeWorkingPane);
+    assert.equal(evidence.disposition, 'queued');
+    receipt.transcript_record = evidence.transcript_record;
+    session.lead_input = { enrolled: true, receipts: { [receipt.id]: receipt } };
+    await env.instance.persistSessions();
+
+    env = await restartService(env, root, { paneText: claudeWorkingPane });
+    const lookup = () => api(env, 'GET', '/v1/lead-input/wc-t-lead/receipts/inline-receipt');
+    const request = (sessionId, text) => ({
+      type: 'api-request-blob', sessionId,
+      message: { role: 'user', content: [{ type: 'tool_result', content: 'Result' }, { type: 'text', text }] },
+    });
+    writeRows(request('other-session', reminder), request('inline', 'Unrelated request'));
+    assert.equal((await lookup()).body.disposition, 'queued');
+
+    writeRows(request('inline', reminder));
+    const active = (await lookup()).body;
+    assert.equal(active.disposition, 'accepted');
+    assert.equal(active.turn_id, 'original-turn');
+    assert.equal(active.turn_state, 'active');
+    assert.equal(active.transcript_record.uuid, 'inline-attachment');
+    assert.equal(active.no_completion_due, undefined);
+
+    writeRows({ type: 'system', subtype: 'stop_hook_summary', preventedContinuation: true });
+    env.setPane(claudeIdlePane);
+    assert.equal((await lookup()).body.turn_state, 'active');
+    writeRows({ type: 'system', subtype: 'stop_hook_summary', preventedContinuation: false });
+    const ended = (await lookup()).body;
+    assert.equal(ended.turn_state, 'ended');
+    assert.equal(ended.no_completion_due, true);
+
+    writeRows({ type: 'system', subtype: 'turn_duration', durationMs: 1200 });
+    const recovered = await claude.leadInputEvidence(session, receipt, claudeIdlePane);
+    assert.equal(recovered.disposition, 'accepted');
+    assert.equal(recovered.turn_id, 'original-turn');
+    assert.equal(recovered.turn_state, 'ended');
+  } finally {
+    await env.close();
+  }
+});
+
 test('Claude separates intended_turn_id from known later receiver, refuses competing identical human entries and conflicting IDs, and distinguishes ambiguous vs positive discard', async () => {
   const root = await makeTemp('wc-send-now-claude-cases-');
   const acctDir = path.join(root, 'claude-acct');
