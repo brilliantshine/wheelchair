@@ -14,3 +14,10 @@ GAP: [legacy-condition-wording] Exact scope and saved cards ("Preserve condition
 - R2-2 fixes repeat recovery for a structured review approval after the child is durably saved and placement has yet to finish. The reservation's original decision can be a review question press rather than an ordinary consent record. Verify the accepted choice and original frozen scope before reusing the exact reserved IDs. Cover an already approved repeat and a repeat offered after restart, with negative original-evidence checks. Own the recovery helpers, the original-card evidence link, and the focused repeat test.
 
 The remediation worker binding was unavailable while the comparison build was verifying. As in round 1, the GPT sub-lead owns these two in-scope tasks in sequence. The independent recheck remains required before the full run.
+
+
+## Results
+
+- The two focused pre-fix cases failed for the reported reasons. The final viewer run covered scope, repeat, reservation, r21 and consent. TAP summary: 78 tests, 78 passed, 0 failed, 0 skipped.
+- R2-1 keeps the complete original consequence visible when a timing or approval requirement appears in the part that would have been collapsed.
+- R2-2 uses the recorded structured split approval for reserved recovery after verifying the original choice and group. The tests cover both a button press and a typed answer, a hub restart, refusal with inconsistent original evidence, and one final child and original stub result.
