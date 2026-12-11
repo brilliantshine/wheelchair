@@ -110,6 +110,17 @@ The first tap opens the existing confirmation with known consequences. The secon
 | Mechanics | major | Forgetting a session can truncate its last transcript. | upheld | Require final copy evidence or retain retry metadata and property needed for another copy. |
 | Mechanics | major | Old sudo ledger entries lack thread ownership. | upheld | Join exact hub index and card spool identities before cancellation and retain uncertain work. |
 
+### Round 2 — 2026-12-11
+
+**Lanes:** intent and mechanics pending.
+
+**Input:** `cf85ccd5839d8a5ec6128173abe26d2660cb704b`. **State:** reserved.
+
+**Changed since Round 1:** Compare `b2f04d448852d9c541c5f9881fe7887b6e0f0cb5` with the input above. Specify the legacy admission fence, dispatched export, archive-only queue history and final transcript copy. Define old sudo request ownership, narrow recovery and reopen identity work, and document the assistant's legacy behavior.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
