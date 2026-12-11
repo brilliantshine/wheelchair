@@ -241,7 +241,7 @@ flowchart TD
 | T1 | tricky — Durable machine Archive fence, stop evidence and custody | `machine/**` | Standard high, claude-sonnet-5-5 | wc-85af66abfc18-worker-8 | Exact Machine Spec command | in_progress |
 | T2 | tricky — Hub admission, recovery, warnings, projections, shutdown integration and fencing | `viewer/app/**` and `viewer/test/**` except T3, T4 and guide/API docs | Standard xhigh, claude-sonnet-5-5 | wc-85af66abfc18-worker-9 | Hub Spec command except the four T3 files | in_progress |
 | T3 | tricky — Save handoff bytes and resolve exact ownership and package effects | `viewer/app/handoff{,-ops,-import}.js`, `viewer/app/{packages,package-completion}.js`, four corresponding Node test files | Standard high, claude-sonnet-5-5 | wc-85af66abfc18-worker-5 | Hub Spec handoff, handoff-import, handoff-ops, packages files, Check Once Built #2 and #3 | in_progress |
-| T4 | tricky — Existing Archive confirmation, status and browser cache | `viewer/pages/**`, exact three Browser Spec files, necessary browser-only helper files | Standard high, claude-sonnet-5-5 | wc-85af66abfc18-worker-7 | Exact Browser Spec command | in_progress |
+| T4 | tricky — Existing Archive confirmation, status and browser cache | `viewer/pages/**`, exact three Browser Spec files, necessary browser-only helper files | Standard high, claude-sonnet-5-5 | wc-85af66abfc18-worker-7 | Exact Browser Spec command | done |
 
 ## Log
 
@@ -255,3 +255,13 @@ flowchart TD
 - 2026-12-11 — T1 first attempt (self review) has Kimi final-copy evidence and a passing worker gate. The replacement closes unsafe release-first and reopen paths, proves prior child drain across restart, and handles a rejection at an already-matching remote tip as required.
 - 2026-12-11 — Machine reopen adds a read-only exact-incarnation custody check before a new claim. The hub also identifies new aside requests by owning thread at dispatch.
 - 2026-12-11 — T2 replacement passed the nine exact hub subset files (242 tests). Integration review found that a retained plan-directory symlink could escape the checkout and an old whole-record save could restore retired export markers. A focused Standard xhigh attempt addresses these and the browser read projections.
+- 2026-12-11 — Choice: T4, browser: "Generation" in finding 2: no such field exists in the pages, so the floor is retired by a different incarnation only (`archive-floor.js`).
+- 2026-12-11 — Choice: T4, browser: Floor storage copy keeps its 5 minute limit; only this document's memory copy is unlimited (`archive-floor.js`).
+- 2026-12-11 — Choice: T4, browser: A receipt whose `incarnation` is absent while one was sent counts as incomplete; a missing one with none sent is accepted (`thread.js:1667`).
+- 2026-12-11 — Choice: T4, browser: A receipt with a non-integer status revision is treated as malformed (`thread.js:1667`).
+- 2026-12-11 — Choice: T4, browser: A file only checked during cleanup stays linked until `archive_available_files` stops listing it, whatever the phase; the hub owns that list (`thread.js:1519`).
+- 2026-12-11 — Choice: T4, browser: `archive_available_files` entries must match the safe stored-name pattern; `kept_files` keeps its earlier unrestricted match (`thread.js:1517`).
+- 2026-12-11 — Choice: T4, browser: The merged card's note moved from the button row to the `archive-ask` block above it (`thread.js:4375`, `thread.css`).
+- 2026-12-11 — Choice: T4, browser: Retained-checkout label shows the path and keeps the branch in parentheses (`thread.js:4514`).
+- 2026-12-11 — Choice: T4, browser: `expect.configure({ timeout: 15000 })` per spec file for the Archive sections rather than a config change, since `playwright.config.js` is outside the boundary.
+- 2026-12-11 — T4 accepted (band: self): independently reran the exact Browser Spec command, 271 passed in Chromium and Firefox. Three visual captures enrolled at the accepted checkpoint.
