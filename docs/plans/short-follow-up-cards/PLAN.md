@@ -248,9 +248,9 @@ flowchart TD
 | R1-2 | Match the approved open scope padding | `viewer/pages/thread.css`, `viewer/pages/assistant-popup.css` | Sub-lead (GPT) | wc-b70fd500c6ff-sub-lead-2 | Scoped disclosure browser checks in Chromium and Firefox | done |
 | R2-1 | Keep timing and approval gates visible anywhere in older option text | `viewer/app/follow-through-consent.js`, `viewer/test/app-follow-up-scope.test.js` | Sub-lead (GPT) | wc-b70fd500c6ff-sub-lead-2 | Scoped-offer Node test with both verifier phrasings | done |
 | R2-2 | Recover structured review approvals using verifiable original evidence | `viewer/app/follow-through-consent.js`, `viewer/app/cards.js`, `viewer/test/app-follow-up-repeat.test.js` | Sub-lead (GPT) | wc-b70fd500c6ff-sub-lead-2 | Scoped repeat and reservation Node tests | done |
-
 | R3-1 | Preserve original legacy option wording where no saved scope boundary is verifiable | `viewer/app/follow-through-consent.js`, `viewer/app/API.md`, `viewer/test/app-follow-up-scope.test.js` | Sub-lead (GPT) | wc-b70fd500c6ff-sub-lead-2 | Isolated main and candidate probe, Spec viewer and scenario checks | done |
 | R4-1 | Refresh source citations shifted by the legacy projection change | `docs/guide/stubs.md` | Sub-lead (GPT) | wc-b70fd500c6ff-sub-lead-2 | Verify cited functions and protocol rules | done |
+| R5-1 | Restore the Agents API source location shifted by the updated projection contract | `viewer/app/API.md` | Sub-lead (GPT) | wc-b70fd500c6ff-sub-lead-2 | Compare the cited API entry with the previously verified location | done |
 
 ## Log
 

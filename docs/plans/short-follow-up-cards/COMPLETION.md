@@ -137,3 +137,8 @@ The isolated Chromium probe showed the same original approval condition visible 
 The independent report at `453a62d4f5be54c73a8301c7113d99848990a5ed` confirmed the legacy wording fix, both card states, separated exact fields, structured cards, all nine Check Once Built rows and all named compatibility tests. The browser retry passed all 330 tests with exit 0. All three approved preview comparisons were checkpointed. The requested second verifier was routed to the first verifier’s provider. The duplicate was stopped and its slot omitted.
 
 The report found one stale user-guide source citation. The affected guide now points at the typed-answer context and the adjacent references to scope freezing and repeat evidence were refreshed. Preview differences in page chrome, empty-answer behavior and desktop pane styling follow the earlier triage. See REMEDIATION-4.md.
+
+
+### Verification 5 and remediation
+
+The independent verifier confirmed the three refreshed guide references and all behavioral checks, including the main-versus-candidate legacy probe and 330 browser cases. The mockup pairs were checkpointed. The verifier found that a one-line reduction in the API documentation had moved its Agents API entry off the line cited by the Agents guide. The API contract now explicitly records both affected card states and its original line count after the edited section. The guide citation again points to the Agents API entry. See REMEDIATION-5.md.

@@ -143,7 +143,8 @@ The saved card exposes `follow_up_scope`, display-only: `{option, kind: 'open'|'
 (`'existing'` only when a published child is verified for a repeat, otherwise `'conditional'`); `add` has
 `target_title` and `summary` (the exact text). Both may carry `short` (the up-front option text).
 A derived legacy projection also has `legacy: true` and requires a complete canonical five-field block at the
-end of the option. Other older options retain their full text. The projection is computed on read for
+end of the option. Other older options retain their full text in both pending and answered cards.
+The projection is computed on read for
 `GET /threads/:id/chat` and compact chat; `GET /threads` carries only the stored projection of a new card.
 The frozen scope, proposal identity, group ID, offer record, receipt and answer context are never exposed.
 
