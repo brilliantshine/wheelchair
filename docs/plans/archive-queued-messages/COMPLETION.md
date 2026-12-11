@@ -342,3 +342,5 @@ Six focused export cases passed, covering held preparation and replies for aside
 | Exact Browser Spec command | 0 | 271 passed in Chromium and Firefox |
 | Focused Archive, asides, gated restart, delivery, private secret and protocol suites | 0 | 227 passed |
 | Sudo helper contract | 0 | 9 passed |
+
+The picker also selected aside model admission and retirement integration tests whose fixtures intercepted the old call entry point. Their prepared-transport stubs now drive the same real machine fixtures and keep the prior assertions. All 55 checks in that focused run passed. Independent verification restarts on the exact fixture-inclusive candidate.

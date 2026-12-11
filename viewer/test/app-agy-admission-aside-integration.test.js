@@ -36,6 +36,7 @@ async function asideFixture(t) {
     const hub = new Hub({ stateDir: dir, graphCacheRoot: dir, codeVersion: 'same' });
     await hub.state.init();
     hub.call = call;
+    hub.prepareCall = async (machine, route, ...args) => () => call(machine, route.split('?')[0], ...args);
     return hub;
   };
   let hub = await openHub();
