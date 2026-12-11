@@ -217,7 +217,7 @@ function legacyFields(consequence) {
 
 // A brief is "disclosed" only where its boundary is clear and no condition is hidden in the disclosure.
 const PROSE_MIN = 240;
-const CONDITION = /\b(?:only if|unless|provided that|as long as|except|but not|do not|don't|dont|never|must not|won't)\b/i;
+const CONDITION = /\b(?:if|on condition that|unless|provided that|as long as|except|but not|do not|don't|dont|never|must not|won't)\b/i;
 function proseScope(option) {
   const text = String(option.consequence || '').trim();
   if (text.length <= PROSE_MIN) return null;
@@ -246,7 +246,11 @@ function legacyOption(thread, card) {
 function followUpScope(thread, card) {
   if (card.kind !== 'question' || card.mockups || card.roadmap_rev !== undefined) return null;
   if (card.follow_up_scope) return card.follow_up_scope;
-  const option = legacyOption(thread, card);
+  let option = legacyOption(thread, card);
+  if (!entryFor(thread, card.id) && card.answered === true && card.answered_action === 'picked') {
+    const selected = card.options.filter(item => item.label === card.answered_value && Object.values(require('./card.js').REVIEW_LABELS).includes(item.label));
+    if (!option && selected.length === 1) option = selected[0];
+  }
   if (!option || new Set(card.options.map(item => item.id)).size !== card.options.length || card.options.filter(item => item.label === option.label).length !== 1) return null;
   const fields = legacyFields(option.consequence);
   if (!fields) return null;
@@ -283,27 +287,49 @@ function proposalOf(thread, card) {
 // Repeat lookup seam. Reports what durable evidence says about the proposal's child: `none`,
 // `published` (a verified thread) or `blocked` (ambiguous or missing). T2 extends this with the
 // reservation ledger, placement and publication state; callers only read `state`.
-async function repeatEvidence(hub, thread, proposal) {
-  const children = new Set();
+async function repeatEvidence(hub, thread, proposal, excludeRecord = null) {
+  const children = require('./follow-up-children.js');
+  const reservation = await children.lookup(hub, thread, proposal);
+  const matches = [];
   let unsettled = false;
   for (const offered of thread.cards.filter(item => item.kind === 'question' && proposalOf(thread, item) === proposal)) {
-    const stubs = [];
-    if (offered._review_child) stubs.push(findCard(thread, offered._review_child));
+    const ids = offered._review_child ? [offered._review_child] : [];
     for (const record of thread.follow_through || []) {
-      if (record.card_id !== offered.id || record.workflow?.action !== 'follow-up') continue;
-      const mine = (record.workflow.cards || []).map(id => findCard(thread, id));
-      stubs.push(...mine);
-      if (!mine.some(item => item?.thread_id) && record.state !== 'settled') unsettled = true;
+      if (record.id === excludeRecord || record.card_id !== offered.id || record.workflow?.action !== 'follow-up') continue;
+      const mine = record.workflow.cards || [];
+      ids.push(...mine);
+      if (!mine.length && record.state !== 'settled') unsettled = true;
     }
-    for (const stub of stubs) if (stub?.kind === 'stub' && stub.thread_id && !stub.adds_to) children.add(stub.thread_id);
+    for (const id of ids) {
+      const card = findCard(thread, id);
+      if (card?.kind === 'stub' && card.thread_id && !card.adds_to && !matches.some(item => item.id === card.id)) matches.push(card);
+    }
   }
-  if (children.size > 1) return { state: 'blocked', reason: 'more than one child may already exist for this proposal; clarify what happened before offering it again' };
-  if (children.size === 1) {
-    const [child] = children;
-    try { await hub.thread(child); } catch { return { state: 'blocked', reason: 'the thread opened for this proposal is no longer available; offer fresh scope' }; }
-    return { state: 'published', child };
+  if (matches.length > 1) return { state: 'blocked', reason: 'conflicting follow-up evidence' };
+  if (reservation) {
+    if (reservation.state === 'retired') return { state: 'blocked', reason: 'the approved group no longer exists' };
+    if (matches.length && (matches[0].id !== reservation.card_id || matches[0].thread_id !== reservation.child_id)) return { state: 'blocked', reason: 'conflicting follow-up evidence' };
+    if (!['reserved', 'placed', 'published'].includes(reservation.state) || !/^[a-f0-9]{12}$/.test(reservation.child_id || '') || typeof reservation.card_id !== 'string' || !reservation.card_id || typeof reservation.decision_id !== 'string' || !reservation.decision_id || (findCard(thread, reservation.card_id) && !matches.length)) return { state: 'blocked', reason: 'the reservation identity is missing or conflicting' };
+    const child = await hub.thread(reservation.child_id).catch(() => null);
+    if (child && !children.witness(child, thread.id, proposal)) return { state: 'blocked', reason: 'the child provenance does not match' };
+    if (reservation.state === 'published' && child) return { state: 'published', child: child.id, card: reservation.card_id, reservation };
+    const first = followThrough.find(thread, reservation.decision_id);
+    const original = first && scopedEntry(thread, first)?.offer.scope;
+    try {
+      if (!first || first.workflow?.action !== 'follow-up' || original?.op !== 'open' || original.proposal !== proposal || original.stub.group_id !== reservation.group_id) throw new Error();
+      assertWorkflowConsent(thread, first, 'follow-up');
+    } catch { return { state: 'blocked', reason: 'the original decision evidence is unavailable or conflicting' }; }
+    if (reservation.state === 'placed' && !child) return { state: 'blocked', reason: 'the placed child is missing' };
+    const placement = await children.placement(hub, thread, reservation);
+    if (!placement) return { state: 'blocked', reason: 'the approved destination or placement is missing or conflicting' };
+    return { state: 'recoverable', child: reservation.child_id, card: reservation.card_id, reservation, original };
   }
-  if (unsettled) return { state: 'blocked', reason: 'an earlier decision for this proposal started the follow-up without recording its result; clarify what happened before offering it again' };
+  if (matches.length) {
+    const card = matches[0], child = await hub.thread(card.thread_id).catch(() => null);
+    if (!child || child.parent !== thread.id || child._proposal) return { state: 'blocked', reason: 'the original child cannot be verified' };
+    return { state: 'published', child: child.id, card: card.id };
+  }
+  if (unsettled) return { state: 'blocked', reason: 'an earlier decision started the follow-up without recording its result'  };
   return { state: 'none' };
 }
 
@@ -323,13 +349,13 @@ async function repeatScope(hub, thread, f) {
     const legacy = !review && legacyOption(thread, source);
     const fields = review ? review.stub : legacy && legacyFields(legacy.consequence)?.stub;
     if (!proposal || !fields) throw appError(422, 'repeat needs an earlier question that saved a verifiable follow-up scope; offer fresh scope with follow_up.open');
-    if (fields.group && !source._review_group_id) throw appError(422, 'repeat needs fresh scope: the original group identity was not saved; offer it with follow_up.open');
     scope = { op: 'open', proposal, stub: { title: fields.title, summary: fields.summary, depends_on_parent: fields.depends_on_parent, commits: fields.commits || [], group_id: source._review_group_id || null, group_name: fields.group || null } };
   }
   const evidence = await repeatEvidence(hub, thread, scope.proposal);
   if (evidence.state === 'blocked') throw appError(422, `repeat blocked: ${evidence.reason}`);
   let reuse = 'conditional';
   if (evidence.state === 'published') reuse = 'existing';
+  else if (scope.stub.group_name && !scope.stub.group_id) throw appError(422, 'repeat needs fresh scope: the original group identity was not saved; offer it with follow_up.open');
   else if (scope.stub.group_id) {
     const boards = require('./boards.js');
     if (!groupById(await boards.getBoard(hub, { machine: thread.machine, project: thread.project }), scope.stub.group_id)) throw appError(422, 'repeat blocked: the approved group no longer exists; offer fresh scope');
@@ -368,7 +394,7 @@ function assertScopedStub(scope, stub) {
   }
   const s = scope.stub;
   const group = stub.group === undefined ? null : stub.group.trim().toLowerCase();
-  const sameGroup = s.group_id === null ? group === null : group !== null && (group === s.group_name.toLowerCase() || group === s.group_id.toLowerCase());
+  const sameGroup = s.group_name === null ? group === null : group !== null && (group === s.group_name.toLowerCase() || (s.group_id && group === s.group_id.toLowerCase()));
   if (stub.adds_to !== undefined || stub.duplicate !== undefined || stub.title !== s.title || stub.summary !== s.summary || stub.depends_on_parent !== s.depends_on_parent
     || stable(stub.commits || []) !== stable(s.commits) || !sameGroup) {
     throw appError(422, 'this decision approved a different follow-up: post exactly the saved title, summary, dependency, commits and group, or ask again with a new card');
@@ -527,6 +553,9 @@ function headClaimed(thread, record, head) {
 async function enterWorkflow(hub, thread, record, input) {
   const workflow = record.workflow;
   if (input.card) {
+    const repeat = workflow.repeat_link;
+    const scoped = scopedEntry(thread, record);
+    if (workflow.action === 'follow-up' && repeat && repeat.card === input.card && repeat.proof === input.proof && scoped && repeat.digest === scopeDigest(scoped.offer.scope) && followThrough.verifyReceipt(thread, record.lead, { id: record.id, proof: input.proof }) === record) return { card: repeat.card };
     const card = found(thread, workflow).find((item) => item.id === input.card);
     if (card) {
       if (workflow.action === 'fix' && card.head && headClaimed(thread, record, card.head)) throw appError(422, 'that head already belongs to another decision');

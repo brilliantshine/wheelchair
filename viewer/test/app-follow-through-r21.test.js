@@ -99,9 +99,9 @@ test('HTTP older exact visible accepted option recovers once, without a second p
   assert.equal(saved.review_stub, undefined);
   ok(await f.post(f.lead, { ...effect(q.body.id), group: 'Other' }), 422);
   assert.equal(await f.count(), 0);
-  ok(await f.post(f.lead, effect(q.body.id)), 202);
-  ok(await f.post(f.lead, effect(q.body.id)), 422);
-  assert.equal(await f.count(), 1);
+  const denied = await f.post(f.lead, effect(q.body.id)); ok(denied, 422);
+  assert.match(JSON.stringify(denied.body), /group identity was not saved/);
+  assert.equal(await f.count(), 0);
 }));
 
 test('HTTP older vague split remains pending and identifies missing scope', () => fixture(async f => {
@@ -154,4 +154,30 @@ test('HTTP earlier metadata with hidden dependency cannot authorize a child', ()
   const result = await f.post(f.lead, effect(q.body.id)); ok(result, 422);
   assert.match(JSON.stringify(result.body), /Preserve the pending work/);
   assert.equal(await f.count(), 0);
+}));
+
+
+test('HTTP ungrouped exact legacy choice recovers once', () => fixture(async f => {
+  const plain = { ...stub }; delete plain.group;
+  const visible = details.replace('Group: "Exports"', 'Group: null');
+  const q = await f.post(f.lead, question('split', false, visible)); ok(q, 202);
+  ok(await f.press(q.body.id, 'Split it off'), 202);
+  ok(await f.post(f.lead, { kind: 'stub', ...plain, review_approval: q.body.id }), 202);
+  assert.equal(await f.count(), 1);
+}));
+
+
+test('HTTP old exact choice with saved group ID places by identity after rename', () => fixture(async f => {
+  const q = await f.post(f.lead, question('split', false)); ok(q, 202);
+  const boards = require('../app/boards.js');
+  const parent = await f.read();
+  const savedGroup = (await boards.getBoard(f.hub, parent)).groups.find(g => g.name === 'Exports');
+  const state = structuredClone(parent);
+  state.cards.find(item => item.id === q.body.id)._review_group_id = savedGroup.id;
+  await f.hub.save(state);
+  ok(await f.press(q.body.id, 'Split it off'), 202);
+  await boards.renameGroup(f.hub, { ...parent, groupRef: savedGroup.id, name: 'Renamed' });
+  const result = await f.post(f.lead, effect(q.body.id)); ok(result, 202);
+  const board = await boards.getBoard(f.hub, parent);
+  assert.equal(board.items.find(item => item.id === result.body.thread_id).group, savedGroup.id);
 }));

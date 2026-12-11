@@ -237,10 +237,17 @@ test('6 legacy cards: exact fields display separately, clear prose is disclosed,
       prose('prose-whole', LONG),
       prose('prose-short', 'Opens a thread.'),
       prose('prose-condition', `Opens the export thread.\n\n${LONG}Only if the schedule work lands first.`),
+      prose('selected-offer', `Opens the export thread.\n\n${LONG}`, 'Split it off'),
+      prose('selected-prose', `Opens the export thread.\n\n${LONG}`, 'Split it off'),
+      prose('selected-if', `Opens the export thread.\n\n${LONG}If the schedule lands first.`, 'Split it off'),
+      prose('selected-condition', `Opens the export thread.\n\n${LONG}On condition that the schedule lands first.`, 'Split it off'),
+      seed('selected-ambiguous', [{ id: 'yes', label: 'Split it off', consequence: LONG }, { id: 'also', label: 'Split it off', consequence: LONG }]),
       prose('prose-twofollow', LONG),
       prose('prose-noaction', LONG),
     );
+    for (const id of ['selected-offer', 'selected-prose', 'selected-if', 'selected-condition', 'selected-ambiguous']) Object.assign(s.cards.find(item => item.id === id), { answered: true, answered_action: 'picked', answered_value: 'Split it off' });
     for (const id of ['prose-boundary', 'prose-whole', 'prose-short', 'prose-condition', 'prose-noaction']) s.follow_through.push(offered(id, { yes: 'follow-up', no: 'none' }));
+    s.follow_through.push(offered('selected-offer', { yes: 'none', no: 'none' }));
     s.follow_through.push(offered('prose-twofollow', { yes: 'follow-up', no: 'follow-up' }));
     s.follow_through.push(offered('exact-short', { yes: 'follow-up', no: 'none' }));
     s.follow_through.find(item => item.offers?.['prose-noaction']).offers['prose-noaction'].actions = { yes: 'plan', no: 'none' };
@@ -251,14 +258,17 @@ test('6 legacy cards: exact fields display separately, clear prose is disclosed,
   assert.deepEqual(await shown('exact-short'), { option: 'yes', kind: 'open', title: 'Export follow-up', summary: 'Move export', depends_on_parent: false, commits: [], group: null, short: 'Moves the export out.', legacy: true });
   // An inline card with no stored offer still displays its complete, verifiable block; the group is text, not identity.
   assert.deepEqual(await shown('exact-group'), { option: 'yes', kind: 'open', title: 'Export follow-up', summary: 'Move export', depends_on_parent: false, commits: [], group: 'Exports', legacy: true });
-  for (const id of ['exact-dup', 'exact-badjson', 'exact-missing', 'prose-short', 'prose-condition', 'prose-twofollow', 'prose-noaction']) assert.equal(await shown(id), undefined, id);
+  for (const id of ['exact-dup', 'exact-badjson', 'exact-missing', 'prose-short', 'prose-condition', 'selected-offer', 'selected-if', 'selected-condition', 'selected-ambiguous', 'prose-twofollow', 'prose-noaction']) assert.equal(await shown(id), undefined, id);
   assert.deepEqual(await shown('prose-boundary'), { option: 'yes', kind: 'prose', summary: `Opens the export thread.\n\n${LONG}`.trim(), short: 'Opens the export thread.', legacy: true });
+  assert.deepEqual(await shown('selected-prose'), { option: 'yes', kind: 'prose', summary: `Opens the export thread.\n\n${LONG}`.trim(), short: 'Opens the export thread.', legacy: true });
   assert.deepEqual(await shown('prose-whole'), { option: 'yes', kind: 'prose', summary: LONG.trim(), legacy: true });
   assert.equal(view.options[0].consequence, `Opens the export thread.\n\n${LONG}`);   // the saved text is untouched
   // Display changes nothing stored: no scope appears on any offer, and the saved card has no projection.
   const saved = await f.read();
   assert.equal(saved.follow_through.some(item => Object.values(item.offers || {}).some(o => o.scope)), false);
   assert.equal(saved.cards.some(item => item.follow_up_scope), false);
+  assert.equal(consent.proposalOf(saved, saved.cards.find(item => item.id === 'selected-prose')), null);
+  assert.equal(consent.entryFor(saved, 'selected-prose'), null);
   assert.doesNotMatch(JSON.stringify(view), privateFields);
 }));
 
