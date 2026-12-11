@@ -227,6 +227,8 @@ test('6 legacy cards: exact fields display separately, clear prose is disclosed,
   const prose = (id, consequence, label = 'Open a follow-up') => seed(id, [{ id: 'yes', label, consequence }, { id: 'no', label: 'Leave it', consequence: 'No change' }]);
   const afterApproval = `Opens the export thread.\n\n${LONG}Only after the migration has been approved.`;
   const conditional = `Opens the export thread.\n\n${LONG}The change is subject to approval by the project lead.`;
+  const requiredApproval = `Opens the export thread.\n\n${LONG}Migration approval is required before the follow-up can start.`;
+  const midSentenceTiming = `Opens the export thread.\n\n${LONG}Start from the parent branch after the migration has been approved.`;
   await f.edit(s => {
     (s.follow_through ||= []);
     s.cards.push(
@@ -240,6 +242,8 @@ test('6 legacy cards: exact fields display separately, clear prose is disclosed,
       prose('prose-short', 'Opens a thread.'),
       prose('prose-after-approval', afterApproval),
       prose('prose-subject-to', conditional),
+      prose('prose-required-approval', requiredApproval),
+      prose('prose-midsentence-after', midSentenceTiming),
       prose('prose-condition', `Opens the export thread.\n\n${LONG}Only if the schedule work lands first.`),
       prose('selected-offer', `Opens the export thread.\n\n${LONG}`, 'Split it off'),
       prose('selected-prose', `Opens the export thread.\n\n${LONG}`, 'Split it off'),
@@ -250,7 +254,7 @@ test('6 legacy cards: exact fields display separately, clear prose is disclosed,
       prose('prose-noaction', LONG),
     );
     for (const id of ['selected-offer', 'selected-prose', 'selected-if', 'selected-condition', 'selected-ambiguous']) Object.assign(s.cards.find(item => item.id === id), { answered: true, answered_action: 'picked', answered_value: 'Split it off' });
-    for (const id of ['prose-boundary', 'prose-whole', 'prose-short', 'prose-condition', 'prose-after-approval', 'prose-subject-to', 'prose-noaction']) s.follow_through.push(offered(id, { yes: 'follow-up', no: 'none' }));
+    for (const id of ['prose-boundary', 'prose-whole', 'prose-short', 'prose-condition', 'prose-after-approval', 'prose-subject-to', 'prose-required-approval', 'prose-midsentence-after', 'prose-noaction']) s.follow_through.push(offered(id, { yes: 'follow-up', no: 'none' }));
     s.follow_through.push(offered('selected-offer', { yes: 'none', no: 'none' }));
     s.follow_through.push(offered('prose-twofollow', { yes: 'follow-up', no: 'follow-up' }));
     s.follow_through.push(offered('exact-short', { yes: 'follow-up', no: 'none' }));
@@ -270,6 +274,10 @@ test('6 legacy cards: exact fields display separately, clear prose is disclosed,
   assert.equal((await f.public('prose-after-approval')).options[0].consequence, afterApproval);
   assert.equal(await shown('prose-subject-to'), undefined);
   assert.equal((await f.public('prose-subject-to')).options[0].consequence, conditional);
+  assert.equal(await shown('prose-required-approval'), undefined);
+  assert.equal((await f.public('prose-required-approval')).options[0].consequence, requiredApproval);
+  assert.equal(await shown('prose-midsentence-after'), undefined);
+  assert.equal((await f.public('prose-midsentence-after')).options[0].consequence, midSentenceTiming);
   assert.equal(view.options[0].consequence, `Opens the export thread.\n\n${LONG}`);   // the saved text is untouched
   // Display changes nothing stored: no scope appears on any offer, and the saved card has no projection.
   const saved = await f.read();

@@ -217,8 +217,8 @@ function legacyFields(consequence) {
 
 // A brief is "disclosed" only where its boundary is clear and no condition is hidden in the disclosure.
 const PROSE_MIN = 240;
-const CONDITION = /\b(?:if|unless|provided that|as long as|so long as|on (?:the )?condition|subject to|conditional on|contingent on|assuming|except|but not|do not|don't|dont|never|must not|won't)\b/i;
-const TIMING_CONDITION = /\bonly\s+(?:after|before|once|when|until)\b|(?:^|[.!?]\s+|\n)\s*(?:after|before|once|until|when)\b/i;
+const CONDITION = /\b(?:if|unless|provided that|as long as|so long as|on (?:the )?condition|subject to|conditional on|contingent on|assuming|requir(?:e|es|ed)|must|needs? approval|except|but not|do not|don't|dont|never|must not|won't)\b/i;
+const TIMING_CONDITION = /\b(?:after|before|once|until|when)\b/i;
 function proseScope(option) {
   const text = String(option.consequence || '').trim();
   if (text.length <= PROSE_MIN) return null;
