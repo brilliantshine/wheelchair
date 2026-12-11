@@ -308,7 +308,7 @@ async function repeatEvidence(hub, thread, proposal) {
 }
 
 // T2 replaces this with the publication gate: a reserved child is not an addition target until published.
-const unpublishedChild = () => false;
+const unpublishedChild = async (hub, thread) => !require('./follow-up-children.js').visible(await require('./follow-up-children.js').snapshot(hub), thread);
 
 async function repeatScope(hub, thread, f) {
   const source = thread.cards.find(item => item.id === f.repeat && item.kind === 'question');
@@ -348,7 +348,7 @@ async function freezeOffer(hub, thread, card) {
     try { target = await hub.thread(f.add.adds_to); } catch (error) { if (error.status === 404) throw appError(422, 'no such stub'); throw error; }
     const peers = require('./peers.js');
     if (!target.stub || target.project !== thread.project || !(await peers.sameMachine(hub, await hub.machines(), thread.machine, target.machine))) throw appError(422, 'no such stub');
-    if (!peers.candidateStub(hub, target) || target.package_of || (target.sessions || []).length || unpublishedChild(hub, target)) throw appError(422, 'that stub is unavailable or has started; post your own offer to open a follow-up');
+    if (!peers.candidateStub(hub, target) || target.package_of || (target.sessions || []).length || await unpublishedChild(hub, target)) throw appError(422, 'that stub is unavailable or has started; post your own offer to open a follow-up');
     scope = { op: 'add', option: f.option, adds_to: target.id, add_text: f.add.summary, target_title: peers.threadName(target), repeat_of: null };
   } else ({ scope, reuse } = await repeatScope(hub, thread, f));
   scope.option = f.option;
