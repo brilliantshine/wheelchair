@@ -244,6 +244,8 @@ flowchart TD
 | T4 | Short choice and separate full-scope disclosure on question cards, thread page and assistant popup | `viewer/pages/thread.js`, `assistant-popup.js`, `thread.css`, `assistant-popup.css`, the two browser specs | Standard (GPT / gpt-6.1-terra) | wc-b70fd500c6ff-worker-6 | `npm --prefix viewer run test:browser -- app-threads.spec.js app-assistant-popup.spec.js` | done |
 | T5 | Agent rules and user guide for scoped follow-up offers | `protocol/app/lead.md`, `protocol/app/cards-lead.md`, `docs/guide/`, `viewer/test/protocol-rules.test.js` | Standard (GPT / gpt-6.1-terra) | wc-b70fd500c6ff-worker-7 | `protocol-rules.test.js` + Spec machine tests | done |
 | T6 | tricky: Bind repeat approval to the verified original result and durable completion link, finish scoped addition and legacy display compatibility (CoB 1 and 3) | `viewer/app/follow-through-consent.js`, `cards.js` (repeat and addition), T2 helper as needed, repeat and scoped-offer tests | Standard (GPT / gpt-6.1-terra, xhigh) | wc-b70fd500c6ff-worker-18 | Spec targeted Node checks + reservation and repeat tests | done |
+| R1-1 | Preserve conditional text when projecting older follow-up choices | `viewer/app/follow-through-consent.js`, `viewer/test/app-follow-up-scope.test.js` | Light (GPT) | — | Scoped-offer Node test including the reproduced condition | pending |
+| R1-2 | Match the approved open scope padding | `viewer/pages/thread.css`, `viewer/pages/assistant-popup.css` | Light (GPT) | — | Scoped disclosure browser checks in Chromium and Firefox | pending |
 
 ## Log
 
@@ -366,6 +368,8 @@ The user asked to assess the machine before restarting the build. Viewer fix PR 
 - 2026-12-10 — All six tasks are integrated. The merged build at `3a7dda983` passed 702 Node checks and 194 machine checks. The merged browser command was interrupted with exit 143 after 323 passing cases and no assertion failure. Retrying the same two specs and both browsers with the supported four-worker runner setting.
 
 - 2026-12-10 — The integrated browser retry passed all 330 cases in Chromium and Firefox. The integrated evidence in COMPLETION.md includes every Check Once Built row and the named compatibility workflows. Started Full verification with comparison base `7875a8312`.
+
+- 2026-12-10 — Verification 1 reported one conditional legacy display defect and one disclosure spacing defect. Both independent lanes passed the named checks and all Check Once Built rows. Logged the full visual findings and triage, and checkpointed both sets of approved-preview evidence.
 
 ### Review-limit candidate
 
