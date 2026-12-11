@@ -381,6 +381,8 @@ The user asked to assess the machine before restarting the build. Viewer fix PR 
 
 - 2026-12-10 — Accepted R2-1 and R2-2 after reproducing both defects and passing all 78 focused Node cases. Structured repeat recovery now uses the original approved button or typed decision and preserves the frozen group identity and original card. Rechecking the revised tip with the previous verified tip as picker base.
 
+- 2026-12-10 — Verification 3 checked `2349e3ead`. Both verifiers confirmed all nine Check Once Built rows, the named compatibility suites and the structured recovery fix, and both reproduced approval wording still hidden on legacy choices. This is the same display gap after two remediation attempts. Checkpointed both approved-preview reports, kept the plan verifying, and referred the surviving condition to the lead. The repository full run remains pending.
+
 ### Review-limit candidate
 
 **Spec revision:** `9ca89905ab0734ef27e9fc5c9bf49b36f7aa6bad`

@@ -84,11 +84,13 @@ The integrated build at `3a7dda983eab8c18178b0946926af27fab5af42c` passed these 
 
 ### Full run and later checks
 
-Pending independent verification.
+Pending. Independent verification of 2349e3ead9d02ed9cf74d35530d0db8e428ddbd9 found a remaining Spec gap. The build requires a lead decision before the full-suite gate can proceed.
 
 ## Known gaps / residual risks
 
 The approved behavior refuses to reconstruct an incomplete historical result without verifiable original evidence. No gap was deferred at build acceptance.
+
+The legacy prose projection can still hide approval conditions inside a closed disclosure. Both verifiers reproduced this on pending and answered cards. The previous two fixes addressed the tested wordings but did not cover ordinary alternatives such as “pending migration approval”, “following approval” and “wait for the migration to be approved first”. The full original text remains in the disclosure. The visible option does not explain the condition. No stored approval changes. See viewer/app/follow-through-consent.js:220 and viewer/pages/thread.js:1812.
 
 ## Remediation rounds
 
@@ -109,3 +111,10 @@ Both independent checks reproduced a case where the legacy projection hid timing
 - The focused regression run failed for the hidden “Migration approval is required before the follow-up can start” text and the interrupted structured review. The legacy guard now leaves the full choice visible when it contains an approval requirement or timing language anywhere in the concealed portion. Safe prose still gets the short choice and disclosure.
 - Recovery can verify the saved structured review question and its accepted button press or typed classification, as well as an ordinary consent record. Both approval forms recovered the original child and stub card, completed placement by frozen group ID and let the separate repeat settle. The negative fixtures reject inconsistent original approval evidence. The verified readable group name survives a repeat of a structured offer originally submitted with the group ID.
 - The scoped, repeat, reservation, r21 and consent suites passed all 78 tests on the remediation code. The two tasks were performed locally by the sub-lead in the same verifying phase where the comparison worker launch previously returned hub unavailable.
+
+
+### Verification 3
+
+Both verifiers checked 2349e3ead9d02ed9cf74d35530d0db8e428ddbd9 against main at 7875a831261fefd03280ca3910ee531ab16d00a8. Both passed the nine Check Once Built rows and named compatibility suites, including 33 scoped follow-up scenario tests and 330 browser tests across Chromium and Firefox. They confirmed that both forms of interrupted structured-split approval now recover the same child and that the previous reported legacy phrases remain visible. Both fresh approved-preview comparison sets were checkpointed.
+
+Both verdicts were FAIL on the same remaining legacy prose condition defect. The GPT verifier found “The follow-up is on hold pending migration approval” hidden in both card states. Its isolated browser check exited 1 on the checked revision and 0 on main. The Gemini verifier independently found equivalent ordinary phrasings hidden on pending and answered cards. This is one surviving gap after two remediation attempts. The sub-lead referred it to the lead for a decision. PLAN.md remains verifying and the repository full run has not started.
