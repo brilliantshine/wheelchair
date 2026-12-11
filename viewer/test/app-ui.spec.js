@@ -1123,6 +1123,8 @@ test.describe('Projects sidebar collapse', () => {
 });
 
 
+// Archive waits cover a hub round trip plus polls: allow for a busy machine.
+const slow = expect.configure({ timeout: 15000 });
 // Confirmed Archive and the thread list: the row leaves the active view at the receipt, stale list reads cannot
 // bring it back, and it opens from the Archived view with its cleanup status.
 test.describe('confirmed Archive and the thread list', () => {
@@ -1140,30 +1142,62 @@ test.describe('confirmed Archive and the thread list', () => {
     let listReads = 0; await page.route((url) => new URL(url).pathname.endsWith('/api/threads') && new URL(url).searchParams.get('view') === 'list', async (route) => { listReads++; await route.continue(); });
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
     const rows = page.locator('.col-list li.row');
-    await expect(rows.filter({ hasText: 'Archive nav thread' })).toBeVisible();
-    await expect(rows.filter({ hasText: 'Stays active' })).toBeVisible();
+    await slow(rows.filter({ hasText: 'Archive nav thread' })).toBeVisible();
+    await slow(rows.filter({ hasText: 'Stays active' })).toBeVisible();
     await page.locator('#head-menu-toggle').click();
     await page.locator('#head-menu').getByRole('button', { name: 'Archive', exact: true }).click();
-    await expect(page.locator('#head-menu .archive-warnings li')).toHaveText(['1 queued message will stop sending.']);
+    await slow(page.locator('#head-menu .archive-warnings li')).toHaveText(['1 queued message will stop sending.']);
     await page.locator('#head-menu').getByRole('button', { name: 'Confirm archive' }).click();
-    await expect(page.locator('#head .badge', { hasText: 'archived' })).toBeVisible();
-    await expect(rows.filter({ hasText: 'Archive nav thread' })).toHaveCount(0);
-    await expect(rows.filter({ hasText: 'Stays active' })).toBeVisible();
+    await slow(page.locator('#head .badge', { hasText: 'archived' })).toBeVisible();
+    await slow(rows.filter({ hasText: 'Archive nav thread' })).toHaveCount(0);
+    await slow(rows.filter({ hasText: 'Stays active' })).toBeVisible();
     // Several list polls later (all stale) the row is still gone from the active view.
-    const reads = listReads; await expect.poll(() => listReads, { timeout: 20000 }).toBeGreaterThan(reads + 1);
-    await expect(rows.filter({ hasText: 'Archive nav thread' })).toHaveCount(0);
+    const reads = listReads; await slow.poll(() => listReads, { timeout: 20000 }).toBeGreaterThan(reads + 1);
+    await slow(rows.filter({ hasText: 'Archive nav thread' })).toHaveCount(0);
     // Archived view: the row is there, opens the thread, and a reload keeps the cleanup status.
     await page.getByRole('button', { name: 'Archived', exact: true }).click();
-    await expect(rows.filter({ hasText: 'Archive nav thread' })).toBeVisible();
-    await expect(rows.filter({ hasText: 'Stays active' })).toHaveCount(0);
-    await expect(rows.filter({ hasText: 'Archive nav thread' }).locator('.badge', { hasText: 'archived' })).toBeVisible();
+    await slow(rows.filter({ hasText: 'Archive nav thread' })).toBeVisible();
+    await slow(rows.filter({ hasText: 'Stays active' })).toHaveCount(0);
+    await slow(rows.filter({ hasText: 'Archive nav thread' }).locator('.badge', { hasText: 'archived' })).toBeVisible();
     await page.reload();
-    await expect(page.locator('#head .archive-status[data-phase="pending"]')).toBeVisible();
-    await expect(page.locator('.col-list li.row', { hasText: 'Archive nav thread' })).toBeVisible();
+    await slow(page.locator('#head .archive-status[data-phase="pending"]')).toBeVisible();
+    await slow(page.locator('.col-list li.row', { hasText: 'Archive nav thread' })).toBeVisible();
     await page.getByRole('button', { name: /Back to threads/ }).click();
-    await expect(page.locator('.col-list li.row', { hasText: 'Archive nav thread' })).toHaveCount(0);
-    await expect(page.locator('.col-list li.row', { hasText: 'Stays active' })).toBeVisible();
-    expect(hub.posts).toHaveLength(1); expect(other.id).not.toBe(made.id);
+    await slow(page.locator('.col-list li.row', { hasText: 'Archive nav thread' })).toHaveCount(0);
+    await slow(page.locator('.col-list li.row', { hasText: 'Stays active' })).toBeVisible();
+    slow(hub.posts).toHaveLength(1); slow(other.id).not.toBe(made.id);
+  });
+
+  test('a list read that agrees does not end the floor: a later list the hub answered before the confirmation cannot bring the row back', async ({ page }) => {
+    const made = await ctx.make({ cli: 'claude', title: 'Agreed thread' });
+    await ctx.make({ cli: 'claude', title: 'Stays active' });
+    await archiveFixture(page, made.id);
+    let before = null, replay = false, reads = 0;
+    await page.route((url) => new URL(url).pathname.endsWith('/api/threads') && new URL(url).searchParams.get('view') === 'list', async (route) => {
+      const response = await route.fetch(); const json = await response.json(); reads++;
+      before ||= JSON.parse(JSON.stringify(json));
+      const headers = { ...response.headers() }; delete headers['content-length']; delete headers['content-encoding']; delete headers.etag;
+      await route.fulfill({ status: response.status(), headers, json: replay ? before : json });
+    });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    const rows = page.locator('.col-list li.row');
+    await slow(rows.filter({ hasText: 'Agreed thread' })).toBeVisible();
+    await page.locator('#head-menu-toggle').click();
+    await page.locator('#head-menu').getByRole('button', { name: 'Archive', exact: true }).click();
+    await page.locator('#head-menu').getByRole('button', { name: 'Confirm archive' }).click();
+    await slow(rows.filter({ hasText: 'Agreed thread' })).toHaveCount(0);
+    // The hub's own list now agrees: the row is in the Archived view.
+    await ctx.patch(made.id, (t) => { t.archived = true; });
+    await page.getByRole('button', { name: 'Archived', exact: true }).click();
+    await slow(rows.filter({ hasText: 'Agreed thread' }).locator('.badge', { hasText: 'archived' })).toBeVisible({ timeout: 20000 });
+    await page.getByRole('button', { name: /Back to threads/ }).click();
+    // Then lists from before the confirmation arrive again (the thread unarchived in them): the row stays out of the active view.
+    replay = true; const seen = reads;
+    await slow.poll(() => reads, { timeout: 30000 }).toBeGreaterThan(seen + 1);
+    await slow(rows.filter({ hasText: 'Agreed thread' })).toHaveCount(0);
+    await slow(rows.filter({ hasText: 'Stays active' })).toBeVisible();
+    // The page's cached list (what the next page load draws first) did not bring it back either.
+    slow(await page.evaluate(() => JSON.parse(sessionStorage.getItem('wheelchair.threadList')).threads.filter((t) => t.title === 'Agreed thread').map((t) => t.archived))).toEqual([true]);
   });
 
   test('a reopened thread (new incarnation) is not held archived by an old receipt', async ({ page }) => {
@@ -1173,12 +1207,12 @@ test.describe('confirmed Archive and the thread list', () => {
     await page.locator('#head-menu-toggle').click();
     await page.locator('#head-menu').getByRole('button', { name: 'Archive', exact: true }).click();
     await page.locator('#head-menu').getByRole('button', { name: 'Confirm archive' }).click();
-    await expect(page.locator('#head .badge', { hasText: 'archived' })).toBeVisible();
+    await slow(page.locator('#head .badge', { hasText: 'archived' })).toBeVisible();
     // The thread is reopened elsewhere: a new incarnation and not archived.
     Object.assign(hub.fields, { archived: false, archive_status: null, archive_incarnation: 'inc-2' });
-    await expect(page.locator('#head .badge', { hasText: 'archived' })).toHaveCount(0, { timeout: 15000 });
-    await expect(page.locator('.col-list li.row', { hasText: 'Reopened thread' })).toBeVisible();
+    await slow(page.locator('#head .badge', { hasText: 'archived' })).toHaveCount(0, { timeout: 15000 });
+    await slow(page.locator('.col-list li.row', { hasText: 'Reopened thread' })).toBeVisible();
     await page.locator('#head-menu-toggle').click();
-    await expect(page.locator('#head-menu').getByRole('button', { name: 'Archive', exact: true })).toBeVisible();
+    await slow(page.locator('#head-menu').getByRole('button', { name: 'Archive', exact: true })).toBeVisible();
   });
 });

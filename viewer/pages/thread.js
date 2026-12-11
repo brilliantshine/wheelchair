@@ -1174,7 +1174,7 @@
         line.appendChild(headControl(button('Archive', 'danger small archive menu-sep', () => { archiveAsk = true; sigs.head = null; renderHead(); }), 'archive'));
       } else {
         line.appendChild(el('div', 'archive-title menu-only menu-sep', 'Archive thread?'));
-        if (!stubless) line.appendChild(el('span', 'dim confirm-note archive', 'Stops its sessions and removes the worktree.'));
+        if (!stubless) line.appendChild(el('span', 'dim confirm-note archive', ARCHIVE_NOTE));
         const warnings = archiveWarningsNode(); if (warnings) line.appendChild(warnings);
         line.appendChild(headControl(button('Confirm archive', 'danger small archive archive-go', doArchive), 'archive-confirm'));
         line.appendChild(headControl(button('Cancel', 'small archive archive-no', () => { archiveAsk = false; sigs.head = null; renderHead(); }), 'archive-cancel'));
@@ -1511,8 +1511,20 @@
   }
   const sentName = (c) => c.kind === 'file' ? (c.name || c.file) : String(c.file).replace(/^\d+-/, '');
   const sentUrl = (c) => T + '/files/' + encodeURIComponent(c.file);
-  // On an archived thread only the files the machine kept (thread.kept_files) can still be opened.
-  const sentAvailable = (c) => !thread().archived || (Array.isArray(thread().kept_files) && thread().kept_files.includes(c.file));
+  // On an archived thread a stored file can be opened only if the machine kept it (thread.kept_files) or checked it was
+  // still there during cleanup (thread.archive_available_files, safe stored names). The two are told apart: a file only
+  // checked during cleanup may not be there once cleanup finishes.
+  const SAFE_STORED = /^[0-9]+-[A-Za-z0-9._-]+$/;
+  const storedNames = (list) => (Array.isArray(list) ? list.filter((n) => typeof n === 'string' && SAFE_STORED.test(n)) : []);
+  function archiveFileState(file) {
+    const t = thread();
+    if (!t.archived) return 'live';
+    if (Array.isArray(t.kept_files) && t.kept_files.includes(file)) return 'kept';
+    if (storedNames(t.archive_available_files).includes(file)) return 'available';
+    return null;
+  }
+  const sentAvailable = (c) => Boolean(archiveFileState(c.file));
+  const AVAILABLE_NOTE = 'Available now; cleanup is still checking it';
   const sentPreview = (c) => c.kind === 'file' && window.WCFilePreview && window.WCFilePreview.previewable(c.name || c.file, c.size);
   function filesCount() { return ((data.documents || []).length) + pictureList().length + sentList().length; }
   // Both the right column and the phone panel are filled by this one function.
@@ -1549,7 +1561,8 @@
         else row.appendChild(el('span', 'file-title', c.title));
         row.appendChild(el('span', 'file-meta dim', [sentName(c), isImage ? '' : humanSize(c.size)].filter(Boolean).join(' \u00b7 ')));
         if (!available) row.appendChild(el('span', 'file-meta dim', REMOVED));
-        else { const d = el('a', 'file-dl', 'Download'); d.href = sentUrl(c); d.setAttribute('download', sentName(c)); row.appendChild(d); }
+        else if (archiveFileState(c.file) === 'available') row.appendChild(el('span', 'file-meta dim', AVAILABLE_NOTE));
+        if (available) { const d = el('a', 'file-dl', 'Download'); d.href = sentUrl(c); d.setAttribute('download', sentName(c)); row.appendChild(d); }
         list.appendChild(row);
       }
       sec.appendChild(list); into.appendChild(sec);
@@ -1649,8 +1662,17 @@
   }
   // A refusal is final (clear the request); a lost reply, a timeout or a server error is not (resend the same id).
   const archiveRefused = (e) => e.definitive === true || (typeof e.status === 'number' && e.status < 500 && ![408, 425, 429].includes(e.status));
-  const archiveReceipt = (out) => out && typeof out.operation_id === 'string' && out.operation_id && typeof out.archived_at === 'string'
-    && out.status && typeof out.status === 'object' && ['pending', 'attention', 'complete'].includes(out.status.phase);
+  // A success reply proves nothing unless it is a complete receipt for the exact incarnation that was sent. A reply that is
+  // malformed, cut short or names another incarnation is a lost reply: the same confirmation id is sent again.
+  const archiveReceipt = (out, request) => Boolean(out && typeof out.operation_id === 'string' && out.operation_id
+    && typeof out.archived_at === 'string' && out.archived_at
+    && out.status && typeof out.status === 'object' && ['pending', 'attention', 'complete'].includes(out.status.phase)
+    && Number.isInteger(out.status.revision)
+    && (out.status.pending === undefined || Array.isArray(out.status.pending))
+    && (out.status.attention === undefined || Array.isArray(out.status.attention))
+    && (out.incarnation ?? null) === (request.incarnation ?? null));
+  // What Archive does, said so it stays true when a checkout is kept (the hub's own warnings follow it).
+  const ARCHIVE_NOTE = 'Stops its sessions and preserves its work. A checkout that cannot be removed safely is kept.';
   function redrawArchive() {
     if (!data) return;
     sigs.head = null; renderHead(); sigs.chat = null; render();
@@ -1668,7 +1690,7 @@
     let accepted = null;
     try {
       const out = await post(T + '/archive-confirmed', { confirmation_id: request.confirmation_id, incarnation: request.incarnation });
-      if (!archiveReceipt(out)) { const bad = new Error('the hub did not answer with an Archive receipt'); bad.definitive = true; throw bad; }
+      if (!archiveReceipt(out, request)) { const bad = new Error('the hub did not answer with a complete Archive receipt for this thread'); bad.unverified = true; throw bad; }
       accepted = out;
     } catch (e) {
       if (archiveRefused(e)) {
@@ -1676,7 +1698,7 @@
         const old = e.status === 404 || e.status === 405 ? ' This hub may be too old for confirmed Archive; update it first.' : '';
         setMenuOpen(false); showError('Archive failed: ' + e.message + old); errorEl.scrollIntoView({ block: 'nearest' });
       } else {
-        showError('Archive may not have reached the hub. Checking again…');
+        showError(e.unverified ? 'The hub\u2019s Archive reply could not be verified. Checking again\u2026' : 'Archive may not have reached the hub. Checking again…');
       }
     } finally { archiveSending = false; }
     if (accepted) { await acceptArchive(accepted, request); return; }
@@ -1690,7 +1712,7 @@
     delete chatEtags[id];
     try {
       const cached = JSON.parse(sessionStorage.getItem('wheelchair.threadList') || 'null');
-      if (cached && Array.isArray(cached.threads)) { cached.threads = window.WCArchiveFloor ? window.WCArchiveFloor.applyList(cached.threads, undefined, undefined, false) : cached.threads; sessionStorage.setItem('wheelchair.threadList', JSON.stringify(cached)); }
+      if (cached && Array.isArray(cached.threads)) { cached.threads = window.WCArchiveFloor ? window.WCArchiveFloor.applyList(cached.threads) : cached.threads; sessionStorage.setItem('wheelchair.threadList', JSON.stringify(cached)); }
     } catch (e) { /* the list refetches */ }
     window.dispatchEvent(new Event('wc-threads-refresh'));
     menuOpen = false; archiveAsk = false; exportAsk = false;
@@ -1951,7 +1973,7 @@
   function cardSig(card, pinned) {
     const t = thread();
     const latestDone = card.kind === 'check' ? [...data.cards].reverse().find((c) => c.kind === 'done' && !c.retracted_at) : null;
-    return JSON.stringify([card, pinned.has(card.id), t.archived, isArtifact(card) || card.kind === 'image' ? null : frozen(), slug(), planRoot(t), card.prs && [[...mergedRepos(card)], t.pr_states], ['lesson', 'reach'].includes(card.kind) && groupNamesRead, t.branch, t.kept_files, t.imported && t.imported.at,
+    return JSON.stringify([card, pinned.has(card.id), t.archived, isArtifact(card) || card.kind === 'image' ? null : frozen(), slug(), planRoot(t), card.prs && [[...mergedRepos(card)], t.pr_states], ['lesson', 'reach'].includes(card.kind) && groupNamesRead, t.branch, t.kept_files, t.archive_available_files, t.archive_retained_worktree, t.imported && t.imported.at,
       cardErrors[card.id], declining[card.id], commandAsk[card.id], commandSending[card.id], privateSecretSending[card.id], privateSecretCopied[card.id], mergedArchiveAsk[card.id], card.kind === 'merged' ? [archiveBusy(), t.archive_warnings] : null, pressing[card.id], card.kind === 'idea' ? ideaOpen : card.kind === 'deferred' ? deferredOpen : null,
       card.kind === 'progress' ? Boolean(chatProgressOpen[card.id]) : null,
       card.kind === 'private_secret' ? privateEntryCardSig(card) : null,
@@ -2303,7 +2325,7 @@
             return w;
           });
         }
-        if (parts.files.length) add(uniq(base + ':files'), JSON.stringify([parts.files, thread().archived]), () => attachedRow(parts.files));
+        if (parts.files.length) add(uniq(base + ':files'), JSON.stringify([parts.files, thread().archived, thread().kept_files, thread().archive_available_files]), () => attachedRow(parts.files));
       } else if (it.type === 'assistant') {
         const key = uniq(base);
         leadBy(key);
@@ -2397,7 +2419,7 @@
         if (canTakeBack && p.queued.submit_id) b.appendChild(el('span', 'tag', 'may already be sent'));
         return b;
       } });
-      if (parts.files.length) entries.push({ key: pkey + ':files', sig: JSON.stringify([parts.files, thread().archived]), make: () => attachedRow(parts.files, true) });
+      if (parts.files.length) entries.push({ key: pkey + ':files', sig: JSON.stringify([parts.files, thread().archived, thread().kept_files, thread().archive_available_files]), make: () => attachedRow(parts.files, true) });
     }
     return entries;
   }
@@ -2407,7 +2429,7 @@
   function archivedQueueEntries(uniq) {
     const t = thread();
     const items = t.archived && Array.isArray(t.archived_queue) ? t.archived_queue : [];
-    const kept = Array.isArray(t.kept_files) ? t.kept_files : [];
+    const kept = [t.kept_files, t.archive_available_files];
     const out = [];
     for (const item of items) {
       if (!item || typeof item.text !== 'string') continue;
@@ -2428,7 +2450,7 @@
         b.dataset.archiveState = uncertain ? 'uncertain' : 'unsent';
         return b;
       } });
-      if (files.length) out.push({ key: pkey + ':files', sig: JSON.stringify([files, kept]), make: () => attachedRow(files, true, kept) });
+      if (files.length) out.push({ key: pkey + ':files', sig: JSON.stringify([files, kept]), make: () => attachedRow(files, true) });
     }
     return out;
   }
@@ -2501,19 +2523,22 @@
   }
   // Images as previews, anything else as a chip; each opens the upload. An archived thread's
   // uploads are gone, so nothing is fetched and each shows only its name.
-  function attachedRow(paths, pending, kept) {
+  function attachedRow(paths, pending) {
     const row = el('div', 'sent-attachments' + (pending ? ' pending' : ''));
     for (const full of paths) {
       const file = full.split('/').pop();
       const name = file.replace(/^[0-9]+-/, '');
-      const servable = /^[0-9]+-[A-Za-z0-9._-]+$/.test(file) && (!thread().archived || Boolean(kept && kept.includes(file)));
+      const state = archiveFileState(file);
+      const servable = SAFE_STORED.test(file) && Boolean(state);
       const url = T + '/files/' + encodeURIComponent(file);
       if (servable && /\.(png|jpe?g|gif|webp)$/i.test(file)) {
-        const a = el('a', 'sent-image'); a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.title = name;
+        const a = el('a', 'sent-image'); a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.title = state === 'available' ? name + ' \u00b7 ' + AVAILABLE_NOTE : name;
+        a.dataset.fileState = state;
         const img = el('img'); img.src = url; img.alt = name; img.loading = 'lazy'; a.appendChild(img); row.appendChild(a);
       } else {
         const chip = el(servable ? 'a' : 'span', 'sent-file', name);
-        if (servable) { chip.href = url; chip.target = '_blank'; chip.rel = 'noopener'; chip.setAttribute('download', name); }
+        chip.dataset.fileState = servable ? state : 'removed';
+        if (servable) { chip.href = url; chip.target = '_blank'; chip.rel = 'noopener'; chip.setAttribute('download', name); if (state === 'available') chip.title = AVAILABLE_NOTE; }
         row.appendChild(chip);
       }
     }
@@ -4346,8 +4371,10 @@
             actions.appendChild(button('Archiving\u2026', 'danger small', null, true));
             actions.appendChild(button('Keep it', 'small', null, true));
           } else if (mergedArchiveAsk[card.id]) {
-            actions.appendChild(el('span', 'dim confirm-note', 'Stops its sessions and removes the worktree.'));
-            const warnings = archiveWarningsNode(); if (warnings) box.appendChild(warnings);
+            // The note and the hub's warnings sit together, just above the buttons that confirm them.
+            const ask = el('div', 'archive-ask'); ask.appendChild(el('span', 'dim confirm-note', ARCHIVE_NOTE));
+            const warnings = archiveWarningsNode(); if (warnings) ask.appendChild(warnings);
+            box.appendChild(ask);
             const go = button('Confirm archive', 'danger small', doArchive); go.dataset.cardFocus = 'archive-confirm';
             actions.appendChild(go);
             const no = button('Cancel', 'small', () => {
@@ -4483,7 +4510,14 @@
         const link = el('a', 'btn small', 'Open full size'); link.href = pictureHref(card); bar.appendChild(link);
         box.appendChild(bar);
         // An archived thread's worktree is gone: the graph page draws the committed JSON the hub reads from the branch, read-only.
-        if (thread().archived) box.appendChild(el('p', 'dim diagram-note', 'Artifact kept on branch ' + (thread().branch || '')));
+        if (thread().archived) {
+          // archive_retained_worktree is the hub's verified retained checkout, or null when none is kept. Only then is the
+          // branch label the whole truth; a retained checkout is named, and the old label stays for a hub that does not say.
+          const retained = typeof thread().archive_retained_worktree === 'string' && thread().archive_retained_worktree ? thread().archive_retained_worktree : '';
+          const note = el('p', 'dim diagram-note', retained ? 'Artifact kept in the retained checkout ' : 'Artifact kept on branch ' + (thread().branch || ''));
+          if (retained) { note.appendChild(el('code', '', retained)); if (thread().branch) note.appendChild(document.createTextNode(' (branch ' + thread().branch + ')')); note.dataset.retained = 'true'; }
+          box.appendChild(note);
+        }
         window.WCDiagram.draw(card, box, { id: id, archived: thread().archived, worktree: planRoot(thread()) }, formCache);
         if (card.format === 'mockup') {
           if (Number.isFinite(card.width) && card.width > 0) {
@@ -5125,7 +5159,7 @@
       if (groupFocused() || holdingMenuAction() || (!verifySaving && (pointerDownInHead || (document.activeElement && document.activeElement.id === 'verification')))) headDirty = true;
       else { sigs.head = headSig; renderHead(); }
     }
-    if (!skipChat) sync('files', [planRoot(t), slug(), t.archived, data.cards.filter(isArtifact), data.documents, t.imported && t.imported.at, data.cards.filter((c) => c.kind === 'file' || c.kind === 'image').map((c) => [c.id, c.title, c.file, c.name, c.size, c.retracted_at, c.created_at]), t.kept_files, (data.asides || []).map((a) => [a.id, a.anchor && a.anchor.quote, a.graphs])], renderFiles);
+    if (!skipChat) sync('files', [planRoot(t), slug(), t.archived, data.cards.filter(isArtifact), data.documents, t.imported && t.imported.at, data.cards.filter((c) => c.kind === 'file' || c.kind === 'image').map((c) => [c.id, c.title, c.file, c.name, c.size, c.retracted_at, c.created_at]), t.kept_files, t.archive_available_files, t.archive_retained_worktree, (data.asides || []).map((a) => [a.id, a.anchor && a.anchor.quote, a.graphs])], renderFiles);
     if (stubEditing && !canEditStub(t)) {
       stubEditGen++;
       if (stubDirty()) stubRecovery = { reason: 'This stub can no longer be edited because it was started, archived, or handed off. Your unsaved edits are below.', title: stubDraft.title, text: stubDraft.text };
@@ -5148,7 +5182,7 @@
       prunePrivateSecretForms();
       schedulePrivateEntryExpiry();
       const chatContent = data._rows ? [timelineVersion, sourceNoticeVersion] : data.items;
-      const chatSig = JSON.stringify([chatContent, pending, leads().map((s) => [s.name, s.queue]), takingBack, leadNow && [leadNow.queue, leadNow.ready, leadNow.permission_open, leadNow.needs_open, leadNow.limited_until], sendingNow, slug(), t.archived, t.archive_status, t.archive_warnings, t.archived_queue, archiveBusy(), t.handed_off, t.handoff_op, Boolean(t.restart_pending), Boolean(t.restart_send_now_blocked), t.imported, t.kept_files, data.cards, gallerySignature(), data.cards.filter((c) => c.kind === 'post_verify').map((c) => [c.state, c.answered, c.retracted_at, Boolean(pressing[c.id])]), data.cards.filter((c) => c.kind === 'private_secret').map((c) => [c.id, isEligiblePrivateRequest(c)]), data.pinned.map((c) => c.id), pinsFolded, ideaOpen, deferredOpen, chatProgressOpen, cardErrors, declining, commandAsk, commandSending, Object.entries(privateSecretForms).map(([id, f]) => [id, f.mode, f.error, f.openedRaw]), privateEntryStorageRev, privateEntryExpiryTick, data.cards.filter((c) => c.prs).map((c) => [...mergedRepos(c)]), t.pr_states, groupNamesRead, data.comparison_rows, data.comparison_card_ids]);
+      const chatSig = JSON.stringify([chatContent, pending, leads().map((s) => [s.name, s.queue]), takingBack, leadNow && [leadNow.queue, leadNow.ready, leadNow.permission_open, leadNow.needs_open, leadNow.limited_until], sendingNow, slug(), t.archived, t.archive_status, t.archive_warnings, t.archived_queue, archiveBusy(), t.handed_off, t.handoff_op, Boolean(t.restart_pending), Boolean(t.restart_send_now_blocked), t.imported, t.kept_files, t.archive_available_files, t.archive_retained_worktree, data.cards, gallerySignature(), data.cards.filter((c) => c.kind === 'post_verify').map((c) => [c.state, c.answered, c.retracted_at, Boolean(pressing[c.id])]), data.cards.filter((c) => c.kind === 'private_secret').map((c) => [c.id, isEligiblePrivateRequest(c)]), data.pinned.map((c) => c.id), pinsFolded, ideaOpen, deferredOpen, chatProgressOpen, cardErrors, declining, commandAsk, commandSending, Object.entries(privateSecretForms).map(([id, f]) => [id, f.mode, f.error, f.openedRaw]), privateEntryStorageRev, privateEntryExpiryTick, data.cards.filter((c) => c.prs).map((c) => [...mergedRepos(c)]), t.pr_states, groupNamesRead, data.comparison_rows, data.comparison_card_ids]);
       // An import moving the cutoff (or a hand-off starting) must not wait for the selection:
       // what came before the import has to leave the chat at once.
       const cutoff = JSON.stringify([t.imported && t.imported.at, Boolean(t.handed_off)]);

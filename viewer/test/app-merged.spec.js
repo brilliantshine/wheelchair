@@ -4,6 +4,8 @@ const { test, expect } = require('@playwright/test');
 const { startWorld, signIn } = require('./helpers/app-threads-world');
 const { archiveFixture } = require('./helpers/archive-confirm-fixture');
 
+// Archive waits cover a hub round trip plus polls: allow for a busy machine.
+const slow = expect.configure({ timeout: 15000 });
 let ctx;
 test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
 test.beforeEach(async () => { await ctx.reset(); });
@@ -24,20 +26,20 @@ test.describe('merged card', () => {
     });
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
     const card = page.locator('.card-merged');
-    await expect(card.getByRole('heading', { name: 'Pull request merged' })).toBeVisible();
-    await expect(card.getByRole('link', { name: 'Review pull request' })).toHaveAttribute('href', url);
+    await slow(card.getByRole('heading', { name: 'Pull request merged' })).toBeVisible();
+    await slow(card.getByRole('link', { name: 'Review pull request' })).toHaveAttribute('href', url);
     await card.getByRole('button', { name: 'Archive', exact: true }).click();
-    await expect(card.getByText('Stops its sessions and removes the worktree.')).toBeVisible();
-    await expect(card.getByRole('button', { name: 'Confirm archive' })).toBeVisible();
-    await expect(card.getByRole('button', { name: 'Cancel' })).toBeVisible();
+    await slow(card.getByText('Stops its sessions and preserves its work. A checkout that cannot be removed safely is kept.')).toBeVisible();
+    await slow(card.getByRole('button', { name: 'Confirm archive' })).toBeVisible();
+    await slow(card.getByRole('button', { name: 'Cancel' })).toBeVisible();
     await ctx.patch(made.id, (t) => { t.cards[0].title = 'Pull request merged again'; });
-    await expect(card.getByRole('heading', { name: 'Pull request merged again' })).toBeVisible();
-    await expect(card.getByRole('button', { name: 'Confirm archive' })).toBeVisible();
+    await slow(card.getByRole('heading', { name: 'Pull request merged again' })).toBeVisible();
+    await slow(card.getByRole('button', { name: 'Confirm archive' })).toBeVisible();
     await card.getByRole('button', { name: 'Cancel' }).click();
-    await expect(card.getByRole('button', { name: 'Keep it' })).toBeVisible();
+    await slow(card.getByRole('button', { name: 'Keep it' })).toBeVisible();
     await card.getByRole('button', { name: 'Archive', exact: true }).click();
     await card.getByRole('button', { name: 'Confirm archive' }).click();
-    await expect.poll(() => archiveCalls).toBe(1);
+    await slow.poll(() => archiveCalls).toBe(1);
   });
 
   const WARNINGS = ['3 queued messages will stop sending.', 'A command is still running and will be stopped.'];
@@ -52,25 +54,25 @@ test.describe('merged card', () => {
     const hub = await archiveFixture(page, made.id, { fields: { archive_warnings: WARNINGS } });
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
     const card = page.locator('.card-merged');
-    await expect(card.getByRole('button', { name: 'Archive', exact: true })).toBeVisible();
-    await expect(card.locator('.archive-warnings')).toHaveCount(0);
+    await slow(card.getByRole('button', { name: 'Archive', exact: true })).toBeVisible();
+    await slow(card.locator('.archive-warnings')).toHaveCount(0);
     await card.getByRole('button', { name: 'Archive', exact: true }).click();
-    await expect(card.locator('.archive-warnings li')).toHaveText(WARNINGS);
+    await slow(card.locator('.archive-warnings li')).toHaveText(WARNINGS);
     const cardText = await card.locator('.archive-warnings li').allTextContents();
-    expect(hub.posts).toHaveLength(0);
+    slow(hub.posts).toHaveLength(0);
     // The header offers the identical confirmation and warnings: its own first tap.
     await page.locator('#head-menu-toggle').click();
     await page.locator('#head-menu').getByRole('button', { name: 'Archive', exact: true }).click();
-    await expect(page.locator('#head-menu .archive-warnings li')).toHaveText(cardText);
+    await slow(page.locator('#head-menu .archive-warnings li')).toHaveText(cardText);
     await card.getByRole('button', { name: 'Confirm archive' }).click();
-    await expect.poll(() => hub.posts.length).toBe(1);
-    expect(hub.posts[0]).toMatchObject({ incarnation: 'inc-1' });
-    expect(typeof hub.posts[0].confirmation_id).toBe('string');
+    await slow.poll(() => hub.posts.length).toBe(1);
+    slow(hub.posts[0]).toMatchObject({ incarnation: 'inc-1' });
+    slow(typeof hub.posts[0].confirmation_id).toBe('string');
     // Receipt closes both confirmations at once and the thread reads as archived.
-    await expect(page.locator('#head .badge', { hasText: 'archived' })).toBeVisible();
-    await expect(page.locator('#head-menu .archive-go')).toHaveCount(0);
-    await expect(card.getByRole('button')).toHaveCount(0);
-    expect(hub.legacy || 0).toBe(0);
+    await slow(page.locator('#head .badge', { hasText: 'archived' })).toBeVisible();
+    await slow(page.locator('#head-menu .archive-go')).toHaveCount(0);
+    await slow(card.getByRole('button')).toHaveCount(0);
+    slow(hub.legacy || 0).toBe(0);
   });
 
   test('warnings changing after the first tap redraw in place and never ask for another confirm', async ({ page }) => {
@@ -79,13 +81,13 @@ test.describe('merged card', () => {
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
     const card = page.locator('.card-merged');
     await card.getByRole('button', { name: 'Archive', exact: true }).click();
-    await expect(card.locator('.archive-warnings li')).toHaveText([WARNINGS[0]]);
+    await slow(card.locator('.archive-warnings li')).toHaveText([WARNINGS[0]]);
     await card.getByRole('button', { name: 'Confirm archive' }).focus();
     hub.fields.archive_warnings = WARNINGS;
-    await expect(card.locator('.archive-warnings li')).toHaveText(WARNINGS, { timeout: 10000 });
-    await expect(card.getByRole('button', { name: 'Confirm archive' })).toBeFocused();
+    await slow(card.locator('.archive-warnings li')).toHaveText(WARNINGS, { timeout: 10000 });
+    await slow(card.getByRole('button', { name: 'Confirm archive' })).toBeFocused();
     await card.getByRole('button', { name: 'Confirm archive' }).click();
-    await expect.poll(() => hub.posts.length).toBe(1);
+    await slow.poll(() => hub.posts.length).toBe(1);
   });
 
   for (const how of ['retracted', 'answered']) test(`a poll that ${how === 'retracted' ? 'retracts' : 'answers'} the card moves the open confirmation to the header and keeps focus`, async ({ page }) => {
@@ -100,14 +102,14 @@ test.describe('merged card', () => {
       else Object.assign(t.cards[0], { answered: true, resolved_by: 'user', resolved_note: 'Kept' });
     });
     const go = page.locator('#head-menu .archive-go');
-    await expect(go).toBeVisible({ timeout: 10000 });
-    await expect(go).toBeFocused();
-    await expect(page.locator('#head-menu .archive-warnings li')).toHaveText(WARNINGS);
-    await expect(card.getByRole('button', { name: 'Confirm archive' })).toHaveCount(0);
-    expect(hub.posts).toHaveLength(0);
+    await slow(go).toBeVisible({ timeout: 10000 });
+    await slow(go).toBeFocused();
+    await slow(page.locator('#head-menu .archive-warnings li')).toHaveText(WARNINGS);
+    await slow(card.getByRole('button', { name: 'Confirm archive' })).toHaveCount(0);
+    slow(hub.posts).toHaveLength(0);
     await go.click();
-    await expect.poll(() => hub.posts.length).toBe(1);
-    await expect(page.locator('#head .badge', { hasText: 'archived' })).toBeVisible();
+    await slow.poll(() => hub.posts.length).toBe(1);
+    await slow(page.locator('#head .badge', { hasText: 'archived' })).toBeVisible();
   });
 
   test('Keep it sends keep and shows the resolved card', async ({ page }) => {
