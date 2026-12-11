@@ -1,0 +1,108 @@
+---
+slug: message-delivery-rethink
+date: 2026-12-11
+implemented-by: GPT-6.1 Terra drafts, Claude Sonnet 5.5 machine and hub, Claude Haiku 5.5 guide and picker
+verified-by: []
+---
+
+# Completion Report — Idle backstop for agent messages
+
+## Spec coverage
+
+| Spec item | Origin | Implemented at | Validated by |
+|-----------|--------|----------------|--------------|
+| S0 — Machine verdict and hub event | this run | `machine/lib/activity.js:7`, `machine/service.js:2903`, `viewer/app/sessions.js:2304`, `test-support/test-map.json:22` | Both focused suites and picker selection |
+| S1.1 — Sampling | this run | `machine/service.js:2900`, `machine/lib/activity.js:17` | `machine/test/idle-backstop.test.js:411` |
+| S1.2 — Activity | this run | `machine/lib/activity.js:21`, `machine/service.js:1242` | Working, clock, log growth, actual key and raced observation cases at `machine/test/idle-backstop.test.js:50`, `:125`, `:140`, `:175`, `:206` |
+| S1.3 — Periodic verdict | this run | `machine/lib/activity.js:47`, `machine/service.js:2926` | Timing, duplicate prevention, blocked reasons and short-path coexistence at `machine/test/idle-backstop.test.js:101`, `:154`, `:368`, `:422` |
+| S1.4 — Hub idle end | this run | `viewer/app/delivery-checks.js:7`, `viewer/app/sessions.js:2304` | Normal end, held and stale verdicts, quiet and follow-through at `viewer/test/app-idle-backstop.test.js:15`, `:57`, `:100`, `:110`, `:169` |
+| S1.5 — Accepted lead completion | this run | `machine/service.js:2915`, `connectors/agy/machine.js:858`, `connectors/codex/machine.js:836`, `connectors/kimi/machine.js:805`. Claude reuses `connectors/claude/machine.js:907`. | Four adapter dispositions and machine routing at `machine/test/idle-backstop.test.js:228`, `:269`, plus unresolved hub receipt at `viewer/test/app-idle-backstop.test.js:169` |
+| S1.6 — Late real end | this run | `machine/service.js:4430`, `connectors/claude/machine.js:431`, `viewer/app/sessions.js:2336` | `machine/test/idle-backstop.test.js:307`, `:322`, `:352`, `viewer/test/app-idle-backstop.test.js:70`, `:86`, `:188`, and live Claude Stop captures |
+| S1.7 — Stuck-on-screen card | this run | `viewer/app/delivery-checks.js:14` | Queue eligibility, card deduplication, dismissal and release at `viewer/test/app-idle-backstop.test.js:23`, `:110`, `:123`, `:169` |
+| S1.8 — Ordinary hold and override | this run | `viewer/app/sessions.js:1335` | `viewer/test/app-idle-backstop.test.js:145`, `:179` and Send now browser cases |
+| S3 — Queue identity and once-per-message delivery | this run | `viewer/app/sessions.js:2287`, `:2304`. The ordinary sent append still runs at `:2096`. | `viewer/test/app-idle-backstop.test.js:57` verifies one submit and no duplicate after replay |
+| S4 — Existing input and report paths | this run | `viewer/app/sessions.js:1084`, `:2159`, `:2304`, `:2659` | Viewer regressions, browser Send now cases and the report, quiet and follow-through cases |
+| S5 — Incident and designer | this run | `viewer/app/delivery-checks.js:14`, `viewer/app/sessions.js:2008`, `:2304` | Incident-sized queue and finished designer feedback at `viewer/test/app-idle-backstop.test.js:57`, `:156` |
+| S6 — Scope limits | this run | `machine/service.js:2903`, `viewer/app/delivery-checks.js:7` | Machine fake tmux observes no backstop key emission. Pending lead receipts remain pending, and Send now is still an explicit override. |
+| S7 — Guide | this run | `docs/guide/threads.md:72`, `docs/guide/README.md:14` | Guide index anchor and citation review |
+
+## Deviations from plan
+
+Decision 17 was added during the build. Two real Claude Stops fired with the working indicator still visible. Claude now drops a Stop only when the bound transcript positively places its prompt identity before a newer human turn. Inconclusive Stops are forwarded. The plan records this change and the test evidence below.
+
+The guide names other holds as examples and describes Send now as a bypass of the stuck-screen hold. The build preserves the base designer fallback for older queue entries without an explicit reopen marker. Existing routing tests cover that compatibility behavior.
+
+## Routers
+
+- `machine/AGENTS.md` routes the activity tracker and its focused tests.
+- `viewer/AGENTS.md` routes the hub verdict module.
+- `connectors/README.md` documents the optional Stop attribution member.
+
+## Validation evidence
+
+The task reports retain the relevant command output and case maps. I reran the task gates against each accepted revision and reran both focused suites after merging.
+
+| Revision | Check | Result |
+|----------|-------|--------|
+| `e3f255110` | Machine backstop suite and existing machine regressions | 18 passed and 322 passed |
+| `e3f255110` | Name guard, connector contract and Codex Stop evidence | 19 passed |
+| `16a89d41d` | Hub backstop suite and seven existing viewer Node files | 13 passed and 334 passed |
+| `16a89d41d` | Chromium Send now spec | 12 passed |
+| `c065c228e` | Focused machine and hub suites with both implementations merged | 18 passed and 13 passed |
+| `77bda4126` | Picker, test-support and whitespace | Picker and whitespace passed. The independent test-support run passed all 115 at the code-identical 9092b0319. |
+
+```text
+e3f255110
+idle exit 0
+machine-regression exit 0
+connector-contract exit 0
+
+16a89d41d
+idle exit 0
+viewer-regression exit 0
+send-now exit 0
+
+9092b0319
+picker exit 0
+map-tests exit 0
+whitespace exit 0
+```
+
+### Check Once Built
+
+| Row | Evidence |
+|-----|----------|
+| 1 | Seven samples at 10-second intervals with the integrated connectors and the machine's digit-masked capture rules. Each settled pane retained one hash for at least 60 seconds. CLI versions were Claude Code 2.1.345, Codex 0.172.0, Antigravity 1.5.29, Kimi 2.10.0 and Pi 1.5.2. |
+| 2 | Genuine Claude Stops still showed working. Two successive real Stop payloads matched their distinct human turns in the same transcript. On integrated code, the earlier Stop was classified late, the latest Stop went through, and removing the prompt ID made attribution inconclusive. The service tests verify actual forwarding or suppression and sequence behavior on the same working pane. |
+| 3 | The four enrolled adapter fixtures and service routing test passed on the integrated machine tree. Codex, Claude, Antigravity and Kimi accept a matching stable-idle completion without a terminal record. The service skips unstarted and completed receipts. |
+| 5 | Replayed both new verdict types against an archive of the pre-feature hub (`4dbc9f485`). Neither changed an open turn, queued entry, card or hold. The ended turn sent exactly one message through existing delivery, and a permission hold prevented another submit. Archive startup emitted a Git metadata warning; fixture assertions passed with exit 0. |
+| 6 | Claude, Codex, Antigravity and Kimi each reported an empty composer and no active run for all seven integrated samples. Pi took its no-observer path. The first standalone probe omitted the managed launch setting and displayed ghost suggestions after a reply. A second launch used `promptSuggestionEnabled: false` from `connectors/claude/machine.js:320` and remained empty throughout the post-turn sample window after two live replies. |
+
+```text
+earlierIsLate: true
+currentIsLate: false
+unknownIsLate: false
+workingAtBothStops: true
+```
+
+```text
+claude 7 samples 60.450 seconds, one digit-masked hash, empty composer throughout
+codex 7 samples 60.450 seconds, one digit-masked hash, empty composer throughout
+agy 7 samples 60.451 seconds, one digit-masked hash, empty composer throughout
+kimi 7 samples 60.451 seconds, one digit-masked hash, empty composer throughout
+pi 7 samples 60.451 seconds, one digit-masked hash, legacy no observer
+```
+
+Rows 4 and 7–10 belong to the separate follow-up plans.
+
+### Full run and later checks
+
+Independent verification and the full run are pending.
+
+## Known gaps and residual risks
+
+The two active Accepted Risks in PLAN.md cover a very late hook around a fast later turn and Pi commands that produce neither pane activity nor transcript growth. The isolated hub suite observes machine submissions. It does not type into a provider's real pane.
+
+## Remediation rounds
+
+None yet.
