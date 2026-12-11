@@ -157,6 +157,17 @@ The first tap opens the existing confirmation with known consequences. The secon
 - Commits — null
 - Group — null
 
+### Round 4 — 2026-12-11
+
+**Lanes:** pending.
+
+**Input:** `3e79eb469e0f513a2c3baac2ceb1c1777aa90c82`. **State:** reserved.
+
+**Changed since Round 3:** Compare `5eacd3af96a0cc056b499d7874bdfb7752e4e440` with the input above. Interrupted export recovery moved to the approved follow-up. Verify that the parent safely retains the checkout and settles ordinary export outcomes. Carry the package restart check.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
