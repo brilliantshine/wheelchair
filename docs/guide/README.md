@@ -119,6 +119,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 
 ## Stubs and follow-ups
 
+- [What am I approving on a follow-up card?](stubs.md#what-am-i-approving-on-a-follow-up-card)
 - [When does a follow-up become a stub?](stubs.md#when-does-a-follow-up-become-a-stub)
 - [How do I start a thread about something left out?](stubs.md#how-do-i-start-a-thread-about-something-left-out)
 - [Can I save an idea without starting work?](stubs.md#can-i-save-an-idea-without-starting-work)

@@ -11,13 +11,13 @@
 //   lead, submit_id, proof, state: 'pending'|'confirmed'|'settled', confirmed_by?,
 //   delivered_at?, ended_at?, shared?, budget: 0|1, waits: [{card_id}|{session}],
 //   claim?: {reply, lead?}, outcome?, interrupted?, recovery_id?, receipts: [], recovery_receipt?, looked?,
-//   awaiting_recovery?, answer_unverified? }
+//   awaiting_recovery?, answer_unverified?, scoped_redelivery? }
 
 const crypto = require('node:crypto');
 const { special } = require('./assistant.js');
 const { appError } = require('./state.js');
 const { appendTrailer, newToken, visibilityOf, inputShow, FOLLOW_PROMPT: CONTEXT } = require('./follow-through-publication.js');
-const { splitFollowTrailer } = require('../../connectors/hub-common.js');
+const { splitFollowTrailer, encodeFollowData } = require('../../connectors/hub-common.js');
 
 const SOURCE = 'follow-through';
 const KEEP = 200;
@@ -128,11 +128,13 @@ function publication(thread, target, entry, { midTurn = false } = {}) {
 
 function publish(thread, target, entry, record, text, { show = publication(thread, target, entry) } = {}) {
   if (!eligible(thread, target) || (!record && show === 'chat')) return text;
+  // A typed answer to a scoped card carries its frozen payload, as data, in the private receipt.
+  const scoped = record ? require('./follow-through-consent.js').scopedAnswerContext(thread, record) : '';
   return appendTrailer(thread, text, {
     show,
     ref: entry.submit_id,
     // Required here, not at the top: that module requires this one.
-    ...(record ? { body: `id: ${record.id}\nproof: ${record.proof}\n${chatOfferReply(record) ? chatOfferInstruction(record) : ''}\n${record.check_done ? 'This exact Check press authorizes a current in-place fix. If the PR is merged, offer Open a follow-up on a new consent card using this receipt; wait for its affirmative decision and use that decision for the linked follow-up. A stale Check authorizes neither.' : ''}\n${POLICY}\n${require('./follow-through-consent.js').CONSENT_POLICY}` } : {}),
+    ...(record ? { body: `id: ${record.id}\nproof: ${record.proof}\n${chatOfferReply(record) ? chatOfferInstruction(record) : ''}\n${record.check_done ? 'This exact Check press authorizes a current in-place fix. If the PR is merged, offer Open a follow-up on a new consent card using this receipt; wait for its affirmative decision and use that decision for the linked follow-up. A stale Check authorizes neither.' : ''}\n${POLICY}\n${require('./follow-through-consent.js').CONSENT_POLICY}${scoped ? `\n${scoped}` : ''}` } : {}),
   });
 }
 
@@ -158,7 +160,12 @@ function delivered(hub, thread, target, entry, result, { midTurn = false, ended 
   delete record.ended_at;
   if (midTurn) record.shared = true;
   delete record.looked;
-  if (entry.source === SOURCE) { record.budget = 0; record.recovery_receipt = record.proof; delete record.recovery_id; }
+  if (entry.source === SOURCE) {
+    if (!record.scoped_redelivery) record.budget = 0;
+    record.recovery_receipt = record.proof;
+    delete record.recovery_id;
+    delete record.scoped_redelivery;
+  }
   const evidence = result?.submit_evidence;
   if (evidence?.id === entry.submit_id && evidence.kind === 'transcript') confirm(hub, thread, record, 'transcript');
   if (ended === 'aborted') interruptRecord(record, 'stopped');
@@ -252,8 +259,23 @@ const open = (record) => record.state === 'confirmed';
 // Ended normally with no proof yet: the transcript may still show that it arrived.
 const unproven = (record) => record.state === 'pending' && record.budget > 0 && Boolean(record.ended_at) && !record.looked;
 
+function unclassifiedScopedAnswer(thread, record) {
+  if (record.kind !== 'card' || !open(record) || record.consent || record.workflow || record.interrupted === 'stopped') return false;
+  const entry = require('./follow-through-consent.js').entryFor(thread, record.card_id);
+  const outcome = entry?.offer?.outcome;
+  return Boolean(entry?.offer?.scope && outcome?.via === 'box' && outcome.notification === record.input_id);
+}
+
+function scopedRedelivery(thread, record) {
+  return record.scoped_redelivery && unclassifiedScopedAnswer(thread, record);
+}
+
+function canRecover(thread, record) {
+  return record.budget > 0 || scopedRedelivery(thread, record);
+}
+
 function actionable(thread, record, lead) {
-  return open(record) && record.lead === lead.name && record.budget > 0 && Boolean(record.ended_at)
+  return open(record) && record.lead === lead.name && canRecover(thread, record) && Boolean(record.ended_at)
     && !record.claim && !waiting(thread, record);
 }
 
@@ -274,11 +296,14 @@ function transfer(thread, name) {
     }
     // An answer not yet checked is only ever checked against the lead that gave it.
     if (record.claim) record.claim.lead ||= record.lead;
+    if (unclassifiedScopedAnswer(thread, record)) record.scoped_redelivery = true;
     record.lead = name;
     record.awaiting_recovery = true;
     record.ended_at ||= new Date().toISOString();
     delete record.proof;
     delete record.submit_id;
+    const successor = (thread.sessions || []).find((item) => item.name === name && item.live);
+    if (scopedRedelivery(thread, record) && successor?.turn_ended) successor.follow_check_at ||= new Date().toISOString();
   }
 }
 
@@ -334,7 +359,7 @@ function boundary(hub, thread, session) {
   for (const record of records(thread)) {
     // A continuation that left a queue some other way (a reconciled lost reply) was sent.
     if (record.recovery_id && !(thread.sessions || []).some((item) => item.queue?.some((entry) => entry.id === record.recovery_id))) {
-      record.budget = 0;
+      if (!record.scoped_redelivery) record.budget = 0;
       delete record.recovery_id;
     }
     if (record.lead === session.name && record.delivered_at && !record.ended_at) record.ended_at = new Date().toISOString();
@@ -347,7 +372,11 @@ function boundary(hub, thread, session) {
   wake(hub, thread);
 }
 
-function prompt(record) {
+function prompt(record, scoped) {
+  if (scoped) return [
+    `${CONTEXT} This is a private redelivery of an already received card answer, not a new user message. Handle later stops and corrections first. Do not repeat any answer or effect.`,
+    `Saved answer notification (JSON data): ${encodeFollowData(record.text)}`,
+  ].join('\n');
   return [
     `${CONTEXT} Your last turn ended and the app has no outcome recorded for the request below. This is its one automatic follow-up. It is not a new message from the user and authorizes nothing new.`,
     'First check what already happened: your visible replies, cards, commits and anything you started. Do not repeat completed work, replay a button press or redo an effect. Then take the next step the request already authorizes, or record that it is answered, done, waiting or stopped. A later message that corrected or stopped it wins. If the user already saw the answer, record it without answering again. If you only recorded it privately or sent a receipt, give the actual answer now.',
@@ -362,7 +391,7 @@ function mayDispatch(thread, target, entry, { midTurn = false } = {}) {
   const record = find(thread, entry.follow_id);
   return Boolean(!midTurn && record && eligible(thread, target)
     && !target.queue.some((item) => item !== entry && item.source !== SOURCE)
-    && open(record) && record.lead === target.name && record.budget > 0 && !record.claim && !waiting(thread, record));
+    && open(record) && record.lead === target.name && canRecover(thread, record) && !record.claim && !waiting(thread, record));
 }
 
 // A continuation that was preempted or no longer applies. One already attempted may have
@@ -370,7 +399,7 @@ function mayDispatch(thread, target, entry, { midTurn = false } = {}) {
 function drop(thread, entry) {
   const record = find(thread, entry.follow_id);
   if (!record) return;
-  if (entry.submit_id) record.budget = 0;
+  if (entry.submit_id && !record.scoped_redelivery) record.budget = 0;
   delete record.recovery_id;
 }
 
@@ -489,7 +518,8 @@ async function checkThread(hub, id) {
     if (record) {
       record.recovery_id ||= crypto.randomUUID();
       lead.queue ||= [];
-      lead.queue.push({ id: record.recovery_id, text: prompt(record), source: SOURCE, private: false, follow_id: record.id, at: new Date().toISOString() });
+      const scoped = Boolean(scopedRedelivery(thread, record));
+      lead.queue.push({ id: record.recovery_id, text: prompt(record, scoped), source: SOURCE, private: scoped, follow_id: record.id, at: new Date().toISOString() });
       thread.queues ||= {};
       thread.queues[lead.name] = lead.queue;
     }
@@ -502,7 +532,7 @@ async function checkThread(hub, id) {
 function busy(thread) {
   return (thread.sessions || []).some((lead) => lead.live && eligible(thread, lead)
     && records(thread).some((record) => record.lead === lead.name
-      && ((lead.follow_check_at && unproven(record)) || (open(record) && (record.claim || (record.budget > 0 && !waiting(thread, record)))))));
+      && ((lead.follow_check_at && unproven(record)) || (open(record) && (record.claim || (canRecover(thread, record) && !waiting(thread, record)))))));
 }
 
 module.exports = { chatOfferReply, chatOfferInstruction,

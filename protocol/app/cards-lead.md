@@ -69,6 +69,7 @@ One decision for the user. Also used to confirm IDEA.md.
 | `roadmap_rev` | integer | no | Coordinator confirmation: pressing the `confirm` option confirms this revision if current; a typed answer never confirms it |
 | `about_thread` | string | no | For an overlap card: the other thread's id, 12 lowercase hex characters. Stored on the card, never shown |
 | `consent` | `{record, proof?, actions}` | no | Makes this the consent card for one request (lead.md, "Following through"). `record` and `proof` come from the app's hidden bookkeeping on that request. `actions` maps every option id to `plan`, `fix`, `follow-up` or `none`, with at least one `none` (Leave it) and one offered action. Not stored on the card or shown. Refused when it offers `fix` and the pull request is no longer open |
+| `follow_up` | `{option, open \| repeat \| add}` | no | Required with a consent option mapped to `follow-up`: bind exactly one operation and its scope as described below. |
 | `review_stub` | `{type, option, stub}` | no | Binds an exact proposed child to its affirmative choice or classified text-box answer. Use `split` with **Split it off**, `replacement` with **Open a replacement thread**, or `proposal` with **Open a follow-up** |
 | `decision` | `{record, proof}` | no | The recorded action this card carries out (see `disposition`). Not stored on the card or shown |
 | `mockups` | `{version \| members, key, approve, swap?}` | no | Makes this the exact "Approve mockups" question (lead.md, "Mockups"). Give exactly one of `version` (the current gallery version id) or `members` (1–50 distinct card ids of existing published mockup members, in display order). `key` is your durable retry key (at most 100 characters), `approve` is the option id that approves the whole displayed set and `swap` the option id that asks to swap a screen. The app freezes the ordered members with the question in one write; see "Mockup publication and recovery". The card stores the frozen snapshot, not your input |
@@ -83,29 +84,33 @@ in-app page.
 
 For a question with `mockups`, `card.js` prints `{"id","kind","group_id","version_id","members","files","replay"}` (`version_id` is `null` for a `members` selection; `members` are the frozen ordered card ids; `files` is the frozen ordered `[{"id","path","title","width","height"}]` of those screens, identical on a replay): record it in the Decision before `agree-mockups`. Reusing a `key` returns the same card with `"replay":true`, but only for the same selection and the same displayed `fits`, `question`, `why`, `leaning` and options (ids, labels, consequences); changing any of them under the same key is refused, so use a new `key` after retracting the old question. If the hub is unreachable the machine queues the card and `card.js` prints only `{"id","kind","queued":true}` with no group fields: repeat the same command with the same `key` until the full receipt appears, which returns that one card and never a second question.
 
-For `review_stub`, put the exact stub details in the affirmative option's consequence,
-one line per field. Use JSON strings for title and summary, `yes` or `no` for dependency,
-and a JSON array/string or `null` for commits and group:
+Keep each choice's consequence to one or two short sentences explaining the choice. For
+`review_stub`, supply the full child in `stub` and bind `option` to the supported affirmative
+label. The app saves and discloses the exact title, full summary, dependency, commits and
+board group separately. Older agents may still put all five exact labelled fields inline in
+the consequence; if any fields are shown they must match the saved stub exactly. Use the
+same fields in the resulting stub and pass the question id as `review_approval`.
 
-```text
-Title: "Keyboard shortcuts"
-Summary: "Extend the existing editor with keyboard shortcuts."
-Depends on parent: yes
-Commits: null
-Group: null
-```
-
-Use the same fields in the resulting stub and pass the question id as `review_approval`.
-Once a structured review or proposal has been offered, a stub or addition carries
-its matching approval or independent saved workflow authority. Changing the title
-or summary leaves the authorization requirement in place.
+For ordinary consent with a follow-up, supply `follow_up: {option, open: {title, summary,
+depends_on_parent, commits?, group?}}` for a fresh child or changed scope; `{option, repeat:
+<full earlier question id>}` for the same verifiable proposal in this thread; or `{option,
+add: {adds_to, summary}}` for exact text added to an identified unopened same-project stub.
+Exactly one operation and one `follow-up` option are required, with distinct option IDs and
+labels. Name the addition target in the choice. The app freezes the scope and discloses it
+before the choice. Repeat copies the proposal identity and scope, but gets its own decision;
+a blocked or unverifiable repeat needs resolution or a fresh offer. An addition has no child
+proposal identity. Other options, including plan, fix and decline, retain their usual rules.
+A group is frozen by stable ID; a rename keeps the destination, while a deleted group or
+an old name without historical ID evidence cannot authorize a new placement.
 
 For a text-box answer, use the notification's delivered id and proof. Set
 `consent: "follow-up"` only when it clearly and unconditionally accepts that exact
-child. Classify a question, condition, changed target or scope, or decline as
+child or addition. For an ordinary scoped offer, use the trusted private saved-offer record
+delivered with that exact answer and its exact receipt; never expose them in chat. Classify a question,
+condition, changed target or scope, or decline as
 `none`. Record accepted `working` with `action: "follow-up"`, then include
-`decision: {record, proof}` from that receipt along with `review_approval` on the
-stub.
+`decision: {record, proof}` from that receipt on the stub; for a review offer also
+include `review_approval`.
 
 On legacy recovery, use the original accepted question when its saved evidence establishes
 those details. If a field remains ambiguous, preserve the pending work and explain which

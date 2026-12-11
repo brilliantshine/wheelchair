@@ -27,6 +27,14 @@ function followHash(trailer) {
   return createHash('sha256').update(trailer).digest('hex');
 }
 
+// Saved text delivered as data inside a trailer. One line of JSON in which, inside every string,
+// `[` and the line separators are escaped, so quoted text can never form a trailer marker, a style
+// block or a `proof:`/`id:` line. JSON.parse of the returned text restores the value exactly.
+function encodeFollowData(value) {
+  const escape = (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`;
+  return JSON.stringify(value).replace(/"(?:[^"\\]|\\.)*"/g, (literal) => literal.replace(/[\u007f-\u009f\u2028\u2029[]/g, escape));
+}
+
 function publication(human, thread) {
   const split = splitFollowTrailer(human);
   const hash = split.trailer && followHash(split.trailer);
@@ -291,4 +299,4 @@ function renderTurn(turn, thread) {
 
 
 
-module.exports = { FOLLOW_MARKER, FOLLOW_PROMPT, PRIVATE_PLANNING_RESULT, splitFollowTrailer, followHash, redactTokens, isFollowThroughTool: privateCall, textOf, unwrap, stripStyleTrailer, cardBubble, transcriptRows, itemAt, resetAt, currentAt, toolDetail, resultText, foldResults, renderTurn, snapshotTurn, makeTool, consultationTool, consultationCall, transcriptRowRecords, stripPrivateChatFields, matchTranscriptRecord };
+module.exports = { FOLLOW_MARKER, FOLLOW_PROMPT, PRIVATE_PLANNING_RESULT, splitFollowTrailer, followHash, encodeFollowData, redactTokens, isFollowThroughTool: privateCall, textOf, unwrap, stripStyleTrailer, cardBubble, transcriptRows, itemAt, resetAt, currentAt, toolDetail, resultText, foldResults, renderTurn, snapshotTurn, makeTool, consultationTool, consultationCall, transcriptRowRecords, stripPrivateChatFields, matchTranscriptRecord };

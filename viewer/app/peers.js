@@ -21,6 +21,7 @@ async function reachTarget(hub, thread, id) {
     try { match = await hub.threadSnapshot(id); }
     catch (error) { if (error?.status !== 404 && error?.status !== 400) throw error; }
   }
+  if (match && !require('./follow-up-children.js').visible(await require('./follow-up-children.js').snapshot(hub), match)) return { reason: 'no such thread' };
   if (!match) return { reason: 'no such thread' };
   let target;
   try { target = await hub.state.thread(match.id); }
@@ -50,8 +51,9 @@ async function listLeads(hub, callerThread, { allProjects = false } = {}) {
   const leads = [];
   const threads = (await require('./thread-work.js').snapshotsFor(hub, 'non_archived'))
     .sort((left, right) => String(right.updated_at).localeCompare(String(left.updated_at)));
+  const publication = await require('./follow-up-children.js').snapshot(hub);
   for (const thread of threads) {
-    if (special(thread) || thread.id === callerThread.id || !reachable(hub, thread) || !(await sameMachine(hub, registry, callerThread.machine, thread.machine))) continue;
+    if (!require('./follow-up-children.js').visible(publication, thread) || special(thread) || thread.id === callerThread.id || !reachable(hub, thread) || !(await sameMachine(hub, registry, callerThread.machine, thread.machine))) continue;
     const sameProject = thread.project === callerThread.project;
     const isLinked = !sameProject && linked(callerThread, thread);
     const hasLead = (thread.sessions || []).some(s => s.role === 'lead');

@@ -37,7 +37,12 @@ async function features(hub) {
   // Read-only snapshot: no thread lock, so a thread busy starting a session (up to a minute)
   // does not hold up every page that asks for this list. A thread is locked only to record a
   // slug or status that changed, and then re-read under the lock so no concurrent write is lost.
-  const threads = (await visible(hub, await hub.pollingThreads())).filter((thread) => !thread.archived);
+  let threads = (await visible(hub, await hub.pollingThreads())).filter(thread => !thread.archived);
+  if (threads.some(thread => thread._proposal)) {
+    const children = require('./follow-up-children.js');
+    const publication = await children.snapshot(hub);
+    threads = threads.filter(thread => children.visible(publication, thread));
+  }
   const rows = await Promise.all(threads.map(async (listed) => {
     let thread = listed;
     const needs = collectNeeds(thread);
@@ -211,7 +216,8 @@ function addNeeds(needs, thread) {
 async function sessions(hub) {
   const groups = [];
   const allThreads = await hub.pollingThreads();
-  const visibleThreads = await visible(hub, allThreads);
+  const publication = await require('./follow-up-children.js').snapshot(hub);
+  const visibleThreads = (await visible(hub, allThreads)).filter(t => require('./follow-up-children.js').visible(publication, t));
   const hiddenSessions = new Set(allThreads.filter((t) => !visibleThreads.some((v) => v.id === t.id)).flatMap((t) => t.sessions.map((s) => s.name)));
   const registry = await hub.machines();
   const hubEntry = await hub.state.resolveMachine(registry, 'hub');

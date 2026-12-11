@@ -11,6 +11,8 @@ function projectThread(record) {
   const omitted = new Set(['cards', 'sent', 'delivered_ids', 'context', 'pinned', 'archive', 'queues', 'sudo_index', 'uploaded_files', 'sessions', 'asides', '_assistant_notices', '_assistant_notice_episodes', '_live_restart', '_live_restart_history', '_ended_restart_identities', 'local_run_id', 'private_secret_admissions', 'private_secret_admissions_by_delivery', 'private_secret_notice_keys', ...PRIVATE_KEYS, ...require('./chat-comparisons.js').PRIVATE_KEYS, ...require('./completion-merges.js').privateFields, ...require('./packages.js').privateFields]);
   for (const field of require('./lead-input.js').PRIVATE_THREAD_FIELDS) omitted.add(field);
   const projection = Object.fromEntries(Object.entries(record).filter(([key]) => !omitted.has(key)));
+  // Reserved children need their private witness for publication checks on list snapshots.
+  if (record._proposal && typeof record._proposal === 'object') projection._proposal = record._proposal;
   if (Array.isArray(record.taken_back)) projection.taken_back = publicEntries(record.taken_back, record);
   projection.sessions = (record.sessions || []).map((session) => {
     const { name, role, live, ready, turn_ended, created_at } = session;

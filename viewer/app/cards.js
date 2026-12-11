@@ -298,7 +298,11 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
     thread.delivered_ids ||= [];
     const comparisonWorker = session.role === 'worker' && session.comparison_build?.mode === 'comparison' && payload.kind === 'result' && payload.outcome === 'done';
     if (!comparisonWorker && payload.delivery_id && (thread.delivered_ids.includes(payload.delivery_id) || thread.cards.some((card) => card.id === payload.delivery_id))) {
-      return { replay: { ok: true, duplicate: true, id: payload.delivery_id } };
+      const repeat = (thread.follow_through || []).find(record => record.workflow?.repeat_link?.delivery_id === payload.delivery_id)?.workflow.repeat_link;
+      if (repeat) return { replay: { ok: true, id: repeat.card } };
+      const original = thread.cards.find(card => card.id === payload.delivery_id && card.kind === 'stub' && card.thread_id && !card.adds_to);
+      const child = original && await hub.thread(original.thread_id).catch(() => null);
+      return child?._proposal ? { card: original } : { replay: { ok: true, duplicate: true, id: payload.delivery_id } };
     }
     if (payload.kind !== 'lesson' && require('./succession.js').gateClosed(session)) throw appError(409, 'Lead initialization is still gated: finish the context-only turn first.');
     const { session: ignoredSession, thread_id: ignoredThread, delivery_id: ignoredDelivery, ...input } = payload;
@@ -545,6 +549,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
     if (checked.card.kind === 'question' && checked.card.review_stub && thread.sessions.findLast(item => item.live && item.role === 'lead') !== session) {
       throw appError(409, 'the current lead must offer the review choice');
     }
+    if (checked.card.kind === 'question' && checked.card.review_stub) await require('./follow-through-consent.js').prepareReviewCard(hub, thread, checked.card);
     if (checked.card.kind === 'question' && checked.card.mockups) {
       const admitted = require('./gallery-approval.js').admit(thread, checked.card, session);
       if (admitted) return admitted;
@@ -559,7 +564,8 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
       const option = question?.options?.find(item => question.answered_action === 'answered' ? item.id === approval?.option : item.label === question.answered_value);
       const decision = workflowDecision;
       const picked = question?.answered === true && question.answered_action === 'picked';
-      const visibleScope = approval && reviewOptionMatches(approval.type, option, approval.stub);
+      // A card the hub stamped saved its scope itself; an older one needs the exact fields in its visible option.
+      const visibleScope = approval && (question._review_scope_saved === true ? option?.id === approval.option : reviewOptionMatches(approval.type, option, approval.stub));
       const recorded = picked && visibleScope && details === reviewStubDetails(approval.stub)
         && press?.notification && press.option === approval.option && option?.id === press.option;
       const typedRecord = decision && require('./follow-through.js').find(thread, decision.record);
@@ -580,6 +586,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
           ? 'The saved choice does not establish an unused exact follow-up. Preserve the pending work and clarify its title, summary, dependency, commits and group before proceeding.'
           : 'that review approval has no unused matching press and stub');
       }
+      if (checked.card.group && !question._review_group_id) throw appError(422, 'the original group identity was not saved; offer fresh scope before placing this follow-up');
       reviewApproval = question;
       delete checked.card.review_approval;
     }
@@ -652,6 +659,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
         try { target = await hub.thread(checked.card.adds_to); }
         catch (error) { if (error.status === 404) throw appError(422, 'no such stub'); throw error; }
         if (!target.stub || target.project !== thread.project || !(await peers.sameMachine(hub, await hub.machines(), thread.machine, target.machine))) throw appError(422, 'no such stub');
+        await require('./follow-up-children.js').assertPublished(hub, target);
         if (!peers.candidateStub(hub, target)) throw appError(422, 'that stub is archived, handed off or finished');
         if (target.package_of || (target.sessions || []).length) throw appError(422, 'that stub has started; post your own stub');
         const label = checked.card.duplicate ? 'Also came up in' : 'Added from';
@@ -689,8 +697,53 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
     }
     // An approval on a delegated thread is bound to the committed plan revision shown with it.
     const planRevision = checked.card.kind === 'approval' ? await planning.captureRevision(hub, thread) : null;
+    // A separately approved repeat links the original effect, never a second public card.
+    if (checked.card.kind === 'stub' && workflowDecision && !checked.card.adds_to) {
+      const consent = require('./follow-through-consent.js');
+      const record = require('./follow-through.js').find(thread, workflowDecision.record);
+      const scope = record && consent.entryFor(thread, record.card_id)?.offer.scope;
+      if (scope?.op === 'open' && scope.repeat_of) {
+        const evidence = await consent.repeatEvidence(hub, thread, scope.proposal, record.id);
+        if (evidence.state === 'blocked') throw appError(409, `repeat blocked: ${evidence.reason}`);
+        if (evidence.state === 'published' || evidence.state === 'recoverable') {
+          if (evidence.state === 'recoverable') {
+            consent.assertScopedStub(evidence.original, checked.card);
+            await require('./follow-up-children.js').firstEffect(hub, thread, { ...checked.card }, scope.proposal, evidence.reservation);
+          }
+          let original = thread.cards.find(item => item.id === evidence.card);
+          if (!original && evidence.reservation) {
+            const first = (thread.follow_through || []).find(item => item.id === evidence.reservation.decision_id);
+            const source = thread.cards.find(item => consent.proposalOf(thread, item) === scope.proposal && item.review_stub);
+            original = addCard(thread, { ...checked.card, thread_id: evidence.child }, {
+              session: first?.lead || source?.session || session.name, role: session.role, deliveryId: evidence.card,
+            });
+            if (source) source._review_child = original.id;
+            if (first?.workflow) (first.workflow.cards ||= []).push(original.id);
+          }
+          if (!original || original.thread_id !== evidence.child) throw appError(409, 'repeat original card is unavailable');
+          record.workflow.repeat_link = { card: original.id, child: evidence.child, proof: workflowDecision.proof, digest: consent.scopeDigest(scope), delivery_id: payload.delivery_id || null };
+          if (payload.delivery_id) thread.delivered_ids = [...thread.delivered_ids, payload.delivery_id].slice(-500);
+          return { replay: { ok: true, id: original.id } };
+        }
+        if (scope.stub.group_name && !scope.stub.group_id) throw appError(422, 'the original group identity was not saved; offer fresh scope');
+      }
+    }
+    // Reserve only after the decision and review authorization above have been checked.
+    let childReservation = null, childProposal = null;
+    if (checked.card.kind === 'stub' && !checked.card.adds_to) {
+      const consent = require('./follow-through-consent.js');
+      const record = workflowDecision && require('./follow-through.js').find(thread, workflowDecision.record);
+      const scope = record && consent.entryFor(thread, record.card_id)?.offer.scope;
+      const source = reviewApproval || (record && thread.cards.find(item => item.id === record.card_id));
+      childProposal = scope?.op === 'open' ? scope.proposal : (reviewApproval ? consent.proposalOf(thread, reviewApproval) : null);
+      if (childProposal) {
+        const groupId = scope?.op === 'open' ? scope.stub.group_id : (source._review_group_id || null);
+        const decisionId = workflowDecision?.record || source.id;
+        childReservation = await require('./follow-up-children.js').reserve(hub, thread, childProposal, groupId, payload.delivery_id, decisionId);
+      }
+    }
     const stored = ['image', 'file'].includes(checked.card.kind) ? { ...checked.card, file: path.basename(checked.card.path) } : checked.card;
-    const card = addCard(thread, ['sudo', 'command'].includes(checked.card.kind) ? { ...stored, state: 'waiting' } : stored, { session: session.name, role: session.role, deliveryId: comparisonReservation?.entry.id || payload.delivery_id });
+    const card = addCard(thread, ['sudo', 'command'].includes(checked.card.kind) ? { ...stored, state: 'waiting' } : stored, { session: session.name, role: session.role, deliveryId: childReservation?.card_id || comparisonReservation?.entry.id || payload.delivery_id });
     if (planRevision) card._plan_revision = planRevision;
     if (crossThread) require('./peer-log.js').append(thread, { at: card.at, thread: crossThread, title: checked.peerTitle, session: card.to, direction: 'sent', text: card.text, ...(card.asks === true ? { question: card.id } : {}) });
     if (card.kind === 'done') {
@@ -740,7 +793,9 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
       }
     }
     if (card.kind === 'stub' && !card.adds_to) {
-      const child = await hub.createStub(thread, card);
+      const child = childReservation
+        ? await require('./follow-up-children.js').firstEffect(hub, thread, card, childProposal, childReservation)
+        : await hub.createStub(thread, card);
       card.thread_id = child.id;
       if (reviewApproval) reviewApproval._review_child = card.id;
       if (handoff) (thread._build_handoffs ||= []).push({ ...handoff, card: card.id });
