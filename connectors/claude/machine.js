@@ -84,7 +84,7 @@ function isClaudeInlineRequest(row, text) {
     Array.isArray(row.message.content) && row.message.content.some(part => part?.type === 'text' && part.text === text);
 }
 function isClaudeMainSessionRow(row, cliSessionId) {
-  return !row.isSidechain && (!row.sessionId || !cliSessionId || row.sessionId === cliSessionId);
+  return Boolean(row && !row.isSidechain && (!row.sessionId || !cliSessionId || row.sessionId === cliSessionId));
 }
 function matchClaudeReceiptText(rawText, receipt) {
   const norm = normalizeClaudeText(rawText);

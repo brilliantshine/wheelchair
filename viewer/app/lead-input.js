@@ -210,6 +210,19 @@ function archiveBlockReason(thread) {
   return null;
 }
 
+function hasArchiveReceiptsToRefresh(thread) {
+  return (thread.sessions || []).some(session => {
+    if (session.role !== 'lead') return false;
+    if (sessionQueue(thread, session).some(entry =>
+      entry.submit_id && entry._lead_input?.protocol === 'enrolled' && entry._lead_input.state === 'queued'
+    )) return true;
+    const holds = [session.active_completion_hold, ...Object.values(session.active_turns || {})];
+    return holds.some(hold =>
+      Number.isInteger(thread._receipt_transcript_records?.[hold?.submit_id]?.inline_request_offset)
+    );
+  });
+}
+
 async function beginArchiveInputHold(hub, thread) {
   if (!thread) return null;
   const reason = archiveBlockReason(thread);
@@ -1556,6 +1569,7 @@ module.exports = {
   hasBufferedDraft,
   hasUnresolvedInputForSwitch,
   archiveBlockReason,
+  hasArchiveReceiptsToRefresh,
   beginArchiveInputHold,
   clearArchiveInputHold,
   handoffBlockReason,
