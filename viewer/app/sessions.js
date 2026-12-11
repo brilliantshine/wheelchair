@@ -2006,7 +2006,9 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
   if (next.peer) require('./peer-log.js').append(thread, { at: new Date().toISOString(), ...next.peer, direction: 'received', text: next.text.slice(`[wc:from ${next.peer.session}] [thread ${next.peer.thread}: ${next.peer.title}] ${next.peer.question ? `[question ${next.peer.question}] ` : ''}`.length) });
   if (!alreadyHandled && !terminalReceipt && quiet.watched(target)) target.owes_reply = true;
   if (target.role === 'designer' && target.finished && next.source === 'session') {
-    const reopen = next[DESIGNER_FEEDBACK_MARKER] === true;
+    const reopen = Object.hasOwn(next, DESIGNER_FEEDBACK_MARKER)
+      ? next[DESIGNER_FEEDBACK_MARKER] === true
+      : Boolean(target.started_by && next.text.startsWith(`[wc:from ${target.started_by}] `));
     if (reopen) target.finished = false;
   }
   delete target.awaiting_answer;
@@ -2789,8 +2791,9 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   }
   // A replacement lead that has dealt with what it inherited now hears about a waiting draft.
   if (appliedTurnEnd && target.role === 'lead' && !endedRestartIdentity) planning.adopt(hub, thread);
-  if (turnEnded && !effectiveStaleTurnEnd && !stalePaneEvent) {
-    if (payload.end_reason === 'idle') { target.turn_end_reason = 'idle'; target.idle_ended_at = target.turn_ended_at; }
+  // A current end of any kind replaces the idle marker (a late real end consumes it); stale events leave it alone.
+  if ((turnEnded ? !effectiveStaleTurnEnd : appliedTurnEnd) && !stalePaneEvent) {
+    if (turnEnded && payload.end_reason === 'idle') { target.turn_end_reason = 'idle'; target.idle_ended_at = target.turn_ended_at; }
     else delete target.turn_end_reason;
   }
   await hub.save(thread);

@@ -29,26 +29,142 @@ test('blocked requires queue; dismissal retains hold and a later verdict reposts
   assert.equal(f.target.prompt_hold, undefined); assert.equal(f.ends, 0); assert.ok(f.saves >= 4);
 });
 
-test('idle event drains only the head of a 163-message queue and duplicate is ignored', async () => {
-  const { setup, close, thread: createThread, machinePost, event } = require('./helpers/app.js');
-  const { Hub } = require('../app/hub.js');
+const { setup, close, thread: createThread, machinePost, event, card, api } = require('./helpers/app.js');
+const { Hub } = require('../app/hub.js');
+const delay = ms => new Promise(r => setTimeout(r, ms));
+async function until(fn, timeout = 8000) { const end = Date.now() + timeout; while (Date.now() < end) { const v = await fn(); if (v) return v; await delay(20); } assert.fail('timed out waiting for condition'); }
+// The app fixture: a real isolated server and fake machine; events go through POST /machine/events.
+async function app(work) {
   const c = await setup({ env: { WHEELCHAIR_QUEUE_RETRY_MS: '600000', WHEELCHAIR_QUIET_GRACE_MS: '600000' } });
   try {
-    const t = await createThread(c); const lead = t.sessions[0];
-    const sub = await machinePost(c, '/machine/session', { calling_session: lead.name, action: 'start', role: 'sub-lead', attempt_id: 'idle-sub', brief: 'work' });
-    assert.equal(sub.status, 200);
-    const started = await machinePost(c, '/machine/session', { calling_session: sub.body.session.name, action: 'start', role: 'worker', attempt_id: 'idle-test', brief: 'work' });
-    assert.equal(started.status, 200); const name = started.body.session.name;
-    const hub = new Hub({ stateDir: c.state }); const state = await hub.thread(t.id); const worker = state.sessions.find(s => s.name === name);
-    worker.turn_ended = false; worker.queue = Array.from({ length: 163 }, (_, i) => ({ id: randomUUID(), text: `message ${i}`, source: 'session' })); state.queues[name] = worker.queue; await hub.save(state);
-    const delivery_id = randomUUID(); const extra = { delivery_id, idle_since: new Date(Date.now() + 1000).toISOString() };
-    assert.deepEqual(await hub.event({ thread_id: t.id, session: name, type: 'idle', ...extra }), { ok: true });
-    let saved = await hub.thread(t.id); assert.equal(saved.sessions.find(s => s.name === name).queue.length, 162);
-    assert.equal(c.machine.sessions.get(name).submits.length, 1);
-    assert.deepEqual(await hub.event({ thread_id: t.id, session: name, type: 'idle', ...extra }), { ok: true, duplicate: true });
-    saved = await hub.thread(t.id); assert.equal(saved.sessions.find(s => s.name === name).queue.length, 162); assert.equal(c.machine.sessions.get(name).submits.length, 1);
+    const t = await createThread(c); const lead = t.sessions[0]; const hub = new Hub({ stateDir: c.state });
+    const f = { c, t, lead, hub };
+    f.start = async (starter, role, id) => { const r = await machinePost(c, '/machine/session', { calling_session: starter.name, action: 'start', role, ...(role === 'reviewer' ? { provider: 'gpt' } : {}), attempt_id: id, brief: 'work' }); assert.equal(r.status, 200); return r.body.session; };
+    f.read = () => hub.thread(t.id); f.sess = async s => (await f.read()).sessions.find(x => x.name === (s.name || s));
+    f.change = async fn => { const state = await f.read(); fn(state); await hub.save(state); };
+    f.submits = s => c.machine.sessions.get(s.name || s).submits || [];
+    f.idle = (s, type = 'idle', extra = {}) => event(c, t.id, s.name, type, { delivery_id: randomUUID(), idle_since: new Date(Date.now() + 1000).toISOString(), ...extra });
+    f.end = (s, extra) => event(c, t.id, s.name, 'turn-ended', extra);
+    f.results = async () => (await f.read()).cards.filter(x => x.kind === 'result');
+    f.prompts = async () => (await f.read()).cards.filter(x => x.reason === 'prompt_stuck');
+    await work(f);
   } finally { await close(c); }
-});
+}
+const entries = (n, source = 'session') => Array.from({ length: n }, (_, i) => ({ id: randomUUID(), text: `message ${i}`, source, at: new Date(Date.now() + i).toISOString() }));
+const reportTranscript = text => JSON.stringify({ type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] } });
+const asWorker = async f => { const sub = await f.start(f.lead, 'sub-lead', 'idle-sub'); return { sub, worker: await f.start(sub, 'worker', 'idle-worker') }; };
+
+test('idle event drains only the head of a 163-message queue and a duplicate delivery id does nothing', () => app(async f => {
+  const { worker } = await asWorker(f);
+  await f.change(t => { const w = t.sessions.find(s => s.name === worker.name); w.turn_ended = false; w.queue = entries(163); t.queues[worker.name] = w.queue; });
+  const delivery_id = randomUUID(); const extra = { delivery_id, idle_since: new Date(Date.now() + 1000).toISOString() };
+  const first = await event(f.c, f.t.id, worker.name, 'idle', extra);
+  assert.equal(first.status, 202);
+  await until(() => f.submits(worker).length === 1);
+  assert.equal((await f.sess(worker)).queue.length, 162); assert.equal((await f.sess(worker)).turn_end_reason, 'idle');
+  const again = await event(f.c, f.t.id, worker.name, 'idle', extra);
+  assert.equal(again.status, 200); assert.equal(again.body.duplicate, true);
+  await delay(200); assert.equal(f.submits(worker).length, 1); assert.equal((await f.sess(worker)).queue.length, 162);
+}));
+
+test('idle reads a reviewer transcript, the lead receives the report, and a late end repeats nothing', () => app(async f => {
+  await f.end(f.lead);
+  const reviewer = await f.start(f.lead, 'reviewer', 'idle-rev');
+  f.c.machine.sessions.get(reviewer.name).transcript = reportTranscript('VERDICT: PASS');
+  assert.equal((await f.idle(reviewer)).status, 202);
+  await until(() => f.submits(f.lead).some(x => x.includes(`[wc:from ${reviewer.name}] result: VERDICT: PASS`)));
+  let state = await f.sess(reviewer); const endedAt = state.turn_ended_at; assert.equal(state.finished, true); assert.equal(state.turn_ended, true);
+  assert.equal((await f.results()).length, 1);
+  await f.change(t => { const r = t.sessions.find(s => s.name === reviewer.name); r.queue = entries(1); t.queues[reviewer.name] = r.queue; });
+  const leadSubmits = f.submits(f.lead).length;
+  assert.equal((await f.end(reviewer, { 'last-assistant-message': 'SECOND REPORT' })).status, 202);
+  await delay(300); state = await f.sess(reviewer);
+  assert.equal((await f.results()).length, 1); assert.equal(state.turn_ended_at, endedAt);
+  assert.equal(state.queue.length, 1); assert.equal(f.submits(reviewer).length, 0); assert.equal(f.submits(f.lead).length, leadSubmits);
+}));
+
+test('a late end reports when the idle end produced none, and applies the quota hold from its reading', () => app(async f => {
+  await f.end(f.lead);
+  const reviewer = await f.start(f.lead, 'reviewer', 'idle-late');
+  assert.equal((await f.idle(reviewer)).status, 202);
+  let state = await f.sess(reviewer); const endedAt = state.turn_ended_at; assert.ok(endedAt); assert.equal((await f.results()).length, 0);
+  assert.equal(state.turn_end_reason, 'idle'); assert.equal(state.finished, undefined);
+  const limited = new Date(Date.now() + 3600000).toISOString();
+  assert.equal((await f.end(reviewer, { 'last-assistant-message': 'LATE REPORT', reading: { account: state.account, limited_until: limited } })).status, 202);
+  await until(() => f.submits(f.lead).some(x => x.includes('LATE REPORT')));
+  state = await f.sess(reviewer);
+  assert.equal(state.turn_ended_at, endedAt); assert.equal((await f.results()).length, 1); assert.equal(state.turn_end_reason, undefined);
+  assert.equal(state.limited_until, limited);
+}));
+
+test('idle arms the quiet watcher on a worker and marks the lead follow-through boundary once', () => app(async f => {
+  const { worker } = await asWorker(f);
+  await f.change(t => { const lead = t.sessions[0]; lead.turn_ended = false; lead.turn_started_at = '2020-01-01T00:00:00.000Z'; t.follow_through = [{ id: 'request', lead: lead.name, state: 'confirmed', budget: 1, delivered_at: '2020-01-01T00:00:00.000Z' }]; t.sessions.find(s => s.name === worker.name).turn_ended = false; });
+  assert.equal((await f.idle(worker)).status, 202);
+  assert.ok((await f.sess(worker)).quiet_check_at); assert.equal((await f.sess(worker)).turn_ended, true);
+  assert.equal((await f.idle(f.lead)).status, 202);
+  let state = await f.read(); const ended = state.follow_through[0].ended_at; assert.ok(ended);
+  await f.end(f.lead); state = await f.read(); assert.equal(state.follow_through[0].ended_at, ended);
+}));
+
+test('a stale-generation idle does not clear the hold; a valid idle on an ended turn does', () => app(async f => {
+  const { worker } = await asWorker(f);
+  await f.change(t => { const w = t.sessions.find(s => s.name === worker.name); w.turn_ended = false; w.pane_generation = 4; w.queue = entries(2); t.queues[worker.name] = w.queue; });
+  await f.idle(worker, 'idle-blocked', { reason: 'prompt', pane_generation: 4 });
+  const [stuck] = await f.prompts(); assert.ok(stuck); let w = await f.sess(worker); assert.ok(w.prompt_hold);
+  await f.idle(worker, 'idle', { pane_generation: 3 });
+  assert.ok((await f.sess(worker)).prompt_hold); assert.equal(f.submits(worker).length, 0);
+  await f.change(t => { t.sessions.find(s => s.name === worker.name).turn_ended = true; });
+  assert.equal((await f.idle(worker, 'idle', { pane_generation: 4 })).status, 202);
+  w = await f.sess(worker); assert.equal(w.prompt_hold, undefined);
+  assert.equal((await f.prompts())[0].answered, true);
+}));
+
+test('blocked without a queue does nothing; with a queue it posts one card, holds, types nothing, and dismissal keeps the hold', () => app(async f => {
+  const { worker } = await asWorker(f);
+  await f.change(t => { const w = t.sessions.find(s => s.name === worker.name); w.turn_ended = true; w.queue = []; });
+  await f.idle(worker, 'idle-blocked', { reason: 'draft' });
+  assert.equal((await f.prompts()).length, 0); assert.equal((await f.sess(worker)).prompt_hold, undefined);
+  await f.change(t => { const w = t.sessions.find(s => s.name === worker.name); w.queue = entries(2); t.queues[worker.name] = w.queue; });
+  await f.idle(worker, 'idle-blocked', { reason: 'draft' });
+  await f.idle(worker, 'idle-blocked', { reason: 'draft' });
+  let cards = await f.prompts(); assert.equal(cards.length, 1); assert.match(cards[0].body, /unfinished text in its message box/);
+  assert.ok((await f.sess(worker)).prompt_hold); assert.equal((await f.sess(worker)).queue.length, 2);
+  const dismissed = await api(f.c, `/threads/${f.t.id}/cards/${cards[0].id}/dismiss`, { method: 'POST', body: {} });
+  assert.equal(dismissed.status, 200);
+  await f.change(() => {}); // keep the on-disk copy fresh
+  await f.sess(worker); assert.ok((await f.sess(worker)).prompt_hold); assert.equal(f.submits(worker).length, 0);
+  await f.idle(worker, 'idle-blocked', { reason: 'draft' });
+  cards = await f.prompts(); assert.equal(cards.length, 2); assert.equal(f.submits(worker).length, 0); assert.equal((await f.sess(worker)).queue.length, 2);
+  await f.change(t => { t.sessions.find(s => s.name === worker.name).turn_ended = false; });
+  await f.idle(worker, 'idle');
+  await until(() => f.submits(worker).length === 1);
+  assert.equal((await f.sess(worker)).prompt_hold, undefined); assert.equal((await f.sess(worker)).queue.length, 1);
+}));
+
+test('Send now passes the prompt hold while ordinary delivery stays blocked', () => app(async f => {
+  await f.end(f.lead);
+  await f.change(t => { t.sessions[0].prompt_hold = { card: 'held', reason: 'prompt' }; });
+  const queued = await api(f.c, `/threads/${f.t.id}/messages`, { method: 'POST', body: { text: 'ordinary message' } });
+  assert.equal(queued.status, 202); await delay(300);
+  assert.equal(f.submits(f.lead).length, 0); assert.equal((await f.sess(f.lead)).queue.length, 1);
+  const sent = await api(f.c, `/threads/${f.t.id}/send-now`, { method: 'POST', body: { at: (await f.sess(f.lead)).queue[0].at } });
+  assert.equal(sent.status, 202); await until(() => f.submits(f.lead).includes('ordinary message'));
+  assert.equal((await f.sess(f.lead)).queue.length, 0);
+}));
+
+test('a finished designer reopens and receives feedback only when it carries reopen_designer true', () => app(async f => {
+  await f.end(f.lead);
+  const designer = await f.start(f.lead, 'designer', 'idle-design');
+  await f.change(t => { const d = t.sessions.find(s => s.name === designer.name); d.finished = true; d.turn_ended = false; d.queue = [{ id: randomUUID(), text: `[wc:from ${f.lead.name}] change the header`, source: 'session', reopen_designer: true, at: new Date().toISOString() }]; t.queues[designer.name] = d.queue; });
+  assert.equal((await f.idle(designer)).status, 202);
+  await until(() => f.submits(designer).some(x => x.includes('change the header')));
+  assert.equal((await f.sess(designer)).finished, false);
+  await f.change(t => { const d = t.sessions.find(s => s.name === designer.name); d.finished = true; d.turn_ended = false; d.queue = [{ id: randomUUID(), text: `[wc:from ${f.lead.name}] stale note`, source: 'session', reopen_designer: false, at: new Date().toISOString() }]; t.queues[designer.name] = d.queue; });
+  assert.equal((await f.idle(designer)).status, 202);
+  await until(() => f.submits(designer).some(x => x.includes('stale note')));
+  assert.equal((await f.sess(designer)).finished, true);
+}));
 
 test('enrolled receipt and unsettled completion preserve the lead turn and approved card wording', async () => {
   const f = fixture(); f.target.role = 'lead';
@@ -68,51 +184,14 @@ test('prompt hold blocks ordinary delivery while Send now priority and mid-turn 
   delete f.target.queue[0].send_now_priority; assert.equal(canDeliver({}, f.thread, f.target, true), true);
 });
 
-async function inProcess(role = 'reviewer') {
-  const { Hub } = require('../app/hub.js'); const { makeDir } = require('./helpers/server.js');
-  const hub = new Hub({ stateDir: await makeDir('idle-hub-') }); await hub.state.init(); hub.quietGraceMs = 600000;
-  const f = { hub, transcript: '', submits: [] };
-  hub.call = async (_machine, route, _method, body) => {
-    if (route.endsWith('/submit')) { f.submits.push(body.text); return { ok: true }; }
-    return {};
-  };
-  hub.client.passThrough = async () => ({ status: 200, body: { data: f.transcript } });
-  hub.reportSleep = async () => {};
-  f.id = 'abc123abc123'; f.lead = 'wc-abc123abc123-lead'; f.agent = 'wc-abc123abc123-reviewer';
-  const lead = { name: f.lead, role: 'lead', cli: 'codex', provider: 'gpt', live: true, ready: true, turn_ended: true, queue: [] };
-  const agent = { name: f.agent, started_by: f.lead, role, cli: 'codex', provider: 'gpt', live: true, ready: true, turn_ended: false, owes_reply: true, turn_started_at: '2020-01-01T00:00:00.000Z', queue: [] };
-  await hub.save({ id: f.id, machine: 'hub', project: '/tmp/project', cli: 'codex', provider: 'gpt', title: 'Idle', cards: [], pinned: {}, queues: {}, sent: [], delivered_ids: [], asides: [], sessions: [lead, agent] });
-  f.read = () => hub.thread(f.id);
-  f.send = (name, type, extra = {}) => hub.event({ thread_id: f.id, session: name, type, delivery_id: randomUUID(), idle_since: new Date().toISOString(), ...extra });
-  f.change = fn => hub.withThread(f.id, async () => { const t = await f.read(); fn(t); await hub.save(t); });
-  return f;
-}
-const reportTranscript = text => JSON.stringify({ type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] } });
 
-test('idle reads a reviewer transcript and late end cannot repeat report or deliver to target', async () => {
-  const f = await inProcess(); f.transcript = reportTranscript('VERDICT: PASS');
-  await f.send(f.agent, 'idle'); let t = await f.read();
-  assert.equal(t.cards.filter(c => c.kind === 'result').length, 1); assert.match(f.submits[0], /VERDICT: PASS/);
-  const endedAt = t.sessions[1].turn_ended_at; const submissions = f.submits.length;
-  await f.change(t => { t.sessions[1].queue.push({ id: randomUUID(), text: 'must stay queued', source: 'session' }); });
-  await f.send(f.agent, 'turn-ended', { 'last-assistant-message': 'SECOND REPORT' }); t = await f.read();
-  assert.equal(t.cards.filter(c => c.kind === 'result').length, 1); assert.equal(t.sessions[1].turn_ended_at, endedAt);
-  assert.equal(t.sessions[1].queue.length, 1); assert.equal(f.submits.length, submissions);
-});
-
-test('late end delivers a newly available report and records quota without changing idle timestamp', async () => {
-  const f = await inProcess(); await f.send(f.agent, 'idle'); let t = await f.read();
-  const endedAt = t.sessions[1].turn_ended_at; assert.equal(t.cards.length, 0);
-  const limited = new Date(Date.now() + 3600000).toISOString();
-  await f.send(f.agent, 'turn-ended', { 'last-assistant-message': 'LATE REPORT', reading: { limited_until: limited } });
-  t = await f.read(); assert.equal(t.sessions[1].turn_ended_at, endedAt); assert.equal(t.sessions[1].limited_until, limited);
-  assert.equal(t.cards.filter(c => c.kind === 'result').length, 1); assert.match(f.submits.join('\n'), /LATE REPORT/);
-});
-
-test('idle arms quiet and marks follow-through boundary once', async () => {
-  const f = await inProcess('worker');
-  await f.change(t => { const lead = t.sessions[0]; lead.turn_ended = false; lead.turn_started_at = '2020-01-01T00:00:00.000Z'; t.follow_through = [{ id: 'request', lead: lead.name, state: 'confirmed', budget: 1, delivered_at: '2020-01-01T00:00:00.000Z' }]; });
-  await f.send(f.agent, 'idle'); let t = await f.read(); assert.ok(t.sessions[1].quiet_check_at);
-  await f.send(f.lead, 'idle'); t = await f.read(); assert.ok(t.follow_through[0].ended_at); const ended = t.follow_through[0].ended_at;
-  await f.send(f.lead, 'turn-ended'); t = await f.read(); assert.equal(t.follow_through[0].ended_at, ended);
-});
+test('a current turn-failed clears the idle marker; a stale-pane one leaves it', () => app(async f => {
+  const { worker } = await asWorker(f);
+  await f.change(t => { const w = t.sessions.find(s => s.name === worker.name); w.turn_ended = false; w.pane_generation = 5; });
+  assert.equal((await f.idle(worker, 'idle', { pane_generation: 5 })).status, 202);
+  assert.equal((await f.sess(worker)).turn_end_reason, 'idle');
+  await event(f.c, f.t.id, worker.name, 'turn-failed', { delivery_id: randomUUID(), pane_generation: 4 });
+  assert.equal((await f.sess(worker)).turn_end_reason, 'idle');
+  await event(f.c, f.t.id, worker.name, 'turn-failed', { delivery_id: randomUUID(), pane_generation: 5 });
+  assert.equal((await f.sess(worker)).turn_end_reason, undefined);
+}));
