@@ -1,11 +1,11 @@
 [
   {
-    "glob": "machine/lib/archive-confirmed.js",
+    "glob": "machine/lib/{archive-confirmed,writer-ledger}.js",
     "tests": ["machine/test/service.test.js", "machine/test/lead-input.test.js", "machine/test/commands.test.js", "machine/test/sudo.test.js", "machine/test/planning-sub-lead.test.js", "machine/test/multi-repo-workspace.test.js"]
   },
   {
     "glob": "viewer/app/archive-confirmed.js",
-    "tests": ["viewer/test/app-archive-confirmed.test.js", "viewer/test/app-durable-lead-delivery.test.js", "viewer/test/app-uploads-archive.test.js", "viewer/test/app-handoff.test.js", "viewer/test/app-handoff-ops.test.js", "viewer/test/app-packages.test.js", "viewer/test/app-chat-wire.test.js"]
+    "tests": ["viewer/test/app-archive-confirmed.test.js", "viewer/test/app-archive-confirmed-gaps.test.js", "viewer/test/app-archive-confirmed-corrections.test.js", "viewer/test/app-durable-lead-delivery.test.js", "viewer/test/app-uploads-archive.test.js", "viewer/test/app-handoff.test.js", "viewer/test/app-handoff-ops.test.js", "viewer/test/app-packages.test.js", "viewer/test/app-chat-wire.test.js"]
   },
   {
     "glob": "viewer/pages/archive-floor.js",
