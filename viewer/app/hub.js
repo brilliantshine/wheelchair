@@ -323,15 +323,32 @@ class Hub {
     }
     return thread;
   }
+  // The existing node reachability state: a call with no HTTP answer marks the machine down until its
+  // next answer, of any status. Archive warnings read it through `machineReachability`.
+  noteMachine(machine, error) {
+    const down = this.machineDown ||= new Map();
+    if (error && !error.status) down.set(machine, new Date().toISOString());
+    else down.delete(machine);
+  }
+  machineReachability(machine) {
+    if (this.machineDown?.has(machine)) return 'offline';
+    return this.machineSeen(machine) ? 'online' : 'unknown';
+  }
   async call(machine, ...args) {
-    const result = await this.client.call(machine, ...args);
+    let result;
+    try { result = await this.client.call(machine, ...args); }
+    catch (error) { this.noteMachine(machine, error); throw error; }
+    this.noteMachine(machine);
     await this.markMachineSeen(machine);
     return result;
   }
   async prepareCall(machine, ...args) {
     const send = await this.client.prepareCall(machine, ...args);
     return async () => {
-      const result = await send();
+      let result;
+      try { result = await send(); }
+      catch (error) { this.noteMachine(machine, error); throw error; }
+      this.noteMachine(machine);
       await this.markMachineSeen(machine);
       return result;
     };

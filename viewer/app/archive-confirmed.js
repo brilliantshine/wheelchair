@@ -65,8 +65,11 @@ function fileRefs(text) {
   return { text: kept.join('\n').trim(), files };
 }
 
+// Read-only view of the queued input the Archive took out of delivery. A row proven delivered is
+// already in the transcript, so it is not shown a second time; the rest are unsent or uncertain.
 function publicQueue(thread) {
-  return (thread._archived_queue || []).map((entry) => {
+  if (!operationOf(thread)) return [];
+  return (thread._archived_queue || []).filter((entry) => entry.state !== 'delivered').map((entry) => {
     const { text, files } = fileRefs(entry.text);
     return { text, at: entry.at, state: entry.state === 'uncertain' ? 'uncertain' : 'unsent', files };
   });
@@ -88,7 +91,7 @@ function publicStatus(thread) {
 
 // Strings shown before the second tap, derived only from hub state. Unknown detail falls back to
 // a generic shutdown note.
-function warnings(thread, { machineOnline } = {}) {
+function warnings(thread, { machine } = {}) {
   if (!thread || thread.archived) return [];
   const out = [];
   const queued = queuedUserEntries(thread).length;
@@ -104,7 +107,8 @@ function warnings(thread, { machineOnline } = {}) {
   if (commands.length) out.push('A command is running or waiting; it will be cancelled.');
   if (require('./private-secrets.js').hasUnresolvedRequest(thread)) out.push('A private secret request is open; it will be cancelled.');
   if ((thread.cards || []).some((c) => c.kind === 'sudo' && !c.answered && !c.retracted_at)) out.push('A sudo request is open; it will be closed and its Run link hidden.');
-  if (machineOnline === false) out.push('The machine is offline or not answering; cleanup will wait until it is reachable.');
+  if (machine === 'offline') out.push('The machine is offline or not answering; cleanup will wait until it is reachable.');
+  else if (machine === 'unknown') out.push('The machine has not answered yet; cleanup will wait until it does.');
   if (thread.worktree || (thread.sessions || []).some((s) => s.worktree)) out.push('Work in the thread\'s checkout is preserved; anything that cannot be removed safely is kept and shown.');
   if (thread.handed_off || thread.handoff_op || Object.values(thread._handoff_exports || {}).some((e) => e && !e.resolved)) out.push('A handoff has not finished; this thread keeps its checkout until ownership is settled.');
   if (thread.package) {
@@ -167,6 +171,7 @@ function moveQueues(thread) {
         text: entry.text,
         at: entry.at,
         state: receipted ? 'uncertain' : 'unsent',
+        v: 1,
         session: session?.name || null,
         ...(entry.submit_id ? { submit_id: entry.submit_id } : {}),
         ...(entry._lead_input ? { receipt: { state: entry._lead_input.state, protocol: entry._lead_input.protocol || null } } : {}),
@@ -232,7 +237,7 @@ async function confirm(hub, id, body) {
       const existing = operationOf(thread);
       if (existing) {
         replay = true;
-        if (!existing.confirmation_ids.includes(confirmationId) && existing.confirmation_ids.length < 20) existing.confirmation_ids.push(confirmationId);
+        if (!existing.confirmation_ids.includes(confirmationId) && existing.confirmation_ids.length < 20) { existing.confirmation_ids.push(confirmationId); existing.rev += 1; }
         result = { operation_id: existing.operation_id, archived_at: thread.archived_at, incarnation: existing.incarnation, status: publicStatus(thread) };
         return;
       }
@@ -265,39 +270,203 @@ async function confirm(hub, id, body) {
 
 // ---- Stale save protection (state.js) ------------------------------------------------------
 
-// Called under the thread's file queue with the persisted `previous` and the record about to be
-// written. A stale whole-record save can never undo the committed Archive, restore queued input or
-// revive a stopped session; a newer `rev` on the operation is an explicit settlement and wins.
-function protectArchive(previous, thread) {
-  const prev = previous?._archive_operation;
-  if (!prev || !thread) return;
-  if (typeof thread._archive_incarnation === 'string' && thread._archive_incarnation && thread._archive_incarnation !== prev.incarnation) return; // explicit reopen
-  const cur = thread._archive_operation;
-  if (!cur || cur.operation_id !== prev.operation_id || !(cur.rev >= prev.rev)) {
-    thread._archive_operation = structuredClone(prev);
-    thread._archived_queue = structuredClone(previous._archived_queue || []);
-  } else if (!Array.isArray(thread._archived_queue) || thread._archived_queue.length < (previous._archived_queue || []).length) {
-    thread._archived_queue = structuredClone(previous._archived_queue || []);
+const union = (a, b) => [...new Set([...(Array.isArray(a) ? a : []), ...(Array.isArray(b) ? b : [])])];
+const resolvedCard = (card) => Boolean(card && (card.answered || card.retracted_at));
+
+// `_handoff_exports` is keyed evidence owned by the handoff module, which bumps
+// `_handoff_export_revision` on every explicit mutation. A whole-record save carrying a revision no
+// newer than the stored one is a stale copy, whatever else it changes.
+function protectExports(previous, thread) {
+  const stored = previous?._handoff_exports;
+  if (!stored || typeof stored !== 'object' || !Object.keys(stored).length) return;
+  const storedRev = Number(previous._handoff_export_revision) || 0;
+  if ((Number(thread._handoff_export_revision) || 0) > storedRev) return;
+  thread._handoff_exports = structuredClone(stored);
+  if (storedRev) thread._handoff_export_revision = storedRev;
+}
+
+// A reopen is one explicit write: it carries a fresh opaque incarnation, drops the operation and
+// leaves the thread unarchived. Anything less is a stale copy of the closed record.
+function explicitReopen(prev, thread) {
+  const next = thread._archive_incarnation;
+  return typeof next === 'string' && next.length > 0 && next.length <= 128 && next !== prev.incarnation
+    && !thread._archive_operation && thread.archived !== true;
+}
+
+// The next incarnation for a reopen, plus the identity the machine needs to retire the old fence.
+// The caller applies the returned fields to the thread in the same write that unarchives it.
+function reopen(thread) {
+  const op = operationOf(thread);
+  const next = crypto.randomBytes(16).toString('base64url');
+  const retire = op ? { archive_operation_id: op.operation_id, archive_incarnation: op.incarnation, next_incarnation: next } : null;
+  thread._archive_incarnation = next;
+  delete thread._archive_operation;
+  return retire;
+}
+
+function mergeQueue(previous, thread) {
+  const merged = new Map();
+  for (const entry of previous._archived_queue || []) merged.set(entry.id, structuredClone(entry));
+  for (const entry of thread._archived_queue || []) {
+    const before = merged.get(entry.id);
+    if (!before || (entry.v || 0) > (before.v || 0)) merged.set(entry.id, structuredClone(entry));
   }
+  thread._archived_queue = [...merged.values()];
+}
+
+// Called under the thread's file queue with the persisted `previous` and the record about to be
+// written. A stale whole-record save (a copy read before the commit, or a callback from an earlier
+// write) never undoes the committed Archive: queued input, achieved stops, resolved cards, the
+// coordinator stop, kept-file evidence and unreleased gates stay as persisted. A newer `rev` on the
+// operation is an explicit settlement and wins; evidence lists only ever grow.
+function protectArchive(previous, thread) {
+  if (!thread) return;
+  protectExports(previous, thread);
+  const prev = previous?._archive_operation;
+  if (!prev) return;
+  if (explicitReopen(prev, thread)) return;
+  const cur = thread._archive_operation;
+  const explicit = Boolean(cur && cur.operation_id === prev.operation_id && cur.rev > prev.rev);
+  if (!explicit) thread._archive_operation = structuredClone(prev);
+  else {
+    const op = thread._archive_operation;
+    for (const key of ['stopped_sessions', 'kept_files', 'keep', 'aside_turn_ids', 'confirmation_ids']) op[key] = union(prev[key], op[key]);
+    for (const attempt of prev.cancel_attempts || []) {
+      if (!(op.cancel_attempts ||= []).some((x) => x.name === attempt.name && x.restart_attempt === attempt.restart_attempt)) op.cancel_attempts.push(attempt);
+    }
+    op.complete = Boolean(op.complete || prev.complete);
+    op.stopped = Boolean(op.stopped || prev.stopped);
+    op.legacy_drained = Boolean(op.legacy_drained || prev.legacy_drained);
+    op.released = Boolean(op.released || prev.released);
+  }
+  mergeQueue(previous, thread);
   thread.archived = true;
   thread.archived_at = previous.archived_at || thread.archived_at;
   // Anything still queued came from a copy read before the commit (or was queued in the race): keep
   // the user's text in the private history as unsent and never let it be delivered.
   moveQueues(thread);
-  const ended = new Map((previous.sessions || []).filter((s) => s.live === false && s.ended_at).map((s) => [s.name, s]));
+  const before = new Map((previous.sessions || []).map((s) => [s.name, s]));
   for (const session of thread.sessions || []) {
-    const before = ended.get(session.name);
-    if (before && session.live !== false && (thread._archive_operation.stopped_sessions || []).includes(session.name)) {
-      session.live = false;
-      session.ended_at ||= before.ended_at;
+    const was = before.get(session.name);
+    if (!was) {
+      // A launch that landed from an earlier copy: it is never live in an Archived thread.
+      session.live = false; session.ready = false; session.ended_at ||= thread._archive_operation.last_confirmed || previous.archived_at;
+      continue;
+    }
+    if (was.live === false && was.ended_at) {
+      session.live = false; session.ready = false; session.ended_at ||= was.ended_at;
+    } else if (thread._archive_operation.stopped_sessions.includes(session.name) && session.live !== false) {
+      session.live = false; session.ended_at ||= was.ended_at || thread._archive_operation.last_confirmed;
+    }
+    // A late save cannot release an initialization gate that the persisted record still holds closed.
+    if (was.init_gate && session.init_gate) {
+      if (was.init_gate.state !== 'open' && session.init_gate.state === 'open') session.init_gate = structuredClone(was.init_gate);
+      else if (was.init_gate.stop_decision && !session.init_gate.stop_decision) session.init_gate.stop_decision = was.init_gate.stop_decision;
     }
   }
+  const cards = new Map((thread.cards || []).map((card, index) => [card.id, index]));
+  for (const card of previous.cards || []) {
+    const index = cards.get(card.id);
+    if (index !== undefined && resolvedCard(card) && !resolvedCard(thread.cards[index])) thread.cards[index] = structuredClone(card);
+  }
+  if (previous.package?.stopped_at && thread.package && !thread.package.stopped_at) thread.package.stopped_at = previous.package.stopped_at;
+  if (previous.kept_files?.length || thread.kept_files?.length) thread.kept_files = union(previous.kept_files, thread.kept_files);
+  if (previous.archive && !thread.archive) thread.archive = structuredClone(previous.archive);
 }
 
 // A fresh-state fence for dispatch and callback boundaries: a caller holding a copy read before the
 // Archive commit asks whether the persisted thread is now closed.
+async function freshThread(hub, id) {
+  return hub.threadSnapshot ? hub.threadSnapshot(id) : hub.thread(id);
+}
 async function closedNow(hub, id) {
-  try { return closed(await (hub.threadSnapshot ? hub.threadSnapshot(id) : hub.thread(id))); } catch { return false; }
+  try { return closed(await freshThread(hub, id)); } catch { return false; }
+}
+// The reusable dispatch fence: call it right before an irreversible send, after any awaited setup.
+async function refuse(hub, id, what = 'this') {
+  if (id && await closedNow(hub, id)) throw appError(409, `this thread is archived; ${what} was not sent`);
+}
+
+// Starts a legacy cleanup dispatch inside the short admission lane, right after a fresh check that no
+// confirmed Archive owns the thread, and returns the in-flight promise without awaiting it. A confirm
+// then either commits first (the legacy call is refused with the existing status) or follows the
+// dispatch (the machine fence waits for it to drain). `prepare` may do hub-only work (a hold) and
+// must not await machine I/O; the returned `start()` begins the machine call.
+async function legacyDispatch(hub, id, prepare, start) {
+  const box = await withAdmission(hub, id, async () => {
+    const taken = legacyReply(await freshThread(hub, id));
+    if (taken) return { taken };
+    const prepared = prepare ? await prepare() : undefined;
+    const promise = start(prepared);
+    promise.catch(() => {});
+    return { promise, prepared };
+  });
+  return box;
+}
+
+// Late callback evidence for an exactly admitted submission: it updates the private archived history
+// and never delivers or enqueues anything. Delivered is terminal; evidence of no effect only ever
+// turns an uncertain row into a proven unsent one.
+function lateEvidence(thread, payload) {
+  if (!closed(thread) || !payload || typeof payload !== 'object') return false;
+  const submitId = payload.submission?.id || payload.submit_id;
+  if (typeof submitId !== 'string' || !submitId) return false;
+  const entry = (thread._archived_queue || []).find((item) => item.submit_id === submitId && (!payload.session || !item.session || item.session === payload.session));
+  if (!entry) return false;
+  const substate = payload.submission?.state;
+  const state = payload.type === 'turn-ended' || ['done', 'accepted', 'delivered'].includes(substate) ? 'delivered'
+    : ['no_effect', 'rejected'].includes(substate) ? 'unsent' : null;
+  return settleEntry(entry, state);
+}
+
+function settleEntry(entry, state) {
+  if (!state || entry.state === 'delivered' || entry.state === state) return false;
+  if (state === 'unsent' && entry.state !== 'uncertain') return false;
+  entry.state = state;
+  entry.v = (entry.v || 0) + 1;
+  return true;
+}
+
+// A dispatch refused at its own fence never reached the machine: its row is proven unsent.
+async function provenUnsent(hub, id, entryId) {
+  await hub.updateThread(id, (thread) => {
+    const entry = (thread._archived_queue || []).find((item) => item.id === entryId);
+    if (entry) settleEntry(entry, 'unsent');
+  }).catch(() => {});
+}
+
+// After the machine has stopped every session, ask it for the final receipt of each uncertain
+// admitted submission and record only what the receipt proves.
+async function reconcileQueue(hub, id) {
+  const thread = await hub.thread(id);
+  const leadInput = require('./lead-input.js');
+  const settled = [];
+  for (const entry of thread._archived_queue || []) {
+    if (entry.state !== 'uncertain' || !entry.submit_id || !entry.session) continue;
+    let lookup;
+    try { lookup = await leadInput.queryReceipt(hub, thread, { name: entry.session }, entry.submit_id); } catch { continue; }
+    const disp = lookup?.disposition;
+    const state = disp === 'accepted' ? 'delivered' : (disp === 'absent' || (disp === 'no_effect' && lookup.permanent === true)) ? 'unsent' : null;
+    if (state) settled.push([entry.id, state]);
+  }
+  if (!settled.length) return;
+  await hub.updateThread(id, (t) => {
+    for (const [entryId, state] of settled) {
+      const entry = (t._archived_queue || []).find((item) => item.id === entryId);
+      if (entry) settleEntry(entry, state);
+    }
+  });
+}
+
+// The thread's own checkout as the Archive left it: retained (not yet removed, or kept with a
+// reason) or known removed. Only the thread's own recorded worktree counts.
+function checkoutState(thread) {
+  const op = operationOf(thread);
+  const own = thread?.worktree;
+  if (!op || !own) return { state: 'none' };
+  if (!op.machine_complete) return { state: 'retained', path: own };
+  const kept = (op.worktrees || []).some((item) => [item?.worktree, item?.path].includes(own));
+  return kept ? { state: 'retained', path: own } : { state: 'removed' };
 }
 
 // ---- Receipts ----------------------------------------------------------------------------
@@ -414,7 +583,7 @@ async function local(hub, id) {
       });
       for (const admId of ids) await secrets.reconcileAdmission(hub, id, admId, { allowCreate: false }).catch(() => {});
       thread = await hub.thread(id);
-      if (Object.values(thread.private_secret_admissions || {}).some((a) => secrets.ACTIVE_STATES.has(a.state) && a.state !== 'pre_dispatch')) {
+      if (Object.values(thread.private_secret_admissions || {}).some((a) => secrets.ACTIVE_STATES.has(a.state))) {
         pending.push({ code: 'private_secret', message: 'A private secret request is still being cancelled.' });
       }
     }
@@ -530,6 +699,7 @@ async function run(hub, id) {
   const outcome = await step(hub, id, opId, 'stop', localPending);
   if (!outcome?.receipt) return null;
   if (!(outcome.receipt.stopped && outcome.receipt.legacy_drained)) return null;
+  await reconcileQueue(hub, id).catch(() => {});
 
   let owned;
   try { owned = await ownership(hub, id, true); }
@@ -612,6 +782,6 @@ function trackLegacy(hub, id, promise) {
 }
 
 module.exports = {
-  PROTOCOL, advance, closed, closedNow, confirm, incarnationOf, legacyReply, operationOf, protectArchive, publicArchive, publicQueue, publicStatus,
-  queuedUserEntries, schedule, tick, trackLegacy, unfinished, warnings, withAdmission,
+  PROTOCOL, advance, checkoutState, closed, closedNow, confirm, freshThread, incarnationOf, lateEvidence, legacyDispatch, legacyReply, operationOf, protectArchive,
+  provenUnsent, publicArchive, publicQueue, publicStatus, queuedUserEntries, refuse, reopen, schedule, tick, trackLegacy, unfinished, warnings, withAdmission,
 };

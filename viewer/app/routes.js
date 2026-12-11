@@ -287,6 +287,7 @@ async function upload(hub, request, response, url, id) {
   });
   const query = new URLSearchParams({ thread_id: id, name, vouched: '1' });
   try {
+    await require('./archive-confirmed.js').refuse(hub, id, 'the upload');
     const result = await hub.client.stream(thread.machine, `/v1/uploads?${query}`, 'POST', request);
     const chunks = [];
     for await (const chunk of result.body) chunks.push(Buffer.from(chunk));
@@ -1557,6 +1558,7 @@ async function handleSessions(hub, request, response, bits, body) {
       }
       const enrolled = Boolean(gate.enrolled || targetSession?._lead_input_enrollment?.state === 'committed');
       const isSubmitKey = keys === 'Enter' || keys === 'C-m';
+      await require('./archive-confirmed.js').refuse(hub, current.id, 'the key press');
       let sent;
       if (typeof hub.client?.passThrough === 'function' && !Object.hasOwn(hub, 'call')) {
         let machineResult;

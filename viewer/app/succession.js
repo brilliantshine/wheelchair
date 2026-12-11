@@ -816,6 +816,7 @@ async function inspectLaunch(hub, thread, op) {
 
 async function launch(hub, thread, op, body) {
   try {
+    await require('./archive-confirmed.js').refuse(hub, thread.id, 'the replacement launch');
     await hub.call(thread.machine, '/v1/sessions', 'POST', body, PREPARATION_MS);
   } catch (error) {
     if (error.status >= 400 && error.status < 500) {
@@ -1350,6 +1351,7 @@ async function launchGated(hub, thread, op, body) {
   const posting = postingGated(hub);
   posting.add(op.launch_id);
   try {
+    await require('./archive-confirmed.js').refuse(hub, thread.id, 'the replacement launch');
     await hub.call(thread.machine, '/v1/sessions', 'POST', body, PREPARATION_MS);
   } catch (error) {
     if (error.status >= 400 && error.status < 500) {

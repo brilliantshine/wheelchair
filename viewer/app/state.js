@@ -506,6 +506,8 @@ class State {
       const committed = await this.withSettingsLock(async () => {
         const settings = await this.settings(null);
         if (shouldCommit && !(await shouldCommit(settings, previous))) return false;
+        // A write that carries a launch callback never lands on a thread a confirmed Archive closed.
+        if (afterDurable && require('./archive-confirmed.js').closed(previous)) return false;
         if (beforeCommit && (await beforeCommit(thread, previous, settings)) === false) return false;
         // A caller can save a thread it read before reconciliation updated its private record.
         if (previous?._package_reconcile) thread._package_reconcile = previous._package_reconcile;

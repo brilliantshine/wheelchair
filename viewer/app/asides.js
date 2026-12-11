@@ -305,6 +305,7 @@ async function call(hub, id, item) {
         return retire();
       }
     }
+    if (await require('./archive-confirmed.js').closedNow(hub, id)) return retire('Thread archived');
     try { await hub.call(item.machine, '/v1/aside-turns', 'POST', item.body); return { state: 'running' }; }
     catch (postError) {
       if (isSplit(item.provider) && postError?.status === 409) return retire(postError.message || 'Antigravity model is unavailable');

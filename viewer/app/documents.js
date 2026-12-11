@@ -35,9 +35,12 @@ async function readLive(thread, file) {
 async function list(thread, hub) {
   if (!validSlug(thread.slug)) return [];
   if (hub && await require('./remote-plan.js').isRemote(hub, thread)) return require('./remote-plan.js').cached(hub, thread);
-  if (!thread.archived) {
+  // An Archive that still holds the thread's own checkout lists its files from there, then from the ref.
+  const retained = thread.archived && require('./archive-confirmed.js').checkoutState(thread).state === 'retained';
+  if (!thread.archived || retained) {
     const results = await Promise.all(FILES.map((file) => eligible(thread, file)));
-    return FILES.filter((_, i) => results[i]);
+    const found = FILES.filter((_, i) => results[i]);
+    if (!thread.archived || found.length) return found;
   }
   if (!thread.branch || !thread.project) return [];
   const tip = await git('git', ['-C', primaryRepo(thread).path, 'rev-parse', thread.branch]).then((r) => r.stdout.trim()).catch(() => null);

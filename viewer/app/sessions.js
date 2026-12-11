@@ -367,6 +367,7 @@ function checkEffort(settings, role, cli, effort) {
 const START_TIMEOUT_MS = 60_000;
 async function startOnMachine(hub, machine, body) {
   let started;
+  await require('./archive-confirmed.js').refuse(hub, body?.thread_id, 'the start');
   try {
     started = await hub.call(machine, '/v1/sessions', 'POST', body, START_TIMEOUT_MS);
   } catch (error) {
@@ -818,6 +819,7 @@ function checkedBuildStart(body, started) {
 }
 
 async function provisionBuild(hub, thread, body) {
+  await require('./archive-confirmed.js').refuse(hub, thread.id, 'the start');
   return checkedBuildStart(body, await hub.call(thread.machine, '/v1/sessions', 'POST', body, START_TIMEOUT_MS));
 }
 
@@ -1534,6 +1536,12 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
 
   if (initializing) target.init_gate.dispatched_at ||= now;
   await hub.save(thread);
+  // Input fence after the awaited setup: an Archive committed from another copy moved this entry to
+  // the private history in that save, and nothing is sent.
+  if (require('./archive-confirmed.js').closed(thread)) {
+    await require('./archive-confirmed.js').provenUnsent(hub, thread.id, next.id);
+    return false;
+  }
 
   const body = {
     id: next.submit_id,
@@ -2313,6 +2321,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       return { ok: true, ignored: 'archived' };
     }
     shouldDeliver = false;
+    if (require('./archive-confirmed.js').lateEvidence(thread, payload)) await hub.save(thread);
   }
   if (payload.type === 'idle' || payload.type === 'idle-blocked') {
     return require('./delivery-checks.js').verdict(hub, thread, target, payload, {

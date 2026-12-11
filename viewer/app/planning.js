@@ -228,6 +228,7 @@ async function assertBuild(hub, thread, { waiting } = {}) {
 async function inputSnapshot(hub, thread, inputCommit) {
   const { multi_repo } = require('./sessions.js').sessionProject(thread);
   let answer;
+  await require('./archive-confirmed.js').refuse(hub, thread.id, 'the planning snapshot');
   try {
     answer = await hub.call(thread.machine, '/v1/planning-input', 'POST', {
       thread_id: thread.id, worktree: thread.worktree, ...(multi_repo ? { multi_repo } : {}), input_commit: inputCommit, plan_slug: thread.slug,
