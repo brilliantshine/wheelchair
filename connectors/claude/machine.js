@@ -426,6 +426,26 @@ module.exports = {
       ...(working ? { run: { active: true } } : {}),
     };
   },
+  // True only when the Stop's own prompt identity is proven to belong to an earlier human turn of the
+  // bound transcript and a different, newer human turn follows it. Anything missing or ambiguous is false.
+  async stopIsFromEarlierTurn(session, event) {
+    const raw = event?.payload;
+    const promptId = typeof raw?.prompt_id === 'string' && raw.prompt_id ? raw.prompt_id : null;
+    if (!promptId) return false;
+    if (raw.session_id && session?.cli_session_id && raw.session_id !== session.cli_session_id) return false;
+    const file = await findBoundTranscript(session, module.exports.findTranscript);
+    if (!file) return false;
+    const stopPath = event.transcript_path || raw.transcript_path;
+    if (stopPath && path.resolve(stopPath) !== path.resolve(file)) return false;
+    const res = readJsonlComplete(file, 0);
+    if (!res.ok) return false;
+    const ids = row => [row.promptId, row.turnPromptId].filter(id => typeof id === 'string' && id);
+    const humans = res.rows.filter(r => isClaudeHumanUserRow(r.row));
+    const matching = humans.filter(h => ids(h.row).includes(promptId));
+    if (matching.length !== 1) return false;
+    const turnId = matching[0].row.uuid || null;
+    return humans.some(h => h.offset > matching[0].offset && ids(h.row).length > 0 && !ids(h.row).includes(promptId) && !isClaudeSameRunSteerRow(h.row, turnId));
+  },
   async idleTurnState(session, pane) {
     if (!session.lead_input?.enrolled) return { state: 'unknown' };
     const receipts = Object.values(session.lead_input.receipts || {});

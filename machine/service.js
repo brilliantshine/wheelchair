@@ -2869,11 +2869,10 @@ class MachineService {
               if (checkpoint !== (freshTx ? `${freshTx.dev}:${freshTx.ino}:${freshTx.last_user_offset}:${freshTx.complete_offset}` : null)) return;
               const sourceEvidence = fresh.event.source_evidence || await this.buildImplicitSourceEvidence(cur, turnId, adapter);
               const result = await this.hook(s.name, { ...fresh.event, turn_id: turnId, source_evidence: sourceEvidence }, { spooled: true, lockHeld: true });
-              if (result?.ok && result.event) { this.activity.ended(s.name); await this.spool('events', result.event); }
+              if (result?.ok && result.event) await this.spool('events', result.event);
             }));
           } else if (s.turn_active) {
             s.turn_active = false;
-            this.activity.ended(s.name);
             await this.hook(s.name, check.event);
           }
         }
@@ -2905,6 +2904,7 @@ class MachineService {
     await this.withSessionLock(session.name, () => this.withHookLock(session.name, async () => {
       const current = this.sessions[session.name];
       if (current !== session || current.status !== 'ready' || current.end_reason || current.compacting || this.submitting?.has(current.name)) return;
+      if (!this.activity.due(current)) return;
       const adapter = adapters[current.cli];
       let pane = null; try { pane = this.pane(current.name); } catch {}
       const generation = current.pane_generation || 1;
@@ -2929,7 +2929,7 @@ class MachineService {
       const first = result.state.lastVerdict === null;
       await this.spool('events', { type: result.reason ? 'idle-blocked' : 'idle', session: current.name, thread_id: current.thread_id, pane_generation: generation, idle_since: new Date(result.idleSince).toISOString(), ...(result.reason ? { reason: result.reason } : {}), prepared: true });
       this.activity.commit(result);
-      if (first) { current.turn_active = false; current.idle_backstop = { at: result.now, submitted_since: false }; }
+      if (first && result.state.inputVersion === result.version && this.sessions[current.name] === current && (current.pane_generation || 1) === generation) { current.turn_active = false; current.idle_backstop = { at: result.now, submitted_since: false }; }
     }));
   }
   async buildImplicitSourceEvidence(session, turnId, adapter) {
@@ -4431,9 +4431,17 @@ class MachineService {
         const backstop = current.idle_backstop;
         delete current.idle_backstop;
         if (event.type === 'turn-ended' && backstop.submitted_since && !hasActiveManagedState(current)) {
-          let observation = null;
-          try { observation = await adapter.observeTerminalState?.(current, this.pane(session)); } catch {}
-          if (observation?.run?.active === true) { this.log(`dropped late turn end for ${session}`); return { ignored: true }; }
+          // Claude shows "working" while a valid Stop is still being handled, so it proves the earlier turn
+          // from its transcript; other CLIs use the working screen.
+          let late = false;
+          if (typeof adapter.stopIsFromEarlierTurn === 'function') {
+            try { late = (await adapter.stopIsFromEarlierTurn(current, event)) === true; } catch {}
+          } else {
+            let observation = null;
+            try { observation = await adapter.observeTerminalState?.(current, this.pane(session)); } catch {}
+            late = observation?.run?.active === true;
+          }
+          if (late) { this.log(`dropped late turn end for ${session}`); return { ignored: true }; }
         }
       }
       if (isTerminalHook && !enrolled) {
