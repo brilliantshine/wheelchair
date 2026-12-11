@@ -241,7 +241,7 @@ flowchart TD
 | T2 | tricky: One child per proposal: scoped stub acceptance, durable reservation, approved group placement by ID, publication gate (board, lists, discovery, open, `adds_to`), retirement, repeat completion link and `done`, frozen addition text (CoB 1–6) | `viewer/app/cards.js` (stub), `threads.js` (`createStub` and opening), `boards.js`, `peers.js`, `views.js`, `routes.js` (list publication gate), `follow-through-consent.js`, `follow-through.js` (completion evidence only), `viewer/test/*.test.js` | Standard (GPT / gpt-6.1-terra) | wc-b70fd500c6ff-worker-5 | Spec targeted Node checks + stub and board tests | in_progress |
 | T3 | tricky: Scoped typed answer across lead replacement and usage-limit interruption: transfer, fresh receipt, invalidate old receipt, stop and correction ordering (CoB 7–8) | `viewer/app/follow-through.js`, `succession.js`, `lead-input.js`, `lead-recovery.js`, `live-restart.js`, `viewer/test/*.test.js` | Standard | — | follow-through and succession Node tests | pending |
 | T4 | Short choice and separate full-scope disclosure on question cards, thread page and assistant popup | `viewer/pages/thread.js`, `assistant-popup.js`, `thread.css`, `assistant-popup.css`, the two browser specs | Standard (GPT / gpt-6.1-terra) | wc-b70fd500c6ff-worker-6 | `npm --prefix viewer run test:browser -- app-threads.spec.js app-assistant-popup.spec.js` | in_progress |
-| T5 | Agent rules and user guide for scoped follow-up offers | `protocol/app/lead.md`, `protocol/app/cards-lead.md`, `docs/guide/`, `viewer/test/protocol-rules.test.js` | Standard | — | `protocol-rules.test.js` + Spec machine tests | pending |
+| T5 | Agent rules and user guide for scoped follow-up offers | `protocol/app/lead.md`, `protocol/app/cards-lead.md`, `docs/guide/`, `viewer/test/protocol-rules.test.js` | Standard (GPT / gpt-6.1-terra) | wc-b70fd500c6ff-worker-7 | `protocol-rules.test.js` + Spec machine tests | in_progress |
 
 ## Log
 
@@ -285,6 +285,8 @@ The user asked to assess the machine before restarting the build. Viewer fix PR 
 - 2026-12-10 — T4's resumed result passed 328 isolated fixture tests on current main and resolved the stylesheet overlap. Acceptance review found an integration mismatch: T1 publishes legacy prose in `summary` and supplies the short option copy separately, while this renderer reads `text` and retains the long option body. Browser reload and up-front repeat messaging still need coverage. Reuse the branch's committed rendering and approved preview fixtures in a fresh attempt on the integrated T1 tip. Keep the preliminary comparison private.
 
 - 2026-12-10 — Dispatched a fresh T4 task using the accepted hub projection and the previous rendering branch. The new comparison must cover the three approved preview states, with full reload and the actual legacy payload covered by the browser gate. The diff scout also confirmed that malformed dependency data must leave the question controls as saved.
+
+- 2026-12-10 — Dispatched T5 using the accepted T1 API and unchanged approved behavior. Its protocol and guide boundary is disjoint from the implementation still under way. Reconcile any source references affected by T2 or T3 after integration.
 
 ### Review-limit candidate
 
