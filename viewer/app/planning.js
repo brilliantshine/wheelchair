@@ -172,14 +172,22 @@ async function captureRevision(hub, thread) {
 
 // A press on a delegated thread's approval is accepted only for the revision the card was posted on.
 async function bindPress(hub, thread, card) {
-  if (!delegated(thread)) return null;
   const latest = (thread.cards || []).findLast((item) => item.kind === 'approval' && !item.replaced && !item.retracted_at);
   if (latest?.id !== card.id || card.answered) throw appError(409, 'this is not the current approval card; press Start building on the newest one');
+  if (!delegated(thread)) return null;
   if (!card._plan_revision) throw appError(409, 'this approval card was not bound to a plan revision; ask the lead for a new approval card');
   // Status and revision come from one read of one commit: the plan the user was shown must still read approved.
   const { revision, status } = await readPlan(hub, thread);
   if (revision !== card._plan_revision || status !== 'approved') throw appError(409, 'the plan changed after this approval card was posted, so this press does not accept it; wait for the lead to post a new approval');
   return revision;
+}
+
+// Older direct builds could reserve capacity before the hub recorded their press identity.
+function pressAtReservation(thread, session) {
+  const reservedAt = Date.parse(session.created_at);
+  const approval = (thread.cards || []).findLast(card => card.kind === 'approval'
+    && card.answered_action === 'start-building' && Date.parse(card._build_approved_at || card.answered_at) <= reservedAt);
+  return approval ? { card: approval.id, at: approval._build_approved_at || approval.answered_at } : null;
 }
 
 // Once a thread has delegated planning, a build needs the user's press on the plan as it now
@@ -189,18 +197,24 @@ async function bindPress(hub, thread, card) {
 // builder that already started under the same press may find the status its build wrote.
 async function assertBuild(hub, thread, { waiting } = {}) {
   const drafts = list(thread);
-  if (!drafts.length) return;
   const approval = (thread.cards || []).findLast((card) => card.kind === 'approval' && !card.replaced && !card.retracted_at);
+  const reservedPress = waiting?.pending_start?.build_press;
   const approvedAt = approval?._build_approved_at || approval?.answered_at;
+  const press = approval?.answered_action === 'start-building' ? { card: approval.id, at: approvedAt } : null;
+  const requireReservedPress = () => {
+    if (waiting && (reservedPress?.card !== press?.card || reservedPress?.at !== press?.at)) {
+      throw appError(409, 'the Start building press this build waited under has been superseded, so the waiting build does not start');
+    }
+  };
+  if (!drafts.length) {
+    requireReservedPress();
+    return press;
+  }
   const pressed = Date.parse(approvedAt);
   if (approval?.answered_action !== 'start-building' || !drafts.every((session) => Date.parse(session.created_at) <= pressed)) {
     throw appError(409, 'this thread delegated planning, so a build needs an approval card on which the user pressed Start building');
   }
-  const press = { card: approval.id, at: approvedAt };
-  const reservedPress = waiting?.pending_start?.build_press;
-  if (waiting && (reservedPress?.card !== press.card || reservedPress?.at !== press.at)) {
-    throw appError(409, 'the Start building press this build waited under has been superseded, so the waiting build does not start');
-  }
+  requireReservedPress();
   const bound = approval._plan_revision_pressed;
   if (!bound) throw appError(409, 'this approval was not bound to a plan revision, so the earlier Start building press does not start a build; ask for a new approval card');
   const { status, revision } = await readPlan(hub, thread);
@@ -805,5 +819,5 @@ async function supersede(hub, thread, caller, id) {
 
 module.exports = {
   acceptResult, adopt, assertBuild, bindPress, captureRevision, assignments, closeAll, closeRequest, exited, inherit, is, launch,
-  lookup, metadata, needsWork, reconcile, retireForArchive, start, stop, supersede, unsentNotice, unsettled,
+  lookup, metadata, needsWork, pressAtReservation, reconcile, retireForArchive, start, stop, supersede, unsentNotice, unsettled,
 };

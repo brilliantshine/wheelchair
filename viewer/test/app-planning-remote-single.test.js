@@ -83,3 +83,28 @@ test('a PLAN change after the approval card on a remote no-origin checkout refus
   assert.equal(pressed.status, 409, JSON.stringify(pressed.body));
   assert.match(JSON.stringify(pressed.body), /changed after this approval/);
 });
+
+test('a direct approval starts a guarded build on the real remote machine', async t => {
+  const f = await fixture(t);
+  await f.save('approved');
+  const card = await f.approval();
+  const pressed = await f.press(card);
+  assert.equal(pressed.status, 202, JSON.stringify(pressed.body));
+  assert.equal(pressed.body.queued, true);
+  const started = await machinePost(f.context, '/machine/session', { calling_session: f.lead, action: 'start',
+    role: 'sub-lead', attempt_id: 'direct-build', brief: 'Build the approved plan.', title: 'Build directly' });
+  assert.equal(started.status, 200, JSON.stringify(started.body));
+  const stored = JSON.parse(await fs.readFile(path.join(f.context.state, 'threads', `${f.id}.json`), 'utf8'));
+  const binding = { run_id: stored.local_run_id, approval_id: card, mode: 'comparison' };
+  const session = f.context.instance.sessions[started.body.session.name];
+  assert.deepEqual(session.comparison_build, binding);
+  assert.equal(session.comparison_launch, 'started');
+  assert.equal(session.status, 'ready');
+  const { Hub } = require('../app/hub.js');
+  const hub = new Hub({ stateDir: f.context.state });
+  assert.equal(f.context.instance.version, hub.codeVersion);
+  const receipt = await hub.client.startReceipt('far', session);
+  assert.equal(receipt.status, 200);
+  assert.deepEqual(receipt.body.comparison_build, binding);
+  assert.equal(receipt.body.session.status, 'ready');
+});

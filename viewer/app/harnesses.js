@@ -17,7 +17,7 @@ function names(providers) {
 }
 async function describe(hub, fresh = false) {
   if (fresh) usage.clearCache(hub);
-  const [value, states, configured, threads] = await Promise.all([settings.load(hub), usage.machineAccounts(hub), hub.machines(), hub.allThreads()]);
+  const [value, states, configured, threads] = await Promise.all([settings.load(hub), usage.machineAccounts(hub), hub.machines(), require('./thread-work.js').snapshotsFor(hub, 'has_live_session')]);
   const machines = Object.entries(states).map(([name, state]) => ({ name, reachable: state.reachable, harnesses: state.reachable ? Object.fromEntries(Object.keys(PROVIDERS).map((p) => [p, { ...state.harnesses[p], signed_in: value.accounts.some((a) => a.provider === p && !a.paused && state.logins[a.id]) }])) : {} }));
   const threads_using = Object.fromEntries(Object.keys(PROVIDERS).map((p) => [p, threads.filter((t) => t.sessions.some((s) => s.live && (s.provider || providerOf(s.cli) || t.provider) === p)).length]));
   const resolved = await hub.state.resolveMachine(configured, 'hub');

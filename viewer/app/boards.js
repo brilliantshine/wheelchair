@@ -128,7 +128,7 @@ async function deleteGroup(hub, { machine, project, groupRef }) {
 async function moveItems(hub, { machine, project, moves, allowedIds }) {
   const resolved = await resolveProject(hub, machine, project);
   if (!Array.isArray(moves) || !moves.length || moves.length > 100 || moves.some(m => !m || typeof m.thread !== 'string' || !m.thread.trim() || (!Object.hasOwn(m, 'lane') && !Object.hasOwn(m, 'group')) || (Object.hasOwn(m, 'lane') && !LANES.includes(m.lane)) || (Object.hasOwn(m, 'if_auto') && typeof m.if_auto !== 'boolean') || (m.if_auto === true && (!Object.hasOwn(m, 'group') || Object.hasOwn(m, 'lane') || typeof m.group !== 'string' || !m.group.trim() || ['none', 'ungrouped'].includes(m.group.trim().toLowerCase()))))) throw appError(400, 'invalid moves');
-  const allThreads = await hub.allThreads();
+  const allThreads = await hub.pollingThreads();
   const byId = new Map(allThreads.map(t => [t.id, t]));
   const { isUnopenedStub, isUnlinkedPackageStub } = require('./threads.js');
   const threads = [];

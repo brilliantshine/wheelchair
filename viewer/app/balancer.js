@@ -150,7 +150,7 @@ function heldBack(settings, reserved, role, provider, accounts, readings, now) {
   return usage.belowMargin(usage.forecast(accounts, readings, now), settings.margin, now);
 }
 async function chooseSwitch(hub, thread, target) {
-  const [settings, readings, machines, last, threads, machineName] = await Promise.all([settingsStore.load(hub), usage.placementReadings(hub), usage.machineAccounts(hub), usage.lastChosen(hub), hub.allThreads(), machineNameOf(hub, thread)]);
+  const [settings, readings, machines, last, threads, machineName] = await Promise.all([settingsStore.load(hub), usage.placementReadings(hub), usage.machineAccounts(hub), usage.lastChosen(hub), require('./thread-work.js').snapshotsFor(hub, 'has_live_session'), machineNameOf(hub, thread)]);
   const now = Date.now(), provider = target.provider;
   const accounts = providerAccounts(settings, threads, provider);
   if (heldBack(settings, reservedProvider(settings, machines, machineName), target.role, provider, accounts, readings, now)) return null;
@@ -168,7 +168,7 @@ async function chooseRecovery(hub, thread, target, { source, since, destination 
   if (!connectors.byProvider(target.provider)?.leadRecoveryFallbackPattern || target.role !== 'lead') return null;
   const [settings, machines, last, threads, machine] = await Promise.all([
     settingsStore.load(hub), usage.machineAccounts(hub, { fresh: Boolean(destination) }),
-    usage.lastChosen(hub), hub.allThreads(), machineNameOf(hub, thread),
+    usage.lastChosen(hub), require('./thread-work.js').snapshotsFor(hub, 'has_live_session'), machineNameOf(hub, thread),
   ]);
   const candidates = providerAccounts(settings, threads, target.provider)
     .filter(account => !destination || account.id === destination);
@@ -209,7 +209,7 @@ async function choose(hub, thread, role, tier, constraints = {}) {
   }
   let requestedKey = requestedSelection ? requestedSelection.key : provider;
   let explicitPool = Boolean(requestedSelection?.explicit);
-  const [settings, readings, machines, last, threads] = await Promise.all([settingsStore.load(hub), usage.placementReadings(hub), usage.machineAccounts(hub), usage.lastChosen(hub), hub.allThreads()]);
+  const [settings, readings, machines, last, threads] = await Promise.all([settingsStore.load(hub), usage.placementReadings(hub), usage.machineAccounts(hub), usage.lastChosen(hub), require('./thread-work.js').snapshotsFor(hub, 'has_live_session')]);
   const now = constraints.now ?? Date.now();
   const machineName = await machineNameOf(hub, thread);
   const reserved = await agyPlacement.resolveLeadReserve(hub, { settings, machines, machine: machineName, thread, tier: 'top', preview: constraints.preview });

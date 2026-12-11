@@ -60,9 +60,12 @@ function scriptPane(context) {
   const panes = new Set();
   const start = service.startIn.bind(service);
   service.startIn = async (input, name, ...rest) => {
-    panes.add(name);
-    try { return await start(input, name, ...rest); }
-    catch (error) { panes.delete(name); throw error; }
+    if (!input.comparison_build) panes.add(name);
+    try {
+      const launched = await start(input, name, ...rest);
+      panes.add(name);
+      return launched;
+    } catch (error) { panes.delete(name); throw error; }
   };
   service.liveTmux = () => new Set(panes);
   const tmux = service.tmux.bind(service);
@@ -134,6 +137,8 @@ test('S1: a builder waiting for capacity does not start under a press that preda
   assert.equal(builders().length, 0);
   const first = await approval();
   await press(first);
+  const pressed = JSON.parse(await fs.readFile(path.join(context.state, 'threads', id + '.json'), 'utf8'));
+  assert.deepEqual(pressed.cards.find(card => card.id === first)._comparison_build, { run_id: pressed.local_run_id, approval_id: first, mode: 'comparison' });
   await usage(100, -1000);
   const waiting = (await session('start', '--role', 'sub-lead', '--tier', 'top', '--brief-file', brief, '--attempt', 'build-wait', '--title', 'Build')).session.name;
   await until(async () => (await record(waiting)).status === 'waiting', 'the builder never waited for capacity');

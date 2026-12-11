@@ -909,7 +909,7 @@ function machinePresence(m, accountId, cli) {
 }
 async function summary(hub, includeMachines = true, now = Date.now()) {
   await reconcileAgyLegacy(hub);
-  const [settings, data, machines, threads] = await Promise.all([settingsModule.load(hub), store(hub), includeMachines ? machineAccounts(hub) : {}, includeMachines ? hub.allThreads() : []]);
+  const [settings, data, machines, threads] = await Promise.all([settingsModule.load(hub), store(hub), includeMachines ? machineAccounts(hub) : {}, includeMachines ? require('./thread-work.js').snapshotsFor(hub, 'has_live_session') : []]);
   const providers = {};
   const placement = buildPlacementReadings(data);
   const nowMs = millis(now);

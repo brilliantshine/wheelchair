@@ -5,7 +5,10 @@ const settings = require('./settings.js');
 async function activeTurns(hub) {
   let count = 0;
   const threads = [];
-  for (const thread of await hub.allThreads()) {
+  // Only threads that might hold a turn; listed newest-updated first, as the full scan was.
+  const candidates = (await require('./thread-work.js').snapshotsFor(hub, 'maybe_active'))
+    .sort((left, right) => String(right.updated_at).localeCompare(String(left.updated_at)));
+  for (const thread of candidates) {
     if (thread.archived) continue;
     let active = 0;
     for (const s of thread.sessions || []) {

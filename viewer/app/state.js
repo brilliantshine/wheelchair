@@ -22,6 +22,11 @@ function json(value) {
   return `${JSON.stringify(value, null, 2)}\n`;
 }
 
+// Thread files are written compact (Spec S4 rule 4); other files keep `json`.
+function threadJson(value) {
+  return `${JSON.stringify(value)}\n`;
+}
+
 async function atomicWriteFile(file, value, mode = 0o600, shouldPublish, { captureStat = false } = {}) {
   await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
   const temporary = path.join(
@@ -509,8 +514,9 @@ class State {
         require('./signin-requests.js').cleanupTerminal(thread);
         require('./assistant-notices.js').derive(previous, thread, settings?.assistant === 'on', this.now());
         await sessionBriefs.compactThreadSessions(this.dir, thread);
+        await sessionBriefs.compactRecord(this.dir, thread, { now: this.now() });
         thread.updated_at = new Date().toISOString();
-        const payload = json(thread);
+        const payload = threadJson(thread);
         const writeResult = await atomicWriteFile(file, payload, 0o600, shouldPublish, { captureStat: true });
         if (!writeResult.published) return false;
         const snapshot = freezeSnapshot(normalizeThread(JSON.parse(payload)));
@@ -540,8 +546,9 @@ class State {
         require('./signin-requests.js').cleanupTerminal(thread);
         require('./assistant-notices.js').derive(previous, thread, settings?.assistant === 'on', this.now());
         await sessionBriefs.compactThreadSessions(this.dir, thread);
+        await sessionBriefs.compactRecord(this.dir, thread, { now: this.now() });
         thread.updated_at = new Date().toISOString();
-        const payload = json(thread);
+        const payload = threadJson(thread);
         const writeResult = await atomicWriteFile(file, payload, 0o600, undefined, { captureStat: true });
         const snapshot = freezeSnapshot(normalizeThread(JSON.parse(payload)));
         this._publishCommittedSnapshot(file, snapshot, Buffer.byteLength(payload), writeResult.identity);
@@ -555,6 +562,23 @@ class State {
     return sessionBriefs.readBrief(this.dir, threadId, ref);
   }
 
+  // The full text of a `sent` entry whose hidden body moved to the brief store.
+  async readSentBody(id, entry) {
+    if (!entry?.text_ref) return entry?.text;
+    return (await sessionBriefs.readBrief(this.dir, id, entry.text_ref)) ?? entry.text;
+  }
+
+  sessionsPath(id) {
+    this.threadPath(id);
+    return sessionBriefs.sessionsHistoryPath(this.dir, id);
+  }
+
+  // Ended sessions' full step and turn arrays; the last line per session name wins.
+  async readSessionHistory(id) {
+    this.threadPath(id);
+    return sessionBriefs.readSessionHistory(this.dir, id);
+  }
+
   async deleteThread(id) {
     const file = this.threadPath(id);
     return this.queued(file, async () => {
@@ -566,6 +590,7 @@ class State {
       this._invalidateListVersion(file);
       try {
         await fs.unlink(this.sentPath(id)).catch((error) => { if (error.code !== 'ENOENT') throw error; });
+        await fs.unlink(this.sessionsPath(id)).catch((error) => { if (error.code !== 'ENOENT') throw error; });
         await sessionBriefs.removeThread(this.dir, id);
       } finally {
         this._invalidateFile(file);
@@ -590,7 +615,9 @@ class State {
     return this.queued(file, async () => {
       const checkedAt = Date.now();
       const before = await fs.stat(file, { bigint: true }).catch(() => null);
-      const record = await this._readThreadJson(file);
+      let body = null;
+      try { body = await this._readThreadBody(file); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+      const record = body === null ? null : JSON.parse(body);
       const after = await fs.stat(file, { bigint: true }).catch(() => null);
       if (!record) return { compacted: false, failed: false, thread: null };
       const lastCommitted = normalizeThread(structuredClone(record));
@@ -598,15 +625,21 @@ class State {
       const seed = (thread, id, hubWritten = false) => {
         if (id) { this.knownFiles.add(file); this._publishPolling(file, thread, id, checkedAt, hubWritten); }
       };
-      if (!Array.isArray(record.sessions) || !record.sessions.some((s) => sessionBriefs.needsCompaction(s, record))) {
-        seed(lastCommitted, identity);
-        return { compacted: false, failed: false, thread: lastCommitted };
+      let changed = false;
+      let failed = false;
+      if (Array.isArray(record.sessions) && record.sessions.some((s) => sessionBriefs.needsCompaction(s, record))) {
+        ({ changed, failed } = await sessionBriefs.compactThreadSessions(this.dir, record));
       }
-      const { changed, failed } = await sessionBriefs.compactThreadSessions(this.dir, record);
+      const compacted = await sessionBriefs.compactRecord(this.dir, record, { now: this.now() });
+      if (compacted.changed) changed = true;
+      if (compacted.failed) failed = true;
+      // A legacy pretty-printed file is rewritten compact once; a second sweep writes nothing.
+      // A compact body without its final newline is already compact.
+      if (!changed && body.replace(/\n$/, '') !== JSON.stringify(record)) changed = true;
       if (!changed) { seed(lastCommitted, identity); return { compacted: false, failed, thread: lastCommitted }; }
       let result;
       try {
-        result = await atomicWriteFile(file, json(record), 0o600, undefined, { captureStat: true });
+        result = await atomicWriteFile(file, threadJson(record), 0o600, undefined, { captureStat: true });
       } catch {
         seed(lastCommitted, identity);
         return { compacted: false, failed: true, thread: lastCommitted };

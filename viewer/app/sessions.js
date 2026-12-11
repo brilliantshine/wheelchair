@@ -8,11 +8,13 @@ const { DESIGNER_FEEDBACK_MARKER, currentLiveLead, resolveLeadRecipient } = requ
 const quiet = require('./quiet.js');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
-const { promisify } = require('node:util');
+const { isDeepStrictEqual, promisify } = require('node:util');
 const { appError } = require('./state.js');
 const { special } = require('./assistant.js');
 const { outOfDate } = require('./ready.js');
 const planning = require('./planning.js');
+const comparisonWorkflow = require('./comparison-workflow.js');
+const comparisonFallback = require('./comparison-fallback.js');
 const { isPlanningNotice } = require('./planning-contract.js');
 const settingsStore = require('./settings.js');
 const projectLead = require('./project-lead.js');
@@ -289,7 +291,7 @@ function refreshProjectTools(thread) {
   stored.card_names = names;
 }
 
-const isPublicEntry = (entry) => !['consultation', 'initialize', followThrough.SOURCE].includes(entry.source) && !isPlanningNotice(entry);
+const isPublicEntry = (entry) => !entry.private_comparison_report && !['consultation', 'initialize', followThrough.SOURCE].includes(entry.source) && !isPlanningNotice(entry);
 
 function publicQueueEntry(entry) {
   if (!entry || typeof entry !== 'object') return entry;
@@ -314,6 +316,7 @@ function publicQueues(queues) {
 function publicSession(session) {
   const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, dispatch_attempt_id, retired_dispatches, internal_agents, internal_agent_pending, sign_in_request, recovery, last_switch, completed_switch_ids, active_submit_id, reconciled_submit_ids, source_effort, pending_submit_reconcile, managed_turn_generation, managed_turn_guard, handled_managed_generations, local_run_id, restart_hold, retain_queue, restart_attempt, launch_confirmed, awaiting_turn_end_seq, awaiting_restart_context_start_seq, restart_context_min_turn_end_seq, applied_turn_end_seq, applied_turn_end_seqs, applied_restart_submit_id, _lead_input_enrollment, active_completion_hold, legacy_completion_hold, active_turns, deferred_switch, _prompt_guard, _early_prompt_clears, _retired_prompt_ids, _highest_prompt_epoch, _legacy_prompt_clear_acked, _legacy_prompt_guard, _legacy_untracked_prompt_card, _permission_stop_requested, _early_legacy_prompt_clears, _retired_legacy_prompt_ids, _applied_prompt_delivery_ids, _superseded_prompt_delivery_ids, session_instance, limit_observed_at, brief_ref, brief_title, applied_structured_submit_ids, structured_model_reassessment, managed_turn_retry_generation, follow_check_at, turn_visibility, private_spans, planning: _assignment, inheriting, ...value } = session;
   if (value.init_gate) value.init_gate = { state: value.init_gate.state };
+  for (const key of ['_comparison_build', 'comparison_build', 'comparison_report', 'comparison_launch', 'comparison_instance', 'capture_grant', 'comparison_capture_grant', 'comparison_capture_sources', '_comparison_plan', 'expected_version']) delete value[key];
   if (value.steps) value.steps = publicSteps(value.steps);
   if (value.queue) value.queue = value.queue.filter(isPublicEntry).map(publicQueueEntry);
   if (sign_in_request?.active) value.waiting_for_sign_in = true;
@@ -400,6 +403,24 @@ function adoptLeadReceipt(thread, role, started) {
     thread.default_branch = primaryRepo(thread).default_branch;
   } else if (started.default_branch) thread.default_branch = started.default_branch;
 }
+const hasUnansweredBuild = session => Boolean(session.unanswered_start
+  && ((session.role === 'sub-lead' && !planning.is(session))
+    || (isBuildChild(session.role) && session.unanswered_start.body?.comparison_build)));
+
+function isBuildChild(role) {
+  return role === 'worker' || role === 'verifier';
+}
+
+function assertBuildStarter(thread, name, binding) {
+  const starter = thread.sessions.find(item => item.name === name);
+  if (binding.run_id !== thread.local_run_id || !starter?.live || starter.role !== 'sub-lead'
+    || !isDeepStrictEqual(starter.comparison_build, binding)) throw appError(409, 'the build that reserved this session is no longer active');
+}
+
+function standaloneBuild(runId, press) {
+  return { run_id: runId, approval_id: press?.card || 'legacy', mode: 'standalone' };
+}
+
 // The public view of a split wait: its pool and both times, explicit null kept, cleared when it ends.
 const WAIT_FIELDS = { quota_pool: 'waiting_quota_pool', blocked_until: 'waiting_blocked_until', retry_at: 'waiting_retry_at' };
 function setWaitDetail(session, wait) {
@@ -414,6 +435,8 @@ function clearWait(session) {
 
 // The admission tuple of a split start: a change in any field is a different start for the machine.
 const SPLIT_TUPLE = ['cli', 'account', 'machine', 'quota_pool', 'model', 'effort', 'sign_in_generation'];
+const dispatchAttempt = body => body.dispatch_attempt_id || body.attempt_id;
+
 const frozenTuple = (pending, thread) => ({
   cli: pending.body.cli, account: pending.body.account?.id, machine: pending.machine || thread.machine,
   quota_pool: pending.body.quota_pool, model: pending.body.model, effort: pending.body.effort, sign_in_generation: pending.body.sign_in_generation,
@@ -437,7 +460,7 @@ async function splitPlacement(hub, thread, session, pending) {
 async function retireSplitStart(hub, thread, pending) {
   const { body } = pending;
   try {
-    const answer = await hub.call(pending.machine || thread.machine, '/v1/sessions/retire-if-unadmitted', 'POST', { name: body.name, thread_id: body.thread_id, attempt_id: body.attempt_id }, 10_000);
+    const answer = await hub.call(pending.machine || thread.machine, '/v1/sessions/retire-if-unadmitted', 'POST', { name: body.name, thread_id: body.thread_id, attempt_id: dispatchAttempt(body) }, 10_000);
     const admitted = answer?.session;
     if (answer?.state === 'admitted' && admitted && typeof admitted === 'object' && admitted.name === body.name && (admitted.attempt_id ?? body.attempt_id) === body.attempt_id) return answer;
     if (answer?.state === 'retired') return answer;
@@ -459,6 +482,14 @@ async function splitTargetGate(hub, machine) {
 // Read-only: the target's own listing of this exact dispatch, if it was admitted. It launches
 // and retires nothing, so a held start can still collect a receipt during an upgrade.
 async function admittedSplitReceipt(hub, machine, body) {
+  if (body.comparison_build) {
+    try {
+      const { status, body: receipt } = await hub.client.startReceipt(machine, body);
+      return status === 200 && receipt.state === 'started' && receipt.name === body.name
+        && receipt.thread_id === body.thread_id && receipt.role === body.role && receipt.attempt_id === dispatchAttempt(body)
+        && isDeepStrictEqual(receipt.comparison_build, body.comparison_build) ? checkedBuildStart(body, receipt.session) : null;
+    } catch { return null; }
+  }
   let listed;
   try { listed = await hub.call(machine, '/v1/sessions', 'GET'); } catch { return null; }
   if (!Array.isArray(listed)) return null;
@@ -492,6 +523,8 @@ async function resumeSplitStart(hub, thread, session) {
   const machine = pending.machine || thread.machine;
   // Nothing is sent or retired while the target is unknown or on another commit; an admitted
   // receipt it already lists is still adopted, and the frozen dispatch waits for its return.
+  const admitted = pending.body.comparison_build ? await admittedSplitReceipt(hub, machine, pending.body) : null;
+  if (admitted) return adoptUnanswered(hub, thread, session, pending, admitted);
   const gate = await splitTargetGate(hub, machine);
   if (gate) {
     const receipt = await admittedSplitReceipt(hub, machine, pending.body);
@@ -514,7 +547,7 @@ async function resumeSplitStart(hub, thread, session) {
   if (pending.refused || fresh.changed) {
     const answer = await retireSplitStart(hub, thread, pending);
     if (answer.state === 'retired') {
-      session.retired_dispatches = [...(session.retired_dispatches || []), { attempt_id: pending.body.attempt_id, at: new Date().toISOString() }];
+      session.retired_dispatches = [...(session.retired_dispatches || []), { attempt_id: dispatchAttempt(pending.body), at: new Date().toISOString() }];
       session.dispatch_attempt_id = crypto.randomUUID();
       session.pending_start = pending.input;
       delete session.unanswered_start; delete session.error;
@@ -529,7 +562,11 @@ async function resumeSplitStart(hub, thread, session) {
     started = answer.session;
   } else {
     try {
-      started = await startOnMachine(hub, machine, pending.body);
+      if (pending.body.comparison_build) {
+        if (session.role === 'sub-lead') await planning.assertBuild(hub, thread, { waiting: { pending_start: { build_press: pending.build_press } } });
+        else assertBuildStarter(thread, session.started_by, pending.body.comparison_build);
+        started = await provisionBuild(hub, thread, pending.body);
+      } else started = await startOnMachine(hub, machine, pending.body);
     } catch (error) {
       const reason = error.body?.error || error.message;
       if (error.status && error.status < 500 && error.status !== 409) {
@@ -551,12 +588,48 @@ async function resumeSplitStart(hub, thread, session) {
 async function resumeUnanswered(hub, thread, session) {
   const pending = session.unanswered_start;
   if (splitStart(pending.body) && pending.input) return resumeSplitStart(hub, thread, session);
+  const build = hasUnansweredBuild(session);
   let started;
   try {
-    started = await startOnMachine(hub, thread.machine, pending.body);
+    if (build) {
+      const body = pending.body;
+      const receipt = await hub.client.startReceipt(thread.machine, body);
+      if (receipt.status === 200) {
+        const found = receipt.body;
+        if (found?.thread_id !== body.thread_id || found.role !== body.role || found.name !== body.name || found.attempt_id !== dispatchAttempt(body)
+          || !isDeepStrictEqual(found.comparison_build, body.comparison_build)) throw appError(409, 'start receipt identity mismatch');
+        if (found.state !== 'started') throw appError(503, UNANSWERED);
+        started = checkedBuildStart(body, found.session);
+      } else if (receipt.status === 404) {
+        const status = await hub.call(thread.machine, '/v1/status', 'GET');
+        if (status.comparison_launch !== 1 || await outOfDate(hub, status)) throw appError(503, UNANSWERED);
+        // A generic 404 from a replaced or legacy service proves nothing about this start.
+        if (receipt.body?.error !== 'start receipt not found') throw appError(503, UNANSWERED);
+        const press = Object.hasOwn(pending, 'build_press') ? pending.build_press : planning.pressAtReservation(thread, session);
+        try {
+          if (session.role === 'sub-lead') {
+            await planning.assertBuild(hub, thread, { waiting: { pending_start: { build_press: press } } });
+          } else assertBuildStarter(thread, session.started_by, body.comparison_build);
+        } catch (error) {
+          if (error.status === 409) {
+            delete session.unanswered_start;
+            Object.assign(session, { status: 'stopped', live: false, ended_at: new Date().toISOString() });
+          }
+          throw error;
+        }
+        thread.local_run_id ||= crypto.randomUUID();
+        session.local_run_id ||= thread.local_run_id;
+        body.comparison_build ||= standaloneBuild(session.local_run_id, press);
+        session.comparison_build = body.comparison_build;
+        pending.build_press = press;
+        body.expected_version = hub.codeVersion;
+        await hub.save(thread);
+        started = await provisionBuild(hub, thread, body);
+      } else throw appError(receipt.status === 409 ? 409 : 503, UNANSWERED);
+    } else started = await startOnMachine(hub, thread.machine, pending.body);
   } catch (error) {
     session.error = error.message;
-    if (error.status) delete session.unanswered_start;
+    if (error.status && !build) delete session.unanswered_start;
     await hub.save(thread);
     throw error.status ? error : appError(503, UNANSWERED);
   }
@@ -564,7 +637,7 @@ async function resumeUnanswered(hub, thread, session) {
 }
 
 async function adoptUnanswered(hub, thread, session, pending, started) {
-  delete session.unanswered_start;
+  const build = hasUnansweredBuild(session); delete session.unanswered_start;
   delete session.error;
   delete session.pending_start; clearWait(session);
   const identity = { name: session.name, attempt_id: session.attempt_id, started_by: session.started_by, queue: session.queue || [] };
@@ -579,12 +652,17 @@ async function adoptUnanswered(hub, thread, session, pending, started) {
   });
   if (thread.project_lead) session.consultation_supported = started.project_lead_consultation === true;
   delete session.project_tools;
-  if (session.first_message) { session.turn_started_at = new Date().toISOString(); beginTurn(session, session.turn_started_at); }
-  delete session.ended_at;
+  if (build && started.status === 'stopped') {
+    session.live = false;
+    session.ended_at = started.stopped_at || new Date().toISOString();
+  } else {
+    if (session.first_message) { session.turn_started_at = new Date().toISOString(); beginTurn(session, session.turn_started_at); }
+    delete session.ended_at;
+  }
   adoptLeadReceipt(thread, session.role, started);
   applyProjectTools(thread, started);
   refreshProjectTools(thread);
-  if (quiet.watched(session) && session.first_message) session.owes_reply = true;
+  if (session.live && quiet.watched(session) && session.first_message) session.owes_reply = true;
   markIdleIfFresh(session);
   await hub.save(thread);
   if (session.role === 'lead' && thread.slug && primaryRepo(thread).worktree && hub.registerPlan) {
@@ -733,6 +811,35 @@ function buildStartBody(thread, session, placement, settings, input = {}) {
   };
 }
 
+function checkedBuildStart(body, started) {
+  if (started?.name !== body.name || started.role !== body.role || started.thread_id !== body.thread_id
+    || typeof started.status !== 'string') throw appError(503, UNANSWERED);
+  return started;
+}
+
+async function provisionBuild(hub, thread, body) {
+  return checkedBuildStart(body, await hub.call(thread.machine, '/v1/sessions', 'POST', body, START_TIMEOUT_MS));
+}
+
+function comparisonPlan(input) {
+  return input.role === 'worker' ? { task: input.task, ...(input.replaces !== undefined ? { replaces: input.replaces } : {}) } : {
+    round_id: input.verification_round, slot: input.verification_slot,
+    ...(input.verification_replaces !== undefined ? { replaces: input.verification_replaces } : {}),
+  };
+}
+
+function bindComparisonChild(thread, session, input, body) {
+  if (!isBuildChild(session.role) || session.comparison_build?.mode !== 'comparison') return;
+  const caller = thread.sessions.find(s => s.name === session.started_by);
+  const plan = comparisonPlan(input);
+  if (session._comparison_plan && !isDeepStrictEqual(session._comparison_plan, plan)) throw appError(409, 'comparison start conflicts');
+  const acceptance = session.comparison_report?.acceptance_id || crypto.randomUUID();
+  comparisonWorkflow.bind(thread, caller, session, body, plan, {
+    activeTask: session.role === 'worker' ? { task: plan.task, acceptance_id: acceptance, started_by: caller?.name, local_run_id: thread.local_run_id } : undefined,
+  });
+  session._comparison_plan = plan;
+}
+
 async function startSession(hub, thread, input) {
   // A frozen split dispatch is reconciled before anything is placed again.
   if (input._waiting?.unanswered_start && splitStart(input._waiting.unanswered_start.body) && input._waiting.unanswered_start.input) return resumeUnanswered(hub, thread, input._waiting);
@@ -756,6 +863,47 @@ async function startSession(hub, thread, input) {
     if (settingsStore.WORK_TIERS.indexOf(slot) > settingsStore.WORK_TIERS.indexOf(maxTier)) throw appError(400, `tier ${slot} is above the highest tier in Settings (${maxTier})`);
   }
   thread.local_run_id ||= crypto.randomUUID();
+  const reserved = input._waiting;
+  if (role === 'sub-lead' && reserved) {
+    if (!Object.hasOwn(reserved.pending_start, 'build_press')) {
+      reserved.pending_start.build_press = planning.pressAtReservation(thread, reserved);
+      input.build_press = reserved.pending_start.build_press;
+      if (input.build_press) reserved.comparison_build ||= standaloneBuild(reserved.local_run_id || thread.local_run_id, input.build_press);
+    }
+    try { await planning.assertBuild(hub, thread, { waiting: input._waiting }); }
+    catch (error) {
+      if (error.status === 409) {
+        Object.assign(input._waiting, { live: false, status: 'stopped', ended_at: new Date().toISOString(), error: error.message });
+        delete input._waiting.pending_start; delete input._waiting.waiting_until; delete input._waiting.waiting_reason; delete input._waiting.waiting_provider;
+        await hub.save(thread);
+      }
+      throw error;
+    }
+  }
+  const approval = input.build_press && thread.cards.find(card => card.id === input.build_press.card);
+  const priorBuild = role === 'sub-lead' && thread.comparison_build?.run_id === thread.local_run_id
+    && thread.sessions.some(s => s.role === 'sub-lead' && !planning.is(s) && s.local_run_id === thread.local_run_id && (s.launch_confirmed || s.worktree) && isDeepStrictEqual(s.comparison_build, thread.comparison_build)) ? thread.comparison_build : null;
+  const legacyStarted = role === 'sub-lead' && thread.sessions.some(s => s.role === 'sub-lead' && !planning.is(s) && s.local_run_id === thread.local_run_id && !s.comparison_build && (s.launch_confirmed || s.worktree));
+  const binding = reserved?.comparison_build || input.comparison_build || priorBuild || (approval
+    ? (legacyStarted ? standaloneBuild(thread.local_run_id, input.build_press) : approval._comparison_build || standaloneBuild(thread.local_run_id, input.build_press))
+    : legacyStarted ? standaloneBuild(thread.local_run_id, null) : null);
+  if (binding && (binding.run_id !== thread.local_run_id || !['standalone', 'comparison'].includes(binding.mode))) throw appError(409, 'stale build binding');
+  if (binding && isBuildChild(role)) {
+    try { assertBuildStarter(thread, input.started_by, binding); }
+    catch (error) {
+      if (reserved) {
+        Object.assign(reserved, { live: false, status: 'stopped', ended_at: new Date().toISOString(), error: error.message });
+        delete reserved.pending_start; delete reserved.waiting_until; delete reserved.waiting_reason; delete reserved.waiting_provider;
+        await hub.save(thread);
+      }
+      throw error;
+    }
+  }
+  if (role === 'sub-lead' && binding) {
+    if (priorBuild && !isDeepStrictEqual(priorBuild, binding)) throw appError(409, 'build binding conflicts');
+    thread.comparison_build = structuredClone(binding);
+    await hub.save(thread);
+  }
   const placement = await preparePlacement(hub, thread, role, input);
   if (placement.wait) {
     const { selection } = placement;
@@ -765,6 +913,7 @@ async function startSession(hub, thread, input) {
       queue: [], ready: false, live: true, created_at: new Date().toISOString(),
     };
     waiting.local_run_id ||= thread.local_run_id;
+    if (binding) waiting.comparison_build = binding;
     if (input.post_verify) waiting.post_verify_card = input.post_verify;
     if (input.round !== undefined && waiting.round === undefined) waiting.round = input.round;
     if (title) waiting.title = title;
@@ -773,6 +922,9 @@ async function startSession(hub, thread, input) {
     Object.assign(waiting, { live: true, status: 'waiting', waiting_until: selection.wait.until, waiting_reason: selection.wait.reason, waiting_provider: selection.wait.provider, pending_start: waiting.pending_start || startInput });
     setWaitDetail(waiting, selection.wait);
     if (!input._waiting) thread.sessions.push(waiting);
+    try {
+      bindComparisonChild(thread, waiting, input, { thread_id: thread.id, role, name: waiting.name, attempt_id: waiting.attempt_id, started_by: waiting.started_by });
+    } catch (error) { if (!input._waiting) thread.sessions.splice(thread.sessions.indexOf(waiting), 1); throw error; }
     if (role === 'lead') await require('./signin-requests.js').reconcileSelection(hub, thread, waiting, selection);
     if (role === 'lead' && !thread.lead_name) await hub.saveWithLeadName(thread);
     else await hub.save(thread);
@@ -783,6 +935,9 @@ async function startSession(hub, thread, input) {
   // A service that can't be reached falls through to the start, which records the failure.
   const current = await hub.call(thread.machine, '/v1/status', 'GET').catch(() => null);
   if (current && await outOfDate(hub, current)) throw appError(409, 'machine service out of date');
+  if (binding && current?.comparison_launch !== 1) {
+    throw appError(409, 'machine service does not support guarded build launches');
+  }
   if (role === 'lead' && isMultiRepoThread(thread) && !thread.worktree && thread.sessions.some(s => s !== input._waiting && s.role === 'lead')) {
     const running = await hub.client.handoff(thread.machine, { action: 'running', thread_id: thread.id });
     const prefix = `wc-${thread.id}-lead`;
@@ -793,7 +948,7 @@ async function startSession(hub, thread, input) {
     // Placement can launch now. Revalidate once more, against the committed plan, immediately
     // before this builder's first machine request, whether it ran straight on or waited.
     const waiting = input._waiting;
-    try { await planning.assertBuild(hub, thread, { waiting }); }
+    try { await planning.assertBuild(hub, thread, { waiting: waiting || { pending_start: { build_press: input.build_press } } }); }
     catch (error) {
       if (error.status === 409 && waiting) {
         Object.assign(waiting, { live: false, status: 'stopped', ended_at: new Date().toISOString(), error: error.message });
@@ -834,19 +989,43 @@ async function startSession(hub, thread, input) {
   if (selection.note) session.note = selection.note;
   delete session.pending_start; clearWait(session);
   const firstMessage = PROVIDERS[selection.provider].typesRoleMessage || Boolean(input.brief);
+  let started;
   const startBody = buildStartBody(thread, session, { role, cli, selection, resolved, sessionEffort, layers }, settings, input);
+  if (binding) {
+    if (session.dispatch_attempt_id) {
+      startBody.dispatch_attempt_id = session.dispatch_attempt_id;
+      startBody.attempt_id = session.attempt_id;
+    }
+    session.comparison_build = binding;
+    try { bindComparisonChild(thread, session, input, startBody); }
+    catch (error) { if (!input._waiting) thread.sessions.splice(thread.sessions.indexOf(session), 1); throw error; }
+    if (role === 'sub-lead' && !session.comparison_capture_grant) {
+      const predecessor = [...thread.sessions].reverse().find(s => s !== session && s.role === 'sub-lead' && !s.live && s.status === 'stopped' && !planning.is(s) && !s.post_verify_card && s.local_run_id === thread.local_run_id && (!s.machine || s.machine === thread.machine) && (isDeepStrictEqual(s.comparison_build, binding) || (!s.comparison_build && binding.mode === 'standalone')) && s.worktree && s.worktree === thread.worktree && (s.attempt_id || binding.mode === 'standalone'));
+      if (predecessor) {
+        const grant = comparisonWorkflow.captureGrant(thread, session, predecessor, { thread_id: thread.id, machine: thread.machine, local_run_id: thread.local_run_id, name: predecessor.name, attempt_id: predecessor.attempt_id, replacement_name: session.name, replacement_attempt_id: session.attempt_id, build: binding });
+        grant.predecessors = grant.predecessors.filter(parent => thread.sessions.some(s => s.name === parent.name && s.attempt_id === parent.attempt_id && s.status === 'stopped' && !s.live && s.worktree === thread.worktree));
+        for (const parent of grant.predecessors) parent.reporters = parent.reporters.filter(reporter => thread.sessions.some(s => s.name === reporter.name && s.attempt_id === reporter.attempt_id && s.status === 'stopped' && !s.live));
+        session.comparison_capture_grant = grant;
+      }
+    }
+    if (session.comparison_capture_grant) startBody.comparison_capture_grant = session.comparison_capture_grant;
+    startBody.comparison_build = binding;
+    startBody.expected_version = hub.codeVersion;
+    session.comparison_build = binding;
+    session.unanswered_start = { body: startBody, build_press: input.build_press, from_waiting: Boolean(reserved),
+      first_message: firstMessage };
+  }
   // A split start is frozen before its first POST: account, machine, pool, model, effort,
   // generation and the exact request. A crash or lost reply can only repeat or retire it.
   if (split) {
     const { _waiting, ...request } = input;
-    session.unanswered_start = { body: startBody, machine: thread.machine, input: request, first_message: firstMessage };
+    session.unanswered_start = { ...session.unanswered_start, body: startBody, machine: thread.machine, input: request, first_message: firstMessage };
   }
   if (role === 'lead' && !thread.lead_name) await hub.saveWithLeadName(thread);
   else await hub.save(thread);
 
-  let started;
   try {
-    started = await startOnMachine(hub, thread.machine, startBody);
+    started = binding ? await provisionBuild(hub, thread, startBody) : await startOnMachine(hub, thread.machine, startBody);
   } catch (error) {
     if (split && (!error.status || error.status >= 500 || error.status === 409)) {
       // Still open: the waiting retry repeats it, or retires it after a refusal or a change.
@@ -859,12 +1038,12 @@ async function startSession(hub, thread, input) {
     // Leave no session claiming to be "starting" forever: record why it never started.
     Object.assign(session, { status: 'failed', live: false, ended_at: new Date().toISOString(), error: error.message });
     refreshProjectTools(thread);
-    delete session.unanswered_start;
     if (!error.status) {
-      session.unanswered_start = { body: startBody, first_message: firstMessage };
+      session.unanswered_start ||= { body: startBody, build_press: input.build_press, first_message: firstMessage };
       await hub.save(thread);
       throw appError(503, UNANSWERED);
     }
+    delete session.unanswered_start;
     await hub.save(thread);
     throw error;
   }
@@ -926,12 +1105,21 @@ async function deliverReport(hub, thread, target, payload) {
     }
   }
   if (!text) return;
+  const planned = target.role === 'verifier' && target.comparison_build?.mode === 'comparison' && target.comparison_report;
+  let comparisonResult;
+  if (planned) {
+    try {
+      comparisonResult = require('./comparison-workflow.js').selectVerifier(thread, target, thread.machine, { event_id: payload.delivery_id || target.name, report_text: text });
+      if (/^VERDICT: BLOCKED\s*$/m.test(text)) target.outcome = 'blocked';
+    } catch { /* A stale or invalid binding must not block the ordinary report. */ }
+  }
   const commit = text.match(/^COMMIT:\s*([0-9a-f]{7,40})/m)?.[1];
-  addCard(
+  const card = addCard(
     thread,
     { kind: 'result', task: target.role, outcome: 'done', summary: text, ...(commit ? { commit } : {}) },
-    { session: target.name },
+    { session: target.name, ...(comparisonResult ? { deliveryId: comparisonResult.id } : {}) },
   );
+  if (planned) card._comparison_private_report = true;
   target.finished = true;
   target.owes_reply = false; quiet.reset(thread, target);
   let recipient = resolveLeadRecipient(thread, target.started_by);
@@ -945,10 +1133,10 @@ async function deliverReport(hub, thread, target, payload) {
     hub,
     thread,
     recipient,
-    `[wc:from ${target.name}] result: ${text}`,
+    `[wc:from ${target.name}] result: ${text}${comparisonResult ? `\n\nComparison result ${comparisonResult.id} in cohort ${comparisonResult.binding.round_id}.` : ''}`,
     'result',
     false,
-    { save: false, deliver: false },
+    { save: false, deliver: false, ...(planned ? { onEnqueued: message => { message.private_comparison_report = true; } } : {}) },
   );
 }
 
@@ -1889,7 +2077,7 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
   });
   if (target.role === 'lead') noteVisibility(target, submittedAt);
   thread.sent ||= [];
-  if (next.source !== 'consultation' && next.source !== followThrough.SOURCE) {
+  if (!next.private_comparison_report && next.source !== 'consultation' && next.source !== followThrough.SOURCE) {
     thread.sent.push({
       to: target.name,
       text: marked ? followThrough.strip(submitted) : submitted,
@@ -2622,6 +2810,137 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   return { ok: true, ...(receiptResult ? { accepted_turn_end: appliedTurnEnd && !stalePaneEvent, follow_end_reason: followEndReason } : {}) };
 }
 
+async function verificationOpen(hub, threadId, payload) {
+  const prepared = await hub.withThread(threadId, async () => {
+    const thread = await hub.thread(threadId);
+    const caller = session(thread, payload.calling_session);
+    const existing = thread.comparison_rounds?.find(r => r.starter === caller.name && r.starter_attempt === caller.attempt_id && r.open_attempt === payload.attempt);
+    const slotLimit = existing ? existing.slots.length : (await reviewFamilies(hub, thread)) === 'both' ? 2 : 1;
+    const trial = structuredClone(thread), trialCaller = trial.sessions[thread.sessions.indexOf(caller)];
+    const result = await comparisonWorkflow.open(trial, trialCaller, payload, { slotLimit, resolveRevision: async () => 'a'.repeat(40) });
+    return { existing: existing ? result : null, slotLimit, machine: thread.machine, run: thread.local_run_id, caller: { name: caller.name, attempt_id: caller.attempt_id, token: caller.token, created_at: caller.created_at }, build: structuredClone(thread.comparison_build) };
+  });
+  const response = prepared.existing ? null : await hub.call(prepared.machine, '/v1/comparisons/heads', 'POST', { thread_id: threadId, session: prepared.caller.name, attempt_id: prepared.caller.attempt_id, local_run_id: prepared.run });
+  return hub.withThread(threadId, async () => {
+    const thread = await hub.thread(threadId), caller = session(thread, payload.calling_session);
+    if (thread.machine !== prepared.machine || thread.local_run_id !== prepared.run || caller.name !== prepared.caller.name || caller.attempt_id !== prepared.caller.attempt_id || caller.token !== prepared.caller.token || caller.created_at !== prepared.caller.created_at || !isDeepStrictEqual(thread.comparison_build, prepared.build)) throw appError(409, 'verification starter changed');
+    const result = await comparisonWorkflow.open(thread, caller, payload, { slotLimit: prepared.slotLimit, resolveRevision: async () => response?.revision });
+    await hub.save(thread);
+    return result;
+  });
+}
+
+function applyOmissionReceipt(thread, roundId, expectedOmission, reply) {
+  const verified = comparisonFallback.verifyOmitReply(expectedOmission.request, reply);
+  const round = (thread.comparison_rounds || []).find(r => r.id === roundId);
+  const slot2 = round?.slots?.[1];
+  if (!round || !Array.isArray(round.slots) || round.slots.length !== 2 || slot2?.slot !== 2) {
+    throw appError(409, 'comparison omission target changed');
+  }
+  if (slot2.omission?.state === 'accepted' && isDeepStrictEqual(slot2.omission.receipt, verified)
+    && comparisonFallback.isAuthenticatedOmission(thread, round, slot2)) {
+    return { alreadyAccepted: true, receipt: structuredClone(slot2.omission.receipt) };
+  }
+  if (!slot2.omission || slot2.omission.state !== 'pending' || !isDeepStrictEqual(slot2.omission, expectedOmission)) {
+    throw appError(409, 'comparison omission state changed');
+  }
+  slot2.omission = { ...structuredClone(expectedOmission), state: 'accepted', receipt: verified };
+  round._closed_children ||= [];
+  for (const child of slot2.children || []) {
+    if (!round._closed_children.includes(child.name)) round._closed_children.push(child.name);
+    for (const reg of round._registrations || []) {
+      if (reg.payload?.session === child.name && reg.payload?.attempt_id === child.attempt_id && reg.state !== 'abandoned') {
+        reg.state = 'abandoned';
+      }
+    }
+  }
+  if (!comparisonFallback.isAuthenticatedOmission(thread, round, slot2)) {
+    throw appError(409, 'comparison omission failed authentication');
+  }
+  return { alreadyAccepted: false, receipt: verified };
+}
+
+async function confirmSlot2Stopped(hub, machine, slot2Sessions) {
+  if (!slot2Sessions.length) return;
+  let listed;
+  try {
+    listed = await hub.call(machine, '/v1/sessions', 'GET');
+  } catch (error) {
+    const status = Number(error?.status);
+    if (status === 400 || status === 403 || status === 409 || status === 422) throw error;
+    throw appError(503, error?.message || 'machine unavailable');
+  }
+  for (const child of slot2Sessions) {
+    if (!exactStopped(listed, child.name)) throw appError(409, `slot 2 verifier ${child.name} is still running on machine`);
+  }
+}
+
+async function deliverComparisonOmission(hub, machine, threadSnapshot, roundId, omission, slot2Sessions) {
+  for (const child of slot2Sessions) {
+    const abandoned = await comparisonWorkflow.closeAttempt(threadSnapshot, roundId, child,
+      body => hub.call(machine, '/v1/comparisons/abandon', 'POST', body));
+    if (abandoned?.abandoned !== true) throw appError(503, 'slot 2 abandonment not confirmed');
+  }
+  const reply = await hub.call(machine, '/v1/comparisons/omit', 'POST', omission.request);
+  return comparisonFallback.verifyOmitReply(omission.request, reply);
+}
+
+async function verificationOmit(hub, threadId, payload) {
+  const prepared = await hub.withThread(threadId, async () => {
+    const thread = await hub.thread(threadId);
+    const caller = session(thread, payload.calling_session);
+    return comparisonFallback.authorizeOmission(thread, caller, payload);
+  });
+  if (prepared.replay) return prepared.reply;
+  await confirmSlot2Stopped(hub, prepared.machine, prepared.slot2Sessions);
+  const saved = await hub.withThread(threadId, async () => {
+    const thread = await hub.thread(threadId);
+    const caller = session(thread, payload.calling_session);
+    const current = comparisonFallback.authorizeOmission(thread, caller, payload);
+    if (current.replay) return { replay: true, reply: current.reply };
+    if (current.machine !== prepared.machine || !isDeepStrictEqual(current.omission, prepared.omission)) {
+      throw appError(409, 'comparison omission target changed');
+    }
+    const round = thread.comparison_rounds.find(r => r.id === current.roundId);
+    const slot2 = round.slots[1];
+    if (!slot2.omission) {
+      slot2.omission = structuredClone(current.omission);
+      await hub.save(thread);
+    }
+    const snapshot = structuredClone(thread);
+    const slot2Sessions = current.slot2Sessions.map(item =>
+      (snapshot.sessions || []).find(s => s.name === item.name && s.attempt_id === item.attempt_id));
+    return { ...current, slot2Sessions, snapshot };
+  });
+  if (saved.replay) return saved.reply;
+  let reply;
+  try {
+    reply = await deliverComparisonOmission(hub, saved.machine, saved.snapshot, saved.roundId, saved.omission, saved.slot2Sessions);
+  } catch (error) {
+    const status = Number(error?.status);
+    const permanent = status === 400 || status === 403 || status === 422 || (status === 409 && !saved.pending);
+    if (permanent) {
+      await hub.withThread(threadId, async () => {
+        const thread = await hub.thread(threadId);
+        const round = (thread.comparison_rounds || []).find(r => r.id === saved.roundId);
+        if (round?.slots?.[1]?.omission?.state === 'pending' && isDeepStrictEqual(round.slots[1].omission, saved.omission)) {
+          delete round.slots[1].omission;
+          await hub.save(thread);
+        }
+      }).catch(() => {});
+      throw error;
+    }
+    if (status === 409) throw error;
+    throw appError(503, error?.message || 'machine unavailable');
+  }
+  return hub.withThread(threadId, async () => {
+    const thread = await hub.thread(threadId);
+    const applied = applyOmissionReceipt(thread, saved.roundId, saved.omission, reply);
+    if (!applied.alreadyAccepted) await hub.save(thread);
+    return applied.receipt;
+  });
+}
+
 async function sessionRequest(hub, payload) {
   const thread = await hub.threadBySession(payload.calling_session);
   if (thread.project_lead) throw appError(403, "a project lead can't do that");
@@ -2651,7 +2970,9 @@ async function sessionRequest(hub, payload) {
       : { mode, ci_seen: settingsStore.projectCiSeenFor(config, thread.project) };
     const pv = [...(thread.cards || [])].reverse().find(c => c.kind === 'post_verify' && !c.retracted_at);
     const post_verify = pv ? { id: pv.id, state: pv.state, head: pv.head, commits: pv.commits } : null;
-    return { post_verify, sessions: listed, review_families: await reviewFamilies(hub, thread), verification: settingsStore.effectiveVerification(thread, config), pr_ci_wait };
+    const comparison_mode = caller.role === 'sub-lead' && caller.live && !planning.is(caller)
+      ? (caller.local_run_id === thread.local_run_id && caller.comparison_build?.mode === 'comparison' ? 'comparison' : 'standalone') : undefined;
+    return { post_verify, sessions: listed, review_families: await reviewFamilies(hub, thread), verification: settingsStore.effectiveVerification(thread, config), pr_ci_wait, ...(comparison_mode ? { comparison_mode } : {}) };
   }
   if (payload.action === 'stop') return stopSession(hub, thread, caller, payload.name);
   if (payload.action === 'start' && payload.post_verify !== undefined && (payload.role !== 'verifier' || caller.role !== 'lead')) throw appError(422, 'post_verify is only allowed for a lead-started verifier');
@@ -2677,10 +2998,16 @@ async function sessionRequest(hub, payload) {
     return result;
   };
   if (thread.sessions.some((item) => sameAttempt(item) && planning.is(item))) throw appError(409, 'that attempt id already names a planning assignment');
-  const duplicate = thread.sessions.find((item) => sameAttempt(item) && item.live && !item.unanswered_start);
-  if (duplicate) return finishStart({ session: publicSession(duplicate), duplicate: true });
   const unanswered = thread.sessions.find((item) => sameAttempt(item) && item.unanswered_start);
+  const duplicate = thread.sessions.find((item) => sameAttempt(item) && item.live);
+  const prior = unanswered || duplicate;
+  if (prior?._comparison_plan && (prior.role !== payload.role || !isDeepStrictEqual(prior._comparison_plan, comparisonPlan(payload)))) throw appError(409, 'comparison start conflicts');
+  if (duplicate && !unanswered) return finishStart({ session: publicSession(duplicate), duplicate: true });
+  if (unanswered && unanswered.role !== payload.role) throw appError(409, 'that attempt id names a different role');
   if (unanswered) return finishStart({ session: publicSession(await resumeUnanswered(hub, thread, unanswered)), duplicate: true });
+  if (payload.role === 'sub-lead' && thread.sessions.some(item => item.role === 'sub-lead' && hasUnansweredBuild(item))) {
+    throw appError(409, 'a previous build launch is still unanswered');
+  }
   if (payload.role === 'sub-lead' && thread.sessions.some((item) => item.role === 'sub-lead' && item.live)) {
     throw appError(409, 'a live sub-lead already exists');
   }
@@ -2697,8 +3024,14 @@ async function sessionRequest(hub, payload) {
     started_by: caller.name,
     attempt_id: payload.attempt_id,
     ...(payload.round !== undefined ? { round: Number(payload.round) } : {}),
+    ...(payload.task !== undefined ? { task: payload.task } : {}),
+    ...(payload.replaces !== undefined ? { replaces: payload.replaces } : {}),
+    ...(payload.verification_round !== undefined ? { verification_round: payload.verification_round } : {}),
+    ...(payload.verification_slot !== undefined ? { verification_slot: payload.verification_slot } : {}),
+    ...(payload.verification_replaces !== undefined ? { verification_replaces: payload.verification_replaces } : {}),
     brief: payload.brief,
-    ...(build_press ? { build_press } : {}),
+    ...(payload.role === 'sub-lead' ? { build_press } : {}),
+    ...(caller.role === 'sub-lead' && isBuildChild(payload.role) && caller.comparison_build ? { comparison_build: caller.comparison_build } : {}),
     title: payload.title,
     tier: payload.tier,
     effort: payload.effort,
@@ -2791,6 +3124,7 @@ async function stopManagedSession(hub, thread, target) {
     throw appError(409, `cannot confirm ${target.name} stopped; try again`);
   }
   if (result?.end_reason) target.end_reason = result.end_reason;
+  if (hasUnansweredBuild(target)) delete target.unanswered_start;
   target.ended_at = new Date().toISOString();
   endTurn(target, target.ended_at);
   target.live = false;
@@ -2859,6 +3193,9 @@ function needsQueueRetry(thread) {
   if (succession.needsReconcile(thread) || succession.needsGatedReconcile(null, thread)) return true;
   if (thread.archived) return false;
   if (thread._deferred_completions?.length || planning.needsWork(thread)) return true;
+  if ((thread.comparison_rounds || []).some(round => (round._registrations || []).some(item => item.state === 'pending'))) return true;
+  if ((thread.comparison_rounds || []).some(round => round.slots?.some(slot => slot.omission?.state === 'pending'))) return true;
+  if (comparisonAttemptsToClose(thread).length) return true;
   return thread.sessions.some((target) => {
     if (!target) return false;
     if (target.init_gate?.state === 'pending' || (target.name === thread.active_lead && target.init_gate?.state === 'recovering' && !target.init_gate.notice_id)) return true;
@@ -2945,7 +3282,7 @@ async function pollDead(hub) {
     }
     const early = liveNames(listed);
     const missing = (thread, live) => thread.sessions.filter((item) => (
-      item.live && item.status !== 'waiting' && !planning.unsettled(item) && !item.restart_hold && !item.succession_candidate && !item.superseded_at && !succession.ownsStartup(thread, item) && !live.has(item.name)
+      item.live && item.status !== 'waiting' && !hasUnansweredBuild(item) && !planning.unsettled(item) && !item.restart_hold && !item.succession_candidate && !item.superseded_at && !succession.ownsStartup(thread, item) && !live.has(item.name)
     ));
     for (const listedThread of threads) {
       if (recovering(listedThread.id)) continue;
@@ -2954,7 +3291,7 @@ async function pollDead(hub) {
         if (!thread || thread.archived) return;
         let changed = false;
         for (const target of thread.sessions) {
-          if (target.succession_candidate || succession.ownsStartup(thread, target)) continue;
+          if (target.succession_candidate || succession.ownsStartup(thread, target) || hasUnansweredBuild(target)) continue;
           const remote = listed.find((item) => item.name === target.name);
           if (target.live && early.has(target.name) && !target.launch_confirmed) { target.launch_confirmed = true; changed = true; }
           for (const key of ['cli_session_id', 'codex_thread_id', 'agy_conversation_id']) if (remote?.[key] && remote[key] !== target[key]) { target[key] = remote[key]; changed = true; }
@@ -3012,8 +3349,22 @@ async function pollDead(hub) {
   await require('./live-restart.js').reconcilePending(hub);
 }
 
+const awaitingWaitingReceipt = target => Boolean(hasUnansweredBuild(target) && target.unanswered_start.from_waiting);
+
 async function retryWaiting(hub) {
-  const threads = await hub.allThreads();
+  // Only the retry_waiting bucket's records: the predicate covers every branch below.
+  const threads = await require('./thread-work.js').snapshotsFor(hub, 'retry_waiting');
+  const awaitingReceipt = awaitingWaitingReceipt;
+  // Once capacity freed the reservation, no foreground command remained to retry its lost reply.
+  for (const snapshot of threads.filter(thread => !thread.archived && thread.sessions.some(awaitingReceipt))) {
+    await hub.withThread(snapshot.id, async () => {
+      const thread = await hub.thread(snapshot.id);
+      if (thread.archived || require('./handoff.js').frozen(hub, thread)) return;
+      for (const target of thread.sessions.filter(awaitingReceipt)) {
+        await resumeUnanswered(hub, thread, target).catch(() => {});
+      }
+    }).catch(() => {});
+  }
   const waiting = threads.flatMap((t) => t.sessions.filter((s) => s.live && s.status === 'waiting').map((s) => ({ thread: t.id, name: s.name, role: s.role, package_of: t.package_of || null, restart_attempt: s.restart_attempt || null, at: s.created_at }))).sort((a, b) => a.at.localeCompare(b.at));
   for (const item of waiting) {
     if (threads.some((t) => t.id === item.thread && t.sessions.some((s) => s.name === item.name && planning.is(s)))) {
@@ -3074,7 +3425,7 @@ async function retryWaiting(hub) {
   }
 }
 async function releaseLimits(hub) {
-  for (const listed of await hub.allThreads()) await hub.withThread(listed.id, async () => {
+  for (const listed of await require('./thread-work.js').snapshotsFor(hub, 'limited_live')) await hub.withThread(listed.id, async () => {
     const thread = await hub.thread(listed.id);
     if (require('./handoff.js').frozen(hub, thread)) return;
     for (const target of thread.sessions) if (target.live && !target.restart_hold && !succession.blocksDelivery(thread, target) && target.limited_until && Date.parse(target.limited_until) <= Date.now()) {
@@ -3255,6 +3606,113 @@ async function reconcileStartup(hub) {
   }
 }
 
+function comparisonAttemptsToClose(thread) {
+  const rounds = (thread.comparison_rounds || []).filter(round => round.local_run_id === thread.local_run_id && isDeepStrictEqual(round.build, thread.comparison_build));
+  const latest = rounds.at(-1)?.id;
+  return rounds.flatMap(round => round.slots.flatMap(slot => {
+    if (slot.omission?.state === 'pending') return [];
+    const retired = latest === round.id && !slot.omission ? slot.children.slice(0, -1) : slot.children;
+    return retired.filter(child => !(round._closed_children || []).includes(child.name)).flatMap(child => {
+      const reporter = thread.sessions.find(s => s.name === child.name && s.attempt_id === child.attempt_id);
+      return reporter && !reporter.live && reporter.launch_confirmed !== false ? [{ round, reporter }] : [];
+    });
+  }));
+}
+
+async function closeComparisonAttempts(hub, id, snapshot) {
+  const workflow = require('./comparison-workflow.js');
+  await Promise.all(comparisonAttemptsToClose(snapshot).map(async ({ round, reporter }) => {
+    let receipt;
+    try {
+      receipt = await workflow.closeAttempt(snapshot, round.id, reporter, payload => hub.call(snapshot.machine, '/v1/comparisons/abandon', 'POST', payload));
+    } catch { return; }
+    if (receipt?.abandoned !== true) return;
+    await hub.withCoordinatedThread(id, async () => {
+      const current = await readThreadForWork(hub, id);
+      if (!current || current.machine !== snapshot.machine) return;
+      const pending = comparisonAttemptsToClose(current).find(item => item.round.id === round.id && item.reporter.name === reporter.name && item.reporter.attempt_id === reporter.attempt_id);
+      if (!pending) return;
+      (pending.round._closed_children ||= []).push(reporter.name);
+      for (const registration of pending.round._registrations || []) {
+        if (registration.state === 'pending' && registration.payload.session === reporter.name && registration.payload.attempt_id === reporter.attempt_id) registration.state = 'abandoned';
+      }
+      await hub.save(current);
+    });
+  }));
+}
+
+// Keep transport outside the coordinated thread lock, then verify the saved registration.
+async function retryVerifierRegistrations(hub, id, snapshot) {
+  const closing = new Set(comparisonAttemptsToClose(snapshot).map(item => item.reporter.name));
+  const omitted = new Set((snapshot?.comparison_rounds || []).flatMap(round => {
+    const slot2 = round?.slots?.[1];
+    return slot2?.omission ? (slot2.children || []).map(child => `${round.id}\0${child.name}\0${child.attempt_id}`) : [];
+  }));
+  const candidates = (snapshot?.comparison_rounds || []).flatMap(round =>
+    (round._registrations || []).filter(item => item.state === 'pending' && !closing.has(item.payload.session)
+      && !omitted.has(`${round.id}\0${item.payload.session}\0${item.payload.attempt_id}`))
+      .map(item => ({ round: round.id, item: structuredClone(item) })));
+  for (const { round, item } of candidates) {
+    let receipt;
+    try { receipt = await hub.call(item.machine, '/v1/comparisons/verifier-report', 'POST', item.payload); }
+    catch { continue; }
+    await hub.withCoordinatedThread(id, async () => {
+      const thread = await readThreadForWork(hub, id);
+      if (!thread) return;
+      const workflow = require('./comparison-workflow.js');
+      let current;
+      try { current = workflow.registration(thread, round, item.result_id); } catch { return; }
+      if (!isDeepStrictEqual(current, item) || thread.machine !== item.machine) return;
+      try { workflow.reconcile(thread, round, item.result_id, receipt); } catch { return; }
+      await hub.save(thread);
+    });
+  }
+}
+
+async function retryComparisonOmissions(hub, id, snapshot) {
+  if (!snapshot || snapshot.archived || snapshot.frozen) return;
+  const rounds = (snapshot.comparison_rounds || []).filter(round =>
+    round.local_run_id === snapshot.local_run_id
+    && isDeepStrictEqual(round.build, snapshot.comparison_build)
+    && round.slots?.[1]?.omission?.state === 'pending');
+  for (const round of rounds) {
+    const omission = structuredClone(round.slots[1].omission);
+    const slot2Sessions = (round.slots[1].children || []).map(child =>
+      (snapshot.sessions || []).find(s => s.name === child.name && s.attempt_id === child.attempt_id));
+    if (slot2Sessions.some(s => !s || s.live || s.status !== 'stopped' || s.role !== 'verifier')) continue;
+    let reply;
+    try {
+      await confirmSlot2Stopped(hub, snapshot.machine, slot2Sessions);
+      reply = await deliverComparisonOmission(hub, snapshot.machine, snapshot, round.id, omission, slot2Sessions);
+    } catch (error) {
+      const status = Number(error?.status);
+      if (status === 400 || status === 403 || status === 422) {
+        await hub.withCoordinatedThread(id, async () => {
+          const current = await readThreadForWork(hub, id);
+          const target = (current?.comparison_rounds || []).find(r => r.id === round.id);
+          if (current && current.machine === snapshot.machine && target?.slots?.[1]?.omission?.state === 'pending'
+            && isDeepStrictEqual(target.slots[1].omission, omission)) {
+            delete target.slots[1].omission;
+            await hub.save(current);
+          }
+        }).catch(() => {});
+      }
+      continue;
+    }
+    await hub.withCoordinatedThread(id, async () => {
+      const current = await readThreadForWork(hub, id);
+      if (!current || current.archived || current.frozen || current.machine !== snapshot.machine
+        || current.local_run_id !== snapshot.local_run_id
+        || !isDeepStrictEqual(current.comparison_build, snapshot.comparison_build)) return;
+      const target = (current.comparison_rounds || []).find(r => r.id === round.id);
+      if (target?.slots?.[1]?.omission?.state !== 'pending') return;
+      let applied;
+      try { applied = applyOmissionReceipt(current, round.id, omission, reply); } catch { return; }
+      if (!applied.alreadyAccepted) await hub.save(current);
+    });
+  }
+}
+
 // Retry only queues that could have accepted a message now. Each thread gets its existing
 // lock, and one bad machine must not stop the timer from reaching another thread.
 async function retryQueues(hub) {
@@ -3264,6 +3722,11 @@ async function retryQueues(hub) {
   await Promise.all(candidateIds.map(async (id) => {
     try {
       const snapshot = await readSnapshotForWork(hub, id);
+      if (snapshot) await Promise.all([
+        retryVerifierRegistrations(hub, id, snapshot),
+        closeComparisonAttempts(hub, id, snapshot),
+        retryComparisonOmissions(hub, id, snapshot),
+      ]);
       if (snapshot && succession.needsReconcile(snapshot)) await succession.reconcile(hub, id, snapshot._succession.attempt_id);
       if (snapshot && succession.needsGatedReconcile(hub, snapshot)) await succession.reconcileGated(hub, id);
       await hub.withCoordinatedThread(id, async () => {
@@ -3303,6 +3766,7 @@ async function retryQueues(hub) {
 }
 
 module.exports = {
+  awaitingWaitingReceipt,
   setWaitDetail,
   clearWait,
   COMPACT_HOLD_TIMEOUT_MS,
@@ -3348,6 +3812,8 @@ module.exports = {
   markIdleIfFresh,
   session,
   sessionRequest,
+  verificationOpen,
+  verificationOmit,
   startSession,
   stopManagedSession,
   exactStopped,

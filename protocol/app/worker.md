@@ -64,6 +64,11 @@ On a WSL machine, use `node <root>/viewer/app/wc.js win <op>` to run or look at 
 
 Store-packaged apps such as Windows 11's Notepad, Calculator and Paint hand their windows to processes Windows starts outside the bridge, so `windows`, `shot` and `stop` cannot reach them; use classic desktop programs.
 
+When a result has visual evidence, attach version 1 ordered comparison entries to the
+`result` card as described in `cards.md`. Keep the screenshot path in the report too. Use
+an explicit unavailable capture when needed; observations and an exact mockup are optional.
+The machine keeps capture custody independently of result delivery.
+
 ## Matching a mockup
 
 If your brief names a mockup, build your owned parts to match its layout, content, hierarchy,

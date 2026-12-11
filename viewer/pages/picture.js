@@ -8,14 +8,18 @@
   const cardId = params.get('card') || '';
   const asideId = params.get('aside') || '';
   const entry = params.get('entry') || '';
+  const comparison = params.get('comparison') || '';
   const $ = (x) => document.getElementById(x);
   const messageEl = $('message'); const pictureEl = $('picture'); const titleEl = $('picture-title');
   // A picture opened from a design group or the Mockups overlay returns to it: `back` is `row-<row key>` or `mockups`.
   const back = /^(row-[A-Za-z0-9:._#-]{1,200}|mockups)$/.test(params.get('back') || '') ? params.get('back') : '';
   const backVersion = params.get('version') || '';
-  const backHash = !back ? '' : back === 'mockups' ? '#mockups-' + encodeURIComponent(cardId) + (backVersion ? '&version=' + encodeURIComponent(backVersion) : '')
+  const backHash = comparison && entry ? '#row-' + encodeURIComponent('comparison:' + comparison + ':' + entry) : !back ? '' : back === 'mockups' ? '#mockups-' + encodeURIComponent(cardId) + (backVersion ? '&version=' + encodeURIComponent(backVersion) : '')
     : '#row-' + encodeURIComponent(back.slice(4)) + '&member=' + encodeURIComponent(cardId);
-  if (id) { $('back').href = '/wheelchair/app/thread?id=' + encodeURIComponent(id) + backHash; $('spot-back').href = $('back').href; }
+  // The anchors carry no href in the markup: a link without one cannot be activated, so a click before this line runs
+  // cannot land on a placeholder. The thread list is the fallback only for a picture with no thread.
+  $('back').href = id ? '/wheelchair/app/thread?id=' + encodeURIComponent(id) + backHash : '/wheelchair/app/threads';
+  $('spot-back').href = $('back').href;
   document.title = 'Picture · wheelchair';
   // A phone's soft keyboard can shrink only the visual viewport; a page with a zoom viewport (and so
   // maybe a spot composer) follows it. Other pictures keep their layout height under a browser pinch.
@@ -120,6 +124,60 @@
     $('picture-bar').insertBefore(btn, $('download-html'));
   }
 
+  // Resolve the exact entry before paging; the target also survives when its row is off-page.
+  async function showComparison(retryMockup = false) {
+    const query = new URLSearchParams({ compact: '1', row: 'comparison:' + comparison + ':' + entry });
+    let chat;
+    try { chat = await fetchJson(T() + '/chat?' + query, 'comparison'); } catch (e) { return say(e.message); }
+    const row = (chat.page?.rows || []).find((r) => r.key === 'comparison:' + comparison);
+    const target = chat.comparison_target?.group === comparison ? chat.comparison_target.entry : null;
+    const item = row?.comparison?.entries?.find((e) => e.id === entry) || (target?.id === entry ? target : null);
+    if (!item) return say('This comparison was not found in the thread.');
+    const view = params.get('view');
+    const half = view === 'image' ? item.built : view === 'mockup' ? item.mockup : null;
+    if (!half || (half.availability !== 'available' && !(retryMockup && view === 'mockup' && half.availability === 'retryable'))) {
+      say((view === 'image' ? 'Built image' : 'Mockup') + ' unavailable' + (half && half.reason ? ': ' + half.reason : '.'));
+      if (half?.availability === 'retryable') {
+        const retry = document.createElement('button'); retry.type = 'button'; retry.textContent = 'Retry';
+        retry.addEventListener('click', () => { retry.remove(); showComparison(true); });
+        pictureEl.appendChild(retry);
+      }
+      return;
+    }
+    if (view === 'image') {
+      const card = typeof half.card === 'object' ? half.card : [...(chat.cards || []), ...Object.values(chat.card_bodies || {})].find((c) => c.id === half.card && c.kind === 'image' && !c.retracted_at);
+      return card && card.kind === 'image' && card.file && !card.retracted_at ? showImage(card, chat.thread) : say('This picture was not found in the thread.');
+    }
+    // The public file is the bound identity, not the thread's current gallery selection.
+    const match = /^docs\/plans\/([^/]+)\/(artifacts|graphs)\/([^/]+)\.html$/.exec(half.file || '');
+    if (!match || !half.width || !half.height) return say('Mockup unavailable.');
+    const spec = { plan: match[1], [match[2] === 'graphs' ? 'graph' : 'artifact']: match[3], width: half.width, height: half.height, title: item.name || item.title || match[3] };
+    title('Mockup: ' + spec.title); messageEl.hidden = true;
+    const src = T() + '/comparison/' + encodeURIComponent(comparison) + '/' + encodeURIComponent(entry) + '/mockup';
+    let response;
+    try { response = await window.WCDiagram.comparisonHtml(src); } catch { response = { status: 503, ok: false }; }
+    if (!response.ok) {
+      say(response.status === 404 ? 'Mockup unavailable.' : 'Mockup unavailable. Please try again.');
+      if (response.status !== 404 && (response.status >= 500 || response.status === 0)) {
+        const retry = document.createElement('button'); retry.type = 'button'; retry.textContent = 'Retry';
+        retry.addEventListener('click', () => { retry.remove(); showComparison(true); }); pictureEl.appendChild(retry);
+      }
+      return;
+    }
+    const f = document.createElement('iframe');
+    f.setAttribute('sandbox', '');
+    f.className = 'picture-mockup';
+    f.srcdoc = response.html;
+    f.title = titleEl.textContent;
+    f.style.width = spec.width + 'px'; f.style.height = spec.height + 'px'; f.setAttribute('scrolling', 'no'); f.tabIndex = -1;
+    const wrap = document.createElement('div'); wrap.className = 'picture-mockup-wrap'; wrap.appendChild(f);
+    offerSpotComment(wrap, chat.thread, spec, 'comparison:' + comparison + ':' + entry + ':' + half.file);
+    const htmlEl = $('download-html'); htmlEl.hidden = false; htmlEl.href = T() + '/comparison/' + encodeURIComponent(comparison) + '/' + encodeURIComponent(entry) + '/download';
+    if (retryMockup) htmlEl.focus({ preventScroll: true });
+    offerPng(half.file, () => window.WCPictureExport.mockupCanvas(src, spec.width, spec.height),
+      'This browser could not make a PNG of this mockup. Download HTML instead.');
+  }
+
   async function showCard() {
     let chat;
     try { chat = await fetchJson(T() + '/chat', 'thread'); } catch (e) { return say(e.message); }
@@ -174,6 +232,7 @@
   }
 
   if (!id) say('No thread was given.');
+  else if (comparison && entry) showComparison();
   else if (asideId) showAside();
   else if (cardId) showCard();
   else say('No picture was given.');

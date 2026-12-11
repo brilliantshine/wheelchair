@@ -77,12 +77,18 @@
   }
   // A mockup: the screen's HTML in an iframe at its true width x height, scaled down (never up) to fit
   // the box's width, so the whole screen shows with no inner scrolling. spec is {plan, artifact, graph, width, height, title}.
-  function mockup(spec, box, ctx) {
-    const src = source({ format: 'mockup', id: spec.id, plan: spec.plan, artifact: spec.artifact, graph: spec.graph }, ctx);
+  function mockup(spec, box, ctx, inlineHtml) {
     const frame = el('div', 'mockup-box');
     frame.style.aspectRatio = spec.width + ' / ' + spec.height; // final height from the first paint
     frame.style.maxWidth = spec.width + 'px'; // the border marks the screen's own edge, not the card's
-    const f = el('iframe', 'mockup-frame'); f.src = src; f.title = spec.title || artifactName(spec); f.setAttribute('sandbox', '');
+    const f = el('iframe', 'mockup-frame');
+    f.setAttribute('sandbox', '');
+    f.title = spec.title || artifactName(spec);
+    if (inlineHtml === undefined) {
+      f.src = source({ format: 'mockup', id: spec.id, plan: spec.plan, artifact: spec.artifact, graph: spec.graph }, ctx);
+    } else {
+      f.srcdoc = inlineHtml;
+    }
     f.style.width = spec.width + 'px'; f.style.height = spec.height + 'px'; f.scrolling = 'no';
     frame.appendChild(f); box.appendChild(frame);
     const fit = () => {
@@ -227,5 +233,9 @@
       box.appendChild(f);
     }
   }
-  window.WCDiagram = { artifactName, artifactDir, source, fileKey, mockup, spot, drawForm, formInto, draw };
+  async function comparisonHtml(url) {
+    const response = await fetch(url, { cache: 'no-store', headers: { 'x-wheelchair-inline': '1' } });
+    return { status: response.status, ok: response.ok, html: response.ok ? await response.text() : '' };
+  }
+  window.WCDiagram = { comparisonHtml, artifactName, artifactDir, source, fileKey, mockup, spot, drawForm, formInto, draw };
 })();

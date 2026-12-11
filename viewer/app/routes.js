@@ -970,9 +970,20 @@ async function handleAccounts(hub, request, response, bits, body) {
 
 async function handleMachine(hub, request, response, bits, body, authenticated) {
   if (!authenticated) throw appError(401, 'machine secret required');
+  if (bits[1] === 'comparisons' && bits.length === 2 && request.method === 'POST') return send(response, 200, await require('./comparison-publication.js').publish(hub, request, body));
+  if (bits[1] === 'comparison-check' && bits.length === 2 && request.method === 'POST') return send(response, 200, await require('./comparison-publication.js').checkPairs(hub, request, body));
   if (bits[1] === 'gallery' && request.method === 'POST') return send(response, 200, await hub.gallery(body));
   if (bits[1] === 'cards' && request.method === 'POST') {
-    const result = await hub.acceptCard(body);
+    const { comparison_result: adjunct, ...payload } = body;
+    let authority;
+    if (adjunct !== undefined) {
+      const machine = await hub.client.authenticatedMachine(request);
+      if (!machine || !adjunct || typeof adjunct !== 'object' || Array.isArray(adjunct)
+        || Object.keys(adjunct).some(key => !['key', 'id', 'report', 'revision'].includes(key))) throw appError(403, 'comparison machine authority required');
+      authority = { machine, key: adjunct.key, id: adjunct.id, report: adjunct.report, revision: adjunct.revision };
+      if (payload.delivery_id !== authority.id) throw appError(409, 'comparison result identity rejected');
+    }
+    const result = await hub.acceptCard(payload, authority);
     return send(response, result[cards.REPLAY] ? 200 : 202, result);
   }
   if (bits[1] === 'events' && request.method === 'POST') {
@@ -1011,7 +1022,7 @@ async function handleMachine(hub, request, response, bits, body, authenticated) 
     catch (error) { if (!error.status) throw error; return send(response, error.status, { error: error.message }); }
   }
   if (bits[1] === 'session' && request.method === 'POST') {
-    return send(response, 200, await hub.sessionRequest(body));
+    return send(response, 200, await hub.sessionRequest(body, () => hub.client.authenticatedMachine(request)));
   }
   throw appError(404, 'route not found');
 }
@@ -1073,9 +1084,10 @@ async function listThreads(hub, lean = true, options = {}) {
       delete thread.private_secret_admissions;
       delete thread.private_secret_admissions_by_delivery;
       delete thread.private_secret_notice_keys;
-      if (!lean) return { ...thread, queues: publicQueues(thread.queues || {}), handed_off: thread.handed_off || null, sessions: thread.sessions.map(publicSession) };
+      if (!lean) return require('./chat-comparisons.js').publicSnapshot({ ...thread, ...withoutSentRefs(thread), queues: publicQueues(thread.queues || {}), handed_off: thread.handed_off || null, sessions: thread.sessions.map(publicSession) });
       if (thread.package) thread.package = { title: thread.title, stopped_at: thread.package.stopped_at || null, items: packages.itemStates(thread, byId).map(i => ({ ...i, id: i.item_id, thread: i.thread_id })) };
       const { cards, sent, delivered_ids, context, pinned, archive, queues, sudo_index, uploaded_files, ...summary } = thread;
+      for (const key of require('./chat-comparisons.js').PRIVATE_KEYS) delete summary[key];
       const { activeProgress, doneBoundary, progressStage: stageOf } = require('./status.js');
       const facts = thread[POLLING_FACTS];
       const pStage = facts ? facts.progress : stageOf(activeProgress(thread, doneBoundary(thread)));
@@ -1083,6 +1095,17 @@ async function listThreads(hub, lean = true, options = {}) {
       const progressStage = !summary.slug && pStage && ['building', 'verifying', 'verified'].includes(pStage.key) ? pStage.key : null;
       return { ...summary, status, handed_off: thread.handed_off || null, done_card: status.done, progress_stage: progressStage, sessions: thread.sessions.map(({ name, role, live, ready, turn_ended, created_at }) => ({ name, role, live, ready, turn_ended, created_at })) };
     });
+}
+
+// Spec S4: `sent` entries whose hidden body moved out of the thread file keep `text_ref` and
+// `text_bytes` in the hub only. Returns the fields to spread over a response copy.
+function withoutSentRefs(thread) {
+  if (!Array.isArray(thread?.sent)) return {};
+  return { sent: thread.sent.map((entry) => {
+    if (!entry || typeof entry !== 'object' || !(Object.hasOwn(entry, 'text_ref') || Object.hasOwn(entry, 'text_bytes'))) return entry;
+    const { text_ref: _ref, text_bytes: _bytes, ...rest } = entry;
+    return rest;
+  }) };
 }
 
 async function handleThreads(hub, request, response, url, bits, body) {
@@ -1098,6 +1121,13 @@ async function handleThreads(hub, request, response, url, bits, body) {
   }
   if (!bits[1]) throw appError(404, 'route not found');
   const id = bits[1];
+  if (request.method === 'GET' && bits[2] === 'comparison' && bits.length === 6 && ['mockup', 'download'].includes(bits[5])) {
+    const member = await require('./comparison-media.js').read(hub, id, bits[3], bits[4]);
+    const download = bits[5] === 'download';
+    response.writeHead(200, { ...HTML_HEADERS, 'cache-control': 'no-store', ...(download ? { 'content-disposition': `attachment; filename="${member.name}.html"` } : {}) });
+    response.end(download || request.headers['x-wheelchair-inline'] === '1' ? require('./html-download.js').htmlDownload(member.content) : member.content);
+    return;
+  }
   if (request.method === 'GET' && bits[2] === 'mockups' && bits.length === 5 && ['html', 'download'].includes(bits[4])) {
     const thread = await hub.thread(id);
     const member = await require('./mockup-files.js').resolveMember(hub, thread, bits[3]);
@@ -1151,7 +1181,10 @@ async function handleThreads(hub, request, response, url, bits, body) {
     const statusWithTitle = async (status) => ({
       ...status,
       ...(ownRoot ? { refused: refusal } : {}),
-      active_thread_title: (await hub.allThreads()).find((item) => item.id === status.active_thread_id)?.title ?? null,
+      active_thread_title: status.active_thread_id ? (await hub.threadSnapshot(status.active_thread_id).catch((error) => {
+        if (error?.status === 404 || error?.status === 400) return null;
+        throw error;
+      }))?.title ?? null : null,
     });
     const base = { thread_id: id, project: thread.project };
     const call = async (input) => {
@@ -1212,13 +1245,17 @@ async function handleThreads(hub, request, response, url, bits, body) {
   }
   if (request.method === 'GET' && bits[2] === 'files' && bits.length === 4) {
     const file = bits[3];
-    if (!/^[0-9]+-[A-Za-z0-9._-]+$/.test(file)) throw appError(400, 'invalid file name');
+    const media = require('./comparison-media.js');
+    const reserved = media.reservedUpload(file);
+    if (!reserved && !/^[0-9]+-[A-Za-z0-9._-]+$/.test(file)) throw appError(400, 'invalid file name');
     const thread = await hub.thread(id);
+    // Finalized comparison uploads are private until an image card commits with the group.
+    if (reserved && !media.canReadUpload(thread, file)) throw appError(404, 'file not found');
     const result = await hub.client.stream(thread.machine, `/v1/uploads/${encodeURIComponent(id)}/${encodeURIComponent(file)}`, 'GET');
     const headers = {};
     for (const key of ['content-type', 'content-disposition', 'x-content-type-options']) if (result.headers[key]) headers[key] = result.headers[key];
     // Reuse previews on thread navigation without caching direct file opens or downloads.
-    const cachePreview = result.status === 200 && headers['content-type']?.startsWith('image/')
+    const cachePreview = !reserved && result.status === 200 && headers['content-type']?.startsWith('image/')
       && !thread.archived && !special(thread) && request.headers['sec-fetch-dest'] === 'image'
       && !url.searchParams.has('token');
     headers['cache-control'] = cachePreview ? 'private, max-age=300, must-revalidate' : 'no-store';
@@ -1382,7 +1419,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
     if ((await hub.thread(id)).package_of) throw appError(409, 'the coordinator opens this part');
     const result = await hub.openStub(id, { start_now: body?.start_now });
     const clean = (thread) => {
-      const copy = { ...thread, ...(thread.asides ? { asides: thread.asides.map(require('./asides.js').publicAside) } : {}), queues: publicQueues(thread.queues || {}), sessions: thread.sessions.map(publicSession) };
+      const copy = { ...thread, ...withoutSentRefs(thread), ...(thread.asides ? { asides: thread.asides.map(require('./asides.js').publicAside) } : {}), queues: publicQueues(thread.queues || {}), sessions: thread.sessions.map(publicSession) };
       delete copy._assistant_notices;
       delete copy._assistant_notice_episodes;
       delete copy._live_restart;
@@ -1394,7 +1431,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
       delete copy.private_secret_notice_keys;
       for (const field of privateCompletionFields) delete copy[field];
       for (const field of require('./packages.js').privateFields) delete copy[field];
-      return copy;
+      return require('./chat-comparisons.js').publicSnapshot(copy);
     };
     return send(response, 200, result.waiting ? { ...result, thread: clean(result.thread) } : clean(result));
   }

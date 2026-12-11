@@ -1,5 +1,71 @@
 [
   {
+    "glob": "machine/lib/comparison-{authority,cleanup,custody,report,runtime,service,worker-results}.js",
+    "tests": [
+      "machine/test/comparison-authority.test.js",
+      "machine/test/comparison-custody.test.js",
+      "machine/test/comparison-fallback.test.js",
+      "machine/test/comparison-runtime.test.js",
+      "machine/test/comparison-service.test.js",
+      "machine/test/comparison-worker-cleanup.test.js",
+      "machine/test/comparison-worker-results.test.js"
+    ]
+  },
+  {
+    "glob": "machine/lib/upload-{source,scope}.js",
+    "tests": [
+      "machine/test/upload-source.test.js",
+      "machine/test/upload-source-integration.test.js",
+      "machine/test/upload-scope.test.js"
+    ]
+  },
+  {
+    "glob": "viewer/app/comparison-{media,results,rounds,delivery,workflow,publication,fallback}.js",
+    "tests": [
+      "viewer/test/app-comparisons.test.js",
+      "viewer/test/app-comparison-results.test.js",
+      "viewer/test/app-comparison-rounds.test.js",
+      "viewer/test/app-comparison-delivery.test.js",
+      "viewer/test/app-comparison-fallback.test.js",
+      "viewer/test/app-comparison-launch.test.js",
+      "viewer/test/app-comparison-launch-integration.test.js",
+      "viewer/test/app-comparison-publication-integration.test.js",
+      "viewer/test/app-comparison-verifier-delivery.test.js",
+      "viewer/test/app-comparison-workflow.test.js",
+      "viewer/test/app-comparison-workflow-integration.test.js"
+    ]
+  },
+  {
+    "glob": "viewer/app/chat-comparisons.js",
+    "tests": [
+      "viewer/test/app-chat.test.js",
+      "viewer/test/app-chat-wire.test.js",
+      "viewer/test/app-session-history.test.js"
+    ]
+  },
+  {
+    "glob": "machine/service.js",
+    "additive": true,
+    "tests": ["machine/test/comparison-exact-entrypoint.test.js", "machine/test/comparison-fallback.test.js", "machine/test/comparison-launch.test.js", "machine/test/comparison-runtime.test.js", "machine/test/comparison-worker-cleanup.test.js", "machine/test/upload-source-integration.test.js"]
+  },
+  {
+    "glob": "viewer/app/card.js",
+    "additive": true,
+    "tests": [
+      "viewer/test/card-comparisons.test.js"
+    ]
+  },
+  {
+    "glob": "viewer/app/{sessions,routes,hub,machine-client,wc}.js",
+    "additive": true,
+    "tests": ["viewer/test/app-comparison-fallback.test.js", "viewer/test/app-comparison-launch-integration.test.js", "viewer/test/app-comparison-publication-integration.test.js", "viewer/test/app-comparison-verifier-delivery.test.js"]
+  },
+  {
+    "glob": "viewer/pages/{thread.js,thread.css,picture.js}",
+    "additive": true,
+    "tests": ["viewer/test/app-chat-stability.spec.js", "viewer/test/app-mockups.spec.js", "viewer/test/app-screenshot-view.spec.js", "viewer/test/app-spot-comment.spec.js"]
+  },
+  {
     "glob": "secret-helper/**",
     "tests": ["secret-helper", "viewer-browser", "machine", "viewer/test/app-private-secret-integration.test.js"]
   },

@@ -4,7 +4,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { test, expect } = require('@playwright/test');
-const { isChatPoll, startWorld, signIn } = require('./helpers/app-threads-world');
+const { isChatPoll, startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
 const { makeTemp } = require('../../test-support/run-dir');
 
 let ctx;
@@ -682,4 +682,61 @@ test.describe('inline phone touch', () => {
     await expect.poll(() => page.evaluate(() => document.scrollingElement.scrollTop)).not.toBe(before);
     await expect(page.locator('.spot-rect')).toBeHidden(); await expect(page.locator('.spot-pin')).toHaveAttribute('style', pin);
   });
+});
+
+test('comparison mockup uses its exact file, entry and authorized media route', async ({ page }) => {
+  const { made } = await seed();
+  await page.route(`**/threads/${made.id}/chat?*`, async (route) => {
+    const { response, json: body } = await fetchUnconditionalChat(route);
+    body.page = { rows: [{ key: 'comparison:group1', comparison: { entries: [{ id: 'entry2', name: 'Home mockup', mockup: { file: 'docs/plans/dark/graphs/home.html', width: 600, height: 900, availability: 'available' } }] } }] };
+    await fulfillChatJson(route, response, body);
+  });
+  const reads = [];
+  await page.route(`**/threads/${made.id}/comparison/group1/entry2/mockup`, (route) => { reads.push(route.request().headers()); return route.fulfill({ contentType: 'text/html', body: '<h1>Bound mockup</h1>' }); });
+  await page.goto(`${ctx.server.url}/app/picture?thread=${made.id}&comparison=group1&entry=entry2&view=mockup`);
+  const frame = page.locator('#picture iframe');
+  await expect(frame).toHaveAttribute('sandbox', '');
+  await expect(page.frameLocator('#picture iframe').getByText('Bound mockup')).toBeVisible();
+  expect(reads).toHaveLength(1); expect(reads[0]['x-wheelchair-inline']).toBe('1');
+  await expect(page.locator('#download-html')).toHaveAttribute('href', `/wheelchair/api/threads/${made.id}/comparison/group1/entry2/download`);
+  const bodies = [];
+  await page.route('**/messages', async (route) => { bodies.push(route.request().postDataJSON()); await route.continue(); });
+  await page.getByRole('button', { name: 'Comment on a spot' }).click();
+  const point = await tapAt(page, 0.5, 0.25);
+  await page.locator('.spot-text').fill('Exact entry');
+  await page.locator('.spot-box').getByRole('button', { name: 'Send' }).click();
+  await expect.poll(() => bodies.length).toBe(1);
+  expect(bodies).toEqual([{ text: TEXT(point.x, point.y, 'Exact entry') }]);
+});
+
+test('comparison repeated mockup entries retain exact routes and send full-size point and rectangle', async ({ page }) => {
+  const { made } = await seed(); const bodies = [];
+  await page.route(`**/threads/${made.id}/chat?*`, async (route) => {
+    const { response, json } = await fetchUnconditionalChat(route);
+    const requested = new URL(route.request().url()).searchParams.get('row').split(':').at(-1);
+    json.page = { rows: [] };
+    json.comparison_target = { group: 'group1', entry: { id: requested, name: 'Home mockup', mockup: { file: 'docs/plans/dark/graphs/home.html', width: 600, height: 900, availability: 'available' } } };
+    await fulfillChatJson(route, response, json);
+  });
+  const reads = [];
+  await page.route(`**/threads/${made.id}/comparison/group1/*/mockup`, (route) => { reads.push(new URL(route.request().url()).pathname); return route.fulfill({ contentType: 'text/html', body: '<h1>Bound mockup</h1>' }); });
+  await page.route('**/messages', async (route) => { bodies.push(route.request().postDataJSON()); await route.continue(); });
+  for (const entry of ['entry1', 'entry2']) {
+    await page.goto(`${ctx.server.url}/app/picture?thread=${made.id}&comparison=group1&entry=${entry}&view=mockup`);
+    await expect(page.frameLocator('#picture iframe').getByText('Bound mockup')).toBeVisible();
+    expect(reads).toEqual(['entry1', 'entry2'].slice(0, entry === 'entry1' ? 1 : 2).map(id => `/wheelchair/api/threads/${made.id}/comparison/group1/${id}/mockup`));
+    await expect(page.locator('#back')).toHaveAttribute('href', `/wheelchair/app/thread?id=${made.id}#row-comparison%3Agroup1%3A${entry}`);
+    await page.getByRole('button', { name: 'Comment on a spot' }).click(); await waitForPictureLayout(page);
+    if (entry === 'entry1') {
+      const point = await tapAt(page, 0.5, 0.25);
+      await page.locator('.spot-text').fill('Point'); await page.locator('.spot-box').getByRole('button', { name: 'Send' }).click();
+      await expect.poll(() => bodies.length).toBe(1);
+      expect(bodies[0]).toEqual({ text: TEXT(point.x, point.y, 'Point') });
+    } else {
+      const [a, b] = await dragInline(page, [0.3, 0.3], [0.6, 0.6]);
+      await page.locator('.spot-text').fill('Area'); await page.locator('.spot-box').getByRole('button', { name: 'Send' }).click();
+      await expect.poll(() => bodies.length).toBe(2);
+      expect(bodies[1]).toEqual({ text: RECT(a.x, b.x, a.y, b.y, 'Area') });
+    }
+  }
 });

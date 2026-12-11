@@ -155,11 +155,22 @@ async function createThread(hub, input) {
   return thread;
 }
 
+// Spec S1: production session names carry their thread id (`wc-<12 hex>-...`), so the lookup
+// reads only that thread. Names that do not (test fixtures) fall back to one full scan.
+const SESSION_THREAD_ID = /^wc-([0-9a-f]{12})-/;
 async function threadBySession(hub, name) {
-  for (const thread of await hub.allThreads()) {
-    if (thread.sessions.some((session) => session.name === name)) return structuredClone(thread);
+  const id = typeof name === 'string' ? SESSION_THREAD_ID.exec(name)?.[1] : null;
+  if (!id) {
+    for (const thread of await hub.allThreads()) {
+      if (thread.sessions.some((session) => session.name === name)) return structuredClone(thread);
+    }
+    throw appError(404, 'calling session is unknown');
   }
-  throw appError(404, 'calling session is unknown');
+  let snapshot;
+  try { snapshot = await hub.threadSnapshot(id); }
+  catch (error) { if (error?.status === 404) throw appError(404, 'calling session is unknown'); throw error; }
+  if (!(snapshot?.sessions || []).some((session) => session.name === name)) throw appError(404, 'calling session is unknown');
+  return structuredClone(snapshot);
 }
 
 async function createStub(hub, parent, card) {
@@ -1140,6 +1151,7 @@ async function press(hub, id, cardId, input, by) {
   }
   if (input.action === 'start-building' && thread.package) throw appError(422, 'this thread is a package');
   let pressedRevision = null;
+  let comparisonBuild = null;
   if (input.action === 'start-building') {
     if (card.kind !== 'approval') throw appError(400, 'start building requires an approval card');
     const ready = await readyCheck(hub, thread);
@@ -1151,6 +1163,14 @@ async function press(hub, id, cardId, input, by) {
     if (!ready.ok) return { queued: false, ready };
     // On a delegated thread the press accepts only the plan revision this card was posted on.
     pressedRevision = await require('./planning.js').bindPress(hub, thread, card);
+    const machineStatus = await hub.call(thread.machine, '/v1/status', 'GET').catch(() => null);
+    thread.local_run_id ||= crypto.randomUUID();
+    const previousStandalone = (thread.sessions || []).some(session => session.role === 'sub-lead'
+      && !require('./planning.js').is(session) && (!session.local_run_id || session.local_run_id === thread.local_run_id)
+      && session.comparison_build?.mode !== 'comparison'
+      && (session.launch_confirmed || session.worktree || session.unanswered_start || session.status === 'waiting'));
+    comparisonBuild = { run_id: thread.local_run_id, approval_id: card.id,
+      mode: !previousStandalone && machineStatus?.comparison_launch === 1 ? 'comparison' : 'standalone' };
   }
   if (card.kind === 'needs' && (card.system || card.answered)) {
     throw appError(422, card.system ? 'a system needs card closes itself' : 'card is already answered');
@@ -1218,6 +1238,7 @@ async function press(hub, id, cardId, input, by) {
   if (input.action === 'start-building') {
     card._build_approved_at ||= new Date().toISOString();
     if (pressedRevision) card._plan_revision_pressed = pressedRevision;
+    card._comparison_build = comparisonBuild;
   }
   // An answered offer leaves the pin; it stays in the conversation.
   if (card.kind === 'offer' && thread.pinned.offer?.id === card.id) delete thread.pinned.offer;
@@ -1367,7 +1388,8 @@ async function applyMergeUnderLock(hub, thread, canonical, selected, observation
 }
 
 async function pollMerged(hub) {
-  const eligible = (await hub.allThreads()).filter(t => !special(t) && (!t.archived || t.package_of))
+  const work = require('./thread-work.js');
+  const eligible = (await work.snapshotsFor(hub, 'merge_watch')).filter(t => !special(t) && (!t.archived || t.package_of))
     .map(thread => ({ thread, canonical: completion.canonical(thread), selected: completion.watchers(thread)[0], pending: completion.pending(thread) }))
     .filter(({ thread, selected, pending }) => (selected && !completion.sameSnapshot(thread._completion_sweeps?.[selected.identity]?.snapshot, selected)) || pending.length);
   let next = 0;
@@ -1385,10 +1407,15 @@ async function pollMerged(hub) {
   }
   await Promise.all(Array.from({ length: Math.min(4, eligible.length) }, worker));
   const packages = require('./packages.js');
-  const all = await hub.allThreads(), map = new Map(all.map(t => [t.id, t]));
-  for (const coordinator of all.filter(t => packages.ownedHere(t) && !t.archived && !special(t) && t.package?.repository)) {
+  for (const coordinator of (await work.snapshotsFor(hub, 'package_merge_watch')).filter(t => packages.ownedHere(t) && !t.archived && !special(t) && t.package?.repository)) {
     const repository = coordinator.package.repository.replace(/^github\.com\//, '');
-    for (const item of coordinator.package.items.filter(i => i.thread && !i.merged_url && !packages.ownedHere(map.get(i.thread)))) {
+    const unmerged = [];
+    for (const i of coordinator.package.items.filter(i => i.thread && !i.merged_url)) {
+      // The projection keeps handed_off; a missing member reads as null, as the scan's map did.
+      const member = hub.pollingThread ? await hub.pollingThread(i.thread).catch(() => null) : await hub.thread(i.thread).catch(() => null);
+      if (!packages.ownedHere(member)) unmerged.push(i);
+    }
+    for (const item of unmerged) {
       try {
         const result = await execFileAsync('gh', ['pr', 'list', '--repo', repository, '--head', `wc/${item.thread}`, '--state', 'merged', '--json', 'url'], { timeout: 15000 });
         const url = JSON.parse(result.stdout)[0]?.url;
@@ -1409,7 +1436,7 @@ async function pollMerged(hub) {
 }
 
 async function pollWaiting(hub) {
-  for (const listedThread of await hub.allThreads()) {
+  for (const listedThread of await require('./thread-work.js').snapshotsFor(hub, 'waiting_on_parent')) {
     await hub.withThread(listedThread.id, async () => {
       const thread = await hub.thread(listedThread.id);
     // Every stub that builds on an unmerged parent is watched, opened or not: leaving it alone

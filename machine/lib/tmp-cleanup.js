@@ -313,7 +313,7 @@ function createTmpCleanup(options = {}) {
     visit(dir, 1);
     return removed;
   }
-  function sweep({ liveTmux, startingNames } = {}) {
+  function sweep({ liveTmux, startingNames, holdManaged } = {}) {
     if (liveTmux === null) {
       return { skipped: true, removed: [] };
     }
@@ -380,6 +380,10 @@ function createTmpCleanup(options = {}) {
         ) {
           return;
         }
+        // Consult custody immediately before removing this exact managed directory.
+        // An unavailable custody check fails closed; the next sweep can retry.
+        try { if (holdManaged && holdManaged(name, p) !== false) return; }
+        catch (error) { log(`temporary custody check: ${error.message}`); return; }
         if (safeRemoveTree(p, { skipSymlinks: false })) {
           firstSeenDead.delete(name);
           removed.push(p);
