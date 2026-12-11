@@ -107,7 +107,23 @@ suite secret-helper exit 0 seconds 34
 - machine: 1 failure out of 1503. `machine/test/screen.test.js` "marker mode and app umask preserve service umask" failed with ENOENT on a temporary umask file. No `machine/` code changed on this branch, and the file passes alone (46 pass, 0 fail).
 - viewer-browser: 5 failures. On a targeted rerun, three of them passed. `app-threads.spec.js` "dead lead offers Restart" kept failing, and that was caused by this change. The shared test helper `test/helpers/app-threads-world.js` `patch` rewrote a thread file in place as compact JSON. Now that the hub also writes compact JSON, that rewrite could keep the same size within one coarse timestamp tick, so the hub's stat identity (ino, size, mtime, ctime) did not see the edit. The fix is in the helper (remediation below).
 
-Second full run, on the fix commit: FULL_RUN_2
+Second full run, on `94471c58c`:
+
+```
+commit 94471c58c9fc68fc80da7448f218b26b18119877
+suite viewer-browser exit 1 seconds 1243
+suite viewer-node exit 0 seconds 414
+suite machine exit 0 seconds 754
+suite test-support exit 0 seconds 78
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 18
+suite install exit 0 seconds 88
+suite sudo-helper exit 0 seconds 10
+suite secret-helper exit 0 seconds 34
+```
+
+- viewer-browser: 1 failure out of 3205 tests (3147 passed, 57 skipped). It was `app-views.spec.js:1435`, "discovery refresh rejects superseded results and retries failures" (chromium). Rerun alone on `94471c58c` it passed 3 times out of 3 (both projects each time). This branch changes nothing in `viewer/pages/` or in that spec. It has not been confirmed on main, so strictly this run does not meet the passing bar.
+- Every other suite exited 0.
 
 Focused checks on later commits: None.
 
