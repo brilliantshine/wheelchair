@@ -149,7 +149,7 @@ The first tap opens the existing confirmation with known consequences. The secon
 | Mechanics | major | An exact rejection with an unchanged already-matching GitHub ref has no release rule. | upheld | Use the verified rejection and unchanged baseline as evidence the export did not change ownership. The unchanged ref alone proves nothing. |
 | Mechanics | minor | Package completion can miss local ownership settlement after hub restart. | check-once-built | Exercise the archived member's settlement across restart and verify the coordinator sees a single outcome. |
 
-**Follow-up handoff:** Split approved on card c1cc0861-926c-468e-87ca-c2a2ce7ec7a7. Stub pending.
+**Follow-up handoff:** Split approved on card c1cc0861-926c-468e-87ca-c2a2ce7ec7a7. Stub posted as 22b60a09-9c36-4b4a-a4e0-c849f65daa29. Handoff complete.
 
 - Title — Recover Archive after an interrupted handoff export
 - Summary — The parent plan at docs/plans/archive-queued-messages/PLAN.md archives immediately and keeps the checkout while an already-dispatched handoff export is unresolved. Add automatic recovery from a lost push reply or hub restart, preserve the downloadable handoff file when the push landed, and settle local cleanup and package outcomes once ownership is known.
