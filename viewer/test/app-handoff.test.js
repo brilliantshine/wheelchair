@@ -166,7 +166,7 @@ test('push and save failures preserve retryability; a saved handoff survives los
   const fs = require('node:fs/promises'); const path = require('node:path');
   for (const mode of ['push', 'before', 'after', 'stop']) {
     const { hub, status } = await exportFixture(); const originalSave = hub.save.bind(hub);
-    if (mode === 'push') hub.client.handoff = async (machine, request) => request.action === 'status' ? status : { result: 'failed', error: 'rejected' };
+    if (mode === 'push') hub.client.handoff = async (machine, request) => request.action === 'status' ? status : { export_id: request.export_id, drained: true, result: 'rejected', remote_tip: status.remote_tip };
     if (mode === 'before') hub.save = async (thread) => { if (thread.handed_off) throw new Error('before'); return originalSave(thread); };
     if (mode === 'after') { let once = true; hub.save = async (thread) => { if (thread.handed_off && once) { once = false; await originalSave(thread); throw new Error('after'); } return originalSave(thread); }; }
     if (mode === 'stop') hub.call = async () => { throw new Error('stop failed'); };
@@ -732,4 +732,542 @@ test('an agreement must name exactly the proposed screens, in order, and settle 
     ['settled without an agreement', f => { f.gallery.groups.agreements = []; }],
   ];
   for (const [name, edit] of bad) { const changed = structuredClone(file); edit(changed); assert.equal(valid(changed), false, name); }
+});
+
+// --- Archive: durable exact export bytes and per-attempt markers ---------------------------------
+const PRE = 'c'.repeat(40);
+// The incarnation a confirmed Archive of this active record carries (the hub's rule, enforced by its State guard); a fixed
+// string only while the hub's Archive module is absent from this tree.
+function archiveIncarnation(record) { try { return require('../app/archive-confirmed.js').incarnationOf(record); } catch (error) { if (error.code !== 'MODULE_NOT_FOUND') throw error; return 'i'; } }
+async function stagedFixture() {
+  const f = await exportFixture(); f.status.remote_has_branch = true; f.status.remote_tip = PRE;
+  const pushes = [];
+  f.reply = (input) => ({ head: f.status.head, repository: f.status.repository });
+  f.hub.client.handoff = async (machine, request) => {
+    f.calls.push(request);
+    if (request.action === 'status') return f.status;
+    pushes.push(request); return f.reply(request);
+  };
+  f.pushes = pushes;
+  return f;
+}
+const staging = (hub) => require('node:path').join(hub.stateDir, 'handoffs', 'staging', id);
+async function stagedFiles(hub) { return (await require('node:fs/promises').readdir(staging(hub)).catch(() => [])).filter((n) => !n.endsWith('.tmp')).sort(); }
+const markers = async (hub) => Object.values((await hub.thread(id))._handoff_exports || {});
+
+test('a lost push reply keeps its exact staged bytes and marker through restart and the startup sweep', async () => {
+  const fs = require('node:fs/promises'); const path = require('node:path');
+  const { Hub } = require('../app/hub.js'); const { sweepFiles, ownershipUnresolved } = require('../app/handoff.js');
+  const f = await stagedFixture(); f.reply = () => { throw new Error('connection reset'); };
+  await assert.rejects(f.hub.exportThread(id), /Couldn't confirm the push/);
+  const [marker] = await markers(f.hub);
+  assert.equal(f.pushes[0].export_id, marker.id); assert.equal(f.pushes[0].pre_push_remote_tip, PRE);
+  const dir = staging(f.hub), kept = await fs.readFile(path.join(dir, marker.file));
+  assert.equal(marker.head, 'a'.repeat(40)); assert.equal(marker.pre_push_remote_tip, PRE); assert.equal(require('node:crypto').createHash('sha256').update(kept).digest('hex'), marker.sha256);
+  assert.equal(validateHandoffFile(kept).ok, true); assert.equal((await fs.stat(dir)).mode & 0o077, 0);
+  assert.equal(ownershipUnresolved(await f.hub.thread(id)), true); assert.equal((await f.hub.thread(id)).handed_off, undefined);
+  // An unreferenced staged file is an orphan; the marked one is not.
+  await fs.writeFile(path.join(dir, 'orphan.json'), '{}');
+  const restarted = new Hub({ stateDir: f.hub.stateDir, codeVersion: '' }); await restarted.state.init(); await sweepFiles(restarted);
+  assert.deepEqual(await stagedFiles(restarted), [marker.file]); assert.ok((await fs.readFile(path.join(dir, marker.file))).equals(kept));
+  assert.equal((await markers(restarted)).length, 1);
+});
+
+test('each admitted retry keeps separate staging and a rejected retry settles only its own attempt', async () => {
+  const f = await stagedFixture(); f.reply = () => { throw new Error('timeout'); };
+  await assert.rejects(f.hub.exportThread(id), /Couldn't confirm/);
+  const [first] = await markers(f.hub);
+  f.reply = (input) => ({ export_id: input.export_id, drained: true, result: 'rejected', remote_tip: PRE });
+  await assert.rejects(f.hub.exportThread(id), /Couldn't push the branch to GitHub/);
+  const left = await markers(f.hub);
+  assert.deepEqual(left.map((m) => m.id), [first.id]); assert.deepEqual(await stagedFiles(f.hub), [first.file]);
+  assert.equal(require('../app/handoff.js').ownershipUnresolved(await f.hub.thread(id)), true);
+});
+
+test('only an exact drained receipt with a verified unchanged remote tip settles a rejection', async () => {
+  const cases = [
+    ['unchanged tip', (i) => ({ export_id: i.export_id, drained: true, result: 'rejected', remote_tip: PRE }), 0],
+    ['tip moved', (i) => ({ export_id: i.export_id, drained: true, result: 'rejected', remote_tip: 'd'.repeat(40) }), 1],
+    ['tip unreadable', (i) => ({ export_id: i.export_id, drained: true, result: 'rejected', remote_tip: null }), 1],
+    ['other export receipt', (i) => ({ export_id: 'other', drained: true, result: 'rejected', remote_tip: PRE }), 1],
+    ['not drained', (i) => ({ export_id: i.export_id, drained: false, result: 'rejected', remote_tip: PRE }), 1],
+    ['unknown result', (i) => ({ export_id: i.export_id, drained: true, result: 'unknown', remote_tip: PRE }), 1],
+    ['legacy failure', () => ({ result: 'failed', error: 'rejected' }), 1],
+  ];
+  for (const [label, reply, left] of cases) {
+    const f = await stagedFixture(); f.reply = reply;
+    await assert.rejects(f.hub.exportThread(id), label === 'unchanged tip' ? /Couldn't push/ : /Couldn't confirm/, label);
+    assert.equal((await markers(f.hub)).length, left, label); assert.equal((await stagedFiles(f.hub)).length, left, label);
+    assert.equal((await f.hub.thread(id)).handed_off, undefined, label);
+  }
+  // A remote that had no branch is verified absent as null, and stays absent after a rejection.
+  const f = await stagedFixture(); f.status.remote_has_branch = false; f.status.remote_tip = null;
+  f.reply = (i) => ({ export_id: i.export_id, drained: true, result: 'rejected', remote_tip: null });
+  await assert.rejects(f.hub.exportThread(id), /Couldn't push/); assert.equal(f.pushes[0].pre_push_remote_tip, null); assert.equal((await markers(f.hub)).length, 0);
+  // Without a verified starting tip nothing is provably unchanged.
+  const g = await stagedFixture(); delete g.status.remote_tip; g.reply = (i) => ({ export_id: i.export_id, drained: true, result: 'rejected', remote_tip: null });
+  await assert.rejects(g.hub.exportThread(id), /Couldn't confirm/); assert.equal('pre_push_remote_tip' in g.pushes[0], false); assert.equal((await markers(g.hub)).length, 1);
+});
+
+test('a refusal from the machine before the push settles, a lost network reply does not', async () => {
+  const f = await stagedFixture(); f.reply = () => { throw Object.assign(new Error('bad request'), { status: 422 }); };
+  await assert.rejects(f.hub.exportThread(id), /Couldn't push/); assert.equal((await markers(f.hub)).length, 0);
+  const g = await stagedFixture(); g.reply = () => { throw Object.assign(new Error('bad gateway'), { status: 502 }); };
+  await assert.rejects(g.hub.exportThread(id), /Couldn't confirm/); assert.equal((await markers(g.hub)).length, 1);
+});
+
+test('a versioned success publishes its own bytes and retires drained earlier attempts; a legacy success keeps them', async () => {
+  const fs = require('node:fs/promises'); const path = require('node:path');
+  for (const versioned of [true, false]) {
+    const f = await stagedFixture(); f.reply = () => { throw new Error('lost'); };
+    await assert.rejects(f.hub.exportThread(id), /Couldn't confirm/); await assert.rejects(f.hub.exportThread(id), /Couldn't confirm/);
+    assert.equal((await markers(f.hub)).length, 2);
+    f.reply = versioned ? (i) => ({ export_id: i.export_id, drained: true, result: 'pushed', remote_tip: f.status.head, head: f.status.head, repository: f.status.repository }) : undefined;
+    if (!versioned) f.reply = () => ({ head: f.status.head, repository: f.status.repository });
+    const result = await f.hub.exportThread(id);
+    assert.ok((await f.hub.handoffFile(id)).bytes.equals(result.bytes));
+    const stored = await f.hub.thread(id); assert.ok(stored.handed_off);
+    assert.equal((await markers(f.hub)).length, versioned ? 0 : 2, `versioned=${versioned}`);
+    assert.equal((await stagedFiles(f.hub)).length, versioned ? 0 : 2);
+    // A legacy success cannot prove the earlier attempts drained, so the hybrid copy stays unresolved.
+    assert.equal(require('../app/handoff.js').ownershipUnresolved(stored), !versioned);
+  }
+});
+
+test('a versioned success that is not drained publishes and retires only its own attempt; earlier markers and bytes stay unresolved', async () => {
+  const fs = require('node:fs/promises'); const path = require('node:path'); const { Hub } = require('../app/hub.js');
+  const { sweepFiles, ownershipUnresolved } = require('../app/handoff.js');
+  const f = await stagedFixture(); f.reply = () => { throw new Error('lost'); };
+  await assert.rejects(f.hub.exportThread(id), /Couldn't confirm/); await assert.rejects(f.hub.exportThread(id), /Couldn't confirm/);
+  const earlier = await markers(f.hub); assert.equal(earlier.length, 2);
+  const staged = await Promise.all(earlier.map((m) => fs.readFile(path.join(staging(f.hub), m.file))));
+  // This attempt names its own push exactly, but an earlier handler may still survive a restart.
+  f.reply = (i) => ({ export_id: i.export_id, drained: false, result: 'pushed', remote_tip: f.status.head, head: f.status.head, repository: f.status.repository });
+  const result = await f.hub.exportThread(id);
+  assert.ok((await f.hub.handoffFile(id)).bytes.equals(result.bytes));
+  const stored = await f.hub.thread(id); assert.ok(stored.handed_off); assert.equal(stored._handed_off_export.sha256, require('node:crypto').createHash('sha256').update(result.bytes).digest('hex'));
+  assert.deepEqual((await markers(f.hub)).map((m) => m.id).sort(), earlier.map((m) => m.id).sort());
+  assert.equal((await stagedFiles(f.hub)).length, 2); assert.equal(ownershipUnresolved(stored), true);
+  // A restart and sweep supersede nothing without a drain.
+  const restarted = new Hub({ stateDir: f.hub.stateDir, codeVersion: '' }); await restarted.state.init(); await sweepFiles(restarted);
+  assert.equal((await markers(restarted)).length, 2); assert.equal(ownershipUnresolved(await restarted.thread(id)), true);
+  for (const [i, m] of earlier.entries()) assert.ok((await fs.readFile(path.join(staging(restarted), m.file))).equals(staged[i]));
+  assert.ok((await restarted.handoffFile(id)).bytes.equals(result.bytes));
+  // Anything short of a boolean receipt for this exact push settles nothing: no handed-off record, every marker kept.
+  for (const [label, reply] of [
+    ['drained missing on a versioned reply', (i) => ({ export_id: i.export_id, result: 'pushed', head: f.status.head, repository: f.status.repository })],
+    ['drained not a boolean', (i) => ({ export_id: i.export_id, drained: 'yes', result: 'pushed', head: f.status.head, repository: f.status.repository })],
+    ['other head', (i) => ({ export_id: i.export_id, drained: false, result: 'pushed', head: 'd'.repeat(40), repository: f.status.repository })],
+    ['other export', () => ({ export_id: 'other', drained: false, result: 'pushed', head: f.status.head, repository: f.status.repository })],
+  ]) {
+    const g = await stagedFixture(); g.reply = reply;
+    await assert.rejects(g.hub.exportThread(id), /Couldn't confirm/, label); assert.equal((await markers(g.hub)).length, 1, label); assert.equal((await g.hub.thread(id)).handed_off, undefined, label);
+  }
+});
+
+test('same-head retry with other bytes and failed publication leaves the first staging until its exact bytes are served', async () => {
+  const fs = require('node:fs/promises'); const path = require('node:path');
+  const f = await stagedFixture(); f.reply = () => { throw new Error('lost'); };
+  await assert.rejects(f.hub.exportThread(id), /Couldn't confirm/);
+  const [first] = await markers(f.hub); const firstBytes = await fs.readFile(path.join(staging(f.hub), first.file));
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  const versioned = (i) => ({ export_id: i.export_id, drained: true, result: 'pushed', remote_tip: f.status.head, head: f.status.head, repository: f.status.repository });
+  f.reply = versioned;
+  // Publication fails outright: the download target cannot be written.
+  const next = path.join(f.hub.stateDir, 'handoffs', `${id}.json.new`); await fs.mkdir(next, { recursive: true });
+  await assert.rejects(f.hub.exportThread(id), /export didn't finish/);
+  assert.equal((await f.hub.thread(id)).handed_off, undefined);
+  assert.ok((await fs.readFile(path.join(staging(f.hub), first.file))).equals(firstBytes));
+  assert.equal((await markers(f.hub)).length, 2);
+  // Publication appears to succeed but Download would not serve these bytes: the thread stays active and nothing retires.
+  await fs.rmdir(next);
+  f.hub.renameHandoff = async (from) => { await fs.writeFile(from, 'tampered'); throw new Error('injected'); };
+  await assert.rejects(f.hub.exportThread(id), /export didn't finish/);
+  assert.equal((await f.hub.thread(id)).handed_off, undefined); await assert.rejects(f.hub.handoffFile(id), /not found/);
+  assert.equal((await markers(f.hub)).length, 3); assert.equal((await stagedFiles(f.hub)).length, 3);
+  // Verified exact bytes later retire every earlier attempt.
+  const third = await stagedFixture(); third.reply = () => { throw new Error('lost'); };
+  await assert.rejects(third.hub.exportThread(id), /Couldn't confirm/);
+  await new Promise((resolve) => setTimeout(resolve, 5)); third.reply = (i) => ({ export_id: i.export_id, drained: true, result: 'pushed', remote_tip: third.status.head, head: third.status.head, repository: third.status.repository });
+  const done = await third.hub.exportThread(id);
+  assert.ok((await third.hub.handoffFile(id)).bytes.equals(done.bytes));
+  assert.deepEqual(await stagedFiles(third.hub), []); assert.equal((await markers(third.hub)).length, 0);
+});
+
+test('Archive admission wins: an archived or fenced record refuses a new export before anything is pushed', async () => {
+  for (const mutate of [(t) => { t.archived = true; }, (t) => { t._archive_operation = { operation_id: 'op', incarnation: 'i' }; }]) {
+    const f = await stagedFixture(); const original = f.hub.thread.bind(f.hub); let archivedNow = false;
+    // The record turns archived after the quiet check, before the guarded reservation.
+    f.hub.thread = async (key) => { const t = await original(key); if (archivedNow) mutate(t); return t; };
+    f.hub.client.handoff = async (m, r) => { f.calls.push(r); if (r.action === 'status') { archivedNow = true; return f.status; } throw new Error('must not push'); };
+    await assert.rejects(f.hub.exportThread(id), /Archived threads can't be exported/);
+    assert.equal(f.calls.some((c) => c.action === 'push'), false); assert.deepEqual(await stagedFiles(f.hub), []);
+  }
+});
+
+test('an Archive admitted while a push is in flight keeps custody; a later definitive rejection settles locally', async () => {
+  const { ownershipUnresolved } = require('../app/handoff.js');
+  const f = await stagedFixture(); let release; const gate = new Promise((resolve) => { release = resolve; }); let sent;
+  const dispatched = new Promise((resolve) => { sent = resolve; });
+  f.hub.client.handoff = async (m, r) => { if (r.action === 'status') return f.status; sent(r); await gate; return { export_id: r.export_id, drained: true, result: 'rejected', remote_tip: PRE }; };
+  const exporting = f.hub.exportThread(id).catch((e) => e); await dispatched;
+  const archiving = await f.hub.thread(id); archiving.archived = true; archiving.archived_at = at; await f.hub.save(archiving);
+  assert.equal(ownershipUnresolved(await f.hub.thread(id)), true);
+  release(); assert.match((await exporting).message, /Couldn't push/);
+  const settled = await f.hub.thread(id); assert.equal(settled.archived, true); assert.equal(ownershipUnresolved(settled), false); assert.deepEqual(await stagedFiles(f.hub), []);
+});
+
+test('a successful export that returns after Archive applies local handoff metadata without reopening', async () => {
+  const f = await stagedFixture(); let release; const gate = new Promise((resolve) => { release = resolve; }); let sent;
+  const dispatched = new Promise((resolve) => { sent = resolve; });
+  f.hub.client.handoff = async (m, r) => { if (r.action === 'status') return f.status; sent(r); await gate; return { export_id: r.export_id, drained: true, result: 'pushed', remote_tip: f.status.head, head: f.status.head, repository: f.status.repository }; };
+  const exporting = f.hub.exportThread(id); await dispatched;
+  const archiving = await f.hub.thread(id); const fence = { operation_id: 'op', incarnation: archiveIncarnation(archiving) }; archiving.archived = true; archiving.archived_at = at; archiving._archive_operation = fence;
+  archiving.asides = [{ id: 'a1', status: 'open', turn: { id: 't1' } }]; await f.hub.save(archiving);
+  release(); const result = await exporting; assert.ok(result.bytes.length);
+  const stored = await f.hub.thread(id);
+  assert.equal(stored.archived, true); assert.equal(stored.archived_at, at); assert.deepEqual(stored._archive_operation, fence);
+  assert.equal(stored.handed_off.head, 'a'.repeat(40)); assert.deepEqual(await markers(f.hub), []);
+  // Only local archived metadata changes: the open aside, its turn and the live session are Archive's to close, not the export's.
+  assert.equal(stored.asides[0].status, 'open'); assert.deepEqual(stored.asides[0].turn, { id: 't1' }); assert.equal(stored.pending_cancels, undefined); assert.equal(stored.sessions[0].live, true);
+  assert.equal(f.calls.some((c) => c.route), false);
+  assert.ok((await f.hub.handoffFile(id)).bytes.equals(result.bytes));
+});
+
+test('staged export evidence is never part of the public chat or handoff file', async () => {
+  const f = await stagedFixture(); f.reply = () => { throw new Error('lost'); };
+  await assert.rejects(f.hub.exportThread(id), /Couldn't confirm/);
+  const { privateFields } = require('../app/packages.js'); assert.equal(privateFields.has('_handoff_exports'), true);
+  const thread = await f.hub.thread(id); const file = buildHandoffFile(thread, { head: 'a'.repeat(40), stage: 'approved', repository: 'github.com/owner/repo' });
+  assert.equal(JSON.stringify(file).includes('staging'), false); assert.equal(JSON.stringify(file).includes(Object.keys(thread._handoff_exports)[0]), false);
+});
+
+// --- Archive, second attempt: exact classification, revision guard, publication binding ----------
+const exactReject = (i, tip = PRE) => ({ export_id: i.export_id, drained: true, result: 'rejected', remote_tip: tip });
+const exactPush = (f) => (i) => ({ export_id: i.export_id, drained: true, result: 'pushed', remote_tip: f.status.head, head: f.status.head, repository: f.status.repository });
+// A test-local double of the State write boundary that enforces `protectExports` on every save.
+function guardExports(hub) {
+  const save = hub.save.bind(hub);
+  hub.save = async (thread) => { const previous = await hub.thread(thread.id).catch(() => null); require('../app/handoff.js').protectExports(previous, thread); return save(thread); };
+}
+
+test('classifyPush settles only on a typed exact rejection or an explicit pre-dispatch refusal', () => {
+  const { classifyPush } = require('../app/handoff.js');
+  const expected = { head: 'a'.repeat(40), repository: 'github.com/o/r' };
+  const kind = (reply, tip = PRE) => classifyPush(reply, 'e1', tip, expected).kind;
+  assert.equal(kind({ result: 'failed', error: 'x' }), 'unknown');
+  assert.equal(kind(undefined), 'unknown'); assert.equal(kind('ok'), 'unknown');
+  assert.equal(kind({ head: expected.head, repository: expected.repository }), 'pushed');
+  assert.equal(kind({ head: 'b'.repeat(40), repository: expected.repository }), 'unknown');
+  assert.equal(kind({ head: expected.head, repository: 'github.com/o/other' }), 'unknown');
+  assert.equal(kind({}), 'unknown'); assert.equal(kind({ ok: true }), 'unknown');
+  assert.equal(kind({ export_id: 'e1', drained: true, result: 'pushed', head: expected.head, repository: expected.repository }), 'pushed');
+  assert.equal(kind({ export_id: 'e1', drained: true, result: 'pushed' }), 'unknown');
+  assert.equal(kind({ export_id: 'e1', drained: true, result: 'rejected', remote_tip: PRE }), 'refused');
+  assert.equal(classifyPush({ export_id: 'e1', drained: true, result: 'rejected', remote_tip: PRE }, 'e1', undefined, expected).kind, 'unknown');
+  assert.equal(kind({ export_id: 'e1', drained: true, result: 'rejected', remote_tip: null }, null), 'refused');
+  assert.equal(kind({ export_id: 'e1', drained: true, result: 'failed', remote_tip: PRE }), 'unknown');
+});
+
+test('only explicit machine auth or validation statuses settle a thrown push error', async () => {
+  const cases = [[400, 0], [401, 0], [403, 0], [422, 0], [404, 1], [409, 1], [429, 1], [500, 1], [502, 1], [undefined, 1]];
+  for (const [status, left] of cases) {
+    const f = await stagedFixture(); f.reply = () => { throw Object.assign(new Error('x'), status ? { status } : {}); };
+    await assert.rejects(f.hub.exportThread(id), left ? /Couldn't confirm/ : /Couldn't push/, String(status));
+    assert.equal((await markers(f.hub)).length, left, String(status)); assert.equal((await stagedFiles(f.hub)).length, left, String(status));
+  }
+});
+
+test('a legacy success needs the exact head and repository, and never retires earlier staging', async () => {
+  const f = await stagedFixture(); f.reply = () => { throw new Error('lost'); };
+  await assert.rejects(f.hub.exportThread(id), /Couldn't confirm/);
+  f.reply = () => ({ head: 'd'.repeat(40), repository: f.status.repository });
+  await assert.rejects(f.hub.exportThread(id), /Couldn't confirm/); assert.equal((await f.hub.thread(id)).handed_off, undefined);
+  f.reply = () => ({ head: f.status.head, repository: 'github.com/owner/other' });
+  await assert.rejects(f.hub.exportThread(id), /Couldn't confirm/); assert.equal((await markers(f.hub)).length, 3);
+  f.reply = () => ({ head: f.status.head, repository: f.status.repository });
+  const result = await f.hub.exportThread(id);
+  assert.ok((await f.hub.handoffFile(id)).bytes.equals(result.bytes));
+  assert.equal((await markers(f.hub)).length, 3 + 1 - 1); // the verified own marker retires, the three earlier attempts stay
+  assert.equal(require('../app/handoff.js').ownershipUnresolved(await f.hub.thread(id)), true);
+});
+
+test('a failed marker retirement never deletes the staged bytes', async () => {
+  const f = await stagedFixture(); f.reply = (i) => exactReject(i);
+  const save = f.hub.save.bind(f.hub); let failing = false;
+  f.hub.save = async (thread) => { if (failing && !thread._handoff_exports) throw new Error('disk full'); return save(thread); };
+  const original = f.hub.client.handoff;
+  f.hub.client.handoff = async (m, r) => { if (r.action === 'push') failing = true; return original(m, r); };
+  await assert.rejects(f.hub.exportThread(id), /Couldn't push/);
+  assert.equal((await markers(f.hub)).length, 1); assert.equal((await stagedFiles(f.hub)).length, 1);
+  const [marker] = await markers(f.hub);
+  assert.equal(require('node:crypto').createHash('sha256').update(await require('node:fs/promises').readFile(require('node:path').join(staging(f.hub), marker.file))).digest('hex'), marker.sha256);
+});
+
+test('every keyed marker change bumps a monotonic revision that stale whole-record saves cannot undo', async () => {
+  const { exportRevision, protectExports } = require('../app/handoff.js');
+  const f = await stagedFixture(); guardExports(f.hub);
+  const revisions = []; const note = async () => revisions.push(exportRevision(await f.hub.thread(id)));
+  f.reply = () => { throw new Error('lost'); };
+  await assert.rejects(f.hub.exportThread(id), /Couldn't confirm/); await note();
+  const stale = await f.hub.thread(id);
+  await assert.rejects(f.hub.exportThread(id), /Couldn't confirm/); await note();
+  assert.equal((await markers(f.hub)).length, 2);
+  // A save of the record read before the second attempt cannot drop its marker.
+  await f.hub.save(stale);
+  assert.equal((await markers(f.hub)).length, 2); assert.equal(exportRevision(await f.hub.thread(id)), revisions.at(-1));
+  // A later rejection settles only its own attempt: a put and a removal, two bumps.
+  const beforeReject = await f.hub.thread(id); let midflight;
+  f.reply = async (i) => { midflight = structuredClone(await f.hub.thread(id)); return exactReject(i); };
+  await assert.rejects(f.hub.exportThread(id), /Couldn't push/); await note();
+  assert.equal((await markers(f.hub)).length, 2); assert.equal(Object.keys(midflight._handoff_exports).length, 3);
+  // A copy read while the attempt was in flight still carries its marker; saved afterwards it cannot bring it back.
+  const stored = await f.hub.thread(id);
+  await f.hub.save(midflight); assert.deepEqual(Object.keys((await f.hub.thread(id))._handoff_exports).sort(), Object.keys(stored._handoff_exports).sort());
+  const old = structuredClone(beforeReject); old._handoff_exports.ghost = { id: 'ghost', file: 'ghost.json' };
+  await f.hub.save(old); assert.equal(Object.hasOwn((await f.hub.thread(id))._handoff_exports, 'ghost'), false);
+  // A versioned success retires the rest; stale copies cannot revive any of them.
+  f.reply = exactPush(f); await f.hub.exportThread(id); await note();
+  assert.deepEqual(await markers(f.hub), []);
+  const revived = structuredClone(beforeReject); revived.handed_off = undefined; await f.hub.save(revived);
+  assert.deepEqual(await markers(f.hub), []);
+  assert.deepEqual(revisions, [...revisions].sort((a, b) => a - b)); assert.equal(new Set(revisions).size, revisions.length);
+  // The pure guard: equal or newer revisions are deliberate, older ones are stale.
+  const previous = { _handoff_exports: { a: { id: 'a' } }, _handoff_export_revision: 5 };
+  const newer = { _handoff_export_revision: 6 }; protectExports(previous, newer); assert.equal(newer._handoff_exports, undefined);
+  const older = { _handoff_exports: { b: { id: 'b' } }, _handoff_export_revision: 4 }; protectExports(previous, older); assert.deepEqual(Object.keys(older._handoff_exports), ['a']); assert.equal(older._handoff_export_revision, 5);
+  const unversioned = { _handoff_exports: { b: { id: 'b' } } }; protectExports(previous, unversioned); assert.deepEqual(Object.keys(unversioned._handoff_exports), ['a']);
+});
+
+test('Archive ownership reports an in-flight or unresolved export at once, without waiting for the thread lock', async () => {
+  const ops = require('../app/handoff-ops.js');
+  const settled = async (promise) => Promise.race([promise, new Promise((resolve) => setTimeout(() => resolve('waited'), 1500))]);
+  // 1. A push is in flight and holds the thread lock for its whole call.
+  const f = await stagedFixture(); let release, sent;
+  const gate = new Promise((resolve) => { release = resolve; }); const dispatched = new Promise((resolve) => { sent = resolve; });
+  f.hub.client.handoff = async (m, r) => { if (r.action === 'status') return f.status; sent(r); await gate; return exactReject(r); };
+  const exporting = f.hub.exportThread(id).catch((e) => e); await dispatched;
+  const archiving = await f.hub.thread(id); archiving.archived = true; archiving.archived_at = at; archiving._archive_operation = { operation_id: 'op', incarnation: 'i' }; await f.hub.save(archiving);
+  const early = await settled(ops.archiveOwnership(f.hub, await f.hub.thread(id)));
+  assert.notEqual(early, 'waited'); assert.equal(early.resolved, false); assert.equal(early.local, false); assert.equal(early.reasons[0].code, 'handoff_unresolved'); assert.equal(early.reasons[0].location, '/work');
+  release(); assert.match((await exporting).message, /Couldn't push/);
+  assert.equal((await ops.archiveOwnership(f.hub, await f.hub.thread(id))).resolved, true);
+  // 2. An attempt with no result is reported while something else holds the lock.
+  const g = await stagedFixture(); g.reply = () => { throw new Error('lost'); };
+  await assert.rejects(g.hub.exportThread(id), /Couldn't confirm/);
+  const held = await g.hub.thread(id); held.archived = true; held.archived_at = at; held._archive_operation = { operation_id: 'op', incarnation: 'i' }; await g.hub.save(held);
+  let free; const lock = g.hub.withThread(id, () => new Promise((resolve) => { free = resolve; }));
+  const quick = await settled(ops.archiveOwnership(g.hub, await g.hub.thread(id)));
+  assert.notEqual(quick, 'waited'); assert.equal(quick.resolved, false); assert.match(quick.reasons[0].message, /recovery is pending/);
+  free(); await lock;
+});
+
+test('a hybrid copy (handed off, earlier attempt unsettled) keeps its package member pending and still downloads', async () => {
+  const { itemStates } = require('../app/packages.js'); const { ownershipUnresolved } = require('../app/handoff.js');
+  const f = await stagedFixture(); f.reply = () => { throw new Error('lost'); };
+  await assert.rejects(f.hub.exportThread(id), /Couldn't confirm/);
+  f.reply = (i) => ({ head: f.status.head, repository: f.status.repository });
+  const result = await f.hub.exportThread(id);
+  const hybrid = await f.hub.thread(id); assert.ok(hybrid.handed_off); assert.equal(ownershipUnresolved(hybrid), true);
+  const coordinator = { package: { items: [{ id: 'a', title: 'A', scope: 'A', needs: [], thread: id, archived: true }] } };
+  assert.equal(itemStates(coordinator, new Map([[id, hybrid]]))[0].state, 'open');
+  hybrid.archived = true; hybrid.archived_at = at;
+  assert.equal(itemStates(coordinator, new Map([[id, hybrid]]))[0].state, 'open');
+  assert.ok((await f.hub.handoffFile(id)).bytes.equals(result.bytes));
+});
+
+// Check Once Built #3, one fixture end to end. (a) The first response is lost. (b) A same-head retry with other bytes gets a
+// drained success but its publication fails: a corrupted pending copy, a refused rename, and a distinct prior published file.
+// The original staged bytes and both markers survive, restart and the sweep keep them, and nothing new is published.
+// (c) A later ordinary retry on the still-active thread publishes its exact bytes; only then does the earlier evidence retire.
+test('Check #3: a same-head retry with other bytes keeps earlier evidence until a later retry serves its exact bytes', async () => {
+  const fs = require('node:fs/promises'); const path = require('node:path'); const crypto = require('node:crypto');
+  const { Hub } = require('../app/hub.js'); const ops = require('../app/handoff-ops.js');
+  const { itemStates } = require('../app/packages.js'); const { ownershipUnresolved, sweepFiles, exportReason } = require('../app/handoff.js');
+  const digest = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
+  const f = await stagedFixture(); guardExports(f.hub);
+  const retitle = async (title) => { const t = await f.hub.thread(id); t.title = title; await f.hub.save(t); };
+  const dir = path.join(f.hub.stateDir, 'handoffs'); const dest = path.join(dir, `${id}.json`), next = `${dest}.new`;
+  // A distinct prior published file: valid, same head, other bytes. Head alone must never bind or serve it.
+  await retitle('Prior title'); await fs.mkdir(dir, { recursive: true });
+  const prior = Buffer.from(JSON.stringify(buildHandoffFile(await f.hub.thread(id), { head: f.status.head, stage: 'approved', repository: f.status.repository })));
+  assert.equal(validateHandoffFile(prior).ok, true); await fs.writeFile(dest, prior);
+  // (a) The first response is lost.
+  await retitle('First title'); f.reply = () => { throw new Error('connection reset'); };
+  await assert.rejects(f.hub.exportThread(id), /Couldn't confirm/);
+  const [a] = await markers(f.hub); const aBytes = await fs.readFile(path.join(staging(f.hub), a.file));
+  // (b) Same head, other bytes. The push is drained and definitive, the thread is active, and publication fails.
+  await retitle('Second title'); await new Promise((r) => setTimeout(r, 5));
+  f.reply = exactPush(f); f.hub.renameHandoff = async (from) => { await fs.writeFile(from, 'corrupted'); throw new Error('injected'); };
+  await assert.rejects(f.hub.exportThread(id), /export didn't finish/);
+  assert.equal(f.pushes.length, 2); assert.equal(f.pushes[0].sha, f.pushes[1].sha);
+  let thread = await f.hub.thread(id);
+  assert.equal(thread.handed_off, undefined); assert.equal(thread._handed_off_export, undefined);
+  assert.equal(exportReason(f.hub, thread, f.status, { pressed: true }), null, 'Export stays available on the active thread');
+  const held = await markers(f.hub); assert.equal(held.length, 2); const b = held.find((m) => m.id !== a.id);
+  const bBytes = await fs.readFile(path.join(staging(f.hub), b.file));
+  assert.ok((await fs.readFile(path.join(staging(f.hub), a.file))).equals(aBytes)); assert.equal(aBytes.equals(bBytes), false); assert.equal(digest(bBytes), b.sha256);
+  assert.deepEqual(await stagedFiles(f.hub), [a.file, b.file].sort());
+  // No new published handoff: the prior file is untouched, the pending copy is corrupt, and Download serves nothing.
+  assert.ok((await fs.readFile(dest)).equals(prior)); assert.equal((await fs.readFile(next)).toString(), 'corrupted');
+  await assert.rejects(f.hub.handoffFile(id), /not found/);
+  assert.equal(ownershipUnresolved(thread), true);
+  const coordinator = { package: { items: [{ id: 'a', title: 'A', scope: 'A', needs: [], thread: id }] } };
+  assert.equal(itemStates(coordinator, new Map([[id, thread]]))[0].state, 'open');
+  // Nothing recovers it automatically: restart and the sweep keep markers, staged bytes and the unpublished files, and
+  // neither Download nor the sweep rebuilds a file from staging. An archived copy stays in custody.
+  const restarted = new Hub({ stateDir: f.hub.stateDir, codeVersion: '' }); await restarted.state.init(); await sweepFiles(restarted);
+  assert.deepEqual((await markers(restarted)).map((m) => m.id).sort(), [a.id, b.id].sort());
+  assert.ok((await fs.readFile(path.join(staging(restarted), a.file))).equals(aBytes)); assert.ok((await fs.readFile(path.join(staging(restarted), b.file))).equals(bBytes));
+  assert.ok((await fs.readFile(dest)).equals(prior)); assert.equal((await fs.readFile(next)).toString(), 'corrupted');
+  await assert.rejects(restarted.handoffFile(id), /not found/); assert.equal((await restarted.thread(id)).handed_off, undefined);
+  const archivedCopy = await restarted.thread(id); archivedCopy.archived = true; archivedCopy.archived_at = at; archivedCopy._archive_operation = { operation_id: 'op', incarnation: 'i' }; await restarted.save(archivedCopy);
+  const owned = await ops.archiveOwnership(restarted, await restarted.thread(id));
+  assert.equal(owned.resolved, false); assert.equal(owned.reasons[0].code, 'handoff_unresolved'); assert.equal((await markers(restarted)).length, 2);
+  const unarchive = await restarted.thread(id); unarchive.archived = false; delete unarchive.archived_at; delete unarchive._archive_operation; await restarted.save(unarchive);
+  // (c) A later ordinary retry on the active thread, with a positively drained matching reply.
+  await retitle('Third title'); await new Promise((r) => setTimeout(r, 5));
+  f.hub.renameHandoff = undefined; f.reply = exactPush(f);
+  const delivered = await f.hub.exportThread(id);
+  assert.equal(f.pushes.length, 3);
+  thread = await f.hub.thread(id);
+  assert.ok(thread.handed_off); assert.deepEqual(thread._handed_off_export, { id: f.pushes[2].export_id, sha256: digest(delivered.bytes) });
+  // What Download really serves is exactly this attempt's bytes: not the prior same-head file, not the corrupted copy, not an earlier staged attempt.
+  const served = (await f.hub.handoffFile(id)).bytes;
+  assert.ok(served.equals(delivered.bytes)); assert.equal(JSON.parse(served).thread.title, 'Third title');
+  for (const other of [prior, aBytes, bBytes, Buffer.from('corrupted')]) assert.equal(served.equals(other), false);
+  assert.ok((await fs.readFile(dest)).equals(delivered.bytes)); await assert.rejects(fs.stat(next), { code: 'ENOENT' });
+  // Only now does the earlier evidence retire.
+  assert.deepEqual(await markers(f.hub), []); assert.deepEqual(await stagedFiles(f.hub), []);
+  assert.equal(ownershipUnresolved(thread), false); assert.equal(itemStates(coordinator, new Map([[id, thread]]))[0].state, 'away');
+});
+
+// If writing, renaming, verification or the save fails without proof, the thread stays active with every marker and its bytes.
+test('a failed save after verified publication holds markers and staged bytes, and Export stays available', async () => {
+  const fs = require('node:fs/promises'); const path = require('node:path'); const { exportReason, ownershipUnresolved } = require('../app/handoff.js');
+  const f = await stagedFixture(); f.reply = () => { throw new Error('lost'); };
+  await assert.rejects(f.hub.exportThread(id), /Couldn't confirm/);
+  const [a] = await markers(f.hub); const aBytes = await fs.readFile(path.join(staging(f.hub), a.file));
+  await new Promise((r) => setTimeout(r, 5));
+  const save = f.hub.save.bind(f.hub); f.hub.save = async (thread) => { if (thread.handed_off) throw new Error('disk full'); return save(thread); };
+  f.reply = exactPush(f);
+  await assert.rejects(f.hub.exportThread(id), /export didn't finish/);
+  const held = await f.hub.thread(id); assert.equal(held.handed_off, undefined); assert.equal(held._handed_off_export, undefined);
+  assert.equal((await markers(f.hub)).length, 2); assert.equal((await stagedFiles(f.hub)).length, 2); assert.ok((await fs.readFile(path.join(staging(f.hub), a.file))).equals(aBytes));
+  assert.equal(ownershipUnresolved(held), true); assert.equal(exportReason(f.hub, held, f.status, { pressed: true }), null);
+  await assert.rejects(f.hub.handoffFile(id), /not found/);
+  // The retry is the ordinary one: it publishes, binds, and only then retires both.
+  f.hub.save = save; await new Promise((r) => setTimeout(r, 5));
+  const done = await f.hub.exportThread(id); assert.ok((await f.hub.handoffFile(id)).bytes.equals(done.bytes));
+  assert.deepEqual(await markers(f.hub), []); assert.deepEqual(await stagedFiles(f.hub), []);
+});
+
+test('a refused rename is fine only while the exact pending copy is what Download reads', async () => {
+  const fs = require('node:fs/promises'); const path = require('node:path');
+  const dir = (f) => path.join(f.hub.stateDir, 'handoffs');
+  // The pending copy stays exact: published, bound, and the earlier attempt retires once Download is proven to serve it.
+  const f = await stagedFixture(); f.reply = () => { throw new Error('lost'); };
+  await assert.rejects(f.hub.exportThread(id), /Couldn't confirm/);
+  f.hub.renameHandoff = async () => { throw new Error('injected'); }; f.reply = exactPush(f);
+  const done = await f.hub.exportThread(id);
+  assert.ok(await fs.stat(path.join(dir(f), `${id}.json.new`))); await assert.rejects(fs.stat(path.join(dir(f), `${id}.json`)), { code: 'ENOENT' });
+  assert.deepEqual(await markers(f.hub), []); assert.ok((await f.hub.handoffFile(id)).bytes.equals(done.bytes));
+  // A valid same-head file with other bytes in its place is not the export: nothing is bound by head alone.
+  const g = await stagedFixture(); g.reply = exactPush(g);
+  const other = Buffer.from(JSON.stringify({ ...buildHandoffFile(await g.hub.thread(id), { head: g.status.head, stage: 'approved', repository: g.status.repository }), exported_at: '2026-01-01T00:00:00.000Z' }));
+  assert.equal(validateHandoffFile(other).ok, true);
+  g.hub.renameHandoff = async (from) => { await fs.writeFile(from, other); throw new Error('injected'); };
+  await assert.rejects(g.hub.exportThread(id), /export didn't finish/);
+  assert.equal((await g.hub.thread(id)).handed_off, undefined); assert.equal((await markers(g.hub)).length, 1); assert.equal((await stagedFiles(g.hub)).length, 1);
+  // The same holds for Download of a record bound to a digest: a same-head file with other bytes is never served.
+  const [m] = await markers(g.hub); const bound = await g.hub.thread(id);
+  bound.handed_off = { at, head: m.head, stage: 'approved' }; bound._handed_off_export = { id: m.id, sha256: m.sha256 }; await g.hub.save(bound);
+  await assert.rejects(g.hub.handoffFile(id), /not found/);
+  // A record that predates export binding still goes by head, as before.
+  const legacy = await g.hub.thread(id); delete legacy._handed_off_export; await g.hub.save(legacy);
+  assert.ok((await g.hub.handoffFile(id)).bytes.equals(other));
+});
+
+test('Download and the startup sweep never rebuild a download from export staging; unpublished files stay while a marker is unsettled', async () => {
+  const fs = require('node:fs/promises'); const path = require('node:path'); const { Hub } = require('../app/hub.js');
+  const { sweepFiles, ownershipUnresolved, retireExports } = require('../app/handoff.js');
+  const f = await stagedFixture(); f.reply = () => { throw new Error('lost'); };
+  await assert.rejects(f.hub.exportThread(id), /Couldn't confirm/);
+  const [a] = await markers(f.hub); const staged = await fs.readFile(path.join(staging(f.hub), a.file));
+  const dir = path.join(f.hub.stateDir, 'handoffs'); const dest = path.join(dir, `${id}.json`), next = `${dest}.new`;
+  // A record bound to the staged export whose publication never happened.
+  const bound = await f.hub.thread(id); bound.handed_off = { at, head: a.head, stage: 'approved' }; bound._handed_off_export = { id: a.id, sha256: a.sha256 }; await f.hub.save(bound);
+  await assert.rejects(f.hub.handoffFile(id), /not found/);
+  await assert.rejects(fs.stat(next), { code: 'ENOENT' }); await assert.rejects(fs.stat(dest), { code: 'ENOENT' });
+  const restarted = new Hub({ stateDir: f.hub.stateDir, codeVersion: '' }); await restarted.state.init(); await sweepFiles(restarted);
+  await assert.rejects(fs.stat(next), { code: 'ENOENT' }); await assert.rejects(fs.stat(dest), { code: 'ENOENT' });
+  assert.equal((await markers(restarted)).length, 1); assert.ok((await fs.readFile(path.join(staging(restarted), a.file))).equals(staged));
+  assert.equal(ownershipUnresolved(await restarted.thread(id)), true); assert.ok((await restarted.thread(id)).handed_off);
+  // Unpublished candidate files: kept while the marker is unsettled, removed once none is left.
+  const active = await restarted.thread(id); delete active.handed_off; delete active._handed_off_export; await restarted.save(active);
+  await fs.writeFile(dest, 'candidate'); await fs.writeFile(next, 'candidate');
+  await sweepFiles(restarted); assert.equal((await fs.readFile(dest)).toString(), 'candidate'); assert.equal((await fs.readFile(next)).toString(), 'candidate');
+  assert.equal((await markers(restarted)).length, 1); assert.ok((await fs.readFile(path.join(staging(restarted), a.file))).equals(staged));
+  await retireExports(restarted, id, [a.id]);
+  await fs.writeFile(dest, 'candidate'); await fs.writeFile(next, 'candidate'); await sweepFiles(restarted);
+  await assert.rejects(fs.stat(dest), { code: 'ENOENT' }); await assert.rejects(fs.stat(next), { code: 'ENOENT' });
+});
+
+// Mandatory coordinated scenario: a rejected retry at the same head leaves the earlier attempt, and a confirmed Archive
+// must neither release the preserve step nor count the package member while that attempt is unresolved.
+test('coordinated: a same-head rejected retry then a confirmed Archive releases nothing and keeps the package pending', async () => {
+  const fs = require('node:fs/promises'); const path = require('node:path');
+  const ops = require('../app/handoff-ops.js'); const packages = require('../app/packages.js'); const { ownershipUnresolved, sweepFiles } = require('../app/handoff.js');
+  const COORD = '0123456789ab';
+  const f = await stagedFixture(); guardExports(f.hub);
+  const member = await f.hub.thread(id); member.package_of = COORD; member.package_item = 'a'; member.title = 'First title'; await f.hub.save(member);
+  await f.hub.save({ id: COORD, title: 'Package', machine: 'hub', project: '/repo', sessions: [], cards: [], asides: [], queues: {}, pinned: {}, sent: [], package: { created_at: at, rev: 1, confirmed_rev: 1, finished_at: null, items: [{ id: 'a', title: 'A', scope: 'A', needs: [], thread: id }] } });
+  f.reply = () => { throw new Error('connection reset'); };
+  await assert.rejects(f.hub.exportThread(id), /Couldn't confirm/);
+  const [earlier] = await markers(f.hub); const earlierBytes = await fs.readFile(path.join(staging(f.hub), earlier.file));
+  const changed = await f.hub.thread(id); changed.title = 'Second title'; await f.hub.save(changed); await new Promise((r) => setTimeout(r, 5));
+  f.reply = (i) => exactReject(i);
+  await assert.rejects(f.hub.exportThread(id), /Couldn't push/);
+  assert.equal(f.pushes.length, 2); assert.equal(f.pushes[0].sha, f.pushes[1].sha);
+  assert.deepEqual((await markers(f.hub)).map((m) => m.id), [earlier.id]);
+  // The confirmed Archive: stop reports complete, then ownership decides whether preserve is released.
+  const steps = [];
+  const receipt = (body, n) => ({ protocol: 1, thread_id: id, operation_id: body.operation_id, incarnation: body.incarnation, revision: n, legacy_drained: true, stopped: true, complete: body.step === 'preserve', pending: [], attention: [], stopped_sessions: ['lead'], kept_files: [], worktrees: [] });
+  f.hub.call = async (machine, route, method, body) => {
+    if (route === '/v1/status') return { archive_confirmed_protocol: 1 };
+    if (route === '/v1/archive-confirmed') { steps.push(body.step); return receipt(body, steps.length); }
+    return {};
+  };
+  let owned;
+  let real = null; try { real = require('../app/archive-confirmed.js'); } catch (error) { if (error.code !== 'MODULE_NOT_FOUND') throw error; }
+  const withheld = [];
+  const memberEvent = packages.memberEvent; packages.memberEvent = async (hub, key, event) => { withheld.push(event); return memberEvent(hub, key, event); };
+  try {
+    if (real) {
+      const t = await f.hub.thread(id);
+      await real.confirm(f.hub, id, { confirmation_id: 'confirm-0000001', incarnation: real.incarnationOf(t) });
+      await real.advance(f.hub, id, { force: true });
+      owned = await ops.archiveOwnership(f.hub, await f.hub.thread(id));
+    } else {
+      // A compatible local fake of the hub's release decision: commit, stop, then preserve only if ownership resolved.
+      const t = await f.hub.thread(id); t.archived = true; t.archived_at = at; t._archive_operation = { operation_id: 'op-1', incarnation: 'inc-1', rev: 1, stopped: false, legacy_drained: false, released: false, complete: false, stopped_sessions: [], worktrees: [] };
+      await f.hub.save(t);
+      const stop = await f.hub.call('hub', '/v1/archive-confirmed', 'POST', { thread_id: id, operation_id: 'op-1', incarnation: 'inc-1', step: 'stop' });
+      assert.equal(stop.stopped && stop.legacy_drained, true);
+      owned = await ops.archiveOwnership(f.hub, await f.hub.thread(id), { legacyDrained: stop.legacy_drained });
+      if (owned.resolved) { await f.hub.call('hub', '/v1/archive-confirmed', 'POST', { thread_id: id, operation_id: 'op-1', incarnation: 'inc-1', step: 'preserve' }); await packages.memberEvent(f.hub, id, 'archived'); }
+    }
+  } finally { packages.memberEvent = memberEvent; }
+  assert.equal(owned.resolved, false); assert.equal(owned.local, false); assert.equal(owned.reasons[0].code, 'handoff_unresolved'); assert.equal(owned.reasons[0].location, '/work');
+  // No preserve release or cleanup, no member Archive outcome, the package still counts the member as open.
+  assert.equal(steps.includes('preserve'), false); assert.equal(withheld.includes('archived'), false);
+  const stored = await f.hub.thread(id); assert.equal(stored.archived, true); assert.equal(ownershipUnresolved(stored), true);
+  assert.equal(stored.package_noticed?.archived, undefined);
+  assert.equal(packages.itemStates(await f.hub.thread(COORD), new Map([[id, stored]]))[0].state, 'open');
+  // The earlier attempt's exact bytes are intact, also across a hub restart.
+  assert.ok((await fs.readFile(path.join(staging(f.hub), earlier.file))).equals(earlierBytes));
+  const restarted = new (require('../app/hub.js').Hub)({ stateDir: f.hub.stateDir, codeVersion: '' }); await restarted.state.init(); await sweepFiles(restarted);
+  assert.ok((await fs.readFile(path.join(staging(restarted), earlier.file))).equals(earlierBytes));
+  assert.equal((await ops.archiveOwnership(restarted, await restarted.thread(id))).resolved, false);
+  assert.equal(packages.itemStates(await restarted.thread(COORD), new Map([[id, await restarted.thread(id)]]))[0].state, 'open');
 });
