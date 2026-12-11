@@ -833,6 +833,7 @@ module.exports = {
     });
     if (eventTurnId) {
       if (endedTurns.has(eventTurnId)) return formatTerminal(eventTurnId, endedTurns.get(eventTurnId));
+      if (activeTurnId === eventTurnId && event?.implicit === true && String(state?.stable_idle_turn_id) === String(eventTurnId) && Object.values(state?.receipts || {}).some(r => r?.disposition === 'accepted' && String(r.turn_id) === String(eventTurnId) && !r.completion && !r.no_completion_due)) return { turn_id: eventTurnId, disposition: 'terminal' };
       if (activeTurnId === eventTurnId) return { turn_id: eventTurnId, disposition: 'pending', reason: 'turn_active' };
       return { turn_id: eventTurnId, disposition: 'pending', reason: 'unconfirmed' };
     }
