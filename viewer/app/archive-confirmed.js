@@ -492,8 +492,16 @@ async function finalize(hub, id, opId) {
 
 async function ownership(hub, id, legacyDrained) {
   const handoffOps = require('./handoff-ops.js');
-  if (typeof handoffOps.archiveOwnership !== 'function') return { resolved: true, local: true, reasons: [] };
-  return handoffOps.archiveOwnership(hub, await hub.thread(id), { legacyDrained });
+  const thread = await hub.thread(id);
+  if (typeof handoffOps.archiveOwnership !== 'function') {
+    // Conservative stand-in until the handoff module's own decision is wired: any handoff trace keeps custody.
+    const exports = Object.values(thread._handoff_exports || {}).filter((e) => e && !e.resolved);
+    const traces = thread.handed_off || thread.handoff_op || exports.length;
+    return traces
+      ? { resolved: false, local: false, reasons: [{ code: 'handoff_unresolved', message: 'A handoff has not settled; the checkout is kept until ownership is known.' }] }
+      : { resolved: true, local: true, reasons: [] };
+  }
+  return handoffOps.archiveOwnership(hub, thread, { legacyDrained });
 }
 
 async function run(hub, id) {
@@ -533,6 +541,14 @@ async function run(hub, id) {
     });
     return null;
   }
+  // Preserve/remove never runs while a local external dependency (secret, helper, restart or planning
+  // retirement) is unresolved, and only for the same operation after a fresh re-read.
+  if (localPending.length) {
+    await mutate(hub, id, (t, o) => { setState(o, { pending: [...localPending, ...clip(o.machine_pending)], attention: clip(o.machine_attention) }); backoff(hub, o); });
+    return null;
+  }
+  const reread = operationOf(await hub.thread(id));
+  if (!reread || reread.operation_id !== opId || reread.complete) return null;
   const released = await step(hub, id, opId, 'preserve', localPending);
   if (released?.receipt?.complete && !localPending.length) {
     await finalize(hub, id, opId);

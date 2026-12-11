@@ -488,3 +488,37 @@ test('a late ready event is ignored and a late completion delivers nothing after
   assert.equal(f.machine.calls.some((c) => /submit|lead-input/.test(c.path)), false);
   assert.equal((await f.thread())._archive_operation.operation_id, before._archive_operation.operation_id);
 });
+
+test('preserve is never dispatched while a local dependency is unresolved', async (t) => {
+  const f = await fixture(t);
+  const planning = require('../app/planning.js');
+  const original = planning.retireForArchive;
+  planning.retireForArchive = async () => false;
+  t.after(() => { planning.retireForArchive = original; });
+  await f.confirm();
+  await archive.advance(f.hub, ID, { force: true });
+  const saved = await f.thread();
+  assert.equal(f.machine.archiveConfirmed.calls.some((c) => c.step === 'preserve'), false);
+  assert.equal(saved._archive_operation.complete, false);
+  assert.ok(saved._archive_operation.pending.some((p) => p.code === 'planning'));
+  planning.retireForArchive = original;
+  await archive.advance(f.hub, ID, { force: true });
+  assert.equal((await f.thread())._archive_operation.complete, true);
+});
+
+test('without the handoff module a handoff trace keeps custody; list rows and chat carry the incarnation', async (t) => {
+  const f = await fixture(t, { thread: { _handoff_exports: { e1: { resolved: false } } } });
+  const handoffOps2 = require('../app/handoff-ops.js');
+  const saved = handoffOps2.archiveOwnership; delete handoffOps2.archiveOwnership;
+  t.after(() => { if (saved) handoffOps2.archiveOwnership = saved; });
+  await f.confirm();
+  await archive.advance(f.hub, ID, { force: true });
+  const s = await f.thread();
+  assert.equal(f.machine.archiveConfirmed.calls.some((c) => c.step === 'preserve'), false);
+  assert.equal(s._archive_operation.attention[0].code, 'handoff_unresolved');
+  const url = new URL('http://localhost/wheelchair/api/threads');
+  let text = '';
+  await handle(f.hub, Object.assign(Readable.from([]), { method: 'GET', url: url.pathname, headers: {} }), { setHeader() {}, writeHead() {}, end(c) { text += c || ''; } }, url);
+  const row = JSON.parse(text).threads.find((x) => x.id === ID);
+  assert.equal(row.archive_incarnation, archive.incarnationOf(s));
+});
