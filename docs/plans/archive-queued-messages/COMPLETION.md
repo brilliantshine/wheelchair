@@ -263,3 +263,38 @@ OK
 ### Remediation 3
 
 The independent verifier checked `4fa4216285673fcdfffc8858ac6c424c40397482`. Its exact Spec results were 489 hub, 301 machine, and 271 browser tests passed. All Check Once Built rows and the rejected-retry custody case passed. The two second-attempt T9 and T10 findings passed. The verifier found one more legacy dispatch path and a canonical card-rule gap. See REMEDIATION-3.md.
+
+The approved direct repairs landed in `05127797c`. Each legacy aside follow-up uses a prepared transport and the same admission gate as the primary request. Confirmed Archive also owns the final result if it commits during the last legacy reply. Both hold-and-confirm regression variants failed against `4fa421628` and passed with the repair. The canonical command-card rules now cover both Archive paths.
+
+### Integrated rerun for the third remediation
+
+```text
+npm --prefix viewer test -- test/app-durable-lead-delivery.test.js test/app-uploads-archive.test.js test/app-live-restart.test.js test/app-lead-succession.test.js test/app-planning-split.test.js test/app-asides.test.js test/app-sudo.test.js test/app-private-secret-integration.test.js test/app-handoff.test.js test/app-handoff-import.test.js test/app-handoff-ops.test.js test/app-packages.test.js test/app-chat-wire.test.js
+# tests 489
+# pass 489
+# fail 0
+# skipped 0
+```
+
+```text
+bash machine/test/run.sh machine/test/service.test.js machine/test/lead-input.test.js machine/test/commands.test.js machine/test/sudo.test.js machine/test/planning-sub-lead.test.js machine/test/multi-repo-workspace.test.js
+# tests 301
+# pass 301
+# fail 0
+# skipped 0
+```
+
+```text
+npm --prefix viewer run test:browser -- app-thread-header-menu.spec.js app-merged.spec.js app-ui.spec.js
+271 passed (4.5m)
+```
+
+```text
+npm --prefix viewer test -- test/app-archive-confirmed.test.js test/app-archive-confirmed-gaps.test.js test/app-archive-confirmed-corrections.test.js test/app-durable-delivery-admission.test.js test/app-merged.test.js test/app-command-card.test.js test/protocol-rules.test.js
+# tests 219
+# pass 219
+# fail 0
+# skipped 0
+```
+
+The first integrated Hub Spec run hit an R21 setup error before its ownership assertions. The exact rerun passed, including R21, R21b and the direct rejected-retry test.
