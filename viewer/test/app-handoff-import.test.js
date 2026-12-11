@@ -466,7 +466,7 @@ test('import of last merged member recomputes its coordinator', async () => {
 });
 
 // --- Archive: imports that were unfinished when the thread was archived, and explicit reimport --------
-const ARCHIVE = { operation_id: 'archive-op', incarnation: 'inc-1' };
+const ARCHIVE = { operation_id: 'archive-op', incarnation: 'inc-1', rev: 1, stopped: true, legacy_drained: true, released: true, worktrees: [] };
 const archivedRecord = (extra = {}) => ({ id: file.thread.id, machine: 'hub', project: '/project', slug: 'title', archived: true, archived_at: '2026-12-11T00:00:00.000Z', _archive_operation: { ...ARCHIVE }, sessions: [], cards: [], pinned: {}, queues: {}, sent: [], ...extra });
 const unfinished = (patch = {}) => ({ ...require('../app/handoff-ops.js').operation('create', file.head, { stage: 'approved', exported_at: 'date', history: [] }), claim_sha: 'b'.repeat(40), push_state: 'sent', ...patch });
 

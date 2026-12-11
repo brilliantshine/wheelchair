@@ -194,21 +194,50 @@ function refuseFrozen(hub, thread) {
 }
 // Private per-export evidence. Each admitted Export press keeps its own marker and staged bytes
 // until its own outcome is definitive or a verified later publication supersedes it.
+// `_handoff_export_revision` is a monotonic counter bumped on every keyed change to `_handoff_exports`,
+// so the State write boundary can tell a stale whole-record save from a deliberate settlement
+// (`protectExports`). `_handed_off_export` ({ id, sha256 }) binds the handed-off download to its export.
 const exportMarkers = (thread) => Object.values(thread?._handoff_exports || {});
 function hasUnresolvedExport(thread) { return exportMarkers(thread).length > 0; }
+const exportRevision = (thread) => (Number.isInteger(thread?._handoff_export_revision) && thread._handoff_export_revision > 0 ? thread._handoff_export_revision : 0);
+const bumpExports = (thread) => { thread._handoff_export_revision = exportRevision(thread) + 1; };
+function putMarker(thread, marker) { (thread._handoff_exports ||= {})[marker.id] = marker; bumpExports(thread); }
+// Removes markers by id; returns the markers removed.
+function dropMarkers(thread, ids) {
+  const removed = ids.map((exportId) => thread._handoff_exports?.[exportId]).filter(Boolean);
+  if (!removed.length) return removed;
+  for (const marker of removed) delete thread._handoff_exports[marker.id];
+  if (!Object.keys(thread._handoff_exports).length) delete thread._handoff_exports;
+  bumpExports(thread);
+  return removed;
+}
+// For the State write boundary: a save that carries an older revision than the stored record never
+// adds, removes or alters an export marker; a newer revision is a deliberate settlement and wins.
+function protectExports(previous, thread) {
+  if (!previous || !thread) return;
+  const stored = exportRevision(previous);
+  if (exportRevision(thread) >= stored) return;
+  if (previous._handoff_exports) thread._handoff_exports = structuredClone(previous._handoff_exports); else delete thread._handoff_exports;
+  if (stored) thread._handoff_export_revision = stored; else delete thread._handoff_export_revision;
+}
 // Whether this record's ownership can still change through an export, import, advance or undo.
-// A handed-off copy is away: its markers no longer decide ownership, but an unfinished undo does.
+// A handed-off copy that still holds an export marker is a hybrid: its publication or an earlier
+// attempt is unsettled, so it makes no release or away conclusion until the marker is gone.
 function ownershipUnresolved(thread) {
   if (!thread) return false;
-  return Boolean(thread.handoff_op) || (!thread.handed_off && hasUnresolvedExport(thread));
+  return Boolean(thread.handoff_op) || hasUnresolvedExport(thread);
 }
 const stagingRoot = (hub, id) => require('node:path').join(hub.stateDir, 'handoffs', 'staging', id);
+const sha256 = (bytes) => require('node:crypto').createHash('sha256').update(bytes).digest('hex');
+// Writes the exact bytes through a fresh temporary file, flushes and reads them back before the name appears.
 async function stageExport(hub, id, exportId, bytes) {
   const fs = require('node:fs/promises'); const path = require('node:path');
   const dir = stagingRoot(hub, id);
   await fs.mkdir(dir, { recursive: true, mode: 0o700 });
   const rel = `${exportId}.json`, tmp = path.join(dir, `${rel}.tmp`);
-  await fs.writeFile(tmp, bytes, { mode: 0o600 });
+  const handle = await fs.open(tmp, 'w', 0o600);
+  try { await handle.writeFile(bytes); await handle.sync(); } finally { await handle.close(); }
+  if (!(await fs.readFile(tmp)).equals(bytes)) { await fs.unlink(tmp).catch(() => {}); throw new Error('staged bytes did not verify'); }
   await fs.rename(tmp, path.join(dir, rel));
   return rel;
 }
@@ -224,14 +253,13 @@ function admit(hub, id, fn) {
   try { mod = require('./archive-confirmed.js'); } catch (error) { if (error.code !== 'MODULE_NOT_FOUND' || !String(error.message).includes('archive-confirmed')) throw error; }
   return typeof mod?.withAdmission === 'function' ? mod.withAdmission(hub, id, fn) : fn();
 }
-// Removes markers by id from a fresh record and saves; deletes their staged files afterwards.
-async function retireExports(hub, id, ids, { keepAll = false } = {}) {
-  if (keepAll || !ids.length) return false;
+// Removes markers by id from a fresh record and saves. The staged files go only after that save
+// succeeded: a failed write throws and leaves marker and bytes together.
+async function retireExports(hub, id, ids) {
+  if (!ids.length) return false;
   const current = await hub.thread(id);
-  const removed = ids.map((exportId) => current._handoff_exports?.[exportId]).filter(Boolean);
+  const removed = dropMarkers(current, ids);
   if (!removed.length) return false;
-  for (const marker of removed) delete current._handoff_exports[marker.id];
-  if (!Object.keys(current._handoff_exports).length) delete current._handoff_exports;
   await hub.save(current);
   for (const marker of removed) await dropStaged(hub, id, marker);
   return true;
@@ -243,14 +271,27 @@ function announceResolved(hub, id) {
     if (current?.archived && !ownershipUnresolved(current)) await require('./packages.js').memberEvent(hub, id, 'archived');
   })().catch(() => {});
 }
-function classifyPush(reply, exportId, preTip) {
+// Machine answers that prove a request was refused before any push ran: authentication or validation.
+const REFUSAL_STATUS = new Set([400, 401, 403, 422]);
+// Settles an attempt only on explicit evidence. A reply or error that proves less is unknown and keeps staging.
+// `expected` is { head, repository } of the push this request carried.
+function classifyPush(reply, exportId, preTip, expected = {}) {
   if (!reply || typeof reply !== 'object') return { kind: 'unknown' };
   const versioned = reply.export_id !== undefined || reply.drained !== undefined;
-  if (!versioned) return reply.result === 'failed' ? { kind: 'refused', detail: reply.error } : { kind: 'pushed', versioned: false, reply };
+  if (!versioned) {
+    // The existing machine reply: a success names exactly the head and repository that were pushed.
+    if (reply.result === undefined && expected.head && reply.head === expected.head && reply.repository === expected.repository) return { kind: 'pushed', versioned: false };
+    return { kind: 'unknown', detail: reply.error };
+  }
   if (reply.export_id !== exportId || reply.drained !== true) return { kind: 'unknown' };
-  if (reply.result === 'pushed') return { kind: 'pushed', versioned: true, reply };
+  if (reply.result === 'pushed') {
+    return expected.head && reply.head === expected.head && reply.repository === expected.repository ? { kind: 'pushed', versioned: true } : { kind: 'unknown' };
+  }
   if (reply.result === 'rejected' && preTip !== undefined && Object.hasOwn(reply, 'remote_tip') && reply.remote_tip === preTip) return { kind: 'refused', detail: reply.error || 'the branch was rejected' };
   return { kind: 'unknown' };
+}
+function classifyError(error) {
+  return Number.isInteger(error?.status) && REFUSAL_STATUS.has(error.status) ? { kind: 'refused', detail: error.message } : { kind: 'unknown', detail: error?.message };
 }
 function quietReason(hub, thread) {
   if (require('./live-restart.js').isPending(thread)) return 'A lead restart is in progress';
@@ -320,7 +361,11 @@ async function exportThread(hub, id) {
   const path = require('node:path');
   const crypto = require('node:crypto');
   const { appError } = require('./state.js');
-  const { result, stamp } = await hub.withThread(id, async () => {
+  // Counted before the lock is taken, so Archive ownership can see an export that is waiting or pushing without waiting for it.
+  const running = hub.runningExports ||= new Map();
+  running.set(id, (running.get(id) || 0) + 1);
+  let out;
+  try { out = await hub.withThread(id, async () => {
     let thread = await hub.thread(id);
     if (require('./multi-repo.js').isMultiRepoThread(thread)) throw appError(422, 'Handoff is not supported for multi-repo threads yet');
     if (special(thread)) throw appError(409, exportReason(hub, thread));
@@ -356,46 +401,55 @@ async function exportThread(hub, id) {
     const exportId = crypto.randomUUID();
     const preTip = status.remote_has_branch === false ? null : typeof status.remote_tip === 'string' ? status.remote_tip : undefined;
     const staged = await stageExport(hub, id, exportId, bytes).catch(() => { throw appError(500, "Could not save the handoff file; try again"); });
-    const marker = { id: exportId, at: new Date().toISOString(), head: file.head, file: staged, sha256: crypto.createHash('sha256').update(bytes).digest('hex'), size: bytes.length, filename: handoffFileName(thread.title), ...(preTip !== undefined ? { pre_push_remote_tip: preTip } : {}) };
+    const marker = { id: exportId, at: new Date().toISOString(), head: file.head, file: staged, sha256: sha256(bytes), size: bytes.length, filename: handoffFileName(thread.title), ...(preTip !== undefined ? { pre_push_remote_tip: preTip } : {}) };
+    const expected = { head: status.head, repository: status.repository };
     let sending;
     try {
       await admit(hub, id, async () => {
         const fresh = await hub.thread(id);
         if (fresh.archived || fresh._archive_operation) throw appError(409, "Archived threads can't be exported");
         refuseFrozen(hub, fresh);
-        (fresh._handoff_exports ||= {})[exportId] = marker;
+        putMarker(fresh, marker);
         await hub.save(fresh);
         sending = hub.client.handoff(thread.machine, { action: 'push', thread_id: id, project: thread.project, worktree: thread.worktree, branch: `wc/${id}`, sha: status.head, export_id: exportId, ...(preTip !== undefined ? { pre_push_remote_tip: preTip } : {}) });
         sending.catch(() => {});
       });
     } catch (error) {
-      if (!sending) {
-        await retireExports(hub, id, [exportId]).catch(() => {});
-        await dropStaged(hub, id, marker);
-      }
+      // Nothing left for the machine: the reservation and its bytes go, unless the marker could not be removed.
+      if (!sending && await retireExports(hub, id, [exportId]).then(() => true, () => false)) await dropStaged(hub, id, marker);
       throw error;
     }
     let outcome;
-    try { outcome = classifyPush(await sending, exportId, preTip); }
-    catch (error) { outcome = Number.isInteger(error?.status) && error.status >= 400 && error.status < 500 ? { kind: 'refused', detail: error.message } : { kind: 'unknown', detail: error?.message }; }
+    try { outcome = classifyPush(await sending, exportId, preTip, expected); }
+    catch (error) { outcome = classifyError(error); }
     if (outcome.kind !== 'pushed') {
       if (outcome.kind === 'refused') {
-        await retireExports(hub, id, [exportId]).catch(() => {});
-        await dropStaged(hub, id, marker);
-        announceResolved(hub, id);
+        // Only this attempt settles; its bytes stay if the marker cannot be removed.
+        if (await retireExports(hub, id, [exportId]).then(() => true, () => false)) { await dropStaged(hub, id, marker); announceResolved(hub, id); }
         throw appError(409, `Couldn't push the branch to GitHub: ${outcome.detail || 'unknown error'}`);
       }
       throw appError(409, `Couldn't confirm the push to GitHub${outcome.detail ? `: ${outcome.detail}` : ''}; the saved export is kept until its result is known`);
     }
-    // The thread may have changed (even been archived) while the push ran: apply the result to the current record.
-    thread = await hub.thread(id);
+    // Publication. The branch is on GitHub; a fresh file carries these exact bytes before the thread is marked handed off,
+    // so a failure here leaves the thread active and Export available to repeat.
     const dir = path.join(hub.stateDir, 'handoffs');
     const next = path.join(dir, `${id}.json.new`), dest = path.join(dir, `${id}.json`);
     try {
       await fs.mkdir(dir, { recursive: true, mode: 0o700 });
       await fs.writeFile(next, bytes, { mode: 0o600 });
+      if (!(await fs.readFile(next)).equals(bytes)) throw new Error('the download did not verify');
+    } catch {
+      await fs.unlink(next).catch(() => {});
+      throw appError(500, "The branch was pushed, but the export didn't finish; try again");
+    }
+    // The thread may have changed (even been archived) while the push ran: apply the result to the current record.
+    thread = await hub.thread(id);
+    try {
       require('./peer-log.js').dropHeld(thread);
       thread.handed_off = { at: file.exported_at, head: file.head, stage: file.stage };
+      thread._handed_off_export = { id: exportId, sha256: marker.sha256 };
+      const own = thread._handoff_exports?.[exportId];
+      if (own) { own.pushed = { drained: outcome.versioned }; bumpExports(thread); }
       for (const aside of thread.asides || []) {
         if (aside.status === 'open') require('./asides.js').close(aside);
         if (aside.turn) { const pending = thread.pending_cancels ||= []; if (!pending.includes(aside.turn.id)) pending.push(aside.turn.id); }
@@ -404,7 +458,7 @@ async function exportThread(hub, id) {
       try { await hub.save(thread); }
       catch (error) {
         const stored = await hub.thread(id);
-        if (stored.handed_off?.head !== file.head) throw error;
+        if (stored._handed_off_export?.id !== exportId) throw error;
         thread = stored;
       }
     } catch {
@@ -412,16 +466,10 @@ async function exportThread(hub, id) {
       throw appError(500, "The branch was pushed, but the export didn't finish; try again");
     }
     try { await (hub.renameHandoff || fs.rename)(next, dest); }
-    catch {
-      const existing = await fs.readFile(dest).catch(() => null);
-      if (existing?.equals(bytes)) await fs.unlink(next).catch(() => {});
-      // The handed-off record and matching .new remain available for recovery.
-    }
-    // This attempt's bytes must be what Download serves before any staging is retired. A versioned
-    // reply also proves earlier push handlers drained under the machine lock, so earlier markers go too.
-    // Download reads the .new copy first, then the published file; this is the same order without moving anything.
-    const upcoming = await fs.readFile(next).catch(() => null);
-    const served = upcoming || await fs.readFile(dest).catch(() => null);
+    catch { /* A pending rename keeps the verified .new, which Download serves. */ }
+    // Earlier attempts retire only when this attempt's exact bytes can be read back from where Download looks.
+    // A versioned reply also proves earlier push handlers drained under the machine lock.
+    const served = await publishedBytes(hub, thread);
     if (served?.equals(bytes)) {
       const ids = outcome.versioned ? exportMarkers(await hub.thread(id)).map((m) => m.id) : [exportId];
       await retireExports(hub, id, ids.includes(exportId) ? ids : [...ids, exportId]).catch(() => {});
@@ -439,7 +487,8 @@ async function exportThread(hub, id) {
     await hub.save(thread).catch(() => {});
     const stamp = thread.package_of && thread.package_of !== id && threadsById.has(thread.package_of) ? { coordinator: thread.package_of, repository: status.repository } : null;
     return { result: { bytes, filename: handoffFileName(thread.title) }, stamp };
-  });
+  }); } finally { if ((running.get(id) || 1) <= 1) running.delete(id); else running.set(id, running.get(id) - 1); }
+  const { result, stamp } = out;
   if (stamp) void (async () => { try {
     const { ownedHere } = require('./packages.js');
     await hub.withThread(stamp.coordinator, async () => {
@@ -450,6 +499,25 @@ async function exportThread(hub, id) {
   return result;
 }
 
+// The bytes a handed-off record is bound to, read from where Download publishes them. A candidate counts only when it
+// validates, names this head and, for a record bound to an export, matches that export's digest. Nothing is moved.
+async function publishedBytes(hub, thread) {
+  const fs = require('node:fs/promises'); const path = require('node:path');
+  if (!thread.handed_off) return null;
+  const base = path.join(hub.stateDir, 'handoffs', `${thread.id}.json`);
+  for (const file of [`${base}.new`, base]) {
+    const bytes = await fs.readFile(file).catch(() => null);
+    if (bytes && exactDownload(thread, bytes)) return bytes;
+  }
+  return null;
+}
+function exactDownload(thread, bytes) {
+  const checked = validateHandoffFile(bytes);
+  if (!checked.ok || checked.file.head !== thread.handed_off.head) return false;
+  return !thread._handed_off_export || sha256(bytes) === thread._handed_off_export.sha256;
+}
+// Download: the exact latest bytes. A pending rename is finished here; when neither published copy verifies, the
+// staged bytes of the export the record is bound to are served, and a fresh copy is attempted for next time.
 async function savedFile(hub, thread) {
   const fs = require('node:fs/promises'); const path = require('node:path');
   const { appError } = require('./state.js');
@@ -457,9 +525,7 @@ async function savedFile(hub, thread) {
   const base = path.join(hub.stateDir, 'handoffs', `${thread.id}.json`);
   const read = async (file) => {
     const bytes = await fs.readFile(file).catch(() => null);
-    if (!bytes) return null;
-    const checked = validateHandoffFile(bytes);
-    return checked.ok && checked.file.head === thread.handed_off.head ? bytes : null;
+    return bytes && exactDownload(thread, bytes) ? bytes : null;
   };
   const next = await read(`${base}.new`);
   if (next) {
@@ -468,8 +534,24 @@ async function savedFile(hub, thread) {
     return next;
   }
   const bytes = await read(base);
-  if (!bytes) throw appError(404, 'handoff file not found');
-  return bytes;
+  if (bytes) return bytes;
+  const bound = thread._handed_off_export, marker = bound && thread._handoff_exports?.[bound.id];
+  const staged = marker?.file && marker.file === path.basename(marker.file) ? await fs.readFile(path.join(stagingRoot(hub, thread.id), marker.file)).catch(() => null) : null;
+  if (staged && sha256(staged) === bound.sha256 && exactDownload(thread, staged)) {
+    await fs.writeFile(`${base}.new`, staged, { mode: 0o600 }).catch(() => {});
+    return staged;
+  }
+  throw appError(404, 'handoff file not found');
+}
+// A handed-off record whose publication failed settles once its exact bytes read back, on the proof recorded at push time.
+async function settlePublication(hub, id) {
+  const thread = await hub.thread(id);
+  const bound = thread._handed_off_export, own = bound && thread._handoff_exports?.[bound.id];
+  if (!thread.handed_off || !own?.pushed) return false;
+  const served = await publishedBytes(hub, thread);
+  if (!served || sha256(served) !== bound.sha256) return false;
+  const ids = own.pushed.drained === true ? exportMarkers(thread).map((m) => m.id) : [own.id];
+  return retireExports(hub, id, ids).catch(() => false);
 }
 async function sweepFiles(hub) {
   const fs = require('node:fs/promises'); const path = require('node:path');
@@ -491,7 +573,7 @@ async function sweepFiles(hub) {
   }
   for (const thread of threads.values()) if (thread.handed_off) await hub.withThread(thread.id, async () => {
     const current = await hub.thread(thread.id);
-    if (current.handed_off) await savedFile(hub, current).catch(() => {});
+    if (current.handed_off) { await savedFile(hub, current).catch(() => {}); await settlePublication(hub, thread.id).catch(() => {}); }
   });
 }
 async function banner(hub, thread) {
@@ -513,5 +595,5 @@ async function banner(hub, thread) {
   return value;
 }
 
-module.exports = { donePr, donePrs, historyText, buildHandoffFile, validateHandoffFile, handoffFileName, unfinished, frozen, refuseFrozen, ownershipUnresolved, hasUnresolvedExport, exportMarkers, retireExports, dropStaged, announceResolved, admit, quietReason, stageFor, exportReason, exportThread, savedFile, sweepFiles, banner };
+module.exports = { protectExports, exportRevision, dropMarkers, putMarker, bumpExports, classifyPush, settlePublication, publishedBytes, donePr, donePrs, historyText, buildHandoffFile, validateHandoffFile, handoffFileName, unfinished, frozen, refuseFrozen, ownershipUnresolved, hasUnresolvedExport, exportMarkers, retireExports, dropStaged, announceResolved, admit, quietReason, stageFor, exportReason, exportThread, savedFile, sweepFiles, banner };
 

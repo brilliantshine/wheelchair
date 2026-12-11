@@ -6,7 +6,7 @@ const { special } = require('./assistant.js');
 const completion = require('./completion-merges.js');
 const status = require('./status.js');
 
-const privateFields = new Set(['_package_reconcile', '_handoff_exports']);
+const privateFields = new Set(['_package_reconcile', '_handoff_exports', '_handoff_export_revision', '_handed_off_export']);
 const LIVE_FINISH = Symbol.for('wheelchair.packageLiveFinish');
 
 const { memberCompletion, completionSignature, isSameHeadMatch } = require('./package-completion.js');
@@ -52,7 +52,9 @@ function itemStates(coordinator, threadsById) {
   return items.map(item => {
     const member = item.thread && get(item.thread), owned = ownedHere(member);
     const blocking = item.needs.findIndex(id => { const needed = items.find(i => i.id === id); return !needed || !merged(needed); });
-    let state = merged(item) ? 'merged' : owned && archivedOutcome(member) || !owned && item.thread && item.archived === true ? 'archived' : owned ? 'open' : item.thread ? 'away' : coordinator.package.stopped_at ? 'stopped' : blocking >= 0 ? 'waiting' : 'not_started';
+    // A member whose export, import or undo could still move ownership stays open, even when old state says it is archived or away.
+    const pending = Boolean(member) && require('./handoff.js').ownershipUnresolved(member);
+    let state = merged(item) ? 'merged' : pending ? 'open' : owned && archivedOutcome(member) || !owned && item.thread && item.archived === true ? 'archived' : owned ? 'open' : item.thread ? 'away' : coordinator.package.stopped_at ? 'stopped' : blocking >= 0 ? 'waiting' : 'not_started';
     const waiting_on = state === 'waiting' ? items.findIndex(i => i.id === item.needs[blocking]) + 1 : null;
     const stage = owned ? (memberStage(member, member._planStatus ?? member.last_status ?? null).key || null) : null;
     return { item_id: item.id, title: item.title, scope: item.scope, needs: item.needs, thread_id: item.thread || null, state, stage, waiting_on, owned };
@@ -245,6 +247,7 @@ function staleStamp(coordinator, map, finishedAt, states, confirmed) {
   const signatures = {};
   for (const item of coordinator.package.items || []) {
     const m = item.thread && map.get(item.thread);
+    if (m && !ownedHere(m) && require('./handoff.js').ownershipUnresolved(m)) return { stale: true };
     if (!ownedHere(m)) continue;
     const comp = memberCompletion(m);
     if (comp.signature) signatures[m.id] = comp.signature;
