@@ -23,7 +23,7 @@ A merged thread showed seven queued messages and still could not be archived. Ot
 
 ## Not doing
 
-Changing how messages are delivered during normal use.
+Changing how messages are delivered during normal use. Automatic recovery when an already-started handoff export loses its result is tracked in the follow-up **Recover Archive after an interrupted handoff export**. Archive still moves the thread and protects its checkout while that handoff is unresolved.
 
 ## Constraints
 
