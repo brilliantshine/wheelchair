@@ -236,6 +236,7 @@ flowchart TD
 | T4 scoped choice and disclosure rendering | implemented | Accepted `cd3771f44`; `viewer/pages/thread.js:1798`, `viewer/pages/assistant-popup.js:311`, `reports/T4.md`. | Re-ran 330 browser tests and compared all three approved previews. |
 | T2 durable reservation and first publication | partial | Accepted `25aa9e725`; `viewer/app/follow-up-children.js`, `viewer/test/app-follow-up-reservation.test.js`, `reports/T2.md`. | Re-ran 258 tests. Check Once Built 2 and 4–6 passed. T6 completes 1 and 3. |
 | T3 scoped typed-answer replacement and privacy | implemented | Accepted `1822dc35a`; `viewer/app/follow-through.js`, `viewer/app/follow-through-publication.js`, `viewer/test/app-follow-up-recovery.test.js`, `reports/T3.md`. | Re-ran 252 tests with Check Once Built 7–8 passing. |
+| T6 repeat completion and legacy display | implemented | Accepted `80afc28df`; `viewer/app/follow-through-consent.js`, `viewer/test/app-follow-up-repeat.test.js`, `reports/T6.md`. | Re-ran 212 tests including separate repeat approval and lost-reply replay under Check Once Built 1 and 3. |
 
 ## Implementation Tasks
 
@@ -246,7 +247,7 @@ flowchart TD
 | T3 | tricky: Scoped typed answer across lead replacement and usage-limit interruption: transfer, fresh receipt, invalidate old receipt, stop and correction ordering (CoB 7–8) | `viewer/app/follow-through.js`, `succession.js`, `lead-input.js`, `lead-recovery.js`, `live-restart.js`, `follow-through-publication.js` (recovery privacy), `viewer/test/*.test.js` | Heavy (GPT / gpt-6.2-sol, xhigh) | wc-b70fd500c6ff-worker-17 | follow-through and succession Node tests | done |
 | T4 | Short choice and separate full-scope disclosure on question cards, thread page and assistant popup | `viewer/pages/thread.js`, `assistant-popup.js`, `thread.css`, `assistant-popup.css`, the two browser specs | Standard (GPT / gpt-6.1-terra) | wc-b70fd500c6ff-worker-6 | `npm --prefix viewer run test:browser -- app-threads.spec.js app-assistant-popup.spec.js` | done |
 | T5 | Agent rules and user guide for scoped follow-up offers | `protocol/app/lead.md`, `protocol/app/cards-lead.md`, `docs/guide/`, `viewer/test/protocol-rules.test.js` | Standard (GPT / gpt-6.1-terra) | wc-b70fd500c6ff-worker-7 | `protocol-rules.test.js` + Spec machine tests | done |
-| T6 | tricky: Bind repeat approval to the verified original result and durable completion link, finish scoped addition and legacy display compatibility (CoB 1 and 3) | `viewer/app/follow-through-consent.js`, `cards.js` (repeat and addition), T2 helper as needed, repeat and scoped-offer tests | Standard (GPT / gpt-6.1-terra, xhigh) | wc-b70fd500c6ff-worker-18 | Spec targeted Node checks + reservation and repeat tests | in_progress |
+| T6 | tricky: Bind repeat approval to the verified original result and durable completion link, finish scoped addition and legacy display compatibility (CoB 1 and 3) | `viewer/app/follow-through-consent.js`, `cards.js` (repeat and addition), T2 helper as needed, repeat and scoped-offer tests | Standard (GPT / gpt-6.1-terra, xhigh) | wc-b70fd500c6ff-worker-18 | Spec targeted Node checks + reservation and repeat tests | done |
 
 ## Log
 
@@ -357,6 +358,14 @@ The user asked to assess the machine before restarting the build. Viewer fix PR 
 - 2026-12-10 — Choice: T3, Validation uses a scratch-only negative control of the zero-budget transfer to confirm that the replay scenario depends on scoped recovery eligibility.
 - 2026-12-10 — Choice: T3, keep a safe initialization marker and selected facts in public projections while leaving the actual successor's input intact.
 - 2026-12-10 — Choice: T3, exercise exhausted recovery with a confirmed usage hold and the existing successor path after expiry, then independently lose and reconcile the exact recovery acknowledgement.
+
+- 2026-12-10 — T6 accepted (band: self): reproduced 212 passing tests and verified Check Once Built 1 and 3, including receipt rotation, the original card ID on replay, incomplete reservation recovery, and the legacy display-only path. Its source evidence requires a verifiable original scoped decision for a pending reservation and retains published historical reuse. The separate legacy screenshot was checkpointed.
+- 2026-12-10 — Choice: T6, `follow-through-consent.js`: recover an unpublished reservation only when its original scoped decision, consent and group identity remain verifiable; block review-only reservations without that evidence and placed reservations whose child is absent.
+- 2026-12-10 — Choice: T6, `follow-up-children.js`: treat an existing reservation placement as matching only when its group and `up_next` lane match; an unexpected placement blocks recovery.
+- 2026-12-10 — Choice: T6, `cards.js`: reconstruct the missing public card from the approved repeat payload under the original decision's lead and record its card on the original workflow before linking the repeat.
+- 2026-12-10 — Choice: T6, `app-follow-up-repeat.test.js`: simulate receipt rotation by editing stored proof; simulate an unseen placement by throwing after the durable placement, and simulate response loss by discarding the result.
+- 2026-12-10 — Choice: T6, `app-follow-up-scope.test.js`: use duplicate selected labels and a saved non-follow-up offer as ambiguity and precedence fixtures.
+- 2026-12-10 — Choice: T6, Visual check: seed a selected legacy card in an isolated fake-project fixture and capture its expanded brief with headless Chromium.
 
 ### Review-limit candidate
 
