@@ -1,0 +1,44 @@
+# Map: message delivery rethink
+
+Checked against `91316a22d0e501b0f3fd540fed317cc06b370a1e` (origin/main and HEAD). The current cross-cutting source map is [message-delivery-runtime](../../maps/message-delivery-runtime.md). Older maps for lead chat, Send now, session submit and quiet sessions have changed covered files since their recorded commits; their historical line references were not reused as current evidence.
+
+```text
+input / result -> queue -> turn and hold gates -> machine paste + Enter
+                       |                              |
+                       |                         receipt / assumed success
+                       |                              |
+                       -> periodic retry <- event or evidence of turn end
+```
+
+## Where state gates progress
+
+- All ordinary queue dispatch goes through `canDeliver`: `turn_ended`, live, ready, queue and the independent holds listed in the runtime map (`viewer/app/sessions.js:1133`). A queued entry makes the retry index eligible, but retry uses the same gate (`viewer/app/sessions.js:2857`, `viewer/app/sessions.js:3294`). Enrolled Send now additionally insists on matching turn identity/boundary, and legacy fallback is held to ordinary delivery for enrollable leads (`viewer/app/sessions.js:1261`, `viewer/app/sessions.js:1583`).
+- The direct browser-keys route can mark an unenrolled session busy after Enter unless the machine says `noop`, `no_turn_change`, or compacting (`viewer/app/routes.js:1510`, `viewer/app/routes.js:1553`). Machine keys can classify noop (`machine/service.js:3119`, `machine/service.js:3159`). Follow-through requires ended/ready and no queued work; quiet requires ended and no queue (`viewer/app/follow-through.js:484`, `viewer/app/quiet.js:9`). Recovery reconciliation also gates on active submit/turn and holds (`viewer/app/lead-recovery.js:710`).
+- `pollDead` tests whether the session exists, not whether a live session is doing a turn (`viewer/app/sessions.js:2914`, `viewer/app/sessions.js:2946`). The machine's idle detector is conditional on adapter support and its own active-turn/receipt evidence (`machine/service.js:2419`). In particular, the Codex connector has rollout receipt readers but no `idleTurnState` method (`connectors/codex/machine.js:612`, `connectors/codex/machine.js:735`).
+
+## What supplies turn truth
+
+First-message launch creates a hub start timestamp (`viewer/app/sessions.js:582`, `viewer/app/sessions.js:890`); enrolled acceptance supplies `turn_state` and optional completion (`viewer/app/sessions.js:1382`, `viewer/app/sessions.js:1424`); legacy/managed submit success usually starts the hub turn (`viewer/app/sessions.js:1871`); direct terminal Enter is another start (`viewer/app/routes.js:1553`). Machine ordinary submit tracks `turn_active`, end sequence at paste and, for restart context, a forwarded `turn_start_seq` and optional `turn_end_seq`; these are end-event sequence boundaries, not proof of a provider task start (`machine/service.js:2974`, `machine/service.js:3002`, `machine/service.js:3024`).
+
+Ends arrive through CLI hooks translated by connectors, machine hook preparation and event spool, structured-stop rollout verification, or supported synthetic idle detection (`machine/hook.sh:1`, `machine/lib/hook-in.js:16`, `machine/service.js:3797`, `machine/lib/structured-turns.js:105`, `machine/service.js:2426`). Hub event processing has stale sequence, generation and structured attribution guards before applying an end (`viewer/app/sessions.js:2134`, `viewer/app/sessions.js:2198`, `viewer/app/sessions.js:2505`). Protected lead submission status can set ended/running during recovery, except structured-stop terminal status is not by itself applied as an end (`viewer/app/lead-recovery.js:486`). Enrolled receipt reconciliation and completion holds can also settle state (`viewer/app/lead-input.js:571`, `viewer/app/lead-input.js:807`, `viewer/app/lead-input.js:1016`).
+
+Codex rollout `task_started`, user input and terminal `task_complete`/`turn_aborted` are available to connector-specific evidence, with matching identity and boundaries; structured Stop is optional according to launch configuration (`connectors/codex/machine.js:612`, `connectors/codex/machine.js:735`, `connectors/codex/stop-evidence.js:151`, `connectors/codex/stop-launch.js:49`). Claude and Antigravity combine transcript coordinates and pane state for receipts and idle completion (`connectors/claude/machine.js:429`, `connectors/claude/machine.js:514`, `connectors/agy/machine.js:449`, `connectors/agy/machine.js:529`). Kimi has receipt and turn evidence (`connectors/kimi/machine.js:673`, `connectors/kimi/machine.js:719`); Pi remains legacy (`viewer/app/lead-input.js:49`). These paths do not establish identical evidence for every role or CLI.
+
+## Identity and replay
+
+Queue UUIDs and submit UUIDs are separate; `sent` records both where available (`viewer/app/sessions.js:1054`, `viewer/app/sessions.js:1643`, `viewer/app/sessions.js:1893`). Event `delivery_id` dedup is bounded to 500 and staged/rejected events may replay (`viewer/app/sessions.js:2101`, `viewer/app/sessions.js:2505`). Ordinary machine submit ID cache is bounded to 20 in memory, with durable protected-submission records on applicable paths (`machine/service.js:2922`, `machine/service.js:2947`). Enrolled receipts persist dispatch identity, return existing outcomes and serialize finalization; absent/no-effect, buffered, queued and ambiguous states are handled separately (`machine/lib/lead-input.js:436`, `machine/lib/lead-input.js:477`, `machine/lib/lead-input.js:1025`, `viewer/app/lead-input.js:901`). Event/card spools retry until acknowledgment and structured hook intake has its own replay (`machine/service.js:3688`, `machine/service.js:3726`, `machine/service.js:5307`, `machine/lib/structured-turns.js:196`). The ordinary submit path treats an inconclusive check as success (`machine/service.js:3058`), so these mechanisms do not prove every typed message was taken or establish universal exactly-once delivery.
+
+## Prior decisions
+
+- [Durable lead delivery](../durable-lead-message-delivery/PLAN.md:18) pins uncertainty to the original session, finalizes definite unsent under serialization, holds later input/completion and preserves buffered draft ownership. The enrolled implementation and holds remain (`viewer/app/sessions.js:1307`, `viewer/app/lead-input.js:807`, `machine/lib/lead-input.js:1025`); scope explicitly excluded non-leads and Pi (`docs/plans/durable-lead-message-delivery/PLAN.md:59`, `viewer/app/lead-input.js:49`).
+- [Take back](../take-back-queued-message/PLAN.md:75) gives queue entries IDs and refuses potentially dispatched input; current code can additionally finalize an enrolled receipt before removal (`viewer/app/sessions.js:1915`).
+- [Missed Codex turn ends](../codex-missed-turn-end/IDEA.md:12) scoped recovery to acknowledged app-managed lead turns. [Structured Stop](../codex-stop-hook-recovery/IDEA.md:12) added conditional hook transport and durable intake; rollout verification exists today (`connectors/codex/stop-launch.js:49`, `connectors/codex/stop-evidence.js:151`).
+- [Antigravity stuck working](../agy-stuck-working/IDEA.md:12) addressed dropped paste and missed completion; submit verification and idle detection remain (`connectors/agy/machine.js:351`, `connectors/agy/machine.js:449`, `machine/service.js:3037`). [Lead follow-through](../lead-follow-through/IDEA.md:28) explicitly relied on an existing turn-end signal; its current gate still does (`viewer/app/follow-through.js:484`).
+
+## Tests to target
+
+- `bash machine/test/run.sh machine/test/codex-missed-turn-end.test.js machine/test/codex-stop-completion.test.js machine/test/codex-stop-evidence.test.js machine/test/codex-stop-launch.test.js machine/test/agy-submit-recovery.test.js` — provider completion and submission evidence.
+- `bash machine/test/run.sh machine/test/lead-input.test.js machine/test/lead-delivery-integration.test.js machine/test/lead-send-now-evidence.test.js machine/test/lead-terminal.test.js machine/test/service.test.js` — receipts, physical input, recovery and hooks.
+- `npm --prefix viewer test -- app-durable-lead-delivery.test.js app-hub.test.js app-restart-queue.test.js app-quiet.test.js app-follow-through.test.js` — hub queue, receipt and turn gates. `npm --prefix viewer run test:browser -- app-send-now.spec.js` covers browser Send now and take back. Test files and wrappers: `machine/test/run.sh:8`, `viewer/package.json:7`.
+
+The requested `wc.js session leads` lookup returned `only a lead may list other leads`; the state of thread `27ee29b777e4` is therefore unchecked and it was not messaged. Not checked: incident rollout or live hub state, exhaustive provider implementations, every old plan and all UI paths. These are current-code observations, not a design.

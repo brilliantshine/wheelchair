@@ -102,6 +102,37 @@ test('same turn timestamp does not request compaction twice', async () => {
   } finally { settings.load = originalLoad; global.Date = RealDate; }
 });
 
+for (const sample of [
+  { name: 'fresh idle count', cached: 12, idle: 100, immediate: true },
+  { name: 'cached count', cached: 100, immediate: true },
+  { name: 'late Stop count', cached: 12, immediate: false },
+]) test(`runtime compaction runs once after the backstop with a ${sample.name}`, async () => {
+  const original = settings.load;
+  settings.load = async () => ({ compaction_limits: { gemini: 100 }, style_version: 0 });
+  const calls = [];
+  const f = fixture(async (_, route) => { calls.push(route); return {}; });
+  const event = { thread_id: f.thread.id, session: f.target.name };
+  const compactCount = () => calls.filter(route => route.endsWith('/compact')).length;
+  f.target.context_tokens = sample.cached;
+  try {
+    await sessions.event(f.hub, { ...event, type: 'idle', idle_since: new Date().toISOString(), context_tokens: sample.idle });
+    await tick();
+    assert.equal(f.target.turn_end_reason, 'idle');
+    assert.equal(f.target.context_tokens, sample.idle ?? sample.cached);
+    assert.equal(compactCount(), Number(sample.immediate));
+    const endedAt = f.target.turn_ended_at;
+    if (sample.immediate) {
+      assert.equal(f.target.last_compacted_turn_at, endedAt);
+      await sessions.event(f.hub, { ...event, type: 'compact-ended', context_tokens: 12 });
+    }
+    await sessions.event(f.hub, { ...event, type: 'turn-ended', context_tokens: 100 });
+    await tick();
+    assert.equal(f.target.turn_ended_at, endedAt);
+    assert.equal(f.target.last_compacted_turn_at, endedAt);
+    assert.equal(compactCount(), 1);
+  } finally { settings.load = original; }
+});
+
 async function terminalKey(f, key) {
   const { Readable } = require('node:stream');
   const request = Readable.from([Buffer.from(JSON.stringify({ keys: key }))]);

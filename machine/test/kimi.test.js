@@ -484,7 +484,7 @@ test('readiness polling opens one Kimi permission hold and clears it on input', 
   const root = makeTempSync('kimi-prompt-tmux-'), bin = path.join(root, 'bin'), pane = path.join(root, 'pane'), old = process.env.PATH;
   fs.mkdirSync(bin);
   fs.writeFileSync(path.join(bin, 'tmux'), `#!/bin/sh\nif [ x$1 = xload-buffer ]; then cat >/dev/null; fi\ncat '${pane}'\n`, { mode: 0o755 });
-  const machine = Object.create(MachineService.prototype), events = [];
+  const machine = new MachineService({ win: noWsl, stateDir: root }), events = [];
   const session = { name: 'wc-test-worker', cli: 'kimi', status: 'ready', thread_id: 'test', prompt_open: false };
   machine.sessions = { [session.name]: session }; machine.persistSessions = async () => {}; machine.emitEvent = async event => events.push(event);
   try {
