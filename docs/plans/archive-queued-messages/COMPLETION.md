@@ -18,37 +18,37 @@ verified-by:
 | Spec item | Origin | Implemented at | Validated by |
 |-----------|--------|----------------|--------------|
 | Browser confirmation and stable admission | this run | `viewer/app/routes.js:1455` | Hub Spec suite |
-| Protected records and durable receipt | this run | `viewer/app/archive-confirmed.js:293` | Hub Spec suite |
+| Protected records and durable receipt | this run | `viewer/app/archive-confirmed.js:292` | Hub Spec suite |
 | First-tap warnings for both entry points | this run | `viewer/pages/thread.js:1655` | Browser Spec suite |
 | Archived status, preserved files, queued user input and fenced UI | this run | `viewer/pages/thread.js:1028` | Browser Spec suite |
 | Receipt floor, reload and poll reconciliation | this run | `viewer/pages/thread.js:1708` | Browser Spec suite |
-| Atomic queue custody and legacy Archive dispatch | this run | `viewer/app/archive-confirmed.js:496` | Hub Spec suite |
+| Atomic queue custody and legacy Archive dispatch | this run | `viewer/app/archive-confirmed.js:495` | Hub Spec suite |
 | Indexed startup and tick recovery | this run | `viewer/app/hub.js:171` | Hub Spec suite |
-| Late evidence and stale writer protection | this run | `viewer/app/archive-confirmed.js:413` | Hub Spec suite |
+| Late evidence and stale writer protection | this run | `viewer/app/archive-confirmed.js:412` | Hub Spec suite |
 | Exact restart attempt retirement | this run | `viewer/app/live-restart.js:213` | Hub Spec suite |
-| Private secret and retained helper obligations | this run | `viewer/app/archive-confirmed.js:651` | Hub Spec suite |
+| Private secret and retained helper obligations | this run | `viewer/app/archive-confirmed.js:650` | Hub Spec suite |
 | Machine admission, exact release and replay | this run | `machine/lib/archive-confirmed.js:132` | Machine Spec suite |
 | Legacy cleanup and push child custody across restart | this run | `machine/lib/writer-ledger.js:87` | Machine Spec suite |
-| Start and archived session fence | this run | `machine/service.js:537` | Machine Spec suite |
+| Start and archived session fence | this run | `machine/service.js:539` | Machine Spec suite |
 | Exact stop and final transcript evidence | this run | `machine/lib/archive-confirmed.js:599` | Machine Spec suite |
 | Owned command and sudo closure | this run | `machine/lib/archive-confirmed.js:367` | Machine Spec suite |
 | Worktree, Windows and upload custody | this run | `machine/lib/archive-confirmed.js:441` | Machine Spec suite |
 | Read-only retained artifact and plan file placement | this run | `viewer/app/documents.js:32` | Hub Spec suite |
-| Unsupported and disconnected machines | this run | `viewer/app/archive-confirmed.js:791` | Hub Spec suite |
+| Unsupported and disconnected machines | this run | `viewer/app/archive-confirmed.js:793` | Hub Spec suite |
 | Exact staged exports and download | this run | `viewer/app/handoff.js:373` | Hub Spec suite and integrated handoff scenarios |
 | Handoff ownership and settled-only package effects | this run | `viewer/app/handoff-ops.js:349` | Hub Spec suite and integrated handoff scenarios |
 | Explicit scoped reopen and claim settlement | this run | `viewer/app/handoff-ops.js:382` | Hub Spec suite and integrated handoff scenarios |
 | Coordinator status and finish reconciliation | this run | `viewer/app/packages.js:46` | Hub Spec suite |
 | Hub warning reasons and public status | this run | `viewer/app/archive-confirmed.js:97` | Hub Spec suite |
-| Archived input history and exact late receipt evidence | this run | `viewer/app/archive-confirmed.js:511` | Hub Spec suite |
-| Archived input hold supersession | this run | `viewer/app/archive-confirmed.js:209` | Hub Spec suite |
+| Archived input history and exact late receipt evidence | this run | `viewer/app/archive-confirmed.js:510` | Hub Spec suite |
+| Archived input hold supersession | this run | `viewer/app/archive-confirmed.js:208` | Hub Spec suite |
 | Disconnect before stranding existing Archive teardown | this run | `viewer/app/routes.js:322` | Hub Spec suite |
 | Machine command and aside closure | this run | `machine/lib/archive-confirmed.js:323` | Machine Spec suite |
 | Machine replay, cumulative results and late release | this run | `machine/lib/archive-confirmed.js:205` | Machine Spec suite |
 | Machine legacy drain after restart | this run | `machine/lib/archive-confirmed.js:242` | Machine Spec suite |
 | Preserve verified upload copies before pruning | this run | `machine/lib/archive-confirmed.js:551` | Machine Spec suite |
 | Durable scoped machine reopen after retirement | this run | `machine/lib/archive-confirmed.js:667` | Machine Spec suite |
-| No extra package outcome on restart | this run | `viewer/app/packages.js:281` | Hub Spec suite |
+| No extra package outcome on restart | this run | `viewer/app/packages.js:289` | Hub Spec suite |
 | API documentation, agent rules and guide | this run | `machine/API.md`, `viewer/app/API.md`, `protocol/app/coordinator.md`, `docs/guide/threads.md` | Protocol tests and source review |
 
 ## Deviations from plan
@@ -177,4 +177,82 @@ OK
 
 The fresh independent verifier checked `4670abcbbe163f8fe33daaf4a1afeb6ffa49efcb`. All exact Spec checks (488 hub, 299 machine, 271 browser) and focused regressions passed. The verifier confirmed exact preserved upload bytes, correct stale receipt handling, accurate removed-checkout labels, and Kimi retry custody. It also passed Check Once Built #2 and #3 and the direct rejected-retry case. Four normal-use gaps remain in REMEDIATION-2.md. The full run is pending a clean independent verification attempt.
 
-Round 2 worker admission is blocked by the comparison launch conflict recorded in REMEDIATION-2.md. The remaining task rows are pending.
+The comparison launch conflict blocked worker dispatch. The user approved direct integration on card `0a539988-ff2f-4e97-98bc-5d16b55f9a83`. The four fixes landed in `7191fbf3f`. Fixture follow-up `511472e36` updates the lead-input tests to use the prepared Archive transport. The full verification requirement remains in effect.
+
+| Task | Applied at | Regression | Observed result |
+|------|------------|------------|-----------------|
+| T9 | `viewer/app/archive-confirmed.js:773` | `machine/test/service.test.js:5339` | A real remote checkout supplies its uncommitted status before preservation, and a checkout on another branch is refused. |
+| T10 | `viewer/app/packages.js:65` | `viewer/test/app-packages.test.js:746` | The current package ownership drives full and compact warnings, including after an away transition with a previous ETag. |
+| T11 | `viewer/app/threads.js:754` | `viewer/test/app-archive-confirmed-gaps.test.js:110` | A confirmation during transport preparation prevents the later legacy send. A send already in flight can drain. |
+| T12 | `connectors/claude/machine.js:12` | `machine/test/service.test.js:5304` | A Claude discovery access failure retains the exact session for retry, then the final record is copied. |
+
+All four regressions failed when their fixes were disabled in an isolated checkout. All four passed on the integrated feature branch.
+
+### Integrated rerun for the second remediation
+
+```text
+npm --prefix viewer test -- test/app-durable-lead-delivery.test.js test/app-uploads-archive.test.js test/app-live-restart.test.js test/app-lead-succession.test.js test/app-planning-split.test.js test/app-asides.test.js test/app-sudo.test.js test/app-private-secret-integration.test.js test/app-handoff.test.js test/app-handoff-import.test.js test/app-handoff-ops.test.js test/app-packages.test.js test/app-chat-wire.test.js
+# tests 489
+# pass 489
+# fail 0
+# skipped 0
+```
+
+```text
+bash machine/test/run.sh machine/test/service.test.js machine/test/lead-input.test.js machine/test/commands.test.js machine/test/sudo.test.js machine/test/planning-sub-lead.test.js machine/test/multi-repo-workspace.test.js
+# tests 301
+# pass 301
+# fail 0
+# skipped 0
+```
+
+```text
+npm --prefix viewer run test:browser -- app-thread-header-menu.spec.js app-merged.spec.js app-ui.spec.js
+271 passed (4.6m)
+```
+
+```text
+npm --prefix viewer test -- test/app-archive-confirmed.test.js test/app-archive-confirmed-gaps.test.js test/app-asides.test.js test/app-durable-delivery-admission.test.js test/app-kimi-archive.test.js test/app-lead-succession-init.test.js test/app-merged.test.js test/app-packages.test.js test/app-post-verify.test.js test/app-command-card.test.js test/app-project-tools-card.test.js test/app-handoff-restart.test.js
+# tests 315
+# pass 315
+# fail 0
+# skipped 0
+```
+
+```text
+npm --prefix viewer test -- test/app-archive-confirmed-corrections.test.js test/app-private-secret-card.test.js test/protocol-rules.test.js
+# tests 95
+# pass 95
+# fail 0
+# skipped 0
+```
+
+```text
+bash machine/test/run.sh --test-name-pattern='retains Claude transcript|remote checkout plan status|unbound fatal Kimi|fatally ended Kimi' machine/test/service.test.js
+# tests 4
+# pass 4
+# fail 0
+# skipped 0
+```
+
+```text
+bash machine/test/run.sh machine/test/kimi.test.js machine/test/kimi-turns.test.js machine/test/connectors-contract.test.js
+# tests 79
+# pass 79
+# fail 0
+# skipped 0
+```
+
+```text
+node --test --test-concurrency=2 --test-name-pattern='Check #3|coordinated:|R21b|with a versioned undrained success' viewer/test/app-handoff.test.js viewer/test/app-packages.test.js
+# tests 3
+# pass 3
+# fail 0
+# skipped 0
+```
+
+```text
+python3 -m unittest discover -s sudo-helper/test
+Ran 9 tests in 8.854s
+OK
+```
