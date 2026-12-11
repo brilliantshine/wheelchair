@@ -363,4 +363,4 @@ Approval `b487d525-26da-4c00-b688-47c3abfc851f` authorized one restart cleanup m
 | Adjacent aside, handoff and ended-session checks | Exit 0, 28 passed. |
 | Prior production with the new initial-stop regression | Exit 1. Archive did not answer within 2500 ms while initial stop preparation was held. |
 
-Full verification still requires the independent verdict and full run.
+Independent round 10 returned FAIL on `b990181fdb76eb9623fdd1f813b493adda35d158`. It passed all four earlier restart cleanup races, all required custody scenarios, and the exact Spec suites with 496 hub, 304 machine, and 271 browser tests. Both authenticated hub and real machine probes found that gated activation could still modify the archived thread after its fence. The exact mechanism and evidence are recorded in REMEDIATION-4.md. The full run did not start.
