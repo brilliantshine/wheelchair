@@ -15,6 +15,12 @@ verified-by:
   - round: 2
     lane: GPT-6.2 Sol
     checks: whole build and both repairs at 9abaf6903
+  - round: 3
+    lane: Claude Opus 5.5
+    checks: whole build and the Kimi fixture at f4cb54613
+  - round: 3
+    lane: GPT-6.2 Sol
+    checks: whole build and the Kimi fixture at f4cb54613
 ---
 
 # Completion Report — Idle backstop for agent messages
@@ -24,12 +30,12 @@ verified-by:
 | Spec item | Origin | Implemented at | Validated by |
 |-----------|--------|----------------|--------------|
 | S0 — Machine verdict and hub event | this run | `machine/lib/activity.js:7`, `machine/service.js:2903`, `viewer/app/sessions.js:2304`, `test-support/test-map.json:22` | Both focused suites and picker selection |
-| S1.1 — Sampling | this run | `machine/service.js:2900`, `machine/lib/activity.js:17` | `machine/test/idle-backstop.test.js:446` |
+| S1.1 — Sampling | this run | `machine/service.js:2900`, `machine/lib/activity.js:17` | `machine/test/idle-backstop.test.js:461` |
 | S1.2 — Activity | this run | `machine/lib/activity.js:21`, `machine/service.js:1242` | Working, clock, log growth, actual key and raced observation cases at `machine/test/idle-backstop.test.js:50`, `:127`, `:142`, `:178`, `:209` |
-| S1.3 — Periodic verdict | this run | `machine/lib/activity.js:47`, `machine/service.js:2938` | Timing, duplicate prevention, blocked reasons and short-path coexistence at `machine/test/idle-backstop.test.js:101`, `:156`, `:403`, `:457` |
+| S1.3 — Periodic verdict | this run | `machine/lib/activity.js:47`, `machine/service.js:2939` | Timing, duplicate prevention, blocked reasons and short-path coexistence at `machine/test/idle-backstop.test.js:101`, `:156`, `:417`, `:471` |
 | S1.4 — Hub idle end | this run | `viewer/app/delivery-checks.js:7`, `viewer/app/sessions.js:2304` | Normal end, held and stale verdicts, quiet and follow-through at `viewer/test/app-idle-backstop.test.js:16`, `:104`, `:113`, `:128`, `:171`, `:181`, `:240` |
 | S1.5 — Accepted lead completion | this run | `machine/service.js:2915`, `connectors/agy/machine.js:858`, `connectors/codex/machine.js:836`, `connectors/kimi/machine.js:805`. Claude reuses `connectors/claude/machine.js:907`. | Four adapter dispositions and machine routing at `machine/test/idle-backstop.test.js:231`, `:272`, `:299`, plus unresolved hub receipt at `viewer/test/app-idle-backstop.test.js:240` |
-| S1.6 — Late real end | this run | `machine/service.js:4448`, `connectors/claude/machine.js:431`, `viewer/app/sessions.js:2336` | `machine/test/idle-backstop.test.js:342`, `:357`, `:387`, `viewer/test/app-idle-backstop.test.js:141`, `:157`, `:259`, and live Claude Stop captures |
+| S1.6 — Late real end | this run | `machine/service.js:4450`, `connectors/claude/machine.js:431`, `viewer/app/sessions.js:2336` | `machine/test/idle-backstop.test.js:357`, `:371`, `:401`, `viewer/test/app-idle-backstop.test.js:141`, `:157`, `:259`, and live Claude Stop captures |
 | S1.7 — Stuck-on-screen card | this run | `viewer/app/delivery-checks.js:14` | Queue eligibility, card deduplication, dismissal and release at `viewer/test/app-idle-backstop.test.js:24`, `:113`, `:181`, `:194`, `:240` |
 | S1.8 — Ordinary hold and override | this run | `viewer/app/sessions.js:1335` | `viewer/test/app-idle-backstop.test.js:216`, `:250` and Send now browser cases |
 | S3 — Queue identity and once-per-message delivery | this run | `viewer/app/sessions.js:2287`, `:2304`. The ordinary sent append still runs at `:2096`. | `viewer/test/app-idle-backstop.test.js:128` verifies one submit and no duplicate after replay |
@@ -109,7 +115,7 @@ Rows 4 and 7–10 belong to the separate follow-up plans.
 
 ### Full run and later checks
 
-Attempt 1 checked 405c1db09 and identified two required fixes. Attempt 2 confirmed both repairs and found the Kimi fixture failure. The final independent round and full run are pending.
+Attempt 1 checked 405c1db09 and identified two required fixes. Attempt 2 confirmed both repairs and found the Kimi fixture failure. Attempt 3 confirmed the fixes and found the separate runtime compaction regression. The next independent round and full run are pending.
 
 ## Known gaps and residual risks
 
@@ -129,3 +135,10 @@ The first independent round found that the Antigravity implicit Stop never reach
 ### Remediation 2
 
 Both verifiers confirmed the delivery and Antigravity fixes at `9abaf6903`. The selected machine tests reproduced a crash in the existing Kimi permission-hold fixture, which constructed its service without running the constructor. The sub-lead changed the fixture at `machine/test/kimi.test.js:487` to use the real constructor and its temporary state directory, preserving the prompt assertions. The isolated Kimi file went from 39 passing and one failing test to 40 passing. See REMEDIATION-2.md.
+
+
+### Remediation 3
+
+The GPT verifier's Antigravity probe requested compaction once after a real Stop, and zero times after an idle verdict followed by that Stop. It reproduced locally. The idle verdict now carries the available context count from the runtime-compaction adapter. The hub carries that count into the synthetic end and preserves a known count when the verdict carries none. A late Stop can add a count and run the existing threshold and same-turn guard without repeating end-of-turn effects.
+
+The repaired probe requested compaction once for each path. The machine backstop suite passed 20 tests, and a combined hub run passed all 27 idle-backstop and runtime-compaction tests. The three new hub cases cover a fresh count, a cached count, and a late count. The first two also check that a late Stop cannot request compaction again after the first compaction ends.
