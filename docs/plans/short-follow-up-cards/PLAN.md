@@ -231,12 +231,8 @@ flowchart TD
 
 | Spec item | State | Evidence (file:line) | Confidence |
 |-----------|-------|----------------------|------------|
-| T1 scoped offer admission, projection and initial receipt binding | partial | Accepted `e39734482`; `viewer/app/follow-through-consent.js:395`, `viewer/test/app-follow-up-scope.test.js`, `reports/T1.md`. T2 completes durable effects and T3 completes typed receipt recovery. | Re-ran 409 Node tests and confirmed Check Once Built 9. |
-| T5 scoped offer rules and user guide | implemented | Accepted `c29f49286`; `protocol/app/cards-lead.md`, `protocol/app/lead.md`, `docs/guide/stubs.md`, `reports/T5.md`. | Re-ran 78 protocol and 194 machine tests. Recheck source line references on the integrated build. |
-| T4 scoped choice and disclosure rendering | implemented | Accepted `cd3771f44`; `viewer/pages/thread.js:1798`, `viewer/pages/assistant-popup.js:311`, `reports/T4.md`. | Re-ran 330 browser tests and compared all three approved previews. |
-| T2 durable reservation and first publication | partial | Accepted `25aa9e725`; `viewer/app/follow-up-children.js`, `viewer/test/app-follow-up-reservation.test.js`, `reports/T2.md`. | Re-ran 258 tests. Check Once Built 2 and 4–6 passed. T6 completes 1 and 3. |
-| T3 scoped typed-answer replacement and privacy | implemented | Accepted `1822dc35a`; `viewer/app/follow-through.js`, `viewer/app/follow-through-publication.js`, `viewer/test/app-follow-up-recovery.test.js`, `reports/T3.md`. | Re-ran 252 tests with Check Once Built 7–8 passing. |
-| T6 repeat completion and legacy display | implemented | Accepted `80afc28df`; `viewer/app/follow-through-consent.js`, `viewer/test/app-follow-up-repeat.test.js`, `reports/T6.md`. | Re-ran 212 tests including separate repeat approval and lost-reply replay under Check Once Built 1 and 3. |
+| Saved T1 admission and private receipt work at the pause | partial | Original branch `wc-b70fd500c6ff-w1` at `e50d57ed6` with its T1 report. The resumed T1 task reused the scoped input, board ID and encoded context ideas. | The earlier report recorded gaps. The accepted replacement and rerun are in reports/T1.md and the Log. |
+| Saved T4 rendering and browser fixtures at the pause | partial | Original branch `wc-b70fd500c6ff-w2` at `075471b1c` with its T4 report. The resumed tasks reused the disclosure, wrapping and fixture work. | The old-base tests passed. The accepted replacement, current-base tests and preview evidence are in reports/T4.md and the Log. |
 
 ## Implementation Tasks
 
@@ -366,6 +362,8 @@ The user asked to assess the machine before restarting the build. Viewer fix PR 
 - 2026-12-10 — Choice: T6, `app-follow-up-repeat.test.js`: simulate receipt rotation by editing stored proof; simulate an unseen placement by throwing after the durable placement, and simulate response loss by discarding the result.
 - 2026-12-10 — Choice: T6, `app-follow-up-scope.test.js`: use duplicate selected labels and a saved non-follow-up offer as ambiguity and precedence fixtures.
 - 2026-12-10 — Choice: T6, Visual check: seed a selected legacy card in an isolated fake-project fixture and capture its expanded brief with headless Chromium.
+
+- 2026-12-10 — All six tasks are integrated. The merged build at `3a7dda983` passed 702 Node checks and 194 machine checks. The merged browser command was interrupted with exit 143 after 323 passing cases and no assertion failure. Retrying the same two specs and both browsers with the supported four-worker runner setting.
 
 ### Review-limit candidate
 
