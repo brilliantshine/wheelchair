@@ -382,8 +382,8 @@ Filled by Stage 3. One row per worker brief.
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | tricky — Machine side of the idle backstop: activity tracker, periodic idle / idle-blocked verdicts, late-hook drop, enrolled stable-idle completion (S0, S1.1-S1.3, S1.5, S1.6 machine) | machine/lib/activity.js, machine/service.js, machine/test/idle-backstop.test.js, machine/AGENTS.md | standard | | bash machine/test/run.sh machine/test/idle-backstop.test.js; existing machine tests in Validation | pending |
-| T2 | tricky — Hub side: apply idle / idle-blocked, late real end, stuck-on-screen card and prompt_hold (S1.4, S1.6 hub, S1.7, S1.8, S4) | viewer/app/delivery-checks.js, viewer/app/sessions.js, viewer/test/app-idle-backstop.test.js, viewer/AGENTS.md | standard | | npm --prefix viewer test -- app-idle-backstop.test.js; existing viewer tests and app-send-now.spec.js | pending |
+| T1 | tricky — Machine side of the idle backstop: activity tracker, periodic idle / idle-blocked verdicts, late-hook drop, enrolled stable-idle completion (S0, S1.1-S1.3, S1.5, S1.6 machine) | machine/lib/activity.js, machine/service.js, machine/test/idle-backstop.test.js, machine/AGENTS.md | standard | | bash machine/test/run.sh machine/test/idle-backstop.test.js; existing machine tests in Validation | blocked |
+| T2 | tricky — Hub side: apply idle / idle-blocked, late real end, stuck-on-screen card and prompt_hold (S1.4, S1.6 hub, S1.7, S1.8, S4) | viewer/app/delivery-checks.js, viewer/app/sessions.js, viewer/test/app-idle-backstop.test.js, viewer/AGENTS.md | standard | | npm --prefix viewer test -- app-idle-backstop.test.js; existing viewer tests and app-send-now.spec.js | blocked |
 | T3 | Guide Q&A and index, test map entries (S7, S0 test-map); after T1 and T2 merge | docs/guide/threads.md, docs/guide/README.md, test-support/test-map.json | light | | node test-support/pick-tests.js checks; test-support tests | pending |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
@@ -396,6 +396,8 @@ Session id = the `thread_id` of a `codex exec` lane, so remediation can resume i
 - 2026-12-10 — T1/T2 dispatch blocked: every `session start` returned 503 hub unavailable for ~45 min (viewer at ~93% CPU, across a 13:47 restart). Asked the lead; retries reuse attempts mdr-T1-1 / mdr-T2-1.
 
 - 2026-12-10 — Replacement build reconciliation at 1593c4ac1: the task table has T1–T3 pending, no committed worker reports or acceptance entries, and no live workers. Resume the existing task IDs with the two split scopes excluded. T1 and T2 will be reviewed as tricky because they coordinate turn lifecycle and input state.
+
+- 2026-12-10 — Replacement dispatch blocked. Initial session list succeeded and showed no workers. Both T1 and T2 starts and their retries returned `wc: hub unavailable` using attempts `mdr-T1-1` and `mdr-T2-1`. A subsequent session list also failed. Viewer health answered HTTP 200, but no worker branch or worktree appeared. No implementation or verification ran. On recovery, reconcile session list before retrying the same attempts. T3 remains pending behind T1 and T2.
 
 Free-form running notes: deviations discovered mid-implementation, scope events,
 anything a future session needs that fits nowhere above.
