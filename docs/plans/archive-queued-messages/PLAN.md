@@ -103,6 +103,10 @@ The user selected **Unify cleanup** on card `fa80c758-416e-4d29-a05b-4b4b2efe5f5
 
 Test a prepared first send held across confirmation, a dispatched request whose reply is held across confirmation with a second obligation queued, and an ordinary successful export without Archive. Run the exact suites, a fresh independent verifier and the full run of the passing candidate. If independent verification finds another violation, report the mechanism before making more changes.
 
+### Approved restart cleanup ownership revision after verification attempt 9
+
+The user selected **Fix restart cleanup** on card `b487d525-26da-4c00-b688-47c3abfc851f`. Under the direct-remediation exception, ordinary gated restart and live restart share prepared cleanup dispatch for the initial stop, stop retry and replacement retirement. Finish transport and machine checks before the thread write. Preserve the first-stop intent and project disconnect checks, then admit the prepared request against the current exact attempt. Confirmation retires the pending restart in the same durable record and takes ownership of remaining work. A late reply can add exact evidence and cannot resume restart. The machine validates thread and session identity and drains stop, retire and equivalent retirement requests admitted before its fence, including requests with no cleanup query. Read-only inspection remains available. Export custody, Download and the interrupted-export follow-up boundaries are unchanged.
+
 ### Ownership and targeted validation
 
 - Hub/API owns admission, hub scheduler, projections and handoff/restart/package/private-secret integration. Machine owns fence/receipts, stop, command/sudo and custody. UI owns shared confirm/status/cache. Agree fake capability and exact receipt before splitting. Update both API docs, affected coordinator/card rules, guide/index and moved Source references.
@@ -274,6 +278,7 @@ Test a prepared first send held across confirmation, a dispatched request whose 
 | T16 | Retain inaccessible Codex transcript for retry | Codex connector, machine Archive and service tests | Codex direct (revised approval) | wc-85af66abfc18-sub-lead-2 | Exact Machine Spec with Codex discovery probe | done |
 | T17 | Stabilize the Firefox header offset Spec case | Thread header browser test and confirmed source if required | Codex direct (revised approval) | wc-85af66abfc18-sub-lead-2 | Exact Browser Spec plus focused Firefox checks | done |
 | T18 | tricky — Transfer successful export cleanup to confirmed Archive at admission | Hub Archive, shared aside sweep, managed stops, gated retirement and machine admission | Codex direct (cleanup ownership approval) | wc-85af66abfc18-sub-lead-2 | Exact Spec commands and prepared, dispatched, lost reply and ordinary cleanup regressions | done |
+| T19 | tricky — Order gated and live-restart cleanup with confirmed Archive | Hub restart lifecycles, shared cleanup dispatch, durable first-stop write and machine retirement admission | Codex direct (restart cleanup approval) | wc-85af66abfc18-sub-lead-2 | Exact Spec suites, eight held-transport hub cases and real unscoped machine drain | done |
 
 ## Log
 
@@ -369,3 +374,5 @@ Test a prepared first send held across confirmation, a dispatched request whose 
 - 2026-12-11 — The user approved unified cleanup ownership on card `fa80c758-416e-4d29-a05b-4b4b2efe5f56`. The direct repair and exact Spec and focused checks passed. Independent round 6 checks the revised invariant before the full run.
 - 2026-12-11 — A wider picker run exposed outdated mock entry points in four aside integration checks. The corrected fixtures pass all 55 focused checks and preserve the same product implementation. The independent candidate now includes both fixtures.
 - 2026-12-11 — Independent round 9 checked the exact fixture-inclusive candidate. The exact Spec commands, original export cleanup race and all required custody scenarios passed. Ordinary gated retirement and two live-restart paths bypassed the cleanup boundary, and the initial live-restart stop delayed Archive admission. Evidence is in REMEDIATION-4.md. The build is parked under the cleanup approval's stop rule before the full run.
+- 2026-12-11 — The user approved the bounded restart cleanup repair on card `b487d525-26da-4c00-b688-47c3abfc851f`. The shared prepared gate covers ordinary gated and live-restart cleanup. First-stop intent and project guards remain in the local commit. Machine fallback admission uses the validated thread and session identity.
+- 2026-12-11 — The restart cleanup repair passed the three exact Spec commands and focused restart, custody and protocol checks. The prior implementation reproduced the blocked confirmation on the new initial-stop test. Full verification proceeds on the integrated candidate.

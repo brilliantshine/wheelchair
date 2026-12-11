@@ -5230,6 +5230,44 @@ test('confirmed Archive drains a scoped handoff stop and refuses another cleanup
   } finally { gate.release(); await env.close(); }
 });
 
+test('confirmed Archive drains an unscoped restart stop once and refuses every late retirement entry point', async () => {
+  const env = fastDrain(await service(await temp()));
+  const gate = createMockGate('restart stop before its final receipt');
+  try {
+    const id = 'cf-restart-stop', attempt = 'replacement-attempt';
+    const lead = await start(env, { thread_id: id, token: 'restart-source' });
+    const next = `wc-${id}-lead-2`;
+    const post = (name, body, suffix = '') => api(env, 'POST', `/v1/sessions/${name}/restart${suffix}`, { thread_id: id, ...body }, hubHeader);
+    const stop = env.instance.finalizeConfirmedStop.bind(env.instance);
+    let finalizations = 0;
+    env.instance.finalizeConfirmedStop = async (session, options) => {
+      if (session.name === lead.name) { finalizations++; await gate.hold(); }
+      return stop(session, options);
+    };
+    assert.equal((await post(lead.name, { action: 'stop', thread_id: 'another-thread' })).status, 409);
+    const admitted = post(lead.name, { action: 'stop' });
+    await gate.waitForReady(Promise.race([admitted, nap(1000)]));
+    const waiting = await confirm(env, id, 'stop');
+    assert.equal(waiting.body.legacy_drained, false);
+    assert.equal(waiting.body.stopped, false);
+    assert.ok(waiting.body.pending.some(entry => entry.code === 'admission_in_flight'));
+    assert.equal((await post(lead.name, { action: 'stop' })).status, 409);
+    assert.equal((await post(next, { action: 'retire', restart_attempt: attempt })).status, 409);
+    assert.equal((await post(next, { action: 'retire', restart_attempt: attempt }, '?cleanup_thread_id=another-thread')).status, 409);
+    assert.equal((await api(env, 'POST', `/v1/sessions/${next}/succession`, { action: 'abort', thread_id: id, attempt_id: attempt }, hubHeader)).status, 409);
+    assert.equal((await api(env, 'POST', '/v1/sessions/retire-if-unadmitted', { name: next, thread_id: id, attempt_id: attempt }, hubHeader)).status, 409);
+    assert.equal((await api(env, 'DELETE', `/v1/sessions/${lead.name}`, undefined, hubHeader)).status, 409);
+    assert.equal((await post(next, { action: 'inspect', restart_attempt: attempt })).status, 200);
+    assert.equal(env.instance.isRetiredStart(next, id, attempt), false);
+    gate.release();
+    assert.equal((await admitted).body.state, 'stopped');
+    const done = await settled(env, id);
+    assert.equal(done.body.legacy_drained, true);
+    assert.equal(done.body.stopped, true);
+    assert.equal(finalizations, 1);
+  } finally { gate.release(); await env.close(); }
+});
+
 test('confirmed archive holds preservation while an admitted writer could still write, around each destructive step', async () => {
   const root = await temp(); const env = fastDrain(await service(root, { realGit: true })); try {
     const id = 'cf-late'; const { worktree } = await startedWorktree(env, root, id); const uploads = path.join(env.state, 'uploads', id); await write(path.join(uploads, '1-a.txt'), 'a');

@@ -18,7 +18,7 @@ On success, **Agents** refreshes and selects the replacement lead (or shows it w
 
 An Antigravity lead restarts in its original quota pool. Before stopping it, the app checks the lead model configured for that pool on the machine running the thread. If the pool is unknown, its lead model is off or unresolved, or the machine confirms that the model is unavailable, **Agents** shows the reason and leaves the lead running. After the lead stops, the replacement waits in the same pool if its model becomes unavailable or the pool needs current quota evidence. **Agents** shows the reason while the restart waits.
 
-Source: `viewer/pages/agents.js:557`, `viewer/pages/agents.js:592`, `viewer/pages/agents.js:596-606`, `viewer/pages/agents.js:8-23`, `viewer/app/API.md:43`, `viewer/app/API.md:219`, `protocol/app/lead.md:1590`, `protocol/app/cards.md:205`, `protocol/app/cards.md:213`, `viewer/app/live-restart.js:42-54`, `viewer/app/live-restart.js:250`, `viewer/app/live-restart.js:787-800`, `viewer/app/succession.js:945-953`, `viewer/app/succession.js:1118-1144`
+Source: `viewer/pages/agents.js:557`, `viewer/pages/agents.js:592`, `viewer/pages/agents.js:596-606`, `viewer/pages/agents.js:8-23`, `viewer/app/API.md:43`, `viewer/app/API.md:219`, `protocol/app/lead.md:1590`, `protocol/app/cards.md:205`, `protocol/app/cards.md:213`, `viewer/app/live-restart.js:42-54`, `viewer/app/live-restart.js:250`, `viewer/app/live-restart.js:769-782`, `viewer/app/succession.js:943-951`, `viewer/app/succession.js:1121-1147`
 
 ### Which AI providers can I use?
 
@@ -34,7 +34,7 @@ The picker combines models observed on eligible signed-in machines. A model show
 
 **Usage** shows separate Gemini and third-party quotas. Third-party observations are shown by machine and are not added together as separate purchased capacity. A reading can be stale or unknown; an absent or invalid window is not a zero-usage reading. An exhausted window without a known reset has no ETA and remains blocked until a newer reading establishes room or an elapsed reset. Third-party readings are tied to a machine's current sign-in, so a new sign-in requires fresh evidence before starting third-party work. A third-party limit does not consume the Gemini quota or block your standalone Claude or GPT accounts.
 
-Source: `connectors/agy/selection.js:3-5`, `viewer/app/agy-catalog.js:44-95`, `viewer/app/agy-catalog.js:99-129`, `viewer/app/agy-admission.js:22-91`, `connectors/agy/machine.js:46-64`, `machine/API.md:325-339`, `viewer/app/usage.js:927-971`, `viewer/app/agy-usage.js:90-134`, `viewer/pages/settings.js:2738-2754`
+Source: `connectors/agy/selection.js:3-5`, `viewer/app/agy-catalog.js:44-95`, `viewer/app/agy-catalog.js:99-129`, `viewer/app/agy-admission.js:22-91`, `connectors/agy/machine.js:46-64`, `machine/API.md:326-340`, `viewer/app/usage.js:927-971`, `viewer/app/agy-usage.js:90-134`, `viewer/pages/settings.js:2738-2754`
 
 ### What happens when an account reaches its usage limit?
 

@@ -33,6 +33,7 @@ verified-by:
 | Receipt floor, reload and poll reconciliation | this run | `viewer/pages/thread.js:1708` | Browser Spec suite |
 | Atomic queue custody and prepared legacy Archive dispatch | this run | `viewer/app/archive-confirmed.js:298`, `viewer/app/archive-confirmed.js:517`, `viewer/app/planning.js:392`, `viewer/app/threads.js:823` | Hub Spec suite and held transport regressions |
 | One owner for export cleanup and admitted stop evidence | this run | `viewer/app/archive-confirmed.js:533`, `viewer/app/asides.js:525`, `viewer/app/sessions.js:3153`, `viewer/app/succession.js:1165`, `machine/service.js:3690` | Held aside, session and gated restart transport, lost reply, ordinary export and machine drain regressions |
+| Prepared restart cleanup and durable first stop | this run | `viewer/app/archive-confirmed.js:604`, `viewer/app/live-restart.js:1160`, `viewer/app/succession.js:1168`, `machine/service.js:3810` | Held preparation and reply for each restart path, machine unscoped fence and drain, and ordinary overlap and disconnect regressions |
 | Indexed startup and tick recovery | this run | `viewer/app/hub.js:171` | Hub Spec suite |
 | Late evidence and stale writer protection | this run | `viewer/app/archive-confirmed.js:418` | Hub Spec suite |
 | Exact restart attempt retirement | this run | `viewer/app/live-restart.js:213` | Hub Spec suite |
@@ -348,3 +349,18 @@ The picker also selected aside model admission and retirement integration tests 
 The neighboring succession-routing fixtures also now intercept prepared cleanup. The direct routing run passed all 13 tests, and the wider succession, admission, harness and handoff restart run passed all 85. Both fixture commits preserve the production tree at `58b221fe316814397e6cb6240fe198a1b9414c0a`.
 
 Independent round 9 checked `a4ccace4a5869d771e4485bc59d51f99a8a5701f`. The exact suites passed with 490 hub, 303 machine, and 271 browser tests. All four required custody checks passed. The original export follow-up and the scoped cleanup cases passed. The verifier returned FAIL for three unscoped ordinary restart sends after confirmed admission and an initial live-restart transport preparation that stalled confirmation. REMEDIATION-4.md records the four mechanisms and exact probes. The branch is parked under the stop rule. The full run did not start.
+
+### Restart cleanup ownership repair
+
+Approval `b487d525-26da-4c00-b688-47c3abfc851f` authorized one restart cleanup mechanism. Ordinary gated retirement, initial live stop, retry and replacement retirement use prepared and exact dispatch. The first stop still commits intent and rechecks project disconnect before sending. Confirmed Archive commits the restart cancellation along with its own operation. The machine admits restart cleanup by checked identity even with no scoped query, drains admitted requests and rejects late mutating alternatives. Read-only lookup remains available. The handoff split is unchanged.
+
+| Validation | Result |
+|---|---|
+| Exact Hub Spec command | Exit 0, 496 passed. Includes the three held live-restart preparation cases and three admitted replies. |
+| Exact Machine Spec command | Exit 0, 304 passed. Includes the unscoped stop drain, late stop and retirement refusals, and ordinary overlapping retirement. |
+| Exact Browser Spec command | Exit 0, 271 passed in Chromium and Firefox. |
+| Focused Archive, restart, protocol and lifecycle checks | Exit 0, 375 passed. Includes the two ordinary gated restart races. |
+| Adjacent aside, handoff and ended-session checks | Exit 0, 28 passed. |
+| Prior production with the new initial-stop regression | Exit 1. Archive did not answer within 2500 ms while initial stop preparation was held. |
+
+Full verification still requires the independent verdict and full run.

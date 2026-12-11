@@ -127,7 +127,7 @@ first"`; otherwise it returns 422, `the offer was already asked`.
 
 An aside turn records its resolved `model` and `effort` alongside `id`, `state`, and `message`; retries reuse them and history records the model actually used. Aside-changing routes return 409 when the thread is archived. Chat `asides` holds each aside without its history, plus `graphs: [{entry, path}]`, one per history entry that has a `graph`: `entry` is that entry's index in the aside's `history` (the `entry` the app's picture page takes) and `path` is the saved graph file. The create route returns the same shape. Lead assistant text items have a stable `id` of `<session name>#<index>`.
 
-The thread record carries `pending_cancels` for aside turns that still need a confirmed stop. Legacy Archive and export use the shared sweep. Confirmed Archive takes ownership of those obligations at admission and records which cleanup calls already reached transport. Late replies settle only the exact progress they prove. Confirmed Archive issues any remaining stops through its machine workflow.
+The thread record carries `pending_cancels` for aside turns that still need a confirmed stop. Legacy Archive and export use the shared sweep. Confirmed Archive takes ownership at admission, retires a pending live-restart attempt, and records cleanup requests already dispatched. The same gate orders live and gated restart stops and retirement. Late replies settle only the exact progress they prove. Confirmed Archive issues remaining stops through its machine workflow.
 
 Chat `items` are `{type:"human"|"assistant"|"tool"|"context",text,at}`. `at` is the
 ISO timestamp on that transcript line, so pages can interleave chat and cards in time order.

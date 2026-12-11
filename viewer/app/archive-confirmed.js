@@ -313,6 +313,7 @@ async function confirm(hub, id, body) {
       }
       if (thread.archived) throw appError(409, 'this thread is already archived');
       const op = newOperation(hub, thread, confirmationId);
+      op.cancel_attempts.push(...require('./live-restart.js').retireForArchive(thread).attempts);
       moveQueues(thread);
       thread.archived = true;
       thread.archived_at = op.committed_at;
@@ -428,6 +429,16 @@ function protectArchive(previous, thread) {
   }
   if (!prev) return;
   if (explicitReopen(prev, thread)) return;
+  const previousRestart = previous._live_restart;
+  const nextRestart = thread._live_restart;
+  const retiringOldRestart = previousRestart?.state === 'pending' && nextRestart?.state === 'failed'
+    && nextRestart.attempt_id === previousRestart.attempt_id && nextRestart.error === 'Thread archived';
+  if (!retiringOldRestart) {
+    for (const key of ['_live_restart', '_live_restart_history']) {
+      if (previous[key] === undefined) delete thread[key];
+      else thread[key] = structuredClone(previous[key]);
+    }
+  }
   const cur = thread._archive_operation;
   // A record that lacks a revision (an older or reconstructed one) counts as revision 0. The operation
   // identity is still compared exactly.
@@ -532,10 +543,11 @@ async function dispatchPrepared(hub, id, send, { beforeDispatch, checkUnderSetti
 // identities into the durable operation while taking ownership of every unsent obligation.
 async function dispatchCleanup(hub, thread, identity, route, {
   machine = thread.machine, method = 'DELETE', body, timeout, needed, proved, apply,
+  beforeDispatch, orderDispatch = dispatch => dispatch(),
 } = {}) {
   const { id } = thread;
   const incarnation = incarnationOf(thread);
-  const key = JSON.stringify([machine, incarnation, identity.kind, identity.target, identity.attempt]);
+  const key = JSON.stringify([machine, incarnation, identity.kind, identity.action, identity.target, identity.attempt]);
   const registry = hub.archiveCleanup ||= new Map();
   const send = await hub.prepareCall(machine, route, method, body, timeout);
   let started;
@@ -547,14 +559,17 @@ async function dispatchCleanup(hub, thread, identity, route, {
     started = null;
   };
   try {
-    const dispatch = await dispatchPrepared(hub, id, () => {
+    const dispatch = await orderDispatch(() => dispatchPrepared(hub, id, () => {
       const active = registry.get(id) || new Map();
       started = { id: crypto.randomUUID(), machine, ...identity };
       active.set(key, started);
       registry.set(id, active);
       return send();
-    }, { beforeDispatch: fresh => fresh.machine === thread.machine && incarnationOf(fresh) === incarnation
-      && !registry.get(id)?.has(key) && (!needed || needed(fresh)) });
+    }, { beforeDispatch: async fresh => {
+      if (fresh.machine !== thread.machine || incarnationOf(fresh) !== incarnation
+          || registry.get(id)?.has(key) || (needed && !needed(fresh))) return false;
+      return beforeDispatch ? beforeDispatch(fresh) : true;
+    } }));
     if (!dispatch.promise) return { pending: true };
     let value, failure;
     try { value = await dispatch.promise; } catch (error) { failure = error; }
@@ -564,7 +579,7 @@ async function dispatchCleanup(hub, thread, identity, route, {
         const fresh = await hub.thread(id);
         if (fresh.machine !== thread.machine || incarnationOf(fresh) !== incarnation) return { pending: true };
         if (closed(fresh)) {
-          if (proven) await mutate(hub, id, (current, op) => {
+          if (proven && value?.state !== 'admitted') await mutate(hub, id, (current, op) => {
             const evidence = op.cleanup_dispatches?.find(entry => entry.id === started.id);
             if (!evidence) return;
             evidence.confirmed_at = iso(hub);
@@ -584,6 +599,25 @@ async function dispatchCleanup(hub, thread, identity, route, {
     if (started) await withAdmission(hub, id, release);
     if (await closedNow(hub, id)) schedule(hub, id);
   }
+}
+
+function dispatchRestartCleanup(hub, thread, { action, target, attempt }, options = {}) {
+  const unadmitted = action === 'retire-if-unadmitted';
+  const route = unadmitted ? '/v1/sessions/retire-if-unadmitted' : `/v1/sessions/${encodeURIComponent(target)}/restart`;
+  const body = unadmitted ? { name: target, thread_id: thread.id, attempt_id: attempt }
+    : { action, thread_id: thread.id, ...(action === 'retire' ? { restart_attempt: attempt } : {}) };
+  return dispatchCleanup(hub, thread, { kind: 'restart', action, target, attempt },
+    route, {
+      method: 'POST', body, ...options,
+      proved: (value, error) => {
+        if (error || !value) return false;
+        const accepted = action === 'stop' ? ['stopped', 'absent'] : unadmitted ? ['retired', 'admitted'] : ['retired'];
+        const session = value.session;
+        return accepted.includes(value.state) && (!session || ((!session.name || session.name === target)
+          && (!session.thread_id || session.thread_id === thread.id)
+          && (action === 'stop' || !session.restart_attempt || session.restart_attempt === attempt)));
+      },
+    });
 }
 
 // Late callback evidence for an exactly admitted submission: it updates the private archived history
@@ -1007,5 +1041,5 @@ function trackLegacy(hub, id, promise) {
 
 module.exports = {
   PROTOCOL, advance, checkoutState, closed, closedNow, confirm, dispatchPrepared, freshThread, incarnationOf, lateEvidence, legacyReply, operationOf, protectArchive,
-  dispatchCleanup, provenUnsent, publicArchive, publicQueue, publicStatus, queuedUserEntries, refuse, reopen, schedule, tick, trackLegacy, unfinished, warnings, whileOpen, withAdmission,
+  dispatchCleanup, dispatchRestartCleanup, provenUnsent, publicArchive, publicQueue, publicStatus, queuedUserEntries, refuse, reopen, schedule, tick, trackLegacy, unfinished, warnings, whileOpen, withAdmission,
 };

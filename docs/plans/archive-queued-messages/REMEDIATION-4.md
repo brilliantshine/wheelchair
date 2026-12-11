@@ -67,3 +67,9 @@ Attempt 9 checked `a4ccace4a5869d771e4485bc59d51f99a8a5701f` and returned FAIL. 
 | The initial live-restart stop at `viewer/app/live-restart.js:1234` prepared transport inside the thread write. Confirmation remained unanswered and the thread active during the hold. The stop sent before the browser received `202` after release. | [Probe](/tmp/wc-1000/a1ec98759e2d/wc-scratch-xR6MXp/live-initial-final.log:2) |
 
 Round 9 replaced a verifier that ended twice without a report. The accepted result is `61e8182a-d69a-4aaa-9fda-6cbc10ed0116`, and all three comparison captures were checkpointed. The four failures are escalated under the cleanup approval's stop rule. The implementation is parked. The full run did not start.
+
+## Bounded restart cleanup approval
+
+The user selected **Fix restart cleanup** on card `b487d525-26da-4c00-b688-47c3abfc851f`. Direct remediation covers the four reproduced restart paths and equivalent restart-retirement entry points. Exact stopped, retired and unadmitted receipts use the shared prepared dispatch boundary. The first stop keeps its durable intent and disconnect checks while transport preparation runs outside the thread write. Confirmation retires an in-progress attempt and owns any unsent cleanup. The machine derives admission from the validated request identity even without a query. Independent Full verification and the full run remain required.
+
+The integrated exact commands passed 496 hub, 304 machine and 271 browser tests. All eight held-transport cases passed for ordinary gated retirement and live initial stop, retry and replacement retirement. The previously blocked initial confirmation failed the new timed probe on production from `c27d218de`. The real machine passed the unscoped drain and the late restart, unadmitted, abort and managed-lead DELETE refusals. The overlapping and failed first retirement tests passed with marker persistence outside the per-session finalization lock.

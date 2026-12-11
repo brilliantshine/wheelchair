@@ -534,7 +534,7 @@ class State {
     });
   }
 
-  async updateThread(id, operation, { beforeCommit } = {}) {
+  async updateThread(id, operation, { beforeCommit, shouldPublish, afterDurable } = {}) {
     const file = this.threadPath(id);
     return this.queued(file, async () => {
       const thread = await this._readThreadJson(file);
@@ -554,10 +554,12 @@ class State {
         await sessionBriefs.compactRecord(this.dir, thread, { now: this.now() });
         thread.updated_at = new Date().toISOString();
         const payload = threadJson(thread);
-        const writeResult = await atomicWriteFile(file, payload, 0o600, undefined, { captureStat: true });
+        const writeResult = await atomicWriteFile(file, payload, 0o600, shouldPublish, { captureStat: true });
+        if (!writeResult.published) return;
         const snapshot = freezeSnapshot(normalizeThread(JSON.parse(payload)));
         this._publishCommittedSnapshot(file, snapshot, Buffer.byteLength(payload), writeResult.identity);
         this.afterThreadWrite?.(snapshot, { previous, settings });
+        if (afterDurable) afterDurable(snapshot, settings);
       });
       return result;
     });

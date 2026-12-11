@@ -13,6 +13,7 @@ const { appError } = require('../app/state.js');
 const { addCard } = require('../app/cards.js');
 const usage = require('../app/usage.js');
 const sessions = require('../app/sessions.js');
+const succession = require('../app/succession.js');
 
 const threadId = '1a171a171a17';
 const original = `wc-${threadId}-lead`;
@@ -67,12 +68,12 @@ async function fixture(t, { gate = 'pending', queued = true, gpt = false } = {})
     await hub.state.init();
     const call = async (...args) => (await prepare(...args))();
     const prepare = hub.client.prepareCall.bind(hub.client);
-    hub.client.prepareCall = async (host, route, ...args) => {
-      const [pathname, query] = route.split('?');
-      if (pathname === '/v1/archive' || (pathname.endsWith('/restart') && new URLSearchParams(query).has('cleanup_thread_id'))) {
-        return () => hub.client.call(host, pathname, ...args);
+    hub.client.prepareCall = async (host, route, method, body, ...args) => {
+      const [pathname] = route.split('?');
+      if (pathname === '/v1/archive' || (pathname.endsWith('/restart') && ['stop', 'retire'].includes(body?.action))) {
+        return () => hub.client.call(host, pathname, method, body, ...args);
       }
-      return prepare(host, route, ...args);
+      return prepare(host, route, method, body, ...args);
     };
     hub.client.call = async (host, route, method, body, timeout) => {
       const name = route.split('/')[3];
@@ -441,7 +442,7 @@ test('confirmed Archive owns a gated retirement while export is preparing its tr
   const prepare = f.hub.client.prepareCall.bind(f.hub.client);
   let prepared = false;
   f.hub.client.prepareCall = async (machine, route, method, body, ...rest) => {
-    if (route.includes('/restart?cleanup_thread_id=') && body?.restart_attempt === launch.launch_id) {
+    if (route.endsWith('/restart') && body?.action === 'retire' && body.restart_attempt === launch.launch_id) {
       prepared = true;
       await retiring.wait;
     }
@@ -459,6 +460,43 @@ test('confirmed Archive owns a gated retirement while export is preparing its tr
     assert.equal(JSON.parse((await f.hub.handoffFile(threadId)).bytes).head, head);
   } finally { retiring.release(); await exporting; }
 });
+
+for (const admitted of [false, true]) {
+  test(`confirmed Archive owns ordinary gated retirement while its ${admitted ? 'admitted reply' : 'transport preparation'} is held`, async t => {
+    const f = await fixture(t, { gate: 'open', queued: false });
+    f.hub.archiveAutoSchedule = false;
+    const archive = require('../app/archive-confirmed.js');
+    const proceed = latch();
+    const prepare = f.hub.client.prepareCall.bind(f.hub.client);
+    let held = false;
+    f.hub.client.prepareCall = async (machine, route, method, body, ...rest) => {
+      const send = await prepare(machine, route, method, body, ...rest);
+      if (!route.endsWith('/restart') || body?.action !== 'retire') return send;
+      if (!admitted) { held = true; await proceed.wait; return send; }
+      return async () => { const result = await send(); held = true; await proceed.wait; return result; };
+    };
+    await f.hub.liveRestartLead(threadId, { expected_lead: successor, attempt_id: 'ordinary-gated-hold' });
+    try {
+      await until(() => held);
+      const url = new URL(`http://localhost/wheelchair/api/threads/${threadId}/archive-confirmed`);
+      const body = { confirmation_id: 'archive-ordinary-gated', incarnation: archive.incarnationOf(await f.saved()) };
+      const request = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), { method: 'POST', url: url.pathname, headers: {} });
+      const response = { setHeader() {}, writeHead(status) { this.status = status; }, end() {} };
+      await handle(f.hub, request, response, url);
+      assert.equal(response.status, 202);
+      const committed = (await f.saved())._archive_operation;
+      assert.deepEqual(committed.cleanup_dispatches.map(({ target, action, attempt }) => ({ target, action, attempt })),
+        admitted ? [{ target: successor, action: 'retire', attempt: 'handoff' }] : []);
+      proceed.release();
+      await succession.reconcileGated(f.hub, threadId);
+      const after = (await f.saved())._archive_operation;
+      assert.equal(after.operation_id, committed.operation_id);
+      assert.equal(f.retires.length, Number(admitted));
+      if (admitted) assert.ok(after.cleanup_dispatches[0].confirmed_at);
+      assert.deepEqual(f.starts, []);
+    } finally { proceed.release(); await succession.reconcileGated(f.hub, threadId); }
+  });
+}
 
 test('gated lead cannot post messages or start helpers until initialization opens', async t => {
   const f = await fixture(t);

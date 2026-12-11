@@ -709,11 +709,19 @@ class MachineService {
       }
     }
   }
-  async succession(name, input) {
+  async succession(name, input, { requestUrl } = {}) {
     safeName(name, 'session name');
     if (!name.startsWith('wc-') || name.startsWith('wc-login-')) die('invalid session name');
     if (!input || !['fence', 'release', 'activate', 'abort', 'status'].includes(input.action) || typeof input.attempt_id !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(input.attempt_id)) die('invalid succession body');
     const threadId = threadName(input.thread_id);
+    const matchesThread = item => !item || (item.thread_id === threadId && item.role === 'lead');
+    if (!matchesThread(this.sessions[name]) || !matchesThread(this.startingMeta.get(name))) throw Object.assign(new Error('session identity mismatch'), { status: 409 });
+    const done = requestUrl && input.action === 'abort' ? this.enterCleanup(requestUrl, threadId, { required: true }) : null;
+    try {
+      return await this.applySuccession(name, input, threadId);
+    } finally { done?.(); }
+  }
+  async applySuccession(name, input, threadId) {
     const key = `${threadId}\0${input.attempt_id}`;
     const result = await this.withThreadLock(`succession:${key}`, () => this.withSessionLock(name, () => this.withHookLock(name, async () => {
       let record = this.successionAttempts.get(key);
@@ -1767,7 +1775,7 @@ class MachineService {
       if (catalog.state !== 'known' || !row || (input.effort && Array.isArray(row.efforts) && row.efforts.length && !row.efforts.includes(input.effort))) throw Object.assign(new Error('model availability is unknown or unavailable'), { status: 409 });
     }
   }
-  async retireIfUnadmitted(input) {
+  async retireIfUnadmitted(input, { requestUrl } = {}) {
     const { name, thread_id: threadId, attempt_id: attempt } = input || {};
     safeName(name, 'session name');
     if (!name.startsWith('wc-') || name.startsWith('wc-login-')) die('invalid session name');
@@ -1776,6 +1784,12 @@ class MachineService {
     const matches = item => item.thread_id === threadId && (item.restart_attempt || item.dispatch_attempt_id || item.attempt_id) === attempt;
     const current = this.sessions[name], pending = this.startingMeta.get(name);
     if ((current && !matches(current)) || (pending && !matches(pending))) throw Object.assign(new Error('session identity mismatch'), { status: 409 });
+    const done = requestUrl ? this.enterCleanup(requestUrl, threadId, { required: true }) : null;
+    try {
+      return await this.finishUnadmittedRetirement(name, threadId, attempt, pending, matches);
+    } finally { done?.(); }
+  }
+  async finishUnadmittedRetirement(name, threadId, attempt, pending, matches) {
     if (pending) { try { await this.startingNames.get(name); } catch {} }
     const accepted = this.sessions[name];
     if (accepted) {
@@ -3687,13 +3701,16 @@ class MachineService {
       if (relayState.needed) this.leadTerminal.scheduleRelay(name);
     }
   }
-  async withCleanupAdmission(url, owner, run) {
+  enterCleanup(url, owner, { required = false } = {}) {
     const supplied = url.searchParams.get('cleanup_thread_id');
-    if (supplied == null) return run();
-    const id = threadName(supplied);
+    if (supplied == null && !required) return null;
+    const id = threadName(supplied ?? owner);
     if (owner && owner !== id) throw Object.assign(new Error('cleanup target belongs to another thread'), { status: 409 });
-    const done = this.archiveConfirmed.enterAdmission(id);
-    try { return await run(); } finally { done(); }
+    return this.archiveConfirmed.enterAdmission(id);
+  }
+  async withCleanupAdmission(url, owner, run, options) {
+    const done = this.enterCleanup(url, owner, options);
+    try { return await run(); } finally { done?.(); }
   }
 
   async stop(name) {
@@ -3790,7 +3807,7 @@ class MachineService {
     await this.persistSessions();
     this.sweepAgyTools();
   }
-  async restartSession(name, input) {
+  async restartSession(name, input, { requestUrl } = {}) {
     safeName(name, 'session name');
     if (!name.startsWith('wc-') || name.startsWith('wc-login-')) die('invalid session name');
     if (!input || typeof input !== 'object' || Array.isArray(input)) die('invalid restart body');
@@ -3825,7 +3842,7 @@ class MachineService {
       }
       return { session: currentSession, starting: currentStarting, hadLive };
     };
-    const { session, hadLive: initialHadLive } = validateTarget(true);
+    const { session } = validateTarget(true);
     if (action === 'inspect') {
       const retired = this.isDurablyRetired(name, threadId, restartAttempt);
       const retiring = this.isRetiredStart(name, threadId, restartAttempt);
@@ -3847,7 +3864,16 @@ class MachineService {
       if (retiring) return { state: 'unknown' };
       return { state: 'absent' };
     }
-    if (action === 'stop') {
+    const done = requestUrl ? this.enterCleanup(requestUrl, threadId, { required: true }) : null;
+    try {
+      return await this.finishRestartCleanup(name, threadId, action, restartAttempt, validateTarget);
+    } finally { done?.(); }
+  }
+  async finishRestartCleanup(name, threadId, action, restartAttempt, validateTarget) {
+    const lock = `restart:${name}`;
+    const { hadLive: initialHadLive } = validateTarget(true);
+    if (action === 'stop') return this.withThreadLock(lock, async () => {
+      validateTarget(false);
       if (this.startingNames.has(name)) {
         this.cancelledStarts.add(name);
         this.tmux(['kill-session', '-t', `=${name}`]);
@@ -3879,22 +3905,24 @@ class MachineService {
       if (live.has(name)) return { state: 'running', session: publicSession(current) };
       await this.finalizeConfirmedStop(current);
       return { state: 'stopped', session: publicSession(current) };
-    }
+    });
     const key = this.retireKey(name, threadId, restartAttempt);
     const wasRetired = this.isRetiredStart(name, threadId, restartAttempt);
     if (!this.retiredRestarts.has(key)) {
       this.retiredRestarts.set(key, { name, thread_id: threadId, restart_attempt: restartAttempt, retired_at: new Date().toISOString() });
     }
     await this.ensureRetiredPersisted(key);
-    const { session: currentSession, starting: currentStarting } = validateTarget(wasRetired && initialHadLive);
-    if (currentStarting && this.startingNames.has(name)) this.cancelledStarts.add(name);
-    if (currentSession || (currentStarting && this.startingNames.has(name))) this.tmux(['kill-session', '-t', `=${name}`]);
-    const live = this.liveTmux();
-    if (!live) return { state: 'unknown' };
-    if (live.has(name)) return { state: 'running' };
-    if (this.startingNames.has(name)) return { state: 'starting' };
-    if (currentSession && currentSession.status !== 'stopped') await this.finalizeConfirmedStop(currentSession, { retired: true });
-    return { state: 'retired' };
+    return this.withThreadLock(lock, async () => {
+      const { session: currentSession, starting: currentStarting } = validateTarget(wasRetired && initialHadLive);
+      if (currentStarting && this.startingNames.has(name)) this.cancelledStarts.add(name);
+      if (currentSession || (currentStarting && this.startingNames.has(name))) this.tmux(['kill-session', '-t', `=${name}`]);
+      const live = this.liveTmux();
+      if (!live) return { state: 'unknown' };
+      if (live.has(name)) return { state: 'running' };
+      if (this.startingNames.has(name)) return { state: 'starting' };
+      if (currentSession && currentSession.status !== 'stopped') await this.finalizeConfirmedStop(currentSession, { retired: true });
+      return { state: 'retired' };
+    });
   }
   gitPath(worktree, name) {
     const result = command('git', ['-C', worktree, 'rev-parse', '--git-path', name]);
@@ -5767,7 +5795,7 @@ class MachineService {
         return send(response, 200, input.multi_repo ? { ok: true, commits: result.commits } : { ok: true, commit: result.commit });
       }
       if (request.method === 'POST' && url.pathname === '/v1/planning-input') { await this.authorize(request, 'hub'); return send(response, 200, await planning.admit(await bodyOf(request), this.sessions, commandAsync)); }
-      if (request.method === 'POST' && url.pathname === '/v1/sessions/retire-if-unadmitted') { await this.authorize(request, 'hub'); return send(response, 200, await this.retireIfUnadmitted(await bodyOf(request))); }
+      if (request.method === 'POST' && url.pathname === '/v1/sessions/retire-if-unadmitted') { await this.authorize(request, 'hub'); return send(response, 200, await this.retireIfUnadmitted(await bodyOf(request), { requestUrl: url })); }
       if (request.method === 'POST' && url.pathname === '/v1/sessions') { await this.authorize(request, 'hub'); return send(response, 201, await this.start(await bodyOf(request))); }
       if (request.method === 'GET' && pathBits[0] === 'v1' && pathBits[1] === 'sessions' && pathBits.length === 4 && pathBits[3] === 'start-receipt') {
         await this.authorize(request, 'hub');
@@ -5825,8 +5853,8 @@ class MachineService {
           }
         }
         if (request.method === 'DELETE' && pathBits.length === 3) {
-          const owner = this.sessions[name]?.thread_id || this.startingMeta.get(name)?.thread_id;
-          const result = await this.withCleanupAdmission(url, owner, () => this.stop(name));
+          const target = this.sessions[name] || this.startingMeta.get(name);
+          const result = await this.withCleanupAdmission(url, target?.thread_id, () => this.stop(name), { required: target?.role === 'lead' });
           return send(response, result?.pending ? 202 : 200, result || { ok: true });
         }
         if (request.method === 'GET' && pathBits[3] === 'pane') {
@@ -5859,12 +5887,12 @@ class MachineService {
         if (request.method === 'POST' && pathBits[3] === 'compact' && pathBits.length === 4) return send(response, 200, await this.compact(name));
         if (request.method === 'POST' && pathBits[3] === 'succession' && pathBits.length === 4) {
           const input = await bodyOf(request);
-          const result = await this.withCleanupAdmission(url, input.thread_id, () => this.succession(name, input));
+          const result = await this.succession(name, input, { requestUrl: url });
           return send(response, result.state === 'busy' ? 409 : 200, result);
         }
         if (request.method === 'POST' && pathBits[3] === 'restart' && pathBits.length === 4) {
           const input = await bodyOf(request);
-          return send(response, 200, await this.withCleanupAdmission(url, input.thread_id, () => this.restartSession(name, input)));
+          return send(response, 200, await this.restartSession(name, input, { requestUrl: url }));
         }
         if (request.method === 'POST' && pathBits[3] === 'submit' && pathBits.length === 4) { const input = await bodyOf(request); const result = await this.submit(name, String(input.text || ''), { submitId: input.submit_id, midTurn: input.mid_turn === true, restartContext: input.restart_context === true }); return send(response, 200, result); }
         if (request.method === 'GET' && pathBits[3] === 'submit' && pathBits.length === 5) return send(response, 200, await this.getSubmissionStatus(name, decodeURIComponent(pathBits[4])));

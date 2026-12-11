@@ -78,10 +78,12 @@ async function fixture(t, { provider = 'claude', capability = 1, alternate = tru
     await hub.state.init();
     const call = hub.client.call.bind(hub.client);
     const prepare = hub.client.prepareCall.bind(hub.client);
-    hub.client.prepareCall = async (host, route, ...args) => {
+    hub.client.prepareCall = async (host, route, method, body, ...args) => {
       const [pathname, query] = route.split('?');
-      if (new URLSearchParams(query).has('cleanup_thread_id')) return () => hub.client.call(host, pathname, ...args);
-      return prepare(host, route, ...args);
+      if (new URLSearchParams(query).has('cleanup_thread_id') || (pathname.endsWith('/restart') && ['stop', 'retire'].includes(body?.action))) {
+        return () => hub.client.call(host, pathname, method, body, ...args);
+      }
+      return prepare(host, route, method, body, ...args);
     };
     hub.client.call = async (host, route, method, body, timeout) => {
       if (route === '/v1/sessions' && method === 'POST') {
