@@ -207,6 +207,17 @@ function settleAttempt(thread, op, { state, error, replacement, recovery }) {
   return outcome;
 }
 
+// A confirmed Archive retires an exact pending restart even before the machine has answered its
+// launch: the attempt fails (never succeeds or promotes), and its identity is handed to the machine
+// so the pane it may have started is retired too.
+function retireForArchive(thread) {
+  if (!isPending(thread)) return { attempts: [], changed: false };
+  const op = thread._live_restart;
+  const attempts = [{ name: op.replacement_name || op.expected_lead, restart_attempt: op.attempt_id }];
+  settleAttempt(thread, op, { state: 'failed', error: 'Thread archived', recovery: false });
+  return { attempts, changed: true };
+}
+
 const validPool = (pool) => (selectionKeyForPool(pool) ? pool : null);
 
 // The source pool comes from the admitted identity: its saved pool and model, never today's
@@ -1989,6 +2000,7 @@ async function resumeWaiting(hub, threadOrId, targetOrName, restartAttempt) {
 
 module.exports = {
   isPending,
+  retireForArchive,
   publicOutcome,
   latestOutcome,
   publicHistory,

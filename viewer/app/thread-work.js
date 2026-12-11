@@ -20,6 +20,8 @@ const needsFollowThrough = followThrough.needsCheck;
 const needsLiveRestart = liveRestart.isPending;
 const needsPostVerifyCancel = sessions.needsPostVerifyCancel;
 const isNonArchived = (thread) => Boolean(thread && !thread.archived);
+// A confirmed Archive whose machine cleanup is not complete (lazy: archive-confirmed requires state).
+const needsArchiveOperation = (thread) => require('./archive-confirmed.js').unfinished(thread);
 
 // Bucket predicates for the 60 s jobs and per-event retries. Each copies the filter its job
 // applied to a full scan; the job still re-checks under the lock. Lazy requires keep this module
@@ -85,6 +87,7 @@ const WORK_PREDICATES = {
   maybe_active: isMaybeActive,
   project_lead_stop: isProjectLeadStop,
   has_live_session: hasLiveSession,
+  archive_operation: needsArchiveOperation,
 };
 
 // A predicate that throws counts the thread in: a bucket may only be too wide.

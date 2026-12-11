@@ -850,6 +850,8 @@ async function startSession(hub, thread, input) {
       throw appError(422, 'that post-verification card is no longer running');
     }
   }
+  // A confirmed Archive closes the thread to every start, including one admitted from an older copy.
+  if (await require('./archive-confirmed.js').closedNow(hub, thread.id) || require('./archive-confirmed.js').closed(thread)) throw appError(409, 'this thread is archived');
   if (!thread.assistant) await settingsStore.projectAdmission(hub, thread.machine, thread.project);
   if (thread.project_lead) await projectLead.guard(hub, thread);
   require('./handoff.js').refuseFrozen(hub, thread);
@@ -1272,7 +1274,9 @@ async function enqueue(hub, thread, name, text, source = 'app', first = false, {
   thread.queues[name] = target.queue;
   if (restartContext) restoreUnresolvedEntriesToOriginals(hub, thread, target);
   if (save) await hub.save(thread);
-  if (deliverNow) await deliver(hub, thread, target);
+  // Archive committed from another copy while this one was being prepared: the saved text went to the
+  // archive history and nothing is delivered.
+  if (deliverNow && !(await require('./archive-confirmed.js').closedNow(hub, thread.id))) await deliver(hub, thread, target);
   return target;
 }
 
@@ -2301,6 +2305,15 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     return { ok: true, duplicate: true };
   }
   const target = session(thread, payload.session);
+  // After a confirmed Archive a late callback is evidence only: terminal turn/step/context evidence is
+  // kept, but no ready event, delivery or follow-up work comes of it.
+  if (require('./archive-confirmed.js').closed(thread)) {
+    if (['ready', 'switch-failed'].includes(payload.type)) {
+      if (payload.delivery_id) { thread.delivered_ids = [...thread.delivered_ids, payload.delivery_id].slice(-500); await hub.save(thread); }
+      return { ok: true, ignored: 'archived' };
+    }
+    shouldDeliver = false;
+  }
   if (payload.type === 'idle' || payload.type === 'idle-blocked') {
     return require('./delivery-checks.js').verdict(hub, thread, target, payload, {
       held,
