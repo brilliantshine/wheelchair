@@ -6,7 +6,7 @@ A thread is a place to describe work and follow it through to a pull request, a 
 
 A thread has its own worktree, a separate checkout of the project, and branch, a separate line of changes. Choose a project and machine and describe your request. A project with several repositories has a checkout for each; see [multi-repo projects](multi-repo.md). When the project has board groups, choose a **Group** on the New thread screen: **Auto (let lead pick)** is the default, or choose a group or **Ungrouped**.
 
-Source: `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `machine/service.js:1423`, `viewer/pages/new.html:20`, `viewer/pages/new.html:22`, `viewer/pages/new.html:45`, `protocol/app/repo-law.md:3`
+Source: `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `machine/service.js:1437`, `viewer/pages/new.html:20`, `viewer/pages/new.html:22`, `viewer/pages/new.html:45`, `protocol/app/repo-law.md:3`
 
 
 ### Where do built screen comparisons appear?
@@ -25,7 +25,7 @@ Source: `viewer/pages/thread.html:59`, `viewer/pages/thread.js:182`, `viewer/app
 
 The strip above the message box shows how many helpers are working, whether any are waiting for an account, and the latest step from a working helper when available. Press the strip to see each helper’s title and current step. Press a helper’s row to open it in **Agents**.
 
-An amber **may be stuck** count means the app has flagged a helper. Open the strip to see the reason, such as a permission prompt, a startup problem, or a helper that ended its turn without sending the expected report and has stayed quiet after a reminder.
+An amber **may be stuck** count means the app has flagged a helper. Open the strip to see the reason, such as a permission prompt, a startup problem, a helper that ended its turn without sending the expected report and has stayed quiet after a reminder, or, for an idle helper, **An agent is stuck on its screen**. That last reason means the helper's screen needs you and messages for it are held; see [what if a quiet agent does not get my queued messages?](#what-if-a-quiet-agent-does-not-get-my-queued-messages).
 
 Each helper disappears when its session finishes or stops. The strip goes away when there are no helpers left to show.
 
@@ -57,7 +57,7 @@ While a Claude, Codex, or Antigravity lead is working, tap **Send now** to try s
 
 Wheelchair starts Antigravity sessions with `queuedMessages: 'send-immediately'`. To send a browser-terminal draft to an enrolled lead, copy it to chat, clear the terminal draft, and use **Send now** on the queued message. The terminal shows this guidance if you press Enter on a draft. On an older machine or an unenrolled session, terminal input follows the legacy path. Sessions started before the Antigravity setting need a restart to pick it up.
 
-Source: `machine/test/lead-send-now-evidence.test.js:252-272`, `viewer/app/sessions.js:1261-1270`, `viewer/app/sessions.js:1321-1363`, `viewer/app/sessions.js:1451-1474`, `viewer/app/sessions.js:2158-2213`, `connectors/agy/machine.js:332`, `machine/lib/lead-terminal.js:1018-1029`, `viewer/pages/term-view.js:5-8`, `viewer/pages/term-view.js:94-100`
+Source: `machine/test/lead-send-now-evidence.test.js:252-272`, `viewer/app/sessions.js:1261-1270`, `viewer/app/sessions.js:1321-1364`, `viewer/app/sessions.js:1452-1475`, `viewer/app/sessions.js:2159-2214`, `connectors/agy/machine.js:332`, `machine/lib/lead-terminal.js:1018-1029`, `viewer/pages/term-view.js:5-8`, `viewer/pages/term-view.js:94-100`
 
 ### Can I take back a queued message?
 
@@ -67,7 +67,17 @@ If the message was already delivered, the app tells you. If delivery already sta
 
 While a live lead restart is in progress (including when no live lead is running yet), you can still write messages and upload attachments into the held queue. Card actions that require a live lead stay unavailable until one is running. If sending a message fails after attachments have uploaded, your thread draft keeps both the text and the uploaded attachment chips across a reload or retry.
 
-Source: `viewer/pages/thread.js:2229`, `viewer/app/sessions.js:2142`, `viewer/app/sessions.js:2147`, `viewer/pages/thread.js:2394`, `viewer/pages/thread.js:2397-2399`, `viewer/pages/thread.js:2404`, `viewer/pages/thread.js:2406`, `viewer/pages/thread.js:5167-5179`, `viewer/pages/thread.js:5254-5268`, `viewer/pages/assistant-popup.js:514`, `viewer/pages/assistant-popup.js:516`, `viewer/pages/thread.js:2429`, `viewer/pages/assistant-popup.js:551`, `viewer/pages/thread.js:2231`, `viewer/pages/assistant-popup.js:293`
+Source: `viewer/pages/thread.js:2229`, `viewer/app/sessions.js:2143`, `viewer/app/sessions.js:2148`, `viewer/pages/thread.js:2394`, `viewer/pages/thread.js:2397-2399`, `viewer/pages/thread.js:2404`, `viewer/pages/thread.js:2406`, `viewer/pages/thread.js:5167-5179`, `viewer/pages/thread.js:5254-5268`, `viewer/pages/assistant-popup.js:514`, `viewer/pages/assistant-popup.js:516`, `viewer/pages/thread.js:2429`, `viewer/pages/assistant-popup.js:551`, `viewer/pages/thread.js:2231`, `viewer/pages/assistant-popup.js:293`
+
+### What if a quiet agent does not get my queued messages?
+
+Queued messages reach an agent once its turn is over. If an agent has finished its work but Wheelchair has not seen the turn end, Wheelchair checks it after about 5 minutes with no activity, then again about every 5 minutes while it stays quiet. Activity means its log grows, its screen changes, it is working, or a key is sent. The 5 minutes is approximate. If its screen shows an empty message box and it is not working, Wheelchair ends the turn and your messages continue. Other holds still apply: a usage limit, an open permission request, a restart, an account switch, or a context compaction keeps messages waiting until it clears.
+
+If the screen shows something else, Wheelchair posts a needs card in the thread, **An agent is stuck on its screen**, and holds the queue. The card names the agent and what it sees: a question, unfinished text in its message box, or something Wheelchair cannot read. Wheelchair does not type your queued messages into that screen. **Send now** still sends a message when you press it.
+
+To clear it, open the agent from **Agents** to see its browser terminal. Clear the terminal screen: answer the question, or clear or send the unfinished text, so the message box is empty and no prompt is waiting. Closing the card does not release the hold. The next check, within about 5 minutes, sees the clear screen, closes the card as **Cleared**, and messages resume unless another hold above still applies. If the screen is still blocked, the card can come back, at most about every 5 minutes. For a lead, the card can end by saying a message to it may not have gone through; if its messages do not resume, restart it as described in [what if the lead stops or I am finished with a thread](#what-if-the-lead-stops-or-i-am-finished-with-a-thread).
+
+Source: `machine/lib/activity.js:8`, `machine/lib/activity.js:46-53`, `machine/service.js:2907`, `machine/service.js:2930`, `viewer/app/sessions.js:2304-2305`, `viewer/app/delivery-checks.js:13-24`, `viewer/app/delivery-checks.js:28-31`, `viewer/app/delivery-checks.js:33-35`, `viewer/app/sessions.js:1293-1294`, `viewer/app/sessions.js:1335`
 
 ### How do I copy a code block from chat?
 
@@ -159,7 +169,7 @@ If **Permission needed** is still open after an update, Wheelchair may be waitin
 
 A package coordinator can archive once every linked part owned here is archived or has merged its current work. A reopened part or a linked part still starting blocks archive. A finished confirmed roadmap also needs its current closing summary card.
 
-Source: `viewer/pages/thread.js:1732`, `viewer/pages/thread.js:1558`, `protocol/app/lead.md:1589`, `viewer/pages/thread.js:1108`, `viewer/app/threads.js:687`, `viewer/app/threads.js:689`, `protocol/app/lead.md:1879`, `viewer/app/threads.js:719-754`, `viewer/app/threads.js:782`, `viewer/app/threads.js:796`, `viewer/app/threads.js:814`, `viewer/app/threads.js:823`, `viewer/pages/threads.js:229`, `viewer/app/views.js:40`, `machine/service.js:3602`, `machine/service.js:3604`, `machine/service.js:3605`, `machine/service.js:3850`, `machine/service.js:3873`, `machine/service.js:3876`, `machine/service.js:3880`, `machine/service.js:3885`, `machine/service.js:3888`, `machine/service.js:3891`
+Source: `viewer/pages/thread.js:1732`, `viewer/pages/thread.js:1558`, `protocol/app/lead.md:1589`, `viewer/pages/thread.js:1108`, `viewer/app/threads.js:687`, `viewer/app/threads.js:689`, `protocol/app/lead.md:1879`, `viewer/app/threads.js:719-754`, `viewer/app/threads.js:782`, `viewer/app/threads.js:796`, `viewer/app/threads.js:814`, `viewer/app/threads.js:823`, `viewer/pages/threads.js:229`, `viewer/app/views.js:40`, `machine/service.js:3650`, `machine/service.js:3652`, `machine/service.js:3653`, `machine/service.js:3898`, `machine/service.js:3921`, `machine/service.js:3924`, `machine/service.js:3928`, `machine/service.js:3933`, `machine/service.js:3936`, `machine/service.js:3939`
 
 ### What if the lead ends a turn before finishing my request?
 
@@ -188,7 +198,7 @@ When a successful turn uses the last of the ordinary quota, waiting messages res
 
 Scanner recovery requires an enrolled turn with an existing session record. If a pre-upgrade lead is already stuck, let it exit cleanly and press **Restart lead** to move its waiting queue to a replacement.
 
-Source: `connectors/codex/machine.js:498`, `machine/lib/structured-turns.js:192`, `connectors/codex/stop-evidence.js:158`, `viewer/app/sessions.js:1365`, `viewer/app/sessions.js:1412`, `machine/lib/managed-turns.js:349`, `viewer/pages/thread.js:1732`
+Source: `connectors/codex/machine.js:498`, `machine/lib/structured-turns.js:192`, `connectors/codex/stop-evidence.js:158`, `viewer/app/sessions.js:1366`, `viewer/app/sessions.js:1413`, `machine/lib/managed-turns.js:349`, `viewer/pages/thread.js:1732`
 
 
 ### What if the new lead cannot finish starting?
