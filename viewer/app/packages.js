@@ -6,7 +6,7 @@ const { special } = require('./assistant.js');
 const completion = require('./completion-merges.js');
 const status = require('./status.js');
 
-const privateFields = new Set(['_package_reconcile']);
+const privateFields = new Set(['_package_reconcile', '_handoff_exports']);
 const LIVE_FINISH = Symbol.for('wheelchair.packageLiveFinish');
 
 const { memberCompletion, completionSignature, isSameHeadMatch } = require('./package-completion.js');
@@ -28,6 +28,8 @@ function hasClosing(thread) {
 
 // A thread is owned here when this hub has its record and that record is not handed off.
 function ownedHere(thread) { return Boolean(thread) && !thread.handed_off; }
+// An archived member counts as Archived for its package only once no export, import or undo can still move its ownership.
+function archivedOutcome(thread) { return Boolean(thread?.archived) && !require('./handoff.js').ownershipUnresolved(thread); }
 
 // The link a member carries in a handoff file: { id, title, item, item_title, scope }.
 // Taken from the coordinator's record here when this hub has one (even handed off), otherwise
@@ -50,7 +52,7 @@ function itemStates(coordinator, threadsById) {
   return items.map(item => {
     const member = item.thread && get(item.thread), owned = ownedHere(member);
     const blocking = item.needs.findIndex(id => { const needed = items.find(i => i.id === id); return !needed || !merged(needed); });
-    let state = merged(item) ? 'merged' : owned && member.archived || !owned && item.thread && item.archived === true ? 'archived' : owned ? 'open' : item.thread ? 'away' : coordinator.package.stopped_at ? 'stopped' : blocking >= 0 ? 'waiting' : 'not_started';
+    let state = merged(item) ? 'merged' : owned && archivedOutcome(member) || !owned && item.thread && item.archived === true ? 'archived' : owned ? 'open' : item.thread ? 'away' : coordinator.package.stopped_at ? 'stopped' : blocking >= 0 ? 'waiting' : 'not_started';
     const waiting_on = state === 'waiting' ? items.findIndex(i => i.id === item.needs[blocking]) + 1 : null;
     const stage = owned ? (memberStage(member, member._planStatus ?? member.last_status ?? null).key || null) : null;
     return { item_id: item.id, title: item.title, scope: item.scope, needs: item.needs, thread_id: item.thread || null, state, stage, waiting_on, owned };
@@ -98,6 +100,8 @@ function prepareThreadWrite(previous, thread) {
     const nextOwned = ownedHere(thread);
     const prevArch = Boolean(previous?.archived);
     const nextArch = Boolean(thread.archived);
+    const handoffs = require('./handoff.js');
+    const settlementChanged = handoffs.ownershipUnresolved(previous) !== handoffs.ownershipUnresolved(thread);
     const prevPkg = previous?.package_of || null;
     const nextPkg = thread.package_of || null;
     const prevItem = previous?.package_item || null;
@@ -109,6 +113,7 @@ function prepareThreadWrite(previous, thread) {
     const relevantChanged = !previous
       || prevOwned !== nextOwned
       || prevArch !== nextArch
+      || settlementChanged
       || prevPkg !== nextPkg
       || prevItem !== nextItem
       || prevComp.merged !== nextComp.merged
@@ -246,7 +251,7 @@ function staleStamp(coordinator, map, finishedAt, states, confirmed) {
     const prior = priorSignature(m, stampMs);
     // A later archive can satisfy the roadmap again. It cannot revive the old finish.
     if (reopenedSinceStamp(m, stampMs) || (prior && comp.signature && prior !== comp.signature)) return { stale: true };
-    if (m.archived) {
+    if (archivedOutcome(m)) {
       if (Date.parse(m.archived_at) > stampMs && (comp.reopened || conflictingMerge(m))) return { stale: true };
       continue;
     }
@@ -537,7 +542,7 @@ async function memberEvent(hub, id, event, { force = false } = {}) {
   let parent;
   await hub.withThread(id, async () => {
     const member = await hub.thread(id);
-    if (!ownedHere(member) || !member.package_of || (member.package_noticed?.[event] && !(event === 'merged' && force))) return;
+    if (!ownedHere(member) || !member.package_of || (event === 'archived' && require('./handoff.js').ownershipUnresolved(member)) || (member.package_noticed?.[event] && !(event === 'merged' && force))) return;
     const coordinator = await hub.thread(member.package_of).catch(() => null);
     if (!ownedHere(coordinator)) return;
     if (!(coordinator.package?.items || []).some(i => i.thread === id && i.id === member.package_item)) return;

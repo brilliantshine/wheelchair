@@ -59,8 +59,10 @@ async function claim(hub, thread, reimport, prechecked = false) {
   if (!op.claim_sha) {
     const message = `handoff: ${op.kind === 'undo' ? 'taken back' : 'picked up'} ${new Date().toISOString()} ${crypto.randomBytes(4).toString('hex')}`;
     const result = await checked(hub, thread, 'claim-commit', { parent: op.parent, message });
-    op.claim_sha = result.sha; await hub.save(thread);
+    op.claim_sha = result.sha; op.push_state = 'committed'; await hub.save(thread);
   }
+  // Persisted before the push leaves, so an Archive can tell an undispatched claim from a possible one.
+  if (op.push_state !== 'sent') { op.push_state = 'sent'; await hub.save(thread); }
   let result;
   try { result = await request(hub, thread, 'claim-push', { branch: `wc/${thread.id}`, parent: op.parent, sha: op.claim_sha }); }
   catch (error) { result = { result: 'unknown', error: error.message }; }
@@ -94,9 +96,66 @@ async function recoverLegacy(hub, thread, op) {
   try { await require('./gallery.js').recoverAt(hub, thread, incoming.set, {commit:op.claim_sha, makeCurrent}); }
   catch (error) { if (error.status === 400 || error.status === 404 || error.status === 422) warn(); else throw error; }
 }
+async function applyOperation(hub, thread, op, { archived = false } = {}) {
+  if (op.carried) { thread.imported = { at: op.started_at, ...op.carried }; thread.verification = op.carried.verification || null; }
+  if (op.package_fields) {
+    for (const key of ['package', 'package_of', 'package_item', 'package_of_info']) delete thread[key];
+    if (op.package_fields.package) thread.package = { ...op.package_fields.package, repository: op.repository };
+    const link = op.package_fields.package_of;
+    if (link) { thread.package_of = link.id; thread.package_item = link.item; thread.package_of_info = { title: link.title, item_title: link.item_title, scope: link.scope }; }
+  }
+  // An archived thread only records what the landed claim carried; it keeps its run, queues and cards.
+  if (op.kind === 'advance' && !archived) {
+    require('./peer-log.js').dropHeld(thread);
+    const gallery = require('./gallery.js');
+    const members = new Set((thread.gallery?.versions || []).flatMap(v => v.members));
+    const trusted = require('./handoff-groups.js').trustedCardIds(thread, op.gallery?.groups);
+    for (const card of thread.cards || []) if (!gallery.isMockupCard(card) && !members.has(card.id) && !trusted.has(card.id)) require('./cards.js').retractCard(card, 'import', 'Replaced by an import');
+    thread.pinned = {};
+    thread.local_run_id = crypto.randomUUID();
+    thread.private_secret_notice_keys = [];
+    for (const s of thread.sessions || []) {
+      if (Array.isArray(s.queue)) s.queue = s.queue.filter((entry) => !entry.private_secret_notice);
+    }
+    if (thread.queues) {
+      for (const [name, q] of Object.entries(thread.queues)) {
+        if (Array.isArray(q)) thread.queues[name] = q.filter((entry) => !entry.private_secret_notice);
+      }
+    }
+  }
+  if (op.gallery) {
+    const gallery = require('./gallery.js');
+    if (op.kind === 'create') gallery.install(thread, op.gallery);
+    else if (op.kind === 'advance') gallery.mergeIncoming(thread, op.gallery);
+    require('./handoff-groups.js').apply(thread, op.gallery.groups);
+  }
+  if (archived) return;
+  await recoverLegacy(hub, thread, op);
+  if (op.kind === 'create' || op.kind === 'advance') {
+    const anchor = require('./gallery.js').view(thread)?.anchor;
+    const card = (thread.cards || []).find(c => c.id === anchor);
+    if (card && card.at < op.started_at) card.gallery_at = op.started_at;
+  }
+}
+// The record's Archive fence, when this operation was not started as an explicit reopen of that exact Archive.
+async function fencedByArchive(hub, id, op) {
+  const fresh = await hub.thread(id).catch((error) => { if (error.status === 404) return null; throw error; });
+  const fence = fresh?._archive_operation;
+  if (!fence) return null;
+  const mine = op.reopen_archive;
+  return mine && mine.operation_id === fence.operation_id && mine.incarnation === fence.incarnation ? null : fresh;
+}
+// Retry and reimport of an operation that Archive now owns settle it there instead of reopening the thread.
+async function throughArchive(hub, fresh, opts = {}) {
+  const reasons = await settleArchivedOp(hub, fresh, opts);
+  if (reasons.length) throw Object.assign(appError(409, `This thread is archived; ${reasons[0].message}`), { archiveRouted: true });
+  return { outcome: 'archived', id: fresh.id };
+}
 async function runLocked(hub, thread, reimport = false, prechecked = false) {
   const op = thread.handoff_op;
   if (!op) throw appError(409, 'No unfinished import or undo');
+  const fenced = await fencedByArchive(hub, thread.id, op);
+  if (fenced) return throughArchive(hub, fenced);
   hub.runningHandoffOps.add(thread.id);
   try {
     await revokeLock(hub, async () => {
@@ -104,7 +163,14 @@ async function runLocked(hub, thread, reimport = false, prechecked = false) {
       const keep = entries.filter((entry) => !(entry.thread_id === thread.id && entry.sha === op.claim_sha));
       if (keep.length !== entries.length) await writeRevokes(hub, keep);
     });
-    if (!op.claim_landed) await claim(hub, thread, reimport, prechecked);
+    if (!op.claim_landed) {
+      // A confirmed Archive that arrived during the earlier awaits settles this operation instead of this call.
+      const late = await fencedByArchive(hub, thread.id, op);
+      if (late) { hub.runningHandoffOps.delete(thread.id); return await throughArchive(hub, late); }
+      await claim(hub, thread, reimport, prechecked);
+    }
+    const arrived = await fencedByArchive(hub, thread.id, op);
+    if (arrived) { hub.runningHandoffOps.delete(thread.id); return await throughArchive(hub, arrived); }
     if (!op.applied) {
       for (const session of thread.sessions || []) {
         if (!session.live) continue;
@@ -122,54 +188,92 @@ async function runLocked(hub, thread, reimport = false, prechecked = false) {
       const inspect = await checked(hub, thread, 'inspect', { branch, head: op.claim_sha, ...(thread.slug ? { slug: thread.slug } : {}), ...(thread.worktree ? { worktree: thread.worktree } : {}) });
       if (inspect.worktree_exists) await checked(hub, thread, 'fast-forward', { worktree: thread.worktree, branch, head: op.claim_sha });
       else { thread.worktree = null; await hub.save(thread); await checked(hub, thread, 'set-branch', { branch, sha: op.claim_sha }); }
-      await checked(hub, thread, 'reopen');
-      if (op.carried) { thread.imported = { at: op.started_at, ...op.carried }; thread.verification = op.carried.verification || null; }
-      if (op.package_fields) {
-        for (const key of ['package', 'package_of', 'package_item', 'package_of_info']) delete thread[key];
-        if (op.package_fields.package) thread.package = { ...op.package_fields.package, repository: op.repository };
-        const link = op.package_fields.package_of;
-        if (link) { thread.package_of = link.id; thread.package_item = link.item; thread.package_of_info = { title: link.title, item_title: link.item_title, scope: link.scope }; }
-      }
-      if (op.kind === 'advance') {
-        require('./peer-log.js').dropHeld(thread);
-        const gallery = require('./gallery.js');
-        const members = new Set((thread.gallery?.versions || []).flatMap(v => v.members));
-        const trusted = require('./handoff-groups.js').trustedCardIds(thread, op.gallery?.groups);
-        for (const card of thread.cards || []) if (!gallery.isMockupCard(card) && !members.has(card.id) && !trusted.has(card.id)) require('./cards.js').retractCard(card, 'import', 'Replaced by an import');
-        thread.pinned = {};
-        thread.local_run_id = crypto.randomUUID();
-        thread.private_secret_notice_keys = [];
-        for (const s of thread.sessions || []) {
-          if (Array.isArray(s.queue)) s.queue = s.queue.filter((entry) => !entry.private_secret_notice);
-        }
-        if (thread.queues) {
-          for (const [name, q] of Object.entries(thread.queues)) {
-            if (Array.isArray(q)) thread.queues[name] = q.filter((entry) => !entry.private_secret_notice);
-          }
-        }
-      }
-      if (op.gallery) {
-        const gallery = require('./gallery.js');
-        if (op.kind === 'create') gallery.install(thread, op.gallery);
-        else if (op.kind === 'advance') gallery.mergeIncoming(thread, op.gallery);
-        require('./handoff-groups.js').apply(thread, op.gallery.groups);
-      }
-      await recoverLegacy(hub, thread, op);
-      if (op.kind === 'create' || op.kind === 'advance') {
-        const anchor = require('./gallery.js').view(thread)?.anchor;
-        const card = (thread.cards || []).find(c => c.id === anchor);
-        if (card && card.at < op.started_at) card.gallery_at = op.started_at;
-      }
+      const reopening = op.reopen_archive;
+      await checked(hub, thread, 'reopen', reopening ? { archive_operation_id: reopening.operation_id, archive_incarnation: reopening.incarnation, next_incarnation: reopening.next_incarnation } : {});
+      await applyOperation(hub, thread, op);
       thread.handed_off = null; thread.archived = false; delete thread.archived_at; thread.checkout_sha = op.claim_sha; op.applied = true; op.last_error = null;
+      // The explicit reopen retired the old fence: the thread now carries a new incarnation and no export is left to settle.
+      if (op.reopen_archive) { delete thread._archive_operation; thread._archive_incarnation = op.reopen_archive.next_incarnation; }
+      const retired = Object.values(thread._handoff_exports || {}); delete thread._handoff_exports;
       await hub.save(thread);
+      for (const marker of retired) await require('./handoff.js').dropStaged(hub, thread.id, marker);
     }
     delete thread.handoff_op; await hub.save(thread);
     await fs.unlink(path.join(hub.stateDir, 'handoffs', `${thread.id}.json`)).catch((error) => { if (error.code !== 'ENOENT') throw error; });
     return { outcome: op.kind === 'create' ? 'created' : op.kind === 'advance' ? 'advanced' : 'undone', id: thread.id, ...(reimport ? { note: "Finished the earlier import; import this file again if it's newer" } : {}) };
   } catch (error) {
+    if (error.archiveRouted) throw error;
     if (thread.handoff_op) { thread.handoff_op.last_error = error.message; await hub.save(thread); }
     throw appError(409, error.message);
   } finally { hub.runningHandoffOps.delete(thread.id); }
+}
+// --- Archive: ownership of a handoff that was unfinished when the thread was archived -------------
+const holding = (thread, message) => ({ code: 'handoff_unresolved', message, ...(thread.worktree ? { location: thread.worktree } : {}) });
+// Finishes a claim that landed without reopening: the ref and the carried metadata are recorded and the thread stays archived.
+async function finishLandedArchived(hub, thread, op) {
+  const branch = `wc/${thread.id}`;
+  try {
+    if (!op.applied) {
+      const inspect = await checked(hub, thread, 'inspect', { branch, head: op.claim_sha, ...(thread.slug ? { slug: thread.slug } : {}), ...(thread.worktree ? { worktree: thread.worktree } : {}) });
+      if (inspect.worktree_exists) await checked(hub, thread, 'fast-forward', { worktree: thread.worktree, branch, head: op.claim_sha });
+      else { thread.worktree = null; await hub.save(thread); await checked(hub, thread, 'set-branch', { branch, sha: op.claim_sha }); }
+      await applyOperation(hub, thread, op, { archived: true });
+      thread.handed_off = null; thread.checkout_sha = op.claim_sha; op.applied = true; op.last_error = null;
+    }
+    delete thread.handoff_op;
+    const retired = Object.values(thread._handoff_exports || {}); delete thread._handoff_exports;
+    await hub.save(thread);
+    for (const marker of retired) await require('./handoff.js').dropStaged(hub, thread.id, marker);
+    await fs.unlink(path.join(hub.stateDir, 'handoffs', `${thread.id}.json`)).catch((error) => { if (error.code !== 'ENOENT') throw error; });
+    return [];
+  } catch (error) {
+    if (thread.handoff_op) { thread.handoff_op.last_error = error.message; await hub.save(thread).catch(() => {}); }
+    return [holding(thread, `a landed handoff claim could not be recorded yet: ${error.message}`)];
+  }
+}
+// Settles the unfinished operation of an archived thread on a fresh record. Returns the reasons it could not.
+async function settleArchivedOp(hub, thread, { legacyDrained = true, ignoreRunning = false } = {}) {
+  const op = thread.handoff_op;
+  if (!op) return [];
+  if (!ignoreRunning && hub.runningHandoffOps.has(thread.id)) return [holding(thread, 'an import or undo is still running')];
+  if (legacyDrained === false) return [holding(thread, 'earlier Archive work is still finishing')];
+  // Nothing has left for the remote: the claim closes and the record stays as local history.
+  if (!op.claim_sha || op.push_state === 'committed') { delete thread.handoff_op; await hub.save(thread); return []; }
+  if (op.claim_landed) return finishLandedArchived(hub, thread, op);
+  let state;
+  try { state = await checked(hub, thread, 'claim-state', { branch: `wc/${thread.id}`, parent: op.parent, sha: op.claim_sha }); }
+  catch (error) { return [holding(thread, `the handoff claim could not be checked yet: ${error.message}`)]; }
+  if (state.result === 'landed') { op.claim_landed = true; await hub.save(thread); return finishLandedArchived(hub, thread, op); }
+  // The tip alone proves nothing while an earlier claim push could still land.
+  if (state.drained === true && ['parent', 'moved'].includes(state.result)) { delete thread.handoff_op; await hub.save(thread); return []; }
+  return [holding(thread, 'a handoff claim may still land; the checkout is kept until it is known')];
+}
+async function ownershipOf(hub, thread, opts) {
+  const fresh = await hub.thread(thread.id);
+  const fence = thread._archive_operation;
+  if (fence && (fresh._archive_operation?.operation_id !== fence.operation_id || fresh._archive_operation?.incarnation !== fence.incarnation)) {
+    return { resolved: false, local: false, reasons: [{ code: 'archive_superseded', message: "The thread's Archive changed; waiting for the current one" }] };
+  }
+  const reasons = fresh.handoff_op ? await settleArchivedOp(hub, fresh, opts) : [];
+  const current = reasons.length ? fresh : await hub.thread(thread.id);
+  if (!current.handed_off && require('./handoff.js').hasUnresolvedExport(current)) {
+    reasons.push(holding(current, 'an earlier handoff export did not report its result; the checkout and the saved export are kept while recovery is pending'));
+  }
+  const resolved = reasons.length === 0;
+  return { resolved, local: resolved && !current.handed_off, reasons };
+}
+// T2's release decision: whether this archived thread's ownership is settled, and whether it stayed here.
+async function archiveOwnership(hub, thread, { legacyDrained = true, locked = false } = {}) {
+  const result = locked ? await ownershipOf(hub, thread, { legacyDrained }) : await hub.withThread(thread.id, () => ownershipOf(hub, thread, { legacyDrained }));
+  if (result.resolved) require('./handoff.js').announceResolved(hub, thread.id);
+  return result;
+}
+// A reopen of an Archive happens only on an explicit new import or undo, once ownership is settled.
+async function reopenGate(hub, thread) {
+  const fence = thread._archive_operation;
+  if (!fence) return null;
+  if (require('./handoff.js').ownershipUnresolved(thread)) throw appError(409, 'This thread is archived and its earlier handoff is still being settled; try again after Archive finishes');
+  return { operation_id: fence.operation_id, incarnation: fence.incarnation, next_incarnation: crypto.randomUUID() };
 }
 async function catchUp(hub, id) {
   try {
@@ -185,7 +289,7 @@ async function catchUp(hub, id) {
 async function runOperation(hub, id, { reimport = false } = {}) {
   const result = await hub.withThread(id, async () => runLocked(hub, await hub.thread(id), reimport));
   await catchUp(hub, id);
-  await hub.restartLead(id).catch(() => {});
+  if (result.outcome !== 'archived') await hub.restartLead(id).catch(() => {});
   return result;
 }
 // The import route holds withThread across its decision and these helpers. The caller
@@ -202,12 +306,14 @@ async function createLocked(hub, { file, machine, project, lessons }) {
 }
 async function advanceLocked(hub, thread, file, { lessons, targetProject } = {}) {
   if (file.gallery) { require('./gallery.js').mergeIncoming(structuredClone(thread), file.gallery); require('./handoff-groups.js').check(thread, file.gallery); }
+  const reopen = await reopenGate(hub, thread);
   const seen = {};
   await firstPreclaim(hub, thread, file.head, seen);
   if (lessons) await require('./settings.js').mergeIncoming(hub, lessons, { source: 'handoff', targetProject });
   thread.handoff_op = operation('advance', file.head, file);
   // The machine's inspected local head, before the checkout moves; the recorded checkout is the fallback.
   thread.handoff_op.pre_advance_sha = seen.local_head || thread.checkout_sha || null;
+  if (reopen) thread.handoff_op.reopen_archive = reopen;
   await hub.save(thread);
   return runLocked(hub, thread, false, true);
 }
@@ -228,21 +334,26 @@ async function undo(hub, id) {
     if (thread.handoff_op) { if (thread.handoff_op.kind !== 'undo') throw appError(409, 'Retry the unfinished import first'); }
     else {
       if (!thread.handed_off) throw appError(409, 'This thread has not been handed off');
+      const reopen = await reopenGate(hub, thread);
       const repository = await firstPreclaim(hub, thread, thread.handed_off.head);
       thread.handoff_op = operation('undo', thread.handed_off.head, null);
-      thread.handoff_op.repository = repository; await hub.save(thread);
+      thread.handoff_op.repository = repository;
+      if (reopen) thread.handoff_op.reopen_archive = reopen;
+      await hub.save(thread);
       return runLocked(hub, thread, false, true);
     }
     return runLocked(hub, thread);
     });
   });
   await catchUp(hub, id);
-  await hub.restartLead(id).catch(() => {}); return result;
+  if (result.outcome !== 'archived') await hub.restartLead(id).catch(() => {}); return result;
 }
 async function cancel(hub, id) {
   return hub.withThread(id, async () => {
     const thread = await hub.thread(id), op = thread.handoff_op;
     if (!op) throw appError(409, 'No unfinished import or undo');
+    const fenced = await fencedByArchive(hub, id, op);
+    if (fenced) return throughArchive(hub, fenced);
     if (op.claim_landed) throw appError(409, 'The claim has already landed');
     if (op.claim_sha) await revokeLock(hub, async () => {
       const entries = await revokes(hub);
@@ -283,4 +394,4 @@ async function dismiss(hub, target) {
     const entries = await revokes(hub); await writeRevokes(hub, entries.filter((entry) => !(entry.thread_id === target.thread_id && entry.sha === target.sha && entry.last_result === 'failed'))); return { ok: true };
   }));
 }
-module.exports = { catchUp, operation, preclaim, claim, abandon, revokes, revokeLock, writeRevokes, request, checked, TAKING_BACK, runLocked, createLocked, advanceLocked, runOperation, startCreate, startAdvance, undo, cancel, sweepEntry, sweep, startSweep, dismiss };
+module.exports = { archiveOwnership, settleArchivedOp, catchUp, operation, preclaim, claim, abandon, revokes, revokeLock, writeRevokes, request, checked, TAKING_BACK, runLocked, createLocked, advanceLocked, runOperation, startCreate, startAdvance, undo, cancel, sweepEntry, sweep, startSweep, dismiss };
