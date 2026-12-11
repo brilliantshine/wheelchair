@@ -1552,3 +1552,109 @@ test('an edited roadmap item starts with its current scope after an unlinked stu
     assert.match(member.context, /Edited scope/);
   } finally { await close(ctx); }
 });
+
+// --- Archive: package outcomes wait for handoff ownership ----------------------------------------
+test('an archived member counts as Archived only once no export, import or undo can change its ownership', () => {
+  const coordinator = { package: { items: [{ id: 'a', title: 'A', scope: 'A', needs: [], thread: 'm' }] } };
+  const states = (member) => itemStates(coordinator, new Map([['m', member]]))[0].state;
+  const archivedMember = { archived: true };
+  assert.equal(states(archivedMember), 'archived');
+  assert.equal(states({ ...archivedMember, _handoff_exports: { x: { id: 'x' } } }), 'open');
+  assert.equal(states({ ...archivedMember, handoff_op: { kind: 'advance' } }), 'open');
+  assert.equal(states({ ...archivedMember, handed_off: { head: 'h' }, _handoff_exports: { x: { id: 'x' } } }), 'away');
+  assert.equal(states({ ...archivedMember, handed_off: { head: 'h' }, handoff_op: { kind: 'undo' } }), 'away');
+});
+
+test('a coordinator export carries a member as archived only when its ownership is settled', () => {
+  const { buildHandoffFile } = require('../app/handoff.js');
+  const base = { id: 'c', title: 'C', slug: null, sent: [], cards: [], package: { created_at: '2026-01-01T00:00:00.000Z', rev: 1, confirmed_rev: 1, finished_at: null, items: [{ id: 'a', title: 'A', scope: 'A', needs: [], thread: 'abcdef123456' }] } };
+  const build = (member) => buildHandoffFile(base, { head: 'a'.repeat(40), stage: 'package', repository: 'github.com/o/r', threadsById: new Map([['abcdef123456', { id: 'abcdef123456', ...member }]]) }).package.items[0].archived;
+  assert.equal(build({ archived: true }), true);
+  assert.equal(build({ archived: true, _handoff_exports: { x: { id: 'x' } } }), undefined);
+});
+
+test('a member Archive notice is withheld until ownership resolves, then sent once', async () => {
+  const { memberEvent } = require('../app/packages.js');
+  const lead = { role: 'lead', name: 'lead', live: false, queue: [] };
+  const coordinator = { id: 'c', sessions: [lead], package: { rev: 1, confirmed_rev: null, items: [part('a', [], 'm')] } };
+  const member = { id: 'm', package_of: 'c', package_item: 'a', title: 'Member', archived: true, package_noticed: {}, _handoff_exports: { x: { id: 'x' } } };
+  const records = new Map([['c', coordinator], ['m', member]]);
+  const hub = { thread: async id => records.get(id), allThreads: async () => [...records.values()], save: async () => {}, withThread: async (id, fn) => fn(), updateThread: async (id, fn) => fn(records.get(id)) };
+  await memberEvent(hub, 'm', 'archived');
+  assert.deepEqual(lead.queue, []); assert.deepEqual(member.package_noticed, {});
+  delete member._handoff_exports;
+  await memberEvent(hub, 'm', 'archived'); await memberEvent(hub, 'm', 'archived');
+  assert.deepEqual(lead.queue.map(q => q.text), ['[wc:from app] package: Member archived']);
+});
+
+test('R21 a member archived during an unresolved export settles locally, and one restart yields one Archive outcome', async () => {
+  const state = await makeDir('app-pkg-ownership-');
+  const models = path.join(state, 'models');
+  const modelsCache = path.join(state, 'models-cache.json');
+  await fs.writeFile(modelsCache, JSON.stringify({ models: [] }));
+  const machine = await startMachine();
+  await fs.writeFile(path.join(state, 'machines.json'), JSON.stringify({ hub: { name: 'hub', address: '127.0.0.1', port: machine.port, secret: machine.secret } }));
+  const boot = () => startServer({ stateDir: state, env: { WHEELCHAIR_AGY: '', WHEELCHAIR_MODELS: models, WHEELCHAIR_MODELS_CACHE: modelsCache } });
+  let server = await boot();
+  const ctx = { machine, server, state, models, modelsCache };
+  try {
+    const h = await editor(ctx);
+    await require('../app/settings.js').update(h, s => { s.assistant = 'on'; });
+    const { coord, lead } = await createConfirmedPackage(ctx, [part('a')]);
+    const opened = await command(ctx, lead, 'open', { item: 'a' });
+    const mId = opened.body.thread;
+    const handoff = require('../app/handoff.js');
+    // The last outstanding member is archived while an export attempt has no definitive result.
+    await edit(h, mId, t => { t.archived = true; t.archived_at = new Date().toISOString(); t._handoff_exports = { x1: { id: 'x1', head: 'a'.repeat(40), file: 'x1.json' } }; });
+    assert.equal((await h.thread(coord.id)).package.finished_at, null);
+    await require('../app/packages.js').reconcileAll(h);
+    assert.equal((await h.thread(coord.id)).package.finished_at, null);
+    assert.equal(((await h.thread(coord.id))._assistant_notices || []).filter(n => n.text.includes('Package finished')).length, 0);
+    // Ordinary settlement of the attempt is saved, and the hub stops before it reconciles the package.
+    const hook = h.state.afterThreadWrite; h.state.afterThreadWrite = null;
+    try { await handoff.retireExports(h, mId, ['x1']); } finally { h.state.afterThreadWrite = hook; }
+    assert.equal((await h.thread(mId))._package_reconcile.pending, true);
+    assert.equal((await h.thread(coord.id)).package.finished_at, null);
+    await server.stop();
+
+    server = await boot(); ctx.server = server;
+    assert.equal((await api(ctx, '/settings')).status, 200);
+    const fresh = await editor(ctx);
+    await settle(fresh);
+    const finished = await fresh.thread(coord.id);
+    assert.ok(finished.package.finished_at);
+    const outcome = (t) => (t._assistant_notices || []).filter(n => n.text.includes('Package finished')).length;
+    assert.equal(outcome(finished), 1);
+    assert.equal(finished.sessions.flatMap(s => s.queue || []).filter(q => q.text.includes('every part is merged or archived')).length, 1);
+    await require('../app/packages.js').reconcileAll(fresh, { startup: true });
+    await require('../app/packages.js').reconcileAll(fresh);
+    const again = await fresh.thread(coord.id);
+    assert.equal(again.package.finished_at, finished.package.finished_at); assert.equal(outcome(again), 1);
+    assert.equal(again.sessions.flatMap(s => s.queue || []).filter(q => q.text.includes('every part is merged or archived')).length, 1);
+  } finally {
+    await server.stop();
+    await machine.stop();
+  }
+});
+
+test('R22 an away member and a concurrent in-flight reconcile never count an unresolved member', async () => {
+  const ctx = await setup();
+  try {
+    const h = await editor(ctx);
+    const { coord, lead } = await createConfirmedPackage(ctx, [part('a')]);
+    const mId = (await command(ctx, lead, 'open', { item: 'a' })).body.thread;
+    await edit(h, mId, t => { t.archived = true; t.archived_at = new Date().toISOString(); t._handoff_exports = { x1: { id: 'x1', head: 'a'.repeat(40), file: 'x1.json' } }; });
+    const states = async () => itemStates(await h.thread(coord.id), new Map((await h.allThreads()).map(t => [t.id, t]))).map(i => i.state);
+    assert.deepEqual(await states(), ['open']);
+    // The export lands: the member is away, never Archived, and the package stays open.
+    await edit(h, mId, t => { t.handed_off = { at: new Date().toISOString(), head: 'a'.repeat(40), stage: 'approved' }; delete t._handoff_exports; });
+    assert.deepEqual(await states(), ['away']);
+    assert.equal((await h.thread(coord.id)).package.finished_at, null);
+    // Undo brings it back locally, still archived, with an unfinished operation: open until that settles.
+    await edit(h, mId, t => { t.handed_off = null; t.handoff_op = { kind: 'undo' }; });
+    assert.deepEqual(await states(), ['open']);
+    await edit(h, mId, t => { delete t.handoff_op; });
+    assert.deepEqual(await states(), ['archived']);
+    assert.ok((await h.thread(coord.id)).package.finished_at);
+  } finally { await close(ctx); }
+});

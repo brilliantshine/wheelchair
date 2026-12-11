@@ -710,3 +710,143 @@ test('Advance refreshes a matching imported approval to its newer settlement and
   assert.deepEqual(exportFile(thread).gallery.groups.approvals, settledFile.gallery.groups.approvals);
   assert.equal(thread.gallery.agreements.q1.version_id, 'B');
 });
+
+// --- Archive: ownership of unfinished and exported handoffs --------------------------------------
+const FENCE = { operation_id: 'archive-op', incarnation: 'inc-1' };
+async function archived(extra = {}, replies = {}) {
+  const { makeTemp } = require('../../test-support/run-dir.js'); const { Hub } = require('../app/hub.js');
+  const hub = new Hub({ stateDir: await makeTemp('handoff-archive-'), codeVersion: '' }); await hub.state.init(); hub.client.call = require('./helpers/handoff-plan.js').call();
+  const calls = [];
+  hub.client.handoff = async (_, input) => {
+    calls.push(input); const value = replies[input.action];
+    if (typeof value === 'function') return value(input);
+    return value || ({ inspect: { worktree_exists: false }, known: { checked_out: [] }, 'claim-commit': { sha }, 'claim-push': { result: 'landed' }, running: { names: [] }, 'set-branch': { result: 'ok' }, 'fast-forward': { result: 'ok' }, reopen: { ok: true } })[input.action];
+  };
+  let restarts = 0; hub.restartLead = async () => { restarts++; };
+  const thread = { id, machine: 'hub', project: '/repo', slug: 'plan', worktree: '/work', sessions: [], cards: [], pinned: {}, queues: {}, sent: [], archived: true, archived_at: '2026-12-11T00:00:00.000Z', _archive_operation: { ...FENCE }, ...extra };
+  await hub.save(thread);
+  return { hub, calls, thread, restarts: () => restarts };
+}
+const op = (patch = {}) => ({ ...ops.operation('advance', parent, { stage: 'approved', exported_at: 'date', history: [], thread: { verification: 'full' } }), ...patch });
+const claims = (f) => f.calls.filter((c) => c.action.startsWith('claim-')).map((c) => c.action);
+
+test('Archive closes an undispatched claim as local history and keeps the thread record', async () => {
+  for (const patch of [{}, { claim_sha: sha, push_state: 'committed' }]) {
+    const f = await archived({ handoff_op: op({ ...patch, kind: 'create' }) });
+    const result = await ops.archiveOwnership(f.hub, f.thread);
+    assert.deepEqual(result, { resolved: true, local: true, reasons: [] });
+    const saved = await f.hub.thread(id); assert.equal(saved.handoff_op, undefined); assert.equal(saved.archived, true);
+    assert.deepEqual(claims(f), []); assert.deepEqual(saved._archive_operation, FENCE);
+  }
+});
+
+test('a possible claim closes only once its parent state is proven drained', async () => {
+  const sent = { claim_sha: sha, push_state: 'sent' };
+  for (const [reply, resolved] of [
+    [{ result: 'parent', remote_tip: parent }, false], [{ result: 'parent', remote_tip: parent, drained: false }, false],
+    [{ result: 'unknown' , drained: true }, false], [{ result: 'moved', remote_tip: 'e'.repeat(40), drained: true }, true], [{ result: 'parent', remote_tip: parent, drained: true }, true],
+  ]) {
+    const f = await archived({ handoff_op: op(sent) }, { 'claim-state': reply });
+    const result = await ops.archiveOwnership(f.hub, f.thread);
+    assert.equal(result.resolved, resolved, JSON.stringify(reply));
+    const saved = await f.hub.thread(id); assert.equal(Boolean(saved.handoff_op), !resolved);
+    assert.deepEqual(claims(f), ['claim-state']); assert.equal(f.calls[0].sha, sha); assert.equal(f.calls[0].parent, parent);
+    if (!resolved) { assert.equal(result.reasons[0].location, '/work'); assert.equal(saved.handoff_op.claim_sha, sha); }
+  }
+  const lost = await archived({ handoff_op: op(sent) }, { 'claim-state': () => { throw new Error('offline'); } });
+  assert.equal((await ops.archiveOwnership(lost.hub, lost.thread)).resolved, false); assert.ok((await lost.hub.thread(id)).handoff_op);
+  const wait = await archived({ handoff_op: op(sent) }); assert.equal((await ops.archiveOwnership(wait.hub, wait.thread, { legacyDrained: false })).resolved, false); assert.deepEqual(wait.calls, []);
+});
+
+test('a landed claim finishes its ref and metadata in archive mode, without reopening or restarting', async () => {
+  const f = await archived({ handoff_op: op({ claim_sha: sha, push_state: 'sent' }), handed_off: { head: parent } }, { 'claim-state': { result: 'landed', remote_tip: sha } });
+  const result = await ops.archiveOwnership(f.hub, f.thread);
+  assert.deepEqual(result, { resolved: true, local: true, reasons: [] });
+  const saved = await f.hub.thread(id);
+  assert.equal(saved.archived, true); assert.equal(saved.archived_at, '2026-12-11T00:00:00.000Z'); assert.deepEqual(saved._archive_operation, FENCE);
+  assert.equal(saved.handed_off, null); assert.equal(saved.checkout_sha, sha); assert.equal(saved.verification, 'full'); assert.equal(saved.imported.stage, 'approved'); assert.equal(saved.handoff_op, undefined);
+  assert.equal(f.calls.some((c) => ['reopen', 'claim-push', 'claim-commit', 'claim-revoke', 'kill'].includes(c.action)), false); assert.equal(f.restarts(), 0);
+  // A checkout failure keeps the whole operation and the thread archived.
+  const blocked = await archived({ handoff_op: op({ claim_sha: sha, push_state: 'sent' }) }, { 'claim-state': { result: 'landed' }, inspect: { worktree_exists: true }, 'fast-forward': { result: 'failed', error: 'The worktree has diverged.' } });
+  const held = await ops.archiveOwnership(blocked.hub, blocked.thread);
+  assert.equal(held.resolved, false); assert.match(held.reasons[0].message, /diverged/); const kept = await blocked.hub.thread(id);
+  assert.equal(kept.handoff_op.claim_landed, true); assert.equal(kept.archived, true); assert.equal(kept.imported, undefined);
+});
+
+test('away, local and unresolved export ownership, each under the exact Archive identity', async () => {
+  const marker = { id: 'x1', head: parent, file: 'x1.json' };
+  const away = await archived({ handed_off: { head: parent }, _handoff_exports: { x1: marker } });
+  assert.deepEqual(await ops.archiveOwnership(away.hub, away.thread), { resolved: true, local: false, reasons: [] });
+  const local = await archived({}); assert.deepEqual(await ops.archiveOwnership(local.hub, local.thread), { resolved: true, local: true, reasons: [] });
+  const open = await archived({ _handoff_exports: { x1: marker } });
+  const held = await ops.archiveOwnership(open.hub, open.thread);
+  assert.equal(held.resolved, false); assert.equal(held.local, false); assert.equal(held.reasons[0].code, 'handoff_unresolved'); assert.equal(held.reasons[0].location, '/work'); assert.match(held.reasons[0].message, /recovery is pending/);
+  assert.deepEqual((await open.hub.thread(id))._handoff_exports, { x1: marker });
+  const stale = { ...open.thread, _archive_operation: { operation_id: 'older', incarnation: 'inc-0' } };
+  assert.equal((await ops.archiveOwnership(open.hub, stale)).reasons[0].code, 'archive_superseded');
+  // The same predicate backs package projection.
+  const { ownershipUnresolved } = require('../app/handoff.js');
+  assert.equal(ownershipUnresolved(await open.hub.thread(id)), true); assert.equal(ownershipUnresolved(await away.hub.thread(id)), false); assert.equal(ownershipUnresolved({ handed_off: {}, handoff_op: {} }), true);
+});
+
+test('Retry and Cancel of an operation Archive owns settle it instead of reopening or deleting', async () => {
+  const f = await archived({ handoff_op: op({ kind: 'create', claim_sha: sha, push_state: 'sent', claim_landed: true }) });
+  const retried = await ops.runOperation(f.hub, id);
+  assert.deepEqual(retried, { outcome: 'archived', id });
+  let saved = await f.hub.thread(id); assert.equal(saved.archived, true); assert.equal(saved.handoff_op, undefined); assert.equal(f.restarts(), 0);
+  assert.equal(f.calls.some((c) => ['reopen', 'running', 'kill'].includes(c.action)), false);
+  const undecided = await archived({ handoff_op: op({ kind: 'create', claim_sha: sha, push_state: 'sent' }) }, { 'claim-state': { result: 'unknown' } });
+  await assert.rejects(ops.cancel(undecided.hub, id), (e) => e.status === 409 && /archived/.test(e.message));
+  saved = await undecided.hub.thread(id); assert.ok(saved.handoff_op); assert.equal(saved.archived, true);
+  assert.deepEqual(await ops.revokes(undecided.hub), []);
+  const unsent = await archived({ handoff_op: op({ kind: 'create' }) });
+  assert.deepEqual(await ops.cancel(unsent.hub, id), { outcome: 'archived', id });
+  assert.ok(await unsent.hub.thread(id)); assert.deepEqual(await ops.revokes(unsent.hub), []);
+});
+
+test('an Archive that lands while a claim is in flight settles the operation without undoing the Archive', async () => {
+  const f = await archived({ archived: false, archived_at: undefined, _archive_operation: undefined, handoff_op: op({ kind: 'advance' }) });
+  const stored = await f.hub.thread(id); delete stored.archived_at; delete stored._archive_operation; stored.archived = false; await f.hub.save(stored);
+  // Test-local double of the state guard: a stale save never drops a committed Archive fence.
+  const save = f.hub.save.bind(f.hub);
+  f.hub.save = async (value) => { const current = await f.hub.thread(value.id).catch(() => null); if (current?._archive_operation && !value._archive_operation) { value._archive_operation = current._archive_operation; value.archived = true; value.archived_at = current.archived_at; } return save(value); };
+  f.hub.client.handoff = async (_, input) => {
+    f.calls.push(input);
+    if (input.action === 'claim-push') { const current = await f.hub.thread(id); current.archived = true; current.archived_at = '2026-12-11T00:00:00.000Z'; current._archive_operation = { ...FENCE }; await save(current); return { result: 'landed' }; }
+    return ({ inspect: { worktree_exists: false }, known: { checked_out: [] }, 'claim-commit': { sha }, 'claim-state': { result: 'landed' }, running: { names: [] }, 'set-branch': { result: 'ok' }, reopen: { ok: true } })[input.action];
+  };
+  const result = await f.hub.withThread(id, async () => ops.runLocked(f.hub, await f.hub.thread(id)));
+  assert.deepEqual(result, { outcome: 'archived', id });
+  const saved = await f.hub.thread(id);
+  assert.equal(saved.archived, true); assert.deepEqual(saved._archive_operation, FENCE); assert.equal(saved.checkout_sha, sha); assert.equal(saved.handoff_op, undefined);
+  assert.equal(f.calls.some((c) => c.action === 'reopen'), false); assert.equal(f.calls.some((c) => c.action === 'kill'), false);
+});
+
+test('an explicit Undo after Archive reopens with the exact old fence and a new incarnation', async () => {
+  const f = await archived({ handed_off: { head: parent, at: 'x', stage: 'approved' }, archived_queue: [{ text: 'old', at: 'x', state: 'unsent' }], _archive_incarnation: 'inc-1' });
+  const result = await ops.undo(f.hub, id);
+  assert.equal(result.outcome, 'undone');
+  const reopen = f.calls.find((c) => c.action === 'reopen');
+  assert.equal(reopen.archive_operation_id, 'archive-op'); assert.equal(reopen.archive_incarnation, 'inc-1'); assert.match(reopen.next_incarnation, /^[0-9a-f-]{36}$/);
+  const saved = await f.hub.thread(id);
+  assert.equal(saved.archived, false); assert.equal(saved._archive_operation, undefined); assert.equal(saved._archive_incarnation, reopen.next_incarnation);
+  // Archived queued text stays read-only history: nothing is moved into a delivery queue.
+  assert.deepEqual(saved.archived_queue, [{ text: 'old', at: 'x', state: 'unsent' }]); assert.deepEqual(saved.queues, {}); assert.deepEqual((saved.sessions || []).map((s) => s.queue || []), []);
+  assert.equal(f.restarts(), 1);
+});
+
+test('reimport is refused while an earlier export or operation could still change ownership', async () => {
+  const file = { thread: { id, title: 'T', slug: 'plan' }, head: sha, stage: 'approved', exported_at: 'date', history: [], repository: 'github.com/o/r' };
+  const f = await archived({ _handoff_exports: { x1: { id: 'x1', head: parent, file: 'x1.json' } } });
+  await assert.rejects(f.hub.withThread(id, async () => ops.advanceLocked(f.hub, await f.hub.thread(id), file)), (e) => e.status === 409 && /still being settled/.test(e.message));
+  assert.equal(f.calls.some((c) => c.action === 'claim-commit'), false); assert.equal((await f.hub.thread(id)).handoff_op, undefined);
+  const g = await archived({ handed_off: { head: parent }, handoff_op: op({ kind: 'undo', claim_sha: sha, push_state: 'sent' }) }, { 'claim-state': { result: 'unknown' } });
+  await assert.rejects(ops.undo(g.hub, id), /archived/); assert.equal(g.calls.some((c) => c.action === 'reopen'), false);
+  assert.equal((await g.hub.thread(id)).archived, true);
+});
+
+test('a claim records its commit and dispatch boundary before the push leaves', async () => {
+  const f = fixture({ 'claim-push': () => ({ result: 'unknown', error: 'network' }) });
+  await assert.rejects(ops.claim(f.hub, f.thread, false), /network/);
+  assert.deepEqual(f.saves.map((s) => s.handoff_op.push_state), ['committed', 'sent']);
+});
