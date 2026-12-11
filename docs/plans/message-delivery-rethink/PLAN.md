@@ -399,5 +399,7 @@ Session id = the `thread_id` of a `codex exec` lane, so remediation can resume i
 
 - 2026-12-10 — Replacement dispatch blocked. Initial session list succeeded and showed no workers. Both T1 and T2 starts and their retries returned `wc: hub unavailable` using attempts `mdr-T1-1` and `mdr-T2-1`. A subsequent session list also failed. Viewer health answered HTTP 200, but no worker branch or worktree appeared. No implementation or verification ran. On recovery, reconcile session list before retrying the same attempts. T3 remains pending behind T1 and T2.
 
+- 2026-12-10 — At the lead's request, retried each worker start once with fresh attempt IDs. `mdr-T1-2` exited 1 with `wc: hub unavailable` after 1m31.610s. `mdr-T2-2` exited 1 with the same stderr after 1m31.609s. The session list for this round succeeded and showed no workers. No worker branch or worktree appeared during either start.
+
 Free-form running notes: deviations discovered mid-implementation, scope events,
 anything a future session needs that fits nowhere above.
