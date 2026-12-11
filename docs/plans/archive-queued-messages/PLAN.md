@@ -201,7 +201,7 @@ The first tap opens the existing confirmation with known consequences. The secon
 | Mechanics | major | Rejecting one retry could still classify the whole thread as locally owned. | upheld | Settle only the rejected attempt. Keep the checkout and package outcome pending until all ownership-affecting attempts settle. |
 | Mechanics | minor | Same-head retry publication can expose the wrong download bytes. | check-once-built | Require exact later bytes to be available through Download before retiring earlier staging. |
 
-**Pending decision:** Post the review check-in for Round 6. Archive still moves the thread on the second tap. The remaining check concerns checkout protection when an in-progress handoff loses its result and a retry is rejected.
+**Pending decision:** Review check-in for Round 6 posted as 278faa39-d618-4403-a969-3088784f5db5. Archive still moves the thread on the second tap. The remaining check concerns checkout protection when an in-progress handoff loses its result and a retry is rejected.
 
 ## Prior Work
 
