@@ -63,6 +63,12 @@ async function engineFixture(t, { provider = 'claude', capability = 1, alternate
     const hub = new Hub({ stateDir: dir, root: path.resolve(__dirname, '../..'), codeVersion: machine.status.version });
     await hub.state.init();
     const call = hub.client.call.bind(hub.client);
+    const prepare = hub.client.prepareCall.bind(hub.client);
+    hub.client.prepareCall = async (host, route, ...args) => {
+      const [pathname, query] = route.split('?');
+      if (new URLSearchParams(query).has('cleanup_thread_id')) return () => hub.client.call(host, pathname, ...args);
+      return prepare(host, route, ...args);
+    };
     hub.client.call = async (host, route, method, body, timeout) => {
       if (route === '/v1/sessions' && method === 'POST') {
         f.starts.push(structuredClone(body));

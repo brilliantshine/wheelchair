@@ -344,3 +344,5 @@ Six focused export cases passed, covering held preparation and replies for aside
 | Sudo helper contract | 0 | 9 passed |
 
 The picker also selected aside model admission and retirement integration tests whose fixtures intercepted the old call entry point. Their prepared-transport stubs now drive the same real machine fixtures and keep the prior assertions. All 55 checks in that focused run passed. Independent verification restarts on the exact fixture-inclusive candidate.
+
+The neighboring succession-routing fixtures also now intercept prepared cleanup. The direct routing run passed all 13 tests, and the wider succession, admission, harness and handoff restart run passed all 85. Both fixture commits preserve the production tree at `58b221fe316814397e6cb6240fe198a1b9414c0a`.
