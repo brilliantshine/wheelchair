@@ -240,10 +240,11 @@ flowchart TD
 
 | T1 | tricky — Durable machine Archive fence, stop evidence and custody | `machine/**` | Standard, claude-sonnet-5-5 | wc-85af66abfc18-worker | Exact Machine Spec command | in_progress |
 | T2 | tricky — Hub admission, recovery, warnings, projections, shutdown integration and fencing | `viewer/app/**` and `viewer/test/**` except T3, T4 and guide/API docs | Standard, claude-sonnet-5-5 | wc-85af66abfc18-worker-2 | Hub Spec command except the four T3 files | in_progress |
-| T3 | tricky — Save handoff bytes and resolve exact ownership and package effects | `viewer/app/handoff{,-ops,-import}.js`, `viewer/app/{packages,package-completion}.js`, four corresponding Node test files | Standard, claude-sonnet-5-5 | wc-85af66abfc18-worker-3 | Hub Spec handoff, handoff-import, handoff-ops, packages files, Check Once Built #2 and #3 | in_progress |
+| T3 | tricky — Save handoff bytes and resolve exact ownership and package effects | `viewer/app/handoff{,-ops,-import}.js`, `viewer/app/{packages,package-completion}.js`, four corresponding Node test files | Standard, claude-sonnet-5-5 | wc-85af66abfc18-worker-3 | Hub Spec handoff, handoff-import, handoff-ops, packages files, Check Once Built #2 and #3 | pending |
 | T4 | tricky — Existing Archive confirmation, status and browser cache | `viewer/pages/**`, exact three Browser Spec files, necessary browser-only helper files | Standard, claude-sonnet-5-5 | wc-85af66abfc18-worker-4 | Exact Browser Spec command | in_progress |
 
 ## Log
 
 - 2026-12-11 — Started approved revision `a9f5b84e1` under approval `efdad957-e044-4f9d-ad08-e724029a0763`. Check Once Built #1 belongs to T1. Rows #2 and #3 belong to T3 with integrated rechecks.
 - 2026-12-11 — Shared lane contract: versioned exact machine receipt, explicit stop then preserve, independent legacy drain and stopped evidence, and per-attempt push receipts with remote baseline. Browser admission and read-only chat projection share the incarnation and public status. Hub admission serializes handoff mutation dispatch without waiting on machine I/O.
+- 2026-12-11 — T3 first attempt (self review) needs a fresh attempt at Standard high effort. Generic legacy push failure, publication verification by inspecting a candidate rather than the Download path, and the split same-head scenario left required ownership and custody proofs open. The replacement keeps the prior implementation and closes those proof gaps.
