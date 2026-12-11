@@ -110,10 +110,23 @@ const privateSecretFields = {
 };
 
 const consentActions = ['plan', 'fix', 'follow-up', 'none'];
+const REVIEW_LABELS = { split: 'Split it off', replacement: 'Open a replacement thread', proposal: 'Open a follow-up' };
 const optionalText = (value) => value === undefined || text(value);
 const decision = (value) => value === undefined || (object(value)
   && Object.keys(value).every((key) => ['record', 'proof'].includes(key))
   && text(value.record) && text(value.proof));
+
+// follow_up: the scope of the one follow-up option on a consent card. Exactly one of `open` (fresh
+// child fields), `repeat` (an earlier question's id in this thread) or `add` (an existing unopened
+// stub and the exact text to add). The hub freezes it; nothing here is authority.
+const followUpOpen = (v) => object(v) && Object.keys(v).every(k => ['title', 'summary', 'depends_on_parent', 'commits', 'group'].includes(k))
+  && text(v.title) && text(v.summary) && typeof v.depends_on_parent === 'boolean' && (v.commits === undefined || array(v.commits, text))
+  && (v.group === undefined || (text(v.group) && v.group.trim().length <= 60 && !['none', 'ungrouped'].includes(v.group.trim().toLowerCase())));
+const followUp = (v) => v === undefined || (object(v) && Object.keys(v).every(k => ['option', 'open', 'repeat', 'add'].includes(k)) && text(v.option)
+  && ['open', 'repeat', 'add'].filter(k => v[k] !== undefined).length === 1
+  && (v.open === undefined || followUpOpen(v.open))
+  && (v.repeat === undefined || text(v.repeat))
+  && (v.add === undefined || (object(v.add) && Object.keys(v.add).length === 2 && /^[0-9a-f]{12}$/.test(v.add.adds_to || '') && text(v.add.summary))));
 
 const fields = {
   post_verify: { head: v => v === undefined || (typeof v === 'string' && /^[0-9a-f]{40}$/.test(v)), commits: v => v === undefined || (object(v) && Object.entries(v).every(([alias, sha]) => text(alias) && typeof sha === 'string' && /^[0-9a-f]{40}$/.test(sha))) },
@@ -139,6 +152,7 @@ const fields = {
   },
   question: {
     decision,
+    follow_up: followUp,
     review_stub: (v) => v === undefined || (object(v) && Object.keys(v).length === 3 && ['split', 'replacement', 'proposal'].includes(v.type) && text(v.option) && object(v.stub) && Object.keys(v.stub).every(k => ['title', 'summary', 'depends_on_parent', 'commits', 'group'].includes(k)) && text(v.stub.title) && text(v.stub.summary) && typeof v.stub.depends_on_parent === 'boolean' && (v.stub.commits === undefined || array(v.stub.commits, text)) && (v.stub.group === undefined || (text(v.stub.group) && v.stub.group.trim().length <= 60 && !['none', 'ungrouped'].includes(v.stub.group.trim().toLowerCase())))),
     mockups: (v) => v === undefined || (object(v) && Object.keys(v).every(k => ['version', 'members', 'key', 'approve', 'swap'].includes(k))
       && (v.version === undefined) !== (v.members === undefined) && (v.version === undefined || text(v.version))
@@ -321,6 +335,9 @@ const approvalMachineFields = {
 function reviewStubDetails(stub) {
   return `Title: ${JSON.stringify(stub.title)}\nSummary: ${JSON.stringify(stub.summary)}\nDepends on parent: ${stub.depends_on_parent ? 'yes' : 'no'}\nCommits: ${JSON.stringify(stub.commits ?? null)}\nGroup: ${JSON.stringify(stub.group ?? null)}`;
 }
+const REVIEW_FIELD = /^(Title|Summary|Depends on parent|Commits|Group):/;
+// Short review copy shows none of the labelled child fields; inline copy shows them and must match exactly.
+const showsReviewFields = (option) => typeof option?.consequence === 'string' && option.consequence.split(/\r?\n/).some(line => REVIEW_FIELD.test(line));
 function reviewOptionMatches(type, option, stub) {
   const labels = { split: 'Split it off', replacement: 'Open a replacement thread', proposal: 'Open a follow-up' };
   if (!stub || option?.label !== labels[type] || typeof option?.consequence !== 'string') return false;
@@ -355,7 +372,10 @@ function validate(kind, card, role, options = {}) {
   }
   if (kind === 'done' && card.verified === true && card.verification !== undefined) return { ok: false, reason: 'verified cannot be combined with verification' };
   if (['artifact', 'diagram'].includes(kind) && (card.format === 'mockup' ? !dimension(card.width) || !dimension(card.height) : card.width !== undefined || card.height !== undefined)) return { ok: false, reason: 'width and height are required only for mockup diagrams' };
-  if (kind === 'question' && card.review_stub && (card.consent || card.decision || new Set(card.options.map(o => o.id)).size !== card.options.length || new Set(card.options.map(o => o.label)).size !== card.options.length || !card.options.some(o => o.id === card.review_stub.option && reviewOptionMatches(card.review_stub.type, o, card.review_stub.stub)))) return { ok: false, reason: 'review_stub needs a supported affirmative option showing the exact child details' };
+  if (kind === 'question' && card.review_stub && (card.consent || card.decision || new Set(card.options.map(o => o.id)).size !== card.options.length || new Set(card.options.map(o => o.label)).size !== card.options.length || !card.options.some(o => o.id === card.review_stub.option && (showsReviewFields(o) ? reviewOptionMatches(card.review_stub.type, o, card.review_stub.stub) : o.label === REVIEW_LABELS[card.review_stub.type])))) return { ok: false, reason: 'review_stub needs a supported affirmative option; if its consequence shows the child fields they must match the exact child details' };
+  if (kind === 'question' && card.follow_up && (!card.consent || card.review_stub || card.decision || card.mockups)) return { ok: false, reason: 'follow_up requires consent and cannot be combined with review_stub, decision or mockups' };
+  if (kind === 'question' && card.consent && Object.values(card.consent.actions).includes('follow-up') && !card.follow_up) return { ok: false, reason: 'a follow-up offer needs its exact scope; post the card again with follow_up: {"option": <the follow-up option id>, "open": {title, summary, depends_on_parent, commits?, group?}} to open a new thread, {"option", "repeat": <earlier question id>} to confirm the same proposal again, or {"option", "add": {"adds_to", "summary"}} to add to an unopened stub' };
+  if (kind === 'question' && card.follow_up && (Object.values(card.consent.actions).filter(v => v === 'follow-up').length !== 1 || card.consent.actions[card.follow_up.option] !== 'follow-up' || new Set(card.options.map(o => o.id)).size !== card.options.length || new Set(card.options.map(o => o.label)).size !== card.options.length)) return { ok: false, reason: 'follow_up.option must name the one option mapped to follow-up, and option ids and labels must be distinct' };
   if (kind === 'stub' && card.review_approval && (card.adds_to !== undefined || card.done_row || card.build_handoff || card.duplicate !== undefined)) return { ok: false, reason: 'review_approval requires its own child' };
   if (kind === 'stub' && card.group !== undefined && card.adds_to !== undefined) return { ok: false, reason: 'group cannot be used with adds_to' };
   if (kind === 'stub' && card.duplicate !== undefined && card.adds_to === undefined) return { ok: false, reason: 'duplicate requires adds_to' };
@@ -648,4 +668,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { galleryInput, blockingNeeds, fields, legacyKinds, resolvable, retractable, roles, shown, truncateTitle, validate, reviewStubDetails, reviewOptionMatches };
+module.exports = { galleryInput, blockingNeeds, fields, legacyKinds, resolvable, retractable, roles, shown, truncateTitle, validate, reviewStubDetails, reviewOptionMatches, showsReviewFields, REVIEW_LABELS };

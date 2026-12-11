@@ -33,7 +33,7 @@ async function env(state = 'MERGED', multi = false) {
   const P = v => postCard(context,id,lead,v);
   const press = (card, action, value) => api(context,`/threads/${id}/cards/${card}/press`,{method:'POST',body:{action,value}});
   const check = async () => { assert.equal((await press('broken-check','fix')).status,202); return deliver('[card broken-check] fix what the check found'); };
-  const offer = receipt => P({kind:'question',fits:'Check',question:'Open a follow-up?',options,leaning:'open',why:'Merged',consent:{record:receipt.id,proof:receipt.proof,actions:{open:'follow-up',leave:'none'}}});
+  const offer = receipt => P({kind:'question',fits:'Check',question:'Open a follow-up?',options,leaning:'open',why:'Merged',consent:{record:receipt.id,proof:receipt.proof,actions:{open:'follow-up',leave:'none'}},follow_up:{option:'open',open:{title:stub.title,summary:stub.summary,depends_on_parent:stub.depends_on_parent}}});
   const yes = async receipt => { const o=await offer(receipt); assert.equal(o.status,202,JSON.stringify(o.body)); assert.equal((await press(o.body.id,'picked','Open a follow-up')).status,202); return deliver('picked: Open a follow-up'); };
   const newer = async () => { await setView(NEW); const r=await P({kind:'done',title:'Newer',can_do:[],left_as_is:[],pr_url:PR,head:NEW,verification:'quick'}); assert.equal(r.status,202,JSON.stringify(r.body)); return r.body.id; };
   return {hub,id,P,press,check,offer,yes,newer,setView,deliver,children:async ()=>(await hub.state.allThreads()).filter(t=>t.parent===id),done:async()=>{process.env.PATH=oldPath;await close(context);}};

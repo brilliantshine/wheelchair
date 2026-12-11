@@ -78,11 +78,14 @@ test('HTTP declines and unrelated chat do not authorize a child', () => fixture(
 
 test('HTTP validates visible complete details and a supported affirmative option', () => fixture(async f => {
   for (const bad of [
-    question('split', true, `${stub.title}: ${stub.summary}`),
     { ...question('split'), review_stub: { type: 'split', option: 'no', stub } },
     { ...question('proposal'), options: [{ id: 'yes', label: 'Keep it here', consequence: details }, { id: 'no', label: 'No', consequence: 'Nothing' }] },
   ]) ok(await f.post(f.lead, bad), 422);
   assert.equal(await f.count(), 0);
+  // Short copy that shows none of the child fields is the new format; it is admitted and stamped.
+  ok(await f.post(f.lead, question('split', true, `${stub.title}: ${stub.summary}`)), 202);
+  // Fields that are shown must still match exactly.
+  ok(await f.post(f.lead, question('split', true, `${details}\nTitle: "Another"`)), 422);
 }));
 
 test('HTTP older exact visible accepted option recovers once, without a second press', () => fixture(async f => {
