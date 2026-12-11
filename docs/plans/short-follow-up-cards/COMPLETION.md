@@ -119,6 +119,27 @@ The approved behavior refuses to reconstruct an incomplete historical result wit
 
 The first verifier round independently passed the named suites and all nine Check Once Built cases. The GPT verifier found a legacy choice that hid a timing condition and measured extra padding inside the expanded disclosure. The Gemini verifier passed the same revision. Both report and capture sets were checkpointed against the approved previews.
 
+### Publication check after the message delivery merge
+
+Independent verification passed at `f50c61b9e5d961119736784f2fa5458b14b0bdd3` against main `9b23fcf70bb016b0705cba95164135b37b3fdf99`. The 330 focused browser cases, scoped follow-up checks, and combined delivery checks passed. The full run covered the same commit.
+
+One machine test failed on both revisions. `machine/test/name-guard.test.js` reported the same provider-name literals at `viewer/pages/settings.js:2801` and `:2803`. The branch does not edit that code. The other eight suites passed. The full browser suite passed 3,162 cases and skipped 57. Viewer Node passed 2,803.
+
+Raw logs and `baseline.txt` are in `/tmp/wc-follow-up-publish-full.g9az22Wf`.
+
+```text
+commit f50c61b9e5d961119736784f2fa5458b14b0bdd3
+suite viewer-browser exit 0 seconds 1248
+suite viewer-node exit 0 seconds 406
+suite machine exit 1 seconds 710
+suite test-support exit 0 seconds 78
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 18
+suite install exit 0 seconds 34
+suite sudo-helper exit 0 seconds 9
+suite secret-helper exit 0 seconds 34
+```
+
 - Added regressions for “Only after the migration has been approved” and “subject to approval”. Before the fix, the focused legacy test failed because the public projection shortened the option with the only-after condition. After the fix, the scoped-offer and repeat suites passed 19 tests with zero failures.
 - Removed the 8 px top padding inside the open disclosure on both surfaces. All 14 selected browser checks passed in Chromium and Firefox. The existing page theme, desktop pane layout and disabled empty-answer control retain their behavior.
 - The same comparison worker launch returned hub unavailable twice and created no session. The sub-lead performed the in-scope remediation in the feature worktree using the existing Git service. Independent verification was restarted on the revised tip.

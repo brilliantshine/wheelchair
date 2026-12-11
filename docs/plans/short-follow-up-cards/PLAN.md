@@ -1,6 +1,6 @@
 ---
 slug: short-follow-up-cards
-status: verifying
+status: done
 created: 2026-12-09
 ---
 
@@ -397,6 +397,7 @@ The user asked to assess the machine before restarting the build. Viewer fix PR 
 - 2026-12-10 — Verification 4 confirmed the conservative legacy fix. Checkpointed the approved preview comparisons and recorded one required citation correction. The screen differences are existing app layout and control styling from the earlier visual triage. The next verifier checks the citation update before the full run.
 
 - 2026-12-10 — Both independent verifiers passed `6fe4fe642`. Checkpointed both approved-preview reports. The full UTC repository run on that revision exited 0 for all nine suites. Recorded its exact summary in COMPLETION.md. The branch stays local under the user’s instruction.
+- 2026-12-11 — The user resumed publication after the message delivery fix shipped. Merged main `9b23fcf70` and resolved the guide citations. The independent check and full-run coverage apply to merge commit `f50c61b9e`. The only full-suite failure matches main. See COMPLETION.md.
 
 **Acceptance:** short follow-up choices with the exact scope available before approval, including legacy cards. Approval binds the exact operation, and ordinary questions keep their existing behavior.
 
