@@ -243,6 +243,13 @@ flowchart TD
 | T3 | tricky — Save handoff bytes and resolve exact ownership and package effects | `viewer/app/handoff{,-ops,-import}.js`, `viewer/app/{packages,package-completion}.js`, four corresponding Node test files | Standard xhigh, claude-sonnet-5-5 | wc-85af66abfc18-worker-10 | Hub Spec handoff, handoff-import, handoff-ops, packages files, Check Once Built #2 and #3 | done |
 | T4 | tricky — Existing Archive confirmation, status and browser cache | `viewer/pages/**`, exact three Browser Spec files, necessary browser-only helper files | Standard high, claude-sonnet-5-5 | wc-85af66abfc18-worker-7 | Exact Browser Spec command | done |
 
+| T5 | tricky — Preserve sent and queued uploads | viewer/app/archive-confirmed.js and viewer/test/app-uploads-archive.test.js | Standard, claude-sonnet-5-5 | — | `npm --prefix viewer test -- test/app-uploads-archive.test.js` | pending |
+| T6 | tricky — Keep Kimi transcript custody when discovery fails | connectors/kimi/machine.js, relevant provider or machine router if required, machine/lib/archive-confirmed.js and machine/test/service.test.js | Standard, claude-sonnet-5-5 | — | `bash machine/test/run.sh machine/test/service.test.js` | pending |
+| T7 | tricky — Apply only current machine receipts | viewer/app/archive-confirmed.js receipt handling and viewer/test/app-durable-lead-delivery.test.js | Standard, claude-sonnet-5-5 | — | `npm --prefix viewer test -- test/app-durable-lead-delivery.test.js` | pending |
+| T8 | tricky — Stop labelling a removed checkout as retained | viewer/app/archive-confirmed.js checkout projection and viewer/test/app-chat-wire.test.js | Standard, claude-sonnet-5-5 | — | `npm --prefix viewer test -- test/app-chat-wire.test.js` | pending |
+| T9 | tricky — Capture readable plan status before machine preservation | viewer/app/archive-confirmed.js preserve preparation and viewer/test/app-live-restart.test.js | Standard, claude-sonnet-5-5 | — | `npm --prefix viewer test -- test/app-live-restart.test.js` | pending |
+| T10 | tricky — Use exact handoff and package facts in first-tap warnings | viewer/app/archive-confirmed.js warnings and viewer/test/app-packages.test.js | Standard, claude-sonnet-5-5 | — | `npm --prefix viewer test -- test/app-packages.test.js` | pending |
+
 ## Log
 
 - 2026-12-11 — Started approved revision `a9f5b84e1` under approval `efdad957-e044-4f9d-ad08-e724029a0763`. Check Once Built #1 belongs to T1. Rows #2 and #3 belong to T3 with integrated rechecks.
@@ -324,3 +331,4 @@ flowchart TD
 - 2026-12-11 — T3 accepted (band: self): exact four-file worker checks 246 passed. Integrated Hub Spec suite passed 488 tests. The integrated targeted run passed Check Once Built #2 and #3 and the direct rejected-retry custody/package assertion. Empty visual evidence intake was recorded and checkpoint publication received the existing comparison authority refusal.
 - 2026-12-11 — Integration preserves completed Downloads only when their exact bytes are readable, including a verified complete pending file with a failed rename. The hub uses one export mutation revision guard, filters published binding details from public JSON, and recognizes a positively removed checkout at reopen. The machine matches the next incarnation on a retired fence replay.
 - 2026-12-11 — Exact integrated checks passed (hub 488, machine 298, browser 271). The browser fixtures now use the hub list incarnation, and a cached older incarnation cannot clear a newer Archive receipt. The three Check Once Built rows and the rejected-retry custody case passed.
+- 2026-12-11 — Independent verification 1 of `7567ac1e9` passed all exact Spec suites and found six additional gaps. Remediation is recorded in REMEDIATION-1.md. The verifier’s three browser captures were enrolled.
