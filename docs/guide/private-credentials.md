@@ -71,4 +71,4 @@ the lead so it can be delivered. Status notices stay with the run that requested
 A handoff can carry historical card status. The code, the grant and the private controls
 stay on the original machine.
 
-Source: `viewer/app/private-secrets.js:128`, `viewer/app/handoff.js:97`, `viewer/app/handoff.js:310`, `viewer/app/handoff-ops.js:167`, `viewer/app/archive-confirmed.js:291`, `viewer/app/archive-confirmed.js:782`
+Source: `viewer/app/private-secrets.js:128`, `viewer/app/handoff.js:97`, `viewer/app/handoff.js:310`, `viewer/app/handoff-ops.js:167`, `viewer/app/archive-confirmed.js:315`, `viewer/app/archive-confirmed.js:831`
