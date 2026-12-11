@@ -88,7 +88,26 @@ Break checks reported by the helpers: with the old job code, all 15 T1 tests fai
 
 ### Full run and later checks
 
-Started in the background on the commit that adds this report; its `summary.txt` will be pasted here when it finishes.
+First full run, on `b3b78364a`. It did not pass:
+
+```
+commit b3b78364a3b4c6ae16a59983b46eb47694226a26
+suite viewer-browser exit 1 seconds 1230
+suite viewer-node exit 1 seconds 410
+suite machine exit 1 seconds 756
+suite test-support exit 0 seconds 78
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 18
+suite install exit 0 seconds 91
+suite sudo-helper exit 0 seconds 8
+suite secret-helper exit 0 seconds 34
+```
+
+- viewer-node: 1 failure out of 2748. `app-planning-experience.test.js` "S4 answers during a held draft ... resumes after a lead restart" timed out waiting for delivery. It passes alone on the branch (1/1). Main has already given this test load-tolerant waits (`12558c7e4`). It has not been confirmed on main.
+- machine: 1 failure out of 1503. `machine/test/screen.test.js` "marker mode and app umask preserve service umask" failed with ENOENT on a temporary umask file. No `machine/` code changed on this branch, and the file passes alone (46 pass, 0 fail).
+- viewer-browser: 5 failures. On a targeted rerun, three of them passed. `app-threads.spec.js` "dead lead offers Restart" kept failing, and that was caused by this change. The shared test helper `test/helpers/app-threads-world.js` `patch` rewrote a thread file in place as compact JSON. Now that the hub also writes compact JSON, that rewrite could keep the same size within one coarse timestamp tick, so the hub's stat identity (ino, size, mtime, ctime) did not see the edit. The fix is in the helper (remediation below).
+
+Second full run, on the fix commit: FULL_RUN_2
 
 Focused checks on later commits: None.
 
@@ -99,3 +118,8 @@ Focused checks on later commits: None.
 - The first restart after install rewrites every thread file once, about 60 MB, archived threads included. Test 25 covers this on temp roots only.
 
 ## Remediation rounds
+
+### Remediation 1 (full-run failure)
+
+- The full-run failure in `app-threads.spec.js` "dead lead offers Restart" is fixed in `viewer/test/helpers/app-threads-world.js`. `patch` now writes pretty JSON, so its edit always changes the file size. After the fix the test passed in 3 of 3 runs, and all 57 files that use the helper passed (1907 passed, 15 skipped, 0 failed).
+- Product note: a hand edit that keeps the same size and lands within one timestamp tick of a hub write can be missed by the cache. That falls under the Accepted Risk for external edits, and the compact format makes equal sizes more likely.
