@@ -385,7 +385,7 @@ Filled by Stage 3. One row per worker brief.
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | tricky — Machine side of the idle backstop: activity tracker, periodic idle / idle-blocked verdicts, late-hook drop, enrolled stable-idle completion (S0, S1.1-S1.3, S1.5, S1.6 machine) | machine/lib/activity.js, machine/service.js, machine/test/idle-backstop.test.js, machine/AGENTS.md; connectors/*/machine.js leadInputCompletion paths only, plus Claude Stop attribution and its connector contract/router (Decision 17) | standard/high (claude-sonnet-5-5) | wc-dac98b9e3e0d-worker-4 (branch wc-dac98b9e3e0d-w1) | bash machine/test/run.sh machine/test/idle-backstop.test.js; existing machine tests in Validation | done |
 | T2 | tricky — Hub side: apply idle / idle-blocked, late real end, stuck-on-screen card and prompt_hold (S1.4, S1.6 hub, S1.7, S1.8, S4) | viewer/app/delivery-checks.js, viewer/app/sessions.js, viewer/test/app-idle-backstop.test.js, viewer/AGENTS.md | standard/high (claude-sonnet-5-5) | wc-dac98b9e3e0d-worker-3 (branch wc-dac98b9e3e0d-w2) | npm --prefix viewer test -- test/app-idle-backstop.test.js; existing viewer tests and app-send-now.spec.js | done |
-| T3 | Guide Q&A and index, test map entries (S7, S0 test-map); after T1 and T2 merge | docs/guide/threads.md, docs/guide/README.md, existing affected guide Source lines, test-support/test-map.json | light | | node test-support/pick-tests.js checks; test-support tests | pending |
+| T3 | Guide Q&A and index, test map entries (S7, S0 test-map); after T1 and T2 merge | docs/guide/threads.md, docs/guide/README.md, existing affected guide Source lines, test-support/test-map.json | light (claude-haiku-5-5) | wc-dac98b9e3e0d-worker-5 (branch wc-dac98b9e3e0d-w5) | node test-support/pick-tests.js checks; test-support tests | in_progress |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
 
@@ -432,6 +432,8 @@ Session id = the `thread_id` of a `codex exec` lane, so remediation can resume i
 - 2026-12-11 — Choice: T2, stuck card wording: unexpected blocked reasons use the approved unknown wording.
 - 2026-12-11 — Choice: T2, hold release fixture: exercise immediate submit with an open turn and cover clear-only on an already-ended turn separately. Retry handles the latter.
 - 2026-12-11 — Choice: T2, compatibility evidence: run an old hub archive in scratch and keep its command output in the task report.
+
+- 2026-12-11 — T3 started as worker-5 after both implementation branches merged. Attempt mdr-T3-1, Claude Haiku 5.5 on Light.
 
 Free-form running notes: deviations discovered mid-implementation, scope events,
 anything a future session needs that fits nowhere above.
