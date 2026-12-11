@@ -3687,6 +3687,15 @@ class MachineService {
       if (relayState.needed) this.leadTerminal.scheduleRelay(name);
     }
   }
+  async withCleanupAdmission(url, owner, run) {
+    const supplied = url.searchParams.get('cleanup_thread_id');
+    if (supplied == null) return run();
+    const id = threadName(supplied);
+    if (owner && owner !== id) throw Object.assign(new Error('cleanup target belongs to another thread'), { status: 409 });
+    const done = this.archiveConfirmed.enterAdmission(id);
+    try { return await run(); } finally { done(); }
+  }
+
   async stop(name) {
     if (this.startingMeta.get(name)?.comparison_launch && this.sessions[name]?.comparison_launch !== 'started') {
       this.cancelledStarts.add(name);
@@ -5716,11 +5725,21 @@ class MachineService {
       if (request.method === 'POST' && url.pathname === '/v1/preview') { await this.authorize(request, 'hub'); const result = await this.preview(await bodyOf(request)); return send(response, result.status, result.body); }
       if (pathBits[0] === 'v1' && pathBits[1] === 'aside-turns') {
         await this.authorize(request, 'hub');
+        const id = pathBits[2];
+        const owner = Object.hasOwn(this.asideTurns.turns, id) ? this.asideTurns.turns[id].thread_id : null;
         if (request.method === 'POST' && pathBits.length === 2) { const result = await this.asideTurns.start(await bodyOf(request)); return send(response, result.status, result.body); }
         if (pathBits.length === 3 && request.method === 'GET') return send(response, 200, this.asideTurns.result(this.asideTurns.get(pathBits[2])));
-        if (pathBits.length === 3 && request.method === 'DELETE') { await this.asideTurns.stop(pathBits[2]); return send(response, 200, { ok: true }); }
-        if (pathBits.length === 4 && pathBits[3] === 'retire-if-unadmitted' && request.method === 'POST') return send(response, 200, await this.asideTurns.retireIfUnadmitted(pathBits[2]));
-        if (pathBits.length === 4 && pathBits[3] === 'ack' && request.method === 'POST') { await this.asideTurns.ack(pathBits[2]); return send(response, 200, { ok: true }); }
+        if (pathBits.length === 3 && request.method === 'DELETE') {
+          await this.withCleanupAdmission(url, owner, () => this.asideTurns.stop(id));
+          return send(response, 200, { ok: true });
+        }
+        if (pathBits.length === 4 && pathBits[3] === 'retire-if-unadmitted' && request.method === 'POST') {
+          return send(response, 200, await this.withCleanupAdmission(url, owner, () => this.asideTurns.retireIfUnadmitted(id)));
+        }
+        if (pathBits.length === 4 && pathBits[3] === 'ack' && request.method === 'POST') {
+          await this.withCleanupAdmission(url, owner, () => this.asideTurns.ack(id));
+          return send(response, 200, { ok: true });
+        }
       }
       if (request.method === 'POST' && url.pathname === '/v1/logins') { await this.authorize(request, 'hub'); return send(response, 201, await this.startLogin(await bodyOf(request))); }
       if (pathBits[0] === 'v1' && pathBits[1] === 'logins' && pathBits[2]) {
@@ -5800,11 +5819,16 @@ class MachineService {
           const draft = [this.sessions[name], this.startingMeta.get(name)].find(planning.isPlanning);
           const attempt = url.searchParams.get('attempt_id') ?? draft?.attempt_id;
           if (draft || url.searchParams.has('attempt_id')) {
-            const result = await this.cancelPlanning(name, url.searchParams.get('thread_id') ?? draft?.thread_id, attempt);
+            const threadId = url.searchParams.get('thread_id') ?? draft?.thread_id;
+            const result = await this.withCleanupAdmission(url, draft?.thread_id || threadId, () => this.cancelPlanning(name, threadId, attempt));
             return send(response, result.pending ? 202 : 200, result);
           }
         }
-        if (request.method === 'DELETE' && pathBits.length === 3) { const result = await this.stop(name); return send(response, result?.pending ? 202 : 200, result || { ok: true }); }
+        if (request.method === 'DELETE' && pathBits.length === 3) {
+          const owner = this.sessions[name]?.thread_id || this.startingMeta.get(name)?.thread_id;
+          const result = await this.withCleanupAdmission(url, owner, () => this.stop(name));
+          return send(response, result?.pending ? 202 : 200, result || { ok: true });
+        }
         if (request.method === 'GET' && pathBits[3] === 'pane') {
           const value = url.searchParams.get('history');
           let history = 0;
@@ -5833,8 +5857,15 @@ class MachineService {
         if (request.method === 'POST' && pathBits[3] === 'switch' && pathBits.length === 4) return send(response, 202, await this.switchSession(name, await bodyOf(request)));
         if (request.method === 'GET' && pathBits[3] === 'switch' && pathBits.length === 5) return send(response, 200, this.getSwitchStatus(name, decodeURIComponent(pathBits[4])));
         if (request.method === 'POST' && pathBits[3] === 'compact' && pathBits.length === 4) return send(response, 200, await this.compact(name));
-        if (request.method === 'POST' && pathBits[3] === 'succession' && pathBits.length === 4) { const result = await this.succession(name, await bodyOf(request)); return send(response, result.state === 'busy' ? 409 : 200, result); }
-        if (request.method === 'POST' && pathBits[3] === 'restart' && pathBits.length === 4) return send(response, 200, await this.restartSession(name, await bodyOf(request)));
+        if (request.method === 'POST' && pathBits[3] === 'succession' && pathBits.length === 4) {
+          const input = await bodyOf(request);
+          const result = await this.withCleanupAdmission(url, input.thread_id, () => this.succession(name, input));
+          return send(response, result.state === 'busy' ? 409 : 200, result);
+        }
+        if (request.method === 'POST' && pathBits[3] === 'restart' && pathBits.length === 4) {
+          const input = await bodyOf(request);
+          return send(response, 200, await this.withCleanupAdmission(url, input.thread_id, () => this.restartSession(name, input)));
+        }
         if (request.method === 'POST' && pathBits[3] === 'submit' && pathBits.length === 4) { const input = await bodyOf(request); const result = await this.submit(name, String(input.text || ''), { submitId: input.submit_id, midTurn: input.mid_turn === true, restartContext: input.restart_context === true }); return send(response, 200, result); }
         if (request.method === 'GET' && pathBits[3] === 'submit' && pathBits.length === 5) return send(response, 200, await this.getSubmissionStatus(name, decodeURIComponent(pathBits[4])));
         if (request.method === 'POST' && pathBits[3] === 'keys') {

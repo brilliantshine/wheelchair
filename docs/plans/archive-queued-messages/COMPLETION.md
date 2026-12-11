@@ -27,15 +27,16 @@ verified-by:
 | Spec item | Origin | Implemented at | Validated by |
 |-----------|--------|----------------|--------------|
 | Browser confirmation and stable admission | this run | `viewer/app/routes.js:1455` | Hub Spec suite |
-| Protected records and durable receipt | this run | `viewer/app/archive-confirmed.js:292` | Hub Spec suite |
+| Protected records and durable receipt | this run | `viewer/app/archive-confirmed.js:298` | Hub Spec suite |
 | First-tap warnings for both entry points | this run | `viewer/pages/thread.js:1655` | Browser Spec suite |
 | Archived status, preserved files, queued user input and fenced UI | this run | `viewer/pages/thread.js:1028` | Browser Spec suite |
 | Receipt floor, reload and poll reconciliation | this run | `viewer/pages/thread.js:1708` | Browser Spec suite |
-| Atomic queue custody and prepared legacy Archive dispatch | this run | `viewer/app/archive-confirmed.js:297`, `viewer/app/archive-confirmed.js:503`, `viewer/app/planning.js:392`, `viewer/app/threads.js:823` | Hub Spec suite and held transport regressions |
+| Atomic queue custody and prepared legacy Archive dispatch | this run | `viewer/app/archive-confirmed.js:298`, `viewer/app/archive-confirmed.js:517`, `viewer/app/planning.js:392`, `viewer/app/threads.js:823` | Hub Spec suite and held transport regressions |
+| One owner for export cleanup and admitted stop evidence | this run | `viewer/app/archive-confirmed.js:533`, `viewer/app/asides.js:525`, `viewer/app/sessions.js:3153`, `viewer/app/succession.js:1165`, `machine/service.js:3690` | Held aside, session and gated restart transport, lost reply, ordinary export and machine drain regressions |
 | Indexed startup and tick recovery | this run | `viewer/app/hub.js:171` | Hub Spec suite |
-| Late evidence and stale writer protection | this run | `viewer/app/archive-confirmed.js:412` | Hub Spec suite |
+| Late evidence and stale writer protection | this run | `viewer/app/archive-confirmed.js:418` | Hub Spec suite |
 | Exact restart attempt retirement | this run | `viewer/app/live-restart.js:213` | Hub Spec suite |
-| Private secret and retained helper obligations | this run | `viewer/app/archive-confirmed.js:650` | Hub Spec suite |
+| Private secret and retained helper obligations | this run | `viewer/app/archive-confirmed.js:735` | Hub Spec suite |
 | Machine admission, exact release and replay | this run | `machine/lib/archive-confirmed.js:132` | Machine Spec suite |
 | Legacy cleanup and push child custody across restart | this run | `machine/lib/writer-ledger.js:87` | Machine Spec suite |
 | Start and archived session fence | this run | `machine/service.js:539` | Machine Spec suite |
@@ -43,13 +44,13 @@ verified-by:
 | Owned command and sudo closure | this run | `machine/lib/archive-confirmed.js:367` | Machine Spec suite |
 | Worktree, Windows and upload custody | this run | `machine/lib/archive-confirmed.js:441` | Machine Spec suite |
 | Read-only retained artifact and plan file placement | this run | `viewer/app/documents.js:32` | Hub Spec suite |
-| Unsupported and disconnected machines | this run | `viewer/app/archive-confirmed.js:793` | Hub Spec suite |
+| Unsupported and disconnected machines | this run | `viewer/app/archive-confirmed.js:879` | Hub Spec suite |
 | Exact staged exports and download | this run | `viewer/app/handoff.js:373`, `viewer/app/handoff.js:421`, `viewer/app/hub.js:603` | Hub Spec suite and integrated handoff scenarios |
 | Handoff ownership and settled-only package effects | this run | `viewer/app/handoff-ops.js:349` | Hub Spec suite and integrated handoff scenarios |
 | Explicit scoped reopen and claim settlement | this run | `viewer/app/handoff-ops.js:382` | Hub Spec suite and integrated handoff scenarios |
 | Coordinator status, stop warnings and finish reconciliation | this run | `viewer/app/packages.js:46`, `viewer/app/packages.js:68` | Hub Spec suite, exact stop and locally observed or carried merge cases |
 | Hub warning reasons and public status | this run | `viewer/app/archive-confirmed.js:97` | Hub Spec suite |
-| Archived input history and exact late receipt evidence | this run | `viewer/app/archive-confirmed.js:510` | Hub Spec suite |
+| Archived input history and exact late receipt evidence | this run | `viewer/app/archive-confirmed.js:591` | Hub Spec suite |
 | Archived input hold supersession | this run | `viewer/app/archive-confirmed.js:208` | Hub Spec suite |
 | Disconnect before stranding existing Archive teardown | this run | `viewer/app/routes.js:322` | Hub Spec suite |
 | Machine command and aside closure | this run | `machine/lib/archive-confirmed.js:323` | Machine Spec suite |
@@ -76,9 +77,9 @@ The viewer router names the browser receipt floor, the hub Archive operation, an
 | Row | Integrated evidence |
 |-----|---------------------|
 | #1 | `machine/test/service.test.js:4783` passed in the exact Machine Spec suite and in a focused rerun. The test requires the final Kimi record in the kept copy or the exact source, copy metadata and retry state while preservation is pending. |
-| #2 | `viewer/test/app-packages.test.js:1662` passed. A last member archived during an export settled locally, the hub restarted before package reconciliation, and one Archive outcome made closing eligible. |
-| #3 | `viewer/test/app-handoff.test.js:1219` passed. Earlier staged bytes survived a failed same-head publication with changed bytes. A later drained success made its exact bytes downloadable before the earlier custody retired. |
-| Direct Spec case | `viewer/test/app-handoff.test.js:1219` passed. A rejected retry left the earlier exact bytes, checkout custody and package outcome pending across restart. |
+| #2 | `viewer/test/app-packages.test.js:1732` passed. A last member archived during an export settled locally, the hub restarted before package reconciliation, and one Archive outcome made closing eligible. |
+| #3 | `viewer/test/app-handoff.test.js:1091` passed. Earlier staged bytes survived a failed same-head publication with changed bytes. A later drained success made its exact bytes downloadable before the earlier custody retired. |
+| Direct Spec case | `viewer/test/app-handoff.test.js:1227` passed. A rejected retry left the earlier exact bytes, checkout custody and package outcome pending across restart. |
 
 ```text
 npm --prefix viewer test -- test/app-durable-lead-delivery.test.js test/app-uploads-archive.test.js test/app-live-restart.test.js test/app-lead-succession.test.js test/app-planning-split.test.js test/app-asides.test.js test/app-sudo.test.js test/app-private-secret-integration.test.js test/app-handoff.test.js test/app-handoff-import.test.js test/app-handoff-ops.test.js test/app-packages.test.js test/app-chat-wire.test.js
@@ -327,3 +328,17 @@ One prepared transport gate orders the first legacy Archive POST, planning retir
 | Same Firefox test using the previous production code from `b07e56069` | 1 | Initial rendered header and CSS sticky offset differed before the overlay opened |
 
 Independent round 5 returned FAIL on `ae68bfb5312533a2aa86c809eeccde8ffe426647`. It independently passed the exact commands with 490 hub, 302 machine, and 271 browser tests. All Check Once Built rows, the direct rejected-retry case and each of the four prepared transport entry points passed. The verifier found that an export whose push had already succeeded still sent two follow-up aside DELETEs after confirmed Archive returned `202`. REMEDIATION-4.md records the failing probe and escalation. The full run did not start.
+
+### Unified cleanup ownership
+
+The **Unify cleanup** approval `fa80c758-416e-4d29-a05b-4b4b2efe5f56` covers this direct fix. Export publishes its exact file and records outstanding stops before invoking the shared aside sweep and managed-session stop lifecycle. The same admission lane orders all prepared cleanup sends with confirmation. Confirmed Archive records previously dispatched identities and takes ownership of remaining work. The machine drains scoped requests admitted before its fence and refuses later arrivals. The user gets the canonical Archive result, with exact export bytes still available through Download.
+
+Six focused export cases passed, covering held preparation and replies for aside and session cleanup, a lost aside reply and normal export cleanup. Both gated-retirement cases passed. Mutating the transport gate caused both held-preparation regressions to fail because cleanup reached the machine after confirmation. The machine-side drain test passed against the actual machine route.
+
+| Validation | Exit | Result |
+|------------|------|--------|
+| Exact Hub Spec command | 0 | 490 passed, including package restart, publication and rejected-retry custody |
+| Exact Machine Spec command | 0 | 303 passed, including the new scoped stop drain and fatal Kimi transcript case |
+| Exact Browser Spec command | 0 | 271 passed in Chromium and Firefox |
+| Focused Archive, asides, gated restart, delivery, private secret and protocol suites | 0 | 227 passed |
+| Sudo helper contract | 0 | 9 passed |

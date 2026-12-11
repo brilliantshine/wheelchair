@@ -97,6 +97,12 @@ Codex transcript discovery with transient unreadable data holds the session and 
 
 The sub-lead can apply these fixes directly under the already approved exception for verification-stage dispatch. A recurrence of the revised invariants goes to the lead with evidence. The independent passing verifier and full run remain mandatory.
 
+### Approved cleanup ownership revision after verification attempt 5
+
+The user selected **Unify cleanup** on card `fa80c758-416e-4d29-a05b-4b4b2efe5f56`. One owner issues cleanup sends at a time. Successful export publishes the exact verified file and saves outstanding aside and session identities. The shared Archive admission boundary covers the aside sweep, managed-session stop and gated retirement. Confirmation transfers every unsent obligation to confirmed Archive and records the exact pre-commit sends in its durable operation. The machine fence drains scoped requests that already arrived and refuses late arrivals. A late reply contributes only positive evidence for its original identity. Unknown outcomes leave obligations pending for confirmed reconciliation. The dependent follow-up still owns automatic recovery for interrupted export results.
+
+Test a prepared first send held across confirmation, a dispatched request whose reply is held across confirmation with a second obligation queued, and an ordinary successful export without Archive. Run the exact suites, a fresh independent verifier and the full run of the passing candidate. If independent verification finds another violation, report the mechanism before making more changes.
+
 ### Ownership and targeted validation
 
 - Hub/API owns admission, hub scheduler, projections and handoff/restart/package/private-secret integration. Machine owns fence/receipts, stop, command/sudo and custody. UI owns shared confirm/status/cache. Agree fake capability and exact receipt before splitting. Update both API docs, affected coordinator/card rules, guide/index and moved Source references.
@@ -267,6 +273,7 @@ The sub-lead can apply these fixes directly under the already approved exception
 | T15 | tricky — Keep package completion unresolved during uncertain carried ownership | `viewer/app/packages.js` and package tests | Codex direct (revised approval) | wc-85af66abfc18-sub-lead-2 | Exact Hub Spec with unresolved carried merge | done |
 | T16 | Retain inaccessible Codex transcript for retry | Codex connector, machine Archive and service tests | Codex direct (revised approval) | wc-85af66abfc18-sub-lead-2 | Exact Machine Spec with Codex discovery probe | done |
 | T17 | Stabilize the Firefox header offset Spec case | Thread header browser test and confirmed source if required | Codex direct (revised approval) | wc-85af66abfc18-sub-lead-2 | Exact Browser Spec plus focused Firefox checks | done |
+| T18 | tricky — Transfer successful export cleanup to confirmed Archive at admission | Hub Archive, shared aside sweep, managed stops, gated retirement and machine admission | Codex direct (cleanup ownership approval) | wc-85af66abfc18-sub-lead-2 | Exact Spec commands and prepared, dispatched, lost reply and ordinary cleanup regressions | done |
 
 ## Log
 
@@ -359,3 +366,4 @@ The sub-lead can apply these fixes directly under the already approved exception
 - 2026-12-11 — The user approved the bounded invariant revision on card `c74a271d-6553-41fa-80a8-8ccc6d2e5c7c` after the T10/T11 escalation. Direct remediation covers those revised findings and T14–T17. Recheck independently before the full run.
 - 2026-12-11 — The six revised invariants are implemented and their exact Spec and focused checks pass. Round 5 is an independent check before the required full run. See COMPLETION.md and REMEDIATION-4.md.
 - 2026-12-11 — Independent round 5 passed the exact Spec commands and required custody scenarios. It found that an already successful export can still send follow-up aside DELETEs after Archive commits. The revised dispatch invariant is escalated to the lead with the exact failed probe in REMEDIATION-4.md. The implementation is parked and the full run has not started.
+- 2026-12-11 — The user approved unified cleanup ownership on card `fa80c758-416e-4d29-a05b-4b4b2efe5f56`. The direct repair and exact Spec and focused checks passed. Independent round 6 checks the revised invariant before the full run.

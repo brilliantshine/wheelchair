@@ -571,8 +571,13 @@ async function reconcilePromotion(hub, thread, op) {
   });
   if (hub.closed || !canStop) return;
   if (!op.predecessor_stopped_at) {
-    const stop = await hub.call(thread.machine, `/v1/sessions/${encodeURIComponent(op.predecessor)}/restart`, 'POST',
-      { action: 'stop', thread_id: thread.id }, CALL_MS).catch(() => null);
+    const stop = await require('./archive-confirmed.js').dispatchCleanup(hub, thread,
+      { kind: 'restart', target: op.predecessor, attempt: op.attempt_id },
+      `/v1/sessions/${encodeURIComponent(op.predecessor)}/restart?cleanup_thread_id=${encodeURIComponent(thread.id)}`, {
+        method: 'POST', timeout: CALL_MS, body: { action: 'stop', thread_id: thread.id },
+        needed: fresh => Boolean(promotedAttempt(fresh, op.attempt_id) && !fresh._succession.predecessor_stopped_at),
+        proved: (result, error) => !error && ['stopped', 'absent'].includes(result?.state),
+      }).catch(() => null);
     if (!['stopped', 'absent'].includes(stop?.state) || hub.closed) return;
     await hub.withCoordinatedThread(thread.id, async () => {
       const fresh = await hub.thread(thread.id);
@@ -671,7 +676,14 @@ async function confirmAbort(hub, thread, op) {
   const alreadyAborted = inspection?.state === 'retired'
     && (await successionCall(hub, thread, op, 'status').catch(() => null))?.state === 'aborted';
   if (!alreadyAborted) {
-    if ((await successionCall(hub, thread, op, 'abort')).state !== 'aborted') return false;
+    const aborted = await require('./archive-confirmed.js').dispatchCleanup(hub, thread,
+      { kind: 'succession-abort', target: op.candidate, attempt: op.attempt_id },
+      `/v1/sessions/${encodeURIComponent(op.candidate)}/succession?cleanup_thread_id=${encodeURIComponent(thread.id)}`, {
+        method: 'POST', timeout: CALL_MS, body: { action: 'abort', thread_id: thread.id, attempt_id: op.attempt_id },
+        needed: fresh => matching(fresh, op.attempt_id)?.decision === 'aborted',
+        proved: (result, error) => !error && result?.state === 'aborted',
+      });
+    if (aborted.state !== 'aborted') return false;
     inspection = await restartCall(hub, thread, op, 'inspect');
     if (inspection?.state !== 'retired') return false;
   }
@@ -705,6 +717,7 @@ async function abort(hub, thread, op) {
   await hub.withCoordinatedThread(thread.id, async () => {
     if (hub.closed) return;
     const fresh = await hub.thread(thread.id);
+    if (require('./archive-confirmed.js').closed(fresh)) return;
     const current = matching(fresh, op.attempt_id);
     if (current?.decision !== 'aborted') return;
     if (current.cancel_for === 'restart' && restarting.get(hub)?.has(thread.id)) return;
@@ -780,7 +793,7 @@ async function cancelForArchive(hub, thread) {
   decideAbort(op, 'thread is archiving');
   op.cancel_for = 'archive';
   await hub.save(thread);
-  schedule(hub, thread.id, op.attempt_id);
+  if (!require('./archive-confirmed.js').closed(thread)) schedule(hub, thread.id, op.attempt_id);
   return [...attempts, { name: op.candidate, restart_attempt: op.attempt_id }];
 }
 
@@ -793,6 +806,11 @@ function finishArchiveCancellation(thread, attempts) {
   if (op?.cancel_for === 'archive') {
     op.phase = 'cancelled';
     finishGatedRequest(op, 'failed', 'Thread archived');
+  }
+  const succession = thread._succession;
+  if (require('./archive-confirmed.js').closed(thread) && succession?.cancel_for === 'archive'
+      && attempts.some(attempt => attempt.name === succession.candidate && attempt.restart_attempt === succession.attempt_id)) {
+    Object.assign(succession, { state: 'aborted', phase: 'settled' });
   }
 }
 
@@ -836,6 +854,7 @@ async function advance(hub, id, attemptId) {
   let work;
   await hub.withCoordinatedThread(id, async () => {
     const thread = await hub.thread(id);
+    if (require('./archive-confirmed.js').closed(thread)) return;
     const promoted = promotedAttempt(thread, attemptId);
     if (promoted) { work = () => reconcilePromotion(hub, thread, promoted); return; }
     const op = matching(thread, attemptId);
@@ -1145,8 +1164,16 @@ async function adoptInspectedAdmission(hub, thread, op) {
 
 function retirement(hub, thread, lead) {
   const exact = lead.init_gate && lead.restart_attempt;
-  return hub.call(thread.machine, `/v1/sessions/${encodeURIComponent(lead.name)}/restart`, 'POST',
-    { action: exact ? 'retire' : 'stop', thread_id: thread.id, ...(exact ? { restart_attempt: exact } : {}) }, CALL_MS);
+  const route = `/v1/sessions/${encodeURIComponent(lead.name)}/restart`;
+  const body = { action: exact ? 'retire' : 'stop', thread_id: thread.id, ...(exact ? { restart_attempt: exact } : {}) };
+  if (!require('./handoff.js').frozen(hub, thread)) return hub.call(thread.machine, route, 'POST', body, CALL_MS);
+  return require('./archive-confirmed.js').dispatchCleanup(hub, thread, { kind: 'restart', target: lead.name, attempt: exact || undefined },
+    `${route}?cleanup_thread_id=${encodeURIComponent(thread.id)}`, {
+      method: 'POST', body, timeout: CALL_MS,
+      needed: fresh => require('./handoff.js').frozen(hub, fresh)
+        && fresh.sessions.some(session => session.name === lead.name && session.restart_attempt === lead.restart_attempt),
+      proved: (result, error) => !error && (exact ? result?.state === 'retired' : ['stopped', 'absent'].includes(result?.state)),
+    });
 }
 
 function markGatedStopped(thread, lead) {
@@ -1287,20 +1314,23 @@ async function performGatedStop(hub, thread, op, target, phase) {
   if (!result || !(target.init_gate && target.restart_attempt ? result.state === 'retired' : ['stopped', 'absent'].includes(result.state))) return;
   await hub.withCoordinatedThread(thread.id, async () => {
     if (hub.closed) return;
-    const current = await hub.thread(thread.id);
-    const saved = current._gated_restart;
-    if (saved?.phase !== phase || saved.from !== op.from || saved.launch_id !== op.launch_id) return;
-    const lead = current.sessions.find(item => item.name === target.name);
-    markGatedStopped(current, lead);
-    if (saved.cancel_for) {
-      if (saved.cancel_for === 'freeze' && lead.init_gate) lead.init_gate.freeze_retired_at = new Date().toISOString();
-      saved.phase = 'cancelled';
-      finishGatedRequest(saved, 'failed', 'Thread is archiving or frozen');
-    } else {
-      saved.phase = phase === 'stopping' ? 'placement' : 'recovery';
-    }
-    await hub.save(current);
-    if (saved.phase === 'placement') scheduleGated(hub, thread.id);
+    const archive = require('./archive-confirmed.js');
+    return archive.whileOpen(hub, thread.id, async () => {
+      const current = await hub.thread(thread.id);
+      const saved = current._gated_restart;
+      if (saved?.phase !== phase || saved.from !== op.from || saved.launch_id !== op.launch_id) return;
+      const lead = current.sessions.find(item => item.name === target.name);
+      markGatedStopped(current, lead);
+      if (saved.cancel_for) {
+        if (saved.cancel_for === 'freeze' && lead.init_gate) lead.init_gate.freeze_retired_at = new Date().toISOString();
+        saved.phase = 'cancelled';
+        finishGatedRequest(saved, 'failed', 'Thread is archiving or frozen');
+      } else {
+        saved.phase = phase === 'stopping' ? 'placement' : 'recovery';
+      }
+      await hub.save(current);
+      if (saved.phase === 'placement') scheduleGated(hub, thread.id);
+    });
   });
 }
 
@@ -1497,22 +1527,28 @@ async function advanceGated(hub, id) {
   await hub.withCoordinatedThread(id, async () => {
     if (hub.closed) return;
     const thread = await hub.thread(id);
+    const archive = require('./archive-confirmed.js');
+    if (archive.closed(thread)) return;
     const op = thread._gated_restart;
     const active = thread.sessions.find(lead => lead.name === thread.active_lead);
     const frozen = require('./handoff.js').frozen(hub, thread);
     if (!gatedPending(thread)) {
       if (frozen && gateClosed(active) && active.restart_attempt && !active.init_gate.freeze_retired_at) {
-        active.init_gate.stop_decision = 'freeze';
-        await hub.save(thread);
+        await archive.whileOpen(hub, id, async () => {
+          active.init_gate.stop_decision = 'freeze';
+          await hub.save(thread);
+        });
         work = async () => {
           if ((await retirement(hub, thread, active).catch(() => null))?.state !== 'retired') return;
           await hub.withCoordinatedThread(id, async () => {
-            const current = await hub.thread(id);
-            const lead = current.sessions.find(item => item.name === active.name);
-            if (lead?.init_gate.stop_decision !== 'freeze') return;
-            markGatedStopped(current, lead);
-            lead.init_gate.freeze_retired_at = new Date().toISOString();
-            await hub.save(current);
+            return archive.whileOpen(hub, id, async () => {
+              const current = await hub.thread(id);
+              const lead = current.sessions.find(item => item.name === active.name);
+              if (lead?.init_gate.stop_decision !== 'freeze') return;
+              markGatedStopped(current, lead);
+              lead.init_gate.freeze_retired_at = new Date().toISOString();
+              await hub.save(current);
+            });
           });
         };
       }
@@ -1520,16 +1556,18 @@ async function advanceGated(hub, id) {
     }
     const target = thread.sessions.find(lead => lead.name === (op.name || op.source || op.from));
     if (op.cancel_for || frozen || thread.archived) {
-      op.cancel_for ||= frozen ? 'freeze' : 'archive';
-      if (target.init_gate) target.init_gate.stop_decision = op.cancel_for;
-      if (!op.name && op.phase !== 'stopping') {
-        op.phase = 'cancelled';
-        finishGatedRequest(op, 'failed', 'Thread is archiving or frozen');
-      } else if (op.phase !== 'stopping') {
-        op.phase = 'retiring';
-      }
-      await hub.save(thread);
-      if (op.phase !== 'cancelled') work = () => performGatedStop(hub, thread, op, target, op.phase);
+      await archive.whileOpen(hub, id, async () => {
+        op.cancel_for ||= frozen ? 'freeze' : 'archive';
+        if (target.init_gate) target.init_gate.stop_decision = op.cancel_for;
+        if (!op.name && op.phase !== 'stopping') {
+          op.phase = 'cancelled';
+          finishGatedRequest(op, 'failed', 'Thread is archiving or frozen');
+        } else if (op.phase !== 'stopping') {
+          op.phase = 'retiring';
+        }
+        await hub.save(thread);
+        if (op.phase !== 'cancelled') work = () => performGatedStop(hub, thread, op, target, op.phase);
+      });
       return;
     }
     if (op.phase === 'stopping' || op.phase === 'retiring') {

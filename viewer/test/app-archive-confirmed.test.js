@@ -447,7 +447,9 @@ test('aside turns, an exact pending restart and sudo requests travel in the step
   const saved = await f.thread();
   assert.notEqual(saved._live_restart.state, 'pending', 'the exact attempt is retired');
   assert.equal(saved.asides[0].turn, null);
-  assert.ok(saved.pending_cancels.includes('turn-a1'));
+  assert.ok(saved._archive_operation.aside_turn_ids.includes('turn-a1'));
+  assert.equal(saved._archive_operation.complete, true);
+  assert.deepEqual(saved.pending_cancels, []);
 });
 
 test('a superseded legacy hold is retained as evidence and cleared on confirm', async (t) => {

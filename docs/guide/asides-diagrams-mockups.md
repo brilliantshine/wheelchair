@@ -12,7 +12,7 @@ Source: `viewer/pages/aside.js:112`, `viewer/pages/aside.js:124`, `protocol/app/
 
 An existing aside keeps its recognized Antigravity model group when it continues. If its group cannot be recovered, Retry offers a choice before sending the next turn. The chosen model must be available on the target machine; third-party turns also need a current usable third-party quota reading. If the target confirms that the saved Antigravity model is unavailable before it accepts the turn, the aside keeps your input. Retry uses the current model for that group.
 
-Source: `viewer/app/asides.js:32-40`, `viewer/app/asides.js:124-135`, `viewer/app/asides.js:185-206`, `viewer/app/asides.js:299-311`, `viewer/app/asides.js:435-449`, `viewer/pages/aside.js:74-88`, `viewer/app/agy-admission.js:58-90`
+Source: `viewer/app/asides.js:32-40`, `viewer/app/asides.js:124-135`, `viewer/app/asides.js:185-206`, `viewer/app/asides.js:309-321`, `viewer/app/asides.js:445-459`, `viewer/pages/aside.js:74-88`, `viewer/app/agy-admission.js:58-90`
 
 ### How do I bring an aside back to the thread?
 

@@ -138,7 +138,7 @@ test('confirmed Archive fences a planning retirement held during transport prepa
   const drafter = { name: 'wc-gap-drafter', role: 'sub-lead', purpose: 'planning', live: true, ready: true,
     cli: 'claude', provider: 'claude', status: 'ready', attempt_id: 'draft-attempt', created_at: now(), queue: [], planning: { launch: 'sent' } };
   const f = await fixture(t, { sessions: [lead(), drafter] });
-  const route = `/v1/sessions/${drafter.name}?thread_id=${ID}&attempt_id=draft-attempt`;
+  const route = `/v1/sessions/${drafter.name}?thread_id=${ID}&attempt_id=draft-attempt&cleanup_thread_id=${ID}`;
   const prepared = hold(f.hub.client, 'prepareCall', route);
   const legacy = f.hub.archive(ID).catch(error => error);
   try {
@@ -211,6 +211,83 @@ test('confirmed Archive wins while the export push is preparing its actual trans
   await assert.rejects(fs.stat(path.join(f.dir, 'handoffs', 'staging', ID)), { code: 'ENOENT' });
 });
 
+for (const [kind, mode] of [['aside', 'preparing'], ['aside', 'replied'], ['aside', 'lost'], ['session', 'preparing'], ['session', 'replied']]) {
+  test(`confirmed Archive takes over successful export ${kind} cleanup with the first request ${mode}`, async (t) => {
+    const holdReply = mode !== 'preparing';
+    const turns = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'];
+    const firstLead = lead({ turn_ended: true });
+    const secondLead = lead({ name: 'wc-other-lead', turn_ended: true });
+    const f = await fixture(t, { thread: { slug: 'plan', pending_cancels: kind === 'aside' ? turns : [] }, sessions: [firstLead, secondLead] });
+    const repository = 'github.com/a/b', head = 'a'.repeat(40);
+    f.machine.handoffReplies.status = { dirty: false, branch: `wc/${ID}`, head, repository, plan_status: 'approved' };
+    f.machine.handoffReplies.push = { head, repository };
+    const target = kind === 'aside' ? turns[0] : firstLead.name;
+    const prefix = kind === 'aside' ? '/v1/aside-turns/' : '/v1/sessions/';
+    const first = `${prefix}${target}`;
+    const original = f.hub.prepareCall.bind(f.hub);
+    const sent = () => f.machine.calls.filter(call => call.method === 'DELETE' && (call.path.startsWith(prefix)));
+    let reached = false, release;
+    const gate = new Promise(resolve => { release = resolve; });
+    f.hub.prepareCall = async (machine, route, ...args) => {
+      const send = await original(machine, route, ...args);
+      if (route.split('?')[0] !== first) return send;
+      if (!holdReply) { reached = true; await gate; return send; }
+      return async () => {
+        try { return await send(); }
+        finally {
+          reached = true;
+          await gate;
+          if (mode === 'lost') throw Error('the request result was lost');
+        }
+      };
+    };
+    const exporting = f.hub.exportThread(ID).catch(error => error);
+    try {
+      await until(() => reached, 'first cleanup transport');
+      if (kind === 'aside') {
+        await require('../app/asides.js').sweepCancels(f.hub, ID);
+        assert.deepEqual(sent().map(call => call.path), holdReply ? [first] : []);
+      }
+      const confirmation = await f.confirm();
+      assert.equal(confirmation.status, 202);
+      const committed = (await f.thread())._archive_operation;
+      assert.equal(committed.operation_id, confirmation.body.operation_id);
+      assert.deepEqual(committed.cleanup_dispatches.map(entry => [entry.kind, entry.target]), holdReply ? [[kind, target]] : []);
+      if (holdReply) {
+        await archive.advance(f.hub, ID, { force: true });
+        assert.equal(f.machine.archiveConfirmed.calls.length, 0, 'confirmed cleanup waits for the admitted transport');
+      }
+      release();
+      assert.equal((await exporting).status, 409);
+      await require('../app/asides.js').sweepCancels(f.hub, ID);
+      assert.deepEqual(sent().map(call => call.path), holdReply ? [first] : []);
+      const saved = await f.thread();
+      assert.equal(saved._archive_operation.operation_id, committed.operation_id);
+      if (holdReply) assert.equal(Boolean(saved._archive_operation.cleanup_dispatches[0].confirmed_at), mode === 'replied');
+      if (kind === 'aside') assert.deepEqual(saved.pending_cancels, mode === 'replied' ? [turns[1]] : turns);
+      assert.equal(JSON.parse((await f.hub.handoffFile(ID)).bytes).head, head);
+      await f.drain();
+      assert.deepEqual((await f.thread()).pending_cancels, []);
+    } finally { release(); await exporting; }
+  });
+}
+
+test('ordinary successful export drains its aside and managed-session obligations', async (t) => {
+  const target = lead({ turn_ended: true });
+  const turn = '33333333-3333-4333-8333-333333333333';
+  const f = await fixture(t, { thread: { slug: 'plan', pending_cancels: [turn] }, sessions: [target] });
+  const repository = 'github.com/a/b', head = 'a'.repeat(40);
+  f.machine.handoffReplies.status = { dirty: false, branch: `wc/${ID}`, head, repository, plan_status: 'approved' };
+  f.machine.handoffReplies.push = { head, repository };
+  const result = await f.hub.exportThread(ID);
+  assert.deepEqual((await f.hub.handoffFile(ID)).bytes, result.bytes);
+  const thread = await f.thread();
+  assert.deepEqual(thread.pending_cancels, []);
+  assert.equal(thread.sessions[0].live, false);
+  assert.deepEqual(f.machine.calls.filter(call => call.method === 'DELETE').map(call => call.path),
+    [`/v1/aside-turns/${turn}`, `/v1/sessions/${target.name}`]);
+});
+
 test('an unanswered status probe is not evidence: no legacy hold is made, and a lost call strands none', async (t) => {
   const f = await fixture(t);
   const original = f.hub.call.bind(f.hub);
@@ -275,7 +352,7 @@ for (const hasAnotherTurn of [false, true]) test(`confirmed Archive owns the res
   }
   f.hub.prepareCall = async (machine, route, ...rest) => {
     const send = await original(machine, route, ...rest);
-    return route.endsWith(first) ? () => holdReply(send) : send;
+    return route.split('?')[0].endsWith(first) ? () => holdReply(send) : send;
   };
   f.hub.call = (machine, route, ...rest) => route.endsWith(first)
     ? holdReply(() => originalCall(machine, route, ...rest))

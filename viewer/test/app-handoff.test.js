@@ -145,7 +145,8 @@ async function exportFixture(stage = 'approved') {
   const calls = [];
   hub.client.prepareHandoff = async (...args) => () => hub.client.handoff(...args);
   hub.client.handoff = async (machine, request) => { calls.push(request); return request.action === 'status' ? status : { head: status.head, repository: status.repository }; };
-  hub.call = async (machine, route) => { calls.push({ route }); return {}; };
+  hub.call = async (machine, route) => { calls.push({ route }); return { ok: true }; };
+  hub.prepareCall = async (machine, route, ...args) => () => hub.call(machine, route.split('?')[0], ...args);
   await hub.save(thread);
   return { hub, thread, status, calls };
 }

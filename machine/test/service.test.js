@@ -5199,6 +5199,37 @@ test('aside starts are attributable to a thread, fenced, tracked while admitted 
   } finally { await env.close(); }
 });
 
+test('confirmed Archive drains a scoped handoff stop and refuses another cleanup after its fence', async () => {
+  const env = fastDrain(await service(await temp()));
+  const gate = createMockGate('handoff cleanup');
+  try {
+    const id = 'cf-handoff-stop';
+    const lead = await start(env, { thread_id: id, token: 'lead-handoff-stop' });
+    const stop = env.instance.stop.bind(env.instance);
+    let stops = 0;
+    env.instance.stop = async name => { stops++; await gate.hold(); return stop(name); };
+    const route = `/v1/sessions/${lead.name}?cleanup_thread_id=${id}`;
+    assert.equal((await api(env, 'DELETE', route.replace(`=${id}`, '=foreign'), undefined, hubHeader)).status, 409);
+    const stopping = api(env, 'DELETE', route, undefined, hubHeader);
+    await gate.waitForReady(Promise.race([stopping, nap(1000)]));
+    const aside = crypto.randomUUID();
+    const waiting = await confirm(env, id, 'stop', { aside_turn_ids: [aside] });
+    assert.equal(waiting.body.stopped, false);
+    assert.equal(waiting.body.legacy_drained, false);
+    assert.ok(waiting.body.pending.some(item => item.code === 'admission_in_flight'));
+    assert.equal((await api(env, 'DELETE', route, undefined, hubHeader)).status, 409);
+    assert.equal((await api(env, 'DELETE', `/v1/aside-turns/${aside}?cleanup_thread_id=${id}`, undefined, hubHeader)).status, 409);
+    assert.equal(env.instance.asideTurns.turns[aside], undefined);
+    assert.equal(stops, 1, 'the late DELETE never entered the stop handler');
+    gate.release();
+    assert.equal((await stopping).status, 200);
+    const settledStop = await settled(env, id, { aside_turn_ids: [aside] });
+    assert.equal(settledStop.body.stopped, true);
+    assert.equal(settledStop.body.legacy_drained, true);
+    assert.equal(env.instance.archiveConfirmed.record(id).manifest.asides[aside], 'stopped');
+  } finally { gate.release(); await env.close(); }
+});
+
 test('confirmed archive holds preservation while an admitted writer could still write, around each destructive step', async () => {
   const root = await temp(); const env = fastDrain(await service(root, { realGit: true })); try {
     const id = 'cf-late'; const { worktree } = await startedWorktree(env, root, id); const uploads = path.join(env.state, 'uploads', id); await write(path.join(uploads, '1-a.txt'), 'a');

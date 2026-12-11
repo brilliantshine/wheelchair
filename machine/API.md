@@ -70,6 +70,11 @@ The secret is never inherited by a tmux session.
 
 A planning drafter's token is limited. It may use `/v1/agent/hooks`, `/v1/agent/tools`, `/v1/agent/tools/run`, `/v1/agent/tool-keys`, `/v1/agent/session` with `action: "list"`, and `/v1/agent/cards` for a `result` with `task: "planning"` and no `commit` or `commits`. Every other agent call is `403`.
 
+Hub requests to stop sessions or asides, retire planning and restart attempts,
+abort succession, or retire or acknowledge an aside carry `cleanup_thread_id` in the query. The machine
+checks any known target owner and registers the request in the confirmed Archive drain.
+A confirmed Archive fence refuses a new scoped cleanup request with `409`.
+
 ### Handoff actions
 
 All requests carry `action` and `thread_id` (12 lowercase hex characters). Git actions also

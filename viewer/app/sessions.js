@@ -3150,22 +3150,48 @@ async function confirmOriginalStopped(hub, thread, target) {
 
 // The caller holds the thread lock. Authorization is checked by sessionRequest; export
 // stops its own sessions through the same lifecycle without needing a session caller.
-async function stopManagedSession(hub, thread, target) {
+async function stopManagedSession(hub, thread, target, { cleanup = false } = {}) {
   if (succession.gateClosed(target) && target.restart_attempt && require('./handoff.js').frozen(hub, thread)) {
     return { pending: true }; // The gated lifecycle owns exact retirement on Freeze.
   }
   // A planning attempt is released only by its own exact retirement.
-  if (planning.is(target)) return planning.stop(hub, thread, target);
-  const wasLive = target.live === true;
-  const inheritedPermissionHold = leadInput.hasInheritedPermissionHold(thread, target);
+  if (planning.is(target)) return planning.stop(hub, thread, target, { legacy: cleanup });
+  const route = `/v1/sessions/${encodeURIComponent(target.name)}`;
+  if (cleanup) {
+    const archive = require('./archive-confirmed.js');
+    const find = fresh => fresh.sessions.find(session => session.name === target.name && session.attempt_id === target.attempt_id);
+    const apply = (fresh, result) => {
+      const current = find(fresh);
+      if (current?.live) return finishManagedStop(hub, fresh, current, result);
+    };
+    if (target.status === 'waiting') {
+      return archive.whileOpen(hub, thread.id, async () => {
+        const fresh = await hub.thread(thread.id);
+        if (find(fresh)?.live && find(fresh).status === 'waiting') return apply(fresh);
+      });
+    }
+    return archive.dispatchCleanup(hub, thread, { kind: 'session', target: target.name, attempt: target.attempt_id },
+      `${route}?cleanup_thread_id=${encodeURIComponent(thread.id)}`, {
+        needed: fresh => Boolean(find(fresh)?.live),
+        proved: (result, error) => !error && result?.ok === true && !result.pending
+          && (!legacyStopNeedsProof(thread, target) || confirmOriginalStopped(hub, thread, target)),
+        apply,
+      });
+  }
   let result;
   if (target.status !== 'waiting') {
-    result = await hub.call(thread.machine, `/v1/sessions/${encodeURIComponent(target.name)}`, 'DELETE');
+    result = await hub.call(thread.machine, route, 'DELETE');
     if (result?.pending) return result;
   }
   if (legacyStopNeedsProof(thread, target) && !(await confirmOriginalStopped(hub, thread, target))) {
     throw appError(409, `cannot confirm ${target.name} stopped; try again`);
   }
+  return finishManagedStop(hub, thread, target, result);
+}
+
+async function finishManagedStop(hub, thread, target, result) {
+  const wasLive = target.live === true;
+  const inheritedPermissionHold = leadInput.hasInheritedPermissionHold(thread, target);
   if (result?.end_reason) target.end_reason = result.end_reason;
   if (hasUnansweredBuild(target)) delete target.unanswered_start;
   target.ended_at = new Date().toISOString();

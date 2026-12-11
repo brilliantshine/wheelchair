@@ -819,17 +819,8 @@ async function archiveLegacy(hub, id, by, confirmed, whileLegacy) {
     return null;
   });
   if (taken) return taken;
-  for (const turnId of [...(thread.pending_cancels || [])]) {
-    let send;
-    try { send = await hub.prepareCall(thread.machine, `/v1/aside-turns/${encodeURIComponent(turnId)}`, 'DELETE'); }
-    catch { continue; }
-    const cancellation = await confirmed.dispatchPrepared(hub, id, send);
-    if (cancellation.taken) return cancellation.taken;
-    try { await cancellation.promise; }
-    catch (error) { if (error.status !== 404) continue; }
-    thread.pending_cancels = thread.pending_cancels.filter((id) => id !== turnId);
-  }
-  return whileLegacy(() => applyLegacyArchiveResult(hub, thread, result, { by, holdId, cancelAttempts }));
+  await require('./asides.js').sweepCancels(hub, id);
+  return whileLegacy(async () => applyLegacyArchiveResult(hub, await hub.thread(id), result, { by, holdId, cancelAttempts }));
 }
 
 async function applyLegacyArchiveResult(hub, thread, result, { by, holdId, cancelAttempts }) {

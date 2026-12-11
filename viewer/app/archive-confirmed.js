@@ -253,9 +253,11 @@ function newOperation(hub, thread, confirmationId) {
     ...[...cardFiles, ...asList(thread.kept_files)].filter(name => typeof name === 'string' && UPLOAD_NAME.test(name)),
     ...uploadReferences(thread, [...asList(thread.sent), ...queuedUserEntries(thread)]),
   ])];
+  const cleanupDispatches = [...(hub.archiveCleanup?.get(thread.id)?.values() || [])];
   const asideTurns = [...new Set([
     ...(thread.pending_cancels || []),
     ...(thread.asides || []).map((a) => a.turn?.id).filter((id) => typeof id === 'string' && id),
+    ...cleanupDispatches.filter(entry => ['aside', 'aside-retire'].includes(entry.kind)).map(entry => entry.target),
   ])];
   return {
     operation_id: crypto.randomUUID(),
@@ -265,6 +267,7 @@ function newOperation(hub, thread, confirmationId) {
     rev: 1,
     keep,
     aside_turn_ids: asideTurns,
+    cleanup_dispatches: cleanupDispatches,
     attempts: 0,
     next_at: 0,
     complete: false,
@@ -441,6 +444,17 @@ function protectArchive(previous, thread) {
     op.legacy_drained = Boolean(op.legacy_drained || prev.legacy_drained);
     op.released = Boolean(op.released || prev.released);
   }
+  const operation = thread._archive_operation;
+  const cleanup = new Map(asList(prev.cleanup_dispatches).map(entry => [entry.id, entry]));
+  for (const entry of asList(operation.cleanup_dispatches)) {
+    if (!cleanup.get(entry.id)?.confirmed_at) cleanup.set(entry.id, entry);
+  }
+  if (cleanup.size) operation.cleanup_dispatches = [...cleanup.values()];
+  if (previous.pending_cancels?.length || thread.pending_cancels?.length) {
+    const settled = new Set(operation.complete ? operation.aside_turn_ids : []);
+    for (const entry of cleanup.values()) if (entry.kind === 'aside' && entry.confirmed_at) settled.add(entry.target);
+    thread.pending_cancels = union(previous.pending_cancels, thread.pending_cancels).filter(turn => !settled.has(turn));
+  }
   mergeQueue(previous, thread);
   thread.archived = true;
   if (thread._archive_operation.last_plan_status) thread.last_status = thread._archive_operation.last_plan_status;
@@ -502,7 +516,7 @@ function whileOpen(hub, id, apply) {
 // bookkeeping runs before that point under the same admission lock as confirmed Archive.
 async function dispatchPrepared(hub, id, send, { beforeDispatch, checkUnderSettings } = {}) {
   const { taken, value } = await whileOpen(hub, id, async (thread) => {
-    if (beforeDispatch) await beforeDispatch(thread);
+    if (beforeDispatch && await beforeDispatch(thread) === false) return {};
     const launch = () => {
       const promise = send();
       promise.catch(() => {});
@@ -512,6 +526,64 @@ async function dispatchPrepared(hub, id, send, { beforeDispatch, checkUnderSetti
     return launch();
   });
   return taken ? { taken } : value;
+}
+
+// A cleanup request registers its exact identity at dispatch. Confirmation copies those
+// identities into the durable operation while taking ownership of every unsent obligation.
+async function dispatchCleanup(hub, thread, identity, route, {
+  machine = thread.machine, method = 'DELETE', body, timeout, needed, proved, apply,
+} = {}) {
+  const { id } = thread;
+  const incarnation = incarnationOf(thread);
+  const key = JSON.stringify([machine, incarnation, identity.kind, identity.target, identity.attempt]);
+  const registry = hub.archiveCleanup ||= new Map();
+  const send = await hub.prepareCall(machine, route, method, body, timeout);
+  let started;
+  const release = () => {
+    if (!started) return;
+    const active = registry.get(id);
+    active.delete(key);
+    if (!active.size) registry.delete(id);
+    started = null;
+  };
+  try {
+    const dispatch = await dispatchPrepared(hub, id, () => {
+      const active = registry.get(id) || new Map();
+      started = { id: crypto.randomUUID(), machine, ...identity };
+      active.set(key, started);
+      registry.set(id, active);
+      return send();
+    }, { beforeDispatch: fresh => fresh.machine === thread.machine && incarnationOf(fresh) === incarnation
+      && !registry.get(id)?.has(key) && (!needed || needed(fresh)) });
+    if (!dispatch.promise) return { pending: true };
+    let value, failure;
+    try { value = await dispatch.promise; } catch (error) { failure = error; }
+    const proven = await proved(value, failure);
+    return await withAdmission(hub, id, async () => {
+      try {
+        const fresh = await hub.thread(id);
+        if (fresh.machine !== thread.machine || incarnationOf(fresh) !== incarnation) return { pending: true };
+        if (closed(fresh)) {
+          if (proven) await mutate(hub, id, (current, op) => {
+            const evidence = op.cleanup_dispatches?.find(entry => entry.id === started.id);
+            if (!evidence) return;
+            evidence.confirmed_at = iso(hub);
+            if (identity.kind === 'aside') current.pending_cancels = asList(current.pending_cancels).filter(turn => turn !== identity.target);
+          });
+          return { pending: true };
+        }
+        if (proven && apply) await apply(fresh, value);
+        if (failure && !proven) throw failure;
+        return proven ? value || { ok: true } : { pending: true };
+      } finally { release(); }
+    });
+  } catch (error) {
+    if (await closedNow(hub, id)) return { pending: true };
+    throw error;
+  } finally {
+    if (started) await withAdmission(hub, id, release);
+    if (await closedNow(hub, id)) schedule(hub, id);
+  }
 }
 
 // Late callback evidence for an exactly admitted submission: it updates the private archived history
@@ -647,6 +719,9 @@ async function advance(hub, id, { force = false } = {}) {
     let op = operationOf(thread);
     if (!op || op.complete) return null;
     if (!force && nowMs(hub) < (op.next_at || 0)) return null;
+    // An admitted DELETE can still be in transport. The machine drains it as well if the
+    // connection is lost, so the hub can release this wait when the transport settles.
+    if (hub.archiveCleanup?.get(id)?.size) return null;
     await settleLegacy(hub, id);
     return await run(hub, id);
   } finally { inflight.delete(id); }
@@ -767,6 +842,7 @@ async function finalize(hub, id, opId) {
     op.last_confirmed = iso(hub);
     thread.archive = { archived: true, confirmed: true, kept: op.worktrees, kept_uploads: op.kept_files, stopped_sessions: op.stopped_sessions };
     thread.kept_files = op.kept_files.slice();
+    thread.pending_cancels = asList(thread.pending_cancels).filter(turn => !op.aside_turn_ids.includes(turn));
     for (const card of thread.cards || []) if (card.kind === 'command' && !card.replaced && card.state === 'starting') card.state = 'declined';
     require('./planning.js').closeAll(thread, 'cancelled');
     if (op.cancel_attempts.length) require('./succession.js').finishArchiveCancellation(thread, op.cancel_attempts);
@@ -931,5 +1007,5 @@ function trackLegacy(hub, id, promise) {
 
 module.exports = {
   PROTOCOL, advance, checkoutState, closed, closedNow, confirm, dispatchPrepared, freshThread, incarnationOf, lateEvidence, legacyReply, operationOf, protectArchive,
-  provenUnsent, publicArchive, publicQueue, publicStatus, queuedUserEntries, refuse, reopen, schedule, tick, trackLegacy, unfinished, warnings, whileOpen, withAdmission,
+  dispatchCleanup, provenUnsent, publicArchive, publicQueue, publicStatus, queuedUserEntries, refuse, reopen, schedule, tick, trackLegacy, unfinished, warnings, whileOpen, withAdmission,
 };

@@ -395,10 +395,14 @@ async function requestRetirement(hub, machine, threadId, name, attemptId, { lega
   try {
     let answer;
     if (legacy) {
-      const send = await hub.prepareCall(machine, route, 'DELETE', undefined, 10_000);
-      const dispatch = await require('./archive-confirmed.js').dispatchPrepared(hub, threadId, send);
-      if (dispatch.taken) return false;
-      answer = await dispatch.promise;
+      const thread = await hub.thread(threadId);
+      answer = await require('./archive-confirmed.js').dispatchCleanup(hub, thread,
+        { kind: 'planning', target: name, attempt: attemptId }, `${route}&cleanup_thread_id=${encodeURIComponent(threadId)}`, {
+          machine, timeout: 10_000,
+          needed: fresh => fresh.sessions.some(session => session.name === name && session.live
+            && dispatchAttempt(session) === attemptId && dispatchMachine(fresh, session) === machine),
+          proved: (result, error) => !error && result?.ok === true && result.state === 'retired',
+        });
     } else answer = await hub.call(machine, route, 'DELETE', undefined, 10_000);
     return answer?.ok === true && answer.state === 'retired';
   } catch { return false; }

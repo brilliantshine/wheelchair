@@ -466,27 +466,30 @@ async function exportThread(hub, id) {
     }
     // The thread may have changed (even been archived) while the push ran: the result applies to the current record.
     // An archived record only gains the local handoff metadata; its agents, asides and queues belong to Archive.
-    thread = await hub.thread(id);
-    const archived = Boolean(thread.archived || thread._archive_operation);
+    const archive = require('./archive-confirmed.js');
     try {
-      thread.handed_off = { at: file.exported_at, head: file.head, stage: file.stage };
-      thread._handed_off_export = { id: exportId, sha256: marker.sha256 };
-      const own = thread._handoff_exports?.[exportId];
-      if (own) { own.pushed = { drained: outcome.drained }; bumpExports(thread); }
-      if (!archived) {
-        require('./peer-log.js').dropHeld(thread);
-        for (const aside of thread.asides || []) {
-          if (aside.status === 'open') require('./asides.js').close(aside);
-          if (aside.turn) { const pending = thread.pending_cancels ||= []; if (!pending.includes(aside.turn.id)) pending.push(aside.turn.id); }
-          aside.turn = null;
+      await archive.withAdmission(hub, id, async () => {
+        thread = await hub.thread(id);
+        const archived = Boolean(thread.archived || archive.closed(thread));
+        thread.handed_off = { at: file.exported_at, head: file.head, stage: file.stage };
+        thread._handed_off_export = { id: exportId, sha256: marker.sha256 };
+        const own = thread._handoff_exports?.[exportId];
+        if (own) { own.pushed = { drained: outcome.drained }; bumpExports(thread); }
+        if (!archived) {
+          require('./peer-log.js').dropHeld(thread);
+          for (const aside of thread.asides || []) {
+            if (aside.status === 'open') require('./asides.js').close(aside);
+            if (aside.turn) { const pending = thread.pending_cancels ||= []; if (!pending.includes(aside.turn.id)) pending.push(aside.turn.id); }
+            aside.turn = null;
+          }
         }
-      }
-      try { await hub.save(thread); }
-      catch (error) {
-        const stored = await hub.thread(id);
-        if (stored._handed_off_export?.id !== exportId) throw error;
-        thread = stored;
-      }
+        try { await hub.save(thread); }
+        catch (error) {
+          const stored = await hub.thread(id);
+          if (stored._handed_off_export?.id !== exportId) throw error;
+          thread = stored;
+        }
+      });
     } catch {
       throw appError(500, "The branch was pushed, but the export didn't finish; try again");
     }
@@ -498,17 +501,13 @@ async function exportThread(hub, id) {
       await retireExports(hub, id, ids.includes(exportId) ? ids : [...ids, exportId]).catch(() => {});
       thread = await hub.thread(id);
     }
-    if (!archived) {
-      for (const turnId of [...(thread.pending_cancels || [])]) {
-        try { await hub.call(thread.machine, `/v1/aside-turns/${encodeURIComponent(turnId)}`, 'DELETE'); }
-        catch (error) { if (error.status !== 404) continue; }
-        thread.pending_cancels = thread.pending_cancels.filter((value) => value !== turnId);
-      }
+    if (!thread.archived) {
+      await require('./asides.js').sweepCancels(hub, id);
       for (const session of thread.sessions || []) if (session.live) {
-        try { await require('./sessions.js').stopManagedSession(hub, thread, session); }
+        if (await archive.closedNow(hub, id)) break;
+        try { await require('./sessions.js').stopManagedSession(hub, thread, session, { cleanup: true }); }
         catch { /* Frozen even if the machine could not stop it. */ }
       }
-      await hub.save(thread).catch(() => {});
     }
     const stamp = thread.package_of && thread.package_of !== id && threadsById.has(thread.package_of) ? { coordinator: thread.package_of, repository: status.repository } : null;
     return { result: { bytes, filename: handoffFileName(thread.title) }, stamp };
