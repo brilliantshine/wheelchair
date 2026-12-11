@@ -233,6 +233,7 @@ flowchart TD
 |-----------|-------|----------------------|------------|
 | T1 scoped offer admission, projection and initial receipt binding | partial | Accepted `e39734482`; `viewer/app/follow-through-consent.js:395`, `viewer/test/app-follow-up-scope.test.js`, `reports/T1.md`. T2 completes durable effects and T3 completes typed receipt recovery. | Re-ran 409 Node tests and confirmed Check Once Built 9. |
 | T5 scoped offer rules and user guide | implemented | Accepted `c29f49286`; `protocol/app/cards-lead.md`, `protocol/app/lead.md`, `docs/guide/stubs.md`, `reports/T5.md`. | Re-ran 78 protocol and 194 machine tests. Recheck source line references on the integrated build. |
+| T4 scoped choice and disclosure rendering | implemented | Accepted `cd3771f44`; `viewer/pages/thread.js:1798`, `viewer/pages/assistant-popup.js:311`, `reports/T4.md`. | Re-ran 330 browser tests and compared all three approved previews. |
 
 ## Implementation Tasks
 
@@ -240,8 +241,8 @@ flowchart TD
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | tricky: Scoped follow-up offers in the hub: `follow_up` question field, server stamp and option binding, repeat references, short `review_stub` copy, public `follow_up_scope` and legacy display projection, private typed-answer context and classification check (CoB 9) | `viewer/app/card.js`, `cards.js` (question admission), `follow-through-consent.js`, `follow-through-publication.js`, `follow-through.js`, `threads.js` (`press`), `chat.js` (scope projection), `connectors/hub-common.js` (prompt/trailer), `viewer/app/API.md`, `viewer/test/*.test.js` | Standard (Gemini / claude-sonnet-5-5) | wc-b70fd500c6ff-worker-3 | Spec targeted and compatibility Node checks + new `app-follow-up-scope.test.js` | done |
 | T2 | tricky: Reserve one stable child and publish only after durable placement, retire unavailable destinations, and gate discovery, opening and adding (CoB 2, 4–6, first effect of 1) | `viewer/app/follow-up-children.js`, `cards.js` (first stub effect), `threads.js`, `boards.js`, `peers.js`, `views.js`, `routes.js`, polling projection, `follow-through-consent.js` (unpublished offer gate), reservation and existing stub/board tests | Standard (GPT / gpt-6.1-terra, xhigh) | wc-b70fd500c6ff-worker-10 | Spec targeted Node checks + reservation and board tests | in_progress |
-| T3 | tricky: Scoped typed answer across lead replacement and usage-limit interruption: transfer, fresh receipt, invalidate old receipt, stop and correction ordering (CoB 7–8) | `viewer/app/follow-through.js`, `succession.js`, `lead-input.js`, `lead-recovery.js`, `live-restart.js`, `viewer/test/*.test.js` | Standard (GPT / gpt-6.1-terra, high) | wc-b70fd500c6ff-worker-11 (prior attempt) | follow-through and succession Node tests | pending |
-| T4 | Short choice and separate full-scope disclosure on question cards, thread page and assistant popup | `viewer/pages/thread.js`, `assistant-popup.js`, `thread.css`, `assistant-popup.css`, the two browser specs | Standard (GPT / gpt-6.1-terra) | wc-b70fd500c6ff-worker-6 | `npm --prefix viewer run test:browser -- app-threads.spec.js app-assistant-popup.spec.js` | in_progress |
+| T3 | tricky: Scoped typed answer across lead replacement and usage-limit interruption: transfer, fresh receipt, invalidate old receipt, stop and correction ordering (CoB 7–8) | `viewer/app/follow-through.js`, `succession.js`, `lead-input.js`, `lead-recovery.js`, `live-restart.js`, `viewer/test/*.test.js` | Standard (GPT / gpt-6.1-terra, xhigh) | wc-b70fd500c6ff-worker-12 | follow-through and succession Node tests | in_progress |
+| T4 | Short choice and separate full-scope disclosure on question cards, thread page and assistant popup | `viewer/pages/thread.js`, `assistant-popup.js`, `thread.css`, `assistant-popup.css`, the two browser specs | Standard (GPT / gpt-6.1-terra) | wc-b70fd500c6ff-worker-6 | `npm --prefix viewer run test:browser -- app-threads.spec.js app-assistant-popup.spec.js` | done |
 | T5 | Agent rules and user guide for scoped follow-up offers | `protocol/app/lead.md`, `protocol/app/cards-lead.md`, `docs/guide/`, `viewer/test/protocol-rules.test.js` | Standard (GPT / gpt-6.1-terra) | wc-b70fd500c6ff-worker-7 | `protocol-rules.test.js` + Spec machine tests | done |
 | T6 | tricky: Bind repeat approval to the verified original result and durable completion link, finish scoped addition and legacy display compatibility (CoB 1 and 3) | `viewer/app/follow-through-consent.js`, `cards.js` (repeat and addition), T2 helper as needed, repeat and scoped-offer tests | Standard | — | Spec targeted Node checks + reservation and repeat tests | pending |
 
@@ -311,6 +312,15 @@ The user asked to assess the machine before restarting the build. Viewer fix PR 
 
 - 2026-12-10 — T3 worker 11 reached real successor initialization but selected the initialization input by decision ID rather than a delivered receipt. It stopped after two failed fixture runs. Reuse the fixture and narrow selection to the actual private recovery delivery before exercising the remaining scenarios.
 - 2026-12-10 — T4's exact rerun on `cd3771f44` passed all 330 tests in Chromium and Firefox. The implementation and the three approved captures passed diff and visual review. Requested a corrected done receipt identifying the full commit and the three final captures.
+
+- 2026-12-10 — T4 accepted (band: bigger-scout): final rendering matches the T1 scope projection, and the exact browser rerun passed all 330 cases. Loaded the approved static phone closed and open and desktop answered previews alongside the captures at their specified sizes. The live app uses its existing chrome, narrow desktop conversation column and disabled-answer styling. The three eligible captures were checkpointed under the corrected result.
+- 2026-12-10 — T3 restarted at xhigh with the receipt selector narrowed to owned private recovery input and explicit ordering cases.
+- 2026-12-10 — Choice: T4, `thread.js`, `assistant-popup.js`: sessionStorage keys encode the thread and card IDs as a JSON pair; storage errors fall back to memory.
+- 2026-12-10 — Choice: T4, `thread.css`, `assistant-popup.css`: use an 8px scope-body top gap and a separate reuse note above disclosure.
+- 2026-12-10 — Choice: T4, Browser tests: capture fixtures retain the mockup copy and write screenshots only when `T4_CAPTURE_DIR` is set.
+- 2026-12-10 — Choice: T4, Browser tests: invalid short values and malformed open dependency suppress the entire scope, preserving the original options.
+- 2026-12-10 — Choice: T4, thread and popup rendering use local helpers and per-surface CSS, per-kind accessible labels, omit empty optional fields, and place disclosure after the choices.
+- 2026-12-10 — Choice: T4, use the existing option detail when current scope has no supplied short copy and the card is outside the legacy label-only case.
 
 ### Review-limit candidate
 
