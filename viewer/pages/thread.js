@@ -136,8 +136,18 @@
     }
     const ids = [...new Set([...timelineCards.filter((c) => c.kind !== 'gallery' && c.kind !== 'mockup_reply' && c.kind !== 'comparison').map((c) => c.id), ...out.active, ...pins])];
     ids.sort((a, b) => (order[a] ?? Infinity) - (order[b] ?? Infinity));
-    return { ...out, items, cards: ids.map((id) => bodies[id]).filter(Boolean), pinned: [...pins].map((id) => bodies[id]).filter(Boolean),
-      _rows: rows, _moreNotices: moreNotices, _timelineCards: timelineCards, _activeCards: out.active.map((id) => bodies[id]).filter(Boolean) };
+    return withArchiveFloor({ ...out, items, cards: ids.map((id) => bodies[id]).filter(Boolean), pinned: [...pins].map((id) => bodies[id]).filter(Boolean),
+      _rows: rows, _moreNotices: moreNotices, _timelineCards: timelineCards, _activeCards: out.active.map((id) => bodies[id]).filter(Boolean) });
+  }
+  // An Archive the hub accepted for this tab stays in effect over any older chat result until a fresh read agrees.
+  function withArchiveFloor(out) {
+    const floor = window.WCArchiveFloor;
+    if (!out || !out.thread || !floor) return out;
+    const had = Boolean(floor.get(out.thread.id));
+    const thread = floor.apply(out.thread);
+    // The thread was reopened (a newer incarnation): the list must stop holding it archived too.
+    if (had && !floor.get(out.thread.id)) setTimeout(() => window.dispatchEvent(new Event('wc-threads-refresh')), 0);
+    return { ...out, thread };
   }
   function pageView(out) { return { rows: out.page.rows, older: out.page.older, newer: out.page.newer, revision: out.page.revision, cutoff: cutoffOf(out), bodies: out.card_bodies, order: out.card_order }; }
   function joinLatest(view, latest) {
@@ -562,6 +572,16 @@
   }
   let archiveAsk = false;
   let exportAsk = false;
+  // The confirmed Archive request this tab has sent or will resend (same id on every retry), kept for a
+  // reload in this tab until the hub accepts or definitively refuses it.
+  const ARCHIVE_REQUEST_KEY = 'wheelchair.archiveConfirm:' + id;
+  const readArchiveRequest = () => {
+    try { const v = JSON.parse(sessionStorage.getItem(ARCHIVE_REQUEST_KEY) || 'null'); return v && typeof v.confirmation_id === 'string' ? v : null; } catch (e) { return null; }
+  };
+  let archiveRequest = readArchiveRequest();
+  let archiveSending = false;   // a confirmed Archive POST is in flight (both surfaces share it)
+  let archiveEpoch = 0;         // bumped on each accepted Archive; a read started before it is dropped
+  let archiveFocusHead = false; // a merged-card confirmation moved to the header: focus its Confirm
   let groupSaving = false;
   let groupSeq = 0;
   let groupError = '';
@@ -989,6 +1009,41 @@
     if (!hints.length && dot) dot.remove();
   }
 
+  const ARCHIVE_TITLES = { pending: 'Archive cleanup in progress', attention: 'Archive needs attention', complete: 'Archive complete' };
+  function archiveReasons(title, list) {
+    if (!Array.isArray(list) || !list.length) return null;
+    const box = el('div', 'archive-reasons');
+    box.appendChild(el('div', 'archive-reasons-title', title));
+    const ul = el('ul');
+    for (const r of list) {
+      if (!r || typeof r.message !== 'string') continue;
+      const li = el('li', '', r.message);
+      if (typeof r.location === 'string' && r.location) { li.appendChild(document.createTextNode(' ')); li.appendChild(el('code', '', r.location)); }
+      ul.appendChild(li);
+    }
+    box.appendChild(ul);
+    return ul.childNodes.length ? box : null;
+  }
+  // What the hub is doing after Archive was confirmed: waiting, needing you, or finished. No new confirmation is ever asked.
+  function archiveStatusNode(t) {
+    if (special(t)) return null;
+    if (!t.archived) {
+      if (!archiveBusy()) return null;
+      const box = el('div', 'archive-status requested'); box.setAttribute('role', 'status');
+      box.appendChild(el('div', 'archive-status-title', archiveSending ? 'Archiving\u2026' : 'Archive confirmed. Checking with the hub\u2026'));
+      return box;
+    }
+    const s = t.archive_status;
+    if (!s || typeof s !== 'object' || !ARCHIVE_TITLES[s.phase]) return null;
+    const box = el('div', 'archive-status ' + s.phase); box.setAttribute('role', 'status');
+    box.dataset.phase = s.phase;
+    box.appendChild(el('div', 'archive-status-title', ARCHIVE_TITLES[s.phase]));
+    for (const part of [archiveReasons('Waiting on', s.pending), archiveReasons('Needs attention', s.attention)]) if (part) box.appendChild(part);
+    const at = s.last_confirmed ? new Date(s.last_confirmed) : null;
+    if (at && !Number.isNaN(at.getTime())) box.appendChild(el('div', 'dim archive-confirmed-at', 'Last confirmed ' + at.toLocaleString()));
+    return box;
+  }
+
   function renderHead() {
     const t = thread();
     const lead = leadSession();
@@ -1046,6 +1101,7 @@
       }
       block.appendChild(chips);
     }
+    const archiveStatus = archiveStatusNode(t); if (archiveStatus) block.appendChild(archiveStatus);
     headEl.appendChild(block);
     const barControls = el('div', 'head-phone-controls');
     if (!wide && !special(t)) barControls.appendChild(filesToggle);
@@ -1110,11 +1166,16 @@
     }
     const stubless = t.stub && !t.sessions.length;
     if (!t.archived && !special(t)) {
-      if (!archiveAsk) {
+      if (archiveBusy()) {
+        const busy = button('Archiving\u2026', 'danger small archive menu-sep', null, true);
+        busy.title = archiveSending ? 'Archive request sent' : 'Archive confirmed; checking with the hub';
+        line.appendChild(headControl(busy, 'archive'));
+      } else if (!archiveAsk) {
         line.appendChild(headControl(button('Archive', 'danger small archive menu-sep', () => { archiveAsk = true; sigs.head = null; renderHead(); }), 'archive'));
       } else {
         line.appendChild(el('div', 'archive-title menu-only menu-sep', 'Archive thread?'));
         if (!stubless) line.appendChild(el('span', 'dim confirm-note archive', 'Stops its sessions and removes the worktree.'));
+        const warnings = archiveWarningsNode(); if (warnings) line.appendChild(warnings);
         line.appendChild(headControl(button('Confirm archive', 'danger small archive archive-go', doArchive), 'archive-confirm'));
         line.appendChild(headControl(button('Cancel', 'small archive archive-no', () => { archiveAsk = false; sigs.head = null; renderHead(); }), 'archive-cancel'));
       }
@@ -1129,6 +1190,7 @@
     if (asideChip) headEl.appendChild(asideChip);
     // Back to the same control; in the open menu, a replaced one (Export to Confirm) leaves focus on the menu.
     if (focusKey && !focusHead(focusKey) && menuOpen) { if (!focusHead('head-menu')) focusHead('menu-toggle'); } if (menuOpen && menuScrollTop) line.scrollTop = menuScrollTop;
+    if (archiveFocusHead) { if (archiveAsk) focusHead('archive-confirm'); archiveFocusHead = false; }
     const reason = $('export-reason');
     reason.textContent = isMulti(t) ? EXPORT_MULTI : t.export && t.export.reason || '';
     reason.hidden = !!(special(t) || t.archived || frozen() || (!isMulti(t) && (!t.export || t.export.ok || !t.export.reason)));
@@ -1562,9 +1624,101 @@
     } else if (ev.key === 'Escape' && menuOpen) { setMenuOpen(false); focusHead('menu-toggle'); }
   });
 
+  // ---- confirmed Archive: one request shared by the header and the merged card ----
+  const archiveBusy = () => archiveSending || Boolean(archiveRequest);
+  function saveArchiveRequest(request) {
+    archiveRequest = request;
+    try { if (request) sessionStorage.setItem(ARCHIVE_REQUEST_KEY, JSON.stringify(request)); else sessionStorage.removeItem(ARCHIVE_REQUEST_KEY); } catch (e) { /* kept for this page load only */ }
+  }
+  function newConfirmationId() {
+    if (window.crypto && typeof window.crypto.randomUUID === 'function') return window.crypto.randomUUID();
+    return 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
+  }
+  function archiveWarnings() {
+    const w = data && thread().archive_warnings;
+    return Array.isArray(w) ? w.filter((x) => typeof x === 'string' && x.trim()) : [];
+  }
+  // The hub's known consequences, shown identically in both confirmations.
+  function archiveWarningsNode() {
+    const list = archiveWarnings();
+    if (!list.length) return null;
+    const box = el('ul', 'archive-warnings');
+    box.setAttribute('aria-label', 'What Archive will affect');
+    for (const text of list) box.appendChild(el('li', '', text));
+    return box;
+  }
+  // A refusal is final (clear the request); a lost reply, a timeout or a server error is not (resend the same id).
+  const archiveRefused = (e) => e.definitive === true || (typeof e.status === 'number' && e.status < 500 && ![408, 425, 429].includes(e.status));
+  const archiveReceipt = (out) => out && typeof out.operation_id === 'string' && out.operation_id && typeof out.archived_at === 'string'
+    && out.status && typeof out.status === 'object' && ['pending', 'attention', 'complete'].includes(out.status.phase);
+  function redrawArchive() {
+    if (!data) return;
+    sigs.head = null; renderHead(); sigs.chat = null; render();
+  }
   async function doArchive() {
-    try { await post(T + '/archive'); menuOpen = false; archiveAsk = false; exportAsk = false; sigs.head = null; renderHead(); await poll(); }
-    catch (e) { setMenuOpen(false); showError('Archive failed: ' + e.message); errorEl.scrollIntoView({ block: 'nearest' }); }
+    if (archiveSending || !data || thread().archived) return;
+    if (!archiveRequest) saveArchiveRequest({ confirmation_id: newConfirmationId(), incarnation: thread().archive_incarnation ?? null, at: Date.now() });
+    await sendArchive(archiveRequest);
+  }
+  async function sendArchive(request) {
+    if (archiveSending || !request) return;
+    archiveSending = true; archiveAsk = false; exportAsk = false;
+    for (const key of Object.keys(mergedArchiveAsk)) delete mergedArchiveAsk[key];
+    redrawArchive();
+    let accepted = null;
+    try {
+      const out = await post(T + '/archive-confirmed', { confirmation_id: request.confirmation_id, incarnation: request.incarnation });
+      if (!archiveReceipt(out)) { const bad = new Error('the hub did not answer with an Archive receipt'); bad.definitive = true; throw bad; }
+      accepted = out;
+    } catch (e) {
+      if (archiveRefused(e)) {
+        saveArchiveRequest(null);
+        const old = e.status === 404 || e.status === 405 ? ' This hub may be too old for confirmed Archive; update it first.' : '';
+        setMenuOpen(false); showError('Archive failed: ' + e.message + old); errorEl.scrollIntoView({ block: 'nearest' });
+      } else {
+        showError('Archive may not have reached the hub. Checking again…');
+      }
+    } finally { archiveSending = false; }
+    if (accepted) { await acceptArchive(accepted, request); return; }
+    redrawArchive();
+  }
+  // The receipt is a local floor for this incarnation until a fresh read shows the same or newer state.
+  async function acceptArchive(out, request) {
+    archiveEpoch++;
+    saveArchiveRequest(null);
+    window.WCArchiveFloor?.set(id, { incarnation: request.incarnation, receipt_incarnation: out.incarnation ?? request.incarnation, archived_at: out.archived_at, status: out.status });
+    delete chatEtags[id];
+    try {
+      const cached = JSON.parse(sessionStorage.getItem('wheelchair.threadList') || 'null');
+      if (cached && Array.isArray(cached.threads)) { cached.threads = window.WCArchiveFloor ? window.WCArchiveFloor.applyList(cached.threads, undefined, undefined, false) : cached.threads; sessionStorage.setItem('wheelchair.threadList', JSON.stringify(cached)); }
+    } catch (e) { /* the list refetches */ }
+    window.dispatchEvent(new Event('wc-threads-refresh'));
+    menuOpen = false; archiveAsk = false; exportAsk = false;
+    if (data) { data = withArchiveFloor(data); if (compactLatest) compactLatest = withArchiveFloor(compactLatest); }
+    showError('');
+    redrawArchive();
+    await poll(true);
+  }
+  // After a read: drop a request the hub already has or that belongs to an older incarnation; otherwise resend it.
+  function reconcileArchiveRequest() {
+    if (!archiveRequest || archiveSending || !data) return null;
+    const t = thread();
+    const stale = t.archived || (t.archive_incarnation !== undefined && t.archive_incarnation !== null && archiveRequest.incarnation !== null && t.archive_incarnation !== archiveRequest.incarnation);
+    if (stale) { saveArchiveRequest(null); return 'clear'; }
+    return 'retry';
+  }
+  // The merged card went away (answered, retracted, handed off) while its confirmation was open: keep the
+  // one tap left in the header, and keep keyboard focus if it was in that card.
+  function moveMergedConfirmToHeader() {
+    if (!data) return;
+    for (const cardId of Object.keys(mergedArchiveAsk)) {
+      const card = data.cards.find((c) => c.id === cardId);
+      if (card && card.kind === 'merged' && !card.answered && !card.retracted_at && !thread().archived && !frozen()) continue;
+      const node = chatEl.querySelector('[data-key="card:' + CSS.escape(cardId) + '"]');
+      if (node && node.contains(document.activeElement)) archiveFocusHead = true;
+      delete mergedArchiveAsk[cardId];
+      if (!thread().archived && !archiveBusy() && !special(thread())) { archiveAsk = true; setMenuOpen(true); sigs.head = null; }
+    }
   }
 
   // ---- stub opening, dead lead ----
@@ -1798,7 +1952,7 @@
     const t = thread();
     const latestDone = card.kind === 'check' ? [...data.cards].reverse().find((c) => c.kind === 'done' && !c.retracted_at) : null;
     return JSON.stringify([card, pinned.has(card.id), t.archived, isArtifact(card) || card.kind === 'image' ? null : frozen(), slug(), planRoot(t), card.prs && [[...mergedRepos(card)], t.pr_states], ['lesson', 'reach'].includes(card.kind) && groupNamesRead, t.branch, t.kept_files, t.imported && t.imported.at,
-      cardErrors[card.id], declining[card.id], commandAsk[card.id], commandSending[card.id], privateSecretSending[card.id], privateSecretCopied[card.id], mergedArchiveAsk[card.id], pressing[card.id], card.kind === 'idea' ? ideaOpen : card.kind === 'deferred' ? deferredOpen : null,
+      cardErrors[card.id], declining[card.id], commandAsk[card.id], commandSending[card.id], privateSecretSending[card.id], privateSecretCopied[card.id], mergedArchiveAsk[card.id], card.kind === 'merged' ? [archiveBusy(), t.archive_warnings] : null, pressing[card.id], card.kind === 'idea' ? ideaOpen : card.kind === 'deferred' ? deferredOpen : null,
       card.kind === 'progress' ? Boolean(chatProgressOpen[card.id]) : null,
       card.kind === 'private_secret' ? privateEntryCardSig(card) : null,
       card.kind === 'check' ? [(card.steps || []).map((x, i) => copied[card.id + ':' + i]), latestDone && latestDone.head] : null]);
@@ -1813,6 +1967,7 @@
     const kept = new Map();
     const outputScroll = new Map();
     const actionFocus = new Set();
+    const cardFocus = new Map();
     const setupInputFocus = new Map();
     for (const node of [...chatEl.children]) {
       const e = want.get(node.dataset.key);
@@ -1821,6 +1976,7 @@
       else {
         const focused = node.dataset.kind === 'command' && node.querySelector('.actions button');
         if (e && focused && focused.contains(document.activeElement)) actionFocus.add(e.key);
+        if (e && node.dataset.kind === 'merged' && document.activeElement && node.contains(document.activeElement) && document.activeElement.dataset.cardFocus) cardFocus.set(e.key, document.activeElement.dataset.cardFocus);
         const setupInput = e && node.querySelector('.setup-panel .url-input');
         if (setupInput && setupInput === document.activeElement) {
           setupInputFocus.set(e.key, [setupInput.selectionStart, setupInput.selectionEnd]);
@@ -1841,6 +1997,7 @@
         if (output) output.scrollTop = saved.bottom ? output.scrollHeight : saved.top;
         const btn = actionFocus.has(e.key) && node.querySelector('.actions button');
         if (btn && !btn.disabled) btn.focus();
+        if (cardFocus.has(e.key)) { const next = node.querySelector('[data-card-focus="' + cardFocus.get(e.key) + '"]'); if (next && !next.disabled) next.focus(); }
         const savedSel = setupInputFocus.get(e.key);
         const newSetupInput = node.querySelector('.setup-panel .url-input');
         if (newSetupInput && !newSetupInput.disabled && (savedSel || newSetupInput.dataset.autofocus === '1')) {
@@ -2216,6 +2373,7 @@
       return false;
     });
     const shown = [...delivered.map((p) => ({ text: p.text, queued: null, sent: p.sent })), ...waiting.map((q) => ({ text: q.text, queued: q }))];
+    entries.push(...archivedQueueEntries(uniq));
     const canSendNow = !thread().restart_pending && !thread().restart_send_now_blocked && lead && lead.live && lead.ready && !lead.permission_open && !lead.needs_open
       && !(lead.limited_until && Date.parse(lead.limited_until) > Date.now()) && !thread().archived;
     for (const p of shown) {
@@ -2242,6 +2400,37 @@
       if (parts.files.length) entries.push({ key: pkey + ':files', sig: JSON.stringify([parts.files, thread().archived]), make: () => attachedRow(parts.files, true) });
     }
     return entries;
+  }
+
+  // Messages that were still waiting when the thread was archived: read-only, with no way to send or take back.
+  // "unsent" never left the queue; "uncertain" may already have reached the lead.
+  function archivedQueueEntries(uniq) {
+    const t = thread();
+    const items = t.archived && Array.isArray(t.archived_queue) ? t.archived_queue : [];
+    const kept = Array.isArray(t.kept_files) ? t.kept_files : [];
+    const out = [];
+    for (const item of items) {
+      if (!item || typeof item.text !== 'string') continue;
+      const shownText = pendingText(item.text);
+      const parts = splitAttached(shownText.text);
+      const files = [...parts.files];
+      for (const f of Array.isArray(item.files) ? item.files : []) {
+        const ref = typeof f === 'string' ? f : f && (f.file || f.path || f.name);
+        if (typeof ref === 'string' && ref && !files.includes(ref)) files.push(ref);
+      }
+      const uncertain = item.state === 'uncertain';
+      const pkey = uniq('pending:archived:' + (item.at || '') + ':' + item.text);
+      out.push({ key: pkey, sig: JSON.stringify([item, kept]), make: () => {
+        const b = el('div', 'bubble human pending archived-queue' + (shownText.card ? ' card' : ''), parts.text);
+        const agent = agentName(shownText.by);
+        if (agent) b.prepend(el('span', 'by-assistant', 'From your ' + agent));
+        b.appendChild(el('span', 'tag', uncertain ? 'may have been sent' : 'not sent'));
+        b.dataset.archiveState = uncertain ? 'uncertain' : 'unsent';
+        return b;
+      } });
+      if (files.length) out.push({ key: pkey + ':files', sig: JSON.stringify([files, kept]), make: () => attachedRow(files, true, kept) });
+    }
+    return out;
   }
 
   function refreshPendingBubbles() {
@@ -2312,12 +2501,12 @@
   }
   // Images as previews, anything else as a chip; each opens the upload. An archived thread's
   // uploads are gone, so nothing is fetched and each shows only its name.
-  function attachedRow(paths, pending) {
+  function attachedRow(paths, pending, kept) {
     const row = el('div', 'sent-attachments' + (pending ? ' pending' : ''));
     for (const full of paths) {
       const file = full.split('/').pop();
       const name = file.replace(/^[0-9]+-/, '');
-      const servable = /^[0-9]+-[A-Za-z0-9._-]+$/.test(file) && !thread().archived;
+      const servable = /^[0-9]+-[A-Za-z0-9._-]+$/.test(file) && (!thread().archived || Boolean(kept && kept.includes(file)));
       const url = T + '/files/' + encodeURIComponent(file);
       if (servable && /\.(png|jpe?g|gif|webp)$/i.test(file)) {
         const a = el('a', 'sent-image'); a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.title = name;
@@ -4153,16 +4342,23 @@
           actions.appendChild(link);
         }
         if (!off) {
-          if (mergedArchiveAsk[card.id]) {
+          if (archiveBusy()) {
+            actions.appendChild(button('Archiving\u2026', 'danger small', null, true));
+            actions.appendChild(button('Keep it', 'small', null, true));
+          } else if (mergedArchiveAsk[card.id]) {
             actions.appendChild(el('span', 'dim confirm-note', 'Stops its sessions and removes the worktree.'));
-            actions.appendChild(button('Confirm archive', 'danger small', doArchive));
-            actions.appendChild(button('Cancel', 'small', () => {
+            const warnings = archiveWarningsNode(); if (warnings) box.appendChild(warnings);
+            const go = button('Confirm archive', 'danger small', doArchive); go.dataset.cardFocus = 'archive-confirm';
+            actions.appendChild(go);
+            const no = button('Cancel', 'small', () => {
               delete mergedArchiveAsk[card.id]; sigs.chat = null; render();
-            }));
+            }); no.dataset.cardFocus = 'archive-cancel';
+            actions.appendChild(no);
           } else {
-            actions.appendChild(button('Archive', 'danger small', () => {
+            const first = button('Archive', 'danger small', () => {
               mergedArchiveAsk[card.id] = true; sigs.chat = null; render();
-            }));
+            }); first.dataset.cardFocus = 'archive';
+            actions.appendChild(first);
             actions.appendChild(button('Keep it', 'small', () => press(live(card), 'keep')));
           }
         }
@@ -4787,7 +4983,7 @@
 
   function headSignature() {
     const t = thread();
-    return JSON.stringify([t.status, t.package, t.assistant, t.project_lead, t.archived_by, t.title, t.lead_name, t.stub, t.archived, t.worktree, t.branch, t.slug, slug(), archiveAsk, exportAsk, t.export, t.handed_off, t.handoff_op, t.pr_url, t.cli, t.machine, t.sessions.map((x) => [x.name, x.live, x.model, x.role, x.created_at]), t.verification, t.project_verification, t.effective_verification, t.verification_locked, verifySaving, verifyError, t.board, groupSaving, groupError, t.multi_repo && [t.multi_repo.name, t.multi_repo.primary, t.multi_repo.repos.map((r) => r.alias)], packageSummariesLoaded, Boolean(data.gallery)]);
+    return JSON.stringify([t.status, t.package, t.assistant, t.project_lead, t.archived_by, t.title, t.lead_name, t.stub, t.archived, t.archive_status, t.archive_warnings, archiveBusy(), t.worktree, t.branch, t.slug, slug(), archiveAsk, exportAsk, t.export, t.handed_off, t.handoff_op, t.pr_url, t.cli, t.machine, t.sessions.map((x) => [x.name, x.live, x.model, x.role, x.created_at]), t.verification, t.project_verification, t.effective_verification, t.verification_locked, verifySaving, verifyError, t.board, groupSaving, groupError, t.multi_repo && [t.multi_repo.name, t.multi_repo.primary, t.multi_repo.repos.map((r) => r.alias)], packageSummariesLoaded, Boolean(data.gallery)]);
   }
 
   let noticeOpening = true;
@@ -4885,7 +5081,7 @@
     if (!data) return;
     const t = thread();
     const queuedTotal = Math.max(data.queued, pending.filter((p) => !p.sent).length);
-    queuedNote.hidden = queuedTotal === 0;
+    queuedNote.hidden = queuedTotal === 0 || Boolean(t.archived);
     queuedNote.textContent = queuedTotal + (t.restart_pending ? ' queued: waiting for the restarted lead' : t.project_lead && !liveLead() ? ' queued: waiting for the lead to start' : ' queued: waiting for the lead to finish its turn');
   }
   function refreshLocalDisplays() {
@@ -4922,6 +5118,7 @@
     }
     if (wasSpecial !== isSpecial) sizeMsg();
     document.title = titleOf(t) + ' - thread';
+    moveMergedConfirmToHeader();
     const headSig = headSignature();
     if (sigs.head !== headSig) {
       // Redrawing would close an open Verification picker or cancel a click in #head: wait until pointer/focus settles.
@@ -4951,7 +5148,7 @@
       prunePrivateSecretForms();
       schedulePrivateEntryExpiry();
       const chatContent = data._rows ? [timelineVersion, sourceNoticeVersion] : data.items;
-      const chatSig = JSON.stringify([chatContent, pending, leads().map((s) => [s.name, s.queue]), takingBack, leadNow && [leadNow.queue, leadNow.ready, leadNow.permission_open, leadNow.needs_open, leadNow.limited_until], sendingNow, slug(), t.archived, t.handed_off, t.handoff_op, Boolean(t.restart_pending), Boolean(t.restart_send_now_blocked), t.imported, t.kept_files, data.cards, gallerySignature(), data.cards.filter((c) => c.kind === 'post_verify').map((c) => [c.state, c.answered, c.retracted_at, Boolean(pressing[c.id])]), data.cards.filter((c) => c.kind === 'private_secret').map((c) => [c.id, isEligiblePrivateRequest(c)]), data.pinned.map((c) => c.id), pinsFolded, ideaOpen, deferredOpen, chatProgressOpen, cardErrors, declining, commandAsk, commandSending, Object.entries(privateSecretForms).map(([id, f]) => [id, f.mode, f.error, f.openedRaw]), privateEntryStorageRev, privateEntryExpiryTick, data.cards.filter((c) => c.prs).map((c) => [...mergedRepos(c)]), t.pr_states, groupNamesRead, data.comparison_rows, data.comparison_card_ids]);
+      const chatSig = JSON.stringify([chatContent, pending, leads().map((s) => [s.name, s.queue]), takingBack, leadNow && [leadNow.queue, leadNow.ready, leadNow.permission_open, leadNow.needs_open, leadNow.limited_until], sendingNow, slug(), t.archived, t.archive_status, t.archive_warnings, t.archived_queue, archiveBusy(), t.handed_off, t.handoff_op, Boolean(t.restart_pending), Boolean(t.restart_send_now_blocked), t.imported, t.kept_files, data.cards, gallerySignature(), data.cards.filter((c) => c.kind === 'post_verify').map((c) => [c.state, c.answered, c.retracted_at, Boolean(pressing[c.id])]), data.cards.filter((c) => c.kind === 'private_secret').map((c) => [c.id, isEligiblePrivateRequest(c)]), data.pinned.map((c) => c.id), pinsFolded, ideaOpen, deferredOpen, chatProgressOpen, cardErrors, declining, commandAsk, commandSending, Object.entries(privateSecretForms).map(([id, f]) => [id, f.mode, f.error, f.openedRaw]), privateEntryStorageRev, privateEntryExpiryTick, data.cards.filter((c) => c.prs).map((c) => [...mergedRepos(c)]), t.pr_states, groupNamesRead, data.comparison_rows, data.comparison_card_ids]);
       // An import moving the cutoff (or a hand-off starting) must not wait for the selection:
       // what came before the import has to leave the chat at once.
       const cutoff = JSON.stringify([t.imported && t.imported.at, Boolean(t.handed_off)]);
@@ -5063,7 +5260,7 @@
     try { return await pollInFlight; } finally { pollInFlight = null; }
   }
   async function fetchChat() {
-    const seq = verifySeq, groupStart = groupSeq, refreshAtStart = commandRefreshSeq;
+    const seq = verifySeq, groupStart = groupSeq, refreshAtStart = commandRefreshSeq, archiveStart = archiveEpoch;
     try {
       const sentEtag = data && chatEtags[id] ? chatEtags[id] : null;
       const headers = {};
@@ -5074,6 +5271,8 @@
       const pendingTimes = [...new Set(pending.filter((p) => !p.id && p.at).map((p) => p.at))].sort().slice(0, 100 - pendingIds.length);
       if (pendingTimes.length) params.set('pending_at', pendingTimes.join(','));
       const res = await fetch(T + '/chat?' + params, Object.keys(headers).length ? { headers } : undefined);
+      // An Archive was accepted while this read was out: it may predate it (200, 304 or a page), so the forced poll reads again.
+      if (archiveStart !== archiveEpoch) return false;
       if (res.status === 304) {
         if (data && (verifySaving || seq !== verifySeq || groupSaving || groupStart !== groupSeq)) return false;
         const etag = res.headers.get('etag');
@@ -5082,20 +5281,23 @@
           throw new Error('http 304');
         }
         await refreshPackageInfo(data.thread, true);
-        if (verifySaving || seq !== verifySeq || groupSaving || groupStart !== groupSeq) return false;
+        if (verifySaving || seq !== verifySeq || groupSaving || groupStart !== groupSeq || archiveStart !== archiveEpoch) return false;
         showError('');
         const cleared = clearCoveredCommandRefreshes(refreshAtStart);
         if (cleared.length) refreshCommandCards(cleared);
         refreshLocalDisplays();
         void syncCompactNotices();
+        if (reconcileArchiveRequest() === 'retry') void sendArchive(archiveRequest);
         return true;
       }
       const out = await res.json().catch(() => ({}));
+      if (archiveStart !== archiveEpoch) return false;
       if (!res.ok) throw new Error(out.detail || out.error || 'http ' + res.status);
       // Read before or during a verification change: the next poll has the newer value.
       if (data && (verifySaving || seq !== verifySeq || groupSaving || groupStart !== groupSeq)) return false;
       await refreshPackageInfo(out.thread, false);
       if (data && (verifySaving || seq !== verifySeq || groupSaving || groupStart !== groupSeq)) return false;
+      if (archiveStart !== archiveEpoch) return false;
       const etag = res.headers.get('etag');
       if (out.page && Array.isArray(out.page.rows)) {
         const latest = pageView(out), previous = compactView;
@@ -5113,7 +5315,7 @@
           if (followingBottom && !joinLatest(previous, latest)) installView(latest);
           else {
             const refreshed = await refreshInterval(previous, out, reconcileEpoch);
-            if (reconcileEpoch !== viewEpoch || refreshed === false) return false;
+            if (reconcileEpoch !== viewEpoch || refreshed === false || archiveStart !== archiveEpoch) return false;
             installView(refreshed ? joinLatest(refreshed, latest) || refreshed : latest);
           }
         } else {
@@ -5134,7 +5336,7 @@
           const extra = out.mockup_history_rows.filter((r) => !have.has(r.item.id)).map((r) => ({ ...r.item, _rowKey: r.key }));
           if (extra.length) out.items = [...out.items, ...extra].sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0));
         }
-        data = out;
+        data = withArchiveFloor(out);
         updateOlderButton();
       }
       if (etag) chatEtags[id] = etag; else delete chatEtags[id];
@@ -5160,7 +5362,9 @@
       if (key && key !== handoffKey) {
         try { const response = await fetch(T + '/handoff'); const state = await response.json(); if (!response.ok) throw new Error(state.detail || state.error || 'http ' + response.status); handoffState = state; handoffKey = key; } catch (e) { handoffState = { state: 'inspect-failed', at: out.thread.handed_off.at }; handoffKey = key; }
       } else if (!key) { handoffState = null; handoffKey = null; }
+      const archiveNext = reconcileArchiveRequest();
       render();
+      if (archiveNext === 'retry') void sendArchive(archiveRequest);
       if (initialHash) { initialHash = false; followChatHash(); }
       void syncCompactNotices();
       return true;
