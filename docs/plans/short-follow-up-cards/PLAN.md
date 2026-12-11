@@ -1,6 +1,6 @@
 ---
 slug: short-follow-up-cards
-status: implementing
+status: verifying
 created: 2026-12-09
 ---
 
@@ -364,6 +364,8 @@ The user asked to assess the machine before restarting the build. Viewer fix PR 
 - 2026-12-10 — Choice: T6, Visual check: seed a selected legacy card in an isolated fake-project fixture and capture its expanded brief with headless Chromium.
 
 - 2026-12-10 — All six tasks are integrated. The merged build at `3a7dda983` passed 702 Node checks and 194 machine checks. The merged browser command was interrupted with exit 143 after 323 passing cases and no assertion failure. Retrying the same two specs and both browsers with the supported four-worker runner setting.
+
+- 2026-12-10 — The integrated browser retry passed all 330 cases in Chromium and Firefox. The integrated evidence in COMPLETION.md includes every Check Once Built row and the named compatibility workflows. Started Full verification with comparison base `7875a8312`.
 
 ### Review-limit candidate
 
