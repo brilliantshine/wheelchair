@@ -103,7 +103,7 @@ const ARCHIVED_ARTIFACT = /^(artifacts|graphs)\/[A-Za-z0-9][A-Za-z0-9._-]*\.(jso
 async function planFiles(input, sessions = {}) {
   const { thread_id, project, default_branch, slug, action, file } = input;
   const validReadFile = PLAN_FILES.includes(file) || file === 'COMPLETION.md' || (typeof file === 'string' && ARCHIVED_ARTIFACT.test(file) && !file.includes('..'));
-  if (typeof thread_id !== 'string' || !/^[0-9a-f]{12}$/.test(thread_id) || typeof project !== 'string' || !path.isAbsolute(project) || !['discover', 'list', 'read', 'check-mockups', 'read-mockup'].includes(action)) die('invalid plan request');
+  if (typeof thread_id !== 'string' || !/^[0-9a-f]{12}$/.test(thread_id) || typeof project !== 'string' || !path.isAbsolute(project) || !['discover', 'list', 'read', 'check-mockups', 'read-mockup', 'read-worktree-plan'].includes(action)) die('invalid plan request');
   if (action === 'discover' && (typeof default_branch !== 'string' || !default_branch || default_branch.startsWith('-') || default_branch.includes('\0'))) die('invalid plan request');
   if (default_branch !== undefined && default_branch !== null && (typeof default_branch !== 'string' || !default_branch || default_branch.startsWith('-') || default_branch.includes('\0'))) die('invalid plan request');
   if (action !== 'discover' && !validSlug(slug)) die('invalid slug');
@@ -121,21 +121,22 @@ async function planFiles(input, sessions = {}) {
   try { await git('rev-parse', '--git-dir'); if (default_branch) await git('check-ref-format', '--branch', default_branch); } catch { die('invalid project or default branch'); }
   // Exact reads distinguish a missing source from a refused source and from
   // transient I/O failures, which must remain retryable by the caller.
-  const exactResult = async fn => {
+  const exactResult = async (fn, errorMessage = 'exact mockup read failed') => {
     try { return { content: await fn() }; }
     catch (error) {
       if (error.exactAbsent) return { absent: true };
       if (error.exactUnsafe) return { unsafe: true };
-      throw Object.assign(new Error('exact mockup read failed'), { status: 503 });
+      throw Object.assign(new Error(errorMessage), { status: 503 });
     }
   };
   const exactAbsent = () => Object.assign(new Error('absent'), { exactAbsent: true });
   const exactUnsafe = () => Object.assign(new Error('unsafe'), { exactUnsafe: true });
-  const exactWorktree = async name => {
+  const exactWorktree = async (name, { requireBranch = false } = {}) => {
     if (typeof input.worktree !== 'string' || !path.isAbsolute(input.worktree)) throw exactUnsafe();
-    const root = await fsp.realpath(input.worktree);
+    const root = await fsp.realpath(input.worktree).catch(error => { if (requireBranch && error.code === 'ENOENT') throw exactAbsent(); throw error; });
+    if (requireBranch && root !== path.resolve(input.worktree)) throw exactUnsafe();
     const registered = Object.values(sessions).some(s => s.thread_id === thread_id && s.status !== 'stopped' && s.worktree === input.worktree);
-    if (!registered) {
+    if (requireBranch || !registered) {
       const common = (await git('rev-parse', '--git-common-dir')).trim();
       const wt = async (...args) => (await gitAsync('git', ['-C', root, ...args])).stdout.trim();
       const wtCommon = await wt('rev-parse', '--git-common-dir');
@@ -181,6 +182,7 @@ async function planFiles(input, sessions = {}) {
       return await fsp.readFile(target, 'utf8');
     } catch { throw Object.assign(new Error(`invalid or missing file: ${name}`), { status: action === 'check-mockups' ? 400 : 404 }); }
   };
+  if (action === 'read-worktree-plan') return exactResult(() => exactWorktree('PLAN.md', { requireBranch: true }), 'exact worktree plan read failed');
   if ((action === 'check-mockups' && input.worktree !== undefined) || (action === 'read-mockup' && input.source === 'worktree')) {
     if (action === 'check-mockups') { for (const name of input.files) await worktreeRead(name); return { ok: true }; }
     if (input.exact === true) return exactResult(() => exactWorktree(file));

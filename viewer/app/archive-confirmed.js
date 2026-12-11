@@ -94,7 +94,7 @@ function publicStatus(thread) {
 
 // Strings shown before the second tap, derived only from hub state. Unknown detail falls back to
 // a generic shutdown note.
-function warnings(thread, { machine } = {}) {
+function warnings(thread, { machine, packageOpenParts = 0 } = {}) {
   if (!thread || thread.archived) return [];
   const out = [];
   const queued = queuedUserEntries(thread).length;
@@ -119,8 +119,7 @@ function warnings(thread, { machine } = {}) {
     out.push('Archive closes this local copy only. Work at the handoff destination is unaffected.');
   }
   if (thread.package) {
-    const open = (thread.package.items || []).filter((i) => i.thread && !i.merged_url && !i.archived);
-    if (open.length) out.push(`${open.length} package part${open.length === 1 ? ' is' : 's are'} still open; they keep running.`);
+    if (packageOpenParts) out.push(`${packageOpenParts} package part${packageOpenParts === 1 ? ' is' : 's are'} still open; they keep running.`);
     if (!require('./packages.js').hasClosing(thread)) out.push('The package has no closing summary yet.');
   }
   if (!out.length && live.length === 0 && thread.sessions?.length) out.push('Agents will be shut down and work preserved.');
@@ -776,12 +775,15 @@ async function archivePlanStatus(hub, thread) {
   if (!documents.validSlug(thread.slug)) return null;
   const remotePlan = require('./remote-plan.js');
   const remote = await remotePlan.isRemote(hub, thread);
+  const worktree = primaryRepo(thread).worktree;
+  if (!worktree) return null;
   let content;
-  if (remote) content = await remotePlan.read(hub, thread, 'PLAN.md');
+  if (remote) {
+    const reply = await remotePlan.call(hub, thread, 'read-worktree-plan', { slug: thread.slug, worktree });
+    content = reply?.content;
+  }
   else {
-    const own = primaryRepo(thread).worktree;
-    if (!own) return null;
-    const file = await documents.retainedFile(own, thread.slug, ['PLAN.md']);
+    const file = await documents.retainedFile(worktree, thread.slug, ['PLAN.md']);
     if (!file) return null;
     content = await fs.readFile(file, 'utf8');
   }

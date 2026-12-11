@@ -146,6 +146,10 @@ A start is a 409 ("machine service out of date") while that machine's `/v1/statu
 
 Worker restart (`wc.js session start --role worker ... --replaces <session>`): the hub checks the named session is a worker in the same thread and not live, then starts the new worker in that session's `worktree` on its `branch`. A live session or a non-worker is refused with 400. The hub then asks the machine (`GET /v1/sessions`): if the old worker's tmux session is still listed as running, or running is unknown, or the machine cannot be reached, the start is refused with 409, because the hub's record can say ended while the old worker still runs and both would write one worktree.
 
+### Confirmed Archive
+
+Confirmed Archive captures readable plan status from the owned checkout before preservation, including through the machine's exact remote checkout plan read. Full and compact chat derive coordinator warnings from the same current package ownership as package status. A change in the owned open-part count invalidates the chat proof even if the coordinator record stayed the same.
+
 ### Accounts and usage
 
 `GET /settings` includes `settings_revision`, captured before its settings snapshot is read, and `reserved_provider` (the provider label or null, based on accounts signed in on any machine), `review_families`, `accounts` (each entry includes `display_name`, projected as `name` or `<name> (<id>)` when another account under the same `provider` shares that `name`), `lead_order`, `worker_order`, `within`, `leave`,

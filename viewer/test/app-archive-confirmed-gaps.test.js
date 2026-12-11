@@ -107,8 +107,8 @@ test('a confirm that lands while the legacy status probe is held keeps cleanup o
   assert.equal((await f.thread())._archive_input_hold, undefined, 'no legacy hold was created');
 });
 
-test('a package thread: a confirm between prepare and dispatch refuses the legacy call', async (t) => {
-  const f = await fixture(t, { thread: { package: { title: 'Pack', items: [], rev: 1, confirmed_rev: 1 } } });
+for (const coordinator of [false, true]) test(`${coordinator ? 'a package coordinator' : 'an ordinary thread'}: a confirm between prepare and dispatch refuses the legacy call`, async (t) => {
+  const f = await fixture(t, { thread: coordinator ? { package: { title: 'Pack', items: [], rev: 1, confirmed_rev: 1 } } : {} });
   const prepared = hold(f.hub, 'prepareCall', '/v1/archive');
   const legacy = f.hub.archive(ID).then(() => 'ok', (error) => error);
   await until(() => prepared.reached(), 'held prepare call');
@@ -140,11 +140,11 @@ test('an unanswered status probe is not evidence: no legacy hold is made, and a 
   let holdDuringDispatch;
   f.hub.call = async (machine, suffix, ...rest) => {
     if (suffix === '/v1/status') throw new Error('connect ECONNREFUSED');
-    if (suffix === '/v1/archive') {
-      holdDuringDispatch = (await f.thread())._archive_input_hold;
-      throw new Error('connect ECONNREFUSED');
-    }
     return original(machine, suffix, ...rest);
+  };
+  f.hub.prepareCall = async () => async () => {
+    holdDuringDispatch = (await f.thread())._archive_input_hold;
+    throw new Error('connect ECONNREFUSED');
   };
   await assert.rejects(f.hub.archive(ID), /ECONNREFUSED/);
   assert.equal(holdDuringDispatch, undefined, 'no hold while the probe was unanswered');
@@ -156,18 +156,17 @@ test('an unanswered status probe is not evidence: no legacy hold is made, and a 
 
 test('a lost legacy reply keeps sessions and evidence; the confirmed stop proves the rest, before and after the fence', async (t) => {
   const f = await fixture(t, { sessions: [lead({ turns: [{ id: 't1', state: 'ended' }], last_turn_id: 7 })] });
-  const original = f.hub.call.bind(f.hub);
-  f.hub.call = async (machine, suffix, ...rest) => {
-    const result = await original(machine, suffix, ...rest);
-    if (suffix === '/v1/archive') throw new Error('socket hang up');
-    return result;
+  const original = f.hub.prepareCall.bind(f.hub);
+  f.hub.prepareCall = async (...args) => {
+    const send = await original(...args);
+    return async () => { await send(); throw new Error('socket hang up'); };
   };
   await assert.rejects(f.hub.archive(ID), /socket hang up/);
   const lost = await f.thread();
   assert.ok(!lost.archived, 'a lost reply is not a completed Archive');
   assert.ok(lost._archive_input_hold, 'the legacy hold stays: the reply was lost, not refused');
   assert.equal(lost.sessions[0].live, true, 'the session is not marked ended from a lost reply');
-  f.hub.call = original;
+  f.hub.prepareCall = original;
   const reply = await f.confirm();
   assert.equal(reply.status, 202);
   const committed = await f.thread();

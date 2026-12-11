@@ -51,14 +51,22 @@ function itemStates(coordinator, threadsById) {
     : Boolean(item.thread && item.merged_url);
   return items.map(item => {
     const member = item.thread && get(item.thread), owned = ownedHere(member);
-    const blocking = item.needs.findIndex(id => { const needed = items.find(i => i.id === id); return !needed || !merged(needed); });
+    const needs = item.needs || [];
+    const blocking = needs.findIndex(id => { const needed = items.find(i => i.id === id); return !needed || !merged(needed); });
     // A member whose export, import or undo could still move ownership stays open, even when old state says it is archived or away.
     const pending = Boolean(member) && require('./handoff.js').ownershipUnresolved(member);
     let state = merged(item) ? 'merged' : pending ? 'open' : owned && archivedOutcome(member) || !owned && item.thread && item.archived === true ? 'archived' : owned ? 'open' : item.thread ? 'away' : coordinator.package.stopped_at ? 'stopped' : blocking >= 0 ? 'waiting' : 'not_started';
-    const waiting_on = state === 'waiting' ? items.findIndex(i => i.id === item.needs[blocking]) + 1 : null;
+    const waiting_on = state === 'waiting' ? items.findIndex(i => i.id === needs[blocking]) + 1 : null;
     const stage = owned ? (memberStage(member, member._planStatus ?? member.last_status ?? null).key || null) : null;
     return { item_id: item.id, title: item.title, scope: item.scope, needs: item.needs, thread_id: item.thread || null, state, stage, waiting_on, owned };
   });
+}
+
+async function archiveOpenParts(hub, thread) {
+  if (thread.archived || !thread.package?.items?.length) return 0;
+  const ids = [...new Set(thread.package.items.map(item => item.thread).filter(Boolean))];
+  const entries = await Promise.all(ids.map(async id => [id, await hub.threadSnapshot(id).catch(() => null)]));
+  return itemStates(thread, new Map(entries)).filter(item => item.owned && item.state === 'open').length;
 }
 
 function memberStage(thread, planStatus) {
@@ -671,6 +679,7 @@ module.exports = {
   assertClosing,
   effectiveFinishedAt,
   itemStates,
+  archiveOpenParts,
   memberStage,
   prepareThreadWrite,
   afterThreadWrite,

@@ -6,7 +6,7 @@ A thread is a place to describe work and follow it through to a pull request, a 
 
 A thread has its own worktree, a separate checkout of the project, and branch, a separate line of changes. Choose a project and machine and describe your request. A project with several repositories has a checkout for each; see [multi-repo projects](multi-repo.md). When the project has board groups, choose a **Group** on the New thread screen: **Auto (let lead pick)** is the default, or choose a group or **Ungrouped**.
 
-Source: `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `machine/service.js:1448`, `viewer/pages/new.html:20`, `viewer/pages/new.html:22`, `viewer/pages/new.html:45`, `protocol/app/repo-law.md:3`
+Source: `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `machine/service.js:1450`, `viewer/pages/new.html:20`, `viewer/pages/new.html:22`, `viewer/pages/new.html:45`, `protocol/app/repo-law.md:3`
 
 
 ### Where do built screen comparisons appear?
@@ -77,7 +77,7 @@ If the screen shows something else, Wheelchair posts a needs card in the thread,
 
 To clear it, open the agent from **Agents** to see its browser terminal. Clear the terminal screen: answer the question, or clear or send the unfinished text, so the message box is empty and no prompt is waiting. Closing the card does not release the hold. The next check, within about 5 minutes, sees the clear screen, closes the card as **Cleared**, and messages resume unless another hold still applies. If the screen is still blocked, the card can come back, at most about every 5 minutes. For a lead, the card can end by saying a message to it may not have gone through; if its messages do not resume, restart it as described in [what if the lead stops or I am finished with a thread](#what-if-the-lead-stops-or-i-am-finished-with-a-thread).
 
-Source: `machine/lib/activity.js:8`, `machine/lib/activity.js:46-53`, `machine/service.js:2947`, `machine/service.js:2979`, `viewer/app/sessions.js:2326-2327`, `viewer/app/delivery-checks.js:14-25`, `viewer/app/delivery-checks.js:29-32`, `viewer/app/delivery-checks.js:34-36`, `viewer/app/sessions.js:1299-1300`, `viewer/app/sessions.js:1341`
+Source: `machine/lib/activity.js:8`, `machine/lib/activity.js:46-53`, `machine/service.js:2949`, `machine/service.js:2981`, `viewer/app/sessions.js:2326-2327`, `viewer/app/delivery-checks.js:14-25`, `viewer/app/delivery-checks.js:29-32`, `viewer/app/delivery-checks.js:34-36`, `viewer/app/sessions.js:1299-1300`, `viewer/app/sessions.js:1341`
 
 ### How do I copy a code block from chat?
 

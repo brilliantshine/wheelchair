@@ -743,6 +743,35 @@ async function createConfirmedPackage(ctx, items = [part('a')]) {
   return { coord: t, lead };
 }
 
+test('Archive warnings drop an away package member in full and compact chat with a prior ETag', async () => {
+  const ctx = await setup();
+  try {
+    const { coord, lead } = await createConfirmedPackage(ctx);
+    const memberId = (await command(ctx, lead, 'open', { item: 'a' })).body.thread;
+    const hub = await editor(ctx);
+    const check = async (compact, etag) => {
+      const url = new URL(`${ctx.server.url}/api/threads/${coord.id}/chat`);
+      url.searchParams.set('token', ctx.server.token);
+      if (compact) url.searchParams.set('compact', '1');
+      const response = await fetch(url, { headers: etag ? { 'if-none-match': etag } : {}, signal: AbortSignal.timeout(5000) });
+      assert.equal(response.status, 200);
+      return { tag: response.headers.get('etag'), warnings: (await response.json()).thread.archive_warnings };
+    };
+    const before = await Promise.all([check(false), check(true)]);
+    for (const sample of before) {
+      assert.ok(sample.tag);
+      assert.ok(sample.warnings.some(warning => /1 package part is still open/.test(warning)));
+    }
+    const member = await hub.thread(memberId);
+    member.handed_off = { head: SHA1, at: new Date().toISOString() };
+    await hub.save(member);
+    for (const sample of await Promise.all([check(false, before[0].tag), check(true, before[1].tag)])) {
+      assert.ok(!sample.warnings.some(warning => /package part.*still open/.test(warning)));
+      assert.ok(sample.warnings.some(warning => /no closing summary/.test(warning)));
+    }
+  } finally { await close(ctx); }
+});
+
 async function withGh(dir, scriptBody, fn) {
   const oldPath = process.env.PATH;
   const bin = path.join(dir, `gh-bin-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);

@@ -65,7 +65,9 @@ async function fixture(t, { gate = 'pending', queued = true, gpt = false } = {})
   async function open() {
     const hub = new Hub({ stateDir: dir, root: path.resolve(__dirname, '../..'), codeVersion: machine.status.version });
     await hub.state.init();
-    const call = hub.client.call.bind(hub.client);
+    const call = async (...args) => (await prepare(...args))();
+    const prepare = hub.client.prepareCall.bind(hub.client);
+    hub.client.prepareCall = async (...args) => args[1] === '/v1/archive' ? () => hub.client.call(...args) : prepare(...args);
     hub.client.call = async (host, route, method, body, timeout) => {
       const name = route.split('/')[3];
       if (route === '/v1/sessions' && method === 'POST') {

@@ -200,14 +200,20 @@ test('a legacy Archive already in flight cannot apply its result over a committe
   const f = await fixture(t, { machineOptions: { archiveConfirmed: true } });
   let release;
   const gate = new Promise((resolve) => { release = resolve; });
-  const original = f.hub.call.bind(f.hub);
+  const original = f.hub.prepareCall.bind(f.hub);
   let held = false;
-  f.hub.call = async (machine, route, ...rest) => {
-    if (route === '/v1/archive') { held = true; await gate; }
-    return original(machine, route, ...rest);
+  f.hub.prepareCall = async (machine, route, ...rest) => {
+    const send = await original(machine, route, ...rest);
+    if (route !== '/v1/archive') return send;
+    return async () => {
+      const response = send();
+      held = true;
+      await gate;
+      return response;
+    };
   };
   const legacy = f.hub.archive(ID).then(() => 'ok', (error) => error);
-  await until(() => held, 'legacy dispatch');
+  await until(() => held && archiveCalls(f.machine).length === 1, 'legacy dispatch');
   f.machine.archiveConfirmed.override = () => 'drop';
   const reply = await f.confirm();
   assert.equal(reply.status, 202);
@@ -597,7 +603,7 @@ test('first-tap warnings identify settled handoff as local and missing package c
   assert.ok(!handedOff.some(warning => /not finished|until ownership/i.test(warning)), handedOff);
   const withoutClosing = archive.warnings({ id: ID, package: { finished_at: now(), items: [] }, cards: [] });
   assert.ok(withoutClosing.some(warning => /summary/i.test(warning)), withoutClosing);
-  const pending = archive.warnings({ id: ID, handoff_op: { kind: 'import' }, package: { items: [{ thread: 'open-member' }] } });
+  const pending = archive.warnings({ id: ID, handoff_op: { kind: 'import' }, package: { items: [{ thread: 'open-member' }] } }, { packageOpenParts: 1 });
   assert.ok(pending.some(warning => /until ownership is settled/i.test(warning)), pending);
   assert.ok(pending.some(warning => /keep running/i.test(warning)), pending);
 });

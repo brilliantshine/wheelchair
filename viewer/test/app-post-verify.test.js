@@ -183,6 +183,7 @@ test('integration 2: pollDead retries a thrown cancellation and clears start int
 test('integration 3: archive retracts a running card and rejects later skip', async () => {
   const { hub, thread } = await integrationHub(); const pv = addCard(thread, { kind: 'post_verify', head }); await hub.save(thread);
   hub.call = async () => ({ kept: [], uploads_removed: true });
+  hub.prepareCall = async (...args) => () => hub.call(...args);
   await require('../app/threads').archive(hub, thread.id);
   const saved = await hub.thread(thread.id), card = saved.cards.find(c => c.id === pv.id);
   assert.equal(saved.archived, true); assert.ok(card.retracted_at); assert.equal(card.retracted_by, 'app'); assert.equal(card.retracted_note, 'Thread archived'); assert.equal(card.answered, true);

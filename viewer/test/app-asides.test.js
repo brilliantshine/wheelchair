@@ -137,6 +137,7 @@ test('routes anchor lead messages, expose summaries, hand off and archive', asyn
   const dir = await makeTemp('wc-asides-routes-');
   const registered = [], calls = [], turns = new Map();
   const hub = new Hub({ stateDir: dir, registerGraph: async (p) => registered.push(p) }); await hub.state.init();
+  hub.prepareCall = async (...args) => () => hub.call(...args);
   const lead = { name: 'lead', role: 'lead', cli: 'claude', provider: 'claude', account: 'default-claude', account_dir: '/x/y', live: true, cli_session_id: 'parent', queue: [], ready: false };
   await hub.save({ id: 'routes', project: '/tmp/repo', worktree: '/tmp/repo', machine: 'hub', sessions: [lead], asides: [], cards: [], pinned: {}, queues: {}, sent: [], archived: false });
   const transcript = [ { type: 'user', origin: { kind: 'human' }, message: { content: 'Hi' } }, { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'Hello words' }] } } ].map(JSON.stringify).join('\n');
@@ -265,6 +266,7 @@ test('slow machine calls leave routes free, coalesce pumps, and discard archived
   const { handle } = require('../app/hub.js');
   const dir = await makeTemp('wc-asides-slow-');
   const hub = new Hub({ stateDir: dir }); await hub.state.init();
+  hub.prepareCall = async (...args) => () => hub.call(...args);
   const aside = { id: 'a', status: 'open', provider: 'gpt', slot: 'standard', pending: [], failed: null, history: [], turn: { id: 'turn', state: 'running', message: { kind: 'ask', text: 'question' } } };
   await hub.save({ id: 'slow', project: '/tmp/repo', worktree: '/tmp/repo', machine: 'hub', sessions: [], asides: [aside], cards: [], pinned: {}, queues: {}, sent: [], archived: false });
   let release, entered;
@@ -310,6 +312,7 @@ test('archive races compensate claimed turns without changing history', async (t
     await t.test(scenario, async () => {
       const dir = await makeTemp('wc-asides-archive-');
       const hub = new Hub({ stateDir: dir }); await hub.state.init();
+      hub.prepareCall = async (...args) => () => hub.call(...args);
       const turn = { id: 'turn', state: scenario === 'finished unheld' ? 'running' : 'dispatching', message: { kind: 'ask', text: 'question' }, model: 'model' };
       const aside = { id: 'a', status: 'open', provider: 'gpt', account: 'default-gpt', fork_parent: 'parent', slot: 'standard', pending: [], failed: null, history: [{ kind: 'note', text: 'existing' }], turn };
       const id = `race-${scenario.replaceAll(' ', '-')}`;
@@ -349,6 +352,7 @@ test('archive races compensate claimed turns without changing history', async (t
 test('a cancelled turn is never acknowledged, so a late start runs nothing', async () => {
   const dir = await makeTemp('wc-asides-cancelled-race-');
   const hub = new Hub({ stateDir: dir }); await hub.state.init();
+  hub.prepareCall = async (...args) => () => hub.call(...args);
   const turn = { id: require('node:crypto').randomUUID(), state: 'dispatching', message: { kind: 'ask', text: 'question' }, model: 'model' };
   const history = [{ kind: 'note', text: 'existing' }];
   const aside = { id: 'a', status: 'open', provider: 'gpt', account: 'default-gpt', fork_parent: 'parent', slot: 'standard', pending: [], failed: null, history, turn };
@@ -395,6 +399,7 @@ test('a cancelled turn is never acknowledged, so a late start runs nothing', asy
 test('a stopped result after archive is never acknowledged, so a late start runs nothing', async () => {
   const dir = await makeTemp('wc-asides-stopped-race-');
   const hub = new Hub({ stateDir: dir }); await hub.state.init();
+  hub.prepareCall = async (...args) => () => hub.call(...args);
   const turn = { id: require('node:crypto').randomUUID(), state: 'dispatching', message: { kind: 'ask', text: 'question' }, model: 'model' };
   const history = [{ kind: 'note', text: 'existing' }];
   const aside = { id: 'a', status: 'open', provider: 'gpt', account: 'default-gpt', fork_parent: 'parent', slot: 'standard', pending: [], failed: null, history, turn };
@@ -441,6 +446,7 @@ test('a stopped result after archive is never acknowledged, so a late start runs
 test('archive tombstones a delayed POST whose response is lost', async () => {
   const dir = await makeTemp('wc-asides-tombstone-race-');
   const hub = new Hub({ stateDir: dir }); await hub.state.init();
+  hub.prepareCall = async (...args) => () => hub.call(...args);
   const turn = { id: require('node:crypto').randomUUID(), state: 'dispatching', message: { kind: 'ask', text: 'question' }, model: 'model' };
   const history = [{ kind: 'note', text: 'existing' }];
   const aside = { id: 'a', status: 'open', provider: 'gpt', account: 'default-gpt', fork_parent: 'parent', slot: 'standard', pending: [], failed: null, history, turn };
@@ -481,6 +487,7 @@ test('archive tombstones a delayed POST whose response is lost', async () => {
 test('a partly failed archive saves first and the hub retries the cancel', async () => {
   const dir = await makeTemp('wc-asides-retry-');
   const hub = new Hub({ stateDir: dir }); await hub.state.init();
+  hub.prepareCall = async (...args) => () => hub.call(...args);
   const id = 'partial-archive', ids = ['first-turn', 'second-turn'];
   const aside = (turnId) => ({ id: turnId, status: 'open', pending: [], history: [], turn: { id: turnId, state: 'running' } });
   await hub.save({ id, machine: 'hub', sessions: [], asides: ids.map(aside), cards: [], queues: {}, archived: false });

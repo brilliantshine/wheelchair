@@ -24,6 +24,7 @@ async function fixture(script) {
   const old = process.env.PATH;
   process.env.PATH = `${bin}:${old}`;
   const hub = new Hub({ stateDir: path.join(dir, 'state'), codeVersion: '' });
+  hub.prepareCall = async (...args) => () => hub.call(...args);
   await hub.state.init();
   return { hub, dir, log, gate, restore: () => { process.env.PATH = old; } };
 }

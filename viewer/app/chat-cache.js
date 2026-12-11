@@ -340,6 +340,10 @@ async function validateCachedEntry(hub, id, entry, { noticeIndex }) {
   if (planStatus !== entry.deps.planStatus || documentsJson !== entry.deps.documentsJson) {
     return { valid: false, prefetched: { forThread: thread, slugChecked: true, parent, settings, board, planStatus, documents } };
   }
+  const packageOpenParts = await require('./packages.js').archiveOpenParts(hub, thread);
+  if (packageOpenParts !== entry.deps.packageOpenParts) {
+    return { valid: false, prefetched: { forThread: thread, slugChecked: true, parent, settings, board, planStatus, documents, packageOpenParts } };
+  }
   const runningHandoffOp = Boolean(hub.runningHandoffOps?.has(id));
   const uploadsInFlight = hub.uploadsInFlight?.get(id) || 0;
   const handoffStatusJson = JSON.stringify(hub.handoffStatus?.get(id) ?? null);
@@ -473,6 +477,7 @@ async function conditionalChat(hub, id, {
       isSpecial: deps.isSpecial,
       boardJson: deps.board === undefined ? undefined : JSON.stringify(deps.board),
       planStatus: deps.planStatus,
+      packageOpenParts: deps.packageOpenParts,
       documentsJson: JSON.stringify(deps.documents),
       machineState: sample.machineState,
       runningHandoffOp: sample.runningHandoffOp,

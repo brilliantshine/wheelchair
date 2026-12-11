@@ -8,6 +8,24 @@ const loginEnv = dir => dir ? { CLAUDE_CONFIG_DIR: dir } : {};
 const { run } = require('../../machine/lib/usage-probe');
 const { classify } = require('../../machine/lib/steps');
 const closedPort = 'http://127.0.0.1:9';
+
+async function findTranscript(session, dir, { strict = false } = {}) {
+  const id = session.cli_session_id;
+  if (typeof id !== 'string' || !/^[A-Za-z0-9_-]+$/.test(id)) return null;
+  const root = path.join(dir || usual(), 'projects');
+  let entries;
+  try { entries = await fs.promises.readdir(root, { withFileTypes: true }); }
+  catch (error) { if (strict && error.code !== 'ENOENT') throw error; return null; }
+  let unreadable;
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    const file = path.join(root, entry.name, `${id}.jsonl`);
+    try { if ((await fs.promises.stat(file)).isFile()) return file; }
+    catch (error) { if (strict && error.code !== 'ENOENT') unreadable ||= error; }
+  }
+  if (unreadable) throw unreadable;
+  return null;
+}
 function resetTime(text, now) {
   const match = /^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\d{1,2}), (\d{1,2})(?::(\d{2}))?(am|pm) \(([^)]+)\)$/.exec(text);
   if (!match) throw new Error('invalid reset time');
@@ -363,7 +381,8 @@ module.exports = {
     if (session.permission_mode === 'bypass' && pane.includes('Yes, I accept')) return { step: 'bypass', keys: ['Down', 'Enter'] };
     return null;
   },
-  async findTranscript(session, dir) { const root = path.join(dir || usual(), 'projects'); for (const entry of await fs.promises.readdir(root, { withFileTypes: true }).catch(() => [])) { const file = path.join(root, entry.name, `${session.cli_session_id}.jsonl`); if (entry.isDirectory() && fs.existsSync(file)) return file; } return null; },
+  findTranscript,
+  async findArchiveTranscript(session, dir) { return findTranscript(session, dir, { strict: true }); },
   hookEvent(raw) {
     if (raw.hook_event_name === 'SubagentStart' || raw.hook_event_name === 'SubagentStop') {
       const payload = module.exports.internalAgentHook({

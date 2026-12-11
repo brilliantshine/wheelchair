@@ -72,3 +72,9 @@ npm --prefix viewer test -- test/app-packages.test.js test/app-chat-wire.test.js
 ## Launch admission blocker
 
 The solo Claude Standard attempt `archive-remediate-2-T12` ran 2026-12-11 from 19:18:19 to 19:19:50 UTC and exited 1 with an explicit `worker task is not active` refusal. No worker session or worktree appeared. The installed viewer checks `pinned.progress.tasks` for an active task before it binds a comparison worker. The required progress state is verification, pass 2, fixing. Verification progress does not have a tasks field, and the sub-lead rules forbid another build progress card during verification. The lead received the refusal and the conflicting requirements. The one-time direct approval for remediation 1 remains limited to those six fixes.
+
+## Approved direct integration
+
+The user pressed **Apply the fixes** on card `0a539988-ff2f-4e97-98bc-5d16b55f9a83`. The approval authorizes direct work on these four in-scope fixes and later eligible in-scope fixes within the existing two-attempt-per-gap limit. The remote status and away-member findings enter their second fix attempt. If either recurs, the lead must resolve it before another fix. Independent verification and the full run remain mandatory. The worker launch rules and handoff recovery scope are unchanged.
+
+The legacy dispatch uses the existing prepared machine call before entering the admission lane, then sends synchronously inside the fresh fence check. The focused fixtures now distinguish transport preparation from dispatch and receipt. Claude uses the established strict Archive transcript resolver and returns retry evidence when discovery is inaccessible. Remote Archive reads the expected branch checkout through a bounded machine operation and captures only its verified plan. Chat uses the existing package ownership projection, with the owned open-part count as a proof dependency. The remote checkout regression lives in the exact Machine Spec service file.

@@ -5300,3 +5300,76 @@ test('confirmed archive retains an unbound fatal Kimi session while discovery is
     assert.equal(env.instance.sessions[name], undefined);
   } finally { fs.readdir = readDir; await env.close(); }
 });
+
+test('confirmed Archive retains Claude transcript custody while discovery is inaccessible', async () => {
+  const root = await temp(); const env = fastDrain(await service(root));
+  const readDir = fs.readdir;
+  try {
+    const id = 'archive-claude-discovery';
+    const name = `wc-${id}-lead`;
+    const accountDir = path.join(root, 'claude');
+    const cliId = 'claude-archive-session';
+    const projects = path.join(accountDir, 'projects');
+    const source = path.join(projects, 'project', `${cliId}.jsonl`);
+    const transcript = '{"type":"assistant","uuid":"final","message":{"content":"Kept on retry"}}\n';
+    await write(source, transcript);
+    env.instance.sessions[name] = {
+      name, thread_id: id, role: 'lead', cli: 'claude', status: 'stopped', end_reason: 'fatal',
+      account_dir: accountDir, cli_session_id: cliId, session_instance: 'claude-held', token: 'test-claude',
+    };
+    await settled(env, id);
+    fs.readdir = async (dir, options) => {
+      if (dir === projects) throw Object.assign(Error('temporary project access failure'), { code: 'EACCES' });
+      return readDir(dir, options);
+    };
+    const pending = await api(env, 'POST', '/v1/archive-confirmed', { thread_id: id, operation_id: 'op-1', incarnation: 'inc-1', step: 'preserve' }, hubHeader);
+    assert.equal(pending.status, 202, JSON.stringify(pending.body));
+    assert.equal(env.instance.sessions[name].session_instance, 'claude-held');
+    const proof = env.instance.archiveConfirmed.record(id).manifest.transcripts[name];
+    assert.equal(proof.state, 'retained');
+    assert.match(proof.reason, /EACCES/);
+    fs.readdir = readDir;
+    const done = await confirm(env, id, 'preserve');
+    assert.equal(done.status, 200, JSON.stringify(done.body));
+    assert.equal(await fs.readFile(path.join(env.state, 'transcripts', id, `${name}.jsonl`), 'utf8'), transcript);
+    assert.equal(env.instance.sessions[name], undefined);
+  } finally { fs.readdir = readDir; await env.close(); }
+});
+
+test('confirmed Archive reads remote checkout plan status before the machine removes it', async () => {
+  const root = await temp(); const env = fastDrain(await service(root, { realGit: true }));
+  const { Hub } = require('../../viewer/app/hub.js');
+  const archive = require('../../viewer/app/archive-confirmed.js');
+  const stateDir = path.join(root, 'viewer');
+  const { port: machinePort } = new URL(env.base);
+  await write(path.join(stateDir, 'machines.json'), JSON.stringify({ remote: { name: 'remote', address: '127.0.0.1', port: Number(machinePort), secret: hubHeader['x-wheelchair-machine-secret'] } }));
+  const hub = new Hub({ stateDir, root: path.resolve(__dirname, '../..') });
+  hub.archiveAutoSchedule = false;
+  try {
+    await hub.state.init();
+    const id = '1234abcde567';
+    const slug = 'remote-archive';
+    const { repo, session, worktree } = await startedWorktree(env, root, id);
+    const plan = path.join('docs', 'plans', slug, 'PLAN.md');
+    await write(path.join(worktree, plan), 'status: planning\n');
+    git(['-C', worktree, 'add', plan]);
+    git(['-C', worktree, '-c', 'user.name=Test', '-c', 'user.email=test@example.test', 'commit', '-m', 'Plan']);
+    await write(path.join(worktree, plan), 'status: verifying\n');
+    const invalid = await api(env, 'POST', '/v1/plan-files', { thread_id: id, project: repo, worktree: repo, slug, action: 'read-worktree-plan' }, hubHeader);
+    assert.deepEqual(invalid.body, { unsafe: true });
+    const thread = {
+      id, machine: 'remote', title: 'Remote archive', slug, project: repo, branch: `wc/${id}`, worktree,
+      default_branch: 'main', last_status: 'planning', cards: [], sent: [], queues: {}, asides: [],
+      sessions: [{ ...session, name: session.name, role: 'lead', cli: 'claude', live: true }],
+    };
+    await hub.save(thread);
+    const result = await archive.confirm(hub, id, { confirmation_id: 'remote-plan-archive', incarnation: archive.incarnationOf(await hub.thread(id)) });
+    assert.equal(result.status, 202);
+    for (let i = 0; i < 10 && !(await hub.thread(id))._archive_operation.complete; i++) await archive.advance(hub, id, { force: true });
+    const saved = await hub.thread(id);
+    assert.equal(saved._archive_operation.complete, true, JSON.stringify(saved._archive_operation.pending));
+    assert.equal(saved.last_status, 'verifying');
+    await assert.rejects(fs.stat(worktree), { code: 'ENOENT' });
+    assert.equal(git(['-C', repo, 'show', `wc/${id}:${plan}`]).stdout, 'status: verifying\n');
+  } finally { await hub.close(); await env.close(); }
+});

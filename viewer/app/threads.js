@@ -751,11 +751,11 @@ async function archive(hub, id, by) {
   // made on that guess, so a lost call can never strand one.
   const machineStatus = await hub.call(thread.machine, '/v1/status', 'GET', undefined, 5000).catch(() => null);
   const machineProtectsArchive = machineStatus === null || machineStatus?.lead_input_protocol === 1;
+  const dispatchArchive = await hub.prepareCall(thread.machine, '/v1/archive', 'POST', archiveBody, 30000);
   let archivePromise;
   let holdId = null;
   if (thread.package) {
     const packages = require('./packages.js');
-    const dispatchArchive = await hub.prepareCall(thread.machine, '/v1/archive', 'POST', archiveBody, 30000);
     await packages.recompute(hub, thread);
     thread = await hub.thread(id);
     let taken = null;
@@ -791,7 +791,7 @@ async function archive(hub, id, by) {
     const box = await confirmed.legacyDispatch(
       hub, id,
       async () => { if (!machineProtectsArchive) holdId = await leadInput.beginArchiveInputHold(hub, thread); },
-      () => hub.call(thread.machine, '/v1/archive', 'POST', archiveBody, 30000),
+      dispatchArchive,
     );
     if (box.taken) return box.taken;
     archivePromise = box.promise;
