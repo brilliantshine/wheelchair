@@ -455,5 +455,7 @@ Session id = the `thread_id` of a `codex exec` lane, so remediation can resume i
 
 - 2026-12-11 — Verification attempt 3 at f4cb54613 confirmed the Kimi fixture and both earlier fixes. Claude passed. GPT reproduced the S1.4/S4 runtime compaction regression: idle and a late Antigravity Stop issued zero requests where a real Stop alone issued one. Under the standing authorization, the sub-lead passed the available adapter context count through idle, preserved known counts when none was reported and used the existing same-turn compaction guard on a late count. The reproduction now makes one request in both paths. The focused checks passed (20 machine, 27 hub and compaction). Both verifier reports were checkpointed without visual evidence.
 
+- 2026-12-11 — Both verification attempt 4 lanes passed 7f4d98f55. All nine full-run suites passed on the same revision after an initial Chromium screenshot timeout. Both the checked and comparison revisions passed isolated repetitions of that test. The successful full rerun supplies coverage and is pasted in COMPLETION.md. No new rare paths were accepted.
+
 Free-form running notes: deviations discovered mid-implementation, scope events,
 anything a future session needs that fits nowhere above.

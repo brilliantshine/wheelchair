@@ -21,6 +21,12 @@ verified-by:
   - round: 3
     lane: GPT-6.2 Sol
     checks: whole build and the Kimi fixture at f4cb54613
+  - round: 4
+    lane: Claude Opus 5.5
+    checks: whole build and runtime compaction at 7f4d98f55
+  - round: 4
+    lane: GPT-6.2 Sol
+    checks: whole build and runtime compaction at 7f4d98f55
 ---
 
 # Completion Report — Idle backstop for agent messages
@@ -115,7 +121,26 @@ Rows 4 and 7–10 belong to the separate follow-up plans.
 
 ### Full run and later checks
 
-Attempt 1 checked 405c1db09 and identified two required fixes. Attempt 2 confirmed both repairs and found the Kimi fixture failure. Attempt 3 confirmed the fixes and found the separate runtime compaction regression. The next independent round and full run are pending.
+Both final verifiers passed the same revision as the full run. Each selected viewer batch passed 1,257 tests. Each selected machine batch passed 1,011 tests with one host-conditional skip.
+
+Full-run summary for the passing run:
+
+```text
+commit 7f4d98f55b30c3fff3a455cfbf46ccbaa13b2de7
+suite viewer-browser exit 0 seconds 1227
+suite viewer-node exit 0 seconds 410
+suite machine exit 0 seconds 712
+suite test-support exit 0 seconds 78
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 18
+suite install exit 0 seconds 84
+suite sudo-helper exit 0 seconds 10
+suite secret-helper exit 0 seconds 34
+```
+
+The initial run on the same revision passed the other eight suites. Chromium's existing private-secret owner layout and screenshot test hit the 30-second Playwright timeout. That test passed all 19 targeted runs at comparison commit `7875a831` and all 18 targeted runs on the verified revision. The passing full rerun supplies coverage. The initial timeout was not counted as a comparison-commit failure.
+
+Focused checks on later commits: none. The full run tested the exact revision verified in round 4.
 
 ## Known gaps and residual risks
 
