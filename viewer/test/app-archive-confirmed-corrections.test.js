@@ -269,6 +269,51 @@ test('a copy read before the reopen cannot roll the incarnation back to the reti
   assert.notEqual(second.next_incarnation, retire.next_incarnation);
 });
 
+test('an older or reconstructed operation record without its lists or revision never makes the guard throw', async (t) => {
+  const f = await fixture(t);
+  const seeded = await f.thread();
+  // A record reconstructed by an older writer: identity and incarnation only, no lists, no revision.
+  seeded.archived = true;
+  seeded.archived_at = now();
+  seeded._archive_operation = { operation_id: 'op-reconstructed-1', incarnation: archive.incarnationOf(seeded), complete: false, cancel_attempts: { garbage: true } };
+  await f.hub.save(seeded);
+  assert.equal((await f.thread())._archive_operation.stopped_sessions, undefined, 'the seeded record really lacks its lists');
+  // A stale save of a live session against that stored record: the guard reads stopped_sessions of the
+  // kept-as-stored operation (it threw before), and the queue and attempt lists of both sides.
+  const stale = await f.thread();
+  stale.title = 'saved from a copy';
+  stale.sessions[0].live = true;
+  stale._archived_queue = { not: 'a list' };
+  await f.hub.save(stale);
+  let after = await f.thread();
+  assert.equal(after.title, 'saved from a copy');
+  assert.equal(after._archive_operation.operation_id, 'op-reconstructed-1');
+  assert.deepEqual(after._archived_queue, []);
+  assert.equal(after.archived, true);
+  // The missing baseline revision counts as 0, so the same operation at revision 1 is an explicit settlement
+  // that stops the named session...
+  const settle = await f.thread();
+  Object.assign(settle._archive_operation, { rev: 1, stopped_sessions: ['wc-corr-lead'], cancel_attempts: { garbage: true } });
+  await f.hub.save(settle);
+  after = await f.thread();
+  assert.equal(after._archive_operation.rev, 1);
+  assert.deepEqual(after._archive_operation.stopped_sessions, ['wc-corr-lead']);
+  assert.equal(after.sessions[0].live, false);
+  // ...while the exact operation identity is not loosened: another id at a higher revision, or the same id at
+  // a revision that is not newer, leaves the stored operation as it is.
+  const foreign = await f.thread();
+  foreign._archive_operation = { ...foreign._archive_operation, operation_id: 'op-other', rev: 9, stopped_sessions: [] };
+  await f.hub.save(foreign);
+  const same = await f.thread();
+  same._archive_operation = { ...same._archive_operation, rev: 1, stopped_sessions: [], complete: true };
+  await f.hub.save(same);
+  after = await f.thread();
+  assert.equal(after._archive_operation.operation_id, 'op-reconstructed-1');
+  assert.equal(after._archive_operation.rev, 1);
+  assert.deepEqual(after._archive_operation.stopped_sessions, ['wc-corr-lead']);
+  assert.equal(after._archive_operation.complete, false);
+});
+
 // ---- (3) Projections ------------------------------------------------------------------------------
 
 test('full and compact chat carry the retained worktree and the files known readable, then only what was kept', async (t) => {

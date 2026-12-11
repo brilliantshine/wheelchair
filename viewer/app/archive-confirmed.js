@@ -384,10 +384,13 @@ function reopen(thread) {
   return retire;
 }
 
+const asList = (value) => (Array.isArray(value) ? value : []);
+
 function mergeQueue(previous, thread) {
   const merged = new Map();
-  for (const entry of previous._archived_queue || []) merged.set(entry.id, structuredClone(entry));
-  for (const entry of thread._archived_queue || []) {
+  for (const entry of asList(previous._archived_queue)) if (entry && typeof entry === 'object') merged.set(entry.id, structuredClone(entry));
+  for (const entry of asList(thread._archived_queue)) {
+    if (!entry || typeof entry !== 'object') continue;
     const before = merged.get(entry.id);
     if (!before || (entry.v || 0) > (before.v || 0)) merged.set(entry.id, structuredClone(entry));
   }
@@ -413,12 +416,14 @@ function protectArchive(previous, thread) {
   if (!prev) return;
   if (explicitReopen(prev, thread)) return;
   const cur = thread._archive_operation;
-  const explicit = Boolean(cur && cur.operation_id === prev.operation_id && cur.rev > prev.rev);
+  // A record that lacks a revision (an older or reconstructed one) counts as revision 0. The operation
+  // identity is still compared exactly.
+  const explicit = Boolean(cur && cur.operation_id === prev.operation_id && (Number(cur.rev) || 0) > (Number(prev.rev) || 0));
   if (!explicit) thread._archive_operation = structuredClone(prev);
   else {
     const op = thread._archive_operation;
     for (const key of ['stopped_sessions', 'kept_files', 'keep', 'aside_turn_ids', 'confirmation_ids']) op[key] = union(prev[key], op[key]);
-    for (const attempt of prev.cancel_attempts || []) {
+    for (const attempt of asList(prev.cancel_attempts)) {
       if (!(op.cancel_attempts ||= []).some((x) => x.name === attempt.name && x.restart_attempt === attempt.restart_attempt)) op.cancel_attempts.push(attempt);
     }
     op.complete = Boolean(op.complete || prev.complete);
@@ -442,7 +447,7 @@ function protectArchive(previous, thread) {
     }
     if (was.live === false && was.ended_at) {
       session.live = false; session.ready = false; session.ended_at ||= was.ended_at;
-    } else if (thread._archive_operation.stopped_sessions.includes(session.name) && session.live !== false) {
+    } else if (asList(thread._archive_operation.stopped_sessions).includes(session.name) && session.live !== false) {
       session.live = false; session.ended_at ||= was.ended_at || thread._archive_operation.last_confirmed;
     }
     // A late save cannot release an initialization gate that the persisted record still holds closed.
