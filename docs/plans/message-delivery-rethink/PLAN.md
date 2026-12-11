@@ -382,8 +382,8 @@ Filled by Stage 3. One row per worker brief.
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | tricky — Machine side of the idle backstop: activity tracker, periodic idle / idle-blocked verdicts, late-hook drop, enrolled stable-idle completion (S0, S1.1-S1.3, S1.5, S1.6 machine) | machine/lib/activity.js, machine/service.js, machine/test/idle-backstop.test.js, machine/AGENTS.md | standard | | bash machine/test/run.sh machine/test/idle-backstop.test.js; existing machine tests in Validation | blocked |
-| T2 | tricky — Hub side: apply idle / idle-blocked, late real end, stuck-on-screen card and prompt_hold (S1.4, S1.6 hub, S1.7, S1.8, S4) | viewer/app/delivery-checks.js, viewer/app/sessions.js, viewer/test/app-idle-backstop.test.js, viewer/AGENTS.md | standard | | npm --prefix viewer test -- app-idle-backstop.test.js; existing viewer tests and app-send-now.spec.js | blocked |
+| T1 | tricky — Machine side of the idle backstop: activity tracker, periodic idle / idle-blocked verdicts, late-hook drop, enrolled stable-idle completion (S0, S1.1-S1.3, S1.5, S1.6 machine) | machine/lib/activity.js, machine/service.js, machine/test/idle-backstop.test.js, machine/AGENTS.md | standard (gpt-6.1-terra) | wc-dac98b9e3e0d-worker (branch wc-dac98b9e3e0d-w1) | bash machine/test/run.sh machine/test/idle-backstop.test.js; existing machine tests in Validation | in_progress |
+| T2 | tricky — Hub side: apply idle / idle-blocked, late real end, stuck-on-screen card and prompt_hold (S1.4, S1.6 hub, S1.7, S1.8, S4) | viewer/app/delivery-checks.js, viewer/app/sessions.js, viewer/test/app-idle-backstop.test.js, viewer/AGENTS.md | standard (gpt-6.1-terra) | wc-dac98b9e3e0d-worker-2 (branch wc-dac98b9e3e0d-w2) | npm --prefix viewer test -- app-idle-backstop.test.js; existing viewer tests and app-send-now.spec.js | in_progress |
 | T3 | Guide Q&A and index, test map entries (S7, S0 test-map); after T1 and T2 merge | docs/guide/threads.md, docs/guide/README.md, test-support/test-map.json | light | | node test-support/pick-tests.js checks; test-support tests | pending |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
@@ -402,6 +402,8 @@ Session id = the `thread_id` of a `codex exec` lane, so remediation can resume i
 - 2026-12-10 — At the lead's request, retried each worker start once with fresh attempt IDs. `mdr-T1-2` exited 1 with `wc: hub unavailable` after 1m31.610s. `mdr-T2-2` exited 1 with the same stderr after 1m31.609s. The session list for this round succeeded and showed no workers. No worker branch or worktree appeared during either start.
 
 - 2026-12-10 — Replacement sub-lead (sub-lead-6) ran exactly one timed T1 start as the lead asked: `wc.js session start --role worker --tier standard --brief-file /tmp/wc-dac98b9e3e0d-mdr-6/T1.md --attempt mdr-T1-4`, from 18:09:20 to 18:10:54 PST. It exited 1 with stdout empty and stderr `wc: hub unavailable` (real 1m33.644s, user 0m0.058s, sys 0m0.004s). Not retried; T2 was not started. Waiting on the lead's hub trace.
+
+- 2026-12-10 — Replacement sub-lead (sub-lead-7): posted a build progress card with the full tasks list, then started workers with `--task`. T1 `--task T1 --attempt mdr-T1-5` started in 31.6 s (18:17:29-18:18:00) as wc-dac98b9e3e0d-worker on gpt-6.1-terra, branch wc-dac98b9e3e0d-w1. T2 `--task T2 --attempt mdr-T2-5` started in 15.6 s as wc-dac98b9e3e0d-worker-2 on gpt-6.1-terra, branch wc-dac98b9e3e0d-w2. Briefs reused from sub-lead-6 (/tmp/wc-dac98b9e3e0d-mdr-7/). T1 and T2 own disjoint paths and run in parallel; T3 waits for both.
 
 Free-form running notes: deviations discovered mid-implementation, scope events,
 anything a future session needs that fits nowhere above.
