@@ -2796,12 +2796,19 @@
   }
 
   function renderUsage() {
+    const providers = Object.entries(usage?.providers || {});
+    const thirdPartyIndex = providers.findIndex(([p]) => p === 'gemini-third-party');
+    if (thirdPartyIndex !== -1 && providers.some(([p]) => p === 'gemini')) {
+      const [thirdParty] = providers.splice(thirdPartyIndex, 1);
+      const geminiIndex = providers.findIndex(([p]) => p === 'gemini');
+      providers.splice(geminiIndex + 1, 0, thirdParty);
+    }
     return h('div', { class: 'models usage' },
       h('div', {}, h('h2', { text: 'Usage' }),
         h('p', { class: 'lede', text: 'How much of this week is left, per provider.' }),
         usageError && h('p', { class: 'inline-err', role: 'alert', text: 'Could not read usage: ' + usageError })),
       h('section', { class: 'usage-bars', 'aria-label': 'Providers' },
-        usage ? Object.entries(usage.providers).map(([p, f]) => providerBar(p, f)) : h('p', { class: 'v-empty waiting' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), document.createTextNode('Loading usage…'))));
+        usage ? providers.map(([p, f]) => providerBar(p, f)) : h('p', { class: 'v-empty waiting' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), document.createTextNode('Loading usage…'))));
   }
 
   function renderBalancing() {
