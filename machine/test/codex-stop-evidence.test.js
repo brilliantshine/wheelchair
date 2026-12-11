@@ -100,3 +100,58 @@ test('large complete rows advance in bounded passes and escaped paths are reject
   const link = path.join(path.dirname(f.file), 'rollout-link-session.jsonl'); fs.symlinkSync(outside, link);
   assert.equal((await verify({ ...f, obs: { ...f.obs, transcript_path: link } })).status, 'discard');
 });
+
+test('successive Stops reuse the verified log boundary and still read the latest turn', async t => {
+  const f = fixture(t, { codex_thread_id: 'session', model: 'gpt-6', pane_generation: 1 });
+  const verifyStop = (turn_id, cursor) => codex.verifyStructuredStop(f.pane, { ...f.obs, turn_id }, cursor, f.pane);
+  f.write([{ type: 'response_item', payload: { content: 'x'.repeat(300000) } }, ev('task_complete', { turn_id: 't1', last_agent_message: 'first' })]);
+  const first = await verifyStop('t1');
+  assert.equal(first.status, 'pending');
+  assert.equal((await verifyStop('t1', first.cursor)).answer, 'first');
+
+  f.write([
+    ev('task_started', { turn_id: 't2' }),
+    { type: 'turn_context', payload: { turn_id: 't2', model: 'gpt-6-luna', effort: 'medium' } },
+    token('codex', null, win(300, 25, after)),
+    ev('task_complete', { turn_id: 't2', last_agent_message: 'second' }),
+    ev('task_started', { turn_id: 't3' }),
+  ]);
+  const second = await verifyStop('t2');
+  assert.equal(second.answer, 'second');
+  assert.equal(second.latest_turn_id, 't3');
+  assert.equal(second.model_evidence.source_effort, 'high');
+  assert.equal(second.reading.five_hour.used, 25);
+
+  f.write([ev('task_complete', { turn_id: 't3', last_agent_message: 'third' })]);
+  assert.equal((await verifyStop('t3')).answer, 'third');
+  const old = await verifyStop('t1');
+  assert.equal(old.status, 'pending');
+  const replay = await verifyStop('t1', old.cursor);
+  assert.equal(replay.answer, 'first');
+  assert.equal(replay.latest_turn_id, 't3');
+});
+
+test('a rewritten log with the same inode does not reuse its old Stop boundary', async t => {
+  const f = fixture(t, { codex_thread_id: 'session', pane_generation: 1 });
+  const verifyStop = (turn_id, cursor) => codex.verifyStructuredStop(f.pane, { ...f.obs, turn_id }, cursor, f.pane);
+  const filler = { type: 'response_item', payload: { content: 'x'.repeat(300000) } };
+  f.write([filler, ev('task_complete', { turn_id: 't1', last_agent_message: 'first' })]);
+  const first = await verifyStop('t1');
+  assert.equal((await verifyStop('t1', first.cursor)).answer, 'first');
+
+  const ino = fs.statSync(f.file).ino;
+  fs.truncateSync(f.file, 0);
+  f.write([
+    { type: 'session_meta', payload: { id: 'session', cwd: '/work' } },
+    ev('task_started', { turn_id: 't2' }),
+    filler,
+    ev('task_complete', { turn_id: 't2', last_agent_message: 'replacement' }),
+  ]);
+  assert.equal(fs.statSync(f.file).ino, ino);
+  const replacement = await verifyStop('t2');
+  assert.equal(replacement.status, 'pending');
+  assert.equal((await verifyStop('t2', replacement.cursor)).answer, 'replacement');
+
+  f.write([ev('task_started', { turn_id: 't3' }), ev('task_complete', { turn_id: 't3', last_agent_message: 'next' })]);
+  assert.equal((await verifyStop('t3')).answer, 'next');
+});
