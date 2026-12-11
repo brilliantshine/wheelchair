@@ -245,7 +245,7 @@ flowchart TD
 | T3 | tricky: Scoped typed answer across lead replacement and usage-limit interruption: transfer, fresh receipt, invalidate old receipt, stop and correction ordering (CoB 7–8) | `viewer/app/follow-through.js`, `succession.js`, `lead-input.js`, `lead-recovery.js`, `live-restart.js`, `follow-through-publication.js` (recovery privacy), `viewer/test/*.test.js` | Heavy (GPT / gpt-6.2-sol, high) | wc-b70fd500c6ff-worker-15 | follow-through and succession Node tests | in_progress |
 | T4 | Short choice and separate full-scope disclosure on question cards, thread page and assistant popup | `viewer/pages/thread.js`, `assistant-popup.js`, `thread.css`, `assistant-popup.css`, the two browser specs | Standard (GPT / gpt-6.1-terra) | wc-b70fd500c6ff-worker-6 | `npm --prefix viewer run test:browser -- app-threads.spec.js app-assistant-popup.spec.js` | done |
 | T5 | Agent rules and user guide for scoped follow-up offers | `protocol/app/lead.md`, `protocol/app/cards-lead.md`, `docs/guide/`, `viewer/test/protocol-rules.test.js` | Standard (GPT / gpt-6.1-terra) | wc-b70fd500c6ff-worker-7 | `protocol-rules.test.js` + Spec machine tests | done |
-| T6 | tricky: Bind repeat approval to the verified original result and durable completion link, finish scoped addition and legacy display compatibility (CoB 1 and 3) | `viewer/app/follow-through-consent.js`, `cards.js` (repeat and addition), T2 helper as needed, repeat and scoped-offer tests | Standard (GPT / gpt-6.1-terra) | wc-b70fd500c6ff-worker-14 | Spec targeted Node checks + reservation and repeat tests | in_progress |
+| T6 | tricky: Bind repeat approval to the verified original result and durable completion link, finish scoped addition and legacy display compatibility (CoB 1 and 3) | `viewer/app/follow-through-consent.js`, `cards.js` (repeat and addition), T2 helper as needed, repeat and scoped-offer tests | Standard (GPT / gpt-6.1-terra) | wc-b70fd500c6ff-worker-14 (prior attempt) | Spec targeted Node checks + reservation and repeat tests | pending |
 
 ## Log
 
@@ -336,6 +336,8 @@ The user asked to assess the machine before restarting the build. Viewer fix PR 
 - 2026-12-10 — Choice: T2, `app-follow-up-reservation.test.js`: use stamped review approvals for restart boundaries and a second normal lead for the direct addition attempt; the offer gate is exercised through `freezeOffer`.
 
 - 2026-12-10 — Dispatched T6 from the accepted T2 reservation interfaces and T3 at Heavy/high from the real successor fixture. T3 will isolate the public recovery marker and test the stored initialization projection alongside the originally approved privacy and ordering scenarios.
+
+- 2026-12-10 — T6 worker 14 saved a partial legacy placement refusal at `0e0c70690` and stopped at the existing r21 fixture that expected by-name placement without historical group ID. The approved Spec settles that conflict. The retry owns the fixture adjustment and explicit repeat-link/restart scenarios.
 
 ### Review-limit candidate
 
