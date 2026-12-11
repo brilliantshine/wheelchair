@@ -30,7 +30,7 @@ If a usage limit interrupts a typed answer before the lead classifies it, the
 replacement can receive that answer privately. It handles any later stop or correction
 first. If the app cannot confirm the original delivery, the lead asks for a new decision.
 
-Source: `protocol/app/cards-lead.md:87-110`, `protocol/app/lead.md:70-100`, `viewer/app/API.md:127-149`, `viewer/pages/thread.js:1822`, `viewer/pages/assistant-popup.js:335`, `viewer/app/follow-through-consent.js:288`, `viewer/app/follow-through-consent.js:364-380`, `viewer/app/follow-through-consent.js:404-415`, `viewer/app/follow-through.js:283`
+Source: `protocol/app/cards-lead.md:87-110`, `protocol/app/lead.md:70-100`, `viewer/app/API.md:127-149`, `viewer/pages/thread.js:1822`, `viewer/pages/assistant-popup.js:335`, `viewer/app/follow-through-consent.js:289`, `viewer/app/follow-through-consent.js:365-381`, `viewer/app/follow-through-consent.js:405-416`, `viewer/app/follow-through.js:283`
 
 ### How do I start a thread about something left out?
 
