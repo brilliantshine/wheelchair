@@ -45,9 +45,14 @@ function canonical(value) {
   return value;
 }
 class AsideTurns {
-  constructor(stateDir, atomicWrite, accountDir, { problem = async () => null, admit = async () => {} } = {}) {
+  // `scope(input)` names the thread an admitted turn belongs to (or null); `gate` holds the
+  // admission against a confirmed Archive: `enter(threadId)` refuses a fenced thread and returns
+  // the exit to call when the start is over, and `fenced(threadId)` is asked again after each await.
+  constructor(stateDir, atomicWrite, accountDir, { problem = async () => null, admit = async () => {}, scope = () => null, gate = null } = {}) {
     this.problem = problem;
     this.admit = admit;
+    this.scope = scope;
+    this.gate = gate;
     this.retiredFile = path.join(stateDir, 'aside-retired.json');
     this.retired = {};
     this.admission = Promise.resolve();
@@ -103,6 +108,7 @@ class AsideTurns {
     if (typeof i.prompt !== 'string' || !i.prompt.trim()) bad('prompt is required');
     if (i.style !== undefined && typeof i.style !== 'string') bad('invalid style');
     if (i.access !== undefined && !['read-only', 'full'].includes(i.access)) bad('invalid access');
+    if (i.thread_id !== undefined && (typeof i.thread_id !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(i.thread_id))) bad('invalid thread_id');
     return this.accountDir(i.account_dir);
   }
   result(t) { return { state: t.state, reply: t.reply ?? null, conversation_id: t.conversation_id ?? null, error: t.error ?? null, limit: t.limit ?? false }; }
@@ -121,8 +127,20 @@ class AsideTurns {
       return { state: 'retired' };
     });
   }
+  // Turns this machine admitted for a thread that are still running: what an Archive stops.
+  forThread(threadId) { return Object.entries(this.turns).filter(([, t]) => t.thread_id === threadId && t.state === 'running').map(([id]) => id); }
   async start(i) {
+    // The thread is known from the hub's own field or, failing that, the checkout the turn runs
+    // in. The admission is registered now, before anything is awaited, so a confirmed Archive
+    // sees it and waits, and a fence already in place refuses it.
+    const threadId = this.scope(i);
+    const leave = threadId && this.gate ? this.gate.enter(threadId) : () => {};
+    try { return await this.startAdmitted(i, threadId); } finally { leave(); }
+  }
+  async startAdmitted(i, threadId) {
     return this.synchronized(async () => {
+      const fenced = () => Boolean(threadId && this.gate?.fenced(threadId));
+      const refusal = () => Object.assign(new Error('thread is archiving'), { status: 409 });
       const prior = this.turns[i.turn_id], receipt = this.retired[i.turn_id];
       if (prior) {
         if (prior.input && this.receipt(i).fingerprint !== this.receipt(prior.input).fingerprint) throw Object.assign(new Error('aside turn identity conflict'), { status: 409 });
@@ -132,10 +150,14 @@ class AsideTurns {
         if (!receipt.admitted || (receipt.fingerprint && receipt.fingerprint !== this.receipt(i).fingerprint)) throw Object.assign(new Error('aside turn was retired or identity conflicts'), { status: 409 });
         return { status: 200, body: { turn_id: i.turn_id, state: 'acknowledged' } };
       }
+      if (fenced()) throw refusal();
       const dir = this.validate(i);
       await this.admit(i, dir);
-      const t = this.turns[i.turn_id] = { input: i, state: 'running', pid: null, pid_start: null, started_at: new Date().toISOString(), finished_at: null, reply: null, conversation_id: null, error: null, limit: false };
+      if (fenced()) throw refusal();
+      const t = this.turns[i.turn_id] = { input: i, state: 'running', pid: null, pid_start: null, started_at: new Date().toISOString(), finished_at: null, reply: null, conversation_id: null, error: null, limit: false, ...(threadId ? { thread_id: threadId } : {}) };
       try { await this.save(); } catch (error) { delete this.turns[i.turn_id]; throw error; }
+      // A fence that landed while the record was being written ends the turn before it can spawn.
+      if (fenced()) { await this.finish(t, { state: 'failed', error: 'thread is archiving' }); throw refusal(); }
       if (this.stopping.has(i.turn_id)) await this.finish(t, { state: 'failed', error: 'stopped' });
       if (t.state !== 'running') return { status: 202, body: { turn_id: i.turn_id, state: t.state } };
       this.run(t, dir).catch(e => this.finish(t, { state: 'failed', error: redact(forProvider(i.provider), e.message) }).catch(() => {}));

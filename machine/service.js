@@ -65,6 +65,7 @@ const { AsideTurns } = require('./lib/aside-turns');
 const { SignInGeneration } = require('./lib/agy-sign-in');
 const { SudoRequests } = require('./lib/sudo');
 const { ArchiveConfirmed } = require('./lib/archive-confirmed');
+const { WriterLedger, createScanner } = require('./lib/writer-ledger');
 const { CommandRequests } = require('./lib/commands');
 const { ScreenManager, screenTools } = require('./lib/screen');
 const { WinBridge } = require('./lib/win');
@@ -357,16 +358,17 @@ function commandAsync(program, args, options = {}) {
   return new Promise((resolve) => {
     let stdout = ''; let stderr = ''; let settled = false; let timer; let timedOut = false;
     const finish = (value) => { if (!settled) { settled = true; clearTimeout(timer); resolve(value); } };
-    const { timeout, ...spawnOptions } = options;
+    const { timeout, onSpawn, ...spawnOptions } = options;
     let child;
     try { child = spawn(program, args, { ...spawnOptions, stdio: ['ignore', 'pipe', 'pipe'] }); }
     catch (error) { return finish({ ok: false, status: 127, stdout: '', stderr: error.message }); }
+    try { onSpawn?.(child); } catch { /* a recording failure never stops the command */ }
     if (timeout != null) timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL'); }, timeout);
     child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8');
     child.stdout.on('data', (chunk) => { stdout += chunk; });
     child.stderr.on('data', (chunk) => { stderr += chunk; });
     child.on('error', (error) => finish({ ok: false, status: 127, stdout, stderr: stderr || error.message }));
-    child.on('close', (status) => finish(timedOut ? { ok: false, status: null, stdout, stderr: `${stderr}\ntimed out after ${timeout / 1000}s`, timedOut: true } : { ok: status === 0, status, stdout, stderr }));
+    child.on('close', (status, signal) => finish(timedOut ? { ok: false, status: null, stdout, stderr: `${stderr}\ntimed out after ${timeout / 1000}s`, timedOut: true } : { ok: status === 0, status, signal: signal || null, stdout, stderr }));
   });
 }
 // A new worktree has no installed packages (node_modules is never committed), so tests that
@@ -532,7 +534,7 @@ class MachineService {
     this.sessionsPath = path.join(this.stateDir, 'sessions.json');
     this.config = {};
     this.signInGeneration = new SignInGeneration(this.stateDir);
-    this.asideTurns = new AsideTurns(this.stateDir, atomicWrite, accountDir, { admit: (input, dir) => this.admitSplit(input, dir, connectors.byProvider(input.provider)?.cli), problem: async cli => { await this.checkVersion(cli); const status = this.cliStatus(cli), manifest = connectors.manifest(cli); return status.installed ? status.problem : `${manifest.shortName || manifest.displayName} is not installed`; } });
+    this.asideTurns = new AsideTurns(this.stateDir, atomicWrite, accountDir, { scope: input => this.asideScope(input), gate: { enter: id => this.archiveConfirmed.enterAdmission(id), fenced: id => this.archiveFenced(id) }, admit: (input, dir) => this.admitSplit(input, dir, connectors.byProvider(input.provider)?.cli), problem: async cli => { await this.checkVersion(cli); const status = this.cliStatus(cli), manifest = connectors.manifest(cli); return status.installed ? status.problem : `${manifest.shortName || manifest.displayName} is not installed`; } });
     this.sessions = {};
     this.pasteSettleMs = options.pasteSettleMs ?? 50;
     this.submitVerifyTimeoutMs = options.submitVerifyTimeoutMs ?? 1000;
@@ -591,6 +593,7 @@ class MachineService {
     this.options = options;
     this.comparison = require('./lib/comparison-runtime').createComparisonRuntime(this, { requestJson, commandAsync, hubHeader: HUB_HEADER });
     this.sudo = new SudoRequests(this, atomicWrite, readJson, requestJson);
+    this.writers = new WriterLedger({ file: path.join(this.stateDir, 'writer-ledger.json'), atomicWrite, readJson, scan: options.writerScan || createScanner().scan, log: error => this.log(error) });
     this.archiveConfirmed = new ArchiveConfirmed(this, { atomicWrite, readJson });
     this.commands = new CommandRequests(this, atomicWrite, readJson, requestJson);
     this.screens = new ScreenManager(this);
@@ -953,6 +956,7 @@ class MachineService {
     this.durableRetiredRestarts = new Set(retiredEntries.map(([key]) => key));
     this.archivingThreads = new Set(markers.archiving || []);
     this.archivedThreads = new Set(markers.archived || []);
+    await this.writers.load();
     await this.archiveConfirmed.load();
     for (const m of connectors.list().filter(m => m.capabilities.versionCheck)) this.checkVersion(m.cli);
     await this.recoverFromTmux();
@@ -2655,6 +2659,26 @@ class MachineService {
     else if (session.role === 'verifier' && session.created_worktree) await this.retireVerifierCheckout(session);
     return { ok: true, end_reason: session.end_reason };
   }
+  // The thread an aside start belongs to: the hub's `thread_id`, else the checkout it runs in
+  // (a session worktree or the thread's handoff checkout). Both must agree when both are known.
+  asideScope(input) {
+    if (!input || typeof input !== 'object') return null;
+    const given = typeof input.thread_id === 'string' && input.thread_id ? input.thread_id : null;
+    let derived = null;
+    if (typeof input.cwd === 'string' && path.isAbsolute(input.cwd)) {
+      const cwd = path.resolve(input.cwd);
+      const inside = root => typeof root === 'string' && root && (cwd === path.resolve(root) || cwd.startsWith(path.resolve(root) + path.sep));
+      for (const session of Object.values(this.sessions)) {
+        if (session.thread_id && [session.worktree, ...Object.values(session.repos || {}).map(member => member.worktree)].some(inside)) { derived = session.thread_id; break; }
+      }
+      if (!derived) {
+        const rest = path.relative(path.join(this.stateDir, 'worktrees'), cwd).split(path.sep);
+        if (rest.length >= 3 && rest[1] === 'wc' && !rest[0].startsWith('..') && /^[A-Za-z0-9._-]+$/.test(rest[2])) derived = rest[2];
+      }
+    }
+    if (given && derived && given !== derived) throw Object.assign(new Error('thread_id does not match the turn\'s checkout'), { status: 400 });
+    return given || derived;
+  }
   archiveFenced(id) { return Boolean(this.archiveConfirmed?.fenced(id)); }
   adapterFor(cli) { return adapters[cli] || null; }
   async bindTranscript(session) { return adapters[session.cli].bindTranscript.call(this, session); }
@@ -3953,7 +3977,29 @@ class MachineService {
     // Register before any await: a confirmed Archive fence drains handlers registered here
     // and refuses a handler that arrives after it.
     const leaveLegacy = this.archiveConfirmed?.enterLegacy(threadId) || (() => {});
-    try { return await this.archiveLegacy(threadId, names, turnIds, cancelAttempts); } finally { leaveLegacy(); }
+    let owned = null;
+    try {
+      // Ownership reaches disk before the first mutation, so a restart can tell that a cleanup
+      // (and any Git child it left behind) was admitted even when it wrote no marker.
+      owned = this.writers.admit('archive', threadId, this.archiveScope(threadId));
+      await owned.ready;
+      return await this.archiveLegacy(threadId, names, turnIds, cancelAttempts);
+    } finally { await owned?.leave(); leaveLegacy(); }
+  }
+  // The checkouts and uploads a cleanup of this thread can touch, with each head as admitted.
+  archiveScope(threadId) {
+    const paths = []; const heads = {};
+    for (const session of Object.values(this.sessions)) {
+      if (session.thread_id !== threadId || session.name.startsWith('wc-login-')) continue;
+      for (const worktree of session.repos ? Object.values(session.repos).map(member => member.worktree) : [session.worktree]) {
+        if (typeof worktree !== 'string' || !path.isAbsolute(worktree)) continue;
+        paths.push(worktree);
+        const head = command('git', ['-C', worktree, 'rev-parse', 'HEAD']);
+        if (head.ok) heads[path.resolve(worktree)] = head.stdout.trim();
+      }
+    }
+    paths.push(path.join(this.stateDir, 'uploads', threadId));
+    return { paths, heads };
   }
   async archiveLegacy(threadId, names, turnIds, cancelAttempts) {
     const threadLeadSessions = Object.values(this.sessions).filter(s => !s.name.startsWith('wc-login-') && s.thread_id === threadId && s.role === 'lead');
@@ -5081,6 +5127,13 @@ class MachineService {
     }
     return out;
   }
+  // No earlier push of this thread can still land: none of this run's is open (the caller holds
+  // the thread lock) and each one a previous run left in the ledger has no writer in the process table.
+  async pushesDrained(threadId) {
+    if (this.writers.activeCount(threadId, 'push') > 0) return { clear: false };
+    const settled = await this.writers.settle(threadId, 'push', Object.values(this.sessions).filter(session => session.thread_id === threadId && session.worktree).map(session => session.worktree));
+    return { clear: settled.clear };
+  }
   async fetchHandoffBranch(repo, branch) {
     const ref = `refs/heads/${branch}`;
     const listed = await commandAsync('git', ['-C', repo, 'ls-remote', 'origin', ref]);
@@ -5102,7 +5155,7 @@ class MachineService {
       status: ['worktree'], push: ['worktree', 'branch', 'sha'],
       inspect: ['branch', 'head'], 'claim-commit': ['parent', 'message'],
       'claim-state': ['branch', 'parent', 'sha'], 'claim-push': ['branch', 'parent', 'sha'],
-      'claim-revoke': ['branch', 'parent', 'sha'], reopen: [],
+      'claim-revoke': ['branch', 'parent', 'sha'], reopen: [], 'reopen-check': [],
       'fast-forward': ['worktree', 'branch', 'head'], 'set-branch': ['branch', 'sha'],
       running: [], kill: ['names'], known: ['head'],
     };
@@ -5121,15 +5174,37 @@ class MachineService {
       if (input.pre_push_remote_tip !== null && (typeof input.pre_push_remote_tip !== 'string' || !/^[0-9a-f]{40}$/.test(input.pre_push_remote_tip))) invalid('invalid pre_push_remote_tip');
     } else if (input.pre_push_remote_tip !== undefined) invalid('invalid pre_push_remote_tip');
     const reopenFields = ['archive_operation_id', 'archive_incarnation', 'next_incarnation'];
-    if (action === 'reopen') {
+    const identity = value => typeof value === 'string' && /^[A-Za-z0-9._:-]{1,128}$/.test(value);
+    if (action === 'reopen' || action === 'reopen-check') {
       const given = reopenFields.filter(field => input[field] !== undefined);
-      if (given.length && (given.length !== reopenFields.length || given.some(field => typeof input[field] !== 'string' || !/^[A-Za-z0-9._:-]{1,128}$/.test(input[field])))) invalid('invalid archive reopen identity');
+      // The read-only preflight always names the exact fence and the incarnation it would open.
+      if ((action === 'reopen-check' || given.length) && (given.length !== reopenFields.length || given.some(field => !identity(input[field])))) invalid('invalid archive reopen identity');
+    } else if (['fast-forward', 'set-branch'].includes(action)) {
+      // Archive-mode ref association names the exact existing fence it finishes work for.
+      const given = ['archive_operation_id', 'archive_incarnation'].filter(field => input[field] !== undefined);
+      if (given.length && (given.length !== 2 || given.some(field => !identity(input[field])) || input.next_incarnation !== undefined)) invalid('invalid archive identity');
     } else if (reopenFields.some(field => input[field] !== undefined)) invalid('invalid archive reopen identity');
-    const gitAction = !['reopen', 'running', 'kill'].includes(action);
+    const gitAction = !['reopen', 'reopen-check', 'running', 'kill'].includes(action);
+    // A confirmed Archive closes the handoff surface at admission: reads, stops and the exact
+    // reopen stay open; the only mutation allowed is finishing ref association for the fence it
+    // names. An action admitted before the fence keeps its place and still runs.
+    const fence = this.archiveConfirmed.record(id);
+    const readOnly = ['status', 'inspect', 'known', 'claim-state', 'running', 'kill', 'reopen', 'reopen-check'];
+    if (fence && !readOnly.includes(action)) {
+      const exact = ['fast-forward', 'set-branch'].includes(action) && input.archive_operation_id === fence.operation_id && input.archive_incarnation === fence.incarnation;
+      if (!exact) return { result: 'failed', error: 'The thread is archived; this action is no longer accepted.' };
+    } else if (!fence && input.archive_operation_id !== undefined && !['reopen', 'reopen-check'].includes(action)) {
+      return { result: 'failed', error: 'No archive fence matches this request.' };
+    }
     // Take the thread's place in line now, before any await, so an action admitted earlier
     // (a claim push, an export push) always finishes before a later one reads state.
     return this.withThreadLock(id, async () => {
       try {
+        if (input.archive_operation_id !== undefined && ['fast-forward', 'set-branch'].includes(action)) {
+          // The fence the caller named must still be the one in force when this runs.
+          const current = this.archiveConfirmed.record(id);
+          if (!current || current.operation_id !== input.archive_operation_id || current.incarnation !== input.archive_incarnation) throw new Error('The archive fence this action was admitted under is no longer in force.');
+        }
         let repo;
         if (gitAction) {
           if (typeof input.project !== 'string' || !path.isAbsolute(input.project)) invalid('invalid project');
@@ -5168,6 +5243,15 @@ class MachineService {
       return { idea_status: status(idea), plan_status: status(plan), map_committed: map.ok };
     };
     const { action, branch, head, worktree, slug } = input;
+    // Every push is written to the writer ledger before it starts and is told apart from a
+    // survivor of an earlier run by the child it recorded.
+    const guardedPush = async (args, where) => {
+      const owned = this.writers.admit('push', input.thread_id, { paths: [where, worktree, repo] });
+      try {
+        await owned.ready;
+        return await commandAsync('git', ['-C', where, 'push', ...args], { onSpawn: child => this.writers.track(owned, child) });
+      } finally { await owned.leave(); }
+    };
     const claimState = async () => {
       let remote;
       try { remote = await this.fetchHandoffBranch(repo, branch); }
@@ -5186,11 +5270,16 @@ class MachineService {
     if (action === 'claim-commit') return { sha: await run(...gitIdentityArgs(repo), 'commit-tree', `${input.parent}^{tree}`, '-p', input.parent, '-m', input.message) };
     // Actions on a thread run in admission order under the thread lock, so by the time this
     // reads the remote every earlier claim push has finished and cannot land afterwards.
-    if (action === 'claim-state') return { ...await claimState(), drained: true };
+    if (action === 'claim-state') {
+      // Drained means no earlier push of this thread can land any more: the lock proves this
+      // run's own, and the writer ledger proves any push a previous run left behind.
+      const drained = await this.pushesDrained(input.thread_id);
+      return { ...await claimState(), drained: drained.clear };
+    }
     if (action === 'claim-push') {
       let state = await claimState(); let pushed;
       if (state.result === 'parent') {
-        pushed = await git('push', `--force-with-lease=refs/heads/${branch}:${input.parent}`, 'origin', `${input.sha}:refs/heads/${branch}`);
+        pushed = await guardedPush([`--force-with-lease=refs/heads/${branch}:${input.parent}`, 'origin', `${input.sha}:refs/heads/${branch}`], repo);
         state = await claimState();
       }
       if (state.result === 'parent' || state.result === 'unknown') {
@@ -5203,7 +5292,7 @@ class MachineService {
       let state = await claimState();
       if (state.result === 'unknown' || state.remote_tip === input.parent) return { result: 'waiting' };
       if (state.remote_tip !== input.sha) return { result: 'gone' };
-      const pushed = await git('push', `--force-with-lease=refs/heads/${branch}:${input.sha}`, 'origin', `${input.parent}:refs/heads/${branch}`);
+      const pushed = await guardedPush([`--force-with-lease=refs/heads/${branch}:${input.sha}`, 'origin', `${input.parent}:refs/heads/${branch}`], repo);
       if (pushed.ok) return { result: 'revoked' };
       state = await claimState();
       if (state.result === 'unknown' || state.remote_tip === input.parent) return { result: 'waiting' };
@@ -5251,6 +5340,11 @@ class MachineService {
       const known = worktreeKnown || Object.values(this.sessions).some(session => session.thread_id === input.thread_id) || this.archivedThreads.has(input.thread_id) || !!this.archivingThreads?.has(input.thread_id);
       return { known, local_branch: local.ok, local_ancestor: local.ok ? await ancestor(local.stdout.trim(), head) : null, checked_out };
     }
+    if (action === 'reopen-check') {
+      // Read-only preflight of the exact reopen: nothing is retired, and the reopen itself checks again.
+      await this.archiveConfirmed.checkReopen(input.thread_id, { operation_id: input.archive_operation_id, incarnation: input.archive_incarnation, next_incarnation: input.next_incarnation });
+      return { ok: true };
+    }
     if (action === 'reopen') {
       if (input.archive_operation_id !== undefined) {
         // The exact confirmed fence retires only after sessions and cleanup have settled.
@@ -5294,25 +5388,44 @@ class MachineService {
       return { dirty, branch: current, head: actualHead, ...remote, ...await statuses(actualHead, slug), repository: await repository(), pr_state, ...(pr_error ? { pr_error } : {}) };
     }
     if (action === 'push' && input.export_id !== undefined) {
-      // Versioned export push: the reply names what happened, and says the push is over
-      // (this handler held the thread lock throughout) so a later caller may trust it.
-      const reply = (result, remote_tip, extra = {}) => ({ export_id: input.export_id, drained: true, result, remote_tip, ...extra });
-      const pushed = await git('-C', worktree, 'push', 'origin', `${input.sha}:refs/heads/${branch}`);
+      // Versioned export push. The reply names what happened and whether every earlier push of
+      // this thread is over: this handler held the thread lock, and the ledger answers for a
+      // push a previous run of the machine left behind.
+      const drained = await this.pushesDrained(input.thread_id);
+      const reply = (result, remote_tip, extra = {}) => ({ export_id: input.export_id, drained: drained.clear, result, remote_tip, ...extra });
+      const pushed = await guardedPush(['origin', `${input.sha}:refs/heads/${branch}`], worktree);
+      // What the child said. Only a child that ran to its own non-zero exit rejected the push;
+      // a timeout, a signal or a child that never started says nothing about the remote.
+      const refused = !pushed.ok && pushed.status !== null && pushed.status !== undefined && !pushed.timedOut && !pushed.signal && pushed.status !== 127;
       let remote = null;
       try { remote = await this.fetchHandoffBranch(repo, branch); } catch { remote = null; }
-      const tip = remote?.remote_has_branch ? remote.remote_tip : null;
-      const landed = Boolean(tip && (tip === input.sha || await ancestor(input.sha, tip)));
-      if (pushed.ok || landed) {
+      // `remote` is null when the remote could not be read; otherwise a branch is either present
+      // (a tip) or verified absent (null).
+      const tip = remote ? (remote.remote_has_branch ? remote.remote_tip : null) : undefined;
+      const baseline = input.pre_push_remote_tip;
+      const error = (pushed.stderr || pushed.stdout || '').trim().split('\n').pop() || 'git push failed';
+      if (pushed.ok) {
         try { return reply('pushed', tip ?? input.sha, { head: input.sha, repository: await repository() }); }
+        catch { return reply('unknown', tip ?? null); }
+      }
+      if (tip === undefined) return reply('unknown', null);
+      // A refused push and a remote that is verifiably where it was before settle this attempt,
+      // even when that tip already equals the pushed commit: the ref alone would prove nothing.
+      // A timeout, a signal or a remote that moved never counts as a rejection.
+      if (refused && tip === baseline) return reply('rejected', tip, { error });
+      if (tip !== baseline && tip && (tip === input.sha || await ancestor(input.sha, tip))) {
+        try { return reply('pushed', tip, { head: input.sha, repository: await repository() }); }
         catch { return reply('unknown', tip); }
       }
-      if (!remote) return reply('unknown', null);
-      // Only a verified unchanged remote proves the refused push changed nothing.
-      if (tip === input.pre_push_remote_tip) return reply('rejected', tip, { error: (pushed.stderr || pushed.stdout).trim().split('\n').pop() || 'git push failed' });
       return reply('unknown', tip);
     }
     if (action === 'push') {
-      await run('-C', worktree, 'push', 'origin', `${input.sha}:refs/heads/${branch}`);
+      const owned = this.writers.admit('push', input.thread_id, { paths: [worktree, repo] });
+      try {
+        await owned.ready;
+        const result = await commandAsync('git', ['-C', worktree, 'push', 'origin', `${input.sha}:refs/heads/${branch}`], { onSpawn: child => this.writers.track(owned, child) });
+        if (!result.ok) throw new Error((result.stderr || result.stdout).trim().split('\n').pop() || 'git command failed');
+      } finally { await owned.leave(); }
       return { head: input.sha, repository: await repository() };
     }
     if (action === 'inspect') {

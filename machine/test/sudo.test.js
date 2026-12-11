@@ -138,3 +138,53 @@ test('confirmed archive cancels sudo requests by thread ownership, never by gues
     assert.deepEqual(down.body.pending.map(p => [p.code, p.location]), [['sudo_helper_unreachable', g]]); assert.equal(service.sudo.entries[g].result.state, 'waiting');
   } finally { if (service.server.listening) await close(service.server); if (helper.listening) await close(helper); }
 });
+
+test('confirmed archive links old sudo requests through the hub index and the unsent card spool, keeps custody while a known one is unconfirmed, and never guesses', async () => {
+  const root = await makeTemp('sudo-spool-');
+  const socket = path.join(root, 'intake.sock'); const stateDir = path.join(root, 'state'); const secretFile = path.join(root, 'secret');
+  await fs.writeFile(secretFile, 'secret');
+  const [spooled, refused, foreign, hubOnly, stranger] = ['1', '2', '3', '4', '5'].map(x => x.repeat(32));
+  const helperState = { [spooled]: 'waiting', [refused]: 'waiting', [foreign]: 'waiting', [hubOnly]: 'waiting', [stranger]: 'waiting' }; const cancelled = []; let refusing = true;
+  const helper = http.createServer((req, res) => { req.resume(); req.on('end', () => {
+    const match = /^\/requests\/([0-9a-f]{32})(\/cancel)?$/.exec(req.url); res.setHeader('content-type', 'application/json');
+    if (match?.[2]) {
+      cancelled.push(match[1]);
+      if (match[1] === refused && refusing) { res.statusCode = 404; return res.end(JSON.stringify({ error: 'unknown request' })); }
+      if (helperState[match[1]] === 'waiting') helperState[match[1]] = 'declined';
+    }
+    res.end(JSON.stringify({ state: helperState[match?.[1]] || 'expired' }));
+  }); });
+  await listen(helper, socket);
+  const probe = http.createServer(); await listen(probe, 0, '127.0.0.1'); const port = probe.address().port; await close(probe);
+  const service = new MachineService({ stateDir, host: '127.0.0.1', port, secretFile, sudoIntake: socket, win: noWsl });
+  service.tmux = () => ({ ok: true, stdout: '', stderr: '' }); service.log = () => {};
+  await service.listen(); service.archiveConfirmed.drainWaitMs = 20;
+  const api = async payload => { const response = await fetch(`http://127.0.0.1:${service.server.address().port}/v1/archive-confirmed`, { method: 'POST', headers: { 'content-type': 'application/json', ...hubHeader }, body: JSON.stringify(payload) }); return { status: response.status, body: await response.json() }; };
+  const entry = (extra = {}) => ({ accepted: true, result: { state: 'waiting' }, acknowledged: null, ...extra });
+  const card = (request_id, thread_id, name) => fs.writeFile(path.join(stateDir, 'spool', 'cards', `${name}.json`), JSON.stringify({ kind: 'sudo', request_id, thread_id, session: `wc-${thread_id}-lead`, delivery_id: `card-${name}` }));
+  try {
+    await fs.mkdir(path.join(stateDir, 'spool', 'cards'), { recursive: true });
+    // Pre-upgrade entries: none carries a thread. One is linked by its unsent card, one by a card whose
+    // request the helper no longer knows, one is named by the hub but its card says another thread, one is
+    // named only by the hub for a session of this thread, and one is named by nothing at all.
+    await service.sudo.change(entries => { Object.assign(entries, { [spooled]: entry(), [refused]: entry(), [foreign]: entry(), [hubOnly]: entry(), [stranger]: entry() }); });
+    await card(spooled, 't', 'a'); await card(refused, 't', 'b'); await card(foreign, 'other', 'c');
+    const uploads = path.join(stateDir, 'uploads', 't'); await fs.mkdir(uploads, { recursive: true }); await fs.writeFile(path.join(uploads, '1-a.txt'), 'a');
+    const stop = { thread_id: 't', operation_id: 'op', incarnation: 'inc', step: 'stop', sudo_requests: [{ request_id: foreign, session: 'wc-t-lead' }, { request_id: hubOnly, session: 'wc-t-lead' }] };
+    const first = await api(stop); assert.equal(first.status, 202, JSON.stringify(first.body));
+    assert.deepEqual(cancelled.sort(), [spooled, refused, hubOnly].sort(), 'only requests this machine or the hub can tie to the thread are cancelled');
+    assert.equal(service.sudo.entries[spooled].thread_id, 't'); assert.equal(service.sudo.entries[hubOnly].thread_id, 't'); assert.equal(service.sudo.entries[stranger].thread_id, undefined); assert.equal(service.sudo.entries[foreign].thread_id, undefined);
+    const codes = Object.fromEntries(first.body.attention.map(item => [item.location, item.code]));
+    assert.deepEqual(codes, { [refused]: 'sudo_request_unknown', [foreign]: 'sudo_request_occupied' }, JSON.stringify(first.body));
+    assert.equal(first.body.stopped, true, 'local stops are proven; custody is what stays');
+    // Released, but the unconfirmed known requests keep the thread's data in custody.
+    const held = await api({ ...stop, step: 'preserve', keep: ['1-a.txt'] }); assert.equal(held.status, 202, JSON.stringify(held.body)); assert.equal(held.body.complete, false);
+    assert.equal(await fs.readFile(path.join(uploads, '1-a.txt'), 'utf8'), 'a', 'nothing is removed while a known helper request is unconfirmed');
+    assert.deepEqual([...service.archiveConfirmed.record('t').holds].sort(), [refused, foreign].sort());
+    // The helper answers later: the request is closed, the one the card links to another thread stays.
+    refusing = false; await api(stop); const settled = await api({ ...stop, step: 'preserve' });
+    assert.deepEqual(service.archiveConfirmed.record('t').holds, [foreign]); assert.equal(settled.body.complete, false);
+    assert.equal(await fs.readFile(path.join(uploads, '1-a.txt'), 'utf8'), 'a');
+    assert.equal(cancelled.includes(foreign), false); assert.equal(cancelled.includes(stranger), false);
+  } finally { if (service.server.listening) await close(service.server); if (helper.listening) await close(helper); }
+});
