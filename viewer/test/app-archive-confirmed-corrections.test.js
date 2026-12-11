@@ -353,12 +353,19 @@ test('full and compact chat carry the retained worktree and the files known read
   await f.hub.updateThread(ID, (thread) => { thread.worktree = f.dir; });
   // Once the preserve dispatch has started (even if its reply is lost) the hub claims only what a
   // receipt proves was kept.
-  f.machine.archiveConfirmed.override = (input) => (input.step === 'preserve' ? 'drop' : null);
+  f.machine.archiveConfirmed.override = (input) => (input.step === 'preserve' ? 'drop' : {
+    status: 202,
+    body: {
+      protocol: 1, thread_id: input.thread_id, operation_id: input.operation_id, incarnation: input.incarnation, revision: 7,
+      legacy_drained: true, stopped: true, complete: false, pending: [], attention: [], stopped_sessions: ['wc-corr-lead'],
+      kept_files: ['1700-notes.md'], worktrees: [],
+    },
+  });
   await archive.advance(f.hub, ID, { force: true });
   assert.equal((await f.thread())._archive_operation.preserve_started, true);
   for (const thread of await read()) {
     assert.equal(thread.archive_retained_worktree, f.dir, 'still retained while cleanup is pending');
-    // The stop receipt already proved the lead's keep (1700-notes.md); the queued attachment is not proven.
+    // The stop receipt reports an existing kept file. Both files were requested, but only one is proven.
     assert.deepEqual(thread.archive_available_files, ['1700-notes.md']);
   }
   // Complete: a kept checkout stays retained and only the files the machine kept are readable.
