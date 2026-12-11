@@ -88,7 +88,7 @@ test('HTTP validates visible complete details and a supported affirmative option
   ok(await f.post(f.lead, question('split', true, `${details}\nTitle: "Another"`)), 422);
 }));
 
-test('HTTP older exact visible accepted option recovers once, without a second press', () => fixture(async f => {
+test('HTTP older exact visible accepted option with a group name alone has no effect', () => fixture(async f => {
   ok(await f.say('Status before the review?'), 202);
   const q = await f.post(f.lead, question('split', false)); ok(q, 202);
   ok(await f.press(q.body.id, 'Split it off'), 202);
@@ -167,7 +167,7 @@ test('HTTP ungrouped exact legacy choice recovers once', () => fixture(async f =
 }));
 
 
-test('HTTP old exact choice with saved group ID places by identity after rename', () => fixture(async f => {
+test('HTTP old exact choice with saved group ID recovers once by identity after rename', () => fixture(async f => {
   const q = await f.post(f.lead, question('split', false)); ok(q, 202);
   const boards = require('../app/boards.js');
   const parent = await f.read();
@@ -180,4 +180,7 @@ test('HTTP old exact choice with saved group ID places by identity after rename'
   const result = await f.post(f.lead, effect(q.body.id)); ok(result, 202);
   const board = await boards.getBoard(f.hub, parent);
   assert.equal(board.items.find(item => item.id === result.body.thread_id).group, savedGroup.id);
+  assert.equal(await f.count(), 1);
+  ok(await f.post(f.lead, effect(q.body.id)), 422);
+  assert.equal(await f.count(), 1);
 }));
