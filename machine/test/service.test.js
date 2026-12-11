@@ -5136,6 +5136,7 @@ test('handoff reopen-check preflights the exact fence read-only, names every ove
     assert.deepEqual(await act('reopen'), { ok: true, fence_retired: true }); assert.equal(archive.fenced(id), false);
     assert.deepEqual(await act('reopen-check'), { ok: true }, 'a retired exact fence answers as a replay');
     assert.match((await act('reopen-check', { ...exact, archive_incarnation: 'inc-9' })).error, /no archive fence/);
+    assert.match((await act('reopen-check', { ...exact, next_incarnation: 'inc-9' })).error, /no archive fence/);
   } finally { await env.close(); }
 });
 

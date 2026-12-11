@@ -216,9 +216,22 @@ function dropMarkers(thread, ids) {
 function protectExports(previous, thread) {
   if (!previous || !thread) return;
   const stored = exportRevision(previous);
-  if (exportRevision(thread) >= stored) return;
-  if (previous._handoff_exports) thread._handoff_exports = structuredClone(previous._handoff_exports); else delete thread._handoff_exports;
+  const incoming = exportRevision(thread);
+  const markers = exportMarkers(previous);
+  if ((!stored && !markers.length) || incoming > stored) return;
+  if (markers.length) thread._handoff_exports = structuredClone(previous._handoff_exports); else delete thread._handoff_exports;
   if (stored) thread._handoff_export_revision = stored; else delete thread._handoff_export_revision;
+  if (incoming < stored && (previous._handed_off_export || thread._handed_off_export)) {
+    thread.handed_off = structuredClone(previous.handed_off);
+    if (previous._handed_off_export) thread._handed_off_export = structuredClone(previous._handed_off_export);
+    else delete thread._handed_off_export;
+  }
+}
+function clearPublishedExport(thread) {
+  thread.handed_off = null;
+  if (!thread._handed_off_export) return;
+  delete thread._handed_off_export;
+  bumpExports(thread);
 }
 // Whether this record's ownership can still change through an export, import, advance or undo.
 // A handed-off copy that still holds an export marker is a hybrid: its publication or an earlier
@@ -247,11 +260,9 @@ async function dropStaged(hub, id, marker) {
   await fs.unlink(path.join(stagingRoot(hub, id), marker.file)).catch(() => {});
   await fs.rmdir(stagingRoot(hub, id)).catch(() => {});
 }
-// Short Archive admission when the confirmed-Archive module exists; the callback never awaits machine I/O.
+// The Archive admission callback never awaits machine I/O.
 function admit(hub, id, fn) {
-  let mod = null;
-  try { mod = require('./archive-confirmed.js'); } catch (error) { if (error.code !== 'MODULE_NOT_FOUND' || !String(error.message).includes('archive-confirmed')) throw error; }
-  return typeof mod?.withAdmission === 'function' ? mod.withAdmission(hub, id, fn) : fn();
+  return require('./archive-confirmed.js').withAdmission(hub, id, fn);
 }
 // Removes markers by id from a fresh record and saves. The staged files go only after that save
 // succeeded: a failed write throws and leaves marker and bytes together.
@@ -543,8 +554,12 @@ async function savedFile(hub, thread) {
   if (!served) throw appError(404, 'handoff file not found');
   const { base, next } = handoffFiles(hub, thread.id);
   if (served.file === next) {
-    try { await fs.rename(next, base); }
-    catch (error) { const current = await fs.readFile(base).catch(() => null); if (!current || !current.equals(served.bytes)) throw error; await fs.unlink(next).catch(() => {}); }
+    try { await (hub.renameHandoff || fs.rename)(next, base); }
+    catch {
+      // The complete pending copy was already verified. Keep it readable when promotion fails.
+      const current = await fs.readFile(base).catch(() => null);
+      if (current?.equals(served.bytes)) await fs.unlink(next).catch(() => {});
+    }
   }
   return served.bytes;
 }
@@ -591,5 +606,5 @@ async function banner(hub, thread) {
   return value;
 }
 
-module.exports = { protectExports, exportRevision, dropMarkers, putMarker, bumpExports, classifyPush, servedDownload, publishedBytes, donePr, donePrs, historyText, buildHandoffFile, validateHandoffFile, handoffFileName, unfinished, frozen, refuseFrozen, ownershipUnresolved, hasUnresolvedExport, exportMarkers, retireExports, dropStaged, announceResolved, admit, quietReason, stageFor, exportReason, exportThread, savedFile, sweepFiles, banner };
+module.exports = { protectExports, clearPublishedExport, exportRevision, dropMarkers, putMarker, bumpExports, classifyPush, servedDownload, publishedBytes, donePr, donePrs, historyText, buildHandoffFile, validateHandoffFile, handoffFileName, unfinished, frozen, refuseFrozen, ownershipUnresolved, hasUnresolvedExport, exportMarkers, retireExports, dropStaged, announceResolved, admit, quietReason, stageFor, exportReason, exportThread, savedFile, sweepFiles, banner };
 

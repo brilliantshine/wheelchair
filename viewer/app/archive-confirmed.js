@@ -314,22 +314,6 @@ async function confirm(hub, id, body) {
 const union = (a, b) => [...new Set([...(Array.isArray(a) ? a : []), ...(Array.isArray(b) ? b : [])])];
 const resolvedCard = (card) => Boolean(card && (card.answered || card.retracted_at));
 
-// `_handoff_exports` is keyed evidence owned by the handoff module, which bumps
-// `_handoff_export_revision` on every explicit mutation, including the one that resolves and removes the
-// last marker. A whole-record save carrying a revision no newer than the stored one is a stale copy,
-// whatever else it changes: the stored markers win, and when the stored map is empty or gone the stale
-// copy's markers are deleted, so a retired staging marker can never come back after its files are gone.
-// A record that never stored a revision or a marker has nothing monotonic to defend.
-function protectExports(previous, thread) {
-  const stored = previous?._handoff_exports;
-  const hasStored = Boolean(stored && typeof stored === 'object' && Object.keys(stored).length);
-  const storedRev = Number(previous?._handoff_export_revision) || 0;
-  if (!hasStored && !storedRev) return;
-  if ((Number(thread._handoff_export_revision) || 0) > storedRev) return;
-  if (hasStored) thread._handoff_exports = structuredClone(stored); else delete thread._handoff_exports;
-  if (storedRev) thread._handoff_export_revision = storedRev; else delete thread._handoff_export_revision;
-}
-
 // Once a reopen has recorded a fresh incarnation, it moves again only through another explicit reopen
 // (the thread archived, then written unarchived with a valid new id and no operation). A copy read before
 // the reopen carries no id or an older one; it must not roll the thread back to a retired incarnation, or
@@ -356,7 +340,7 @@ function olderIncarnation(previous, thread) {
 // The archive-owned fields of the persisted record replace the stale copy's. Used both for a reopened
 // thread (nothing archived any more) and for the current operation of a re-archived one.
 function adoptStoredArchive(previous, thread) {
-  for (const key of ['archived', 'archived_at', 'archived_by', 'archive', 'kept_files', '_archived_queue', '_archive_incarnation']) {
+  for (const key of ['archived', 'archived_at', 'archived_by', 'archive', 'kept_files', '_archived_queue', '_archive_incarnation', 'handed_off', '_handed_off_export']) {
     if (previous[key] === undefined) delete thread[key]; else thread[key] = structuredClone(previous[key]);
   }
   if (thread.package) {
@@ -404,7 +388,7 @@ function mergeQueue(previous, thread) {
 // operation is an explicit settlement and wins; evidence lists only ever grow.
 function protectArchive(previous, thread) {
   if (!thread) return;
-  protectExports(previous, thread);
+  require('./handoff.js').protectExports(previous, thread);
   guardIncarnation(previous, thread);
   const prev = previous?._archive_operation;
   // A copy from an older archived life of the thread never restores that archive, its queue history or
@@ -752,17 +736,7 @@ async function finalize(hub, id, opId) {
 }
 
 async function ownership(hub, id, legacyDrained) {
-  const handoffOps = require('./handoff-ops.js');
-  const thread = await hub.thread(id);
-  if (typeof handoffOps.archiveOwnership !== 'function') {
-    // Conservative stand-in until the handoff module's own decision is wired: any handoff trace keeps custody.
-    const exports = Object.values(thread._handoff_exports || {}).filter((e) => e && !e.resolved);
-    const traces = thread.handed_off || thread.handoff_op || exports.length;
-    return traces
-      ? { resolved: false, local: false, reasons: [{ code: 'handoff_unresolved', message: 'A handoff has not settled; the checkout is kept until ownership is known.' }] }
-      : { resolved: true, local: true, reasons: [] };
-  }
-  return handoffOps.archiveOwnership(hub, thread, { legacyDrained });
+  return require('./handoff-ops.js').archiveOwnership(hub, await hub.thread(id), { legacyDrained });
 }
 
 async function run(hub, id) {

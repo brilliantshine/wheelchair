@@ -653,7 +653,7 @@ class ArchiveConfirmed {
   assertReopen(id, { operation_id: operation, incarnation, next_incarnation: next }) {
     const record = this.records.get(id);
     if (!record) {
-      if ((this.retired.get(id) || []).some(entry => entry.operation_id === operation && entry.incarnation === incarnation)) return { replay: true };
+      if ((this.retired.get(id) || []).some(entry => entry.operation_id === operation && entry.incarnation === incarnation && entry.next_incarnation === next)) return { replay: true };
       throw refuse(409, 'no archive fence matches this reopen');
     }
     if (record.operation_id !== operation || record.incarnation !== incarnation) throw refuse(409, 'archive fence identity does not match');

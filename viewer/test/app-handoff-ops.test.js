@@ -1052,7 +1052,8 @@ const reopenFile = { thread: { id, title: 'T', slug: 'plan' }, head: sha, stage:
 test('an explicit reopen checks with the machine before any claim, then every scoped write names the exact Archive', async (t) => {
   fakeAdmission(t);
   for (const worktree of [false, true]) {
-    const f = await archived({ handed_off: handedOff, _archive_incarnation: 'inc-1' }, { inspect: { worktree_exists: worktree, relation: 'same', repository: 'github.com/o/r' }, status: { branch: `wc/${id}`, dirty: false } });
+    const archive = { ...FENCE, worktrees: worktree ? [] : [{ worktree: '/work', removed: true }] };
+    const f = await archived({ handed_off: handedOff, _archive_incarnation: 'inc-1', _archive_operation: archive }, { inspect: { worktree_exists: worktree, relation: 'same', repository: 'github.com/o/r' }, status: { branch: `wc/${id}`, dirty: false } });
     assert.equal((await ops.undo(f.hub, id)).outcome, 'undone');
     const scoped = f.calls.filter((c) => ACCEPTS[c.action]);
     assert.deepEqual(scoped.map((c) => c.action), ['reopen-check', 'claim-commit', 'claim-push', worktree ? 'fast-forward' : 'set-branch', 'reopen']);

@@ -1172,6 +1172,7 @@ test('a refused rename is fine only while the exact pending copy is what Downloa
   const done = await f.hub.exportThread(id);
   assert.ok(await fs.stat(path.join(dir(f), `${id}.json.new`))); await assert.rejects(fs.stat(path.join(dir(f), `${id}.json`)), { code: 'ENOENT' });
   assert.deepEqual(await markers(f.hub), []); assert.ok((await f.hub.handoffFile(id)).bytes.equals(done.bytes));
+  assert.ok((await fs.readFile(path.join(dir(f), `${id}.json.new`))).equals(done.bytes));
   // A valid same-head file with other bytes in its place is not the export: nothing is bound by head alone.
   const g = await stagedFixture(); g.reply = exactPush(g);
   const other = Buffer.from(JSON.stringify({ ...buildHandoffFile(await g.hub.thread(id), { head: g.status.head, stage: 'approved', repository: g.status.repository }), exported_at: '2026-01-01T00:00:00.000Z' }));

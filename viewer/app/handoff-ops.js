@@ -242,7 +242,8 @@ async function runLocked(hub, thread, reimport = false, prechecked = false) {
       else { thread.worktree = null; await hub.save(thread); await admitted(hub, thread, op, 'set-branch', { branch, sha: op.claim_sha }, { check: true }); }
       await admitted(hub, thread, op, 'reopen', {}, { check: true });
       await applyOperation(hub, thread, op);
-      thread.handed_off = null; delete thread._handed_off_export; thread.archived = false; delete thread.archived_at; thread.checkout_sha = op.claim_sha; op.applied = true; op.last_error = null;
+      require('./handoff.js').clearPublishedExport(thread);
+      thread.archived = false; delete thread.archived_at; thread.checkout_sha = op.claim_sha; op.applied = true; op.last_error = null;
       // The explicit reopen retired the old fence: the thread carries the new incarnation and starts with empty delivery queues.
       // Unresolved export evidence stays: only a definitive attempt outcome or a verified publication removes a marker.
       if (op.reopen_archive) {
@@ -282,7 +283,8 @@ async function finishLandedArchived(hub, thread, op) {
       if (inspect.worktree_exists) await admitted(hub, thread, op, 'fast-forward', { worktree: thread.worktree, branch, head: op.claim_sha }, { check: true, archive: true });
       else { thread.worktree = null; await hub.save(thread); await admitted(hub, thread, op, 'set-branch', { branch, sha: op.claim_sha }, { check: true, archive: true }); }
       await applyOperation(hub, thread, op, { archived: true });
-      thread.handed_off = null; delete thread._handed_off_export; thread.checkout_sha = op.claim_sha; op.applied = true; op.last_error = null;
+      require('./handoff.js').clearPublishedExport(thread);
+      thread.checkout_sha = op.claim_sha; op.applied = true; op.last_error = null;
     }
     // The landed claim does not settle any export attempt: their markers and staged bytes stay.
     delete thread.handoff_op;
@@ -371,7 +373,8 @@ function reopenBlock(thread, fence) {
     const there = path.resolve(where);
     return there === own || own.startsWith(`${there}${path.sep}`) || there.startsWith(`${own}${path.sep}`);
   };
-  const retained = [...(Array.isArray(fence.worktrees) ? fence.worktrees : []), ...(Array.isArray(fence.machine_attention) ? fence.machine_attention.filter((item) => item?.location || item?.worktree) : [])];
+  const retainedWorktrees = Array.isArray(fence.worktrees) ? fence.worktrees.filter((entry) => entry?.removed !== true) : [];
+  const retained = [...retainedWorktrees, ...(Array.isArray(fence.machine_attention) ? fence.machine_attention.filter((item) => item?.location || item?.worktree) : [])];
   if (retained.some(shares)) return 'This thread is archived and its retained checkout still needs attention; reopening waits until that is resolved';
   return null;
 }

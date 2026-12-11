@@ -506,11 +506,8 @@ test('preserve is never dispatched while a local dependency is unresolved', asyn
   assert.equal((await f.thread())._archive_operation.complete, true);
 });
 
-test('without the handoff module a handoff trace keeps custody; list rows and chat carry the incarnation', async (t) => {
+test('an unsettled handoff trace keeps custody while list rows and chat carry the incarnation', async (t) => {
   const f = await fixture(t, { thread: { _handoff_exports: { e1: { resolved: false } } } });
-  const handoffOps2 = require('../app/handoff-ops.js');
-  const saved = handoffOps2.archiveOwnership; delete handoffOps2.archiveOwnership;
-  t.after(() => { if (saved) handoffOps2.archiveOwnership = saved; });
   await f.confirm();
   await archive.advance(f.hub, ID, { force: true });
   const s = await f.thread();
