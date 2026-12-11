@@ -147,7 +147,7 @@ The first tap opens the existing confirmation with known consequences. The secon
 | Mechanics | major | An exact rejection with an unchanged already-matching GitHub ref has no release rule. | upheld | Use the verified rejection and unchanged baseline as evidence the export did not change ownership. The unchanged ref alone proves nothing. |
 | Mechanics | minor | Package completion can miss local ownership settlement after hub restart. | check-once-built | Exercise the archived member's settlement across restart and verify the coordinator sees a single outcome. |
 
-**Pending decision:** Offer to split recovery for an already-dispatched export (Round 3). The parent would archive immediately and retain the checkout while the existing export is unresolved. The dependent child would add recovery for a lost export reply or restart and settle the pending package outcome. No scope change until the card is answered.
+**Pending decision:** Offer to split recovery for an already-dispatched export (Round 3). The parent would archive immediately and retain the checkout while the existing export is unresolved. The dependent child would add recovery for a lost export reply or restart and settle the pending package outcome. No scope change until the card is answered. Card .
 
 ## Prior Work
 
