@@ -3437,6 +3437,41 @@ test('enrolled bare success and queued receipts do not confirm follow-through', 
   } finally { await h.close(); }
 });
 
+test('Archive reconciles an already queued inline Claude receipt when its turn ends', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 60000 });
+  try {
+    h.machineState.onSubmitHook = async ({ body, receipts, send }) => {
+      const receipt = { disposition: 'queued' };
+      receipts.set(body.id, receipt);
+      send(200, receipt);
+      return true;
+    };
+    await h.hub.withThread(h.threadId, async () => {
+      const thread = await h.hub.thread(h.threadId);
+      await h.hub.enqueue(thread, h.leadName, 'Inline message', 'user');
+    });
+    const thread = await h.hub.thread(h.threadId);
+    const id = thread.sessions[0].queue[0].submit_id;
+    const receipts = h.machineState.receiptsBySession.get(h.leadName);
+    await assert.rejects(h.hub.archive(h.threadId), { status: 409, message: /queued lead message/ });
+
+    const accepted = {
+      disposition: 'accepted', turn_id: 'original-turn', turn_state: 'active',
+      transcript_record: { type: 'queued_command', offset: 80, end_offset: 160, inline_request_offset: 200 },
+    };
+    receipts.set(id, accepted);
+    await assert.rejects(h.hub.archive(h.threadId), { status: 409, message: /turn completion/ });
+    assert.equal(h.machineState.archiveCalls, 0);
+
+    receipts.set(id, { ...accepted, turn_state: 'ended', no_completion_due: true });
+    await h.hub.archive(h.threadId);
+    const archived = await h.hub.thread(h.threadId);
+    assert.ok(archived.archived);
+    assert.equal(archived.sent.filter(entry => entry.submit_id === id).length, 1);
+    assert.equal(h.machineState.archiveCalls, 1);
+  } finally { await h.close(); }
+});
+
 test('enrolled overlapping Send now keeps distinct accepted proofs and the original turn hold', { timeout: 20000 }, async () => {
   const h = await createIsolatedHarness({ queueRetryInterval: 60000 });
   try {
