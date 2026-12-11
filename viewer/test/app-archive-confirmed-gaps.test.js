@@ -181,6 +181,46 @@ test('a lost legacy reply keeps sessions and evidence; the confirmed stop proves
   assert.equal(f.machine.archiveConfirmed.calls.filter((c) => c.step === 'stop').length >= 1, true);
 });
 
+for (const hasAnotherTurn of [false, true]) test(`confirmed Archive owns the result when a legacy aside reply is held ${hasAnotherTurn ? 'with another turn' : 'on the last turn'}`, async (t) => {
+  const first = '1699034b-d537-42b1-829a-057d46781c29';
+  const second = '29bd5339-ddd4-46c6-bb9f-ba1227533577';
+  const turns = hasAnotherTurn ? [first, second] : [first];
+  const f = await fixture(t, { thread: { pending_cancels: turns } });
+  const original = f.hub.prepareCall.bind(f.hub);
+  // Give the test the same observable hook when checking an older direct-call implementation.
+  const originalCall = f.hub.call.bind(f.hub);
+  let held = false;
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  async function holdReply(send) {
+    try { return await send(); }
+    finally { held = true; await gate; }
+  }
+  f.hub.prepareCall = async (machine, route, ...rest) => {
+    const send = await original(machine, route, ...rest);
+    return route.endsWith(first) ? () => holdReply(send) : send;
+  };
+  f.hub.call = (machine, route, ...rest) => route.endsWith(first)
+    ? holdReply(() => originalCall(machine, route, ...rest))
+    : originalCall(machine, route, ...rest);
+  const legacy = f.hub.archive(ID).catch(error => error);
+  try {
+    await until(() => held, 'first aside cancellation reply');
+    const confirmation = await f.confirm();
+    assert.equal(confirmation.status, 202);
+    release();
+    const result = await legacy;
+    const cancellations = f.machine.calls.filter(call => call.method === 'DELETE' && call.path.startsWith('/v1/aside-turns/'));
+    assert.deepEqual(cancellations.map(call => call.path), [`/v1/aside-turns/${first}`]);
+    assert.equal(result.status, 409);
+    assert.match(result.message, /Archive is already in progress/);
+    const saved = await f.thread();
+    assert.equal(saved._archive_operation.operation_id, confirmation.body.operation_id);
+    assert.deepEqual(saved._archive_operation.aside_turn_ids, turns);
+    assert.equal(saved._archive_operation.complete, false);
+  } finally { release(); await legacy; }
+});
+
 test('the real authenticated disconnect route reports unfinished confirmed cleanup and leaves the project connected', async (t) => {
   const c = await helpers.setup();
   t.after(() => helpers.close(c));

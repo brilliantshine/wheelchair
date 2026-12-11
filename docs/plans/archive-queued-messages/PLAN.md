@@ -249,8 +249,10 @@ flowchart TD
 | T8 | tricky — Stop labelling a removed checkout as retained | `viewer/app/archive-confirmed.js`, `viewer/test/app-archive-confirmed.test.js` | Codex direct (approved) | wc-85af66abfc18-sub-lead-2 | Exact Hub Spec and focused Archive suite | done |
 | T9 | tricky — Capture remote checkout plan status before removal | `viewer/app/archive-confirmed.js`, `machine/test/service.test.js`, `machine/service.js` and API docs | Codex direct (approved) | wc-85af66abfc18-sub-lead-2 | Exact Machine Spec and focused Archive machine cases | done |
 | T10 | tricky — Warn only for owned open package members | `viewer/app/packages.js`, `viewer/test/app-packages.test.js`, `viewer/app/chat.js` and `viewer/app/chat-cache.js` | Codex direct (approved) | wc-85af66abfc18-sub-lead-2 | Exact Hub Spec and focused Archive hub cases | done |
-| T11 | tricky — Order legacy transport dispatch with confirmed Archive | `viewer/app/threads.js`, `viewer/test/app-archive-confirmed-gaps.test.js` | Codex direct (approved) | wc-85af66abfc18-sub-lead-2 | Exact Hub Spec and focused Archive hub cases | done |
+| T11 | tricky — Order legacy transport dispatch and follow-up with confirmed Archive | `viewer/app/threads.js`, `viewer/test/app-archive-confirmed-gaps.test.js` | Codex direct (approved) | wc-85af66abfc18-sub-lead-2 | Exact Hub Spec and focused Archive hub cases | in_progress |
 | T12 | tricky — Keep Claude transcript custody during failed discovery | `connectors/claude/machine.js`, `machine/test/service.test.js` | Codex direct (approved) | wc-85af66abfc18-sub-lead-2 | Exact Machine Spec and focused Archive machine cases | done |
+
+| T13 | Clarify Archive command-card rules | `protocol/app/cards-lead.md` and moved guide sources | Codex direct (approved) | wc-85af66abfc18-sub-lead-2 | Focused protocol rules | in_progress |
 
 ## Log
 
@@ -337,3 +339,4 @@ flowchart TD
 - 2026-12-11 — The user approved one-time direct remediation on card `ef4a21dc-76e7-4fac-b094-deccaa14dfdb`. T5–T10 are integrated. Exact Spec reruns passed (488 hub, 299 machine, 271 browser). Targeted Archive, Kimi and handoff ownership checks also passed.
 - 2026-12-11 — Independent verification 2 passed the exact Spec suites and all Check Once Built rows. Four remaining normal-use gaps are recorded in REMEDIATION-2.md. Remote plan status and away-member warnings use their existing task IDs. Legacy dispatch and Claude discovery are new findings. Four browser captures were checkpointed.
 - 2026-12-11 — The user approved direct repair and any later eligible in-scope remediation on card `0a539988-ff2f-4e97-98bc-5d16b55f9a83`. T9–T12 are integrated. T9 and T10 have used two fix attempts. The four new regressions passed, and the integrated exact Hub, Machine and Browser Spec commands passed.
+- 2026-12-11 — Independent verification 3 passed the second-attempt T9 and T10 checks. A later legacy aside cancellation fell outside T11’s first fix. The command-card rules also needed to distinguish the two Archive paths. Both findings and the authorized direct scope are recorded in REMEDIATION-3.md. Three browser captures were checkpointed.

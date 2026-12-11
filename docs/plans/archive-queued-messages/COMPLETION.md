@@ -9,6 +9,9 @@ verified-by:
   - round: 2
     lane: GPT gpt-6.2-sol
     checks: Claude workers and Codex direct remediation
+  - round: 3
+    lane: GPT gpt-6.2-sol
+    checks: Claude workers and Codex direct remediation
 ---
 
 # Completion Report — Let Archive finish after confirmation
@@ -256,3 +259,7 @@ python3 -m unittest discover -s sudo-helper/test
 Ran 9 tests in 8.854s
 OK
 ```
+
+### Remediation 3
+
+The independent verifier checked `4fa4216285673fcdfffc8858ac6c424c40397482`. Its exact Spec results were 489 hub, 301 machine, and 271 browser tests passed. All Check Once Built rows and the rejected-retry custody case passed. The two second-attempt T9 and T10 findings passed. The verifier found one more legacy dispatch path and a canonical card-rule gap. See REMEDIATION-3.md.

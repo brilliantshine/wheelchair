@@ -463,8 +463,10 @@ within 10 minutes, and anything it leaves running in its own process group is ki
 A lost start reply (transport error, timeout, 5xx or unreadable reply) leaves the card in
 `starting`, where it cannot be retracted. The user can choose **Try again**, decline safely
 via the machine or locally after 11 minutes, or choose **Talk about it**. A definitive
-machine refusal on start moves `starting` to `failed`. Archiving is refused while a command
-is running or freshly starting (within 11 minutes of its latest Run dispatch).
+machine refusal on start moves `starting` to `failed`. Legacy Archive refuses to run while
+a command is running or freshly starting (within 11 minutes of its latest Run dispatch).
+When the user confirms Archive on the thread page, the thread moves to Archive immediately.
+Cleanup settles admitted commands and holds preservation until their outcomes are known.
 
 What reaches you is `[card <id>] ran: exit <n>` followed by output, `[card <id>] declined`,
 `[card <id>] expired`, `[card <id>] cancelled` followed by any output,

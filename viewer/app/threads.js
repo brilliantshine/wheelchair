@@ -698,6 +698,10 @@ async function archive(hub, id, by) {
   // A committed confirmed Archive owns every cleanup: a legacy caller gets its status (or a pending
   // conflict) before any mutation or machine call.
   const confirmed = require('./archive-confirmed.js');
+  const whileLegacy = (apply) => confirmed.withAdmission(hub, id, async () => {
+    const taken = confirmed.legacyReply(await confirmed.freshThread(hub, id));
+    return taken || apply();
+  });
   const existing = confirmed.legacyReply(thread);
   if (existing) return existing;
   if (require('./live-restart.js').isPending(thread)) throw appError(409, 'A lead restart is in progress. Wait for it to finish before archiving.');
@@ -805,28 +809,39 @@ async function archive(hub, id, by) {
     }
     throw error;
   }
-  // A confirmed Archive committed while this legacy call was in flight: its operation owns the result.
-  { const latest = await hub.thread(id); const taken = confirmed.legacyReply(latest); if (taken) return taken; }
-  const stoppedTurns = new Set(Array.isArray(result?.aside_turns_stopped) ? result.aside_turns_stopped : []);
-  if (thread.package && !thread.package.finished_at) thread.package.stopped_at ||= new Date().toISOString();
-  for (const aside of thread.asides || []) {
-    if (aside.status === 'open') require('./asides.js').close(aside);
-    if (aside.turn && !stoppedTurns.has(aside.turn.id)) {
-      const pending = thread.pending_cancels ||= [];
-      if (!pending.includes(aside.turn.id)) pending.push(aside.turn.id);
+  const taken = await whileLegacy(async () => {
+    const stoppedTurns = new Set(Array.isArray(result?.aside_turns_stopped) ? result.aside_turns_stopped : []);
+    if (thread.package && !thread.package.finished_at) thread.package.stopped_at ||= new Date().toISOString();
+    for (const aside of thread.asides || []) {
+      if (aside.status === 'open') require('./asides.js').close(aside);
+      if (aside.turn && !stoppedTurns.has(aside.turn.id)) {
+        const pending = thread.pending_cancels ||= [];
+        if (!pending.includes(aside.turn.id)) pending.push(aside.turn.id);
+      }
+      aside.turn = null;
     }
-    aside.turn = null;
-  }
-  if (thread.pending_cancels?.length && stoppedTurns.size) {
-    thread.pending_cancels = thread.pending_cancels.filter((turnId) => !stoppedTurns.has(turnId));
-  }
-  await hub.save(thread);
+    if (thread.pending_cancels?.length && stoppedTurns.size) {
+      thread.pending_cancels = thread.pending_cancels.filter((turnId) => !stoppedTurns.has(turnId));
+    }
+    await hub.save(thread);
+    return null;
+  });
+  if (taken) return taken;
   for (const turnId of [...(thread.pending_cancels || [])]) {
-    try { await hub.call(thread.machine, `/v1/aside-turns/${encodeURIComponent(turnId)}`, 'DELETE'); }
+    let send;
+    try { send = await hub.prepareCall(thread.machine, `/v1/aside-turns/${encodeURIComponent(turnId)}`, 'DELETE'); }
+    catch { continue; }
+    const cancellation = await confirmed.legacyDispatch(hub, id, null, send);
+    if (cancellation.taken) return cancellation.taken;
+    try { await cancellation.promise; }
     catch (error) { if (error.status !== 404) continue; }
     thread.pending_cancels = thread.pending_cancels.filter((id) => id !== turnId);
   }
-  await hub.save(thread);
+  return whileLegacy(() => applyLegacyArchiveResult(hub, thread, result, { by, holdId, cancelAttempts }));
+}
+
+async function applyLegacyArchiveResult(hub, thread, result, { by, holdId, cancelAttempts }) {
+  const leadInput = require('./lead-input.js');
   thread.archive = result;
   if (result.pending === true) {
     const names = result.pending_sessions?.join(', ') || 'a session';
