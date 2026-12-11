@@ -9,6 +9,12 @@ verified-by:
   - round: 1
     lane: GPT-6.2 Sol
     checks: machine, hub, guide and picker at 405c1db09
+  - round: 2
+    lane: Claude Opus 5.5
+    checks: whole build and both repairs at 9abaf6903
+  - round: 2
+    lane: GPT-6.2 Sol
+    checks: whole build and both repairs at 9abaf6903
 ---
 
 # Completion Report — Idle backstop for agent messages
@@ -103,7 +109,7 @@ Rows 4 and 7–10 belong to the separate follow-up plans.
 
 ### Full run and later checks
 
-Attempt 1 checked 405c1db09 and identified two required fixes. The post-remediation independent round and full run are pending.
+Attempt 1 checked 405c1db09 and identified two required fixes. Attempt 2 confirmed both repairs and found the Kimi fixture failure. The final independent round and full run are pending.
 
 ## Known gaps and residual risks
 
@@ -118,3 +124,8 @@ The first independent round found that the Antigravity implicit Stop never reach
 - New verdicts carry `sampled_at` from the pane sample. The hub uses it for freshness and falls back to `idle_since` for older queued events. Tests at `viewer/test/app-idle-backstop.test.js:104` and `:113` failed before the fix with an absent idle end and an absent stuck card. Both passed afterward. The earlier sampled event could not clear the pending hold.
 - The implicit completion copies the bound conversation ID from its source evidence into the top-level event consumed by Antigravity's real hook. The regression at `machine/test/idle-backstop.test.js:299` failed before the fix with the receipt still active and passed afterward. The independent probe now reports `turn-ended` then `idle`, with the receipt ended, for all four enrolled adapters.
 - Post-fix focused suites passed, with 19 machine tests and 15 viewer tests. The sub-lead applied the two repairs directly under the lead's approval because the comparison worker dispatch requires a pinned build task and the app has already switched to verify progress.
+
+
+### Remediation 2
+
+Both verifiers confirmed the delivery and Antigravity fixes at `9abaf6903`. The selected machine tests reproduced a crash in the existing Kimi permission-hold fixture, which constructed its service without running the constructor. The sub-lead changed the fixture at `machine/test/kimi.test.js:487` to use the real constructor and its temporary state directory, preserving the prompt assertions. The isolated Kimi file went from 39 passing and one failing test to 40 passing. See REMEDIATION-2.md.

@@ -450,5 +450,7 @@ Session id = the `thread_id` of a `codex exec` lane, so remediation can resume i
 - 2026-12-11 — Decision 18 now uses sampled_at for freshness with idle_since as fallback on old verdicts. A real app submit fixture recorded the key before the reply, then proved a later empty sample unblocked delivery and a later blocked sample posted the card. A stale sample could not clear its hold.
 - 2026-12-11 — Antigravity now gets the bound conversation ID on the implicit Stop event. Reproduced the failed receipt on the real hook, then confirmed completion and no second completion on repeated idle. All four enrolled adapters produced turn-ended and idle in the independent probe after the repair.
 
+- 2026-12-11 — Verification attempt 2 at 9abaf6903 confirmed both repairs and found a separate Kimi readiness fixture failure. Both verifiers reproduced the uninitialized tracker in a test that skipped the constructor. The sub-lead applied the small fixture repair directly under the standing approval. The original permission assertions are retained, and the isolated Kimi file passed all 40 tests. Checkpointed both reports without visual evidence.
+
 Free-form running notes: deviations discovered mid-implementation, scope events,
 anything a future session needs that fits nowhere above.
