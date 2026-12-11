@@ -10,32 +10,33 @@ Source: `protocol/app/lead.md:1505`, `protocol/app/lead.md:284`, `protocol/app/l
 
 ### What am I approving on a follow-up card?
 
-The short choice says what will happen. Open its scope details before deciding to read the
-full title and summary, dependency, commits and board group, or the target and exact text
-for an addition to an unopened thread. Opening the details does not choose an option. A
-split or replacement offered during review uses the same saved scope; older cards may show
-the details inline. The scope stays available on a read-only card.
+Open the scope details before choosing to read the full title, summary, dependency,
+commits and board group. For an addition, the details show the destination and the
+exact text to add. You can open and close the details before submitting a choice and
+read them again after answering. Older cards may still show their brief inline.
 
-Press the offered choice, or use that card's answer box to clearly and unconditionally
-accept its exact scope. A question, condition, changed scope or decline does not approve it.
-A plan or fix choice on the same card follows its own approval rules. If the scope changes,
-the lead must offer it again. A repeat confirmation of the same proposal has its own decision
-but reuses an established child; uncertain earlier effects can block it until resolved.
-A group is tied to its identity, so a rename keeps the destination. If that group was deleted,
-a new placement needs resolution rather than silently choosing another group. An addition
-approves only the named target and exact text; if the target is no longer eligible, ask again.
+Use the offered button or answer in the card's text box with an unconditional yes
+to its exact scope. A change to the scope needs a new offer. Plan and fix choices use
+their usual approval rules. When the app confirms the same proposal again, your
+new approval can reuse the follow-up in its current location. The lead checks any
+uncertain earlier result before offering it again.
 
-If a usage limit interrupts a typed answer before classification, the approved workflow
-recovers the answer privately for the replacement lead; queued stops and corrections come
-first. If delivery cannot be verified, a new decision is needed.
+A group rename keeps the approved destination. If the group disappears before the
+follow-up is available, the lead needs a new approval for another destination.
+An already published follow-up stays available for reuse. An addition can go only
+to the named unopened thread while it is still eligible.
 
-Source: `protocol/app/cards-lead.md:87-110`, `protocol/app/lead.md:70-100`, `viewer/app/API.md:127-149`, `viewer/app/follow-through-consent.js:285-306`, `viewer/app/follow-through-consent.js:340-356`, `viewer/app/follow-through-consent.js:380-391`, `viewer/app/follow-through-consent.js:594-605`
+If a usage limit interrupts a typed answer before the lead classifies it, the
+replacement can receive that answer privately. It handles any later stop or correction
+first. If the app cannot confirm the original delivery, the lead asks for a new decision.
+
+Source: `protocol/app/cards-lead.md:87-110`, `protocol/app/lead.md:70-100`, `viewer/app/API.md:127-149`, `viewer/pages/thread.js:1822`, `viewer/pages/assistant-popup.js:335`, `viewer/app/follow-through-consent.js:288`, `viewer/app/follow-through-consent.js:364-380`, `viewer/app/follow-through-consent.js:404-415`, `viewer/app/follow-through.js:283`
 
 ### How do I start a thread about something left out?
 
 Press **Start a thread about it** on an item in the done card, the box reporting finished work. The press approves a stub for that item. Open the stub when you want to start. A follow-up needing its parent thread's unmerged work can wait for the parent, or you can choose to start it now.
 
-Source: `protocol/app/lead.md:898`, `protocol/app/lead.md:1486`, `viewer/app/threads.js:313`, `viewer/pages/thread.js:671`, `viewer/pages/thread.js:1699`
+Source: `protocol/app/lead.md:898`, `protocol/app/lead.md:1486`, `viewer/app/threads.js:326`, `viewer/pages/thread.js:671`, `viewer/pages/thread.js:1699`
 
 ### Can I save an idea without starting work?
 
@@ -45,13 +46,13 @@ With Project leads on and existing board groups, **Auto** asks the project lead 
 
 Unopened stubs saved in Backlog by default are hidden from the Threads list until opened or until you check Backlog on the Projects Board. Find and open them from that board.
 
-Source: `viewer/app/project-lead.js:288-312`, `viewer/app/project-lead.js:323-347`, `viewer/app/routes.js:1376-1399`, `protocol/app/project-lead.md:47`, `viewer/app/boards.js:15-17`, `viewer/app/boards.js:22-23`, `viewer/app/boards.js:96-99`, `viewer/pages/threads.js:231-233`, `viewer/pages/project-board.js:195-200`, `viewer/pages/project-board.js:213-214`, `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `protocol/app/lead.md:284`, `viewer/pages/new.js:969`, `viewer/pages/new.js:972`, `viewer/app/threads.js:93`, `viewer/app/threads.js:123`, `viewer/app/threads.js:136-138`, `viewer/app/threads.js:328`, `viewer/app/threads.js:329`
+Source: `viewer/app/project-lead.js:288-312`, `viewer/app/project-lead.js:323-347`, `viewer/app/routes.js:1382-1406`, `protocol/app/project-lead.md:47`, `viewer/app/boards.js:15-17`, `viewer/app/boards.js:22-23`, `viewer/app/boards.js:96-99`, `viewer/pages/threads.js:231-233`, `viewer/pages/project-board.js:195-200`, `viewer/pages/project-board.js:213-214`, `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `protocol/app/lead.md:284`, `viewer/pages/new.js:969`, `viewer/pages/new.js:972`, `viewer/app/threads.js:93`, `viewer/app/threads.js:123`, `viewer/app/threads.js:136-138`, `viewer/app/threads.js:342`, `viewer/app/threads.js:343`
 
 ## Can I edit a saved stub before starting it?
 
 Yes. On an unopened stub page, press **Edit** to change its title and text. Already-attached files stay untouched. Started, archived or handed-off threads and package parts cannot be edited this way.
 
-Source: `viewer/pages/thread.js:1578`, `viewer/pages/thread.js:1598-1599`, `viewer/pages/thread.js:1626`, `viewer/pages/thread.js:1712`, `viewer/app/threads.js:271-273`, `viewer/app/threads.js:288-293`
+Source: `viewer/pages/thread.js:1578`, `viewer/pages/thread.js:1598-1599`, `viewer/pages/thread.js:1626`, `viewer/pages/thread.js:1712`, `viewer/app/threads.js:283-285`, `viewer/app/threads.js:301-306`
 
 ### Does deferred work get a follow-up automatically?
 
