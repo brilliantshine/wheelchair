@@ -250,6 +250,7 @@ flowchart TD
 | R2-2 | Recover structured review approvals using verifiable original evidence | `viewer/app/follow-through-consent.js`, `viewer/app/cards.js`, `viewer/test/app-follow-up-repeat.test.js` | Sub-lead (GPT) | wc-b70fd500c6ff-sub-lead-2 | Scoped repeat and reservation Node tests | done |
 
 | R3-1 | Preserve original legacy option wording where no saved scope boundary is verifiable | `viewer/app/follow-through-consent.js`, `viewer/app/API.md`, `viewer/test/app-follow-up-scope.test.js` | Sub-lead (GPT) | wc-b70fd500c6ff-sub-lead-2 | Isolated main and candidate probe, Spec viewer and scenario checks | done |
+| R4-1 | Refresh source citations shifted by the legacy projection change | `docs/guide/stubs.md` | Sub-lead (GPT) | wc-b70fd500c6ff-sub-lead-2 | Verify cited functions and protocol rules | done |
 
 ## Log
 
@@ -390,6 +391,8 @@ The user asked to assess the machine before restarting the build. Viewer fix PR 
 **Spec revision:** `9ca89905ab0734ef27e9fc5c9bf49b36f7aa6bad`
 
 - 2026-12-10 — Collin selected “Keep old wording visible” on card `78685515-6c95-4f18-a911-f4f70a7d564a`. This authorizes remediation of the surviving legacy display gap. Remove prose and keyword inference, preserve original option text where the detail boundary is unverified, and recheck independently before the full suite.
+
+- 2026-12-10 — Verification 4 confirmed the conservative legacy fix. Checkpointed the approved preview comparisons and recorded one required citation correction. The screen differences are existing app layout and control styling from the earlier visual triage. The next verifier checks the citation update before the full run.
 
 **Acceptance:** short follow-up choices with the exact scope available before approval, including legacy cards. Approval binds the exact operation, and ordinary questions keep their existing behavior.
 

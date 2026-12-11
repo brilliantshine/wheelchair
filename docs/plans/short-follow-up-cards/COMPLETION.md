@@ -50,7 +50,7 @@ The accepted tasks are T1–T6 in PLAN.md. The branch incorporates main at 7875a
 | Publication gates board, lists, peers, open and addition, and retires a deleted destination safely | This run | viewer/app/follow-up-children.js:31, viewer/app/follow-up-children.js:58, viewer/app/boards.js:119, viewer/app/routes.js:1035 | Check Once Built 4, 5 and 6 |
 | Repeat message explains reuse, original placement stays readable, repeat completion links original card under current receipt | This run | viewer/pages/thread.js:1818, viewer/pages/assistant-popup.js:331, viewer/app/cards.js:724, viewer/app/follow-through-consent.js:586 | Check Once Built 1 and 3, browser cases, receipt rotation |
 | Repeat admission proves a published or recoverable child and rechecks before applying | This run | viewer/app/follow-through-consent.js:324, viewer/app/follow-through-consent.js:376, viewer/app/cards.js:700 | Repeat evidence tests |
-| Only scope display is public, with safe exact and prose disclosure of older cards | This run | viewer/app/follow-through-consent.js:247, viewer/app/follow-through-publication.js:182, viewer/app/chat.js:436 | Scoped-offer projection tests and legacy prose capture |
+| Only scope display is public. Older options retain original prose unless their exact fields are structurally separate. | This run | viewer/app/follow-through-consent.js:232, viewer/app/follow-through-publication.js:182, viewer/app/chat.js:436 | Scoped-offer projection tests and the main-versus-candidate legacy probe |
 | Targeted Node behavioral validation | This run | viewer/test/app-follow-up-scope.test.js:341, viewer/test/app-follow-up-repeat.test.js:76 | Named Spec commands and integrated Node run |
 | Ordinary cards preserve existing button, typed, dismissal and withdrawal behavior and workflow routing | This run | viewer/pages/thread.js:1822, viewer/app/card.js:350, viewer/app/follow-through-consent.js:645 | Plain and scoped browser cases, named compatibility suites |
 | Plain questions, plan/fix consent, mockup approval and package roadmap confirmation | This run | viewer/test/app-questions.test.js, viewer/test/app-follow-through-consent.test.js, viewer/test/app-gallery.test.js, viewer/test/app-packages.test.js | Named compatibility suites and browser validation |
@@ -130,3 +130,10 @@ Both verdicts were FAIL on the same remaining legacy prose condition defect. The
 Collin selected **Keep old wording visible** on decision card `78685515-6c95-4f18-a911-f4f70a7d564a`. The hub now derives a legacy disclosure only from a separately identifiable trailing canonical five-field block. An ordinary paragraph break leaves the full saved option visible in either card state. New structured scope still collapses, and legacy visibility creates no approval authority.
 
 The isolated Chromium probe showed the same original approval condition visible on both main and the remediation candidate, and hidden on the prior candidate. The combined viewer validation passed 301 tests. The probe, results and coverage are recorded in REMEDIATION-3.md.
+
+
+### Verification 4 and remediation
+
+The independent report at `453a62d4f5be54c73a8301c7113d99848990a5ed` confirmed the legacy wording fix, both card states, separated exact fields, structured cards, all nine Check Once Built rows and all named compatibility tests. The browser retry passed all 330 tests with exit 0. All three approved preview comparisons were checkpointed. The requested second verifier was routed to the first verifier’s provider. The duplicate was stopped and its slot omitted.
+
+The report found one stale user-guide source citation. The affected guide now points at the typed-answer context and the adjacent references to scope freezing and repeat evidence were refreshed. Preview differences in page chrome, empty-answer behavior and desktop pane styling follow the earlier triage. See REMEDIATION-4.md.
