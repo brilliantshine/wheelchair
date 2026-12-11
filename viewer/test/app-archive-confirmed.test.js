@@ -603,7 +603,7 @@ test('first-tap warnings identify settled handoff as local and missing package c
   assert.ok(!handedOff.some(warning => /not finished|until ownership/i.test(warning)), handedOff);
   const withoutClosing = archive.warnings({ id: ID, package: { finished_at: now(), items: [] }, cards: [] });
   assert.ok(withoutClosing.some(warning => /summary/i.test(warning)), withoutClosing);
-  const pending = archive.warnings({ id: ID, handoff_op: { kind: 'import' }, package: { items: [{ thread: 'open-member' }] } }, { packageOpenParts: 1 });
+  const pending = archive.warnings({ id: ID, handoff_op: { kind: 'import' }, package: { items: [{ thread: 'open-member' }] } }, { packageParts: { running: 1 } });
   assert.ok(pending.some(warning => /until ownership is settled/i.test(warning)), pending);
   assert.ok(pending.some(warning => /keep running/i.test(warning)), pending);
 });

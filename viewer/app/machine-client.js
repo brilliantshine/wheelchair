@@ -207,15 +207,25 @@ class MachineClient {
   }
 
   // Handoff git actions can take longer than ordinary machine calls; bound the whole call.
-  async handoff(machineName, input) {
+  handoff(machineName, input) {
     const limit = this.handoffTimeout || 120_000;
+    return this.handoffWithinLimit(() => this.call(machineName, '/v1/handoff', 'POST', input, limit), limit);
+  }
+
+  async prepareHandoff(machineName, input) {
+    const limit = this.handoffTimeout || 120_000;
+    const send = await this.prepareCall(machineName, '/v1/handoff', 'POST', input, limit);
+    return () => this.handoffWithinLimit(send, limit);
+  }
+
+  async handoffWithinLimit(send, limit) {
     let timer;
     const deadline = new Promise((resolve, reject) => {
       timer = setTimeout(() => reject(new Error("The machine didn't answer in time")), limit);
     });
     try {
       return await Promise.race([
-        this.call(machineName, '/v1/handoff', 'POST', input, limit).catch((error) => {
+        send().catch((error) => {
           if (error.message === 'machine timeout') throw new Error("The machine didn't answer in time");
           throw error;
         }),

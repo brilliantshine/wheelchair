@@ -772,6 +772,47 @@ test('Archive warnings drop an away package member in full and compact chat with
   } finally { await close(ctx); }
 });
 
+test('a stopped package member with unsettled ownership warns accurately and cannot finish from carried merge evidence', async () => {
+  const ctx = await setup();
+  try {
+    const { coord, lead } = await createConfirmedPackage(ctx);
+    const memberId = (await command(ctx, lead, 'open', { item: 'a' })).body.thread;
+    const h = await editor(ctx);
+    const packages = require('../app/packages.js');
+    const archive = require('../app/archive-confirmed.js');
+    const handoff = require('../app/handoff.js');
+    await edit(h, memberId, member => {
+      member._archive_incarnation = archive.incarnationOf(member);
+      member.archived = true;
+      member.archived_at = new Date().toISOString();
+      member._archive_operation = { operation_id: 'stopped-archive', incarnation: member._archive_incarnation, rev: 2, stopped: true, complete: false };
+      member.sessions.forEach(session => { session.live = false; });
+      member._handoff_exports = { export: { id: 'export', head: SHA1, file: 'export.json' } };
+    });
+    await seedMerged(h, memberId);
+    await edit(h, coord.id, coordinator => { coordinator.package.items[0].merged_url = PR1; });
+    for (const compact of ['', '?compact=1']) {
+      const result = await api(ctx, `/threads/${coord.id}/chat${compact}`);
+      const warnings = result.body.thread.archive_warnings;
+      assert.ok(warnings.some(warning => /has stopped and is waiting for handoff ownership/.test(warning)), warnings);
+      assert.ok(!warnings.some(warning => /keep running/.test(warning)), warnings);
+    }
+    const status = () => command(ctx, lead, 'status');
+    assert.equal((await status()).body.items[0].state, 'open');
+    await edit(h, memberId, member => { member.handed_off = { head: SHA1, at: new Date().toISOString() }; });
+    await packages.reconcileCoordinator(h, coord.id);
+    const held = (await status()).body;
+    assert.equal(held.items[0].state, 'open');
+    assert.equal(held.finished_at, null);
+    assert.equal((await h.thread(coord.id)).package.finished_at, null);
+    await handoff.retireExports(h, memberId, ['export']);
+    await packages.reconcileCoordinator(h, coord.id);
+    const settled = (await status()).body;
+    assert.equal(settled.items[0].state, 'merged');
+    assert.ok(settled.finished_at);
+  } finally { await close(ctx); }
+});
+
 async function withGh(dir, scriptBody, fn) {
   const oldPath = process.env.PATH;
   const bin = path.join(dir, `gh-bin-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
@@ -1709,6 +1750,7 @@ test('R21b the last member is archived while its export is in flight; its exact 
     await edit(h, mId, t => { t.slug = 'plan'; t.title = 'Member'; t.worktree = '/work'; t.sessions = [{ name: 'lead', role: 'lead', live: false, ready: true, turn_ended: true, queue: [] }]; t.cards = []; t.asides = []; });
     // The push is held; its reply will be an exact rejection with the remote ref unchanged.
     let release, sent; const gate = new Promise(resolve => { release = resolve; }); const dispatched = new Promise(resolve => { sent = resolve; });
+    h.client.prepareHandoff = async (...args) => () => h.client.handoff(...args);
     h.client.handoff = async (m, r) => {
       if (r.action === 'status') return { dirty: false, branch: `wc/${mId}`, head, repository: 'github.com/o/r', plan_status: 'approved', remote_has_branch: true, remote_tip: pre };
       sent(r); await gate; return { export_id: r.export_id, drained: true, result: 'rejected', remote_tip: pre };

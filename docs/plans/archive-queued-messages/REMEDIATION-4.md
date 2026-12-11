@@ -28,3 +28,15 @@ GAP: Browser Spec — Firefox intermittently failed `header and pinned offsets s
 | T17 | Browser Spec stability | A failed exact Spec test is a required fix. The comparison test did not reproduce the error. Hold implementation until the surviving-gap decision. |
 
 The lead received the exact surviving evidence and the other four findings. Full verification has no clean independent verdict. No new fix started in this round.
+
+## User decision and revised invariant
+
+**Revise and fix** was accepted on card `c74a271d-6553-41fa-80a8-8ccc6d2e5c7c`. This bounded revision supersedes the hold above. The direct remediation exception covers these six findings. The shared gate for an already prepared machine request is the actual dispatch boundary for legacy Archive mutations and export push. Planning retirement, the first legacy Archive POST and follow-up aside retirement use that same gate. A confirmation between preparation and send prevents the send. A request already dispatched may settle and contribute only the exact permitted evidence. The caller gets the canonical confirmed Archive status for a late result or refusal. Confirmation does not wait for remote I/O.
+
+Package warnings count stopped unresolved members separately and package completion checks ownership before merge evidence. Codex Archive discovery retries transient filesystem errors while keeping the exact session and source. Sticky offsets are committed with the render, so delayed observer delivery cannot change the initial geometry when a menu opens. The exact invariants and regression scope are recorded in PLAN.md. Automatic interrupted-export recovery belongs to the dependent follow-up.
+
+If independent verification finds an unresolved violation of the revised invariants, report it to the lead before another implementation round.
+
+## Integrated checks
+
+The exact Hub, Machine and Browser Spec commands passed with 490, 302 and 271 tests. The focused suites passed 223 Archive and protocol tests, 168 Archive, handoff and package tests, five machine preservation tests, and 25 browser handoff tests. The Firefox offset regression reproduced on the previous production code when observer delivery was held, then passed six repetitions after the render change. The held planning and export transport probes made no machine mutation after confirmation. Late legacy refusals returned both the pending and complete outcomes in their respective cases. The package regression kept the coordinator unfinished after both local merge and carried merge evidence. Codex retained the exact session and copied the final record after access returned.

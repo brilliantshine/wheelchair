@@ -46,27 +46,42 @@ function memberLink(member, threadsById) {
 function itemStates(coordinator, threadsById) {
   const items = coordinator.package.items;
   const get = id => threadsById instanceof Map ? threadsById.get(id) : threadsById[id];
-  const merged = item => ownedHere(item.thread && get(item.thread))
-    ? Boolean(memberCompletion(get(item.thread)).merged)
-    : Boolean(item.thread && item.merged_url);
+  const unresolved = require('./handoff.js').ownershipUnresolved;
+  const merged = item => {
+    const member = item.thread && get(item.thread);
+    if (unresolved(member)) return false;
+    return ownedHere(member) ? Boolean(memberCompletion(member).merged) : Boolean(item.thread && item.merged_url);
+  };
   return items.map(item => {
     const member = item.thread && get(item.thread), owned = ownedHere(member);
     const needs = item.needs || [];
     const blocking = needs.findIndex(id => { const needed = items.find(i => i.id === id); return !needed || !merged(needed); });
     // A member whose export, import or undo could still move ownership stays open, even when old state says it is archived or away.
-    const pending = Boolean(member) && require('./handoff.js').ownershipUnresolved(member);
-    let state = merged(item) ? 'merged' : pending ? 'open' : owned && archivedOutcome(member) || !owned && item.thread && item.archived === true ? 'archived' : owned ? 'open' : item.thread ? 'away' : coordinator.package.stopped_at ? 'stopped' : blocking >= 0 ? 'waiting' : 'not_started';
+    const pending = unresolved(member);
+    const state = pending ? 'open' : merged(item) ? 'merged' : owned && archivedOutcome(member) || !owned && item.thread && item.archived === true ? 'archived' : owned ? 'open' : item.thread ? 'away' : coordinator.package.stopped_at ? 'stopped' : blocking >= 0 ? 'waiting' : 'not_started';
     const waiting_on = state === 'waiting' ? items.findIndex(i => i.id === needs[blocking]) + 1 : null;
     const stage = owned ? (memberStage(member, member._planStatus ?? member.last_status ?? null).key || null) : null;
     return { item_id: item.id, title: item.title, scope: item.scope, needs: item.needs, thread_id: item.thread || null, state, stage, waiting_on, owned };
   });
 }
 
-async function archiveOpenParts(hub, thread) {
-  if (thread.archived || !thread.package?.items?.length) return 0;
+async function archivePartWarnings(hub, thread) {
+  const counts = { running: 0, open: 0, stoppedUnsettled: 0 };
+  if (thread.archived || !thread.package?.items?.length) return counts;
   const ids = [...new Set(thread.package.items.map(item => item.thread).filter(Boolean))];
   const entries = await Promise.all(ids.map(async id => [id, await hub.threadSnapshot(id).catch(() => null)]));
-  return itemStates(thread, new Map(entries)).filter(item => item.owned && item.state === 'open').length;
+  const members = new Map(entries);
+  for (const item of itemStates(thread, members)) {
+    if (item.state !== 'open') continue;
+    const member = members.get(item.thread_id);
+    const operation = require('./archive-confirmed.js').operationOf(member);
+    if (operation?.stopped && require('./handoff.js').ownershipUnresolved(member)) counts.stoppedUnsettled += 1;
+    else if (item.owned) {
+      if ((member.sessions || []).some(session => session.live)) counts.running += 1;
+      else counts.open += 1;
+    }
+  }
+  return counts;
 }
 
 function memberStage(thread, planStatus) {
@@ -679,7 +694,7 @@ module.exports = {
   assertClosing,
   effectiveFinishedAt,
   itemStates,
-  archiveOpenParts,
+  archivePartWarnings,
   memberStage,
   prepareThreadWrite,
   afterThreadWrite,

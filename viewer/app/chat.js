@@ -376,9 +376,9 @@ async function gatherDependencies(hub, id, { noticeIndex = hub.assistantNotices,
   const documents = canUsePrefetched && prefetched.documents !== undefined
     ? prefetched.documents
     : await require('./documents.js').list(thread, hub);
-  const packageOpenParts = canUsePrefetched && prefetched.packageOpenParts !== undefined
-    ? prefetched.packageOpenParts
-    : await require('./packages.js').archiveOpenParts(hub, thread);
+  const packageParts = canUsePrefetched && prefetched.packageParts !== undefined
+    ? prefetched.packageParts
+    : await require('./packages.js').archivePartWarnings(hub, thread);
   return {
     thread,
     slugPersisted,
@@ -397,7 +397,7 @@ async function gatherDependencies(hub, id, { noticeIndex = hub.assistantNotices,
     planStatus,
     board,
     documents,
-    packageOpenParts,
+    packageParts,
   };
 }
 
@@ -464,7 +464,7 @@ function assembleChatFromDeps(hub, deps, sample) {
     sessions: thread.sessions.filter((session) => !deps.compact || session.live || session.role === 'lead').map(publicSession).map(require('./chat-comparisons.js').publicRecord).map(followThrough.publicRecord).map((item) => (item.queue ? { ...item, queue: followThrough.publicEntries(item.queue, thread) } : item)),
     cards: publicCards,
     // Archive confirmation and status: warnings before the second tap, then the durable operation status.
-    ...require('./archive-confirmed.js').publicArchive(thread, { machine: hub?.machineReachability?.(thread.machine), packageOpenParts: deps.packageOpenParts }),
+    ...require('./archive-confirmed.js').publicArchive(thread, { machine: hub?.machineReachability?.(thread.machine), packageParts: deps.packageParts }),
     pr_url: prOf(thread),
     ...(require('./multi-repo.js').isMultiRepoThread(thread) ? { prs: require('./cards.js').currentDone(thread)?.prs, pr_states: thread.pr_states_head === require('./cards.js').currentDone(thread)?.head ? thread.pr_states : undefined } : {}),
     parent_pr_url: prOf(parent),

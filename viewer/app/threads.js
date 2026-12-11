@@ -693,15 +693,21 @@ async function restartLead(hub, id, by, options = {}) {
 const DEFINITIVE_PRE_CLEANUP_REFUSAL = new Set([400, 401, 403, 404, 409, 422]);
 
 async function archive(hub, id, by) {
+  const confirmed = require('./archive-confirmed.js');
+  const whileLegacy = async (apply) => {
+    const { taken, value } = await confirmed.whileOpen(hub, id, apply);
+    return taken || value;
+  };
+  try { return await archiveLegacy(hub, id, by, confirmed, whileLegacy); }
+  catch (error) {
+    // Refusals and lost replies from the old operation give way to the canonical Archive outcome.
+    return whileLegacy(() => { throw error; });
+  }
+}
+
+async function archiveLegacy(hub, id, by, confirmed, whileLegacy) {
   const leadInput = require('./lead-input.js');
   let thread = await hub.thread(id);
-  // A committed confirmed Archive owns every cleanup: a legacy caller gets its status (or a pending
-  // conflict) before any mutation or machine call.
-  const confirmed = require('./archive-confirmed.js');
-  const whileLegacy = (apply) => confirmed.withAdmission(hub, id, async () => {
-    const taken = confirmed.legacyReply(await confirmed.freshThread(hub, id));
-    return taken || apply();
-  });
   const existing = confirmed.legacyReply(thread);
   if (existing) return existing;
   if (require('./live-restart.js').isPending(thread)) throw appError(409, 'A lead restart is in progress. Wait for it to finish before archiving.');
@@ -725,15 +731,11 @@ async function archive(hub, id, by) {
     ...(thread.asides || []).map((aside) => aside.turn?.id).filter((turnId) => typeof turnId === 'string' && turnId),
   ])];
   const archiveBody = { thread_id: thread.id, keep, ...(asideTurnIds.length ? { aside_turn_ids: asideTurnIds } : {}) };
-  // Each step that can mutate or reach the machine starts inside the Archive admission lane right
-  // after a fresh check, so a confirm either committed first (this call gets its status) or follows
-  // a dispatch the machine fence drains.
-  const planning = await confirmed.legacyDispatch(hub, id, null, () => require('./planning.js').retireForArchive(hub, thread));
-  if (planning.taken) return planning.taken;
-  if (!await planning.promise) throw appError(409, 'A planning assignment is still stopping; try again in a minute');
-  const cancelling = await confirmed.legacyDispatch(hub, id, null, () => require('./succession.js').cancelForArchive(hub, thread));
-  if (cancelling.taken) return cancelling.taken;
-  const cancelAttempts = await cancelling.promise;
+  if (!await require('./planning.js').retireForArchive(hub, thread, { legacy: true })) {
+    throw appError(409, 'A planning assignment is still stopping; try again in a minute');
+  }
+  const cancelAttempts = await whileLegacy(() => require('./succession.js').cancelForArchive(hub, thread));
+  if (!Array.isArray(cancelAttempts)) return cancelAttempts;
   if (cancelAttempts.length) archiveBody.cancel_attempts = cancelAttempts;
   if (thread.slug) {
     const remote = require('./remote-plan.js');
@@ -747,67 +749,57 @@ async function archive(hub, id, by) {
       const status = await require('./views.js').readStatus(thread, { isRemote: false });
       if (status != null) thread.last_status = status;
     }
-    await hub.save(thread);
+    const taken = await whileLegacy(async () => { await hub.save(thread); return null; });
+    if (taken) return taken;
   }
-  { const latest = await hub.thread(id); const taken = confirmed.legacyReply(latest); if (taken) return taken; }
+  { const taken = await whileLegacy(() => null); if (taken) return taken; }
   // The legacy input hold is created only on an affirmative answer that the machine does not protect
   // Archive itself. An unanswered probe (offline, timed out) is not evidence either way: no hold is
   // made on that guess, so a lost call can never strand one.
   const machineStatus = await hub.call(thread.machine, '/v1/status', 'GET', undefined, 5000).catch(() => null);
   const machineProtectsArchive = machineStatus === null || machineStatus?.lead_input_protocol === 1;
   const dispatchArchive = await hub.prepareCall(thread.machine, '/v1/archive', 'POST', archiveBody, 30000);
-  let archivePromise;
   let holdId = null;
+  const packages = require('./packages.js');
+  let checkUnderSettings;
   if (thread.package) {
-    const packages = require('./packages.js');
     await packages.recompute(hub, thread);
     thread = await hub.thread(id);
-    let taken = null;
-    await confirmed.withAdmission(hub, id, async () => {
-      taken = confirmed.legacyReply(await confirmed.freshThread(hub, id));
-      if (taken) return;
-      if (!machineProtectsArchive) holdId = await leadInput.beginArchiveInputHold(hub, thread);
-      let dispatched = false;
-      try {
-        await hub.state.withSettingsLock(async () => {
-          thread = await hub.thread(id);
-          const map = new Map((await hub.allThreads()).map(t => [t.id, t]));
-          const states = packages.itemStates(thread, map);
-          if (states.some(i => i.owned && !['merged', 'archived'].includes(i.state))) {
-            throw appError(409, 'parts are still running: archive or merge them first');
-          }
-          const fullyEligible = thread.package.rev === thread.package.confirmed_rev && states.length > 0 && states.every(i => ['merged', 'archived'].includes(i.state));
-          if (fullyEligible && (!packages.effectiveFinishedAt(thread, map) || !packages.hasClosing(thread))) {
-            throw appError(409, "the coordinator hasn't posted its closing summary yet");
-          }
-          // Machine lookup and authentication are complete. Invocation starts the HTTP request here.
-          archivePromise = dispatchArchive();
-          archivePromise.catch(() => {});
-          dispatched = true;
-        });
-      } catch (error) {
-        if (holdId && !dispatched) await leadInput.clearArchiveInputHold(hub, thread, holdId);
-        throw error;
+    checkUnderSettings = async () => {
+      thread = await hub.thread(id);
+      const map = new Map((await hub.allThreads()).map(t => [t.id, t]));
+      const states = packages.itemStates(thread, map);
+      if (states.some(i => i.owned && !['merged', 'archived'].includes(i.state))) {
+        throw appError(409, 'parts are still running: archive or merge them first');
       }
-    });
-    if (taken) return taken;
-  } else {
-    const box = await confirmed.legacyDispatch(
-      hub, id,
-      async () => { if (!machineProtectsArchive) holdId = await leadInput.beginArchiveInputHold(hub, thread); },
-      dispatchArchive,
-    );
-    if (box.taken) return box.taken;
-    archivePromise = box.promise;
+      const fullyEligible = thread.package.rev === thread.package.confirmed_rev && states.length > 0 && states.every(i => ['merged', 'archived'].includes(i.state));
+      if (fullyEligible && (!packages.effectiveFinishedAt(thread, map) || !packages.hasClosing(thread))) {
+        throw appError(409, "the coordinator hasn't posted its closing summary yet");
+      }
+    };
   }
-  let result;
+  let dispatch;
   try {
-    result = await archivePromise;
+    dispatch = await confirmed.dispatchPrepared(hub, id, dispatchArchive, {
+      beforeDispatch: async () => { if (!machineProtectsArchive) holdId = await leadInput.beginArchiveInputHold(hub, thread); },
+      checkUnderSettings,
+    });
   } catch (error) {
-    if (holdId && DEFINITIVE_PRE_CLEANUP_REFUSAL.has(error.status) && error.pre_cleanup !== false) {
-      await leadInput.clearArchiveInputHold(hub, thread, holdId);
-    }
-    throw error;
+    return whileLegacy(async () => {
+      if (holdId) await leadInput.clearArchiveInputHold(hub, thread, holdId);
+      throw error;
+    });
+  }
+  if (dispatch.taken) return dispatch.taken;
+  let result;
+  try { result = await dispatch.promise; }
+  catch (error) {
+    return whileLegacy(async () => {
+      if (holdId && DEFINITIVE_PRE_CLEANUP_REFUSAL.has(error.status) && error.pre_cleanup !== false) {
+        await leadInput.clearArchiveInputHold(hub, thread, holdId);
+      }
+      throw error;
+    });
   }
   const taken = await whileLegacy(async () => {
     const stoppedTurns = new Set(Array.isArray(result?.aside_turns_stopped) ? result.aside_turns_stopped : []);
@@ -831,7 +823,7 @@ async function archive(hub, id, by) {
     let send;
     try { send = await hub.prepareCall(thread.machine, `/v1/aside-turns/${encodeURIComponent(turnId)}`, 'DELETE'); }
     catch { continue; }
-    const cancellation = await confirmed.legacyDispatch(hub, id, null, send);
+    const cancellation = await confirmed.dispatchPrepared(hub, id, send);
     if (cancellation.taken) return cancellation.taken;
     try { await cancellation.promise; }
     catch (error) { if (error.status !== 404) continue; }

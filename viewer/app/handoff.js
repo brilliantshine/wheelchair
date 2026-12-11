@@ -260,7 +260,6 @@ async function dropStaged(hub, id, marker) {
   await fs.unlink(path.join(stagingRoot(hub, id), marker.file)).catch(() => {});
   await fs.rmdir(stagingRoot(hub, id)).catch(() => {});
 }
-// The Archive admission callback never awaits machine I/O.
 function admit(hub, id, fn) {
   return require('./archive-confirmed.js').withAdmission(hub, id, fn);
 }
@@ -419,15 +418,19 @@ async function exportThread(hub, id) {
     const expected = { head: status.head, repository: status.repository };
     let sending;
     try {
-      await admit(hub, id, async () => {
-        const fresh = await hub.thread(id);
-        if (fresh.archived || fresh._archive_operation) throw appError(409, "Archived threads can't be exported");
-        refuseFrozen(hub, fresh);
-        putMarker(fresh, marker);
-        await hub.save(fresh);
-        sending = hub.client.handoff(thread.machine, { action: 'push', thread_id: id, project: thread.project, worktree: thread.worktree, branch: `wc/${id}`, sha: status.head, export_id: exportId, ...(preTip !== undefined ? { pre_push_remote_tip: preTip } : {}) });
-        sending.catch(() => {});
+      const send = await hub.client.prepareHandoff(thread.machine, { action: 'push', thread_id: id, project: thread.project, worktree: thread.worktree, branch: `wc/${id}`, sha: status.head, export_id: exportId, ...(preTip !== undefined ? { pre_push_remote_tip: preTip } : {}) });
+      const dispatch = await require('./archive-confirmed.js').dispatchPrepared(hub, id, send, {
+        beforeDispatch: async (fresh) => {
+          if (fresh.archived) throw appError(409, "Archived threads can't be exported");
+          if (fresh.machine !== thread.machine || fresh.project !== thread.project || fresh.worktree !== thread.worktree) throw appError(409, 'The checkout changed before export');
+          refuseFrozen(hub, fresh);
+          const current = structuredClone(fresh);
+          putMarker(current, marker);
+          await hub.save(current);
+        },
       });
+      if (dispatch.taken) throw appError(409, "Archived threads can't be exported");
+      sending = dispatch.promise;
     } catch (error) {
       // Nothing left for the machine: the reservation and its bytes go, unless the marker could not be removed.
       if (!sending && await retireExports(hub, id, [exportId]).then(() => true, () => false)) await dropStaged(hub, id, marker);

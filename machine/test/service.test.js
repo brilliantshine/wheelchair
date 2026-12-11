@@ -5336,6 +5336,42 @@ test('confirmed Archive retains Claude transcript custody while discovery is ina
   } finally { fs.readdir = readDir; await env.close(); }
 });
 
+test('confirmed Archive retains the Codex session while transcript discovery is inaccessible', async () => {
+  const root = await temp(); const env = fastDrain(await service(root));
+  const readDir = fs.readdir;
+  try {
+    const id = 'archive-codex-discovery';
+    const name = `wc-${id}-lead`;
+    const accountDir = path.join(root, 'codex');
+    const codexId = '201f9228-d27e-4a2a-aebd-b4aa243cb81f';
+    const nested = path.join(accountDir, 'sessions', '2026', '12');
+    const source = path.join(nested, `rollout-${codexId}.jsonl`);
+    const transcript = '{"type":"event_msg","payload":{"type":"agent_message","message":"Final Codex record"}}\n';
+    await write(source, transcript);
+    env.instance.sessions[name] = {
+      name, thread_id: id, role: 'lead', cli: 'codex', status: 'stopped', end_reason: 'fatal', account_dir: accountDir,
+      codex_thread_id: codexId, session_instance: 'codex-held', token: 'test-codex',
+    };
+    await settled(env, id);
+    fs.readdir = async (dir, options) => {
+      if (dir === nested) throw Object.assign(Error('temporary Codex directory access failure'), { code: 'EACCES' });
+      return readDir(dir, options);
+    };
+    const pending = await api(env, 'POST', '/v1/archive-confirmed', { thread_id: id, operation_id: 'op-1', incarnation: 'inc-1', step: 'preserve' }, hubHeader);
+    assert.equal(pending.status, 202, JSON.stringify(pending.body));
+    assert.equal(env.instance.sessions[name].session_instance, 'codex-held');
+    const proof = env.instance.archiveConfirmed.record(id).manifest.transcripts[name];
+    assert.equal(proof.state, 'retained');
+    assert.match(proof.reason, /EACCES/);
+    assert.equal(await fs.readFile(source, 'utf8'), transcript);
+    fs.readdir = readDir;
+    const done = await confirm(env, id, 'preserve');
+    assert.equal(done.status, 200, JSON.stringify(done.body));
+    assert.equal(await fs.readFile(path.join(env.state, 'transcripts', id, `${name}.jsonl`), 'utf8'), transcript);
+    assert.equal(env.instance.sessions[name], undefined);
+  } finally { fs.readdir = readDir; await env.close(); }
+});
+
 test('confirmed Archive reads remote checkout plan status before the machine removes it', async () => {
   const root = await temp(); const env = fastDrain(await service(root, { realGit: true }));
   const { Hub } = require('../../viewer/app/hub.js');

@@ -28,7 +28,7 @@ verified-by:
 | First-tap warnings for both entry points | this run | `viewer/pages/thread.js:1655` | Browser Spec suite |
 | Archived status, preserved files, queued user input and fenced UI | this run | `viewer/pages/thread.js:1028` | Browser Spec suite |
 | Receipt floor, reload and poll reconciliation | this run | `viewer/pages/thread.js:1708` | Browser Spec suite |
-| Atomic queue custody and legacy Archive dispatch | this run | `viewer/app/archive-confirmed.js:495` | Hub Spec suite |
+| Atomic queue custody and prepared legacy Archive dispatch | this run | `viewer/app/archive-confirmed.js:297`, `viewer/app/archive-confirmed.js:503`, `viewer/app/planning.js:392`, `viewer/app/threads.js:823` | Hub Spec suite and held transport regressions |
 | Indexed startup and tick recovery | this run | `viewer/app/hub.js:171` | Hub Spec suite |
 | Late evidence and stale writer protection | this run | `viewer/app/archive-confirmed.js:412` | Hub Spec suite |
 | Exact restart attempt retirement | this run | `viewer/app/live-restart.js:213` | Hub Spec suite |
@@ -36,15 +36,15 @@ verified-by:
 | Machine admission, exact release and replay | this run | `machine/lib/archive-confirmed.js:132` | Machine Spec suite |
 | Legacy cleanup and push child custody across restart | this run | `machine/lib/writer-ledger.js:87` | Machine Spec suite |
 | Start and archived session fence | this run | `machine/service.js:539` | Machine Spec suite |
-| Exact stop and final transcript evidence | this run | `machine/lib/archive-confirmed.js:599` | Machine Spec suite |
+| Exact stop and final transcript evidence | this run | `machine/lib/archive-confirmed.js:599`, `connectors/codex/machine.js:597` | Machine Spec suite and Kimi, Claude and Codex read failure cases |
 | Owned command and sudo closure | this run | `machine/lib/archive-confirmed.js:367` | Machine Spec suite |
 | Worktree, Windows and upload custody | this run | `machine/lib/archive-confirmed.js:441` | Machine Spec suite |
 | Read-only retained artifact and plan file placement | this run | `viewer/app/documents.js:32` | Hub Spec suite |
 | Unsupported and disconnected machines | this run | `viewer/app/archive-confirmed.js:793` | Hub Spec suite |
-| Exact staged exports and download | this run | `viewer/app/handoff.js:373` | Hub Spec suite and integrated handoff scenarios |
+| Exact staged exports and download | this run | `viewer/app/handoff.js:373`, `viewer/app/handoff.js:421`, `viewer/app/hub.js:603` | Hub Spec suite and integrated handoff scenarios |
 | Handoff ownership and settled-only package effects | this run | `viewer/app/handoff-ops.js:349` | Hub Spec suite and integrated handoff scenarios |
 | Explicit scoped reopen and claim settlement | this run | `viewer/app/handoff-ops.js:382` | Hub Spec suite and integrated handoff scenarios |
-| Coordinator status and finish reconciliation | this run | `viewer/app/packages.js:46` | Hub Spec suite |
+| Coordinator status, stop warnings and finish reconciliation | this run | `viewer/app/packages.js:46`, `viewer/app/packages.js:68` | Hub Spec suite, exact stop and locally observed or carried merge cases |
 | Hub warning reasons and public status | this run | `viewer/app/archive-confirmed.js:97` | Hub Spec suite |
 | Archived input history and exact late receipt evidence | this run | `viewer/app/archive-confirmed.js:510` | Hub Spec suite |
 | Archived input hold supersession | this run | `viewer/app/archive-confirmed.js:208` | Hub Spec suite |
@@ -56,10 +56,11 @@ verified-by:
 | Durable scoped machine reopen after retirement | this run | `machine/lib/archive-confirmed.js:667` | Machine Spec suite |
 | No extra package outcome on restart | this run | `viewer/app/packages.js:289` | Hub Spec suite |
 | API documentation, agent rules and guide | this run | `machine/API.md`, `viewer/app/API.md`, `protocol/app/coordinator.md`, `docs/guide/threads.md` | Protocol tests and source review |
+| Sticky offsets applied with the header render | this run | `viewer/pages/thread.js:5178` | Browser Spec and focused delayed observer test in Firefox |
 
 ## Deviations from plan
 
-None recorded. The approved handoff split is preserved.
+The approval on card `c74a271d-6553-41fa-80a8-8ccc6d2e5c7c` revised the implementation invariants after verification attempt 4. REMEDIATION-4.md records the approved direct fixes. The approved handoff split is preserved.
 
 ## Routers
 
@@ -305,3 +306,21 @@ The first integrated Hub Spec run hit an R21 setup error before its ownership as
 ### Remediation 4
 
 The independent verifier checked `afbf1ea867eb3e8938f86e6c823030cdd8049ef7`. Its Hub Spec passed 489, Machine Spec passed 301, and Browser Spec rerun passed 270 with one Firefox offset failure. All mandatory custody scenarios passed. The legacy planning-dispatch and package running-warning findings survived two fix attempts and are with the lead. Four additional findings and their probe evidence are in REMEDIATION-4.md. No full run started.
+
+### Approved invariant revision and integrated rerun
+
+One prepared transport gate orders the first legacy Archive POST, planning retirement, aside cancellation and export push with confirmed Archive. The hub returns the current confirmed outcome after a late reply and retains exact export evidence for Download. A package member with confirmed stop and unresolved ownership has its own warning, and unresolved ownership blocks completion even with merge evidence. Codex keeps the session when transcript discovery is inaccessible and copies the final record after access returns. The thread page sets sticky offsets in the render.
+
+| Validation | Exit | Result |
+|------------|------|--------|
+| Exact Hub Spec command | 0 | 490 passed, including the rejected-retry custody assertion |
+| Exact Machine Spec command | 0 | 302 passed, including fatal Kimi, Claude and Codex transcript custody |
+| Exact Browser Spec command | 0 | 271 passed in Chromium and Firefox |
+| Focused Archive, admission, merged, command and protocol suites | 0 | 223 passed |
+| Focused confirmed Archive, handoff and package suites | 0 | 168 passed |
+| Focused machine preservation and connector discovery | 0 | 5 passed |
+| Browser handoff file | 0 | 25 passed in Chromium |
+| Firefox sticky offsets with observer delivery held, six repetitions | 0 | 6 passed |
+| Same Firefox test using the previous production code from `b07e56069` | 1 | Initial rendered header and CSS sticky offset differed before the overlay opened |
+
+The next independent verdict and full run are outstanding.

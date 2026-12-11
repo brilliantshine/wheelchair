@@ -601,15 +601,23 @@ class Hub {
   cancelHandoff(id) { return require('./handoff-ops.js').cancel(this, id); }
   importHandoff(bytes, machine, project) { return require('./handoff-import.js').importHandoff(this, bytes, machine, project); }
   async exportThread(id) {
-    const result = await handoff.exportThread(this, id);
-    const succession = require('./succession.js');
-    const thread = await this.threadSnapshot(id);
-    if (succession.needsGatedReconcile(this, thread)) {
-      const retirement = succession.reconcileGated(this, id);
-      // A package member's export must return even while its coordinator is locked.
-      if (!thread.package_of) await retirement;
+    const confirmed = require('./archive-confirmed.js');
+    let result;
+    try {
+      result = await handoff.exportThread(this, id);
+      const succession = require('./succession.js');
+      const thread = await this.threadSnapshot(id);
+      if (!confirmed.closed(thread) && succession.needsGatedReconcile(this, thread)) {
+        const retirement = succession.reconcileGated(this, id);
+        // A package member's export must return even while its coordinator is locked.
+        if (!thread.package_of) await retirement;
+      }
+    } catch (error) {
+      const outcome = confirmed.legacyReply(await this.threadSnapshot(id).catch(() => null));
+      if (outcome) return outcome;
+      throw error;
     }
-    return result;
+    return confirmed.legacyReply(await this.threadSnapshot(id)) || result;
   }
   async handoffBanner(id) {
     for (;;) {

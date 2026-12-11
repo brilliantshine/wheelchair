@@ -1200,6 +1200,7 @@
     const res = await fetch(url, { method: method || 'GET' });
     if (!res.ok) { const out = await res.json().catch(() => ({})); throw new Error(out.detail || out.error || 'http ' + res.status); }
     const disposition = res.headers.get('content-disposition') || '';
+    if (!disposition && method === 'POST' && (await res.clone().json().catch(() => null))?.archived === true) return;
     const match = disposition.match(/filename="([^"\r\n]+)"/i);
     const urlObject = URL.createObjectURL(await res.blob());
     const a = el('a'); a.href = urlObject; a.download = match ? match[1] : 'handoff.json'; document.body.appendChild(a); a.click(); a.remove();
@@ -5129,6 +5130,7 @@
   }
   function render({ keepPlace = false, skipChat = false } = {}) {
     if (!data) return;
+    const previousSticky = [sigs.head, sigs.dead, sigs.pinned];
     // Recorded before the banners and pins above the chat change, so the chat can be put back.
     const place = chatPlace();
     const t = thread();
@@ -5171,6 +5173,9 @@
     sync('wait', [waitingLine(), accountNames], renderWait);
     sync('dead', [t.sessions.map((s) => [s.name, s.live]), t.archived, t.handed_off, t.handoff_op, Boolean(t.restart_pending), t.imported, startError, t.lead_start_error && t.lead_start_error.message], renderDead);
     sync('pinned', [data.pinned, data.cards.map((c) => [c.answered, c.answered_value, c.answered_by, c.retracted_at]), ideaOpen, deferredOpen, progressOpen, pinsFolded, cardErrors, t.handed_off, t.handoff_op, t.imported], renderPinned);
+    // Commit offsets with the render. An overlay opened before the next observer notification
+    // must use the same sticky geometry as the rendered header and pins.
+    if (sigs.head !== previousSticky[0] || sigs.dead !== previousSticky[1] || sigs.pinned !== previousSticky[2]) syncStickyHeights();
     const nearBottom = place.near;
     let changed = false;
     if (!skipChat) {

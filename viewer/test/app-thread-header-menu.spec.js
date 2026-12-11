@@ -70,10 +70,33 @@ for (const { width, height, minTitle } of [{ width: 320, height: 568, minTitle: 
 }
 
 test('header and pinned offsets stay stable across both overlays', async ({ page }) => {
+  // Deliver the first resize notification only after the menu opens. Firefox can naturally
+  // postpone it by a frame, so test that first render already committed its geometry.
+  await page.addInitScript(() => {
+    const NativeObserver = window.ResizeObserver;
+    const pending = new Map();
+    let held = true;
+    window.ResizeObserver = class extends NativeObserver {
+      constructor(callback) {
+        super((entries, observer) => {
+          if (held) pending.set(callback, [entries, observer]);
+          else callback(entries, observer);
+        });
+      }
+    };
+    window.releaseStickyObserver = () => {
+      held = false;
+      for (const [callback, args] of pending) callback(...args);
+      pending.clear();
+    };
+  });
   const made = await seed(); await open(page, made.id);
   const measure = () => page.evaluate(() => [document.querySelector('#head').offsetHeight, getComputedStyle(document.documentElement).getPropertyValue('--head-h'), getComputedStyle(document.querySelector('#pinned')).top]);
   const initial = await measure();
-  await openMenu(page); expect(await measure()).toEqual(initial);
+  expect(Math.abs(initial[0] - parseFloat(initial[1]))).toBeLessThan(1);
+  await openMenu(page);
+  await page.evaluate(() => window.releaseStickyObserver());
+  expect(await measure()).toEqual(initial);
   await toggle(page).click(); expect(await measure()).toEqual(initial);
   await openMenu(page);
   await page.locator('#files-toggle').click(); expect(await measure()).toEqual(initial);

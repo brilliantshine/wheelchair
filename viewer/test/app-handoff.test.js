@@ -143,6 +143,7 @@ async function exportFixture(stage = 'approved') {
   const status = { dirty: false, branch: `wc/${id}`, head: 'a'.repeat(40), repository: 'github.com/owner/repo', idea_status: 'confirmed', map_committed: true, plan_status: stage === 'idea-confirmed' ? null : stage, remote_tip: 'a'.repeat(40), pr_state: 'OPEN' };
   if (stage === 'done') thread.cards.push({ kind: 'done', title: 'done', can_do: [], left_as_is: [], pr_url: 'https://github.com/owner/repo/pull/1', at, created_at: at });
   const calls = [];
+  hub.client.prepareHandoff = async (...args) => () => hub.client.handoff(...args);
   hub.client.handoff = async (machine, request) => { calls.push(request); return request.action === 'status' ? status : { head: status.head, repository: status.repository }; };
   hub.call = async (machine, route) => { calls.push({ route }); return {}; };
   await hub.save(thread);
@@ -895,12 +896,16 @@ test('same-head retry with other bytes and failed publication leaves the first s
 });
 
 test('Archive admission wins: an archived or fenced record refuses a new export before anything is pushed', async () => {
-  for (const mutate of [(t) => { t.archived = true; }, (t) => { t._archive_operation = { operation_id: 'op', incarnation: 'i' }; }]) {
-    const f = await stagedFixture(); const original = f.hub.thread.bind(f.hub); let archivedNow = false;
+  for (const mutate of [(t) => { t.archived = true; }, (t) => { t._archive_operation = { operation_id: 'op', incarnation: archiveIncarnation(t) }; }]) {
+    const f = await stagedFixture();
     // The record turns archived after the quiet check, before the guarded reservation.
-    f.hub.thread = async (key) => { const t = await original(key); if (archivedNow) mutate(t); return t; };
-    f.hub.client.handoff = async (m, r) => { f.calls.push(r); if (r.action === 'status') { archivedNow = true; return f.status; } throw new Error('must not push'); };
-    await assert.rejects(f.hub.exportThread(id), /Archived threads can't be exported/);
+    f.hub.client.handoff = async (m, r) => {
+      f.calls.push(r);
+      if (r.action !== 'status') throw new Error('must not push');
+      const current = await f.hub.thread(id); mutate(current); await f.hub.save(current);
+      return f.status;
+    };
+    await assert.rejects(f.hub.exportThread(id), /Archived threads can't be exported|Archive is already in progress/);
     assert.equal(f.calls.some((c) => c.action === 'push'), false); assert.deepEqual(await stagedFiles(f.hub), []);
   }
 });
@@ -921,17 +926,19 @@ test('a successful export that returns after Archive applies local handoff metad
   const f = await stagedFixture(); let release; const gate = new Promise((resolve) => { release = resolve; }); let sent;
   const dispatched = new Promise((resolve) => { sent = resolve; });
   f.hub.client.handoff = async (m, r) => { if (r.action === 'status') return f.status; sent(r); await gate; return { export_id: r.export_id, drained: true, result: 'pushed', remote_tip: f.status.head, head: f.status.head, repository: f.status.repository }; };
-  const exporting = f.hub.exportThread(id); await dispatched;
+  const exporting = f.hub.exportThread(id).catch(error => error); await dispatched;
   const archiving = await f.hub.thread(id); const fence = { operation_id: 'op', incarnation: archiveIncarnation(archiving) }; archiving.archived = true; archiving.archived_at = at; archiving._archive_operation = fence;
   archiving.asides = [{ id: 'a1', status: 'open', turn: { id: 't1' } }]; await f.hub.save(archiving);
-  release(); const result = await exporting; assert.ok(result.bytes.length);
+  release(); assert.match((await exporting).message, /Archive is already in progress/);
   const stored = await f.hub.thread(id);
   assert.equal(stored.archived, true); assert.equal(stored.archived_at, at); assert.deepEqual(stored._archive_operation, fence);
   assert.equal(stored.handed_off.head, 'a'.repeat(40)); assert.deepEqual(await markers(f.hub), []);
   // Only local archived metadata changes: the open aside, its turn and the live session are Archive's to close, not the export's.
   assert.equal(stored.asides[0].status, 'open'); assert.deepEqual(stored.asides[0].turn, { id: 't1' }); assert.equal(stored.pending_cancels, undefined); assert.equal(stored.sessions[0].live, true);
   assert.equal(f.calls.some((c) => c.route), false);
-  assert.ok((await f.hub.handoffFile(id)).bytes.equals(result.bytes));
+  const downloaded = await f.hub.handoffFile(id);
+  assert.equal(JSON.parse(downloaded.bytes).head, f.status.head);
+  assert.equal(require('node:crypto').createHash('sha256').update(downloaded.bytes).digest('hex'), stored._handed_off_export.sha256);
 });
 
 test('staged export evidence is never part of the public chat or handoff file', async () => {
@@ -1047,10 +1054,10 @@ test('Archive ownership reports an in-flight or unresolved export at once, witho
   const gate = new Promise((resolve) => { release = resolve; }); const dispatched = new Promise((resolve) => { sent = resolve; });
   f.hub.client.handoff = async (m, r) => { if (r.action === 'status') return f.status; sent(r); await gate; return exactReject(r); };
   const exporting = f.hub.exportThread(id).catch((e) => e); await dispatched;
-  const archiving = await f.hub.thread(id); archiving.archived = true; archiving.archived_at = at; archiving._archive_operation = { operation_id: 'op', incarnation: 'i' }; await f.hub.save(archiving);
+  const archiving = await f.hub.thread(id); archiving.archived = true; archiving.archived_at = at; archiving._archive_operation = { operation_id: 'op', incarnation: archiveIncarnation(archiving) }; await f.hub.save(archiving);
   const early = await settled(ops.archiveOwnership(f.hub, await f.hub.thread(id)));
   assert.notEqual(early, 'waited'); assert.equal(early.resolved, false); assert.equal(early.local, false); assert.equal(early.reasons[0].code, 'handoff_unresolved'); assert.equal(early.reasons[0].location, '/work');
-  release(); assert.match((await exporting).message, /Couldn't push/);
+  release(); assert.match((await exporting).message, /Archive is already in progress/);
   assert.equal((await ops.archiveOwnership(f.hub, await f.hub.thread(id))).resolved, true);
   // 2. An attempt with no result is reported while something else holds the lock.
   const g = await stagedFixture(); g.reply = () => { throw new Error('lost'); };

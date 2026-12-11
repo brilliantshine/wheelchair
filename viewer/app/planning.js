@@ -389,10 +389,17 @@ async function retireIfUnadmitted(hub, machine, threadId, name, attemptId) {
 
 // Cancels or stops one attempt on its machine, even one the machine has not received. Only the
 // explicit retirement counts: a pending answer, a refusal or silence leaves the slot held.
-async function requestRetirement(hub, machine, threadId, name, attemptId) {
+async function requestRetirement(hub, machine, threadId, name, attemptId, { legacy = false } = {}) {
   const query = new URLSearchParams({ thread_id: threadId, attempt_id: attemptId });
+  const route = `/v1/sessions/${encodeURIComponent(name)}?${query}`;
   try {
-    const answer = await hub.call(machine, `/v1/sessions/${encodeURIComponent(name)}?${query}`, 'DELETE', undefined, 10_000);
+    let answer;
+    if (legacy) {
+      const send = await hub.prepareCall(machine, route, 'DELETE', undefined, 10_000);
+      const dispatch = await require('./archive-confirmed.js').dispatchPrepared(hub, threadId, send);
+      if (dispatch.taken) return false;
+      answer = await dispatch.promise;
+    } else answer = await hub.call(machine, route, 'DELETE', undefined, 10_000);
     return answer?.ok === true && answer.state === 'retired';
   } catch { return false; }
 }
@@ -655,25 +662,32 @@ function exited(hub, thread, session, endReason) {
 }
 
 // Called by the stop lifecycle, under the thread lock. A saved result stays readable.
-async function stop(hub, thread, session) {
+async function stop(hub, thread, session, { legacy = false } = {}) {
   if (!session.live) return { ok: true };
-  if (!session.planning.result) close(thread, session, 'cancelled');
-  session.planning.stop_requested = true;
-  if (dispatched(session)) {
+  const update = async (apply) => {
+    if (!legacy) { await apply(); return true; }
+    const { taken } = await require('./archive-confirmed.js').whileOpen(hub, thread.id, apply);
+    return !taken;
+  };
+  const remote = dispatched(session);
+  const requested = await update(async () => {
+    if (!session.planning.result) close(thread, session, 'cancelled');
+    session.planning.stop_requested = true;
+    if (!remote) settle(thread, session);
     // Saved first, so a retirement the machine cannot confirm yet is retried.
     await hub.save(thread);
-    if (!await requestRetirement(hub, dispatchMachine(thread, session), thread.id, session.name, dispatchAttempt(session))) return { pending: true };
-  }
-  settle(thread, session);
-  await hub.save(thread);
-  return { ok: true };
+  });
+  if (!requested) return { pending: true };
+  if (!remote) return { ok: true };
+  if (!await requestRetirement(hub, dispatchMachine(thread, session), thread.id, session.name, dispatchAttempt(session), { legacy })) return { pending: true };
+  return await update(async () => { settle(thread, session); await hub.save(thread); }) ? { ok: true } : { pending: true };
 }
 
 // Archive must not leave a drafting checkout behind.
-async function retireForArchive(hub, thread) {
+async function retireForArchive(hub, thread, { legacy = false } = {}) {
   let settled = true;
   for (const session of list(thread).filter((item) => item.live)) {
-    if ((await stop(hub, thread, session)).pending) settled = false;
+    if ((await stop(hub, thread, session, { legacy })).pending) settled = false;
   }
   return settled;
 }

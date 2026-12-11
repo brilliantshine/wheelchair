@@ -94,7 +94,7 @@ function publicStatus(thread) {
 
 // Strings shown before the second tap, derived only from hub state. Unknown detail falls back to
 // a generic shutdown note.
-function warnings(thread, { machine, packageOpenParts = 0 } = {}) {
+function warnings(thread, { machine, packageParts } = {}) {
   if (!thread || thread.archived) return [];
   const out = [];
   const queued = queuedUserEntries(thread).length;
@@ -119,7 +119,10 @@ function warnings(thread, { machine, packageOpenParts = 0 } = {}) {
     out.push('Archive closes this local copy only. Work at the handoff destination is unaffected.');
   }
   if (thread.package) {
-    if (packageOpenParts) out.push(`${packageOpenParts} package part${packageOpenParts === 1 ? ' is' : 's are'} still open; they keep running.`);
+    const { running = 0, open = 0, stoppedUnsettled = 0 } = packageParts || {};
+    if (running) out.push(running === 1 ? '1 package part is still open and will keep running.' : `${running} package parts are still open and will keep running.`);
+    if (open) out.push(open === 1 ? '1 package part is still open.' : `${open} package parts are still open.`);
+    if (stoppedUnsettled) out.push(stoppedUnsettled === 1 ? '1 package part has stopped and is waiting for handoff ownership to settle.' : `${stoppedUnsettled} package parts have stopped and are waiting for handoff ownership to settle.`);
     if (!require('./packages.js').hasClosing(thread)) out.push('The package has no closing summary yet.');
   }
   if (!out.length && live.length === 0 && thread.sessions?.length) out.push('Agents will be shut down and work preserved.');
@@ -487,21 +490,28 @@ async function refuse(hub, id, what = 'this') {
   if (id && await closedNow(hub, id)) throw appError(409, `this thread is archived; ${what} was not sent`);
 }
 
-// Starts a legacy cleanup dispatch inside the short admission lane, right after a fresh check that no
-// confirmed Archive owns the thread, and returns the in-flight promise without awaiting it. A confirm
-// then either commits first (the legacy call is refused with the existing status) or follows the
-// dispatch (the machine fence waits for it to drain). `prepare` may do hub-only work (a hold) and
-// must not await machine I/O; the returned `start()` begins the machine call.
-async function legacyDispatch(hub, id, prepare, start) {
-  const box = await withAdmission(hub, id, async () => {
-    const taken = legacyReply(await freshThread(hub, id));
-    if (taken) return { taken };
-    const prepared = prepare ? await prepare() : undefined;
-    const promise = start(prepared);
-    promise.catch(() => {});
-    return { promise, prepared };
+function whileOpen(hub, id, apply) {
+  return withAdmission(hub, id, async () => {
+    const thread = await freshThread(hub, id);
+    const taken = legacyReply(thread);
+    return taken ? { taken } : { value: await apply(thread) };
   });
-  return box;
+}
+
+// `send` is already prepared. Invoking it starts transport synchronously. Only local
+// bookkeeping runs before that point under the same admission lock as confirmed Archive.
+async function dispatchPrepared(hub, id, send, { beforeDispatch, checkUnderSettings } = {}) {
+  const { taken, value } = await whileOpen(hub, id, async (thread) => {
+    if (beforeDispatch) await beforeDispatch(thread);
+    const launch = () => {
+      const promise = send();
+      promise.catch(() => {});
+      return { promise };
+    };
+    if (checkUnderSettings) return hub.state.withSettingsLock(async () => { await checkUnderSettings(); return launch(); });
+    return launch();
+  });
+  return taken ? { taken } : value;
 }
 
 // Late callback evidence for an exactly admitted submission: it updates the private archived history
@@ -920,6 +930,6 @@ function trackLegacy(hub, id, promise) {
 }
 
 module.exports = {
-  PROTOCOL, advance, checkoutState, closed, closedNow, confirm, freshThread, incarnationOf, lateEvidence, legacyDispatch, legacyReply, operationOf, protectArchive,
-  provenUnsent, publicArchive, publicQueue, publicStatus, queuedUserEntries, refuse, reopen, schedule, tick, trackLegacy, unfinished, warnings, withAdmission,
+  PROTOCOL, advance, checkoutState, closed, closedNow, confirm, dispatchPrepared, freshThread, incarnationOf, lateEvidence, legacyReply, operationOf, protectArchive,
+  provenUnsent, publicArchive, publicQueue, publicStatus, queuedUserEntries, refuse, reopen, schedule, tick, trackLegacy, unfinished, warnings, whileOpen, withAdmission,
 };

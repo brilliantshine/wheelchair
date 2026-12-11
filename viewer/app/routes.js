@@ -1223,6 +1223,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
   if (request.method === 'POST' && bits[2] === 'export' && bits.length === 3) {
     if (multiRepo.isMultiRepoThread(await hub.thread(id))) throw appError(422, 'Handoff is not supported for multi-repo threads yet');
     const file = await hub.exportThread(id);
+    if (file.archived === true) return send(response, 200, file);
     response.writeHead(200, { 'content-type': 'application/json', 'content-disposition': `attachment; filename="${file.filename}"` });
     return response.end(file.bytes);
   }

@@ -273,7 +273,7 @@ test('slugless coordinator exports through the Export button', async ({ page }) 
   const made = await ctx.make({ cli: 'claude' });
   await ctx.patch(made.id, t => { t.slug = null; t.package = { created_at: '2026-01-01T00:00:00Z', rev: 0, confirmed_rev: null, items: [], finished_at: null }; t.sessions.forEach(s => { s.turn_ended = true; s.queue = []; }); });
   const status = { branch: `wc/${made.id}`, head: 'a'.repeat(40), repository: 'github.com/owner/repo', dirty: false };
-  ctx.machine.handoffReplies.status = status; ctx.machine.handoffReplies.push = { head: status.head };
+  ctx.machine.handoffReplies.status = status; ctx.machine.handoffReplies.push = { head: status.head, repository: status.repository };
   await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
   await page.locator('#head-menu-toggle').click();
   await expect(page.getByRole('button', { name: 'Export', exact: true })).toBeEnabled({ timeout: 10000 });

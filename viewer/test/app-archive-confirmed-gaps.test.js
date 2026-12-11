@@ -17,7 +17,7 @@ const helpers = require('./helpers/app.js');
 const archive = require('../app/archive-confirmed.js');
 require('./helpers/isolate-models.js');
 
-const ID = 'arch-g1';
+const ID = 'a4c0010f8e33';
 const now = () => new Date().toISOString();
 
 async function until(check, label = 'condition') {
@@ -124,14 +124,91 @@ for (const coordinator of [false, true]) test(`${coordinator ? 'a package coordi
 test('the legacy dispatch primitive starts inside the admission lane and is refused after a commit', async (t) => {
   const f = await fixture(t);
   let started = 0;
-  const first = await archive.legacyDispatch(f.hub, ID, null, () => { started += 1; return Promise.resolve('sent'); });
+  const first = await archive.dispatchPrepared(f.hub, ID, () => { started += 1; return Promise.resolve('sent'); });
   assert.equal(await first.promise, 'sent');
   f.machine.archiveConfirmed.override = () => 'drop';
   await f.confirm();
-  await assert.rejects(archive.legacyDispatch(f.hub, ID, null, () => { started += 1; return Promise.resolve('late'); }), { status: 409 });
+  await assert.rejects(archive.dispatchPrepared(f.hub, ID, () => { started += 1; return Promise.resolve('late'); }), { status: 409 });
   assert.equal(started, 1, 'a dispatch after the commit never starts');
-  const settled = await archive.legacyDispatch(f.hub, ID, null, () => { started += 1; }).catch((error) => error);
+  const settled = await archive.dispatchPrepared(f.hub, ID, () => { started += 1; }).catch((error) => error);
   assert.equal(settled.status, 409);
+});
+
+test('confirmed Archive fences a planning retirement held during transport preparation', async (t) => {
+  const drafter = { name: 'wc-gap-drafter', role: 'sub-lead', purpose: 'planning', live: true, ready: true,
+    cli: 'claude', provider: 'claude', status: 'ready', attempt_id: 'draft-attempt', created_at: now(), queue: [], planning: { launch: 'sent' } };
+  const f = await fixture(t, { sessions: [lead(), drafter] });
+  const route = `/v1/sessions/${drafter.name}?thread_id=${ID}&attempt_id=draft-attempt`;
+  const prepared = hold(f.hub.client, 'prepareCall', route);
+  const legacy = f.hub.archive(ID).catch(error => error);
+  try {
+    await until(() => prepared.reached(), 'planning retirement preparation');
+    assert.equal((await f.confirm()).status, 202);
+  } finally { prepared.release(); }
+  const response = await legacy;
+  assert.match(response.message, /Archive is already in progress/);
+  assert.equal(f.machine.calls.some(call => call.method === 'DELETE' && call.path.includes(drafter.name)), false);
+  assert.equal(archiveCalls(f.machine).length, 0);
+});
+
+for (const complete of [false, true]) test(`a late legacy machine refusal returns the ${complete ? 'complete' : 'pending'} confirmed outcome`, async (t) => {
+  const f = await fixture(t);
+  const original = f.hub.prepareCall.bind(f.hub);
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  let sent = false;
+  f.hub.prepareCall = async (...args) => {
+    const send = await original(...args);
+    if (args[1] !== '/v1/archive') return send;
+    return async () => {
+      await send();
+      sent = true;
+      await gate;
+      throw Object.assign(Error('old legacy refusal'), { status: 422 });
+    };
+  };
+  const legacy = f.hub.archive(ID).catch(error => error);
+  try {
+    await until(() => sent, 'held legacy result');
+    assert.equal((await f.confirm()).status, 202);
+    if (complete) {
+      // Stand in for reconciliation committing completion while delivery of this reply is held.
+      await f.hub.updateThread(ID, thread => {
+        thread._archive_operation.complete = true;
+        thread._archive_operation.rev++;
+      });
+    }
+  } finally { release(); }
+  const result = await legacy;
+  if (complete) assert.equal(result.phase, 'complete');
+  else { assert.equal(result.status, 409); assert.match(result.message, /Archive is already in progress/); }
+});
+
+test('confirmed Archive wins while the export push is preparing its actual transport', async (t) => {
+  const f = await fixture(t, { thread: { slug: 'plan' }, sessions: [lead({ turn_ended: true })] });
+  const head = 'a'.repeat(40);
+  f.machine.handoffReplies.status = { dirty: false, branch: `wc/${ID}`, head, repository: 'github.com/a/b', plan_status: 'approved' };
+  const original = f.hub.client.prepareCall.bind(f.hub.client);
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  let preparing = false;
+  f.hub.client.prepareCall = async (...args) => {
+    if (args[1] === '/v1/handoff' && args[3]?.action === 'push') { preparing = true; await gate; }
+    return original(...args);
+  };
+  const exporting = f.hub.exportThread(ID).catch(error => error);
+  try {
+    await until(() => preparing, 'export preparation');
+    assert.equal((await f.confirm()).status, 202);
+    assert.equal(f.machine.calls.some(call => call.path === '/v1/handoff' && call.body.action === 'push'), false);
+  } finally { release(); }
+  const refused = await exporting;
+  assert.match(refused.message, /Archive is already in progress/);
+  assert.equal(f.machine.calls.some(call => call.path === '/v1/handoff' && call.body.action === 'push'), false);
+  const saved = await f.thread();
+  assert.equal(saved.handed_off, undefined);
+  assert.equal(saved._handoff_exports, undefined);
+  await assert.rejects(fs.stat(path.join(f.dir, 'handoffs', 'staging', ID)), { code: 'ENOENT' });
 });
 
 test('an unanswered status probe is not evidence: no legacy hold is made, and a lost call strands none', async (t) => {
@@ -561,7 +638,7 @@ test('archived plan files read from the thread checkout while it is kept, else f
 });
 
 test('pending attachments stay readable as references in the private queue through every phase', async (t) => {
-  const file = '/uploads/arch-g1/123-notes.txt';
+  const file = `/uploads/${ID}/123-notes.txt`;
   const f = await fixture(t, { sessions: [lead({ queue: [queued({ id: 'qf', text: `see this\n[attached: ${file}]` })] })] });
   f.machine.archiveConfirmed.override = () => 'drop';
   await f.confirm();
