@@ -112,7 +112,7 @@ The first tap opens the existing confirmation with known consequences. The secon
 
 ### Round 2 — 2026-12-11
 
-**Lanes:** intent and mechanics pending.
+**Lanes:** Claude intent, GPT mechanics. Cross-family review.
 
 **Input:** `cf85ccd5839d8a5ec6128173abe26d2660cb704b`. **State:** reserved.
 
