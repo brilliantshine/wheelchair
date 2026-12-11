@@ -138,6 +138,27 @@ test('archive commits changed repos and retains a rebase for a later retry', asy
   } finally { await f.close(); }
 });
 
+test('confirmed archive handles each member checkout on its own', async () => {
+  const f = await fixture();
+  try {
+    f.machine.archiveConfirmed.drainWaitMs = 20;
+    const result = await f.start('lead', 'wc-test-lead'); assert.equal(result.status, 201, JSON.stringify(result.body)); const lead = result.body;
+    fs.writeFileSync(path.join(lead.repos.a.worktree, 'work'), 'untracked');
+    const marker = git(lead.repos.b.worktree, 'rev-parse', '--git-path', 'rebase-merge'); fs.mkdirSync(marker, { recursive: true });
+    const confirm = step => f.call('/v1/archive-confirmed', { thread_id: '123456789abc', operation_id: 'op', incarnation: 'inc', step });
+    const stopped = await confirm('stop'); assert.equal(stopped.status, 202, JSON.stringify(stopped.body)); assert.equal(stopped.body.stopped, true); assert.deepEqual(stopped.body.worktrees, []);
+    assert.equal(fs.existsSync(path.join(lead.repos.a.worktree, 'work')), true, 'stop observes only');
+    const first = await confirm('preserve'); assert.equal(first.status, 202, JSON.stringify(first.body)); assert.equal(first.body.complete, false);
+    const commit = git(f.a, 'rev-parse', lead.branch);
+    assert.deepEqual(first.body.worktrees.sort((x, y) => x.worktree.localeCompare(y.worktree)), [{ worktree: lead.repos.a.worktree, removed: true, commit }, { worktree: lead.repos.b.worktree, removed: false, reason: 'rebase in progress' }]);
+    assert.deepEqual(first.body.attention.map(a => [a.code, a.location]), [['rebase_in_progress', lead.repos.b.worktree]]);
+    assert.equal(git(f.a, 'log', '-1', '--format=%s', lead.branch), 'WIP: archived'); assert.equal(fs.existsSync(lead.repos.a.worktree), false); assert.equal(fs.existsSync(lead.repos.b.worktree), true);
+    assert.deepEqual(Object.keys(f.machine.sessions[lead.name].repos), ['b']); assert.equal(f.machine.sessions[lead.name].archived_pending, true);
+    fs.rmSync(marker, { recursive: true });
+    const done = await confirm('preserve'); assert.equal(done.status, 200, JSON.stringify(done.body)); assert.equal(fs.existsSync(lead.worktree), false); assert.equal(f.machine.sessions[lead.name], undefined);
+    assert.deepEqual(done.body.worktrees.map(w => [w.worktree, w.removed]).sort(), [[lead.repos.a.worktree, true], [lead.repos.b.worktree, true]].sort());
+  } finally { await f.close(); }
+});
 test('single-repo git refuses a repo selector', async () => {
   const f = await fixture();
   try {

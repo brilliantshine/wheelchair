@@ -94,3 +94,47 @@ test('sudo registration, delivery, recovery and cancel preserve outcomes', async
     for (const text of [...await files(stateDir), ...logs, JSON.stringify(calls), JSON.stringify(responses)]) assert.equal(text.includes(password), false);
   } finally { if (service?.server.listening) await close(service.server); if (helper.listening) await close(helper); await close(hub); }
 });
+
+test('confirmed archive cancels sudo requests by thread ownership, never by guess, and waits for a running one', async () => {
+  const root = await makeTemp('sudo-archive-');
+  const socket = path.join(root, 'intake.sock'); const stateDir = path.join(root, 'state'); const secretFile = path.join(root, 'secret');
+  await fs.writeFile(secretFile, 'secret');
+  const [a, b, c, d, f, g] = ['a', 'b', 'c', 'd', 'f', '9'].map(x => x.repeat(32)); const e = 'e'.repeat(32);
+  const helperState = { [a]: 'waiting', [b]: 'waiting', [c]: 'waiting', [d]: 'waiting', [f]: 'running', [g]: 'waiting' }; const cancelled = []; let registered = 0;
+  const helper = http.createServer((req, res) => { let body = ''; req.on('data', chunk => { body += chunk; }); req.on('end', () => {
+    const match = /^\/requests\/([0-9a-f]{32})(\/cancel)?$/.exec(req.url); res.setHeader('content-type', 'application/json');
+    if (req.url === '/requests') { registered++; helperState[g] = 'waiting'; res.statusCode = 201; return res.end(JSON.stringify({ request_id: g, url: 'https://example.test/r', editable: [] })); }
+    if (match?.[2]) { cancelled.push(match[1]); if (helperState[match[1]] === 'waiting') helperState[match[1]] = 'declined'; }
+    res.end(JSON.stringify({ state: helperState[match?.[1]] || 'expired' }));
+  }); });
+  await listen(helper, socket);
+  const probe = http.createServer(); await listen(probe, 0, '127.0.0.1'); const port = probe.address().port; await close(probe);
+  const service = new MachineService({ stateDir, host: '127.0.0.1', port, secretFile, sudoIntake: socket, win: noWsl });
+  service.tmux = () => ({ ok: true, stdout: '', stderr: '' }); service.log = () => {};
+  await service.listen(); service.archiveConfirmed.drainWaitMs = 20;
+  const api = async (endpoint, payload, headers = hubHeader) => { const response = await fetch(`http://127.0.0.1:${service.server.address().port}${endpoint}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(payload) }); return { status: response.status, body: await response.json() }; };
+  const entry = (extra = {}) => ({ accepted: true, result: { state: 'waiting' }, acknowledged: null, ...extra });
+  try {
+    await service.sudo.change(entries => { Object.assign(entries, { [a]: entry({ thread_id: 't' }), [b]: entry(), [c]: entry(), [d]: entry({ thread_id: 'other' }), [f]: entry({ thread_id: 't' }) }); });
+    // The route scopes a cancel by the owning thread.
+    assert.equal((await api(`/v1/sudo/${d}/cancel`, { thread_id: 't' })).status, 409); assert.equal(cancelled.length, 0);
+    const request = { thread_id: 't', operation_id: 'op', incarnation: 'inc', step: 'stop', sudo_requests: [{ request_id: b, card_id: 'card-b', session: 'wc-t-lead' }, { request_id: d }, { request_id: e }] };
+    const first = await api('/v1/archive-confirmed', request); assert.equal(first.status, 202, JSON.stringify(first.body));
+    assert.deepEqual(cancelled.sort(), [a, b, f].sort(), 'only entries owned by the thread, directly or through the hub index, are cancelled');
+    assert.equal(service.sudo.entries[b].thread_id, 't'); assert.equal(service.sudo.entries[c].thread_id, undefined); assert.equal(service.sudo.entries[d].thread_id, 'other');
+    const attention = Object.fromEntries(first.body.attention.map(item => [item.location, item.code]));
+    assert.deepEqual(attention, { [e]: 'sudo_request_unknown', [d]: 'sudo_request_occupied' }, JSON.stringify(first.body));
+    assert.equal(first.body.pending.filter(p => p.code === 'sudo_running').length, 1); assert.equal(first.body.pending[0].location, f); assert.equal(first.body.stopped, false);
+    // The running one is awaited, then its normal outcome is preserved; unattributed entries stay in custody as attention.
+    helperState[f] = 'ran'; const second = await api('/v1/archive-confirmed', request); assert.equal(second.body.stopped, true, JSON.stringify(second.body)); assert.equal(second.body.complete, false);
+    assert.equal(service.sudo.entries[f].result.state, 'ran'); assert.deepEqual(second.body.pending, []);
+    // A helper request accepted just as the fence landed stays on the ledger for cancellation and the card is refused.
+    service.sessions['wc-t-lead'] = { name: 'wc-t-lead', thread_id: 't', role: 'lead', token: 'lead', session_instance: 'x' };
+    const refused = await api('/v1/agent/cards', card, { 'x-wheelchair-session-token': 'lead' }); assert.equal(refused.status, 409); assert.equal(registered, 0, 'a fenced thread never reaches the helper');
+    delete service.sessions['wc-t-lead'];
+    // A helper that cannot be reached is pending, never treated as expiry.
+    helperState[g] = 'waiting'; await service.sudo.change(entries => { entries[g] = entry({ thread_id: 't' }); });
+    await close(helper); const down = await api('/v1/archive-confirmed', request); assert.equal(down.status, 202);
+    assert.deepEqual(down.body.pending.map(p => [p.code, p.location]), [['sudo_helper_unreachable', g]]); assert.equal(service.sudo.entries[g].result.state, 'waiting');
+  } finally { if (service.server.listening) await close(service.server); if (helper.listening) await close(helper); }
+});

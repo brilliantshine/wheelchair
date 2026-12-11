@@ -64,6 +64,7 @@ const { limitedUntil } = require('./lib/limits');
 const { AsideTurns } = require('./lib/aside-turns');
 const { SignInGeneration } = require('./lib/agy-sign-in');
 const { SudoRequests } = require('./lib/sudo');
+const { ArchiveConfirmed } = require('./lib/archive-confirmed');
 const { CommandRequests } = require('./lib/commands');
 const { ScreenManager, screenTools } = require('./lib/screen');
 const { WinBridge } = require('./lib/win');
@@ -590,6 +591,7 @@ class MachineService {
     this.options = options;
     this.comparison = require('./lib/comparison-runtime').createComparisonRuntime(this, { requestJson, commandAsync, hubHeader: HUB_HEADER });
     this.sudo = new SudoRequests(this, atomicWrite, readJson, requestJson);
+    this.archiveConfirmed = new ArchiveConfirmed(this, { atomicWrite, readJson });
     this.commands = new CommandRequests(this, atomicWrite, readJson, requestJson);
     this.screens = new ScreenManager(this);
     this.win = new WinBridge(this, options.win || {});
@@ -875,7 +877,7 @@ class MachineService {
   async copyCardSource(agent, input, image) {
     return this.withThreadLock(agent.thread_id, async () => {
       const current = this.sessions[agent.name];
-      if (!current || current.session_instance !== agent.session_instance || current.archived_pending || current.status === 'stopped') throw Object.assign(new Error('session is not writable'), { status: 409 });
+      if (!current || current.session_instance !== agent.session_instance || current.archived_pending || current.status === 'stopped' || this.archiveFenced(agent.thread_id)) throw Object.assign(new Error('session is not writable'), { status: 409 });
       const label = image ? 'image' : 'file';
       if (typeof input.path !== 'string' || !path.isAbsolute(input.path)) throw Object.assign(new Error(label + ' path must be absolute'), { status: 422 });
       if (image && !IMAGE_TYPES[path.extname(input.path).toLowerCase()]) throw Object.assign(new Error('unsupported image extension'), { status: 422 });
@@ -890,6 +892,7 @@ class MachineService {
         if (this.options.afterUploadOpen) await this.options.afterUploadOpen();
         ({ target, file } = await this.reserveUpload(agent.thread_id, path.basename(input.path)));
         await pipeline(opened.handle.createReadStream({ autoClose: false }), file.createWriteStream());
+        if (this.archiveFenced(agent.thread_id)) throw Object.assign(new Error('thread is archiving'), { status: 409 });
         await fsp.rename(target + '.part', target);
       } catch (error) {
         if (file) await file.close().catch(() => {});
@@ -950,6 +953,7 @@ class MachineService {
     this.durableRetiredRestarts = new Set(retiredEntries.map(([key]) => key));
     this.archivingThreads = new Set(markers.archiving || []);
     this.archivedThreads = new Set(markers.archived || []);
+    await this.archiveConfirmed.load();
     for (const m of connectors.list().filter(m => m.capabilities.versionCheck)) this.checkVersion(m.cli);
     await this.recoverFromTmux();
     await this.sweepPlanningCheckouts();
@@ -1016,6 +1020,7 @@ class MachineService {
       let observedExit = false;
       if (live) for (const source of comparisonSources) {
         if (live.has(source.name) || this.startingNames.has(source.name)) continue;
+        if (this.archiveFenced(source.thread_id)) continue;
         if (!source.comparison_source_exit_ms && source.role === 'verifier') {
           source.comparison_source_exit_ms = Date.parse(source.stopped_at) || Date.now();
           observedExit = true;
@@ -1061,6 +1066,8 @@ class MachineService {
     return true;
   }
   async retireVerifierCheckout(session) {
+    // A confirmed Archive records the verifier checkout's custody first and removes it safely.
+    if (this.archiveFenced(session.thread_id)) return;
     if (session.comparison_build?.mode === 'comparison') setImmediate(() => this.sweepTmp());
     else await this.removeVerifierCheckout(session);
   }
@@ -1815,6 +1822,7 @@ class MachineService {
     const guard = restartAttempt || input.dispatch_attempt_id || input.attempt_id || null;
     const retiredError = () => Object.assign(new Error(drafting ? 'planning start was retired' : 'replacement start was retired'), { status: 409 });
     if (this.isRetiredStart(name, input.thread_id, guard)) throw retiredError();
+    if (this.archiveFenced(input.thread_id)) throw Object.assign(new Error('thread is archiving'), { status: 409 });
     if (drafting && (this.closingThreads?.has(input.thread_id) || this.archivingThreads?.has(input.thread_id) || this.archivedThreads?.has(input.thread_id))) throw Object.assign(new Error('thread is archiving'), { status: 409 });
     const sameKind = item => (!drafting && !planning.isPlanning(item)) || planning.sameStart(item, input);
     const sameAdmission = item => {
@@ -1907,6 +1915,7 @@ class MachineService {
     await adapter.prepare?.(dir);
     await this.admitSplit(input, dir, input.cli);
     if (this.isRetiredStart(name, input.thread_id, restartAttempt || input.dispatch_attempt_id || input.attempt_id)) throw Object.assign(new Error('replacement start was retired'), { status: 409 });
+    if (this.archiveFenced(input.thread_id)) throw Object.assign(new Error('thread is archiving'), { status: 409 });
     if (this.cancelledStarts.has(name)) die('session start was cancelled');
     const options = startOptions(input);
     if (!connectors.manifest(input.cli).models.efforts.length) options.effort = null;
@@ -1978,6 +1987,10 @@ class MachineService {
     // systemd-run scope prevents service restarts killing tmux; installer sets KillMode=process too.
     // Both asynchronous, like the git above: a slow systemd-run must not hold up the service.
     const checkCancelledOrRetired = (kill = false) => {
+      if (this.archiveFenced(input.thread_id)) {
+        if (kill) this.tmux(['kill-session', '-t', `=${name}`]);
+        throw Object.assign(new Error('thread is archiving'), { status: 409 });
+      }
       if (this.isRetiredStart(name, input.thread_id, guard) || this.successionAttempts?.get(`${input.thread_id}\0${restartAttempt}`)?.aborted) {
         if (kill) this.tmux(['kill-session', '-t', `=${name}`]);
         throw Object.assign(new Error('replacement start was retired'), { status: 409 });
@@ -2053,7 +2066,8 @@ class MachineService {
       await fsp.appendFile(path.join(this.stateDir, 'session-ledger.jsonl'), `${json({ at: new Date().toISOString(), name, role: input.role, provider: connectors.manifest(input.cli).provider, model: input.model || null, account_dir: dir, cli_session_id: session.cli_session_id, thread_id: input.thread_id })}\n`);
     } catch (error) { console.error('session ledger append failed:', error.message); }
     await this.checkReady(session);
-    if (this.isRetiredStart(name, input.thread_id, guard)) {
+    const fencedAtPublish = this.archiveFenced(input.thread_id);
+    if (fencedAtPublish || this.isRetiredStart(name, input.thread_id, guard)) {
       this.tmux(['kill-session', '-t', `=${name}`]);
       if (!this.liveTmux()?.has(name)) {
         this.clearSubmitState(name);
@@ -2065,7 +2079,7 @@ class MachineService {
         await this.persistSessions();
         if (planning.isPlanning(session)) await this.removePlanningCheckout(name);
       }
-      throw Object.assign(new Error('replacement start was retired'), { status: 409 });
+      throw Object.assign(new Error(fencedAtPublish ? 'thread is archiving' : 'replacement start was retired'), { status: 409 });
     }
     return session;
   }
@@ -2641,6 +2655,8 @@ class MachineService {
     else if (session.role === 'verifier' && session.created_worktree) await this.retireVerifierCheckout(session);
     return { ok: true, end_reason: session.end_reason };
   }
+  archiveFenced(id) { return Boolean(this.archiveConfirmed?.fenced(id)); }
+  adapterFor(cli) { return adapters[cli] || null; }
   async bindTranscript(session) { return adapters[session.cli].bindTranscript.call(this, session); }
   async spoolWaiting(session) { return adapters[session.cli].spoolWaiting.call(this, session); }
   async pollTurns() {
@@ -3867,11 +3883,79 @@ class MachineService {
     const head = command('git', ['-C', worktree, 'rev-parse', 'HEAD']);
     return head.ok ? { ok: true, commit: head.stdout.trim() } : { ok: false, reason: head.stderr.trim() || 'git rev-parse failed' };
   }
+  // Shared by legacy Archive and the confirmed Archive's preserve step. The hooks let the
+  // confirmed path record its per-item custody manifest before and after each mutation, defer
+  // a checkout it must protect, and settle one an interrupted attempt already finished.
+  async teardownWorktrees(sessions, { candidates, before, after, protect, inspectFirst } = {}) {
+    const found = candidates || sessions.filter(session => !planning.isPlanning(session)).flatMap(session => session.repos
+      ? Object.values(session.repos).map(member => ({ session, worktree: member.worktree, detached: session.role === 'verifier' }))
+      : session.created_worktree && session.role !== 'verifier' ? [{ session, worktree: session.worktree, detached: false }] : []);
+    const worktrees = [...new Map(found.map(item => [path.resolve(item.worktree), item])).values()];
+    const committed = []; const removed = []; const kept = [];
+    const keep = async (worktree, reason, code) => { kept.push({ worktree, reason, ...(code && after ? { code } : {}) }); await after?.(worktree, { state: 'kept', reason }); };
+    for (const item of worktrees) {
+      const { session, detached } = item;
+      const worktree = path.resolve(item.worktree);
+      // A worker checkout the sub-lead already merged and removed has nothing left to keep.
+      // Only a confirmed ENOENT counts: an unreadable path (EACCES) may still hold work.
+      const prior = await inspectFirst?.(worktree);
+      if (prior?.removed) { if (prior.commit) committed.push({ worktree, commit: prior.commit }); removed.push(worktree); await after?.(worktree, { state: 'removed' }); continue; }
+      try { fs.statSync(worktree); } catch (error) { if (error.code === 'ENOENT') { await after?.(worktree, { state: 'removed', absent: true }); continue; } }
+      const guard = await protect?.(worktree);
+      if (guard) { await keep(worktree, guard.reason, guard.code); continue; }
+      const head = command('git', ['-C', worktree, 'rev-parse', 'HEAD']);
+      const prior_detail = await before?.(worktree, { head_before: head.ok ? head.stdout.trim() : null });
+      if (detached && this.rebaseInProgress(worktree)) {
+        await keep(worktree, 'rebase in progress', 'rebase_in_progress'); continue;
+      } else if (detached) {
+        const status = command('git', ['-C', worktree, 'status', '--porcelain']);
+        if (!status.ok || status.stdout.trim()) { await keep(worktree, status.stderr.trim() || 'worktree has uncommitted changes', 'worktree_dirty'); continue; }
+      } else if (this.mergeInProgress(worktree)) {
+        const result = this.archiveCommit(worktree, 'WIP: archived (mid-merge)');
+        if (!result.ok) { await keep(worktree, result.reason, 'commit_failed'); continue; }
+        committed.push({ worktree, commit: result.commit });
+      } else if (this.rebaseInProgress(worktree)) {
+        await keep(worktree, 'rebase in progress', 'rebase_in_progress');
+        continue;
+      } else {
+        const status = command('git', ['-C', worktree, 'status', '--porcelain']);
+        if (!status.ok) { await keep(worktree, status.stderr.trim() || 'git status failed', 'status_failed'); continue; }
+        if (status.stdout.trim()) {
+          const result = this.archiveCommit(worktree, 'WIP: archived');
+          if (!result.ok) { await keep(worktree, result.reason, 'commit_failed'); continue; }
+          committed.push({ worktree, commit: result.commit });
+          await after?.(worktree, { commit: result.commit });
+        }
+      }
+      const clean = command('git', ['-C', worktree, 'status', '--porcelain']);
+      if (!clean.ok) { await keep(worktree, clean.stderr.trim() || 'git status failed', 'status_failed'); continue; }
+      if (clean.stdout.trim()) { await keep(worktree, 'worktree has uncommitted changes', 'worktree_dirty'); continue; }
+      // An interrupted earlier pass may have committed before it was stopped: the head moved
+      // since the manifest recorded it, so keep that commit in the cumulative evidence.
+      if (prior_detail?.head_before && !committed.some(entry => entry.worktree === worktree)) {
+        const now = command('git', ['-C', worktree, 'rev-parse', 'HEAD']);
+        if (now.ok && now.stdout.trim() !== prior_detail.head_before) { committed.push({ worktree, commit: now.stdout.trim() }); await after?.(worktree, { commit: now.stdout.trim() }); }
+      }
+      const result = command('git', ['-C', worktree, 'worktree', 'remove', worktree]);
+      if (!result.ok) { await keep(worktree, result.stderr.trim() || 'git worktree remove failed', 'remove_failed'); continue; }
+      removed.push(worktree);
+      await after?.(worktree, { state: 'removed' });
+      if (session.repos) await fsp.rmdir(session.worktree).catch(() => {});
+      await this.win.onWorktreeRemoved(session, { kind: 'other' }).catch(error => this.log(error));
+    }
+    return { committed, removed, kept };
+  }
   async archive(threadId, keep = [], asideTurnIds = [], cancelAttempts = []) {
     const names = [...new Set((Array.isArray(keep) ? keep : []).filter(storedName))];
     const turnIds = [...new Set((Array.isArray(asideTurnIds) ? asideTurnIds : []).filter(id => typeof id === 'string' && id))];
     if (typeof threadId !== 'string' || !threadId) throw Object.assign(new Error('thread_id required'), { status: 400 });
     threadName(threadId);
+    // Register before any await: a confirmed Archive fence drains handlers registered here
+    // and refuses a handler that arrives after it.
+    const leaveLegacy = this.archiveConfirmed?.enterLegacy(threadId) || (() => {});
+    try { return await this.archiveLegacy(threadId, names, turnIds, cancelAttempts); } finally { leaveLegacy(); }
+  }
+  async archiveLegacy(threadId, names, turnIds, cancelAttempts) {
     const threadLeadSessions = Object.values(this.sessions).filter(s => !s.name.startsWith('wc-login-') && s.thread_id === threadId && s.role === 'lead');
     for (const s of threadLeadSessions) {
       await this.withSessionLock(s.name, () => this.withHookLock(s.name, async () => {
@@ -3929,47 +4013,7 @@ class MachineService {
     }
     const bridge = this.win.archiveCheck(threadId);
     if (bridge.pending.length || pending.length) return { pending: true, pending_sessions: [...new Set([...bridge.pending, ...pending.map(session => session.name)])], stopped, committed: [], removed: [], kept: [], ...(aside_turns_stopped.length ? { aside_turns_stopped } : {}) };
-    const candidates = sessions.filter(session => !planning.isPlanning(session)).flatMap(session => session.repos
-      ? Object.values(session.repos).map(member => ({ session, worktree: member.worktree, detached: session.role === 'verifier' }))
-      : session.created_worktree && session.role !== 'verifier' ? [{ session, worktree: session.worktree, detached: false }] : []);
-    const worktrees = [...new Map(candidates.map(item => [path.resolve(item.worktree), item])).values()];
-    const committed = []; const removed = []; const kept = [];
-    for (const item of worktrees) {
-      const { session, detached } = item;
-      const worktree = path.resolve(item.worktree);
-      // A worker checkout the sub-lead already merged and removed has nothing left to keep.
-      // Only a confirmed ENOENT counts: an unreadable path (EACCES) may still hold work.
-      try { fs.statSync(worktree); } catch (error) { if (error.code === 'ENOENT') continue; }
-      if (detached && this.rebaseInProgress(worktree)) {
-        kept.push({ worktree, reason: 'rebase in progress' }); continue;
-      } else if (detached) {
-        const status = command('git', ['-C', worktree, 'status', '--porcelain']);
-        if (!status.ok || status.stdout.trim()) { kept.push({ worktree, reason: status.stderr.trim() || 'worktree has uncommitted changes' }); continue; }
-      } else if (this.mergeInProgress(worktree)) {
-        const result = this.archiveCommit(worktree, 'WIP: archived (mid-merge)');
-        if (!result.ok) { kept.push({ worktree, reason: result.reason }); continue; }
-        committed.push({ worktree, commit: result.commit });
-      } else if (this.rebaseInProgress(worktree)) {
-        kept.push({ worktree, reason: 'rebase in progress' });
-        continue;
-      } else {
-        const status = command('git', ['-C', worktree, 'status', '--porcelain']);
-        if (!status.ok) { kept.push({ worktree, reason: status.stderr.trim() || 'git status failed' }); continue; }
-        if (status.stdout.trim()) {
-          const result = this.archiveCommit(worktree, 'WIP: archived');
-          if (!result.ok) { kept.push({ worktree, reason: result.reason }); continue; }
-          committed.push({ worktree, commit: result.commit });
-        }
-      }
-      const clean = command('git', ['-C', worktree, 'status', '--porcelain']);
-      if (!clean.ok) { kept.push({ worktree, reason: clean.stderr.trim() || 'git status failed' }); continue; }
-      if (clean.stdout.trim()) { kept.push({ worktree, reason: 'worktree has uncommitted changes' }); continue; }
-      const result = command('git', ['-C', worktree, 'worktree', 'remove', worktree]);
-      if (!result.ok) { kept.push({ worktree, reason: result.stderr.trim() || 'git worktree remove failed' }); continue; }
-      removed.push(worktree);
-      if (session.repos) await fsp.rmdir(session.worktree).catch(() => {});
-      await this.win.onWorktreeRemoved(session, { kind: 'other' }).catch(error => this.log(error));
-    }
+    const { committed, removed, kept } = await this.teardownWorktrees(sessions);
     await this.win.archiveFinish(threadId).catch(error => this.log(error));
     const keptWorktrees = new Set(kept.map(item => path.resolve(item.worktree)));
     for (const session of sessions) {
@@ -4009,7 +4053,8 @@ class MachineService {
     for (const name of names) { try { if ((await fsp.lstat(path.join(this.stateDir, 'kept', threadId, name))).isFile()) kept_uploads.push(name); } catch (error) { if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error; } }
     return { stopped, committed, removed, kept, kept_uploads, uploads_removed, ...(aside_turns_stopped.length ? { aside_turns_stopped } : {}), ...(uploads_error ? { uploads_error } : {}) };
     } finally {
-      this.archivingThreads.delete(threadId);
+      // A confirmed fence installed meanwhile owns this marker.
+      if (!this.archiveFenced(threadId)) this.archivingThreads.delete(threadId);
       await this.persistArchiveMarkers();
     }
     }); } finally {
@@ -4019,10 +4064,10 @@ class MachineService {
   }
   // One copy at a time per session: two overlapping copies read the same offset and the
   // same copied file, so both would append the same new lines.
-  copyTranscript(session, source, followup) {
+  copyTranscript(session, source, followup, options = {}) {
     this.copying ??= new Map();
     const before = this.copying.get(session.name) || Promise.resolve();
-    const run = before.catch(() => {}).then(async () => { let result; try { result = await this.copyTranscriptNow(session, source); } catch (error) { if (!followup || error.code !== 'ENOENT') throw error; } return followup ? followup() : result; });
+    const run = before.catch(() => {}).then(async () => { let result; try { result = await this.copyTranscriptNow(session, source, options); } catch (error) { if (!followup || error.code !== 'ENOENT') throw error; } return followup ? followup() : result; });
     const settled = run.catch(() => {});
     this.copying.set(session.name, settled);
     settled.then(() => { if (this.copying.get(session.name) === settled) this.copying.delete(session.name); });
@@ -4032,16 +4077,16 @@ class MachineService {
     if (!this.copyHashes) return;
     for (const [name, entry] of this.copyHashes) if (Date.now() - entry.used > COPY_HASHES_IDLE_MS) this.copyHashes.delete(name);
   }
-  async copyTranscriptNow(session, source) {
+  async copyTranscriptNow(session, source, { final = false } = {}) {
     this.copyHashes ??= new Map();
     this.sweepCopyHashes();
-    if (!source || (adapters[session.cli]?.turnPoller && session.end_reason)) return { offset: 0, lines: [] };
+    if (!source || (adapters[session.cli]?.turnPoller && session.end_reason && !final)) return { offset: 0, lines: [] };
     let stat = adapters[session.cli]?.turnPoller ? null : await fsp.stat(source);
     const current = session.transcript_source;
     let begin = adapters[session.cli]?.turnPoller ? (current?.offset || 0) : (current && (current.path !== source || stat.size < current.offset || stat.ino !== current.ino) ? 0 : (current?.offset || 0));
     if (!adapters[session.cli]?.turnPoller && current?.path === source && current.ino === stat.ino && stat.size === current.offset && session.transcript_path && !session.transcript_unsaved) return { offset: current.offset, lines: [] };
     const file = await fsp.open(source, 'r'); let text;
-    try { if (adapters[session.cli]?.turnPoller) { stat = await file.stat(); if (!adapters[session.cli].validTranscript(session, stat, begin)) return { offset: begin, lines: [] }; if (stat.size === begin && current?.path === source && current.ino === stat.ino && session.transcript_path && !session.transcript_unsaved) return { offset: begin, lines: [] }; } const size = stat.size - begin; const buffer = Buffer.alloc(Math.max(size, 0)); await file.read(buffer, 0, buffer.length, begin); text = buffer.toString('utf8'); } finally { await file.close(); }
+    try { if (adapters[session.cli]?.turnPoller) { stat = await file.stat(); if (!adapters[session.cli].validTranscript(final ? { ...session, end_reason: null } : session, stat, begin)) return { offset: begin, lines: [] }; if (stat.size === begin && current?.path === source && current.ino === stat.ino && session.transcript_path && !session.transcript_unsaved) return { offset: begin, lines: [] }; } const size = stat.size - begin; const buffer = Buffer.alloc(Math.max(size, 0)); await file.read(buffer, 0, buffer.length, begin); text = buffer.toString('utf8'); } finally { await file.close(); }
     // A JSONL record isn't durable until its newline arrives.  Leave an unfinished
     // tail for the next read instead of copying a fragment and advancing past it.
     const newline = text.lastIndexOf('\n');
@@ -4937,7 +4982,7 @@ class MachineService {
     }
     for (const entry of accounts) delete entry.authenticated;
     for (const entry of accounts) if (statuses[entry.cli].problem && connectors.manifest(entry.cli)?.capabilities.versionCheck) { entry.logged_in = false; delete entry.problem; }
-    return { version: this.version, comparison_launch: 1, split_quotas: 1, sign_in_generation: this.signInGeneration.generation, live_restart: 1, lead_input_protocol: 1, lead_succession: 1, ...statuses, recipes: Object.fromEntries(providers.map(p => [p, !!loadRecipes()[p]])), accounts, account_inventory: { complete: inventoryComplete, slots }, sessions: this.sessionList() };
+    return { version: this.version, comparison_launch: 1, split_quotas: 1, sign_in_generation: this.signInGeneration.generation, live_restart: 1, archive_confirmed_protocol: 1, lead_input_protocol: 1, lead_succession: 1, ...statuses, recipes: Object.fromEntries(providers.map(p => [p, !!loadRecipes()[p]])), accounts, account_inventory: { complete: inventoryComplete, slots }, sessions: this.sessionList() };
   }
   async checkStartupExit(session) {
     if (session.comparison_launch && session.comparison_launch !== 'started') return;
@@ -5069,26 +5114,42 @@ class MachineService {
     if (input.message !== undefined && (typeof input.message !== 'string' || !input.message.trim())) invalid('invalid message');
     if (input.pr_url !== undefined && (typeof input.pr_url !== 'string' || !/^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/[0-9]+$/.test(input.pr_url))) invalid('invalid pr_url');
     if (action === 'kill' && (!Array.isArray(input.names) || input.names.some(name => typeof name !== 'string' || !name.startsWith(`wc-${id}-`)))) invalid('invalid names');
+    const exportId = input.export_id;
+    if (exportId !== undefined) {
+      // A versioned export push names its attempt and the remote tip seen just before it.
+      if (action !== 'push' || typeof exportId !== 'string' || !/^[A-Za-z0-9._:-]{1,128}$/.test(exportId)) invalid('invalid export_id');
+      if (input.pre_push_remote_tip !== null && (typeof input.pre_push_remote_tip !== 'string' || !/^[0-9a-f]{40}$/.test(input.pre_push_remote_tip))) invalid('invalid pre_push_remote_tip');
+    } else if (input.pre_push_remote_tip !== undefined) invalid('invalid pre_push_remote_tip');
+    const reopenFields = ['archive_operation_id', 'archive_incarnation', 'next_incarnation'];
+    if (action === 'reopen') {
+      const given = reopenFields.filter(field => input[field] !== undefined);
+      if (given.length && (given.length !== reopenFields.length || given.some(field => typeof input[field] !== 'string' || !/^[A-Za-z0-9._:-]{1,128}$/.test(input[field])))) invalid('invalid archive reopen identity');
+    } else if (reopenFields.some(field => input[field] !== undefined)) invalid('invalid archive reopen identity');
     const gitAction = !['reopen', 'running', 'kill'].includes(action);
-    let repo;
-    if (gitAction) {
-      if (typeof input.project !== 'string' || !path.isAbsolute(input.project)) invalid('invalid project');
-      const checked = await this.projects(new URLSearchParams({ check: input.project }));
-      if (!checked.checked.ok) invalid('invalid project');
-      repo = path.resolve(input.project);
-    }
-    if (input.worktree !== undefined) {
-      if (typeof input.worktree !== 'string' || !path.isAbsolute(input.worktree)) invalid('invalid worktree');
-      const target = path.resolve(input.worktree);
-      const recorded = Object.values(this.sessions).some(s => s.thread_id === id && s.created_worktree && s.worktree && path.resolve(s.worktree) === target);
-      const expected = repo && path.join(this.stateDir, 'worktrees', path.basename(repo), 'wc', id);
-      if (!recorded && !(['inspect', 'known'].includes(action) && target === expected)) invalid('invalid worktree');
-    }
-    try {
-      return await this.withThreadLock(id, () => gitAction
-        ? this.inRepoQueue(repo, () => this.handoffAction(input, repo))
-        : this.handoffAction(input, repo));
-    } catch (error) { return { result: 'failed', error: error.message }; }
+    // Take the thread's place in line now, before any await, so an action admitted earlier
+    // (a claim push, an export push) always finishes before a later one reads state.
+    return this.withThreadLock(id, async () => {
+      try {
+        let repo;
+        if (gitAction) {
+          if (typeof input.project !== 'string' || !path.isAbsolute(input.project)) invalid('invalid project');
+          const checked = await this.projects(new URLSearchParams({ check: input.project }));
+          if (!checked.checked.ok) invalid('invalid project');
+          repo = path.resolve(input.project);
+        }
+        if (input.worktree !== undefined) {
+          if (typeof input.worktree !== 'string' || !path.isAbsolute(input.worktree)) invalid('invalid worktree');
+          const target = path.resolve(input.worktree);
+          const recorded = Object.values(this.sessions).some(s => s.thread_id === id && s.created_worktree && s.worktree && path.resolve(s.worktree) === target);
+          const expected = repo && path.join(this.stateDir, 'worktrees', path.basename(repo), 'wc', id);
+          if (!recorded && !(['inspect', 'known'].includes(action) && target === expected)) invalid('invalid worktree');
+        }
+        return await (gitAction ? this.inRepoQueue(repo, () => this.handoffAction(input, repo)) : this.handoffAction(input, repo));
+      } catch (error) {
+        if (error.handoff && error.status === 422) throw error;
+        return { result: 'failed', error: error.message };
+      }
+    });
   }
   async handoffAction(input, repo) {
     const git = (...args) => commandAsync('git', ['-C', repo, ...args]);
@@ -5123,7 +5184,9 @@ class MachineService {
       return { result: 'moved', remote_tip: tip, picked_up_at };
     };
     if (action === 'claim-commit') return { sha: await run(...gitIdentityArgs(repo), 'commit-tree', `${input.parent}^{tree}`, '-p', input.parent, '-m', input.message) };
-    if (action === 'claim-state') return claimState();
+    // Actions on a thread run in admission order under the thread lock, so by the time this
+    // reads the remote every earlier claim push has finished and cannot land afterwards.
+    if (action === 'claim-state') return { ...await claimState(), drained: true };
     if (action === 'claim-push') {
       let state = await claimState(); let pushed;
       if (state.result === 'parent') {
@@ -5189,6 +5252,12 @@ class MachineService {
       return { known, local_branch: local.ok, local_ancestor: local.ok ? await ancestor(local.stdout.trim(), head) : null, checked_out };
     }
     if (action === 'reopen') {
+      if (input.archive_operation_id !== undefined) {
+        // The exact confirmed fence retires only after sessions and cleanup have settled.
+        const retired = await this.archiveConfirmed.retire(input.thread_id, { operation_id: input.archive_operation_id, incarnation: input.archive_incarnation, next_incarnation: input.next_incarnation });
+        return { ok: true, fence_retired: true, ...(retired.replay ? { replay: true } : {}) };
+      }
+      if (this.archiveFenced(input.thread_id)) throw new Error('a confirmed archive fence needs its exact identity to reopen');
       this.archivingThreads.delete(input.thread_id);
       this.archivedThreads.delete(input.thread_id);
       await this.persistArchiveMarkers();
@@ -5223,6 +5292,24 @@ class MachineService {
         else pr_error = gh.stderr.trim() || 'Could not check pull request.';
       }
       return { dirty, branch: current, head: actualHead, ...remote, ...await statuses(actualHead, slug), repository: await repository(), pr_state, ...(pr_error ? { pr_error } : {}) };
+    }
+    if (action === 'push' && input.export_id !== undefined) {
+      // Versioned export push: the reply names what happened, and says the push is over
+      // (this handler held the thread lock throughout) so a later caller may trust it.
+      const reply = (result, remote_tip, extra = {}) => ({ export_id: input.export_id, drained: true, result, remote_tip, ...extra });
+      const pushed = await git('-C', worktree, 'push', 'origin', `${input.sha}:refs/heads/${branch}`);
+      let remote = null;
+      try { remote = await this.fetchHandoffBranch(repo, branch); } catch { remote = null; }
+      const tip = remote?.remote_has_branch ? remote.remote_tip : null;
+      const landed = Boolean(tip && (tip === input.sha || await ancestor(input.sha, tip)));
+      if (pushed.ok || landed) {
+        try { return reply('pushed', tip ?? input.sha, { head: input.sha, repository: await repository() }); }
+        catch { return reply('unknown', tip); }
+      }
+      if (!remote) return reply('unknown', null);
+      // Only a verified unchanged remote proves the refused push changed nothing.
+      if (tip === input.pre_push_remote_tip) return reply('rejected', tip, { error: (pushed.stderr || pushed.stdout).trim().split('\n').pop() || 'git push failed' });
+      return reply('unknown', tip);
     }
     if (action === 'push') {
       await run('-C', worktree, 'push', 'origin', `${input.sha}:refs/heads/${branch}`);
@@ -5580,6 +5667,11 @@ class MachineService {
         return send(response, 200, await this.handoff(input));
       }
       if (request.method === 'POST' && url.pathname === '/v1/plan-files') { await this.authorize(request, 'hub'); return send(response, 200, await planFiles(await bodyOf(request), this.sessions)); }
+      if (request.method === 'POST' && url.pathname === '/v1/archive-confirmed') {
+        await this.authorize(request, 'hub');
+        const receipt = await this.archiveConfirmed.request(await bodyOf(request));
+        return send(response, receipt.complete ? 200 : 202, receipt);
+      }
       if (request.method === 'POST' && url.pathname === '/v1/archive') { await this.authorize(request, 'hub'); const input = await bodyOf(request); return send(response, 200, await this.archive(input.thread_id, input.keep, input.aside_turn_ids, input.cancel_attempts)); }
       if (pathBits[0] === 'v1' && pathBits[1] === 'sessions' && pathBits[2]) {
         const name = decodeURIComponent(pathBits[2]); await this.authorize(request, 'hub');
@@ -5667,7 +5759,8 @@ class MachineService {
       }
       if (request.method === 'POST' && pathBits[0] === 'v1' && pathBits[1] === 'sudo' && pathBits.length === 4 && pathBits[3] === 'cancel' && /^[0-9a-f]{32}$/.test(pathBits[2])) {
         await this.authorize(request, 'hub');
-        try { return send(response, 200, await this.sudo.cancel(pathBits[2])); }
+        const scope = await bodyOf(request);
+        try { return send(response, 200, await this.sudo.cancel(pathBits[2], typeof scope?.thread_id === 'string' ? scope.thread_id : undefined)); }
         catch (error) { if (!error.status) throw Object.assign(new Error('sudo helper unavailable'), { status: 503 }); throw error; }
       }
       if (request.method === 'POST' && url.pathname === '/v1/private-secret') {
@@ -5757,13 +5850,15 @@ class MachineService {
         }
         if (input.kind === 'sudo') {
           if (agent.role !== 'lead') throw Object.assign(new Error('only a lead may post a sudo card'), { status: 403 });
-          try { input = { ...input, ...await this.sudo.register(input) }; }
+          if (this.archiveFenced(agent.thread_id)) throw Object.assign(new Error('thread is archiving'), { status: 409 });
+          try { input = { ...input, ...await this.sudo.register(input, agent.thread_id) }; }
           catch (error) {
             if (error.status) throw error;
             throw Object.assign(new Error(`sudo helper not installed on ${os.hostname()}; the user installs it once with: sudo ${ROOT}/sudo-helper/install.sh`), { status: 503 });
           }
         }
         if (input.kind === 'private_secret') {
+          if (this.archiveFenced(agent.thread_id)) throw Object.assign(new Error('thread is archiving'), { status: 409 });
           if (agent.role !== 'lead') throw Object.assign(new Error('only a lead may post a private_secret card'), { status: 403 });
           privateSecret.validateCardPayload(input);
         }
@@ -5912,6 +6007,12 @@ class MachineService {
     this.sudoTimer.unref();
     this.commandTimer = setInterval(() => this.commands.tick().catch(error => this.log(error)), Number(process.env.WHEELCHAIR_COMMAND_POLL_MS || process.env.WHEELCHAIR_SUDO_POLL_MS || 2000));
     this.commandTimer.unref();
+    // Confirmed Archive resumes from its durable fence at start-up and on a bounded tick,
+    // independent of any socket the hub holds open.
+    this.archiveTimer = setInterval(() => this.archiveConfirmed.tick().catch(error => this.log(error)), Number(process.env.WHEELCHAIR_ARCHIVE_POLL_MS || 3000));
+    this.archiveTimer.unref();
+    this.server.once('close', () => clearInterval(this.archiveTimer));
+    this.archiveConfirmed.tick().catch(error => this.log(error));
     this.server.once('close', () => {
       for (const watcher of this.internalAgentWatchers.values()) closeDiscovery(watcher).catch(error => this.log(error));
       this.internalAgentWatchers.clear();
