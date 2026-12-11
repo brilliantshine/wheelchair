@@ -5265,3 +5265,38 @@ test('claim-commit and claim-push run under the old fence only with its exact id
     assert.equal((await call('claim-commit', { parent: head, message: 'claim', ...exact })).body.result, 'failed');
   } finally { await env.close(); }
 });
+
+test('confirmed archive retains an unbound fatal Kimi session while discovery is inaccessible', async () => {
+  const root = await temp(); const env = fastDrain(await service(root));
+  const readDir = fs.readdir;
+  try {
+    const id = 'cf-kimi-discovery';
+    const name = `wc-${id}-lead`;
+    const accountDir = path.join(root, 'kimi');
+    const source = path.join(accountDir, 'sessions/project/provider/agents/main/wire.jsonl');
+    const transcript = [
+      { type: 'metadata', protocol_version: '1.5' },
+      { type: 'turn.prompt', origin: { kind: 'user' }, input: `[wc:role] Lead\nSession: ${name}` },
+      { type: 'turn.end', final: true },
+    ].map(row => JSON.stringify(row)).join('\n') + '\n';
+    await write(source, transcript);
+    env.instance.sessions[name] = {
+      name, thread_id: id, role: 'lead', cli: 'kimi', status: 'stopped', end_reason: 'fatal',
+      account_dir: accountDir, created_at: new Date(Date.now() - 1000).toISOString(), token: 'k', session_instance: 'kimi-held',
+    };
+    await settled(env, id);
+    fs.readdir = async (dir, options) => {
+      if (dir === path.join(accountDir, 'sessions')) throw Object.assign(Error('transient access failure'), { code: 'EACCES' });
+      return readDir(dir, options);
+    };
+    const pending = await api(env, 'POST', '/v1/archive-confirmed', { thread_id: id, operation_id: 'op-1', incarnation: 'inc-1', step: 'preserve' }, hubHeader);
+    assert.equal(pending.status, 202, JSON.stringify(pending.body));
+    assert.equal(env.instance.sessions[name].session_instance, 'kimi-held');
+    assert.equal(env.instance.archiveConfirmed.record(id).manifest.transcripts[name].state, 'retained');
+    fs.readdir = readDir;
+    const done = await confirm(env, id, 'preserve');
+    assert.equal(done.status, 200, JSON.stringify(done.body));
+    assert.equal(await fs.readFile(path.join(env.state, 'transcripts', id, `${name}.jsonl`), 'utf8'), transcript);
+    assert.equal(env.instance.sessions[name], undefined);
+  } finally { fs.readdir = readDir; await env.close(); }
+});

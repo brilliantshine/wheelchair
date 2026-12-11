@@ -9,8 +9,10 @@
 // `_archive_incarnation` (set by a reopen to retire the old fence; absent for ordinary threads).
 // state.js keeps these through stale whole-record saves (`protectArchive`).
 const crypto = require('node:crypto');
+const fs = require('node:fs/promises');
 const path = require('node:path');
 const { appError } = require('./state.js');
+const { primaryRepo } = require('./multi-repo.js');
 
 const PROTOCOL = 1;
 const MAX_LIST = 20;
@@ -111,10 +113,15 @@ function warnings(thread, { machine } = {}) {
   if (machine === 'offline') out.push('The machine is offline or not answering; cleanup will wait until it is reachable.');
   else if (machine === 'unknown') out.push('The machine has not answered yet; cleanup will wait until it does.');
   if (thread.worktree || (thread.sessions || []).some((s) => s.worktree)) out.push('Work in the thread\'s checkout is preserved; anything that cannot be removed safely is kept and shown.');
-  if (thread.handed_off || thread.handoff_op || Object.values(thread._handoff_exports || {}).some((e) => e && !e.resolved)) out.push('A handoff has not finished; this thread keeps its checkout until ownership is settled.');
+  if (require('./handoff.js').ownershipUnresolved(thread)) {
+    out.push('A handoff has not finished; this thread keeps its checkout until ownership is settled.');
+  } else if (thread.handed_off) {
+    out.push('Archive closes this local copy only. Work at the handoff destination is unaffected.');
+  }
   if (thread.package) {
     const open = (thread.package.items || []).filter((i) => i.thread && !i.merged_url && !i.archived);
     if (open.length) out.push(`${open.length} package part${open.length === 1 ? ' is' : 's are'} still open; they keep running.`);
+    if (!require('./packages.js').hasClosing(thread)) out.push('The package has no closing summary yet.');
   }
   if (!out.length && live.length === 0 && thread.sessions?.length) out.push('Agents will be shut down and work preserved.');
   return out.slice(0, MAX_LIST);
@@ -224,9 +231,26 @@ function moveQueues(thread) {
   for (const session of thread.sessions || []) if (session.queue) session.queue = [];
 }
 
+function uploadReferences(thread, entries) {
+  const names = [];
+  for (const entry of entries) {
+    for (const text of [entry?.text, entry?.visible_text]) {
+      for (const ref of fileRefs(text).files) {
+        const match = /(?:^|\/)uploads\/([^/]+)\/([^/]+)$/.exec(ref);
+        if (match?.[1] === thread.id && UPLOAD_NAME.test(match[2])) names.push(match[2]);
+      }
+    }
+  }
+  return names;
+}
+
 function newOperation(hub, thread, confirmationId) {
   const leads = new Set((thread.sessions || []).filter((s) => ['lead', 'sub-lead'].includes(s.role)).map((s) => s.name));
-  const keep = [...new Set((thread.cards || []).filter((c) => ['file', 'image'].includes(c.kind) && !c.retracted_at && leads.has(c.session) && typeof c.file === 'string').map((c) => c.file))];
+  const cardFiles = (thread.cards || []).filter((c) => ['file', 'image'].includes(c.kind) && !c.retracted_at && leads.has(c.session)).map((c) => c.file);
+  const keep = [...new Set([
+    ...[...cardFiles, ...asList(thread.kept_files)].filter(name => typeof name === 'string' && UPLOAD_NAME.test(name)),
+    ...uploadReferences(thread, [...asList(thread.sent), ...queuedUserEntries(thread)]),
+  ])];
   const asideTurns = [...new Set([
     ...(thread.pending_cancels || []),
     ...(thread.asides || []).map((a) => a.turn?.id).filter((id) => typeof id === 'string' && id),
@@ -417,6 +441,7 @@ function protectArchive(previous, thread) {
   }
   mergeQueue(previous, thread);
   thread.archived = true;
+  if (thread._archive_operation.last_plan_status) thread.last_status = thread._archive_operation.last_plan_status;
   thread.archived_at = previous.archived_at || thread.archived_at;
   // Anything still queued came from a copy read before the commit (or was queued in the race): keep
   // the user's text in the private history as unsent and never let it be delivered.
@@ -540,9 +565,9 @@ function checkoutState(thread) {
   const op = operationOf(thread);
   const own = thread?.worktree;
   if (!op || !own) return { state: 'none' };
-  if (!op.machine_complete) return { state: 'retained', path: own };
-  const kept = (op.worktrees || []).some((item) => [item?.worktree, item?.path].includes(own));
-  return kept ? { state: 'retained', path: own } : { state: 'removed' };
+  const result = (op.worktrees || []).find((item) => [item?.worktree, item?.path].includes(own));
+  if (result?.removed === true || (op.machine_complete && !result)) return { state: 'removed' };
+  return { state: 'retained', path: own };
 }
 
 // ---- Receipts ----------------------------------------------------------------------------
@@ -694,10 +719,13 @@ async function callStep(hub, thread, op, step) {
   return reply;
 }
 
-async function applyReceipt(hub, id, opId, receipt, step) {
+async function applyReceipt(hub, id, opId, receipt, step, localPending) {
   return mutate(hub, id, (thread, op) => {
-    if (op.operation_id !== opId) return false;
-    if (receipt.revision < op.receipt_rev) return false; // regression: keep the later evidence
+    if (op.operation_id !== opId || op.complete) return false;
+    if (receipt.revision < op.receipt_rev) {
+      backoff(hub, op);
+      return false;
+    }
     op.receipt_rev = receipt.revision;
     op.stopped = op.stopped || receipt.stopped;
     op.legacy_drained = op.legacy_drained || receipt.legacy_drained;
@@ -713,6 +741,10 @@ async function applyReceipt(hub, id, opId, receipt, step) {
     if (receipt.complete) { op.released = true; op.machine_complete = true; }
     op.machine_pending = clip(receipt.pending);
     op.machine_attention = clip(receipt.attention);
+    if (!receipt.complete || localPending.length) {
+      setState(op, { pending: [...localPending, ...op.machine_pending], attention: op.machine_attention });
+      backoff(hub, op);
+    }
     return true;
   });
 }
@@ -737,6 +769,23 @@ async function finalize(hub, id, opId) {
 
 async function ownership(hub, id, legacyDrained) {
   return require('./handoff-ops.js').archiveOwnership(hub, await hub.thread(id), { legacyDrained });
+}
+
+async function archivePlanStatus(hub, thread) {
+  const documents = require('./documents.js');
+  if (!documents.validSlug(thread.slug)) return null;
+  const remotePlan = require('./remote-plan.js');
+  const remote = await remotePlan.isRemote(hub, thread);
+  let content;
+  if (remote) content = await remotePlan.read(hub, thread, 'PLAN.md');
+  else {
+    const own = primaryRepo(thread).worktree;
+    if (!own) return null;
+    const file = await documents.retainedFile(own, thread.slug, ['PLAN.md']);
+    if (!file) return null;
+    content = await fs.readFile(file, 'utf8');
+  }
+  return typeof content === 'string' ? content.match(/^status:\s*([^\s#]+)/m)?.[1] || null : null;
 }
 
 async function run(hub, id) {
@@ -783,8 +832,35 @@ async function run(hub, id) {
     await mutate(hub, id, (t, o) => { setState(o, { pending: [...localPending, ...clip(o.machine_pending)], attention: clip(o.machine_attention) }); backoff(hub, o); });
     return null;
   }
-  const reread = operationOf(await hub.thread(id));
+  const beforePreserve = await hub.thread(id);
+  const reread = operationOf(beforePreserve);
   if (!reread || reread.operation_id !== opId || reread.complete) return null;
+  let spilled = [];
+  if (beforePreserve.sent_spilled) {
+    try { spilled = await hub.readSent(beforePreserve); }
+    catch {
+      await mutate(hub, id, (t, o) => {
+        if (o.operation_id !== opId || o.complete) return;
+        setState(o, { pending: [{ code: 'upload_references', message: 'Reading attachment references before preserving uploads.' }] });
+        backoff(hub, o);
+      });
+      return null;
+    }
+  }
+  const observedStatus = await archivePlanStatus(hub, beforePreserve).catch(() => null);
+  const prepared = await mutate(hub, id, (t, o) => {
+    if (o.operation_id !== opId || o.complete) return false;
+    o.keep = union(o.keep, uploadReferences(t, [...spilled, ...asList(t.sent), ...asList(t._archived_queue)]));
+    const currentRepo = primaryRepo(t);
+    const observedRepo = primaryRepo(beforePreserve);
+    if (observedStatus && t.machine === beforePreserve.machine && t.slug === beforePreserve.slug
+      && currentRepo.path === observedRepo.path && currentRepo.worktree === observedRepo.worktree) {
+      o.last_plan_status = observedStatus;
+      t.last_status = observedStatus;
+    }
+    return true;
+  });
+  if (!prepared) return null;
   const released = await step(hub, id, opId, 'preserve', localPending);
   if (released?.receipt?.complete && !localPending.length) {
     await finalize(hub, id, opId);
@@ -819,16 +895,7 @@ async function step(hub, id, opId, name, localPending) {
     await mutate(hub, id, (t, o) => { setState(o, { pending: localPending, attention: [{ code: 'unrecognized_receipt', message: 'The machine answered with a receipt this hub does not recognize; nothing was assumed complete.' }] }); backoff(hub, o); });
     return null;
   }
-  await applyReceipt(hub, id, opId, receipt, name);
-  if (!receipt.complete) {
-    await mutate(hub, id, (t, o) => {
-      setState(o, { pending: [...localPending, ...clip(receipt.pending)], attention: clip(receipt.attention) });
-      backoff(hub, o);
-    });
-  } else if (localPending.length) {
-    await mutate(hub, id, (t, o) => { setState(o, { pending: localPending, attention: [] }); backoff(hub, o); });
-  }
-  return { receipt };
+  return await applyReceipt(hub, id, opId, receipt, name, localPending) ? { receipt } : null;
 }
 
 // ---- Legacy `threads.archive` guard ------------------------------------------------------

@@ -5,6 +5,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
+const { readFileSync, unlinkSync } = require('node:fs');
 const path = require('node:path');
 const { Readable } = require('node:stream');
 const { Hub, handle } = require('../app/hub.js');
@@ -518,4 +519,85 @@ test('an unsettled handoff trace keeps custody while list rows and chat carry th
   await handle(f.hub, Object.assign(Readable.from([]), { method: 'GET', url: url.pathname, headers: {} }), { setHeader() {}, writeHead() {}, end(c) { text += c || ''; } }, url);
   const row = JSON.parse(text).threads.find((x) => x.id === ID);
   assert.equal(row.archive_incarnation, archive.incarnationOf(s));
+});
+
+test('confirmed Archive keeps sent and queued attachment names scoped to the thread', async (t) => {
+  const f = await fixture(t);
+  const thread = await f.thread();
+  thread.queues[thread.sessions[0].name] = [
+    { id: 'queued', source: 'user', text: `Queued\n[attached: /machine/uploads/${ID}/1700-queued.txt]` },
+    { id: 'foreign', source: 'user', text: 'Other thread\n[attached: /machine/uploads/other/1702-foreign.txt]' },
+  ];
+  thread.sent = [{ source: 'user', text: `Sent\n[attached: /machine/uploads/${ID}/1701-sent.txt]` }];
+  thread.sent_spilled = true;
+  await f.hub.appendSent(thread, [{ source: 'user', text: `Earlier\n[attached: /machine/uploads/${ID}/1703-earlier.txt]` }]);
+  await f.hub.save(thread);
+  await f.confirm();
+  await archive.advance(f.hub, ID, { force: true });
+  const expected = ['1700-queued.txt', '1701-sent.txt', '1703-earlier.txt'];
+  const call = f.machine.archiveConfirmed.calls.find(entry => entry.step === 'preserve');
+  assert.deepEqual([...call.keep].sort(), expected);
+  assert.deepEqual(archive.publicArchive(await f.thread()).archive_available_files, expected);
+});
+
+test('confirmed Archive keeps a prior pending receipt when an older reply says complete', async (t) => {
+  const f = await fixture(t);
+  let current = 11;
+  f.machine.archiveConfirmed.override = ({ operation_id, incarnation, step }) => {
+    const complete = step === 'preserve';
+    const revision = complete && current === 11 ? 8 : current;
+    return { status: complete ? 200 : 202, body: {
+      protocol: 1, thread_id: ID, operation_id, incarnation, revision, legacy_drained: true, stopped: true,
+      complete, pending: complete ? [] : [{ code: 'preserve', message: 'Pending custody' }], attention: [],
+      stopped_sessions: [], kept_files: [], worktrees: [],
+    } };
+  };
+  await f.confirm();
+  await archive.advance(f.hub, ID, { force: true });
+  const saved = await f.thread();
+  assert.equal(saved._archive_operation.receipt_rev, 11);
+  assert.equal(archive.publicArchive(saved).archive_status.phase, 'pending');
+  assert.equal(archive.publicArchive(saved).archive_status.pending[0].message, 'Pending custody');
+  current = 12;
+  await archive.advance(f.hub, ID, { force: true });
+  assert.equal(archive.publicArchive(await f.thread()).archive_status.phase, 'complete');
+});
+
+test('confirmed Archive captures readable plan status before releasing checkout custody', async (t) => {
+  const f = await fixture(t, { thread: { slug: 'sample-plan', last_status: 'planning' } });
+  const dir = path.join(f.dir, 'docs/plans/sample-plan');
+  const plan = path.join(dir, 'PLAN.md');
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(plan, 'status: verifying\n');
+  let statusAtPreserve;
+  f.machine.archiveConfirmed.override = ({ step }) => {
+    if (step !== 'preserve') return;
+    statusAtPreserve = JSON.parse(readFileSync(f.hub.state.threadPath(ID), 'utf8')).last_status;
+    unlinkSync(plan);
+  };
+  await f.confirm();
+  await archive.advance(f.hub, ID, { force: true });
+  assert.equal(archive.publicArchive(await f.thread()).archive_status.phase, 'complete');
+  assert.equal(statusAtPreserve, 'verifying');
+  assert.equal((await f.thread()).last_status, 'verifying');
+});
+
+test('confirmed Archive projects positively removed checkouts accurately', () => {
+  const worktree = '/checkout/sample';
+  const operation = { machine_complete: true, worktrees: [{ worktree, removed: true }] };
+  const thread = { id: ID, archived: true, worktree, _archive_operation: operation };
+  assert.equal(archive.publicArchive(thread).archive_retained_worktree, null);
+  operation.worktrees[0] = { worktree, removed: false, reason: 'rebase in progress' };
+  assert.equal(archive.publicArchive(thread).archive_retained_worktree, worktree);
+});
+
+test('first-tap warnings identify settled handoff as local and missing package closing summary', () => {
+  const handedOff = archive.warnings({ id: ID, handed_off: { head: 'abc' } });
+  assert.ok(handedOff.some(warning => /local/i.test(warning)), handedOff);
+  assert.ok(!handedOff.some(warning => /not finished|until ownership/i.test(warning)), handedOff);
+  const withoutClosing = archive.warnings({ id: ID, package: { finished_at: now(), items: [] }, cards: [] });
+  assert.ok(withoutClosing.some(warning => /summary/i.test(warning)), withoutClosing);
+  const pending = archive.warnings({ id: ID, handoff_op: { kind: 'import' }, package: { items: [{ thread: 'open-member' }] } });
+  assert.ok(pending.some(warning => /until ownership is settled/i.test(warning)), pending);
+  assert.ok(pending.some(warning => /keep running/i.test(warning)), pending);
 });

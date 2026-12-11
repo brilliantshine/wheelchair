@@ -602,7 +602,8 @@ class ArchiveConfirmed {
     try {
       let source = session.source_transcript;
       if (!source && !session.transcript_path) {
-        if (adapter?.bindTranscript) await service.bindTranscript(session);
+        if (adapter?.findArchiveTranscript) source = await adapter.findArchiveTranscript(session, session.account_dir);
+        else if (adapter?.bindTranscript) await service.bindTranscript(session);
         else source = await adapter?.findTranscript?.(session, session.account_dir);
         source ||= session.source_transcript;
         if (!source) return { state: 'none', evidence: 'provider reported no transcript' };

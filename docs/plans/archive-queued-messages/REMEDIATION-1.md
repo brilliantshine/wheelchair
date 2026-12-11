@@ -109,3 +109,9 @@ The additional Kimi and connector checks passed 80 of 81 tests. The failure, `to
 At the lead's direction, session list returned before a solo launch retry with no matching attempt. That retry of `archive-remediate-1-T6` ran 13:56:17–13:57:47 UTC on 2026-12-11 and exited 1 with `wc: hub unavailable`. No worker was recorded and no worktree appeared. Other launches stayed idle. Separately, the isolated prototype passed 107 Archive and protocol tests and 79 Kimi and connector tests without the pre-existing name-guard case.
 
 After the shared viewer restart, session list returned Full verification with no remediation reservation. The identical solo T6 retry ran on 2026-12-11 from 18:54:18 to 18:55:53 UTC and exited 1 with `wc: hub unavailable`. The viewer (PID 2461286) and machine (PID 169535) were active during launch. No matching worker or new worktree appeared. The lead received the updated launch evidence.
+
+## Approved direct integration
+
+The user chose **Apply the fixes** on card `ef4a21dc-76e7-4fac-b094-deccaa14dfdb`. That approval authorizes the build sub-lead to implement exactly T5–T10 directly as a one-time exception to worker dispatch. Full verification, the existing remediation attempt budget, and protected checkout custody still apply. Automatic recovery of interrupted handoff exports remains in the dependent follow-up.
+
+The isolated patch matched its recorded SHA-256 `eeb3aa744e19a86f23d863da772cfd64783ff0b87a591d0cfdbccd00cb941cfc` and applied cleanly to `b8c47b8d4`. Only plan records had changed since the isolated patch's base. Direct integration keeps the hub regressions together in `viewer/test/app-archive-confirmed.test.js` and the Kimi regression in `machine/test/service.test.js`. It also checks spilled sent history, commits accepted receipt evidence and status together, and tests that the readable plan status is on disk before machine preservation removes the file.

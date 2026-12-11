@@ -273,12 +273,20 @@ async function scanKimiWire(file, expectedIdentity) {
     await handle.close().catch(() => {});
   }
 }
-async function findTranscript(session, dir) {
+async function findTranscript(session, dir, { strict = false } = {}) {
   if (session.source_transcript) return session.source_transcript;
-  if (bindings.has(session)) return bindings.get(session);
+  const earlier = bindings.get(session);
+  if (earlier) {
+    if (!strict) return earlier;
+    // A live scan can skip inaccessible paths. Only a positive binding can be shared with Archive.
+    const found = await earlier;
+    if (found) return found;
+  }
   const run = (async () => {
     const root = path.join(home(dir), 'sessions');
-    const dirs = async p => fs.promises.readdir(p, { withFileTypes: true }).catch(() => []);
+    let inaccessible;
+    const failed = error => { if (strict && error.code !== 'ENOENT') inaccessible ||= error; };
+    const dirs = async p => fs.promises.readdir(p, { withFileTypes: true }).catch(error => { failed(error); return []; });
     for (const work of await dirs(root)) {
       if (!work.isDirectory()) continue;
       for (const id of await dirs(path.join(root, work.name))) {
@@ -304,14 +312,15 @@ async function findTranscript(session, dir) {
             Object.assign(session, { source_transcript: file, kimi_session_id: id.name, kimi_log_id: { dev: stat.dev, ino: stat.ino } });
             return file;
           }
-        } catch (error) { if (error.kimiFatal) throw error; }
+        } catch (error) { if (error.kimiFatal) throw error; failed(error); }
         finally { if (handle) await handle.close(); }
       }
     }
+    if (inaccessible && !session.source_transcript) throw inaccessible;
     return session.source_transcript || null;
   })();
   bindings.set(session, run);
-  try { return await run; } finally { bindings.delete(session); }
+  try { return await run; } finally { if (bindings.get(session) === run) bindings.delete(session); }
 }
 const poller = {
   async kimiBinding(session) {
@@ -547,6 +556,7 @@ module.exports = {
     return false;
   },
   async findTranscript(session, dir) { return findTranscript(session, dir); },
+  async findArchiveTranscript(session, dir) { return findTranscript(session, dir, { strict: true }); },
   leadInputComposer(session, pane) {
     return inspectKimiComposer(pane);
   },
