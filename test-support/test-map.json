@@ -1,5 +1,17 @@
 [
   {
+    "glob": "machine/lib/archive-confirmed.js",
+    "tests": ["machine/test/service.test.js", "machine/test/lead-input.test.js", "machine/test/commands.test.js", "machine/test/sudo.test.js", "machine/test/planning-sub-lead.test.js", "machine/test/multi-repo-workspace.test.js"]
+  },
+  {
+    "glob": "viewer/app/archive-confirmed.js",
+    "tests": ["viewer/test/app-archive-confirmed.test.js", "viewer/test/app-durable-lead-delivery.test.js", "viewer/test/app-uploads-archive.test.js", "viewer/test/app-handoff.test.js", "viewer/test/app-handoff-ops.test.js", "viewer/test/app-packages.test.js", "viewer/test/app-chat-wire.test.js"]
+  },
+  {
+    "glob": "viewer/pages/archive-floor.js",
+    "tests": ["viewer/test/app-thread-header-menu.spec.js", "viewer/test/app-merged.spec.js", "viewer/test/app-ui.spec.js", "viewer/test/app-threads.spec.js"]
+  },
+  {
     "glob": "machine/lib/comparison-{authority,cleanup,custody,report,runtime,service,worker-results}.js",
     "tests": [
       "machine/test/comparison-authority.test.js",
