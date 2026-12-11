@@ -87,6 +87,17 @@ The first tap opens the existing confirmation with known consequences. The secon
 
 ## Review Rounds
 
+### Round 1 — 2026-12-11
+
+**Lanes:** intent and mechanics pending.
+
+**Input:** `b2f04d448852d9c541c5f9881fe7887b6e0f0cb5`. **State:** reserved.
+
+**Changed since Round 0:** n/a (initial whole-Spec review)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
