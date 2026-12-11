@@ -200,7 +200,7 @@ function sameSignatures(a = {}, b = {}) {
 }
 
 async function notify(hub, coordinator, text) {
-  const lead = [...coordinator.sessions].reverse().find(s => s.role === 'lead' && s.live) || [...coordinator.sessions].reverse().find(s => s.role === 'lead');
+  const lead = [...(coordinator.sessions || [])].reverse().find(s => s.role === 'lead' && s.live) || [...(coordinator.sessions || [])].reverse().find(s => s.role === 'lead');
   if (!lead) return;
   lead.queue ||= [];
   lead.queue.push({ text: `[wc:from app] package: ${text}`, source: 'session', at: new Date().toISOString() });
@@ -564,7 +564,7 @@ async function memberEvent(hub, id, event, { force = false } = {}) {
 
 async function dispatch(hub, input) {
   const threads = await hub.allThreads();
-  const source = threads.find(t => t.package && t.sessions.filter(s => s.role === 'lead' && s.live).at(-1)?.name === input.calling_session);
+  const source = threads.find(t => t.package && (t.sessions || []).filter(s => s.role === 'lead' && s.live).at(-1)?.name === input.calling_session);
   if (!source) throw appError(403, "only a package's coordinator may do that");
   if (['thread', 'press', 'restart', 'archive'].includes(input.action)) {
     const linkedIds = new Set((source.package.items || []).map(i => i.thread).filter(Boolean));
@@ -577,10 +577,10 @@ async function dispatch(hub, input) {
       const t = map.get(i.thread_id);
       const planStatus = t?.slug ? await require('./views.js').currentStatus(hub, t) : null;
       const stage = t ? memberStage(t, planStatus).key : null;
-      return { ...i, stage: stage || null, lead: t?.sessions.filter(s => s.role === 'lead').at(-1)?.name || null, sessions: t?.sessions.length || 0, archived: Boolean(t?.archived) };
+      return { ...i, stage: stage || null, lead: (t?.sessions || []).filter(s => s.role === 'lead').at(-1)?.name || null, sessions: (t?.sessions || []).length, archived: Boolean(t?.archived) };
     }));
     const finished_at = effectiveFinishedAt(source, map);
-    return { ...source.package, finished_at, items, stubs: threads.filter(t => t.parent === source.id && t.depends_on_parent).map(t => ({ id: t.id, title: t.title, opened: Boolean(t.sessions.length) })) };
+    return { ...source.package, finished_at, items, stubs: threads.filter(t => t.parent === source.id && t.depends_on_parent).map(t => ({ id: t.id, title: t.title, opened: Boolean((t.sessions || []).length) })) };
   }
   if (!['roadmap', 'open', 'stop'].includes(input.action)) throw appError(400, 'unsupported package action');
   return hub.withThread(source.id, async () => {
@@ -654,7 +654,7 @@ async function dispatch(hub, input) {
     await hub.withThread(member.id, async () => {
       member = await hub.thread(member.id);
       if (member.archived) throw appError(409, 'this thread is archived');
-      if (member.sessions.length) throw appError(422, 'already open');
+      if ((member.sessions || []).length) throw appError(422, 'already open');
       await require('./threads.js').openStub(hub, member.id, { _lane: 'up_next' });
     });
     return { thread: member.id };

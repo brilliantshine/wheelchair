@@ -1593,6 +1593,22 @@ test('a member Archive notice is withheld until ownership resolves, then sent on
   assert.deepEqual(lead.queue.map(q => q.text), ['[wc:from app] package: Member archived']);
 });
 
+test('a coordinator record with no persisted session or queue lists still takes its member Archive notice once', async () => {
+  const { memberEvent } = require('../app/packages.js');
+  const coordinator = { id: 'c', package: { rev: 1, confirmed_rev: null, items: [part('a', [], 'm')] } };
+  const member = { id: 'm', package_of: 'c', package_item: 'a', title: 'Member', archived: true, package_noticed: {} };
+  const records = new Map([['c', coordinator], ['m', member]]);
+  const hub = { thread: async id => records.get(id), allThreads: async () => [...records.values()], save: async () => {}, withThread: async (id, fn) => fn(), updateThread: async (id, fn) => fn(records.get(id)) };
+  await memberEvent(hub, 'm', 'archived'); await memberEvent(hub, 'm', 'archived');
+  assert.ok(member.package_noticed.archived); assert.equal(coordinator.sessions, undefined); assert.equal(coordinator.queues, undefined);
+  // The same record with a lead still gets exactly one queued notice, so the tolerance did not drop delivery.
+  const lead = { role: 'lead', name: 'lead', live: false };
+  const withLead = { id: 'c', sessions: [lead], package: { rev: 1, confirmed_rev: null, items: [part('a', [], 'm')] } }; const other = { ...member, package_noticed: {} };
+  records.set('c', withLead); records.set('m', other);
+  await memberEvent(hub, 'm', 'archived'); await memberEvent(hub, 'm', 'archived');
+  assert.deepEqual(lead.queue.map(q => q.text), ['[wc:from app] package: Member archived']);
+});
+
 test('R21 a member archived during an unresolved export settles locally, and one restart yields one Archive outcome', async () => {
   const state = await makeDir('app-pkg-ownership-');
   const models = path.join(state, 'models');

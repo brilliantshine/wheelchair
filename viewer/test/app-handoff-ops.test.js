@@ -713,14 +713,26 @@ test('Advance refreshes a matching imported approval to its newer settlement and
 
 // --- Archive: ownership of unfinished and exported handoffs --------------------------------------
 const FENCE = { operation_id: 'archive-op', incarnation: 'inc-1', rev: 1, stopped: true, legacy_drained: true, released: true, worktrees: [] };
+// A typed double of the machine's Archive identity contract on the handoff actions (agreed with the machine lane): which
+// actions take which of the three identity fields, their value shapes, and the exact fence they must name.
+const WIRE = ['archive_operation_id', 'archive_incarnation', 'next_incarnation'];
+const ACCEPTS = { 'reopen-check': [3], 'claim-commit': [0, 3], 'claim-push': [0, 3], reopen: [0, 3], 'fast-forward': [0, 2], 'set-branch': [0, 2] };
+function typedIdentity(input, fence) {
+  const refuse = (message, status) => { throw Object.assign(new Error(message), { status }); };
+  const given = WIRE.filter((key) => input[key] !== undefined);
+  if (!(ACCEPTS[input.action] || [0]).includes(given.length) || !WIRE.slice(0, given.length).every((key) => given.includes(key))
+    || given.some((key) => typeof input[key] !== 'string' || !/^[A-Za-z0-9._:-]{1,128}$/.test(input[key]))) refuse(`invalid archive identity for ${input.action}`, 422);
+  if (given.length && (!fence || fence.operation_id !== input.archive_operation_id || fence.incarnation !== input.archive_incarnation)) refuse('no archive fence matches this identity', 409);
+  return given.length;
+}
 async function archived(extra = {}, replies = {}) {
   const { makeTemp } = require('../../test-support/run-dir.js'); const { Hub } = require('../app/hub.js');
   const hub = new Hub({ stateDir: await makeTemp('handoff-archive-'), codeVersion: '' }); await hub.state.init(); hub.client.call = require('./helpers/handoff-plan.js').call();
   const calls = [];
   hub.client.handoff = async (_, input) => {
-    calls.push(input); const value = replies[input.action];
-    if (typeof value === 'function') return value(input);
-    return value || ({ inspect: { worktree_exists: false }, known: { checked_out: [] }, 'claim-commit': { sha }, 'claim-push': { result: 'landed' }, running: { names: [] }, 'set-branch': { result: 'ok' }, 'fast-forward': { result: 'ok' }, reopen: { ok: true } })[input.action];
+    calls.push(input); typedIdentity(input, (await hub.thread(id).catch(() => null))?._archive_operation);
+    if (Object.hasOwn(replies, input.action)) { const value = replies[input.action]; return typeof value === 'function' ? value(input) : value; }
+    return ({ inspect: { worktree_exists: false }, known: { checked_out: [] }, 'claim-commit': { sha }, 'claim-push': { result: 'landed' }, running: { names: [] }, 'set-branch': { result: 'ok' }, 'fast-forward': { result: 'ok' }, 'reopen-check': { ok: true }, reopen: { ok: true } })[input.action];
   };
   let restarts = 0; hub.restartLead = async () => { restarts++; };
   const thread = { id, machine: 'hub', project: '/repo', slug: 'plan', worktree: '/work', sessions: [], cards: [], pinned: {}, queues: {}, sent: [], archived: true, archived_at: '2026-12-11T00:00:00.000Z', _archive_operation: { ...FENCE }, ...extra };
@@ -1025,4 +1037,129 @@ test('a landed import never deletes unresolved export evidence; Undo keeps it an
   const rdir = await stage(reimport.hub);
   await reimport.hub.withThread(id, async () => ops.advanceLocked(reimport.hub, await reimport.hub.thread(id), file));
   assert.deepEqual(Object.keys((await reimport.hub.thread(id))._handoff_exports), ['x1']); assert.equal(await fsp.readFile(pathm.join(rdir, 'x1.json'), 'utf8'), 'bytes');
+});
+
+// --- Archive, third attempt: the machine's reopen preflight and the identity each write carries ---------------------
+const handedOff = { head: parent, at: 'x', stage: 'approved' };
+const identity = (call) => WIRE.filter((key) => call[key] !== undefined);
+const reopenFile = { thread: { id, title: 'T', slug: 'plan' }, head: sha, stage: 'approved', exported_at: 'date', history: [], repository: 'github.com/o/r' };
+
+test('an explicit reopen checks with the machine before any claim, then every scoped write names the exact Archive', async (t) => {
+  fakeAdmission(t);
+  for (const worktree of [false, true]) {
+    const f = await archived({ handed_off: handedOff, _archive_incarnation: 'inc-1' }, { inspect: { worktree_exists: worktree, relation: 'same', repository: 'github.com/o/r' }, status: { branch: `wc/${id}`, dirty: false } });
+    assert.equal((await ops.undo(f.hub, id)).outcome, 'undone');
+    const scoped = f.calls.filter((c) => ACCEPTS[c.action]);
+    assert.deepEqual(scoped.map((c) => c.action), ['reopen-check', 'claim-commit', 'claim-push', worktree ? 'fast-forward' : 'set-branch', 'reopen']);
+    // The preflight is the first machine call of the whole operation: before preclaim reads, before any claim.
+    assert.equal(f.calls[0].action, 'reopen-check');
+    const check = f.calls[0]; assert.match(check.next_incarnation, /^[0-9a-f-]{36}$/); assert.equal(check.archive_operation_id, 'archive-op'); assert.equal(check.archive_incarnation, 'inc-1');
+    const exact3 = { archive_operation_id: 'archive-op', archive_incarnation: 'inc-1', next_incarnation: check.next_incarnation };
+    for (const call of scoped) {
+      const expected = ['fast-forward', 'set-branch'].includes(call.action) ? 2 : 3;
+      assert.deepEqual(identity(call), WIRE.slice(0, expected), call.action);
+      for (const key of WIRE.slice(0, expected)) assert.equal(call[key], exact3[key], `${call.action} ${key}`);
+    }
+    // Reads and the kill/running calls never carry an identity.
+    assert.deepEqual(f.calls.filter((c) => !ACCEPTS[c.action] && identity(c).length).map((c) => c.action), []);
+    assert.equal(f.calls.find((c) => c.action === 'reopen').next_incarnation, (await f.hub.thread(id))._archive_incarnation);
+  }
+});
+
+test('an ordinary Undo or reimport of an active thread carries no Archive identity and sends no preflight', async (t) => {
+  fakeAdmission(t);
+  const f = await archived(active({ handed_off: handedOff }));
+  assert.equal((await ops.undo(f.hub, id)).outcome, 'undone');
+  assert.deepEqual(f.calls.filter((c) => identity(c).length || c.action === 'reopen-check'), []);
+  assert.ok(f.calls.some((c) => c.action === 'reopen'));
+});
+
+test('only an exact { ok: true } preflight lets an Undo or reimport mutate anything', async (t) => {
+  fakeAdmission(t);
+  const refused = [
+    ['not ok', { ok: false }], ['empty', {}], ['truthy but not true', { ok: 'true' }], ['extra field', { ok: true, fence_retired: true }],
+    ['no reply', undefined], ['not an object', 'ok'], ['failed result', { result: 'failed', error: 'a worktree is still retained' }],
+    ['machine error', () => { throw Object.assign(new Error('machine is busy'), { status: 409 }); }], ['transport error', () => { throw new Error('socket hang up'); }],
+  ];
+  for (const [label, reply] of refused) {
+    const u = await archived({ handed_off: handedOff, _archive_incarnation: 'inc-1' }, { 'reopen-check': reply });
+    await assert.rejects(ops.undo(u.hub, id), (e) => e.status === 409 && /not confirmed that it can be reopened/.test(e.message), label);
+    assert.deepEqual(u.calls.map((c) => c.action), ['reopen-check'], `undo ${label}`);
+    const kept = await u.hub.thread(id); assert.equal(kept.archived, true); assert.equal(kept.handoff_op, undefined); assert.deepEqual(kept._archive_operation, FENCE); assert.equal(kept.handed_off.head, parent);
+    const r = await archived({ _archive_incarnation: 'inc-1' }, { 'reopen-check': reply, inspect: { worktree_exists: false, repository: 'github.com/o/r' } });
+    await assert.rejects(r.hub.withThread(id, async () => ops.advanceLocked(r.hub, await r.hub.thread(id), reopenFile)), (e) => e.status === 409, label);
+    assert.deepEqual(r.calls.map((c) => c.action), ['reopen-check'], `reimport ${label}`);
+    assert.equal((await r.hub.thread(id)).handoff_op, undefined);
+  }
+  assert.match((await (async () => { const u = await archived({ handed_off: handedOff }, { 'reopen-check': { result: 'failed', error: 'a worktree is still retained' } }); return ops.undo(u.hub, id).catch((e) => e); })()).message, /still retained/);
+});
+
+test('the Archive identity is read fresh before each dispatch and a changed one stops the write', async (t) => {
+  fakeAdmission(t);
+  // The State guard keeps a newer fence revision against this flow's own stale saves, as it does in the hub.
+  const replaceFence = async (hub, patch) => { const current = await hub.thread(id); Object.assign(current._archive_operation, { rev: 2 }, patch); await hub.save(current); };
+  const guarded = async (replies) => { const f = await archived({ handed_off: handedOff }, replies); guardArchive(f.hub); return f; };
+  // A different Archive replaces the fence while the preflight is in flight: the claim never leaves.
+  const a = await guarded({ 'reopen-check': async () => { await replaceFence(a.hub, { operation_id: 'archive-op-2', incarnation: 'inc-2' }); return { ok: true }; } });
+  assert.deepEqual(await ops.undo(a.hub, id), { outcome: 'archived', id });
+  assert.deepEqual(claims(a), []); assert.equal(a.calls.some((c) => c.action === 'reopen'), false);
+  assert.equal((await a.hub.thread(id)).archived, true); assert.equal((await a.hub.thread(id)).handoff_op, undefined); assert.equal((await a.hub.thread(id))._archive_operation.operation_id, 'archive-op-2');
+  // The same happens between the claim commit and its push: no write names the Archive that is gone.
+  const b = await guarded({ 'claim-commit': async () => { await replaceFence(b.hub, { operation_id: 'archive-op-3', incarnation: 'inc-3' }); return { sha }; } });
+  assert.deepEqual(await ops.undo(b.hub, id), { outcome: 'archived', id });
+  assert.deepEqual(b.calls.map((c) => c.action).filter((x) => ACCEPTS[x]), ['reopen-check', 'claim-commit']);
+  assert.equal((await b.hub.thread(id))._archive_operation.operation_id, 'archive-op-3'); assert.equal((await b.hub.thread(id)).handoff_op, undefined);
+  // Custody that appears after the preflight stops the next scoped write.
+  const d = await guarded({ 'claim-commit': async () => { await replaceFence(d.hub, { worktrees: [{ path: '/work', reason: 'dirty detached' }] }); return { sha }; } });
+  await assert.rejects(ops.undo(d.hub, id), /retained checkout still needs attention/);
+  assert.deepEqual(d.calls.map((x) => x.action).filter((x) => ACCEPTS[x]), ['reopen-check', 'claim-commit']);
+  // An operation that names an Archive the record no longer holds does not guess at an identity: nothing is sent.
+  const named = { operation_id: 'archive-op', incarnation: 'inc-1', next_incarnation: 'next-1' };
+  const c = await archived({ _archive_operation: undefined, archived: false, handed_off: handedOff, handoff_op: op({ kind: 'undo', reopen_archive: named }) });
+  await assert.rejects(ops.runOperation(c.hub, id), (e) => e.status === 409 && /Archive changed/.test(e.message));
+  assert.deepEqual(c.calls.map((x) => x.action).filter((x) => ACCEPTS[x]), []);
+});
+
+test('a retry that never reached its claim repeats the exact preflight; one that reached it does not', async (t) => {
+  fakeAdmission(t);
+  let commits = 0;
+  const f = await archived({ handed_off: handedOff, _archive_incarnation: 'inc-1' }, { 'claim-commit': () => { if (++commits === 1) throw new Error('commit failed'); return { sha }; } });
+  await assert.rejects(ops.undo(f.hub, id), /commit failed/);
+  const first = f.calls.find((c) => c.action === 'reopen-check'); assert.equal((await f.hub.thread(id)).handoff_op.reopen_archive.next_incarnation, first.next_incarnation);
+  await ops.runOperation(f.hub, id);
+  const checks = f.calls.filter((c) => c.action === 'reopen-check');
+  assert.equal(checks.length, 2); assert.deepEqual(identity(checks[1]), WIRE); for (const key of WIRE) assert.equal(checks[1][key], first[key]);
+  assert.ok(f.calls.findIndex((c) => c.action === 'reopen-check' && c !== first) < f.calls.findLastIndex((c) => c.action === 'claim-commit'));
+  assert.equal(f.calls.find((c) => c.action === 'reopen').next_incarnation, first.next_incarnation);
+  // The retry's preflight is a gate too: a refusal writes nothing.
+  let ok = true; commits = 0;
+  const g = await archived({ handed_off: handedOff, _archive_incarnation: 'inc-1' }, { 'claim-commit': () => { if (++commits === 1) throw new Error('commit failed'); return { sha }; }, 'reopen-check': () => (ok ? { ok: true } : { ok: false }) });
+  await assert.rejects(ops.undo(g.hub, id), /commit failed/); ok = false;
+  await assert.rejects(ops.runOperation(g.hub, id), /not confirmed that it can be reopened/);
+  assert.equal(g.calls.filter((c) => c.action === 'claim-commit').length, 1); assert.equal(g.calls.some((c) => c.action === 'reopen'), false);
+  ok = true; commits = 5; await ops.runOperation(g.hub, id); assert.equal(g.calls.filter((c) => c.action === 'claim-commit').length, 2);
+});
+
+test('a settlement in archive mode names the Archive it runs under on its checkout write, from the fresh record', async (t) => {
+  fakeAdmission(t);
+  for (const worktree of [true, false]) {
+    const f = await archived({ handoff_op: op({ claim_sha: sha, push_state: 'sent' }) }, { 'claim-state': { result: 'landed' }, inspect: { worktree_exists: worktree } });
+    assert.deepEqual(await ops.archiveOwnership(f.hub, f.thread), { resolved: true, local: true, reasons: [] });
+    const write = f.calls.find((c) => c.action === (worktree ? 'fast-forward' : 'set-branch'));
+    assert.deepEqual(identity(write), ['archive_operation_id', 'archive_incarnation']); assert.equal(write.archive_operation_id, 'archive-op'); assert.equal(write.archive_incarnation, 'inc-1');
+    assert.equal(f.calls.some((c) => ['reopen', 'reopen-check', 'claim-commit', 'claim-push'].includes(c.action)), false);
+  }
+  // A record without a confirmed fence has no identity to name, so the legacy call carries none.
+  const legacy = await archived({ _archive_operation: undefined, handoff_op: op({ claim_sha: sha, push_state: 'sent' }) }, { 'claim-state': { result: 'landed' }, inspect: { worktree_exists: false } });
+  await ops.settleArchivedOp(legacy.hub, await legacy.hub.thread(id)); assert.deepEqual(identity(legacy.calls.find((c) => c.action === 'set-branch')), []);
+});
+
+test('the typed machine double refuses a wrong shape, so the tests above would notice one', () => {
+  const run = (input, fence = { operation_id: 'archive-op', incarnation: 'inc-1' }) => { try { return typedIdentity(input, fence); } catch (e) { return e.status; } };
+  assert.equal(run({ action: 'reopen-check' }), 422); assert.equal(run({ action: 'inspect', archive_operation_id: 'archive-op', archive_incarnation: 'inc-1' }), 422);
+  assert.equal(run({ action: 'fast-forward', archive_operation_id: 'archive-op', archive_incarnation: 'inc-1', next_incarnation: 'n' }), 422);
+  assert.equal(run({ action: 'claim-push', archive_operation_id: 'archive-op', archive_incarnation: 'inc-1' }), 422);
+  assert.equal(run({ action: 'claim-push', archive_operation_id: 'other', archive_incarnation: 'inc-1', next_incarnation: 'n' }), 409);
+  assert.equal(run({ action: 'reopen', archive_operation_id: 'archive-op', archive_incarnation: 'inc-1', next_incarnation: 'n' }, null), 409);
+  assert.equal(run({ action: 'set-branch', archive_operation_id: 'archive-op', archive_incarnation: 'inc-1' }), 2); assert.equal(run({ action: 'claim-commit' }), 0);
 });

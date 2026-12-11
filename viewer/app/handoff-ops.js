@@ -50,27 +50,56 @@ async function abandon(hub, thread) {
   if (thread.handoff_op.kind === 'create') { await hub.state.deleteThread(thread.id); delete thread.handoff_op; }
   else { delete thread.handoff_op; await hub.save(thread); }
 }
+// The machine actions that carry an Archive identity. An explicit reopen names its exact Archive with three fields on its
+// preflight, claim writes and the reopen itself, and with the two that name the fence on the checkout writes between them.
+// A settlement in archive mode names the Archive it runs under with the two. Every other action carries none.
+const SCOPE_THREE = new Set(['reopen-check', 'claim-commit', 'claim-push', 'reopen']);
+const SCOPE_TWO = new Set(['fast-forward', 'set-branch']);
+function scopeFields(action, mine, fence, archive) {
+  if (archive) return fence && SCOPE_TWO.has(action) ? { archive_operation_id: fence.operation_id, archive_incarnation: fence.incarnation } : {};
+  if (!mine) return {};
+  if (SCOPE_THREE.has(action)) return { archive_operation_id: mine.operation_id, archive_incarnation: mine.incarnation, next_incarnation: mine.next_incarnation };
+  if (SCOPE_TWO.has(action)) return { archive_operation_id: mine.operation_id, archive_incarnation: mine.incarnation };
+  return {};
+}
+const sameArchive = (a, b) => Boolean(a && b && a.operation_id === b.operation_id && a.incarnation === b.incarnation);
 // A machine write that Archive could race. The fresh record is checked, any durable dispatch marker is saved and the
 // request is created inside one short Archive admission, which never awaits machine I/O; the reply is awaited outside it.
+// An explicit reopen names its Archive only while the fresh record still holds exactly that identity, and only while its
+// stop and custody checks still pass; the identity fields are taken from that record check, never from a stale copy.
 async function admitted(hub, thread, op, action, fields, { check = false, sent = false, archive = false } = {}) {
   let sending;
   await require('./handoff.js').admit(hub, thread.id, async () => {
     const fresh = await hub.thread(thread.id).catch((error) => { if (error.status === 404) return null; throw error; });
     const fence = fresh?._archive_operation;
     const mine = op.reopen_archive;
-    if (!archive && fence && !(mine && mine.operation_id === fence.operation_id && mine.incarnation === fence.incarnation)) throw Object.assign(new Error('This thread was archived'), { raced: fresh });
-    // An explicit reopen dispatches only while its Archive's stop and custody stay settled.
-    if (mine && fence) { const blocked = reopenBlock(fresh, fence); if (blocked) throw appError(409, blocked); }
+    if (!archive && fence && !sameArchive(mine, fence)) throw Object.assign(new Error('This thread was archived'), { raced: fresh });
+    if (!archive && mine) {
+      if (!sameArchive(mine, fence)) throw appError(409, "This thread's Archive changed; try the import or undo again");
+      // An explicit reopen dispatches only while its Archive's stop and custody stay settled.
+      const blocked = reopenBlock(fresh, fence); if (blocked) throw appError(409, blocked);
+    }
     if (sent) {
       if (!fresh?.handoff_op) throw appError(409, 'No unfinished import or undo');
       fresh.handoff_op.push_state = 'sent'; await hub.save(fresh); op.push_state = 'sent';
     }
-    sending = request(hub, thread, action, fields); sending.catch(() => {});
+    sending = request(hub, thread, action, { ...fields, ...scopeFields(action, mine, fence, archive) }); sending.catch(() => {});
   });
   let result;
   try { result = await sending; } catch (error) { if (error && typeof error === 'object') error.dispatched = true; throw error; }
   if (check && result.result === 'failed') throw new Error(result.error || `Couldn't ${action}`);
   return result;
+}
+// The machine's read-only preflight for one exact reopen. Only a reply that is exactly { ok: true } lets anything be written.
+const MACHINE_UNSURE = 'This thread is archived and its machine has not confirmed that it can be reopened; try again after Archive finishes';
+async function reopenCheck(hub, thread, reopen) {
+  let reply;
+  try { reply = await admitted(hub, thread, { reopen_archive: reopen }, 'reopen-check', {}); }
+  catch (error) {
+    if (error.raced) throw appError(409, "This thread's Archive changed; try the import or undo again");
+    throw error.status && !error.dispatched ? error : appError(409, `${MACHINE_UNSURE}: ${error.message}`);
+  }
+  if (!reply || typeof reply !== 'object' || Object.keys(reply).length !== 1 || reply.ok !== true) throw appError(409, `${MACHINE_UNSURE}${typeof reply?.error === 'string' && reply.error ? `: ${reply.error}` : ''}`);
 }
 async function claim(hub, thread, reimport, prechecked = false) {
   const op = thread.handoff_op;
@@ -79,6 +108,8 @@ async function claim(hub, thread, reimport, prechecked = false) {
     if (!op.repository && repository) { op.repository = repository; await hub.save(thread); }
   }
   if (!op.claim_sha) {
+    // A retry that never reached its claim checks the exact reopen again before it writes anything.
+    if (!prechecked && op.reopen_archive) await reopenCheck(hub, thread, op.reopen_archive);
     const message = `handoff: ${op.kind === 'undo' ? 'taken back' : 'picked up'} ${new Date().toISOString()} ${crypto.randomBytes(4).toString('hex')}`;
     const result = await admitted(hub, thread, op, 'claim-commit', { parent: op.parent, message }, { check: true });
     op.claim_sha = result.sha; op.push_state = 'committed'; await hub.save(thread);
@@ -209,8 +240,7 @@ async function runLocked(hub, thread, reimport = false, prechecked = false) {
       const inspect = await checked(hub, thread, 'inspect', { branch, head: op.claim_sha, ...(thread.slug ? { slug: thread.slug } : {}), ...(thread.worktree ? { worktree: thread.worktree } : {}) });
       if (inspect.worktree_exists) await admitted(hub, thread, op, 'fast-forward', { worktree: thread.worktree, branch, head: op.claim_sha }, { check: true });
       else { thread.worktree = null; await hub.save(thread); await admitted(hub, thread, op, 'set-branch', { branch, sha: op.claim_sha }, { check: true }); }
-      const reopening = op.reopen_archive;
-      await admitted(hub, thread, op, 'reopen', reopening ? { archive_operation_id: reopening.operation_id, archive_incarnation: reopening.incarnation, next_incarnation: reopening.next_incarnation } : {}, { check: true });
+      await admitted(hub, thread, op, 'reopen', {}, { check: true });
       await applyOperation(hub, thread, op);
       thread.handed_off = null; delete thread._handed_off_export; thread.archived = false; delete thread.archived_at; thread.checkout_sha = op.claim_sha; op.applied = true; op.last_error = null;
       // The explicit reopen retired the old fence: the thread carries the new incarnation and starts with empty delivery queues.
@@ -297,9 +327,8 @@ async function ownershipOf(hub, thread, opts) {
   if (stale) return stale;
   const fresh = await hub.thread(thread.id);
   const reasons = fresh.handoff_op ? await settleArchivedOp(hub, fresh, opts) : [];
-  let current = reasons.length ? fresh : await hub.thread(thread.id);
-  // A handed-off copy whose download could not be published settles once its exact bytes read back.
-  if (current.handed_off && handoffs.hasUnresolvedExport(current) && await handoffs.settlePublication(hub, thread.id).catch(() => false)) current = await hub.thread(thread.id);
+  const current = reasons.length ? fresh : await hub.thread(thread.id);
+  // A marker is retired only by its own export's definitive outcome. Surviving bytes alone never settle it.
   if (handoffs.hasUnresolvedExport(current)) reasons.push(holding(current, EXPORT_PENDING));
   const resolved = reasons.length === 0;
   return { resolved, local: resolved && !current.handed_off, reasons };
@@ -310,10 +339,8 @@ async function unlockedReasons(hub, id) {
   const fresh = await hub.thread(id);
   if (hub.runningHandoffOps.has(id)) return [holding(fresh, 'an import or undo is still running')];
   if (hub.runningExports?.has(id)) return [holding(fresh, 'a handoff export is still running; the checkout is kept until its result is known')];
-  // Markers with nothing left that could finish them: report them at once. A handed-off copy that recorded its push
-  // may still complete its publication, and an unfinished operation may still settle, which need the lock.
-  const healable = fresh.handed_off && Object.values(fresh._handoff_exports || {}).some((m) => m.pushed);
-  if (handoffs.hasUnresolvedExport(fresh) && !fresh.handoff_op && !healable) return [holding(fresh, EXPORT_PENDING)];
+  // Markers are reported at once. An unfinished operation may still settle, which needs the lock; its markers are reported after.
+  if (handoffs.hasUnresolvedExport(fresh) && !fresh.handoff_op) return [holding(fresh, EXPORT_PENDING)];
   return [];
 }
 // T2's release decision: whether this archived thread's ownership is settled, and whether it stayed here.
@@ -355,7 +382,10 @@ async function reopenGate(hub, thread) {
   if (require('./handoff.js').ownershipUnresolved(thread)) throw appError(409, 'This thread is archived and its earlier handoff is still being settled; try again after Archive finishes');
   const blocked = reopenBlock(thread, fence);
   if (blocked) throw appError(409, blocked);
-  return { operation_id: fence.operation_id, incarnation: fence.incarnation, next_incarnation: crypto.randomUUID() };
+  const reopen = { operation_id: fence.operation_id, incarnation: fence.incarnation, next_incarnation: crypto.randomUUID() };
+  // Before any claim: the machine confirms this exact reopen can proceed.
+  await reopenCheck(hub, thread, reopen);
+  return reopen;
 }
 async function catchUp(hub, id) {
   try {
