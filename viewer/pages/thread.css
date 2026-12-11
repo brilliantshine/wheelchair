@@ -1173,7 +1173,7 @@ body.mockups-open { overflow: clip; }
 .follow-up-scope summary::before { content: '▸'; display: inline-block; margin-right: 8px; }
 .follow-up-scope[open] summary::before { content: '▾'; }
 .follow-up-scope summary:focus-visible { outline: 2px solid var(--accent-vis); outline-offset: 2px; }
-.follow-up-scope-body { padding: 8px 12px 12px; color: var(--ink-2); font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.follow-up-scope-body { padding: 0 12px 12px; color: var(--ink-2); font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .follow-up-scope-body h4 { color: var(--ink); margin: 3px 0 6px; font-size: 13px; }
 .follow-up-scope-body p { margin: 0 0 10px; }
 .follow-up-scope-body dl { margin: 0; }
