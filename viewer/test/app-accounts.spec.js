@@ -929,6 +929,7 @@ test.describe('Antigravity usage split', () => {
             next: true,
           }],
         },
+        openrouter: { label: 'OpenRouter', left: null, accounts: [] },
         'gemini-third-party': {
           label: 'Antigravity (third party)',
           left: null,
@@ -966,6 +967,9 @@ test.describe('Antigravity usage split', () => {
     await expect(page.getByRole('button', { name: /Sign in default on beelink/ })).toHaveCount(1);
 
     await open(page, 'usage');
+    await expect(page.locator('.usage-bars .usage-name')).toHaveText([
+      'Antigravity (Gemini)', 'Antigravity (third party)', 'OpenRouter',
+    ]);
     const geminiBar = page.locator('.usage-prov[data-provider="gemini"]');
     const thirdPartyBar = page.locator('.usage-prov[data-provider="gemini-third-party"]');
     await expect(geminiBar.locator('.usage-name')).toHaveText('Antigravity (Gemini)');
