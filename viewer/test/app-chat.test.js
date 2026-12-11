@@ -958,7 +958,8 @@ test('conditionalChat invalidates on settings, parent PR, board, plan/documents,
 
 test('conditionalChat refuses to publish stale entry on concurrent write and enforces cache bounds', async () => {
   const { ChatResponseCache, conditionalChat } = require('../app/chat-cache.js');
-  const cache = new ChatResponseCache({ maxBytes: 1024, maxEntries: 2 });
+  // The public projection now carries the Archive fields, so the response outgrew the old 1 KiB bound.
+  const cache = new ChatResponseCache({ maxBytes: 4096, maxEntries: 2 });
   const t1 = deepFreeze({ id: 'conc', machine: 'm', title: 'Old', sessions: [], cards: [], pinned: {}, queues: {} });
   const t2 = deepFreeze({ id: 'conc', machine: 'm', title: 'New', sessions: [], cards: [], pinned: {}, queues: {} });
   let reads = 0;

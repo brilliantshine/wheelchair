@@ -73,6 +73,33 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
   let projects = { found: [], folder_error: undefined, bad: {} };
   let projectsAvailable = true;
   let preview = { ok: true, text: 'Previewed message.' };
+  // Opt-in double of the confirmed Archive entry point (`startMachine(secret, { archiveConfirmed: true })`).
+  // The receipt is the agreed one: {protocol:1, thread_id, operation_id, incarnation, revision, legacy_drained,
+  // stopped, complete, pending, attention, stopped_sessions, kept_files, worktrees}. Default behaviour: `stop`
+  // stops the thread's sessions and reports stopped/drained; `preserve` completes. `override` may return a
+  // {status, body} (or 'drop' to hang up) to script offline, partial, foreign and regressed replies.
+  const archiveConfirmed = {
+    enabled: options.archiveConfirmed === true,
+    calls: [],
+    revisions: new Map(),
+    override: null,
+    ownershipPending: false,
+  };
+  function confirmedArchive(response, input) {
+    archiveConfirmed.calls.push(structuredClone(input));
+    const scripted = archiveConfirmed.override?.(input, archiveConfirmed);
+    if (scripted === 'drop') return response.destroy();
+    if (scripted) return send(response, scripted.status, scripted.body);
+    const revision = (archiveConfirmed.revisions.get(input.operation_id) || 0) + 1;
+    archiveConfirmed.revisions.set(input.operation_id, revision);
+    const stoppedSessions = [...sessions.values()].filter((item) => item.thread_id === input.thread_id).map((item) => { item.running = false; item.status = 'stopped'; return item.name; });
+    const complete = input.step === 'preserve';
+    return send(response, complete ? 200 : 202, {
+      protocol: 1, thread_id: input.thread_id, operation_id: input.operation_id, incarnation: input.incarnation, revision,
+      legacy_drained: true, stopped: true, complete, pending: complete ? [] : [{ code: 'preserve', message: 'Waiting for the hub to release custody.' }], attention: [],
+      stopped_sessions: stoppedSessions, kept_files: input.keep || [], worktrees: [],
+    });
+  }
   const server = http.createServer(async (request, response) => {
     if (request.headers['x-wheelchair-machine-secret'] !== secret) {
       return send(response, 401, { error: 'machine secret required' });
@@ -261,6 +288,10 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
       if (!stopOk) return send(response, 503, { error: 'machine unavailable' });
       return stopSession(response, sessions, url);
     }
+    if (request.method === 'POST' && url.pathname === '/v1/archive-confirmed') {
+      if (!archiveConfirmed.enabled) return send(response, 404, { error: 'not found' });
+      return confirmedArchive(response, input);
+    }
     if (request.method === 'POST' && url.pathname === '/v1/archive') {
       return archive(response, sessions, input.thread_id, archiveKept, uploadsRemoved, keptUploads);
     }
@@ -272,7 +303,7 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
       const accounts = Array.isArray(status.accounts)
         ? status.accounts.map((a) => a.id.startsWith('default-') && status[a.cli] ? { ...a, logged_in: status[a.cli].logged_in } : a)
         : status.accounts;
-      return send(response, 200, { ...status, ...(accounts !== undefined ? { accounts } : {}), sessions: [...Array.from(sessions.values(), startProjection), UNMANAGED] });
+      return send(response, 200, { ...status, ...(archiveConfirmed.enabled ? { archive_confirmed_protocol: 1 } : {}), ...(accounts !== undefined ? { accounts } : {}), sessions: [...Array.from(sessions.values(), startProjection), UNMANAGED] });
     }
     if (request.method === 'POST' && url.pathname === '/v1/preflight') {
       const ok = typeof preflightOk === 'function' ? preflightOk(input) : preflightOk;
@@ -296,6 +327,7 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
     set uploadsDir(value) { uploadsDir = value; },
     sessions,
     calls,
+    archiveConfirmed,
     handoffReplies,
     planReplies,
     get keptUploads() { return keptUploads; },
@@ -338,6 +370,7 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
       uploadsRemoved = true; resetUpload = false; sessionsAvailable = true;
       projects = { found: [], folder_error: undefined, bad: {} }; projectsAvailable = true;
       preview = { ok: true, text: 'Previewed message.' };
+      archiveConfirmed.calls.length = 0; archiveConfirmed.revisions.clear(); archiveConfirmed.override = null; archiveConfirmed.enabled = options.archiveConfirmed === true;
     },
     async stop() {
       await closeHttpServer(server);

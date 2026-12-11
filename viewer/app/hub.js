@@ -167,6 +167,8 @@ class Hub {
         ...this.threadWork.ids('aside_cancel').map((id) => require('./asides.js').sweepCancels(this, id)),
       ]));
     }, 2000);
+    // Confirmed Archive cleanup: the indexed bucket holds only unfinished operations; each advance honours its own backoff.
+    this.archiveTimer = setInterval(() => { if (this.closed) return; launch('archivePromise', () => require('./archive-confirmed.js').tick(this)); }, this.archiveTickInterval ?? 2500);
     this.pollTimer = setInterval(() => { if (this.closed) return; launch('pollPromise', () => this.pollDead()); }, 10_000);
     this.queueRetryTimer = setInterval(() => { if (this.closed) return; launch('queueRetryPromise', () => this.retryQueues().then(() => require('./quiet.js').checkQuiet(this)).then(() => require('./follow-through.js').check(this))); }, this.queueRetryInterval);
     this.waitTimer = setInterval(() => { if (this.closed) return; launch('waitPromise', () => Promise.allSettled([this.pollWaiting(), this.expireCommands(), this.pollMerged(), require('./packages.js').reconcileAll(this), sessions.retryWaiting(this), sessions.releaseLimits(this), autoUpdate.flushPending(this)])); }, 60_000);
@@ -175,9 +177,10 @@ class Hub {
     this.transcriptTimer = setInterval(() => { if (this.closed) return; launch('transcriptPromise', () => this.pruneTranscripts()); }, 60_000);
     this.usageTimer = setInterval(() => { if (this.closed) return; launch('usagePollPromise', () => this.pollIdle()); }, this.usagePollInterval ?? 60_000);
     this.usageStartTimer = setTimeout(() => { if (this.closed) return; launch('usagePollPromise', () => this.pollIdle()); }, 30_000);
-    for (const timer of [this.asideTimer, this.pollTimer, this.queueRetryTimer, this.waitTimer, this.privateSecretTimer, this.transcriptTimer, this.usageTimer, this.usageStartTimer, this.updateTimer]) timer.unref();
+    for (const timer of [this.asideTimer, this.archiveTimer, this.pollTimer, this.queueRetryTimer, this.waitTimer, this.privateSecretTimer, this.transcriptTimer, this.usageTimer, this.usageStartTimer, this.updateTimer]) timer.unref();
     await Promise.allSettled(this.threadWork.ids('aside_cancel').map((id) => require('./asides.js').sweepCancels(this, id)));
     if (this.closed) return;
+    launch('archivePromise', () => require('./archive-confirmed.js').tick(this));
     launch('mergePollPromise', () => this.pollMerged());
     launch('privateSecretPromise', () => require('./private-secrets.js').reconcileAll(this));
     await this.pollWaiting();
@@ -188,14 +191,14 @@ class Hub {
 
   async close() {
     this.closed = true;
-    for (const field of ['asideTimer', 'pollTimer', 'queueRetryTimer', 'waitTimer', 'privateSecretTimer', 'transcriptTimer', 'usageTimer', 'usageStartTimer', 'handoffSweepTimer', 'updateTimer']) {
+    for (const field of ['asideTimer', 'archiveTimer', 'pollTimer', 'queueRetryTimer', 'waitTimer', 'privateSecretTimer', 'transcriptTimer', 'usageTimer', 'usageStartTimer', 'handoffSweepTimer', 'updateTimer']) {
       clearTimeout(this[field]);
       this[field] = null;
     }
     for (const timer of this.reconcileTimers) clearTimeout(timer);
     this.reconcileTimers.clear();
     this.reconcileScheduled.clear();
-    await Promise.allSettled([this.updatePromise, this.nameQueue, this.projectLeadChange, this.pollPromise, this.usagePollPromise, this.mergePollPromise, this.asidePromise, this.transcriptPromise, this.waitPromise, this.privateSecretPromise, this.queueRetryPromise, this.handoffSweepPromise, ...this.reconcilePromises, ...this.remotePlanPromises, ...this.state.writes.values(), ...this.threadLocks.values()].filter(Boolean));
+    await Promise.allSettled([this.updatePromise, this.nameQueue, this.projectLeadChange, this.pollPromise, this.usagePollPromise, this.mergePollPromise, this.asidePromise, this.archivePromise, ...(this.archiveAdvances || []), this.transcriptPromise, this.waitPromise, this.privateSecretPromise, this.queueRetryPromise, this.handoffSweepPromise, ...this.reconcilePromises, ...this.remotePlanPromises, ...this.state.writes.values(), ...this.threadLocks.values()].filter(Boolean));
     await require('./auto-merge.js').settled(this);
     if (this.mergePolling) await Promise.allSettled([this.mergePolling]);
     this.chatCache.clear();
@@ -320,15 +323,32 @@ class Hub {
     }
     return thread;
   }
+  // The existing node reachability state: a call with no HTTP answer marks the machine down until its
+  // next answer, of any status. Archive warnings read it through `machineReachability`.
+  noteMachine(machine, error) {
+    const down = this.machineDown ||= new Map();
+    if (error && !error.status) down.set(machine, new Date().toISOString());
+    else down.delete(machine);
+  }
+  machineReachability(machine) {
+    if (this.machineDown?.has(machine)) return 'offline';
+    return this.machineSeen(machine) ? 'online' : 'unknown';
+  }
   async call(machine, ...args) {
-    const result = await this.client.call(machine, ...args);
+    let result;
+    try { result = await this.client.call(machine, ...args); }
+    catch (error) { this.noteMachine(machine, error); throw error; }
+    this.noteMachine(machine);
     await this.markMachineSeen(machine);
     return result;
   }
   async prepareCall(machine, ...args) {
     const send = await this.client.prepareCall(machine, ...args);
     return async () => {
-      const result = await send();
+      let result;
+      try { result = await send(); }
+      catch (error) { this.noteMachine(machine, error); throw error; }
+      this.noteMachine(machine);
       await this.markMachineSeen(machine);
       return result;
     };
@@ -508,7 +528,16 @@ class Hub {
   liveRestartLead(id, body) {
     return require('./live-restart.js').startOrReplay(this, id, body || {});
   }
-  async archive(id, by) { const result = await this.withCoordinatedThread(id, () => threads.archive(this, id, by)); if ((await this.thread(id)).archived) await require('./packages.js').memberEvent(this, id, 'archived'); return result; }
+  async archive(id, by) {
+    const confirmed = require('./archive-confirmed.js');
+    const running = this.withCoordinatedThread(id, () => threads.archive(this, id, by));
+    confirmed.trackLegacy(this, id, running);
+    const result = await running;
+    const after = await this.thread(id);
+    // A confirmed Archive emits its member outcome itself, once ownership has resolved.
+    if (after.archived && !confirmed.closed(after)) await require('./packages.js').memberEvent(this, id, 'archived');
+    return result;
+  }
   archivedDocument(id, file) { return threads.archivedDocument(this, id, file); }
   dismiss(id, cardId) { return this.withThread(id, () => threads.dismiss(this, id, cardId)); }
   async press(id, cardId, input, by) {

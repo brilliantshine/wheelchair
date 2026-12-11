@@ -241,7 +241,12 @@ function createChatCache(options) {
   return new ChatResponseCache(options);
 }
 
+// The Archive warning reads machine reachability, which changes without any thread write; only an
+// unarchived thread carries that warning.
+const machineStateOf = (hub, thread) => (thread.archived ? undefined : hub.machineReachability?.(thread.machine));
+
 function captureDynamicSample(hub, id, thread, { restartCanQueue = false, now } = {}) {
+  const machineState = machineStateOf(hub, thread);
   const sampleNow = now !== undefined ? now : (typeof hub.now === 'function' ? hub.now() : Date.now());
   const runningHandoffOp = Boolean(hub.runningHandoffOps?.has(id));
   const uploadsInFlight = hub.uploadsInFlight?.get(id) || 0;
@@ -254,8 +259,10 @@ function captureDynamicSample(hub, id, thread, { restartCanQueue = false, now } 
     runningHandoffOps: new Set(runningHandoffOp ? [id] : []),
     uploadsInFlight: new Map(uploadsInFlight ? [[id, uploadsInFlight]] : []),
     handoffStatus: new Map(handoffStatus !== null ? [[id, handoffStatus]] : []),
+    machineReachability: () => machineState,
   });
   return {
+    machineState,
     now: sampleNow,
     frozen,
     runningHandoffOp,
@@ -274,6 +281,7 @@ function isDynamicProofCurrent(hub, id, thread, deps, noticeIndex) {
   if (Boolean(hub.runningHandoffOps?.has(id)) !== deps.runningHandoffOp) return false;
   if ((hub.uploadsInFlight?.get(id) || 0) !== deps.uploadsInFlight) return false;
   if (JSON.stringify(hub.handoffStatus?.get(id) ?? null) !== deps.handoffStatusJson) return false;
+  if (machineStateOf(hub, thread) !== deps.machineState) return false;
   const leadSessions = (thread.sessions || []).filter((item) => item.role === 'lead');
   if (leadSessions.length !== deps.sessionParsedRefs.length) return false;
   for (let i = 0; i < leadSessions.length; i++) {
@@ -336,7 +344,8 @@ async function validateCachedEntry(hub, id, entry, { noticeIndex }) {
   const uploadsInFlight = hub.uploadsInFlight?.get(id) || 0;
   const handoffStatusJson = JSON.stringify(hub.handoffStatus?.get(id) ?? null);
   if (
-    runningHandoffOp !== entry.deps.runningHandoffOp
+    machineStateOf(hub, thread) !== entry.deps.machineState
+    || runningHandoffOp !== entry.deps.runningHandoffOp
     || uploadsInFlight !== entry.deps.uploadsInFlight
     || handoffStatusJson !== entry.deps.handoffStatusJson
   ) {
@@ -465,6 +474,7 @@ async function conditionalChat(hub, id, {
       boardJson: deps.board === undefined ? undefined : JSON.stringify(deps.board),
       planStatus: deps.planStatus,
       documentsJson: JSON.stringify(deps.documents),
+      machineState: sample.machineState,
       runningHandoffOp: sample.runningHandoffOp,
       uploadsInFlight: sample.uploadsInFlight,
       handoffStatusJson: sample.handoffStatusJson,
@@ -494,7 +504,8 @@ async function conditionalChat(hub, id, {
           const nowAfter = typeof hub.now === 'function' ? hub.now() : Date.now();
           const notExpired = expiresAt === null || nowAfter < expiresAt;
           const noticeCurrent = !thread.assistant || (noticeIndex?.isReady() && noticeIndex.version === deps.noticeVersion);
-          const metaCurrent = Boolean(hub.runningHandoffOps?.has(id)) === sample.runningHandoffOp
+          const metaCurrent = machineStateOf(hub, deps.thread) === sample.machineState
+            && Boolean(hub.runningHandoffOps?.has(id)) === sample.runningHandoffOp
             && (hub.uploadsInFlight?.get(id) || 0) === sample.uploadsInFlight
             && JSON.stringify(hub.handoffStatus?.get(id) ?? null) === sample.handoffStatusJson;
           const transcriptsConsistent = deps.leadSessions.every((session, i) => {
