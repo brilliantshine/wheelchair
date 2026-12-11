@@ -834,6 +834,37 @@ test('a versioned success publishes its own bytes and retires drained earlier at
   }
 });
 
+test('a versioned success that is not drained publishes and retires only its own attempt; earlier markers and bytes stay unresolved', async () => {
+  const fs = require('node:fs/promises'); const path = require('node:path'); const { Hub } = require('../app/hub.js');
+  const { sweepFiles, ownershipUnresolved } = require('../app/handoff.js');
+  const f = await stagedFixture(); f.reply = () => { throw new Error('lost'); };
+  await assert.rejects(f.hub.exportThread(id), /Couldn't confirm/); await assert.rejects(f.hub.exportThread(id), /Couldn't confirm/);
+  const earlier = await markers(f.hub); assert.equal(earlier.length, 2);
+  const staged = await Promise.all(earlier.map((m) => fs.readFile(path.join(staging(f.hub), m.file))));
+  // This attempt names its own push exactly, but an earlier handler may still survive a restart.
+  f.reply = (i) => ({ export_id: i.export_id, drained: false, result: 'pushed', remote_tip: f.status.head, head: f.status.head, repository: f.status.repository });
+  const result = await f.hub.exportThread(id);
+  assert.ok((await f.hub.handoffFile(id)).bytes.equals(result.bytes));
+  const stored = await f.hub.thread(id); assert.ok(stored.handed_off); assert.equal(stored._handed_off_export.sha256, require('node:crypto').createHash('sha256').update(result.bytes).digest('hex'));
+  assert.deepEqual((await markers(f.hub)).map((m) => m.id).sort(), earlier.map((m) => m.id).sort());
+  assert.equal((await stagedFiles(f.hub)).length, 2); assert.equal(ownershipUnresolved(stored), true);
+  // A restart and sweep supersede nothing without a drain.
+  const restarted = new Hub({ stateDir: f.hub.stateDir, codeVersion: '' }); await restarted.state.init(); await sweepFiles(restarted);
+  assert.equal((await markers(restarted)).length, 2); assert.equal(ownershipUnresolved(await restarted.thread(id)), true);
+  for (const [i, m] of earlier.entries()) assert.ok((await fs.readFile(path.join(staging(restarted), m.file))).equals(staged[i]));
+  assert.ok((await restarted.handoffFile(id)).bytes.equals(result.bytes));
+  // Anything short of a boolean receipt for this exact push settles nothing: no handed-off record, every marker kept.
+  for (const [label, reply] of [
+    ['drained missing on a versioned reply', (i) => ({ export_id: i.export_id, result: 'pushed', head: f.status.head, repository: f.status.repository })],
+    ['drained not a boolean', (i) => ({ export_id: i.export_id, drained: 'yes', result: 'pushed', head: f.status.head, repository: f.status.repository })],
+    ['other head', (i) => ({ export_id: i.export_id, drained: false, result: 'pushed', head: 'd'.repeat(40), repository: f.status.repository })],
+    ['other export', () => ({ export_id: 'other', drained: false, result: 'pushed', head: f.status.head, repository: f.status.repository })],
+  ]) {
+    const g = await stagedFixture(); g.reply = reply;
+    await assert.rejects(g.hub.exportThread(id), /Couldn't confirm/, label); assert.equal((await markers(g.hub)).length, 1, label); assert.equal((await g.hub.thread(id)).handed_off, undefined, label);
+  }
+});
+
 test('same-head retry with other bytes and failed publication leaves the first staging until its exact bytes are served', async () => {
   const fs = require('node:fs/promises'); const path = require('node:path');
   const f = await stagedFixture(); f.reply = () => { throw new Error('lost'); };

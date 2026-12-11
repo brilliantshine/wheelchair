@@ -280,13 +280,16 @@ function classifyPush(reply, exportId, preTip, expected = {}) {
   const versioned = reply.export_id !== undefined || reply.drained !== undefined;
   if (!versioned) {
     // The existing machine reply: a success names exactly the head and repository that were pushed.
-    if (reply.result === undefined && expected.head && reply.head === expected.head && reply.repository === expected.repository) return { kind: 'pushed', versioned: false };
+    if (reply.result === undefined && expected.head && reply.head === expected.head && reply.repository === expected.repository) return { kind: 'pushed', versioned: false, drained: false };
     return { kind: 'unknown', detail: reply.error };
   }
-  if (reply.export_id !== exportId || reply.drained !== true) return { kind: 'unknown' };
+  if (reply.export_id !== exportId || typeof reply.drained !== 'boolean') return { kind: 'unknown' };
+  // A success names this exact push; `drained` says whether every earlier push handler had finished under the machine
+  // lock. Without it this attempt still publishes its own bytes, but it supersedes nothing earlier.
   if (reply.result === 'pushed') {
-    return expected.head && reply.head === expected.head && reply.repository === expected.repository ? { kind: 'pushed', versioned: true } : { kind: 'unknown' };
+    return expected.head && reply.head === expected.head && reply.repository === expected.repository ? { kind: 'pushed', versioned: true, drained: reply.drained } : { kind: 'unknown' };
   }
+  if (reply.drained !== true) return { kind: 'unknown' };
   if (reply.result === 'rejected' && preTip !== undefined && Object.hasOwn(reply, 'remote_tip') && reply.remote_tip === preTip) return { kind: 'refused', detail: reply.error || 'the branch was rejected' };
   return { kind: 'unknown' };
 }
@@ -455,7 +458,7 @@ async function exportThread(hub, id) {
       thread.handed_off = { at: file.exported_at, head: file.head, stage: file.stage };
       thread._handed_off_export = { id: exportId, sha256: marker.sha256 };
       const own = thread._handoff_exports?.[exportId];
-      if (own) { own.pushed = { drained: outcome.versioned }; bumpExports(thread); }
+      if (own) { own.pushed = { drained: outcome.drained }; bumpExports(thread); }
       if (!archived) {
         require('./peer-log.js').dropHeld(thread);
         for (const aside of thread.asides || []) {
@@ -473,11 +476,11 @@ async function exportThread(hub, id) {
     } catch {
       throw appError(500, "The branch was pushed, but the export didn't finish; try again");
     }
-    // Earlier attempts retire only when this attempt's exact bytes read back from where Download looks, and only with a
-    // versioned reply, which also proves earlier push handlers drained under the machine lock.
+    // This attempt's own marker retires when its exact bytes read back from where Download looks. Earlier attempts retire
+    // only with a versioned reply that is also drained, which proves earlier push handlers finished under the machine lock.
     const served = await publishedBytes(hub, thread);
     if (served?.equals(bytes)) {
-      const ids = outcome.versioned ? exportMarkers(await hub.thread(id)).map((m) => m.id) : [exportId];
+      const ids = outcome.drained ? exportMarkers(await hub.thread(id)).map((m) => m.id) : [exportId];
       await retireExports(hub, id, ids.includes(exportId) ? ids : [...ids, exportId]).catch(() => {});
       thread = await hub.thread(id);
     }
