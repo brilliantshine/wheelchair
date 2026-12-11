@@ -384,7 +384,7 @@ Filled by Stage 3. One row per worker brief.
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | tricky — Machine side of the idle backstop: activity tracker, periodic idle / idle-blocked verdicts, late-hook drop, enrolled stable-idle completion (S0, S1.1-S1.3, S1.5, S1.6 machine) | machine/lib/activity.js, machine/service.js, machine/test/idle-backstop.test.js, machine/AGENTS.md; connectors/*/machine.js leadInputCompletion paths only, plus Claude Stop attribution and its connector contract/router (Decision 17) | standard/high (claude-sonnet-5-5) | wc-dac98b9e3e0d-worker-4 (branch wc-dac98b9e3e0d-w1) | bash machine/test/run.sh machine/test/idle-backstop.test.js; existing machine tests in Validation | done |
-| T2 | tricky — Hub side: apply idle / idle-blocked, late real end, stuck-on-screen card and prompt_hold (S1.4, S1.6 hub, S1.7, S1.8, S4) | viewer/app/delivery-checks.js, viewer/app/sessions.js, viewer/test/app-idle-backstop.test.js, viewer/AGENTS.md | standard/high (claude-sonnet-5-5) | wc-dac98b9e3e0d-worker-3 (branch wc-dac98b9e3e0d-w2) | npm --prefix viewer test -- test/app-idle-backstop.test.js; existing viewer tests and app-send-now.spec.js | in_progress |
+| T2 | tricky — Hub side: apply idle / idle-blocked, late real end, stuck-on-screen card and prompt_hold (S1.4, S1.6 hub, S1.7, S1.8, S4) | viewer/app/delivery-checks.js, viewer/app/sessions.js, viewer/test/app-idle-backstop.test.js, viewer/AGENTS.md | standard/high (claude-sonnet-5-5) | wc-dac98b9e3e0d-worker-3 (branch wc-dac98b9e3e0d-w2) | npm --prefix viewer test -- test/app-idle-backstop.test.js; existing viewer tests and app-send-now.spec.js | done |
 | T3 | Guide Q&A and index, test map entries (S7, S0 test-map); after T1 and T2 merge | docs/guide/threads.md, docs/guide/README.md, existing affected guide Source lines, test-support/test-map.json | light | | node test-support/pick-tests.js checks; test-support tests | pending |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
@@ -424,6 +424,14 @@ Session id = the `thread_id` of a `codex exec` lane, so remediation can resume i
 - 2026-12-11 — Choice: T1, Claude Stop attribution: stopIsFromEarlierTurn requires a distinct newer human prompt identity and excludes same-run steering rows.
 - 2026-12-11 — Choice: T1, connector completion: stable idle completion requires a matching accepted, incomplete receipt.
 - 2026-12-11 — Choice: T1, machine fixtures: controlled Date.now and fake tmux exercise sampling and input without wall-clock waits.
+
+- 2026-12-11 — T2 accepted (band: self): merged 16a89d41d after the 13 idle-backstop checks, 334 viewer regressions and 12 Chromium Send now checks passed independently. Check Once Built row 5 covered by the base hub compatibility run and the unknown-event fallback in source. The comparison checkpoint enrolled the report with no visual evidence.
+- 2026-12-11 — Choice: T2, designer feedback: restored the base legacy starter-message fallback for older queue entries without an explicit reopen marker.
+- 2026-12-11 — Choice: T2, late hook markers: clear the idle reason on any current applied end, including turn-failed and limit-hit, while stale events leave it alone.
+- 2026-12-11 — Choice: T2, gate test: export canDeliver for direct coverage of the hold and bypasses.
+- 2026-12-11 — Choice: T2, stuck card wording: unexpected blocked reasons use the approved unknown wording.
+- 2026-12-11 — Choice: T2, hold release fixture: exercise immediate submit with an open turn and cover clear-only on an already-ended turn separately. Retry handles the latter.
+- 2026-12-11 — Choice: T2, compatibility evidence: run an old hub archive in scratch and keep its command output in the task report.
 
 Free-form running notes: deviations discovered mid-implementation, scope events,
 anything a future session needs that fits nowhere above.
