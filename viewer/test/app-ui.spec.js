@@ -6,6 +6,7 @@
 const { test, expect } = require('@playwright/test');
 const { isChatPoll, startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
 const { closeViews, openPage, setupViews } = require('./helpers/app-views-setup.js');
+const { archiveFixture } = require('./helpers/archive-confirm-fixture');
 
 async function noSideScroll(page) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
@@ -1118,5 +1119,66 @@ test.describe('Projects sidebar collapse', () => {
     } finally {
       await noStorageCtx.close();
     }
+  });
+});
+
+
+// Confirmed Archive and the thread list: the row leaves the active view at the receipt, stale list reads cannot
+// bring it back, and it opens from the Archived view with its cleanup status.
+test.describe('confirmed Archive and the thread list', () => {
+  let ctx;
+  test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
+  test.beforeEach(async ({ page }) => { await ctx.reset(); await signIn(page, ctx); await page.setViewportSize({ width: 1280, height: 800 }); });
+  test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); });
+  test.afterAll(async () => { await ctx?.close(); });
+
+  test('the row moves to Archived at the receipt and stale list reads do not restore it', async ({ page }) => {
+    const made = await ctx.make({ cli: 'claude', title: 'Archive nav thread' });
+    const other = await ctx.make({ cli: 'claude', title: 'Stays active' });
+    // The hub behind the world never learns of this Archive, so every list read is a stale one.
+    const hub = await archiveFixture(page, made.id, { fields: { archive_warnings: ['1 queued message will stop sending.'] } });
+    let listReads = 0; await page.route((url) => new URL(url).pathname.endsWith('/api/threads') && new URL(url).searchParams.get('view') === 'list', async (route) => { listReads++; await route.continue(); });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    const rows = page.locator('.col-list li.row');
+    await expect(rows.filter({ hasText: 'Archive nav thread' })).toBeVisible();
+    await expect(rows.filter({ hasText: 'Stays active' })).toBeVisible();
+    await page.locator('#head-menu-toggle').click();
+    await page.locator('#head-menu').getByRole('button', { name: 'Archive', exact: true }).click();
+    await expect(page.locator('#head-menu .archive-warnings li')).toHaveText(['1 queued message will stop sending.']);
+    await page.locator('#head-menu').getByRole('button', { name: 'Confirm archive' }).click();
+    await expect(page.locator('#head .badge', { hasText: 'archived' })).toBeVisible();
+    await expect(rows.filter({ hasText: 'Archive nav thread' })).toHaveCount(0);
+    await expect(rows.filter({ hasText: 'Stays active' })).toBeVisible();
+    // Several list polls later (all stale) the row is still gone from the active view.
+    const reads = listReads; await expect.poll(() => listReads, { timeout: 20000 }).toBeGreaterThan(reads + 1);
+    await expect(rows.filter({ hasText: 'Archive nav thread' })).toHaveCount(0);
+    // Archived view: the row is there, opens the thread, and a reload keeps the cleanup status.
+    await page.getByRole('button', { name: 'Archived', exact: true }).click();
+    await expect(rows.filter({ hasText: 'Archive nav thread' })).toBeVisible();
+    await expect(rows.filter({ hasText: 'Stays active' })).toHaveCount(0);
+    await expect(rows.filter({ hasText: 'Archive nav thread' }).locator('.badge', { hasText: 'archived' })).toBeVisible();
+    await page.reload();
+    await expect(page.locator('#head .archive-status[data-phase="pending"]')).toBeVisible();
+    await expect(page.locator('.col-list li.row', { hasText: 'Archive nav thread' })).toBeVisible();
+    await page.getByRole('button', { name: /Back to threads/ }).click();
+    await expect(page.locator('.col-list li.row', { hasText: 'Archive nav thread' })).toHaveCount(0);
+    await expect(page.locator('.col-list li.row', { hasText: 'Stays active' })).toBeVisible();
+    expect(hub.posts).toHaveLength(1); expect(other.id).not.toBe(made.id);
+  });
+
+  test('a reopened thread (new incarnation) is not held archived by an old receipt', async ({ page }) => {
+    const made = await ctx.make({ cli: 'claude', title: 'Reopened thread' });
+    const hub = await archiveFixture(page, made.id);
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await page.locator('#head-menu-toggle').click();
+    await page.locator('#head-menu').getByRole('button', { name: 'Archive', exact: true }).click();
+    await page.locator('#head-menu').getByRole('button', { name: 'Confirm archive' }).click();
+    await expect(page.locator('#head .badge', { hasText: 'archived' })).toBeVisible();
+    // The thread is reopened elsewhere: a new incarnation and not archived.
+    Object.assign(hub.fields, { archived: false, archive_status: null, archive_incarnation: 'inc-2' });
+    await expect(page.locator('#head .badge', { hasText: 'archived' })).toHaveCount(0, { timeout: 15000 });
+    await expect(page.locator('.col-list li.row', { hasText: 'Reopened thread' })).toBeVisible();
+    await page.locator('#head-menu-toggle').click();
+    await expect(page.locator('#head-menu').getByRole('button', { name: 'Archive', exact: true })).toBeVisible();
   });
 });

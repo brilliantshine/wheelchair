@@ -3,6 +3,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { test, expect } = require('@playwright/test');
 const { isChatPoll, startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
+const { archiveFixture, RECEIPT_STATUS } = require('./helpers/archive-confirm-fixture');
 
 let ctx;
 test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
@@ -116,7 +117,7 @@ test('redraw preserves confirmation and verification focus; pointer click reache
 for (const { form, at, size } of FORMS) test(`rejected archive closes the ${form} menu and reveals the error`, async ({ page }) => {
   if (size) await page.setViewportSize(size);
   const made = await seed();
-  await page.route(`**/api/threads/${made.id}/archive`, route => route.request().method() === 'POST' ? route.fulfill({ status: 409, json: { error: 'Archive rejected by test' } }) : route.continue());
+  await page.route(`**/api/threads/${made.id}/archive-confirmed`, route => route.request().method() === 'POST' ? route.fulfill({ status: 409, json: { error: 'Archive rejected by test' } }) : route.continue());
   await open(page, made.id); await openMenu(page);
   await menu(page).getByRole('button', { name: 'Archive', exact: true }).click();
   await menu(page).getByRole('button', { name: 'Confirm archive' }).click();
@@ -130,7 +131,7 @@ for (const { form, at, size } of FORMS) test(`archive failure scrolls the error 
   if (size) await page.setViewportSize(size);
   const made = await seed();
   await ctx.timedTranscript(made.id, Array.from({ length: 80 }, (_, i) => ['human', `Long message ${i}`, new Date(Date.UTC(2030, 0, 1, 0, i)).toISOString()]));
-  await page.route(`**/api/threads/${made.id}/archive`, route => route.request().method() === 'POST' ? route.fulfill({ status: 409, json: { error: 'Rejected' } }) : route.continue());
+  await page.route(`**/api/threads/${made.id}/archive-confirmed`, route => route.request().method() === 'POST' ? route.fulfill({ status: 409, json: { error: 'Rejected' } }) : route.continue());
   await open(page, made.id);
   await page.evaluate(() => scrollTo(0, 1000));
   expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
@@ -797,4 +798,215 @@ test('wide package chips sit on the second line', async ({ page }) => {
   await wide(page, { fields: { package: { items: [] }, package_of: 'parent-thread', package_of_info: { title: 'Parent' } } });
   await expectOnSecondLine(page, page.locator('#head .title-block').getByText('Package', { exact: true }));
   await expectOnSecondLine(page, page.locator('#head .title-block').getByText(/^Part of Parent/));
+});
+
+
+// ---- confirmed Archive: warnings, one request, receipt floor, status and recovery ----
+
+const WARN = ['2 queued messages will stop sending.', 'The machine is offline: cleanup will finish when it is back.'];
+const archivedBadge = page => page.locator('#head .badge', { hasText: 'archived' });
+const confirmedId = (hub) => hub.posts.map(p => p.confirmation_id);
+async function tapArchive(page) {
+  await openMenu(page);
+  await menu(page).getByRole('button', { name: 'Archive', exact: true }).click();
+}
+
+for (const { form, size } of FORMS) test(`first tap shows the warnings, second tap sends one confirmed request (${form})`, async ({ page }) => {
+  if (size) await page.setViewportSize(size);
+  const made = await seed(); const hub = await archiveFixture(page, made.id, { fields: { archive_warnings: WARN } });
+  await open(page, made.id);
+  await expect(page.locator('#head .archive-status')).toHaveCount(0);
+  await tapArchive(page);
+  await expect(menu(page).locator('.archive-warnings li')).toHaveText(WARN);
+  await expect(menu(page).getByText('Stops its sessions and removes the worktree.')).toBeVisible();
+  expect(hub.posts).toHaveLength(0);
+  await menu(page).getByRole('button', { name: 'Confirm archive' }).click();
+  await expect.poll(() => hub.posts.length).toBe(1);
+  expect(hub.posts[0]).toMatchObject({ incarnation: 'inc-1' });
+  expect(hub.posts[0].confirmation_id).toMatch(/\S/);
+  await expect(archivedBadge(page)).toBeVisible();
+  await expect(page.locator('#head .archive-status[data-phase="pending"]')).toContainText('Archive cleanup in progress');
+  await expect(page.locator('#head .archive-status')).toContainText('Waiting for the machine to come back');
+  await expect(page.locator('#head button.archive')).toHaveCount(0);
+  await expect(page.locator('#msg')).toBeDisabled();
+  expect(hub.legacy || 0).toBe(0);
+});
+
+test('a double click on Confirm sends one request', async ({ page }) => {
+  const made = await seed();
+  const hub = await archiveFixture(page, made.id, { reply: async (route, body, state, accept) => { await new Promise(r => setTimeout(r, 400)); await accept(route, body); } });
+  await open(page, made.id); await tapArchive(page);
+  await menu(page).getByRole('button', { name: 'Confirm archive' }).dblclick();
+  await expect(archivedBadge(page)).toBeVisible();
+  expect(hub.posts).toHaveLength(1);
+});
+
+test('status moves pending, attention, complete on the archived thread with no further confirmation', async ({ page }) => {
+  const made = await seed(); const hub = await archiveFixture(page, made.id);
+  await open(page, made.id); await tapArchive(page); await menu(page).getByRole('button', { name: 'Confirm archive' }).click();
+  const status = page.locator('#head .archive-status');
+  await expect(status).toHaveAttribute('data-phase', 'pending');
+  hub.fields.archive_status = { phase: 'attention', revision: 2, last_confirmed: '2030-01-01T00:01:00Z', pending: [], attention: [{ code: 'worktree_kept', message: 'Work was kept because it is not merged.', location: '/work/tree' }] };
+  await expect(status).toHaveAttribute('data-phase', 'attention', { timeout: 10000 });
+  await expect(status).toContainText('Work was kept because it is not merged.'); await expect(status.locator('code')).toHaveText('/work/tree');
+  hub.fields.archive_status = { phase: 'complete', revision: 3, last_confirmed: '2030-01-01T00:02:00Z', pending: [], attention: [] };
+  await expect(status).toHaveAttribute('data-phase', 'complete', { timeout: 10000 });
+  await expect(status).toContainText('Archive complete');
+  await expect(page.locator('#head button.archive, #head .archive-go')).toHaveCount(0);
+  expect(hub.posts).toHaveLength(1);
+});
+
+test('an older status revision from a stale read does not replace the receipt status', async ({ page }) => {
+  const made = await seed(); const hub = await archiveFixture(page, made.id, { reply: async (route, body, state) => {
+    // The hub's reads stay at the pre-confirm state: archived false, as a lagging cache would serve.
+    await route.fulfill({ status: 202, json: { operation_id: 'op-1', archived_at: '2030-01-01T00:00:00Z', incarnation: body.incarnation, status: RECEIPT_STATUS(5) } });
+  } });
+  await open(page, made.id); await tapArchive(page); await menu(page).getByRole('button', { name: 'Confirm archive' }).click();
+  await expect(archivedBadge(page)).toBeVisible();
+  const before = hub.chatReads;
+  await expect.poll(() => hub.chatReads, { timeout: 15000 }).toBeGreaterThan(before + 1);
+  await expect(archivedBadge(page)).toBeVisible();
+  await expect(page.locator('#head .archive-status[data-phase="pending"]')).toBeVisible();
+  await expect(page.locator('#head button.archive')).toHaveCount(0);
+  await expect(page.locator('#msg')).toBeDisabled();
+});
+
+test('a read taken before the receipt cannot bring the controls back (200)', async ({ page }) => {
+  const made = await seed(); const hub = await archiveFixture(page, made.id);
+  await open(page, made.id);
+  let release; const gate = new Promise(r => { release = r; }); let held = false;
+  hub.holdChat = () => { held = true; return gate; };
+  await expect.poll(() => held, { timeout: 10000 }).toBe(true);
+  await tapArchive(page); await menu(page).getByRole('button', { name: 'Confirm archive' }).click();
+  await expect(archivedBadge(page)).toBeVisible();
+  release();
+  const before = hub.chatReads; await expect.poll(() => hub.chatReads, { timeout: 15000 }).toBeGreaterThan(before);
+  await expect(archivedBadge(page)).toBeVisible(); await expect(page.locator('#head button.archive')).toHaveCount(0);
+});
+
+test('a read taken before the receipt cannot bring the controls back (304)', async ({ page }) => {
+  const made = await seed(); const hub = await archiveFixture(page, made.id);
+  await open(page, made.id);
+  await expect.poll(() => hub.chatReads, { timeout: 10000 }).toBeGreaterThan(1);
+  let release; const gate = new Promise(r => { release = r; }); let held = false;
+  hub.hold304 = () => { held = true; return gate; };
+  await expect.poll(() => held, { timeout: 10000 }).toBe(true);
+  await tapArchive(page); await menu(page).getByRole('button', { name: 'Confirm archive' }).click();
+  await expect(archivedBadge(page)).toBeVisible();
+  release();
+  const before = hub.chatReads; await expect.poll(() => hub.chatReads, { timeout: 15000 }).toBeGreaterThan(before);
+  await expect(archivedBadge(page)).toBeVisible(); await expect(page.locator('#head button.archive')).toHaveCount(0);
+});
+
+test('an older-messages page requested before the receipt leaves the thread archived', async ({ page }) => {
+  const made = await seed();
+  await ctx.timedTranscript(made.id, Array.from({ length: 120 }, (_, i) => ['human', `Long message ${i}`, new Date(Date.UTC(2030, 0, 1, 0, i)).toISOString()]));
+  // Reads keep showing the pre-confirm thread (a lagging cache): only the receipt floor can keep it archived.
+  const hub = await archiveFixture(page, made.id, { reply: async (route, body) => route.fulfill({ status: 202, json: { operation_id: 'op-1', archived_at: '2030-01-01T00:00:00Z', incarnation: body.incarnation, status: RECEIPT_STATUS(1) } }) });
+  let release; const gate = new Promise(r => { release = r; }); let held = false;
+  await page.route(url => new URL(url).pathname.endsWith(`/api/threads/${made.id}/chat`) && new URL(url).searchParams.has('older'), async route => {
+    held = true; await gate; await route.continue();
+  });
+  await open(page, made.id);
+  const older = page.locator('#load-older'); await expect(older).toBeVisible();
+  await older.click(); await expect.poll(() => held).toBe(true);
+  await tapArchive(page); await menu(page).getByRole('button', { name: 'Confirm archive' }).click();
+  await expect(archivedBadge(page)).toBeVisible();
+  release();
+  await expect(older).toBeEnabled({ timeout: 10000 });
+  const reads = hub.chatReads; await expect.poll(() => hub.chatReads, { timeout: 15000 }).toBeGreaterThan(reads);
+  await expect(archivedBadge(page)).toBeVisible(); await expect(page.locator('#head button.archive')).toHaveCount(0);
+  expect(hub.posts).toHaveLength(1);
+});
+
+test('a lost reply keeps the confirmed request; a reload sends the same id again', async ({ page }) => {
+  const made = await seed(); let lose = true;
+  const hub = await archiveFixture(page, made.id, { reply: async (route, body, state, accept) => { if (lose) return route.abort('failed'); return accept(route, body); } });
+  await open(page, made.id); await tapArchive(page); await menu(page).getByRole('button', { name: 'Confirm archive' }).click();
+  await expect.poll(() => hub.posts.length).toBeGreaterThanOrEqual(1);
+  await expect(page.locator('#head .archive-status.requested')).toBeVisible();
+  await expect(menu(page).locator('button.archive')).toBeDisabled();
+  await expect(archivedBadge(page)).toHaveCount(0);
+  await page.reload(); await expect(page.locator('#head h1')).toBeVisible();
+  const sent = hub.posts.length; lose = false;
+  await expect(archivedBadge(page)).toBeVisible({ timeout: 15000 });
+  expect(hub.posts.length).toBeGreaterThan(sent);
+  expect(new Set(confirmedId(hub)).size).toBe(1);
+  expect(await page.evaluate((k) => sessionStorage.getItem(k), `wheelchair.archiveConfirm:${made.id}`)).toBeNull();
+});
+
+test('a lost reply after the hub committed ends the request without a resend', async ({ page }) => {
+  const made = await seed();
+  const hub = await archiveFixture(page, made.id, { reply: async (route, body, state) => {
+    Object.assign(state.fields, { archived: true, archived_at: '2030-01-01T00:00:00Z', archive_status: RECEIPT_STATUS(1) }); await route.abort('failed');
+  } });
+  await open(page, made.id); await tapArchive(page); await menu(page).getByRole('button', { name: 'Confirm archive' }).click();
+  await expect(archivedBadge(page)).toBeVisible({ timeout: 10000 });
+  await expect(page.locator('#head .archive-status[data-phase="pending"]')).toBeVisible();
+  expect(hub.posts).toHaveLength(1);
+  expect(await page.evaluate((k) => sessionStorage.getItem(k), `wheelchair.archiveConfirm:${made.id}`)).toBeNull();
+});
+
+test('an older incarnation is dropped on reload instead of archiving the reopened thread', async ({ page }) => {
+  const made = await seed();
+  const hub = await archiveFixture(page, made.id, { reply: async (route) => route.abort('failed') });
+  await open(page, made.id); await tapArchive(page); await menu(page).getByRole('button', { name: 'Confirm archive' }).click();
+  await expect.poll(() => hub.posts.length).toBeGreaterThanOrEqual(1);
+  hub.fields.archive_incarnation = 'inc-2'; // reopened elsewhere meanwhile
+  await page.reload(); await expect(page.locator('#head h1')).toBeVisible();
+  await expect(menu(page).locator('button.archive, .archive-go')).toHaveCount(1, { timeout: 10000 });
+  const count = hub.posts.length; await page.waitForTimeout(2500);
+  expect(hub.posts.length).toBe(count);
+  expect(await page.evaluate((k) => sessionStorage.getItem(k), `wheelchair.archiveConfirm:${made.id}`)).toBeNull();
+});
+
+test('an old hub refuses explicitly and Archive falls back to nothing', async ({ page }) => {
+  const made = await seed();
+  const hub = await archiveFixture(page, made.id, { reply: async (route) => route.fulfill({ status: 404, json: { error: 'not found' } }) });
+  await open(page, made.id); await tapArchive(page); await menu(page).getByRole('button', { name: 'Confirm archive' }).click();
+  const error = page.locator('#error'); await expect(error).toContainText('Archive failed'); await expect(error).toContainText('too old');
+  expect(hub.legacy || 0).toBe(0); expect(hub.posts).toHaveLength(1);
+  expect(await page.evaluate((k) => sessionStorage.getItem(k), `wheelchair.archiveConfirm:${made.id}`)).toBeNull();
+  await openMenu(page); await expect(menu(page).getByRole('button', { name: 'Archive', exact: true })).toBeEnabled();
+  await menu(page).getByRole('button', { name: 'Archive', exact: true }).click(); await menu(page).getByRole('button', { name: 'Confirm archive' }).click();
+  await expect.poll(() => hub.posts.length).toBe(2);
+  expect(new Set(confirmedId(hub)).size).toBe(2);
+});
+
+test('another tab converges: its open confirmation closes and the thread reads archived', async ({ page, context }) => {
+  const made = await seed(); const hub = await archiveFixture(page, made.id, { fields: { archive_warnings: WARN } });
+  const other = await context.newPage(); await other.setViewportSize({ width: 390, height: 844 });
+  await archiveFixture(other, made.id, { state: hub });
+  try {
+    await open(page, made.id); await open(other, made.id);
+    await tapArchive(other);
+    await expect(menu(other).locator('.archive-go')).toBeVisible();
+    await tapArchive(page); await menu(page).getByRole('button', { name: 'Confirm archive' }).click();
+    await expect(archivedBadge(page)).toBeVisible();
+    await expect(archivedBadge(other)).toBeVisible({ timeout: 10000 });
+    await expect(other.locator('.archive-go, #head button.archive')).toHaveCount(0);
+    await expect(other.locator('#msg')).toBeDisabled();
+    await expect(other.locator('#head .archive-status[data-phase="pending"]')).toBeVisible();
+    expect(hub.posts).toHaveLength(1);
+  } finally { await other.unrouteAll({ behavior: 'ignoreErrors' }); await other.close(); }
+});
+
+test('queued text and files stay readable, read-only, on the archived thread', async ({ page }) => {
+  const made = await seed({ kept_files: ['1700-keep.png'] });
+  await archiveFixture(page, made.id, { fields: { archived: true, archived_at: '2030-01-01T00:00:00Z', archive_status: RECEIPT_STATUS(2),
+    archived_queue: [
+      { text: 'Please add the footer', at: '2030-01-01T00:00:01Z', state: 'unsent', files: ['/uploads/1700-keep.png'] },
+      { text: 'Maybe this got through', at: '2030-01-01T00:00:02Z', state: 'uncertain', files: ['/uploads/1700-gone.txt'] },
+    ] } });
+  await open(page, made.id);
+  const unsent = page.locator('#chat .archived-queue[data-archive-state="unsent"]'), uncertain = page.locator('#chat .archived-queue[data-archive-state="uncertain"]');
+  await expect(unsent).toContainText('Please add the footer'); await expect(unsent.locator('.tag')).toHaveText('not sent');
+  await expect(uncertain).toContainText('Maybe this got through'); await expect(uncertain.locator('.tag')).toHaveText('may have been sent');
+  await expect(page.locator('#chat .archived-queue button')).toHaveCount(0);
+  await expect(page.locator('#chat').getByRole('button', { name: /Send now|Take back/ })).toHaveCount(0);
+  const kept = page.locator('#chat a.sent-image[href$="/files/1700-keep.png"]'); await expect(kept).toHaveCount(1);
+  await expect(page.locator('#chat .sent-file', { hasText: 'gone.txt' })).toBeVisible();
+  await expect(page.locator('#chat a.sent-file[href*="1700-gone.txt"]')).toHaveCount(0);
+  await expect(page.locator('#msg')).toBeDisabled(); await expect(page.locator('#send')).toBeDisabled();
+  await expect(page.locator('#queued-note')).toBeHidden();
 });
