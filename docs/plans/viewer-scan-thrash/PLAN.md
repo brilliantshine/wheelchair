@@ -1,6 +1,6 @@
 ---
 slug: viewer-scan-thrash
-status: implementing   # planning | ready-for-review | approved | implementing | verifying | done
+status: done   # planning | ready-for-review | approved | implementing | verifying | done
 created: 2026-12-10
 ---
 
