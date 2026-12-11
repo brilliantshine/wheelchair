@@ -35,6 +35,8 @@ None.
 
 | 10 | Split automatic recovery of interrupted handoff exports into a dependent follow-up. | Archive still takes effect and keeps the checkout safe while ownership is uncertain. Scope decision card c1cc0861-926c-468e-87ca-c2a2ce7ec7a7. | idea-change |
 
+| 11 | Keep going with the Archive plan. | Collin chose to continue on card 278faa39-d618-4403-a969-3088784f5db5. | user |
+
 ## Spec
 
 The first tap opens the existing confirmation with known consequences. The second durably closes the ordinary thread to new work and moves it into Archive. Shutdown and preservation continue there through offline machines, transient failures and work needing attention.
@@ -201,7 +203,7 @@ The first tap opens the existing confirmation with known consequences. The secon
 | Mechanics | major | Rejecting one retry could still classify the whole thread as locally owned. | upheld | Settle only the rejected attempt. Keep the checkout and package outcome pending until all ownership-affecting attempts settle. |
 | Mechanics | minor | Same-head retry publication can expose the wrong download bytes. | check-once-built | Require exact later bytes to be available through Download before retiring earlier staging. |
 
-**Pending decision:** Review check-in for Round 6 posted as 278faa39-d618-4403-a969-3088784f5db5. Archive still moves the thread on the second tap. The remaining check concerns checkout protection when an in-progress handoff loses its result and a retry is rejected.
+**Decision:** Continue after the Round 6 check-in. Archive still moves the thread on the second tap. The remaining check concerns checkout protection when an in-progress handoff loses its result and a retry is rejected.
 
 ## Prior Work
 
