@@ -174,6 +174,28 @@ test.describe('assistant pop-up', () => {
     expect((await press).postDataJSON()).toEqual({ action: 'answered', value: 'My own answer' });
   });
 
+  test('8: scoped disclosure survives popup redraw and plain questions have none', async ({ page }) => {
+    const id = await turnOn(page);
+    await ctx.transcript(id);
+    await ctx.patch(id, t => {
+      const question = { kind: 'question', question: 'Which path?', options: [{ id: 'a', label: 'First', consequence: 'Short' }], at: '2030-01-01T00:00:00.000Z' };
+      t.cards.push({ ...question, id: 'scoped-popup', follow_up_scope: { option: 'a', kind: 'prose', summary: 'Full popup brief' } }, { ...question, id: 'plain-popup' }, { ...question, id: 'answered-popup', answered: true, answered_action: 'picked', answered_value: 'First', follow_up_scope: { option: 'a', kind: 'open', title: 'Popup follow-up', summary: 'Popup exact summary', depends_on_parent: false, commits: ['abc1234'], group: null, reuse: null } }, { ...question, id: 'invalid-popup', follow_up_scope: { option: 'nope', kind: 'prose', summary: 'Not for this card' } });
+    });
+    let presses = 0; page.on('request', r => { if (r.url().includes('/cards/scoped-popup/press')) presses++; });
+    await page.goto(`${ctx.server.url}/app/threads`); await page.locator('.wc-asst-float').click();
+    const card = page.locator('[data-card="scoped-popup"]');
+    await card.locator('summary').click(); await expect(card.getByText('Full popup brief')).toBeVisible();
+    await expect(page.locator('[data-card="plain-popup"] details.follow-up-scope')).toHaveCount(0);
+    await expect(page.locator('[data-card="invalid-popup"] details.follow-up-scope')).toHaveCount(0);
+    const answered = page.locator('[data-card="answered-popup"]');
+    await answered.locator('summary').focus(); await page.keyboard.press('Enter');
+    await expect(answered.getByText('Popup exact summary', { exact: true })).toBeVisible(); await expect(answered.getByText('abc1234', { exact: true })).toBeVisible();
+    await expect(answered.getByText("Doesn't depend on this thread.")).toBeVisible();
+    await ctx.patch(id, t => { t.cards.find(c => c.id === 'scoped-popup').question = 'Updated path?'; });
+    await expect(card.getByText('Updated path?')).toBeVisible({ timeout: 15000 });
+    await expect(card.locator('details')).toHaveAttribute('open', ''); expect(presses).toBe(0);
+  });
+
   test('sign-in needs cards display account punctuation literally', async ({ page }) => {
     const id = await turnOn(page);
     await seedAssistant(id, [['assistant', 'Cards follow', OLD]]);

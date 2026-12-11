@@ -305,6 +305,60 @@
       convo.append(w);
     }
   }
+  const followUpOpen = {};
+  function scopeKey(threadId, cardId) { return 'wc-follow-up:' + JSON.stringify([threadId, cardId]); }
+  // A scope shows only when it is well-formed, names one of this card's own choices and has text to read.
+  function usableFollowUpScope(card, scope) {
+    const text = (v) => typeof v === 'string' && v.trim() !== '';
+    if (!scope || typeof scope !== 'object' || !['open', 'add', 'prose'].includes(scope.kind)) return false;
+    if (scope.short != null && typeof scope.short !== 'string') return false;
+    if (!Array.isArray(card.options) || !card.options.some((o) => o && o.id === scope.option)) return false;
+    if (scope.kind === 'prose') return text(scope.summary);
+    if (scope.kind === 'add') return text(scope.target_title) && text(scope.summary);
+    if (!text(scope.title) || !text(scope.summary) || typeof scope.depends_on_parent !== 'boolean') return false;
+    if (scope.commits != null && !(Array.isArray(scope.commits) && scope.commits.every(text))) return false;
+    if (scope.group != null && !text(scope.group)) return false;
+    return scope.reuse == null || ['existing', 'conditional'].includes(scope.reuse);
+  }
+  const REUSE_NOTE = { existing: 'The app will reuse the follow-up that already exists, in its current place.', conditional: "Approving opens this follow-up if it doesn't exist yet, and reuses it if another approval opens it first." };
+  // The up-front consequence of an option: a scoped option shows the hub's short copy; a legacy one with no short copy shows its label alone.
+  function followUpConsequence(card, o) {
+    const scope = card.follow_up_scope;
+    if (!scope || scope.option !== o.id || !usableFollowUpScope(card, scope)) return o.consequence || '';
+    if (typeof scope.short === 'string' && scope.short.trim()) return scope.short;
+    return scope.legacy === true ? '' : (o.consequence || '');
+  }
+  function followUpReuseNote(card) {
+    const scope = card.follow_up_scope;
+    return usableFollowUpScope(card, scope) && scope.kind === 'open' && REUSE_NOTE[scope.reuse] ? REUSE_NOTE[scope.reuse] : null;
+  }
+  function followUpDisclosure(card, threadId) {
+    const scope = card.follow_up_scope;
+    if (!usableFollowUpScope(card, scope)) return null;
+    const details = el('details', 'follow-up-scope');
+    const key = scopeKey(threadId, card.id);
+    try { details.open = followUpOpen[key] ?? (sessionStorage.getItem(key) === 'open'); } catch (_) { details.open = !!followUpOpen[key]; }
+    details.addEventListener('toggle', () => {
+      followUpOpen[key] = details.open;
+      try { sessionStorage.setItem(key, details.open ? 'open' : 'closed'); } catch (_) {}
+    });
+    const label = { open: 'View exact follow-up scope', add: 'View exact text to add', prose: 'View full follow-up brief' }[scope.kind];
+    details.append(el('summary', '', label));
+    const body = el('div', 'follow-up-scope-body');
+    if (scope.kind === 'open') {
+      body.append(el('h4', '', scope.title), el('p', '', scope.summary));
+      const list = el('dl');
+      const field = (name, value) => list.append(el('dt', '', name), el('dd', '', value));
+      field('Dependency', scope.depends_on_parent ? 'Depends on this thread.' : "Doesn't depend on this thread.");
+      if (scope.commits && scope.commits.length) field('Commits', scope.commits.join('\n'));
+      if (scope.group != null) field(scope.reuse ? 'Group (original scope)' : 'Group', scope.group);
+      body.append(list);
+    } else if (scope.kind === 'add') {
+      body.append(el('p', '', 'Adds to: ' + scope.target_title), el('p', '', scope.summary));
+    } else body.append(el('p', '', scope.summary));
+    details.append(body);
+    return details;
+  }
   const cardErrors = {}, drafts = {}, pressing = {}, dismissedWarnings = {};
   let answerFocus = null; const answerCaret = {};
   function drawCard(c, card) {
@@ -323,10 +377,14 @@
       let optionIndex = 0;
       for (const o of card.options || []) {
         const b = el('button', 'wc-asst-opt'); b.type = 'button'; b.disabled = !!card.answered || !!card.retracted_at;
-        const label = el('span', '', String.fromCharCode(65 + optionIndex++ % 26) + ' · ' + o.label + (o.id === card.leaning ? ' · leaning' : '')); const consequence = el('span', 'wc-asst-consequence'); window.WCMarkdown.inline(o.consequence || '', consequence); b.append(label, consequence);
+        const label = el('span', '', String.fromCharCode(65 + optionIndex++ % 26) + ' · ' + o.label + (o.id === card.leaning ? ' · leaning' : '')); const consequence = el('span', 'wc-asst-consequence'); window.WCMarkdown.inline(followUpConsequence(card, o), consequence); b.append(label, consequence);
         b.addEventListener('click', () => press(c, card, 'picked', o.label));
         box.append(b);
       }
+      const reuse = followUpReuseNote(card);
+      if (reuse) box.append(el('p', 'follow-up-reuse', reuse));
+      const scope = followUpDisclosure(card, c.thread);
+      if (scope) box.append(scope);
       if (card.why) box.append(el('p', '', 'Why the lean: ' + card.why));
       if (!card.answered && !card.retracted_at) {
         const row = el('div', 'wc-asst-own-words');
