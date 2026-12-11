@@ -5,24 +5,26 @@ mode: thorough
 created: 2026-12-11
 ---
 
-# Archive threads with queued messages
+# Let Archive finish after confirmation
 
 ## What we're building
 
-Show a warning when a thread has queued messages. Confirming Archive should let the thread move to Archive even if those messages are still queued.
+Use the existing Archive confirmation to warn about queued messages, running work, or cleanup that may take longer. Once you confirm, the thread moves to Archive. The app stops its agents and finishes or tracks any remaining cleanup.
 
 ## Why — the problem
 
-A thread can stay in the active list after its pull request merges because Archive still sees messages waiting for delivery.
+A merged thread showed seven queued messages and still could not be archived. Other thread conditions can produce the same dead end after confirmation, leaving you to diagnose the blocker and try Archive again.
 
 ## What good looks like
 
-Open Archive on a thread with queued messages. The existing confirmation warns that some messages may go undelivered, and the second tap archives the thread.
+- Open Archive and see any known consequences before the second tap.
+- Confirm once to move the thread out of the active list, even if messages, agents, or cleanup are still in progress.
+- If the app has to wait for a machine or preserve work that needs attention, see that status on the archived thread. The app completes recoverable cleanup without asking you to confirm Archive again.
 
 ## Not doing
 
-Changing when messages are delivered during normal use.
+Changing how messages are delivered during normal use.
 
 ## Constraints
 
-Use the existing two-tap confirmation.
+Keep the existing two-tap confirmation. Stop agents and preserve work during cleanup. Show pending cleanup until the app can confirm it is complete.
