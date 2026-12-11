@@ -2006,9 +2006,7 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
   if (next.peer) require('./peer-log.js').append(thread, { at: new Date().toISOString(), ...next.peer, direction: 'received', text: next.text.slice(`[wc:from ${next.peer.session}] [thread ${next.peer.thread}: ${next.peer.title}] ${next.peer.question ? `[question ${next.peer.question}] ` : ''}`.length) });
   if (!alreadyHandled && !terminalReceipt && quiet.watched(target)) target.owes_reply = true;
   if (target.role === 'designer' && target.finished && next.source === 'session') {
-    const reopen = Object.hasOwn(next, DESIGNER_FEEDBACK_MARKER)
-      ? next[DESIGNER_FEEDBACK_MARKER] === true
-      : Boolean(target.started_by && next.text.startsWith(`[wc:from ${target.started_by}] `));
+    const reopen = next[DESIGNER_FEEDBACK_MARKER] === true;
     if (reopen) target.finished = false;
   }
   delete target.awaiting_answer;
@@ -2301,10 +2299,6 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     return { ok: true, duplicate: true };
   }
   const target = session(thread, payload.session);
-  if (await succession.candidateEvent(hub, thread, target, payload)
-      || await succession.gatedEvent(hub, thread, target, payload)) return { ok: true };
-  const endedRestartIdentity = require('./live-restart.js').isEndedRestartIdentity(thread, target.name);
-  if ((target.live || target.restart_hold) && !endedRestartIdentity) target.launch_confirmed = true;
   if (payload.type === 'idle' || payload.type === 'idle-blocked') {
     return require('./delivery-checks.js').verdict(hub, thread, target, payload, {
       held,
@@ -2315,6 +2309,10 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       }, receivedAt, { thread, deliver: shouldDeliver }),
     });
   }
+  if (await succession.candidateEvent(hub, thread, target, payload)
+      || await succession.gatedEvent(hub, thread, target, payload)) return { ok: true };
+  const endedRestartIdentity = require('./live-restart.js').isEndedRestartIdentity(thread, target.name);
+  if ((target.live || target.restart_hold) && !endedRestartIdentity) target.launch_confirmed = true;
   if (payload.type === 'internal_agent') {
     // Invalid, stale and duplicate evidence is accepted and ignored so delivery never wedges.
     require('./internal-agents.js').ingest(target, payload);
@@ -2659,7 +2657,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       }
     }
     if (structured || !stalePaneEvent) {
-      const reportTarget = payload.interrupted || (!structured && (limitEnded || Date.parse(target.limited_until) > Date.now())) ? null : await deliverReport(hub, thread, target, payload);
+      const reportTarget = payload.interrupted || (!lateIdleEnd && !structured && (limitEnded || Date.parse(target.limited_until) > Date.now())) ? null : await deliverReport(hub, thread, target, payload);
       if (reportTarget) deliveryTargets.add(reportTarget.name);
     }
     if (!effectiveStaleTurnEnd && !lateIdleEnd && !payload.interrupted) quiet.arm(hub, target);
@@ -2791,7 +2789,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   }
   // A replacement lead that has dealt with what it inherited now hears about a waiting draft.
   if (appliedTurnEnd && target.role === 'lead' && !endedRestartIdentity) planning.adopt(hub, thread);
-  if (turnEnded && !effectiveStaleTurnEnd) {
+  if (turnEnded && !effectiveStaleTurnEnd && !stalePaneEvent) {
     if (payload.end_reason === 'idle') { target.turn_end_reason = 'idle'; target.idle_ended_at = target.turn_ended_at; }
     else delete target.turn_end_reason;
   }
@@ -3791,6 +3789,7 @@ module.exports = {
   SESSION_ROLES,
   deliver,
   deliverInitialization,
+  canDeliver,
   hasSuccessionWork,
   enqueue,
   event,
