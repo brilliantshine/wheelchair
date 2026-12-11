@@ -86,10 +86,17 @@ async function firstEffect(hub, parent, card, proposal, reservation) {
   await module.exports.publish(hub, parent, proposal);
   return child;
 }
+// Check that recovery keeps the approved destination and does not overwrite another placement.
+async function placement(hub, parent, reservation) {
+  const board = boards.boardOf(await snapshot(hub), await key(hub, parent));
+  if (reservation.group_id !== null && !board.groups.some(group => group.id === reservation.group_id)) return false;
+  const item = board.items[reservation.child_id];
+  return reservation.state === 'placed' ? Boolean(item && item.group === reservation.group_id && item.lane === 'up_next') : !item;
+}
 // lookup(hub, parent, proposal) gives T6 the original IDs and publication state as link evidence.
 async function lookup(hub, parent, proposal) {
   const board = boards.boardOf(await snapshot(hub), await key(hub, parent));
   const r = entry(board, parent.id, proposal);
   return r ? { ...r } : null;
 }
-module.exports = { reserve, place, publish, retire, retireOnBoard, firstEffect, lookup, snapshot, visible, assertPublished, witness };
+module.exports = { reserve, place, publish, retire, retireOnBoard, firstEffect, lookup, placement, snapshot, visible, assertPublished, witness };
