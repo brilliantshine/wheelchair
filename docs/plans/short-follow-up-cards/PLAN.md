@@ -252,6 +252,7 @@ flowchart TD
 | R4-1 | Refresh source citations shifted by the legacy projection change | `docs/guide/stubs.md` | Sub-lead (GPT) | wc-b70fd500c6ff-sub-lead-2 | Verify cited functions and protocol rules | done |
 | R5-1 | Restore the Agents API source location shifted by the updated projection contract | `viewer/app/API.md` | Sub-lead (GPT) | wc-b70fd500c6ff-sub-lead-2 | Compare the cited API entry with the previously verified location | done |
 | R7-1 | Read publication state only for feature lists with a witnessed child | `viewer/app/views.js`, `docs/guide/threads.md` | Sub-lead (GPT) | wc-b70fd500c6ff-sub-lead-2 | Feature list, slug and reservation tests, then full retry | done |
+| R8-1 | Cite the archived-thread filter in the threads guide | `docs/guide/threads.md` | Sub-lead (GPT) | wc-b70fd500c6ff-sub-lead-2 | Independent source verification | done |
 
 ## Log
 
@@ -394,6 +395,8 @@ The user asked to assess the machine before restarting the build. Viewer fix PR 
 - 2026-12-10 — Collin selected “Keep old wording visible” on card `78685515-6c95-4f18-a911-f4f70a7d564a`. This authorizes remediation of the surviving legacy display gap. Remove prose and keyword inference, preserve original option text where the detail boundary is unverified, and recheck independently before the full suite.
 
 - 2026-12-10 — Verification 4 confirmed the conservative legacy fix. Checkpointed the approved preview comparisons and recorded one required citation correction. The screen differences are existing app layout and control styling from the earlier visual triage. The next verifier checks the citation update before the full run.
+
+- 2026-12-10 — Both independent verifiers passed `6fe4fe642`. Checkpointed both approved-preview reports. The full UTC repository run on that revision exited 0 for all nine suites. Recorded its exact summary in COMPLETION.md. The branch stays local under the user’s instruction.
 
 **Acceptance:** short follow-up choices with the exact scope available before approval, including legacy cards. Approval binds the exact operation, and ordinary questions keep their existing behavior.
 

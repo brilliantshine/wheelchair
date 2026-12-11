@@ -90,7 +90,22 @@ The integrated build at `3a7dda983eab8c18178b0946926af27fab5af42c` passed these 
 
 ### Full run and later checks
 
-The first full run at `a95e1f003feae4fd4a4a21c008519660a5f38557` completed with seven passing suites. Viewer Node had four branch-only feature-list failures. The browser suite had eight countdown assertions reproduced on main and one framed-document timeout that passed on isolated retry. See REMEDIATION-7.md for the retry evidence.
+The required full run completed at `6fe4fe64206b8d98355d81185c724c74f1a01363`. All nine suites exited 0. Viewer Node passed 2,784 tests. Viewer browser passed 3,162 and skipped 57 across Chromium and Firefox. Machine passed 1,502 and skipped two. The retry ran with `TZ=UTC` so provider refill fixtures stayed within the same calendar day. The first run's midnight assertions reproduced on pinned main and passed in the retry. The framed-document case and the four feature-list cases also passed in the retry.
+
+Raw logs are in `/tmp/wc-short-r3.ilAL3Q/full-9`. The full-run summary records the tested commit.
+
+```text
+commit 6fe4fe64206b8d98355d81185c724c74f1a01363
+suite viewer-browser exit 0 seconds 1239
+suite viewer-node exit 0 seconds 419
+suite machine exit 0 seconds 720
+suite test-support exit 0 seconds 78
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 18
+suite install exit 0 seconds 85
+suite sudo-helper exit 0 seconds 9
+suite secret-helper exit 0 seconds 34
+```
 
 ## Known gaps / residual risks
 
@@ -148,4 +163,11 @@ The independent verifier confirmed the three refreshed guide references and all 
 
 The sixth-round report found a shortened review-cap citation. REMEDIATION-6.md records its correction and the reference audit. Both seventh-round verifiers passed at `a95e1f003feae4fd4a4a21c008519660a5f38557`. Their three approved visual comparisons were checkpointed together. They confirmed the main-versus-candidate browser probe, 330 browser tests each, all nine Check Once Built rows and the named compatibility suites.
 
-The full run then identified a feature-list regression for ordinary threads without a reservation witness. R7-1 reads the publication snapshot only when a listed thread has that witness and still filters unpublished children. The isolated fix passed 16 checks. The full retry follows the new independent verification.
+The full run then identified a feature-list regression for ordinary threads without a reservation witness. R7-1 reads the publication snapshot only when a listed thread has that witness and still filters unpublished children. The isolated fix passed 16 checks. The full retry passed after fresh independent verification.
+
+
+### Verification 8 and 9
+
+Both eighth-round reports confirmed the feature-list correction. One identified a guide reference pointing at row construction instead of the archived-thread filter. REMEDIATION-8.md records the citation correction. Both ninth-round verifiers independently passed at `6fe4fe64206b8d98355d81185c724c74f1a01363`. Each confirmed the main-versus-candidate legacy probe, all nine Check Once Built rows, applicable compatibility, the 330-case Chromium and Firefox feature gate and the full-run retry commands.
+
+The approved phone closed, phone open and desktop answered comparisons were checkpointed together in cohort `dc65addf-21d1-4963-b38c-5b46b7ccd807`. The reports are `afc5ed76-26d4-4ee6-b1de-d352b65ce66d` and `0ad5813c-aec6-44e6-af64-2184f03ad1a0`. No rare paths were accepted. The two saved worker branches remain at their original commits.
