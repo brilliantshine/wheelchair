@@ -83,7 +83,7 @@ refused with “a project lead can't do that”.
 | `message <thread> --text-file <f>` | Queues the file's text for the latest live lead and prints `{ok:true, queued:true}`. Refused if no lead is live, or the thread is archived or handed off; it counts toward the 20 messages per thread per hour limit. |
 | `press <thread> <card> --action <action> [--value <text>]` | Presses a card button with the browser's checks. `sudo`, `command`, `reach` and `permit` cards are refused: “that needs you”. |
 | `restart <thread>` | Restarts the lead as the browser does; refused for archived or handed-off threads. |
-| `archive <thread>` | Archives the thread as the browser does. |
+| `archive <thread>` | Uses legacy Archive and reports any refusal. Only Collin can confirm Archive on the thread page. |
 | `refresh` | Moves your folder to the project's current default branch tip, discarding any local changes, and updates the branches you can read. Prints `{ok, commit}`. Fails with an error such as “this project has no branch to read”; running it again is safe. |
 
 `<thread>` is a thread id. Your own thread, the assistant thread and every project lead
