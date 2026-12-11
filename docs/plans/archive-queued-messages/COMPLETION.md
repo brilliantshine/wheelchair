@@ -1,0 +1,101 @@
+---
+slug: archive-queued-messages
+date: 2026-12-11
+implemented-by: claude-sonnet-5-5 Standard workers and Codex sub-lead integration
+verified-by: []
+---
+
+# Completion Report — Let Archive finish after confirmation
+
+## Spec coverage
+
+| Spec item | Origin | Implemented at | Validated by |
+|-----------|--------|----------------|--------------|
+| Browser confirmation and stable admission | this run | `viewer/app/routes.js:1455` | Hub Spec suite |
+| Protected records and durable receipt | this run | `viewer/app/archive-confirmed.js:269` | Hub Spec suite |
+| First-tap warnings for both entry points | this run | `viewer/pages/thread.js:1655` | Browser Spec suite |
+| Archived status, preserved files, queued user input and fenced UI | this run | `viewer/pages/thread.js:1028` | Browser Spec suite |
+| Receipt floor, reload and poll reconciliation | this run | `viewer/pages/thread.js:1708` | Browser Spec suite |
+| Atomic queue custody and legacy Archive dispatch | this run | `viewer/app/archive-confirmed.js:471` | Hub Spec suite |
+| Indexed startup and tick recovery | this run | `viewer/app/hub.js:171` | Hub Spec suite |
+| Late evidence and stale writer protection | this run | `viewer/app/archive-confirmed.js:389` | Hub Spec suite |
+| Exact restart attempt retirement | this run | `viewer/app/live-restart.js:213` | Hub Spec suite |
+| Private secret and retained helper obligations | this run | `viewer/app/archive-confirmed.js:626` | Hub Spec suite |
+| Machine admission, exact release and replay | this run | `machine/lib/archive-confirmed.js:132` | Machine Spec suite |
+| Legacy cleanup and push child custody across restart | this run | `machine/lib/writer-ledger.js:87` | Machine Spec suite |
+| Start and archived session fence | this run | `machine/service.js:537` | Machine Spec suite |
+| Exact stop and final transcript evidence | this run | `machine/lib/archive-confirmed.js:599` | Machine Spec suite |
+| Owned command and sudo closure | this run | `machine/lib/archive-confirmed.js:367` | Machine Spec suite |
+| Worktree, Windows and upload custody | this run | `machine/lib/archive-confirmed.js:441` | Machine Spec suite |
+| Read-only retained artifact and plan file placement | this run | `viewer/app/documents.js:32` | Hub Spec suite |
+| Unsupported and disconnected machines | this run | `viewer/app/archive-confirmed.js:742` | Hub Spec suite |
+| Exact staged exports and download | this run | `viewer/app/handoff.js:373` | Hub Spec suite and integrated handoff scenarios |
+| Handoff ownership and settled-only package effects | this run | `viewer/app/handoff-ops.js:349` | Hub Spec suite and integrated handoff scenarios |
+| Explicit scoped reopen and claim settlement | this run | `viewer/app/handoff-ops.js:382` | Hub Spec suite and integrated handoff scenarios |
+| Coordinator status and finish reconciliation | this run | `viewer/app/packages.js:46` | Hub Spec suite |
+| Hub warning reasons and public status | this run | `viewer/app/archive-confirmed.js:95` | Hub Spec suite |
+| Archived input history and exact late receipt evidence | this run | `viewer/app/archive-confirmed.js:486` | Hub Spec suite |
+| Archived input hold supersession | this run | `viewer/app/archive-confirmed.js:202` | Hub Spec suite |
+| Disconnect before stranding existing Archive teardown | this run | `viewer/app/routes.js:322` | Hub Spec suite |
+| Machine command and aside closure | this run | `machine/lib/archive-confirmed.js:323` | Machine Spec suite |
+| Machine replay, cumulative results and late release | this run | `machine/lib/archive-confirmed.js:205` | Machine Spec suite |
+| Machine legacy drain after restart | this run | `machine/lib/archive-confirmed.js:242` | Machine Spec suite |
+| Preserve verified upload copies before pruning | this run | `machine/lib/archive-confirmed.js:551` | Machine Spec suite |
+| Durable scoped machine reopen after retirement | this run | `machine/lib/archive-confirmed.js:666` | Machine Spec suite |
+| No extra package outcome on restart | this run | `viewer/app/packages.js:281` | Hub Spec suite |
+| API documentation, agent rules and guide | this run | `machine/API.md`, `viewer/app/API.md`, `protocol/app/coordinator.md`, `docs/guide/threads.md` | Protocol tests and source review |
+
+## Deviations from plan
+
+None recorded. The approved handoff split is preserved.
+
+## Routers
+
+The viewer router names the browser receipt floor, the hub Archive operation, and the handoff and package ownership checks. The machine router names the confirmation and writer evidence stores. The test picker covers the new source files.
+
+## Validation evidence
+
+### Check Once Built
+
+| Row | Integrated evidence |
+|-----|---------------------|
+| #1 | `machine/test/service.test.js:4783` passed in the exact Machine Spec suite and in a focused rerun. The test requires the final Kimi record in the kept copy or the exact source, copy metadata and retry state while preservation is pending. |
+| #2 | `viewer/test/app-packages.test.js:1662` passed. A last member archived during an export settled locally, the hub restarted before package reconciliation, and one Archive outcome made closing eligible. |
+| #3 | `viewer/test/app-handoff.test.js:1083` passed. Earlier staged bytes survived a failed same-head publication with changed bytes. A later drained success made its exact bytes downloadable before the earlier custody retired. |
+| Direct Spec case | `viewer/test/app-handoff.test.js:1219` passed. A rejected retry left the earlier exact bytes, checkout custody and package outcome pending across restart. |
+
+```text
+npm --prefix viewer test -- test/app-durable-lead-delivery.test.js test/app-uploads-archive.test.js test/app-live-restart.test.js test/app-lead-succession.test.js test/app-planning-split.test.js test/app-asides.test.js test/app-sudo.test.js test/app-private-secret-integration.test.js test/app-handoff.test.js test/app-handoff-import.test.js test/app-handoff-ops.test.js test/app-packages.test.js test/app-chat-wire.test.js
+# tests 488
+# pass 488
+# fail 0
+# skipped 0
+```
+
+```text
+bash machine/test/run.sh machine/test/service.test.js machine/test/lead-input.test.js machine/test/commands.test.js machine/test/sudo.test.js machine/test/planning-sub-lead.test.js machine/test/multi-repo-workspace.test.js
+# tests 298
+# pass 298
+# fail 0
+# skipped 0
+```
+
+```text
+npm --prefix viewer run test:browser -- app-thread-header-menu.spec.js app-merged.spec.js app-ui.spec.js
+271 passed (4.3m)
+```
+
+Additional integrated evidence: 145 targeted hub and protocol tests passed, the real thread page confirmation passed four phone and desktop Chromium and Firefox cases, 115 test-support tests passed after the source and test picker mapping landed, and the existing sudo helper suite passed nine tests.
+
+During integration, the mocked browser chat incarnation initially differed from the real list fixture. The browser and hub fixtures now use the same incarnation. Cached list reads cannot retire the receipt for a newer incarnation.
+
+### Full run and later checks
+
+Full-run evidence is pending independent verification.
+
+## Known gaps / residual risks
+
+The two Accepted Risks in PLAN.md remain the approved boundaries for missing helper ownership evidence and late old provider events. Empty nonvisual worker results could not be checkpointed by the comparison service. Their worktree cleanup safeguard was preserved. The browser comparison checkpoint enrolled three captures.
+
+## Remediation rounds
+

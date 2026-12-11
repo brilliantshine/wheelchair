@@ -1,6 +1,6 @@
 ---
 slug: archive-queued-messages
-status: implementing
+status: verifying
 created: 2026-12-11
 ---
 
@@ -323,3 +323,4 @@ flowchart TD
 - 2026-12-11 — Choice: T3, handoff: Attempt 2 choices that conflict with the above are replaced: the "failed publication after `handed_off` is saved relies on staged-bytes Download plus `settlePublication`" choice no longer holds.
 - 2026-12-11 — T3 accepted (band: self): exact four-file worker checks 246 passed. Integrated Hub Spec suite passed 488 tests. The integrated targeted run passed Check Once Built #2 and #3 and the direct rejected-retry custody/package assertion. Empty visual evidence intake was recorded and checkpoint publication received the existing comparison authority refusal.
 - 2026-12-11 — Integration preserves completed Downloads only when their exact bytes are readable, including a verified complete pending file with a failed rename. The hub uses one export mutation revision guard, filters published binding details from public JSON, and recognizes a positively removed checkout at reopen. The machine matches the next incarnation on a retired fence replay.
+- 2026-12-11 — Exact integrated checks passed (hub 488, machine 298, browser 271). The browser fixtures now use the hub list incarnation, and a cached older incarnation cannot clear a newer Archive receipt. The three Check Once Built rows and the rejected-retry custody case passed.
