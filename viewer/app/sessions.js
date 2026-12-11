@@ -367,6 +367,7 @@ function checkEffort(settings, role, cli, effort) {
 const START_TIMEOUT_MS = 60_000;
 async function startOnMachine(hub, machine, body) {
   let started;
+  await require('./archive-confirmed.js').refuse(hub, body?.thread_id, 'the start');
   try {
     started = await hub.call(machine, '/v1/sessions', 'POST', body, START_TIMEOUT_MS);
   } catch (error) {
@@ -818,6 +819,7 @@ function checkedBuildStart(body, started) {
 }
 
 async function provisionBuild(hub, thread, body) {
+  await require('./archive-confirmed.js').refuse(hub, thread.id, 'the start');
   return checkedBuildStart(body, await hub.call(thread.machine, '/v1/sessions', 'POST', body, START_TIMEOUT_MS));
 }
 
@@ -850,6 +852,8 @@ async function startSession(hub, thread, input) {
       throw appError(422, 'that post-verification card is no longer running');
     }
   }
+  // A confirmed Archive closes the thread to every start, including one admitted from an older copy.
+  if (await require('./archive-confirmed.js').closedNow(hub, thread.id) || require('./archive-confirmed.js').closed(thread)) throw appError(409, 'this thread is archived');
   if (!thread.assistant) await settingsStore.projectAdmission(hub, thread.machine, thread.project);
   if (thread.project_lead) await projectLead.guard(hub, thread);
   require('./handoff.js').refuseFrozen(hub, thread);
@@ -1272,7 +1276,9 @@ async function enqueue(hub, thread, name, text, source = 'app', first = false, {
   thread.queues[name] = target.queue;
   if (restartContext) restoreUnresolvedEntriesToOriginals(hub, thread, target);
   if (save) await hub.save(thread);
-  if (deliverNow) await deliver(hub, thread, target);
+  // Archive committed from another copy while this one was being prepared: the saved text went to the
+  // archive history and nothing is delivered.
+  if (deliverNow && !(await require('./archive-confirmed.js').closedNow(hub, thread.id))) await deliver(hub, thread, target);
   return target;
 }
 
@@ -1530,6 +1536,12 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
 
   if (initializing) target.init_gate.dispatched_at ||= now;
   await hub.save(thread);
+  // Input fence after the awaited setup: an Archive committed from another copy moved this entry to
+  // the private history in that save, and nothing is sent.
+  if (require('./archive-confirmed.js').closed(thread)) {
+    await require('./archive-confirmed.js').provenUnsent(hub, thread.id, next.id);
+    return false;
+  }
 
   const body = {
     id: next.submit_id,
@@ -2301,6 +2313,16 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     return { ok: true, duplicate: true };
   }
   const target = session(thread, payload.session);
+  // After a confirmed Archive a late callback is evidence only: terminal turn/step/context evidence is
+  // kept, but no ready event, delivery or follow-up work comes of it.
+  if (require('./archive-confirmed.js').closed(thread)) {
+    if (['ready', 'switch-failed'].includes(payload.type)) {
+      if (payload.delivery_id) { thread.delivered_ids = [...thread.delivered_ids, payload.delivery_id].slice(-500); await hub.save(thread); }
+      return { ok: true, ignored: 'archived' };
+    }
+    shouldDeliver = false;
+    if (require('./archive-confirmed.js').lateEvidence(thread, payload)) await hub.save(thread);
+  }
   if (payload.type === 'idle' || payload.type === 'idle-blocked') {
     return require('./delivery-checks.js').verdict(hub, thread, target, payload, {
       held,

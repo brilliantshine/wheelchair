@@ -459,6 +459,8 @@ function assembleChatFromDeps(hub, deps, sample) {
     verification_locked: Boolean(isSpecial || thread.archived || frozen || planStatus === 'verifying' || (thread.sessions || []).some(s => s.live && s.role === 'verifier')),
     sessions: thread.sessions.filter((session) => !deps.compact || session.live || session.role === 'lead').map(publicSession).map(require('./chat-comparisons.js').publicRecord).map(followThrough.publicRecord).map((item) => (item.queue ? { ...item, queue: followThrough.publicEntries(item.queue, thread) } : item)),
     cards: publicCards,
+    // Archive confirmation and status: warnings before the second tap, then the durable operation status.
+    ...require('./archive-confirmed.js').publicArchive(thread, { machine: hub?.machineReachability?.(thread.machine) }),
     pr_url: prOf(thread),
     ...(require('./multi-repo.js').isMultiRepoThread(thread) ? { prs: require('./cards.js').currentDone(thread)?.prs, pr_states: thread.pr_states_head === require('./cards.js').currentDone(thread)?.head ? thread.pr_states : undefined } : {}),
     parent_pr_url: prOf(parent),
