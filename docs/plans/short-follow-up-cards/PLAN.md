@@ -244,7 +244,7 @@ flowchart TD
 | T4 | Short choice and separate full-scope disclosure on question cards, thread page and assistant popup | `viewer/pages/thread.js`, `assistant-popup.js`, `thread.css`, `assistant-popup.css`, the two browser specs | Standard (GPT / gpt-6.1-terra) | wc-b70fd500c6ff-worker-6 | `npm --prefix viewer run test:browser -- app-threads.spec.js app-assistant-popup.spec.js` | done |
 | T5 | Agent rules and user guide for scoped follow-up offers | `protocol/app/lead.md`, `protocol/app/cards-lead.md`, `docs/guide/`, `viewer/test/protocol-rules.test.js` | Standard (GPT / gpt-6.1-terra) | wc-b70fd500c6ff-worker-7 | `protocol-rules.test.js` + Spec machine tests | done |
 | T6 | tricky: Bind repeat approval to the verified original result and durable completion link, finish scoped addition and legacy display compatibility (CoB 1 and 3) | `viewer/app/follow-through-consent.js`, `cards.js` (repeat and addition), T2 helper as needed, repeat and scoped-offer tests | Standard (GPT / gpt-6.1-terra, xhigh) | wc-b70fd500c6ff-worker-18 | Spec targeted Node checks + reservation and repeat tests | done |
-| R1-1 | Preserve conditional text when projecting older follow-up choices | `viewer/app/follow-through-consent.js`, `viewer/test/app-follow-up-scope.test.js` | Light (GPT) | — | Scoped-offer Node test including the reproduced condition | pending |
+| R1-1 | Preserve conditional text when projecting older follow-up choices | `viewer/app/follow-through-consent.js`, `viewer/test/app-follow-up-scope.test.js` | Sub-lead (GPT) | wc-b70fd500c6ff-sub-lead-2 | Scoped-offer Node test including the reproduced condition | done |
 | R1-2 | Match the approved open scope padding | `viewer/pages/thread.css`, `viewer/pages/assistant-popup.css` | Sub-lead (GPT) | wc-b70fd500c6ff-sub-lead-2 | Scoped disclosure browser checks in Chromium and Firefox | done |
 
 ## Log
@@ -372,6 +372,8 @@ The user asked to assess the machine before restarting the build. Viewer fix PR 
 - 2026-12-10 — Verification 1 reported one conditional legacy display defect and one disclosure spacing defect. Both independent lanes passed the named checks and all Check Once Built rows. Logged the full visual findings and triage, and checkpointed both sets of approved-preview evidence.
 
 - 2026-12-10 — R1-2 accepted after the sub-lead removed the disclosure-only top padding in both surfaces. The 14 targeted browser checks passed in Chromium and Firefox. The separate R1-1 worker start returned hub unavailable. Retrying its same attempt after the service retry interval.
+
+- 2026-12-10 — R1-1 accepted after the sub-lead reproduced the timing condition loss, fixed the guard and passed all 19 scoped-offer and repeat tests. The comparison worker start returned hub unavailable on the same-attempt retry and no worker was created. Both remediation tasks are complete and the next independent round uses the original comparison commit and the first checked tip as its picker base.
 
 ### Review-limit candidate
 

@@ -2,7 +2,13 @@
 slug: short-follow-up-cards
 date: 2026-12-10
 implemented-by: "Gemini / claude-sonnet-5-5 and GPT / gpt-6.1-terra, gpt-6.2-sol"
-verified-by: []
+verified-by:
+  - round: 1
+    lane: GPT / gpt-6.2-sol
+    checks: GPT and Gemini implementation
+  - round: 1
+    lane: Gemini / claude-opus-5-5
+    checks: GPT and Gemini implementation
 ---
 
 # Short follow-up cards completion report
@@ -21,20 +27,20 @@ The accepted tasks are T1–T6 in PLAN.md. The branch incorporates main at 7875a
 | Agent rules, user guide and page-facing API | This run | protocol/app/cards-lead.md:87, protocol/app/lead.md:70, docs/guide/stubs.md:11, viewer/app/API.md:127 | Protocol and machine gates |
 | Browser validation and neighboring controls | This run | viewer/test/app-threads.spec.js:1753, viewer/test/app-assistant-popup.spec.js:177 | Browser validation below |
 | Structured review accepts short copy and exact older inline copy | This run | viewer/app/card.js:350, viewer/app/follow-through-consent.js:187 | Scoped-offer and r21 tests |
-| Ordinary follow-up uses fresh or same-thread referenced scope | This run | viewer/app/follow-through-consent.js:337, viewer/app/follow-through-consent.js:365 | Scoped-offer and repeat tests |
-| New scope is server-bound to one affirmative option, with stored pre-upgrade decisions preserved | This run | viewer/app/card.js:377, viewer/app/follow-through-consent.js:419, viewer/app/follow-through-consent.js:442 | Scoped-offer, r19, r21, r25, and consent tests |
-| Private exact typed context and matching receipt, with plan and fix classification preserved | This run | viewer/app/follow-through-consent.js:404, viewer/app/follow-through-consent.js:610, connectors/hub-common.js:33 | Scoped-offer checks 8–11 and compatibility gates |
+| Ordinary follow-up uses fresh or same-thread referenced scope | This run | viewer/app/follow-through-consent.js:338, viewer/app/follow-through-consent.js:366 | Scoped-offer and repeat tests |
+| New scope is server-bound to one affirmative option, with stored pre-upgrade decisions preserved | This run | viewer/app/card.js:377, viewer/app/follow-through-consent.js:420, viewer/app/follow-through-consent.js:443 | Scoped-offer, r19, r21, r25, and consent tests |
+| Private exact typed context and matching receipt, with plan and fix classification preserved | This run | viewer/app/follow-through-consent.js:405, viewer/app/follow-through-consent.js:611, connectors/hub-common.js:33 | Scoped-offer checks 8–11 and compatibility gates |
 | Confirmed usage interruption can transfer once independently of normal continuation budget | This run | viewer/app/follow-through.js:262, viewer/app/follow-through.js:283, viewer/app/follow-through-publication.js:182 | Check Once Built 7 and 8 |
-| Exact addition target and saved text, eligible unopened thread only | This run | viewer/app/follow-through-consent.js:365, viewer/app/follow-through-consent.js:386, viewer/app/cards.js:652 | Scoped-offer and reservation tests |
+| Exact addition target and saved text, eligible unopened thread only | This run | viewer/app/follow-through-consent.js:366, viewer/app/follow-through-consent.js:387, viewer/app/cards.js:652 | Scoped-offer and reservation tests |
 | Frozen board group ID, rename, historical provenance and deleted-group behavior | This run | viewer/app/follow-through-consent.js:169, viewer/app/follow-up-children.js:18, viewer/app/boards.js:119 | r21, repeat and reservation tests |
-| Exact five-field and current authority checks before a scoped child effect | This run | viewer/app/follow-through-consent.js:386, viewer/app/follow-through-consent.js:485 | Scoped-offer and repeat tests |
+| Exact five-field and current authority checks before a scoped child effect | This run | viewer/app/follow-through-consent.js:387, viewer/app/follow-through-consent.js:486 | Scoped-offer and repeat tests |
 | Stable proposal and child IDs, serialized reservation and durable safe retry | This run | viewer/app/follow-up-children.js:18, viewer/app/follow-up-children.js:74 | Check Once Built 1 and 2 |
 | Publication gates board, lists, peers, open and addition, and retires a deleted destination safely | This run | viewer/app/follow-up-children.js:31, viewer/app/follow-up-children.js:58, viewer/app/boards.js:119, viewer/app/routes.js:1035 | Check Once Built 4, 5 and 6 |
-| Repeat message explains reuse, original placement stays readable, repeat completion links original card under current receipt | This run | viewer/pages/thread.js:1818, viewer/pages/assistant-popup.js:331, viewer/app/cards.js:722, viewer/app/follow-through-consent.js:551 | Check Once Built 1 and 3, browser cases, receipt rotation |
-| Repeat admission proves a published or recoverable child and rechecks before applying | This run | viewer/app/follow-through-consent.js:288, viewer/app/follow-through-consent.js:337, viewer/app/cards.js:700 | Repeat evidence tests |
-| Only scope display is public, with safe exact and prose disclosure of older cards | This run | viewer/app/follow-through-consent.js:246, viewer/app/follow-through-publication.js:182, viewer/app/chat.js:436 | Scoped-offer projection tests and legacy prose capture |
+| Repeat message explains reuse, original placement stays readable, repeat completion links original card under current receipt | This run | viewer/pages/thread.js:1818, viewer/pages/assistant-popup.js:331, viewer/app/cards.js:722, viewer/app/follow-through-consent.js:552 | Check Once Built 1 and 3, browser cases, receipt rotation |
+| Repeat admission proves a published or recoverable child and rechecks before applying | This run | viewer/app/follow-through-consent.js:289, viewer/app/follow-through-consent.js:338, viewer/app/cards.js:700 | Repeat evidence tests |
+| Only scope display is public, with safe exact and prose disclosure of older cards | This run | viewer/app/follow-through-consent.js:247, viewer/app/follow-through-publication.js:182, viewer/app/chat.js:436 | Scoped-offer projection tests and legacy prose capture |
 | Targeted Node behavioral validation | This run | viewer/test/app-follow-up-scope.test.js:341, viewer/test/app-follow-up-repeat.test.js:76 | Named Spec commands and integrated Node run |
-| Ordinary cards preserve existing button, typed, dismissal and withdrawal behavior and workflow routing | This run | viewer/pages/thread.js:1822, viewer/app/card.js:350, viewer/app/follow-through-consent.js:610 | Plain and scoped browser cases, named compatibility suites |
+| Ordinary cards preserve existing button, typed, dismissal and withdrawal behavior and workflow routing | This run | viewer/pages/thread.js:1822, viewer/app/card.js:350, viewer/app/follow-through-consent.js:611 | Plain and scoped browser cases, named compatibility suites |
 | Plain questions, plan/fix consent, mockup approval and package roadmap confirmation | This run | viewer/test/app-questions.test.js, viewer/test/app-follow-through-consent.test.js, viewer/test/app-gallery.test.js, viewer/test/app-packages.test.js | Named compatibility suites and browser validation |
 | Changed role prompt and machine behavior | This run | protocol/app/lead.md:70, protocol/app/cards-lead.md:87 | Named four-file machine run |
 
@@ -79,3 +85,12 @@ Pending independent verification.
 The approved behavior refuses to reconstruct an incomplete historical result without verifiable original evidence. No gap was deferred at build acceptance.
 
 ## Remediation rounds
+
+
+### Remediation 1
+
+The first verifier round independently passed the named suites and all nine Check Once Built cases. The GPT verifier found a legacy choice that hid a timing condition and measured extra padding inside the expanded disclosure. The Gemini verifier passed the same revision. Both report and capture sets were checkpointed against the approved previews.
+
+- Added regressions for “Only after the migration has been approved” and “subject to approval”. Before the fix, the focused legacy test failed because the public projection shortened the option with the only-after condition. After the fix, the scoped-offer and repeat suites passed 19 tests with zero failures.
+- Removed the 8 px top padding inside the open disclosure on both surfaces. All 14 selected browser checks passed in Chromium and Firefox. The existing page theme, desktop pane layout and disabled empty-answer control retain their behavior.
+- The same comparison worker launch returned hub unavailable twice and created no session. The sub-lead performed the in-scope remediation in the feature worktree using the existing Git service. Independent verification was restarted on the revised tip.

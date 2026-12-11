@@ -23,3 +23,10 @@ Own `viewer/app/follow-through-consent.js` and the legacy checks in `viewer/test
 ## R1-2 · Match the open disclosure spacing
 
 Own the scope body padding in `viewer/pages/thread.css` and `viewer/pages/assistant-popup.css`. Remove the extra top padding above the scope contents to match the approved open preview. Keep the existing theme, keyboard focus, wrapping, disabled state, and surrounding page. Validate with `npm --prefix viewer run test:browser -- app-threads.spec.js app-assistant-popup.spec.js --grep 'follow-up scope disclosure|scoped disclosure survives' --workers=4`.
+
+
+## Results
+
+- R1-1 retains the full legacy option whenever its disclosed portion contains a timing or approval gate. The new regression failed on the old code and passed along with 18 other Node cases after the fix.
+- R1-2 removed the 8 px of extra top padding inside both disclosure bodies. The focused run passed 14 Chromium and Firefox cases.
+- The comparison worker launch for R1-1 returned hub unavailable on two requests with the same attempt ID. The session list showed no worker for that attempt. The sub-lead completed both narrow tasks locally.
