@@ -497,6 +497,8 @@ function requestJson(urlText, method, headers, payload, timeout = 5000, raw = fa
   });
 }
 
+const { ActivityTracker } = require('./lib/activity');
+
 class MachineService {
   constructor(options) {
     this.root = options.root || ROOT;
@@ -536,6 +538,7 @@ class MachineService {
     this.submitVerifyPollMs = options.submitVerifyPollMs ?? 100;
     this.submitMaxRetries = options.submitMaxRetries ?? 2;
     this.idleTurnGraceMs = options.idleTurnGraceMs ?? 20_000;
+    this.activity = new ActivityTracker({ sampleMs: options.activitySampleMs, idleMs: options.idleBackstopMs });
     this.submitQueues = new Map(); this.hookLocks = new Map(); this.submitting = new Set(); this.idleSince = new Map();
     this.pendingPastes = new Map(); this.readyChecks = new Set();
     this.acceptedSubmits = new Map(); this.compactionWatchers = new Map();
@@ -1236,7 +1239,18 @@ class MachineService {
     if (!found || (sessionName && found.name !== sessionName)) throw Object.assign(new Error('session token required'), { status: 401 });
     return found;
   }
-  tmux(args, options) { return command('tmux', args, options); }
+  tmux(args, options) {
+    const result = command('tmux', args, options);
+    if (result.ok && (args[0] === 'send-keys' || args[0] === 'paste-buffer')) {
+      const target = args.indexOf('-t');
+      const name = target < 0 ? null : String(args[target + 1]).replace(/^=/, '').replace(/:.*$/, '');
+      if (this.sessions[name]) {
+        this.activity?.input(name);
+        if (args[0] === 'send-keys' && ['Enter', 'C-m'].includes(args.at(-1)) && this.sessions[name].idle_backstop) this.sessions[name].idle_backstop.submitted_since = true;
+      }
+    }
+    return result;
+  }
   managed(name) {
     const session = this.sessions[name];
     if (!session || !name.startsWith('wc-')) throw Object.assign(new Error('unknown managed session'), { status: 404 });
@@ -2610,7 +2624,7 @@ class MachineService {
   abortToolRuns(name) { for (const controller of this.toolRuns?.get(name) || []) controller.abort(); }
   clearSubmitState(name) {
     this.stopCompactionWatcher(name);
-    for (const state of [this.submitting, this.idleSince, this.pendingPastes, this.readyChecks, this.acceptedSubmits, this.pendingConsultations]) state?.delete(name);
+    for (const state of [this.submitting, this.idleSince, this.activity, this.pendingPastes, this.readyChecks, this.acceptedSubmits, this.pendingConsultations]) state?.delete(name);
   }
   async stopFatal(session) {
     this.clearSubmitState(session.name);
@@ -2884,6 +2898,39 @@ class MachineService {
       }),
       this.reconcileLostLeadPanes(),
     ]);
+    await Promise.all(watched.filter(s => s.status === 'ready' && !s.end_reason && !s.compacting).map(s => this.sampleActivity(s)));
+  }
+  async sampleActivity(session) {
+    await this.withSessionLock(session.name, () => this.withHookLock(session.name, async () => {
+      const current = this.sessions[session.name];
+      if (current !== session || current.status !== 'ready' || current.end_reason || current.compacting || this.submitting?.has(current.name)) return;
+      if (!this.activity.due(current)) return;
+      const adapter = adapters[current.cli];
+      let pane = null; try { pane = this.pane(current.name); } catch {}
+      const generation = current.pane_generation || 1;
+      const result = await this.activity.sample(current, adapter, pane);
+      if (!result || this.sessions[current.name] !== current || (current.pane_generation || 1) !== generation || result.state.inputVersion !== result.version) return;
+      let freshPane = null; try { freshPane = this.pane(current.name); } catch {}
+      if (freshPane?.replace(/\d+/g, '#') !== pane?.replace(/\d+/g, '#')) { this.activity.input(current.name); return; }
+      if (!result.reason && isSessionEnrolled(current)) {
+        await this.prepareOfflineHooksForSession(current.name);
+        await leadInput.revisitPendingCandidates(this, current, { adapter });
+        for (const receipt of Object.values(current.lead_input?.receipts || {})) {
+          if (receipt?.disposition !== 'accepted' || receipt.completion || receipt.no_completion_due || receipt.turn_id === null || receipt.turn_id === undefined) continue;
+          const turnId = receipt.turn_id;
+          if (leadInput.hasApplicablePendingCandidate(current, turnId) || leadInput.preparedGenuineCompletion(current, turnId)) continue;
+          const sourceEvidence = await this.buildImplicitSourceEvidence(current, turnId, adapter);
+          if (result.state.inputVersion !== result.version || this.sessions[current.name] !== current || (current.pane_generation || 1) !== generation) return;
+          const completion = await this.hook(current.name, { type: 'turn-ended', turn_id: turnId, source_id: `idle-backstop:${receipt.id}`, implicit: true, source_evidence: sourceEvidence }, { spooled: true, lockHeld: true, stableIdleTurnId: turnId });
+          if (completion?.ok && completion.event) await this.spool('events', completion.event);
+        }
+      }
+      if (result.state.inputVersion !== result.version || this.sessions[current.name] !== current || (current.pane_generation || 1) !== generation) return;
+      const first = result.state.lastVerdict === null;
+      await this.spool('events', { type: result.reason ? 'idle-blocked' : 'idle', session: current.name, thread_id: current.thread_id, pane_generation: generation, idle_since: new Date(result.idleSince).toISOString(), ...(result.reason ? { reason: result.reason } : {}), prepared: true });
+      this.activity.commit(result);
+      if (first && result.state.inputVersion === result.version && this.sessions[current.name] === current && (current.pane_generation || 1) === generation) { current.turn_active = false; current.idle_backstop = { at: result.now, submitted_since: false }; }
+    }));
   }
   async buildImplicitSourceEvidence(session, turnId, adapter) {
     const transcriptPath = session.source_transcript
@@ -3397,6 +3444,7 @@ class MachineService {
       try { await enter(); } catch (error) { this.pendingPastes.set(name, text); throw error; }
     };
     const finishAccepted = async (transcriptOffset = null, proven = false) => {
+      if (session.idle_backstop) session.idle_backstop.submitted_since = true;
       this.pendingPastes.delete(name);
       recordAccepted(attemptEndSeq, proven);
       if (restartContext) {
@@ -4378,6 +4426,23 @@ class MachineService {
         if (current.lead_input.retired_candidates?.[sourceId]) return { ignored: true };
         const preparedReplay = current.lead_input.prepared_completions?.[sourceId];
         if (preparedReplay) return publish(preparedReplay.event);
+      }
+      if (isTerminalHook && !enrolled && current.idle_backstop) {
+        const backstop = current.idle_backstop;
+        delete current.idle_backstop;
+        if (event.type === 'turn-ended' && backstop.submitted_since && !hasActiveManagedState(current)) {
+          // Claude shows "working" while a valid Stop is still being handled, so it proves the earlier turn
+          // from its transcript; other CLIs use the working screen.
+          let late = false;
+          if (typeof adapter.stopIsFromEarlierTurn === 'function') {
+            try { late = (await adapter.stopIsFromEarlierTurn(current, event)) === true; } catch {}
+          } else {
+            let observation = null;
+            try { observation = await adapter.observeTerminalState?.(current, this.pane(session)); } catch {}
+            late = observation?.run?.active === true;
+          }
+          if (late) { this.log(`dropped late turn end for ${session}`); return { ignored: true }; }
+        }
       }
       if (isTerminalHook && !enrolled) {
         current.turn_end_seq = (current.turn_end_seq || 0) + 1;

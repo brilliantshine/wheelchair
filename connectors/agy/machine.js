@@ -855,7 +855,8 @@ module.exports = {
     const extracted = typeof pane === 'string' ? extractInputBox(pane) : null;
     const hasDraft = Boolean(extracted && !isEmptyOrPlaceholder(extracted.box));
     const idleProvesEnd = typeof pane === 'string' && isIdleFooter(pane, extracted) && !hasIntermediateToolCall && !(hasDraft && !hasTerminalPlannerInTurn);
-    if (event?.type === 'turn-ended' && (event.payload?.continuationActive === false || event.synthetic === true || hasSuccessor || idleProvesEnd)) {
+    const stableAcceptedIdle = event?.implicit === true && origTurnId && String(state?.stable_idle_turn_id) === String(origTurnId) && Object.values(state?.receipts || {}).some(r => r?.disposition === 'accepted' && String(r.turn_id) === String(origTurnId) && !r.completion && !r.no_completion_due);
+    if (event?.type === 'turn-ended' && (event.payload?.continuationActive === false || event.synthetic === true || hasSuccessor || idleProvesEnd || stableAcceptedIdle)) {
       return {
         turn_id: origTurnId,
         disposition: 'terminal',
