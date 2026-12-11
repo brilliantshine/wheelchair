@@ -2,7 +2,13 @@
 slug: message-delivery-rethink
 date: 2026-12-11
 implemented-by: GPT-6.1 Terra drafts, Claude Sonnet 5.5 machine and hub, Claude Haiku 5.5 guide and picker
-verified-by: []
+verified-by:
+  - round: 1
+    lane: Claude Opus 5.5
+    checks: machine, hub, guide and picker at 405c1db09
+  - round: 1
+    lane: GPT-6.2 Sol
+    checks: machine, hub, guide and picker at 405c1db09
 ---
 
 # Completion Report — Idle backstop for agent messages
@@ -12,17 +18,17 @@ verified-by: []
 | Spec item | Origin | Implemented at | Validated by |
 |-----------|--------|----------------|--------------|
 | S0 — Machine verdict and hub event | this run | `machine/lib/activity.js:7`, `machine/service.js:2903`, `viewer/app/sessions.js:2304`, `test-support/test-map.json:22` | Both focused suites and picker selection |
-| S1.1 — Sampling | this run | `machine/service.js:2900`, `machine/lib/activity.js:17` | `machine/test/idle-backstop.test.js:411` |
-| S1.2 — Activity | this run | `machine/lib/activity.js:21`, `machine/service.js:1242` | Working, clock, log growth, actual key and raced observation cases at `machine/test/idle-backstop.test.js:50`, `:125`, `:140`, `:175`, `:206` |
-| S1.3 — Periodic verdict | this run | `machine/lib/activity.js:47`, `machine/service.js:2926` | Timing, duplicate prevention, blocked reasons and short-path coexistence at `machine/test/idle-backstop.test.js:101`, `:154`, `:368`, `:422` |
-| S1.4 — Hub idle end | this run | `viewer/app/delivery-checks.js:7`, `viewer/app/sessions.js:2304` | Normal end, held and stale verdicts, quiet and follow-through at `viewer/test/app-idle-backstop.test.js:15`, `:57`, `:100`, `:110`, `:169` |
-| S1.5 — Accepted lead completion | this run | `machine/service.js:2915`, `connectors/agy/machine.js:858`, `connectors/codex/machine.js:836`, `connectors/kimi/machine.js:805`. Claude reuses `connectors/claude/machine.js:907`. | Four adapter dispositions and machine routing at `machine/test/idle-backstop.test.js:228`, `:269`, plus unresolved hub receipt at `viewer/test/app-idle-backstop.test.js:169` |
-| S1.6 — Late real end | this run | `machine/service.js:4430`, `connectors/claude/machine.js:431`, `viewer/app/sessions.js:2336` | `machine/test/idle-backstop.test.js:307`, `:322`, `:352`, `viewer/test/app-idle-backstop.test.js:70`, `:86`, `:188`, and live Claude Stop captures |
-| S1.7 — Stuck-on-screen card | this run | `viewer/app/delivery-checks.js:14` | Queue eligibility, card deduplication, dismissal and release at `viewer/test/app-idle-backstop.test.js:23`, `:110`, `:123`, `:169` |
-| S1.8 — Ordinary hold and override | this run | `viewer/app/sessions.js:1335` | `viewer/test/app-idle-backstop.test.js:145`, `:179` and Send now browser cases |
-| S3 — Queue identity and once-per-message delivery | this run | `viewer/app/sessions.js:2287`, `:2304`. The ordinary sent append still runs at `:2096`. | `viewer/test/app-idle-backstop.test.js:57` verifies one submit and no duplicate after replay |
+| S1.1 — Sampling | this run | `machine/service.js:2900`, `machine/lib/activity.js:17` | `machine/test/idle-backstop.test.js:446` |
+| S1.2 — Activity | this run | `machine/lib/activity.js:21`, `machine/service.js:1242` | Working, clock, log growth, actual key and raced observation cases at `machine/test/idle-backstop.test.js:50`, `:127`, `:142`, `:178`, `:209` |
+| S1.3 — Periodic verdict | this run | `machine/lib/activity.js:47`, `machine/service.js:2938` | Timing, duplicate prevention, blocked reasons and short-path coexistence at `machine/test/idle-backstop.test.js:101`, `:156`, `:403`, `:457` |
+| S1.4 — Hub idle end | this run | `viewer/app/delivery-checks.js:7`, `viewer/app/sessions.js:2304` | Normal end, held and stale verdicts, quiet and follow-through at `viewer/test/app-idle-backstop.test.js:16`, `:104`, `:113`, `:128`, `:171`, `:181`, `:240` |
+| S1.5 — Accepted lead completion | this run | `machine/service.js:2915`, `connectors/agy/machine.js:858`, `connectors/codex/machine.js:836`, `connectors/kimi/machine.js:805`. Claude reuses `connectors/claude/machine.js:907`. | Four adapter dispositions and machine routing at `machine/test/idle-backstop.test.js:231`, `:272`, `:299`, plus unresolved hub receipt at `viewer/test/app-idle-backstop.test.js:240` |
+| S1.6 — Late real end | this run | `machine/service.js:4448`, `connectors/claude/machine.js:431`, `viewer/app/sessions.js:2336` | `machine/test/idle-backstop.test.js:342`, `:357`, `:387`, `viewer/test/app-idle-backstop.test.js:141`, `:157`, `:259`, and live Claude Stop captures |
+| S1.7 — Stuck-on-screen card | this run | `viewer/app/delivery-checks.js:14` | Queue eligibility, card deduplication, dismissal and release at `viewer/test/app-idle-backstop.test.js:24`, `:113`, `:181`, `:194`, `:240` |
+| S1.8 — Ordinary hold and override | this run | `viewer/app/sessions.js:1335` | `viewer/test/app-idle-backstop.test.js:216`, `:250` and Send now browser cases |
+| S3 — Queue identity and once-per-message delivery | this run | `viewer/app/sessions.js:2287`, `:2304`. The ordinary sent append still runs at `:2096`. | `viewer/test/app-idle-backstop.test.js:128` verifies one submit and no duplicate after replay |
 | S4 — Existing input and report paths | this run | `viewer/app/sessions.js:1084`, `:2159`, `:2304`, `:2659` | Viewer regressions, browser Send now cases and the report, quiet and follow-through cases |
-| S5 — Incident and designer | this run | `viewer/app/delivery-checks.js:14`, `viewer/app/sessions.js:2008`, `:2304` | Incident-sized queue and finished designer feedback at `viewer/test/app-idle-backstop.test.js:57`, `:156` |
+| S5 — Incident and designer | this run | `viewer/app/delivery-checks.js:14`, `viewer/app/sessions.js:2008`, `:2304` | Incident-sized queue and finished designer feedback at `viewer/test/app-idle-backstop.test.js:128`, `:227` |
 | S6 — Scope limits | this run | `machine/service.js:2903`, `viewer/app/delivery-checks.js:7` | Machine fake tmux observes no backstop key emission. Pending lead receipts remain pending, and Send now is still an explicit override. |
 | S7 — Guide | this run | `docs/guide/threads.md:72`, `docs/guide/README.md:14` | Guide index anchor and citation review |
 
@@ -97,7 +103,7 @@ Rows 4 and 7–10 belong to the separate follow-up plans.
 
 ### Full run and later checks
 
-Independent verification and the full run are pending.
+Attempt 1 checked 405c1db09 and identified two required fixes. The post-remediation independent round and full run are pending.
 
 ## Known gaps and residual risks
 
@@ -105,4 +111,10 @@ The two active Accepted Risks in PLAN.md cover a very late hook around a fast la
 
 ## Remediation rounds
 
-None yet.
+### Remediation 1
+
+The first independent round found that the Antigravity implicit Stop never reached receipt handling. It also surfaced the stale freshness comparison. Reproduction showed that both the empty-screen and blocked-screen verdicts remained stale indefinitely after input reached the machine before the hub recorded its turn start.
+
+- New verdicts carry `sampled_at` from the pane sample. The hub uses it for freshness and falls back to `idle_since` for older queued events. Tests at `viewer/test/app-idle-backstop.test.js:104` and `:113` failed before the fix with an absent idle end and an absent stuck card. Both passed afterward. The earlier sampled event could not clear the pending hold.
+- The implicit completion copies the bound conversation ID from its source evidence into the top-level event consumed by Antigravity's real hook. The regression at `machine/test/idle-backstop.test.js:299` failed before the fix with the receipt still active and passed afterward. The independent probe now reports `turn-ended` then `idle`, with the receipt ended, for all four enrolled adapters.
+- Post-fix focused suites passed, with 19 machine tests and 15 viewer tests. The sub-lead applied the two repairs directly under the lead's approval because the comparison worker dispatch requires a pinned build task and the app has already switched to verify progress.

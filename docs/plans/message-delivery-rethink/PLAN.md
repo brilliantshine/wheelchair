@@ -445,5 +445,10 @@ Session id = the `thread_id` of a `codex exec` lane, so remediation can resume i
 
 - 2026-12-11 — Verification attempt 1 uncovered the stale-verdict ordering defect. The real tracker emitted idle and idle-blocked at +300100 and +600100 ms for input at +100 ms and a hub start at +300 ms. The current hub dropped all four. The lead approved Decision 18 after reproduction. No full run started on this revision.
 
+- 2026-12-11 — Verification attempt 1 at 405c1db09: Claude Opus 5.5 passed and noted the possible stale timestamp issue. The sub-lead reproduced it. GPT-6.2 Sol found that the real Antigravity hook dropped the implicit completion before reaching the receipt handler, leaving an accepted lead receipt active. Both are required fixes.
+- 2026-12-11 — The sub-lead applied remediation 1 directly with the lead’s approval. The hub requires a task on the pinned build progress card for comparison-mode worker starts, and verify progress replaces that card. Preserved the verifying status and checkpointed both first-round reports with no visual evidence.
+- 2026-12-11 — Decision 18 now uses sampled_at for freshness with idle_since as fallback on old verdicts. A real app submit fixture recorded the key before the reply, then proved a later empty sample unblocked delivery and a later blocked sample posted the card. A stale sample could not clear its hold.
+- 2026-12-11 — Antigravity now gets the bound conversation ID on the implicit Stop event. Reproduced the failed receipt on the real hook, then confirmed completion and no second completion on repeated idle. All four enrolled adapters produced turn-ended and idle in the independent probe after the repair.
+
 Free-form running notes: deviations discovered mid-implementation, scope events,
 anything a future session needs that fits nowhere above.
