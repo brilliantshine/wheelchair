@@ -245,7 +245,7 @@ flowchart TD
 | T3 | tricky: Scoped typed answer across lead replacement and usage-limit interruption: transfer, fresh receipt, invalidate old receipt, stop and correction ordering (CoB 7–8) | `viewer/app/follow-through.js`, `succession.js`, `lead-input.js`, `lead-recovery.js`, `live-restart.js`, `follow-through-publication.js` (recovery privacy), `viewer/test/*.test.js` | Heavy (GPT / gpt-6.2-sol, xhigh) | wc-b70fd500c6ff-worker-17 | follow-through and succession Node tests | in_progress |
 | T4 | Short choice and separate full-scope disclosure on question cards, thread page and assistant popup | `viewer/pages/thread.js`, `assistant-popup.js`, `thread.css`, `assistant-popup.css`, the two browser specs | Standard (GPT / gpt-6.1-terra) | wc-b70fd500c6ff-worker-6 | `npm --prefix viewer run test:browser -- app-threads.spec.js app-assistant-popup.spec.js` | done |
 | T5 | Agent rules and user guide for scoped follow-up offers | `protocol/app/lead.md`, `protocol/app/cards-lead.md`, `docs/guide/`, `viewer/test/protocol-rules.test.js` | Standard (GPT / gpt-6.1-terra) | wc-b70fd500c6ff-worker-7 | `protocol-rules.test.js` + Spec machine tests | done |
-| T6 | tricky: Bind repeat approval to the verified original result and durable completion link, finish scoped addition and legacy display compatibility (CoB 1 and 3) | `viewer/app/follow-through-consent.js`, `cards.js` (repeat and addition), T2 helper as needed, repeat and scoped-offer tests | Standard (GPT / gpt-6.1-terra, high) | wc-b70fd500c6ff-worker-16 | Spec targeted Node checks + reservation and repeat tests | in_progress |
+| T6 | tricky: Bind repeat approval to the verified original result and durable completion link, finish scoped addition and legacy display compatibility (CoB 1 and 3) | `viewer/app/follow-through-consent.js`, `cards.js` (repeat and addition), T2 helper as needed, repeat and scoped-offer tests | Standard (GPT / gpt-6.1-terra, high) | wc-b70fd500c6ff-worker-16 (prior attempt) | Spec targeted Node checks + reservation and repeat tests | pending |
 
 ## Log
 
@@ -344,6 +344,8 @@ The user asked to assess the machine before restarting the build. Viewer fix PR 
 - 2026-12-10 — T3 worker 15 fixed the private initialization projection and passed Check Once Built 7 end to end. Its three remaining row 8 scenarios exhausted the real continuation and recorded a limit but used a replacement sequence that stopped at the active account hold. Saved `c39e8ce81` for the retry to exercise a supported replacement after that interruption.
 
 - 2026-12-10 — Redispatched T3 at Heavy/xhigh. The brief retains the proven usage interruption and asks for a supported replacement sequence that can take over after the account hold, followed by the exact replay and control-order checks.
+
+- 2026-12-10 — T6 worker 16 saved repeat implementation `264628211` with passing original restart and lost-reply scenarios. Acceptance found that done compares the saved proof without rechecking the live receipt, the approved legacy display-only fallback remains absent, and a recoverable reservation is always described as blocked. Keep this unintegrated and reuse its tested core in a focused retry.
 
 ### Review-limit candidate
 
