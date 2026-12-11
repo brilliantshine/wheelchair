@@ -712,10 +712,12 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
           }
           let original = thread.cards.find(item => item.id === evidence.card);
           if (!original && evidence.reservation) {
-            original = addCard(thread, { ...checked.card, thread_id: evidence.child }, { session: (thread.follow_through || []).find(item => item.id === evidence.reservation.decision_id)?.lead || session.name, role: session.role, deliveryId: evidence.card });
-            const source = thread.cards.find(item => consent.proposalOf(thread, item) === scope.proposal && item.review_stub);
-            if (source) source._review_child = original.id;
             const first = (thread.follow_through || []).find(item => item.id === evidence.reservation.decision_id);
+            const source = thread.cards.find(item => consent.proposalOf(thread, item) === scope.proposal && item.review_stub);
+            original = addCard(thread, { ...checked.card, thread_id: evidence.child }, {
+              session: first?.lead || source?.session || session.name, role: session.role, deliveryId: evidence.card,
+            });
+            if (source) source._review_child = original.id;
             if (first?.workflow) (first.workflow.cards ||= []).push(original.id);
           }
           if (!original || original.thread_id !== evidence.child) throw appError(409, 'repeat original card is unavailable');

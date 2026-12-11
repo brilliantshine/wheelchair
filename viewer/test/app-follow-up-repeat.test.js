@@ -1,7 +1,7 @@
 'use strict';
-// Scoped follow-up offers (short-follow-up-cards, T1): admission, frozen scope, repeat validation,
-// decision binding, receipt-bound classification, private delivery and legacy display.
-// Numbered 1-12 to match docs/plans/short-follow-up-cards/reports/T1.md.
+// Repeat approvals use the reserved child and original stub result.
+// These fixtures exercise distinct approvals, restarts, publication and receipt checks.
+// The result evidence remains private to the accepted repeat.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { Hub } = require('../app/hub.js');
@@ -223,6 +223,65 @@ test('a repeat finishes a reserved first effect without allocating another child
   assert.equal((await f.children()).length, 1);
   ok(await f.disposition(r2, { outcome: 'done', card: reservation.card_id }));
 }));
+
+for (const answer of ['button press', 'typed answer']) {
+  test(`a separate repeat recovers an interrupted structured split after a ${answer} under its original reservation`, () => fixture(async f => {
+    const group = await f.group();
+    const original = await f.post({
+      kind: 'question', fits: 'Review', question: 'Split the export?', leaning: 'yes', why: 'Scope',
+      options: [{ id: 'yes', label: 'Split it off', consequence: 'Save the export as a follow-up' }, OPTIONS[1]],
+      review_stub: { type: 'split', option: 'yes', stub: { ...OPEN, group: group.id } },
+    });
+    ok(original);
+    const repeated = await f.offer({ option: 'yes', repeat: original.body.id }); ok(repeated);
+    let decision;
+    if (answer === 'button press') {
+      ok(await f.press(original.body.id, 'Split it off'));
+    } else {
+      ok(await f.type(original.body.id, 'Yes, split this exact export off'));
+      const receipt = await f.deliver(`[card ${original.body.id}] answered:`);
+      ok(await f.disposition(receipt, { outcome: 'working', action: 'follow-up', consent: 'follow-up' }));
+      decision = { record: receipt.id, proof: receipt.proof };
+    }
+    const place = children.place;
+    children.place = async () => { throw new Error('structured child saved before placement'); };
+    const payload = { thread_id: f.id, session: f.lead, ...stubOf({ group: group.id }), review_approval: original.body.id, ...(decision ? { decision } : {}), delivery_id: 'e7525d89-ec90-4cbd-ac9b-50130d824820' };
+    try { await assert.rejects(f.hub.acceptCard(payload), /structured child saved before placement/); }
+    finally { children.place = place; }
+    const before = await f.read();
+    const approved = before.cards.find(item => item.id === original.body.id);
+    const reservation = await children.lookup(f.hub, before, approved._proposal);
+    assert.equal(reservation.state, 'reserved');
+    assert.equal(reservation.decision_id, decision?.record || approved.id);
+    assert.equal((await f.children()).length, 1);
+    assert.equal(before.cards.some(item => item.id === reservation.card_id), false);
+    ok(await f.press(repeated.body.id, 'Open it'));
+    const approval = await f.deliver(`[card ${repeated.body.id}] picked:`);
+    ok(await f.disposition(approval, { outcome: 'working', action: 'follow-up' }));
+    await f.c.server.stop();
+    f.c.server = await startServer({ stateDir: f.c.state, env: { WHEELCHAIR_AGY: '', WHEELCHAIR_MODELS: f.c.models, WHEELCHAIR_MODELS_CACHE: f.c.modelsCache } });
+    assert.equal((await api(f.c, `/threads/${reservation.child_id}/chat`)).status, 409);
+    const freshRepeat = await f.offer({ option: 'yes', repeat: original.body.id }); ok(freshRepeat);
+    const scope = (await f.public(freshRepeat.body.id)).follow_up_scope;
+    assert.equal(scope.reuse, 'conditional');
+    assert.equal(scope.group, group.name);
+    const effect = stubOf({ decision: { record: approval.id, proof: approval.proof } });
+    const approvalField = decision ? '_review_answer' : '_review_press';
+    await f.edit(parent => { parent.cards.find(item => item.id === approved.id)[approvalField].option = 'no'; });
+    refused(await f.post(effect), /original decision evidence/);
+    await f.edit(parent => { parent.cards.find(item => item.id === approved.id)[approvalField] = approved[approvalField]; });
+    const result = await f.post(effect); ok(result, 200);
+    assert.equal(result.body.id, reservation.card_id);
+    const after = await f.read();
+    assert.equal(after.cards.find(item => item.id === approved.id)._review_child, reservation.card_id);
+    assert.equal(after.cards.find(item => item.id === reservation.card_id).thread_id, reservation.child_id);
+    assert.equal(after.cards.filter(item => item.kind === 'stub').length, 1);
+    assert.equal((await f.children()).length, 1);
+    const board = await boards.getBoard(f.hub, { machine: f.machine, project: f.project });
+    assert.equal(board.items.find(item => item.id === reservation.child_id).group, group.id);
+    ok(await f.disposition(approval, { outcome: 'done', card: reservation.card_id }));
+  }));
+}
 
 test('published historical exact legacy result can be reused without its old group ID', () => fixture(async f => {
   const consequence = `Title: ${JSON.stringify(OPEN.title)}\nSummary: ${JSON.stringify(OPEN.summary)}\nDepends on parent: yes\nCommits: ${JSON.stringify(OPEN.commits)}\nGroup: "Exports"`;
