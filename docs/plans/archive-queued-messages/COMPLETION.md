@@ -105,3 +105,5 @@ The two Accepted Risks in PLAN.md remain the approved boundaries for missing hel
 ### Remediation 1
 
 The independent verifier checked `7567ac1e97ee1537991cad10871ac7fd6638a41c`. The exact Hub, Machine, and Browser Spec commands passed with 488, 298, and 271 tests. Mandatory rows #2 and #3 and the direct rejected-retry case passed. The verifier reproduced six gaps, including a discovery-failure variant of row #1. See REMEDIATION-1.md for the findings and task boundaries. The comparison checkpoint enrolled three browser captures.
+
+Remediation worker launches are blocked by the hub timeout recorded in REMEDIATION-1.md. The isolated prototype and its passing Spec checks are retained for recovery. The task rows remain pending and the feature branch still needs remediation integration, another independent verification attempt and Full verification.

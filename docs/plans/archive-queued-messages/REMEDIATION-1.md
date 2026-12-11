@@ -97,3 +97,11 @@ A settled handed-off copy is local-only, with continued destination/remote hando
 
 Exact validation:
 npm --prefix viewer test -- test/app-packages.test.js
+
+## Launch blocker and isolated evidence
+
+The original six Claude Standard launches returned `wc: hub unavailable`. The exact T6 attempt `archive-remediate-1-T6` retried on 2026-12-11 at 13:51:26 UTC and exited 1 at 13:53:00 UTC. The exact T5 attempt `archive-remediate-1-T5` retried at 13:53:00 UTC and exited 1 at 13:54:31 UTC. Neither had a matching session or new worktree after the retries. A 12-second diagnostic session list call at 13:52:41 UTC timed out. The lead has the launch evidence and the attempt IDs.
+
+An isolated prototype based on `7567ac1e9` is at `/tmp/wc-archive-build.PAHjdtXv/archive-remediation-prototype.patch`. It has no feature-branch commit. The five hub regression probes failed before the prototype and passed with it. The Kimi discovery repro failed before the prototype and passed alongside the original bound-source case with it. The same-head publication, rejected-retry custody, and final-member package scenarios passed again. The exact Spec suites in the isolated checkout passed with 488 hub, 299 machine, and 271 browser tests.
+
+The additional Kimi and connector checks passed 80 of 81 tests. The failure, `tool names do not dispatch outside connectors`, reproduces in `machine/test/name-guard.test.js` at comparison commit `9b23fcf70bb016b0705cba95164135b37b3fdf99` with the same two `viewer/pages/settings.js` Gemini matches. This targeted comparison is separate from Full verification.
