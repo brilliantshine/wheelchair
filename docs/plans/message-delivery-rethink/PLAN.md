@@ -401,5 +401,7 @@ Session id = the `thread_id` of a `codex exec` lane, so remediation can resume i
 
 - 2026-12-10 — At the lead's request, retried each worker start once with fresh attempt IDs. `mdr-T1-2` exited 1 with `wc: hub unavailable` after 1m31.610s. `mdr-T2-2` exited 1 with the same stderr after 1m31.609s. The session list for this round succeeded and showed no workers. No worker branch or worktree appeared during either start.
 
+- 2026-12-10 — Replacement sub-lead (sub-lead-6) ran exactly one timed T1 start as the lead asked: `wc.js session start --role worker --tier standard --brief-file /tmp/wc-dac98b9e3e0d-mdr-6/T1.md --attempt mdr-T1-4`, from 18:09:20 to 18:10:54 PST. It exited 1 with stdout empty and stderr `wc: hub unavailable` (real 1m33.644s, user 0m0.058s, sys 0m0.004s). Not retried; T2 was not started. Waiting on the lead's hub trace.
+
 Free-form running notes: deviations discovered mid-implementation, scope events,
 anything a future session needs that fits nowhere above.
