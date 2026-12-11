@@ -205,6 +205,17 @@ The first tap opens the existing confirmation with known consequences. The secon
 
 **Decision:** Continue after the Round 6 check-in. Archive still moves the thread on the second tap. The remaining check concerns checkout protection when an in-progress handoff loses its result and a retry is rejected.
 
+### Round 7 — 2026-12-11
+
+**Lanes:** pending.
+
+**Input:** `2f766f48384734eb7bfb7d21d48f527d19241e18`. **State:** reserved.
+
+**Changed since Round 6:** Compare `5754b8b594296456f562f67fa1597e29670f9464` with the input above. A failed export settles only that attempt. Keep earlier evidence, checkout custody and the package outcome pending while any relevant attempt remains unresolved. Carry the same-head download check.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
