@@ -90,7 +90,7 @@ The integrated build at `3a7dda983eab8c18178b0946926af27fab5af42c` passed these 
 
 ### Full run and later checks
 
-Pending. Collin authorized remediation of the surviving legacy display gap. Independent verification of the remediation precedes the full suite.
+The first full run at `a95e1f003feae4fd4a4a21c008519660a5f38557` completed with seven passing suites. Viewer Node had four branch-only feature-list failures. The browser suite had eight countdown assertions reproduced on main and one framed-document timeout that passed on isolated retry. See REMEDIATION-7.md for the retry evidence.
 
 ## Known gaps / residual risks
 
@@ -142,3 +142,10 @@ The report found one stale user-guide source citation. The affected guide now po
 ### Verification 5 and remediation
 
 The independent verifier confirmed the three refreshed guide references and all behavioral checks, including the main-versus-candidate legacy probe and 330 browser cases. The mockup pairs were checkpointed. The verifier found that a one-line reduction in the API documentation had moved its Agents API entry off the line cited by the Agents guide. The API contract now explicitly records both affected card states and its original line count after the edited section. The guide citation again points to the Agents API entry. See REMEDIATION-5.md.
+
+
+### Verification 6 and 7
+
+The sixth-round report found a shortened review-cap citation. REMEDIATION-6.md records its correction and the reference audit. Both seventh-round verifiers passed at `a95e1f003feae4fd4a4a21c008519660a5f38557`. Their three approved visual comparisons were checkpointed together. They confirmed the main-versus-candidate browser probe, 330 browser tests each, all nine Check Once Built rows and the named compatibility suites.
+
+The full run then identified a feature-list regression for ordinary threads without a reservation witness. R7-1 reads the publication snapshot only when a listed thread has that witness and still filters unpublished children. The isolated fix passed 16 checks. The full retry follows the new independent verification.

@@ -251,6 +251,7 @@ flowchart TD
 | R3-1 | Preserve original legacy option wording where no saved scope boundary is verifiable | `viewer/app/follow-through-consent.js`, `viewer/app/API.md`, `viewer/test/app-follow-up-scope.test.js` | Sub-lead (GPT) | wc-b70fd500c6ff-sub-lead-2 | Isolated main and candidate probe, Spec viewer and scenario checks | done |
 | R4-1 | Refresh source citations shifted by the legacy projection change | `docs/guide/stubs.md` | Sub-lead (GPT) | wc-b70fd500c6ff-sub-lead-2 | Verify cited functions and protocol rules | done |
 | R5-1 | Restore the Agents API source location shifted by the updated projection contract | `viewer/app/API.md` | Sub-lead (GPT) | wc-b70fd500c6ff-sub-lead-2 | Compare the cited API entry with the previously verified location | done |
+| R7-1 | Read publication state only for feature lists with a witnessed child | `viewer/app/views.js`, `docs/guide/threads.md` | Sub-lead (GPT) | wc-b70fd500c6ff-sub-lead-2 | Feature list, slug and reservation tests, then full retry | done |
 
 ## Log
 

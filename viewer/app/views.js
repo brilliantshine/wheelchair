@@ -37,8 +37,12 @@ async function features(hub) {
   // Read-only snapshot: no thread lock, so a thread busy starting a session (up to a minute)
   // does not hold up every page that asks for this list. A thread is locked only to record a
   // slug or status that changed, and then re-read under the lock so no concurrent write is lost.
-  const publication = await require('./follow-up-children.js').snapshot(hub);
-  const threads = (await visible(hub, await hub.pollingThreads())).filter((thread) => !thread.archived && require('./follow-up-children.js').visible(publication, thread));
+  let threads = (await visible(hub, await hub.pollingThreads())).filter(thread => !thread.archived);
+  if (threads.some(thread => thread._proposal)) {
+    const children = require('./follow-up-children.js');
+    const publication = await children.snapshot(hub);
+    threads = threads.filter(thread => children.visible(publication, thread));
+  }
   const rows = await Promise.all(threads.map(async (listed) => {
     let thread = listed;
     const needs = collectNeeds(thread);
