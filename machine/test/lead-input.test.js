@@ -1052,6 +1052,7 @@ test('R7-B: lookup before spontaneous pane-loss sweep preserves no_completion_du
         if (result.status >= 400) throw Object.assign(new Error(result.body.error || 'machine error'), { status: result.status });
         return result.body;
       };
+      hubInstance.prepareCall = async (...args) => () => hubInstance.call(...args);
     };
 
     let hub = new Hub({ stateDir: hubStateDir });
@@ -1233,6 +1234,7 @@ test('historical stopped lead holds settle from receipts before a restarted lead
           if (result.status >= 400) throw Object.assign(new Error(result.body.error), { status: result.status });
           return result.body;
         };
+        hub.prepareCall = async (...args) => () => hub.call(...args);
         const hold = { submit_id: submitId, turn_id: turnId, ended_awaiting_completion: false };
         const queue = [
           { id: 'context', text: '[wc:context restart]', source: 'context', restart_context: true },
