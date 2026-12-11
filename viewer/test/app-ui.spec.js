@@ -1137,6 +1137,7 @@ test.describe('confirmed Archive and the thread list', () => {
   test('the row moves to Archived at the receipt and stale list reads do not restore it', async ({ page }) => {
     const made = await ctx.make({ cli: 'claude', title: 'Archive nav thread' });
     const other = await ctx.make({ cli: 'claude', title: 'Stays active' });
+    await ctx.patch(made.id, (t) => { t._archive_incarnation = 'inc-1'; });
     // The hub behind the world never learns of this Archive, so every list read is a stale one.
     const hub = await archiveFixture(page, made.id, { fields: { archive_warnings: ['1 queued message will stop sending.'] } });
     let listReads = 0; await page.route((url) => new URL(url).pathname.endsWith('/api/threads') && new URL(url).searchParams.get('view') === 'list', async (route) => { listReads++; await route.continue(); });
@@ -1151,6 +1152,11 @@ test.describe('confirmed Archive and the thread list', () => {
     await slow(page.locator('#head .badge', { hasText: 'archived' })).toBeVisible();
     await slow(rows.filter({ hasText: 'Archive nav thread' })).toHaveCount(0);
     await slow(rows.filter({ hasText: 'Stays active' })).toBeVisible();
+    const cached = await page.evaluate((threadId) => {
+      const [row] = window.WCArchiveFloor.applyList([{ id: threadId, archive_incarnation: 'earlier', archived: false }], undefined, undefined, false);
+      return { archived: row.archived, incarnation: window.WCArchiveFloor.get(threadId)?.incarnation };
+    }, made.id);
+    slow(cached).toEqual({ archived: true, incarnation: 'inc-1' });
     // Several list polls later (all stale) the row is still gone from the active view.
     const reads = listReads; await slow.poll(() => listReads, { timeout: 20000 }).toBeGreaterThan(reads + 1);
     await slow(rows.filter({ hasText: 'Archive nav thread' })).toHaveCount(0);
@@ -1171,6 +1177,7 @@ test.describe('confirmed Archive and the thread list', () => {
   test('a list read that agrees does not end the floor: a later list the hub answered before the confirmation cannot bring the row back', async ({ page }) => {
     const made = await ctx.make({ cli: 'claude', title: 'Agreed thread' });
     await ctx.make({ cli: 'claude', title: 'Stays active' });
+    await ctx.patch(made.id, (t) => { t._archive_incarnation = 'inc-1'; });
     await archiveFixture(page, made.id);
     let before = null, replay = false, reads = 0;
     await page.route((url) => new URL(url).pathname.endsWith('/api/threads') && new URL(url).searchParams.get('view') === 'list', async (route) => {
@@ -1202,6 +1209,7 @@ test.describe('confirmed Archive and the thread list', () => {
 
   test('a reopened thread (new incarnation) is not held archived by an old receipt', async ({ page }) => {
     const made = await ctx.make({ cli: 'claude', title: 'Reopened thread' });
+    await ctx.patch(made.id, (t) => { t._archive_incarnation = 'inc-1'; });
     const hub = await archiveFixture(page, made.id);
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
     await page.locator('#head-menu-toggle').click();
@@ -1209,6 +1217,7 @@ test.describe('confirmed Archive and the thread list', () => {
     await page.locator('#head-menu').getByRole('button', { name: 'Confirm archive' }).click();
     await slow(page.locator('#head .badge', { hasText: 'archived' })).toBeVisible();
     // The thread is reopened elsewhere: a new incarnation and not archived.
+    await ctx.patch(made.id, (t) => { t._archive_incarnation = 'inc-2'; });
     Object.assign(hub.fields, { archived: false, archive_status: null, archive_incarnation: 'inc-2' });
     await slow(page.locator('#head .badge', { hasText: 'archived' })).toHaveCount(0, { timeout: 15000 });
     await slow(page.locator('.col-list li.row', { hasText: 'Reopened thread' })).toBeVisible();

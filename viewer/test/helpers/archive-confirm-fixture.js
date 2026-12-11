@@ -20,6 +20,17 @@ async function archiveFixture(page, id, options = {}) {
     Object.assign(state.fields, { archived: true, archived_at: '2030-01-01T00:00:00Z', archive_status: RECEIPT_STATUS(1) });
     await route.fulfill({ status: 202, json: { operation_id: 'op-1', archived_at: '2030-01-01T00:00:00Z', incarnation: body.incarnation, status: RECEIPT_STATUS(1) } });
   };
+  // Chat and the list are the same hub's view of this incarnation. The list's archived bit stays
+  // with the real fixture so a stale active row can still exercise the receipt floor.
+  await page.route((url) => url.pathname.endsWith('/api/threads') && url.searchParams.get('view') === 'list', async (route) => {
+    const upstream = await route.fetch();
+    const json = await upstream.json();
+    const row = json.threads?.find((thread) => thread.id === id);
+    if (row) row.archive_incarnation = state.fields.archive_incarnation;
+    const headers = { ...upstream.headers() };
+    delete headers['content-length']; delete headers['content-encoding']; delete headers.etag;
+    await route.fulfill({ status: upstream.status(), headers, json }).catch(() => {});
+  });
   await page.route((url) => isChatPoll(url, id), async (route) => {
     state.chatReads++;
     const hold = state.holdChat, hold304 = state.hold304; state.hold304 = null;

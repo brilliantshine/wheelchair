@@ -1712,7 +1712,7 @@
     delete chatEtags[id];
     try {
       const cached = JSON.parse(sessionStorage.getItem('wheelchair.threadList') || 'null');
-      if (cached && Array.isArray(cached.threads)) { cached.threads = window.WCArchiveFloor ? window.WCArchiveFloor.applyList(cached.threads) : cached.threads; sessionStorage.setItem('wheelchair.threadList', JSON.stringify(cached)); }
+      if (cached && Array.isArray(cached.threads)) { cached.threads = window.WCArchiveFloor ? window.WCArchiveFloor.applyList(cached.threads, undefined, undefined, false) : cached.threads; sessionStorage.setItem('wheelchair.threadList', JSON.stringify(cached)); }
     } catch (e) { /* the list refetches */ }
     window.dispatchEvent(new Event('wc-threads-refresh'));
     menuOpen = false; archiveAsk = false; exportAsk = false;

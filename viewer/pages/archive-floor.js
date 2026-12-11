@@ -58,12 +58,13 @@
   // A thread (a chat thread or a list row) with the floor laid over it. A different incarnation (the thread
   // was reopened) retires the floor and the thread is returned as it came. A row that already reads archived
   // keeps the floor: it only gets the newer of its own status and the floored one.
-  function apply(thread, storage = store(), now = Date.now()) {
+  function apply(thread, storage = store(), now = Date.now(), fresh = true) {
     if (!thread || !thread.id) return thread;
     const floor = get(thread.id, storage, now);
     if (!floor) return thread;
-    if (!sameIncarnation(floor, thread.archive_incarnation)) { clear(thread.id, storage); return thread; }
-    if (thread.archived) {
+    const matches = sameIncarnation(floor, thread.archive_incarnation);
+    if (!matches && fresh) { clear(thread.id, storage); return thread; }
+    if (matches && thread.archived) {
       const have = thread.archive_status, floored = floor.status;
       if (floored && (!have || revisionOf(have) < revisionOf(floored))) return { ...thread, archive_status: floored };
       if (have && (!floored || revisionOf(have) > revisionOf(floored))) advance(thread.id, floor, have, storage);
@@ -72,7 +73,7 @@
     return { ...thread, archived: true, archived_at: floor.archived_at || thread.archived_at,
       archive_incarnation: floor.receipt_incarnation ?? floor.incarnation, archive_status: floor.status || thread.archive_status || null };
   }
-  const applyList = (list, storage, now) => (Array.isArray(list) ? list.map((t) => apply(t, storage, now)) : list);
+  const applyList = (list, storage, now, fresh = true) => (Array.isArray(list) ? list.map((t) => apply(t, storage, now, fresh)) : list);
 
   const api = { set, get, clear, apply, applyList, KEY, TTL };
   root.WCArchiveFloor = api;
