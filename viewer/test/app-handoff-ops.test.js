@@ -713,6 +713,10 @@ test('Advance refreshes a matching imported approval to its newer settlement and
 
 // --- Archive: ownership of unfinished and exported handoffs --------------------------------------
 const FENCE = { operation_id: 'archive-op', incarnation: 'inc-1', rev: 1, stopped: true, legacy_drained: true, released: true, worktrees: [] };
+// A confirmed Archive of an active record carries that record's own incarnation (the hub's rule, which its State guard
+// enforces on a stale save); only while the hub's Archive module is absent from this tree is it the fixed string.
+function incarnationOf(record) { try { return require('../app/archive-confirmed.js').incarnationOf(record); } catch (error) { if (error.code !== 'MODULE_NOT_FOUND') throw error; return FENCE.incarnation; } }
+const fenceFor = (record) => ({ ...FENCE, incarnation: incarnationOf(record) });
 // A typed double of the machine's Archive identity contract on the handoff actions (agreed with the machine lane): which
 // actions take which of the three identity fields, their value shapes, and the exact fence they must name.
 const WIRE = ['archive_operation_id', 'archive_incarnation', 'next_incarnation'];
@@ -825,15 +829,16 @@ test('an Archive that lands while a claim is in flight settles the operation wit
   // Test-local double of the state guard: a stale save never drops a committed Archive fence.
   const save = f.hub.save.bind(f.hub);
   f.hub.save = async (value) => { const current = await f.hub.thread(value.id).catch(() => null); if (current?._archive_operation && !value._archive_operation) { value._archive_operation = current._archive_operation; value.archived = true; value.archived_at = current.archived_at; } return save(value); };
+  let landed;
   f.hub.client.handoff = async (_, input) => {
     f.calls.push(input);
-    if (input.action === 'claim-push') { const current = await f.hub.thread(id); current.archived = true; current.archived_at = '2026-12-11T00:00:00.000Z'; current._archive_operation = { ...FENCE }; await save(current); return { result: 'landed' }; }
+    if (input.action === 'claim-push') { const current = await f.hub.thread(id); current.archived = true; current.archived_at = '2026-12-11T00:00:00.000Z'; current._archive_operation = landed = fenceFor(current); await save(current); return { result: 'landed' }; }
     return ({ inspect: { worktree_exists: false }, known: { checked_out: [] }, 'claim-commit': { sha }, 'claim-state': { result: 'landed' }, running: { names: [] }, 'set-branch': { result: 'ok' }, reopen: { ok: true } })[input.action];
   };
   const result = await f.hub.withThread(id, async () => ops.runLocked(f.hub, await f.hub.thread(id)));
   assert.deepEqual(result, { outcome: 'archived', id });
   const saved = await f.hub.thread(id);
-  assert.equal(saved.archived, true); assert.deepEqual(saved._archive_operation, FENCE); assert.equal(saved.checkout_sha, sha); assert.equal(saved.handoff_op, undefined);
+  assert.equal(saved.archived, true); assert.deepEqual(saved._archive_operation, landed); assert.equal(saved.checkout_sha, sha); assert.equal(saved.handoff_op, undefined);
   assert.equal(f.calls.some((c) => c.action === 'reopen'), false); assert.equal(f.calls.some((c) => c.action === 'kill'), false);
 });
 
@@ -919,16 +924,16 @@ test('claim, fast-forward, ref and reopen writes dispatch inside a short Archive
 
 test('an Archive that lands between the claim commit and the push stops the dispatch and settles the claim as undispatched', async (t) => {
   fakeAdmission(t);
-  const f = await archived(active({ handoff_op: op({ kind: 'create' }) })); guardArchive(f.hub);
+  const f = await archived(active({ handoff_op: op({ kind: 'create' }) })); guardArchive(f.hub); let landed;
   const base = f.hub.client.handoff;
   f.hub.client.handoff = async (m, input) => {
     const reply = await base(m, input);
-    if (input.action === 'claim-commit') { const current = await f.hub.thread(id); current.archived = true; current.archived_at = '2026-12-11T00:00:00.000Z'; current._archive_operation = { ...FENCE }; await f.hub.save(current); }
+    if (input.action === 'claim-commit') { const current = await f.hub.thread(id); current.archived = true; current.archived_at = '2026-12-11T00:00:00.000Z'; current._archive_operation = landed = fenceFor(current); await f.hub.save(current); }
     return reply;
   };
   const result = await f.hub.withThread(id, async () => ops.runLocked(f.hub, await f.hub.thread(id)));
   assert.deepEqual(result, { outcome: 'archived', id }); assert.deepEqual(claims(f), ['claim-commit']);
-  const saved = await f.hub.thread(id); assert.equal(saved.archived, true); assert.equal(saved.handoff_op, undefined); assert.deepEqual(saved._archive_operation, FENCE); assert.equal(f.restarts(), 0);
+  const saved = await f.hub.thread(id); assert.equal(saved.archived, true); assert.equal(saved.handoff_op, undefined); assert.deepEqual(saved._archive_operation, landed); assert.equal(f.restarts(), 0);
   assert.equal(f.calls.some((c) => ['reopen', 'kill', 'fast-forward', 'set-branch'].includes(c.action)), false);
 });
 
@@ -994,7 +999,7 @@ test('Cancel decides inside the Archive admission: an Archive that wins keeps th
   let release; const held = withAdmission(f.hub, id, () => new Promise((resolve) => { release = resolve; }));
   let settled = false; const cancelling = ops.cancel(f.hub, id).then((value) => { settled = true; return value; }, (error) => { settled = true; throw error; });
   await tick(40); assert.equal(settled, false, 'cancel waits for the admission');
-  const current = await f.hub.thread(id); current.archived = true; current.archived_at = '2026-12-11T00:00:00.000Z'; current._archive_operation = { ...FENCE }; await f.hub.save(current);
+  const current = await f.hub.thread(id); current.archived = true; current.archived_at = '2026-12-11T00:00:00.000Z'; current._archive_operation = fenceFor(current); await f.hub.save(current);
   release(); await held;
   await assert.rejects(cancelling, (e) => e.status === 409 && /archived/.test(e.message));
   const saved = await f.hub.thread(id); assert.equal(saved.archived, true); assert.ok(saved.handoff_op); assert.deepEqual(await ops.revokes(f.hub), []);
@@ -1096,21 +1101,24 @@ test('only an exact { ok: true } preflight lets an Undo or reimport mutate anyth
 
 test('the Archive identity is read fresh before each dispatch and a changed one stops the write', async (t) => {
   fakeAdmission(t);
-  // The State guard keeps a newer fence revision against this flow's own stale saves, as it does in the hub.
-  const replaceFence = async (hub, patch) => { const current = await hub.thread(id); Object.assign(current._archive_operation, { rev: 2 }, patch); await hub.save(current); };
-  const guarded = async (replies) => { const f = await archived({ handed_off: handedOff }, replies); guardArchive(f.hub); return f; };
+  // A different Archive appears only in the reads made after `swap()`; the stored record is not rewritten, so the check
+  // holds whatever the State guard does with a stale save.
+  const swapped = async (replies, patch) => {
+    const f = await archived({ handed_off: handedOff }, replies); const original = f.hub.thread.bind(f.hub); let on = false;
+    f.hub.thread = async (key) => { const record = await original(key); if (on && record._archive_operation) record._archive_operation = { ...record._archive_operation, rev: 2, ...patch }; return record; };
+    f.swap = () => { on = true; }; return f;
+  };
   // A different Archive replaces the fence while the preflight is in flight: the claim never leaves.
-  const a = await guarded({ 'reopen-check': async () => { await replaceFence(a.hub, { operation_id: 'archive-op-2', incarnation: 'inc-2' }); return { ok: true }; } });
+  const a = await swapped({ 'reopen-check': async () => { a.swap(); return { ok: true }; } }, { operation_id: 'archive-op-2', incarnation: 'inc-2' });
   assert.deepEqual(await ops.undo(a.hub, id), { outcome: 'archived', id });
-  assert.deepEqual(claims(a), []); assert.equal(a.calls.some((c) => c.action === 'reopen'), false);
-  assert.equal((await a.hub.thread(id)).archived, true); assert.equal((await a.hub.thread(id)).handoff_op, undefined); assert.equal((await a.hub.thread(id))._archive_operation.operation_id, 'archive-op-2');
+  assert.deepEqual(claims(a), []); assert.equal(a.calls.some((c) => c.action === 'reopen'), false); assert.equal((await a.hub.thread(id)).archived, true); assert.equal((await a.hub.thread(id)).handoff_op, undefined);
   // The same happens between the claim commit and its push: no write names the Archive that is gone.
-  const b = await guarded({ 'claim-commit': async () => { await replaceFence(b.hub, { operation_id: 'archive-op-3', incarnation: 'inc-3' }); return { sha }; } });
+  const b = await swapped({ 'claim-commit': async () => { b.swap(); return { sha }; } }, { operation_id: 'archive-op-3', incarnation: 'inc-3' });
   assert.deepEqual(await ops.undo(b.hub, id), { outcome: 'archived', id });
-  assert.deepEqual(b.calls.map((c) => c.action).filter((x) => ACCEPTS[x]), ['reopen-check', 'claim-commit']);
-  assert.equal((await b.hub.thread(id))._archive_operation.operation_id, 'archive-op-3'); assert.equal((await b.hub.thread(id)).handoff_op, undefined);
-  // Custody that appears after the preflight stops the next scoped write.
-  const d = await guarded({ 'claim-commit': async () => { await replaceFence(d.hub, { worktrees: [{ path: '/work', reason: 'dirty detached' }] }); return { sha }; } });
+  assert.deepEqual(b.calls.map((c) => c.action).filter((x) => ACCEPTS[x]), ['reopen-check', 'claim-commit']); assert.equal((await b.hub.thread(id)).handoff_op, undefined);
+  // Custody that appears after the preflight stops the next scoped write. Same Archive, newer revision: an explicit settlement.
+  const d = await archived({ handed_off: handedOff }, { 'claim-commit': async () => { const current = await d.hub.thread(id); current._archive_operation.rev = 2; current._archive_operation.worktrees = [{ path: '/work', reason: 'dirty detached' }]; await d.hub.save(current); return { sha }; } });
+  guardArchive(d.hub);
   await assert.rejects(ops.undo(d.hub, id), /retained checkout still needs attention/);
   assert.deepEqual(d.calls.map((x) => x.action).filter((x) => ACCEPTS[x]), ['reopen-check', 'claim-commit']);
   // An operation that names an Archive the record no longer holds does not guess at an identity: nothing is sent.

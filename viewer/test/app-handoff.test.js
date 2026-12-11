@@ -736,6 +736,9 @@ test('an agreement must name exactly the proposed screens, in order, and settle 
 
 // --- Archive: durable exact export bytes and per-attempt markers ---------------------------------
 const PRE = 'c'.repeat(40);
+// The incarnation a confirmed Archive of this active record carries (the hub's rule, enforced by its State guard); a fixed
+// string only while the hub's Archive module is absent from this tree.
+function archiveIncarnation(record) { try { return require('../app/archive-confirmed.js').incarnationOf(record); } catch (error) { if (error.code !== 'MODULE_NOT_FOUND') throw error; return 'i'; } }
 async function stagedFixture() {
   const f = await exportFixture(); f.status.remote_has_branch = true; f.status.remote_tip = PRE;
   const pushes = [];
@@ -888,11 +891,11 @@ test('a successful export that returns after Archive applies local handoff metad
   const dispatched = new Promise((resolve) => { sent = resolve; });
   f.hub.client.handoff = async (m, r) => { if (r.action === 'status') return f.status; sent(r); await gate; return { export_id: r.export_id, drained: true, result: 'pushed', remote_tip: f.status.head, head: f.status.head, repository: f.status.repository }; };
   const exporting = f.hub.exportThread(id); await dispatched;
-  const archiving = await f.hub.thread(id); archiving.archived = true; archiving.archived_at = at; archiving._archive_operation = { operation_id: 'op', incarnation: 'i' };
+  const archiving = await f.hub.thread(id); const fence = { operation_id: 'op', incarnation: archiveIncarnation(archiving) }; archiving.archived = true; archiving.archived_at = at; archiving._archive_operation = fence;
   archiving.asides = [{ id: 'a1', status: 'open', turn: { id: 't1' } }]; await f.hub.save(archiving);
   release(); const result = await exporting; assert.ok(result.bytes.length);
   const stored = await f.hub.thread(id);
-  assert.equal(stored.archived, true); assert.equal(stored.archived_at, at); assert.deepEqual(stored._archive_operation, { operation_id: 'op', incarnation: 'i' });
+  assert.equal(stored.archived, true); assert.equal(stored.archived_at, at); assert.deepEqual(stored._archive_operation, fence);
   assert.equal(stored.handed_off.head, 'a'.repeat(40)); assert.deepEqual(await markers(f.hub), []);
   // Only local archived metadata changes: the open aside, its turn and the live session are Archive's to close, not the export's.
   assert.equal(stored.asides[0].status, 'open'); assert.deepEqual(stored.asides[0].turn, { id: 't1' }); assert.equal(stored.pending_cancels, undefined); assert.equal(stored.sessions[0].live, true);

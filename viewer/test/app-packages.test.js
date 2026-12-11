@@ -1732,11 +1732,11 @@ test('R22 an away member and a concurrent in-flight reconcile never count an unr
     const h = await editor(ctx);
     const { coord, lead } = await createConfirmedPackage(ctx, [part('a')]);
     const mId = (await command(ctx, lead, 'open', { item: 'a' })).body.thread;
-    await edit(h, mId, t => { t.archived = true; t.archived_at = new Date().toISOString(); t._handoff_exports = { x1: { id: 'x1', head: 'a'.repeat(40), file: 'x1.json' } }; });
+    await edit(h, mId, t => { t.archived = true; t.archived_at = new Date().toISOString(); t._handoff_exports = { x1: { id: 'x1', head: 'a'.repeat(40), file: 'x1.json' } }; t._handoff_export_revision = 1; });
     const states = async () => itemStates(await h.thread(coord.id), new Map((await h.allThreads()).map(t => [t.id, t]))).map(i => i.state);
     assert.deepEqual(await states(), ['open']);
     // The export lands: the member is away, never Archived, and the package stays open.
-    await edit(h, mId, t => { t.handed_off = { at: new Date().toISOString(), head: 'a'.repeat(40), stage: 'approved' }; delete t._handoff_exports; });
+    await edit(h, mId, t => { t.handed_off = { at: new Date().toISOString(), head: 'a'.repeat(40), stage: 'approved' }; delete t._handoff_exports; t._handoff_export_revision = 2; });
     assert.deepEqual(await states(), ['away']);
     assert.equal((await h.thread(coord.id)).package.finished_at, null);
     // Undo brings it back locally, still archived, with an unfinished operation: open until that settles.
