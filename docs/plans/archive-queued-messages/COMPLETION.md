@@ -2,7 +2,10 @@
 slug: archive-queued-messages
 date: 2026-12-11
 implemented-by: claude-sonnet-5-5 Standard workers and Codex sub-lead integration
-verified-by: []
+verified-by:
+  - round: 1
+    lane: GPT gpt-6.2-sol
+    checks: Claude claude-sonnet-5-5 workers and Codex sub-lead integration
 ---
 
 # Completion Report — Let Archive finish after confirmation
@@ -91,7 +94,7 @@ During integration, the mocked browser chat incarnation initially differed from 
 
 ### Full run and later checks
 
-Full-run evidence is pending independent verification.
+The full run is pending a clean independent verification attempt.
 
 ## Known gaps / residual risks
 
@@ -99,3 +102,6 @@ The two Accepted Risks in PLAN.md remain the approved boundaries for missing hel
 
 ## Remediation rounds
 
+### Remediation 1
+
+The independent verifier checked `7567ac1e97ee1537991cad10871ac7fd6638a41c`. The exact Hub, Machine, and Browser Spec commands passed with 488, 298, and 271 tests. Mandatory rows #2 and #3 and the direct rejected-retry case passed. The verifier reproduced six gaps, including a discovery-failure variant of row #1. See REMEDIATION-1.md for the findings and task boundaries. The comparison checkpoint enrolled three browser captures.

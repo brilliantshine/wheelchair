@@ -23,7 +23,7 @@ GAP: First-tap warnings — A settled handoff is described as unfinished, and a 
 ### T5
 
 T5 — Preserve sent and queued uploads
-    
+
 GAP: Preserve attachments — Confirmed Archive sends `keep: []` for ordinary sent and queued attachments referenced in messages. The machine then deletes the upload directory, and archived chat still lists the queued attachment reference without a readable file. Evidence: `viewer/app/archive-confirmed.js:229`, `:685`, `machine/lib/archive-confirmed.js:558`, `:589`, [preservation probe](/tmp/wc-1000/be1182002864/wc-scratch-IanEN0/preservation-probe.log).
 
 Ownership boundary: viewer/app/archive-confirmed.js and viewer/test/app-uploads-archive.test.js. Deliver the fix, targeted regression, and docs/plans/archive-queued-messages/reports/T5.md. Other production and test files are outside this task.
@@ -36,7 +36,7 @@ npm --prefix viewer test -- test/app-uploads-archive.test.js
 ### T6
 
 T6 — Keep Kimi transcript custody when discovery fails
-    
+
 GAP: Check once built #1 — A fatally ended Kimi session with a discoverable final record is forgotten if transcript discovery temporarily fails. The isolated machine returned HTTP 200, recorded “provider reported no transcript,” and dropped the session after discovery hit `EACCES`. The existing bound-source test passed. Evidence: `connectors/kimi/machine.js:281`, `machine/lib/archive-confirmed.js:603`, `:507`, [Kimi probe](/tmp/wc-1000/be1182002864/wc-scratch-IanEN0/transcript-probe.log).
 
 Ownership boundary: connectors/kimi/machine.js, relevant provider or machine router if required, machine/lib/archive-confirmed.js and machine/test/service.test.js. Deliver the fix, targeted regression, and docs/plans/archive-queued-messages/reports/T6.md. Other production and test files are outside this task.
@@ -49,7 +49,7 @@ bash machine/test/run.sh machine/test/service.test.js
 ### T7
 
 T7 — Apply only current machine receipts
-    
+
 GAP: Machine receipt ordering — The hub rejects a regressed receipt when applying evidence, then still uses it to finish Archive. A revision-8 preserve reply marked cleanup complete after revision 11 had reported it outstanding. Evidence: `viewer/app/archive-confirmed.js:700`, `:822`, `:831`, `:789`, [receipt probe](/tmp/wc-1000/be1182002864/wc-scratch-IanEN0/stale-receipt.log).
 
 Ownership boundary: viewer/app/archive-confirmed.js receipt handling and viewer/test/app-durable-lead-delivery.test.js. Deliver the fix, targeted regression, and docs/plans/archive-queued-messages/reports/T7.md. Other production and test files are outside this task.
@@ -62,7 +62,7 @@ npm --prefix viewer test -- test/app-durable-lead-delivery.test.js
 ### T8
 
 T8 — Stop labelling a removed checkout as retained
-    
+
 GAP: Retained artifact location — The hub reports a checkout as retained even when the completed machine receipt explicitly records `removed: true`. The browser uses that projection to label artifacts as kept in the removed checkout. Evidence: `viewer/app/archive-confirmed.js:539`, `viewer/pages/thread.js:4516`, [projection probe](/tmp/wc-1000/be1182002864/wc-scratch-IanEN0/projection-probe.log).
 
 Ownership boundary: viewer/app/archive-confirmed.js checkout projection and viewer/test/app-chat-wire.test.js. Deliver the fix, targeted regression, and docs/plans/archive-queued-messages/reports/T8.md. Other production and test files are outside this task.
@@ -75,7 +75,7 @@ npm --prefix viewer test -- test/app-chat-wire.test.js
 ### T9
 
 T9 — Capture readable plan status before machine preservation
-    
+
 GAP: Last plan status — Confirmed Archive can finish with an old saved status despite a readable `PLAN.md` before preservation. The probe read `verifying` from the checkout and found `planning` still persisted after completion. Evidence: `viewer/app/archive-confirmed.js:786`, `viewer/app/views.js:145`, [preservation probe](/tmp/wc-1000/be1182002864/wc-scratch-IanEN0/preservation-probe.log).
 
 Ownership boundary: viewer/app/archive-confirmed.js preserve preparation and viewer/test/app-live-restart.test.js. Deliver the fix, targeted regression, and docs/plans/archive-queued-messages/reports/T9.md. Other production and test files are outside this task.
@@ -88,7 +88,7 @@ npm --prefix viewer test -- test/app-live-restart.test.js
 ### T10
 
 T10 — Use exact handoff and package facts in first-tap warnings
-    
+
 GAP: First-tap warnings — A settled handoff is described as unfinished, and a finished package without a closing summary receives no summary warning. Evidence: `viewer/app/archive-confirmed.js:114`, `viewer/app/packages.js:18`, [projection probe](/tmp/wc-1000/be1182002864/wc-scratch-IanEN0/projection-probe.log).
 
 Ownership boundary: viewer/app/archive-confirmed.js warnings and viewer/test/app-packages.test.js. Deliver the fix, targeted regression, and docs/plans/archive-queued-messages/reports/T10.md. Other production and test files are outside this task.
