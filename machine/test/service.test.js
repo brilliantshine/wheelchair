@@ -5235,3 +5235,32 @@ test('legacy archive ownership is on disk before its first mutation and leaves n
     assert.ok(env.instance.sessions['wc-cf-ledger3-lead']); assert.doesNotMatch(await log(env), /kill-session -t wc-cf-ledger3-lead/);
   } finally { await env.close(); }
 });
+
+test('claim-commit and claim-push run under the old fence only with its exact identity and the next incarnation, after the reopen custody check', async () => {
+  const root = await temp(); const env = fastDrain(await service(root, { realGit: true })); try {
+    const id = '0123456789ab'; const { repo, worktree } = await startedWorktree(env, root, id); const branch = `wc/${id}`; const archive = env.instance.archiveConfirmed;
+    const head = git(['-C', worktree, 'rev-parse', 'HEAD']).stdout.trim();
+    const call = (action, fields) => api(env, 'POST', '/v1/handoff', { action, thread_id: id, project: repo, ...fields }, hubHeader);
+    assert.equal((await call('push', { worktree, branch, sha: head })).body.head, head);
+    await settled(env, id);
+    const exact = { archive_operation_id: 'op-1', archive_incarnation: 'inc-1', next_incarnation: 'inc-2' };
+    // Ordinary claims stay fenced, and so does a claim missing any of the three fields or naming another fence.
+    assert.equal((await call('claim-commit', { parent: head, message: 'claim' })).body.result, 'failed');
+    assert.equal((await call('claim-commit', { parent: head, message: 'claim', archive_operation_id: 'op-1', archive_incarnation: 'inc-1' })).status, 422);
+    assert.equal((await call('claim-commit', { parent: head, message: 'claim', ...exact, archive_operation_id: 'other' })).body.result, 'failed');
+    assert.equal((await call('claim-revoke', { branch, parent: head, sha: head, ...exact })).status, 422);
+    // The checkout is still in custody: the reopen check refuses the claim too, and nothing is committed.
+    const early = await call('claim-commit', { parent: head, message: 'claim', ...exact }); assert.equal(early.body.result, 'failed'); assert.match(early.body.error, /not settled/);
+    assert.equal((await confirm(env, id, 'preserve')).status, 200);
+    const made = await call('claim-commit', { parent: head, message: 'claim', ...exact }); assert.match(made.body.sha, /^[0-9a-f]{40}$/, JSON.stringify(made.body));
+    assert.equal(archive.fenced(id), true, 'the fence stays until the association succeeded');
+    // A conflict that appears before the push is caught under the lock.
+    env.instance.commands.entries.held = { thread_id: id, state: 'running' };
+    try { assert.equal((await call('claim-push', { branch, parent: head, sha: made.body.sha, ...exact })).body.result, 'failed'); } finally { delete env.instance.commands.entries.held; }
+    assert.equal(git(['-C', path.join(root, 'origin.git'), 'rev-parse', branch]).stdout.trim(), head);
+    const pushed = await call('claim-push', { branch, parent: head, sha: made.body.sha, ...exact }); assert.equal(pushed.body.result, 'landed', JSON.stringify(pushed.body));
+    assert.equal(git(['-C', path.join(root, 'origin.git'), 'rev-parse', branch]).stdout.trim(), made.body.sha);
+    assert.equal((await call('reopen', exact)).body.fence_retired, true);
+    assert.equal((await call('claim-commit', { parent: head, message: 'claim', ...exact })).body.result, 'failed');
+  } finally { await env.close(); }
+});

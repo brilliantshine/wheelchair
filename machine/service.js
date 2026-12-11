@@ -5179,6 +5179,9 @@ class MachineService {
       const given = reopenFields.filter(field => input[field] !== undefined);
       // The read-only preflight always names the exact fence and the incarnation it would open.
       if ((action === 'reopen-check' || given.length) && (given.length !== reopenFields.length || given.some(field => !identity(input[field])))) invalid('invalid archive reopen identity');
+    } else if (['claim-commit', 'claim-push'].includes(action)) {
+      // An explicit reimport or Undo claims while the old fence stands: all three fields, or none.
+      if (reopenFields.some(field => input[field] !== undefined) && (reopenFields.some(field => !identity(input[field])))) invalid('invalid archive claim identity');
     } else if (['fast-forward', 'set-branch'].includes(action)) {
       // Archive-mode ref association names the exact existing fence it finishes work for.
       const given = ['archive_operation_id', 'archive_incarnation'].filter(field => input[field] !== undefined);
@@ -5190,8 +5193,9 @@ class MachineService {
     // names. An action admitted before the fence keeps its place and still runs.
     const fence = this.archiveConfirmed.record(id);
     const readOnly = ['status', 'inspect', 'known', 'claim-state', 'running', 'kill', 'reopen', 'reopen-check'];
+    const claiming = ['claim-commit', 'claim-push'].includes(action) && input.next_incarnation !== undefined;
     if (fence && !readOnly.includes(action)) {
-      const exact = ['fast-forward', 'set-branch'].includes(action) && input.archive_operation_id === fence.operation_id && input.archive_incarnation === fence.incarnation;
+      const exact = (['fast-forward', 'set-branch'].includes(action) || claiming) && input.archive_operation_id === fence.operation_id && input.archive_incarnation === fence.incarnation;
       if (!exact) return { result: 'failed', error: 'The thread is archived; this action is no longer accepted.' };
     } else if (!fence && input.archive_operation_id !== undefined && !['reopen', 'reopen-check'].includes(action)) {
       return { result: 'failed', error: 'No archive fence matches this request.' };
@@ -5200,10 +5204,12 @@ class MachineService {
     // (a claim push, an export push) always finishes before a later one reads state.
     return this.withThreadLock(id, async () => {
       try {
-        if (input.archive_operation_id !== undefined && ['fast-forward', 'set-branch'].includes(action)) {
+        if (input.archive_operation_id !== undefined && ['fast-forward', 'set-branch', 'claim-commit', 'claim-push'].includes(action)) {
           // The fence the caller named must still be the one in force when this runs.
           const current = this.archiveConfirmed.record(id);
           if (!current || current.operation_id !== input.archive_operation_id || current.incarnation !== input.archive_incarnation) throw new Error('The archive fence this action was admitted under is no longer in force.');
+          // A claim starts the reopened thread's Git work: reopen's own custody check must pass now, under this lock.
+          if (input.next_incarnation !== undefined) this.archiveConfirmed.checkReopen(id, { operation_id: input.archive_operation_id, incarnation: input.archive_incarnation, next_incarnation: input.next_incarnation });
         }
         let repo;
         if (gitAction) {
