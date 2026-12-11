@@ -383,7 +383,7 @@ Filled by Stage 3. One row per worker brief.
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | tricky — Machine side of the idle backstop: activity tracker, periodic idle / idle-blocked verdicts, late-hook drop, enrolled stable-idle completion (S0, S1.1-S1.3, S1.5, S1.6 machine) | machine/lib/activity.js, machine/service.js, machine/test/idle-backstop.test.js, machine/AGENTS.md; connectors/*/machine.js leadInputCompletion paths only, plus Claude Stop attribution and its connector contract/router (Decision 17) | standard/high (claude-sonnet-5-5) | wc-dac98b9e3e0d-worker-4 (branch wc-dac98b9e3e0d-w1) | bash machine/test/run.sh machine/test/idle-backstop.test.js; existing machine tests in Validation | in_progress |
+| T1 | tricky — Machine side of the idle backstop: activity tracker, periodic idle / idle-blocked verdicts, late-hook drop, enrolled stable-idle completion (S0, S1.1-S1.3, S1.5, S1.6 machine) | machine/lib/activity.js, machine/service.js, machine/test/idle-backstop.test.js, machine/AGENTS.md; connectors/*/machine.js leadInputCompletion paths only, plus Claude Stop attribution and its connector contract/router (Decision 17) | standard/high (claude-sonnet-5-5) | wc-dac98b9e3e0d-worker-4 (branch wc-dac98b9e3e0d-w1) | bash machine/test/run.sh machine/test/idle-backstop.test.js; existing machine tests in Validation | done |
 | T2 | tricky — Hub side: apply idle / idle-blocked, late real end, stuck-on-screen card and prompt_hold (S1.4, S1.6 hub, S1.7, S1.8, S4) | viewer/app/delivery-checks.js, viewer/app/sessions.js, viewer/test/app-idle-backstop.test.js, viewer/AGENTS.md | standard/high (claude-sonnet-5-5) | wc-dac98b9e3e0d-worker-3 (branch wc-dac98b9e3e0d-w2) | npm --prefix viewer test -- test/app-idle-backstop.test.js; existing viewer tests and app-send-now.spec.js | in_progress |
 | T3 | Guide Q&A and index, test map entries (S7, S0 test-map); after T1 and T2 merge | docs/guide/threads.md, docs/guide/README.md, existing affected guide Source lines, test-support/test-map.json | light | | node test-support/pick-tests.js checks; test-support tests | pending |
 
@@ -415,6 +415,15 @@ Session id = the `thread_id` of a `codex exec` lane, so remediation can resume i
 - 2026-12-11 — Live Check Once Built row 2: a real Claude Code 2.1.345 Stop capture showed an empty composer with working=true; after the hook returned it was working=false. The Stop prompt_id matched the human transcript promptId and turnPromptId. Lead decided to replace the Claude-only pane check with positive older-turn transcript attribution, forwarding inconclusive Stops. T1 covers the correction.
 
 - 2026-12-11 — T3 also owns mechanical line-number remaps for guide Source citations affected by T1/T2, as required by CONTRIBUTING.md. Use a diff line map from the comparison commit and verify any citation whose original lines changed.
+
+- 2026-12-11 — T1 accepted (band: self): merged e3f255110 after the 18 backstop cases, 322 machine regressions and the name/contract/Codex Stop evidence checks passed independently. Check Once Built row 3 covered by all four real adapters and service routing. The comparison checkpoint enrolled the report with no visual evidence. The worker reposted its result with the full revision after the comparison route rejected a short SHA.
+- 2026-12-11 — Choice: T1, sampling order: the short idle-finished path runs first in a poll and the periodic verdict remains due at five minutes.
+- 2026-12-11 — Choice: T1, activity tracker: transcript replacement counts as activity and the due check precedes pane capture.
+- 2026-12-11 — Choice: T1, machine input: successful pane send-keys and paste-buffer reset activity through the shared tmux wrapper. Enter and C-m mark a submit after the idle verdict.
+- 2026-12-11 — Choice: T1, late hooks: managed turns keep their existing attribution and are exempt from the pre-sequence late-hook drop.
+- 2026-12-11 — Choice: T1, Claude Stop attribution: stopIsFromEarlierTurn requires a distinct newer human prompt identity and excludes same-run steering rows.
+- 2026-12-11 — Choice: T1, connector completion: stable idle completion requires a matching accepted, incomplete receipt.
+- 2026-12-11 — Choice: T1, machine fixtures: controlled Date.now and fake tmux exercise sampling and input without wall-clock waits.
 
 Free-form running notes: deviations discovered mid-implementation, scope events,
 anything a future session needs that fits nowhere above.
