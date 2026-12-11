@@ -176,3 +176,5 @@ OK
 ### Remediation 2
 
 The fresh independent verifier checked `4670abcbbe163f8fe33daaf4a1afeb6ffa49efcb`. All exact Spec checks (488 hub, 299 machine, 271 browser) and focused regressions passed. The verifier confirmed exact preserved upload bytes, correct stale receipt handling, accurate removed-checkout labels, and Kimi retry custody. It also passed Check Once Built #2 and #3 and the direct rejected-retry case. Four normal-use gaps remain in REMEDIATION-2.md. The full run is pending a clean independent verification attempt.
+
+Round 2 worker admission is blocked by the comparison launch conflict recorded in REMEDIATION-2.md. The remaining task rows are pending.

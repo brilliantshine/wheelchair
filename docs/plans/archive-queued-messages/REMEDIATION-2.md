@@ -53,7 +53,8 @@ Ownership boundary: Archive plan-status helper/read in viewer/app/archive-confir
 Reuse the existing authenticated plan-file path, with an exact thread-owned checkout read if needed. A local or remote verified checkout with newer readable status wins over the committed branch status, before the first preserve. Persist evidence with exact operation and repo identity, never mutate refs, read a foreign checkout, or hold the admission lock across I/O. Avoid symlinks and unsafe fallback. Validate an uncommitted remote PLAN.md that is later committed and removed through the real machine. Own only plan-status-related functions in archive-confirmed.
 
 Exact validation
-npm --prefix viewer test -- test/app-archive-confirmed.test.js test/app-live-restart.test.js; bash machine/test/run.sh machine/test/archive-plan-status.test.js
+npm --prefix viewer test -- test/app-archive-confirmed.test.js test/app-live-restart.test.js
+bash machine/test/run.sh machine/test/archive-plan-status.test.js
 
 ### T10
 
@@ -67,3 +68,7 @@ Reuse the package projection's shared ownership and open-state classification fo
 
 Exact validation
 npm --prefix viewer test -- test/app-packages.test.js test/app-chat-wire.test.js
+
+## Launch admission blocker
+
+The solo Claude Standard attempt `archive-remediate-2-T12` ran 2026-12-11 from 19:18:19 to 19:19:50 UTC and exited 1 with an explicit `worker task is not active` refusal. No worker session or worktree appeared. The installed viewer checks `pinned.progress.tasks` for an active task before it binds a comparison worker. The required progress state is verification, pass 2, fixing. Verification progress does not have a tasks field, and the sub-lead rules forbid another build progress card during verification. The lead received the refusal and the conflicting requirements. The one-time direct approval for remediation 1 remains limited to those six fixes.
