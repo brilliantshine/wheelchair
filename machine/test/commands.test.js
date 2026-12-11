@@ -390,3 +390,20 @@ test('cancel HTTP route requires hub authorization and returns 200 400 and 409',
     await until(() => x.service.commands.entries['route-stop']?.state === 'cancelled');
   } finally { await x.close(); }
 });
+
+test('a confirmed Archive fence serializes behind admitted starts, cancels by ledger and group, and refuses later starts', async () => {
+  const x = await setup(); x.service.closingThreads = new Map(); x.service.archivingThreads = new Set();
+  await x.start('admitted', 'echo $$ > pid; exec sleep 30'); await until(async () => fs.stat(path.join(x.dir, 'pid')).then(() => true, () => false));
+  const pid = Number((await fs.readFile(path.join(x.dir, 'pid'), 'utf8')).trim());
+  // The fence closes admission, then drains the ledger queue so no start is half-admitted.
+  x.service.closingThreads.set('thread', 1); x.service.archivingThreads.add('thread');
+  await x.runner.change(() => {});
+  await assert.rejects(x.start('late', 'touch late'), { status: 409 }); assert.equal(x.runner.entries.late, undefined); await assert.rejects(fs.stat(path.join(x.dir, 'late')), { code: 'ENOENT' });
+  // An unfamiliar receipt or a foreign thread settles nothing.
+  await assert.rejects(x.runner.cancel({ id: 'nope', thread_id: 'thread' }), { status: 409 }); await assert.rejects(x.runner.cancel({ id: 'admitted', thread_id: 'other' }), { status: 409 });
+  assert.equal(x.runner.entries.admitted.state, 'running');
+  assert.equal((await x.runner.cancel({ id: 'admitted', thread_id: 'thread' })).state, 'running');
+  const ended = await x.done('admitted'); assert.equal(ended.state, 'cancelled'); assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+  // A cancel after the terminal outcome returns that outcome (replayable), never a second cancel.
+  assert.equal((await x.runner.cancel({ id: 'admitted', thread_id: 'thread' })).state, 'cancelled');
+});

@@ -4584,3 +4584,345 @@ test('gallery relay is synchronous, lead-only and never spooled', async () => {
     assert.deepEqual(await files(path.join(env.state, 'spool')), []);
   } finally { await env.close(); await hub.close().catch(() => {}); }
 });
+
+// ---- Confirmed Archive: durable fence, stop evidence, custody, handoff drain and reopen ----
+const confirm = (env, id, step = 'stop', extra = {}) => api(env, 'POST', '/v1/archive-confirmed', { thread_id: id, operation_id: 'op-1', incarnation: 'inc-1', step, ...extra }, hubHeader);
+const settled = async (env, id, extra = {}, tries = 60) => {
+  let last;
+  for (let i = 0; i < tries; i++) { last = await confirm(env, id, 'stop', extra); if (last.body.stopped) return last; await new Promise(resolve => setTimeout(resolve, 50)); }
+  return last;
+};
+const fastDrain = env => { env.instance.archiveConfirmed.drainWaitMs = 40; return env; };
+async function restartOf(env) {
+  const restarted = new MachineService({ win: noWsl, stateDir: env.state, host: '127.0.0.1', port: await port() }); await restarted.init();
+  restarted.archiveConfirmed.drainWaitMs = 40;
+  return restarted;
+}
+
+test('confirmed archive: status capability, stop observes only, preserve is a monotonic exact release', async () => {
+  const root = await temp(); const env = fastDrain(await service(root, { realGit: true })); try {
+    assert.equal((await api(env, 'GET', '/v1/status', undefined, hubHeader)).body.archive_confirmed_protocol, 1);
+    const id = 'cf-a'; const { repo, worktree } = await startedWorktree(env, root, id);
+    await write(path.join(worktree, 'dirty.txt'), 'unsaved');
+    const upload = path.join(env.state, 'uploads', id, '1-a.txt'); await write(upload, 'kept bytes');
+    const first = await confirm(env, id, 'stop'); assert.equal(first.status, 202, JSON.stringify(first.body));
+    assert.deepEqual(Object.keys(first.body).sort(), ['attention', 'complete', 'incarnation', 'kept_files', 'legacy_drained', 'operation_id', 'pending', 'protocol', 'revision', 'stopped', 'stopped_sessions', 'thread_id', 'worktrees']);
+    assert.equal(first.body.protocol, 1); assert.equal(first.body.legacy_drained, true); assert.equal(first.body.stopped, true); assert.equal(first.body.complete, false);
+    assert.deepEqual(first.body.stopped_sessions, [`wc-${id}-lead`]); assert.deepEqual(first.body.worktrees, []);
+    // Stop observes only: checkout, uploads and the session record are untouched.
+    assert.equal(await fs.readFile(path.join(worktree, 'dirty.txt'), 'utf8'), 'unsaved'); assert.equal(await fs.readFile(upload, 'utf8'), 'kept bytes');
+    assert.ok(env.instance.sessions[`wc-${id}-lead`]);
+    const replay = await confirm(env, id, 'stop'); assert.deepEqual(replay.body, first.body);
+    assert.equal((await api(env, 'POST', '/v1/archive-confirmed', { thread_id: id, operation_id: 'op-2', incarnation: 'inc-1', step: 'stop' }, hubHeader)).status, 409);
+    assert.equal((await api(env, 'POST', '/v1/archive', { thread_id: id }, hubHeader)).status, 409);
+    assert.equal((await api(env, 'POST', '/v1/archive-confirmed', { thread_id: id, operation_id: 'op-1', incarnation: 'inc-1', step: 'bogus' }, hubHeader)).status, 400);
+    assert.equal((await api(env, 'POST', '/v1/archive-confirmed', { thread_id: id, operation_id: 'op-1', incarnation: 'inc-1', step: 'stop' })).status, 401);
+    const done = await confirm(env, id, 'preserve', { keep: ['1-a.txt'] }); assert.equal(done.status, 200, JSON.stringify(done.body));
+    assert.equal(done.body.complete, true); assert.deepEqual(done.body.pending, []); assert.deepEqual(done.body.attention, []); assert.deepEqual(done.body.kept_files, ['1-a.txt']);
+    const head = git(['-C', repo, 'rev-parse', `wc/${id}`]).stdout.trim();
+    assert.deepEqual(done.body.worktrees, [{ worktree, removed: true, commit: head }]);
+    assert.match(git(['-C', repo, 'log', '-1', '--format=%s', `wc/${id}`]).stdout, /^WIP: archived\n$/);
+    await assert.rejects(fs.stat(worktree), { code: 'ENOENT' });
+    assert.equal(await fs.readFile(path.join(env.state, 'kept', id, '1-a.txt'), 'utf8'), 'kept bytes'); await assert.rejects(fs.stat(upload), { code: 'ENOENT' });
+    assert.equal(env.instance.sessions[`wc-${id}-lead`], undefined); assert.equal(env.instance.archivedThreads.has(id), true);
+    // A later stop never un-releases a finished operation.
+    assert.deepEqual((await confirm(env, id, 'stop')).body, done.body);
+  } finally { await env.close(); }
+});
+
+test('confirmed archive drains an admitted legacy handler, refuses a later one, and inspects custody when the legacy call left no marker', async () => {
+  const root = await temp(); const env = fastDrain(await service(root, { realGit: true })); try {
+    const id = 'cf-legacy'; const { worktree } = await startedWorktree(env, root, id);
+    const gate = createMockGate('thread lock'); const held = env.instance.withThreadLock(id, () => gate.hold()); await gate.waitForReady(held);
+    const unlock = setTimeout(() => gate.release(), 4000); unlock.unref(); // a regression fails the assertions instead of hanging the suite
+    // Admitted before the fence, parked behind the lock: it has written no marker yet.
+    const legacy = api(env, 'POST', '/v1/archive', { thread_id: id }, hubHeader);
+    await new Promise(resolve => setTimeout(resolve, 80));
+    const early = await confirm(env, id, 'stop'); assert.equal(early.status, 202);
+    assert.equal(early.body.legacy_drained, false); assert.equal(early.body.stopped, false); assert.ok(early.body.pending.some(p => p.code === 'legacy_archive_running'), JSON.stringify(early.body));
+    assert.equal((await api(env, 'POST', '/v1/archive', { thread_id: id }, hubHeader)).status, 409);
+    assert.equal(env.instance.archivingThreads.has(id), true);
+    gate.release(); await held; assert.equal((await legacy).status, 200);
+    // Whatever the legacy call did, the fence survives it (its cleanup no longer owns the marker).
+    assert.equal(env.instance.archivingThreads.has(id), true);
+    const after = await settled(env, id); assert.equal(after.body.legacy_drained, true); assert.equal(after.body.stopped, true);
+    const done = await confirm(env, id, 'preserve'); assert.equal(done.status, 200, JSON.stringify(done.body));
+    await assert.rejects(fs.stat(worktree), { code: 'ENOENT' });
+    // A drained call that refused without any marker: surviving custody is still inspected and released.
+    const other = 'cf-nomarker'; const second = await startedWorktree(env, await temp(), other);
+    const refused = await api(env, 'POST', '/v1/archive', { thread_id: other, cancel_attempts: 'bad' }, hubHeader); assert.equal(refused.status, 400);
+    assert.equal(env.instance.archivingThreads.has(other), false);
+    const swept = await confirm(env, other, 'preserve'); assert.equal(swept.status, 200, JSON.stringify(swept.body)); assert.equal(swept.body.complete, true);
+    assert.equal(env.instance.sessions[`wc-${other}-lead`], undefined); await assert.rejects(fs.stat(second.worktree), { code: 'ENOENT' });
+  } finally { await env.close(); }
+});
+
+test('confirmed archive holds starts, uploads, keys, cards and commands at every boundary', async () => {
+  const root = await temp(); const env = fastDrain(await service(root)); try {
+    const id = 'cf-hold'; await start(env, { thread_id: id, token: 'hold-token' });
+    const gate = createMockGate('version gate'); const realGate = env.instance.versionGate.bind(env.instance);
+    env.instance.versionGate = async cli => { await gate.hold(); return realGate(cli); };
+    // A start admitted before the fence, held before it launches anything.
+    const lateStart = api(env, 'POST', '/v1/sessions', { role: 'worker', cli: 'claude', thread_id: id, token: 'late', worktree: path.join(root, 'late-wt') }, hubHeader);
+    await gate.waitForReady(Promise.race([lateStart, new Promise(r => setTimeout(r, 1000))]));
+    const early = await confirm(env, id, 'stop'); assert.equal(early.status, 202); assert.ok(early.body.pending.some(p => p.code === 'start_in_progress'), JSON.stringify(early.body));
+    gate.release(); const landed = await lateStart; assert.equal(landed.status, 409, JSON.stringify(landed.body)); assert.match(landed.body.error, /archiving/);
+    assert.doesNotMatch(await log(env), /new-session -d -s wc-cf-hold-worker/);
+    assert.equal(env.instance.sessions['wc-cf-hold-worker'], undefined);
+    const settledReceipt = await settled(env, id); assert.equal(settledReceipt.body.stopped, true, JSON.stringify(settledReceipt.body));
+    // New starts, uploads, keys, cards and commands refuse once fenced.
+    assert.equal((await api(env, 'POST', '/v1/sessions', { role: 'worker', cli: 'claude', thread_id: id, token: 'again', worktree: root }, hubHeader)).status, 409);
+    const upload = await fetch(`${env.base}/v1/uploads?thread_id=${id}&name=x.txt&vouched=1`, { method: 'POST', headers: hubHeader, body: 'x' }); assert.equal(upload.status, 409);
+    assert.equal((await api(env, 'POST', `/v1/sessions/wc-${id}-lead/keys`, { keys: 'Enter' }, hubHeader)).status, 409);
+    assert.equal((await api(env, 'POST', '/v1/commands/start', { id: 'c1', thread_id: id, command: 'true', cwd: root }, hubHeader)).status, 409);
+    const image = path.join(root, 'p.png'); await write(image, 'img');
+    assert.equal((await api(env, 'POST', '/v1/agent/cards', { kind: 'image', path: image, title: 'x' }, { 'x-wheelchair-session-token': 'hold-token' })).status, 409);
+    assert.equal((await api(env, 'POST', '/v1/agent/cards', { kind: 'sudo', command: 'id', does: 'a', why: 'b' }, { 'x-wheelchair-session-token': 'hold-token' })).status, 409);
+    // A card copy held before the fence cannot land after it.
+    const other = 'cf-hold2'; await start(env, { thread_id: other, token: 'hold2' }); await write(image, 'img');
+    let release; const wait = new Promise(r => { release = r; }); let entered; const inside = new Promise(r => { entered = r; });
+    env.instance.options.afterUploadOpen = async () => { entered(); await wait; };
+    const held = api(env, 'POST', '/v1/agent/cards', { kind: 'image', path: image, title: 'late' }, { 'x-wheelchair-session-token': 'hold2' }); await inside;
+    const fencing = confirm(env, other, 'stop'); release(); assert.equal((await held).status, 409); await fencing;
+    await assert.rejects(fs.readdir(path.join(env.state, 'uploads', other)).then(names => { assert.deepEqual(names, []); throw Object.assign(new Error('empty'), { code: 'EMPTY' }); }), error => ['ENOENT', 'EMPTY'].includes(error.code));
+  } finally { await env.close(); }
+});
+
+test('confirmed archive cancels admitted commands by ledger and process group and awaits their end', async () => {
+  const root = await temp(); const env = fastDrain(await service(root)); try {
+    const id = 'cf-cmd'; await start(env, { thread_id: id, token: 'cmd-token' });
+    const started = await api(env, 'POST', '/v1/commands/start', { id: 'sleeper', thread_id: id, command: 'echo $$ > pid; exec sleep 30', cwd: root }, hubHeader); assert.equal(started.status, 200);
+    for (let i = 0; i < 100 && !await fs.stat(path.join(root, 'pid')).then(() => true, () => false); i++) await new Promise(resolve => setTimeout(resolve, 20));
+    const first = await confirm(env, id, 'stop'); assert.equal(first.status, 202); assert.ok(first.body.pending.some(p => p.code === 'command_running' && p.location === 'sleeper'), JSON.stringify(first.body));
+    const done = await settled(env, id); assert.equal(done.body.stopped, true, JSON.stringify(done.body));
+    assert.equal(env.instance.commands.entries.sleeper?.state === 'running', false);
+    const pid = Number((await fs.readFile(path.join(root, 'pid'), 'utf8')).trim()); assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+    assert.equal((await api(env, 'POST', '/v1/commands/start', { id: 'next', thread_id: id, command: 'true', cwd: root }, hubHeader)).status, 409);
+  } finally { await env.close(); }
+});
+
+test('confirmed archive fence and progress survive a kill mid-stop, replay and reply loss', async () => {
+  const root = await temp(); const env = fastDrain(await service(root, { realGit: true })); try {
+    const id = 'cf-kill'; const { worktree } = await startedWorktree(env, root, id);
+    process.env.FAKE_SESSIONS = `wc-${id}-lead`;
+    try {
+      const first = await confirm(env, id, 'stop'); assert.equal(first.status, 202); assert.ok(first.body.pending.some(p => p.code === 'session_stop')); assert.equal(first.body.stopped, false);
+      const lost = await confirm(env, id, 'stop'); assert.equal(lost.body.operation_id, 'op-1'); // a replay after a lost reply resumes the same operation
+      const restarted = await restartOf(env);
+      try {
+        assert.equal(restarted.archiveConfirmed.fenced(id), true); assert.equal(restarted.archivingThreads.has(id), true); assert.equal(restarted.closingThreads.get(id), 1);
+        assert.equal(restarted.archiveConfirmed.record(id).revision, lost.body.revision);
+        await assert.rejects(restarted.upload(id, 'a.txt', null, true), /not writable/);
+        await assert.rejects(restarted.start({ role: 'worker', cli: 'claude', thread_id: id, token: 'x', worktree }), /archiving/);
+        process.env.FAKE_SESSIONS = '';
+        await restarted.archiveConfirmed.tick();
+        await restarted.archiveConfirmed.running.get(id);
+        assert.equal(restarted.archiveConfirmed.record(id).stopped, true);
+        const done = await restarted.archiveConfirmed.request({ thread_id: id, operation_id: 'op-1', incarnation: 'inc-1', step: 'preserve' });
+        assert.equal(done.complete, true, JSON.stringify(done)); await assert.rejects(fs.stat(worktree), { code: 'ENOENT' });
+      } finally { clearInterval(restarted.pollTimer); clearInterval(restarted.stepsTimer); clearInterval(restarted.trustTimer); }
+    } finally { delete process.env.FAKE_SESSIONS; }
+  } finally { await env.close(); }
+});
+
+test('confirmed archive resumes a kill between the WIP commit and the removal without a second commit', async () => {
+  const root = await temp(); const env = fastDrain(await service(root, { realGit: true })); try {
+    const id = 'cf-mid'; const { repo, worktree } = await startedWorktree(env, root, id);
+    await write(path.join(worktree, 'work.txt'), 'precious'); await settled(env, id);
+    const real = env.instance.archiveCommit.bind(env.instance);
+    env.instance.archiveCommit = (dir, message) => { real(dir, message); throw new Error('killed after commit'); };
+    const crashed = await confirm(env, id, 'preserve'); assert.equal(crashed.status, 202); assert.ok(crashed.body.pending.some(p => p.code === 'machine_error'), JSON.stringify(crashed.body));
+    assert.equal(await fs.readFile(path.join(worktree, 'work.txt'), 'utf8'), 'precious');
+    const commitAtKill = git(['-C', worktree, 'rev-parse', 'HEAD']).stdout.trim();
+    const restarted = await restartOf(env);
+    try {
+      const done = await restarted.archiveConfirmed.request({ thread_id: id, operation_id: 'op-1', incarnation: 'inc-1', step: 'preserve' });
+      assert.equal(done.complete, true, JSON.stringify(done)); assert.deepEqual(done.worktrees, [{ worktree, removed: true, commit: commitAtKill }]);
+      assert.equal(git(['-C', repo, 'rev-parse', `wc/${id}`]).stdout.trim(), commitAtKill); assert.equal(git(['-C', repo, 'rev-list', '--count', `wc/${id}`]).stdout.trim(), '2');
+      await assert.rejects(fs.stat(worktree), { code: 'ENOENT' });
+    } finally { clearInterval(restarted.pollTimer); clearInterval(restarted.stepsTimer); clearInterval(restarted.trustTimer); }
+  } finally { await env.close(); }
+});
+
+test('confirmed archive keeps unconfirmed stops pending while independent steps progress, including fatal stops and aside errors', async () => {
+  const root = await temp(); const env = fastDrain(await service(root)); try {
+    const id = 'cf-stops'; await start(env, { thread_id: id, token: 'stops-lead' }); await start(env, { thread_id: id, role: 'worker', token: 'stops-worker' });
+    const turn = '11111111-1111-4111-8111-111111111111'; const unknown = '22222222-2222-4222-8222-222222222222';
+    const realStop = env.instance.asideTurns.stop.bind(env.instance.asideTurns); let mode = 500;
+    env.instance.asideTurns.stop = async value => { if (value === turn) throw Object.assign(new Error('aside backend failed'), { status: mode }); if (value === unknown) throw Object.assign(new Error('invalid turn_id'), { status: 400 }); return realStop(value); };
+    process.env.FAKE_SESSIONS = `wc-${id}-lead wc-${id}-worker`;
+    try {
+      env.instance.sessions[`wc-${id}-worker`].end_reason = 'fatal provider error';
+      const first = await confirm(env, id, 'stop', { aside_turn_ids: [turn, unknown] });
+      assert.equal(first.status, 202); assert.equal(first.body.stopped, false);
+      const codes = first.body.pending.map(p => `${p.code}:${p.location}`).sort();
+      assert.deepEqual(codes, [`aside_stop:${turn}`, `session_stop:wc-${id}-lead`, `session_stop:wc-${id}-worker`].sort(), JSON.stringify(first.body));
+      assert.match(first.body.pending.find(p => p.code === 'aside_stop').message, /500/);
+      assert.equal(env.instance.sessions[`wc-${id}-worker`].end_reason, 'fatal provider error'); assert.deepEqual(first.body.stopped_sessions, []);
+      // The lead's pane dies; the fatal one is still unconfirmed, and so is the aside.
+      process.env.FAKE_SESSIONS = `wc-${id}-worker`;
+      const second = await confirm(env, id, 'stop'); assert.deepEqual(second.body.stopped_sessions, [`wc-${id}-lead`]);
+      assert.deepEqual(second.body.pending.map(p => p.code).sort(), ['aside_stop', 'session_stop']);
+      process.env.FAKE_SESSIONS = ''; mode = 400;
+      const third = await settled(env, id); assert.equal(third.body.stopped, true, JSON.stringify(third.body)); assert.deepEqual(third.body.stopped_sessions.sort(), [`wc-${id}-lead`, `wc-${id}-worker`]);
+    } finally { delete process.env.FAKE_SESSIONS; }
+  } finally { await env.close(); }
+});
+
+test('confirmed archive copies a fatally ended Kimi session\'s final record before the session is forgotten', async () => {
+  const root = await temp(); const env = fastDrain(await service(root)); try {
+    const id = 'cf-kimi'; const name = `wc-${id}-lead`; const source = path.join(root, 'kimi-wire.jsonl');
+    await write(source, '{"n":1}\n{"n":2,"final":true}\n'); const stat = await fs.stat(source);
+    const record = () => ({ name, thread_id: id, role: 'lead', cli: 'kimi', status: 'stopped', end_reason: 'fatal', source_transcript: source, kimi_log_id: { dev: stat.dev, ino: stat.ino }, transcript_source: { path: source, offset: 0, ino: stat.ino }, token: 'k', session_instance: 'i1' });
+    env.instance.sessions[name] = record();
+    await settled(env, id);
+    // The live copier skips an ended provider with a poller; the preserve step copies the final record.
+    const done = await confirm(env, id, 'preserve'); assert.equal(done.status, 200, JSON.stringify(done.body));
+    const kept = await fs.readFile(path.join(env.state, 'transcripts', id, `${name}.jsonl`), 'utf8'); assert.equal(kept, '{"n":1}\n{"n":2,"final":true}\n');
+    assert.equal(env.instance.sessions[name], undefined);
+    // A copy that cannot be verified keeps the identity, source and copy metadata and is not complete.
+    const again = 'cf-kimi2'; const name2 = `wc-${again}-lead`;
+    env.instance.sessions[name2] = { ...record(), name: name2, thread_id: again, source_transcript: path.join(root, 'missing.jsonl'), transcript_source: { path: path.join(root, 'missing.jsonl'), offset: 0, ino: 1 } };
+    await settled(env, again, {}); const stuck = await api(env, 'POST', '/v1/archive-confirmed', { thread_id: again, operation_id: 'op-1', incarnation: 'inc-1', step: 'preserve' }, hubHeader);
+    assert.equal(stuck.status, 202, JSON.stringify(stuck.body)); assert.equal(stuck.body.complete, false); assert.ok(stuck.body.pending.some(p => p.code === 'transcript_copy' && p.location === name2), JSON.stringify(stuck.body));
+    const retained = env.instance.sessions[name2]; assert.ok(retained, 'session record retained'); assert.equal(retained.source_transcript, path.join(root, 'missing.jsonl')); assert.equal(retained.transcript_source.offset, 0); assert.equal(retained.archived_pending, true);
+    const proof = env.instance.archiveConfirmed.record(again).manifest.transcripts[name2]; assert.equal(proof.state, 'retained'); assert.equal(proof.source, path.join(root, 'missing.jsonl'));
+    // The source appears: the retry copies it, verifies it, and completes.
+    await write(path.join(root, 'missing.jsonl'), '{"n":9,"final":true}\n'); const st2 = await fs.stat(path.join(root, 'missing.jsonl'));
+    retained.kimi_log_id = { dev: st2.dev, ino: st2.ino }; retained.transcript_source.ino = st2.ino;
+    const healed = await confirm(env, again, 'preserve'); assert.equal(healed.status, 200, JSON.stringify(healed.body));
+    assert.equal(await fs.readFile(path.join(env.state, 'transcripts', again, `${name2}.jsonl`), 'utf8'), '{"n":9,"final":true}\n'); assert.equal(env.instance.sessions[name2], undefined);
+  } finally { await env.close(); }
+});
+
+test('confirmed archive reports Windows sync held then failed and keeps both sides', async () => {
+  const root = await temp(); const env = fastDrain(await service(root, { realGit: true })); try {
+    const id = 'cf-win'; const { worktree } = await startedWorktree(env, root, id); const copy = path.join(root, 'win-copy');
+    let held = [`wc-${id}-lead`]; let failed = [];
+    env.instance.win.archiveCheck = () => ({ pending: held }); env.instance.win.archiveFailed = () => failed; env.instance.win.archiveFinish = async () => {};
+    const first = await confirm(env, id, 'preserve'); assert.equal(first.status, 202); assert.equal(first.body.stopped, false);
+    assert.ok(first.body.pending.some(p => p.code === 'windows_sync' && p.location === `wc-${id}-lead`), JSON.stringify(first.body));
+    assert.equal((await fs.stat(worktree)).isDirectory(), true); assert.deepEqual(first.body.stopped_sessions, [`wc-${id}-lead`]);
+    held = []; failed = [{ worktree, copy }];
+    const second = await confirm(env, id, 'preserve'); assert.equal(second.status, 202, JSON.stringify(second.body)); assert.equal(second.body.complete, false);
+    assert.ok(second.body.attention.some(a => a.code === 'windows_reconcile_failed' && a.location === worktree), JSON.stringify(second.body));
+    assert.deepEqual(second.body.worktrees, [{ worktree, removed: false, reason: 'Windows reconciliation failed; checkout kept with its Windows copy' }]);
+    assert.equal((await fs.stat(worktree)).isDirectory(), true); assert.ok(env.instance.sessions[`wc-${id}-lead`].archived_pending);
+    failed = []; const third = await confirm(env, id, 'preserve'); assert.equal(third.status, 200, JSON.stringify(third.body)); await assert.rejects(fs.stat(worktree), { code: 'ENOENT' });
+  } finally { await env.close(); }
+});
+
+test('confirmed archive retains unsafe Git states with reasons and removes them once safe', async () => {
+  const root = await temp(); const env = fastDrain(await service(root, { realGit: true })); try {
+    // Rebase in progress: kept with its reason; uploads stay; the session is archived_pending.
+    const id = 'cf-git'; const { worktree } = await startedWorktree(env, root, id);
+    const marker = path.resolve(worktree, git(['-C', worktree, 'rev-parse', '--git-path', 'rebase-merge']).stdout.trim()); await fs.mkdir(marker, { recursive: true });
+    const upload = path.join(env.state, 'uploads', id, '1-f.txt'); await write(upload, 'u');
+    const rebase = await confirm(env, id, 'preserve', { keep: ['1-f.txt'] }); assert.equal(rebase.status, 202);
+    assert.ok(rebase.body.attention.some(a => a.code === 'rebase_in_progress' && a.location === worktree), JSON.stringify(rebase.body));
+    assert.equal(await fs.readFile(upload, 'utf8'), 'u'); assert.equal(env.instance.archivedThreads.has(id), false); assert.equal(env.instance.sessions[`wc-${id}-lead`].archived_pending, true);
+    await fs.rm(marker, { recursive: true }); const resolved = await confirm(env, id, 'preserve', { keep: ['1-f.txt'] }); assert.equal(resolved.status, 200, JSON.stringify(resolved.body));
+    // Commit failure, locked tree (remove failure), broken status and a dirty detached verifier.
+    for (const [suffix, prepare, code, reason] of [
+      ['commit', async (w, i) => { await write(path.join(w, 'dirty'), 'x'); i.archiveCommit = () => ({ ok: false, reason: 'cannot commit' }); }, 'commit_failed', 'cannot commit'],
+      ['lock', async (w, i, r) => { git(['-C', r, 'worktree', 'lock', w]); }, 'remove_failed', null],
+      ['status', async w => { await fs.writeFile(path.join(w, '.git'), 'gitdir: /nonexistent/gitdir\n'); }, 'status_failed', null],
+      ['verifier', async (w, i, r, session) => { session.role = 'verifier'; await write(path.join(w, 'dirty'), 'x'); }, 'worktree_dirty', null],
+    ]) {
+      const thread = `cf-git-${suffix}`; const made = await startedWorktree(env, await temp(), thread); const session = env.instance.sessions[`wc-${thread}-lead`];
+      const real = env.instance.archiveCommit; await prepare(made.worktree, env.instance, made.repo, session);
+      const result = await confirm(env, thread, 'preserve'); env.instance.archiveCommit = real;
+      assert.equal(result.status, 202, `${suffix}: ${JSON.stringify(result.body)}`); assert.equal(result.body.complete, false);
+      const entry = result.body.attention.find(a => a.code === code); assert.ok(entry, `${suffix}: ${JSON.stringify(result.body)}`); assert.equal(entry.location, made.worktree); if (reason) assert.equal(entry.message, reason);
+      assert.equal((await fs.stat(made.worktree)).isDirectory(), true);
+      assert.deepEqual(result.body.worktrees.map(w => [w.worktree, w.removed]), [[made.worktree, false]]);
+    }
+  } finally { await env.close(); }
+});
+
+test('confirmed archive preserves uploads: matching kept copies, conflicts, failures and verified retry', async () => {
+  const root = await temp(); const env = fastDrain(await service(root)); try {
+    const id = 'cf-up'; await start(env, { thread_id: id, token: 'up-token' });
+    const uploads = path.join(env.state, 'uploads', id); const kept = path.join(env.state, 'kept', id);
+    await write(path.join(uploads, '1-same.txt'), 'same'); await write(path.join(kept, '1-same.txt'), 'same');
+    await write(path.join(uploads, '2-clash.txt'), 'new bytes'); await write(path.join(kept, '2-clash.txt'), 'old bytes');
+    await write(path.join(uploads, '3-fresh.txt'), 'fresh'); await write(path.join(uploads, '4-skip.txt'), 'not requested'); await write(path.join(kept, '5-prior.txt'), 'prior');
+    const keep = ['1-same.txt', '2-clash.txt', '3-fresh.txt', '5-prior.txt'];
+    const first = await confirm(env, id, 'preserve', { keep }); assert.equal(first.status, 202, JSON.stringify(first.body));
+    assert.ok(first.body.attention.some(a => a.code === 'kept_file_conflict' && a.location === path.join(kept, '2-clash.txt')), JSON.stringify(first.body));
+    assert.equal(await fs.readFile(path.join(uploads, '2-clash.txt'), 'utf8'), 'new bytes'); assert.equal(await fs.readFile(path.join(kept, '2-clash.txt'), 'utf8'), 'old bytes');
+    await assert.rejects(fs.stat(path.join(uploads, '1-same.txt')), { code: 'ENOENT' }); assert.equal(await fs.readFile(path.join(kept, '3-fresh.txt'), 'utf8'), 'fresh');
+    assert.deepEqual(first.body.kept_files.sort(), ['1-same.txt', '3-fresh.txt', '5-prior.txt']); assert.equal(env.instance.archivedThreads.has(id), false);
+    // An unwritable kept folder: the copy fails, the original stays, and a retry succeeds with verified bytes.
+    await fs.rm(path.join(kept, '2-clash.txt')); await fs.chmod(kept, 0o500);
+    await write(path.join(uploads, '6-late.txt'), 'late'); const failing = await confirm(env, id, 'preserve', { keep: [...keep, '6-late.txt'] });
+    if (process.getuid?.() !== 0) { assert.equal(failing.status, 202, JSON.stringify(failing.body)); assert.ok(failing.body.pending.some(p => p.code === 'upload_preserve' && p.location === '2-clash.txt'), JSON.stringify(failing.body)); assert.equal(await fs.readFile(path.join(uploads, '6-late.txt'), 'utf8'), 'late'); }
+    await fs.chmod(kept, 0o700);
+    const done = await confirm(env, id, 'preserve'); assert.equal(done.status, 200, JSON.stringify(done.body));
+    assert.equal(await fs.readFile(path.join(kept, '2-clash.txt'), 'utf8'), 'new bytes'); assert.equal(await fs.readFile(path.join(kept, '6-late.txt'), 'utf8'), 'late');
+    assert.deepEqual((await fs.readdir(kept)).sort(), ['1-same.txt', '2-clash.txt', '3-fresh.txt', '5-prior.txt', '6-late.txt']);
+    await assert.rejects(fs.stat(uploads), { code: 'ENOENT' }); assert.equal(env.instance.archivedThreads.has(id), true);
+  } finally { await env.close(); }
+});
+
+test('handoff export push: exact versioned reply, drain order and per-attempt verdicts', async () => {
+  const root = await temp(); const env = await service(root, { realGit: true }); try {
+    const id = '0123456789ab'; const { repo, worktree } = await startedWorktree(env, root, id); const branch = `wc/${id}`;
+    const call = (action, fields) => api(env, 'POST', '/v1/handoff', { action, thread_id: id, project: repo, ...fields }, hubHeader);
+    const sha = git(['-C', worktree, 'rev-parse', 'HEAD']).stdout.trim();
+    const pushed = await call('push', { worktree, branch, sha, export_id: 'exp-1', pre_push_remote_tip: null }); assert.equal(pushed.status, 200, JSON.stringify(pushed.body));
+    assert.deepEqual(pushed.body, { export_id: 'exp-1', drained: true, result: 'pushed', remote_tip: sha, head: sha, repository: pushed.body.repository });
+    for (const bad of [{ export_id: 'bad id' }, { export_id: 'x', pre_push_remote_tip: 'nope' }, { export_id: 'x' }, { pre_push_remote_tip: null }]) assert.equal((await call('push', { worktree, branch, sha, ...bad })).status, 422);
+    assert.equal((await call('status', { worktree, export_id: 'x', pre_push_remote_tip: null })).status, 422);
+    // A hook refuses the next push: a verified unchanged remote is a definitive rejection for that attempt only.
+    await write(path.join(worktree, 'n.txt'), 'n'); git(['-C', worktree, 'add', '.']); git(['-C', worktree, 'commit', '-m', 'next']); const next = git(['-C', worktree, 'rev-parse', 'HEAD']).stdout.trim();
+    const hook = path.join(root, 'origin.git', 'hooks', 'pre-receive'); await write(hook, '#!/bin/sh\necho refused >&2\nexit 1\n', 0o755);
+    const rejected = await call('push', { worktree, branch, sha: next, export_id: 'exp-2', pre_push_remote_tip: sha });
+    assert.deepEqual(rejected.body, { export_id: 'exp-2', drained: true, result: 'rejected', remote_tip: sha, error: 'remote: refused' === rejected.body.error ? 'remote: refused' : rejected.body.error });
+    const doubtful = await call('push', { worktree, branch, sha: next, export_id: 'exp-3', pre_push_remote_tip: null }); assert.equal(doubtful.body.result, 'unknown'); assert.equal(doubtful.body.remote_tip, sha); assert.equal(doubtful.body.export_id, 'exp-3');
+    const unfetchable = await call('push', { worktree, branch, sha: next, export_id: 'exp-4', pre_push_remote_tip: sha, project: path.join(root, 'project') });
+    assert.equal(unfetchable.body.result, 'rejected');
+    await fs.rm(hook);
+    // Legacy exact success is unchanged and carries no drain claim.
+    assert.deepEqual(await call('push', { worktree, branch, sha: next }).then(r => r.body), { head: next, repository: pushed.body.repository });
+    // Admission order: a push admitted first finishes before a claim-state admitted after it reads the remote.
+    await write(path.join(worktree, 'm.txt'), 'm'); git(['-C', worktree, 'add', '.']); git(['-C', worktree, 'commit', '-m', 'claim parent']); const parent = git(['-C', worktree, 'rev-parse', 'HEAD']).stdout.trim();
+    const gate = createMockGate('git push'); const realFetch = env.instance.fetchHandoffBranch.bind(env.instance); let first = true;
+    env.instance.fetchHandoffBranch = async (...args) => { if (first) { first = false; await gate.hold(); } return realFetch(...args); };
+    const pushing = call('push', { worktree, branch, sha: parent, export_id: 'exp-5', pre_push_remote_tip: next });
+    await gate.waitForReady(Promise.race([pushing, new Promise(r => setTimeout(r, 1000))]));
+    let claimDone = false; const claiming = call('claim-state', { branch, parent: next, sha: parent }).then(r => { claimDone = true; return r; });
+    await new Promise(resolve => setTimeout(resolve, 100)); assert.equal(claimDone, false);
+    gate.release(); const order = await pushing; const claim = await claiming;
+    assert.equal(order.body.result, 'pushed'); assert.equal(claim.body.drained, true); assert.equal(claim.body.result, 'landed'); assert.equal(claim.body.remote_tip, parent);
+  } finally { await env.close(); }
+});
+
+test('handoff reopen retires the exact confirmed fence only after the thread stopped, rejects replay of the old confirmation', async () => {
+  const root = await temp(); const env = fastDrain(await service(root, { realGit: true })); try {
+    const id = '0123456789ab'; const { repo, worktree } = await startedWorktree(env, root, id); const head = git(['-C', repo, 'rev-parse', 'HEAD']).stdout.trim();
+    const reopen = fields => api(env, 'POST', '/v1/handoff', { action: 'reopen', thread_id: id, ...fields }, hubHeader);
+    const exact = { archive_operation_id: 'op-1', archive_incarnation: 'inc-1', next_incarnation: 'inc-2' };
+    process.env.FAKE_SESSIONS = `wc-${id}-lead`;
+    try {
+      assert.equal((await confirm(env, id, 'stop')).body.stopped, false);
+      let refused = await reopen(exact); assert.equal(refused.body.result, 'failed'); assert.match(refused.body.error, /not retired|stopping/);
+    } finally { delete process.env.FAKE_SESSIONS; }
+    assert.equal((await settled(env, id)).body.stopped, true);
+    assert.equal((await confirm(env, id, 'preserve')).status, 200);
+    assert.equal((await reopen({})).body.result, 'failed'); assert.equal(env.instance.archiveConfirmed.fenced(id), true);
+    assert.equal((await reopen({ ...exact, archive_operation_id: 'other' })).body.result, 'failed');
+    assert.equal((await reopen({ archive_operation_id: 'op-1' })).status, 422);
+    const ok = await reopen(exact); assert.deepEqual(ok.body, { ok: true, fence_retired: true }, JSON.stringify(ok.body));
+    assert.equal(env.instance.archiveConfirmed.fenced(id), false); assert.equal(env.instance.archivingThreads.has(id), false); assert.equal(env.instance.archivedThreads.has(id), false); assert.equal(env.instance.closingThreads.has(id), false);
+    const markers = JSON.parse(await fs.readFile(path.join(env.state, 'archive-markers.json'), 'utf8')); assert.deepEqual(markers, { archiving: [], archived: [] });
+    assert.deepEqual((await reopen(exact)).body, { ok: true, fence_retired: true, replay: true });
+    // The old confirmation cannot close the reopened thread; the next incarnation can, and it gets a fresh operation.
+    assert.equal((await confirm(env, id, 'stop')).status, 409);
+    assert.equal((await api(env, 'POST', '/v1/archive-confirmed', { thread_id: id, operation_id: 'op-1', incarnation: 'inc-2', step: 'stop' }, hubHeader)).status, 409);
+    const again = await api(env, 'POST', '/v1/archive-confirmed', { thread_id: id, operation_id: 'op-2', incarnation: 'inc-2', step: 'stop' }, hubHeader); assert.equal(again.status, 202, JSON.stringify(again.body)); assert.equal(again.body.incarnation, 'inc-2');
+    // Retirement survives a restart.
+    const restarted = await restartOf(env); try { assert.equal(restarted.archiveConfirmed.retired.get(id).length, 1); assert.equal(restarted.archiveConfirmed.fenced(id), true); } finally { clearInterval(restarted.pollTimer); clearInterval(restarted.stepsTimer); clearInterval(restarted.trustTimer); }
+    assert.ok(head && worktree);
+  } finally { await env.close(); }
+});

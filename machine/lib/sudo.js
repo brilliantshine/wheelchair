@@ -47,11 +47,17 @@ class SudoRequests {
       req.end(data);
     });
   }
-  async register(input) {
+  // The owning thread is recorded with the request, so a later cancel is scoped by it. A
+  // request the helper accepted just as the thread was fenced stays on the ledger (with its id)
+  // for the Archive to cancel, and the card is refused.
+  async register(input, threadId) {
+    const fenced = () => threadId && this.service.archiveConfirmed?.fenced(threadId);
     const result = await this.intake('POST', '/requests', { command: input.command, does: input.does, why: input.why });
     if (result.status !== 201) throw Object.assign(new Error(result.body.error || 'sudo helper refused request'), { status: result.status });
     const { request_id, url, editable } = result.body;
-    await this.change(entries => { entries[request_id] = { accepted: false, result: { state: 'waiting' }, acknowledged: null }; });
+    const refused = fenced();
+    await this.change(entries => { entries[request_id] = { accepted: false, result: { state: 'waiting' }, acknowledged: null, ...(threadId ? { thread_id: threadId } : {}), ...(refused ? { rejected: true } : {}) }; });
+    if (refused) throw Object.assign(new Error('thread is archiving'), { status: 409 });
     return { request_id, url, editable };
   }
   async accepted(payload) {
@@ -74,10 +80,11 @@ class SudoRequests {
       return { ...entry.result };
     });
   }
-  async cancel(id) {
+  async cancel(id, threadId) {
     await this.lock;
     const entry = this.entries[id];
     if (!entry) throw Object.assign(new Error('not found'), { status: 404 });
+    if (threadId && entry.thread_id && entry.thread_id !== threadId) throw Object.assign(new Error('request belongs to another thread'), { status: 409 });
     if (terminal(entry.result.state)) return entry.result;
     const result = await this.intake('POST', `/requests/${id}/cancel`);
     if (result.status !== 200) throw Object.assign(new Error(result.body.error || 'sudo helper refused cancel'), { status: result.status });
