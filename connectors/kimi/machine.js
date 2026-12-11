@@ -802,6 +802,7 @@ module.exports = {
       };
     }
     if (seenPrompts.has(eventTurnId)) {
+      if (event?.implicit === true && String(state?.stable_idle_turn_id) === eventTurnId && Object.values(state?.receipts || {}).some(r => r?.disposition === 'accepted' && String(r.turn_id) === eventTurnId && !r.completion && !r.no_completion_due)) return { turn_id: eventTurnId, disposition: 'terminal' };
       return { turn_id: eventTurnId, disposition: 'pending', reason: 'turn_active' };
     }
     return { turn_id: eventTurnId, disposition: 'pending', reason: 'unconfirmed' };

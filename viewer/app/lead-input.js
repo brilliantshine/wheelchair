@@ -210,6 +210,19 @@ function archiveBlockReason(thread) {
   return null;
 }
 
+function hasArchiveReceiptsToRefresh(thread) {
+  return (thread.sessions || []).some(session => {
+    if (session.role !== 'lead') return false;
+    if (sessionQueue(thread, session).some(entry =>
+      entry.submit_id && entry._lead_input?.protocol === 'enrolled' && entry._lead_input.state === 'queued'
+    )) return true;
+    const holds = [session.active_completion_hold, ...Object.values(session.active_turns || {})];
+    return holds.some(hold =>
+      Number.isInteger(thread._receipt_transcript_records?.[hold?.submit_id]?.inline_request_offset)
+    );
+  });
+}
+
 async function beginArchiveInputHold(hub, thread) {
   if (!thread) return null;
   const reason = archiveBlockReason(thread);
@@ -667,7 +680,11 @@ async function settleAcceptedEntry(hub, thread, target, entry, {
 
   const isEnded = turnState === 'ended';
   const resolvedTurnId = turnId || entry._lead_input?.turn_id || null;
-  if (!isEnded || !completionApplied) {
+  // The original submission still owns completion of a turn that took inline input.
+  const existingTurnHold = resolvedTurnId && (target.active_turns?.[resolvedTurnId] ||
+    (target.active_completion_hold?.turn_id === resolvedTurnId && target.active_completion_hold));
+  const keepExistingTurnHold = Number.isInteger(transcriptRecord?.inline_request_offset) && existingTurnHold;
+  if (!keepExistingTurnHold && (!isEnded || !completionApplied)) {
     const holdRecord = {
       submit_id: submitId || null,
       turn_id: resolvedTurnId,
@@ -686,7 +703,7 @@ async function settleAcceptedEntry(hub, thread, target, entry, {
       target.turn_ended = false;
       target.turn_started_at ||= at;
     }
-  } else {
+  } else if (!keepExistingTurnHold) {
     clearCompletionHold(target, { turnId: resolvedTurnId, submitId });
   }
 
@@ -1552,6 +1569,7 @@ module.exports = {
   hasBufferedDraft,
   hasUnresolvedInputForSwitch,
   archiveBlockReason,
+  hasArchiveReceiptsToRefresh,
   beginArchiveInputHold,
   clearArchiveInputHold,
   handoffBlockReason,

@@ -71,6 +71,21 @@ function isClaudeQueuedHumanRow(row) {
   const item = row?.type === 'attachment' ? row.attachment : null;
   return Boolean(item && item.type === 'queued_command' && item.commandMode === 'prompt' && item.origin?.kind === 'human');
 }
+function claudeInlineQueuedText(row) {
+  if (row.attachment?.humanTurn !== true || row.renderedRole !== 'system' || !Array.isArray(row.rendered)) return null;
+  for (const part of row.rendered) {
+    const reminder = typeof part?.content === 'string' && /^<system-reminder>\n([\s\S]+)\n<\/system-reminder>$/.exec(part.content);
+    if (reminder && reminder[1].includes(claudeTextOf(row.attachment.prompt))) return reminder[1];
+  }
+  return null;
+}
+function isClaudeInlineRequest(row, text) {
+  return row.type === 'api-request-blob' && row.message?.role === 'user' &&
+    Array.isArray(row.message.content) && row.message.content.some(part => part?.type === 'text' && part.text === text);
+}
+function isClaudeMainSessionRow(row, cliSessionId) {
+  return Boolean(row && !row.isSidechain && (!row.sessionId || !cliSessionId || row.sessionId === cliSessionId));
+}
 function matchClaudeReceiptText(rawText, receipt) {
   const norm = normalizeClaudeText(rawText);
   if (typeof receipt?.text === 'string') return norm === normalizeClaudeText(receipt.text);
@@ -278,14 +293,15 @@ function hasSameRunClaudeContinuation(rows, crossedStop) {
   }
   return false;
 }
-function claudeTurnEndedInRows(rows) {
+function claudeTurnEndedInRows(rows, { includeStopSummary = false } = {}) {
   let ended = false;
   for (const item of rows) {
     const row = item.row;
     if (!row) continue;
     if (row.type === 'assistant') ended = isClaudeFinalAssistant(row);
     else if (row.type === 'progress' || isClaudeToolResult(row)) ended = false;
-    else if (isClaudeTerminalMarker(row)) ended = true;
+    else if (isClaudeTerminalMarker(row) ||
+        (includeStopSummary && row.type === 'system' && row.subtype === 'stop_hook_summary' && row.preventedContinuation === false)) ended = true;
   }
   return ended;
 }
@@ -426,6 +442,26 @@ module.exports = {
       ...(working ? { run: { active: true } } : {}),
     };
   },
+  // True only when the Stop's own prompt identity is proven to belong to an earlier human turn of the
+  // bound transcript and a different, newer human turn follows it. Anything missing or ambiguous is false.
+  async stopIsFromEarlierTurn(session, event) {
+    const raw = event?.payload;
+    const promptId = typeof raw?.prompt_id === 'string' && raw.prompt_id ? raw.prompt_id : null;
+    if (!promptId) return false;
+    if (raw.session_id && session?.cli_session_id && raw.session_id !== session.cli_session_id) return false;
+    const file = await findBoundTranscript(session, module.exports.findTranscript);
+    if (!file) return false;
+    const stopPath = event.transcript_path || raw.transcript_path;
+    if (stopPath && path.resolve(stopPath) !== path.resolve(file)) return false;
+    const res = readJsonlComplete(file, 0);
+    if (!res.ok) return false;
+    const ids = row => [row.promptId, row.turnPromptId].filter(id => typeof id === 'string' && id);
+    const humans = res.rows.filter(r => isClaudeHumanUserRow(r.row));
+    const matching = humans.filter(h => ids(h.row).includes(promptId));
+    if (matching.length !== 1) return false;
+    const turnId = matching[0].row.uuid || null;
+    return humans.some(h => h.offset > matching[0].offset && ids(h.row).length > 0 && !ids(h.row).includes(promptId) && !isClaudeSameRunSteerRow(h.row, turnId));
+  },
   async idleTurnState(session, pane) {
     if (!session.lead_input?.enrolled) return { state: 'unknown' };
     const receipts = Object.values(session.lead_input.receipts || {});
@@ -549,6 +585,46 @@ module.exports = {
       const qId = item.row?.attachment?.id || item.row?.attachment?.queued_command_id || item.row?.uuid || null;
       const tail = res.rows.slice(queueIdx + 1);
       const discardIdx = tail.findIndex(r => isClaudeQueuedDiscardRow(r.row, receipt, item, res.rows));
+      const queuedRecord = { offset: item.offset, end_offset: item.endOffset, ...(qId ? { queued_id: qId } : {}), type: 'queued_command' };
+      const inlineText = claudeInlineQueuedText(item.row);
+      if (inlineText && isClaudeMainSessionRow(item.row, boundary.cli_session_id)) {
+        const sameSession = tail.filter(r => isClaudeMainSessionRow(r.row, boundary.cli_session_id));
+        // Request blobs can include earlier context. Only match before this turn
+        // ends or the command is discarded, while this attachment can be consumed.
+        const inlineEnd = sameSession.findIndex(r => isClaudeHumanUserRow(r.row) || isClaudeTerminalMarker(r.row)
+          || (discardIdx !== -1 && r.offset >= tail[discardIdx].offset));
+        const candidates = inlineEnd === -1 ? sameSession : sameSession.slice(0, inlineEnd);
+        const consumed = candidates.find(r => isClaudeInlineRequest(r.row, inlineText));
+        if (consumed) {
+          const isOrigin = r => isClaudeMainSessionRow(r.row, boundary.cli_session_id) && isClaudeHumanUserRow(r.row)
+            && r.row.same_turn !== true && r.row.steering !== true;
+          let origin = res.rows.slice(0, queueIdx).findLast(isOrigin);
+          if (!origin && boundary.offset > 0) {
+            const earlier = readJsonlComplete(boundary.file);
+            if (earlier.ok && earlier.dev === boundary.dev && earlier.ino === boundary.ino) {
+              origin = earlier.rows.findLast(r => r.offset < item.offset && isOrigin(r));
+            }
+          }
+          if (origin) {
+            const turnId = origin.row.uuid || origin.row.message?.id || `claude:${boundary.cli_session_id}:${origin.offset}`;
+            const afterConsume = sameSession.filter(r => r.offset > consumed.offset);
+            const successor = afterConsume.findIndex(r => isClaudeHumanUserRow(r.row) && !isClaudeSameRunSteerRow(r.row, turnId));
+            const ended = successor !== -1 || (
+              !module.exports.observeTerminalState(session, pane).run?.active &&
+              claudeTurnEndedInRows(afterConsume, { includeStopSummary: true })
+            );
+            return {
+              disposition: 'accepted',
+              turn_id: turnId,
+              turn_state: ended ? 'ended' : 'active',
+              same_turn: true,
+              queued: true,
+              transcript_record: { ...queuedRecord, uuid: item.row.uuid || null, inline_request_offset: consumed.offset },
+              ...(boundaryTransitioned ? { boundary } : {}),
+            };
+          }
+        }
+      }
       const plausible = [];
       for (let idx = 0; idx < tail.length; idx++) {
         const r = tail[idx];
@@ -592,7 +668,7 @@ module.exports = {
         return {
           disposition: 'unsent',
           reason: 'queued_discarded',
-          transcript_record: { offset: item.offset, end_offset: item.endOffset, ...(qId ? { queued_id: qId } : {}), type: 'queued_command' },
+          transcript_record: queuedRecord,
           ...(boundaryTransitioned ? { boundary } : {}),
         };
       }
@@ -600,13 +676,13 @@ module.exports = {
         return {
           disposition: 'unsent',
           reason: 'stopped_unconsumed',
-          transcript_record: { offset: item.offset, end_offset: item.endOffset, ...(qId ? { queued_id: qId } : {}), type: 'queued_command' },
+          transcript_record: queuedRecord,
           ...(boundaryTransitioned ? { boundary } : {}),
         };
       }
       return {
         disposition: 'queued',
-        transcript_record: { offset: item.offset, end_offset: item.endOffset, ...(qId ? { queued_id: qId } : {}), type: 'queued_command' },
+        transcript_record: queuedRecord,
         ...(boundaryTransitioned ? { boundary } : {}),
       };
     };
@@ -666,10 +742,17 @@ module.exports = {
   },
   async leadInputTurn(session, pane, state) {
     const turnId = state?.turn_id || state?.active_turn_id || null;
+    const inlineOffset = state?.inline_request_offset;
+    const inline = Number.isInteger(inlineOffset);
+    const isHuman = row => isClaudeHumanUserRow(row) && (!inline || isClaudeMainSessionRow(row, session.cli_session_id));
     const file = await findBoundTranscript(session, module.exports.findTranscript);
     if (file) {
       const fromOffset = Number.isInteger(state?.offset) ? state.offset : 0;
       let res = readJsonlComplete(file, fromOffset);
+      if (inline && (state.boundary?.file !== file || state.boundary.dev !== res.dev || state.boundary.ino !== res.ino
+          || res.completeOffset <= inlineOffset)) {
+        return { turn_id: turnId, turn_state: 'unknown' };
+      }
       if (res.ok) {
         const rowTurnId = r => r.row.uuid || r.row.message?.id || `claude:${session?.cli_session_id || 'unknown'}:${r.offset}`;
         const matchesTurnId = r => {
@@ -679,7 +762,7 @@ module.exports = {
         };
         let humans = [];
         for (let i = 0; i < res.rows.length; i++) {
-          if (isClaudeHumanUserRow(res.rows[i].row)) humans.push(i);
+          if (isHuman(res.rows[i].row)) humans.push(i);
         }
         let targetRowIdx = turnId ? (humans.find(idx => matchesTurnId(res.rows[idx])) ?? -1) : -1;
         if (turnId && targetRowIdx === -1 && fromOffset > 0) {
@@ -687,7 +770,7 @@ module.exports = {
           if (fullRes.ok) {
             const fullHumans = [];
             for (let i = 0; i < fullRes.rows.length; i++) {
-              if (isClaudeHumanUserRow(fullRes.rows[i].row)) fullHumans.push(i);
+              if (isHuman(fullRes.rows[i].row)) fullHumans.push(i);
             }
             const fullTargetIdx = fullHumans.find(idx => matchesTurnId(fullRes.rows[idx])) ?? -1;
             if (fullTargetIdx !== -1) {
@@ -726,7 +809,8 @@ module.exports = {
           const lastTurnId = rowTurnId(lastRow);
           const tail = res.rows.slice(lastHumanIdx + 1);
           const paneObs = typeof pane === 'string' ? module.exports.observeTerminalState(session, pane) : null;
-          const ended = !paneObs?.run?.active && claudeTurnEndedInRows(tail);
+          const completionRows = inline ? tail.filter(r => r.offset > inlineOffset && isClaudeMainSessionRow(r.row, session.cli_session_id)) : tail;
+          const ended = !paneObs?.run?.active && claudeTurnEndedInRows(completionRows, { includeStopSummary: inline });
 
           if (turnId) {
             const successorHumans = humans.filter(idx =>
@@ -784,7 +868,7 @@ module.exports = {
     if (typeof pane === 'string') {
       const obs = module.exports.observeTerminalState(session, pane);
       if (obs.run?.active) return { turn_id: turnId, turn_state: 'active' };
-      if (obs.composer?.idle_footer && turnId) return { turn_id: turnId, turn_state: 'ended' };
+      if (!inline && obs.composer?.idle_footer && turnId) return { turn_id: turnId, turn_state: 'ended' };
     }
     return { turn_id: turnId, turn_state: 'unknown' };
   },

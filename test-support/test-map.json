@@ -19,6 +19,8 @@
       "machine/test/upload-scope.test.js"
     ]
   },
+  { "glob": "machine/lib/activity.js", "tests": ["machine/test/idle-backstop.test.js"] },
+  { "glob": "machine/test/idle-backstop.test.js", "tests": ["machine/test/idle-backstop.test.js"] },
   {
     "glob": "viewer/app/comparison-{media,results,rounds,delivery,workflow,publication,fallback}.js",
     "tests": [
@@ -75,6 +77,8 @@
     "tests": ["secret-helper"]
   },
   { "glob": "viewer/app/packages.js", "tests": ["viewer/test/app-packages.test.js"] },
+  { "glob": "viewer/app/delivery-checks.js", "tests": ["viewer/test/app-idle-backstop.test.js"] },
+  { "glob": "viewer/test/app-idle-backstop.test.js", "tests": ["viewer/test/app-idle-backstop.test.js"] },
   { "glob": "viewer/test/app-packages.test.js", "tests": ["viewer/test/app-packages.test.js"] },
   {
     "glob": "protocol/**",
