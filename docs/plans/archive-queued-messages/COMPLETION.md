@@ -12,6 +12,9 @@ verified-by:
   - round: 3
     lane: GPT gpt-6.2-sol
     checks: Claude workers and Codex direct remediation
+  - round: 4
+    lane: GPT gpt-6.2-sol
+    checks: Claude workers and Codex direct remediation
 ---
 
 # Completion Report — Let Archive finish after confirmation
@@ -298,3 +301,7 @@ npm --prefix viewer test -- test/app-archive-confirmed.test.js test/app-archive-
 ```
 
 The first integrated Hub Spec run hit an R21 setup error before its ownership assertions. The exact rerun passed, including R21, R21b and the direct rejected-retry test.
+
+### Remediation 4
+
+The independent verifier checked `afbf1ea867eb3e8938f86e6c823030cdd8049ef7`. Its Hub Spec passed 489, Machine Spec passed 301, and Browser Spec rerun passed 270 with one Firefox offset failure. All mandatory custody scenarios passed. The legacy planning-dispatch and package running-warning findings survived two fix attempts and are with the lead. Four additional findings and their probe evidence are in REMEDIATION-4.md. No full run started.

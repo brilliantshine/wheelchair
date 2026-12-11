@@ -248,11 +248,15 @@ flowchart TD
 | T7 | tricky — Apply only current machine receipts | `viewer/app/archive-confirmed.js`, `viewer/test/app-archive-confirmed.test.js` | Codex direct (approved) | wc-85af66abfc18-sub-lead-2 | Exact Hub Spec and focused Archive suite | done |
 | T8 | tricky — Stop labelling a removed checkout as retained | `viewer/app/archive-confirmed.js`, `viewer/test/app-archive-confirmed.test.js` | Codex direct (approved) | wc-85af66abfc18-sub-lead-2 | Exact Hub Spec and focused Archive suite | done |
 | T9 | tricky — Capture remote checkout plan status before removal | `viewer/app/archive-confirmed.js`, `machine/test/service.test.js`, `machine/service.js` and API docs | Codex direct (approved) | wc-85af66abfc18-sub-lead-2 | Exact Machine Spec and focused Archive machine cases | done |
-| T10 | tricky — Warn only for owned open package members | `viewer/app/packages.js`, `viewer/test/app-packages.test.js`, `viewer/app/chat.js` and `viewer/app/chat-cache.js` | Codex direct (approved) | wc-85af66abfc18-sub-lead-2 | Exact Hub Spec and focused Archive hub cases | done |
-| T11 | tricky — Order legacy transport dispatch and follow-up with confirmed Archive | `viewer/app/threads.js`, `viewer/test/app-archive-confirmed-gaps.test.js` | Codex direct (approved) | wc-85af66abfc18-sub-lead-2 | Exact Hub Spec and focused Archive hub cases | done |
+| T10 | tricky — Warn only for owned open package members | `viewer/app/packages.js`, `viewer/test/app-packages.test.js`, `viewer/app/chat.js` and `viewer/app/chat-cache.js` | Codex direct (approved) | wc-85af66abfc18-sub-lead-2 | Exact Hub Spec and focused Archive hub cases | blocked |
+| T11 | tricky — Order legacy transport dispatch and follow-up with confirmed Archive | `viewer/app/threads.js`, `viewer/test/app-archive-confirmed-gaps.test.js` | Codex direct (approved) | wc-85af66abfc18-sub-lead-2 | Exact Hub Spec and focused Archive hub cases | blocked |
 | T12 | tricky — Keep Claude transcript custody during failed discovery | `connectors/claude/machine.js`, `machine/test/service.test.js` | Codex direct (approved) | wc-85af66abfc18-sub-lead-2 | Exact Machine Spec and focused Archive machine cases | done |
 
 | T13 | Clarify Archive command-card rules | `protocol/app/cards-lead.md` and moved guide sources | Codex direct (approved) | wc-85af66abfc18-sub-lead-2 | Focused protocol rules | done |
+| T14 | tricky — Serialize export transport dispatch with Archive | Export path in `viewer/app/handoff.js` and handoff tests | — | — | Exact Hub Spec with export pre-send race | pending |
+| T15 | tricky — Keep package completion unresolved during uncertain carried ownership | `viewer/app/packages.js` and package tests | — | — | Exact Hub Spec with unresolved carried merge | pending |
+| T16 | Retain inaccessible Codex transcript for retry | Codex connector, machine Archive and service tests | — | — | Exact Machine Spec with Codex discovery probe | pending |
+| T17 | Stabilize the Firefox header offset Spec case | Thread header browser test and confirmed source if required | — | — | Exact Browser Spec plus focused Firefox checks | pending |
 
 ## Log
 
@@ -341,3 +345,4 @@ flowchart TD
 - 2026-12-11 — The user approved direct repair and any later eligible in-scope remediation on card `0a539988-ff2f-4e97-98bc-5d16b55f9a83`. T9–T12 are integrated. T9 and T10 have used two fix attempts. The four new regressions passed, and the integrated exact Hub, Machine and Browser Spec commands passed.
 - 2026-12-11 — Independent verification 3 passed the second-attempt T9 and T10 checks. A later legacy aside cancellation fell outside T11’s first fix. The command-card rules also needed to distinguish the two Archive paths. Both findings and the authorized direct scope are recorded in REMEDIATION-3.md. Three browser captures were checkpointed.
 - 2026-12-11 — The authorized second T11 fix and first T13 fix are integrated. Both follow-up cancellation regressions failed before the repair and passed afterward. Exact Hub, Machine, and Browser Spec reruns and focused Archive and protocol checks passed.
+- 2026-12-11 — Independent verification 4 reproduced T10 and T11 after their second fix attempts. Both were escalated to the lead. Four additional findings are recorded in REMEDIATION-4.md. The full run awaits a clean independent verdict.
