@@ -172,6 +172,17 @@ The first tap opens the existing confirmation with known consequences. The secon
 | Intent | minor | Attention would otherwise imply a user-triggered recovery. | upheld | Describe the retained checkout and pending recovery without offering an action. |
 | Mechanics | major | Error or startup cleanup can delete the staged handoff file before ownership resolves. | upheld | Protect exact staged bytes throughout the unresolved marker's lifetime. |
 
+### Round 5 — 2026-12-11
+
+**Lanes:** pending.
+
+**Input:** `d75c562c35468001b38c283d550be46e71eba510`. **State:** reserved.
+
+**Changed since Round 4:** Compare `3e79eb469e0f513a2c3baac2ceb1c1777aa90c82` with the input above. Protect the validated export file before dispatch and throughout unresolved Archive. Describe the status without a new user action.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
