@@ -15,6 +15,9 @@ verified-by:
   - round: 4
     lane: GPT gpt-6.2-sol
     checks: Claude workers and Codex direct remediation
+  - round: 5
+    lane: GPT gpt-6.2-sol
+    checks: Codex direct remediation of the revised invariant
 ---
 
 # Completion Report — Let Archive finish after confirmation
@@ -323,4 +326,4 @@ One prepared transport gate orders the first legacy Archive POST, planning retir
 | Firefox sticky offsets with observer delivery held, six repetitions | 0 | 6 passed |
 | Same Firefox test using the previous production code from `b07e56069` | 1 | Initial rendered header and CSS sticky offset differed before the overlay opened |
 
-The next independent verdict and full run are outstanding.
+Independent round 5 returned FAIL on `ae68bfb5312533a2aa86c809eeccde8ffe426647`. It independently passed the exact commands with 490 hub, 302 machine, and 271 browser tests. All Check Once Built rows, the direct rejected-retry case and each of the four prepared transport entry points passed. The verifier found that an export whose push had already succeeded still sent two follow-up aside DELETEs after confirmed Archive returned `202`. REMEDIATION-4.md records the failing probe and escalation. The full run did not start.

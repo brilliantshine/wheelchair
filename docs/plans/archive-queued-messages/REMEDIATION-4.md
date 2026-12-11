@@ -40,3 +40,11 @@ If independent verification finds an unresolved violation of the revised invaria
 ## Integrated checks
 
 The exact Hub, Machine and Browser Spec commands passed with 490, 302 and 271 tests. The focused suites passed 223 Archive and protocol tests, 168 Archive, handoff and package tests, five machine preservation tests, and 25 browser handoff tests. The Firefox offset regression reproduced on the previous production code when observer delivery was held, then passed six repetitions after the render change. The held planning and export transport probes made no machine mutation after confirmation. Late legacy refusals returned both the pending and complete outcomes in their respective cases. The package regression kept the coordinator unfinished after both local merge and carried merge evidence. Codex retained the exact session and copied the final record after access returned.
+
+## Independent verification of the revised invariant
+
+Attempt 5 checked `ae68bfb5312533a2aa86c809eeccde8ffe426647` and returned FAIL. The four prepared transport paths passed independently: initial legacy POST, planning retirement, legacy aside retirement and export push. Already dispatched exact export evidence stayed available through Download. All three Check Once Built rows and the direct rejected-retry case passed. The exact Spec commands passed 490 hub, 302 machine, and 271 browser tests. The focused suite passed 223 hub tests and reproduced the old Firefox problem with observer delivery held.
+
+GAP: Export follow-up aside dispatch — A successful export entered its aside cancellation loop before confirmation. The verifier held transport preparation for the first cancellation, received `202` from authenticated confirmed Archive, checked the persisted operation, then released preparation. Two export follow-up aside DELETEs reached the machine after confirmation. The Export caller returned the canonical pending conflict. Evidence: `viewer/app/handoff.js:501` and [the failing HTTP probe](/tmp/wc-1000/b8867c68d1ef/wc-scratch-q2SkZZ/transport-results.log:87).
+
+The result is `9eb26f87-759c-4137-8616-00b210694494`. Its three comparison captures were checkpointed. The remaining dispatch violation is escalated under the approved stop rule. The implementation is parked, and the full run awaits a passing independent verdict.
