@@ -1332,7 +1332,8 @@ function canDeliver(hub, thread, target, midTurn = false, ignoreLimit = false, r
     && (!midTurn || target.active_completion_hold?.ended_awaiting_completion || hasRestartContextHold),
   );
   const heldForOrdinary = Boolean(
-    isCompacting(target)
+    (!midTurn && !head?.send_now_priority && target.prompt_hold)
+    || isCompacting(target)
     || target.switching
     || target.recovery
     || target.pending_submit_reconcile
@@ -2304,6 +2305,16 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       || await succession.gatedEvent(hub, thread, target, payload)) return { ok: true };
   const endedRestartIdentity = require('./live-restart.js').isEndedRestartIdentity(thread, target.name);
   if ((target.live || target.restart_hold) && !endedRestartIdentity) target.launch_confirmed = true;
+  if (payload.type === 'idle' || payload.type === 'idle-blocked') {
+    return require('./delivery-checks.js').verdict(hub, thread, target, payload, {
+      held,
+      end: () => event(hub, {
+        type: 'turn-ended', session: payload.session, thread_id: payload.thread_id,
+        pane_generation: payload.pane_generation, delivery_id: payload.delivery_id, end_reason: 'idle',
+        ...(target.active_submit_id ? { submission: { id: target.active_submit_id, state: 'done' } } : {}),
+      }, receivedAt, { thread, deliver: shouldDeliver }),
+    });
+  }
   if (payload.type === 'internal_agent') {
     // Invalid, stale and duplicate evidence is accepted and ignored so delivery never wedges.
     require('./internal-agents.js').ingest(target, payload);
@@ -2322,6 +2333,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   const structured = payload.structured_stop === true;
   recovered ||= structured && payload.recovered === true;
   const turnEnded = ['turn-ended', 'turn_ended', 'turn ended'].includes(type);
+  const lateIdleEnd = turnEnded && payload.end_reason !== 'idle' && target.turn_end_reason === 'idle' && (!target.turn_started_at || Date.parse(target.turn_started_at) <= Date.parse(target.idle_ended_at));
   const isTurnHook = ['turn-ended', 'turn_ended', 'turn ended', 'turn-failed', 'limit-hit'].includes(type);
   const matchesTrackedTurn = leadInput.matchesTrackedTurn(target, payload);
   const matchesHoldTurn = Boolean(
@@ -2497,19 +2509,19 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     else if (result?.recorded) delete target.quota_attribution_error;
   }
   if (downgradeHandled || target.recovery) {
-    if (!effectiveStaleTurnEnd && (turnEnded || type === 'limit-hit')) {
+    if (!effectiveStaleTurnEnd && !lateIdleEnd && (turnEnded || type === 'limit-hit')) {
       endTurn(target, new Date().toISOString());
       target.turn_ended = true;
       target.turn_ended_at = new Date().toISOString();
     }
   } else if (staleOrMismatchedLimit || (structured && effectiveStaleTurnEnd)) {
-    if (!effectiveStaleTurnEnd && (turnEnded || type === 'limit-hit')) {
+    if (!effectiveStaleTurnEnd && !lateIdleEnd && (turnEnded || type === 'limit-hit')) {
       endTurn(target, new Date().toISOString());
       target.turn_ended = true;
       target.turn_ended_at = new Date().toISOString();
     }
   } else if (limit && Date.parse(limit) > Date.now()) {
-    if (!effectiveStaleTurnEnd) endTurn(target, new Date().toISOString());
+    if (!effectiveStaleTurnEnd && !lateIdleEnd) endTurn(target, new Date().toISOString());
     const observedAt = leadInput.eventObservedAt(payload) || receivedAt;
     const readings = await loadReadings();
     const prior = readings[target.account] || { account: target.account, machine: thread.machine, five_hour: null, week: null };
@@ -2534,7 +2546,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
         }
       }
     }
-    if (!effectiveStaleTurnEnd) {
+    if (!effectiveStaleTurnEnd && !lateIdleEnd) {
       target.turn_ended = true;
       target.turn_ended_at = new Date().toISOString();
     }
@@ -2547,13 +2559,13 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     if (!hasNewerHold && !olderThanCurrentLimit) {
       delete target.limited_until;
       if (structured) delete target.limit_resume;
-      if (!effectiveStaleTurnEnd) {
+      if (!effectiveStaleTurnEnd && !lateIdleEnd) {
         endTurn(target, new Date().toISOString());
         target.turn_ended = true;
         target.turn_ended_at = new Date().toISOString();
         if (target.live && !succession.gateClosed(target) && (!structured || (payload.quota_interrupted === true && resumeGuard))) await enqueue(hub, thread, target.name, 'Continue.', 'app', true, { save: false, deliver: false });
       }
-    } else if (!effectiveStaleTurnEnd) {
+    } else if (!effectiveStaleTurnEnd && !lateIdleEnd) {
       endTurn(target, new Date().toISOString());
       target.turn_ended = true;
       target.turn_ended_at = new Date().toISOString();
@@ -2630,7 +2642,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     }
   }
   if (turnEnded) {
-    if (!effectiveStaleTurnEnd) {
+    if (!effectiveStaleTurnEnd && !lateIdleEnd) {
       endTurn(target, new Date().toISOString());
       target.turn_ended = true;
       target.turn_ended_at = new Date().toISOString();
@@ -2650,7 +2662,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       const reportTarget = payload.interrupted || (!structured && (limitEnded || Date.parse(target.limited_until) > Date.now())) ? null : await deliverReport(hub, thread, target, payload);
       if (reportTarget) deliveryTargets.add(reportTarget.name);
     }
-    if (!effectiveStaleTurnEnd && !payload.interrupted) quiet.arm(hub, target);
+    if (!effectiveStaleTurnEnd && !lateIdleEnd && !payload.interrupted) quiet.arm(hub, target);
   }
   if (type === 'compact-ended') {
     target.compacting = false;
@@ -2700,7 +2712,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     target.turn_ended = true;
   }
   const appliedLimit = Boolean(limit && Number.isFinite(Date.parse(limit)));
-  const appliedTurnEnd = !effectiveStaleTurnEnd && (turnEnded || type === 'turn-failed' || (type === 'limit-hit' && legacyCompletion) || appliedLimit);
+  const appliedTurnEnd = !lateIdleEnd && !effectiveStaleTurnEnd && (turnEnded || type === 'turn-failed' || (type === 'limit-hit' && legacyCompletion) || appliedLimit);
   if (Number.isInteger(target.awaiting_turn_end_seq) && appliedTurnEnd && payload.turn_end_seq === target.awaiting_turn_end_seq) {
     delete target.awaiting_turn_end_seq;
     target.min_turn_end_seq = Math.max(Number.isInteger(target.min_turn_end_seq) ? target.min_turn_end_seq : -Infinity, payload.turn_end_seq);
@@ -2749,7 +2761,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       && !target.limited_until && !target.recovery) followThrough.wake(hub, thread);
   }
   let compact = false;
-  if (!effectiveStaleTurnEnd && turnEnded && target.live && target.ready && target.turn_ended && !held(target) && !succession.blocksDelivery(thread, target) && !target.finished && connectors.byProvider(target.provider)?.capabilities.runtimeCompact === true) {
+  if (!lateIdleEnd && !effectiveStaleTurnEnd && turnEnded && target.live && target.ready && target.turn_ended && !held(target) && !succession.blocksDelivery(thread, target) && !target.finished && connectors.byProvider(target.provider)?.capabilities.runtimeCompact === true) {
     const settings = await settingsStore.load(hub);
     const limit = settings.compaction_limits?.[target.provider] ?? null;
     if (Number.isInteger(limit) && limit > 0 && Number.isInteger(target.context_tokens) && target.context_tokens >= limit && target.last_compacted_turn_at !== target.turn_ended_at) {
@@ -2779,6 +2791,10 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   }
   // A replacement lead that has dealt with what it inherited now hears about a waiting draft.
   if (appliedTurnEnd && target.role === 'lead' && !endedRestartIdentity) planning.adopt(hub, thread);
+  if (turnEnded && !effectiveStaleTurnEnd) {
+    if (payload.end_reason === 'idle') { target.turn_end_reason = 'idle'; target.idle_ended_at = target.turn_ended_at; }
+    else delete target.turn_end_reason;
+  }
   await hub.save(thread);
   if (appliedTurnEnd) {
     emitAppliedTrace(hub, target, type, turnEnded, payload, nowIso());
@@ -2794,7 +2810,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     const freshTarget = freshThread.sessions.find((s) => s.name === target.name);
     if (freshTarget?.recovery && !freshTarget.restart_hold) await leadRecovery.tick(hub, freshThread, freshTarget, { applyProjectTools, enqueue, deliver });
   }).catch(() => {}));
-  if (!effectiveStaleTurnEnd) deliveryTargets.add(target.name);
+  if (!effectiveStaleTurnEnd && !lateIdleEnd) deliveryTargets.add(target.name);
   if (shouldDeliver) for (const name of deliveryTargets) await deliver(hub, thread, session(thread, name));
   if (promptResult.handled) {
     return {
