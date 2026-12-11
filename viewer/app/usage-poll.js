@@ -68,7 +68,7 @@ async function pollIdle(hub) {
       }
       const attemptKey = split ? `${account.id}\0${machine}\0${generation}` : account.id;
       try {
-        const [snapshot, threads] = await Promise.all([usage.probeState(hub), hub.allThreads()]);
+        const [snapshot, threads] = await Promise.all([usage.probeState(hub), require('./thread-work.js').snapshotsFor(hub, 'has_live_session')]);
         const snapshotAtLaunch = snapshot.readings[account.id];
         const publishAtLaunch = probeWhileLive || !live(threads, account.id);
         const started = new Date().toISOString();
@@ -78,7 +78,7 @@ async function pollIdle(hub) {
           dir: account.id === `default-${account.provider}` ? null : `~/.wheelchair/accounts/${account.id}`,
           ...(split ? { split_quotas: 1 } : {}),
         }, 35000);
-        const [after, afterThreads] = await Promise.all([settings.load(hub), hub.allThreads()]);
+        const [after, afterThreads] = await Promise.all([settings.load(hub), require('./thread-work.js').snapshotsFor(hub, 'has_live_session')]);
         const still = after.accounts.find((a) => a.id === account.id);
         if (!still || still.paused) break;
         const publishCurrent = publishAtLaunch && (probeWhileLive || !live(afterThreads, account.id));

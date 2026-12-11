@@ -154,3 +154,56 @@ test('queue retry index retains only the exact running retried generation with a
   work.apply(thread);
   assert.equal(work.has('queue_retry', thread.id), false);
 });
+
+test('each S2/S3 kind enters and leaves its bucket on apply and remove, and a throwing predicate counts the thread in', () => {
+  const future = new Date(Date.now() + 3_600_000).toISOString();
+  const done = { kind: 'done', id: 'd1', pr_url: 'https://github.com/o/r/pull/1', created_at: '2026-01-01T00:00:00Z' };
+  const cases = {
+    waiting_on_parent: [{ depends_on_parent: true, ready: false, parent: 'p1', sessions: [] }, { depends_on_parent: true, ready: true, parent: 'p1', sessions: [] }],
+    limited_live: [{ sessions: [{ live: true, limited_until: future }] }, { sessions: [{ live: false, limited_until: future }] }],
+    waiting_command: [{ cards: [{ kind: 'command', state: 'waiting' }] }, { cards: [{ kind: 'command', state: 'waiting', retracted_at: 'x' }] }],
+    merge_watch: [{ cards: [done] }, { cards: [done], _completion_sweeps: { 'done:d1': { snapshot: { identity: 'done:d1', prs: [{ pr_url: done.pr_url }] } } } }],
+    package_merge_watch: [{ package: { repository: 'github.com/o/r', items: [{ id: 'a', thread: 'm1' }] } }, { package: { repository: 'github.com/o/r', items: [{ id: 'a', thread: 'm1', merged_url: 'u' }] } }],
+    package_reconcile: [{ package: { items: [], finished_at: 'x' } }, { package: { items: [] }, _package_reconcile: { pending: false } }],
+    package_reconcile_pending: [{ _package_reconcile: { pending: true } }, { _package_reconcile: { pending: false } }],
+    retry_waiting: [{ sessions: [{ name: 'l', live: true, status: 'waiting' }] }, { sessions: [{ name: 'l', live: true, status: 'idle' }] }],
+    maybe_active: [{ asides: [{ status: 'open' }] }, { asides: [{ status: 'closed' }] }],
+    project_lead_stop: [{ project_lead: true, stop_pending: true }, { project_lead: true }],
+    has_live_session: [{ archived: true, sessions: [{ live: true }] }, { sessions: [{ live: false }] }],
+    non_archived: [{}, { archived: true }],
+  };
+  for (const [kind, [inside, outside]] of Object.entries(cases)) {
+    const work = new ThreadWork();
+    const id = `t-${kind}`;
+    work.apply({ id, archived: false, sessions: [], ...inside });
+    assert.equal(work.has(kind, id), true, `${kind} enters`);
+    work.apply({ id, archived: false, sessions: [], ...outside });
+    assert.equal(work.has(kind, id), false, `${kind} leaves on apply`);
+    work.apply({ id, archived: false, sessions: [], ...inside });
+    work.remove(id);
+    assert.equal(work.has(kind, id), false, `${kind} leaves on remove`);
+  }
+  // retry_waiting (b)-(e) and the other arms of the wider predicates.
+  const work = new ThreadWork();
+  const retry = {
+    b: { _succession: { state: 'pending' } },
+    c: { active_lead: 'l', sessions: [{ name: 'l', init_gate: { state: 'pending' } }] },
+    c2: { _gated_restart: { phase: 'placement' } },
+    d: { active_lead: 'l', sessions: [{ name: 'l', role: 'lead', live: true, queue: [{ text: 'q' }] }] },
+    e: { sessions: [{ name: 'l', live: true, recovery: { attempt: 1 } }] },
+  };
+  for (const [arm, fields] of Object.entries(retry)) {
+    work.apply({ id: `r-${arm}`, archived: false, sessions: [], ...fields });
+    assert.equal(work.has('retry_waiting', `r-${arm}`), true, `retry_waiting (${arm})`);
+  }
+  work.apply({ id: 'turn-aside', archived: false, sessions: [], asides: [{ status: 'closed', turn: { id: 't' } }] });
+  assert.equal(work.has('maybe_active', 'turn-aside'), true);
+  work.apply({ id: 'pending-member', archived: true, package_of: 'c1', sessions: [], _package_reconcile: { pending: true } });
+  assert.equal(work.has('package_reconcile', 'pending-member'), true);
+
+  // A predicate that throws counts the thread in (sessions is not an array here).
+  work.apply({ id: 'broken', archived: false, sessions: 'not-an-array', cards: 'nope', asides: 'nope' });
+  for (const kind of ['limited_live', 'retry_waiting', 'maybe_active', 'has_live_session', 'waiting_command']) {
+    assert.equal(work.has(kind, 'broken'), true, `${kind} throwing predicate counts in`);
+  }
+});

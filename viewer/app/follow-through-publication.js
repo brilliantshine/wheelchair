@@ -218,6 +218,11 @@ function publicRecord(record) {
 function publicEntries(entries, thread) {
   return entries.filter((entry) => !internalEntry(entry)).map((entry) => {
     let record = publicRecord(publicContext(entry));
+    // Where an offloaded hidden body lives is the hub's business (Spec S4).
+    if (record && typeof record === 'object' && (Object.hasOwn(record, 'text_ref') || Object.hasOwn(record, 'text_bytes'))) {
+      const { text_ref: _ref, text_bytes: _bytes, ...rest } = record;
+      record = rest;
+    }
     if (typeof record?.text === 'string' || typeof record?.visible_text === 'string') {
       record = { ...record };
       if (typeof record.text === 'string') record.text = publicText(record.text, thread);

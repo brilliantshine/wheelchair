@@ -418,6 +418,8 @@ test('assistant recent filters before applying the 30 item limit', async () => {
   routes.listThreads = async () => [target]; helpers.isOn = async () => true;
   const hub = {
     allThreads: async () => [{ assistant: true, id: 'assistant', sessions: [{ role: 'lead', live: true, name: 'lead' }] }],
+    pollingThreads() { return this.allThreads(); },
+    async threadSnapshot(id) { return id === target.id ? target : (await this.allThreads()).find((item) => item.id === id); },
     thread: async () => target,
     chat: async () => ({ items: [{ type: 'human', text: 'user' }, { type: 'assistant', text: 'reply' }, ...Array.from({ length: 31 }, () => ({ type: 'tool', text: 'tool' }))] }),
   };
@@ -449,6 +451,8 @@ test('assistant recent filters at imported.at before the 30 item limit with time
   ];
   const hub = {
     allThreads: async () => [{ assistant: true, id: 'assistant', sessions: [{ role: 'lead', live: true, name: 'lead' }] }],
+    pollingThreads() { return this.allThreads(); },
+    async threadSnapshot(id) { return id === target.id ? target : (await this.allThreads()).find((item) => item.id === id); },
     thread: async () => target,
     chat: async () => ({ thread: target, items }),
   };

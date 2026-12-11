@@ -1084,7 +1084,7 @@ async function listThreads(hub, lean = true, options = {}) {
       delete thread.private_secret_admissions;
       delete thread.private_secret_admissions_by_delivery;
       delete thread.private_secret_notice_keys;
-      if (!lean) return require('./chat-comparisons.js').publicSnapshot({ ...thread, queues: publicQueues(thread.queues || {}), handed_off: thread.handed_off || null, sessions: thread.sessions.map(publicSession) });
+      if (!lean) return require('./chat-comparisons.js').publicSnapshot({ ...thread, ...withoutSentRefs(thread), queues: publicQueues(thread.queues || {}), handed_off: thread.handed_off || null, sessions: thread.sessions.map(publicSession) });
       if (thread.package) thread.package = { title: thread.title, stopped_at: thread.package.stopped_at || null, items: packages.itemStates(thread, byId).map(i => ({ ...i, id: i.item_id, thread: i.thread_id })) };
       const { cards, sent, delivered_ids, context, pinned, archive, queues, sudo_index, uploaded_files, ...summary } = thread;
       for (const key of require('./chat-comparisons.js').PRIVATE_KEYS) delete summary[key];
@@ -1095,6 +1095,17 @@ async function listThreads(hub, lean = true, options = {}) {
       const progressStage = !summary.slug && pStage && ['building', 'verifying', 'verified'].includes(pStage.key) ? pStage.key : null;
       return { ...summary, status, handed_off: thread.handed_off || null, done_card: status.done, progress_stage: progressStage, sessions: thread.sessions.map(({ name, role, live, ready, turn_ended, created_at }) => ({ name, role, live, ready, turn_ended, created_at })) };
     });
+}
+
+// Spec S4: `sent` entries whose hidden body moved out of the thread file keep `text_ref` and
+// `text_bytes` in the hub only. Returns the fields to spread over a response copy.
+function withoutSentRefs(thread) {
+  if (!Array.isArray(thread?.sent)) return {};
+  return { sent: thread.sent.map((entry) => {
+    if (!entry || typeof entry !== 'object' || !(Object.hasOwn(entry, 'text_ref') || Object.hasOwn(entry, 'text_bytes'))) return entry;
+    const { text_ref: _ref, text_bytes: _bytes, ...rest } = entry;
+    return rest;
+  }) };
 }
 
 async function handleThreads(hub, request, response, url, bits, body) {
@@ -1170,7 +1181,10 @@ async function handleThreads(hub, request, response, url, bits, body) {
     const statusWithTitle = async (status) => ({
       ...status,
       ...(ownRoot ? { refused: refusal } : {}),
-      active_thread_title: (await hub.allThreads()).find((item) => item.id === status.active_thread_id)?.title ?? null,
+      active_thread_title: status.active_thread_id ? (await hub.threadSnapshot(status.active_thread_id).catch((error) => {
+        if (error?.status === 404 || error?.status === 400) return null;
+        throw error;
+      }))?.title ?? null : null,
     });
     const base = { thread_id: id, project: thread.project };
     const call = async (input) => {
@@ -1405,7 +1419,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
     if ((await hub.thread(id)).package_of) throw appError(409, 'the coordinator opens this part');
     const result = await hub.openStub(id, { start_now: body?.start_now });
     const clean = (thread) => {
-      const copy = { ...thread, ...(thread.asides ? { asides: thread.asides.map(require('./asides.js').publicAside) } : {}), queues: publicQueues(thread.queues || {}), sessions: thread.sessions.map(publicSession) };
+      const copy = { ...thread, ...withoutSentRefs(thread), ...(thread.asides ? { asides: thread.asides.map(require('./asides.js').publicAside) } : {}), queues: publicQueues(thread.queues || {}), sessions: thread.sessions.map(publicSession) };
       delete copy._assistant_notices;
       delete copy._assistant_notice_episodes;
       delete copy._live_restart;

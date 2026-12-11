@@ -773,7 +773,7 @@ function accountDisplayName(accounts, account) {
 }
 async function describe(hub) {
   const settings = await load(hub);
-  const [modelValues, heads, projects, threads] = await Promise.all([models(hub), headsUp(hub), hub.projects(), hub.allThreads()]);
+  const [modelValues, heads, projects, threads] = await Promise.all([models(hub), headsUp(hub), hub.projects(), require('./thread-work.js').snapshotsFor(hub, 'has_live_session')]);
   const active = new Set(threads.flatMap((thread) => thread.sessions.filter((session) => session.live).map((session) => session.template_id)).filter(Boolean));
   const templateCounts = new Map();
   for (const thread of threads) for (const session of thread.sessions) if (session.live && session.template_id) templateCounts.set(session.template_id, (templateCounts.get(session.template_id) || 0) + 1);

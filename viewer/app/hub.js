@@ -282,7 +282,7 @@ class Hub {
     const work = this.nameQueue.catch(() => {}).then(async () => {
       if (!thread.lead_name) {
         const { chooseName, namesFor } = require('./names.js');
-        thread.lead_name = chooseName(await this.allThreads(), namesFor(await require('./settings.js').load(this)));
+        thread.lead_name = chooseName(await this.pollingThreads(), namesFor(await require('./settings.js').load(this)));
       }
       await this.save(thread);
     });
@@ -533,7 +533,7 @@ class Hub {
     const settings = require('./settings.js');
     const expiry = (await settings.load(this)).command_expiry_minutes;
     if (expiry === 0) return;
-    for (const t of await this.allThreads()) {
+    for (const t of await require('./thread-work.js').snapshotsFor(this, 'waiting_command')) {
       if (t.archived || handoff.frozen(this, t) || !(t.cards || []).some(card => cards.isCommandExpired(card, expiry, now))) continue;
       await this.withThread(t.id, async () => {
         const thread = await this.thread(t.id);
