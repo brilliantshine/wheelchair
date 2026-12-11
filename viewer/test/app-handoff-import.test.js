@@ -464,3 +464,49 @@ test('import of last merged member recomputes its coordinator', async () => {
   await require('../app/handoff-ops.js').startAdvance(f.hub, member, { ...file, version: 4, stage: 'done', pr_url: prUrl, package_of: { id: coordinatorId, title: 'Package', item: 'one', item_title: 'Part', scope: 'Scope' } });
   assert.ok((await f.hub.thread(coordinatorId)).package.finished_at);
 });
+
+// --- Archive: imports that were unfinished when the thread was archived, and explicit reimport --------
+const ARCHIVE = { operation_id: 'archive-op', incarnation: 'inc-1', rev: 1, stopped: true, legacy_drained: true, released: true, worktrees: [] };
+const archivedRecord = (extra = {}) => ({ id: file.thread.id, machine: 'hub', project: '/project', slug: 'title', archived: true, archived_at: '2026-12-11T00:00:00.000Z', _archive_operation: { ...ARCHIVE }, sessions: [], cards: [], pinned: {}, queues: {}, sent: [], ...extra });
+const unfinished = (patch = {}) => ({ ...require('../app/handoff-ops.js').operation('create', file.head, { stage: 'approved', exported_at: 'date', history: [] }), claim_sha: 'b'.repeat(40), push_state: 'sent', ...patch });
+
+test('reimport of a landed claim on an archived thread finishes it in archive mode and never reopens', async () => {
+  const f = await operationFixture({ 'claim-state': { result: 'landed', remote_tip: 'b'.repeat(40) } });
+  await f.hub.save(archivedRecord({ handoff_op: unfinished() }));
+  const result = await importHandoff(f.hub, bytes(), 'hub', '/project');
+  assert.equal(result.outcome, 'archived');
+  const saved = await f.hub.thread(file.thread.id);
+  assert.equal(saved.archived, true); assert.deepEqual(saved._archive_operation, ARCHIVE); assert.equal(saved.handoff_op, undefined); assert.equal(saved.checkout_sha, f.sha);
+  assert.equal(f.calls.some((c) => c.action === 'reopen' || c.action === 'claim-push'), false); assert.equal(f.restarts, 0);
+});
+
+test('reimport of an uncertain claim on an archived thread keeps the operation and the Archive', async () => {
+  const f = await operationFixture({ 'claim-state': { result: 'parent', remote_tip: file.head } });
+  await f.hub.save(archivedRecord({ handoff_op: unfinished() }));
+  await assert.rejects(importHandoff(f.hub, bytes(), 'hub', '/project'), (e) => e.status === 409 && /archived/.test(e.message));
+  const saved = await f.hub.thread(file.thread.id);
+  assert.equal(saved.archived, true); assert.ok(saved.handoff_op); assert.equal(saved.handoff_op.claim_sha, f.sha);
+  assert.equal(f.calls.some((c) => ['reopen', 'claim-push', 'claim-commit'].includes(c.action)), false);
+});
+
+test('an explicit reimport after settled Archive reopens once with a new incarnation and no queue migration', async () => {
+  const queued = [{ text: 'old message', at: '2026-12-11T00:00:00.000Z', state: 'uncertain', files: [] }];
+  const f = await operationFixture({ inspect: { repository: file.repository, remote_has_branch: true, remote_contains_head: true, remote_tip: file.head, plan_status: 'approved', relation: 'ahead', worktree_exists: false } });
+  await f.hub.save(archivedRecord({ archived_queue: structuredClone(queued), _archive_incarnation: 'inc-1', sessions: [{ name: 'lead', role: 'lead', live: false, queue: [] }] }));
+  const result = await importHandoff(f.hub, bytes(), 'hub', '/project');
+  assert.equal(result.outcome, 'advanced');
+  const reopen = f.calls.find((c) => c.action === 'reopen');
+  assert.deepEqual([reopen.archive_operation_id, reopen.archive_incarnation], ['archive-op', 'inc-1']);
+  const saved = await f.hub.thread(file.thread.id);
+  assert.equal(saved.archived, false); assert.equal(saved._archive_operation, undefined); assert.equal(saved._archive_incarnation, reopen.next_incarnation); assert.notEqual(reopen.next_incarnation, 'inc-1');
+  assert.deepEqual(saved.archived_queue, queued); assert.deepEqual(saved.queues, {}); assert.deepEqual(saved.sessions[0].queue, []); assert.equal(f.restarts, 1);
+});
+
+test('reimport onto an archived thread waits while an export attempt could still change ownership', async () => {
+  const f = await operationFixture({ inspect: { repository: file.repository, remote_has_branch: true, remote_contains_head: true, remote_tip: file.head, plan_status: 'approved', relation: 'ahead', worktree_exists: false } });
+  await f.hub.save(archivedRecord({ _handoff_exports: { x1: { id: 'x1', head: file.head, file: 'x1.json' } } }));
+  await assert.rejects(importHandoff(f.hub, bytes(), 'hub', '/project'), (e) => e.status === 409 && /still being settled/.test(e.message));
+  const saved = await f.hub.thread(file.thread.id);
+  assert.equal(saved.archived, true); assert.equal(saved.handoff_op, undefined); assert.ok(saved._handoff_exports.x1);
+  assert.equal(f.calls.some((c) => ['claim-commit', 'reopen'].includes(c.action)), false);
+});
