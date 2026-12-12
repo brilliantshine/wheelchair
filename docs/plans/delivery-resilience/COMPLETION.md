@@ -153,3 +153,9 @@ The geometry fixture starts a separate viewer for each of 77 graphs. Its outer b
 Both verifiers passed `d28af235881ddce8b290bd43d99a94d2177e0fd5`. The next full run passed all 3,234 active browser cases, including the graph guard in both browsers. A separate viewer Node test observed a successful machine paste before its queue settlement had been saved. The full suite recorded just that viewer failure and the previously confirmed machine baseline failure. See [the exact full-run outcome, comparison and fixture repair](REMEDIATION-9.md).
 
 The fixture waits for the failed submit to be saved before making its retry succeed. It then waits for the durable queue settlement and still checks the exact single paste and event ID. The full hub test file passed 209 cases with the repair and the unchanged fake machine helper.
+
+### Remediation 10
+
+Both verifiers passed `d4c7a06a63fc819ded56e782efe2a7ceb8a71fdf`. The full run then passed the two previous fixture repairs and all 3,234 active browser cases. Its viewer Node failure arose when the idle reviewer fixture seeded a queue before the original report delivery had settled. A controlled trace showed the original idle wake pasted that queued item before the late completion was sent. See [the full-run outcome, comparison and repair](REMEDIATION-10.md).
+
+The fixture now waits for the exact report paste and the saved lead queue to settle before seeding the reviewer queue. It preserves the checks for a single report, the original turn-end time, retained reviewer input and no extra pastes. The full idle file passed 18 cases and the entire viewer Node suite passed all 3,000 cases with the fixture repair in an isolated checkout.
