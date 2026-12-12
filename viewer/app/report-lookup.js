@@ -9,9 +9,9 @@ const RETRY_DELAY_MS = 10_000;
 const RECOVERY_BUDGET_MS = 90_000;
 
 function eligible(target, payload) {
-  return connectors.hub(target.cli)?.managedTurnRecovery === true && target.role === 'verifier'
-    && target.comparison_build?.mode === 'comparison' && target.comparison_report
-    && payload.structured_stop !== true;
+  return target.role === 'verifier' && target.comparison_build?.mode === 'comparison' && target.comparison_report
+    && payload.structured_stop !== true && connectors.manifest(target.cli)
+    && connectors.hub(target.cli).managedTurnRecovery === true;
 }
 function identity(thread, target, eventId) {
   if (typeof eventId !== 'string' || !eventId || eventId.length > 512) throw Error('invalid report event');
