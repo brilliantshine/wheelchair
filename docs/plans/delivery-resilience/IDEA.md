@@ -9,7 +9,7 @@ created: 2026-12-12
 
 ## What we're building
 
-Keep events and cards moving across threads when one delivery stalls. Recover when the app misses that a lead is ready, and show when delivery itself needs attention. Trace the failed Mockups worker launches and delayed verifier report, and identify a safe way to resume that build.
+Keep events and cards moving across threads when one delivery stalls. Recover when the app misses that a lead is ready, and show when delivery itself needs attention. Trace the failed Mockups worker launches and identify a safe way to retry those launches.
 
 ## Why — the problem
 
@@ -28,6 +28,7 @@ The older report of repeated whole-board reads predates the thread-scan fixes. T
 ## Not doing
 
 - Changing the Mockups popup or taking over its remediation work.
+- Recovering verifier reports when their exact transcript source is missing or unreadable. Moved to **Recover missing verifier reports**.
 
 ## Constraints
 
