@@ -5250,7 +5250,8 @@
       else if (sigs.chat !== chatSig) { syncDeferredPrivateSecretCards(); }
     }
     const workingEl = $('working');
-    const working = leadWorking() && !t.archived;
+    const deliveryState = leadSession()?.delivery?.state;
+    const working = !t.archived && (deliveryState ? deliveryState === 'working' : leadWorking());
     const workingText = ((t.project_lead ? t.title : t.lead_name) || 'The lead') + ' is working';
     if ($('working-label').textContent !== workingText) { $('working-label').textContent = workingText; workingEl.setAttribute('aria-label', workingText); }
     if (workingEl.hidden === working) { workingEl.hidden = !working; if (working && nearBottom) changed = true; }
