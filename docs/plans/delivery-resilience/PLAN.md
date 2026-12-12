@@ -122,6 +122,17 @@ git diff --check
 | Mechanics | major | A pre-upgrade ended attempt can fall through to new admission. | upheld | `viewer/app/sessions.js:3058` looks only at live and unanswered attempts. Treat historical same-ID evidence as already used even if its binding cannot be reconstructed. |
 | Mechanics | major (rare path reported) | A staged prompt clear whose open was never spooled can indefinitely block later work. | upheld | `machine/service.js:4848` persists the prompt before publishing it. A single process exit can leave this state with intact durable files. Keep staged receipt follow-up separate from the ordinary FIFO, preserving the existing prompt hold. |
 
+### Round 3 — 2026-12-12
+
+**Lanes:** intent (Claude preferred), mechanics (another family preferred).
+
+**Input:** `c9bc17857aeaf6ffea6427a60fc3af11ede919d9`. **State:** reserved.
+
+**Changed since Round 2:** Staged prompt receipt follow-up, matching quota admission hold, completed-turn status threshold, legacy launch replay and durable verifier report extraction.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
