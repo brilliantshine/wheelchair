@@ -146,8 +146,8 @@ function providerAccounts(settings, threads, provider) {
   return settings.accounts.filter(a => a.provider === provider).map(a => ({ ...a, live_sessions: threads.reduce((n, t) => n + t.sessions.filter(s => s.live && s.account === a.id).length, 0) }));
 }
 function heldBack(settings, reserved, role, provider, accounts, readings, now) {
-  if (provider !== reserved || ['lead', 'sub-lead'].includes(role) || settings.held_back[role] !== true) return false;
-  return usage.belowMargin(usage.forecast(accounts, readings, now), settings.margin, now);
+  if (provider !== reserved || ['lead', 'sub-lead'].includes(role) || settings.held_back[role] !== true) return null;
+  return usage.reserveHold(usage.forecast(accounts, readings, now), settings, now);
 }
 async function chooseSwitch(hub, thread, target) {
   const [settings, readings, machines, last, threads, machineName] = await Promise.all([settingsStore.load(hub), usage.placementReadings(hub), usage.machineAccounts(hub), usage.lastChosen(hub), require('./thread-work.js').snapshotsFor(hub, 'has_live_session'), machineNameOf(hub, thread)]);
@@ -292,7 +292,7 @@ async function choose(hub, thread, role, tier, constraints = {}) {
     : {};
   for (const p of configuredProviders) {
     const physical = physicalProviderFor(p);
-    const accounts = providerAccounts(settings, threads, physical).filter((a) => !constraints.excludeAccounts?.includes(a.id));
+    const accounts = providerAccounts(settings, threads, physical);
     if (isAntigravityKey(p)) {
       if (p === reserved && !['lead', 'sub-lead'].includes(role) && settings.held_back[role] === true) {
         const poolF = await usage.poolForecast(hub, {
@@ -303,14 +303,13 @@ async function choose(hub, thread, role, tier, constraints = {}) {
           now,
           machines,
         });
-        margin[p] = usage.belowMargin(poolF, settings.margin, now);
-      } else {
-        margin[p] = false;
+        margin[p] = usage.reserveHold(poolF, settings, now);
       }
       available[p] = agyResults[p]?.ok ? agyResults[p].account : null;
     } else {
       margin[p] = heldBack(settings, reserved, role, p, accounts, readings, now);
-      available[p] = usage.rank(accounts, readings, machines, settings, machineName, now, last).find((a) => a.next);
+      const candidates = accounts.filter((a) => !constraints.excludeAccounts?.includes(a.id));
+      available[p] = usage.rank(candidates, readings, machines, settings, machineName, now, last).find((a) => a.next);
     }
   }
   const normal = (exclude) => {
@@ -424,7 +423,10 @@ async function choose(hub, thread, role, tier, constraints = {}) {
     : (relevant.length === 1 && isAntigravityKey(relevant[0]) ? relevant[0] : null);
   const agyWait = agyWaitEntry ? agyResults[agyWaitEntry] : null;
   const waitUntil = resets[0] || agyWait?.retry_at || new Date(now + 60000).toISOString();
-  const waitReason = relevant.length === 1 && agyWait?.reason
+  const forecastHeld = relevant.some((entry) => margin[entry] === 'forecast' && available[entry]);
+  const waitReason = forecastHeld
+    ? `The weekly forecast is holding ${DISPLAY_NAMES[physicalProviderFor(reserved)]} for leads`
+    : relevant.length === 1 && agyWait?.reason
     ? agyWait.reason
     : `no ${relevant.length === 1 ? physicalProviderFor(relevant[0]) + ' account' : 'account'} has room`;
   return {

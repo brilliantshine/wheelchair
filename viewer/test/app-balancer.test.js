@@ -636,6 +636,57 @@ test('weekly probe values and holds reach both placement paths', async (t) => {
     for (const [ago, used] of [[9.1, 31], [7.6, 37], [6.1, 43], [4.6, 49], [3.1, 55], [1.6, 61], [0.1, 67]]) await usage.recordProbe(hub, { account, at: at(base - ago * H), week: { used, resets_at: reset } }, { publishCurrent: false });
   }
 
+  await t.test('weekly forecast only holds below the current warning threshold', async () => {
+    const clock = Date.now();
+    const refill = at(clock + 162 * H);
+    const hub = await fixture({
+      worker_order: ['gpt', 'claude'], lead_order: ['gpt'], save_for_leads: false,
+      notify_below: 25, margin: 5, leave: 10,
+    }, ['default-gpt', 'gpt-two', 'work1', 'default-claude']);
+    await settings.update(hub, s => {
+      for (const account of s.accounts.filter(a => a.provider === 'gpt')) account.weight = 5;
+      s.accounts.push({ id: 'work1', provider: 'gpt', name: 'work1', plan: 'unknown', weight: 5, paused: false });
+    });
+    const record = (account, used, resetsAt = refill, extra = {}, when = clock) =>
+      usage.record(hub, { account, at: at(when), week: { used, resets_at: resetsAt }, ...extra }, { receivedAt: at(when) });
+    await record('default-gpt', 1, at(clock + 163 * H));
+    await record('work1', 0, null, { limited_until: at(clock + 48 * H) });
+    await record('default-claude', 90, at(clock + H));
+    for (const [minutes, used] of [[-360, 1], [-354, 7], [-5, 7], [0, 13]]) {
+      await usage.recordProbe(hub, { account: 'gpt-two', at: at(clock + minutes * 60000), week: { used, resets_at: refill } }, { publishCurrent: false });
+    }
+    const thread = { machine: 'hub' };
+    const start = (constraints = {}, now = clock) => choose(hub, thread, 'worker', 'standard', { ...constraints, now });
+    const prediction = (now = clock) => usage.summary(hub, false, now).then(result => result.providers.gpt);
+    const initial = await prediction();
+    assert.equal(initial.left, 0.9533333333333334);
+    assert.equal(initial.amber, true);
+    assert.equal(initial.below_notify, false);
+    assert.equal((await start()).account.id, 'gpt-two');
+    assert.equal((await chooseSwitch(hub, thread, { provider: 'gpt', role: 'worker' })).account.id, 'gpt-two');
+    const excluded = await start({ not_provider: 'gpt' });
+    assert.equal(excluded.wait.reason, 'no claude account has room');
+    assert.equal(excluded.wait.until, at(clock + H));
+
+    for (const [used, below] of [[75, false], [76, true], [95, true]]) {
+      const now = clock + (used - 74) * 1000;
+      await record('default-gpt', used, at(clock + 163 * H), {}, now);
+      await record('work1', used, null, { limited_until: at(clock + 48 * H) }, now);
+      await record('gpt-two', used, refill, {}, now);
+      const current = await prediction(now);
+      assert.equal(current.below_notify, below);
+      if (!below) assert.equal(current.left, 0.25);
+      if (used === 76) assert.equal(current.amber, true);
+      const placement = await start({}, now);
+      if (used === 75) assert.equal(placement.account.id, 'gpt-two');
+      if (used === 76) {
+        assert.equal(placement.wait.reason, 'The weekly forecast is holding Codex for leads');
+        assert.equal((await start({ not_provider: 'gpt' }, now)).wait.reason, 'no claude account has room');
+      }
+      if (used === 95) assert.equal(placement.wait.reason, 'no account has room');
+    }
+  });
+
   await t.test('a forecast-only reset-less 92% reading blocks placement with the leave reason and no timed sample', async () => {
     const hub = await fixture({}, ['default-gpt']);
     await probe(hub, 'default-gpt', 0, { week: { used: 92, resets_at: null } });
@@ -685,7 +736,7 @@ test('weekly probe values and holds reach both placement paths', async (t) => {
   });
 
   await t.test('a supported forecast holds back new starts and the initial switch for selected roles, with exemptions and no switch retry', async () => {
-    const changes = { worker_order: ['claude', 'gpt'], lead_order: ['claude'], margin: 30, save_for_leads: false };
+    const changes = { worker_order: ['claude', 'gpt'], lead_order: ['claude'], margin: 30, notify_below: 40, save_for_leads: false };
     const signed = ['default-claude', 'claude-two', 'default-gpt'];
     const withForecast = await fixture(changes, signed);
     await usage.record(withForecast, { account: 'claude-two', at: at(Date.now() - H), week: { used: 67, resets_at: at(Date.now() + 10 * H) } }, { receivedAt: at(Date.now() - H) });

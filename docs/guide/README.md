@@ -64,7 +64,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [What happens at an account usage limit, including GPT lead recovery after a Luna fallback?](agents-and-models.md#what-happens-when-an-account-reaches-its-usage-limit) Includes deferred live switches while delivery settles.
 - [What happens when a lead account nears its limit?](agents-and-models.md#what-happens-when-a-lead-account-nears-its-limit)
 - [How are lead account handoffs shown?](agents-and-models.md#how-are-lead-account-handoffs-shown)
-- [How do observed usage, the weekly forecast and actual limits differ?](agents-and-models.md#how-do-observed-usage-the-weekly-forecast-and-actual-limits-differ)
+- [How do observed usage, the weekly forecast and actual limits differ?](agents-and-models.md#how-do-observed-usage-the-weekly-forecast-and-actual-limits-differ) Covers when a forecast can warn and when it can hold agents back.
 - [How are models chosen?](agents-and-models.md#how-are-models-chosen)
 - [Where can I see archived packages?](agents-and-models.md#where-can-i-see-archived-packages)
 - [Where can I see agents and their terminals?](agents-and-models.md#where-can-i-see-agents-and-their-terminals) Includes opening a terminal from a thread's ⋯ menu, draft guards, and Back for the Codex model picker.
