@@ -1,6 +1,6 @@
 ---
 slug: verifier-report-recovery
-status: ready-for-review
+status: approved
 created: 2026-12-12
 ---
 
@@ -46,8 +46,22 @@ created: 2026-12-12
 | D25 | Open recovered historical reports from build status (question card 4b2f3d08-987b-43b2-8549-780112ee6d40, round 6). | Collin chose one saved private result available to the active owner across handoffs. This supersedes session notice routing in D22 and D23. | user |
 | D26 | Decide historical routing at report settlement for automatic and explicit recovery. | A report can be recovered after the round owner stops and before its successor requests reconciliation. | review-round-7 |
 | D27 | Treat any non-live round starter as historical and let a successor read an already accepted result. | Crash and handoff timing must not hide one recovered result or create another. | review-round-8 |
+| D28 | Move the final reviewed candidate to build approval (question card 9c52370a-0051-4bf7-a7fa-bf4e0eea8ad7). | Collin accepted Spec revision `db572c15037b8cdadafa48df3f0a3e2b22ff5d52` with checks C1 and C2 carried into implementation verification. | user |
 
 ## Spec
+
+```mermaid
+flowchart TD
+  saved["Save the original verifier completion"] --> match{"Can the report be tied to that turn?"}
+  match -- "Exact match" --> deliver["Save one report and its receipt for the original round"]
+  match -- "Match unproven" --> unresolved["Show what is unresolved and protect the evidence"]
+  unresolved --> owner{"Did the current owner open the round?"}
+  owner -- "Same owner" --> replace["Replace the missing check in its slot"]
+  owner -- "New owner" --> fresh["Run the full set of checks in a fresh round"]
+  replace --> verify["Apply the normal verification gates"]
+  fresh --> verify
+  deliver --> verify
+```
 
 ### Keep the original completion
 
@@ -250,3 +264,5 @@ created: 2026-12-12
 - Historical delivery question for the round 6 check-in: 4b2f3d08-987b-43b2-8549-780112ee6d40.
 - Final review candidate after round 8: `db572c15037b8cdadafa48df3f0a3e2b22ff5d52`. Scope and expected results are the Spec in that revision. Carry C1 (Archive during capture custody) and C2 (late historical recovery after fresh-round cleanup). Pending capped choice: move to build approval or pause.
 - Capped Move to build question 9c52370a-0051-4bf7-a7fa-bf4e0eea8ad7 for candidate db572c15037b8cdadafa48df3f0a3e2b22ff5d52.
+
+- Ready check: Hub and local machine service responded and booted together from canonical commit `3d1468b56d4ab647385bb3dcd81356e73c4acefa`. Codex and Claude are installed, Codex preflight passed, Claude login was active, and no planning assignment is live.
