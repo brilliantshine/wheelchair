@@ -20,7 +20,7 @@ The older report of repeated whole-board reads predates the thread-scan fixes. T
 ## What good looks like
 
 - With delivery forced to time out in one thread, another thread can start and receive its first message. When the stalled thread recovers, its queued work arrives in order and without duplicates.
-- Events are acknowledged once safely recorded. Follow-up work can proceed separately, and retry attempts have clear time limits.
+- The app acknowledges events once safely recorded and runs follow-up delivery separately. Completions that require a transcript keep their current bounded report read. Retry attempts have clear time limits.
 - The app can recover a missed ready notice from the machine's current state. It distinguishes a working lead from stuck delivery.
 - If an Unstick action is useful, it rechecks the lead and retries the specific blocked delivery while preserving queued messages and attachments.
 - The Mockups investigation traces an authorized launch through the hub and machine, checks for related failures on other threads or machines, and demonstrates safe retry and a recovery path.
@@ -29,6 +29,7 @@ The older report of repeated whole-board reads predates the thread-scan fixes. T
 
 - Changing the Mockups popup or taking over its remediation work.
 - Recovering verifier reports when their exact transcript source is missing or unreadable. Moved to **Recover missing verifier reports** (thread `bec032e67c26`).
+- Moving ordinary transcript-backed report reads after event acknowledgment. Moved to **Move transcript-backed report reads out of event intake**.
 
 ## Constraints
 
