@@ -4352,10 +4352,7 @@ class MachineService {
     const dir = path.join(this.stateDir, 'spool', kind);
     const deliveryId = payload.delivery_id || crypto.randomUUID();
     let timestamp = Date.now(), order = '';
-    if (kind === 'cards') {
-      timestamp = Math.max(timestamp, (this.cardSpoolTime ?? 0) + 1);
-      this.cardSpoolTime = timestamp;
-    }
+    if (kind === 'cards') timestamp = this.orderTime();
     if (kind === 'events') {
       // The ID is random. Use a separate sort key for locally prepared events in the same millisecond.
       timestamp = Math.max(timestamp, this.eventSpoolTime ?? 0);
@@ -4369,6 +4366,12 @@ class MachineService {
     const stored = { ...payload, delivery_id: deliveryId };
     await atomicWrite(file, `${json(stored)}\n`);
     return { file, payload: stored };
+  }
+  // One strictly increasing clock stamps ordinary card files and journaled worker results, so a
+  // same-thread card and result compare by their stored times.
+  orderTime() {
+    this.cardSpoolTime = Math.max(Date.now(), (this.cardSpoolTime ?? 0) + 1);
+    return this.cardSpoolTime;
   }
   deliveryId(file) {
     const match = /-([0-9a-f-]{36})\.json$/i.exec(file);
@@ -4400,10 +4403,39 @@ class MachineService {
     passes.add(pass);
     try { return await pass; } finally { passes.delete(pass); }
   }
-  async runSpoolPass(kind, earlier) {
-    if (kind === 'cards' && this.comparison?.journal && this.config.hub_url) {
-      this.retryComparisonWorkerResults().catch(() => this.log('comparison worker result retry failed'));
+  // Journaled worker results already in the private journal and not yet bound to a hub receipt.
+  async pendingWorkerReports() {
+    if (!this.comparison?.journal) return [];
+    const { reports } = await this.comparison.journal.status();
+    return reports.filter(report => report.kind === 'worker' && !report.result_id && !report.abandoned);
+  }
+  // The earliest unsent item for each thread across the ordinary card files and the journal. Order
+  // is the stored time (file name or journal created_at), then journal before card, then identity.
+  async spoolHeads(kind, dir, skipped = new Set()) {
+    const files = (await fsp.readdir(dir).catch(() => [])).filter(f => f.endsWith('.json')).sort();
+    const heads = new Map();
+    for (const file of files) {
+      if (skipped.has(file)) continue;
+      const payload = await readJson(path.join(dir, file), null);
+      if (!payload) continue;
+      const owner = this.spoolOwner(kind, payload);
+      if (!heads.has(owner)) heads.set(owner, { file, key: [Number(/^(\d{1,15})-/.exec(file)?.[1] ?? 0), 1, this.deliveryId(file)] });
     }
+    if (kind === 'cards') {
+      const seen = new Set();
+      for (const report of await this.pendingWorkerReports()) {
+        const owner = report.scope?.thread_id || null;
+        if (seen.has(owner)) continue;
+        seen.add(owner);
+        const key = [Number(report.created_at) || 0, 0, String(report.delivery_id)];
+        const current = heads.get(owner);
+        const earlier = !current || key[0] < current.key[0] || (key[0] === current.key[0] && key[1] < current.key[1]);
+        if (earlier) heads.set(owner, { report, key });
+      }
+    }
+    return heads;
+  }
+  async runSpoolPass(kind, earlier) {
     if (this.startingUp || !this.config.hub_url) return;
     const dir = path.join(this.stateDir, 'spool', kind);
     if (kind === 'events') {
@@ -4423,30 +4455,26 @@ class MachineService {
     let starts = 0;
     const worker = async () => {
       while (starts < 32) {
-        const files = (await fsp.readdir(dir).catch(() => [])).filter(f => f.endsWith('.json')).sort();
-        const heads = new Map();
-        for (const file of files) {
-          if (skipped.has(file)) continue;
-          const payload = await readJson(path.join(dir, file), null);
-          if (!payload) continue;
-          const owner = this.spoolOwner(kind, payload);
-          if (!heads.has(owner)) heads.set(owner, file);
-        }
-        const eligible = [...heads].filter(([owner]) => !paused.has(owner) && !active.has(owner));
+        const heads = await this.spoolHeads(kind, dir, skipped);
+        // Rotate through eligible threads by name so a thread with a long queue cannot keep the slot.
+        const eligible = [...heads].filter(([owner]) => !paused.has(owner) && !active.has(owner)).sort(([a], [b]) => String(a ?? '').localeCompare(String(b ?? '')));
         if (!eligible.length || starts >= 32 || active.size >= 2) return;
         this.spoolCursor ||= new Map();
         const cursor = this.spoolCursor.get(kind);
-        const index = cursor === undefined ? 0 : (eligible.findIndex(([owner]) => owner === cursor) + 1) % eligible.length;
-        const [owner, file] = eligible[index];
+        const [owner, head] = (cursor === undefined ? eligible[0] : eligible.find(([name]) => String(name ?? '').localeCompare(String(cursor ?? '')) > 0)) || eligible[0];
         this.spoolCursor.set(kind, owner);
         active.add(owner);
         starts++;
         try {
-          // Another pass may have removed its snapshot before this reservation.
-          if (await fsp.stat(path.join(dir, file)).then(() => true, () => false)) {
-            const outcome = await this.drainSpoolNow(kind, file);
-            if (outcome === 'skip') skipped.add(file);
-            else if (await fsp.stat(path.join(dir, file)).then(() => true, () => false)) paused.add(owner);
+          if (head.report) {
+            const result = await this.relayComparisonWorkerResult(workerRelay(head.report), { reserved: true });
+            // A refusal abandons the report, so the next one for the thread may go. Anything else waits.
+            if (result.body?.spooled || result.status < 200 || (result.status >= 300 && ![400, 403, 409, 422].includes(result.status))) paused.add(owner);
+          } else if (await fsp.stat(path.join(dir, head.file)).then(() => true, () => false)) {
+            // Another pass may have removed its snapshot before this reservation.
+            const outcome = await this.drainSpoolNow(kind, head.file);
+            if (outcome === 'skip') skipped.add(head.file);
+            else if (await fsp.stat(path.join(dir, head.file)).then(() => true, () => false)) paused.add(owner);
           }
         } finally { active.delete(owner); }
       }
@@ -4457,23 +4485,9 @@ class MachineService {
       await Promise.all([worker(), worker()]);
     }
   }
-  async retryComparisonWorkerResults() {
-    const { reports } = await this.comparison.journal.status();
-    const groups = new Map();
-    for (const report of reports) {
-      if (report.kind !== 'worker' || report.result_id || report.abandoned) continue;
-      const thread = report.scope.thread_id;
-      if (!groups.has(thread)) groups.set(thread, []);
-      groups.get(thread).push(report);
-    }
-    await Promise.all([...groups.values()].map(async group => {
-      for (const report of group) {
-        const result = await this.relayComparisonWorkerResult(workerRelay(report));
-        if (result.body?.spooled || result.status < 200 || result.status >= 300) break;
-      }
-    }));
-  }
-  relayComparisonWorkerResult(payload) {
+  // Retry every journaled worker result: the shared card pass sends them with the ordinary cards.
+  async retryComparisonWorkerResults() { return this.drainSpool('cards'); }
+  relayComparisonWorkerResult(payload, { reserved = false } = {}) {
     const inflight = this.comparisonWorkerRelays ||= new Map();
     const id = payload.delivery_id;
     const existing = inflight.get(id);
@@ -4483,12 +4497,14 @@ class MachineService {
       if (!this.config.hub_url) return pending;
       const active = this.spoolActive('cards');
       const owner = payload.thread_id || null;
-      if (active.has(owner)) return pending;
-      active.add(owner);
+      if (!reserved) {
+        if (active.has(owner)) return pending;
+        active.add(owner);
+      }
       try {
-        const { reports } = await this.comparison.journal.status();
-        const head = reports.find(report => report.kind === 'worker' && !report.result_id && !report.abandoned && report.scope.thread_id === owner);
-        if (!head || head.delivery_id !== id) return pending;
+        // Only the thread's earliest durable item goes: an older card or result sends first.
+        const head = (await this.spoolHeads('cards', path.join(this.stateDir, 'spool', 'cards'))).get(owner);
+        if (!head?.report || head.report.delivery_id !== id) return pending;
         const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/cards`, 'POST', { [HUB_HEADER]: await this.secret() }, payload, 5000, false, true);
         const body = JSON.parse(response.body || '{}');
         if (response.status >= 200 && response.status < 300) {
@@ -4501,7 +4517,12 @@ class MachineService {
           return { status: response.status, body: { error: 'comparison worker result refused' } };
         }
       } catch { /* The exact report and relay identity are already durable. */ }
-      finally { active.delete(owner); }
+      finally {
+        if (!reserved) {
+          active.delete(owner);
+          this.drainSpool('cards').catch(error => this.log(error));
+        }
+      }
       return pending;
     })().finally(() => inflight.delete(id));
     inflight.set(id, relay);
@@ -6264,7 +6285,8 @@ class MachineService {
         const cardDir = path.join(this.stateDir, 'spool', 'cards');
         const files = (await fsp.readdir(cardDir).catch(() => [])).filter(f => f.endsWith('.json'));
         const cards = await Promise.all(files.map(file => readJson(path.join(cardDir, file), null)));
-        const behind = busy || cards.some(card => card && this.spoolOwner('cards', card) === owner);
+        const behind = busy || cards.some(card => card && this.spoolOwner('cards', card) === owner)
+          || (await this.pendingWorkerReports()).some(report => (report.scope?.thread_id || null) === owner);
         if (['done', 'package_done', 'lesson', 'permit', 'post_verify', 'resolve', 'disposition'].includes(input.kind)) {
           const unavailable = { error: ({
             done: 'the app is unreachable; the done card was not recorded; try again in a minute',
