@@ -90,6 +90,18 @@ test('HTTP roster replay and exact child bindings survive lost launch response',
   assert.equal((await post(f, { ...verifier, attempt_id: 'missing-round', verification_round: 'wrong' })).status, 409);
 });
 
+test('an ended legacy attempt cannot admit a new worker', async t => {
+  const f = await fixture(t);
+  const saved = await f.hub.thread(f.made.id);
+  saved.sessions.push({ name: `wc-${f.made.id}-worker-legacy`, role: 'worker', started_by: f.name,
+    attempt_id: 'legacy', live: false, status: 'stopped' });
+  await f.hub.save(saved);
+  const before = f.ctx.machine.calls.filter(c => c.path === '/v1/sessions').length;
+  const result = await post(f, { action: 'start', role: 'worker', attempt_id: 'legacy', task: 'T1' });
+  assert.equal(result.status, 409);
+  assert.equal(f.ctx.machine.calls.filter(c => c.path === '/v1/sessions').length, before);
+});
+
 test('replacement inherits trusted standalone lineage without requester pointers', async t => {
   const f = await fixture(t), saved = await f.hub.thread(f.made.id);
   const old = saved.sessions.find(s => s.name === f.name);
