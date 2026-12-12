@@ -484,8 +484,10 @@ test('two waiting reports + lost ack + hub restart: active vs ended settlement c
       delivery_id: 'del-turn-1',
     });
 
-    await waitFor(() => h.machineState.terminalWrites.length === 2, { label: 'report 1 delivered' });
-    const midThread = await h.hub.thread(h.threadId);
+    const midThread = await waitFor(async () => {
+      const current = await h.hub.thread(h.threadId);
+      return h.machineState.terminalWrites.length === 2 && current.sent.length === 2 && current;
+    }, { label: 'report 1 delivery and settlement' });
     assert.equal(midThread.sessions[0].queue.length, 1, 'report 2 waits while report 1 turn is active');
     assert.equal(midThread.sent.length, 2);
 
@@ -498,8 +500,10 @@ test('two waiting reports + lost ack + hub restart: active vs ended settlement c
       delivery_id: 'del-turn-2',
     });
 
-    await waitFor(() => h.machineState.terminalWrites.length === 3, { label: 'report 2 delivered' });
-    const finalThread = await h.hub.thread(h.threadId);
+    const finalThread = await waitFor(async () => {
+      const current = await h.hub.thread(h.threadId);
+      return h.machineState.terminalWrites.length === 3 && current.sent.length === 3 && current;
+    }, { label: 'report 2 delivery and settlement' });
     assert.equal(finalThread.sessions[0].queue.length, 0);
     assert.equal(finalThread.sent.length, 3, 'exact 3 sent history rows');
   } finally {
@@ -584,9 +588,12 @@ test('mixed-version: older machine without lead-input skips Send now while busy 
       type: 'turn-ended',
       delivery_id: 'del-legacy-turn',
     });
-    await waitFor(() => h.machineState.legacySubmits.length === 1, { label: 'ordinary legacy fallback delivered' });
+    const delivered = await waitFor(async () => {
+      const current = await h.hub.thread(h.threadId);
+      return h.machineState.legacySubmits.length === 1 && current.sessions[0].queue.length === 0 && current;
+    }, { label: 'ordinary legacy fallback settled' });
     assert.equal(h.machineState.legacySubmits[0].body.mid_turn, undefined);
-    assert.ok((await h.hub.thread(h.threadId)).sessions[0].legacy_completion_hold, 'deferred Send now holds Archive after ordinary delivery');
+    assert.ok(delivered.sessions[0].legacy_completion_hold, 'deferred Send now holds Archive after ordinary delivery');
   } finally {
     await h.close();
   }

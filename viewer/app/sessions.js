@@ -2016,11 +2016,18 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
       && canDeliver(hub, thread, target, false, ignoreLimit);
     const reserved = await succession.tryReserve(hub, thread, target, { queueDeliverable, coordinated });
     if (reserved === 'coordinate') {
-      setImmediate(() => hub.withCoordinatedThread(thread.id, async () => {
-        const fresh = await hub.thread(thread.id);
-        const lead = currentLiveLead(fresh);
-        if (lead?.name === target.name) await deliver(hub, fresh, lead, { coordinated: true, successionOnly });
-      }).catch(() => {}));
+      setImmediate(() => {
+        const queued = split && { jobs: [] };
+        hub.withCoordinatedThread(thread.id, async () => {
+          const fresh = await hub.thread(thread.id);
+          const lead = currentLiveLead(fresh);
+          if (lead?.name === target.name) {
+            await deliver(hub, fresh, lead, { coordinated: true, successionOnly, split: queued, expectedEntry });
+          }
+        }).catch(() => {}).then(async () => {
+          for (const job of queued?.jobs || []) await runSplitJob(hub, job).catch(() => {});
+        });
+      });
     }
     if (reserved) return false;
   }
