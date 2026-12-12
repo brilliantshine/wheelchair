@@ -157,13 +157,13 @@ git diff --check
 
 **Lanes:** intent (GPT / gpt-6.2-sol), mechanics (GPT / gpt-6.2-sol). Cross-family: no.
 
-**Input:** `6486edb680da6a845f08015ae02cbc557b52a621`. **State:** reserved.
+**Input:** `6486edb680da6a845f08015ae02cbc557b52a621`. **Outcome:** unclean.
 
 **Changed since Round 4:** The approved split moves missing verifier report and replacement work to its child. The parent retains event acknowledgment, ordinary report transfer, and the worker-launch diagnosis and safe retry.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
-| Intent | major | Ordinary reports with an available transcript need durable extraction after event acknowledgment. | upheld | Pi completion at `connectors/pi/machine.js:188` carries the entry ID rather than report text. The bounded read in `viewer/app/sessions.js:1092` must run after intake from a saved, exact work item. Keep the ordinary available-source path inside this plan, and test restart after acknowledgment. |
+| Intent + Mechanics | major | Ordinary reports with an available transcript need durable extraction after event acknowledgment. | upheld | Pi completion at `connectors/pi/machine.js:188` carries the entry ID rather than report text. The bounded read in `viewer/app/sessions.js:1092` must run after intake from a saved, exact work item. Keep the ordinary available-source path inside this plan, and test restart after acknowledgment. |
 
 ## Prior Work
 
