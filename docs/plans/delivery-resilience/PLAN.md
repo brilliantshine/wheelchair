@@ -182,3 +182,5 @@ The Mockups team found the original verifier's resend inputs at 07:09:16 and 07:
 ### Pending review decision, round 4
 
 Offer to split missing verifier report recovery. The parent keeps event and card isolation, durable acknowledgment, missed ready recovery, queue status and the worker-launch timeout investigation. Carry the missing-source and blocked replacement checks into the child if approved. Board group: Agents & workflow. Depends on the parent delivery change.
+
+Pending split card receipt: `f5e1373c-8eec-4721-a8b8-223c5e422cdd`.
