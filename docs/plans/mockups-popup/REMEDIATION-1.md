@@ -14,3 +14,9 @@ GAP: Files focus after resize — Opening from the phone Files sheet, resizing t
 
 - T2 owns exact original URL availability and the placed phone canvas hint.
 - T3 owns approved layout geometry and copy, narrow/short viewport reachability, and desktop/phone Files focus.
+
+## Dispatch blocked
+
+The independent verdict is FAIL on 51a5465c1363c5bd5b75611bcc59e405848e1d81. The live build setting was Full at acceptance. Remediation tasks T2 and T3 are pending. Both authorized worker launches returned `wc: hub unavailable` twice, with stage-required delays between attempts. A serialized third T2 launch returned the same error. `wc.js session list` also returned it. The local viewer and machine services reported active, and the configured hub's session route answered an unauthenticated reachability probe with HTTP 401. The authorized session call remains blocked. The verifier report was mirrored to scratch before its final relay, and its comparison roster had not yet received the report at the last comparison-status query.
+
+Resume with the saved scratch briefs at `/tmp/mockups-popup-verification.o01WEi/T2-brief.md` and `T3-brief.md`. Use the already issued attempt IDs `mockups-popup-remediation1-T2` and `mockups-popup-remediation1-T3` after authorized session calls recover. No remediation branch was created by the failed dispatches. Hold the plan at verifying until the gaps are corrected, independently verified and covered by the full run. The full runner has not started.
