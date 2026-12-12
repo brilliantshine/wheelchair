@@ -138,7 +138,7 @@ function createComparisonJournal({ journalPath, uploadsDir, openSource, relay, c
     }
     if (binding && state.reports.some(r => r.result_id === binding)) throw new Error('result identity conflict');
     const omittedSlot = kind === 'verifier' && (state.omissions || []).some(o => o.thread_id === scope.thread_id && o.local_run_id === scope.local_run_id && o.round_id === scope.round_id && o.slot === scope.slot);
-    const abandoned = (!input.historyOnly && state.abandoned_attempts.includes(attemptKey(scope))) || omittedSlot;
+    const abandoned = !input.historyOnly && (state.abandoned_attempts.includes(attemptKey(scope)) || omittedSlot);
     const createdAt = now();
     const entries = attachment && !abandoned ? makeEntries(attachment) : [];
     const report = {

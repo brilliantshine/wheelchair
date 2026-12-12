@@ -266,6 +266,7 @@ class ArchiveConfirmed {
     const id = record.thread_id;
     const prefix = `wc-${id}-`;
     const out = [];
+    if (service.comparison?.pendingRecovery(id)) out.push(item('verifier_recovery_custody', 'Verifier recovery evidence is still being preserved'));
     if (this.legacy.get(id)?.size) out.push(item('legacy_archive_running', 'An earlier archive request is still running on the machine'));
     if (this.admissions.get(id)?.size) out.push(item('admission_in_flight', 'A request admitted before the fence is still running'));
     if (service.uploadRequests.get(id)?.size) out.push(item('upload_in_flight', 'An upload admitted before the fence is still finishing'));
@@ -586,9 +587,11 @@ class ArchiveConfirmed {
     await this.persist();
     if (failed) return;
     try {
+      if (service.comparison?.pendingRecovery(id)) { pending.push(item('verifier_recovery_custody', 'Verifier recovery evidence is still being preserved')); return; }
       await fsp.rm(uploads, { recursive: true, force: true });
       service.archivedThreads.add(id);
       await service.persistArchiveMarkers();
+      if (service.comparison?.pendingRecovery(id)) { pending.push(item('verifier_recovery_custody', 'Verifier recovery evidence is still being preserved')); return; }
       await service.screens.removeThreadDir(id);
     } catch (error) { pending.push(item('uploads_removal', `Uploads could not be removed (${error.message}); the machine will retry`)); }
   }

@@ -7,6 +7,7 @@ const { createComparisonService } = require('./comparison-service');
 const { normalizeActiveAgent, resolveReport, resolveCohort } = require('./comparison-authority');
 const { checkpointProof } = require('./comparison-worker-results');
 const { readCaptures } = require('./upload-scope');
+const { createVerifierRecoveryCustody } = require('./verifier-recovery-custody');
 
 const fail = () => { throw Object.assign(new Error('comparison request refused'), { status: 403 }); };
 const exact = (value, fields) => value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === fields.length && fields.every(k => typeof value[k] === 'string' && value[k].length > 0 && value[k].length <= 128 && !/[\x00-\x1f\x7f]/.test(value[k]));
@@ -49,6 +50,14 @@ function createComparisonRuntime(service, { requestJson, commandAsync, hubHeader
     }
     if (seen.size !== group.length || current !== s) fail();
   };
+  const custody = createVerifierRecoveryCustody(service, { validate: (thread, binding) => {
+    if (!binding || typeof binding !== 'object' || Array.isArray(binding) || Object.keys(binding).sort().join(',') !== 'approval_id,attempt_id,pass,reporter,revision,role,round_id,run_id,slot,started_by') fail();
+    const s = reporter({ thread_id: thread, session: binding.reporter, attempt_id: binding.attempt_id, local_run_id: binding.run_id });
+    const scope = scopeFor(s);
+    const expected = { run_id: scope.local_run_id, approval_id: scope.build.approval_id, role: 'verifier', reporter: scope.reporter, attempt_id: scope.attempt, started_by: scope.started_by, revision: scope.revision, round_id: scope.round_id, slot: scope.slot, pass: scope.pass };
+    if (!equal(expected, binding)) fail();
+    return s;
+  } });
   let adapter;
   const journal = createComparisonJournal({
     now: () => (typeof service.orderTime === 'function' ? service.orderTime() : Date.now()),
@@ -102,6 +111,11 @@ function createComparisonRuntime(service, { requestJson, commandAsync, hubHeader
   };
   return {
     journal, wake,
+    pendingRecovery: thread => custody.pending(thread),
+    recovery: async body => {
+      if (!body || Object.keys(body).sort().join(',') !== 'action,binding,thread_id' || body.action !== 'preserve' || typeof body.thread_id !== 'string' || !body.thread_id) fail();
+      return custody.preserve(body.thread_id, body.binding);
+    },
     holdsAttempt: s => journal.holdsAttempt({ thread_id: s.thread_id, local_run_id: s.comparison_build?.run_id, reporter: s.name, attempt: s.attempt_id }),
     intake: async (s, body) => {
       const result = await service.withThreadLock(s.thread_id, () => adapter.intake(s, body));
@@ -127,12 +141,12 @@ function createComparisonRuntime(service, { requestJson, commandAsync, hubHeader
     checkpoint: body => { if (!exact(body, ['thread_id', 'local_run_id', 'checkpoint_id', 'result_id'])) fail(); return checkpointProof(journal, body); },
     verifierReport: async body => {
       if (!body || (body.history_only !== undefined && body.history_only !== true) || Object.keys(body).filter(k => k !== 'history_only').sort().join(',') !== 'attempt_id,local_run_id,report_text,result_id,session,thread_id' || typeof body.report_text !== 'string' || Buffer.byteLength(body.report_text) > 128 * 1024 || !exact(Object.fromEntries(Object.entries(body).filter(([k]) => k !== 'report_text' && k !== 'history_only')), ['thread_id', 'local_run_id', 'session', 'attempt_id', 'result_id'])) fail();
-      const s = reporter(body); const scope = scopeFor(s); selected(s);
+      const s = reporter(body); const scope = scopeFor(s); if (!body.history_only) selected(s);
       const state = await journal.status();
       if (!body.history_only && state.abandoned_attempts.includes(JSON.stringify([scope.thread_id, scope.local_run_id, scope.reporter, scope.attempt]))) fail();
-      if ((state.omissions || []).some(o => o && o.thread_id === scope.thread_id && o.local_run_id === scope.local_run_id && o.round_id === scope.round_id && o.slot === scope.slot)) fail();
+      if (!body.history_only && (state.omissions || []).some(o => o && o.thread_id === scope.thread_id && o.local_run_id === scope.local_run_id && o.round_id === scope.round_id && o.slot === scope.slot)) fail();
       const receipt = await journal.intakeVerifier({ scope, hiddenResultId: body.result_id, reportText: body.report_text, historyOnly: body.history_only === true });
-      if (receipt.disposition === 'abandoned') fail();
+      if (receipt.disposition === 'abandoned' && !body.history_only) fail();
       wake(); return { accepted: true, result_id: body.result_id };
     },
     abandon: async body => { if (!exact(body, ['thread_id', 'local_run_id', 'session', 'attempt_id', 'round_id'])) fail(); const s = reporter(body); const scope = scopeFor(s); if (scope.round_id !== body.round_id) fail(); const result = await journal.abandonAttempt({ scope }); wake(); return result; },
