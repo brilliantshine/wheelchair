@@ -1,6 +1,6 @@
 ---
 slug: delivery-resilience
-status: implementing
+status: verifying
 created: 2026-12-12
 ---
 

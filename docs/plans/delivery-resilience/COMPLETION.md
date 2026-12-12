@@ -1,0 +1,95 @@
+---
+slug: delivery-resilience
+date: 2026-12-12
+implemented-by: [gpt-6.1-terra, gpt-6.2-sol, claude-sonnet-5-5]
+verified-by: []
+---
+
+# Completion Report — Delivery resilience
+
+## Spec coverage
+
+| Spec item | Origin | Implemented at (file:line) | Validated by |
+|-----------|--------|----------------------------|--------------|
+| Per-thread spool heads, bounded fair concurrency, retry and immediate slot refill | this run | `machine/service.js:4399` | Machine service tests for ordered spools, blocked A, later B, capped passes and durable retry |
+| Absolute five-second background transport budget, including partial replies | pre-existing; integrated this run | `machine/service.js:4532` | Machine service partial-stream timeout; implementation first landed at `893fa5a57` |
+| Legacy ownership, same-thread order and authoritative relay receipts | this run; extends pre-existing per-thread pause | `machine/service.js:4399` | Machine legacy input, authenticated ownership, restart, and deduplication fixtures |
+| Persist original clear ID after a staged reply; match open, generation and pending permission | this run | `machine/service.js:4532`, `viewer/app/sessions.js:2613` | Machine service and viewer prompt fixtures, including restart/lost reply, wrong prompt and missing open |
+| Immediate and queued card ordering; journal relay fairness; original selected verifier transfer | this run; preserves pre-existing transfer | `machine/service.js:4491`, `machine/lib/comparison-runtime.js:128` | Machine comparison, service and lead-input suites; real machine/hub selected capture transfer |
+| Durable event intake, exact delivery IDs, async input wake and split admission/settlement | this run; extends pre-existing event receipt wake | `viewer/app/sessions.js:2613`, `viewer/app/sessions.js:1830` | Durable admission/lead delivery, report retry, comparison verifier; real machine/hub fixtures |
+| Bounded report transcript lookup and atomic report intake, with text fast path | pre-existing; isolation and regression checks this run | `viewer/app/sessions.js:1143`, `viewer/test/app-report-retry.test.js:73` | Hold A's required lookup while B's event commits; A's report and ID save together once, and a text-bearing completion skips lookup |
+| Exact quota evidence, durable pending attribution, startup and final launch fencing, separate background settlement | this run | `viewer/app/quota-pending.js:26`, `viewer/app/quota-pending.js:63`, `viewer/app/usage.js:653` | Durable admission checks for restart, independent pool, older reset/deadline, duplicate intake, stale or unknown generation and dispatch race |
+| Keyed queue/roster work and exact positive readiness, with initialization and handoff gates | this run | `viewer/app/sessions.js:3671`, `viewer/app/sessions.js:4201` | Durable admission and comparative two-thread real-service tests; Check Once Built 1 below |
+| Remove routine hub-wide scans in delivery hot paths | pre-existing; new duties use the index | `viewer/app/thread-work.js:204`, `viewer/app/threads.js:161`, `viewer/app/project-lead.js:390` | Keyed retry and polling index checks |
+| Unrelated ready, retryable event failure, exact replay and ordered queue with attachments | this run | `viewer/test/app-comparison-publication-integration.test.js:247`, `viewer/test/app-comparison-publication-integration.test.js:386` | Real machine and hub, isolated agent/pane doubles; assertions below |
+| Queue display, current activity, exact mismatch proof and retry availability | this run | `viewer/app/delivery-status.js:31`, `viewer/app/chat.js:521`, `viewer/pages/thread.js:5173`, `viewer/pages/thread.js:5845` | Polling index plus Chromium and Firefox queue states, running/completed lead and resolved/no-op |
+| Exact authenticated retry, stale click, coalescing, current proof and take-back | this run | `viewer/app/retry-delivery.js:7`, `viewer/app/routes.js:1409`, `viewer/app/sessions.js:1904` | Polling index and real-service queue/attachment fixtures; browser action and queue tests |
+| Bound launch diagnostics and keep action, identity, elapsed time and outcome private | this run | `machine/service.js:5117`, `viewer/app/launch-admission.js:20`, `viewer/app/sessions.js:1083` | Isolated admission and machine delays; launch integration and machine launch fixtures |
+| One authorized launch and durable outcome per binding; safe legacy replay/refusal and caller deadline | this run | `viewer/app/launch-admission.js:44`, `viewer/app/wc.js:15`, `machine/service.js:5117` | Real machine and hub lost reply, one worker and worktree, ended replay, changed binding refusal, old record refusal, expired waiter and CLI deadline |
+| Mockups incident comparison and operator recovery | this run | `docs/plans/delivery-resilience/MOCKUPS-RECOVERY.md:1`, `docs/plans/delivery-resilience/reports/T11.md:1` | Reviewed saved timed T2/roster, distinct saved verifier evidence, isolated launch reproduction |
+
+## Deviations from plan
+
+None. The two separately approved transcript and verifier follow-ups remain tracked in PLAN.md. Required report reads keep their existing bounded synchronous behavior and selected report transfers keep their original receipt path.
+
+## Routers
+
+`viewer/AGENTS.md` names the delivery proof and retry modules, durable quota attribution, and launch admission ownership. `viewer/app/API.md` documents the authenticated exact-head retry and its reply. The queue instructions and guide index cover the new status and retry behavior.
+
+## Validation evidence
+
+### Check Once Built
+
+| Row | Result | Evidence |
+|-----|--------|----------|
+| 1 | Passed | The isolated test holds A's actual hub thread lock from the first queue retry pass. Only after that barrier does it launch a fresh Claude lead in B, verify `first_message === false`, and queue B's first exact input while the B pane remains gated. The proxy acknowledges and drops B's one ready event. An independent integrated run recorded 99 later timer callbacks. A was still held when a real roster read recovered B and B pasted the exact first queued message. The machine ready delivery had left its spool, the proxy saw one ready attempt, and B's queue settled. The intentional pre-roster control reached A's real lock, 167 later ticks and one dropped ready, then failed at B's required recovery assertion. See `viewer/test/app-comparison-publication-integration.test.js:247` and `reports/T5.md`. |
+
+The separate real-machine/real-hub replay check injected a retryable A relay failure. B used the ordinary ready event and pasted its first queued message before A was released. After A committed an event, the proxy discarded its acknowledgment and observed replay with the same ID. Three A inputs pasted once each in order, including the exact staged attachment contents and path. The test waits for the queues and receipts to settle. The prior service event-timeout fixture at `90c8beafb` passed against a simulated ready-event relay and did not exercise either integrated case.
+
+### Focused checks
+
+```text
+bash machine/test/run.sh machine/test/service.test.js machine/test/lead-input.test.js machine/test/comparison-launch.test.js machine/test/comparison-worker-results.test.js machine/test/comparison-runtime.test.js
+# tests 279
+# pass 279
+# fail 0
+
+npm --prefix viewer test -- test/app-durable-delivery-admission.test.js test/app-durable-lead-delivery.test.js test/app-comparison-verifier-delivery.test.js test/app-comparison-fallback.test.js test/app-report-retry.test.js
+# tests 92
+# pass 92
+# fail 0
+
+npm --prefix viewer test -- test/app-comparison-launch-integration.test.js test/app-comparison-publication-integration.test.js test/app-polling-index.test.js
+# tests 36
+# pass 36
+# fail 0
+
+npm --prefix viewer run test:browser -- test/app-threads.spec.js test/app-chat-stability.spec.js
+330 passed (7.7m)
+
+python3 -m unittest discover -s secret-helper/test
+Ran 36 tests
+OK
+
+bash secret-helper/test/install-test.sh
+PASS secret-helper installer, renewal, sleep lifecycle, uninstall, and refusals
+
+git diff --check
+exit 0
+```
+
+The latest managed-generation change `4749cb5f9` addresses a race exposed by the broad viewer run. After a machine paste but before the response, periodic reconciliation could settle a compatibility receipt without the managed turn generation. The four real Codex cases for missed completion, stale generation, lost submit reply, and inferred limits passed on the repaired tree and at the comparison commit `90c8beafbaec339d408874c2dde23b67ce53844a`. The amended stub and follow-up tests wait for their actual recipient and receipt. Those narrow tests also passed. The selected broad-suite failures observed during development were rerun on the comparison commit where relevant; the 50 cases from the first broad run passed there and passed with the adapted fixtures. The verified commit's full-run results will replace this pending coverage record.
+
+The launch fixture's standalone timing trace recorded `hub-admission elapsed_ms=1240 outcome=admitted` for `held-admission`. The separate `slow-machine` attempt recorded `hub-machine-start elapsed_ms=5390 outcome=success` and `machine-start elapsed_ms=5383 outcome=success`. Those latter times include ordinary machine start work and the injected 1.25-second hold. The lost response, expired waiter, terminal rejection and exact replay are independently asserted in the same fixture.
+
+### Full run and later checks
+
+Pending independent verification of the integrated commit.
+
+## Known gaps / residual risks
+
+The saved Mockups T2 command failed after 93 seconds and the immediately following two-second roster check succeeded without either remediation worker. The isolated tests identify injected delays and demonstrate exact retry and recovery under a lost reply. Saved data cannot assign the historical delay to one hop. The missing Codex transcript association was separate evidence, with no confirmed causal connection. The established follow-ups own missing transcript extraction, verifier replacement and moving ordinary report reads after acknowledgment. Mockups remains owned by its thread and its existing attempts were preserved.
+
+## Remediation rounds
+
+None at initial verification.
