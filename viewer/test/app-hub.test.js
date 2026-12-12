@@ -1405,14 +1405,21 @@ test('a failed event submit records its delivery id and leaves its queue for a l
     context.machine.submitOk = false;
     const first = await event(context, made.id, lead.name, 'turn-ended', { delivery_id: 'event-retry' });
     assert.equal(first.status, 202);
-    let stored = await (new Hub({ stateDir: context.state })).thread(made.id);
+    const reader = new Hub({ stateDir: context.state });
+    let stored = await waitForHubEffect(async () => {
+      const current = await reader.thread(made.id);
+      return current.sessions.find((session) => session.name === lead.name).delivery_error && current;
+    }, 'the failed event submit');
     assert.equal(stored.delivered_ids?.includes('event-retry'), true);
     assert.equal(stored.sessions.find((session) => session.name === lead.name).queue.length, 1);
     context.machine.submitOk = true;
     const retry = await event(context, made.id, lead.name, 'turn-ended');
     assert.equal(retry.status, 202);
+    stored = await waitForHubEffect(async () => {
+      const current = await reader.thread(made.id);
+      return current.sessions.find((session) => session.name === lead.name).queue.length === 0 && current;
+    }, 'durable event submit settlement');
     assert.deepEqual(context.machine.sessions.get(lead.name).submits, ['Deliver on retry.']);
-    stored = await (new Hub({ stateDir: context.state })).thread(made.id);
     assert.deepEqual(stored.delivered_ids.filter((id) => id === 'event-retry'), ['event-retry']);
     assert.equal(stored.sessions.find((session) => session.name === lead.name).queue.length, 0);
   });
