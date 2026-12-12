@@ -610,6 +610,7 @@ class MachineService {
       persistSessions: () => this.persistSessions(),
       pane: name => this.pane(name),
       tmux: args => this.tmux(args),
+      archiveFenced: id => this.archiveFenced(id),
       emitEvent: ev => this.emitEvent(ev),
       hasSpooledEvent: id => this.hasSpooledEvent(id),
       checkFreshProviderRun: (session, intent) => this.checkFreshProviderRunForTerminal(session, intent),
@@ -700,9 +701,12 @@ class MachineService {
     this.successionWrites = pending.catch(() => {});
     await pending;
   }
+  archiveInputClosed(threadId) {
+    return this.archiveFenced(threadId) || this.closingThreads.has(threadId)
+      || this.archivingThreads.has(threadId) || this.archivedThreads.has(threadId);
+  }
   assertSuccessionOpen(threadId) {
-    if (this.archiveConfirmed.fenced(threadId) || this.closingThreads.has(threadId)
-        || this.archivingThreads.has(threadId) || this.archivedThreads.has(threadId)) {
+    if (this.archiveInputClosed(threadId)) {
       throw Object.assign(new Error('thread is archiving'), { status: 409 });
     }
   }
@@ -1274,14 +1278,19 @@ class MachineService {
     return found;
   }
   tmux(args, options) {
+    const input = args[0] === 'send-keys' || args[0] === 'paste-buffer';
+    const target = input ? args.indexOf('-t') : -1;
+    const name = target < 0 ? null : String(args[target + 1]).replace(/^=/, '').replace(/:.*$/, '');
+    const session = name && (this.sessions[name] || this.startingMeta?.get(name));
+    // The confirmed fence and the terminal write are both synchronous. Detached
+    // login panes have no managed thread and keep their own input path.
+    if (session && this.archiveFenced(session.thread_id)) {
+      return { ok: false, status: 409, stdout: '', stderr: 'thread is archiving' };
+    }
     const result = command('tmux', args, options);
-    if (result.ok && (args[0] === 'send-keys' || args[0] === 'paste-buffer')) {
-      const target = args.indexOf('-t');
-      const name = target < 0 ? null : String(args[target + 1]).replace(/^=/, '').replace(/:.*$/, '');
-      if (this.sessions[name]) {
-        this.activity?.input(name);
-        if (args[0] === 'send-keys' && ['Enter', 'C-m'].includes(args.at(-1)) && this.sessions[name].idle_backstop) this.sessions[name].idle_backstop.submitted_since = true;
-      }
+    if (input && result.ok && this.sessions[name]) {
+      this.activity?.input(name);
+      if (args[0] === 'send-keys' && ['Enter', 'C-m'].includes(args.at(-1)) && this.sessions[name].idle_backstop) this.sessions[name].idle_backstop.submitted_since = true;
     }
     return result;
   }
@@ -2819,6 +2828,7 @@ class MachineService {
     let pane;
     try { pane = this.pane(session.name); } catch { const live = this.liveTmux(); if (session.active_switch && ((live && !live.has(session.name)) || Date.now() - new Date(session.relaunched_at).getTime() >= 30_000)) await this.failedResume(session); else if (live && !live.has(session.name)) await this.checkStartupExit(session); return false; }
     if (session.active_switch && Date.now() - new Date(session.relaunched_at).getTime() >= 30_000) { await this.failedResume(session); return false; }
+    if (this.archiveFenced(session.thread_id)) return false;
     const prompt = adapters[session.cli]?.answerPrompts(session, pane);
     if (prompt) {
       for (const key of prompt.keys) this.tmux(['send-keys', '-t', session.name, key]);
@@ -2831,6 +2841,7 @@ class MachineService {
         try { await this.submit(session.name, session.pending_initial, { allowStarting: true }); session.pending_initial = ''; }
         catch (error) { this.log(error); submitted = false; }
       }
+      if (this.archiveFenced(session.thread_id)) return false;
       if (submitted) {
         const previousStatus = session.status;
         const previousReadyAt = session.ready_at;
@@ -2872,6 +2883,7 @@ class MachineService {
           this.tmux(['kill-session', '-t', `=${session.name}`]);
           return false;
         }
+        if (this.archiveFenced(session.thread_id)) return false;
         await this.emitEvent({
           type: 'ready',
           session: session.name,
@@ -3251,7 +3263,7 @@ class MachineService {
   clearCompactionInput(name, expectedStartedAt = null) {
     const session = this.sessions?.[name];
     if (expectedStartedAt !== null && session?.compacting?.started_at !== expectedStartedAt) return false;
-    if (session && leadInput.hasUnsettledLeadInput(session)) return false;
+    if (session && (this.archiveFenced(session.thread_id) || leadInput.hasUnsettledLeadInput(session))) return false;
     this.tmux(['send-keys', '-t', name, 'Escape']);
     this.tmux(['send-keys', '-t', name, 'C-u']);
     return true;
@@ -3434,7 +3446,6 @@ class MachineService {
     this.acceptedSubmits ||= new Map();
     if (restartContext && !submitId) die('submit_id required for restart_context');
     const session = this.managed(name), adapter = adapters[session.cli];
-    const restartInput = session.idle_start || restartContext;
     const protectedSubmit = !allowStarting && isProtectedSubmit(session, adapter);
     const trackingId = submitId || (protectedSubmit ? crypto.randomUUID() : null);
     const assertLive = () => {
@@ -3511,22 +3522,36 @@ class MachineService {
     let attemptEndSeq = session.turn_end_seq || 0;
     let attemptForwardedEndSeq = session.forwarded_turn_end_seq || 0;
     const enter = async () => {
-      await captureProtectedBoundary();
-      attemptForwardedEndSeq = session.forwarded_turn_end_seq || 0;
-      if (restartInput) this.assertSuccessionOpen(session.thread_id);
-      if (!this.tmux(['send-keys', '-t', name, 'Enter']).ok) {
+      this.assertSuccessionOpen(session.thread_id);
+      const previous = protectedSubmit ? {
+        boundary: session.protected_submit,
+        tracked: session.protected_submits?.[trackingId],
+        receipt: session.accepted_submits?.[trackingId],
+      } : null;
+      this.preparingSubmitEnter ||= new WeakMap();
+      if (protectedSubmit) this.preparingSubmitEnter.set(session, trackingId);
+      try {
+        await captureProtectedBoundary();
+        attemptForwardedEndSeq = session.forwarded_turn_end_seq || 0;
+        const fenced = this.archiveInputClosed(session.thread_id);
+        if (!fenced && this.tmux(['send-keys', '-t', name, 'Enter']).ok) return;
         if (protectedSubmit && trackingId) {
-          if (session.accepted_submits) delete session.accepted_submits[trackingId];
-          if (session.protected_submits) delete session.protected_submits[trackingId];
-          if (session.protected_submit?.id === trackingId) delete session.protected_submit;
+          if (previous.receipt) session.accepted_submits[trackingId] = previous.receipt;
+          else delete session.accepted_submits[trackingId];
+          if (previous.tracked) session.protected_submits[trackingId] = previous.tracked;
+          else delete session.protected_submits[trackingId];
+          if (previous.boundary) session.protected_submit = previous.boundary;
+          else delete session.protected_submit;
           await this.persistSessions();
         }
-        throw Object.assign(new Error('tmux submit failed'), { status: 409 });
+        throw Object.assign(new Error(fenced ? 'thread is archiving' : 'tmux submit failed'), { status: 409 });
+      } finally {
+        if (protectedSubmit) this.preparingSubmitEnter.delete(session);
       }
     };
     const pasteAndEnter = async () => {
       assertLive();
-      if (restartInput) this.assertSuccessionOpen(session.thread_id);
+      this.assertSuccessionOpen(session.thread_id);
       const buffer = `wc-${crypto.randomUUID()}`;
       if (!this.tmux(['load-buffer', '-b', buffer, '-'], { input: text }).ok) throw Object.assign(new Error('tmux buffer failed'), { status: 409 });
       if (!this.tmux(['paste-buffer', '-p', '-d', '-b', buffer, '-t', name]).ok) {
@@ -3617,6 +3642,7 @@ class MachineService {
     const adapter = adapters[session.cli];
     const record = Object.hasOwn(session.accepted_submits || {}, id) ? session.accepted_submits[id] : (session.protected_submit?.id === id ? session.protected_submit : null);
     if (!record) throw Object.assign(new Error('unknown submission'), { status: 404 });
+    if (this.preparingSubmitEnter?.get(session) === id && record.accepted === false) return { submission: { id, state: 'pending' } };
     if (record.state === 'done' || record.state === 'aborted') return { submission: { id, state: record.state } };
     const boundary = session.protected_submits?.[id] || (session.protected_submit?.id === id ? session.protected_submit : null);
     if (typeof adapter?.submissionOutcome === 'function' && boundary) {

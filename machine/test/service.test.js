@@ -4550,11 +4550,134 @@ test('confirmed Archive fences a legacy restart input after its protected bounda
     assert.ok(wire.some(line => line.includes('paste-buffer') && line.includes(candidate.name)));
     assert.ok(!wire.some(line => line.includes('send-keys') && line.includes(candidate.name) && line.endsWith('Enter')));
     assert.equal(lead.restart_submit, undefined);
-    assert.equal(lead.accepted_submits[submitId].accepted, false);
+    assert.equal(lead.accepted_submits[submitId], undefined);
   } finally {
     inputGate.release(); stopGate.release();
     await Promise.allSettled([submit, priorStop]);
     adapter.submissionBoundary = before;
+    await env.close();
+  }
+});
+
+for (const cli of ['claude', 'codex']) {
+  for (const archive of [false, true]) {
+    test(`ordinary legacy ${cli} submit ${archive ? 'held across the confirmed Archive fence' : 'sends and replays normally'}`, async () => {
+      const env = fastDrain(await service(await temp()));
+      const inputGate = createMockGate('ordinary legacy input preparation');
+      const stopGate = createMockGate('prior stop draining');
+      const id = `cf-ordinary-${cli}`, submitId = 'ordinary-submit';
+      const adapter = require('../../connectors').machine(cli);
+      const priorCheck = adapter.submitCheck, priorOutcome = adapter.submissionOutcome;
+      let submit, priorStop, pasted = 0, enters = 0;
+      if (cli === 'codex') adapter.submissionOutcome = async () => ({ id: submitId, consumed: true });
+      if (priorCheck) adapter.submitCheck = () => enters ? 'accepted' : 'pending-enter';
+      try {
+        const target = await start(env, { cli, thread_id: id });
+        const lead = env.instance.sessions[target.name];
+        lead.status = 'ready';
+        lead.pending_initial = '';
+        const url = `/v1/sessions/${target.name}/submit`;
+        const read = () => api(env, 'GET', `${url}/${submitId}`, undefined, hubHeader);
+        const send = () => api(env, 'POST', url, { text: 'Ordinary message', submit_id: submitId }, hubHeader);
+        const tmux = env.instance.tmux.bind(env.instance);
+        env.instance.tmux = (args, options) => {
+          const result = tmux(args, options);
+          if (result.ok && args[0] === 'paste-buffer' && args.includes(target.name)) {
+            pasted++;
+            if (archive && cli === 'claude') void inputGate.hold();
+          }
+          if (result.ok && args[0] === 'send-keys' && args.includes(target.name) && args.at(-1) === 'Enter') enters++;
+          return result;
+        };
+        if (archive) {
+          const blocker = await start(env, { thread_id: id, name: `wc-${id}-lead-2` });
+          const stop = env.instance.finalizeConfirmedStop.bind(env.instance);
+          env.instance.finalizeConfirmedStop = async (session, options) => {
+            if (session.name === blocker.name) await stopGate.hold();
+            return stop(session, options);
+          };
+          priorStop = api(env, 'POST', `/v1/sessions/${blocker.name}/restart`, { action: 'stop', thread_id: id }, hubHeader);
+          await stopGate.waitForReady(priorStop);
+          if (cli === 'claude') env.instance.pasteSettleMs = 1200;
+          else {
+            const save = env.instance.persistSessions.bind(env.instance);
+            env.instance.persistSessions = async (...args) => {
+              const result = await save(...args);
+              if (lead.protected_submits?.[submitId] && enters === 0) await inputGate.hold();
+              return result;
+            };
+          }
+        }
+        submit = send();
+        if (archive) {
+          await inputGate.waitForReady(submit);
+          assert.equal(pasted, 1);
+          assert.equal(enters, 0);
+          const waiting = await confirm(env, id);
+          assert.equal(waiting.status, 202);
+          const durable = JSON.parse(await fs.readFile(env.instance.archiveConfirmed.file, 'utf8'));
+          assert.equal(durable.records[id].operation_id, waiting.body.operation_id);
+          if (cli === 'codex') assert.equal((await read()).body.submission.state, 'pending');
+          inputGate.release();
+        }
+        const response = await submit;
+        assert.equal(pasted, 1);
+        if (archive) {
+          assert.equal(response.status, 409, JSON.stringify(response));
+          assert.equal(response.body.error, 'thread is archiving');
+          assert.equal(enters, 0);
+          assert.ok(!lead.turn_active);
+          assert.equal(lead.accepted_submits?.[submitId], undefined);
+          assert.equal(lead.protected_submits?.[submitId], undefined);
+          assert.equal((await read()).status, 404);
+          assert.equal(env.instance.pendingPastes.get(target.name), 'Ordinary message');
+        } else {
+          assert.equal(response.status, 200, JSON.stringify(response));
+          assert.equal(enters, 1);
+          assert.equal(lead.turn_active, true);
+          assert.equal((await send()).body.duplicate, true);
+          assert.equal(enters, 1);
+        }
+      } finally {
+        inputGate.release(); stopGate.release();
+        await Promise.allSettled([submit, priorStop]);
+        adapter.submitCheck = priorCheck;
+        adapter.submissionOutcome = priorOutcome;
+        await env.close();
+      }
+    });
+  }
+}
+
+test('confirmed Archive orders managed tmux input without fencing the detached login pane', async () => {
+  const env = fastDrain(await service(await temp()));
+  const stopGate = createMockGate('prior stop draining');
+  const threadId = 'cf-tmux-effects';
+  const login = 'wc-login-detached';
+  let priorStop;
+  try {
+    const target = await start(env, { thread_id: threadId });
+    const blocker = await start(env, { thread_id: threadId, name: `wc-${threadId}-lead-2` });
+    const stop = env.instance.finalizeConfirmedStop.bind(env.instance);
+    env.instance.finalizeConfirmedStop = async (session, options) => {
+      if (session.name === blocker.name) await stopGate.hold();
+      return stop(session, options);
+    };
+    priorStop = api(env, 'POST', `/v1/sessions/${blocker.name}/restart`, { action: 'stop', thread_id: threadId }, hubHeader);
+    await stopGate.waitForReady(priorStop);
+    const tmux = args => env.instance.tmux(args);
+    assert.equal(tmux(['send-keys', '-t', `=${target.name}:`, 'Left']).ok, true);
+    assert.equal((await confirm(env, threadId)).status, 202);
+    assert.equal(tmux(['send-keys', '-t', `=${target.name}:`, 'Enter']).stderr, 'thread is archiving');
+    assert.equal(tmux(['paste-buffer', '-b', 'pending-input', '-t', target.name]).stderr, 'thread is archiving');
+    assert.equal(tmux(['send-keys', '-t', login, 'Enter']).ok, true);
+    const wire = await log(env);
+    assert.match(wire, /send-keys.*cf-tmux-effects-lead.*Left\n/);
+    assert.doesNotMatch(wire, /send-keys.*cf-tmux-effects-lead.*Enter\n|paste-buffer.*pending-input/);
+    assert.match(wire, /send-keys.*wc-login-detached Enter\n/);
+  } finally {
+    stopGate.release();
+    await Promise.allSettled([priorStop]);
     await env.close();
   }
 });

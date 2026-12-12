@@ -83,6 +83,10 @@ Enrolled input rechecks the fence before paste and immediately before Enter. If 
 stops a submit before paste, the receipt is permanently `unsent`. A pasted draft stays
 `buffered` until the machine can confirm its disposal. An Enter already sent can still
 receive its normal receipt.
+Legacy and managed submits use the same final managed terminal fence after
+asynchronous preparation. A protected submission whose Enter is refused does
+not advance its receipt. Managed terminal permission replies, interrupts,
+startup and compaction input also respect the fence at the terminal write.
 
 ### Handoff actions
 

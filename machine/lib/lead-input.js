@@ -1192,7 +1192,7 @@ async function submitConsultation(service, name, input, { adapters, defaultAccou
     if (Date.now() >= input.deadline) {
       throw Object.assign(new Error('consultation deadline expired'), { status: 409 });
     }
-    if (service.closingThreads?.has(session.thread_id) || service.archivingThreads?.has(session.thread_id) || service.archivedThreads?.has(session.thread_id)) {
+    if (archiveInputClosed(service, session.thread_id)) {
       throw Object.assign(new Error('thread is archiving'), { status: 409 });
     }
     if (session.end_reason || session.status !== 'ready' || session.compacting || session.prompt_open || session.active_switch) {
@@ -1223,6 +1223,7 @@ async function submitConsultation(service, name, input, { adapters, defaultAccou
       if (!composer || !composer.focused || !composer.empty) {
         throw Object.assign(new Error('composer is not empty or focused'), { status: 409 });
       }
+      if (archiveInputClosed(service, session.thread_id)) throw Object.assign(new Error('thread is archiving'), { status: 409 });
       const buffer = `wc-${crypto.randomUUID()}`;
       if (!service.tmux(['load-buffer', '-b', buffer, '-'], { input: input.text }).ok) {
         throw Object.assign(new Error('tmux buffer failed'), { status: 409 });
@@ -1240,6 +1241,7 @@ async function submitConsultation(service, name, input, { adapters, defaultAccou
     }
 
     service.pendingConsultations.set(name, { request_id: input.request_id, text: input.text, deadline: input.deadline });
+    if (archiveInputClosed(service, session.thread_id)) throw Object.assign(new Error('thread is archiving'), { status: 409 });
     if (!service.tmux(['send-keys', '-t', name, 'Enter']).ok) {
       throw Object.assign(new Error('tmux enter failed'), { status: 409 });
     }

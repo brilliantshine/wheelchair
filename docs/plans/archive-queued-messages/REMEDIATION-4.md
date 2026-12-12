@@ -105,3 +105,18 @@ Accepted result `e3d62154-0fc6-4e32-b64d-10b2fd20f1d0` returned FAIL on `c0c6b21
 The remaining reproduced path is ordinary legacy submit. `machine/service.js:3513` checks the last machine input effect only when the session is an idle successor or the request carries restart context. An ordinary authenticated Claude submit resumed from the paste delay after the fence. An ordinary authenticated Codex submit resumed after its protected boundary persisted. Each issued one tmux Enter, returned HTTP 200 and recorded an active accepted turn. This is covered by the Spec's requirement to freeze submit and Enter. [Independent authenticated probe](/tmp/wc-1000/4ceb0d717ff8/wc-scratch-xRvidK/legacy-effective-probe.log:3)
 
 The exact verifier was stopped after its checkpoint. The full run did not start.
+
+### First ordinary legacy input repair and effect audit
+
+The lead authorized this first repair of ordinary legacy submit under the existing Archive input approval and direct-remediation exception. Round 12 passed the enrolled initialization and restart-context repairs. Ordinary submits share their final Archive check without requiring an idle startup or restart flag. The prepared Codex receipt stays pending while its keypress is still being prepared. If Archive wins, the attempt restores the prior protected receipt and boundary. A pasted draft remains discoverable until stop. Both tools continue to submit and replay normally on an open thread.
+
+| Managed input path | Final effect check |
+|---|---|
+| Legacy, managed, restart, and initial-message submits | Shared `runSubmit` checks before paste and after awaited protected preparation. The common tmux call checks confirmed ownership at the terminal effect. |
+| Enrolled submits and consultations | `lead-input.js` checks before actual paste and Enter. Enrolled receipts keep their unsent, buffered, uncertain, and accepted distinctions. Consultation keeps a pasted draft when the final check refuses Enter. |
+| Browser raw keys and enrolled terminal keys | Unenrolled keys use the guarded tmux call. The enrolled controller rechecks after persisted permission or interrupt intent and provider evidence. On refusal it clears a pending dismissal or records the interrupt as refused. Editing and navigation use the same final check. |
+| Startup prompt answers, initial input, and startup Enter retries | Readiness checks Archive before answering prompts, initial input uses `runSubmit`, and the retry checks the fence before sending. All use the guarded tmux call. |
+| Compaction command, repeats, and draft cleanup | Compaction paste and every Enter use the shared tmux boundary. Draft cleanup exits when Archive owns the pane. |
+| Detached login and tools without a managed input pane | Detached login has no managed thread and retains its existing input path. Headless asides and tool processes use their existing launch and stop paths. |
+
+The held Claude and Codex cases, ordinary controls, earlier restart and initialization tests, and shared managed tmux effect passed locally. A scratch control without the applicable effect checks failed both ordinary held probes, the managed tmux case, and the prepared permission and interrupt cases. The approved interrupted-export handoff split remains in place.

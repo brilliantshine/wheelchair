@@ -111,6 +111,8 @@ Independent round 10 passed those four stop and retirement paths. Its new findin
 
 The lead confirmed that the same approval covers the first fix at the machine keypress boundary. A receipt can be admitted while the thread is open and then await persistence or pane evidence while Archive installs its fence. Check the fence after the last awaited composer and intent check, in the same synchronous operation that sends Enter. If the fence wins, preserve an existing draft for confirmed stop and retain positive unsent evidence when no paste ran. An earlier Enter can still contribute its normal receipt. Exercise the held effect and ordinary initialization, including replay and stop settlement. Keep the handoff scope and verification gates.
 
+The lead confirmed that the invariant also covers the first fix for ordinary legacy submits. The final paste and Enter ordering uses the thread's Archive ownership for all managed input. It applies to an ordinary Claude paste delay and an ordinary Codex persisted protected boundary. A protected attempt prevented at Enter restores prior evidence and cannot become accepted merely because preparation persisted. Verify both tools before and during Archive. Audit other managed terminal effects against the same synchronous boundary, including deferred startup input, raw or scoped terminal keys, consultation and compaction. Detached login sends are outside thread Archive.
+
 ### Ownership and targeted validation
 
 - Hub/API owns admission, hub scheduler, projections and handoff/restart/package/private-secret integration. Machine owns fence/receipts, stop, command/sudo and custody. UI owns shared confirm/status/cache. Agree fake capability and exact receipt before splitting. Update both API docs, affected coordinator/card rules, guide/index and moved Source references.
@@ -285,6 +287,7 @@ The lead confirmed that the same approval covers the first fix at the machine ke
 | T19 | tricky — Order gated and live-restart cleanup with confirmed Archive | Hub restart lifecycles, shared cleanup dispatch, durable first-stop write and machine retirement admission | Codex direct (restart cleanup approval) | wc-85af66abfc18-sub-lead-2 | Exact Spec suites, eight held-transport hub cases and real unscoped machine drain | done |
 | T20 | tricky — Fence successor activation and its initialization across confirmed Archive | Succession activation and ready updates, initialization send, machine succession fence and drain | Codex direct (restart ownership approval) | wc-85af66abfc18-sub-lead-2 | Exact Spec suites, held activation and reply, held initialization, machine activation and release, and ordinary succession | done |
 | T21 | tricky — Fence the machine Enter effect after awaited initialization checks | Enrolled input and legacy restart input effect and receipts | Codex direct (restart ownership approval) | wc-85af66abfc18-sub-lead-2 | Exact Spec suites, held paste and Enter, admitted Enter replay, normal initialization, and legacy restart fallback | done |
+| T22 | tricky — Fence ordinary legacy submits and audit all managed machine input effects | Machine submit and terminal write boundary | Codex direct (Archive input approval) | wc-85af66abfc18-sub-lead-2 | Exact Spec suites, held ordinary Claude and Codex probes, ordinary replay controls and shared terminal effects | done |
 
 ## Log
 

@@ -344,6 +344,7 @@ function createLeadTerminalController(deps = {}) {
   const persistSessions = deps.persistSessions || (async () => {});
   const readPane = deps.pane || (() => { throw new Error('pane unavailable'); });
   const runTmux = deps.tmux || (() => ({ ok: false, status: 1, stdout: '', stderr: 'tmux unavailable' }));
+  const archiveFenced = deps.archiveFenced || (() => false);
   const emitEvent = deps.emitEvent || (async () => {});
   const hasSpooledEvent = deps.hasSpooledEvent || null;
   const now = deps.now || (() => Date.now());
@@ -899,8 +900,9 @@ function createLeadTerminalController(deps = {}) {
 
       const recheck = validatePermissionResponse(session, lt, freshEvidence, request.permission_prompt, keys, adapter);
       const epochChanged = !lt.active_prompt || lt.active_prompt.id !== savedPromptId || lt.active_prompt.epoch !== savedEpoch;
-      if (!recheck.ok || epochChanged) {
-        const refusalReason = !recheck.ok ? recheck.reason : 'prompt_epoch_changed';
+      const fenced = archiveFenced(session.thread_id);
+      if (fenced || !recheck.ok || epochChanged) {
+        const refusalReason = fenced ? 'thread_archiving' : (!recheck.ok ? recheck.reason : 'prompt_epoch_changed');
         if (lt.active_prompt?.pending_dismissal?.prompt_id === savedPromptId) {
           lt.active_prompt.pending_dismissal = null;
         }
@@ -980,11 +982,12 @@ function createLeadTerminalController(deps = {}) {
       freshEvidence = mergeProviderRunState(freshEvidence, providerState);
 
       const recheck = validateInterruptRequest(session, lt, freshEvidence, request.interrupt, keys);
-      if (!recheck.ok) {
+      const fenced = archiveFenced(session.thread_id);
+      if (fenced || !recheck.ok) {
         intent.status = 'refused';
-        intent.outcome = recheck.reason;
+        intent.outcome = fenced ? 'thread_archiving' : recheck.reason;
         await persistSessions();
-        throw makeRefusal(recheck.reason);
+        throw makeRefusal(intent.outcome);
       }
 
       const sendRes = runTmux(['send-keys', '-t', name, keys]);
@@ -1035,6 +1038,7 @@ function createLeadTerminalController(deps = {}) {
     }
 
     // 7. Normal terminal editing / navigation outside owned draft
+    if (archiveFenced(session.thread_id)) throw makeRefusal('thread_archiving');
     const sendRes = runTmux(['send-keys', '-t', name, keys]);
     if (!sendRes.ok) throw Object.assign(new Error('tmux keys failed'), { status: 409 });
     return { relayNeeded: relayState.needed, result: { ok: true, compacting: Boolean(session.compacting) } };

@@ -404,3 +404,18 @@ Check Once Built #1 passed for the fatal Kimi final file and inaccessible discov
 Round 11's author retried the original verdict and captures. No accepted comparison result registered. The idle verifier was retired with its evidence retained. Round 12 starts on the repaired SHA as a new independent comparison cohort.
 
 Independent round 12 returned FAIL on `c0c6b214441336bb51bb8a350a93999649fbc7da`, with result `e3d62154-0fc6-4e32-b64d-10b2fd20f1d0` and three checkpointed comparison captures. The successor initialization and legacy restart effect regressions passed. The independent ordinary legacy Claude and Codex probes each sent one Enter after the durable fence and marked an active accepted turn. REMEDIATION-4.md records the exact mechanism and links to the probes. The full run did not start.
+
+### Ordinary legacy input and shared terminal effect
+
+The ordinary Claude and Codex paths now check Archive at the same terminal effects used by restart input. The Codex pre-Enter receipt remains pending while its boundary is being prepared. Refusal restores prior protected evidence and keeps the pasted draft for stop. Terminal write admission applies by managed thread identity, including after awaited permission and interrupt checks, and detached login falls outside that check. The managed input inventory and exact route dispositions are in REMEDIATION-4.md.
+
+| Validation | Result |
+|---|---|
+| Exact Hub Spec command | Exit 0, 496 passed. |
+| Exact Machine Spec command | Exit 0, 316 passed. |
+| Exact Browser Spec command | Exit 0, 271 passed in Chromium and Firefox. |
+| Focused machine Archive and terminal effect | 12 service cases and 21 terminal controller tests passed. |
+| Adjacent lead-terminal, managed-turn, connector and Pi cases | Exit 0, 44 passed. |
+| Negative effect controls | Both ordinary held probes and all three neighboring effects failed when their terminal guards were removed. |
+
+The synchronous terminal write check is in `machine/service.js:1280`. The final legacy submit and protected receipt preparation are in `machine/service.js:3524`. The held and ordinary cases for both providers are in `machine/test/service.test.js:4564`. The included custody checks passed Check Once Built #1 through #3, plus the direct rejected-retry case that kept the earlier checkout and staging in custody with preservation withheld and the package pending.
