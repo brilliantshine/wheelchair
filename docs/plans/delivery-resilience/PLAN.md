@@ -176,6 +176,7 @@ git diff --check
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | major | An ordinary report lookup can read the wrong answer from a valid transcript after a later turn. | upheld | `viewer/app/chat.js:31` can fetch the full transcript, and `connectors/claude/hub.js:77` takes the last answer supplied. Bound ordinary lookups to exact completion evidence before selecting a report and test a later turn in the same transcript. |
 
 ## Prior Work
 
