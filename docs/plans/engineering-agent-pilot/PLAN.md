@@ -81,6 +81,9 @@ None.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | minor | Guide could read as a standing invitation after the one-feature trial. | upheld | Mark the invitation as a one-feature pilot and describe its completion and separate adoption decision. |
+| Intent | minor | Trial edit and checks go beyond the trace stated in IDEA.md. | declined | IDEA.md sets the outcome, and the later user discussion about how to score ease established the find, change and check exercise. The trial is narrow and its extra effort is reported. |
+| Intent | minor | The pilot path is ambiguous in a feature checkout for another project. | upheld | Give the lead a path relative to the canonical Wheelchair checkout. |
 
 ## Prior Work
 
