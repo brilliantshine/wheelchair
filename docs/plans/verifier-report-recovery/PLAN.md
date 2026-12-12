@@ -34,6 +34,7 @@ created: 2026-12-12
 | D13 | Let the proven round owner retry an inherited selected BLOCKED result through the existing blocked-result rules. | Recovering that result must still let the build address the setup problem. | review-round-3 |
 | D14 | Hold an admitted-but-unconfirmed replacement's completion until the slot is settled. | A fast replacement can finish before the hub has its launch receipt. | review-round-3 |
 | D15 | Use a fresh round when older saved records cannot prove inherited round authority. | Keep the earlier round and all its evidence. Require the entire eligible cohort to pass at the current checked revision. | review-round-3 |
+| D16 | Talk about the recovery approach before continuing review (check-in card e5281fa4-94e8-442d-b64a-dad5d0c531eb, round 3). | Pending follow-up decision: whether a successor should open a fresh round or continue the saved round when ownership can be proven. | user |
 
 ## Spec
 

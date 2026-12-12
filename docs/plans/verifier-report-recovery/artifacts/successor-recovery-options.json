@@ -1,0 +1,20 @@
+{
+  "form": "side-by-side",
+  "explanation": "Both options keep the original evidence and recover the original report only if its turn can be proven. The difference is whether a new build owner can reuse checks from the prior round. This comparison leaves out the restart and delivery details.",
+  "columns": [
+    {
+      "title": "Start a fresh round",
+      "items": [
+        "The new build owner runs the eligible checks again at the current revision.",
+        "The earlier round and its evidence stay in history."
+      ]
+    },
+    {
+      "title": "Continue the saved round",
+      "items": [
+        "The new build owner reuses valid results if the app can verify the handoff.",
+        "The owner replaces just the missing check. If the handoff can’t be proven, the owner opens a fresh round."
+      ]
+    }
+  ]
+}
