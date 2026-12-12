@@ -1,0 +1,107 @@
+{
+  "schema": 1,
+  "title": "How Wheelchair decides whether a repair worker can start",
+  "source": "plan-proposal",
+  "source_detail": "docs/plans/repair-worker-admission/PLAN.md",
+  "explanation": "The saved plan from the active build supplies the task status while the thread shows Verify. The diagram leaves out how a launch receipt is recovered after a timeout.",
+  "groups": [],
+  "nodes": [
+    {
+      "id": "check",
+      "label": "Does the active build own a pending repair?",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 280
+    },
+    {
+      "id": "launch",
+      "label": "Start the worker and bind its report to the task",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 420
+    },
+    {
+      "id": "plan",
+      "label": "Read the current build’s saved tasks",
+      "kind": "store",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 140
+    },
+    {
+      "id": "refuse",
+      "label": "Refuse the launch before starting a worker",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 420
+    },
+    {
+      "id": "request",
+      "label": "The build requests a worker during Verify",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 0
+    }
+  ],
+  "edges": [
+    {
+      "id": "check-launch",
+      "from": "check",
+      "to": "launch",
+      "label": "eligible",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "check-refuse",
+      "from": "check",
+      "to": "refuse",
+      "label": "ineligible",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "plan-check",
+      "from": "plan",
+      "to": "check",
+      "label": null,
+      "kind": "data",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "request-plan",
+      "from": "request",
+      "to": "plan",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    }
+  ]
+}
