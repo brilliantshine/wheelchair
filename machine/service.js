@@ -5101,13 +5101,14 @@ class MachineService {
     let diagnostics = 0;
     const problem = (time, outcome) => { if (diagnostics++ < 8) this.launchDiagnostic('machine-forward', 'start', input.attempt_id, time, outcome, true); };
     while (true) {
-      if (launch && (signal?.aborted || Date.now() >= until)) {
+      const attemptStarted = Date.now();
+      if (launch && (signal?.aborted || attemptStarted >= until)) {
         this.launchDiagnostic('machine-forward', 'start', input.attempt_id, started, signal?.aborted ? 'disconnected' : 'deadline', true);
         throw Object.assign(new Error('hub unavailable'), { status: 503 });
       }
-      const attemptStarted = Date.now();
+      const attemptTimeout = launch ? Math.min(5000, until - attemptStarted) : 5000;
       try {
-        const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/session`, 'POST', headers, { ...input, calling_session: agent.name }, launch ? Math.max(1, until - Date.now()) : 5000, false, launch, launch ? signal : undefined);
+        const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/session`, 'POST', headers, { ...input, calling_session: agent.name }, attemptTimeout, false, launch, launch ? signal : undefined);
         if (response.status >= 200 && response.status < 300) {
           if (launch) this.launchDiagnostic('machine-forward', 'start', input.attempt_id, attemptStarted, 'success');
           return JSON.parse(response.body || '{}');
@@ -5979,7 +5980,8 @@ class MachineService {
           this.launchDiagnostic('machine-start-entry', 'start', input.attempt_id, started, 'received');
           const result = await this.start(input);
           this.launchDiagnostic('machine-start', 'start', input.attempt_id, started, 'success');
-          if (!response.destroyed) return send(response, 201, result);
+          if (response.destroyed) return;
+          return send(response, 201, result);
         } catch (error) {
           this.launchDiagnostic('machine-start', 'start', input?.attempt_id, started, error.status && error.status < 500 ? 'terminal-refusal' : 'failure', true);
           throw error;
@@ -6379,7 +6381,8 @@ class MachineService {
         response.on('close', closed);
         try {
           const result = await this.forwardSession(agent, input, { deadline, signal: controller.signal });
-          if (!response.destroyed) return send(response, 200, result);
+          if (response.destroyed) return;
+          return send(response, 200, result);
         } finally { response.off('close', closed); }
       }
       throw Object.assign(new Error('not found'), { status: 404 });
