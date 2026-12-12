@@ -73,6 +73,7 @@ class Hub {
     this.seenSaved = new Map();
     this.threadLocks = new Map();
     this.backgroundOps = new Set();
+    this.queueRetryRuns = new Set();
     this.planningLaunches = new Set();
     this.projectLocks = new Map();
     this.projectDispatchLocks = new Map();
@@ -170,7 +171,12 @@ class Hub {
     // Confirmed Archive cleanup: the indexed bucket holds only unfinished operations; each advance honours its own backoff.
     this.archiveTimer = setInterval(() => { if (this.closed) return; launch('archivePromise', () => require('./archive-confirmed.js').tick(this)); }, this.archiveTickInterval ?? 2500);
     this.pollTimer = setInterval(() => { if (this.closed) return; launch('pollPromise', () => this.pollDead()); }, 10_000);
-    this.queueRetryTimer = setInterval(() => { if (this.closed) return; launch('queueRetryPromise', () => this.retryQueues().then(() => require('./quiet.js').checkQuiet(this)).then(() => require('./follow-through.js').check(this))); }, this.queueRetryInterval);
+    this.queueRetryTimer = setInterval(() => {
+      if (this.closed) return;
+      const run = this.retryQueues().catch(() => {}).finally(() => this.queueRetryRuns.delete(run));
+      this.queueRetryRuns.add(run);
+      launch('queueRetryPromise', () => require('./quiet.js').checkQuiet(this).then(() => require('./follow-through.js').check(this)));
+    }, this.queueRetryInterval);
     this.waitTimer = setInterval(() => { if (this.closed) return; launch('waitPromise', () => Promise.allSettled([this.pollWaiting(), this.expireCommands(), this.pollMerged(), require('./packages.js').reconcileAll(this), sessions.retryWaiting(this), sessions.releaseLimits(this), autoUpdate.flushPending(this)])); }, 60_000);
     this.privateSecretTimer = setInterval(() => { if (this.closed) return; launch('privateSecretPromise', () => require('./private-secrets.js').reconcileAll(this)); }, this.privateSecretInterval ?? 3000);
     this.updateTimer = setInterval(() => { if (this.closed) return; launch('updatePromise', () => autoUpdate.periodicTick(this)); }, this.updateCheckInterval);
@@ -198,7 +204,7 @@ class Hub {
     for (const timer of this.reconcileTimers) clearTimeout(timer);
     this.reconcileTimers.clear();
     this.reconcileScheduled.clear();
-    await Promise.allSettled([this.updatePromise, this.nameQueue, this.projectLeadChange, this.pollPromise, this.usagePollPromise, this.mergePollPromise, this.asidePromise, this.archivePromise, ...(this.archiveAdvances || []), this.transcriptPromise, this.waitPromise, this.privateSecretPromise, this.queueRetryPromise, this.handoffSweepPromise, ...this.reconcilePromises, ...this.remotePlanPromises, ...this.state.writes.values(), ...this.threadLocks.values()].filter(Boolean));
+    await Promise.allSettled([this.updatePromise, this.nameQueue, this.projectLeadChange, this.pollPromise, this.usagePollPromise, this.mergePollPromise, this.asidePromise, this.archivePromise, ...(this.archiveAdvances || []), this.transcriptPromise, this.waitPromise, this.privateSecretPromise, this.queueRetryPromise, ...this.queueRetryRuns, this.handoffSweepPromise, ...this.reconcilePromises, ...this.remotePlanPromises, ...this.state.writes.values(), ...this.threadLocks.values()].filter(Boolean));
     await require('./auto-merge.js').settled(this);
     if (this.mergePolling) await Promise.allSettled([this.mergePolling]);
     this.chatCache.clear();

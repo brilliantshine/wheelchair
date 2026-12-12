@@ -652,3 +652,26 @@ test('an event receipt is saved before its queued delivery is attempted', { time
   await Promise.race([submitting, new Promise((_, reject) => setTimeout(() => reject(new Error('submit did not start')), 2000))]);
   release();
 });
+
+test('a later retry pass admits a new thread while another retry is held', async () => {
+  const { retryQueues } = require('../app/sessions.js');
+  let release, started;
+  const held = new Promise(resolve => { release = resolve; });
+  const entered = new Promise(resolve => { started = resolve; });
+  const seen = [];
+  let candidates = ['a'];
+  const hub = {
+    initialized: true,
+    threadWork: { candidateIds: async () => candidates },
+    threadSnapshot: async id => { seen.push(id); if (id === 'a') { started(); await held; } return null; },
+    withCoordinatedThread: async () => {},
+  };
+  const first = retryQueues(hub);
+  await entered;
+  candidates = ['a', 'b'];
+  const second = retryQueues(hub);
+  const deadline = Date.now() + 2000;
+  while (!seen.includes('b') && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
+  try { assert.deepEqual(seen, ['a', 'b']); } finally { release(); }
+  await Promise.all([first, second]);
+});

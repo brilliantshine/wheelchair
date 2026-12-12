@@ -3813,11 +3813,22 @@ async function retryComparisonOmissions(hub, id, snapshot) {
 
 // Retry only queues that could have accepted a message now. Each thread gets its existing
 // lock, and one bad machine must not stop the timer from reaching another thread.
+const queueRetrySlots = new WeakMap();
+const MAX_QUEUE_RETRY_SLOTS = 32;
 async function retryQueues(hub) {
   const candidateIds = hub.threadWork && hub.initialized !== false
     ? await hub.threadWork.candidateIds(hub, 'queue_retry')
     : (await hub.allThreads()).filter(needsQueueRetry).map((thread) => thread.id);
-  await Promise.all(candidateIds.map(async (id) => {
+  let state = queueRetrySlots.get(hub);
+  if (!state) { state = { slots: new Map(), cursor: 0 }; queueRetrySlots.set(hub, state); }
+  const { slots } = state;
+  const offset = candidateIds.length ? state.cursor % candidateIds.length : 0;
+  const ordered = candidateIds.slice(offset).concat(candidateIds.slice(0, offset));
+  state.cursor = candidateIds.length ? (offset + MAX_QUEUE_RETRY_SLOTS) % candidateIds.length : 0;
+  await Promise.all(ordered.map((id) => {
+    if (slots.has(id)) return null;
+    if (slots.size >= MAX_QUEUE_RETRY_SLOTS || hub.isThreadLocked?.(id)) return null;
+    const work = (async () => {
     try {
       const snapshot = await readSnapshotForWork(hub, id);
       if (snapshot) await Promise.all([
@@ -3860,6 +3871,9 @@ async function retryQueues(hub) {
     } catch {
       // The next interval retries this queue; timer failures never escape the hub.
     }
+    })().finally(() => slots.delete(id));
+    slots.set(id, work);
+    return work;
   }));
 }
 
