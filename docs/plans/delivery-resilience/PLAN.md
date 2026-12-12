@@ -166,6 +166,17 @@ git diff --check
 |------|----------|---------|--------------|------------|
 | Intent + Mechanics | major | Ordinary reports with an available transcript need durable extraction after event acknowledgment. | upheld | Pi completion at `connectors/pi/machine.js:188` carries the entry ID rather than report text. The bounded read in `viewer/app/sessions.js:1092` must run after intake from a saved, exact work item. Keep the ordinary available-source path inside this plan, and test restart after acknowledgment. |
 
+### Round 6 — 2026-12-12
+
+**Lanes:** intent (Claude preferred), mechanics (another family preferred).
+
+**Input:** `20bdc4ec25e825da35a7e0398849761d6e472ee4`. **State:** reserved.
+
+**Changed since Round 5:** Durable ordinary report lookup and exactly-once restart coverage for available transcript sources. The missing-source recovery split is unchanged.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
