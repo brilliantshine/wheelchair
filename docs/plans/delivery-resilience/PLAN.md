@@ -232,10 +232,10 @@ Both reviews returned no findings.
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | Isolate ordered machine spools and immediate cards (tricky) | Machine spool scheduler, card sequencing and service fixtures | Standard / gpt-6.1-terra high retry | wc-9d4d035212ac-worker-7 | Machine service, lead-input and comparison relay fixtures | in_progress |
-| T2 | Apply keyed roster evidence and recover dropped readiness (tricky) | Hub roster timer and exact ready transition plus focused fixtures | Standard / gpt-6.1-terra xhigh retry | | Durable admission, durable lead delivery, comparison verifier delivery, fallback and report retry | pending |
+| T2 | Apply keyed roster evidence and recover dropped readiness (tricky) | Hub roster timer and exact ready transition plus focused fixtures | Standard / gpt-6.1-terra xhigh retry | wc-9d4d035212ac-worker-9 | Durable admission, durable lead delivery, comparison verifier delivery, fallback and report retry | in_progress |
 | T3 | Show status and retry in the queue (tricky) | Thread queue UI, browser fixtures and guide | Standard / gpt-6.1-terra | wc-9d4d035212ac-worker-3 | Thread and chat stability browser fixtures | in_progress |
 | T4 | Bound and diagnose launch admission and replay (tricky) | Machine start and relay, hub launch admission, launch integration fixtures and incident procedure | Standard / awaiting dispatch | | Comparison launch service and real-machine/hub launch integration | pending |
-| T5 | Prove integrated two-thread recovery and replay (tricky) | Comparison publication integration fixture and test helper as needed | Standard / gpt-6.1-terra high retry | wc-9d4d035212ac-worker-6 | Isolated machine and hub, including Check Once Built row 1 | in_progress |
+| T5 | Prove integrated two-thread recovery and replay (tricky) | Comparison publication integration fixture and test helper as needed | Standard / gpt-6.1-terra xhigh retry | | Isolated machine and hub, including Check Once Built row 1 | pending |
 | T6 | Derive delivery status and handle eligible retries (tricky) | Hub retry, status and polling paths, API and focused service checks | Standard / awaiting dispatch | | Polling index and durable lead delivery | pending |
 | T7 | Preserve staged prompt-clear receipts and isolate journal report relay (tricky) | Machine spool and journal comparison retry, hub prompt receipt and relevant fixtures | Standard / awaiting dispatch | | Machine service, comparison runtime and worker-results, hub prompt and verifier checks | pending |
 | T8 | Persist quota attribution and fence matching launches (tricky) | Hub event and launch quota paths, usage modules and quota fixtures | Standard / awaiting dispatch | | Durable delivery admission and picker-selected quota suites | pending |
@@ -243,6 +243,8 @@ Both reviews returned no findings.
 | T10 | Release the thread lock during ordinary input I/O (tricky) | Hub ordinary submit reservation and fresh settlement, transcript isolation fixtures | Standard / awaiting dispatch | | Durable admission, durable lead delivery and report retry | pending |
 
 ## Log
+
+- 2026-12-12 — T5 retry produced a partial fixture at 203fbabeb. The ordinary-ready failure and replay case passed a baseline probe. Row 1 failed before A entered its assumed endpoint and has no valid negative control. Kept the fixture off the build branch, preserved the attempt and changed the next brief to use a real A hub lock observed from the first timer tick. Escalated T5 to Standard xhigh.
 
 - 2026-12-12 — T2 retry partial accepted for public event delivery wake and per-thread queue retry slots (band: self, 6b67972e5 and 70223f0fc). Five focused viewer files passed 77 tests on independent rerun. Narrowed T2 to roster recovery and assigned lock-safe ordinary submits and transcript isolation to T10. Escalated T2 to Standard xhigh.
 - 2026-12-12 — Choice: T2, event intake: defer public delivery and preserve receipt-dependent internal callers.
