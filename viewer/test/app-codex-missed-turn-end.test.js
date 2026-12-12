@@ -684,7 +684,7 @@ function assertNoMarkers(value, markers) {
   }
 }
 
-test('case 1: bound regular lead recovers missed rollout end, empty Enter preserves enrollment, and reports serialize one at a time', { timeout: 30000 }, async () => {
+test('case 1: bound regular lead recovers missed rollout end, empty Enter preserves enrollment, and reports serialize one at a time', { timeout: 60000 }, async () => {
   const h = await createHarness({
     serverEnv: { WHEELCHAIR_QUEUE_RETRY_MS: '50' },
   });

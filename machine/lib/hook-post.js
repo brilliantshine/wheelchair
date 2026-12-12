@@ -324,11 +324,11 @@ async function main() {
   const isCompletion = COMPLETION_EVENT_TYPES.has(item?.type);
   if (isCompletion) {
     const storedSession = readStoredSession(state, session);
-    const currentLaunch = typeof token === 'string' && token.length > 0 && storedSession?.token === token && storedSession.cli === kind
-      && storedSession.account === originAccount && storedSession.pane_generation === originGeneration;
+    const knownLaunch = typeof token === 'string' && token.length > 0 && storedSession?.token === token && storedSession.cli === kind
+      && storedSession.account === originAccount && originGeneration !== null;
     payloadItem = {
       ...payloadItem,
-      ...(currentLaunch && storedSession.session_instance ? { session_instance: storedSession.session_instance } : {}),
+      ...(knownLaunch && storedSession.session_instance ? { session_instance: storedSession.session_instance } : {}),
       source_evidence: buildSourceEvidence({ storedSession, kind, session, raw, item, adapter, bridgeStartedAt, originAccount, originGeneration }),
     };
   }

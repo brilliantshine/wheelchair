@@ -609,12 +609,17 @@ async function checkInitializedLeadAfterDroppedReady(t, offline) {
     const config = path.join(ctx.machineState, 'machine.json');
     const savedConfig = await fs.readFile(config, 'utf8');
     await fs.writeFile(config, JSON.stringify({ ...JSON.parse(savedConfig), port: 0 }));
+    const spoolStop = generation => execFileSync(process.execPath, [path.resolve(__dirname, '../../machine/lib/hook-post.js'),
+      ctx.machineState, local.token, 'claude', name], {
+      input: JSON.stringify({ hook_event_name: 'Stop', last_assistant_message: 'Initialization complete' }),
+      env: { ...process.env, WHEELCHAIR_ACCOUNT: local.account, WHEELCHAIR_PANE_GENERATION: String(generation) },
+    });
     try {
-      execFileSync(process.execPath, [path.resolve(__dirname, '../../machine/lib/hook-post.js'),
-        ctx.machineState, local.token, 'claude', name], {
-        input: JSON.stringify({ hook_event_name: 'Stop', last_assistant_message: 'Initialization complete' }),
-        env: { ...process.env, WHEELCHAIR_ACCOUNT: local.account, WHEELCHAIR_PANE_GENERATION: String(local.pane_generation) },
-      });
+      spoolStop(local.pane_generation + 1);
+      await ctx.instance.drainSpool('events');
+      assert.equal(ctx.instance.sessions[name].turn_end_seq || 0, 0);
+      assert.equal(events.some(item => item.type === 'turn-ended' && item.session === name), false);
+      spoolStop(local.pane_generation);
     } finally {
       await fs.writeFile(config, savedConfig);
     }

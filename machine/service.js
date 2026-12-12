@@ -4642,11 +4642,15 @@ class MachineService {
     const runHook = async () => {
       const current = this.managed(session);
       const adapter = adapters[current.cli];
-      const hasRawLaunch = spooled && receiptSource === 'raw-spool' && typeof event.session_instance === 'string';
+      const rawBridge = spooled && receiptSource === 'raw-spool';
+      const hasRawLaunch = rawBridge && typeof event.session_instance === 'string';
       if (hasRawLaunch && event.session_instance !== current.session_instance) return { ignored: true };
-      const verifiedRawLaunch = hasRawLaunch && stampedOrigin?.account === (current.account || defaultAccount(current.cli))
-        && stampedOrigin?.generation === current.pane_generation;
-      if (['turn-ended', 'turn-failed', 'limit-hit'].includes(event.type) && isTurnSuppressed(current, event)) {
+      const currentGeneration = current.pane_generation || 1;
+      const matchesCurrentPane = stampedOrigin?.account === (current.account || defaultAccount(current.cli))
+        && stampedOrigin?.generation === currentGeneration;
+      const verifiedRawLaunch = hasRawLaunch && matchesCurrentPane;
+      const isTerminalHook = ['turn-ended', 'turn-failed', 'limit-hit'].includes(event.type);
+      if (isTerminalHook && isTurnSuppressed(current, event)) {
         return { ignored: true };
       }
       const publish = async forwarded => {
@@ -4712,6 +4716,10 @@ class MachineService {
       if (current.role === 'lead' && typeof adapter?.onTurnEnded === 'function' && event.type === 'turn-ended' && stampedOrigin && current.previous_pane && stampedOrigin.account === current.previous_pane.account && stampedOrigin.generation === current.previous_pane.generation) {
         return forwardSourcePaneTurn(current.previous_pane);
       }
+      // An invalid current or future origin cannot advance the completion sequence.
+      // Historical pane evidence still follows the existing report path.
+      if (hasRawLaunch && isTerminalHook && stampedOrigin && stampedOrigin.generation >= currentGeneration
+        && !matchesCurrentPane) return { ignored: true };
       if (event.type === 'internal_agent') {
         const payload = adapter.internalAgentHook?.(event.payload);
         if (!payload) return { ignored: true };
@@ -4739,7 +4747,6 @@ class MachineService {
         const obs = await this.leadTerminal.onUnscopedPromptNotificationLocked(current, null, adapter);
         return { ignored: true, relayTerminal: Boolean(obs?.relayNeeded) };
       }
-      const isTerminalHook = ['turn-ended', 'turn-failed', 'limit-hit'].includes(event.type);
       const sourceId = typeof event.source_id === 'string' && event.source_id ? event.source_id : null;
       if (enrolled && isTerminalHook && sourceId) {
         if (current.lead_input.retired_candidates?.[sourceId]) return { ignored: true };
