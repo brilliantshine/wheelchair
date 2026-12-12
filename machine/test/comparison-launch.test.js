@@ -626,3 +626,62 @@ test('partial launch request expires at its caller deadline', async () => {
     assert.ok(Date.now() - began < 1000);
   } finally { await env.close(); }
 });
+
+test('verifier gate survives process and ledger restarts and fences delayed runners', async () => {
+  const { createVerifierReplacement } = require('../lib/verifier-replacement');
+  const { gatePath } = require('../lib/verifier-launch-gate');
+  const root = await temp(), file = path.join(root, 'sessions.json');
+  const binding = { run_id: 'run', approval_id: 'approval', role: 'verifier', reporter: 'wc-v', attempt_id: 'attempt', started_by: 'wc-s', revision: 'abc', round_id: 'round', slot: 1, pass: 1 };
+  const identity = { thread_id: 'thread', binding, instance: 'instance', pane: 'pane' };
+  let sessions = { 'wc-v': { name: 'wc-v', role: 'verifier', thread_id: 'thread', session_instance: 'instance', comparison_instance: 'pane', attempt_id: 'attempt', started_by: 'wc-s', comparison_build: { run_id: 'run', approval_id: 'approval' }, comparison_report: { revision: 'abc', round_id: 'round', slot: 1, pass: 1 } } };
+  const order = [];
+  const make = () => createVerifierReplacement({ sessions, stateDir: root, persistSessions: () => fs.writeFile(file, JSON.stringify(sessions)), withThreadLock: async (_, fn) => { order.push('thread'); return fn(); }, withSessionLock: async (_, fn) => { order.push('session'); return fn(); } });
+  const gateScript = path.resolve(__dirname, '../lib/verifier-launch-gate.js');
+  const marker = path.join(root, 'executed');
+  const run = gate => require('node:child_process').spawnSync('/bin/sh', ['-c', '"$1" "$2" "$3" && printf ran > "$4"', 'fixture', process.execPath, gateScript, gate, marker]);
+  let ledger = make();
+  await ledger.prepare(identity); await ledger.enter(identity);
+  sessions = JSON.parse(await fs.readFile(file)); ledger = make();
+  assert.equal(await ledger.receipt(identity), 'starting'); // No listing proves admission or non-admission.
+  const gate = gatePath(root, sessions['wc-v']);
+  assert.equal(await ledger.retire(identity), 'retired');
+  assert.notEqual(run(gate).status, 0);
+  await assert.rejects(fs.access(marker), { code: 'ENOENT' });
+  sessions = JSON.parse(await fs.readFile(file)); ledger = make();
+  assert.equal(await ledger.receipt(identity), 'retired');
+  await assert.rejects(ledger.enter(identity), /identity mismatch/);
+  await assert.rejects(ledger.receipt({ ...identity, pane: 'other' }), /identity mismatch/);
+  await assert.rejects(ledger.receipt({ ...identity, binding: { ...binding, slot: 2 } }), /identity mismatch/);
+  assert.ok(order.every((v, i) => v === (i % 2 ? 'session' : 'thread')));
+
+  // A different attempt enters in a child process, then the process exits. Its
+  // positive receipt survives both pane death and loss of the service's state.
+  sessions['wc-v'].attempt_id = binding.attempt_id = 'second';
+  delete sessions['wc-v'].verifier_replacement;
+  await ledger.prepare(identity); await ledger.enter(identity);
+  const admittedGate = gatePath(root, sessions['wc-v']);
+  assert.equal(run(admittedGate).status, 0);
+  assert.equal(await fs.readFile(marker, 'utf8'), 'ran');
+  sessions = JSON.parse(await fs.readFile(file)); ledger = make();
+  assert.equal(await ledger.receipt(identity), 'started');
+  assert.equal(await ledger.retire(identity), 'started');
+  assert.notEqual(run(admittedGate).status, 0); // A duplicate runner cannot enter.
+  assert.equal(await ledger.stopStatus(identity, { authorizedStop: true }), 'pending');
+  const proof = { authorizedStop: true, exactPaneLiveBeforeKill: true, listingAfterKill: 'ok', exactPaneLiveAfterKill: false, dispatchQuiesced: true };
+  for (const missing of Object.keys(proof)) {
+    const invalid = { ...proof }; delete invalid[missing];
+    assert.equal(await ledger.recordStop(identity, invalid), 'pending');
+  }
+  assert.equal(await ledger.recordStop(identity, proof), 'stopped');
+  sessions = JSON.parse(await fs.readFile(file)); ledger = make();
+  assert.equal(await ledger.stopStatus(identity), 'stopped');
+  assert.equal(await ledger.receipt(identity), 'started');
+
+  sessions['wc-v'].attempt_id = binding.attempt_id = 'third';
+  delete sessions['wc-v'].verifier_replacement;
+  await ledger.prepare(identity);
+  assert.equal(await ledger.refuse(identity), 'refused');
+  assert.notEqual(run(gatePath(root, sessions['wc-v'])).status, 0);
+  sessions = JSON.parse(await fs.readFile(file)); ledger = make();
+  assert.equal(await ledger.receipt(identity), 'refused');
+});
