@@ -2,7 +2,10 @@
 slug: verifier-report-recovery
 date: 2026-12-12
 implemented-by: "GPT Standard and Heavy workers, with GPT sub-lead integration"
-verified-by: []
+verified-by:
+  - round: 1
+    lane: "Claude Opus 5.5"
+    checks: "GPT implementation"
 ---
 
 # Completion Report — Recover missing verifier reports
@@ -69,7 +72,7 @@ ok 2 - C2 the original source returns after fresh round and cleanup and settles 
 
 ### Full run and later checks
 
-Independent verification and the Full runner are pending. There is no verified commit yet.
+The Full runner is pending a passing independent verdict.
 
 ## Known gaps / residual risks
 
@@ -77,4 +80,6 @@ The exact state of the live Mockups build and what caused the original resend as
 
 ## Remediation rounds
 
-None.
+Independent pass 1 checked `30caaab42a0b47be43c38b8eaeffadcbace82e1e` and found one must-fix gap. The exact machine and viewer commands passed 283 and 129 tests. C1 and C2 passed. The Stop fixture now reproduces loss of raw-spool custody during compaction, then covers a pane generation change, a stopped verifier and machine restart. The repaired machine retains the exact original before exhaustion and stages a separate unresolved observation before releasing the raw event. The original lookup still recovers its exact report. See [Remediation 1](REMEDIATION-1.md).
+
+The stopped-verifier fixture failed against the pre-fix code at the original spool-file assertion. After remediation, the two legacy verifier Stop checks and the independent C1/C2 fixture rerun each passed two tests with exit 0.
