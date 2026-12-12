@@ -260,7 +260,7 @@ flowchart TD
 | T6 | tricky — Historical reconciliation, private status/open and journal settlement, including C2 | viewer historical result/round workflow and comparison fixtures, reports/T6.md | Standard xhigh (gpt / gpt-6.1-terra) | `wc-bec032e67c26-worker-11` | Spec viewer command and C2 | done |
 | T7 | tricky — Reserved same-owner replacement, early evidence and launch settlement | viewer/app/comparison-replacement.js and launch-admission.js, launch integration fixture, reports/T7.md | Standard xhigh (gpt / gpt-6.1-terra) | `wc-bec032e67c26-worker-13` | Spec viewer command | done |
 | T8 | tricky — Retain original Stop custody while its verifier exits or pauses | machine/service.js, machine/test/service.test.js, reports/T8.md | Sub-lead (gpt / gpt-6.2-sol) | `wc-bec032e67c26-sub-lead` | Spec machine command and targeted regression | done |
-| T9 | small — Scope private lookup eligibility before connector dispatch | viewer/app/report-lookup.js, reports/T9.md | Standard (gpt) | pending | Activity and Codex missed-turn tests, Spec commands and C1/C2 | active |
+| T9 | small — Scope private lookup eligibility before connector dispatch | viewer/app/report-lookup.js, reports/T9.md | Sub-lead (gpt / gpt-6.2-sol) | `wc-bec032e67c26-sub-lead` | Activity and Codex missed-turn tests, Spec commands and C1/C2 | done |
 
 ## Log
 
@@ -327,3 +327,5 @@ flowchart TD
 - 2026-12-12 — The serving hub refused T8 dispatch with `worker task is not active` during verification. The sub-lead took the narrowly scoped fix in the feature worktree, preserving the committed verification state and required independent recheck.
 
 - 2026-12-12 — T8 accepted. The new fixture reproduced raw-spool loss before the fix and passed afterwards through compaction, pane change, stop, service restart, bounded exhaustion and original lookup. The exact Spec machine command passed 283 tests and the carried C1/C2 rerun passed.
+
+- 2026-12-12 — Independent pass 2 accepted the Stop custody repair. Its Full runner found a branch-only regression in ordinary activity turn closure. The serving hub refused T9 dispatch during verification. The sub-lead accepted the scoped guard fix after the activity and verifier-delivery tests and C1/C2 passed. A fresh independent pass and Full run are required.
