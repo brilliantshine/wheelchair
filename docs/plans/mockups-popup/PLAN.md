@@ -49,7 +49,7 @@ created: 2026-12-11
 | Grouped comparison, Mockup half | Open the bound mockup as a single screen using comparison group ID, entry ID, exact file and declared dimensions. Use the existing comparison mockup and download endpoints and their retry/unavailable behavior. A gallery member with a matching title or path never substitutes for the bound original. |
 | Legacy image pair, Mockup half | Open the image card’s embedded mockup as a single screen, using the image card ID, plan-relative artifact or graph reference, and dimensions. Use the same sandboxed source and download construction as the legacy picture page for that half. The Built half retains its picture route. |
 
-- Keep version history accessible when the open view has gallery context. The popup’s Files control shows a Files view with HTML and PNG actions for the selected original, alongside access to the thread’s files. Keep the HTML download available if PNG creation fails, and report that failure in the view. Scope actions and availability to the selected original and use its existing authorized routes.
+- Keep version history accessible when the open view has gallery context. The popup’s Files control reveals HTML and PNG actions for the selected original plus an Open thread files action. Open thread files closes the popup and uses the existing thread panel or phone Files sheet. The popup does not copy the thread file list. Keep the HTML download available if PNG creation fails, and report that failure in the view. Scope actions and availability to the selected original and use its existing authorized routes.
 - Closing restores the prior reading position and focus to the invoking control when possible. Opening from the phone Files sheet hides the underlying sheet for the duration of the popup. Closing reopens Files and restores focus to the same entry, with Files Close as the fallback if it disappeared. With a desktop aside open, keep it mounted and inert behind the popup, preserve its draft, and restore focus to the originating chat control when the popup closes.
 
 ### Layout, viewing, and comments
@@ -113,6 +113,7 @@ created: 2026-12-11
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | minor | Access to thread files from the popup’s Files view is ambiguous. | upheld | Keep the download actions there and use an explicit action to open the existing thread files. |
 
 ## Prior Work
 
