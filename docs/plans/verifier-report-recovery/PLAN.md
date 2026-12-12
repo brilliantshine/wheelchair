@@ -252,9 +252,13 @@ flowchart TD
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
-| T1 | tricky — Durable original Stop and exact turn lookup, machine custody, stop and guarded launch receipts | machine/, connectors/, reports/T1.md | Standard (gpt / gpt-6.1-terra) | `wc-bec032e67c26-worker` | Spec machine command | in_progress |
-| T2 | tricky — Durable report work, historical status and access, recovery roster and replacement settlement | viewer/, reports/T2.md | Standard (gpt / gpt-6.1-terra) | `wc-bec032e67c26-worker-2` | Spec viewer command | in_progress |
-| T3 | tricky — Mockups owner runbook, guide and canonical verification workflow | protocol/app/sub-lead.md, docs/guide/, parent recovery note, owner runbook, reports/T3.md | Standard (gpt / gpt-6.1-terra) | `wc-bec032e67c26-worker-3` | protocol-rules and git diff --check | in_progress |
+| T1 | tricky — Legacy Codex original Stop reservation and exact private report lookup | connectors/codex/, machine/service.js event/lookup paths, machine/lib/verifier-report-lookup.js, machine/test/service.test.js, reports/T1.md | Standard xhigh retry | | Spec machine command | pending |
+| T2 | tricky — Durable completion intake and private report work scheduler | viewer/app event intake and report work, verifier-delivery fixture, reports/T2.md | Standard xhigh retry | | Spec viewer command | pending |
+| T3 | tricky — Mockups owner runbook, guide and canonical verification workflow | protocol/app/sub-lead.md, docs/guide/, parent recovery note, owner runbook, reports/T3.md | Standard (gpt / gpt-6.1-terra) | `wc-bec032e67c26-worker-3` | protocol-rules and git diff --check | done |
+| T4 | tricky — Historical capture custody and Confirm Archive across restart, including C1 | machine archive/custody libraries and comparison-custody or exact-entrypoint tests, reports/T4.md | Standard | | Spec machine command and C1 | pending |
+| T5 | tricky — Exact machine stop and durable replacement admission/refusal/retirement | machine/service.js launch and stop paths, comparison-launch and runtime tests, reports/T5.md | Standard | | Spec machine command | pending |
+| T6 | tricky — Historical reconciliation, private status/open and journal settlement, including C2 | viewer historical result/round workflow and comparison fixtures, reports/T6.md | Standard | | Spec viewer command and C2 | pending |
+| T7 | tricky — Reserved same-owner replacement, early evidence and launch settlement | viewer recovery launch and roster paths, launch/fallback fixtures, reports/T7.md | Standard | | Spec viewer command | pending |
 
 ## Log
 
@@ -274,3 +278,8 @@ flowchart TD
 - Build accepted: approval cca0f1cd-284c-4681-851d-b39e6cbba023
 
 - 2026-12-12 — C1 and C2 are integrated checks owned by the sub-lead. T1 supplies the machine Archive/custody fixture and T2 supplies the historical cleanup and fresh cohort fixture. Parent durable intake is present. The ordinary-report follow-up has no matching local or remote branch by thread ID at decomposition; recheck before integration.
+
+- 2026-12-12 — T3 accepted (band: self). Protocol rules rerun passed 78 tests. The owner documentation follows the briefed private CLI; cross-check its commands against integrated code. Empty capture intake was acknowledged.
+- 2026-12-12 — Choice: T3, protocol layout: Place the detailed recovery section after existing guidance and link from verification.
+- 2026-12-12 — Choice: T3, guide layout: Give recovery its own question and index link.
+- 2026-12-12 — T1 initial attempt returned no implementation in 3a236a000. T2 initial attempt 581310cb8 added only machine-sender authentication and remained incomplete. Reduced the retry scope to original source work at T1 and durable report intake at T2, while isolating custody, exact stop and launch receipts, historical access, and replacement admission as T4–T7. First escalation uses Standard with xhigh effort. The focused baseline passes do not cover recovery or C1/C2.
