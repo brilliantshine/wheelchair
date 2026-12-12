@@ -1533,6 +1533,8 @@ test('T17 legacy_prompt_id seam: open/clear matching, ack reset, replay after ne
     });
     assert.equal(unknownWhileB.applied, false);
     assert.equal(unknownWhileB.staged, true);
+    assert.equal(unknownWhileB.legacy_prompt_id, 'lp-unknown-while-B');
+    assert.equal(unknownWhileB.delivery_id, 'd-clear-unknown-while-B');
     assert.equal(unknownWhileB.superseded, undefined);
     const lateOpenUnknown = await h.hub.event({
       type: 'prompt',
