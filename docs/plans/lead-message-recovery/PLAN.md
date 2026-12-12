@@ -142,6 +142,17 @@ Update the affected Threads and Agents terminal guide entries and index descript
 | Mechanics | minor | The stuck-screen card recommends restart when it cannot clear uncertain delivery. | upheld | §4 preserves the hold and changes the ending to evidence-waiting guidance. |
 
 
+### Round 5 — 2026-12-11
+
+**Lanes:** intent and mechanics. Cross-family requested.
+
+**Input:** `9f6453731`. **State:** reserved.
+
+**Changed since Round 4:** Diff `c2a544241` to `9f6453731`. §§3–4 restore the scoped Back action, recheck Codex focus after awaited work before pane paste, and clarify waiting guidance for uncertain delivery. The Decision Log identifies the split scope.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
