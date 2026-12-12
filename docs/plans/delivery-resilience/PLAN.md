@@ -87,6 +87,11 @@ git diff --check
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | major | A stalled turn-end event makes a finished lead look like it is working. | upheld | `canDeliver` in `viewer/app/sessions.js:1362` requires hub turn completion and `viewer/app/status.js:47` reads the same state. Revise delayed status to accept independently matched current-turn completion evidence and test the stalled-event state. |
+| Intent | major | A reading-bearing event awaits unrelated waiting launches before receipt. | upheld | `viewer/app/hub.js:368` awaits `retryWaiting`, which acquires other thread locks and can launch sessions. Move this wake after acknowledgment and cover it in an isolated test. |
+| Intent | major | Ready recovery can leave a fresh lead without any turn-end event to release its first message. | upheld | `markIdleIfFresh` at `viewer/app/sessions.js:1147` relies on `first_message === false`. Reuse that transition for proven fresh leads and check first-message delivery after dropping ready. |
+| Intent | major | An ended session can fall through to another launch on replay of its attempt ID. | upheld | `viewer/app/sessions.js:3058` considers live or unanswered attempts. Preserve a terminal outcome for replay and test a lost reply followed by session exit before the same-ID retry. |
+| Intent | minor | Focused validation misses adjacent suites selected for these files. | upheld | `test-support/test-map.json:61` and `:73` select additional machine comparison and hub fallback checks. Add the mapped focused tests and run the picker against the implementation diff. |
 
 ## Prior Work
 
