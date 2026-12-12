@@ -203,6 +203,7 @@ class Hub {
     await this.expireCommands();
     require('./quota-pending.js').tick(this).catch(() => {});
     await sessions.reconcileStartup(this);
+    await sessions.replayRecoveryStarts(this);
     await sessions.retryWaiting(this);
   }
 
@@ -385,7 +386,9 @@ class Hub {
   async event(payload, authenticatedMachine) {
     const receivedAt = new Date().toISOString();
     const result = await this.withCoordinatedThread(payload.thread_id, async () => {
-      if (payload.report_lookup !== undefined || payload.type === 'verifier-report-unresolved') {
+      const eventThread = await this.thread(payload.thread_id);
+      const stagedChild = eventThread.comparison_rounds?.some(r => r.slots?.some(s => s._recovery?.state === 'pending' && s._recovery.child.name === payload.session));
+      if (stagedChild || payload.report_lookup !== undefined || payload.type === 'verifier-report-unresolved') {
         const thread = await this.thread(payload.thread_id);
         if (!authenticatedMachine || authenticatedMachine !== thread.machine) throw appError(403, 'comparison machine authority required');
       }
@@ -410,6 +413,7 @@ class Hub {
     if (authenticatedMachine && (comparisonStart || verification || comparisonList) && await authenticatedMachine() !== thread.machine) throw appError(403, 'comparison machine authority required');
     if (payload.action === 'verification-open') return sessions.verificationOpen(this, thread.id, payload);
     if (payload.action === 'verification-omit') return sessions.verificationOmit(this, thread.id, payload);
+    if (payload.action === 'verification-settle') return sessions.verificationSettle(this, thread.id, payload);
     if (payload.action === 'start' && typeof payload.attempt_id === 'string' && payload.attempt_id) {
       const source = authenticatedMachine && await authenticatedMachine();
       const checkMachine = async current => {
@@ -418,6 +422,19 @@ class Hub {
         }
       };
       await checkMachine(thread);
+      if (sessions.recoveryForStart(thread, caller, payload)) {
+        return require('./launch-admission.js').admitRecovery(this, thread.id, caller, payload, transport, {
+          prepare: async () => {
+            const current = await this.thread(thread.id);
+            await checkMachine(current);
+            const author = current.sessions.find(s => s.name === caller.name);
+            if (!author?.live || author.session_instance !== caller.session_instance) throw appError(403, 'launch caller changed or ended');
+            return sessions.prepareRecovery(this, payload);
+          },
+          dispatch: prepared => sessions.dispatchRecovery(this, prepared),
+          settle: (prepared, receipt) => sessions.settleRecovery(this, prepared, receipt),
+        });
+      }
       return require('./launch-admission.js').admit(this, thread.id, caller, payload, transport, async () => {
         const current = await this.thread(thread.id);
         await checkMachine(current);
