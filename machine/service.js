@@ -83,6 +83,7 @@ const { readCaptures } = require('./lib/upload-scope');
 const ROOT = path.resolve(__dirname, '..');
 const updateGit = require('./update-runner');
 const DEFAULT_STATE = path.join(os.homedir(), '.local', 'state', 'wheelchair');
+const { VerifierReportLookup, verifierReportBinding, sameLaunch, syncReportDirectory, writeReportFile } = require('./lib/verifier-report-lookup');
 const HUB_HEADER = 'x-wheelchair-machine-secret';
 const TOKEN_HEADER = 'x-wheelchair-session-token';
 const UPLOAD_LIMIT = 25 * 1024 * 1024;
@@ -601,6 +602,7 @@ class MachineService {
     this.uploadRequests = new Map();
     this.options = options;
     this.comparison = require('./lib/comparison-runtime').createComparisonRuntime(this, { requestJson, commandAsync, hubHeader: HUB_HEADER });
+    this.verifierReports = new VerifierReportLookup(this, { adapterFor: cli => adapters[cli] });
     this.sudo = new SudoRequests(this, atomicWrite, readJson, requestJson);
     this.writers = new WriterLedger({ file: path.join(this.stateDir, 'writer-ledger.json'), atomicWrite, readJson, scan: options.writerScan || createScanner().scan, log: error => this.log(error) });
     this.archiveConfirmed = new ArchiveConfirmed(this, { atomicWrite, readJson });
@@ -2772,7 +2774,7 @@ class MachineService {
       this.internalAgentPolling = false;
     }
   }
-  async readSteps(session, { spoolOnly = false, flush = false, deferPersist = false } = {}) {
+  async readSteps(session, { spoolOnly = false, flush = false, deferPersist = false, sourceEnd = null } = {}) {
     const previous = this.stepReads.get(session.name) || Promise.resolve();
     const reading = previous.catch(() => {}).then(async () => {
       if (!adapters[session.cli].stepsReady(session)) return;
@@ -2784,9 +2786,10 @@ class MachineService {
         handle = await fsp.open(file, 'r');
       } catch (error) { if (error.code === 'ENOENT') return; throw error; }
       try {
-        const size = (await handle.stat()).size;
+        const fileSize = (await handle.stat()).size;
+        const size = sourceEnd === null ? fileSize : Math.min(fileSize, sourceEnd);
         let start = session.steps_offset || 0;
-        if (size < start) { start = 0; session.steps_offset = 0; session.steps_state = {}; }
+        if (fileSize < start) { start = 0; session.steps_offset = 0; session.steps_state = {}; }
         while (start < size) {
           const length = Math.min(size - start, this.codexStepChunkSize);
           const data = Buffer.alloc(length);
@@ -3303,11 +3306,14 @@ class MachineService {
       const spooledMatch = /^(\d{13,15})-/.exec(file);
       const spooledAt = spooledMatch ? Number(spooledMatch[1]) : null;
       try {
-        const result = await this.hook(payload.session, payload, { spooled: true, receivedAt, receiptSource: 'raw-spool', deliveryId, spooledAt, lockHeld: true });
+        const result = await this.hook(payload.session, payload, { spooled: true, receivedAt, receiptSource: 'raw-spool', deliveryId, spooledAt, rawFile: file, lockHeld: true });
         if (result.deferred) continue;
-        if (result.ignored) await this.rejectSpool('events', file, 'event ignored by the live hook handler');
+        if (result.consumed) await fsp.rm(path.join(dir, file), { force: true });
+        else if (result.ignored) await this.rejectSpool('events', file, 'event ignored by the live hook handler');
         else await atomicWrite(path.join(dir, file), `${json({ ...result.event, delivery_id: deliveryId })}\n`);
-      } catch (error) { await this.rejectSpool('events', file, error.message || String(error)); }
+      } catch (error) {
+        if (!error.retryVerifierReport) await this.rejectSpool('events', file, error.message || String(error));
+      }
     }
   }
   async prepareOfflineHooks() {
@@ -3320,11 +3326,14 @@ class MachineService {
       const spooledMatch = /^(\d{13,15})-/.exec(file);
       const spooledAt = spooledMatch ? Number(spooledMatch[1]) : null;
       try {
-        const result = await this.hook(payload.session, payload, { spooled: true, receivedAt, receiptSource: 'raw-spool', deliveryId, spooledAt });
+        const result = await this.hook(payload.session, payload, { spooled: true, receivedAt, receiptSource: 'raw-spool', deliveryId, spooledAt, rawFile: file });
         if (result.deferred) continue;
-        if (result.ignored) await this.rejectSpool('events', file, 'event ignored by the live hook handler');
+        if (result.consumed) await fsp.rm(path.join(dir, file), { force: true });
+        else if (result.ignored) await this.rejectSpool('events', file, 'event ignored by the live hook handler');
         else await atomicWrite(path.join(dir, file), `${json({ ...result.event, delivery_id: deliveryId })}\n`);
-      } catch (error) { await this.rejectSpool('events', file, error.message || String(error)); }
+      } catch (error) {
+        if (!error.retryVerifierReport) await this.rejectSpool('events', file, error.message || String(error));
+      }
     }
   }
   async recoverCompactions() {
@@ -4349,7 +4358,7 @@ class MachineService {
     if (!session.source_transcript && !session.end_reason) { if (adapters[session.cli]?.bindTranscript) await this.bindTranscript(session); else session.source_transcript = await adapters[session.cli]?.findTranscript(session, session.account_dir); }
     return this.copyTranscript(session, session.source_transcript, async () => await this.readTranscript(session.transcript_path, offset, known, tail) || { offset: 0, data: '', ...(tail ? { start: 0 } : {}) });
   }
-  async spool(kind, payload) {
+  async spool(kind, payload, { durable = false } = {}) {
     const dir = path.join(this.stateDir, 'spool', kind);
     const deliveryId = payload.delivery_id || crypto.randomUUID();
     let timestamp = Date.now(), order = '';
@@ -4362,10 +4371,9 @@ class MachineService {
       order = `${String(this.eventSpoolOrder).padStart(8, '0')}-`;
     }
     const name = `${String(timestamp).padStart(15, '0')}-${order}${deliveryId}.json`;
-    await mkdir(dir);
     const file = path.join(dir, name);
     const stored = { ...payload, delivery_id: deliveryId };
-    await atomicWrite(file, `${json(stored)}\n`);
+    await (durable ? writeReportFile : atomicWrite)(file, `${json(stored)}\n`);
     return { file, payload: stored };
   }
   // One strictly increasing clock stamps ordinary card files and journaled worker results, so a
@@ -4382,7 +4390,8 @@ class MachineService {
     const from = path.join(this.stateDir, 'spool', kind, file);
     const toDir = path.join(this.stateDir, 'spool', 'rejected', kind);
     await mkdir(toDir);
-    await fsp.rename(from, path.join(toDir, file));
+    try { await fsp.rename(from, path.join(toDir, file)); }
+    catch (error) { if (error.code === 'ENOENT') return; throw error; }
     this.log(`rejected ${kind} spool ${file}: ${reason}`);
   }
   spoolOwner(kind, payload) {
@@ -4541,17 +4550,22 @@ class MachineService {
       if (pausedThreads.has(threadId)) continue;
       if (!payload.delivery_id) {
         payload.delivery_id = this.deliveryId(file);
-        await atomicWrite(path.join(dir, file), `${json(payload)}\n`);
+        if (kind !== 'events' || payload.prepared === true) await atomicWrite(path.join(dir, file), `${json(payload)}\n`);
       }
       if (kind === 'events' && payload.prepared !== true) {
         const spooledMatch = /^(\d{13,15})-/.exec(file);
         const spooledAt = spooledMatch ? Number(spooledMatch[1]) : null;
         try {
-          const prepared = await this.hook(payload.session, payload, { spooled: true, receivedAt, receiptSource: 'raw-spool', deliveryId: payload.delivery_id, spooledAt });
+          const prepared = await this.hook(payload.session, payload, { spooled: true, receivedAt, receiptSource: 'raw-spool', deliveryId: payload.delivery_id, spooledAt, rawFile: file });
           if (prepared.deferred) return 'skip';
+          if (prepared.consumed) { await fsp.rm(path.join(dir, file), { force: true }); continue; }
           if (prepared.ignored) { await this.rejectSpool(kind, file, 'event ignored by the live hook handler'); continue; }
           payload = { ...prepared.event, delivery_id: payload.delivery_id };
-        } catch (error) { await this.rejectSpool(kind, file, error.message || String(error)); continue; }
+        } catch (error) {
+          if (error.retryVerifierReport) return 'skip';
+          await this.rejectSpool(kind, file, error.message || String(error));
+          continue;
+        }
         await atomicWrite(path.join(dir, file), `${json(payload)}\n`);
       }
       try {
@@ -4586,6 +4600,7 @@ class MachineService {
             }));
           }
           if (kind === 'cards') await this.sudo.accepted(payload);
+          if (kind === 'events' && payload.type === 'verifier-report-unresolved') await this.verifierReports.acknowledge(payload);
           if (kind === 'events' && payload.structured_stop === true) await acknowledgeStructuredCompletion(this, payload);
           await fsp.unlink(path.join(dir, file));
           if (kind === 'events' && payload.type === 'prompt-cleared' && !payload.legacy_prompt_id) {
@@ -4608,7 +4623,195 @@ class MachineService {
       pausedThreads.add(threadId);
     }
   }
-  async hook(session, event, { spooled = false, receivedAt = null, receiptSource = null, deliveryId = null, spooledAt = null, lockHeld = false, connectorCursor = null, stoppedReconcile = false, stableIdleTurnId = null } = {}) {
+  verifierReportCandidate(current, adapter, event, { rawFile, deliveryId, stagedAt, receivedAt }) {
+    if (event.type !== 'turn-ended' || event.structured_stop || event.prepared === true
+        || !current.session_instance || event.session_instance !== current.session_instance
+        || event.origin?.account !== current.account || event.origin?.generation !== (current.pane_generation || 1)
+        || isTurnSuppressed(current, event)) return null;
+    const evidence = event.source_evidence;
+    if (evidence && (evidence.session !== current.name || evidence.session_instance !== current.session_instance
+        || evidence.provider !== current.cli || evidence.account !== current.account
+        || evidence.pane_generation !== (current.pane_generation || 1))) return null;
+    const observedAt = Date.parse(evidence?.observed_at || event.observed_at || event.hook_timing?.bridge_started_at || receivedAt);
+    const paneStartedAt = current.pane_started_ms ?? Date.parse(current.relaunched_at || current.created_at);
+    if (!Number.isFinite(observedAt) || (Number.isFinite(paneStartedAt) && observedAt < paneStartedAt)
+        || (Number.isFinite(stagedAt) && observedAt > stagedAt + 1000)) return null;
+    const paneId = /^%\d+$/.test(evidence?.pane_id) ? evidence.pane_id : null;
+    if (paneId) {
+      const pane = this.tmux(['display-message', '-p', '-t', `=${current.name}`, '#{pane_id}']);
+      if (pane.ok && pane.stdout.trim() && pane.stdout.trim() !== paneId) return null;
+    }
+    const source = adapter.originalTurnObservation(current, event);
+    if (!source || (deliveryId && !/^[a-zA-Z0-9._-]{1,128}$/.test(deliveryId))) return null;
+    return {
+      rawFile, eventId: deliveryId, observedAt, stagedAt, paneId,
+      sourceId: typeof event.source_id === 'string' ? event.source_id.slice(0, 256) : null,
+      source: { ...source, observedAt, paneStartedAt: Number.isFinite(paneStartedAt) ? paneStartedAt : null },
+    };
+  }
+
+  async verifierReportRawStops(current, adapter, incoming = null) {
+    const dir = path.join(this.stateDir, 'spool', 'events');
+    const files = await fsp.readdir(dir).catch(error => { if (error.code === 'ENOENT') return []; throw error; });
+    const rows = [];
+    for (const filename of files) {
+      const match = /^(\d{13,15})-.*?([a-f0-9-]{36})\.json$/i.exec(filename);
+      if (!match) continue;
+      const payload = filename === incoming?.rawFile ? incoming.event : await readJson(path.join(dir, filename), null)
+        .catch(error => { if (error instanceof SyntaxError) return null; throw error; });
+      if (payload?.session !== current.name || payload.prepared === true) continue;
+      const stagedAt = Number(match[1]);
+      const candidate = this.verifierReportCandidate(current, adapter, payload, {
+        rawFile: filename, deliveryId: payload.delivery_id || match[2], stagedAt,
+        receivedAt: new Date(stagedAt).toISOString(),
+      });
+      if (!candidate) continue;
+      const stat = await fsp.stat(path.join(dir, filename), { bigint: true }).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
+      if (stat) rows.push({ ...candidate, rawTime: stat.mtimeNs });
+    }
+    rows.sort((a, b) => a.stagedAt - b.stagedAt
+      || (a.rawTime < b.rawTime ? -1 : a.rawTime > b.rawTime ? 1 : a.rawFile.localeCompare(b.rawFile)));
+    return rows;
+  }
+
+  // Notify normally stages a raw row before its live POST. Match that receipt so the
+  // direct request and offline replay share the filename's delivery ID.
+  async stageRawEvent(current, event, candidate, rows) {
+    const staged = candidate.sourceId && rows.find(row => row.sourceId === candidate.sourceId
+      && row.source.turnId === candidate.source.turnId && row.source.sessionId === candidate.source.sessionId);
+    if (staged) {
+      // The bridge fsyncs the file before renaming. Persist its directory entry before acknowledgment.
+      await syncReportDirectory(path.join(this.stateDir, 'spool', 'events'));
+      return;
+    }
+    const { delivery_id: ignoredId, ...payload } = event;
+    await this.spool('events', {
+      ...payload, prepared: false, session: current.name, observed_at: new Date(candidate.observedAt).toISOString(),
+    }, { durable: true });
+  }
+
+  async admitVerifierReportStop(current, adapter, binding, event, receipt) {
+    const raw = receipt.receiptSource === 'raw-spool';
+    if (!raw && receipt.receiptSource !== 'direct') return { ignored: true };
+    if (this.archiveInputClosed(current.thread_id)) return raw ? { deferred: true } : { ignored: true };
+    if (current.status === 'stopped' || current.end_reason || current.archived_pending || current.compacting || current.status === 'switching') return { ignored: true };
+    if (raw && !receipt.rawFile) return { ignored: true };
+    const release = this.archiveConfirmed.enterAdmission(current.thread_id);
+    try {
+      let record = await this.verifierReports.reserve(current, binding, null);
+      if (record && !sameLaunch(record, current)) return { ignored: true };
+      const originalRaw = raw && record?.event_id === receipt.deliveryId && record.raw_file === receipt.rawFile;
+      const candidate = this.verifierReportCandidate(current, adapter, event, {
+        ...receipt, stagedAt: receipt.spooledAt ?? Date.now(),
+        receivedAt: raw && receipt.spooledAt !== null ? new Date(receipt.spooledAt).toISOString() : receipt.receivedAt,
+      });
+      const source = record?.source;
+      const changed = originalRaw && candidate && source && (record.launch.pane_id !== candidate.paneId
+        || record.source_id !== candidate.sourceId || record.observed_at !== candidate.observedAt
+        || source.sessionId !== candidate.source.sessionId || source.turnId !== candidate.source.turnId
+        || source.cwd !== candidate.source.cwd || source.accountDir !== candidate.source.accountDir
+        || source.baseline !== candidate.source.baseline);
+      if (!candidate || changed) {
+        if (originalRaw && record.phase === 'reserved') {
+          record.phase = 'invalid';
+          await this.verifierReports.save(record);
+        }
+        return { ignored: true };
+      }
+      if (record?.phase === 'invalid') {
+        // A previous pass may have died between the durable invalidation and raw rejection.
+        await this.rejectSpool('events', record.raw_file, 'original verifier Stop failed source verification');
+      }
+      if (!raw) {
+        if (!record || ['reserved', 'exhausting', 'invalid'].includes(record.phase)) {
+          const previous = await this.verifierReportRawStops(current, adapter);
+          if (this.archiveInputClosed(current.thread_id)) return { ignored: true };
+          await this.stageRawEvent(current, event, candidate, previous);
+          if (!record || record.phase === 'invalid') {
+            const rows = await this.verifierReportRawStops(current, adapter);
+            if (this.archiveInputClosed(current.thread_id)) return { ignored: true };
+            await this.verifierReports.reserve(current, binding, rows[0]);
+          }
+        }
+        // A matching bridge may still own its staged file while a relay is in flight.
+        return { deferred: true, drainEvents: true };
+      }
+      if (!record || record.phase === 'invalid') {
+        const rows = await this.verifierReportRawStops(current, adapter, { event, rawFile: receipt.rawFile });
+        if (this.archiveInputClosed(current.thread_id)) return { deferred: true };
+        record = await this.verifierReports.reserve(current, binding, rows[0]);
+      }
+      if (!record || !sameLaunch(record, current) || this.archiveInputClosed(current.thread_id)) return { deferred: true };
+      if (record.event_id !== receipt.deliveryId || record.raw_file !== receipt.rawFile) {
+        return ['reserved', 'exhausting'].includes(record.phase) ? { deferred: true } : { ignored: true };
+      }
+      if (record.phase === 'unresolved' || record.phase === 'expired') return { consumed: true };
+      if (record.phase === 'invalid') return { ignored: true };
+      if (record.phase === 'reserved') {
+        if (current.prompt_open) return { deferred: true };
+        const result = await this.verifierReports.probe(record);
+        if (this.archiveInputClosed(current.thread_id)) return { deferred: true };
+        if (result.state === 'unresolved') {
+          record.phase = 'invalid';
+          await this.verifierReports.save(record);
+          return { ignored: true };
+        }
+        if (result.proof) {
+          const turnSeq = (current.turn_end_seq || 0) + 1;
+          // Keep ordinary usage and model evidence at the original terminal offset.
+          const view = { ...current, codex_thread_id: record.source.sessionId, source_transcript: record.source.file, protected_submit: null };
+          const facts = await adapter.onTurnEnded(view, event, { sourceEnd: result.proof.end });
+          if (this.archiveInputClosed(current.thread_id)) return { deferred: true };
+          const reading = facts.reading && { ...facts.reading, account: current.account };
+          if (reading) {
+            if (reading.reached) reading.limited_until = limitedUntil(reading);
+            delete reading.reached;
+          }
+          const modelEvidence = facts.model_evidence && {
+            ...facts.model_evidence, account: current.account, generation: record.launch.generation,
+            ...(isSafeEffort(current.effort) ? { launch_effort: current.effort } : {}),
+          };
+          record.usage_offset = view.usage_offset;
+          record.completion = {
+            type: 'turn-ended', thread_id: record.thread_id, session: record.session, prepared: true,
+            session_instance: record.launch.instance, pane_generation: record.launch.generation, turn_end_seq: turnSeq,
+            turn_id: record.source.turnId, delivery_id: record.event_id, report_lookup: { event_id: record.event_id }, binding: record.binding,
+            ...(reading ? { reading } : {}), ...(modelEvidence ? { model_evidence: modelEvidence } : {}),
+          };
+          record.phase = 'completed';
+          await this.verifierReports.save(record);
+        } else {
+          if (this.verifierReports.now() < record.retry_until) return { deferred: true };
+          await this.verifierReports.prepareExhaustion(record, result.reason);
+        }
+      }
+      if (record.phase === 'exhausting') {
+        const dir = path.join(this.stateDir, 'spool', 'events');
+        await this.verifierReports.finishExhaustion(record, (file, notice) => writeReportFile(path.join(dir, file), `${json({ ...notice, prepared: true })}\n`));
+        return { consumed: true };
+      }
+      if (this.archiveInputClosed(current.thread_id)) return { deferred: true };
+      current.codex_thread_id = record.source.sessionId;
+      current.source_transcript = record.source.file;
+      current.turn_end_seq = Math.max(current.turn_end_seq || 0, record.completion.turn_end_seq);
+      current.forwarded_turn_end_seq = Math.max(current.forwarded_turn_end_seq || 0, record.completion.turn_end_seq);
+      current.turn_active = false;
+      if (Number.isSafeInteger(record.usage_offset)) current.usage_offset = Math.max(current.usage_offset || 0, record.usage_offset);
+      if (record.completion.reading) current.last_reading = record.completion.reading;
+      const effort = record.completion.model_evidence?.source_effort;
+      if (isSafeEffort(effort)) current.source_effort = effort;
+      this.idleSince?.delete(current.name);
+      await this.readSteps(current, { spoolOnly: true, flush: true, deferPersist: true, sourceEnd: record.proof.end });
+      current.steps_state = { open: {}, yielded: null };
+      await this.persistSessions();
+      return { ok: true, event: record.completion };
+    } catch (error) {
+      error.retryVerifierReport = true;
+      throw error;
+    } finally { release(); }
+  }
+
+  async hook(session, event, { spooled = false, receivedAt = null, receiptSource = null, deliveryId = null, spooledAt = null, rawFile = null, lockHeld = false, connectorCursor = null, stoppedReconcile = false, stableIdleTurnId = null } = {}) {
     const current = this.managed(session);
     const adapter = adapters[current.cli];
     const rawOrigin = event?.origin;
@@ -4645,13 +4848,20 @@ class MachineService {
       const rawBridge = spooled && receiptSource === 'raw-spool';
       const hasLaunchStamp = typeof event.session_instance === 'string';
       const matchesLaunch = hasLaunchStamp && event.session_instance === current.session_instance;
-      if (rawBridge && hasLaunchStamp && !matchesLaunch) return { ignored: true };
       const verifiedBridgeLaunch = matchesLaunch && (rawBridge || receiptSource === 'direct');
       const currentGeneration = current.pane_generation || 1;
       const matchesCurrentPane = stampedOrigin?.account === (current.account || defaultAccount(current.cli))
         && stampedOrigin?.generation === currentGeneration;
       const verifiedRawLaunch = rawBridge && matchesLaunch && matchesCurrentPane;
       const isTerminalHook = ['turn-ended', 'turn-failed', 'limit-hit'].includes(event.type);
+      const verifierBinding = event.type === 'turn-ended' && current.hook_transport !== 'structured-stop'
+        && adapter?.originalTurnObservation && adapter.readOriginalTurn && verifierReportBinding(current);
+      if (verifierBinding) {
+        return this.admitVerifierReportStop(current, adapter, verifierBinding, event, {
+          receivedAt, receiptSource, deliveryId, spooledAt, rawFile,
+        });
+      }
+      if (rawBridge && hasLaunchStamp && !matchesLaunch) return { ignored: true };
       if (isTerminalHook && isTurnSuppressed(current, event)) {
         return { ignored: true };
       }
@@ -5001,7 +5211,7 @@ class MachineService {
       await this.spool('events', outcome.emit);
       setImmediate(() => this.drainSpool('events').catch(error => this.log(error)));
     }
-    if (outcome.drainEvents || outcome.emit) return { ok: true, ...(outcome.cursorCommitted ? { cursorCommitted: true } : {}) };
+    if (outcome.drainEvents || outcome.emit) return { ok: true, ...(outcome.deferred ? { deferred: true } : {}), ...(outcome.cursorCommitted ? { cursorCommitted: true } : {}) };
     return outcome;
   }
   comparisonCleanup() {
@@ -6194,6 +6404,10 @@ class MachineService {
         const result = await privateSecret.handleHubAction(privateSecret.defaultSocketPath(this.privateSecretSocket), await bodyOf(request));
         return send(response, result.status, result.body);
       }
+      if (request.method === 'POST' && url.pathname === '/v1/report-lookup') {
+        await this.authorize(request, 'hub');
+        return send(response, 200, await this.verifierReports.lookup(await bodyOf(request)));
+      }
       if (request.method === 'POST' && ['/v1/comparisons/checkpoint', '/v1/comparisons/verifier-report', '/v1/comparisons/heads', '/v1/comparisons/abandon', '/v1/comparisons/omit'].includes(url.pathname)) {
         await this.authorize(request, 'hub');
         const op = { checkpoint: 'checkpoint', 'verifier-report': 'verifierReport', heads: 'heads', abandon: 'abandon', omit: 'omit' }[url.pathname.split('/').pop()];
@@ -6449,7 +6663,10 @@ class MachineService {
     this.config.port = this.server.address().port;
     // Spec "Machine service on the hub": spools are retried until the hub acknowledges them.
     this.comparison.wake();
-    this.comparisonTimer = setInterval(() => this.comparison.wake(), this.spoolInterval);
+    this.comparisonTimer = setInterval(() => {
+      this.comparison.wake();
+      this.verifierReports.tick().catch(() => this.log('verifier report source retry failed'));
+    }, this.spoolInterval);
     this.comparisonTimer.unref();
     this.server.once('close', () => clearInterval(this.comparisonTimer));
     this.spoolTimer = setInterval(() => { for (const kind of ['events', 'cards', 'staged-clears']) this.drainSpool(kind).catch(error => this.log(error)); }, this.spoolInterval);

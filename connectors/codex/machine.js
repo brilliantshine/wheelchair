@@ -9,6 +9,7 @@ const { run } = require('../../machine/lib/usage-probe');
 const { DUPLICATE_HEADERS, serverLabel } = require('../../machine/lib/project-mcp');
 const { isWindowsProgram } = require('../../machine/lib/project-programs');
 const { PRIVATE_TOOLS_MARKER, PRIVATE_TOOLS_RESERVED } = require('../../machine/lib/private-secret');
+const { originalTurnObservation, readOriginalTurn } = require('./original-turn');
 const startupComposerSince = new WeakMap();
 
 async function findTranscript(session, dir, { strict = false } = {}) {
@@ -287,8 +288,19 @@ function matchesInput(texts, target) {
   if (!needle) return false;
   return texts.some(t => normalizeText(t) === needle);
 }
-async function scanRollout(file) {
-  const data = await fs.promises.readFile(file).catch(() => null);
+async function scanRollout(file, sourceEnd = null) {
+  let data;
+  if (sourceEnd === null) {
+    data = await fs.promises.readFile(file).catch(() => null);
+  } else {
+    const handle = await fs.promises.open(file, 'r').catch(() => null);
+    if (!handle) return { endOffset: 0, records: [] };
+    try {
+      const buffer = Buffer.alloc(sourceEnd);
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+      data = buffer.subarray(0, bytesRead);
+    } finally { await handle.close(); }
+  }
   if (!data || !data.length) return { endOffset: 0, records: [] };
   const lastNl = data.lastIndexOf(0x0a);
   if (lastNl < 0) return { endOffset: 0, records: [] };
@@ -499,7 +511,11 @@ module.exports = {
       ...(correlated.state === 'running' && correlated.turn_id ? { consumed: true } : {}),
     };
   },
-  async onTurnEnded(session, event) {
+  originalTurnObservation(session, event) {
+    return originalTurnObservation(session, event, session.account_dir || usual(), getPaneBaselineOffset(session));
+  },
+  readOriginalTurn,
+  async onTurnEnded(session, event, { sourceEnd = null } = {}) {
     const threadId = event['thread-id'] || event.thread_id;
     if (!session.codex_thread_id) {
       const first = event['input-messages']?.[0] || event.input_messages?.[0] || '';
@@ -518,7 +534,7 @@ module.exports = {
     if (threadId && session.codex_thread_id !== threadId) return { ignored: true };
     const file = session.source_transcript || await this.findTranscript(session, session.account_dir);
     if (!file) return {};
-    const { endOffset, records } = await scanRollout(file);
+    const { endOffset, records } = await scanRollout(file, sourceEnd);
     if (endOffset <= 0) return {};
     const prevOffset = Math.min(session.usage_offset || 0, endOffset);
     const usageStart = Math.max(prevOffset, getPaneBaselineOffset(session));
