@@ -85,7 +85,7 @@ exit 0
 
 ### Full run and later checks
 
-Pending independent verification.
+Pending a passing independent check of the corrected revision.
 
 ## Known gaps / residual risks
 
@@ -96,3 +96,5 @@ The approved dependent follow-up owns saved interrupted dispatch recovery. The s
 ### Round 1
 
 Gemini 4 Neon independently checked `880885bec3697b66437abafff5308bc32a664c3e` against comparison and picker base `817b2a06172ddcd3dc5cc12c97fcacbe142345cd`. The viewer Spec checks passed 158 tests and the machine Spec checks passed 270 tests. The sole gap was the required guide reference remap in [REMEDIATION-1.md](REMEDIATION-1.md). The verifier report was enrolled in comparison cohort `43bd2704-e8b7-485e-937a-d0e45195ab47`.
+
+The deployed hub refused the T5 remediation worker with the same admission error this build fixes. The lead authorized the sub-lead to correct only the citations directly. The remap checked 39 references and updated 19 in five guide files. The guide diff passed `git diff --check` and matched the isolated scratch copy. [Remediation evidence](REMEDIATION-1.md).
