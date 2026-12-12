@@ -5173,9 +5173,6 @@
     sync('wait', [waitingLine(), accountNames], renderWait);
     sync('dead', [t.sessions.map((s) => [s.name, s.live]), t.archived, t.handed_off, t.handoff_op, Boolean(t.restart_pending), t.imported, startError, t.lead_start_error && t.lead_start_error.message], renderDead);
     sync('pinned', [data.pinned, data.cards.map((c) => [c.answered, c.answered_value, c.answered_by, c.retracted_at]), ideaOpen, deferredOpen, progressOpen, pinsFolded, cardErrors, t.handed_off, t.handoff_op, t.imported], renderPinned);
-    // Commit offsets with the render. An overlay opened before the next observer notification
-    // must use the same sticky geometry as the rendered header and pins.
-    if (sigs.head !== previousSticky[0] || sigs.dead !== previousSticky[1] || sigs.pinned !== previousSticky[2]) syncStickyHeights();
     const nearBottom = place.near;
     let changed = false;
     if (!skipChat) {
@@ -5202,6 +5199,9 @@
     placeIds();
     if (special(t)) rememberSeen();
     if (window.WCAside && !special(t)) window.WCAside.update(data, changed);
+    // Measure after the chat DOM is updated, so Firefox sees one layout for the
+    // sticky offsets and scroll restoration. Overlays still get this render's offsets.
+    if (sigs.head !== previousSticky[0] || sigs.dead !== previousSticky[1] || sigs.pinned !== previousSticky[2]) syncStickyHeights();
     if (changed && nearBottom && !keepPlace) window.scrollTo(0, document.body.scrollHeight);
     else restorePlace(place);
     if (noticeOpening && t.assistant && !data._rows) { const first = window.WCNotices.first(id, chatEl); if (first && first.getBoundingClientRect().top < noticeViewportTop()) first.scrollIntoView({ block: 'center' }); noticeOpening = false; }

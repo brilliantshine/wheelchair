@@ -436,3 +436,11 @@ The second repair orders the protected boundary and the final Enter or rollback 
 | Focused ordinary and successor input boundary | Exit 0, 13 passed. |
 
 The exact machine and hub runs passed all three Check Once Built cases and the direct same-head rejected-retry case. The controlled callback test covers the machine report consumed by the hub's exact archived-evidence logic without a second Enter, delivery or completion.
+
+### Independent PASS and full-run findings
+
+Round 14 passed independently on `03a4c6a88aa5ba9a05ab87d013f30b3e5c9ffb40` with accepted result `4e258a67-8334-4fee-8264-b62e7d2e8404`. Its four comparison captures were checkpointed. The authenticated Codex and hub test kept the second archived queue row uncertain, attributed delivery only to the first send, and observed one Enter. All exact suites and custody checks passed.
+
+The full run on that head completed all nine suites. REMEDIATION-14.md preserves its summary and the targeted evidence. The Archive timestamp fixture now exercises the prepared machine path. The browser computes sticky offsets after updating chat so Firefox keeps the reader's place when the visible gallery item is replaced. The Chromium graph test exceeded 60 seconds in the full load and passed on each checkout in isolation. The retry brief includes all three named checks.
+
+The repaired commit passed the exact Spec commands with 496 Hub, 317 Machine and 271 Browser tests. All 66 chat-stability tests and all seven session-meta tests passed. The Firefox control kept both the preexisting reader's position and the synchronous overlay offsets in four repetitions per case. The original test timing and assertions remain intact.
