@@ -1977,7 +1977,8 @@ test('R3-D: legacy completion advances the ordinary queue', { timeout: 20000 }, 
     });
     assert.equal(h.machineState.legacySubmits.length, 1);
     await h.hub.event({ thread_id: h.threadId, session: h.leadName, type: 'turn-ended', delivery_id: 'r3d-queue-end' });
-    await waitFor(() => h.machineState.legacySubmits.length === 2, { label: 'next legacy input' });
+    await waitFor(async () => h.machineState.legacySubmits.length === 2
+      && (await h.hub.thread(h.threadId)).sessions[0].queue.length === 0, { label: 'next legacy input settled' });
     assert.equal((await h.hub.thread(h.threadId)).sessions[0].queue.length, 0);
   } finally { await h.close(); }
 });
