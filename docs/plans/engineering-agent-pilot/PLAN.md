@@ -24,13 +24,16 @@ None.
 | 2 | Use Thorough for this plan. | Planning continued without a mode selection. | defaulted |
 | 3 | Publish a manual, opt-in playbook using existing roles. | One pilot can test the engineering brief before adding role, settings or runtime code. | defaulted |
 | 4 | Use a planning assignment for the recommendation and a fresh worker for the follow-up exercise. | The planning assignment has a recorded input and result. A worker can make a disposable change without asking the independent verifier to edit the project. | defaulted |
+| 5 | Keep the three checks discussed with the user: find the owner, try the change, and run targeted tests. | A trial edit tests the claim that the design makes a real follow-up easier. The evidence and extra effort both go in the result. | user |
+| 6 | Make discovery source-only and verify trial evidence before worker cleanup. | An answer in the plan or an unrepeatable test run would make the score unreliable. | review-round-1 |
+| 7 | Record an unavailable trial as a completed evaluation with an inconclusive outcome. | Optional evaluation should not block normal feature verification. | review-round-1 |
 
 ## Spec
 
 ### 1. Publish an opt-in playbook
 
 - Add `protocol/app/engineering-pilot.md` as the single source for this one-feature pilot. Register it in `protocol/app/AGENTS.md` as an optional playbook read by a feature lead when the user asks to try it.
-- Add a short entry in `docs/guide/recipes.md` and index it in `docs/guide/README.md`. Give the user one line they can put in an ordinary feature request: “Use the engineering pilot for this feature and save the result with the plan.” Point the feature lead to the playbook by repository-relative path and explain where the result will appear.
+- Add a short entry in `docs/guide/recipes.md` and index it in `docs/guide/README.md`. Give the user one line they can put in an ordinary feature request: “Use the engineering pilot for this feature and save the result with the plan.” Point the feature lead to `<Wheelchair checkout>/protocol/app/engineering-pilot.md`, which resolves from the lead role’s named Wheelchair root even in another project. Label the recipe as an invitation to one trial. Explain where the result will appear and that once this trial has a result, the recipe describes how it was run. Wider adoption is a separate decision.
 - The branch adds documentation and plan records only. Keep role IDs, Settings, stage transitions, review independence, verification levels and default behavior as they work today. A new role, broad audit, or general refactor requires a separate decision.
 
 ### 2. Compare designs inside planning
@@ -42,22 +45,23 @@ None.
 
 ### 3. Test one future change on the built feature
 
-- Plan the exercise before build approval. After the feature code is integrated, the build sub-lead starts a fresh worker from that integrated revision with only the follow-up request, its expected behavior and preservation cases, an isolated exercise boundary, the report path, and normal project instructions. Do not pass the engineering recommendation, its source hints, or the initial design.
-- The worker first records where it thinks the rule lives and which routes call it, with source references. It then tries the narrow change and runs focused checks on a disposable copy inside its session scratch area. Name the integrated commit, exact files the trial patch touched and executable check results. Only the normal reports file can be committed and merged into the feature branch. The trial patch and temporary data stay out of the feature, its PR and the user's live environment.
-- Score **find it**, **change it**, and **check it** as pass, fail or could not try. Find passes if the worker identifies the actual owner and affected paths without hints. Change passes if the trial changes the intended behavior without repeating the rule across callers or altering unrelated behavior. Check passes if focused checks cover the changed behavior, relevant callers and expected cases that must stay the same. Record supporting evidence for each mark. If the worker cannot run or the evidence is incomplete, record what happened and call the trial inconclusive.
-- The existing build sub-lead reviews the report. Normal verification checks the feature at the chosen verification level and checks any design claims the verified Spec makes. Treat the trial result as evidence about the design and cost of the pilot. Follow the existing gates for actual feature defects.
+- Plan the exercise before build approval. Its deliverable is a recorded evaluation, which can be inconclusive. Run it after the normal implementation tasks are accepted and their code is integrated. The build sub-lead starts one fresh worker from that integrated revision, with the follow-up request, expected behavior and preservation cases, the scratch and report boundaries, and normal project instructions. The brief leaves out the design notes and any hints about where to look.
+- For discovery, the worker searches only a clean scratch export of the integrated revision with the feature's plan directory and other known answer-bearing records excluded and without Git history. Keep the source, tests and project routers needed for discovery. Read the normal role and project rules first. Do not consult the live feature checkout, plan files, previous agent output or chat for discovery. Record the first proposed owner and affected paths with source evidence in scratch before editing. Disclose what was read and any exposure to the answer. A discovery score is inconclusive if the worker saw the answer first or cannot establish what it searched.
+- Try the narrow change in the scratch export. Check commands must explicitly target that patched copy and use only isolated fixtures, profiles and service endpoints where applicable. Record the base commit, changed paths, commands and output. Keep the scratch patch or patched copy accessible to the sub-lead until it inspects the changed paths and reruns the checks before stopping the worker and cleaning up. If the available tooling cannot run the patched copy safely or the evidence cannot be rerun, mark the affected checks could not try. Verify the worker branch contains only the ordinary task report before merging. Keep the trial patch, temporary data and any dependencies used by the trial out of the feature branch.
+- Mark **find it**, **change it**, and **check it** pass, fail or could not try. Find passes if the worker identifies the actual owner and affected paths without hints. Change passes if the trial achieves the request without repeating the rule across callers or changing unrelated behavior. Check passes if focused checks cover the changed behavior, relevant callers and cases that must stay the same. Give evidence for each mark, using could not try for incomplete evidence.
+- If launch is definitively refused, the worker dies and the normal recovery cannot produce a usable report, or a result remains unusable after normal task recovery, the sub-lead records the exercise as inconclusive in the feature’s records and completes the evaluation task itself. An inconclusive evaluation does not waive any normal feature or integration check. Handle unsafe or unexpected worker edits under the normal worker rules and merge no branch containing them.
 
 ### 4. Report the result and leave adoption open
 
 - Keep the lead's initial approach, the specialist's recommendation and the adopted design in the feature's plan. Add a short pilot result to the feature's completion record and summarize it in that thread ahead of merge. Name the follow-up, the three checks and their evidence, a concrete difference from the estimated initial approach, and the extra work the trial required.
-- A successful trial has three passes and a concrete improvement attributable to the advice. An equally workable initial approach, a missing comparison, or an incomplete trial gives no positive evidence. A complete trial with a failed check reports which property fell short. The report distinguishes observations of the built code from estimates about the initial design.
+- A successful trial has three passes and a concrete improvement attributable to the advice. An equally workable initial approach, a missing comparison, or an incomplete trial gives no positive evidence. A complete trial with a failed check reports which property fell short. The report distinguishes observations of the built code from estimates about the initial design. If later remediation or integration changes the exercised owner, caller paths or focused checks, mark the earlier result as applying only to its original commit and report the final outcome as inconclusive unless the evidence still applies.
 - The current PR delivers the playbook. The result comes from the later feature trial. If the user wants to adopt it more widely, the evidence can guide a separate decision on a durable brief, broader verification guidance, or a named role.
 
 ### Validation for this change
 
 - Run `npm --prefix viewer test -- test/protocol-rules.test.js`.
 - Run `git diff --check <comparison-commit> HEAD`.
-- Read the guide from its index and follow its opt-in line to the playbook. Walk the playbook with a small example of one rule shared by several callers. Confirm there is a saved initial design, a sourced comparison, a blind trial from an integrated revision, three reportable checks, and a report-only merge. Walk an ordinary feature without the opt-in and a requested trial that cannot run. Confirm the standard planning, review, build and verification rules still apply. Use the walkthrough to validate the instructions. The actual feature trial is later.
+- Read the guide from its index and follow its opt-in line to the playbook. Walk the playbook with a small example of one rule shared by several callers. Confirm there is a saved initial design, a sourced comparison, source-only discovery on the integrated revision, checks against the isolated patched copy, and a report-only merge. Confirm the completion record handles unavailable checks and later changes to the exercised code. Walk an ordinary feature without the opt-in and a requested trial that cannot run. Confirm the standard planning, review, build and verification rules still apply. Use the walkthrough to validate the instructions. The actual feature trial is later.
 
 ## Accepted Risks
 
@@ -75,7 +79,7 @@ None.
 
 **Lanes:** intent Claude Opus 5.5 and mechanics GPT-6.2 Sol. Cross-family: yes.
 
-**Input:** `663e54f21fe58a188765d5963f754a77de774c0c`. **State:** reserved.
+**Input:** `663e54f21fe58a188765d5963f754a77de774c0c`. **Outcome:** unclean.
 
 **Changed since Round 0:** n/a (initial whole-Spec review)
 
@@ -84,6 +88,11 @@ None.
 | Intent | minor | Guide could read as a standing invitation after the one-feature trial. | upheld | Mark the invitation as a one-feature pilot and describe its completion and separate adoption decision. |
 | Intent | minor | Trial edit and checks go beyond the trace stated in IDEA.md. | declined | IDEA.md sets the outcome, and the later user discussion about how to score ease established the find, change and check exercise. The trial is narrow and its extra effort is reported. |
 | Intent | minor | The pilot path is ambiguous in a feature checkout for another project. | upheld | Give the lead a path relative to the canonical Wheelchair checkout. |
+| Mechanics | blocking | The worker can see the answer in the feature plan during discovery. | upheld | Export source without answer-bearing plan records or Git history, and qualify a contaminated result. |
+| Mechanics | blocking | The sub-lead cannot rerun a trial whose patch is absent from the worker branch. | upheld | Keep private trial evidence accessible until inspection and rerun, then merge only the report. |
+| Mechanics | major | Default launch paths and data can exercise the wrong build or live services. | upheld | Explicitly run the patched copy with isolated state or report the check could not be tried. |
+| Mechanics | major | An unavailable trial can leave an ordinary task unfinished. | upheld | Make a recorded evaluation the deliverable and let the sub-lead complete it as inconclusive when ordinary recovery cannot yield evidence. |
+| Mechanics | minor | A later change can invalidate evidence from the trial commit. | upheld | Qualify the old evidence and require coverage of the final design before reporting success. |
 
 ## Prior Work
 
