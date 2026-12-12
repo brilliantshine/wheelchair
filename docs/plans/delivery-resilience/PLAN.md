@@ -271,3 +271,7 @@ The ordinary report requirements at the split are preserved in the Spec of `b961
   "group": "Agents & workflow"
 }
 ```
+
+### Ready check, 2026-12-12
+
+The hub answered the session check. Its machine service reported the serving checkout's commit `90c8beafb`. The thread's Codex login check passed, Claude is available and signed in, and Codex preflight reported a fresh token. The session roster contained no planning assignment.
