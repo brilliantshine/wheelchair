@@ -6,6 +6,9 @@ verified-by:
   - round: 1
     lane: "Claude Opus 5.5"
     checks: "GPT implementation"
+  - round: 2
+    lane: "Gemini 4 Neon"
+    checks: "GPT implementation and Stop custody remediation"
 ---
 
 # Completion Report — Recover missing verifier reports
@@ -72,7 +75,7 @@ ok 2 - C2 the original source returns after fresh round and cleanup and settles 
 
 ### Full run and later checks
 
-The Full runner is pending a passing independent verdict.
+Independent round 2 passed at `db8c20f347b7db11aa789ca6b1b571048e93cb9e`. Its Spec commands passed 283 machine and 129 viewer tests, and C1 and C2 passed. The subsequent Full run caught the viewer activity regression documented in [Remediation 2](REMEDIATION-2.md) and was stopped. The patched candidate requires a new independent pass and Full run.
 
 ## Known gaps / residual risks
 
@@ -83,3 +86,5 @@ The exact state of the live Mockups build and what caused the original resend as
 Independent pass 1 checked `30caaab42a0b47be43c38b8eaeffadcbace82e1e` and found one must-fix gap. The exact machine and viewer commands passed 283 and 129 tests. C1 and C2 passed. The Stop fixture now reproduces loss of raw-spool custody during compaction, then covers a pane generation change, a stopped verifier and machine restart. The repaired machine retains the exact original before exhaustion and stages a separate unresolved observation before releasing the raw event. The original lookup still recovers its exact report. See [Remediation 1](REMEDIATION-1.md).
 
 The stopped-verifier fixture failed against the pre-fix code at the original spool-file assertion. After remediation, the two legacy verifier Stop checks and the independent C1/C2 fixture rerun each passed two tests with exit 0.
+
+Full verification exposed an ordinary compatibility failure. A legacy lead row without a connector label threw during turn closure. The same test passed in isolation at the comparison commit. The repair scopes lookup eligibility to an unstructured completion for an existing comparison verifier registration and a registered connector with the managed-turn capability. The existing activity and verifier delivery tests passed together, and C1 and C2 passed again.
