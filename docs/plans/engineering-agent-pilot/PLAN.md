@@ -1,6 +1,6 @@
 ---
 slug: engineering-agent-pilot
-status: planning
+status: ready-for-review
 created: 2026-12-11
 ---
 
