@@ -155,3 +155,4 @@ created: 2026-12-12
 
 - Review check-in pending after round 3. Intent: confirm whether to continue review of the saved recovery and replacement plan, or discuss the approach.
 - Review check-in card after round 3: e5281fa4-94e8-442d-b64a-dad5d0c531eb.
+- Recovery approach question for the round 3 check-in: 7af82602-0740-4ed9-88b8-5d7c032c4f11.
