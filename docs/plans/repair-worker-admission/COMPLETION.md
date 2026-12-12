@@ -2,7 +2,10 @@
 slug: repair-worker-admission
 date: 2026-12-12
 implemented-by: [Standard GPT gpt-6.1-terra, Heavy GPT gpt-6.2-sol]
-verified-by: []
+verified-by:
+  - round: 1
+    lane: Gemini gemini-4-neon
+    checks: Standard and Heavy GPT implementation
 ---
 
 # Completion Report — Let repair workers start during Full verification
@@ -90,4 +93,6 @@ The approved dependent follow-up owns saved interrupted dispatch recovery. The s
 
 ## Remediation rounds
 
-None so far.
+### Round 1
+
+Gemini 4 Neon independently checked `880885bec3697b66437abafff5308bc32a664c3e` against comparison and picker base `817b2a06172ddcd3dc5cc12c97fcacbe142345cd`. The viewer Spec checks passed 158 tests and the machine Spec checks passed 270 tests. The sole gap was the required guide reference remap in [REMEDIATION-1.md](REMEDIATION-1.md). The verifier report was enrolled in comparison cohort `43bd2704-e8b7-485e-937a-d0e45195ab47`.
