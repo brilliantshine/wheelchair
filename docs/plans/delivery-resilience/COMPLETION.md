@@ -147,3 +147,9 @@ The test changes at `ea0a01cff3184bf40572645bd18d30666320c5db` wait for durable 
 Both verifiers passed `d8242bf5ae182c4cf191f723dbfba5dd8c5897c0` and the comparison checkpoint enrolled both reports. The starter's first full run found a Chromium timeout in the repository-wide graph fixture. The same case passed in Firefox, in an isolated Chromium rerun, and at the comparison commit with six Chromium workers and overlapping machine checks. The machine suite's name-guard error matched the comparison exactly. See [the full-run summary, comparison and repair](REMEDIATION-8.md).
 
 The geometry fixture starts a separate viewer for each of 77 graphs. Its outer budget is now 120 seconds. The paired Chromium and Firefox rerun and six concurrent Chromium repetitions passed with unchanged graph selection and assertions. A fresh verification and full run cover this change.
+
+### Remediation 9
+
+Both verifiers passed `d28af235881ddce8b290bd43d99a94d2177e0fd5`. The next full run passed all 3,234 active browser cases, including the graph guard in both browsers. A separate viewer Node test observed a successful machine paste before its queue settlement had been saved. The full suite recorded just that viewer failure and the previously confirmed machine baseline failure. See [the exact full-run outcome, comparison and fixture repair](REMEDIATION-9.md).
+
+The fixture waits for the failed submit to be saved before making its retry succeed. It then waits for the durable queue settlement and still checks the exact single paste and event ID. The full hub test file passed 209 cases with the repair and the unchanged fake machine helper.
