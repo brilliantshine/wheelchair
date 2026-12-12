@@ -96,6 +96,17 @@ created: 2026-12-12
 | Mechanics | major | Selection winning all replacements would block the existing BLOCKED retry. | upheld | Limit the rule to unresolved-report recovery. |
 | Intent and Mechanics | minor | Focused validation omitted mapped integration and protocol checks. | upheld | Add the named checks and validate the implementation diff with the picker. |
 
+### Round 2 — 2026-12-12
+
+**Lanes:** Intent and Mechanics pending.
+
+**Input:** `4430e0120`. **State:** reserved.
+
+**Changed since Round 1:** Machine reservation and expiry observation, successor authority, source custody, replacement launch outcomes and focused validation.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
