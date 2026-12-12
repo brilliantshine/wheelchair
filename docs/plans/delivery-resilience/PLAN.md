@@ -234,9 +234,9 @@ Both reviews returned no findings.
 | T1 | Isolate ordered machine spools and immediate cards (tricky) | Machine spool scheduler, card sequencing and service fixtures | Standard / gpt-6.1-terra high retry | wc-9d4d035212ac-worker-7 | Machine service, lead-input and comparison relay fixtures | done |
 | T2 | Apply keyed roster evidence and recover dropped readiness (tricky) | Hub roster timer and exact ready transition plus focused fixtures | Standard / gpt-6.1-terra xhigh retry | wc-9d4d035212ac-worker-9 | Durable admission, durable lead delivery, comparison verifier delivery, fallback and report retry | done |
 | T3 | Show status and retry in the queue (tricky) | Thread queue UI, browser fixtures and guide | Standard / gpt-6.1-terra | wc-9d4d035212ac-worker-3 | Thread and chat stability browser fixtures | done |
-| T4 | Bound and diagnose the machine launch relay and start (tricky) | Machine launch forwarding, start and focused machine fixtures | Standard / gpt-6.1-terra | wc-9d4d035212ac-worker-14 | Comparison launch and machine service | in_progress |
+| T4 | Bound and diagnose the machine launch relay and start (tricky) | Machine launch forwarding, start and focused machine fixtures | Standard / gpt-6.1-terra | wc-9d4d035212ac-worker-14 | Comparison launch and machine service | done |
 | T5 | Prove integrated two-thread recovery and replay (tricky) | Comparison publication integration fixture and test helper as needed | Heavy / gpt-6.2-sol | wc-9d4d035212ac-worker-12 | Isolated machine and hub, including Check Once Built row 1 | done |
-| T6 | Derive delivery status and handle eligible retries (tricky) | Hub retry, status and polling paths, API and focused service checks | Standard / awaiting dispatch | | Polling index and durable lead delivery | pending |
+| T6 | Derive delivery status and handle eligible retries (tricky) | Hub retry, status and polling paths, API and focused service checks | Standard / waiting for quota | wc-9d4d035212ac-worker-16 | Polling index and durable lead delivery | in_progress |
 | T7 | Preserve staged prompt-clear receipts and isolate journal report relay (tricky) | Machine spool and journal comparison retry, hub prompt receipt and relevant fixtures | Standard / gpt-6.1-terra high retry | | Machine service, comparison runtime and worker-results, hub prompt and verifier checks | pending |
 | T8 | Persist quota attribution and fence matching launches (tricky) | Hub event and launch quota paths, usage modules and quota fixtures | Standard / awaiting dispatch | | Durable delivery admission and picker-selected quota suites | pending |
 | T9 | Carry one caller-visible budget across launch retries (tricky) | Agent CLI launch request and CLI fixture | Standard / gpt-6.1-terra | wc-9d4d035212ac-worker-8 | Viewer CLI fixture | done |
@@ -244,6 +244,10 @@ Both reviews returned no findings.
 | T11 | Bind hub launch admission and diagnose historical retries (tricky) | Hub launch admission, launch integration and Mockups owner procedure | Standard / gpt-6.1-terra high retry | | Real machine and hub delays, lost reply, exact replay | pending |
 
 ## Log
+
+- 2026-12-12 — T4 accepted (band: self), 247 independent machine checks at 45a9abb5c. Integration retained the five-second per-try relay cap clipped to the single budget, and returns from closed responses. Hub binding, historical comparison and injected hop checks remain T11.
+- 2026-12-12 — Choice: T4, machine/service.js: log calls of one second or more, cap problem detail at eight per relay, and check optional caller/caller instance on existing machine start proof. Bound partial agent request bodies carrying launch deadline.
+- 2026-12-12 — T6 admitted into quota wait until 11:00 UTC. No builder process was launched at this check. Use the configured worker ladder with GPT excluded for the separate machine-only T7 retry while T6 waits.
 
 - 2026-12-12 — T11 partial accepted for refusing ambiguous ended legacy attempt reuse (band: self, 5319a5e62). Independent launch integration rerun passed four tests. Durable exact replay and isolated timing remain. Escalated the outstanding work to Standard high.
 
