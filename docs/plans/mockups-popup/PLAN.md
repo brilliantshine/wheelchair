@@ -71,3 +71,10 @@ Review the desktop and phone popup, including how much room the viewer gets and 
 |---|-----------|--------------------|------|------------|------------|--------|
 
 ## Log
+
+Pending layout approval `8bb51cff-1ff3-4f40-b7c5-0cdb33eae38a`, group `ga-b8ac0929-93f0-4d7a-a30d-ece9074a9054`, version `gv-0582ed4c-df13-4c08-a6c3-905a1f316b86`. Frozen screens in order:
+
+| Card | Path | Screen | Size |
+|------|------|--------|------|
+| `bad4bd14-269f-43fe-87ca-63090ac8bcc7` | `docs/plans/mockups-popup/artifacts/mockup-popup-desktop-dark-v2.html` | Mockups dialog, desktop dark, wide mockup at fit | 1440 × 900 |
+| `f7aa757e-75ee-4eca-a7f4-b176eb724183` | `docs/plans/mockups-popup/artifacts/mockup-popup-phone-light.html` | Mockups dialog, phone light, zoomed with spot comment | 390 × 844 |
