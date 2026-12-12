@@ -716,6 +716,7 @@ test('later roster ticks recover and deliver a new thread while another roster a
     const b = await freshRosterThread(hub, machine);
     await hub.pollDead();
     await waitUntil(() => machine.calls.some(call => call.path === `/v1/sessions/${b.target.name}/submit`), 'new thread was not delivered');
+    await waitUntil(async () => (await hub.thread(b.thread.id)).sessions[0].queue.length === 0, 'delivered entry was not removed from the queue');
     const saved = await hub.thread(b.thread.id);
     assert.equal(saved.sessions[0].ready, true);
     assert.equal(saved.sessions[0].queue.length, 0);
@@ -806,6 +807,149 @@ test('recovered initialized launch waits for its matching turn end before delive
   assert.equal(current.sessions[0].queue.length, 1);
   await hub.event({ thread_id: item.thread.id, session: item.target.name, type: 'turn-ended', pane_generation: 1, submission: { id: 'initial-turn', state: 'done' } });
   await waitUntil(() => machine.calls.some(call => call.path === `/v1/sessions/${item.target.name}/submit`), 'matching completion did not release the queue');
+  await waitUntil(async () => (await hub.thread(item.thread.id)).sessions[0].queue.length === 0, 'delivered entry was not removed from the queue');
   current = await hub.thread(item.thread.id);
   assert.equal(current.sessions[0].queue.length, 0);
+});
+
+// ---- pending third-party quota attribution ----
+const quotaPending = require('../app/quota-pending.js');
+const usageModule = require('../app/usage.js');
+const SCOPE = { machine: 'hub', account: 'default-gemini', quota_pool: 'third-party', sign_in_generation: 'g1' };
+
+async function quotaFixture(t) {
+  const { hub, machine, stateDir } = await setupHub(t);
+  Object.assign(machine.status, { split_quotas: 1, sign_in_generation: 'g1', agy: { installed: true, logged_in: true },
+    accounts: [{ id: 'default-gemini', cli: 'agy', logged_in: true }] });
+  const thread = await makeThread(hub, machine);
+  Object.assign(thread.sessions[0], { role: 'worker', cli: 'agy', provider: 'gemini', account: 'default-gemini', quota_pool: 'third-party', model: 'claude-sonnet-5', sign_in_generation: 'g1' });
+  await hub.save(thread);
+  usageModule.clearCache(hub);
+  return { hub, machine, stateDir, thread, name: thread.sessions[0].name };
+}
+const limitEvent = (f, id, until, extra = {}) => ({ thread_id: f.thread.id, session: f.name, type: 'limit-hit', delivery_id: id, limited_until: until, ...extra });
+const future = (ms) => new Date(Date.now() + ms).toISOString();
+
+test('a quota limit saves its exact pending tuple and fences only its scope without any inventory', { timeout: 8000 }, async (t) => {
+  const f = await quotaFixture(t);
+  let inventory = 0;
+  t.mock.method(usageModule, 'machineAccounts', async () => { inventory++; return new Promise(() => {}); });
+  const until = future(3 * 3600_000);
+  assert.deepEqual(await f.hub.event(limitEvent(f, 'q-1', until)), { ok: true });
+  const saved = await f.hub.thread(f.thread.id);
+  assert.ok(saved.delivered_ids.includes('q-1'));
+  assert.equal(saved.pending_quota.length, 1);
+  assert.deepEqual({ ...saved.pending_quota[0], at: undefined, pane_generation: undefined }, {
+    id: 'q-1', machine: 'hub', canonical_machine: 'hub', account: 'default-gemini', quota_pool: 'third-party', sign_in_generation: 'g1',
+    model: 'claude-sonnet-5', at: undefined, limited_until: until, retry_hold: false, source_session: f.name, pane_generation: undefined, attempts: 0 });
+  assert.ok(Number.isFinite(Date.parse(saved.pending_quota[0].at)));
+  assert.ok(quotaPending.fence(f.hub, SCOPE));
+  for (const other of [{ account: 'other' }, { sign_in_generation: 'g2' }, { machine: 'elsewhere' }, { quota_pool: 'gemini' }]) assert.equal(quotaPending.fence(f.hub, { ...SCOPE, ...other }), null);
+  const placement = await usageModule.thirdPartyEligibility(f.hub, { ...SCOPE, machines: { hub: { reachable: true, accounts: { 'default-gemini': true }, status: { split_quotas: 1, sign_in_generation: 'g1' } } } });
+  assert.equal(placement.eligible, false);
+  assert.equal(placement.retry_at, until);
+  // Its own deadline passing does not release the saved hold.
+  assert.ok(quotaPending.fence(f.hub, SCOPE));
+});
+
+test('a limit with no stated end derives its hold from the event observation, not from receipt', { timeout: 8000 }, async (t) => {
+  const f = await quotaFixture(t);
+  t.mock.method(usageModule, 'machineAccounts', async () => new Promise(() => {}));
+  const observed = new Date(Date.now() - 5 * 60_000).toISOString();
+  await f.hub.event({ thread_id: f.thread.id, session: f.name, type: 'limit-hit', delivery_id: 'q-r', observed_at: observed });
+  const [entry] = (await f.hub.thread(f.thread.id)).pending_quota || [];
+  assert.ok(entry, 'pending saved');
+  assert.equal(entry.retry_hold, true);
+  assert.equal(Date.parse(entry.limited_until) - Date.parse(entry.at), 3600_000);
+});
+
+test('pending quota is rebuilt from saved work after restart and still fences launches', { timeout: 8000 }, async (t) => {
+  const f = await quotaFixture(t);
+  t.mock.method(usageModule, 'machineAccounts', async () => new Promise(() => {}));
+  await f.hub.event(limitEvent(f, 'q-restart', future(3600_000)));
+  await f.hub.close();
+  const hub2 = new Hub({ stateDir: f.stateDir });
+  await hub2.init();
+  t.after(() => hub2.close());
+  assert.ok(quotaPending.fence(hub2, SCOPE));
+  assert.equal(quotaPending.fence(hub2, { ...SCOPE, account: 'other' }), null);
+});
+
+test('background drain records the quota once, releases the fence and a replay is not charged twice', { timeout: 10000 }, async (t) => {
+  const f = await quotaFixture(t);
+  const until = future(3 * 3600_000);
+  await f.hub.event(limitEvent(f, 'q-drain', until));
+  await quotaPending.drain(f.hub, f.thread.id);
+  assert.equal(quotaPending.fence(f.hub, SCOPE), null);
+  const after = await f.hub.thread(f.thread.id);
+  assert.equal(after.pending_quota, undefined);
+  const store = JSON.parse(await fs.readFile(path.join(f.stateDir, 'usage.json'), 'utf8'));
+  const hold = Object.values(store.agy_third_party)[0].holds.generic;
+  assert.equal(hold.limited_until, until);
+  // Same observation again under a new delivery id: attributed already, nothing changes.
+  const sameAt = after.sessions[0].limit_observed_at;
+  await f.hub.event(limitEvent(f, 'q-drain-2', until, { observed_at: sameAt }));
+  await quotaPending.drain(f.hub, f.thread.id);
+  const again = JSON.parse(await fs.readFile(path.join(f.stateDir, 'usage.json'), 'utf8'));
+  assert.deepEqual(Object.values(again.agy_third_party)[0].holds.generic, hold);
+  assert.equal((await f.hub.thread(f.thread.id)).pending_quota, undefined);
+  // The recorded hold, not the pending fence, now blocks the scope.
+  const states = { hub: { reachable: true, accounts: { 'default-gemini': true }, status: { split_quotas: 1, sign_in_generation: 'g1' } } };
+  assert.equal((await usageModule.thirdPartyEligibility(f.hub, { ...SCOPE, machines: states })).eligible, false);
+});
+
+test('a changed sign-in generation drops the pending reading without recording; an unreachable source keeps it', { timeout: 10000 }, async (t) => {
+  const f = await quotaFixture(t);
+  await f.hub.event(limitEvent(f, 'q-gen', future(3600_000)));
+  const original = f.machine.status.sign_in_generation;
+  f.machine.status.sign_in_generation = 'g2';
+  usageModule.clearCache(f.hub);
+  await quotaPending.drain(f.hub, f.thread.id);
+  assert.equal(quotaPending.fence(f.hub, SCOPE), null);
+  const store = JSON.parse(await fs.readFile(path.join(f.stateDir, 'usage.json'), 'utf8').catch(() => '{}'));
+  assert.equal(Object.values(store.agy_third_party || {}).some(e => e.holds?.generic), false);
+  f.machine.status.sign_in_generation = original;
+  // Unreachable source: the entry stays fenced with backoff recorded.
+  await f.hub.event(limitEvent(f, 'q-down', future(3600_000), { observed_at: new Date().toISOString() }));
+  t.mock.method(usageModule, 'machineAccounts', async () => ({ hub: { reachable: false, accounts: {} } }));
+  await quotaPending.drain(f.hub, f.thread.id);
+  const kept = (await f.hub.thread(f.thread.id)).pending_quota;
+  assert.equal(kept.length, 1);
+  assert.equal(kept[0].attempts, 1);
+  assert.ok(kept[0].next_at);
+  assert.ok(quotaPending.fence(f.hub, SCOPE));
+});
+
+test('older apparent headroom and an earlier reset cannot clear a newer pending hold', { timeout: 8000 }, async (t) => {
+  const f = await quotaFixture(t);
+  const older = new Date(Date.now() - 600_000).toISOString();
+  const store = path.join(f.stateDir, 'usage.json');
+  await fs.writeFile(store, JSON.stringify({ readings: {}, seen: {}, agy_third_party: { [JSON.stringify(['default-gemini', 'hub'])]: {
+    account: 'default-gemini', machine: 'hub', sign_in_generation: 'g1', at: older, observed_at: older, state: 'present', valid_windows: 1,
+    windows: { week: { at: older, value: { used: 100, resets_at: new Date(Date.now() - 300_000).toISOString() } } }, holds: {}, history: [] } } }));
+  usageModule.clearCache(f.hub);
+  const states = { hub: { reachable: true, accounts: { 'default-gemini': true }, status: { split_quotas: 1, sign_in_generation: 'g1' } } };
+  const fresh = new Date().toISOString();
+  const entry = JSON.parse(await fs.readFile(store, 'utf8'));
+  Object.values(entry.agy_third_party)[0].at = fresh; Object.values(entry.agy_third_party)[0].observed_at = fresh;
+  Object.values(entry.agy_third_party)[0].windows.week.at = fresh;
+  await fs.writeFile(store, JSON.stringify(entry));
+  usageModule.clearCache(f.hub);
+  assert.equal((await usageModule.thirdPartyEligibility(f.hub, { ...SCOPE, machines: states })).eligible, true, 'headroom before the event');
+  t.mock.method(usageModule, 'machineAccounts', async () => new Promise(() => {}));
+  await f.hub.event(limitEvent(f, 'q-newer', future(5 * 3600_000)));
+  const blocked = await usageModule.thirdPartyEligibility(f.hub, { ...SCOPE, machines: states });
+  assert.equal(blocked.eligible, false);
+  assert.match(blocked.reason, /pending/);
+});
+
+test('conflicting model evidence keeps the inline conflict path and saves no pending work', { timeout: 8000 }, async (t) => {
+  const f = await quotaFixture(t);
+  const thread = await f.hub.thread(f.thread.id);
+  thread.sessions[0].model = 'gemini-3-pro';
+  await f.hub.save(thread);
+  await f.hub.event(limitEvent(f, 'q-conflict', future(3600_000)));
+  const saved = await f.hub.thread(f.thread.id);
+  assert.equal(saved.pending_quota, undefined);
+  assert.match(saved.sessions[0].quota_attribution_error || '', /not attributed/);
 });
