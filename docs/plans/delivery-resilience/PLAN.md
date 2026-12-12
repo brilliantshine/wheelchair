@@ -234,7 +234,7 @@ The verifier report requirements at the split are preserved in the Spec of `d85e
 
 ### Ordinary report follow-up handoff
 
-Round 7 split approved on `4b4fa5d3-1edc-4a91-a387-c2e13ca3f410`. Ordinary report handoff complete. Stub card `9650a7b5-695c-4feb-b0db-ff993f4075dd`.
+Round 7 split approved on `4b4fa5d3-1edc-4a91-a387-c2e13ca3f410`. Ordinary report handoff complete. Stub card `9650a7b5-695c-4feb-b0db-ff993f4075dd`, child thread `bf57f249f56e`.
 
 The ordinary report requirements at the split are preserved in the Spec of `b961e0e39` and the Review Rounds 5–7 tables above.
 

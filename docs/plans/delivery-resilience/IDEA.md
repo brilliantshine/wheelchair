@@ -29,7 +29,7 @@ The older report of repeated whole-board reads predates the thread-scan fixes. T
 
 - Changing the Mockups popup or taking over its remediation work.
 - Recovering verifier reports when their exact transcript source is missing or unreadable. Moved to **Recover missing verifier reports** (thread `bec032e67c26`).
-- Moving ordinary transcript-backed report reads after event acknowledgment. Moved to **Move transcript-backed report reads out of event intake**.
+- Moving ordinary transcript-backed report reads after event acknowledgment. Moved to **Move transcript-backed report reads out of event intake** (thread `bf57f249f56e`).
 
 ## Constraints
 
