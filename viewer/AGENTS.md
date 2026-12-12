@@ -37,6 +37,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/peers.js` | Same-machine peer and linked-thread discovery and lead summaries. |
 | `app/delivery-checks.js` | Hub idle verdicts, stuck-screen cards and prompt holds. |
 | `app/sessions.js`, `wc.js` | Session policy, queues, lifecycle events, and the agent-side CLI (including `wc.js git`, the git writes, and `wc.js screen`, the invisible-screen commands). |
+| `app/launch-admission.js` | Coalesces authorized launch attempts, bounds receipt waits, and records launch timing by hop. |
 | `app/planning.js`, `app/planning-contract.js` | Background planning assignments (a sub-lead with `purpose: planning`): admission and slot, placement and launch outside the thread lock and their reconciliation, stop, supersede, archive and exact retirement, the private result, lead notices and adoption after a lead is replaced. The contract file holds the result limits and notice marker shared with `card.js` and the public projections. |
 | `app/follow-through.js`, `app/follow-through-consent.js` | Confirmed lead requests, bounded follow-through after accepted turn end, and linked consent, disposition and restart policy. |
 | `app/follow-through-publication.js` | Trusted follow-through transcript attribution, private input visibility and public projection filters. |

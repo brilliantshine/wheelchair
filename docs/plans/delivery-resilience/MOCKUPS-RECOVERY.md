@@ -10,6 +10,12 @@ Other threads on the same machine had delayed turn-end application that day. Tha
 
 The verifier's two saved FAIL reports predate comparison intake. Its registry row lacked both `codex_thread_id` and `source_transcript`, and comparison intake had no selected verifier report. Keep the verifier, saved reports, captures and comparison roster available for the [missing verifier report follow-up](IDEA.md). The launch and report incidents have no confirmed shared cause.
 
+## Isolated launch checks
+
+The real hub and machine fixture injects a 1.25-second hold before hub admission on one attempt and a separate 1.25-second delay inside machine start on another. The admission hold appears under `hub-admission`. The downstream delay appears under both `hub-machine-start` and `machine-start`, whose elapsed times also include ordinary launch work. Keep all three lines when diagnosing a future timeout. [Launch integration fixture](../../../viewer/test/app-comparison-launch-integration.test.js)
+
+The fixture drops one successful reply after the hub saves admission, stops the original worker, and retries the same request. The replay returns that stopped worker and its worktree. An altered brief with the same ID is refused. The historical 93-second failure predates these diagnostics, so its failing hop remains unknown.
+
 ## Retry the authorized attempt
 
 1. From the owning Mockups sub-lead session, run the authorized `wc.js session list`. Look for exact attempt IDs `mockups-popup-remediation1-T2` and `mockups-popup-remediation1-T3`, including ended sessions. Save the elapsed time and sanitized receipt or error. An empty roster for those IDs leaves an unanswered launch possible.

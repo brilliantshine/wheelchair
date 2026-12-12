@@ -386,7 +386,7 @@ class Hub {
     });
     return result;
   }
-  async sessionRequest(payload, authenticatedMachine) {
+  async sessionRequest(payload, authenticatedMachine, transport = {}) {
     const thread = await threads.threadBySession(this, payload.calling_session);
     const caller = thread.sessions.find(session => session.name === payload.calling_session);
     const comparisonStart = payload.action === 'start' && (caller?.comparison_build?.mode === 'comparison'
@@ -396,6 +396,22 @@ class Hub {
     if (authenticatedMachine && (comparisonStart || verification || comparisonList) && await authenticatedMachine() !== thread.machine) throw appError(403, 'comparison machine authority required');
     if (payload.action === 'verification-open') return sessions.verificationOpen(this, thread.id, payload);
     if (payload.action === 'verification-omit') return sessions.verificationOmit(this, thread.id, payload);
+    if (payload.action === 'start' && typeof payload.attempt_id === 'string' && payload.attempt_id) {
+      const source = authenticatedMachine && await authenticatedMachine();
+      const checkMachine = async current => {
+        if (authenticatedMachine && source !== await require('./settings.js').canonicalMachine(this, current.machine)) {
+          throw appError(403, 'launch machine authority required');
+        }
+      };
+      await checkMachine(thread);
+      return require('./launch-admission.js').admit(this, thread.id, caller, payload, transport, async () => {
+        const current = await this.thread(thread.id);
+        await checkMachine(current);
+        const author = current.sessions.find(session => session.name === caller.name);
+        if (!author?.live || author.session_instance !== caller.session_instance) throw appError(403, 'launch caller changed or ended');
+        return sessions.sessionRequest(this, payload);
+      });
+    }
     return this.withThread(thread.id, () => sessions.sessionRequest(this, payload));
   }
   pollDead() { return sessions.pollDead(this); }

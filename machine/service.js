@@ -1753,7 +1753,8 @@ class MachineService {
     const pending = this.startingMeta.get(name);
     const record = pending || this.sessions[name];
     if (!record) throw Object.assign(new Error('start receipt not found'), { status: 404 });
-    const matches = COMPARISON_ROLES.has(role) && !planning.isPlanning(record) && record.thread_id === threadId && record.role === role && (record.attempt_id
+    const hasCallerProof = Boolean(caller && typeof token === 'string' && token && record.token === token);
+    const matches = (COMPARISON_ROLES.has(role) || hasCallerProof) && !planning.isPlanning(record) && record.thread_id === threadId && record.role === role && (record.attempt_id
       ? (record.dispatch_attempt_id || record.attempt_id) === attemptId
       : typeof token === 'string' && !!token && !!record.token && token === record.token);
     if (!matches || (caller && record.started_by !== caller) || (callerInstance && record.started_by_instance !== callerInstance)) throw Object.assign(new Error('start receipt identity mismatch or incompatible legacy receipt'), { status: 409 });

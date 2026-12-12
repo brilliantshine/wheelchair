@@ -1031,6 +1031,21 @@ async function handleMachine(hub, request, response, bits, body, authenticated) 
     catch (error) { if (!error.status) throw error; return send(response, error.status, { error: error.message }); }
   }
   if (bits[1] === 'session' && request.method === 'POST') {
+    if (body.action === 'start') {
+      const rawDeadline = request.headers['x-wheelchair-launch-deadline'];
+      const deadline = typeof rawDeadline === 'string' && /^\d{1,16}$/.test(rawDeadline) ? Number(rawDeadline) : undefined;
+      const controller = new AbortController();
+      const disconnect = () => { if (!response.writableEnded) controller.abort(); };
+      response.once('close', disconnect);
+      if (response.destroyed) controller.abort();
+      try {
+        const result = await hub.sessionRequest(body, () => hub.client.authenticatedMachine(request), { deadline, signal: controller.signal });
+        if (!response.destroyed) return send(response, 200, result);
+        return;
+      } finally {
+        response.off('close', disconnect);
+      }
+    }
     return send(response, 200, await hub.sessionRequest(body, () => hub.client.authenticatedMachine(request)));
   }
   throw appError(404, 'route not found');

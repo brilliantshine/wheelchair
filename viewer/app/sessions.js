@@ -317,6 +317,8 @@ function publicSession(session) {
   const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, dispatch_attempt_id, retired_dispatches, internal_agents, internal_agent_pending, sign_in_request, recovery, last_switch, completed_switch_ids, active_submit_id, reconciled_submit_ids, source_effort, pending_submit_reconcile, managed_turn_generation, managed_turn_guard, handled_managed_generations, local_run_id, restart_hold, retain_queue, restart_attempt, launch_confirmed, awaiting_turn_end_seq, awaiting_restart_context_start_seq, restart_context_min_turn_end_seq, applied_turn_end_seq, applied_turn_end_seqs, applied_restart_submit_id, _lead_input_enrollment, active_completion_hold, legacy_completion_hold, active_turns, deferred_switch, _prompt_guard, _early_prompt_clears, _retired_prompt_ids, _highest_prompt_epoch, _legacy_prompt_clear_acked, _legacy_prompt_guard, _legacy_untracked_prompt_card, _permission_stop_requested, _early_legacy_prompt_clears, _retired_legacy_prompt_ids, _applied_prompt_delivery_ids, _superseded_prompt_delivery_ids, session_instance, roster_ready_pending, limit_observed_at, brief_ref, brief_title, applied_structured_submit_ids, structured_model_reassessment, managed_turn_retry_generation, follow_check_at, turn_visibility, private_spans, planning: _assignment, inheriting, ...value } = session;
   if (value.init_gate) value.init_gate = { state: value.init_gate.state };
   for (const key of ['_comparison_build', 'comparison_build', 'comparison_report', 'comparison_launch', 'comparison_instance', 'capture_grant', 'comparison_capture_grant', 'comparison_capture_sources', '_comparison_plan', 'expected_version']) delete value[key];
+  delete value._launch_binding;
+  delete value._launch_failure;
   if (value.steps) value.steps = publicSteps(value.steps);
   if (value.queue) value.queue = value.queue.filter(isPublicEntry).map(publicQueueEntry);
   if (sign_in_request?.active) value.waiting_for_sign_in = true;
@@ -627,10 +629,30 @@ async function resumeUnanswered(hub, thread, session) {
         await hub.save(thread);
         started = await provisionBuild(hub, thread, body);
       } else throw appError(receipt.status === 409 ? 409 : 503, UNANSWERED);
+    } else if (session._launch_binding) {
+      const body = pending.body;
+      const proof = await hub.client.startReceipt(thread.machine, {
+        ...body, started_by_instance: session._launch_binding.caller_instance,
+      });
+      if (proof.status === 200) {
+        const found = proof.body;
+        if (found?.thread_id !== body.thread_id || found.role !== body.role || found.name !== body.name
+          || found.attempt_id !== dispatchAttempt(body) || found.started_by !== body.started_by
+          || (session._launch_binding.caller_instance && found.started_by_instance !== session._launch_binding.caller_instance)) {
+          throw appError(409, 'start receipt identity mismatch');
+        }
+        if (found.state !== 'started' || found.session?.name !== body.name || found.session.role !== body.role
+          || found.session.thread_id !== body.thread_id) throw appError(503, UNANSWERED);
+        started = found.session;
+      } else if (proof.status === 404 && proof.body?.error === 'start receipt not found') {
+        const status = await hub.call(thread.machine, '/v1/status', 'GET');
+        if (status.comparison_launch !== 1 || await outOfDate(hub, status)) throw appError(503, UNANSWERED);
+        started = await startOnMachine(hub, thread.machine, body);
+      } else throw appError(503, UNANSWERED);
     } else started = await startOnMachine(hub, thread.machine, pending.body);
   } catch (error) {
     session.error = error.message;
-    if (error.status && !build) delete session.unanswered_start;
+    if (error.status && !build && !session._launch_binding) delete session.unanswered_start;
     await hub.save(thread);
     throw error.status ? error : appError(503, UNANSWERED);
   }
@@ -653,7 +675,7 @@ async function adoptUnanswered(hub, thread, session, pending, started) {
   });
   if (thread.project_lead) session.consultation_supported = started.project_lead_consultation === true;
   delete session.project_tools;
-  if (build && started.status === 'stopped') {
+  if ((build || session._launch_binding) && ['stopped', 'ended'].includes(started.status)) {
     session.live = false;
     session.ended_at = started.stopped_at || new Date().toISOString();
   } else {
@@ -916,6 +938,7 @@ async function startSession(hub, thread, input) {
       token: crypto.randomBytes(32).toString('hex'), attempt_id: input.attempt_id || null,
       queue: [], ready: false, live: true, created_at: new Date().toISOString(),
     };
+    if (input._launch_binding) waiting._launch_binding = input._launch_binding;
     waiting.local_run_id ||= thread.local_run_id;
     if (binding) waiting.comparison_build = binding;
     if (input.post_verify) waiting.post_verify_card = input.post_verify;
@@ -979,6 +1002,7 @@ async function startSession(hub, thread, input) {
     template_id: layers.template?.id || null,
     ...(role === 'lead' ? { style_version: settings.style_version } : {}),
   };
+  if (input._launch_binding) session._launch_binding = input._launch_binding;
   session.local_run_id ||= thread.local_run_id;
   if (input.post_verify) session.post_verify_card = input.post_verify;
   if (input.round !== undefined && session.round === undefined) session.round = input.round;
@@ -1025,12 +1049,21 @@ async function startSession(hub, thread, input) {
     const { _waiting, ...request } = input;
     session.unanswered_start = { ...session.unanswered_start, body: startBody, machine: thread.machine, input: request, first_message: firstMessage };
   }
+  if (session._launch_binding && !session.unanswered_start) {
+    session.unanswered_start = { body: startBody, first_message: firstMessage };
+  }
   if (role === 'lead' && !thread.lead_name) await hub.saveWithLeadName(thread);
   else await hub.save(thread);
 
+  const startObservedAt = Date.now();
+  const { diagnostic: launchDiagnostic } = require('./launch-admission.js');
   try {
     started = binding ? await provisionBuild(hub, thread, startBody) : await startOnMachine(hub, thread.machine, startBody);
+    if (session._launch_binding) launchDiagnostic('hub-machine-start', session.attempt_id, startObservedAt, 'success');
   } catch (error) {
+    if (session._launch_binding) {
+      launchDiagnostic('hub-machine-start', session.attempt_id, startObservedAt, !error.status || error.status >= 500 ? 'absent-receipt' : 'terminal-refusal', true);
+    }
     if (split && (!error.status || error.status >= 500 || error.status === 409)) {
       // Still open: the waiting retry repeats it, or retires it after a refusal or a change.
       const reason = error.body?.error || error.message;
@@ -1042,11 +1075,12 @@ async function startSession(hub, thread, input) {
     // Leave no session claiming to be "starting" forever: record why it never started.
     Object.assign(session, { status: 'failed', live: false, ended_at: new Date().toISOString(), error: error.message });
     refreshProjectTools(thread);
-    if (!error.status) {
+    if (!error.status || (session._launch_binding && error.status >= 500)) {
       session.unanswered_start ||= { body: startBody, build_press: input.build_press, first_message: firstMessage };
       await hub.save(thread);
       throw appError(503, UNANSWERED);
     }
+    if (session._launch_binding) session._launch_failure = { status: error.status, message: error.message };
     delete session.unanswered_start;
     await hub.save(thread);
     throw error;
@@ -3078,7 +3112,11 @@ async function sessionRequest(hub, payload) {
   }
   // The provider is chosen at start; a GPT worker refuses max there (startSession).
   if (payload.effort !== undefined && !['low', 'medium', 'high', 'xhigh', 'max'].includes(payload.effort)) throw appError(400, 'effort must be one of low, medium, high, xhigh, max');
-  if (!payload.attempt_id) throw appError(400, 'attempt_id is required');
+  if (typeof payload.attempt_id !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(payload.attempt_id)) throw appError(400, 'a valid attempt_id is required');
+  const launchBinding = {
+    request: require('./launch-admission.js').requestDigest(payload),
+    caller_instance: caller.session_instance || null,
+  };
   const sameAttempt = (item) => item.started_by === caller.name && item.attempt_id === payload.attempt_id;
   const finishStart = async (result) => {
     if (caller.quiet_card) { quiet.reset(thread, caller); await hub.save(thread); }
@@ -3087,9 +3125,11 @@ async function sessionRequest(hub, payload) {
   if (thread.sessions.some((item) => sameAttempt(item) && planning.is(item))) throw appError(409, 'that attempt id already names a planning assignment');
   const unanswered = thread.sessions.find((item) => sameAttempt(item) && item.unanswered_start);
   const duplicate = thread.sessions.find((item) => sameAttempt(item) && item.live);
-  const prior = unanswered || duplicate;
+  const prior = unanswered || duplicate || thread.sessions.find(sameAttempt);
+  if (prior?._launch_binding && !isDeepStrictEqual(prior._launch_binding, launchBinding)) throw appError(409, 'that attempt id binds a different launch request');
   if (prior?._comparison_plan && (prior.role !== payload.role || !isDeepStrictEqual(prior._comparison_plan, comparisonPlan(payload)))) throw appError(409, 'comparison start conflicts');
-  if (duplicate && !unanswered) return finishStart({ session: publicSession(duplicate), duplicate: true });
+  if (prior?._launch_failure) throw appError(prior._launch_failure.status, prior._launch_failure.message);
+  if (!unanswered && prior?._launch_binding && (prior.launch_confirmed || prior.status === 'waiting')) return finishStart({ session: publicSession(prior), duplicate: true });
   if (unanswered && unanswered.role !== payload.role) throw appError(409, 'that attempt id names a different role');
   if (unanswered) return finishStart({ session: publicSession(await resumeUnanswered(hub, thread, unanswered)), duplicate: true });
   // A legacy ended record does not prove the original request.  Never turn an
@@ -3113,6 +3153,7 @@ async function sessionRequest(hub, payload) {
     ...(payload.cli === PHYSICAL_CLI || (payload.quota_pool !== undefined && payload.cli !== undefined) ? { cli: payload.cli } : {}),
     started_by: caller.name,
     attempt_id: payload.attempt_id,
+    _launch_binding: launchBinding,
     ...(payload.round !== undefined ? { round: Number(payload.round) } : {}),
     ...(payload.task !== undefined ? { task: payload.task } : {}),
     ...(payload.replaces !== undefined ? { replaces: payload.replaces } : {}),
