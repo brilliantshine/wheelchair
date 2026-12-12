@@ -141,10 +141,10 @@ function createComparisonRuntime(service, { requestJson, commandAsync, hubHeader
     checkpoint: body => { if (!exact(body, ['thread_id', 'local_run_id', 'checkpoint_id', 'result_id'])) fail(); return checkpointProof(journal, body); },
     verifierReport: async body => {
       if (!body || (body.history_only !== undefined && body.history_only !== true) || Object.keys(body).filter(k => k !== 'history_only').sort().join(',') !== 'attempt_id,local_run_id,report_text,result_id,session,thread_id' || typeof body.report_text !== 'string' || Buffer.byteLength(body.report_text) > 128 * 1024 || !exact(Object.fromEntries(Object.entries(body).filter(([k]) => k !== 'report_text' && k !== 'history_only')), ['thread_id', 'local_run_id', 'session', 'attempt_id', 'result_id'])) fail();
-      const s = reporter(body); const scope = scopeFor(s); if (!body.history_only) selected(s);
+      const s = reporter(body); const scope = scopeFor(s); selected(s);
       const state = await journal.status();
       if (!body.history_only && state.abandoned_attempts.includes(JSON.stringify([scope.thread_id, scope.local_run_id, scope.reporter, scope.attempt]))) fail();
-      if (!body.history_only && (state.omissions || []).some(o => o && o.thread_id === scope.thread_id && o.local_run_id === scope.local_run_id && o.round_id === scope.round_id && o.slot === scope.slot)) fail();
+      if ((state.omissions || []).some(o => o && o.thread_id === scope.thread_id && o.local_run_id === scope.local_run_id && o.round_id === scope.round_id && o.slot === scope.slot)) fail();
       const receipt = await journal.intakeVerifier({ scope, hiddenResultId: body.result_id, reportText: body.report_text, historyOnly: body.history_only === true });
       if (receipt.disposition === 'abandoned' && !body.history_only) fail();
       wake(); return { accepted: true, result_id: body.result_id };
