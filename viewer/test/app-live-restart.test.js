@@ -2748,6 +2748,41 @@ async function splitStartFixture(t) {
   return { hub, machine, thread, state, posts, retirements, request, saved, loseFirst };
 }
 
+test('a durable quota observation arriving after placement fences the exact machine start only', async (t) => {
+  const f = await splitStartFixture(t);
+  const quotaPending = require('../app/quota-pending.js');
+  const balancer = require('../app/balancer.js');
+  balancer.choose = async (_hub, _thread, _role, _tier, input) => ({
+    provider: 'gemini', account: { id: 'default-gemini' }, slot: 'standard', quota_pool: input.quota_pool,
+    model: input.quota_pool === 'third-party' ? 'claude-old' : 'gemini-old', effort: 'high',
+  });
+  const save = f.hub.save.bind(f.hub);
+  let injected = false;
+  t.mock.method(f.hub, 'save', async (thread, options) => {
+    const stored = await save(thread, options);
+    if (!injected && thread.sessions.some(session => session.attempt_id === 'split-start' && session.unanswered_start)) {
+      injected = true;
+      const source = require('../app/threads.js').emptyThread({ project: '/tmp/quota-race-source' });
+      const at = Date.now();
+      quotaPending.save(source, {
+        id: 'concurrent-limit', canonical_machine: 'hub', machine: 'hub', account: 'default-gemini',
+        quota_pool: 'third-party', sign_in_generation: 'gen-a',
+        at: new Date(at).toISOString(), limited_until: new Date(at + 3600_000).toISOString(),
+      });
+      await save(source);
+      assert.equal(Object.hasOwn(require('../app/polling.js').projectThread(source), 'pending_quota'), false);
+    }
+    return stored;
+  });
+  await assert.rejects(f.hub.sessionRequest({ ...f.request, quota_pool: 'third-party' }), /did not answer/);
+  assert.equal(injected, true);
+  assert.equal((await f.saved()).status, 'waiting');
+  assert.equal(f.posts().length, 0);
+  const unrelated = await f.hub.sessionRequest({ ...f.request, attempt_id: 'other-pool' });
+  assert.equal(unrelated.session.quota_pool, 'gemini');
+  assert.deepEqual(f.posts().map(body => body.attempt_id), ['other-pool']);
+});
+
 test('a lost split start is frozen before its first POST and repeated exactly while unchanged', async (t) => {
   const f = await splitStartFixture(t);
   let frozenAtPost = null;

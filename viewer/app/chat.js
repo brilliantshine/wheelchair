@@ -483,6 +483,7 @@ function assembleChatFromDeps(hub, deps, sample) {
   delete publicThread._assistant_notice_episodes;
   for (const key of comparisons.PRIVATE_KEYS) delete publicThread[key];
   delete publicThread.local_run_id;
+  delete publicThread.pending_quota;
   delete publicThread.private_secret_admissions;
   delete publicThread.private_secret_admissions_by_delivery;
   delete publicThread.private_secret_notice_keys;

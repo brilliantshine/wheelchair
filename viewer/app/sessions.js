@@ -368,13 +368,25 @@ function checkEffort(settings, role, cli, effort) {
 // name joins that start (machine/service.js start), so the session is recorded once, not
 // marked failed while it runs and then started a second time by a retried request.
 const START_TIMEOUT_MS = 60_000;
+async function assertLaunchQuota(hub, machine, body) {
+  if (!splitStart(body)) return;
+  const scope = {
+    machine: await usage.canonicalAgyMachine(hub, machine), account: body.account?.id,
+    quota_pool: body.quota_pool, sign_in_generation: body.sign_in_generation,
+  };
+  const pending = quotaPending.fence(hub, scope);
+  if (pending) throw appError(503, pending.reason);
+}
+
 async function startOnMachine(hub, machine, body) {
   let started;
   await require('./archive-confirmed.js').refuse(hub, body?.thread_id, 'the start');
+  await assertLaunchQuota(hub, machine, body);
   try {
     started = await hub.call(machine, '/v1/sessions', 'POST', body, START_TIMEOUT_MS);
   } catch (error) {
     if (error.status) throw error;
+    await assertLaunchQuota(hub, machine, body);
     started = await hub.call(machine, '/v1/sessions', 'POST', body, START_TIMEOUT_MS);
   }
   if (started && typeof started === 'object' && Object.hasOwn(started, 'pending_initial')) {
@@ -843,6 +855,7 @@ function checkedBuildStart(body, started) {
 
 async function provisionBuild(hub, thread, body) {
   await require('./archive-confirmed.js').refuse(hub, thread.id, 'the start');
+  await assertLaunchQuota(hub, thread.machine, body);
   return checkedBuildStart(body, await hub.call(thread.machine, '/v1/sessions', 'POST', body, START_TIMEOUT_MS));
 }
 

@@ -8,11 +8,9 @@ const { poolForModel } = require('../../connectors').antigravitySelection;
 
 const THIRD_PARTY = 'third-party';
 const HOUR = 3600000;
-const MAX_PENDING = 50;
 const MAX_CONCURRENT = 4;
 const BACKOFF = [2000, 5000, 15000, 30000, 60000];
 
-const scopeKey = (e) => JSON.stringify([e.canonical_machine, e.account, e.quota_pool, e.sign_in_generation]);
 const valid = (v) => typeof v === 'string' && Number.isFinite(Date.parse(v));
 
 // The pool a limit event charges, from the bound identity alone. Only an unambiguous third-party
@@ -45,7 +43,6 @@ function save(thread, entry) {
   const list = (thread.pending_quota ||= []);
   if (list.some((e) => e.id === entry.id)) return false;
   list.push(entry);
-  if (list.length > MAX_PENDING) list.splice(0, list.length - MAX_PENDING);
   return true;
 }
 
@@ -62,8 +59,6 @@ async function restore(hub) {
   const { snapshotsFor } = require('./thread-work.js');
   for (const thread of await snapshotsFor(hub, 'pending_quota')) publish(hub, thread);
 }
-const hasPending = (thread) => Boolean(thread?.pending_quota?.length);
-
 // The absolute launch fence for one exact scope. An unrelated scope is not touched.
 function fence(hub, { machine, account, quota_pool, sign_in_generation }) {
   let hit = null;
@@ -101,9 +96,10 @@ async function processEntry(hub, usage, threadId, entry, states) {
     e.attempts = (e.attempts || 0) + 1;
     e.next_at = new Date(Date.now() + BACKOFF[Math.min(e.attempts - 1, BACKOFF.length - 1)]).toISOString();
   });
-  if (!state?.reachable) return backoff();
+  if (!state?.reachable || state.status?.split_quotas !== 1
+      || typeof state.status.sign_in_generation !== 'string' || !state.status.sign_in_generation) return backoff();
   // Fresh exact source evidence: another generation means this reading no longer applies to the scope.
-  if (state.status?.split_quotas !== 1 || state.status?.sign_in_generation !== entry.sign_in_generation) {
+  if (state.status.sign_in_generation !== entry.sign_in_generation) {
     return settle(hub, threadId, entry.id, drop);
   }
   let result;
@@ -139,13 +135,19 @@ async function processEntry(hub, usage, threadId, entry, states) {
 function drain(hub, threadId) {
   const running = runs(hub);
   if (running.has(threadId)) return running.get(threadId);
+  if (running.size >= MAX_CONCURRENT || hub.closed) return Promise.resolve();
   const promise = (async () => {
     const usage = require('./usage.js');
     const thread = await hub.thread(threadId).catch(() => null);
     const due = (thread?.pending_quota || []).filter((e) => !e.next_at || Date.parse(e.next_at) <= Date.now());
     if (!due.length) return;
-    const states = await usage.machineAccounts(hub, { fresh: true });
-    for (const entry of due) await processEntry(hub, usage, threadId, entry, states).catch(() => {});
+    const sourceStates = new Map();
+    for (const entry of due) {
+      if (!sourceStates.has(entry.canonical_machine)) {
+        sourceStates.set(entry.canonical_machine, await usage.machineAccounts(hub, { fresh: true, onlyMachine: entry.canonical_machine }));
+      }
+      await processEntry(hub, usage, threadId, entry, sourceStates.get(entry.canonical_machine)).catch(() => {});
+    }
   })().finally(() => running.delete(threadId));
   running.set(threadId, promise);
   return promise;
@@ -160,4 +162,4 @@ async function tick(hub) {
 }
 function wake(hub, threadId) { setImmediate(() => { if (!hub.closed) drain(hub, threadId).catch(() => {}); }); }
 
-module.exports = { classify, build, save, publish, unpublish, restore, hasPending, fence, drain, tick, wake, scopeKey, MAX_PENDING };
+module.exports = { build, save, publish, unpublish, restore, fence, drain, tick, wake };

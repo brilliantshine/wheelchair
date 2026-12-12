@@ -125,10 +125,11 @@ class Hub {
       this.assistantNotices.abortSeed(noticeSeedToken);
       this.threadWork.finishSeed([]);
     }
-    this.initialized = true;
     if (this.closed) return;
     // Saved pending quota fences launches before any waiting launch is admitted.
     await require('./quota-pending.js').restore(this);
+    this.initialized = true;
+    if (this.closed) return;
     await require('./background.js').sweep(this);
     await handoff.sweepFiles(this);
     for (const listed of await this.allThreads()) {
@@ -386,8 +387,9 @@ class Hub {
     const result = await this.withThread(payload.thread_id, () => sessions.event(this, payload, receivedAt, { deferDelivery: true }));
     // Waiting launches can require other thread locks and machine I/O. They are a wake,
     // not part of the durable event receipt; the periodic pass also retries them.
-    if (this.quotaPendingIndex?.has(payload.thread_id) && !result.duplicate) require('./quota-pending.js').wake(this, payload.thread_id);
-    if (payload.reading && !result.duplicate) setImmediate(() => {
+    const attributionPending = this.quotaPendingIndex?.has(payload.thread_id);
+    if (attributionPending && !result.duplicate) require('./quota-pending.js').wake(this, payload.thread_id);
+    if ((payload.reading || attributionPending) && !result.duplicate) setImmediate(() => {
       if (!this.closed) sessions.retryWaiting(this).catch(() => {});
     });
     return result;

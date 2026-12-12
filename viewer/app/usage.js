@@ -771,8 +771,9 @@ async function recordPoolEvent(hub, reading, { machines } = {}) {
   const limited_until = hasLimit ? reading.limited_until : new Date(Date.parse(reading.at) + HOUR).toISOString();
   const retry_hold = hasLimit ? Boolean(reading.retry_hold) : true;
   if (pool === THIRD_PARTY_POOL) {
+    if (!reading.sign_in_generation) return { recorded: false, pool, conflict: false, refresh_requested: true, reason: 'sign-in generation mismatch or unknown' };
     const states = machines || (typeof hub.machines === 'function' ? await machineAccounts(hub, { fresh: true }) : null);
-    if (!reading.sign_in_generation || !states || states[machine]?.status?.split_quotas !== 1 || states[machine]?.status?.sign_in_generation !== reading.sign_in_generation) {
+    if (!states || states[machine]?.status?.split_quotas !== 1 || states[machine]?.status?.sign_in_generation !== reading.sign_in_generation) {
       return { recorded: false, pool, conflict: false, refresh_requested: true, reason: 'sign-in generation mismatch or unknown' };
     }
     const recorded = await change(hub, (data) => agyUsage.limit(data, { account: reading.account, machine, sign_in_generation: reading.sign_in_generation, at: reading.at, limited_until, retry_hold }));
@@ -808,12 +809,12 @@ async function adoptReportedPlan(hub, reading) {
 async function readings(hub) { return (await store(hub)).readings || {}; }
 async function lastChosen(hub) { return (await store(hub)).last_chosen || {}; }
 async function recordChosen(hub, provider, id) { return change(hub, (data) => { (data.last_chosen ||= {})[provider] = id; }); }
-async function machineAccounts(hub, { fresh = false } = {}) {
+async function machineAccounts(hub, { fresh = false, onlyMachine = null } = {}) {
   const previous = cache.get(hub);
-  if (!fresh && previous && Date.now() - previous.at < 15000) return previous.promise;
+  if (!onlyMachine && !fresh && previous && Date.now() - previous.at < 15000) return previous.promise;
   const promise = (async () => {
-    const machines = await hub.machines();
-    const entries = await Promise.all(Object.keys(machines).map(async (name) => {
+    const names = onlyMachine ? [onlyMachine] : Object.keys(await hub.machines());
+    const entries = await Promise.all(names.map(async (name) => {
       try {
         const status = await Promise.race([hub.call(name, '/v1/status', 'GET', undefined, 15000), new Promise((_, reject) => { const t = setTimeout(() => reject(new Error('timeout')), 15000); t.unref(); })]);
         const accounts = {};
@@ -862,7 +863,7 @@ async function machineAccounts(hub, { fresh = false } = {}) {
     }));
     return Object.fromEntries(entries);
   })();
-  cache.set(hub, { at: Date.now(), promise });
+  if (!onlyMachine) cache.set(hub, { at: Date.now(), promise });
   return promise;
 }
 // OpenRouter spend: asked of every known machine on each call and summed; nothing is kept.
