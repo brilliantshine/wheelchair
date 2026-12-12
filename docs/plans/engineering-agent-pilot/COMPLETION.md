@@ -6,6 +6,12 @@ verified-by:
   - round: 1
     lane: GPT-6.2 Sol
     checks: Claude Sonnet 5.5
+  - round: 2
+    lane: Claude Opus 5.5
+    checks: Claude Sonnet 5.5 and GPT-6.2 Sol
+  - round: 2
+    lane: GPT-6.2 Sol
+    checks: Claude Sonnet 5.5 and GPT-6.2 Sol
 ---
 
 # Completion Report — Engineering advice in planning
@@ -54,7 +60,7 @@ The integrated build at `5d2eca508` passed `npm --prefix viewer test -- test/pro
 
 ### Full run and later checks
 
-Pending independent verification.
+Both round 2 verifiers passed on `f790c600a7a985e9a9eb68c4ba92a2dd3af04a59`. The initial full test run has unmatched failures. Its complete summary and comparison evidence are in [REMEDIATION-2.md](REMEDIATION-2.md). Full-run coverage is pending the retry.
 
 ## Known gaps / residual risks
 
