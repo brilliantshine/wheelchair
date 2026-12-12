@@ -107,14 +107,17 @@ git diff --check
 
 **Lanes:** intent (GPT / gpt-6.2-sol), mechanics (GPT / gpt-6.2-sol). Cross-family: no.
 
-**Input:** `2e6c362a6f16ab7242a3dc8f7591cb7355c37b0e`. **State:** reserved.
+**Input:** `2e6c362a6f16ab7242a3dc8f7591cb7355c37b0e`. **Outcome:** unclean.
 
 **Changed since Round 1:** Prompt-clear prerequisites and journal report scheduling. Event acknowledgment, usage attribution, repeating wakes, and ready or completed-turn evidence. Terminal launch replay, verifier source association and focused coverage.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
 | Intent | major | Acknowledging a verifier Stop before its transcript is available can strand report extraction. | upheld | `viewer/app/sessions.js:1111` returns without selecting a report and `:2323` short-circuits a recorded delivery. Require durable extraction work under the original identity, with an exact source boundary and the existing acceptance guards. |
-| Intent | minor | The failed-attempt threshold contradicts the completed-turn status when there was no submit attempt. | upheld | `viewer/app/sessions.js:1362` gates the first attempt on hub turn completion. Make matched completion evidence an independent trigger for delayed status and keep the failure threshold for ordinary eligible submissions. |
+| Intent + Mechanics | minor | The failed-attempt threshold contradicts the completed-turn status when there was no submit attempt. | upheld | `viewer/app/sessions.js:1362` gates the first attempt on hub turn completion. Make matched completion evidence an independent trigger for delayed status and keep the failure threshold for ordinary eligible submissions. |
+| Mechanics | major | A waiting launch can use stale quota while matching attribution is pending. | upheld | `viewer/app/usage.js:653` uses recorded quota and `viewer/app/sessions.js:3477` can use it for a launch. Fence the exact pending quota scope before acknowledgment until attribution is settled. |
+| Mechanics | major | A pre-upgrade ended attempt can fall through to new admission. | upheld | `viewer/app/sessions.js:3058` looks only at live and unanswered attempts. Treat historical same-ID evidence as already used even if its binding cannot be reconstructed. |
+| Mechanics | major (rare path reported) | A staged prompt clear whose open was never spooled can indefinitely block later work. | upheld | `machine/service.js:4848` persists the prompt before publishing it. A single process exit can leave this state with intact durable files. Keep staged receipt follow-up separate from the ordinary FIFO, preserving the existing prompt hold. |
 
 ## Prior Work
 
