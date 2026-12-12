@@ -181,3 +181,5 @@ Ready check, 2026-12-11. The hub and machine returned session state, no planning
 - 2026-12-11 — T1 accepted (band: self): merged the exact reported product and test commit `b2b4923e091b4427dfa4058b903ab2697a6b084b`. The independently rerun focused suite was 454 passed, 2 skipped on byte-matching product files. All 10 directly affected cases passed after the final added shared-composer assertion, including the Firefox legacy-focus case named in the worker report. Both approved capture sizes were compared. Comparison checkpoint acknowledged.
 
 - 2026-12-11 — Independent verification 1 passed Check Once Built rows 1–3 in both browsers and found seven gaps on `51a5465c1363c5bd5b75611bcc59e405848e1d81`. Remediation is recorded in REMEDIATION-1.md. T2 and T3 remain pending after repeated hub-unavailable session starts. The Full verification gate remains open.
+
+- 2026-12-11 — Resumed after the roster recovered. The same two remediation launch IDs were reused. A subsequent roster read and a serialized retry again returned hub unavailable. No remediation attempt was charged and no Full run was started.
