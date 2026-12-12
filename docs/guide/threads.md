@@ -75,7 +75,7 @@ Queued messages reach an agent once its turn is over. If an agent has finished i
 
 If the screen shows something else, Wheelchair posts a needs card in the thread, **An agent is stuck on its screen**, and holds that agent's queue. The card names the agent and describes what Wheelchair sees, such as a prompt or unfinished text in its message box. **Send now** can bypass the quiet-screen hold, but still checks whether the current screen can accept a message.
 
-Open the agent's browser terminal from **Agents** to inspect the screen. If Codex shows the rate-limit model picker, choose **Back** to close it. Wheelchair keeps queued messages away from the picker, including when you use **Send now**. Closing the picker can make the composer usable again.
+Open the agent's browser terminal from **Agents** to inspect the screen. If Codex shows the rate-limit model picker, turn on **Typing** and choose **Back** to close it. Wheelchair keeps queued messages away from the picker, including when you use **Send now**. Closing the picker can make the composer usable again.
 
 If the card says Wheelchair is still checking whether the lead received a message, inspect any visible draft and leave it in place. The lead's queue may still be waiting for delivery evidence after you close the picker. If Enter may already have been sent, this release has no safe manual retry. Other agents can still receive their queued messages.
 
