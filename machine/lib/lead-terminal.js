@@ -20,8 +20,18 @@ const SAFE_NAVIGATION_KEYS = new Set([
 
 const AFFIRMATIVE_ACTION_RE = /\b(allow|yes|approve|confirm|accept|continue|proceed|run|ok)\b/;
 const DENY_ACTION_RE = /\b(deny|no|reject|decline|don't allow|refuse)\b/;
+// The Codex model picker is shown only in the terminal snapshot: it is never relayed as a permission card.
+const MODEL_PICKER_SCOPE = 'model_picker';
 const CANCEL_ACTION_RE = /\b(cancel|dismiss|abort|escape|close)\b/;
 const AMEND_ACTION_RE = /\b(amend|edit|modify|explain)\b/;
+
+function promptContentDigest(p) {
+  return p.content_digest || (p.content_text ? sha256(p.content_text) : sha256(`${p.scope || 'permission_prompt'}:${p.action || ''}:${p.request_id || ''}`));
+}
+
+function isModelPickerEvidence(evidence) {
+  return evidence?.overlay === MODEL_PICKER_SCOPE || evidence?.prompt?.scope === MODEL_PICKER_SCOPE;
+}
 
 function sha256(text) {
   return crypto.createHash('sha256').update(String(text || ''), 'utf8').digest('hex');
@@ -235,6 +245,7 @@ function getPublicMetadata(session) {
       action_visible: Boolean(lt.active_prompt.action_visible),
       ...(Number.isInteger(lt.active_prompt.action_row) ? { action_row: lt.active_prompt.action_row } : {}),
       pane_generation: lt.active_prompt.pane_generation,
+      ...(lt.active_prompt.scope === MODEL_PICKER_SCOPE ? { scope: MODEL_PICKER_SCOPE, label: 'Back', epoch: lt.active_prompt.epoch } : {}),
     };
   }
 
@@ -442,6 +453,26 @@ function createLeadTerminalController(deps = {}) {
     return { clear: false };
   }
 
+  // Settles a permission prompt that a model picker covered, once the evidence shows nothing covers it any more.
+  function settleHeldPromptLocked(session, lt, evidence, adapter, pane) {
+    const held = lt.held_prompt;
+    if (!held) return false;
+    const check = canClearPromptOnEvidence(session, lt, held, evidence, adapter, pane);
+    if (!check.clear) return false;
+    retirePromptId(lt, held.id);
+    lt.held_prompt = null;
+    enqueuePromptEvent(session, lt, {
+      type: 'prompt-cleared',
+      prompt_id: held.id,
+      epoch: held.epoch,
+      pane_generation: held.pane_generation,
+      turn_id: held.turn_id,
+      receipt_id: held.receipt_id || null,
+      reason: check.reason,
+    });
+    return true;
+  }
+
   /**
    * Observe pane under already-held session + hook locks and persist any
    * prompt open/replacement/clear transitions. Returns whether relay is needed.
@@ -458,7 +489,7 @@ function createLeadTerminalController(deps = {}) {
 
     if (evidence.focus === 'prompt' && evidence.prompt?.recognized) {
       const p = evidence.prompt;
-      const contentDigest = p.content_digest || (p.content_text ? sha256(p.content_text) : sha256(`${p.scope || 'permission_prompt'}:${p.action || ''}:${p.request_id || ''}`));
+      const contentDigest = promptContentDigest(p);
       const scope = p.scope || 'permission_prompt';
       const action = p.action ?? null;
       const actionVisible = Boolean(p.action_visible !== false && action);
@@ -486,9 +517,30 @@ function createLeadTerminalController(deps = {}) {
           lt.pending_observation = false;
           changed = true;
         }
+      } else if (scope !== MODEL_PICKER_SCOPE && lt.active_prompt?.scope === MODEL_PICKER_SCOPE && lt.held_prompt
+        && isSamePrompt(lt.held_prompt, p, paneGen, contentDigest, runTurnId)) {
+        // The permission prompt the picker covered is on screen again: it never stopped being open at the hub.
+        retirePromptId(lt, lt.active_prompt.id);
+        lt.active_prompt = lt.held_prompt;
+        lt.held_prompt = null;
+        lt.pending_observation = false;
+        changed = true;
       } else {
-        const supersedesId = lt.active_prompt ? lt.active_prompt.id : null;
-        if (supersedesId) retirePromptId(lt, supersedesId);
+        // A model picker never reaches the hub: one opening over a permission prompt only covers it (that prompt keeps
+        // its hold and card), and a permission prompt replacing a picker supersedes the prompt the picker covered.
+        const prior = lt.active_prompt;
+        const priorIsPicker = prior?.scope === MODEL_PICKER_SCOPE;
+        let supersedesId = null;
+        if (scope === MODEL_PICKER_SCOPE) {
+          if (prior && !priorIsPicker) lt.held_prompt = prior;
+          else if (priorIsPicker) retirePromptId(lt, prior.id);
+        } else {
+          const covered = priorIsPicker ? lt.held_prompt : null;
+          supersedesId = priorIsPicker ? (covered?.id || null) : (prior?.id || null);
+          if (prior) retirePromptId(lt, prior.id);
+          if (covered) retirePromptId(lt, covered.id);
+          lt.held_prompt = null;
+        }
 
         lt.prompt_epoch += 1;
         const promptId = buildPromptId(paneGen, lt.prompt_epoch, p, contentDigest);
@@ -513,7 +565,7 @@ function createLeadTerminalController(deps = {}) {
           pending_dismissal: null,
         };
         lt.pending_observation = false;
-        enqueuePromptEvent(session, lt, {
+        if (scope !== MODEL_PICKER_SCOPE) enqueuePromptEvent(session, lt, {
           type: 'prompt',
           notification_type: 'permission_prompt',
           prompt_id: promptId,
@@ -533,7 +585,7 @@ function createLeadTerminalController(deps = {}) {
         const frozen = lt.active_prompt;
         retirePromptId(lt, frozen.id);
         lt.active_prompt = null;
-        enqueuePromptEvent(session, lt, {
+        if (frozen.scope !== MODEL_PICKER_SCOPE) enqueuePromptEvent(session, lt, {
           type: 'prompt-cleared',
           prompt_id: frozen.id,
           epoch: frozen.epoch,
@@ -544,6 +596,10 @@ function createLeadTerminalController(deps = {}) {
         });
         changed = true;
       }
+    }
+    // A permission prompt a picker covered settles through the same evidence-based clear once nothing covers it.
+    if (!(evidence.focus === 'prompt' && evidence.prompt?.recognized) && lt.held_prompt && lt.active_prompt?.scope !== MODEL_PICKER_SCOPE) {
+      if (settleHeldPromptLocked(session, lt, evidence, adapter, pane)) changed = true;
     }
 
     if (changed) await persistSessions();
@@ -667,6 +723,33 @@ function createLeadTerminalController(deps = {}) {
   async function clearPromptIfOwnedLocked(session, match = {}) {
     if (!session || !isSessionEnrolled(session, deps.isEnrolled)) return { cleared: false, relayNeeded: false, reason: 'not_enrolled' };
     const lt = ensureLeadTerminal(session);
+
+    // A permission prompt that a model picker covers settles through this same matched clear.
+    const clearHeld = (heldMatch) => {
+      const held = lt.held_prompt;
+      if (!held || held.pane_generation !== heldMatch.pane_generation) return false;
+      if (held.turn_id !== null && held.turn_id !== (heldMatch.turn_id ?? null)) return false;
+      retirePromptId(lt, held.id);
+      lt.held_prompt = null;
+      enqueuePromptEvent(session, lt, {
+        type: 'prompt-cleared',
+        prompt_id: held.id,
+        epoch: held.epoch,
+        pane_generation: held.pane_generation,
+        turn_id: held.turn_id,
+        receipt_id: held.receipt_id || null,
+        reason: match.reason || 'turn_ended',
+      });
+      return true;
+    };
+    if (lt.held_prompt && match.prompt_id === lt.held_prompt.id) {
+      if (match.epoch !== undefined && lt.held_prompt.epoch !== match.epoch) return { cleared: false, relayNeeded: false, reason: 'epoch_mismatch' };
+      const heldId = lt.held_prompt.id;
+      if (!clearHeld(match)) return { cleared: false, relayNeeded: false, reason: 'turn_mismatch' };
+      await persistSessions();
+      return { cleared: true, relayNeeded: true, prompt_id: heldId };
+    }
+
     const active = lt.active_prompt;
     if (!active) return { cleared: false, relayNeeded: false, reason: 'no_active_prompt' };
 
@@ -688,6 +771,11 @@ function createLeadTerminalController(deps = {}) {
 
     retirePromptId(lt, active.id);
     lt.active_prompt = null;
+    if (active.scope === MODEL_PICKER_SCOPE) {
+      const heldCleared = clearHeld({ pane_generation: match.pane_generation, turn_id: match.turn_id });
+      await persistSessions();
+      return { cleared: true, relayNeeded: heldCleared, prompt_id: active.id };
+    }
     enqueuePromptEvent(session, lt, {
       type: 'prompt-cleared',
       prompt_id: active.id,
@@ -739,6 +827,21 @@ function createLeadTerminalController(deps = {}) {
     }
     if (typeof captured.action !== 'string' || !captured.action || captured.action !== evidence.prompt.action) {
       return { ok: false, reason: 'selected_action_mismatch' };
+    }
+    if (evidence.prompt.scope === MODEL_PICKER_SCOPE || active.scope === MODEL_PICKER_SCOPE || captured.scope === MODEL_PICKER_SCOPE) {
+      // Back closes the picker only: the captured scope must be the active and the live scope, plus the exact epoch,
+      // the visible Back row and no key but Escape.
+      if (captured.scope !== MODEL_PICKER_SCOPE || active.scope !== MODEL_PICKER_SCOPE || evidence.prompt.scope !== MODEL_PICKER_SCOPE) {
+        return { ok: false, reason: 'prompt_scope_mismatch' };
+      }
+      if (captured.label !== undefined && captured.label !== 'Back') return { ok: false, reason: 'prompt_scope_mismatch' };
+      if (!Number.isInteger(captured.epoch) || captured.epoch !== active.epoch) return { ok: false, reason: 'prompt_epoch_mismatch' };
+      const row = Number.isInteger(evidence.prompt.action_line) ? evidence.prompt.action_line : evidence.prompt.action_row;
+      if (!Number.isInteger(row) || !Number.isInteger(captured.action_row) || captured.action_row !== row || active.action_row !== row) {
+        return { ok: false, reason: 'selected_action_row_mismatch' };
+      }
+      if (promptContentDigest(evidence.prompt) !== active.content_digest) return { ok: false, reason: 'prompt_content_mismatch' };
+      if (keys !== 'Escape') return { ok: false, reason: 'key_not_permitted_for_action' };
     }
     if (!isKeyPermittedForPromptAction(session, adapter, evidence.prompt, keys)) {
       return { ok: false, reason: 'key_not_permitted_for_action' };
@@ -898,8 +1001,16 @@ function createLeadTerminalController(deps = {}) {
       if (freshObs.relayNeeded) relayState.needed = true;
       const freshEvidence = freshObs.evidence || observeEvidence(session, freshPane, adapter);
 
-      const recheck = validatePermissionResponse(session, lt, freshEvidence, request.permission_prompt, keys, adapter);
+      let recheck = validatePermissionResponse(session, lt, freshEvidence, request.permission_prompt, keys, adapter);
       const epochChanged = !lt.active_prompt || lt.active_prompt.id !== savedPromptId || lt.active_prompt.epoch !== savedEpoch;
+      // The observation above can await a save after its own capture. For the picker, recapture and validate once more
+      // with no await between this check, the Archive fence and the key, so a screen that changed meanwhile gets no key.
+      if (recheck.ok && !epochChanged && lt.active_prompt.scope === MODEL_PICKER_SCOPE) {
+        const livePane = safePane(name);
+        recheck = livePane === null
+          ? { ok: false, reason: 'pane_unavailable' }
+          : validatePermissionResponse(session, lt, observeEvidence(session, livePane, adapter), request.permission_prompt, keys, adapter);
+      }
       const fenced = archiveFenced(session.thread_id);
       if (fenced || !recheck.ok || epochChanged) {
         const refusalReason = fenced ? 'thread_archiving' : (!recheck.ok ? recheck.reason : 'prompt_epoch_changed');
@@ -930,6 +1041,11 @@ function createLeadTerminalController(deps = {}) {
           no_turn_change: true,
         },
       };
+    }
+
+    // A model picker, whole or only partly drawn, takes no unscoped key: only the scoped Back above can close it.
+    if (isModelPickerEvidence(evidence) && !request.interrupt) {
+      throw makeRefusal('prompt_scope_required');
     }
 
     // 2. Runtime interruption path
@@ -1292,6 +1408,7 @@ function createLeadTerminalController(deps = {}) {
 module.exports = {
   PRIVATE_TERMINAL_FIELDS,
   SAFE_NAVIGATION_KEYS,
+  MODEL_PICKER_SCOPE,
   sha256,
   ensureLeadTerminal,
   isSessionEnrolled,
