@@ -57,6 +57,7 @@ class Hub {
     this.state.afterSettingsWrite = value => require('./consultation.js').settingsChanged(this, value);
     this.state.afterThreadWrite = thread => {
       this.threadWork.apply(thread);
+      require('./quota-pending.js').publish(this, thread);
       this.assistantNotices.onThreadWrite(thread);
       this.chatCache.invalidate(thread.id);
       require('./consultation.js').threadChanged(this, thread);
@@ -64,6 +65,7 @@ class Hub {
     };
     this.state.afterThreadDelete = id => {
       this.threadWork.remove(id);
+      require('./quota-pending.js').unpublish(this, id);
       this.assistantNotices.onThreadDelete(id);
       this.chatCache.delete(id);
     };
@@ -125,6 +127,8 @@ class Hub {
     }
     this.initialized = true;
     if (this.closed) return;
+    // Saved pending quota fences launches before any waiting launch is admitted.
+    await require('./quota-pending.js').restore(this);
     await require('./background.js').sweep(this);
     await handoff.sweepFiles(this);
     for (const listed of await this.allThreads()) {
@@ -182,7 +186,7 @@ class Hub {
       this.queueRetryRuns.add(run);
       launch('queueRetryPromise', () => require('./quiet.js').checkQuiet(this).then(() => require('./follow-through.js').check(this)));
     }, this.queueRetryInterval);
-    this.waitTimer = setInterval(() => { if (this.closed) return; launch('waitPromise', () => Promise.allSettled([this.pollWaiting(), this.expireCommands(), this.pollMerged(), require('./packages.js').reconcileAll(this), sessions.retryWaiting(this), sessions.releaseLimits(this), autoUpdate.flushPending(this)])); }, 60_000);
+    this.waitTimer = setInterval(() => { if (this.closed) return; launch('waitPromise', () => Promise.allSettled([this.pollWaiting(), this.expireCommands(), this.pollMerged(), require('./packages.js').reconcileAll(this), sessions.retryWaiting(this), sessions.releaseLimits(this), require('./quota-pending.js').tick(this), autoUpdate.flushPending(this)])); }, 60_000);
     this.privateSecretTimer = setInterval(() => { if (this.closed) return; launch('privateSecretPromise', () => require('./private-secrets.js').reconcileAll(this)); }, this.privateSecretInterval ?? 3000);
     this.updateTimer = setInterval(() => { if (this.closed) return; launch('updatePromise', () => autoUpdate.periodicTick(this)); }, this.updateCheckInterval);
     this.transcriptTimer = setInterval(() => { if (this.closed) return; launch('transcriptPromise', () => this.pruneTranscripts()); }, 60_000);
@@ -196,6 +200,7 @@ class Hub {
     launch('privateSecretPromise', () => require('./private-secrets.js').reconcileAll(this));
     await this.pollWaiting();
     await this.expireCommands();
+    require('./quota-pending.js').tick(this).catch(() => {});
     await sessions.reconcileStartup(this);
     await sessions.retryWaiting(this);
   }
@@ -381,6 +386,7 @@ class Hub {
     const result = await this.withThread(payload.thread_id, () => sessions.event(this, payload, receivedAt, { deferDelivery: true }));
     // Waiting launches can require other thread locks and machine I/O. They are a wake,
     // not part of the durable event receipt; the periodic pass also retries them.
+    if (this.quotaPendingIndex?.has(payload.thread_id) && !result.duplicate) require('./quota-pending.js').wake(this, payload.thread_id);
     if (payload.reading && !result.duplicate) setImmediate(() => {
       if (!this.closed) sessions.retryWaiting(this).catch(() => {});
     });

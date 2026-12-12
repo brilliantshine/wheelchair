@@ -37,6 +37,7 @@ const validPool = (pool) => (selectionKeyForPool(pool) ? pool : null);
 // A start of a split-quota connector that names its pool. Only these may change an uncertain
 // dispatch, and only through retire-if-unadmitted; every other start is repeated exactly.
 const splitStart = (body) => Boolean(connectors.manifest(body?.cli)?.usage?.splitQuotas && validPool(body.quota_pool));
+const quotaPending = require('./quota-pending.js');
 const splitProvider = (provider) => Boolean(connectors.byProvider(provider)?.usage?.splitQuotas);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 let defaultTraceLogger = null;
@@ -1055,6 +1056,13 @@ async function startSession(hub, thread, input) {
   if (role === 'lead' && !thread.lead_name) await hub.saveWithLeadName(thread);
   else await hub.save(thread);
 
+  // The writes above awaited: a pending quota saved meanwhile for this exact scope still fences the start.
+  const lateFence = split && quotaPending.fence(hub, { machine: await usage.canonicalAgyMachine(hub, thread.machine), account: selection.account.id, quota_pool: selection.quota_pool, sign_in_generation: selection.sign_in_generation });
+  if (lateFence) {
+    holdSplitStart(session, lateFence.reason, { provider: selection.provider, quota_pool: selection.quota_pool, retry_at: lateFence.retry_at, blocked_until: null });
+    await hub.save(thread);
+    return heldSplitStart(session);
+  }
   const startObservedAt = Date.now();
   const { diagnostic: launchDiagnostic } = require('./launch-admission.js');
   try {
@@ -2582,8 +2590,16 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   const limit = structured ? payload.reading?.limited_until : type === 'limit-hit' ? payload.limited_until : payload.reading?.limited_until;
   const limitEnded = structured ? Boolean(limit) : type === 'limit-hit' || Boolean(limit);
   if (splitTarget && limitEnded && !staleOrMismatchedLimit && !effectiveStaleTurnEnd) {
+    // A third-party pool needs a fresh inventory to attribute. Save the exact tuple with this
+    // event's delivery id and let the background drain attribute it; the saved entry fences
+    // launches for its scope from the same write that acknowledges the event.
+    const pending = quotaPending.build(thread, target, {
+      deliveryId: payload.delivery_id, payload, observedAt: leadInput.eventObservedAt(payload) || receivedAt, limit, trustedModel,
+      canonicalMachine: await usage.canonicalAgyMachine(hub, thread.machine),
+    });
+    if (pending) quotaPending.save(thread, pending);
     // The bound identity names the pool; usage scopes the requested probe to this target.
-    const result = await usage.recordPoolEvent(hub, {
+    const result = pending ? null : await usage.recordPoolEvent(hub, {
       account: target.account, machine: thread.machine,
       ...(validPool(target.quota_pool) ? { quota_pool: target.quota_pool } : {}),
       ...(target.model ? { model: target.model } : {}),
