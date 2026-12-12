@@ -1144,7 +1144,7 @@ async function deliverReport(hub, thread, target, payload) {
   if (!['reviewer', 'verifier', 'researcher'].includes(target.role) || !target.started_by || target.finished) return;
   const chat = require('./chat.js');
   let text = payload.structured_stop ? String(payload.verified_answer || '').trim() : connectors.manifest(target.cli)?.report?.useHookText !== false ? String(payload['last-assistant-message'] || payload.payload?.last_assistant_message || '').trim() : '';
-  if (!text && !payload.structured_stop) {
+  if (!text && !payload.structured_stop && !require('./report-lookup.js').eligible(target, payload)) {
     const now = hub.reportNow || Date.now;
     const sleep = hub.reportSleep || (ms => new Promise(resolve => setTimeout(resolve, ms)));
     const deadline = now() + 4000;
@@ -1170,7 +1170,10 @@ async function deliverReport(hub, thread, target, payload) {
     try {
       comparisonResult = require('./comparison-workflow.js').selectVerifier(thread, target, thread.machine, { event_id: payload.delivery_id || target.name, report_text: text });
       if (/^VERDICT: BLOCKED\s*$/m.test(text)) target.outcome = 'blocked';
-    } catch { /* A stale or invalid binding must not block the ordinary report. */ }
+    } catch (error) {
+      if (payload._matched_report) throw error;
+      /* A stale or invalid binding must not block the ordinary report. */
+    }
   }
   const commit = text.match(/^COMMIT:\s*([0-9a-f]{7,40})/m)?.[1];
   const card = addCard(
@@ -1197,6 +1200,19 @@ async function deliverReport(hub, thread, target, payload) {
     false,
     { save: false, deliver: false, ...(planned ? { onEnqueued: message => { message.private_comparison_report = true; } } : {}) },
   );
+}
+
+// Settlement is deliberately separate from admission: the caller supplies the saved
+// original identity, never a newly arrived completion or a transcript fallback.
+async function settleMatchedReport(hub, thread, work, text) {
+  const target = thread.sessions.find(s => s.name === work.session && s.attempt_id === work.binding.attempt_id);
+  if (!target || target.finished) return false;
+  try {
+    const current = require('./comparison-results.js').binding(thread, target);
+    if (!isDeepStrictEqual(current, work.binding)) return false;
+    const result = await deliverReport(hub, thread, target, { delivery_id: work.event_id, 'last-assistant-message': text, _matched_report: true });
+    return Boolean(result);
+  } catch { return false; }
 }
 
 // A session that has just become ready, with no first message of its own, has had no turn
@@ -2641,6 +2657,17 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     return { ok: true, duplicate: true };
   }
   const target = session(thread, payload.session);
+  if (payload.type === 'verifier-report-unresolved') {
+    if (!require('./report-lookup.js').eligible(target, payload)) return { ok: true, ignored: 'ineligible' };
+    try { require('./report-lookup.js').admit(thread, target, payload, true); } catch { return { ok: true, ignored: 'invalid' }; }
+    if (payload.delivery_id) thread.delivered_ids = [...thread.delivered_ids, payload.delivery_id].slice(-500);
+    await hub.save(thread);
+    return { ok: true };
+  }
+  const reservedReport = (thread._report_lookup_work || []).find(x => x.session === target.name && x.binding.attempt_id === target.attempt_id);
+  if (reservedReport && ['turn-ended', 'turn_ended', 'turn ended'].includes(payload.type)
+      && require('./report-lookup.js').eligible(target, payload)
+      && payload.delivery_id !== reservedReport.event_id) return { ok: true, ignored: 'reserved report identity' };
   // After a confirmed Archive a late callback is evidence only: terminal turn/step/context evidence is
   // kept, but no ready event, delivery or follow-up work comes of it.
   if (require('./archive-confirmed.js').closed(thread)) {
@@ -2826,6 +2853,13 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   const staleTurnEnd = endedActiveSubmission ? false : staleTurnEndRaw;
   const mismatchedReadingAccount = Boolean((payload.reading?.account || (structured && payload.account)) && target.account && (payload.reading?.account || payload.account) !== target.account);
   const effectiveStaleTurnEnd = staleTurnEnd || delayedOlderTurn || (structured && (payload.owns_turn === false || stalePaneEvent || mismatchedReadingAccount || (isValidGeneration(payload.generation) && isValidGeneration(target.managed_turn_generation) && payload.generation !== target.managed_turn_generation))) || (leadRecovery.isProtectedLead(target) && stalePaneEvent);
+  let reportWork;
+  const existingReportWork = (thread._report_lookup_work || []).some(x => x.session === target.name && x.binding.attempt_id === target.attempt_id);
+  const lookupRequested = payload.report_lookup !== undefined || existingReportWork || !(payload['last-assistant-message'] || payload.payload?.last_assistant_message);
+  if (turnEnded && !effectiveStaleTurnEnd && !stalePaneEvent && !lateIdleEnd && !payload.interrupted && lookupRequested && require('./report-lookup.js').eligible(target, payload)) {
+    try { reportWork = require('./report-lookup.js').admit(thread, target, payload); } catch { return { ok: true, ignored: 'invalid report identity' }; }
+    if (!reportWork) return { ok: true, ignored: 'reserved report identity' };
+  }
   if (isTurnHook && !effectiveStaleTurnEnd && !lateIdleEnd) {
     delete target.roster_ready_pending;
     if (startupCompletion && !target.ready) {
@@ -3057,6 +3091,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     }
     if (structured || !stalePaneEvent) {
       const reportTarget = payload.interrupted || (!lateIdleEnd && !structured && (limitEnded || Date.parse(target.limited_until) > Date.now())) ? null : await deliverReport(hub, thread, target, payload);
+      if (reportWork && reportTarget) { reportWork.state = 'settled'; delete reportWork.reason; delete reportWork.observed_unresolved; }
       if (reportTarget) deliveryTargets.add(reportTarget.name);
     }
     if (!effectiveStaleTurnEnd && !lateIdleEnd && !payload.interrupted) quiet.arm(hub, target);
@@ -3650,6 +3685,7 @@ function needsQueueRetry(thread) {
   if (!thread || !Array.isArray(thread.sessions)) return false;
   if (succession.needsReconcile(thread) || succession.needsGatedReconcile(null, thread)) return true;
   if (thread.archived) return false;
+  if (require('./report-lookup.js').needsWork(thread)) return true;
   if (thread._deferred_completions?.length || planning.needsWork(thread)) return true;
   if ((thread.comparison_rounds || []).some(round => (round._registrations || []).some(item => item.state === 'pending'))) return true;
   if ((thread.comparison_rounds || []).some(round => round.slots?.some(slot => slot.omission?.state === 'pending'))) return true;
@@ -4257,6 +4293,7 @@ async function retryQueues(hub) {
       try {
         const snapshot = await readSnapshotForWork(hub, id);
         if (snapshot) await Promise.all([
+          require('./report-lookup.js').retry(hub, id, snapshot, settleMatchedReport),
           retryVerifierRegistrations(hub, id, snapshot),
           closeComparisonAttempts(hub, id, snapshot),
           retryComparisonOmissions(hub, id, snapshot),
@@ -4339,6 +4376,7 @@ module.exports = {
   reconcileLeadThread,
   reconcileStartup,
   retryQueues,
+  settleMatchedReport,
   retryWaiting,
   applyProjectTools,
   refreshProjectTools,
