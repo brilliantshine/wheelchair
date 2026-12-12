@@ -9,8 +9,8 @@ const { makeTemp } = require('../../test-support/run-dir');
 const { setup, close, thread, card, api, machinePost } = require('./helpers/app');
 const { Hub } = require('../app/hub');
 
-async function fixture(t) {
-  const ctx = await setup();
+async function fixture(t, options = {}) {
+  const ctx = await setup(options);
   let head = 'a'.repeat(40), heads = [];
   const repo = await makeTemp('repair-plan-');
   const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim();
@@ -22,6 +22,7 @@ async function fixture(t) {
   };
   await commitRows([['T1', 'pending']]);
   const repairCalls = [];
+  let repairOverride = null;
   const proxy = http.createServer((req, res) => {
     if (req.url === '/v1/comparisons/heads' && req.method === 'POST') {
       const chunks = []; req.on('data', x => chunks.push(x)); req.on('end', () => {
@@ -32,6 +33,10 @@ async function fixture(t) {
     if (req.url === '/v1/comparison/repair-task' && req.method === 'POST') {
       const chunks = []; req.on('data', x => chunks.push(x)); req.on('end', () => {
         const body = JSON.parse(Buffer.concat(chunks)); repairCalls.push(body);
+        if (repairOverride) {
+          const override = repairOverride; repairOverride = null;
+          res.writeHead(override.status, { 'content-type': 'application/json' }); res.end(JSON.stringify(override.body)); return;
+        }
         const revision = git('rev-parse', 'HEAD'), plan = git('show', `${revision}:PLAN.md`);
         const match = plan.match(new RegExp(`^\\| ${body.task} \\|[^\\n]*\\| (pending|in_progress) \\|$`, 'm'));
         res.writeHead(match ? 200 : 409, { 'content-type': 'application/json' });
@@ -53,7 +58,7 @@ async function fixture(t) {
   const name = builder.body.session.name;
   const progress = await card(ctx, made.id, name, { kind: 'progress', done: 0, total: 2, machines: ['hub'], choice_waiting: false, tasks: [{ id: 'T1', title: 'First', status: 'pending' }, { id: 'T2', title: 'Second', status: 'in_progress' }] });
   assert.equal(progress.status, 202, JSON.stringify(progress.body));
-  return { ctx, made, lead, name, heads, repairCalls, commitRows, setHead: value => { head = value; }, hub: new Hub({ stateDir: ctx.state }) };
+  return { ctx, made, lead, name, heads, repairCalls, commitRows, overrideRepair: value => { repairOverride = value; }, setHead: value => { head = value; }, hub: new Hub({ stateDir: ctx.state }) };
 }
 const post = (f, data) => machinePost(f.ctx, '/machine/session', { calling_session: f.name, ...data });
 
@@ -88,6 +93,150 @@ test('committed repair task launches through HTTP with Verify pinned', async t =
   assert.ok(f.repairCalls.some(call => call.task === 'T3'));
   assert.equal((await f.hub.thread(f.made.id)).pinned.progress.id, pin.body.id);
   assert.equal(f.ctx.machine.sessions.get(worker.body.session.name).comparison_report.task, 'T3');
+  const revision = await f.commitRows([['T3', 'done']]);
+  const accepted = await card(f.ctx, f.made.id, worker.body.session.name, {
+    kind: 'result', task: 'T3', outcome: 'done', summary: 'Repair complete.', report: 'reports/T3.md', commit: revision,
+    delivery_id: 'repair-result', comparison_result: { key: 'repair-key', id: 'repair-result', revision, report: { path: 'reports/T3.md' } },
+  });
+  assert.equal(accepted.status, 202, JSON.stringify(accepted.body));
+  const after = await f.hub.thread(f.made.id);
+  assert.equal(after.pinned.progress.id, pin.body.id);
+  const binding = after._comparison_results.find(result => result.id === 'repair-result').binding;
+  assert.equal(binding.task, 'T3');
+  assert.equal(binding.acceptance_id, pending.comparison_report.acceptance_id);
+  assert.equal(binding.reporter, worker.body.session.name);
+  assert.equal(binding.revision, revision);
+});
+
+test('HTTP repair evidence refusals and transient failures do not reserve workers', async t => {
+  const f = await fixture(t);
+  const pin = await card(f.ctx, f.made.id, f.name, { kind: 'progress', stage: 'verify', phase: 'fixing', pass: 1, found: 1, fixed: 0, machines: ['hub'], choice_waiting: false });
+  assert.equal(pin.status, 202, JSON.stringify(pin.body));
+  await f.commitRows([['T3', 'pending']]);
+  const before = f.ctx.machine.calls.filter(c => c.method === 'POST' && c.path === '/v1/sessions').length;
+  for (const [attempt, override, expected] of [
+    ['missing-evidence', { status: 409, body: { error: 'missing plan' } }, 409],
+    ['malformed-evidence', { status: 409, body: { error: 'malformed plan' } }, 409],
+    ['temporary-evidence', { status: 503, body: { error: 'temporarily unavailable' } }, 503],
+    ['malformed-response', { status: 200, body: { status: 'verifying' } }, 503],
+  ]) {
+    f.overrideRepair(override);
+    const result = await post(f, { action: 'start', role: 'worker', attempt_id: attempt, task: 'T3' });
+    assert.equal(result.status, expected, JSON.stringify(result.body));
+    assert.equal((await f.hub.thread(f.made.id)).sessions.some(s => s.attempt_id === attempt), false);
+  }
+  assert.equal(f.ctx.machine.calls.filter(c => c.method === 'POST' && c.path === '/v1/sessions').length, before);
+  const retry = await post(f, { action: 'start', role: 'worker', attempt_id: 'temporary-evidence', task: 'T3' });
+  assert.equal(retry.status, 200, JSON.stringify(retry.body));
+});
+
+test('a saved verifying build starts without a current Build card', async t => {
+  const f = await fixture(t);
+  const pin = await card(f.ctx, f.made.id, f.name, { kind: 'progress', stage: 'verify', phase: 'fixing', pass: 1, found: 1, fixed: 0, machines: ['hub'], choice_waiting: false });
+  assert.equal(pin.status, 202, JSON.stringify(pin.body));
+  await f.commitRows([['T3', 'pending']]);
+  const saved = await f.hub.thread(f.made.id);
+  saved.cards = saved.cards.filter(c => !(c.kind === 'progress' && !c.stage));
+  await f.hub.save(saved);
+  const result = await post(f, { action: 'start', role: 'worker', attempt_id: 'after-restart', task: 'T3' });
+  assert.equal(result.status, 200, JSON.stringify(result.body));
+  assert.equal((await f.hub.thread(f.made.id)).pinned.progress.id, pin.body.id);
+});
+
+test('successor replacement requires matching predecessor provenance and retains checkout', async t => {
+  const f = await fixture(t);
+  const pin = await card(f.ctx, f.made.id, f.name, { kind: 'progress', stage: 'verify', phase: 'fixing', pass: 1, found: 1, fixed: 0, machines: ['hub'], choice_waiting: false });
+  assert.equal(pin.status, 202, JSON.stringify(pin.body));
+  await f.commitRows([['T3', 'pending'], ['T4', 'pending']]);
+  const first = await post(f, { action: 'start', role: 'worker', attempt_id: 'predecessor', task: 'T3' });
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  const saved = await f.hub.thread(f.made.id);
+  const old = saved.sessions.find(s => s.name === first.body.session.name);
+  Object.assign(old, { live: false, status: 'stopped' }); delete old.machine;
+  const original = structuredClone(old);
+  const priorBuilder = saved.sessions.find(s => s.name === f.name);
+  priorBuilder.live = false; priorBuilder.status = 'stopped';
+  const successor = { ...structuredClone(priorBuilder), name: `${f.name}-successor`, attempt_id: 'successor', live: true, status: 'ready' };
+  saved.sessions.push(successor);
+  await f.hub.save(saved);
+  Object.assign(f.ctx.machine.sessions.get(old.name), { running: false, status: 'stopped' });
+  const send = (attempt_id, task = 'T3') => machinePost(f.ctx, '/machine/session', { calling_session: successor.name, action: 'start', role: 'worker', attempt_id, task, replaces: old.name });
+  const count = () => f.ctx.machine.calls.filter(c => c.method === 'POST' && c.path === '/v1/sessions').length;
+  const before = count();
+  for (const [label, mutate] of [
+    ['run', s => { s.local_run_id = 'wrong-run'; }],
+    ['build', s => { s.comparison_build = { ...s.comparison_build, approval_id: 'wrong-approval' }; }],
+    ['starter', s => { s.started_by = 'unknown-builder'; }],
+    ['task', s => { s.comparison_report.task = 'T4'; }],
+  ]) {
+    const state = await f.hub.thread(f.made.id);
+    Object.assign(state.sessions.find(s => s.name === old.name), structuredClone(original));
+    mutate(state.sessions.find(s => s.name === old.name));
+    await f.hub.save(state);
+    const result = await send(`wrong-${label}`);
+    assert.equal(result.status, 409, `${label}: ${JSON.stringify(result.body)}`);
+    assert.equal(count(), before);
+  }
+  const restored = await f.hub.thread(f.made.id);
+  Object.assign(restored.sessions.find(s => s.name === old.name), original);
+  await f.hub.save(restored);
+  const result = await send('successor-worker');
+  assert.equal(result.status, 200, JSON.stringify(result.body));
+  const launched = f.ctx.machine.sessions.get(result.body.session.name);
+  assert.equal(launched.worktree, original.worktree);
+  assert.equal(launched.comparison_report.task, 'T3');
+  assert.notEqual(launched.comparison_report.acceptance_id, original.comparison_report.acceptance_id);
+  const after = await f.hub.thread(f.made.id);
+  assert.equal(after.sessions.find(s => s.name === result.body.session.name).started_by, successor.name);
+  assert.equal(after.pinned.progress.id, pin.body.id);
+});
+
+test('Build quota reservations recheck committed Verify evidence before their first dispatch', async t => {
+  const scratch = await makeTemp('repair-quota-');
+  const flag = path.join(scratch, 'wait');
+  const preload = path.join(scratch, 'quota.js');
+  await fs.writeFile(preload, `const fs = require('node:fs');
+const balancer = require(${JSON.stringify(require.resolve('../app/balancer'))});
+const choose = balancer.choose;
+balancer.choose = async function(hub, thread, role, tier, input) {
+  if (role === 'worker' && fs.existsSync(${JSON.stringify(flag)})) return { wait: { provider: 'gpt', until: new Date(Date.now() + 60000).toISOString(), reason: 'fixture quota' } };
+  return choose.call(this, hub, thread, role, tier, input);
+};`);
+  const f = await fixture(t, { env: { NODE_OPTIONS: `--require=${preload}` } });
+  await fs.writeFile(flag, 'wait');
+  for (const [attempt_id, task] of [['eligible-wait', 'T1'], ['stale-wait', 'T2'], ['transient-wait', 'T1']]) {
+    const result = await post(f, { action: 'start', role: 'worker', attempt_id, task });
+    assert.equal(result.status, 200, JSON.stringify(result.body));
+    assert.equal(result.body.session.status, 'waiting');
+  }
+  const before = await f.hub.thread(f.made.id);
+  const bindings = Object.fromEntries(before.sessions.filter(s => s.status === 'waiting').map(s => [s.attempt_id, s.comparison_report]));
+  const pin = await card(f.ctx, f.made.id, f.name, { kind: 'progress', stage: 'verify', phase: 'fixing', pass: 1, found: 1, fixed: 0, machines: ['hub'], choice_waiting: false });
+  assert.equal(pin.status, 202, JSON.stringify(pin.body));
+  await f.commitRows([['T1', 'pending'], ['T2', 'done']]);
+  await fs.unlink(flag);
+  const sessions = require('../app/sessions');
+  f.overrideRepair({ status: 503, body: { error: 'temporary read failure' } });
+  await sessions.retryWaiting(f.hub);
+  let saved = await f.hub.thread(f.made.id);
+  const eligible = saved.sessions.find(s => s.attempt_id === 'eligible-wait');
+  assert.equal(eligible.status, 'waiting');
+  assert.deepEqual(eligible.comparison_report, bindings['eligible-wait']);
+  await sessions.retryWaiting(f.hub);
+  saved = await f.hub.thread(f.made.id);
+  const stopped = saved.sessions.find(s => s.attempt_id === 'stale-wait');
+  assert.equal(stopped.status, 'stopped');
+  assert.equal(stopped.pending_start, undefined);
+  for (const attempt of ['eligible-wait', 'transient-wait']) {
+    const session = saved.sessions.find(s => s.attempt_id === attempt);
+    assert.notEqual(session.status, 'waiting');
+    assert.deepEqual(session.comparison_report, bindings[attempt]);
+    assert.equal(f.ctx.machine.calls.filter(c => c.path === '/v1/sessions' && c.body.attempt_id === attempt).length, 1);
+  }
+  assert.equal(f.ctx.machine.calls.filter(c => c.path === '/v1/sessions' && c.body.attempt_id === 'stale-wait').length, 0);
+  await post(f, { action: 'start', role: 'worker', attempt_id: 'stale-wait', task: 'T2' });
+  assert.equal(f.ctx.machine.calls.filter(c => c.path === '/v1/sessions' && c.body.attempt_id === 'stale-wait').length, 0);
+  assert.equal(saved.pinned.progress.id, pin.body.id);
 });
 
 test('a different registered machine cannot open or bind another machine’s roster', async t => {
