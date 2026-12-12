@@ -30,8 +30,8 @@ verified-by:
 | Unrelated ready, retryable event failure, exact replay and ordered queue with attachments | this run | `viewer/test/app-comparison-publication-integration.test.js:247`, `viewer/test/app-comparison-publication-integration.test.js:386` | Real machine and hub, isolated agent/pane doubles; assertions below |
 | Queue display, current activity, exact mismatch proof and retry availability | this run | `viewer/app/delivery-status.js:31`, `viewer/app/chat.js:521`, `viewer/pages/thread.js:5173`, `viewer/pages/thread.js:5845` | Polling index plus Chromium and Firefox queue states, running/completed lead and resolved/no-op |
 | Exact authenticated retry, stale click, coalescing, current proof and take-back | this run | `viewer/app/retry-delivery.js:7`, `viewer/app/routes.js:1409`, `viewer/app/sessions.js:1905` | Polling index and real-service queue/attachment fixtures; browser action and queue tests |
-| Bound launch diagnostics and keep action, identity, elapsed time and outcome private | this run | `machine/service.js:5121`, `viewer/app/launch-admission.js:20`, `viewer/app/sessions.js:1083` | Isolated admission and machine delays; launch integration and machine launch fixtures |
-| One authorized launch and durable outcome per binding; safe legacy replay/refusal and caller deadline | this run | `viewer/app/launch-admission.js:51`, `viewer/app/wc.js:15`, `machine/service.js:5121` | Real machine and hub lost reply, one worker and worktree, ended replay, changed binding refusal, old record refusal, expired waiter and CLI deadline |
+| Bound launch diagnostics and keep action, identity, elapsed time and outcome private | this run | `machine/service.js:5128`, `viewer/app/launch-admission.js:20`, `viewer/app/sessions.js:1083` | Isolated admission and machine delays; launch integration and machine launch fixtures |
+| One authorized launch and durable outcome per binding; safe legacy replay/refusal and caller deadline | this run | `viewer/app/launch-admission.js:51`, `viewer/app/wc.js:15`, `machine/service.js:5128` | Real machine and hub lost reply, one worker and worktree, ended replay, changed binding refusal, old record refusal, expired waiter and CLI deadline |
 | Mockups incident comparison and operator recovery | this run | `docs/plans/delivery-resilience/MOCKUPS-RECOVERY.md:1`, `docs/plans/delivery-resilience/reports/T11.md:1` | Reviewed saved timed T2/roster, distinct saved verifier evidence, isolated launch reproduction |
 
 ## Deviations from plan
@@ -90,7 +90,7 @@ The launch fixture's standalone timing trace recorded `hub-admission elapsed_ms=
 
 ### Full run and later checks
 
-Verification passes 1 through 3 found required fixes. The full runner awaits a passing two-provider check of the remediated commit.
+Verification passes 1 through 4 found required fixes. The full runner awaits a passing two-provider check of the remediated commit.
 
 ## Known gaps / residual risks
 
@@ -117,3 +117,9 @@ Commit `c81a61df5d6f4bca0d4ff296b757e642fe12492c` rejects explicitly stale start
 Both verifiers checked `e9394fe79263daf157898ade488cbbffb1e55f01` and passed all 330 browser cases. Their reports were enrolled together. The machine picker reproduced the provider-name guard failure at the comparison commit. The GPT verifier isolated two current startup completions for which a dropped ready notice prevented queue delivery. The direct startup and retired-launch controls passed. See [the finding, both report receipts, and lead decision](REMEDIATION-3.md).
 
 The repair `cb116070714e62c095bccea903d548e8ac5e282f` carries the exact launch identity from the offline hook bridge and from a verified structured completion. The direct, offline bridge and structured startup fixtures each passed with one exact first input. The focused regression runs then passed 279 machine and 133 viewer cases. The independent Full verification and full-suite run are pending.
+
+### Remediation 4
+
+Both verifiers checked `dc48fee805980310d88a189f2501e2ef1047d21e` and passed all 330 browser cases, the held-thread test and the separate real failure and replay test. The checkpoint enrolled both reports. GPT found that a wrong-pane offline event consumed the first completion sequence even though the hub refused it. Claude observed a 33.743-second reviewer launch in one otherwise passing Codex scenario. Its 30-second outer test budget expired. See [the exact findings and repairs](REMEDIATION-4.md).
+
+The repair `308311b4517a92f5782a8db280b13a5e5a4f0d27` keeps the wrong-pane event from advancing the sequence and preserves the current launch's first exact offline completion. The real control cases and the legacy spool checks passed. The full machine and viewer focused groups passed 279 and 133 cases. The Codex fixture passed with a controlled 27-second hold inside its second reviewer start, completing in 42.3 seconds. The cause of the isolated 33.743-second launch remains undetermined.
