@@ -24,6 +24,7 @@ Mockups and Archive both hit “worker task is not active” while trying to sta
 ## Not doing
 
 Missing verifier reports are covered by a separate thread.
+Recovery of an interrupted machine dispatch and its prepared checkout is tracked in the dependent follow-up for this plan.
 
 ## Constraints
 
