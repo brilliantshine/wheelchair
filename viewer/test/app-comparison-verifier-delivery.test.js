@@ -152,3 +152,21 @@ test('a lookup response cannot settle a changed saved binding', async () => {
   assert.equal(f.thread.cards.length, 0);
   assert.equal(f.thread._report_lookup_work[0].state, 'pending');
 });
+
+test('lookup expiry preserves unresolved status and stops background reads', async () => {
+  const f = fixture();
+  f.thread.sessions[1].cli = 'codex';
+  await sessions.event(f.hub, { thread_id: 'thread', session: 'verifier', type: 'turn-ended', delivery_id: 'original', report_lookup: { event_id: 'original' } }, undefined, { deliver: false });
+  const work = f.thread._report_lookup_work[0];
+  f.hub.reportNow = () => work.admitted_at + 24 * 60 * 60 * 1000 + 1;
+  f.setResponse(() => ({ state: 'found', text: 'VERDICT: PASS' }));
+  await sessions.retryQueues(f.hub);
+  assert.equal(work.state, 'unresolved');
+  assert.equal(work.expired, true);
+  assert.equal(work.event_id, 'original');
+  assert.ok(work.reason);
+  f.restart();
+  await sessions.retryQueues(f.hub);
+  assert.equal(f.calls.length, 0);
+  assert.equal(f.thread.cards.length, 0);
+});
