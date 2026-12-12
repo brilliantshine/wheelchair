@@ -389,8 +389,7 @@ class Hub {
       const eventThread = await this.thread(payload.thread_id);
       const stagedChild = eventThread.comparison_rounds?.some(r => r.slots?.some(s => s._recovery?.state === 'pending' && s._recovery.child.name === payload.session));
       if (stagedChild || payload.report_lookup !== undefined || payload.type === 'verifier-report-unresolved') {
-        const thread = await this.thread(payload.thread_id);
-        if (!authenticatedMachine || authenticatedMachine !== thread.machine) throw appError(403, 'comparison machine authority required');
+        if (!authenticatedMachine || authenticatedMachine !== eventThread.machine) throw appError(403, 'comparison machine authority required');
       }
       return sessions.event(this, payload, receivedAt, { deferDelivery: true });
     });
@@ -414,6 +413,8 @@ class Hub {
     if (payload.action === 'verification-open') return sessions.verificationOpen(this, thread.id, payload);
     if (payload.action === 'verification-omit') return sessions.verificationOmit(this, thread.id, payload);
     if (payload.action === 'verification-settle') return sessions.verificationSettle(this, thread.id, payload);
+    if (payload.action === 'verification-reconcile') return require('./comparison-recovery.js').reconcileRequest(this, thread.id, payload);
+    if (payload.action === 'verification-report') return this.withCoordinatedThread(thread.id, async () => require('./comparison-recovery.js').readRequest(await this.thread(thread.id), payload));
     if (payload.action === 'start' && typeof payload.attempt_id === 'string' && payload.attempt_id) {
       const source = authenticatedMachine && await authenticatedMachine();
       const checkMachine = async current => {
