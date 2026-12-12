@@ -3560,7 +3560,8 @@ async function verificationSettle(hub, threadId, payload) {
   if (!receipt && Date.now() >= prepared.reserved_at + require('./launch-admission.js').BUDGET_MS) {
     try {
       const proof = await hub.call(prepared.machine, '/v1/sessions/retire-if-unadmitted', 'POST', {
-        name: prepared.name, thread_id: threadId, attempt_id: dispatchAttempt(prepared.body), recovery_replaces: { binding: prepared.binding },
+        name: prepared.name, thread_id: threadId, attempt_id: dispatchAttempt(prepared.body), verifier_attempt_id: prepared.attempt_id,
+        recovery_replaces: { binding: prepared.binding },
       }, 10_000);
       if (exactRecoveryReceipt(prepared, proof)) receipt = proof;
     } catch { /* Retain the reservation until there is an exact receipt. */ }
