@@ -119,6 +119,17 @@ created: 2026-12-12
 | Mechanics | major | A refused prepared child can still occupy the machine replacement chain. | upheld | Require durable machine refusal settlement before releasing the hub reservation. |
 | Mechanics | major | A dispatched attempt without a pane can remain uncertain across restart. | upheld | Preserve positive launch proof and support exact guarded retirement before release. |
 
+### Round 3 — 2026-12-12
+
+**Lanes:** Intent and Mechanics pending.
+
+**Input:** `02ef2a35d8f857bddd5de53006ce83afabf93842`. **State:** reserved.
+
+**Changed since Round 2:** Shared staging order, retained exact-turn lookup after expiry notice, proven succession and inherited cohort operations, original report routing, and guarded launch settlement.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
