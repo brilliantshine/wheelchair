@@ -1,6 +1,6 @@
 ---
 slug: repair-worker-admission
-status: implementing
+status: verifying
 created: 2026-12-12
 ---
 
@@ -153,7 +153,6 @@ Validation: compare the instructions with the saved Mockups plan and remediation
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-
 | T1 | tricky: Authenticated committed repair evidence and machine boundary tests | machine/ and reports/T1.md | Standard (GPT gpt-6.1-terra, xhigh) | wc-d1a189c43e82-worker-9 | Spec machine validation | done |
 | T2 | tricky: Hub admission, delayed first dispatch, replay and replacement ownership | viewer/app/ and focused viewer unit fixtures, excluding T3; reports/T2.md | Standard (GPT gpt-6.1-terra, high) | wc-d1a189c43e82-worker-6 | Spec viewer comparison commands excluding T3 and protocol | done |
 | T3 | tricky: Normal HTTP Build-to-Verify regression, identity and report provenance | viewer/test/app-comparison-launch-integration.test.js and existing HTTP fixture helper if needed; reports/T3.md | Heavy (GPT gpt-6.2-sol) | wc-d1a189c43e82-worker-11 | npm --prefix viewer test -- test/app-comparison-launch-integration.test.js | done |
@@ -183,3 +182,4 @@ Validation: compare the instructions with the saved Mockups plan and remediation
 - 2026-12-12 — T3 retry (band: self): 16 of 17 passed, including every durable-refusal check. The fixture was comparing a complete raw session with a persisted session after unrelated normalization. The next brief narrows the restoration check to task, build, run and machine.
 - 2026-12-12 — Choice: T3, HTTP fixture: use one-shot evidence responses, an isolated quota preload, a persisted Verify state without Build history and a saved successor. Compare only the relevant predecessor fields after saving.
 - 2026-12-12 — T3 accepted (band: self): the worker passed all 17 HTTP checks and the sub-lead independently passed the complete 158-test viewer Spec command against the integrated production revision with the final fixture.
+- 2026-12-12 — Integrated build checks passed. The requested machine suite passed 270 tests, the viewer suite passed 158 tests, and the merged HTTP fixture passed all 17 tests. Starting Full verification.
