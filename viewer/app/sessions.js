@@ -314,7 +314,7 @@ function publicQueues(queues) {
 }
 
 function publicSession(session) {
-  const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, dispatch_attempt_id, retired_dispatches, internal_agents, internal_agent_pending, sign_in_request, recovery, last_switch, completed_switch_ids, active_submit_id, reconciled_submit_ids, source_effort, pending_submit_reconcile, managed_turn_generation, managed_turn_guard, handled_managed_generations, local_run_id, restart_hold, retain_queue, restart_attempt, launch_confirmed, awaiting_turn_end_seq, awaiting_restart_context_start_seq, restart_context_min_turn_end_seq, applied_turn_end_seq, applied_turn_end_seqs, applied_restart_submit_id, _lead_input_enrollment, active_completion_hold, legacy_completion_hold, active_turns, deferred_switch, _prompt_guard, _early_prompt_clears, _retired_prompt_ids, _highest_prompt_epoch, _legacy_prompt_clear_acked, _legacy_prompt_guard, _legacy_untracked_prompt_card, _permission_stop_requested, _early_legacy_prompt_clears, _retired_legacy_prompt_ids, _applied_prompt_delivery_ids, _superseded_prompt_delivery_ids, session_instance, limit_observed_at, brief_ref, brief_title, applied_structured_submit_ids, structured_model_reassessment, managed_turn_retry_generation, follow_check_at, turn_visibility, private_spans, planning: _assignment, inheriting, ...value } = session;
+  const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, dispatch_attempt_id, retired_dispatches, internal_agents, internal_agent_pending, sign_in_request, recovery, last_switch, completed_switch_ids, active_submit_id, reconciled_submit_ids, source_effort, pending_submit_reconcile, managed_turn_generation, managed_turn_guard, handled_managed_generations, local_run_id, restart_hold, retain_queue, restart_attempt, launch_confirmed, awaiting_turn_end_seq, awaiting_restart_context_start_seq, restart_context_min_turn_end_seq, applied_turn_end_seq, applied_turn_end_seqs, applied_restart_submit_id, _lead_input_enrollment, active_completion_hold, legacy_completion_hold, active_turns, deferred_switch, _prompt_guard, _early_prompt_clears, _retired_prompt_ids, _highest_prompt_epoch, _legacy_prompt_clear_acked, _legacy_prompt_guard, _legacy_untracked_prompt_card, _permission_stop_requested, _early_legacy_prompt_clears, _retired_legacy_prompt_ids, _applied_prompt_delivery_ids, _superseded_prompt_delivery_ids, session_instance, roster_ready_pending, limit_observed_at, brief_ref, brief_title, applied_structured_submit_ids, structured_model_reassessment, managed_turn_retry_generation, follow_check_at, turn_visibility, private_spans, planning: _assignment, inheriting, ...value } = session;
   if (value.init_gate) value.init_gate = { state: value.init_gate.state };
   for (const key of ['_comparison_build', 'comparison_build', 'comparison_report', 'comparison_launch', 'comparison_instance', 'capture_grant', 'comparison_capture_grant', 'comparison_capture_sources', '_comparison_plan', 'expected_version']) delete value[key];
   if (value.steps) value.steps = publicSteps(value.steps);
@@ -2391,6 +2391,14 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     target.active_submit_id
     && payload.submission?.id === target.active_submit_id,
   );
+  // Readiness alone is not completion. Require the saved launch and pane plus the
+  // active turn or submission identity before releasing a roster-recovered turn.
+  if (isTurnHook && target.roster_ready_pending
+      && (target.session_instance !== target.roster_ready_pending.session_instance
+          || payload.pane_generation !== target.roster_ready_pending.pane_generation
+          || !(matchesHoldTurn || matchesActiveSubmission
+            || (structured && isValidGeneration(target.managed_turn_generation)
+              && payload.generation === target.managed_turn_generation)))) return { ok: true };
   if (
     isTurnHook
     && !skipDefer
@@ -2493,6 +2501,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   const staleTurnEnd = endedActiveSubmission ? false : staleTurnEndRaw;
   const mismatchedReadingAccount = Boolean((payload.reading?.account || (structured && payload.account)) && target.account && (payload.reading?.account || payload.account) !== target.account);
   const effectiveStaleTurnEnd = staleTurnEnd || delayedOlderTurn || (structured && (payload.owns_turn === false || stalePaneEvent || mismatchedReadingAccount || (isValidGeneration(payload.generation) && isValidGeneration(target.managed_turn_generation) && payload.generation !== target.managed_turn_generation))) || (leadRecovery.isProtectedLead(target) && stalePaneEvent);
+  if (isTurnHook && !effectiveStaleTurnEnd && !lateIdleEnd) delete target.roster_ready_pending;
   const resumeGuard = structured && (recovered || payload.guarded === true)
     && isValidGeneration(payload.generation) && isValidGeneration(payload.delivery_id);
   if (structured && !effectiveStaleTurnEnd) target.hook_transport = 'structured-stop';
@@ -2639,6 +2648,9 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     }
   }
   if (type === 'ready' && !endedRestartIdentity) {
+    // A normal ready event resumes the usual event path for this pane.
+    if (target.roster_ready_pending && payload.pane_generation === target.roster_ready_pending.pane_generation
+        && target.session_instance === target.roster_ready_pending.session_instance) delete target.roster_ready_pending;
     const releaseCompletedLimit = Boolean(target.switching && target.limit_resume === false);
     if (releaseCompletedLimit) {
       delete target.limited_until;
@@ -3346,57 +3358,99 @@ async function readSnapshotForWork(hub, id) {
   }
 }
 
+// Polls overlap, but each machine request and thread application has its own slot.
+// A locked thread is skipped instead of consuming a slot while waiting for its lock.
+const rosterWork = new WeakMap();
+const MAX_ROSTER_SLOTS = 32;
 async function pollDead(hub) {
-  // A thread whose automatic recovery is starting a lead holds its lock for the whole (possibly
-  // slow) start. The sweep leaves it for the next one rather than queue behind it and hold up
-  // every later thread.
-  const recovering = (id) => hub._recoveries?.has(id);
+  let state = rosterWork.get(hub);
+  if (!state) { state = { machines: new Map(), threads: new Map(), threadCursor: 0, reconcile: null }; rosterWork.set(hub, state); }
+  const recovering = id => hub._recoveries?.has(id);
   const useIndex = hub.threadWork && hub.initialized !== false;
-  const cancelIds = useIndex
-    ? await hub.threadWork.candidateIds(hub, 'post_verify_cancel')
-    : (await hub.allThreads()).map((t) => t.id);
-  for (const id of cancelIds) {
-    if (recovering(id)) continue;
-    const thread = await readSnapshotForWork(hub, id).catch(() => null);
-    if (!thread) continue;
-    for (const cardId of new Set((thread.sessions || []).filter(s => s.post_verify_cancel_pending).map(s => s.post_verify_card))) await cancelPostVerifySessions(hub, thread.id, cardId).catch(() => {});
-  }
-  const activeIds = useIndex
-    ? await hub.threadWork.candidateIds(hub, 'non_archived')
-    : (await hub.allThreads()).filter((t) => !t.archived).map((t) => t.id);
-  const byMachine = new Map();
-  for (const id of activeIds) {
-    const thread = await readSnapshotForWork(hub, id).catch(() => null);
-    if (!thread || thread.archived) continue;
-    if (!byMachine.has(thread.machine)) byMachine.set(thread.machine, []);
-    byMachine.get(thread.machine).push(thread);
-  }
-  for (const [machine, threads] of byMachine) {
-    let listed;
-    try {
-      listed = await hub.call(machine, '/v1/sessions', 'GET');
-    } catch {
-      continue;
-    }
+  const all = useIndex ? null : await hub.allThreads();
+  const cancelIds = useIndex ? await hub.threadWork.candidateIds(hub, 'post_verify_cancel') : all.filter(t => t.sessions?.some(s => s.post_verify_cancel_pending)).map(t => t.id);
+  const activeIds = useIndex ? await hub.threadWork.candidateIds(hub, 'non_archived') : all.filter(t => !t.archived).map(t => t.id);
+  const admit = (id, work) => {
+    if (state.threads.has(id) || state.threads.size >= MAX_ROSTER_SLOTS || recovering(id) || hub.isThreadLocked?.(id)) return null;
+    const promise = Promise.resolve().then(() => hub.isThreadLocked?.(id) ? undefined : work()).catch(() => {}).finally(() => state.threads.delete(id));
+    state.threads.set(id, promise);
+    return promise;
+  };
+  const cancellations = cancelIds.map(id => admit(id, async () => {
+    const thread = await readSnapshotForWork(hub, id);
+    if (!thread || hub.isThreadLocked?.(id)) return;
+    for (const cardId of new Set((thread.sessions || []).filter(s => s.post_verify_cancel_pending).map(s => s.post_verify_card))) await cancelPostVerifySessions(hub, id, cardId).catch(() => {});
+  })).filter(Boolean);
+  const getRoster = machine => {
+    if (state.machines.has(machine)) return state.machines.get(machine);
+    if (state.machines.size >= MAX_ROSTER_SLOTS) return null;
+    const observedAt = Date.now();
+    const request = Promise.resolve().then(() => hub.call(machine, '/v1/sessions', 'GET'))
+      .then(listed => ({ listed, observedAt }))
+      .finally(() => state.machines.delete(machine));
+    state.machines.set(machine, request);
+    return request;
+  };
+  const offset = activeIds.length ? state.threadCursor % activeIds.length : 0;
+  state.threadCursor = activeIds.length ? (offset + MAX_ROSTER_SLOTS) % activeIds.length : 0;
+  const jobs = activeIds.slice(offset).concat(activeIds.slice(0, offset)).map(id => admit(id, async () => {
+    const snapshot = await readSnapshotForWork(hub, id);
+    if (!snapshot || snapshot.archived || hub.isThreadLocked?.(id)) return;
+    const machine = snapshot.machine;
+    const request = getRoster(machine);
+    if (!request) return;
+    const { listed, observedAt } = await request;
+    if (hub.isThreadLocked?.(id)) return;
     const early = liveNames(listed);
     const missing = (thread, live) => thread.sessions.filter((item) => (
       item.live && item.status !== 'waiting' && !hasUnansweredBuild(item) && !planning.unsettled(item) && !item.restart_hold && !item.succession_candidate && !item.superseded_at && !succession.ownsStartup(thread, item) && !live.has(item.name)
     ));
-    for (const listedThread of threads) {
-      if (recovering(listedThread.id)) continue;
-      await hub.withThread(listedThread.id, async () => {
-        const thread = await readThreadForWork(hub, listedThread.id);
-        if (!thread || thread.archived) return;
+    await hub.withThread(id, async () => {
+        const thread = await readThreadForWork(hub, id);
+        if (!thread || thread.archived || thread.machine !== machine) return;
         let changed = false;
+        let wakeDelivery = false;
         for (const target of thread.sessions) {
           if (target.succession_candidate || succession.ownsStartup(thread, target) || hasUnansweredBuild(target)) continue;
           const remote = listed.find((item) => item.name === target.name);
           if (target.live && early.has(target.name) && !target.launch_confirmed) { target.launch_confirmed = true; changed = true; }
           for (const key of ['cli_session_id', 'codex_thread_id', 'agy_conversation_id']) if (remote?.[key] && remote[key] !== target[key]) { target[key] = remote[key]; changed = true; }
           if (remote?.recovered === true && target.live && target.internal_agents?.length && require('./internal-agents.js').markRecovered(target)) changed = true;
+          // The saved launch and pane must match the fresh, positive machine observation.
+          // A roster cannot complete an initial or active turn; only the no-prompt launch
+          // has no turn whose completion must be observed.
+          const freshIdle = target.first_message === false && target.turn_ended === undefined && !target.turn_started_at
+            && !target.active_submit_id && !target.active_completion_hold && !target.legacy_completion_hold
+            && !target.managed_turn_generation && !Object.keys(target.active_turns || {}).length
+            && !(target.turns || []).some(turn => !turn.ended_at);
+          // An active launch can become ready, but remains held for its normal completion.
+          const awaitingCompletion = typeof target.first_message === 'boolean' && target.turn_ended !== true && !freshIdle;
+          if (!target.ready && target.live && target.status === 'starting'
+              && (freshIdle || awaitingCompletion)
+              && (target.role !== 'lead' || currentLiveLead(thread)?.name === target.name)
+              && !target.switching && !target.restart_hold && !target.superseded_at
+              && !target.succession_candidate && !succession.ownsStartup(thread, target)
+              && !succession.blocksDelivery(thread, target) && !succession.gateClosed(target)
+              && !require('./live-restart.js').isEndedRestartIdentity(thread, target.name)
+              && !require('./handoff.js').frozen(hub, thread) && !thread._archive_input_hold
+              && !require('./archive-confirmed.js').closed(thread)
+              && remote?.managed === true && remote.running === true && remote.status === 'ready'
+              && remote.thread_id === thread.id && remote.name === target.name
+              && typeof target.session_instance === 'string' && target.session_instance.length > 0
+              && remote.session_instance === target.session_instance
+              && Number.isInteger(target.pane_generation) && remote.pane_generation === target.pane_generation
+              && Date.now() - observedAt <= 10_000) {
+            target.ready = true;
+            target.status = 'ready';
+            if (freshIdle) markIdleIfFresh(target);
+            else target.roster_ready_pending = { session_instance: target.session_instance, pane_generation: target.pane_generation };
+            changed = true;
+            wakeDelivery ||= freshIdle;
+          }
         }
         if (!missing(thread, early).length) {
           if (changed) await hub.save(thread);
+          if (wakeDelivery) setImmediate(() => { if (!hub.closed) hub.retryQueues().catch(() => {}); });
           return;
         }
         // The early listing was taken before this thread's lock, and the wait for the lock can
@@ -3408,6 +3462,7 @@ async function pollDead(hub) {
           fresh = liveNames(confirming);
         } catch {
           if (changed) await hub.save(thread);
+          if (wakeDelivery) setImmediate(() => { if (!hub.closed) hub.retryQueues().catch(() => {}); });
           return;
         }
         const recover = [];
@@ -3439,12 +3494,15 @@ async function pollDead(hub) {
           if (!promotedExit || !await succession.recordPromotedExit(hub, thread, target)) await notifyEnded(hub, thread, target);
         }
         if (changed) await hub.save(thread);
+        if (wakeDelivery) setImmediate(() => { if (!hub.closed) hub.retryQueues().catch(() => {}); });
         // Detached from this sweep: the start may be slow and runs under its own lock turn.
         if (recover.length) projectLead.scheduleRecovery(hub, thread.id);
-      });
-    }
+    });
+  })).filter(Boolean);
+  if (!state.reconcile) {
+    state.reconcile = require('./live-restart.js').reconcilePending(hub).catch(() => {}).finally(() => { state.reconcile = null; });
   }
-  await require('./live-restart.js').reconcilePending(hub);
+  await Promise.allSettled([...cancellations, ...jobs, state.reconcile]);
 }
 
 const awaitingWaitingReceipt = target => Boolean(hasUnansweredBuild(target) && target.unanswered_start.from_waiting);
