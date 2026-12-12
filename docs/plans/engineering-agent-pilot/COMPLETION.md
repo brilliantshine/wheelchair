@@ -2,7 +2,10 @@
 slug: engineering-agent-pilot
 date: 2026-12-11
 implemented-by: Claude Sonnet 5.5 (Standard worker), GPT-6.2 Sol (build sub-lead)
-verified-by: []
+verified-by:
+  - round: 1
+    lane: GPT-6.2 Sol
+    checks: Claude Sonnet 5.5
 ---
 
 # Completion Report — Engineering advice in planning
@@ -18,7 +21,7 @@ verified-by: []
 
 ## Deviations from plan
 
-None.
+The app returned `hub unavailable` on three attempts to launch the remediation worker. The build sub-lead made the three documentation clarifications directly. The independent recheck uses a fresh verifier.
 
 ## Routers
 
@@ -59,4 +62,6 @@ The impact of engineering advice can be measured during the later feature trial.
 
 ## Remediation rounds
 
-None.
+Attempt 1 checked `d31117f6a8f1a18a7b85ca46e318aee2ea88d027`. The independent verifier passed the protocol test and comparison diff check and found three documentation gaps. [REMEDIATION-1.md](REMEDIATION-1.md) records the findings and tasks.
+
+On `dffa6f782`, the build sub-lead checked that the worker submits provisional outcomes, the sub-lead records the final scores, cleanup can proceed after an unavailable rerun is documented, and a recoverable refusal takes the normal recovery path. The rerun of `npm --prefix viewer test -- test/protocol-rules.test.js` exited 0 with 78 passing tests and zero failures. `git diff --check 5f5ef6a524c7c559560e5d37ced7a71830df3384 HEAD` exited 0 with no output.
