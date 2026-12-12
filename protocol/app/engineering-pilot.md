@@ -43,9 +43,9 @@ The report-only evaluation below is what that worker does.
 
 **The trial patch is isolated.** The worker makes the narrow change only in the scratch copy. Check commands must name that patched copy and use only isolated fixtures, profiles and service endpoints. It records the base commit, changed paths, commands and output. If the tooling cannot run the patched copy safely, or the evidence cannot be rerun, the affected check is **could not try**. The patch, temp data and any dependencies stay out of the feature branch.
 
-**The sub-lead reproduces it.** Keep the scratch patch or patched copy until the build sub-lead has inspected the changed paths and rerun the checks; only then stop the worker and clean up. Verify that the worker branch changes only the task report before merging.
+**Preserve the evidence for review.** Give the build sub-lead the scratch evidence location and keep it accessible while they inspect the changed paths and rerun the checks. If inspection or a rerun is unavailable, the sub-lead records why. After that review, follow the normal stop and cleanup steps. Verify that the worker branch changes only the task report before merging.
 
-**Scores.** Mark each of the three pass, fail or could not try:
+**Scores.** The worker submits provisional outcomes for all three checks with its evidence or reasons. Use pass, fail or could not try. A provisional check it pass is pending the build sub-lead’s rerun.
 
 | Check | Pass when |
 |---|---|
@@ -59,9 +59,9 @@ The report-only evaluation below is what that worker does.
 
 ## 5. Accept the report, whatever the score
 
-The build sub-lead validates that the report names the revision and the probe, records all three outcomes with evidence or reasons, and that the report is the only changed branch path. Trial commands are evidence for the scores. They are not feature validation commands and not conditions for closing the evaluation. Accept a complete report with a fail or could-not-try mark, including when the sub-lead could not rerun a command. Normal feature and integration checks are unchanged and still required.
+The build sub-lead checks that the report names the revision and the probe and gives all three provisional outcomes with evidence or reasons. Check that the report is the only changed branch path. Finalize the three scores after reviewing the available evidence and record them in the feature’s `COMPLETION.md`. Use trial commands as scoring evidence and close the evaluation when the report and branch boundary check out, including if a score is fail or could not try or a rerun was unavailable. Run the normal feature and integration checks as required.
 
-- **Launch refused, or ordinary recovery gives no usable report:** the sub-lead records the reason and an inconclusive outcome in `COMPLETION.md` and closes the evaluation as recorded. Run no substitute trial.
+- Follow the normal sub-lead recovery steps for a recoverable launch refusal. If launch is definitively refused or ordinary recovery ends without a usable report, record the reason and an inconclusive outcome in `COMPLETION.md` and close the evaluation as recorded. Run no substitute trial.
 - **Unsafe or unexpected worker edits:** handle under the normal worker rules; merge no branch containing them.
 - **Later remediation or integration changes the exercised owner, caller paths or focused checks:** mark the earlier result as applying only to its original commit, and report the final outcome inconclusive unless the evidence still applies.
 
