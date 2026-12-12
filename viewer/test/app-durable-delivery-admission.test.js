@@ -829,6 +829,12 @@ test('the first completion can prove an initialized launch before roster readine
   assert.ok(pending.delivered_ids.includes(stale.delivery_id));
   assert.notEqual(pending.sessions[0].turn_ended, true);
   assert.equal(pending.sessions[0].queue.length, 1);
+  const later = { ...input, turn_end_seq: 2, delivery_id: 'later-copy-before-first-completion' };
+  assert.deepEqual(await hub.event(later), { ok: true });
+  const reordered = await hub.thread(item.thread.id);
+  assert.ok(reordered.delivered_ids.includes(later.delivery_id));
+  assert.notEqual(reordered.sessions[0].turn_ended, true);
+  assert.equal(reordered.sessions[0].queue.length, 1);
   assert.deepEqual(await hub.event(input), { ok: true });
   assert.equal((await hub.thread(item.thread.id)).sessions[0].ready, false);
   assert.equal(machine.calls.some(call => call.path.endsWith('/submit')), false);

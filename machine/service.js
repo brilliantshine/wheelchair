@@ -4643,12 +4643,14 @@ class MachineService {
       const current = this.managed(session);
       const adapter = adapters[current.cli];
       const rawBridge = spooled && receiptSource === 'raw-spool';
-      const hasRawLaunch = rawBridge && typeof event.session_instance === 'string';
-      if (hasRawLaunch && event.session_instance !== current.session_instance) return { ignored: true };
+      const hasLaunchStamp = typeof event.session_instance === 'string';
+      const matchesLaunch = hasLaunchStamp && event.session_instance === current.session_instance;
+      if (rawBridge && hasLaunchStamp && !matchesLaunch) return { ignored: true };
+      const verifiedBridgeLaunch = matchesLaunch && (rawBridge || receiptSource === 'direct');
       const currentGeneration = current.pane_generation || 1;
       const matchesCurrentPane = stampedOrigin?.account === (current.account || defaultAccount(current.cli))
         && stampedOrigin?.generation === currentGeneration;
-      const verifiedRawLaunch = hasRawLaunch && matchesCurrentPane;
+      const verifiedRawLaunch = rawBridge && matchesLaunch && matchesCurrentPane;
       const isTerminalHook = ['turn-ended', 'turn-failed', 'limit-hit'].includes(event.type);
       if (isTerminalHook && isTurnSuppressed(current, event)) {
         return { ignored: true };
@@ -4718,7 +4720,7 @@ class MachineService {
       }
       // An invalid current or future origin cannot advance the completion sequence.
       // Historical pane evidence still follows the existing report path.
-      if ((!spooled || hasRawLaunch) && isTerminalHook && stampedOrigin && stampedOrigin.generation >= currentGeneration
+      if (verifiedBridgeLaunch && isTerminalHook && stampedOrigin && stampedOrigin.generation >= currentGeneration
         && !matchesCurrentPane) return { ignored: true };
       if (event.type === 'internal_agent') {
         const payload = adapter.internalAgentHook?.(event.payload);

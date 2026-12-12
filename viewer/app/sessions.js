@@ -2612,14 +2612,17 @@ async function requestCompact(hub, threadId, name, turnEndedAt, machine) {
   });
 }
 // The machine submits the initial prompt itself, before the hub owns any submit ID.
-function matchesStartupCompletion(target, payload) {
-  return payload.type === 'turn-ended' && payload.turn_end_seq === 1
-    && target.first_message === true && target.turn_ended !== true && Boolean(target.turn_started_at)
-    && typeof target.session_instance === 'string' && payload.session_instance === target.session_instance
-    && Number.isInteger(target.pane_generation) && payload.pane_generation === target.pane_generation
+function hasUntrackedStartupTurn(target) {
+  return target.first_message === true && target.turn_ended !== true && Boolean(target.turn_started_at)
     && !target.active_submit_id && !target.active_completion_hold && !target.legacy_completion_hold
     && !target.managed_turn_generation && !Object.keys(target.active_turns || {}).length
     && (target.turns || []).length <= 1 && !(target.turns || []).some(turn => turn.ended_at);
+}
+
+function matchesStartupCompletion(target, payload) {
+  return payload.type === 'turn-ended' && payload.turn_end_seq === 1 && hasUntrackedStartupTurn(target)
+    && typeof target.session_instance === 'string' && payload.session_instance === target.session_instance
+    && Number.isInteger(target.pane_generation) && payload.pane_generation === target.pane_generation;
 }
 
 async function event(hub, payload, receivedAt = new Date().toISOString(), { recovered = false, deliver: shouldDeliver = true, deferDelivery = false, thread: loadedThread = null, skipDefer = false, skipFollowBoundary = false, receiptResult = false, receiptSubmitId = null } = {}) {
@@ -2685,10 +2688,16 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   const lateIdleEnd = turnEnded && !idleBackstopEnd && target.turn_end_reason === 'idle' && (!target.turn_started_at || Date.parse(target.turn_started_at) <= Date.parse(target.idle_ended_at));
   const hasContextTokens = Number.isInteger(payload.context_tokens);
   const isTurnHook = ['turn-ended', 'turn_ended', 'turn ended', 'turn-failed', 'limit-hit'].includes(type);
-  // An earlier launch must not consume the current initial turn before roster recovery.
-  if (isTurnHook && target.first_message === true && (target.status === 'starting' || target.roster_ready_pending)
-      && typeof target.session_instance === 'string' && typeof payload.session_instance === 'string'
-      && payload.session_instance !== target.session_instance) {
+  const staleStartupLaunch = target.first_message === true && (target.status === 'starting' || target.roster_ready_pending)
+    && typeof target.session_instance === 'string' && typeof payload.session_instance === 'string'
+    && payload.session_instance !== target.session_instance;
+  // The bridge and its spool can report one completion in either order. Only the
+  // first sequence can witness the initial turn before readiness is observed.
+  const laterStartupSequence = target.role === 'lead' && !target.ready && target.status === 'starting'
+    && turnEnded && Number.isInteger(payload.turn_end_seq) && payload.turn_end_seq > 1
+    && typeof target.session_instance === 'string' && payload.session_instance === target.session_instance
+    && hasUntrackedStartupTurn(target);
+  if (isTurnHook && (staleStartupLaunch || laterStartupSequence)) {
     if (payload.delivery_id) {
       thread.delivered_ids = [...thread.delivered_ids, payload.delivery_id].slice(-500);
       await hub.save(thread);
