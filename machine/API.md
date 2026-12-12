@@ -79,6 +79,10 @@ Other scoped session and aside cleanup uses `cleanup_thread_id` and checks the k
 Succession fence, release and activation also require an open thread at the mutation.
 The machine checks again after lock waits and asynchronous idle or persistence checks.
 An idle successor cannot enroll or take input while the thread is archiving or archived.
+Enrolled input rechecks the fence before paste and immediately before Enter. If Archive
+stops a submit before paste, the receipt is permanently `unsent`. A pasted draft stays
+`buffered` until the machine can confirm its disposal. An Enter already sent can still
+receive its normal receipt.
 
 ### Handoff actions
 

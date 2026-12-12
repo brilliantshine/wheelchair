@@ -106,6 +106,11 @@ function hasUnsettledLeadInput(session) {
   return false;
 }
 
+function archiveInputClosed(service, threadId) {
+  return service.archiveFenced?.(threadId) || service.closingThreads?.has(threadId)
+    || service.archivingThreads?.has(threadId) || service.archivedThreads?.has(threadId);
+}
+
 function owningReceipt(session, excludeId = null) {
   const li = session?.lead_input;
   if (!li) return null;
@@ -552,7 +557,7 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
       return createOrUpdateNoEffect('provider_local_command', true);
     }
 
-    if (service.closingThreads?.has(session.thread_id) || service.archivingThreads?.has(session.thread_id) || service.archivedThreads?.has(session.thread_id)) {
+    if (archiveInputClosed(service, session.thread_id)) {
       throw Object.assign(new Error('thread is archiving'), { status: 409 });
     }
     if (session.end_reason || session.status !== 'ready') {
@@ -758,6 +763,17 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
     service.idleSince?.delete(name);
     try {
       if (!isRetryBuffered) {
+        if (archiveInputClosed(service, session.thread_id)) {
+          rec.paste_possible = false;
+          rec.disposition = 'unsent';
+          rec.permanent = true;
+          rec.reason = 'archive_before_paste';
+          delete rec.text;
+          rec.updated_at = nowIso();
+          await service.leadTerminal?.clearOwnedDraftLocked?.(session, input.id);
+          await service.persistSessions();
+          return formatReceipt(session, input.id, rec, defaultAcct);
+        }
         const buffer = `wc-${crypto.randomUUID()}`;
         if (!service.tmux(['load-buffer', '-b', buffer, '-'], { input: input.text }).ok) {
           rec.paste_possible = false;
@@ -866,10 +882,10 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
         ? Boolean(preEnterComposer?.focused && typeof preEnterComposer.draft === 'string' && preEnterComposer.draft === input.text)
         : Boolean(preEnterComposer?.focused && (!preEnterComposer.empty || preEnterComposer.pasteIndicator));
       const promptActive = Boolean(session.prompt_open || session.lead_terminal?.active_prompt);
-      if (session.end_reason || session.status !== 'ready' || promptActive || session.compacting || !composerOkForEnter) {
+      const bufferWithoutEnter = async reason => {
         rec.enter_attempted = false;
         rec.disposition = 'buffered';
-        rec.reason = promptActive ? 'prompt_open_before_enter' : (!preEnterComposer?.focused ? 'focus_lost_before_enter' : 'draft_unverified_before_enter');
+        rec.reason = reason;
         rec.updated_at = nowIso();
         if (priorManagedTurn) session.managed_turn = priorManagedTurn;
         await service.leadTerminal?.setOwnedDraftLocked?.(session, {
@@ -882,6 +898,10 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
         }
         await service.persistSessions();
         return formatReceipt(session, input.id, rec, defaultAcct);
+      };
+      if (session.end_reason || session.status !== 'ready' || promptActive || session.compacting || !composerOkForEnter) {
+        return await bufferWithoutEnter(promptActive ? 'prompt_open_before_enter'
+          : (!preEnterComposer?.focused ? 'focus_lost_before_enter' : 'draft_unverified_before_enter'));
       }
       if (input.intent === 'send_now') {
         const turnBeforeEnter = await getTurnState(session, adapter, preEnterPane, li);
@@ -903,6 +923,9 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
         }
       }
 
+      // Archive installs its fence synchronously. Keep this check and Enter in
+      // the same turn, after all persistence and composer checks have finished.
+      if (archiveInputClosed(service, session.thread_id)) return await bufferWithoutEnter('archive_before_enter');
       if (!service.tmux(['send-keys', '-t', name, 'Enter']).ok) {
         const postFailPane = safePane(service, name);
         const postFailComposer = postFailPane !== null ? await getComposer(session, adapter, postFailPane, service) : null;

@@ -386,3 +386,19 @@ The prepared succession boundary is in `viewer/app/succession.js:680`. Initializ
 Check Once Built #1 passed with both final Kimi record copy and retained source on inaccessible discovery. #2 passed in the R21 and R21b cases, including real Archive admission during export and one restart yielding one outcome. #3 passed with earlier bytes retained after a same-head publication failure and exact later Download after drain. The coordinated direct Spec case passed with the earlier checkout and staging held and package still pending after a rejected retry.
 
 Independent round 11 reported FAIL on `0b4e831f37a76e5012fb7ed4834e3960752b7128`. Both prior activation probes and all required custody scenarios passed. A machine probe held an admitted initialization after persisting Enter intent, established the durable Archive fence, then observed tmux send Enter and an accepted turn. REMEDIATION-4.md records the remaining boundary, independent probe, and missing report delivery receipt. The full run did not start.
+
+### Fence at the machine's final Enter
+
+Under restart ownership approval `b487d525-26da-4c00-b688-47c3abfc851f`, the final enrolled Enter now checks the live Archive fence immediately before the synchronous tmux send. The check follows persistence and composer/turn evidence. A blocked submit keeps a pasted draft buffered for confirmed stop. A blocked paste records permanent unsent evidence. An Enter sent before the fence keeps its exact receipt. The legacy restart submit and startup retry also check their final input effect. The enrolled effect is checked in `machine/lib/lead-input.js:926`. The legacy path rechecks in `machine/service.js:3516`. The controlled receipt and terminal cases are in `machine/test/service.test.js:4399`. API and guide references reflect the machine boundary.
+
+The eight focused succession and Archive checks passed. They cover the original held persistence probe, a held paste, an admitted Enter with late receipt, ordinary initialization and replay, legacy restart input, and neighboring activation admission. The held Enter regression failed with one actual Enter when the final fence was removed. The pre-paste and legacy controls failed with their corresponding checks removed. The adjacent lead-terminal, managed-turn and connector command passed all 29 tests.
+
+| Validation | Result |
+|---|---|
+| Exact Hub Spec command | Exit 0, 496 passed. |
+| Exact Machine Spec command | Exit 0, 311 passed. |
+| Exact Browser Spec command | Exit 0, 271 passed in Chromium and Firefox. |
+
+Check Once Built #1 passed for the fatal Kimi final file and inaccessible discovery. R21 and R21b passed Check Once Built #2 with one Archive outcome across restart. The same-head failed publication and later exact Download passed Check Once Built #3. The coordinated direct rejected-retry test passed with the earlier staging and checkout held, preservation withheld, and the package pending after restart.
+
+Round 11's author retried the original verdict and captures. No accepted comparison result registered. The idle verifier was retired with its evidence retained. Round 12 starts on the repaired SHA as a new independent comparison cohort.

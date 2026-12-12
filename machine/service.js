@@ -3235,7 +3235,10 @@ class MachineService {
     this.piStartupRetries.set(session.name, retry);
     const check = () => {
       if (this.piStartupRetries.get(session.name) !== retry) return;
-      if (this.sessions[session.name] !== session || session.status !== 'ready' || session.end_reason || Date.now() >= retry.deadline) { this.piStartupRetries.delete(session.name); return; }
+      if (this.sessions[session.name] !== session || session.status !== 'ready' || session.end_reason
+          || this.archiveFenced(session.thread_id) || Date.now() >= retry.deadline) {
+        this.piStartupRetries.delete(session.name); return;
+      }
       let pane; try { pane = this.pane(session.name); } catch { this.piStartupRetries.delete(session.name); return; }
       if (/Working\s*[─-]/.test(pane)) { this.piStartupRetries.delete(session.name); return; }
       if (pane.includes('Startup is still in progress') && Date.now() - retry.lastEnter >= 1000) {
@@ -3431,6 +3434,7 @@ class MachineService {
     this.acceptedSubmits ||= new Map();
     if (restartContext && !submitId) die('submit_id required for restart_context');
     const session = this.managed(name), adapter = adapters[session.cli];
+    const restartInput = session.idle_start || restartContext;
     const protectedSubmit = !allowStarting && isProtectedSubmit(session, adapter);
     const trackingId = submitId || (protectedSubmit ? crypto.randomUUID() : null);
     const assertLive = () => {
@@ -3509,6 +3513,7 @@ class MachineService {
     const enter = async () => {
       await captureProtectedBoundary();
       attemptForwardedEndSeq = session.forwarded_turn_end_seq || 0;
+      if (restartInput) this.assertSuccessionOpen(session.thread_id);
       if (!this.tmux(['send-keys', '-t', name, 'Enter']).ok) {
         if (protectedSubmit && trackingId) {
           if (session.accepted_submits) delete session.accepted_submits[trackingId];
@@ -3521,6 +3526,7 @@ class MachineService {
     };
     const pasteAndEnter = async () => {
       assertLive();
+      if (restartInput) this.assertSuccessionOpen(session.thread_id);
       const buffer = `wc-${crypto.randomUUID()}`;
       if (!this.tmux(['load-buffer', '-b', buffer, '-'], { input: text }).ok) throw Object.assign(new Error('tmux buffer failed'), { status: 409 });
       if (!this.tmux(['paste-buffer', '-p', '-d', '-b', buffer, '-t', name]).ok) {

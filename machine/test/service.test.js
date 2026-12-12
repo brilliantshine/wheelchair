@@ -4395,6 +4395,170 @@ for (const admitted of [false, true]) {
   });
 }
 
+for (const phase of ['without Archive', 'before paste', 'before Enter', 'after Enter']) {
+  test(`confirmed Archive orders successor initialization ${phase}`, async () => {
+    const env = fastDrain(await service(await temp()));
+    const inputGate = createMockGate('initialization receipt boundary');
+    const stopGate = createMockGate('prior stop draining');
+    const id = 'cf-initialize-held', attempt = 'attempt-init', submitId = 'init-id';
+    const adapter = require('../../connectors').machine('claude');
+    let pasted = false, enters = 0, submit, priorStop;
+    const hooks = {
+      leadInputBoundary: () => ({ file: 'fixture-log', offset: 0 }),
+      leadInputTurn: () => ({ turn_state: 'ended', turn_id: null }),
+      leadInputComposer: () => ({ focused: true, empty: !pasted, pasteIndicator: pasted }),
+      leadInputEvidence: async () => {
+        if (enters && phase === 'after Enter') await inputGate.hold();
+        return enters ? { disposition: 'accepted', turn_state: 'active', turn_id: 'fixture-turn' } : { disposition: 'pending' };
+      },
+    };
+    const originalHooks = Object.fromEntries(Object.keys(hooks).map(name => [name, adapter[name]]));
+    Object.assign(adapter, hooks);
+    try {
+      const original = await start(env, { thread_id: id });
+      const candidate = await start(env, { name: `wc-${id}-lead-2`, thread_id: id, idle_start: true, restart_attempt: attempt });
+      const lead = env.instance.sessions[candidate.name];
+      await env.instance.checkReady(lead);
+      const activation = await api(env, 'POST', `/v1/sessions/${candidate.name}/succession`, { action: 'activate', thread_id: id, attempt_id: attempt }, hubHeader);
+      assert.equal(activation.body.state, 'activated');
+      const url = `/v1/lead-input/${candidate.name}`;
+      const enrolled = await api(env, 'POST', `${url}/enroll`, { enrollment_id: 'init-enrollment' }, hubHeader);
+      assert.equal(enrolled.status, 200);
+      const body = { id: submitId, text: 'Initialize replacement', kind: 'initialize', intent: 'ordinary',
+        session_instance: enrolled.body.session_instance, pane_generation: enrolled.body.pane_generation, account: enrolled.body.account };
+      const tmux = env.instance.tmux.bind(env.instance);
+      env.instance.tmux = (args, options) => {
+        if (args[0] === 'paste-buffer' && args.includes(candidate.name)) pasted = true;
+        if (args[0] === 'send-keys' && args.includes(candidate.name) && args.at(-1) === 'Enter') enters++;
+        return tmux(args, options);
+      };
+      if (phase !== 'without Archive') {
+        const persist = env.instance.persistSessions.bind(env.instance);
+        env.instance.persistSessions = async (...args) => {
+          const result = await persist(...args);
+          const receipt = lead.lead_input?.receipts?.[submitId];
+          if ((phase === 'before paste' && receipt?.paste_possible && !pasted)
+              || (phase === 'before Enter' && receipt?.enter_attempted && !enters)) await inputGate.hold();
+          return result;
+        };
+        const finalize = env.instance.finalizeConfirmedStop.bind(env.instance);
+        env.instance.finalizeConfirmedStop = async (session, options) => {
+          if (session.name === original.name) await stopGate.hold();
+          return finalize(session, options);
+        };
+        priorStop = api(env, 'POST', `/v1/sessions/${original.name}/restart`, { action: 'stop', thread_id: id }, hubHeader);
+        await stopGate.waitForReady(priorStop);
+      }
+      const send = () => api(env, 'POST', `${url}/submit`, body, hubHeader);
+      const read = () => api(env, 'GET', `${url}/receipts/${submitId}`, undefined, hubHeader);
+      submit = send();
+      if (phase !== 'without Archive') {
+        await inputGate.waitForReady(submit);
+        assert.equal(enters, phase === 'after Enter' ? 1 : 0);
+        const waiting = await confirm(env, id);
+        assert.equal(waiting.status, 202);
+        assert.equal(waiting.body.legacy_drained, false);
+        const durable = JSON.parse(await fs.readFile(env.instance.archiveConfirmed.file, 'utf8'));
+        assert.equal(durable.records[id].operation_id, waiting.body.operation_id);
+        inputGate.release();
+      }
+      const reply = await submit;
+      const keys = (await log(env)).split('\n').filter(line => line.includes('send-keys') && line.includes(candidate.name) && line.endsWith('Enter'));
+      assert.equal(reply.status, 200);
+      if (phase === 'before paste' || phase === 'before Enter') {
+        assert.equal(keys.length, 0);
+        assert.equal(reply.body.turn_id, null);
+        assert.equal(lead.lead_input.receipts[submitId].enter_attempted, false);
+        assert.ok(!lead.turn_active);
+        if (phase === 'before paste') {
+          assert.equal(pasted, false);
+          assert.equal(reply.body.disposition, 'unsent');
+          assert.equal(reply.body.permanent, true);
+          assert.equal(lead.lead_terminal.owned_draft, null);
+        } else {
+          assert.equal(pasted, true);
+          assert.equal(reply.body.disposition, 'buffered');
+          assert.equal(reply.body.reason, 'archive_before_enter');
+          assert.equal(reply.body.permanent, false);
+          assert.equal(lead.lead_terminal.owned_draft.receipt_id, submitId);
+          assert.equal(lead.lead_terminal.owned_draft.possible_enter, false);
+        }
+        assert.equal((await send()).status, 409);
+        assert.equal((await read()).body.disposition, reply.body.disposition);
+      } else {
+        assert.equal(keys.length, 1);
+        assert.equal(reply.body.disposition, 'accepted');
+        assert.equal(reply.body.turn_id, 'fixture-turn');
+        const replay = await (phase === 'without Archive' ? send() : read());
+        assert.equal(replay.body.disposition, 'accepted');
+        assert.equal(replay.body.turn_id, reply.body.turn_id);
+        assert.equal(enters, 1);
+      }
+      if (priorStop) {
+        stopGate.release();
+        assert.equal((await priorStop).body.state, 'stopped');
+        assert.equal((await settled(env, id)).body.stopped, true);
+        if (phase === 'before Enter') {
+          const stopped = await read();
+          assert.equal(stopped.body.disposition, 'unsent');
+          assert.equal(stopped.body.reason, 'pane_stopped_unsubmitted');
+        }
+      }
+    } finally {
+      inputGate.release(); stopGate.release();
+      await Promise.allSettled([submit, priorStop]);
+      Object.assign(adapter, originalHooks);
+      await env.close();
+    }
+  });
+}
+
+test('confirmed Archive fences a legacy restart input after its protected boundary', async () => {
+  const env = fastDrain(await service(await temp()));
+  const inputGate = createMockGate('legacy protected boundary');
+  const stopGate = createMockGate('prior stop draining');
+  const id = 'cf-legacy-restart-input', attempt = 'legacy-restart-input', submitId = 'restart-context';
+  const adapter = require('../../connectors').machine('claude');
+  const before = adapter.submissionBoundary;
+  let submit, priorStop;
+  adapter.submissionBoundary = async (session, _text, trackingId) => {
+    assert.equal(trackingId, submitId);
+    session.protected_submit = { id: trackingId, state: 'running' };
+    await inputGate.hold();
+  };
+  try {
+    const original = await start(env, { thread_id: id });
+    const candidate = await start(env, { name: `wc-${id}-lead-2`, thread_id: id, idle_start: true, restart_attempt: attempt });
+    const lead = env.instance.sessions[candidate.name];
+    await env.instance.checkReady(lead);
+    assert.equal((await api(env, 'POST', `/v1/sessions/${candidate.name}/succession`, { action: 'activate', thread_id: id, attempt_id: attempt }, hubHeader)).body.state, 'activated');
+    const finalize = env.instance.finalizeConfirmedStop.bind(env.instance);
+    env.instance.finalizeConfirmedStop = async (session, options) => {
+      if (session.name === original.name) await stopGate.hold();
+      return finalize(session, options);
+    };
+    priorStop = api(env, 'POST', `/v1/sessions/${original.name}/restart`, { action: 'stop', thread_id: id }, hubHeader);
+    await stopGate.waitForReady(priorStop);
+    submit = api(env, 'POST', `/v1/sessions/${candidate.name}/submit`, { text: 'Resume the previous work', submit_id: submitId, restart_context: true }, hubHeader);
+    await inputGate.waitForReady(submit);
+    assert.equal((await confirm(env, id)).status, 202);
+    inputGate.release();
+    const refused = await submit;
+    assert.equal(refused.status, 409);
+    assert.equal(refused.body.error, 'thread is archiving');
+    const wire = (await log(env)).split('\n');
+    assert.ok(wire.some(line => line.includes('paste-buffer') && line.includes(candidate.name)));
+    assert.ok(!wire.some(line => line.includes('send-keys') && line.includes(candidate.name) && line.endsWith('Enter')));
+    assert.equal(lead.restart_submit, undefined);
+    assert.equal(lead.accepted_submits[submitId].accepted, false);
+  } finally {
+    inputGate.release(); stopGate.release();
+    await Promise.allSettled([submit, priorStop]);
+    adapter.submissionBoundary = before;
+    await env.close();
+  }
+});
+
 test('succession fence and terminal abort survive repeated requests', async () => {
   const env = await service(await temp());
   try {
