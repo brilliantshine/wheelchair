@@ -140,6 +140,17 @@ created: 2026-12-12
 | Mechanics | major | A successor cannot retry an inherited selected BLOCKED report. | upheld | Permit the exact existing blocked-result operation under the same trusted round grant. |
 | Mechanics | major | A fast replacement may complete before the hub can prove launch. | upheld | Stage its exact authenticated completion durably and resume only on positive settlement. |
 
+### Round 4 — 2026-12-12
+
+**Lanes:** Intent and Mechanics pending.
+
+**Input:** `c7a2134d294d1f456b5e4a4964a5bbad7be13ed0`. **State:** reserved.
+
+**Changed since Round 3:** After a handoff, the current owner protects historical evidence and verifies a fresh cohort under existing authority. Same-owner replacement retains launch staging and normal BLOCKED retry. The plan includes the Mockups runbook path and focused validation for both cases.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
