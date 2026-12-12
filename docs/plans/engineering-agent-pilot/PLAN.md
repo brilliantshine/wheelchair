@@ -104,6 +104,8 @@ None.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | minor | The router entry also needs the one-trial limit. | upheld | Carry the same one-feature wording into both entry points. |
+| Intent | minor | “Completes the evaluation task itself” can imply the build lead performs the missing trial. | upheld | State that the build lead records and closes the inconclusive evaluation, with no substitute trial. |
 
 ## Prior Work
 
