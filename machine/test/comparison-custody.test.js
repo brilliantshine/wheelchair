@@ -330,6 +330,20 @@ test('unused holds end at sharing and abandoned attempts keep late evidence priv
   await assert.rejects(restarted.checkpoint(cp('late-verifier', [closed], [late.result_id], [{ result_id: late.result_id, disposition: 'no_evidence' }])), /roster mismatch/);
 });
 
+test('historical late registration keeps its receipt and cannot enter a checkpoint', async () => {
+  const { journal, config, file } = await fixture();
+  const s = scope('historical');
+  await journal.abandonAttempt({ scope: s });
+  const input = { scope: s, hiddenResultId: 'original-result', reportText: `${BEGIN}${JSON.stringify(shot(file))}${END}`, historyOnly: true };
+  const first = await journal.intakeVerifier(input);
+  assert.equal(first.disposition, 'evidence');
+  const restarted = createComparisonJournal(config);
+  assert.deepEqual(await restarted.intakeVerifier(input), first);
+  assert.deepEqual(await restarted.intakeVerifier({ ...input, historyOnly: false }), first);
+  assert.equal((await restarted.status()).reports.length, 1);
+  await assert.rejects(restarted.checkpoint(cp('historical', [s], [first.result_id])), /roster mismatch/);
+});
+
 test('deferred cleanup holds all worker revisions while one capture remains pending', async () => {
   let unavailable = false;
   const removed = [];

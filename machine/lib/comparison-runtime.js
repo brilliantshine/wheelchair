@@ -126,12 +126,12 @@ function createComparisonRuntime(service, { requestJson, commandAsync, hubHeader
     publish: async (s, body) => { const result = await service.withThreadLock(s.thread_id, () => { if (service.closingThreads.has(s.thread_id) || service.archivingThreads.has(s.thread_id) || service.archivedThreads.has(s.thread_id)) fail(); return adapter.publish(s, body); }); wake(); return result; },
     checkpoint: body => { if (!exact(body, ['thread_id', 'local_run_id', 'checkpoint_id', 'result_id'])) fail(); return checkpointProof(journal, body); },
     verifierReport: async body => {
-      if (!body || Object.keys(body).sort().join(',') !== 'attempt_id,local_run_id,report_text,result_id,session,thread_id' || typeof body.report_text !== 'string' || Buffer.byteLength(body.report_text) > 128 * 1024 || !exact(Object.fromEntries(Object.entries(body).filter(([k]) => k !== 'report_text')), ['thread_id', 'local_run_id', 'session', 'attempt_id', 'result_id'])) fail();
+      if (!body || (body.history_only !== undefined && body.history_only !== true) || Object.keys(body).filter(k => k !== 'history_only').sort().join(',') !== 'attempt_id,local_run_id,report_text,result_id,session,thread_id' || typeof body.report_text !== 'string' || Buffer.byteLength(body.report_text) > 128 * 1024 || !exact(Object.fromEntries(Object.entries(body).filter(([k]) => k !== 'report_text' && k !== 'history_only')), ['thread_id', 'local_run_id', 'session', 'attempt_id', 'result_id'])) fail();
       const s = reporter(body); const scope = scopeFor(s); selected(s);
       const state = await journal.status();
-      if (state.abandoned_attempts.includes(JSON.stringify([scope.thread_id, scope.local_run_id, scope.reporter, scope.attempt]))) fail();
+      if (!body.history_only && state.abandoned_attempts.includes(JSON.stringify([scope.thread_id, scope.local_run_id, scope.reporter, scope.attempt]))) fail();
       if ((state.omissions || []).some(o => o && o.thread_id === scope.thread_id && o.local_run_id === scope.local_run_id && o.round_id === scope.round_id && o.slot === scope.slot)) fail();
-      const receipt = await journal.intakeVerifier({ scope, hiddenResultId: body.result_id, reportText: body.report_text });
+      const receipt = await journal.intakeVerifier({ scope, hiddenResultId: body.result_id, reportText: body.report_text, historyOnly: body.history_only === true });
       if (receipt.disposition === 'abandoned') fail();
       wake(); return { accepted: true, result_id: body.result_id };
     },
