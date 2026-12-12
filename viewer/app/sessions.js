@@ -1494,8 +1494,19 @@ async function recoverManagedTurn(hub, thread, target) {
   return true;
 }
 
-async function deliverEnrolled(hub, thread, target, next, { midTurn = false, admissionStatus = null } = {}) {
+// Ordinary enrolled submits made outside the thread lock. `inflight` holds the one job per thread
+// between its saved reservation and its settlement, so another wake cannot send the same entry twice;
+// `wakes` coalesces repeated wakes of a thread into one running pass.
+const splitStates = new WeakMap();
+function splitState(hub) {
+  let state = splitStates.get(hub);
+  if (!state) { state = { inflight: new Map(), wakes: new Map() }; splitStates.set(hub, state); }
+  return state;
+}
+
+async function deliverEnrolled(hub, thread, target, next, { midTurn = false, admissionStatus = null, split = null } = {}) {
   const initializing = next.source === 'initialize';
+  if (!initializing && !midTurn && !(next.send_now_priority && !target.turn_ended) && splitState(hub).inflight.has(thread.id)) return false;
   // Check effective account limit for this lead before releasing delivery.
   if (target.account) {
     const readings = await usage.readings(hub);
@@ -1618,9 +1629,31 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
     ...(isEnterOnlyRetry ? { [leadInput.ENTER_ONLY_FLAG]: true } : {}),
   };
 
+  const route = `/v1/lead-input/${encodeURIComponent(target.name)}/submit`;
+  // Ordinary queue wakes hand the machine call to the caller, which makes it after the thread lock is
+  // released and settles the outcome under a fresh read (runSplitJob).
+  if (split && !initializing && !sendNowMode && !midTurn) {
+    const job = {
+      threadId: thread.id,
+      machine: thread.machine,
+      name: target.name,
+      route,
+      body,
+      fence: {
+        entry_id: next.id,
+        state: next._lead_input.state,
+        session_instance: target.session_instance ?? null,
+        pane_generation: target.pane_generation ?? null,
+        restart_attempt: target.restart_attempt ?? null,
+      },
+    };
+    splitState(hub).inflight.set(thread.id, job);
+    split.jobs.push(job);
+    return false;
+  }
+
   let res;
   try {
-    const route = `/v1/lead-input/${encodeURIComponent(target.name)}/submit`;
     if (initializing) {
       const archive = require('./archive-confirmed.js');
       const send = await hub.prepareCall(thread.machine, route, 'POST', body, 10_000);
@@ -1635,6 +1668,15 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
     } else res = await hub.call(thread.machine, route, 'POST', body, 10_000);
   } catch (error) {
     if (initializing && await require('./archive-confirmed.js').closedNow(hub, thread.id)) return false;
+    return applyEnrolledResult(hub, thread, target, next, { initializing, sendNowMode, error });
+  }
+  return applyEnrolledResult(hub, thread, target, next, { initializing, sendNowMode, res });
+}
+
+// The outcome of one enrolled submit: a thrown error or the machine reply. It mutates the thread it
+// is given, so a split caller passes a fresh read taken under the lock.
+async function applyEnrolledResult(hub, thread, target, next, { initializing, sendNowMode, res = null, error = null }) {
+  if (error) {
     if (error.status === 409 && error.message?.includes('session is compacting')) {
       target.compacting = true;
       target.compacting_since = new Date().toISOString();
@@ -1752,6 +1794,84 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
   return false;
 }
 
+// The saved reservation must still be exactly the one the job sent: same thread machine, session
+// instance and pane, the same head entry and submit ID, and the same receipt state. Anything else
+// (an archive, a restart, a hold, a new head) leaves the entry for its own reconciliation.
+function splitFence(hub, fresh, job) {
+  if (!fresh || fresh.archived || fresh._archive_input_hold || fresh.machine !== job.machine
+      || require('./archive-confirmed.js').closed(fresh) || require('./handoff.js').frozen(hub, fresh)) return null;
+  const target = fresh.sessions.find(item => item.name === job.name);
+  if (!target || !target.live || target.restart_hold
+      || (target.session_instance ?? null) !== job.fence.session_instance
+      || (target.pane_generation ?? null) !== job.fence.pane_generation
+      || (target.restart_attempt ?? null) !== job.fence.restart_attempt
+      || currentLiveLead(fresh)?.name !== target.name || succession.blocksDelivery(fresh, target)) return null;
+  const next = target.queue?.[0];
+  if (!next || next.id !== job.fence.entry_id || next.submit_id !== job.body.id
+      || next._lead_input?.id !== job.body.id || next._lead_input.protocol !== 'enrolled'
+      || next._lead_input.state !== job.fence.state) return null;
+  return { target, next };
+}
+
+// Make one collected ordinary submit with no thread lock held, then settle it under a fresh
+// coordinated read. A pending or ambiguous outcome keeps the saved submit ID for the next retry.
+async function runSplitJob(hub, job) {
+  const state = splitState(hub);
+  let res = null;
+  let error = null;
+  try { res = await hub.call(job.machine, job.route, 'POST', job.body, 10_000); } catch (caught) { error = caught; }
+  let more = false;
+  try {
+    await hub.withCoordinatedThread(job.threadId, async () => {
+      try {
+        const fresh = await hub.thread(job.threadId);
+        const found = splitFence(hub, fresh, job);
+        if (!found) return;
+        const applied = await applyEnrolledResult(hub, fresh, found.target, found.next, { initializing: false, sendNowMode: false, res, error });
+        more = Boolean(applied && found.target.queue?.length);
+      } finally { if (state.inflight.get(job.threadId) === job) state.inflight.delete(job.threadId); }
+    });
+  } finally { if (state.inflight.get(job.threadId) === job) state.inflight.delete(job.threadId); }
+  if (more && !hub.closed) setImmediate(() => { if (!hub.closed) wakeOrdinary(hub, job.threadId, job.name).catch(() => {}); });
+}
+
+// Deliver to a thread's sessions on a fresh read, keeping the machine call of an ordinary enrolled
+// submit outside the lock. Repeated wakes join the running pass, which goes round again once.
+function wakeOrdinary(hub, threadId, name) {
+  const state = splitState(hub);
+  const running = state.wakes.get(threadId);
+  if (running) {
+    running.names.add(name);
+    running.again = true;
+    return running.promise;
+  }
+  const record = { names: new Set([name]), again: false, promise: null };
+  state.wakes.set(threadId, record);
+  record.promise = (async () => {
+    try {
+      while (!hub.closed) {
+        record.again = false;
+        const names = [...record.names];
+        record.names.clear();
+        const split = { jobs: [] };
+        try {
+          await hub.withCoordinatedThread(threadId, async () => {
+            const current = await hub.thread(threadId);
+            if (current.archived) return;
+            for (const wanted of names) {
+              const recipient = current.sessions.find(item => item.name === wanted);
+              if (recipient) await deliver(hub, current, recipient, { coordinated: true, split });
+            }
+          });
+        } catch { /* the periodic retry reaches it again */ }
+        for (const job of split.jobs) await runSplitJob(hub, job).catch(() => {});
+        if (!record.again) break;
+      }
+    } finally { if (state.wakes.get(threadId) === record) state.wakes.delete(threadId); }
+  })();
+  return record.promise;
+}
+
 async function deliverInitialization(hub, thread, target) {
   const gate = target.init_gate;
   if (gate?.state !== 'pending' || !gate.deadline_at || gate.stop_decision || thread.archived || thread._archive_input_hold
@@ -1815,7 +1935,7 @@ async function hasSuccessionWork(hub, thread, predecessor) {
     && canDeliver(hub, thread, predecessor, false, Boolean(succession.ownedLimit(thread, predecessor)), true);
 }
 
-async function deliver(hub, thread, target, { midTurn = false, successionOnly = false, skipSuccession = false, coordinated = false } = {}) {
+async function deliver(hub, thread, target, { midTurn = false, successionOnly = false, skipSuccession = false, coordinated = false, split = null } = {}) {
   if (succession.blocksDelivery(thread, target) || target.queue?.[0]?.source === 'initialize') return false;
   const checkSuccession = !midTurn && !skipSuccession;
   const ignoreLimit = checkSuccession && Boolean(succession.ownedLimit(thread, target));
@@ -1854,7 +1974,7 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
     if (!enrollable) return false;
     const enrollment = await leadInput.ensureEnrollment(hub, thread, target, { isCompacting });
     if (enrollment.mode !== 'enrolled') return false;
-    return deliverEnrolled(hub, thread, target, next, { midTurn, admissionStatus: enrollment.status || null });
+    return deliverEnrolled(hub, thread, target, next, { midTurn, admissionStatus: enrollment.status || null, split });
   }
   if (enrollable && next._lead_input?.protocol === 'legacy' && midTurn) {
     return false;
@@ -1871,7 +1991,7 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
       }
       pinLegacy = !next._lead_input;
     } else if (enrollment.mode === 'enrolled') {
-      return deliverEnrolled(hub, thread, target, next, { midTurn, admissionStatus: enrollment.status || null });
+      return deliverEnrolled(hub, thread, target, next, { midTurn, admissionStatus: enrollment.status || null, split });
     }
   }
   const existingLegacyPin = next._lead_input?.protocol === 'legacy' ? next._lead_input : null;
@@ -2936,11 +3056,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   if (shouldDeliver && deferDelivery) {
     for (const name of deliveryTargets) setImmediate(() => {
       if (hub.closed) return;
-      hub.withThread(thread.id, async () => {
-        const current = await hub.thread(thread.id);
-        const recipient = current.sessions.find(item => item.name === name);
-        if (recipient && !current.archived) await deliver(hub, current, recipient);
-      }).catch(() => {});
+      wakeOrdinary(hub, thread.id, name).catch(() => {});
     });
   } else if (shouldDeliver) for (const name of deliveryTargets) await deliver(hub, thread, session(thread, name));
   if (promptResult.handled) {
@@ -3972,6 +4088,8 @@ async function retryQueues(hub) {
       ]);
       if (snapshot && succession.needsReconcile(snapshot)) await succession.reconcile(hub, id, snapshot._succession.attempt_id);
       if (snapshot && succession.needsGatedReconcile(hub, snapshot)) await succession.reconcileGated(hub, id);
+      const split = { jobs: [] };
+      try {
       await hub.withCoordinatedThread(id, async () => {
         const thread = await readThreadForWork(hub, id);
         if (!thread || thread.archived) return;
@@ -3998,10 +4116,14 @@ async function retryQueues(hub) {
           if (ownedReset || target.managed_turn_guard || target.limit_resume !== undefined) await settleExpiredLimit(hub, thread, target, { deliver: false });
           if (canRecover(hub, thread, target)) await recoverManagedTurn(hub, thread, target);
           if (canDeliver(hub, thread, target, false, Boolean(succession.ownedLimit(thread, target)))) {
-            await deliver(hub, thread, target, { coordinated: true });
+            await deliver(hub, thread, target, { coordinated: true, split });
           }
         }
       });
+      } finally {
+        // The machine call runs only after the thread lock is released.
+        for (const job of split.jobs) await runSplitJob(hub, job).catch(() => {});
+      }
     } catch {
       // The next interval retries this queue; timer failures never escape the hub.
     }
@@ -4021,6 +4143,7 @@ module.exports = {
   SESSION_ROLES,
   deliver,
   deliverInitialization,
+  wakeOrdinary,
   canDeliver,
   hasSuccessionWork,
   enqueue,
