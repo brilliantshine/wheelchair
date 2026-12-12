@@ -365,7 +365,16 @@ class Hub {
   appendSent(thread, entries) { return this.state.appendSent(thread.id, entries); }
   readSent(thread) { return this.state.readSent(thread.id); }
   async gallery(payload) { return this.withThread(payload.thread_id, () => this.updateThread(payload.thread_id, thread => require('./gallery.js').accept(this, thread, payload))); }
-  async event(payload) { const receivedAt = new Date().toISOString(); const result = await this.withThread(payload.thread_id, () => sessions.event(this, payload, receivedAt)); if (payload.reading && !result.duplicate) await sessions.retryWaiting(this); return result; }
+  async event(payload) {
+    const receivedAt = new Date().toISOString();
+    const result = await this.withThread(payload.thread_id, () => sessions.event(this, payload, receivedAt));
+    // Waiting launches can require other thread locks and machine I/O. They are a wake,
+    // not part of the durable event receipt; the periodic pass also retries them.
+    if (payload.reading && !result.duplicate) setImmediate(() => {
+      if (!this.closed) sessions.retryWaiting(this).catch(() => {});
+    });
+    return result;
+  }
   async sessionRequest(payload, authenticatedMachine) {
     const thread = await threads.threadBySession(this, payload.calling_session);
     const caller = thread.sessions.find(session => session.name === payload.calling_session);
