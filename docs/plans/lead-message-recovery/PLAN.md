@@ -177,6 +177,10 @@ Update the affected Threads and Agents terminal guide entries and index descript
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
+| T1 | Claude tab expansion and competing receipt evidence (tricky) | Claude connector, lead-input fixture | Standard | — | Machine lead-input | pending |
+| T2 | Independent non-lead delivery, waiting guidance and Agents Back (tricky) | Viewer queue, idle guidance, terminal UI, API, focused tests | Standard | — | Viewer Spec node and browser commands | pending |
+| T3 | Current Codex picker recognition and scoped Escape (tricky) | Codex connector, machine terminal and idle paths, API, focused fixtures | Standard | — | Machine Codex recovery, terminal, idle and name guard | pending |
+| T4 | Live send checkpoints and uncertain Enter fencing (tricky) | Machine enrolled submit and integration fixtures | Standard | — | Machine lead delivery, Send now and name guard | pending |
 
 ## Log
 
