@@ -66,7 +66,7 @@ created: 2026-12-11
 
 ### Round 1 — 2026-12-11
 
-**Lanes:** Intent and mechanics. Cross-family requested.
+**Lanes:** Intent (Claude Opus 5.5), mechanics (GPT-6.2 Sol). Cross-family: yes.
 
 **Input:** `aee67f2e6829afc4b611617361bf788cec1b442a`. **State:** reserved.
 
