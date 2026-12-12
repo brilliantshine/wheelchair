@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const fsp = fs.promises;
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { isDeepStrictEqual: equal } = require('node:util');
 const { readCaptures } = require('./upload-scope');
 const { openUploadSource } = require('./upload-source');
 
@@ -23,7 +24,7 @@ function write(file, value) {
 function createVerifierRecoveryCustody(service, { validate, openSource = openUploadSource } = {}) {
   const root = path.join(service.stateDir, 'verifier-recovery-custody');
   const threadDir = thread => path.join(root, hash(thread));
-  const fileFor = (thread, binding) => path.join(threadDir(thread), `${hash(binding)}.json`);
+  const keyFor = (binding, session) => hash([binding.reporter, binding.attempt_id, session.session_instance]);
   function pending(thread) {
     try {
       const dir = threadDir(thread);
@@ -38,19 +39,25 @@ function createVerifierRecoveryCustody(service, { validate, openSource = openUpl
   async function preserve(thread, binding) {
     return service.withThreadLock(thread, async () => {
       const session = validate(thread, binding);
-      const file = fileFor(thread, binding);
+      const key = keyFor(binding, session);
+      const file = path.join(threadDir(thread), `${key}.json`);
       let record;
       try { record = JSON.parse(fs.readFileSync(file, 'utf8')); }
       catch (e) { if (e.code !== 'ENOENT') throw e; }
-      if (record && (record.thread_id !== thread || record.session_instance !== session.session_instance || record.started_by_instance !== session.started_by_instance)) throw new Error('recovery custody identity conflict');
+      if (record && (record.thread_id !== thread || !equal(record.binding, binding) || record.session_instance !== session.session_instance || record.started_by_instance !== session.started_by_instance)) throw new Error('recovery custody identity conflict');
       if (!record) {
         record = { thread_id: thread, binding: structuredClone(binding), session_instance: session.session_instance, started_by_instance: session.started_by_instance, state: 'pending', sources: [] };
         write(file, record); // The hold precedes discovery and every source access.
       }
-      if (record.state === 'preserved') return { state: 'preserved', stop_required: false };
       const live = service.liveTmux();
-      if (!live || live.has(session.name) || service.startingNames?.has(session.name) || session.status !== 'stopped' || session.stopped === false) return { state: 'pending', reason: 'waiting for the exact verifier to stop', stop_required: true };
-      if (service.uploadRequests?.get(thread)?.size) return { state: 'pending', reason: 'waiting for uploads to finish', stop_required: false };
+      const stopRequired = !live || live.has(session.name) || Boolean(service.startingNames?.has(session.name))
+        || session.status !== 'stopped' || session.stopped === false;
+      const disposition = () => ({
+        state: 'preserved', stop_required: stopRequired,
+        missing_sources: record.sources.filter(source => source.state === 'missing').length,
+      });
+      if (record.state === 'preserved') return disposition();
+      if (service.uploadRequests?.get(thread)?.size) return { state: 'pending', reason: 'waiting for uploads to finish', stop_required: stopRequired };
       const captures = readCaptures(service.stateDir, session);
       const sources = captures.map(c => ({ kind: 'capture', ...c }));
       if (session.source_transcript) sources.push({ kind: 'transcript', path: session.source_transcript });
@@ -58,7 +65,7 @@ function createVerifierRecoveryCustody(service, { validate, openSource = openUpl
         if (!record.sources.some(s => s.kind === source.kind && s.path === source.path && s.dev === source.dev && s.ino === source.ino)) record.sources.push({ ...source, state: 'pending' });
       }
       write(file, record);
-      const copyDir = path.join(threadDir(thread), hash(binding));
+      const copyDir = path.join(threadDir(thread), key);
       for (const source of record.sources) {
         if (source.state !== 'pending') continue;
         let opened;
@@ -67,6 +74,17 @@ function createVerifierRecoveryCustody(service, { validate, openSource = openUpl
           try { stat = await fsp.lstat(source.path, { bigint: true }); }
           catch (e) { if (e.code === 'ENOENT' || e.code === 'ENOTDIR') { source.state = 'missing'; write(file, record); continue; } throw e; }
           if (!stat.isFile() || await fsp.realpath(source.path) !== source.path) throw new Error('unsafe source');
+          if (source.kind === 'transcript') {
+            const roots = [session.worktree, ...Object.values(session.repos || {}).map(repo => repo.worktree),
+              service.tmpCleanup?.sessionDir(session.name), path.join(service.stateDir, 'uploads', thread), path.join(service.stateDir, 'screens', thread)];
+            const removedByCleanup = roots.filter(Boolean).some(root => {
+              const relative = path.relative(root, source.path);
+              return !relative || (!relative.startsWith('..' + path.sep) && relative !== '..' && !path.isAbsolute(relative));
+            });
+            // Provider session homes are outside Archive's source trees. Keep
+            // their bound transcript private and available for exact lookup.
+            if (!removedByCleanup) { source.state = 'retained'; write(file, record); continue; }
+          }
           const registered = source.kind === 'capture' ? source : { path: source.path, dev: String(stat.dev), ino: String(stat.ino) };
           opened = await openSource({ sourcePath: source.path, stateDir: service.stateDir, captureRecords: [registered], allowedRoots: [], allowedPaths: [source.path], maxBytes: 256 * 1024 * 1024, credentialPaths: [service.config?.secret_file, ...service.uploadCredentialPaths()].filter(Boolean) });
           if (opened.realPath !== source.path || String(opened.stat.dev) !== registered.dev || String(opened.stat.ino) !== registered.ino) throw new Error('source changed');
@@ -83,11 +101,11 @@ function createVerifierRecoveryCustody(service, { validate, openSource = openUpl
             try { await copyDirHandle.sync(); } finally { await copyDirHandle.close(); }
           } finally { await fsp.rm(part, { force: true }); }
           source.state = 'copied'; source.copy = target; write(file, record);
-        } catch { return { state: 'pending', reason: 'source custody is waiting to copy', stop_required: false }; }
+        } catch { return { state: 'pending', reason: 'source custody is waiting to copy', stop_required: stopRequired }; }
         finally { if (opened) await opened.handle.close(); }
       }
       record.state = 'preserved'; write(file, record);
-      return { state: 'preserved', stop_required: false };
+      return disposition();
     });
   }
   return { pending, preserve };
