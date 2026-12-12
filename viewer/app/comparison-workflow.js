@@ -75,7 +75,8 @@ function captureGrant(thread, replacement, predecessor, proof) {
 // The round's exact starter, not a delivery queue, determines historical routing.
 function historical(thread, round) {
   const starter = thread.sessions?.find(s => s.name === round.starter && s.attempt_id === round.starter_attempt);
-  return !starter || !starter.live || starter.role !== 'sub-lead' || starter.planning || starter.post_verify_card || starter.local_run_id !== thread.local_run_id || !equal(starter.comparison_build, thread.comparison_build) || !equal(round.build, thread.comparison_build);
+  const owner = thread.sessions?.findLast(s => s.role === 'sub-lead' && s.live && !s.planning && !s.post_verify_card && s.local_run_id === thread.local_run_id && equal(s.comparison_build, thread.comparison_build));
+  return !starter || starter !== owner || !equal(round.build, thread.comparison_build);
 }
 function classifyRegistration(thread, roundId, resultId) {
   const round = thread.comparison_rounds?.find(r => r.id === roundId);
