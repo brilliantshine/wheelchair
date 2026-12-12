@@ -382,9 +382,15 @@ class Hub {
   appendSent(thread, entries) { return this.state.appendSent(thread.id, entries); }
   readSent(thread) { return this.state.readSent(thread.id); }
   async gallery(payload) { return this.withThread(payload.thread_id, () => this.updateThread(payload.thread_id, thread => require('./gallery.js').accept(this, thread, payload))); }
-  async event(payload) {
+  async event(payload, authenticatedMachine) {
     const receivedAt = new Date().toISOString();
-    const result = await this.withThread(payload.thread_id, () => sessions.event(this, payload, receivedAt, { deferDelivery: true }));
+    const result = await this.withCoordinatedThread(payload.thread_id, async () => {
+      if (payload.report_lookup !== undefined || payload.type === 'verifier-report-unresolved') {
+        const thread = await this.thread(payload.thread_id);
+        if (!authenticatedMachine || authenticatedMachine !== thread.machine) throw appError(403, 'comparison machine authority required');
+      }
+      return sessions.event(this, payload, receivedAt, { deferDelivery: true });
+    });
     // Waiting launches can require other thread locks and machine I/O. They are a wake,
     // not part of the durable event receipt; the periodic pass also retries them.
     const attributionPending = this.quotaPendingIndex?.has(payload.thread_id);
