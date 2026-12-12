@@ -10,7 +10,7 @@ const connectors = require('../../connectors');
 const { FOLLOW_MARKER, FOLLOW_PROMPT, splitFollowTrailer, followHash, redactTokens, isFollowThroughTool } = require('../../connectors/hub-common');
 const { isPlanningNotice } = require('./planning-contract.js');
 
-const PRIVATE_KEYS = ['review_stub', '_review_answer', '_review_press', '_review_child', '_done_row_presses', '_build_approved_at', '_plan_revision', '_plan_revision_pressed', '_build_handoffs', '_comparison_build', 'comparison_build', 'comparison_report', 'comparison_launch', 'comparison_instance', 'capture_grant', 'expected_version', 'follow_through', 'follow_publication', 'follow', 'follow_id', '_lead_input', 'receipt_binding', 'transcript_record', '_receipt_transcript_records'];
+const PRIVATE_KEYS = ['review_stub', 'follow_up', '_proposal', '_review_scope_saved', '_review_group_id', '_review_answer', '_review_press', '_review_child', '_done_row_presses', '_build_approved_at', '_plan_revision', '_plan_revision_pressed', '_build_handoffs', '_comparison_build', 'comparison_build', 'comparison_report', 'comparison_launch', 'comparison_instance', 'capture_grant', 'expected_version', 'follow_through', 'follow_publication', 'follow', 'follow_id', '_lead_input', 'receipt_binding', 'transcript_record', '_receipt_transcript_records'];
 const SHOWS = ['chat', 'replies', 'input', 'private'];
 
 function newToken() {
@@ -175,6 +175,7 @@ function privateResultStep(thread, step) {
 // A restart or import context carries private follow-through state inside its text. Publish only
 // the marker and the few facts that name the restart.
 const LEAD_CONTEXT = /^\[wc:context (?:restart|import)\]/;
+const INITIALIZE_CONTEXT = /^\[wc:init\]\n\[wc:context (succession|restart)\](?=\n|$)/;
 const CONTEXT_FACTS = ['thread', 'title', 'assistant', 'project_lead', 'by'];
 const BUILD_RESULT_NOTICE = /^(\[wc:from [^\]\r\n]+\] result) \[build-result-card [^\]\r\n]+\]/;
 
@@ -185,6 +186,18 @@ function publicContext(entry) {
       text: entry.text.replace(BUILD_RESULT_NOTICE, '$1'),
       ...(typeof entry.visible_text === 'string' ? { visible_text: entry.visible_text.replace(BUILD_RESULT_NOTICE, '$1') } : {}),
     };
+  }
+  if (entry?.source === 'initialize' && typeof entry.text === 'string') {
+    const match = INITIALIZE_CONTEXT.exec(entry.text);
+    if (!match) return entry;
+    const [marker, kind] = match;
+    let state;
+    try { state = JSON.parse(entry.text.slice(marker.length)); } catch { /* Keep the initialization marker. */ }
+    const facts = Object.fromEntries(CONTEXT_FACTS.filter(key => ['string', 'boolean'].includes(typeof state?.[key]))
+      .map(key => [key, state[key]]));
+    if (kind === 'succession' && typeof state?.predecessor?.name === 'string') facts.predecessor = { name: state.predecessor.name };
+    const text = Object.keys(facts).length ? `${marker}\n${JSON.stringify(facts)}` : marker;
+    return { ...entry, text, ...(typeof entry.visible_text === 'string' ? { visible_text: text } : {}) };
   }
   if (entry?.source !== 'context' || typeof entry.text !== 'string') return entry;
   const marker = LEAD_CONTEXT.exec(entry.text)?.[0];

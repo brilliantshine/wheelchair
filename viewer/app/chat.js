@@ -437,7 +437,7 @@ function assembleChatFromDeps(hub, deps, sample) {
       return { ...card, blocking: true };
     }
     return card;
-  }).map(followThrough.publicRecord);
+  }).map((card) => followThrough.publicRecord(require('./follow-through-consent.js').withFollowUpScope(thread, card)));
   // A question's frozen mockup snapshot reaches pages only as its public `mockup_approval`; the stored one carries retry keys.
   // The gallery view needs the stored snapshots (for approvals); everything else sees the public cards.
   const galleryView = require('./gallery.js').view({ ...followThrough.publicRecord(thread), cards });

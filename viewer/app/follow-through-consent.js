@@ -6,7 +6,9 @@
 // Everything runs under the thread lock inside the caller's save, so a throw writes nothing.
 const { appError } = require('./state.js');
 const { readPrView } = require('./pr-gate.js');
+const crypto = require('node:crypto');
 const followThrough = require('./follow-through.js');
+const { encodeFollowData } = require('../../connectors/hub-common.js');
 
 const findCard = (thread, id) => (thread.cards || []).find((item) => item.id === id);
 
@@ -52,8 +54,15 @@ function consentOf(thread, record) {
   const outcome = record.card_id && entryFor(thread, record.card_id)?.offer.outcome;
   if (!outcome || outcome.notification !== record.input_id || !['press', 'box'].includes(outcome.via)) return null;
   if (outcome.via === 'box' && record.consent?.via === 'box' && record.consent.card === record.card_id) return record.consent;
-  return { card: record.card_id, action: outcome.action, via: outcome.via };
+  // A scoped offer keeps the exact option and frozen scope that the user's press chose.
+  return { card: record.card_id, action: outcome.action, via: outcome.via, ...(outcome.scope_digest ? { offer: record.card_id, option: outcome.option, digest: outcome.scope_digest } : {}) };
 }
+
+// A press of an offer's option: frozen scope and its binding, or null for an offer with no scope.
+const scopedEntry = (thread, record) => {
+  const entry = record.card_id && entryFor(thread, record.card_id);
+  return entry?.offer.scope ? entry : null;
+};
 
 // All workflow effects must come from the affirmative outcome on this exact card.
 function assertWorkflowConsent(thread, record, action) {
@@ -64,6 +73,11 @@ function assertWorkflowConsent(thread, record, action) {
     throw appError(422, consent.action === null
       ? 'classify the card answer first: set consent to the action it clearly accepts, or none'
       : `the user's decision allows ${consent.action === 'none' ? 'no change' : consent.action}, not ${action}; ask again with a new card`);
+  }
+  // A scoped follow-up applies only under the exact option and frozen scope the decision was bound to.
+  const scoped = action === 'follow-up' && scopedEntry(thread, record);
+  if (scoped && (consent.offer !== record.card_id || consent.option !== scoped.offer.scope.option || consent.digest !== scopeDigest(scoped.offer.scope))) {
+    throw appError(422, 'this decision is not bound to the exact scope on its card; ask again with a new card');
   }
 }
 
@@ -138,6 +152,286 @@ async function checkSource(thread, record) {
   if (source) await checkAuthority(thread, source);
 }
 
+// ---- Scoped follow-up offers -------------------------------------------------------------------
+// A new ordinary follow-up offer carries a frozen scope on its offer record (`offer.scope`, private):
+//   open: { op: 'open', option, proposal, stub: { title, summary, depends_on_parent, commits, group_id, group_name }, repeat_of }
+//   add:  { op: 'add', option, adds_to, add_text, target_title, repeat_of: null }
+// `proposal` is the durable identity every confirmation of one proposal shares. An offer stored before
+// this feature has actions but no scope and keeps its former rules. The card's own `follow_up_scope`
+// is the display-only projection: { option, kind: 'open'|'add', ... }.
+const stable = (value) => JSON.stringify(value, (key, item) => (item && typeof item === 'object' && !Array.isArray(item)
+  ? Object.fromEntries(Object.keys(item).sort().map(k => [k, item[k]])) : item));
+const sha = (value) => crypto.createHash('sha256').update(String(value)).digest('hex');
+const scopeDigest = (scope) => sha(stable(scope));
+
+const groupById = (board, id) => (typeof id === 'string' && board.groups.find(group => group.id === id)) || null;
+
+async function freezeStub(hub, thread, stub) {
+  const boards = require('./boards.js');
+  const group = stub.group === undefined ? null : boards.resolveGroup(await boards.getBoard(hub, { machine: thread.machine, project: thread.project }), stub.group);
+  if (stub.group !== undefined && !group) throw appError(422, `no such group: ${stub.group}`);
+  return { title: stub.title, summary: stub.summary, depends_on_parent: stub.depends_on_parent, commits: stub.commits || [], group_id: group?.id || null, group_name: group?.name || null };
+}
+
+// What the user reads: never the proposal identity, group ID or receipts.
+function displayScope(scope, reuse, short) {
+  if (scope.op === 'add') return { option: scope.option, kind: 'add', target_title: scope.target_title, summary: scope.add_text, ...(short ? { short } : {}) };
+  const s = scope.stub;
+  return { option: scope.option, kind: 'open', title: s.title, summary: s.summary, depends_on_parent: s.depends_on_parent, commits: s.commits, group: s.group_name, ...(reuse ? { reuse } : {}), ...(short ? { short } : {}) };
+}
+
+const shortCopy = (consequence) => String(consequence || '').split(/\r?\n/).filter(line => !/^(Title|Summary|Depends on parent|Commits|Group):/.test(line)).join('\n').trim();
+
+// Stamp a newly accepted structured review offer: freeze its group by ID and mark its scope as saved
+// by the hub, which separates it from an old record whose exact fields exist only as visible text.
+async function prepareReviewCard(hub, thread, card) {
+  const stub = await freezeStub(hub, thread, card.review_stub.stub);
+  card._proposal = crypto.randomUUID();
+  card._review_scope_saved = true;
+  if (stub.group_id) card._review_group_id = stub.group_id;
+  const option = card.options.find(item => item.id === card.review_stub.option);
+  card.follow_up_scope = displayScope({ op: 'open', option: option.id, stub }, null, shortCopy(option.consequence));
+}
+
+// Legacy exact display: the five labelled fields shown in the option's consequence, complete,
+// each once and in the canonical form the review rules produce. Returns null when anything is off.
+function legacyFields(consequence) {
+  const REVIEW_FIELD = /^(Title|Summary|Depends on parent|Commits|Group):/;
+  const lines = String(consequence || '').split(/\r?\n/).filter(line => REVIEW_FIELD.test(line));
+  if (!lines.length) return { none: true };
+  const seen = {};
+  for (const line of lines) {
+    const label = REVIEW_FIELD.exec(line)[1];
+    if (seen[label] !== undefined) return null;
+    seen[label] = line.slice(label.length + 1).trimStart();
+  }
+  if (Object.keys(seen).length !== 5) return null;
+  try {
+    const title = JSON.parse(seen.Title), summary = JSON.parse(seen.Summary), commits = JSON.parse(seen.Commits), group = JSON.parse(seen.Group);
+    if (typeof title !== 'string' || typeof summary !== 'string' || !['yes', 'no'].includes(seen['Depends on parent'])
+      || !(commits === null || (Array.isArray(commits) && commits.every(item => typeof item === 'string'))) || !(group === null || typeof group === 'string')) return null;
+    const stub = { title, summary, depends_on_parent: seen['Depends on parent'] === 'yes', ...(commits === null ? {} : { commits }), ...(group === null ? {} : { group }) };
+    return require('./card.js').reviewStubDetails(stub) === lines.join('\n') ? { stub, short: shortCopy(consequence) } : null;
+  } catch { return null; }
+}
+
+// The affirmative follow-up option of an old card, from its saved action or an unambiguous stored
+// choice. Several candidates, or none, leave the card as it was saved.
+function legacyOption(thread, card) {
+  const entry = entryFor(thread, card.id);
+  if (entry) {
+    const ids = Object.entries(entry.offer.actions).filter(([, action]) => action === 'follow-up').map(([id]) => id);
+    return ids.length === 1 ? card.options.find(option => option.id === ids[0]) || null : null;
+  }
+  const exact = card.options.filter(option => Object.values(require('./card.js').REVIEW_LABELS).includes(option.label) && legacyFields(option.consequence)?.stub);
+  return exact.length === 1 ? exact[0] : null;
+}
+
+// The display projection of any question card: the saved one for a new card, a derived one for an
+// old card. Display only: it changes no stored approval and never supplies a missing scope.
+function followUpScope(thread, card) {
+  if (card.kind !== 'question' || card.mockups || card.roadmap_rev !== undefined) return null;
+  if (card.follow_up_scope) return card.follow_up_scope;
+  const option = legacyOption(thread, card);
+  if (!option || new Set(card.options.map(item => item.id)).size !== card.options.length || card.options.filter(item => item.label === option.label).length !== 1) return null;
+  const fields = legacyFields(option.consequence);
+  if (!fields?.stub) return null;
+  const { reviewStubDetails, reviewOptionMatches } = require('./card.js');
+  // A trailing canonical block separates the saved scope from the visible choice prose.
+  const s = fields.stub;
+  const text = option.consequence.replace(/\r\n/g, '\n').trimEnd();
+  const block = reviewStubDetails(s);
+  if (text !== block && !text.endsWith(`\n${block}`)) return null;
+  const review = card.review_stub;
+  if (review && !reviewOptionMatches(review.type, option, s)) return null;
+  return { option: option.id, kind: 'open', title: s.title, summary: s.summary, depends_on_parent: s.depends_on_parent, commits: s.commits || [], group: s.group || null, ...(fields.short ? { short: fields.short } : {}), legacy: true };
+}
+// A read path: a card or thread that does not look like a saved question is shown as it is.
+const withFollowUpScope = (thread, card) => {
+  try {
+    const shown = card?.kind === 'question' && Array.isArray(card.options) && Array.isArray(thread.follow_through || []) ? followUpScope(thread, card) : null;
+    return shown && shown !== card.follow_up_scope ? { ...card, follow_up_scope: shown } : card;
+  } catch { return card; }
+};
+
+// The proposal a card offered: its scope's identity, a review card's stamp, or (for an exact legacy
+// review card) an identity derived from the card itself.
+function proposalOf(thread, card) {
+  const scope = entryFor(thread, card.id)?.offer.scope;
+  if (scope?.op === 'open') return scope.proposal;
+  if (card._proposal) return card._proposal;
+  if (card.kind !== 'question' || card._review_scope_saved || entryFor(thread, card.id)) return null;
+  const exact = card.review_stub
+    ? require('./card.js').reviewOptionMatches(card.review_stub.type, card.options?.find(o => o.id === card.review_stub.option), card.review_stub.stub)
+    : Boolean(legacyOption(thread, card));
+  return exact ? `legacy-review:${card.id}` : null;
+}
+
+function savedReviewScope(thread, source) {
+  const proposal = proposalOf(thread, source);
+  const review = source.review_stub;
+  const legacy = !review && legacyOption(thread, source);
+  const fields = review ? review.stub : legacy && legacyFields(legacy.consequence)?.stub;
+  if (!proposal || !fields) return null;
+  const groupName = source._review_scope_saved ? source.follow_up_scope?.group : fields.group;
+  return {
+    op: 'open',
+    proposal,
+    stub: {
+      title: fields.title,
+      summary: fields.summary,
+      depends_on_parent: fields.depends_on_parent,
+      commits: fields.commits || [],
+      group_id: source._review_group_id || null,
+      group_name: groupName || fields.group || null,
+    },
+  };
+}
+
+function approvedReviewScope(thread, record, sourceId) {
+  const source = findCard(thread, record?.card_id || sourceId);
+  const review = source?.review_stub;
+  if (!review || !source.answered || source.retracted_at || source.replaced
+    || !thread.sessions.some(session => session.name === source.session && session.role === 'lead')) return null;
+  const option = source.options?.find(item => item.id === review.option);
+  if (!option || (!source._review_scope_saved && !require('./card.js').reviewOptionMatches(review.type, option, review.stub))) return null;
+  if (source.answered_action === 'picked' && !record && source.answered_value === option.label
+    && source._review_press?.notification && source._review_press.option === option.id) return savedReviewScope(thread, source);
+  if (source.answered_action !== 'answered' || record?.workflow?.action !== 'follow-up') return null;
+  const consent = consentOf(thread, record);
+  return consent?.action === 'follow-up' && consent.option === option.id ? savedReviewScope(thread, source) : null;
+}
+
+// Reconcile the saved approval, reservation, and original stub before offering or applying a repeat.
+async function repeatEvidence(hub, thread, proposal, excludeRecord = null) {
+  const children = require('./follow-up-children.js');
+  const reservation = await children.lookup(hub, thread, proposal);
+  const matches = [];
+  let unsettled = false;
+  for (const offered of thread.cards.filter(item => item.kind === 'question' && proposalOf(thread, item) === proposal)) {
+    const ids = offered._review_child ? [offered._review_child] : [];
+    for (const record of thread.follow_through || []) {
+      if (record.id === excludeRecord || record.card_id !== offered.id || record.workflow?.action !== 'follow-up') continue;
+      const mine = record.workflow.cards || [];
+      ids.push(...mine);
+      if (!mine.length && record.state !== 'settled') unsettled = true;
+    }
+    for (const id of ids) {
+      const card = findCard(thread, id);
+      if (card?.kind === 'stub' && card.thread_id && !card.adds_to && !matches.some(item => item.id === card.id)) matches.push(card);
+    }
+  }
+  if (matches.length > 1) return { state: 'blocked', reason: 'conflicting follow-up evidence' };
+  if (reservation) {
+    if (reservation.state === 'retired') return { state: 'blocked', reason: 'the approved group no longer exists' };
+    if (matches.length && (matches[0].id !== reservation.card_id || matches[0].thread_id !== reservation.child_id)) return { state: 'blocked', reason: 'conflicting follow-up evidence' };
+    if (!['reserved', 'placed', 'published'].includes(reservation.state) || !/^[a-f0-9]{12}$/.test(reservation.child_id || '') || typeof reservation.card_id !== 'string' || !reservation.card_id || typeof reservation.decision_id !== 'string' || !reservation.decision_id || (findCard(thread, reservation.card_id) && !matches.length)) return { state: 'blocked', reason: 'the reservation identity is missing or conflicting' };
+    const child = await hub.thread(reservation.child_id).catch(() => null);
+    if (child && !children.witness(child, thread.id, proposal)) return { state: 'blocked', reason: 'the child provenance does not match' };
+    if (reservation.state === 'published' && child) return { state: 'published', child: child.id, card: reservation.card_id, reservation };
+    const first = followThrough.find(thread, reservation.decision_id);
+    const scoped = first && scopedEntry(thread, first)?.offer.scope;
+    const original = scoped || approvedReviewScope(thread, first, reservation.decision_id);
+    const unavailable = { state: 'blocked', reason: 'the original decision evidence is unavailable or conflicting' };
+    if (original?.op !== 'open' || original.proposal !== proposal || original.stub.group_id !== reservation.group_id) return unavailable;
+    if (scoped) {
+      if (first.workflow?.action !== 'follow-up') return unavailable;
+      try { assertWorkflowConsent(thread, first, 'follow-up'); } catch { return unavailable; }
+    }
+    if (reservation.state === 'placed' && !child) return { state: 'blocked', reason: 'the placed child is missing' };
+    const placement = await children.placement(hub, thread, reservation);
+    if (!placement) return { state: 'blocked', reason: 'the approved destination or placement is missing or conflicting' };
+    return { state: 'recoverable', child: reservation.child_id, card: reservation.card_id, reservation, original };
+  }
+  if (matches.length) {
+    const card = matches[0], child = await hub.thread(card.thread_id).catch(() => null);
+    if (!child || child.parent !== thread.id || child._proposal) return { state: 'blocked', reason: 'the original child cannot be verified' };
+    return { state: 'published', child: child.id, card: card.id };
+  }
+  if (unsettled) return { state: 'blocked', reason: 'an earlier decision started the follow-up without recording its result' };
+  return { state: 'none' };
+}
+
+// A reserved child becomes an addition target once publication is durable.
+const unpublishedChild = async (hub, thread) => !require('./follow-up-children.js').visible(await require('./follow-up-children.js').snapshot(hub), thread);
+
+async function repeatScope(hub, thread, f) {
+  const source = thread.cards.find(item => item.id === f.repeat && item.kind === 'question');
+  if (!source) throw appError(422, 'repeat needs the id of an earlier question card in this thread');
+  const prior = entryFor(thread, source.id)?.offer.scope;
+  let scope;
+  if (prior?.op === 'open') scope = structuredClone(prior);
+  else if (prior?.op === 'add') throw appError(422, 'an addition has no proposal to repeat; offer the addition again with follow_up.add');
+  else {
+    scope = savedReviewScope(thread, source);
+    if (!scope) throw appError(422, 'repeat needs an earlier question that saved a verifiable follow-up scope; offer fresh scope with follow_up.open');
+  }
+  const evidence = await repeatEvidence(hub, thread, scope.proposal);
+  if (evidence.state === 'blocked') throw appError(422, `repeat blocked: ${evidence.reason}`);
+  let reuse = 'conditional';
+  if (evidence.state === 'published') reuse = 'existing';
+  else if (scope.stub.group_name && !scope.stub.group_id) throw appError(422, 'repeat needs fresh scope: the original group identity was not saved; offer it with follow_up.open');
+  else if (scope.stub.group_id) {
+    const boards = require('./boards.js');
+    if (!groupById(await boards.getBoard(hub, { machine: thread.machine, project: thread.project }), scope.stub.group_id)) throw appError(422, 'repeat blocked: the approved group no longer exists; offer fresh scope');
+  }
+  return { scope: { ...scope, repeat_of: source.id }, reuse };
+}
+
+// Resolve the chosen input and freeze it before the card is stored. The display is not authority.
+async function freezeOffer(hub, thread, card) {
+  const f = card.follow_up;
+  if (!f) return null;
+  let scope, reuse = null;
+  if (f.open) scope = { op: 'open', option: f.option, proposal: crypto.randomUUID(), stub: await freezeStub(hub, thread, f.open), repeat_of: null };
+  else if (f.add) {
+    let target;
+    try { target = await hub.thread(f.add.adds_to); } catch (error) { if (error.status === 404) throw appError(422, 'no such stub'); throw error; }
+    const peers = require('./peers.js');
+    if (!target.stub || target.project !== thread.project || !(await peers.sameMachine(hub, await hub.machines(), thread.machine, target.machine))) throw appError(422, 'no such stub');
+    if (!peers.candidateStub(hub, target) || target.package_of || (target.sessions || []).length || await unpublishedChild(hub, target)) throw appError(422, 'that stub is unavailable or has started; post your own offer to open a follow-up');
+    scope = { op: 'add', option: f.option, adds_to: target.id, add_text: f.add.summary, target_title: peers.threadName(target), repeat_of: null };
+  } else ({ scope, reuse } = await repeatScope(hub, thread, f));
+  scope.option = f.option;
+  const option = card.options.find(item => item.id === f.option);
+  card.follow_up_scope = displayScope(scope, reuse, shortCopy(option.consequence));
+  delete card.follow_up;
+  return scope;
+}
+
+// A stub posted for a scoped decision is exactly the approved one, checked before any effect.
+function assertScopedStub(scope, stub) {
+  const other = stub.done_row || stub.build_handoff || stub.review_approval;
+  if (other) throw appError(422, 'this decision approved only its saved follow-up');
+  if (scope.op === 'add') {
+    if (stub.adds_to !== scope.adds_to || stub.summary !== scope.add_text) throw appError(422, 'this decision approved adding exactly its saved text to its saved stub; ask again with a new card for anything else');
+    return;
+  }
+  const s = scope.stub;
+  const group = stub.group === undefined ? null : stub.group.trim().toLowerCase();
+  const sameGroup = s.group_name === null ? group === null : group !== null && (group === s.group_name.toLowerCase() || (s.group_id && group === s.group_id.toLowerCase()));
+  if (stub.adds_to !== undefined || stub.duplicate !== undefined || stub.title !== s.title || stub.summary !== s.summary || stub.depends_on_parent !== s.depends_on_parent
+    || stable(stub.commits || []) !== stable(s.commits) || !sameGroup) {
+    throw appError(422, 'this decision approved a different follow-up: post exactly the saved title, summary, dependency, commits and group, or ask again with a new card');
+  }
+}
+
+// The private record delivered with a typed answer to a scoped card: the frozen payload as data.
+// The trailer line is one escaped line, so saved text can never end or fake the trailer.
+function scopedAnswerContext(thread, record) {
+  const entry = record.kind === 'card' && !record.consent ? scopedEntry(thread, record) : null;
+  const outcome = entry?.offer.outcome;
+  if (!outcome || outcome.via !== 'box' || outcome.notification !== record.input_id) return '';
+  const scope = entry.offer.scope;
+  const option = (thread.cards.find(item => item.id === record.card_id)?.options || []).find(item => item.id === scope.option);
+  const payload = scope.op === 'add'
+    ? { operation: 'add', adds_to: scope.adds_to, target_title: scope.target_title, text: scope.add_text }
+    : { operation: 'open', title: scope.stub.title, summary: scope.stub.summary, depends_on_parent: scope.stub.depends_on_parent, commits: scope.stub.commits, group: scope.stub.group_name };
+  record.scope_context = { offer: record.card_id, option: scope.option, digest: scopeDigest(scope), answer: sha(outcome.value), proof: record.proof };
+  return `Scoped answer context (JSON data): ${encodeFollowData({ offer: record.card_id, option: scope.option, label: option?.label ?? null, ...payload })}\n`
+    + 'Classify as follow-up only if the answer above unconditionally accepts exactly this payload; a condition, a different scope or target, a question or a decline is none. Classify any other offered action as usual.';
+}
+
 // Called before the question card is stored. Returns the link to apply once it has an id.
 async function prepareConsentCard(hub, thread, session, card) {
   const { record: id, proof, actions } = card.consent;
@@ -147,8 +441,10 @@ async function prepareConsentCard(hub, thread, session, card) {
   await checkSource(thread, record);
   const checkPrs = await checkAuthority(thread, record);
   if (Object.values(actions).includes('fix')) refuseInPlaceFix(checkPrs || await lookupPrs(thread));
+  // Validated and frozen before anything is stored; a refusal here writes nothing.
+  const scope = await freezeOffer(hub, thread, card);
   return (stored) => {
-    (record.offers ||= {})[stored.id] = { actions: { ...actions }, outcome: null };
+    (record.offers ||= {})[stored.id] = { actions: { ...actions }, outcome: null, ...(scope ? { scope } : {}) };
     delete record.claim;
     followThrough.dispose(hub, thread, record, { outcome: 'waiting', wait: { card_id: stored.id } });
   };
@@ -163,14 +459,19 @@ function release(request, cardId) {
 function pressConsent(thread, card, input) {
   const entry = entryFor(thread, card.id);
   if (!entry) return null;
-  let action = null;
+  let action = null, binding = {};
   if (input.action === 'picked') {
     const option = card.options.find((item) => item.label === input.value);
     if (!option) throw appError(400, 'that is not one of the card options');
     action = entry.offer.actions[option.id];
+    // The press chose this option under this frozen scope; both are checked again before applying it.
+    if (action === 'follow-up' && entry.offer.scope) {
+      if (option.id !== entry.offer.scope.option) throw appError(409, 'that option is not the scoped follow-up');
+      binding = { option: option.id, scope_digest: scopeDigest(entry.offer.scope) };
+    }
   }
   return (message) => {
-    entry.offer.outcome = { via: input.action === 'picked' ? 'press' : 'box', value: input.value, action, notification: message.id, at: message.at };
+    entry.offer.outcome = { via: input.action === 'picked' ? 'press' : 'box', value: input.value, action, ...binding, notification: message.id, at: message.at };
     release(entry.request, card.id);
   };
 }
@@ -210,6 +511,8 @@ function prepareWorkflowCard(thread, session, card) {
   if (review?.review_stub && (card.kind !== 'stub' || card.review_approval !== review.id)) throw appError(422, 'this review decision only authorizes its saved child');
   if (!workflow || !EVIDENCE[workflow.action].includes(card.kind)) throw appError(422, `post outcome working with the action a ${card.kind} card carries out before naming this decision`);
   if (!record.check_done) assertWorkflowConsent(thread, record, workflow.action);
+  const scoped = workflow.action === 'follow-up' && scopedEntry(thread, record);
+  if (scoped) assertScopedStub(scoped.offer.scope, card);
   const finish = () => {
     const existing = found(thread, workflow);
     // A follow-up is created once. A plan takes several cards and a fix may need a newer Done.
@@ -265,6 +568,9 @@ function headClaimed(thread, record, head) {
 async function enterWorkflow(hub, thread, record, input) {
   const workflow = record.workflow;
   if (input.card) {
+    const repeat = workflow.repeat_link;
+    const scoped = scopedEntry(thread, record);
+    if (workflow.action === 'follow-up' && repeat && repeat.card === input.card && repeat.proof === input.proof && scoped && repeat.digest === scopeDigest(scoped.offer.scope) && followThrough.verifyReceipt(thread, record.lead, { id: record.id, proof: input.proof }) === record) return { card: repeat.card };
     const card = found(thread, workflow).find((item) => item.id === input.card);
     if (card) {
       if (workflow.action === 'fix' && card.head && headClaimed(thread, record, card.head)) throw appError(422, 'that head already belongs to another decision');
@@ -333,7 +639,17 @@ async function applyDisposition(hub, thread, session, input) {
       const outcome = entry?.offer.outcome;
       if (!outcome || outcome.via !== 'box' || outcome.notification !== record.input_id || record.consent) throw appError(422, 'consent classifies only a card-box answer, once');
       if (input.consent !== 'none' && !Object.values(entry.offer.actions).includes(input.consent)) throw appError(422, 'that action was not offered on the card');
-      record.consent = { card: record.card_id, action: input.consent, via: 'box' };
+      const scope = input.consent === 'follow-up' && entry.offer.scope;
+      if (scope) {
+        // Only the exact receipt of the lead that was given this answer and its saved scope can classify it.
+        const context = record.scope_context;
+        if (!followThrough.verifyReceipt(thread, session.name, { id: input.id, proof: input.proof })
+          || context?.offer !== record.card_id || context.option !== scope.option || context.digest !== scopeDigest(scope)
+          || context.answer !== sha(outcome.value) || context.proof !== input.proof) {
+          throw appError(422, 'a scoped follow-up needs the answer context delivered with this receipt; send the proof that came with that decision or ask again with a new card');
+        }
+      }
+      record.consent = { card: record.card_id, action: input.consent, via: 'box', ...(scope ? { offer: record.card_id, option: scope.option, digest: scopeDigest(scope) } : {}) };
     }
   }
   delete record.claim;
@@ -382,10 +698,11 @@ function restartState(thread) {
 const CONSENT_POLICY = [
   'Disposition card: {"kind":"disposition","id","proof","outcome": answered (plus "reply") | done (plus "card" or "head") | waiting (plus "card" or "agent") | working | stopped}.',
   'To offer a change, post a question card with "consent": {"record": id, "proof", "actions": {option id: plan|fix|follow-up|none}}, including a Leave it option mapped to none. Only a clear yes authorizes that action; a different action needs a new card.',
+  'A follow-up option needs its exact scope on the same card or the app refuses the card: add \"follow_up\": {\"option\": that option id, plus exactly one of \"open\": {title, summary, depends_on_parent, commits?, group?} to open a new thread, \"repeat\": an earlier question id in this thread to confirm the same proposal again, or \"add\": {adds_to, summary} to add exact text to an unopened stub}. Keep the option copy short; the app saves and shows the full brief. Changed scope needs a new card. A typed answer to such a card arrives with a Scoped answer context (JSON data) line holding the exact payload: classify follow-up only if the answer unconditionally accepts exactly that payload, otherwise none. The app refuses a scoped follow-up classification that does not use the receipt delivered with that context.',
   'Regular chat cannot authorize a fix, plan or follow-up, including a separate direct request. Ask on a new consent card for that action. Chat replies cannot authorize an offered action. Direct the user to the exact card when known; otherwise ask which offer they mean. Only an accepted affirmative button or an affirmative answer in that card’s text box authorizes it.',
   'For a review_stub text-box answer, classify follow-up only for a clear unconditional acceptance of the exact displayed child; classify questions, conditions, changed target or scope, and declines as none. Use the delivered notification id and proof. Start working with action follow-up, then post the exact saved child with both review_approval and decision bound to that receipt.',
   'A [card <id>] answered: reply to such a card is consent only if it clearly accepts: add "consent": the action, or none, to a disposition. A question gets an answer and a new card if still needed.',
   'Before any change, inspect what is already done, then post outcome working with "action": plan|fix|follow-up and wait for the app to accept it. Put "decision": {"record": id, "proof"} on the card that carries it out (plan: question, offer or approval; follow-up: stub; fix: done). When that workflow has it, post done with that card, or the pushed commit as "head". A card posted without "decision" is not evidence. Never repeat an effect: if one may already exist and you cannot tell, ask.',
 ].join('\n');
 
-module.exports = { sameCheckCompletion, CONSENT_POLICY, applyDisposition, associate, consentOf, entryFor, pressConsent, prepareConsentCard, prepareWorkflowCard, restartState };
+module.exports = { assertScopedStub, followUpScope, freezeOffer, legacyFields, prepareReviewCard, proposalOf, repeatEvidence, scopeDigest, scopedAnswerContext, withFollowUpScope, sameCheckCompletion, CONSENT_POLICY, applyDisposition, associate, consentOf, entryFor, pressConsent, prepareConsentCard, prepareWorkflowCard, restartState };

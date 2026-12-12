@@ -44,7 +44,7 @@ test('missed-merge stub after an approved in-place fix', async () => {
     r = await P({ ...stub, decision: { record: yes.id, proof: yes.proof } }); assert.equal(r.status, 422);
     assert.equal(await childCount(), 0);
     const OPEN = [{ id: 'open', label: 'Open a follow-up', consequence: 'New thread' }, { id: 'leave', label: 'Leave it', consequence: 'No change' }];
-    const re = await P({ kind: 'question', fits: 'r', question: 'Follow-up?', options: OPEN, leaning: 'open', why: 'merged', consent: { record: yes.id, proof: yes.proof, actions: { open: 'follow-up', leave: 'none' } } });
+    const re = await P({ kind: 'question', fits: 'r', question: 'Follow-up?', options: OPEN, leaning: 'open', why: 'merged', consent: { record: yes.id, proof: yes.proof, actions: { open: 'follow-up', leave: 'none' } }, follow_up: { option: 'open', open: { title: stub.title, summary: stub.summary, depends_on_parent: stub.depends_on_parent, commits: stub.commits } } });
     assert.equal(re.status, 202);
     assert.equal((await api(context, `/threads/${id}/cards/${re.body.id}/press`, { method: 'POST', body: { action: 'picked', value: 'Open a follow-up' } })).status, 202);
     const next = await deliver('picked: Open a follow-up');

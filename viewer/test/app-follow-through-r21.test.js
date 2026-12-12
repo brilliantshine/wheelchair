@@ -78,14 +78,17 @@ test('HTTP declines and unrelated chat do not authorize a child', () => fixture(
 
 test('HTTP validates visible complete details and a supported affirmative option', () => fixture(async f => {
   for (const bad of [
-    question('split', true, `${stub.title}: ${stub.summary}`),
     { ...question('split'), review_stub: { type: 'split', option: 'no', stub } },
     { ...question('proposal'), options: [{ id: 'yes', label: 'Keep it here', consequence: details }, { id: 'no', label: 'No', consequence: 'Nothing' }] },
   ]) ok(await f.post(f.lead, bad), 422);
   assert.equal(await f.count(), 0);
+  // Short copy that shows none of the child fields is the new format; it is admitted and stamped.
+  ok(await f.post(f.lead, question('split', true, `${stub.title}: ${stub.summary}`)), 202);
+  // Fields that are shown must still match exactly.
+  ok(await f.post(f.lead, question('split', true, `${details}\nTitle: "Another"`)), 422);
 }));
 
-test('HTTP older exact visible accepted option recovers once, without a second press', () => fixture(async f => {
+test('HTTP older exact visible accepted option with a group name alone has no effect', () => fixture(async f => {
   ok(await f.say('Status before the review?'), 202);
   const q = await f.post(f.lead, question('split', false)); ok(q, 202);
   ok(await f.press(q.body.id, 'Split it off'), 202);
@@ -96,9 +99,9 @@ test('HTTP older exact visible accepted option recovers once, without a second p
   assert.equal(saved.review_stub, undefined);
   ok(await f.post(f.lead, { ...effect(q.body.id), group: 'Other' }), 422);
   assert.equal(await f.count(), 0);
-  ok(await f.post(f.lead, effect(q.body.id)), 202);
-  ok(await f.post(f.lead, effect(q.body.id)), 422);
-  assert.equal(await f.count(), 1);
+  const denied = await f.post(f.lead, effect(q.body.id)); ok(denied, 422);
+  assert.match(JSON.stringify(denied.body), /group identity was not saved/);
+  assert.equal(await f.count(), 0);
 }));
 
 test('HTTP older vague split remains pending and identifies missing scope', () => fixture(async f => {
@@ -151,4 +154,33 @@ test('HTTP earlier metadata with hidden dependency cannot authorize a child', ()
   const result = await f.post(f.lead, effect(q.body.id)); ok(result, 422);
   assert.match(JSON.stringify(result.body), /Preserve the pending work/);
   assert.equal(await f.count(), 0);
+}));
+
+
+test('HTTP ungrouped exact legacy choice recovers once', () => fixture(async f => {
+  const plain = { ...stub }; delete plain.group;
+  const visible = details.replace('Group: "Exports"', 'Group: null');
+  const q = await f.post(f.lead, question('split', false, visible)); ok(q, 202);
+  ok(await f.press(q.body.id, 'Split it off'), 202);
+  ok(await f.post(f.lead, { kind: 'stub', ...plain, review_approval: q.body.id }), 202);
+  assert.equal(await f.count(), 1);
+}));
+
+
+test('HTTP old exact choice with saved group ID recovers once by identity after rename', () => fixture(async f => {
+  const q = await f.post(f.lead, question('split', false)); ok(q, 202);
+  const boards = require('../app/boards.js');
+  const parent = await f.read();
+  const savedGroup = (await boards.getBoard(f.hub, parent)).groups.find(g => g.name === 'Exports');
+  const state = structuredClone(parent);
+  state.cards.find(item => item.id === q.body.id)._review_group_id = savedGroup.id;
+  await f.hub.save(state);
+  ok(await f.press(q.body.id, 'Split it off'), 202);
+  await boards.renameGroup(f.hub, { ...parent, groupRef: savedGroup.id, name: 'Renamed' });
+  const result = await f.post(f.lead, effect(q.body.id)); ok(result, 202);
+  const board = await boards.getBoard(f.hub, parent);
+  assert.equal(board.items.find(item => item.id === result.body.thread_id).group, savedGroup.id);
+  assert.equal(await f.count(), 1);
+  ok(await f.post(f.lead, effect(q.body.id)), 422);
+  assert.equal(await f.count(), 1);
 }));

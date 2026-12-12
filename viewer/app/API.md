@@ -125,6 +125,30 @@ present, is one of `MAP.md`, `IDEA.md` or `PLAN.md`. The hub accepts an `offer` 
 offer exists, or when exactly one prior offer was answered with `answered_value: "keep talking
 first"`; otherwise it returns 422, `the offer was already asked`.
 
+**Scoped follow-up offers.** A consent `question` that maps an option to `follow-up` must also carry
+`follow_up` (422 with repost instructions otherwise, and nothing is stored): `{option, open|repeat|add}` with
+exactly one operation. `option` is the one option mapped to `follow-up`; option IDs and labels must be distinct.
+`open` is `{title, summary, depends_on_parent, commits?, group?}` and opens a new thread (`group` is a group name
+or ID in the thread's project; it is frozen to the group's stable ID, unknown groups are 422). `repeat` is the full
+ID of an earlier question in the same thread that saved a verifiable proposal (a scoped open offer, a
+hub-stamped `review_stub` card, or a legacy review card showing its five exact fields); the new offer copies that
+scope and proposal identity and gets its own decision. A missing, other-thread, unverifiable, addition or
+evidence-blocked reference is 422 (`repeat blocked: ...`). `add` is `{adds_to, summary}`: an existing unopened
+same-project stub and the exact text to add; it has no proposal identity. A new `review_stub` card is stamped
+the same way: its option copy may be short (it shows none of the five labelled fields), and the old exact inline
+copy stays valid; fields that are shown must still match exactly. Cards posted before this feature keep their
+stored behaviour; nothing is inferred from their prose.
+
+The saved card exposes `follow_up_scope`, display-only: `{option, kind: 'open'|'add', ...}`. `open` has
+`title`, `summary`, `depends_on_parent`, `commits`, `group` (the readable name) and optionally `reuse`
+(`'existing'` only when a published child is verified for a repeat, otherwise `'conditional'`); `add` has
+`target_title` and `summary` (the exact text). Both may carry `short` (the up-front option text).
+A derived legacy projection also has `legacy: true` and requires a complete canonical five-field block at the
+end of the option. Other older options retain their full text in both pending and answered cards.
+The projection is computed on read for
+`GET /threads/:id/chat` and compact chat; `GET /threads` carries only the stored projection of a new card.
+The frozen scope, proposal identity, group ID, offer record, receipt and answer context are never exposed.
+
 An aside turn records its resolved `model` and `effort` alongside `id`, `state`, and `message`; retries reuse them and history records the model actually used. Aside-changing routes return 409 when the thread is archived. Chat `asides` holds each aside without its history, plus `graphs: [{entry, path}]`, one per history entry that has a `graph`: `entry` is that entry's index in the aside's `history` (the `entry` the app's picture page takes) and `path` is the saved graph file. The create route returns the same shape. Lead assistant text items have a stable `id` of `<session name>#<index>`.
 
 The thread record carries `pending_cancels` for aside turns that still need a confirmed stop. Legacy Archive and export use the shared sweep. Confirmed Archive takes ownership at admission, retires a pending live-restart attempt, and records cleanup requests already dispatched. The same gate orders live and gated restart stops and retirement. Late replies settle only the exact progress they prove. Confirmed Archive issues remaining stops through its machine workflow.

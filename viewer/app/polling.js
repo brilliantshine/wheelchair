@@ -13,6 +13,8 @@ function projectThread(record) {
   const projection = Object.fromEntries(Object.entries(record).filter(([key]) => !omitted.has(key)));
   // The stored incarnation is private; list rows carry its opaque public value.
   projection.archive_incarnation = require('./archive-confirmed.js').incarnationOf(record);
+  // Reserved children need their private witness for publication checks on list snapshots.
+  if (record._proposal && typeof record._proposal === 'object') projection._proposal = record._proposal;
   if (Array.isArray(record.taken_back)) projection.taken_back = publicEntries(record.taken_back, record);
   projection.sessions = (record.sessions || []).map((session) => {
     const { name, role, live, ready, turn_ended, created_at } = session;

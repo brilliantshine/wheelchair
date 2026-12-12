@@ -79,7 +79,10 @@ async function handle(hub, request, response, url, machineAuthenticated) {
   const bits = suffix.split('/').filter(Boolean);
   if (bits[0] === 'settings' && bits[1] === 'theme') return require('./theme.js').handle(hub, request, response, url, bits, send);
   if (bits[0] === 'settings' && bits[1] === 'background') return require('./background.js').handle(hub, request, response, url, bits, send);
-  if (bits[0] === 'threads' && bits[1] && bits[1] !== 'import') await guard(hub, bits[1]);
+  if (bits[0] === 'threads' && bits[1] && bits[1] !== 'import') {
+    await guard(hub, bits[1]);
+    await require('./follow-up-children.js').assertPublished(hub, await hub.threadSnapshot(bits[1]));
+  }
   if (request.method === 'POST' && bits[0] === 'threads' && bits[1] && bits[2] === 'uploads' && bits.length === 3) return upload(hub, request, response, url, bits[1]);
   if (request.method === 'POST' && bits.length === 2 && bits[0] === 'threads' && bits[1] === 'import') {
     const limit = 10 * 1024 * 1024;
@@ -278,6 +281,7 @@ async function upload(hub, request, response, url, id) {
   if (require('../pages/credential-guard.js').containsCredential(name)) throw appError(400, 'Remove the credential from the attachment name before uploading.');
   const thread = await hub.withThread(id, async () => {
     const current = await hub.thread(id);
+    await require('./follow-up-children.js').assertPublished(hub, current);
     require('./handoff.js').refuseFrozen(hub, current);
     if (!current.assistant) await settings.projectAdmission(hub, current.machine, current.project);
     const lead = require('./lead-recipient.js').currentLiveLead(current);
@@ -1035,7 +1039,8 @@ async function handleMachine(hub, request, response, bits, body, authenticated) 
 
 async function listThreads(hub, lean = true, options = {}) {
     const { POLLING_FACTS } = require('./polling.js');
-    const rawVisible = await visible(hub, lean ? await hub.pollingThreads() : await hub.allThreads());
+    const publication = await require('./follow-up-children.js').snapshot(hub);
+    const rawVisible = (await visible(hub, lean ? await hub.pollingThreads() : await hub.allThreads())).filter(t => require('./follow-up-children.js').visible(publication, t));
     const rawById = new Map(rawVisible.map((thread) => [thread.id, thread]));
     const allVisible = rawVisible.filter((thread) => !threadsModule.isUnlinkedPackageStub(thread, rawById));
     const selected = typeof options.include === 'function' ? allVisible.filter(options.include) : allVisible;
@@ -1085,6 +1090,7 @@ async function listThreads(hub, lean = true, options = {}) {
       delete thread._live_restart;
       delete thread._live_restart_history;
       delete thread._ended_restart_identities;
+      delete thread._proposal;
       delete thread.local_run_id;
       delete thread.private_secret_admissions;
       delete thread.private_secret_admissions_by_delivery;
@@ -1401,6 +1407,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
     let stubSnapshot;
     const result = await hub.withThread(id, async () => {
       const thread = await hub.thread(id);
+      await require('./follow-up-children.js').assertPublished(hub, thread);
       require('./handoff.js').refuseFrozen(hub, thread);
       if (!require('./threads.js').isUnopenedStub(hub, thread)) throw appError(409, 'this thread is not an unopened stub');
       if (!Array.isArray(thread.stub_attachments)) thread.stub_attachments = threadsModule.stubParts(thread).attachments;

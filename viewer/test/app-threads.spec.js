@@ -1738,3 +1738,118 @@ test.describe('board lane visibility in threads', () => {
     await expect(page.locator('#msg')).toHaveAttribute('placeholder', 'No live lead');
   });
 });
+
+test.describe('follow-up scope disclosure', () => {
+  test.beforeEach(async ({ page }) => { await signIn(page, ctx); });
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+  // Captures for the mockup comparison go to $T4_CAPTURE_DIR when it is set.
+  const shot = async (page, name) => { if (process.env.T4_CAPTURE_DIR) await page.screenshot({ path: path.join(process.env.T4_CAPTURE_DIR, `${test.info().project.name}-${name}.png`) }); };
+  const phone = { kind: 'question', question: 'Should archive and handoff ship with comparison groups, or follow later?', fits: 'Choose what this thread should cover.', why: 'Splitting lets chat ship sooner.', options: [{ id: 'a', label: 'Keep it together', consequence: 'Ship comparison groups in build and verification chat, archive and handoff together.' }, { id: 'b', label: 'Split it off', consequence: 'Ship groups in build and verification chat first. Handle archive and handoff in a follow-up.' }], leaning: 'b' };
+  const desktop = { kind: 'question', question: 'Open the archive and handoff follow-up you chose?', fits: 'You chose to split this work. Confirm whether to open the follow-up.', why: 'This completes the split you chose and keeps this thread focused on groups in build and verification chat.', options: [{ id: 'a', label: 'Open follow-up', consequence: 'Open a follow-up to carry comparison groups through archive and handoff.' }, { id: 'b', label: 'Leave it', consequence: 'Keep the current plan together and leave the follow-up unopened.' }], leaning: 'a' };
+  const brief = 'Carry grouped Built | Mockup reports through archive and handoff. Build on the comparison group feature in branch wc/d1ba1ff177aa and docs/plans/comparison-groups/PLAN.md. Use the Archive and handoff section and the comparison decisions and findings in its Review Rounds. Preserve published evidence, account for submitted groups before closing, and recover interrupted operations without losing available files or changing the current thread state. Cover Archive and Advance on a thread already handed off, an interrupted Archive after files moved, trusted local media retention, and portable committed mockups on the receiving machine. Keep the approved comparison view, report status, task acceptance and verification decisions.';
+  const scope = (option, extra = {}) => ({ option, kind: 'open', title: 'Keep comparison groups through archive and handoff', summary: brief, depends_on_parent: true, commits: [], group: 'd7bba438', reuse: null, ...extra });
+  async function seed(id, base, extra = {}) {
+    const q = await ctx.post(id, base);
+    await ctx.patch(id, t => Object.assign(t.cards.find(c => c.id === q.id), extra));
+    return q.id;
+  }
+  test('1, 3, 4: phone keyboard disclosure, exact accessible text and redraw', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const made = await ctx.make({ cli: 'claude' }); const id = await seed(made.id, phone, { follow_up_scope: scope('b') });
+    let presses = 0; page.on('request', r => { if (r.url().endsWith(`/cards/${id}/press`)) presses++; });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    const card = page.locator(`#card-${id}`), details = card.locator('details.follow-up-scope'), control = details.locator('summary');
+    await expect(details).not.toHaveAttribute('open'); await expect(card.locator('.cons')).toHaveCount(2);
+    await expect(card.getByRole('textbox', { name: 'Answer in your own words' })).toBeVisible();
+    await expect(control).toHaveText('View exact follow-up scope');
+    await shot(page, 'phone-closed');
+    await control.focus(); await page.keyboard.press('Enter'); await expect(details).toHaveAttribute('open', '');
+    await expect(details.getByText(brief, { exact: true })).toBeVisible();
+    await expect(details.locator('.follow-up-scope-body > p')).toHaveText(brief);
+    await expect(details.locator('dt')).toHaveText(['Dependency', 'Group']);
+    await shot(page, 'phone-open');
+    await page.keyboard.press('Space'); await expect(details).not.toHaveAttribute('open');
+    await control.click(); await expect(details).toHaveAttribute('open', '');
+    await ctx.patch(made.id, t => { t.cards.find(c => c.id === id).fits = 'Updated'; });
+    await expect(card.locator('.fits').first()).toHaveText('Updated', { timeout: 15000 });
+    await expect(details).toHaveAttribute('open', ''); expect(presses).toBe(0); await noSideScroll(page);
+    await page.reload(); await expect(card.locator('details.follow-up-scope')).toBeVisible();
+    await expect(card.locator('details.follow-up-scope')).toHaveAttribute('open', '');
+     await expect(card.getByText(brief, { exact: true })).toBeVisible(); expect(presses).toBe(0);
+  });
+  test('2: desktop active choices and separately answered confirmation keep the scope', async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    const made = await ctx.make({ cli: 'claude' });
+    const active = await seed(made.id, desktop, { follow_up_scope: scope('a') });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`); const live = page.locator(`#card-${active}`);
+    await expect(live.locator('.opt').first()).toBeEnabled(); await expect(live.locator('.opt').nth(1)).toBeEnabled();
+    await expect(live.locator('details.follow-up-scope')).not.toHaveAttribute('open');
+    await shot(page, 'desktop-active');
+    await ctx.patch(made.id, t => Object.assign(t.cards.find(c => c.id === active), { answered: true, answered_action: 'picked', answered_value: 'Open follow-up' }));
+    await expect(live.locator('.opt').first()).toBeDisabled({ timeout: 15000 }); await expect(live.locator('.answered-tag')).toContainText('Open follow-up');
+    await shot(page, 'desktop-answered');
+    const control = live.locator('summary'); await control.focus(); await page.keyboard.press('Enter');
+    await expect(live.getByRole('heading', { name: scope('a').title })).toBeVisible(); await expect(live.getByText(brief, { exact: true })).toBeVisible();
+    await expect(live.getByText('Dependency', { exact: true })).toBeVisible(); await expect(live.getByText('d7bba438', { exact: true })).toBeVisible();
+    await expect(live.locator('.answered-tag')).toBeVisible();
+  });
+  test('5 and 6: scoped and plain choices and own words submit separately', async ({ page }) => {
+    const made = await ctx.make({ cli: 'claude' });
+    const ids = []; for (const scoped of [true, true, false, false]) ids.push(await seed(made.id, phone, scoped ? { follow_up_scope: scope('b') } : {}));
+    const presses = []; page.on('request', r => { if (r.method() === 'POST' && ids.some(id => r.url().endsWith(`/cards/${id}/press`))) presses.push(r); });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    for (let i = 0; i < ids.length; i++) {
+      const card = page.locator(`#card-${ids[i]}`);
+      if (i < 2) await card.locator('summary').click(); else await expect(card.locator('details')).toHaveCount(0);
+      const req = page.waitForRequest(r => r.method() === 'POST' && r.url().endsWith(`/cards/${ids[i]}/press`));
+      if (i % 2 === 0) await card.locator('[data-option="b"]').click();
+      else { await card.getByRole('textbox', { name: 'Answer in your own words' }).fill('My answer'); await card.getByRole('button', { name: /send/i }).click(); }
+      expect((await req).postDataJSON()).toEqual(i % 2 === 0 ? { action: 'picked', value: 'Split it off' } : { action: 'answered', value: 'My answer' });
+      expect(presses.filter(r => r.url().endsWith(`/cards/${ids[i]}/press`))).toHaveLength(1);
+    }
+  });
+  test('7: add, prose and repeat reuse text, plus long unbroken text wraps', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const made = await ctx.make({ cli: 'claude' });
+    const add = await seed(made.id, phone, { follow_up_scope: { option: 'b', kind: 'add', target_title: 'Destination', summary: 'Exact addition' } });
+    const prose = await seed(made.id, phone, { follow_up_scope: { option: 'b', kind: 'prose', summary: 'Full prose brief' } });
+    const existing = await seed(made.id, phone, { follow_up_scope: scope('b', { reuse: 'existing' }) });
+    const conditional = await seed(made.id, phone, { follow_up_scope: scope('b', { reuse: 'conditional', commits: ['abc1234'] }) });
+    const wide = await seed(made.id, phone, { follow_up_scope: scope('b', { summary: 'x'.repeat(300) }) });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await expect(page.locator(`#card-${existing} .follow-up-reuse`)).toHaveText('The app will reuse the follow-up that already exists, in its current place.');
+    await expect(page.locator(`#card-${conditional} .follow-up-reuse`)).toBeVisible();
+    for (const id of [add, prose, existing, conditional, wide]) await page.locator(`#card-${id} summary`).click();
+    await expect(page.locator(`#card-${add} summary`)).toHaveText('View exact text to add');
+    await expect(page.locator(`#card-${add}`)).toContainText('Adds to: Destination'); await expect(page.locator(`#card-${add}`)).toContainText('Exact addition');
+    await expect(page.locator(`#card-${prose} summary`)).toHaveText('View full follow-up brief');
+    await expect(page.locator(`#card-${prose}`)).toContainText('Full prose brief');
+    await expect(page.locator(`#card-${existing}`)).toContainText('The app will reuse the follow-up that already exists, in its current place.');
+    await expect(page.locator(`#card-${existing}`)).toContainText('Group (original scope)');
+    await expect(page.locator(`#card-${conditional}`)).toContainText("Approving opens this follow-up if it doesn't exist yet, and reuses it if another approval opens it first.");
+    await expect(page.locator(`#card-${conditional}`)).toContainText('abc1234');
+    await noSideScroll(page);
+  });
+  test('10: short copy and legacy scopes set the up-front consequence', async ({ page }) => {
+    const made = await ctx.make({ cli: 'claude' });
+    const short = await seed(made.id, phone, { follow_up_scope: scope('b', { short: 'Open it later.' }) });
+    const legacyNoShort = await seed(made.id, phone, { follow_up_scope: { option: 'b', kind: 'prose', summary: 'Original long consequence text', legacy: true } });
+    const legacyShort = await seed(made.id, phone, { follow_up_scope: { option: 'b', kind: 'prose', summary: 'Original long consequence text', legacy: true, short: 'Brief head.' } });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    const cons = (id) => page.locator(`#card-${id} [data-option="b"] .cons`);
+    await expect(cons(short)).toHaveText('Open it later.'); await expect(cons(legacyShort)).toHaveText('Brief head.');
+    await expect(cons(legacyNoShort)).toHaveText(''); await expect(page.locator(`#card-${legacyNoShort} [data-option="b"]`)).toContainText('Split it off');
+    await expect(page.locator(`#card-${legacyNoShort} [data-option="a"] .cons`)).toHaveText(phone.options[0].consequence);
+    await page.locator(`#card-${legacyNoShort} summary`).click(); await expect(page.locator(`#card-${legacyNoShort}`).getByText('Original long consequence text', { exact: true })).toBeVisible();
+  });
+  test('9: an invalid or unusable scope shows no disclosure and leaves the choices alone', async ({ page }) => {
+    const made = await ctx.make({ cli: 'claude' });
+    const bad = [
+      { option: 'zzz', kind: 'prose', summary: 'Wrong option' }, { option: 'b', kind: 'prose', summary: '   ' }, { option: 'b', kind: 'mystery', summary: 'Unknown kind' },
+      { option: 'b', kind: 'open', title: 'No summary' }, { option: 'b', kind: 'add', summary: 'No target' }, 'not an object', scope('b', { reuse: 'sometimes' }), scope('b', { commits: 'abc' }), scope('b', { depends_on_parent: 'yes', short: 'must not replace' }),
+    ];
+    const ids = []; for (const s of bad) ids.push(await seed(made.id, phone, { follow_up_scope: s }));
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    for (const id of ids) { const card = page.locator(`#card-${id}`); await expect(card.locator('.opt')).toHaveCount(2); await expect(card.locator('[data-option="b"] .cons')).toHaveText(phone.options[1].consequence); await expect(card.locator('details')).toHaveCount(0); await expect(card.getByRole('textbox', { name: 'Answer in your own words' })).toBeVisible(); }
+  });
+});
