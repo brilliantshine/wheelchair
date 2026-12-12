@@ -194,6 +194,17 @@ git diff --check
 | Intent | major | A later completion with inline text can take the result slot before an earlier eligible lookup settles. | upheld | `viewer/app/sessions.js:1089,1127` uses a finished guard that would then exclude the original report. Moved to the approved child. Carry the requirement to reserve selection before acknowledgment, and test a later completion event as well as later transcript text. |
 | Mechanics | major | Original transcript offsets do not identify the same bytes in the served machine copy. | upheld | `machine/service.js:4248` deduplicates redacted rows when writing the kept transcript and `:4338` serves that copy. Moved to the approved child. Resolve the original source boundary on the machine and verify it with the actual hook and copier. |
 
+### Round 8 — 2026-12-12
+
+**Lanes:** intent (Claude preferred), mechanics (another family preferred).
+
+**Input:** `c4e7381621993ee332dc5f55290c56bf529e13ce`. **State:** reserved.
+
+**Changed since Round 7:** The approved split moves background transcript-backed report lookup to a child. Existing bounded transcript reads and report settlement remain. Review the narrower event acknowledgment scope and the isolation check for an unrelated thread while a report read is pending.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
