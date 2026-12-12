@@ -88,6 +88,7 @@ git diff --check
 | # | What to check | Round |
 |---|---------------|-------|
 | 1 | Hold thread A's submit or lock across multiple timer ticks. Make B eligible after the first tick starts. While A is still held, B recovers the dropped ready and receives its first queued message. | review-round-1 |
+| 2 | Receive a legacy Codex verifier Stop while its previously bound rollout is temporarily unreadable. Across restart, hold completion until the exact rollout and turn can be verified, then forward it once. | review-round-4 |
 
 ## Review Rounds
 
@@ -146,13 +147,14 @@ git diff --check
 
 **Lanes:** intent (GPT / gpt-6.2-sol), mechanics (GPT / gpt-6.2-sol). Cross-family: no.
 
-**Input:** `d85efae2aa78e3bc09eb16d52076ed1ce8152384`. **State:** reserved.
+**Input:** `d85efae2aa78e3bc09eb16d52076ed1ce8152384`. **Outcome:** unclean.
 
 **Changed since Round 3:** Deferred machine verifier Stop, local-only hub intake and exact report turn matching, pending quota release deadlines, and matching validation.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
-| Intent | major | An unresolved extraction has no demonstrated authorized recovery path for the affected build. | upheld | `viewer/app/comparison-rounds.js:68` requires explicit blocked replacement, and `viewer/app/comparison-workflow.js:36` requires authoritative blocked status or outcome from the prior verifier. Establish and test a recovery transition with safe evidence retention, without treating a missing report as a verifier verdict. |
+| Intent + Mechanics | major | An unresolved extraction has no demonstrated authorized recovery path for the affected build. | upheld | `viewer/app/comparison-rounds.js:68` requires explicit blocked replacement, and `viewer/app/comparison-workflow.js:36` requires authoritative blocked status or outcome from the prior verifier. Establish and test a recovery transition with safe evidence retention, without treating a missing report as a verifier verdict. |
+| Mechanics | minor | Bound Codex rollout becomes unreadable before the Stop can be prepared. | check-once-built | Record Check Once Built 2. The proposed deferred behavior already covers an unavailable exact source. `connectors/codex/machine.js:290,519` identifies the empty read. |
 
 ## Prior Work
 
@@ -175,3 +177,8 @@ The Mockups lead confirmed that its `viewer/pages/thread.js` changes are in the 
 The Mockups team found the original verifier's resend inputs at 07:09:16 and 07:16:02 and the corresponding FAIL outputs at 07:10:06 and 07:16:47. Neither reached comparison intake. The machine registry was checked here and the verifier row lacks both `codex_thread_id` and `source_transcript`. The user data and captures remain with the owning thread.
 
 `connectors/codex/machine.js:14` returns no transcript without the Codex thread ID. `viewer/app/sessions.js:1088` reaches comparison selection only after extracting a report from the stop payload or transcript. `machine/lib/comparison-runtime.js:127` separately accepts an already extracted report with an exact selected identity. These are distinct checkpoints to trace. The missing identity can explain a failed transcript lookup. Whether it caused the missing report, and why the identity went missing, are still open. There is no evidence linking it to the launch timeout. Section 4 now covers missing source association independently of delayed intake. Do not attach a transcript based on checkout alone or edit the live registry to recover the build.
+
+
+### Pending review decision, round 4
+
+Offer to split missing verifier report recovery. The parent keeps event and card isolation, durable acknowledgment, missed ready recovery, queue status and the worker-launch timeout investigation. Carry the missing-source and blocked replacement checks into the child if approved. Board group: Agents & workflow. Depends on the parent delivery change.
