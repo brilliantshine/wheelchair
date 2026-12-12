@@ -124,12 +124,18 @@ Update the machine and hub API docs where their recovery and card contracts chan
 
 **Lanes:** intent (Claude Opus 5.5), mechanics (GPT-6.2 Sol). Cross-family: yes.
 
-**Input:** `8c182fcee8f2fe4e2ed7956f0b99ff1f5eb4f544`. **State:** reserved.
+**Input:** `8c182fcee8f2fe4e2ed7956f0b99ff1f5eb4f544`. **Outcome:** unclean (1 blocking, 3 major and 1 minor upheld).
 
 **Changed since Round 2:** Diff `e26a4d4d5` to `8c182fcee8f2fe4e2ed7956f0b99ff1f5eb4f544`. Review the pre-paste lineage, ambiguous legacy failures through stop and finalize, receipt-card precedence, and the restart path and guide for proven withheld Enter with an unprovable draft.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | major | Pre-paste recovery marker could gate drafts held for unrelated reasons. | upheld | Restrict the special state to a picker-blocked send. Preserve ordinary non-picker retries. Pending split decision. |
+| Intent | minor | Held-draft card omits that Restart lead replaces the live session. | upheld | Explain the restart consequence. Pending split decision. |
+| Mechanics | blocking | A legacy retry may overwrite the Enter-failure reason and conceal a possible earlier Enter. | upheld | A missing reason is insufficient. Legacy receipts with unproven Enter history need evidence-only handling before retry or release. Pending split decision. |
+| Mechanics | major | Opaque drafts may only get the generic prompt card. | upheld | Durable withheld-Enter provenance suffices for card eligibility. Require full-text proof only for same-pane Enter. Pending split decision. |
+| Mechanics | major | Pending on restart can mean clean no-match, incomplete transcript, or competing evidence. | upheld | Require exact retirement, positive proof of no Enter and no competing evidence from a verified source sweep before release. Pending split decision. |
+
 
 ## Prior Work
 
@@ -145,3 +151,4 @@ Update the machine and hub API docs where their recovery and card contracts chan
 
 - 2026-12-11 — Scope confirmed after PRs #364, #366, #368 and #369. Replaying the incident identified the Claude tab expansion mismatch.
 - 2026-12-11 — The official Codex 0.172.0 rate-limit screen fixture reproduced the Wheelchair composer misclassification. The provider can consume input in the picker, but the current interface supplies no proof that the exact Enter did so. Collin chose prevention and recovery where Enter is known withheld. The study used source, the screen fixture and checked-in tests, without a live provider replay.
+- 2026-12-11 — Pending review decision after Round 3: offer to split receipt recovery after a send has begun. The parent would retain the Claude match, independent worker queues, the Codex picker guard and its scoped Back action, and evidence-only handling for new uncertain Enter calls in the protected path. The proposed split owns receipt cards and safe continuation or restart, including uncertain legacy receipts. Exact saved child: {"title":"Recover a held lead draft safely","summary":"Split from lead-message-recovery (docs/plans/lead-message-recovery/PLAN.md on branch wc/78a08549b954). Build the card and safe recovery for a lead receipt stuck after an attempted send. A dismissal rechecks without resending a possible Enter. When Wheelchair can prove it withheld Enter and still owns the draft, support a single safe continuation or a verified restart path. Cover older receipts whose Enter history may be ambiguous. Start from the pre-split recovery spec and Review Rounds 1–3 in that plan. The parent fixes the Claude match and cross-agent queue block, detects the Codex picker before input and lets the user close it. Wait for the parent to merge.","depends_on_parent":true,"group":"Agents & workflow"}.
