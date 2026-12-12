@@ -56,7 +56,7 @@ async function fixture(t, options = {}) {
   const builder = await machinePost(ctx, '/machine/session', { action: 'start', calling_session: lead, role: 'sub-lead', attempt_id: 'builder' });
   assert.equal(builder.status, 200, JSON.stringify(builder.body));
   const name = builder.body.session.name;
-  const progress = await card(ctx, made.id, name, { kind: 'progress', done: 0, total: 2, machines: ['hub'], choice_waiting: false, tasks: [{ id: 'T1', title: 'First', status: 'pending' }, { id: 'T2', title: 'Second', status: 'in_progress' }] });
+  const progress = await card(ctx, made.id, name, { kind: 'progress', done: 0, total: 2, machines: ['hub'], choice_waiting: false, tasks: [{ id: 'T1', title: 'First', status: 'pending' }, { id: 'T2', title: 'Second', status: 'pending' }] });
   assert.equal(progress.status, 202, JSON.stringify(progress.body));
   return { ctx, made, lead, name, heads, repairCalls, commitRows, overrideRepair: value => { repairOverride = value; }, setHead: value => { head = value; }, hub: new Hub({ stateDir: ctx.state }) };
 }
@@ -74,14 +74,18 @@ test('committed repair task launches through HTTP with Verify pinned', async t =
   const before = f.ctx.machine.calls.filter(c => c.method === 'POST' && c.path === '/v1/sessions').length;
   for (const task of ['T1', 'T2', 'T4']) {
     const attempt_id = `refused-${task}`;
+    const lookups = f.repairCalls.length;
     const refused = await post(f, { action: 'start', role: 'worker', attempt_id, task });
+    assert.equal(f.repairCalls.length, lookups + 1);
     assert.equal(refused.status, 409, JSON.stringify(refused.body));
     assert.equal((await f.hub.thread(f.made.id)).sessions.some(s => s.attempt_id === attempt_id), false);
   }
   assert.equal(f.ctx.machine.calls.filter(c => c.method === 'POST' && c.path === '/v1/sessions').length, before);
   const request = { action: 'start', role: 'worker', attempt_id: 'repair-worker', task: 'T3' };
   f.ctx.machine.dropNextStart = 1;
+  const lookups = f.repairCalls.length;
   assert.equal((await post(f, request)).status, 503);
+  assert.equal(f.repairCalls.length, lookups + 1);
   const pending = (await f.hub.thread(f.made.id)).sessions.find(s => s.attempt_id === request.attempt_id);
   assert.equal(pending.comparison_report.task, 'T3');
   assert.match(pending.comparison_report.acceptance_id, /^[0-9a-f-]{36}$/);
@@ -89,6 +93,7 @@ test('committed repair task launches through HTTP with Verify pinned', async t =
   assert.equal((await post(f, { ...request, task: 'T1' })).status, 409);
   const worker = await post(f, request);
   assert.equal(worker.status, 200, JSON.stringify(worker.body));
+  assert.equal(f.repairCalls.length, lookups + 1);
   assert.deepEqual(f.ctx.machine.sessions.get(worker.body.session.name).comparison_report, pending.comparison_report);
   assert.ok(f.repairCalls.some(call => call.task === 'T3'));
   assert.equal((await f.hub.thread(f.made.id)).pinned.progress.id, pin.body.id);
@@ -106,6 +111,12 @@ test('committed repair task launches through HTTP with Verify pinned', async t =
   assert.equal(binding.acceptance_id, pending.comparison_report.acceptance_id);
   assert.equal(binding.reporter, worker.body.session.name);
   assert.equal(binding.revision, revision);
+  const updated = await card(f.ctx, f.made.id, f.name, { kind: 'progress', stage: 'verify', phase: 'fixing', pass: 1, found: 1, fixed: 1, machines: ['hub'], choice_waiting: false });
+  assert.equal(updated.status, 202, JSON.stringify(updated.body));
+  const pinned = (await f.hub.thread(f.made.id)).pinned.progress;
+  assert.equal(pinned.id, updated.body.id);
+  assert.equal(pinned.fixed, 1);
+  assert.equal(pinned.tasks, undefined);
 });
 
 test('HTTP repair evidence refusals and transient failures do not reserve workers', async t => {
@@ -121,13 +132,17 @@ test('HTTP repair evidence refusals and transient failures do not reserve worker
     ['malformed-response', { status: 200, body: { status: 'verifying' } }, 503],
   ]) {
     f.overrideRepair(override);
+    const lookups = f.repairCalls.length;
     const result = await post(f, { action: 'start', role: 'worker', attempt_id: attempt, task: 'T3' });
     assert.equal(result.status, expected, JSON.stringify(result.body));
+    assert.equal(f.repairCalls.length, lookups + 1);
     assert.equal((await f.hub.thread(f.made.id)).sessions.some(s => s.attempt_id === attempt), false);
   }
   assert.equal(f.ctx.machine.calls.filter(c => c.method === 'POST' && c.path === '/v1/sessions').length, before);
+  const retryLookups = f.repairCalls.length;
   const retry = await post(f, { action: 'start', role: 'worker', attempt_id: 'temporary-evidence', task: 'T3' });
   assert.equal(retry.status, 200, JSON.stringify(retry.body));
+  assert.equal(f.repairCalls.length, retryLookups + 1);
 });
 
 test('a saved verifying build starts without a current Build card', async t => {
@@ -138,8 +153,10 @@ test('a saved verifying build starts without a current Build card', async t => {
   const saved = await f.hub.thread(f.made.id);
   saved.cards = saved.cards.filter(c => !(c.kind === 'progress' && !c.stage));
   await f.hub.save(saved);
+  const lookups = f.repairCalls.length;
   const result = await post(f, { action: 'start', role: 'worker', attempt_id: 'after-restart', task: 'T3' });
   assert.equal(result.status, 200, JSON.stringify(result.body));
+  assert.equal(f.repairCalls.length, lookups + 1);
   assert.equal((await f.hub.thread(f.made.id)).pinned.progress.id, pin.body.id);
 });
 
@@ -148,8 +165,10 @@ test('successor replacement requires matching predecessor provenance and retains
   const pin = await card(f.ctx, f.made.id, f.name, { kind: 'progress', stage: 'verify', phase: 'fixing', pass: 1, found: 1, fixed: 0, machines: ['hub'], choice_waiting: false });
   assert.equal(pin.status, 202, JSON.stringify(pin.body));
   await f.commitRows([['T3', 'pending'], ['T4', 'pending']]);
+  const firstLookups = f.repairCalls.length;
   const first = await post(f, { action: 'start', role: 'worker', attempt_id: 'predecessor', task: 'T3' });
   assert.equal(first.status, 200, JSON.stringify(first.body));
+  assert.equal(f.repairCalls.length, firstLookups + 1);
   const saved = await f.hub.thread(f.made.id);
   const old = saved.sessions.find(s => s.name === first.body.session.name);
   Object.assign(old, { live: false, status: 'stopped' }); delete old.machine;
@@ -166,7 +185,7 @@ test('successor replacement requires matching predecessor provenance and retains
   for (const [label, mutate] of [
     ['run', s => { s.local_run_id = 'wrong-run'; }],
     ['build', s => { s.comparison_build = { ...s.comparison_build, approval_id: 'wrong-approval' }; }],
-    ['starter', s => { s.started_by = 'unknown-builder'; }],
+    ['machine', s => { s.machine = 'other-machine'; }],
     ['task', s => { s.comparison_report.task = 'T4'; }],
   ]) {
     const state = await f.hub.thread(f.made.id);
@@ -176,12 +195,25 @@ test('successor replacement requires matching predecessor provenance and retains
     const result = await send(`wrong-${label}`);
     assert.equal(result.status, 409, `${label}: ${JSON.stringify(result.body)}`);
     assert.equal(count(), before);
+    assert.equal((await f.hub.thread(f.made.id)).sessions.some(s => s.attempt_id === `wrong-${label}`), false);
   }
+  const mismatch = await f.hub.thread(f.made.id);
+  Object.assign(mismatch.sessions.find(s => s.name === old.name), structuredClone(original));
+  mismatch.sessions.find(s => s.name === successor.name).comparison_build = { ...successor.comparison_build, approval_id: 'wrong-active-build' };
+  await f.hub.save(mismatch);
+  const wrongStarter = await send('wrong-active-starter');
+  assert.equal(wrongStarter.status, 409, JSON.stringify(wrongStarter.body));
+  assert.equal(count(), before);
+  assert.equal((await f.hub.thread(f.made.id)).sessions.some(s => s.attempt_id === 'wrong-active-starter'), false);
   const restored = await f.hub.thread(f.made.id);
   Object.assign(restored.sessions.find(s => s.name === old.name), original);
+  delete restored.sessions.find(s => s.name === old.name).machine;
+  restored.sessions.find(s => s.name === successor.name).comparison_build = structuredClone(successor.comparison_build);
   await f.hub.save(restored);
+  const successorLookups = f.repairCalls.length;
   const result = await send('successor-worker');
   assert.equal(result.status, 200, JSON.stringify(result.body));
+  assert.equal(f.repairCalls.length, successorLookups + 1);
   const launched = f.ctx.machine.sessions.get(result.body.session.name);
   assert.equal(launched.worktree, original.worktree);
   assert.equal(launched.comparison_report.task, 'T3');
@@ -189,6 +221,14 @@ test('successor replacement requires matching predecessor provenance and retains
   const after = await f.hub.thread(f.made.id);
   assert.equal(after.sessions.find(s => s.name === result.body.session.name).started_by, successor.name);
   assert.equal(after.pinned.progress.id, pin.body.id);
+  const revision = await f.commitRows([['T3', 'done']]);
+  const accepted = await card(f.ctx, f.made.id, result.body.session.name, { kind: 'result', task: 'T3', outcome: 'done', summary: 'Replacement repair complete.', report: 'reports/T3.md', commit: revision, delivery_id: 'successor-result', comparison_result: { key: 'successor-key', id: 'successor-result', revision, report: { path: 'reports/T3.md' } } });
+  assert.equal(accepted.status, 202, JSON.stringify(accepted.body));
+  const binding = (await f.hub.thread(f.made.id))._comparison_results.find(r => r.id === 'successor-result').binding;
+  assert.equal(binding.task, 'T3');
+  assert.equal(binding.reporter, result.body.session.name);
+  assert.equal(binding.acceptance_id, launched.comparison_report.acceptance_id);
+  assert.equal(binding.revision, revision);
 });
 
 test('Build quota reservations recheck committed Verify evidence before their first dispatch', async t => {
@@ -217,12 +257,16 @@ balancer.choose = async function(hub, thread, role, tier, input) {
   await fs.unlink(flag);
   const sessions = require('../app/sessions');
   f.overrideRepair({ status: 503, body: { error: 'temporary read failure' } });
+  const firstLookups = f.repairCalls.length;
   await sessions.retryWaiting(f.hub);
+  assert.equal(f.repairCalls.length, firstLookups + 3);
   let saved = await f.hub.thread(f.made.id);
   const eligible = saved.sessions.find(s => s.attempt_id === 'eligible-wait');
   assert.equal(eligible.status, 'waiting');
   assert.deepEqual(eligible.comparison_report, bindings['eligible-wait']);
+  const secondLookups = f.repairCalls.length;
   await sessions.retryWaiting(f.hub);
+  assert.equal(f.repairCalls.length, secondLookups + 1);
   saved = await f.hub.thread(f.made.id);
   const stopped = saved.sessions.find(s => s.attempt_id === 'stale-wait');
   assert.equal(stopped.status, 'stopped');
@@ -234,9 +278,49 @@ balancer.choose = async function(hub, thread, role, tier, input) {
     assert.equal(f.ctx.machine.calls.filter(c => c.path === '/v1/sessions' && c.body.attempt_id === attempt).length, 1);
   }
   assert.equal(f.ctx.machine.calls.filter(c => c.path === '/v1/sessions' && c.body.attempt_id === 'stale-wait').length, 0);
-  await post(f, { action: 'start', role: 'worker', attempt_id: 'stale-wait', task: 'T2' });
+  const replay = await post(f, { action: 'start', role: 'worker', attempt_id: 'stale-wait', task: 'T2' });
+  assert.equal(replay.status, 409, JSON.stringify(replay.body));
   assert.equal(f.ctx.machine.calls.filter(c => c.path === '/v1/sessions' && c.body.attempt_id === 'stale-wait').length, 0);
   assert.equal(saved.pinned.progress.id, pin.body.id);
+});
+
+test('undispatched waits refuse stale ownership on replay', async t => {
+  for (const kind of ['run', 'build', 'stopped-starter', 'starter-build']) {
+    await t.test(kind, async t => {
+      const scratch = await makeTemp('repair-stale-');
+      const flag = path.join(scratch, 'wait');
+      const preload = path.join(scratch, 'quota.js');
+      await fs.writeFile(preload, `const fs = require('node:fs');
+const balancer = require(${JSON.stringify(require.resolve('../app/balancer'))});
+const choose = balancer.choose;
+balancer.choose = async function(hub, thread, role, tier, input) {
+  if (role === 'worker' && fs.existsSync(${JSON.stringify(flag)})) return { wait: { provider: 'gpt', until: new Date(Date.now() + 60000).toISOString(), reason: 'fixture quota' } };
+  return choose.call(this, hub, thread, role, tier, input);
+};`);
+      const f = await fixture(t, { env: { NODE_OPTIONS: `--require=${preload}` } });
+      await fs.writeFile(flag, 'wait');
+      const request = { action: 'start', role: 'worker', attempt_id: `wait-${kind}`, task: 'T1' };
+      const waiting = await post(f, request);
+      assert.equal(waiting.status, 200, JSON.stringify(waiting.body));
+      assert.equal(waiting.body.session.status, 'waiting');
+      await card(f.ctx, f.made.id, f.name, { kind: 'progress', stage: 'verify', phase: 'fixing', pass: 1, found: 1, fixed: 0, machines: ['hub'], choice_waiting: false });
+      const state = await f.hub.thread(f.made.id);
+      const starter = state.sessions.find(s => s.name === f.name);
+      if (kind === 'run') state.local_run_id = 'stale-run';
+      if (kind === 'build') state.comparison_build = { ...state.comparison_build, approval_id: 'stale-build' };
+      if (kind === 'stopped-starter') Object.assign(starter, { live: false, status: 'stopped' });
+      if (kind === 'starter-build') starter.comparison_build = { ...starter.comparison_build, approval_id: 'wrong-starter-build' };
+      await f.hub.save(state);
+      await fs.unlink(flag);
+      await require('../app/sessions').retryWaiting(f.hub);
+      const stopped = (await f.hub.thread(f.made.id)).sessions.find(s => s.attempt_id === request.attempt_id);
+      assert.equal(stopped.status, 'stopped');
+      for (const key of ['pending_start', 'waiting_until', 'waiting_reason', 'waiting_provider']) assert.equal(stopped[key], undefined, key);
+      const replay = await post(f, request);
+      assert.equal(replay.status, 409, JSON.stringify(replay.body));
+      assert.equal(f.ctx.machine.calls.filter(c => c.path === '/v1/sessions' && c.body.attempt_id === request.attempt_id).length, 0);
+    });
+  }
 });
 
 test('a different registered machine cannot open or bind another machine’s roster', async t => {
