@@ -1,0 +1,80 @@
+---
+slug: verifier-report-recovery
+date: 2026-12-12
+implemented-by: "GPT Standard and Heavy workers, with GPT sub-lead integration"
+verified-by: []
+---
+
+# Completion Report — Recover missing verifier reports
+
+The implementation is checked against approval `cca0f1cd-284c-4681-851d-b39e6cbba023` and Spec revision `2b6b1542c83b5067677eebee256591c0587977df`.
+
+## Spec coverage
+
+| Spec item | Origin | Implemented at | Validated by |
+|-----------|--------|----------------|--------------|
+| Durable event admission and independent selected-report transport | pre-existing | Parent merge `3d1468b56d4ab647385bb3dcd81356e73c4acefa` | Spec machine and viewer commands |
+| Legacy first bind and bound unreadability retain original Stop custody | this run | `machine/service.js:4834`, `connectors/codex/original-turn.js:22` | Isolated legacy verifier Stop restart fixture in `machine/test/service.test.js` |
+| First eligible staged or direct Stop owns one reservation | this run | `machine/service.js:4834`, `machine/lib/verifier-report-lookup.js:72` | Same fixture, older staged original and competing direct and raw Stops |
+| Separate exhausted observation and retained exact recovery | this run | `machine/lib/verifier-report-lookup.js:113`, `viewer/app/report-lookup.js:21` | Legacy Stop exhaustion, hub observation, expiry and C2 fixtures |
+| Acknowledgement before external extraction and shared work identity | this run | `viewer/app/hub.js:386`, `viewer/app/report-lookup.js:47`, `machine/API.md:384` | Verifier-delivery fixture and C2 restart |
+| Match the original turn in the raw provider source | this run | `connectors/codex/original-turn.js:77`, `machine/lib/verifier-report-lookup.js:191` | Restored original plus later assistant answer, wrong scope and incomplete evidence fixtures |
+| Select and transfer one result for the original identity | this run | `viewer/app/sessions.js:1228`, `viewer/app/comparison-workflow.js:94`, `viewer/app/sessions.js:4403` | Verifier-delivery, workflow, machine custody and C2 receipt assertions |
+| Safe current build status and exact historical reconciliation | this run | `viewer/app/comparison-recovery.js:94`, `viewer/app/comparison-recovery.js:177` | Private status and exact request fixtures, C2 owner read |
+| Capture preservation and the exact authorized stop | this run | `machine/lib/verifier-recovery-custody.js:48`, `machine/lib/archive-confirmed.js:267`, `machine/service.js:3900` | C1 and the authenticated machine recovery stop fixture |
+| Same-owner explicit slot replacement | this run | `viewer/app/comparison-replacement.js:22`, `machine/service.js:1677` | Comparison launch, fallback and authenticated machine recovery tests |
+| Fresh cohort after a build-owner handoff | this run | `viewer/app/comparison-recovery.js:141`, `viewer/app/sessions.js:4381` | C2 starts a fresh round, retires the old attempt and checks that the new roster stays intact |
+| Historical settlement and exact private report access | this run | `viewer/app/comparison-workflow.js:81`, `viewer/app/sessions.js:1156`, `viewer/app/comparison-recovery.js:172`, `viewer/app/chat-comparisons.js:15` | Historical pending receipt, owner and request identity fixtures, and C2 public projection check |
+| Durable reserved launch, refusal and exact retirement | this run | `viewer/app/sessions.js:3548`, `machine/lib/verifier-launch-gate.js:31`, `machine/lib/verifier-replacement.js:58` | Machine launch gate and authenticated replacement restart fixtures |
+| Early completion and unresolved evidence before the launch receipt | this run | `viewer/app/sessions.js:2683`, `viewer/app/sessions.js:3501` | HTTP replacement fixtures with both event orders and an observation-only case |
+| Owner runbook, canonical verification workflow and guide | this run | `MOCKUPS-RECOVERY.md`, `protocol/app/sub-lead.md:485`, `docs/guide/review-and-verification.md:37` | Protocol-rules test and source references verified against the implementation |
+
+## Deviations from plan
+
+The user choices are carried through the existing private session list and normal round authorization. The Mockups owner runbook uses the saved incident times and roster clues. Its historical cause remains open.
+
+## Routers
+
+The machine and viewer routers name the private lookup, custody and replacement modules. The Codex connector contract documents the exact source observation and original-turn reader. The guide source references were remapped against the comparison base as code moved.
+
+## Validation evidence
+
+| Gate | Result |
+|------|--------|
+| Spec machine command | Exit 0. 283 passed. |
+| Spec viewer command | Exit 0. 127 passed before adding two more HTTP staging order cases. |
+| Subsequent HTTP staging order checks | Exit 0. Three passed, completion first, observation first and observation only. |
+| `git diff --check` | Exit 0. |
+| Implementation test picker | Exit 0 against `3d1468b56d4ab647385bb3dcd81356e73c4acefa`. It selected the whole viewer Node and browser, machine, test-support, sensitivity, Codex, installer, sudo-helper and secret-helper suites, covered by the Full runner. |
+| Earlier graph browser check on the integrated documentation | Exit 0. 122 passed in Chromium and Firefox. |
+
+### Check Once Built
+
+Command
+
+```bash
+node --test --test-name-pattern='C1 Confirm Archive|C2 the original' machine/test/comparison-exact-entrypoint.test.js viewer/test/app-comparison-workflow-integration.test.js
+```
+
+```text
+ok 1 - C1 Confirm Archive keeps unjournaled upload and screen sources across machine restart
+ok 2 - C2 the original source returns after fresh round and cleanup and settles one private historical receipt
+# tests 2
+# pass 2
+# fail 0
+```
+
+- **C1**. The actual authenticated Confirm Archive API returned pending custody before and after a machine restart. The original unjournaled upload and screen files remained readable while custody was pending. After both private copies were confirmed, Archive could remove the original locations. The fixture verified the bytes of both retained copies.
+- **C2**. The isolated hub accepted an unresolved observation without advancing the verifier turn, then opened a fresh round and received an ordinary abandonment receipt for the old attempt. The old on-disk source was restored with the original answer and a later unrelated answer. After a hub restart, the background lookup produced one private historical registration and one matching machine journal receipt. Repeated authorized reads returned the same report. The fresh eligible roster stayed identical and public chat omitted the report handle and lookup work.
+
+### Full run and later checks
+
+Independent verification and the Full runner are pending. There is no verified commit yet.
+
+## Known gaps / residual risks
+
+The exact state of the live Mockups build and what caused the original resend association to be lost remain unverified. The ordinary report follow-up has no matching local or remote branch by thread ID at integration. It can build on the private work identity and wire contract in `machine/API.md`.
+
+## Remediation rounds
+
+None.
