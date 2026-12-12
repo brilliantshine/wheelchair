@@ -104,15 +104,24 @@ function isClaudeInlineRequest(row, text) {
 function isClaudeMainSessionRow(row, cliSessionId) {
   return Boolean(row && !row.isSidechain && (!row.sessionId || !cliSessionId || row.sessionId === cliSessionId));
 }
-function matchClaudeReceiptText(rawText, receipt) {
+// How transcript text relates to the receipt: 'exact' (normalized equal), 'expanded'
+// (equal only after each expected tab becomes four spaces, which is how Claude's
+// transcript records a typed tab) or null. A digest-only receipt matches exactly only.
+function claudeReceiptTextMatch(rawText, receipt) {
   const norm = normalizeClaudeText(rawText);
-  if (typeof receipt?.text === 'string') return norm === normalizeClaudeText(receipt.text);
+  if (typeof receipt?.text === 'string') {
+    if (norm === normalizeClaudeText(receipt.text)) return 'exact';
+    return receipt.text.includes('\t') && norm === normalizeClaudeText(receipt.text.replaceAll('\t', '    ')) ? 'expanded' : null;
+  }
   const fp = receipt?.text_fingerprint;
   if (typeof fp === 'string' && fp) {
     return crypto.createHash('sha256').update(String(rawText || '')).digest('hex') === fp ||
-      crypto.createHash('sha256').update(norm).digest('hex') === fp;
+      crypto.createHash('sha256').update(norm).digest('hex') === fp ? 'exact' : null;
   }
-  return false;
+  return null;
+}
+function matchClaudeReceiptText(rawText, receipt) {
+  return claudeReceiptTextMatch(rawText, receipt) !== null;
 }
 function isClaudeQueuedDiscardRow(row, receipt, queueItem, allRows) {
   const item = row?.type === 'attachment' ? row.attachment : null;
@@ -717,29 +726,48 @@ module.exports = {
       };
     }
 
+    // Unclaimed rows whose text matches the receipt, each tagged exact or
+    // expanded. A tab-free receipt has only exact matches, so the checks below
+    // that compare the two kinds never apply to it.
     const matchingHumans = [];
-    let firstQueuedIdx = -1;
+    const queuedCandidates = [];
+    const textKind = new Map();
     for (let i = 0; i < res.rows.length; i++) {
       const item = res.rows[i];
-      if (isClaudeQueuedHumanRow(item.row) && !claimedQueuedOffsets.has(item.offset) && matchClaudeReceiptText(claudeTextOf(item.row.attachment.prompt), receipt)) {
-        if (firstQueuedIdx === -1) firstQueuedIdx = i;
-      } else if (isClaudeHumanUserRow(item.row) && !claimedUserOffsets.has(item.offset) && matchClaudeReceiptText(claudeTextOf(item.row.message?.content), receipt)) {
-        if (!item.row.sessionId || !boundary.cli_session_id || item.row.sessionId === boundary.cli_session_id) {
+      if (isClaudeQueuedHumanRow(item.row)) {
+        const kind = claimedQueuedOffsets.has(item.offset) ? null : claudeReceiptTextMatch(claudeTextOf(item.row.attachment.prompt), receipt);
+        if (kind) { queuedCandidates.push(i); textKind.set(i, kind); }
+      } else if (isClaudeHumanUserRow(item.row) && !claimedUserOffsets.has(item.offset)) {
+        const kind = claudeReceiptTextMatch(claudeTextOf(item.row.message?.content), receipt);
+        if (kind && (!item.row.sessionId || !boundary.cli_session_id || item.row.sessionId === boundary.cli_session_id)) {
           matchingHumans.push(i);
+          textKind.set(i, kind);
         }
       }
     }
+    const firstQueuedIdx = queuedCandidates.length ? queuedCandidates[0] : -1;
+    // Expansion can add a candidate the exact comparison never saw. Prompts that
+    // differ in kind cannot be told apart by text, so an exact and an expanded
+    // candidate that compete for the same receipt leave it pending instead of
+    // letting row order pick one. Same-kind queued attachments keep their
+    // first-unclaimed order, and a human row after the first attachment is that
+    // attachment's consumption (resolveQueued), not a separate prompt.
+    const competingKinds = idxs => new Set(idxs.map(idx => textKind.get(idx))).size > 1;
+    const stillPending = () => ({ disposition: 'pending', ...(boundaryTransitioned ? { boundary } : {}) });
     if (firstQueuedIdx !== -1 && (matchingHumans.length === 0 || firstQueuedIdx < matchingHumans[0])) {
-      return resolveQueued(firstQueuedIdx);
+      return competingKinds(queuedCandidates) ? stillPending() : resolveQueued(firstQueuedIdx);
     }
     const preQueueHumans = firstQueuedIdx === -1 ? matchingHumans : matchingHumans.filter(idx => idx < firstQueuedIdx);
     let chosenHumanIdx = -1;
+    let positivelyLinked = false;
     if (preQueueHumans.length === 1) {
       chosenHumanIdx = preQueueHumans[0];
+      positivelyLinked = receipt.intent === 'send_now' && Boolean(intendedTurnId) && isClaudeSameRunSteerRow(res.rows[chosenHumanIdx].row, intendedTurnId);
     } else if (preQueueHumans.length > 1 && receipt.intent === 'send_now' && intendedTurnId) {
       const linkedSteers = preQueueHumans.filter(idx => isClaudeSameRunSteerRow(res.rows[idx].row, intendedTurnId));
-      if (linkedSteers.length === 1) chosenHumanIdx = linkedSteers[0];
+      if (linkedSteers.length === 1) { chosenHumanIdx = linkedSteers[0]; positivelyLinked = true; }
     }
+    if (chosenHumanIdx !== -1 && !positivelyLinked && competingKinds([chosenHumanIdx, ...queuedCandidates])) return stillPending();
     if (chosenHumanIdx !== -1) {
       const item = res.rows[chosenHumanIdx];
       const tail = res.rows.slice(chosenHumanIdx + 1);
