@@ -3,7 +3,7 @@
   "title": "How a missing verifier report can be recovered",
   "source": "plan-proposal",
   "source_detail": "docs/plans/verifier-report-recovery/PLAN.md",
-  "explanation": "The report reaches the build only after the app can tie it to the original turn. When that match cannot be made, the owners can authorize a new check and keep the original evidence. The picture leaves out service retries and report storage details.",
+  "explanation": "The original report reaches its round only when the app can tie it to the original turn. When the match remains unresolved, the current build owner protects the evidence and either replaces their own check or runs a fresh round after a handoff. The picture leaves out service retries.",
   "groups": [],
   "nodes": [
     {
@@ -18,6 +18,17 @@
       "y": 280
     },
     {
+      "id": "fresh",
+      "label": "Run the full set of checks in a fresh round",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 133,
+      "y": 560
+    },
+    {
       "id": "match",
       "label": "Can the report be tied to that turn?",
       "kind": "decision",
@@ -25,19 +36,30 @@
       "ref": null,
       "note": null,
       "graph": null,
-      "x": 130,
+      "x": 132,
       "y": 140
     },
     {
+      "id": "owner",
+      "label": "Did the current owner open the round?",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 263,
+      "y": 420
+    },
+    {
       "id": "replace",
-      "label": "Build owner authorizes a replacement",
+      "label": "Replace the missing check in its slot",
       "kind": "step",
       "exclusive": false,
       "ref": null,
       "note": null,
       "graph": null,
-      "x": 210,
-      "y": 420
+      "x": 393,
+      "y": 560
     },
     {
       "id": "saved",
@@ -47,18 +69,18 @@
       "ref": null,
       "note": null,
       "graph": null,
-      "x": 130,
+      "x": 132,
       "y": 0
     },
     {
       "id": "unresolved",
-      "label": "Show the unresolved report",
+      "label": "Show what is unresolved and protect the evidence",
       "kind": "step",
       "exclusive": false,
       "ref": null,
       "note": null,
       "graph": null,
-      "x": 260,
+      "x": 263,
       "y": 280
     },
     {
@@ -69,14 +91,24 @@
       "ref": null,
       "note": null,
       "graph": null,
-      "x": 174,
-      "y": 560
+      "x": 197,
+      "y": 700
     }
   ],
   "edges": [
     {
       "id": "deliver-verify",
       "from": "deliver",
+      "to": "verify",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "fresh-verify",
+      "from": "fresh",
       "to": "verify",
       "label": null,
       "kind": "sequence",
@@ -105,6 +137,26 @@
       "note": null
     },
     {
+      "id": "owner-fresh",
+      "from": "owner",
+      "to": "fresh",
+      "label": "New owner",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "owner-replace",
+      "from": "owner",
+      "to": "replace",
+      "label": "Same owner",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
       "id": "replace-verify",
       "from": "replace",
       "to": "verify",
@@ -125,9 +177,9 @@
       "note": null
     },
     {
-      "id": "unresolved-replace",
+      "id": "unresolved-owner",
       "from": "unresolved",
-      "to": "replace",
+      "to": "owner",
       "label": null,
       "kind": "sequence",
       "value": null,
