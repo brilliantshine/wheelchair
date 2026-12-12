@@ -356,10 +356,11 @@ test('recovery reservation survives serialization and retains both early events 
 });
 
 
-test('HTTP recovery reserves before dispatch and stages both early events until exact receipt', async t => {
+for (const ordering of ['completion first', 'observation first', 'observation only']) {
+test(`HTTP recovery settles staged early evidence after the exact receipt, ${ordering}`, async t => {
   const f = await fixture(t);
   const opened = await post(f, { action: 'verification-open', attempt: 'open-recovery', pass: 1, slots: 1 });
-  const input = { action: 'start', role: 'verifier', attempt_id: 'original-recovery', verification_round: opened.body.round_id, verification_slot: 1 };
+  const input = { action: 'start', role: 'verifier', provider: 'gpt', attempt_id: 'original-recovery', verification_round: opened.body.round_id, verification_slot: 1 };
   const original = await post(f, input);
   assert.equal(original.status, 200, JSON.stringify(original.body));
   const saved = await f.hub.thread(f.made.id);
@@ -384,7 +385,8 @@ test('HTTP recovery reserves before dispatch and stages both early events until 
       }); return true;
     }
     if (req.method === 'GET' && req.url.includes('/start-receipt?')) {
-      json(res, { thread_id: sent.thread_id, role: 'verifier', name: sent.name, attempt_id: sent.attempt_id, state: 'started' }); return true;
+      json(res, { thread_id: sent.thread_id, role: 'verifier', name: sent.name, attempt_id: sent.attempt_id, state: 'started',
+        session_instance: 'proved-child-instance', pane_generation: 1 }); return true;
     }
     return false;
   });
@@ -396,12 +398,13 @@ test('HTTP recovery reserves before dispatch and stages both early events until 
   assert.deepEqual(sent.recovery_replaces, { binding });
   const child = current.sessions.find(s => s.attempt_id === 'replacement-recovery');
   const childBinding = require('../app/comparison-results').binding(current, child);
-  const completion = { thread_id: current.id, session: child.name, type: 'turn-ended', delivery_id: 'child-event', report_lookup: { event_id: 'child-event' } };
-  const unresolved = { thread_id: current.id, session: child.name, type: 'verifier-report-unresolved', delivery_id: 'child-notice', report_lookup: { event_id: 'child-event' }, binding: childBinding };
-  assert.equal((await machinePost(f.ctx, '/machine/events', completion)).status, 202);
-  assert.equal((await machinePost(f.ctx, '/machine/events', unresolved)).status, 202);
+  const eventBase = { thread_id: current.id, session: child.name, session_instance: 'proved-child-instance', pane_generation: 1, report_lookup: { event_id: 'child-event' } };
+  const completion = { ...eventBase, type: 'turn-ended', delivery_id: 'child-event', turn_end_seq: 1, 'last-assistant-message': 'VERDICT: PASS\nReplacement result.' };
+  const unresolved = { ...eventBase, type: 'verifier-report-unresolved', delivery_id: 'child-notice', binding: childBinding };
+  const staged = ordering === 'observation only' ? [unresolved] : ordering === 'completion first' ? [completion, unresolved] : [unresolved, completion];
+  for (const item of staged) assert.equal((await machinePost(f.ctx, '/machine/events', item)).status, 202);
   current = await f.hub.thread(f.made.id);
-  assert.equal(current.comparison_rounds[0].slots[0]._recovery.completion.delivery_id, 'child-event');
+  assert.equal(current.comparison_rounds[0].slots[0]._recovery.completion?.delivery_id, ordering === 'observation only' ? undefined : 'child-event');
   assert.equal(current.comparison_rounds[0].slots[0]._recovery.unresolved.delivery_id, 'child-notice');
   assert.equal((await post(f, { ...input, attempt_id: 'competing', verification_replaces: predecessor.name })).status, 409);
   release();
@@ -409,4 +412,11 @@ test('HTTP recovery reserves before dispatch and stages both early events until 
   assert.equal(result.status, 200, JSON.stringify(result.body));
   current = await f.hub.thread(f.made.id);
   assert.equal(current.comparison_rounds[0].slots[0].children.at(-1).name, child.name);
+  const work = current._report_lookup_work.find(item => item.session === child.name);
+  assert.equal(work?.state, ordering === 'observation only' ? 'unresolved' : 'settled');
+  const selected = current.comparison_rounds[0]._registrations || [];
+  assert.equal(selected.length, ordering === 'observation only' ? 0 : 1);
+  if (ordering === 'observation only') assert.notEqual(current.sessions.find(item => item.name === child.name).turn_ended, true);
+  else assert.equal(selected[0].payload.report_text, completion['last-assistant-message']);
 });
+}
