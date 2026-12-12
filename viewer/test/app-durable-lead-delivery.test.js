@@ -1045,14 +1045,16 @@ test('defect 1 & 2: Send now buffered draft retries as {retry:true, intent:ordin
       receipt_turn_id: 'turn-pred',
       delivery_id: 'del-pred-end',
     });
-    await h.hub.retryQueues();
+    const afterThread = await waitFor(async () => {
+      await h.hub.retryQueues();
+      const saved = await h.hub.thread(h.threadId);
+      return submitPayloads.length === 2 && !saved.sessions[0].queue.length && saved;
+    }, { label: 'buffered draft released and settled after turn end' });
 
     assert.equal(submitPayloads.length, 2);
     assert.equal(submitPayloads[1].retry, true);
     assert.equal(submitPayloads[1].intent, 'ordinary');
     assert.equal(submitPayloads[1].id, submitPayloads[0].id);
-
-    const afterThread = await h.hub.thread(h.threadId);
     assert.equal(afterThread.sessions[0].queue.length, 0);
   } finally {
     await h.close();

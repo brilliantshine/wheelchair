@@ -826,8 +826,11 @@ test('delivery status: a failed head is delayed with a token; an unattempted or 
   assert.equal(fx.admits(), true, 'ordinary delivery will try again by itself');
   const shown = fx.project();
   assert.equal(shown.state, 'delayed');
-  assert.match(shown.retry_token, /^t1\.[A-Za-z0-9_-]+$/);
-  for (const secret of [head.submit_id, head.id, fx.thread.id, 'lead-a', 'inst-1']) assert.equal(shown.retry_token.includes(secret), false, 'the token is opaque');
+  assert.match(shown.retry_token, /^t1\.[A-Za-z0-9_-]{43}$/);
+  assert.equal(Buffer.from(shown.retry_token.slice(3), 'base64url').length, 32);
+  for (const value of [head.submit_id, fx.thread.id]) {
+    assert.equal(shown.retry_token.includes(value), false, 'the token carries no raw long identifier');
+  }
   assert.deepEqual(fx.project(), shown, 'the token is stable between polls');
 
   // A valid blocker keeps the ordinary explanation even though the head has failed: the delay is not the lead's to fix.

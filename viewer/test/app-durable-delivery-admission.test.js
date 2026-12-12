@@ -812,6 +812,30 @@ test('recovered initialized launch waits for its matching turn end before delive
   assert.equal(current.sessions[0].queue.length, 0);
 });
 
+test('the first completion can prove an initialized launch before roster readiness applies', { timeout: 8000 }, async t => {
+  const { hub, machine } = await setupHub(t);
+  const item = await freshRosterThread(hub, machine);
+  item.target.first_message = true;
+  item.target.turn_started_at = new Date().toISOString();
+  await hub.save(item.thread);
+  const input = {
+    thread_id: item.thread.id, session: item.target.name, type: 'turn-ended',
+    session_instance: item.target.session_instance, pane_generation: 1, turn_end_seq: 1,
+    delivery_id: 'exact-first-completion-before-roster',
+  };
+  assert.deepEqual(await hub.event(input), { ok: true });
+  assert.equal((await hub.thread(item.thread.id)).sessions[0].ready, false);
+  assert.equal(machine.calls.some(call => call.path.endsWith('/submit')), false);
+  await waitUntil(async () => {
+    await hub.pollDead();
+    return (await hub.thread(item.thread.id)).sessions[0].queue.length === 0;
+  }, 'roster did not release the queue after its witnessed initial completion');
+  const saved = await hub.thread(item.thread.id);
+  assert.ok(saved.delivered_ids.includes(input.delivery_id));
+  assert.equal(saved.sessions[0].roster_startup_completion, undefined);
+  assert.deepEqual(machine.sessions.get(item.target.name).submits, ['first queued message']);
+});
+
 // ---- pending third-party quota attribution ----
 const quotaPending = require('../app/quota-pending.js');
 const usageModule = require('../app/usage.js');

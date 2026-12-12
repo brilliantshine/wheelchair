@@ -375,6 +375,17 @@ test('concurrent first sends start only one lead and preserve order', async (t) 
   assert.deepEqual(messages.map((m) => m.at), messages.map((m) => m.at).sort());
 });
 
+async function finishQueuedProjectLeadTurns(c, id, name, inputs) {
+  const received = () => c.machine.sessions.get(name).submits || [];
+  for (const input of inputs) {
+    if (!received().some(text => text.startsWith(input))) await event(c, id, name, 'turn-ended');
+    await waitForHubEffect(async () => {
+      const saved = (await savedLead(c, id)).sessions.find(session => session.name === name);
+      return received().some(text => text.startsWith(input)) && !saved.queue.some(entry => entry.text.startsWith(input));
+    }, `the project lead's ${input} input to settle`);
+  }
+}
+
 test('a dead lead restarts on a message and turn ends deliver queued messages', async (t) => {
   const c = await setup(); t.after(() => close(c)); await seed(c);
   const id = await enableAndCreate(c);
@@ -382,7 +393,7 @@ test('a dead lead restarts on a message and turn ends deliver queued messages', 
   await sendMessage(c, id, 'first'); await sendMessage(c, id, 'second');
   assert.equal(starts(c, id).length, 1);
   const lead = (await savedLead(c, id)).sessions.at(-1);
-  for (let i = 0; i < 3; i++) await event(c, id, lead.name, 'turn-ended');
+  await finishQueuedProjectLeadTurns(c, id, lead.name, ['[wc:context restart]', 'first', 'second']);
   const submitted = c.machine.calls.filter((call) => call.path.endsWith('/submit')).map((call) => call.body.text);
   assert.ok(submitted.indexOf('first') >= 0); assert.ok(submitted.indexOf('second') > submitted.indexOf('first'));
 });
@@ -1798,7 +1809,7 @@ test('recovery: a confirmed dead lead with queued user text starts a replacement
   assert.deepEqual(userTexts(replacement), ['one', 'two']);
   assert.ok(replacement.queue.filter((m) => m.source === 'user').every((m) => m.recovery_attempted === true));
   assert.equal(record.lead_start_error, undefined);
-  for (let i = 0; i < 3; i++) await event(c, id, replacement.name, 'turn-ended');
+  await finishQueuedProjectLeadTurns(c, id, replacement.name, ['[wc:context restart]', 'one', 'two']);
   const submitted = c.machine.sessions.get(replacement.name).submits || [];
   assert.ok(submitted.indexOf('one') >= 0 && submitted.indexOf('two') > submitted.indexOf('one'), JSON.stringify(submitted));
 });

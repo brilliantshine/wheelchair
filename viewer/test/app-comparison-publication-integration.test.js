@@ -491,3 +491,109 @@ test('two real threads progress across a failed event relay and replay one commi
   assert.deepEqual(submitted, ['A first', 'A second\n\n' + reference, 'A third']);
   assert.deepEqual(await fs.readFile(attached), Buffer.from('real attachment bytes\n'));
 });
+
+test('a dropped ready for an initialized lead releases its queue after the real first completion only', { timeout: 35000 }, async t => {
+  const { setupRealMachine } = require('./helpers/real-machine');
+  const { emptyThread } = require('../app/threads');
+  const { startSession } = require('../app/sessions');
+  const { waitForHubEffect } = require('./helpers/app');
+  const captures = [], events = [];
+  let allowReady = false;
+  const ctx = await setupRealMachine({
+    machineOptions: { spoolInterval: 100 },
+    beforeViewerStart: async ({ state, instance, project }) => {
+      const hub = new Hub({ stateDir: state });
+      const saved = emptyThread({ project, machine: 'hub', cli: 'claude' });
+      const readyText = instance.readyText.bind(instance);
+      instance.readyText = (...args) => allowReady && readyText(...args);
+      const panes = new Set();
+      const start = instance.startIn.bind(instance);
+      instance.startIn = async (input, name, ...args) => {
+        panes.add(name);
+        try { return await start(input, name, ...args); }
+        catch (error) { panes.delete(name); throw error; }
+      };
+      instance.liveTmux = () => new Set(panes);
+      const tmux = instance.tmux.bind(instance), buffers = new Map();
+      instance.tmux = (args, options = {}) => {
+        const value = flag => args[args.indexOf(flag) + 1];
+        if (args[0] === 'load-buffer') buffers.set(value('-b'), options.input);
+        if (args[0] === 'paste-buffer') {
+          captures.push(buffers.get(value('-b')));
+          buffers.delete(value('-b'));
+        }
+        return tmux(args, options);
+      };
+      const handle = instance.handle.bind(instance);
+      instance.handle = (request, response) => {
+        if (request.url.startsWith('/v1/lead-input/')) {
+          return response.writeHead(404, { 'content-type': 'application/json' }).end('{"error":"not found"}');
+        }
+        return handle(request, response);
+      };
+      try {
+        await hub.save(saved);
+        const lead = await startSession(hub, saved, {
+          role: 'lead', cli: 'claude', tier: 'top', worktree: project, branch: 'main', brief: 'Initialized lead fixture',
+        });
+        assert.equal(lead.first_message, true);
+        assert.equal(lead.ready, false);
+        return { id: saved.id, name: lead.name, env: { WHEELCHAIR_QUEUE_RETRY_MS: '100' } };
+      } finally { await hub.close(); }
+    },
+  });
+  const proxy = http.createServer(async (req, res) => {
+    const parts = [];
+    for await (const part of req) parts.push(part);
+    const body = Buffer.concat(parts);
+    if (req.url === '/api/machine/events') {
+      const notice = JSON.parse(body);
+      events.push(notice);
+      if (notice.type === 'ready') return res.writeHead(202, { 'content-type': 'application/json' }).end('{"ok":true}');
+    }
+    const upstream = http.request(ctx.server.url + req.url, { method: req.method, headers: req.headers }, reply => {
+      res.writeHead(reply.statusCode, reply.headers);
+      reply.pipe(res);
+    });
+    upstream.on('error', () => res.destroy());
+    upstream.end(body);
+  });
+  t.after(async () => { await closeHttpServer(proxy); await ctx.close(); });
+  await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve));
+  ctx.instance.config.hub_url = `http://127.0.0.1:${proxy.address().port}`;
+  const { id, name } = ctx.seeded;
+  const read = async () => JSON.parse(await fs.readFile(path.join(ctx.state, 'threads', id + '.json'), 'utf8'));
+  const text = 'queued input after initialized lead';
+  const queued = await api(ctx, `/threads/${id}/messages`, { method: 'POST', body: { text } });
+  assert.equal(queued.status, 202, JSON.stringify(queued.body));
+  allowReady = true;
+  const ready = await waitForHubEffect(async () => {
+    const target = (await read()).sessions.find(item => item.name === name);
+    return target?.roster_ready_pending && target;
+  }, 'the initialized launch to recover ready from the roster', 15000);
+  assert.equal(ready.first_message, true);
+  assert.equal(events.filter(item => item.type === 'ready' && item.session === name).length, 1);
+  assert.equal(captures.filter(item => item?.includes('Initialized lead fixture')).length, 1);
+  assert.equal(captures.some(item => item?.includes(text)), false);
+
+  const stale = await machinePost(ctx, '/machine/events', {
+    type: 'turn-ended', session: name, thread_id: id, pane_generation: ready.pane_generation,
+    session_instance: 'retired-launch', turn_end_seq: 1, delivery_id: 'stale-initialized-completion',
+  });
+  assert.equal(stale.status, 202);
+  assert.equal((await read()).sessions.find(item => item.name === name).queue.length, 1);
+  await ctx.instance.hook(name, { type: 'turn-ended', payload: { last_assistant_message: 'Initialization complete' } });
+  const ended = await waitForHubEffect(() => events.find(item => item.type === 'turn-ended' && item.session === name), 'the real first completion');
+  assert.equal(ended.session_instance, ready.session_instance);
+  assert.equal(ended.pane_generation, ready.pane_generation);
+  assert.equal(ended.turn_end_seq, 1);
+  assert.equal(ended.submission, undefined);
+  const settled = await waitForHubEffect(async () => {
+    const saved = await read();
+    const target = saved.sessions.find(item => item.name === name);
+    return saved.delivered_ids.includes(ended.delivery_id) && target.queue.length === 0 && target;
+  }, 'the first queued user input to settle');
+  assert.equal(settled.roster_ready_pending, undefined);
+  assert.deepEqual(captures.filter(item => item?.includes(text)).map(stripFollowThrough), [text]);
+  assert.equal(captures.filter(item => item?.includes('Initialized lead fixture')).length, 1);
+});

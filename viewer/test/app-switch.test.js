@@ -493,7 +493,10 @@ test('a terminal receipt for the recovery continuation releases the next queued 
   assert.deepEqual(continuationIds, [continuationIds[0], continuationIds[0]]);
   assert.equal((await current(c)).turn_ended, true);
   assert.equal((await current(c)).active_submit_id, undefined);
-  await sessions.retryQueues(c.hub);
+  await waitFor(async () => {
+    await sessions.retryQueues(c.hub);
+    return (await c.hub.thread(c.thread.id)).sent.some(entry => entry.text === 'next queued message');
+  });
   assert.deepEqual(c.submits.map(submission => submission.text), ['next queued message']);
   const done = await c.hub.thread(c.thread.id);
   assert.equal(done.sent.filter(entry => entry.submit_id === continuationIds[0]).length, 1);

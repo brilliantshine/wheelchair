@@ -4905,8 +4905,12 @@ class MachineService {
       }
       if (event.type === 'limit-hit' && !enrolled) event = { ...event, limited_until: limitedUntil(current.last_reading) };
       if (event.type === 'prompt' && event.notification_type !== 'permission_prompt') return { ignored: true };
-      const { session: ignoredSession, thread_id: ignoredThread, delivery_id: ignoredDelivery, hook_timing: ignoredHookTiming, origin: ignoredOrigin, legacy_prompt_id: ignoredLegacyPromptId, ...rest } = event;
-      const forwarded = { ...rest, session, thread_id: current.thread_id, prepared: true, ...(hookTiming ? { hook_timing: hookTiming } : {}), ...(turnEndSeq !== null ? { turn_end_seq: turnEndSeq } : {}), ...(eventGeneration !== null ? { pane_generation: eventGeneration } : {}), ...(matchedGeneration ? { generation: matchedGeneration } : {}), ...(liPrep?.extra || {}) };
+      const { session: ignoredSession, thread_id: ignoredThread, delivery_id: ignoredDelivery, hook_timing: ignoredHookTiming, origin: ignoredOrigin, legacy_prompt_id: ignoredLegacyPromptId, session_instance: ignoredInstance, ...rest } = event;
+      // Bind a live completion to the machine's exact launch. Older raw spool files
+      // may describe a previous launch; prepared event replays retain their original identity.
+      const liveLaunch = !spooled && event.type === 'turn-ended' && current.session_instance
+        && eventGeneration === current.pane_generation ? { session_instance: current.session_instance } : {};
+      const forwarded = { ...rest, ...liveLaunch, session, thread_id: current.thread_id, prepared: true, ...(hookTiming ? { hook_timing: hookTiming } : {}), ...(turnEndSeq !== null ? { turn_end_seq: turnEndSeq } : {}), ...(eventGeneration !== null ? { pane_generation: eventGeneration } : {}), ...(matchedGeneration ? { generation: matchedGeneration } : {}), ...(liPrep?.extra || {}) };
       let relayTerminal = false;
       let cursorCommitted = false;
       if (liPrep?.commitPrepared) {

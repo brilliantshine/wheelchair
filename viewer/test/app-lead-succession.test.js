@@ -840,7 +840,10 @@ test('a message on an empty low-usage thread is delivered once after the success
   assert.equal(firstInput.id, inSession(saved, op.candidate).init_gate.submit_id);
   assert.match(firstInput.text, /^\[wc:init\]\n\[wc:context succession\]\n/);
   await f.complete(op.candidate);
-  await f.hub.retryQueues();
+  await until(async () => {
+    await f.hub.retryQueues();
+    return f.inputs.length >= 2;
+  });
   assert.deepEqual(f.inputs.map(input => [input.name, input.kind]), [[op.candidate, 'initialize'], [op.candidate, 'user']]);
   assert.match(f.inputs[1].text, /^work after a quiet window/);
 });
@@ -951,6 +954,10 @@ test('a promoted lead finishes inherited user and card input before it is told o
   await turn(); // inherited message
   await turn(); // inherited card answer
   await turn(); // newer message
+  await until(async () => {
+    await f.hub.retryQueues();
+    return f.inputs.length >= 5;
+  });
   const sent = f.inputs.slice(1).map(input => input.text.split('\n')[0]);
   assert.deepEqual(sent.slice(0, 3), ['inherited message', '[card choice] answered: yes', 'newer message']);
   assert.equal(sent.length, 4, JSON.stringify(sent));

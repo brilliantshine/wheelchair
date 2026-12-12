@@ -257,3 +257,22 @@ test('real launch admission and downstream start delays have separate diagnostic
   t.diagnostic(downstreamTiming[0]);
   t.diagnostic(machineTiming);
 });
+
+test('a launch whose only caller expires in admission logs that queue outcome without starting', async t => {
+  const { admit } = require('../app/launch-admission');
+  const { promise: gate, resolve: release } = Promise.withResolvers();
+  let work, launched = false;
+  const hub = { withThread: (_id, callback) => { work = gate.then(callback); return work; } };
+  const diagnostics = [];
+  t.mock.method(console, 'error', line => diagnostics.push(line));
+  t.after(release);
+  const caller = { name: 'isolated-launcher' };
+  const payload = { action: 'start', role: 'worker', attempt_id: 'expired-while-queued' };
+  const admitted = admit(hub, 'isolated-thread', caller, payload, { deadline: Date.now() + 50 }, async () => { launched = true; });
+  await assert.rejects(admitted, { status: 503, message: 'launch receipt pending' });
+  assert.equal(diagnostics.length, 1);
+  assert.match(diagnostics[0], /^launch hop=hub-admission action=start attempt=expired-while-queued elapsed_ms=\d+ outcome=queued-deadline$/);
+  release();
+  await assert.rejects(work, { status: 503 });
+  assert.equal(launched, false);
+});

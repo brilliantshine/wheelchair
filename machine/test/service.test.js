@@ -6069,7 +6069,14 @@ function stubJournal(env, reports) {
   env.instance.comparison.journal = { status: async () => ({ reports }), bindResult: async ({ worker_key, hiddenResultId }) => { reports.find(r => r.key === worker_key).result_id = hiddenResultId; }, rejectWorkerResult: async key => { reports.find(r => r.key === key).abandoned = true; } };
   return () => { env.instance.comparison.journal = original; };
 }
-const waitFor = async (check, ms = 4000) => { const stop = Date.now() + ms; while (!check() && Date.now() < stop) await new Promise(resolve => setTimeout(resolve, 15)); };
+async function waitFor(check, ms = 4000) {
+  const stop = Date.now() + ms;
+  while (Date.now() < stop) {
+    if (await check()) return true;
+    await new Promise(resolve => setTimeout(resolve, 15));
+  }
+  return false;
+}
 
 test('journal relay admits at most two threads, rotates fairly and gives a freed slot to the next thread at once', async () => {
   const root = await temp(); const gates = { a1: createMockGate('a1'), b1: createMockGate('b1') };
@@ -6133,7 +6140,14 @@ test('a pending journal result and ordinary cards of one thread send in stored o
     const alone = { 'x-wheelchair-session-token': 'vtok' };
     assert.equal((await api(env, 'POST', '/v1/agent/cards', { kind: 'done' }, alone)).status, 503);
     assert.equal((await api(env, 'POST', '/v1/agent/cards', { kind: 'idea', bullets: [{ id: 'y', text: 'y' }] }, alone)).body.spooled, true);
-    gate.release(); await pass; await env.instance.drainSpool('cards');
+    gate.release();
+    await pass;
+    const drained = await waitFor(async () => {
+      await env.instance.drainSpool('cards');
+      const files = await fs.readdir(path.join(env.state, 'spool', 'cards'));
+      return files.length === 0 && result.result_id && lone.result_id;
+    });
+    assert.ok(drained, 'the queued cards and both journal receipts settle');
     const order = hub.calls.filter(call => call.thread === 't' && call.url.endsWith('/cards')).map(call => call.id);
     assert.equal(order[0], first.payload.delivery_id); assert.equal(order[1], 't1'); assert.equal(order[2], second.payload.delivery_id);
     assert.equal(order.length, 4); assert.equal(result.result_id, 't1');

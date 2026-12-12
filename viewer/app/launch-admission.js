@@ -27,7 +27,13 @@ function diagnostic(hop, attempt, started, outcome, force = false) {
 function waitForAdmission(entry, deadline, signal) {
   return new Promise((resolve, reject) => {
     function pending() { finish(reject, appError(503, 'launch receipt pending')); }
-    const timer = setTimeout(pending, Math.max(0, deadline - Date.now()));
+    const timer = setTimeout(() => {
+      if (!entry.admitted && !entry.loggedQueueDeadline) {
+        entry.loggedQueueDeadline = true;
+        diagnostic('hub-admission', entry.attempt, entry.entered, 'queued-deadline', true);
+      }
+      pending();
+    }, Math.max(0, deadline - Date.now()));
     function finish(settle, result) {
       if (!entry.waiters.delete(pending)) return;
       clearTimeout(timer);
@@ -55,11 +61,12 @@ function admit(hub, threadId, caller, payload, transport, launch) {
   let entry = active.get(key);
   if (entry && entry.digest !== digest) throw appError(409, 'that attempt id binds a different launch request');
   if (!entry) {
-    entry = { digest, waiters: new Set() };
+    entry = { digest, waiters: new Set(), attempt: payload.attempt_id, entered, admitted: false, loggedQueueDeadline: false };
     active.set(key, entry);
     const admission = entry;
     entry.work = hub.withThread(threadId, async () => {
       if (!admission.waiters.size || hub.closed) throw appError(503, 'launch receipt pending');
+      admission.admitted = true;
       diagnostic('hub-admission', payload.attempt_id, entered, 'admitted');
       const started = Date.now();
       try { return await launch(); }

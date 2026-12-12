@@ -2782,12 +2782,19 @@ test('stale turn end preserves updates and holds queued work until a newer end',
     assert.equal((await require('../app/usage.js').readings(hub))[lead.account].five_hour, 12);
     assert.deepEqual(target.queue.map(x => x.text), ['Later.']); assert.equal(calls.length, 1);
     await hub.event({ thread_id: made.id, session: lead.name, type: 'turn-ended', turn_end_seq: 8 });
-    await waitForHubEffect(() => calls.length >= 2, 'ordinary submit after turn end');
+    await waitForHubEffect(async () => {
+      const current = await hub.thread(made.id);
+      return calls.length >= 2 && !current.sessions[0].queue.length;
+    }, 'ordinary submit settlement after turn end');
     assert.equal(calls.length, 2); assert.equal(withoutAppTrailer(calls[1][3].text), 'Later.');
     // Report-producing sessions still route their report on a stale completion.
-    stored = await hub.thread(made.id);
-    const reviewer = { ...stored.sessions[0], name: 'reviewer-stale', role: 'reviewer', started_by: lead.name, min_turn_end_seq: 7, turn_ended: false, queue: [], finished: false };
-    stored.sessions.push(reviewer); await hub.save(stored);
+    const reviewer = await hub.withThread(made.id, async () => {
+      const current = await hub.thread(made.id);
+      const added = { ...current.sessions[0], name: 'reviewer-stale', role: 'reviewer', started_by: lead.name, min_turn_end_seq: 7, turn_ended: false, queue: [], finished: false };
+      current.sessions.push(added);
+      await hub.save(current);
+      return added;
+    });
     await hub.event({ thread_id: made.id, session: reviewer.name, type: 'turn-ended', turn_end_seq: 7, 'last-assistant-message': 'Review complete.' });
     stored = await hub.thread(made.id);
     assert.equal(stored.sessions.find(x => x.name === reviewer.name).turn_ended, false);

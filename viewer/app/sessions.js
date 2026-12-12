@@ -315,7 +315,7 @@ function publicQueues(queues) {
 }
 
 function publicSession(session) {
-  const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, dispatch_attempt_id, retired_dispatches, internal_agents, internal_agent_pending, sign_in_request, recovery, last_switch, completed_switch_ids, active_submit_id, reconciled_submit_ids, source_effort, pending_submit_reconcile, managed_turn_generation, managed_turn_guard, handled_managed_generations, local_run_id, restart_hold, retain_queue, restart_attempt, launch_confirmed, awaiting_turn_end_seq, awaiting_restart_context_start_seq, restart_context_min_turn_end_seq, applied_turn_end_seq, applied_turn_end_seqs, applied_restart_submit_id, _lead_input_enrollment, active_completion_hold, legacy_completion_hold, active_turns, deferred_switch, _prompt_guard, _early_prompt_clears, _retired_prompt_ids, _highest_prompt_epoch, _legacy_prompt_clear_acked, _legacy_prompt_guard, _legacy_untracked_prompt_card, _permission_stop_requested, _early_legacy_prompt_clears, _retired_legacy_prompt_ids, _applied_prompt_delivery_ids, _superseded_prompt_delivery_ids, session_instance, roster_ready_pending, limit_observed_at, brief_ref, brief_title, applied_structured_submit_ids, structured_model_reassessment, managed_turn_retry_generation, follow_check_at, turn_visibility, private_spans, planning: _assignment, inheriting, ...value } = session;
+  const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, dispatch_attempt_id, retired_dispatches, internal_agents, internal_agent_pending, sign_in_request, recovery, last_switch, completed_switch_ids, active_submit_id, reconciled_submit_ids, source_effort, pending_submit_reconcile, managed_turn_generation, managed_turn_guard, handled_managed_generations, local_run_id, restart_hold, retain_queue, restart_attempt, launch_confirmed, awaiting_turn_end_seq, awaiting_restart_context_start_seq, restart_context_min_turn_end_seq, applied_turn_end_seq, applied_turn_end_seqs, applied_restart_submit_id, _lead_input_enrollment, active_completion_hold, legacy_completion_hold, active_turns, deferred_switch, _prompt_guard, _early_prompt_clears, _retired_prompt_ids, _highest_prompt_epoch, _legacy_prompt_clear_acked, _legacy_prompt_guard, _legacy_untracked_prompt_card, _permission_stop_requested, _early_legacy_prompt_clears, _retired_legacy_prompt_ids, _applied_prompt_delivery_ids, _superseded_prompt_delivery_ids, session_instance, roster_ready_pending, roster_startup_completion, limit_observed_at, brief_ref, brief_title, applied_structured_submit_ids, structured_model_reassessment, managed_turn_retry_generation, follow_check_at, turn_visibility, private_spans, planning: _assignment, inheriting, ...value } = session;
   if (value.init_gate) value.init_gate = { state: value.init_gate.state };
   for (const key of ['_comparison_build', 'comparison_build', 'comparison_report', 'comparison_launch', 'comparison_instance', 'capture_grant', 'comparison_capture_grant', 'comparison_capture_sources', '_comparison_plan', 'expected_version']) delete value[key];
   delete value._launch_binding;
@@ -1839,6 +1839,7 @@ async function runSplitJob(hub, job) {
   try {
     await hub.withCoordinatedThread(job.threadId, async () => {
       try {
+        if (hub.closed) return;
         const fresh = await hub.thread(job.threadId);
         const found = splitFence(hub, fresh, job);
         if (!found) return;
@@ -2610,6 +2611,17 @@ async function requestCompact(hub, threadId, name, turnEndedAt, machine) {
     if (!accepted) await deliver(hub, thread, target);
   });
 }
+// The machine submits the initial prompt itself, before the hub owns any submit ID.
+function matchesStartupCompletion(target, payload) {
+  return payload.type === 'turn-ended' && payload.turn_end_seq === 1
+    && target.first_message === true && target.turn_ended !== true && Boolean(target.turn_started_at)
+    && typeof target.session_instance === 'string' && payload.session_instance === target.session_instance
+    && Number.isInteger(target.pane_generation) && payload.pane_generation === target.pane_generation
+    && !target.active_submit_id && !target.active_completion_hold && !target.legacy_completion_hold
+    && !target.managed_turn_generation && !Object.keys(target.active_turns || {}).length
+    && (target.turns || []).length <= 1 && !(target.turns || []).some(turn => turn.ended_at);
+}
+
 async function event(hub, payload, receivedAt = new Date().toISOString(), { recovered = false, deliver: shouldDeliver = true, deferDelivery = false, thread: loadedThread = null, skipDefer = false, skipFollowBoundary = false, receiptResult = false, receiptSubmitId = null } = {}) {
   const thread = loadedThread || await hub.thread(payload.thread_id);
   thread.delivered_ids ||= [];
@@ -2684,12 +2696,13 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     target.active_submit_id
     && payload.submission?.id === target.active_submit_id,
   );
-  // Readiness alone is not completion. Require the saved launch and pane plus the
-  // active turn or submission identity before releasing a roster-recovered turn.
+  const startupCompletion = target.live && !endedRestartIdentity && !thread.archived && matchesStartupCompletion(target, payload);
+  // Readiness alone is not completion. A roster-recovered turn needs either an
+  // exact tracked input or the machine's first completion for the initial prompt.
   if (isTurnHook && target.roster_ready_pending
       && (target.session_instance !== target.roster_ready_pending.session_instance
           || payload.pane_generation !== target.roster_ready_pending.pane_generation
-          || !(matchesHoldTurn || matchesActiveSubmission
+          || !(startupCompletion || matchesHoldTurn || matchesActiveSubmission
             || (structured && isValidGeneration(target.managed_turn_generation)
               && payload.generation === target.managed_turn_generation)))) return { ok: true };
   if (
@@ -2794,7 +2807,12 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   const staleTurnEnd = endedActiveSubmission ? false : staleTurnEndRaw;
   const mismatchedReadingAccount = Boolean((payload.reading?.account || (structured && payload.account)) && target.account && (payload.reading?.account || payload.account) !== target.account);
   const effectiveStaleTurnEnd = staleTurnEnd || delayedOlderTurn || (structured && (payload.owns_turn === false || stalePaneEvent || mismatchedReadingAccount || (isValidGeneration(payload.generation) && isValidGeneration(target.managed_turn_generation) && payload.generation !== target.managed_turn_generation))) || (leadRecovery.isProtectedLead(target) && stalePaneEvent);
-  if (isTurnHook && !effectiveStaleTurnEnd && !lateIdleEnd) delete target.roster_ready_pending;
+  if (isTurnHook && !effectiveStaleTurnEnd && !lateIdleEnd) {
+    delete target.roster_ready_pending;
+    if (startupCompletion && !target.ready) {
+      target.roster_startup_completion = { session_instance: target.session_instance, pane_generation: target.pane_generation };
+    }
+  }
   const resumeGuard = structured && (recovered || payload.guarded === true)
     && isValidGeneration(payload.generation) && isValidGeneration(payload.delivery_id);
   if (structured && !effectiveStaleTurnEnd) target.hook_transport = 'structured-stop';
@@ -2950,6 +2968,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   }
   if (type === 'ready' && !endedRestartIdentity) {
     // A normal ready event resumes the usual event path for this pane.
+    delete target.roster_startup_completion;
     if (target.roster_ready_pending && payload.pane_generation === target.roster_ready_pending.pane_generation
         && target.session_instance === target.roster_ready_pending.session_instance) delete target.roster_ready_pending;
     const releaseCompletedLimit = Boolean(target.switching && target.limit_resume === false);
@@ -3678,8 +3697,11 @@ function recoverRosterReady(hub, thread, target, remote, observedAt) {
     && !(target.turns || []).some(turn => !turn.ended_at);
   // An active launch can become ready, but remains held for its normal completion.
   const awaitingCompletion = typeof target.first_message === 'boolean' && target.turn_ended !== true && !freshIdle;
+  const completedStartup = target.first_message === true && target.turn_ended === true
+    && target.roster_startup_completion?.session_instance === target.session_instance
+    && target.roster_startup_completion?.pane_generation === target.pane_generation;
   if (!target.ready && target.live && target.status === 'starting'
-      && (freshIdle || awaitingCompletion)
+      && (freshIdle || awaitingCompletion || completedStartup)
       && (target.role !== 'lead' || currentLiveLead(thread)?.name === target.name)
       && !target.switching && !target.restart_hold && !target.superseded_at
       && !target.succession_candidate && !succession.ownsStartup(thread, target)
@@ -3696,7 +3718,8 @@ function recoverRosterReady(hub, thread, target, remote, observedAt) {
     target.ready = true;
     target.status = 'ready';
     if (freshIdle) markIdleIfFresh(target);
-    else target.roster_ready_pending = { session_instance: target.session_instance, pane_generation: target.pane_generation };
+    else if (awaitingCompletion) target.roster_ready_pending = { session_instance: target.session_instance, pane_generation: target.pane_generation };
+    delete target.roster_startup_completion;
     return true;
   }
   return false;
