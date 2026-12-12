@@ -3220,6 +3220,8 @@ class MachineService {
       const event = { type: 'prompt-cleared', session: current.name, thread_id: current.thread_id };
       if (li?.legacy_prompt_id) {
         event.legacy_prompt_id = li.legacy_prompt_id;
+        if (li.legacy_prompt_generation != null) event.pane_generation = li.legacy_prompt_generation;
+        delete li.legacy_prompt_generation;
         if (li.legacy_prompt_observed_at) event.observed_at = li.legacy_prompt_observed_at;
         event.delivery_id = crypto.randomUUID();
         event.prepared = true;
@@ -4403,7 +4405,7 @@ class MachineService {
     if (kind === 'events') {
       if (!this.legacySpoolRecovery) {
         this.legacySpoolRecovery = (async () => {
-          const existing = await fsp.readdir(dir).catch(() => []);
+          const existing = [...await fsp.readdir(dir).catch(() => []), ...await fsp.readdir(path.join(this.stateDir, 'spool', 'staged-clears')).catch(() => [])];
           for (const session of Object.values(this.sessions)) {
             for (const event of [...(session.lead_input?.legacy_clears || [])]) {
               if (event?.delivery_id && !existing.some(file => file.endsWith(`-${event.delivery_id}.json`))) await this.spool('events', event);
@@ -4453,9 +4455,19 @@ class MachineService {
   }
   async retryComparisonWorkerResults() {
     const { reports } = await this.comparison.journal.status();
+    const groups = new Map();
     for (const report of reports) {
-      if (report.kind === 'worker' && !report.result_id && !report.abandoned) await this.relayComparisonWorkerResult(workerRelay(report));
+      if (report.kind !== 'worker' || report.result_id || report.abandoned) continue;
+      const thread = report.scope.thread_id;
+      if (!groups.has(thread)) groups.set(thread, []);
+      groups.get(thread).push(report);
     }
+    await Promise.all([...groups.values()].map(async group => {
+      for (const report of group) {
+        const result = await this.relayComparisonWorkerResult(workerRelay(report));
+        if (result.body?.spooled || result.status < 200 || result.status >= 300) break;
+      }
+    }));
   }
   relayComparisonWorkerResult(payload) {
     const inflight = this.comparisonWorkerRelays ||= new Map();
@@ -4465,7 +4477,14 @@ class MachineService {
     const relay = (async () => {
       const pending = { status: 202, body: { ok: true, spooled: true, id } };
       if (!this.config.hub_url) return pending;
+      const active = this.spoolActive('cards');
+      const owner = payload.thread_id || null;
+      if (active.has(owner)) return pending;
+      active.add(owner);
       try {
+        const { reports } = await this.comparison.journal.status();
+        const head = reports.find(report => report.kind === 'worker' && !report.result_id && !report.abandoned && report.scope.thread_id === owner);
+        if (!head || head.delivery_id !== id) return pending;
         const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/cards`, 'POST', { [HUB_HEADER]: await this.secret() }, payload, 5000, false, true);
         const body = JSON.parse(response.body || '{}');
         if (response.status >= 200 && response.status < 300) {
@@ -4478,6 +4497,7 @@ class MachineService {
           return { status: response.status, body: { error: 'comparison worker result refused' } };
         }
       } catch { /* The exact report and relay identity are already durable. */ }
+      finally { active.delete(owner); }
       return pending;
     })().finally(() => inflight.delete(id));
     inflight.set(id, relay);
@@ -4510,8 +4530,8 @@ class MachineService {
       }
       try {
         const { prepared: ignoredPrepared, ...eventBody } = payload;
-        const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/${kind}`, 'POST', { [HUB_HEADER]: await this.secret() }, kind === 'events' ? eventBody : payload, 5000, false, true);
-        const trackedClear = kind === 'events' && payload.type === 'prompt-cleared' && Boolean(payload.legacy_prompt_id);
+        const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/${kind === 'staged-clears' ? 'events' : kind}`, 'POST', { [HUB_HEADER]: await this.secret() }, (kind === 'events' || kind === 'staged-clears') ? eventBody : payload, 5000, false, true);
+        const trackedClear = (kind === 'events' || kind === 'staged-clears') && payload.type === 'prompt-cleared' && Boolean(payload.legacy_prompt_id);
         if (response.status >= 200 && response.status < 300) {
           if (trackedClear) {
             let answer = null;
@@ -4521,6 +4541,12 @@ class MachineService {
               (answer.legacy_prompt_id === undefined || answer.legacy_prompt_id === payload.legacy_prompt_id) &&
               (answer.delivery_id === undefined || answer.delivery_id === payload.delivery_id)
             );
+            if (idMatches && answer.delivery_id === payload.delivery_id && answer.staged === true && kind === 'events') {
+              const stagedDir = path.join(this.stateDir, 'spool', 'staged-clears');
+              await mkdir(stagedDir);
+              await fsp.rename(path.join(dir, file), path.join(stagedDir, file));
+              continue;
+            }
             if (!idMatches || answer.staged === true || (answer.applied !== true && answer.superseded !== true)) return 'skip';
             await this.withSessionLock(payload.session, () => this.withHookLock(payload.session, async () => {
               const sess = this.sessions[payload.session];
@@ -4902,6 +4928,7 @@ class MachineService {
         if (!enrolled && !current.prompt_open && leadInput.isLeadInputEligible(current, this.manifestFor(current.cli), adapter)) {
           const li = leadInput.ensureLeadInputState(current);
           li.legacy_prompt_id = crypto.randomUUID();
+          li.legacy_prompt_generation = forwarded.pane_generation ?? null;
           const previous = Date.parse(li.legacy_prompt_observed_at || '');
           li.legacy_prompt_observed_at = new Date(Math.max(Date.now(), Number.isFinite(previous) ? previous + 1 : 0)).toISOString();
         }
@@ -6325,7 +6352,7 @@ class MachineService {
     this.comparisonTimer = setInterval(() => this.comparison.wake(), this.spoolInterval);
     this.comparisonTimer.unref();
     this.server.once('close', () => clearInterval(this.comparisonTimer));
-    this.spoolTimer = setInterval(() => { for (const kind of ['events', 'cards']) this.drainSpool(kind).catch(error => this.log(error)); }, this.spoolInterval);
+    this.spoolTimer = setInterval(() => { for (const kind of ['events', 'cards', 'staged-clears']) this.drainSpool(kind).catch(error => this.log(error)); }, this.spoolInterval);
     this.spoolTimer.unref();
     this.structuredHookTimer = setInterval(() => {
       this.pollStructuredHooks().then(() => this.drainSpool('events')).catch(() => this.log('structured hook intake failed'));

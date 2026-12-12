@@ -5983,3 +5983,60 @@ test('confirmed Archive reads remote checkout plan status before the machine rem
     assert.equal(git(['-C', repo, 'show', `wc/${id}:${plan}`]).stdout, 'status: verifying\n');
   } finally { await hub.close(); await env.close(); }
 });
+
+test('staged tracked clear leaves event FIFO and survives a service restart until its original receipt', async () => {
+  const root = await temp(); const calls = []; let opened = false;
+  const hub = http.createServer((request, response) => {
+    let body = ''; request.on('data', chunk => { body += chunk; });
+    request.on('end', () => {
+      const event = JSON.parse(body); calls.push(event);
+      if (event.type === 'prompt') opened = true;
+      const answer = event.type === 'prompt-cleared'
+        ? { delivery_id: event.delivery_id, ...(opened ? { applied: true } : { staged: true }) }
+        : { ok: true };
+      response.writeHead(200, { 'content-type': 'application/json' }); response.end(JSON.stringify(answer));
+    });
+  });
+  await new Promise(resolve => hub.listen(0, '127.0.0.1', resolve));
+  const config = { hub_url: `http://127.0.0.1:${hub.address().port}` };
+  let env = await service(root, { config });
+  try {
+    const clear = await env.instance.spool('events', { type: 'prompt-cleared', legacy_prompt_id: 'p', session: 'wc-t-lead', thread_id: 't', prepared: true });
+    await env.instance.spool('events', { type: 'ready', session: 'wc-t-lead', thread_id: 't', prepared: true });
+    await env.instance.drainSpool('events');
+    assert.ok(calls.some(event => event.type === 'ready'));
+    assert.deepEqual(await fs.readdir(path.join(env.state, 'spool', 'staged-clears')), [path.basename(clear.file)]);
+    await env.close(); env = await service(root, { config });
+    await env.instance.spool('events', { type: 'prompt', notification_type: 'permission_prompt', legacy_prompt_id: 'p', session: 'wc-t-lead', thread_id: 't', prepared: true });
+    await env.instance.drainSpool('events');
+    await env.instance.drainSpool('staged-clears');
+    assert.deepEqual(await fs.readdir(path.join(env.state, 'spool', 'staged-clears')), []);
+    assert.ok(calls.filter(event => event.type === 'prompt-cleared').every(event => event.delivery_id === clear.payload.delivery_id));
+  } finally { await env.close(); await closeHttpServer(hub); }
+});
+
+test('journal worker retries isolate threads and retain order within each thread', async () => {
+  const root = await temp(); const gate = createMockGate('journal thread a'); const calls = [];
+  const reports = ['a1', 'a2', 'b1'].map(id => ({ kind: 'worker', key: id, delivery_id: id, payload: { kind: 'result' }, scope: { thread_id: id[0], reporter: `wc-${id[0]}-worker`, revision: 'rev', report_path: 'report.md' } }));
+  const hub = http.createServer((request, response) => {
+    let body = ''; request.on('data', chunk => { body += chunk; });
+    request.on('end', () => {
+      const card = JSON.parse(body); calls.push(card.delivery_id);
+      const reply = () => { response.writeHead(200, { 'content-type': 'application/json' }); response.end(JSON.stringify({ id: card.delivery_id })); };
+      if (card.delivery_id === 'a1') gate.hold().then(reply); else reply();
+    });
+  });
+  await new Promise(resolve => hub.listen(0, '127.0.0.1', resolve));
+  const env = await service(root, { config: { hub_url: `http://127.0.0.1:${hub.address().port}` } });
+  const original = env.instance.comparison.journal;
+  env.instance.comparison.journal = { status: async () => ({ reports }), bindResult: async ({ worker_key, hiddenResultId }) => { reports.find(r => r.key === worker_key).result_id = hiddenResultId; } };
+  try {
+    const retry = env.instance.retryComparisonWorkerResults(); await gate.waitForReady(retry);
+    const deadline = Date.now() + 3000;
+    while (!reports[2].result_id && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(reports[2].result_id, 'b1'); assert.ok(!calls.includes('a2'));
+    gate.release(); await retry;
+    assert.deepEqual(calls.filter(id => id.startsWith('a')), ['a1', 'a2']);
+    assert.deepEqual(reports.map(r => r.result_id), ['a1', 'a2', 'b1']);
+  } finally { gate.release(); env.instance.comparison.journal = original; await env.close(); await closeHttpServer(hub); }
+});
