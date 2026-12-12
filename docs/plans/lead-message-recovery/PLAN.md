@@ -99,6 +99,17 @@ Update the machine and hub API docs where their recovery and card contracts chan
 | Mechanics | blocking | Failed tmux Enter may return automatic buffered retry. | upheld | §3 and §5 keep possible Enter pending and evidence-only. |
 
 
+### Round 2 — 2026-12-11
+
+**Lanes:** intent and mechanics. Cross-family requested.
+
+**Input:** `e26a4d4d554919b264de40842733d84fd25fed44`. **State:** reserved.
+
+**Changed since Round 1:** Review the delta from `a04ce6e04` to `e26a4d4d554919b264de40842733d84fd25fed44`. §§3–6 add scoped closing of the picker, fail closed after ambiguous Enter, use ordinary receipt lookup and buffered submit, add a bounded raw composer check, and limit the prompt-hold bypass to an authorized original receipt.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
