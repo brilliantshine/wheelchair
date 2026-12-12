@@ -12,6 +12,12 @@ verified-by:
   - round: 2
     lane: GPT-6.2 Sol
     checks: Claude Sonnet 5.5 and GPT-6.2 Sol
+  - round: 3
+    lane: Claude Opus 5.5
+    checks: Claude Sonnet 5.5 and GPT-6.2 Sol
+  - round: 3
+    lane: GPT-6.2 Sol
+    checks: Claude Sonnet 5.5 and GPT-6.2 Sol
 ---
 
 # Completion Report — Engineering advice in planning
@@ -60,7 +66,31 @@ The integrated build at `5d2eca508` passed `npm --prefix viewer test -- test/pro
 
 ### Full run and later checks
 
-Both round 2 verifiers passed on `f790c600a7a985e9a9eb68c4ba92a2dd3af04a59`. The initial full test run has unmatched failures. Its complete summary and comparison evidence are in [REMEDIATION-2.md](REMEDIATION-2.md). Full-run coverage is pending the retry.
+Both round 2 verifiers passed on `f790c600a7a985e9a9eb68c4ba92a2dd3af04a59`. The initial full run had unmatched failures. [REMEDIATION-2.md](REMEDIATION-2.md) retains its summary, comparison evidence and retry commands.
+
+Both round 3 verifiers passed on `78ef815ebff5e9b9d1c7dfd4936a5ecd3fb2afa9`. Each passed the protocol test, comparison diff check, nine polling tests, the Chromium board retry and the six Firefox retries. The two desktop-only tests skipped their phone variants as configured. The picker found no focused commands between the first run and this commit.
+
+The full retry used four browser workers and ran all nine suites. Its summary follows.
+
+```text
+commit 78ef815ebff5e9b9d1c7dfd4936a5ecd3fb2afa9
+suite viewer-browser exit 1 seconds 1960
+suite viewer-node exit 0 seconds 604
+suite machine exit 1 seconds 761
+suite test-support exit 0 seconds 84
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 23
+suite install exit 0 seconds 99
+suite sudo-helper exit 0 seconds 9
+suite secret-helper exit 0 seconds 36
+```
+
+Every nonzero result matched the same test and error on comparison commit `5f5ef6a524c7c559560e5d37ced7a71830df3384`.
+
+- Browser, eight failures. Each of `viewer/test/app-accounts.spec.js:748`, `:756`, `:763` and `:771` reproduced in both Chromium and Firefox. The `#lead-wait` assertions expected a number after “about” and observed a value beginning with “Sat”. The comparison command was `npm --prefix viewer run test:browser -- app-accounts.spec.js --grep 'lead waiting line' --workers=1`. All other browser cases passed or skipped as configured.
+- Machine, one failure. `node --test machine/test/name-guard.test.js` reproduced the same strict deep-equality failure for “tool names do not dispatch outside connectors” at `machine/test/name-guard.test.js:143`, reporting the same references at `viewer/pages/settings.js:2801` and `:2803`.
+
+The eight unmatched failures from the first run passed in the full retry. There were no unmatched failures in the retry. No focused suite checks were required after the tested commit.
 
 ## Known gaps / residual risks
 
