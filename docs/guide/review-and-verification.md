@@ -16,7 +16,7 @@ Source: `viewer/pages/settings.js:1254`, `protocol/app/lead.md:531-534`, `protoc
 
 For quick to be recorded as passed, a passing result must name the checked commit, the done version, the commit reported as finished, may differ only in plan documents, and no surviving gap may have been pushed as it is. Otherwise the done card, the box reporting finished work, explains the limitation. Quick and skip normally omit Check it yourself and are left for you to merge.
 
-Source: `protocol/app/lead.md:247-261`, `protocol/app/lead.md:263-269`, `protocol/app/verifier.md:6`, `protocol/app/verifier.md:111`, `protocol/app/sub-lead.md:89-95`, `protocol/app/sub-lead.md:292-320`, `protocol/app/lead.md:1008-1011`, `viewer/app/auto-merge.js:32`
+Source: `protocol/app/lead.md:247-261`, `protocol/app/lead.md:263-269`, `protocol/app/verifier.md:6`, `protocol/app/verifier.md:111`, `protocol/app/sub-lead.md:89-95`, `protocol/app/sub-lead.md:293-321`, `protocol/app/lead.md:1008-1011`, `viewer/app/auto-merge.js:32`
 
 ### Does a docs or prompt fix run the full test suite again?
 
@@ -30,9 +30,9 @@ Source: `AGENTS.md:85`, `AGENTS.md:93`, `test-support/pick-tests.js:33-47`, `pro
 
 ### What happens when verification finds a gap?
 
-The build team fixes gaps and checks again, recording repair attempts in the plan. A gap surviving two fix attempts comes to you for a decision. In lighter plan modes suitable hardening can be deferred, but failed required validation and items you pulled back must be fixed; the done card identifies work pushed as it is.
+The build team records repair tasks in the plan before starting workers, fixes gaps and checks again, recording repair attempts in the plan. Verify progress stays visible while repairs run. A gap surviving two fix attempts comes to you for a decision. In lighter plan modes suitable hardening can be deferred, but failed required validation and items you pulled back must be fixed; the done card identifies work pushed as it is.
 
-Source: `protocol/app/sub-lead.md:413-421`, `protocol/app/sub-lead.md:440-455`, `protocol/app/lead.md:868-885`, `protocol/app/lead.md:990`
+Source: `protocol/app/sub-lead.md:180-190`, `protocol/app/sub-lead.md:414-422`, `protocol/app/sub-lead.md:441-459`, `protocol/app/lead.md:868-885`, `protocol/app/lead.md:990`
 
 ### What is Check it yourself?
 
