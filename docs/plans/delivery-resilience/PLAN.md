@@ -184,13 +184,14 @@ git diff --check
 
 **Lanes:** intent (GPT / gpt-6.2-sol), mechanics (GPT / gpt-6.2-sol). Cross-family: no.
 
-**Input:** `b961e0e39e68f368984d29d4800eab4c8bfff3a6`. **State:** reserved.
+**Input:** `b961e0e39e68f368984d29d4800eab4c8bfff3a6`. **Outcome:** unclean.
 
 **Changed since Round 6:** Original-turn or bounded source matching for ordinary reports, and restart recovery before replay in the Pi test.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
 | Intent | major | A later completion with inline text can take the result slot before an earlier eligible lookup settles. | upheld | `viewer/app/sessions.js:1089,1127` uses a finished guard that would then exclude the original report. Require the ordinary lookup to reserve selection before acknowledgment, and test a later completion event as well as later transcript text. |
+| Mechanics | major | Original transcript offsets do not identify the same bytes in the served machine copy. | upheld | `machine/service.js:4248` deduplicates redacted rows when writing the kept transcript and `:4338` serves that copy. Resolve the original source boundary on the machine and verify it with the actual hook and copier. |
 
 ## Prior Work
 
@@ -229,3 +230,8 @@ The verifier report requirements at the split are preserved in the Spec of `d85e
   "group": "Agents & workflow"
 }
 ```
+
+
+### Pending review decision, round 7
+
+Offer to split the change that moves ordinary transcript-backed report reads after completion acknowledgment. The parent keeps independent event and card delivery, missed-ready recovery, queue status, durable acknowledgment for other events, and the Mockups worker-launch investigation. If split, its transcript-backed report read retains the current bounded synchronous behavior; the child owns selection order, the exact returned transcript window, and durable resumption. It is distinct from the missing-source recovery child. Board group: Agents & workflow. Depends on the parent delivery change.
