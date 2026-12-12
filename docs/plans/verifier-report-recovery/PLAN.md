@@ -257,7 +257,7 @@ flowchart TD
 | T3 | tricky — Mockups owner runbook, guide and canonical verification workflow | protocol/app/sub-lead.md, docs/guide/, parent recovery note, owner runbook, reports/T3.md | Standard (gpt / gpt-6.1-terra) | `wc-bec032e67c26-worker-3` | protocol-rules and git diff --check | done |
 | T4 | tricky — Historical capture custody and Confirm Archive across restart, including C1 | machine archive/custody libraries and comparison-custody or exact-entrypoint tests, reports/T4.md | Standard (gpt / gpt-6.1-terra) | `wc-bec032e67c26-worker-6` | Spec machine command and C1 | in_progress |
 | T5 | tricky — Exact machine stop and durable replacement admission/refusal/retirement | machine/service.js launch and stop paths, comparison-launch and runtime tests, reports/T5.md | Standard | | Spec machine command | pending |
-| T6 | tricky — Historical reconciliation, private status/open and journal settlement, including C2 | viewer historical result/round workflow and comparison fixtures, reports/T6.md | Standard | | Spec viewer command and C2 | pending |
+| T6 | tricky — Historical reconciliation, private status/open and journal settlement, including C2 | viewer historical result/round workflow and comparison fixtures, reports/T6.md | Standard (gpt / gpt-6.1-terra) | `wc-bec032e67c26-worker-7` | Spec viewer command and C2 | in_progress |
 | T7 | tricky — Reserved same-owner replacement, early evidence and launch settlement | viewer recovery launch and roster paths, launch/fallback fixtures, reports/T7.md | Standard | | Spec viewer command | pending |
 
 ## Log
