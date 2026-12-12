@@ -190,6 +190,7 @@ git diff --check
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | major | A later completion with inline text can take the result slot before an earlier eligible lookup settles. | upheld | `viewer/app/sessions.js:1089,1127` uses a finished guard that would then exclude the original report. Require the ordinary lookup to reserve selection before acknowledgment, and test a later completion event as well as later transcript text. |
 
 ## Prior Work
 
