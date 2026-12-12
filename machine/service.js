@@ -4835,13 +4835,24 @@ class MachineService {
     const raw = receipt.receiptSource === 'raw-spool';
     if (!raw && receipt.receiptSource !== 'direct') return { ignored: true };
     if (this.archiveInputClosed(current.thread_id)) return raw ? { deferred: true } : { ignored: true };
-    if (current.status === 'stopped' || current.end_reason || current.archived_pending || current.compacting || current.status === 'switching') return { ignored: true };
+    const paused = current.status === 'stopped' || current.end_reason || current.archived_pending || current.compacting || current.status === 'switching';
+    if (paused && !raw) return { ignored: true };
     if (raw && !receipt.rawFile) return { ignored: true };
     const release = this.archiveConfirmed.enterAdmission(current.thread_id);
     try {
       let record = await this.verifierReports.reserve(current, binding, null);
+      const original = record || await this.verifierReports.find(current.thread_id, binding);
+      if (original && !sameLaunch(original, current)) {
+        if (!raw || original.raw_file !== receipt.rawFile || original.event_id !== receipt.deliveryId
+            || event.session_instance !== original.launch.instance || event.origin?.generation !== original.launch.generation
+            || event.origin?.account !== original.launch.account || (event.source_id || null) !== original.source_id) return { ignored: true };
+        // A later pane may not promote this Stop against its own state. Keep
+        // the earlier reservation until its proof or unresolved notice relays.
+        return await this.settlePausedVerifierStop(original);
+      }
       if (record && !sameLaunch(record, current)) return { ignored: true };
       const originalRaw = raw && record?.event_id === receipt.deliveryId && record.raw_file === receipt.rawFile;
+      if (paused && !originalRaw) return { ignored: true };
       const candidate = this.verifierReportCandidate(current, adapter, event, {
         ...receipt, stagedAt: receipt.spooledAt ?? Date.now(),
         receivedAt: raw && receipt.spooledAt !== null ? new Date(receipt.spooledAt).toISOString() : receipt.receivedAt,
@@ -4859,6 +4870,7 @@ class MachineService {
         }
         return { ignored: true };
       }
+      if (paused) return await this.settlePausedVerifierStop(record);
       if (record?.phase === 'invalid') {
         // A previous pass may have died between the durable invalidation and raw rejection.
         await this.rejectSpool('events', record.raw_file, 'original verifier Stop failed source verification');
@@ -4927,9 +4939,7 @@ class MachineService {
         }
       }
       if (record.phase === 'exhausting') {
-        const dir = path.join(this.stateDir, 'spool', 'events');
-        await this.verifierReports.finishExhaustion(record, (file, notice) => writeReportFile(path.join(dir, file), `${json({ ...notice, prepared: true })}\n`));
-        return { consumed: true };
+        return await this.settlePausedVerifierStop(record);
       }
       if (this.archiveInputClosed(current.thread_id)) return { deferred: true };
       current.codex_thread_id = record.source.sessionId;
@@ -4950,6 +4960,21 @@ class MachineService {
       error.retryVerifierReport = true;
       throw error;
     } finally { release(); }
+  }
+
+  async settlePausedVerifierStop(record) {
+    if (this.archiveInputClosed(record.thread_id)) return { deferred: true };
+    if (record.phase === 'invalid') return { ignored: true };
+    if (record.phase === 'completed') return { ok: true, event: record.completion };
+    if (record.phase === 'reserved') {
+      if (this.verifierReports.now() < record.retry_until) return { deferred: true };
+      await this.verifierReports.prepareExhaustion(record, 'Original verifier could not complete source recovery.');
+    }
+    if (record.phase === 'exhausting') {
+      const dir = path.join(this.stateDir, 'spool', 'events');
+      await this.verifierReports.finishExhaustion(record, (file, notice) => writeReportFile(path.join(dir, file), `${json({ ...notice, prepared: true })}\n`));
+    }
+    return { consumed: true };
   }
 
   async hook(session, event, { spooled = false, receivedAt = null, receiptSource = null, deliveryId = null, spooledAt = null, rawFile = null, lockHeld = false, connectorCursor = null, stoppedReconcile = false, stableIdleTurnId = null } = {}) {
