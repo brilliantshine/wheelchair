@@ -59,6 +59,12 @@ Wheelchair starts Antigravity sessions with `queuedMessages: 'send-immediately'`
 
 Source: `machine/test/lead-send-now-evidence.test.js:252-272`, `viewer/app/sessions.js:1265-1274`, `viewer/app/sessions.js:1327-1370`, `viewer/app/sessions.js:1458-1481`, `viewer/app/sessions.js:2191-2246`, `connectors/agy/machine.js:332`, `machine/lib/lead-terminal.js:1143-1154`, `viewer/pages/term-view.js:5-8`, `viewer/pages/term-view.js:102-109`
 
+### What does the queue delivery status mean?
+
+The queue status can say the lead is starting or working, or that delivery is delayed. When **Retry delivery** is available, select it to ask Wheelchair to recheck and retry the current delivery. The status refreshes afterward, including if the delivery already resolved. Permission prompts, account limits, review holds and intentionally buffered messages can still hold a queue; check their explanations before acting. Queued messages remain available for **Take back** when eligible.
+
+Source: `viewer/pages/thread.js:5173-5179`, `viewer/pages/thread.js:5836-5852`, `viewer/pages/thread.js:2463-2474`
+
 ### Can I take back a queued message?
 
 Tap **Take back** on a queued message to remove it from the queue and put its text back in the input box. On the thread page, attached files return as removable chips. In the assistant or project-lead pop-up, attached-file lines stay as text in the input box.

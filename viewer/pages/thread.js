@@ -5175,7 +5175,7 @@
     const t = thread();
     const queuedTotal = Math.max(data.queued, pending.filter((p) => !p.sent).length);
     queuedNote.hidden = queuedTotal === 0 || Boolean(t.archived);
-    queuedNote.textContent = queuedTotal + (t.restart_pending ? ' queued: waiting for the restarted lead' : t.project_lead && !liveLead() ? ' queued: waiting for the lead to start' : ' queued: waiting for the lead to finish its turn');
+    renderDeliveryNote(t, queuedTotal);
   }
   function refreshLocalDisplays() {
     if (!data) return;
@@ -5833,4 +5833,22 @@
   poll();
   loadAccountNames();
   window.wcPoller(tick, POLL_MS);
+  let deliveryRetrying = false, queuedNoteSig = '';
+  async function retryDelivery(token) {
+    if (deliveryRetrying) return;
+    deliveryRetrying = true; syncQueuedNote();
+    try { await post(T + '/retry-delivery', { retry_token: token }); showError(''); }
+    catch (e) { showError('Could not retry delivery: ' + e.message); }
+    finally { await poll(true); deliveryRetrying = false; syncQueuedNote(); }
+  }
+  function renderDeliveryNote(t, queuedTotal) {
+    const delivery = leadSession()?.delivery;
+    const status = { starting: 'lead starting', working: 'lead working', delayed: 'delivery delayed' }[delivery?.state];
+    const message = queuedTotal + (status ? ' queued: ' + status : t.restart_pending ? ' queued: waiting for the restarted lead' : t.project_lead && !liveLead() ? ' queued: waiting for the lead to start' : ' queued: waiting for the lead to finish its turn');
+    const token = status && delivery?.retry_token;
+    const signature = JSON.stringify([message, token, deliveryRetrying]);
+    if (signature === queuedNoteSig) return;
+    queuedNoteSig = signature; queuedNote.textContent = message;
+    if (token) queuedNote.appendChild(button(deliveryRetrying ? 'Retrying…' : 'Retry delivery', 'retry-delivery', () => retryDelivery(token), deliveryRetrying));
+  }
 })();
