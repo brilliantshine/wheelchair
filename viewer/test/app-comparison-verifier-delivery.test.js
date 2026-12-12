@@ -8,7 +8,7 @@ const { Hub } = require('../app/hub');
 test('new recovery events require the registered machine before event processing', async () => {
   let reads = 0;
   const hub = {
-    withCoordinatedThread: async (_id, fn) => fn(),
+    withThread: async (_id, fn) => fn(),
     thread: async () => { reads++; return { machine: 'registered-machine' }; },
   };
   for (const payload of [
