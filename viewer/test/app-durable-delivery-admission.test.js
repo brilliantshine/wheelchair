@@ -630,3 +630,48 @@ test('a reading receipt does not wait for unrelated waiting launches', { timeout
   await launched;
   release();
 });
+
+test('an event receipt is saved before its queued delivery is attempted', { timeout: 5000 }, async (t) => {
+  const { hub, machine } = await setupHub(t);
+  const thread = await makeThread(hub, machine);
+  const target = thread.sessions[0];
+  target.role = 'worker';
+  await require('../app/sessions.js').enqueue(hub, thread, target.name, 'queued', 'app', false, { deliver: false });
+  let release, started;
+  const held = new Promise(resolve => { release = resolve; });
+  const submitting = new Promise(resolve => { started = resolve; });
+  const call = hub.call.bind(hub);
+  t.mock.method(hub, 'call', async (...args) => {
+    if (args[1].endsWith('/submit')) { started(); await held; }
+    return call(...args);
+  });
+  t.after(() => release());
+  const result = await hub.event({ thread_id: thread.id, session: target.name, type: 'ready', delivery_id: 'deferred-submit' });
+  assert.deepEqual(result, { ok: true });
+  assert.ok((await hub.thread(thread.id)).delivered_ids.includes('deferred-submit'));
+  await Promise.race([submitting, new Promise((_, reject) => setTimeout(() => reject(new Error('submit did not start')), 2000))]);
+  release();
+});
+
+test('a later retry pass admits a new thread while another retry is held', async () => {
+  const { retryQueues } = require('../app/sessions.js');
+  let release, started;
+  const held = new Promise(resolve => { release = resolve; });
+  const entered = new Promise(resolve => { started = resolve; });
+  const seen = [];
+  let candidates = ['a'];
+  const hub = {
+    initialized: true,
+    threadWork: { candidateIds: async () => candidates },
+    threadSnapshot: async id => { seen.push(id); if (id === 'a') { started(); await held; } return null; },
+    withCoordinatedThread: async () => {},
+  };
+  const first = retryQueues(hub);
+  await entered;
+  candidates = ['a', 'b'];
+  const second = retryQueues(hub);
+  const deadline = Date.now() + 2000;
+  while (!seen.includes('b') && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
+  try { assert.deepEqual(seen, ['a', 'b']); } finally { release(); }
+  await Promise.all([first, second]);
+});

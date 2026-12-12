@@ -2317,7 +2317,7 @@ async function requestCompact(hub, threadId, name, turnEndedAt, machine) {
     if (!accepted) await deliver(hub, thread, target);
   });
 }
-async function event(hub, payload, receivedAt = new Date().toISOString(), { recovered = false, deliver: shouldDeliver = true, thread: loadedThread = null, skipDefer = false, skipFollowBoundary = false, receiptResult = false, receiptSubmitId = null } = {}) {
+async function event(hub, payload, receivedAt = new Date().toISOString(), { recovered = false, deliver: shouldDeliver = true, deferDelivery = false, thread: loadedThread = null, skipDefer = false, skipFollowBoundary = false, receiptResult = false, receiptSubmitId = null } = {}) {
   const thread = loadedThread || await hub.thread(payload.thread_id);
   thread.delivered_ids ||= [];
   if (payload.delivery_id && thread.delivered_ids.includes(payload.delivery_id)) {
@@ -2351,7 +2351,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
         pane_generation: payload.pane_generation, delivery_id: payload.delivery_id, end_reason: 'idle',
         ...(Number.isInteger(payload.context_tokens) ? { context_tokens: payload.context_tokens } : {}),
         ...(target.active_submit_id ? { submission: { id: target.active_submit_id, state: 'done' } } : {}),
-      }, receivedAt, { thread, deliver: shouldDeliver }),
+      }, receivedAt, { thread, deliver: shouldDeliver, deferDelivery }),
     });
   }
   if (await succession.candidateEvent(hub, thread, target, payload)
@@ -2858,7 +2858,16 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     if (freshTarget?.recovery && !freshTarget.restart_hold) await leadRecovery.tick(hub, freshThread, freshTarget, { applyProjectTools, enqueue, deliver });
   }).catch(() => {}));
   if (!effectiveStaleTurnEnd && !lateIdleEnd) deliveryTargets.add(target.name);
-  if (shouldDeliver) for (const name of deliveryTargets) await deliver(hub, thread, session(thread, name));
+  if (shouldDeliver && deferDelivery) {
+    for (const name of deliveryTargets) setImmediate(() => {
+      if (hub.closed) return;
+      hub.withThread(thread.id, async () => {
+        const current = await hub.thread(thread.id);
+        const recipient = current.sessions.find(item => item.name === name);
+        if (recipient && !current.archived) await deliver(hub, current, recipient);
+      }).catch(() => {});
+    });
+  } else if (shouldDeliver) for (const name of deliveryTargets) await deliver(hub, thread, session(thread, name));
   if (promptResult.handled) {
     return {
       ok: true,
@@ -3804,11 +3813,22 @@ async function retryComparisonOmissions(hub, id, snapshot) {
 
 // Retry only queues that could have accepted a message now. Each thread gets its existing
 // lock, and one bad machine must not stop the timer from reaching another thread.
+const queueRetrySlots = new WeakMap();
+const MAX_QUEUE_RETRY_SLOTS = 32;
 async function retryQueues(hub) {
   const candidateIds = hub.threadWork && hub.initialized !== false
     ? await hub.threadWork.candidateIds(hub, 'queue_retry')
     : (await hub.allThreads()).filter(needsQueueRetry).map((thread) => thread.id);
-  await Promise.all(candidateIds.map(async (id) => {
+  let state = queueRetrySlots.get(hub);
+  if (!state) { state = { slots: new Map(), cursor: 0 }; queueRetrySlots.set(hub, state); }
+  const { slots } = state;
+  const offset = candidateIds.length ? state.cursor % candidateIds.length : 0;
+  const ordered = candidateIds.slice(offset).concat(candidateIds.slice(0, offset));
+  state.cursor = candidateIds.length ? (offset + MAX_QUEUE_RETRY_SLOTS) % candidateIds.length : 0;
+  await Promise.all(ordered.map((id) => {
+    if (slots.has(id)) return null;
+    if (slots.size >= MAX_QUEUE_RETRY_SLOTS || hub.isThreadLocked?.(id)) return null;
+    const work = (async () => {
     try {
       const snapshot = await readSnapshotForWork(hub, id);
       if (snapshot) await Promise.all([
@@ -3851,6 +3871,9 @@ async function retryQueues(hub) {
     } catch {
       // The next interval retries this queue; timer failures never escape the hub.
     }
+    })().finally(() => slots.delete(id));
+    slots.set(id, work);
+    return work;
   }));
 }
 
