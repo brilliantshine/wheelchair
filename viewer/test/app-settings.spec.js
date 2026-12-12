@@ -1237,7 +1237,7 @@ test.describe('one place for sign-in, usage and each draft', () => {
     await goTo(page, 'usage');
     await expect(page.locator('#bal-save-lead')).toHaveAttribute('aria-label', 'Save GPT for leads');
     await expect(page.locator('.balancing')).toContainText('Save GPT for leads');
-    await expect(page.locator('.balancing')).toContainText('When GPT is estimated');
+    await expect(page.locator('.balancing')).toContainText('when GPT has less than this left');
     await expect(page.locator('.balancing')).toContainText('Held back when GPT runs short');
     await expect(page.locator('#bal-leave')).toHaveValue('33');
   });
