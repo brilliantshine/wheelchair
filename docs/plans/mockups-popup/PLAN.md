@@ -28,6 +28,7 @@ Review the desktop and phone popup, including how much room the viewer gets and 
 | 3 | Use the existing Mockups dialog with a full-size viewer inside it. | The dialog already owns version and screen selection, history, and return to chat. | defaulted |
 | 4 | Use the same popup for mockups outside the current gallery. | Opening a historical screen or a standalone mockup must still show the exact artifact that was picked. | defaulted |
 | 5 | Use ordinary scrolling to move around the mockup. | This gives scrolling a distinct job alongside drag-to-pan and pinch or button zoom. | defaulted |
+| 6 | Approve the desktop and phone screens in the frozen set recorded under Log. | Collin approved the exact layout proposal. | user |
 
 ## Spec
 
@@ -72,7 +73,7 @@ Review the desktop and phone popup, including how much room the viewer gets and 
 
 ## Log
 
-Pending layout approval `8bb51cff-1ff3-4f40-b7c5-0cdb33eae38a`, group `ga-b8ac0929-93f0-4d7a-a30d-ece9074a9054`, version `gv-0582ed4c-df13-4c08-a6c3-905a1f316b86`. Frozen screens in order:
+Decision 6 approved question `8bb51cff-1ff3-4f40-b7c5-0cdb33eae38a`, group `ga-b8ac0929-93f0-4d7a-a30d-ece9074a9054`, version `gv-0582ed4c-df13-4c08-a6c3-905a1f316b86`. Frozen screens in order:
 
 | Card | Path | Screen | Size |
 |------|------|--------|------|
