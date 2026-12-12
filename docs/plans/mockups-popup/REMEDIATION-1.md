@@ -43,3 +43,9 @@ The live verifier entry in the machine registry has both `codex_thread_id` and `
 The saved report is at `/tmp/mockups-popup-verification.o01WEi/verifier-1-report.md`. The latest response recovered from the transcript is at `/tmp/mockups-popup-verification.o01WEi/verifier-1-reemitted-report.md`. The original captures remain in `/tmp/mockups-popup-verification.o01WEi/verifier-1-captures/`.
 
 Wait for the transcript association to recover before requesting another resend. Leave the registry, original verifier and comparison roster in place. T2 and T3 remain pending.
+
+### Later single launch retry
+
+On 2026-12-12 UTC, the single authorized T2 launch ran from 11:02:23 to 11:03:55. It used `mockups-popup-remediation1-T2`, the original `T2-brief.md`, title “Keep unavailable originals and drafts safe”, Claude provider and Standard tier. After 92 seconds it exited 1 with exactly `wc: hub unavailable` and returned no launch receipt. The launch remains unresolved. No T3 launch or verifier resend was requested. The original capture and roster are retained, and the transcript-association recovery is tracked in `bec032e67c26`.
+
+The command and outcome are saved at `/tmp/mockups-popup-verification.o01WEi/T2-serialized-launch-latest.log`.
