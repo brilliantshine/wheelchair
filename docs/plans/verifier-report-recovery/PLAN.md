@@ -257,7 +257,7 @@ flowchart TD
 | T3 | tricky — Mockups owner runbook, guide and canonical verification workflow | protocol/app/sub-lead.md, docs/guide/, parent recovery note, owner runbook, reports/T3.md | Standard (gpt / gpt-6.1-terra) | `wc-bec032e67c26-worker-3` | protocol-rules and git diff --check | done |
 | T4 | tricky — Historical capture custody and Confirm Archive across restart, including C1 | machine archive/custody libraries and comparison-custody or exact-entrypoint tests, reports/T4.md | Standard xhigh (gpt / gpt-6.1-terra) | `wc-bec032e67c26-worker-10` | Spec machine command and C1 | in_progress |
 | T5 | tricky — Exact machine stop and durable replacement admission/refusal/retirement | machine/lib/verifier-replacement.js, comparison-launch fixture, reports/T5.md | Standard (gpt / gpt-6.1-terra) | `wc-bec032e67c26-worker-8` | Spec machine command | in_progress |
-| T6 | tricky — Historical reconciliation, private status/open and journal settlement, including C2 | viewer historical result/round workflow and comparison fixtures, reports/T6.md | Standard (gpt / gpt-6.1-terra) | `wc-bec032e67c26-worker-7` | Spec viewer command and C2 | in_progress |
+| T6 | tricky — Historical reconciliation, private status/open and journal settlement, including C2 | viewer historical result/round workflow and comparison fixtures, reports/T6.md | Standard xhigh retry | | Spec viewer command and C2 | pending |
 | T7 | tricky — Reserved same-owner replacement, early evidence and launch settlement | viewer/app/comparison-replacement.js and launch-admission.js, launch integration fixture, reports/T7.md | Standard (gpt / gpt-6.1-terra) | `wc-bec032e67c26-worker-9` | Spec viewer command | in_progress |
 
 ## Log
@@ -287,3 +287,5 @@ flowchart TD
 - 2026-12-12 — T4 and T6 supply the custody and historical recovery fixtures for C1 and C2. The sub-lead owns shared adapter wiring and integrated checks. T5 and T7 have disjoint replacement implementation modules.
 
 - 2026-12-12 — T4 initial attempt returned history-only journal intake and a passing late-receipt fixture, without Archive custody or C1. Narrowed the retry around the durable hold and source copy, preserving the tested journal change.
+
+- 2026-12-12 — T6 initial attempt returned partial historical helpers without CLI, fresh-round guards or transport settlement. Retry keeps its tested result classification work and adds the exact saved-state and CLI operations.
