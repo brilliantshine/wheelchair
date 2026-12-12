@@ -142,6 +142,17 @@ git diff --check
 | Mechanics | major | Legacy Codex can discard a verifier Stop before the hub can save it. | upheld | `connectors/codex/machine.js:502` returns ignored when the rollout is absent and `machine/service.js:4656` propagates that result. Retain the proven hook in the existing deferred spool on this temporary condition. |
 | Mechanics | major | A previously recorded quota reset can release a pending newer limit early. | upheld | `viewer/app/agy-usage.js:90` uses existing recorded windows and holds. Require the pending event’s own timing as part of the release decision. |
 
+### Round 4 — 2026-12-12
+
+**Lanes:** intent (Claude preferred), mechanics (another family preferred).
+
+**Input:** `d85efae2aa78e3bc09eb16d52076ed1ce8152384`. **State:** reserved.
+
+**Changed since Round 3:** Deferred machine verifier Stop, local-only hub intake and exact report turn matching, pending quota release deadlines, and matching validation.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
