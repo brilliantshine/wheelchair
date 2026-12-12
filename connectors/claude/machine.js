@@ -726,36 +726,34 @@ module.exports = {
       };
     }
 
-    // Unclaimed rows whose text matches the receipt, each tagged exact or
-    // expanded. A tab-free receipt has only exact matches, so the checks below
-    // that compare the two kinds never apply to it.
+    // Track the unclaimed matches that only tab expansion made eligible.
     const matchingHumans = [];
     const queuedCandidates = [];
-    const textKind = new Map();
+    const expandedCandidates = new Set();
     for (let i = 0; i < res.rows.length; i++) {
       const item = res.rows[i];
       if (isClaudeQueuedHumanRow(item.row)) {
         const kind = claimedQueuedOffsets.has(item.offset) ? null : claudeReceiptTextMatch(claudeTextOf(item.row.attachment.prompt), receipt);
-        if (kind) { queuedCandidates.push(i); textKind.set(i, kind); }
+        if (kind === 'exact' || (kind === 'expanded' && isClaudeMainSessionRow(item.row, boundary.cli_session_id))) {
+          queuedCandidates.push(i);
+          if (kind === 'expanded') expandedCandidates.add(i);
+        }
       } else if (isClaudeHumanUserRow(item.row) && !claimedUserOffsets.has(item.offset)) {
         const kind = claudeReceiptTextMatch(claudeTextOf(item.row.message?.content), receipt);
         if (kind && (!item.row.sessionId || !boundary.cli_session_id || item.row.sessionId === boundary.cli_session_id)) {
           matchingHumans.push(i);
-          textKind.set(i, kind);
+          if (kind === 'expanded') expandedCandidates.add(i);
         }
       }
     }
     const firstQueuedIdx = queuedCandidates.length ? queuedCandidates[0] : -1;
-    // Expansion can add a candidate the exact comparison never saw. Prompts that
-    // differ in kind cannot be told apart by text, so an exact and an expanded
-    // candidate that compete for the same receipt leave it pending instead of
-    // letting row order pick one. Same-kind queued attachments keep their
-    // first-unclaimed order, and a human row after the first attachment is that
-    // attachment's consumption (resolveQueued), not a separate prompt.
-    const competingKinds = idxs => new Set(idxs.map(idx => textKind.get(idx))).size > 1;
+    // When expansion introduces a competing prompt, leave selection pending.
+    // The exact-only queue keeps its existing order. resolveQueued applies the
+    // existing consumption and positive-link checks to later human rows.
+    const expansionCompetes = indices => indices.length > 1 && indices.some(i => expandedCandidates.has(i));
     const stillPending = () => ({ disposition: 'pending', ...(boundaryTransitioned ? { boundary } : {}) });
     if (firstQueuedIdx !== -1 && (matchingHumans.length === 0 || firstQueuedIdx < matchingHumans[0])) {
-      return competingKinds(queuedCandidates) ? stillPending() : resolveQueued(firstQueuedIdx);
+      return expansionCompetes(queuedCandidates) ? stillPending() : resolveQueued(firstQueuedIdx);
     }
     const preQueueHumans = firstQueuedIdx === -1 ? matchingHumans : matchingHumans.filter(idx => idx < firstQueuedIdx);
     let chosenHumanIdx = -1;
@@ -767,7 +765,7 @@ module.exports = {
       const linkedSteers = preQueueHumans.filter(idx => isClaudeSameRunSteerRow(res.rows[idx].row, intendedTurnId));
       if (linkedSteers.length === 1) { chosenHumanIdx = linkedSteers[0]; positivelyLinked = true; }
     }
-    if (chosenHumanIdx !== -1 && !positivelyLinked && competingKinds([chosenHumanIdx, ...queuedCandidates])) return stillPending();
+    if (chosenHumanIdx !== -1 && !positivelyLinked && expansionCompetes([chosenHumanIdx, ...queuedCandidates])) return stillPending();
     if (chosenHumanIdx !== -1) {
       const item = res.rows[chosenHumanIdx];
       const tail = res.rows.slice(chosenHumanIdx + 1);
