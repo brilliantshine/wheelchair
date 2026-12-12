@@ -156,7 +156,7 @@ Validation: compare the instructions with the saved Mockups plan and remediation
 
 | T1 | tricky: Authenticated committed repair evidence and machine boundary tests | machine/ and reports/T1.md | Standard (GPT gpt-6.1-terra, xhigh) | wc-d1a189c43e82-worker-9 | Spec machine validation | done |
 | T2 | tricky: Hub admission, delayed first dispatch, replay and replacement ownership | viewer/app/ and focused viewer unit fixtures, excluding T3; reports/T2.md | Standard (GPT gpt-6.1-terra, high) | wc-d1a189c43e82-worker-6 | Spec viewer comparison commands excluding T3 and protocol | done |
-| T3 | tricky: Normal HTTP Build-to-Verify regression, identity and report provenance | viewer/test/app-comparison-launch-integration.test.js and existing HTTP fixture helper if needed; reports/T3.md | Standard (GPT gpt-6.1-terra, xhigh) | wc-d1a189c43e82-worker-10 | npm --prefix viewer test -- test/app-comparison-launch-integration.test.js | in_progress |
+| T3 | tricky: Normal HTTP Build-to-Verify regression, identity and report provenance | viewer/test/app-comparison-launch-integration.test.js and existing HTTP fixture helper if needed; reports/T3.md | Standard (GPT gpt-6.1-terra, xhigh) | wc-d1a189c43e82-worker-10 | npm --prefix viewer test -- test/app-comparison-launch-integration.test.js | pending |
 | T4 | tricky: Repair instructions, Mockups resume runbook and guide | protocol/app/sub-lead.md, docs/guide/ affected citations, MOCKUPS-RESUME.md and reports/T4.md | Standard (GPT gpt-6.1-terra) | wc-d1a189c43e82-worker-4 | Spec §3 source comparison and test/protocol-rules.test.js | done |
 
 ## Log
@@ -180,3 +180,4 @@ Validation: compare the instructions with the saved Mockups plan and remediation
 - 2026-12-12 — Choice: T1, task table: reject additional pipe rows after the table ends and apply the progress card display limits only during Build progress publication.
 - 2026-12-12 — Choice: T1, boundary fixture: use a 103-row table, a long task ID and objective, and a Git shim for read errors, HEAD movement and deadline.
 - 2026-12-12 — T1 accepted (band: self): reviewed committed evidence, parser separation, and the authenticated boundary tests. The sub-lead reran all 270 requested machine tests successfully.
+- 2026-12-12 — T3 retry (band: self): 16 of 17 passed, including every durable-refusal check. The fixture was comparing a complete raw session with a persisted session after unrelated normalization. The next brief narrows the restoration check to task, build, run and machine.
