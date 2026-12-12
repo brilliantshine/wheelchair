@@ -27,12 +27,13 @@ None.
 | 5 | Keep the three checks discussed with the user: find the owner, try the change, and run targeted tests. | A trial edit tests the claim that the design makes a real follow-up easier. The evidence and extra effort both go in the result. | user |
 | 6 | Make discovery source-only and verify trial evidence before worker cleanup. | An answer in the plan or an unrepeatable test run would make the score unreliable. | review-round-1 |
 | 7 | Record an unavailable trial as a completed evaluation with an inconclusive outcome. | Optional evaluation should not block normal feature verification. | review-round-1 |
+| 8 | Accept a fully recorded evaluation at any score. | The report is the deliverable. Failure or incomplete evidence is a result, while the normal feature checks stay required. | review-round-2 |
 
 ## Spec
 
 ### 1. Publish an opt-in playbook
 
-- Add `protocol/app/engineering-pilot.md` as the single source for this one-feature pilot. Register it in `protocol/app/AGENTS.md` as an optional playbook read by a feature lead when the user asks to try it.
+- Add `protocol/app/engineering-pilot.md` as the single source for this one-feature pilot. Register it in `protocol/app/AGENTS.md` as an optional playbook for this one feature trial, read by its lead when the user asks to try it.
 - Add a short entry in `docs/guide/recipes.md` and index it in `docs/guide/README.md`. Give the user one line they can put in an ordinary feature request: “Use the engineering pilot for this feature and save the result with the plan.” Point the feature lead to `<Wheelchair checkout>/protocol/app/engineering-pilot.md`, which resolves from the lead role’s named Wheelchair root even in another project. Label the recipe as an invitation to one trial. Explain where the result will appear and that once this trial has a result, the recipe describes how it was run. Wider adoption is a separate decision.
 - The branch adds documentation and plan records only. Keep role IDs, Settings, stage transitions, review independence, verification levels and default behavior as they work today. A new role, broad audit, or general refactor requires a separate decision.
 
@@ -48,8 +49,9 @@ None.
 - Plan the exercise before build approval. Its deliverable is a recorded evaluation, which can be inconclusive. Run it after the normal implementation tasks are accepted and their code is integrated. The build sub-lead starts one fresh worker from that integrated revision, with the follow-up request, expected behavior and preservation cases, the scratch and report boundaries, and normal project instructions. The brief leaves out the design notes and any hints about where to look.
 - For discovery, the worker searches only a clean scratch export of the integrated revision with the feature's plan directory and other known answer-bearing records excluded and without Git history. Keep the source, tests and project routers needed for discovery. Read the normal role and project rules first. Do not consult the live feature checkout, plan files, previous agent output or chat for discovery. Record the first proposed owner and affected paths with source evidence in scratch before editing. Disclose what was read and any exposure to the answer. A discovery score is inconclusive if the worker saw the answer first or cannot establish what it searched.
 - Try the narrow change in the scratch export. Check commands must explicitly target that patched copy and use only isolated fixtures, profiles and service endpoints where applicable. Record the base commit, changed paths, commands and output. Keep the scratch patch or patched copy accessible to the sub-lead until it inspects the changed paths and reruns the checks before stopping the worker and cleaning up. If the available tooling cannot run the patched copy safely or the evidence cannot be rerun, mark the affected checks could not try. Verify the worker branch contains only the ordinary task report before merging. Keep the trial patch, temporary data and any dependencies used by the trial out of the feature branch.
-- Mark **find it**, **change it**, and **check it** pass, fail or could not try. Find passes if the worker identifies the actual owner and affected paths without hints. Change passes if the trial achieves the request without repeating the rule across callers or changing unrelated behavior. Check passes if focused checks cover the changed behavior, relevant callers and cases that must stay the same. Give evidence for each mark, using could not try for incomplete evidence.
-- If launch is definitively refused, the worker dies and the normal recovery cannot produce a usable report, or a result remains unusable after normal task recovery, the sub-lead records the exercise as inconclusive in the feature’s records and completes the evaluation task itself. An inconclusive evaluation does not waive any normal feature or integration check. Handle unsafe or unexpected worker edits under the normal worker rules and merge no branch containing them.
+- Mark **find it**, **change it**, and **check it** pass, fail or could not try. Find passes if the worker identifies the actual owner and affected paths without hints. Change passes if the trial achieves the request without repeating the rule across callers or changing unrelated behavior. Check passes only when the focused checks cover the changed behavior, relevant callers and cases that must stay the same, and both executions pass. A reproducible test failure is a fail. An unavailable execution or unresolved disagreement is could not try, with both outcomes and any known reason recorded. Give evidence for each mark.
+- The evaluation task validates the report and its boundary. The build sub-lead checks that the report identifies the revision and probe, records all three outcomes with evidence or reasons, and that the only changed branch path is the report. Trial commands provide evidence for scores. They are not required feature validation commands or prerequisites to closing the evaluation. Accept a complete report with a fail or could-not-try mark, including when the build sub-lead could not rerun a trial command. Record the final scores in the completion record.
+- If launch is definitively refused, or ordinary recovery cannot produce a usable report, the build sub-lead records the reason and the inconclusive outcome in the feature's completion record and closes the evaluation as recorded. Do not run a substitute trial. Handle unsafe or unexpected worker edits under normal worker rules and merge no branch containing them. Normal feature and integration checks continue as required.
 
 ### 4. Report the result and leave adoption open
 
@@ -61,7 +63,7 @@ None.
 
 - Run `npm --prefix viewer test -- test/protocol-rules.test.js`.
 - Run `git diff --check <comparison-commit> HEAD`.
-- Read the guide from its index and follow its opt-in line to the playbook. Walk the playbook with a small example of one rule shared by several callers. Confirm there is a saved initial design, a sourced comparison, source-only discovery on the integrated revision, checks against the isolated patched copy, and a report-only merge. Confirm the completion record handles unavailable checks and later changes to the exercised code. Walk an ordinary feature without the opt-in and a requested trial that cannot run. Confirm the standard planning, review, build and verification rules still apply. Use the walkthrough to validate the instructions. The actual feature trial is later.
+- Read the guide from its index and follow its opt-in line to the playbook. Walk the playbook with a small example of one rule shared by several callers. Confirm there is a saved initial design, a sourced comparison, source-only discovery on the integrated revision, checks against the isolated patched copy, and a report-only merge. Confirm the completion record handles unavailable checks, consistent test failures, worker and build-lead disagreement, and later changes to the exercised code. Walk an ordinary feature without the opt-in and a requested trial that cannot run. Confirm the standard planning, review, build and verification rules still apply. Use the walkthrough to validate the instructions. The actual feature trial is later.
 
 ## Accepted Risks
 
@@ -98,7 +100,7 @@ None.
 
 **Lanes:** intent Claude Opus 5.5 and mechanics GPT-6.2 Sol. Cross-family: yes.
 
-**Input:** `74377ed268db6473ad8380b0afff520837da4355`. **State:** reserved.
+**Input:** `74377ed268db6473ad8380b0afff520837da4355`. **Outcome:** unclean.
 
 **Changed since Round 1:** Limit the recipe to one trial, give the feature lead the canonical Wheelchair path, isolate discovery and the trial patch, make the report reproducible, and record inconclusive outcomes when evidence is missing or stale.
 
@@ -106,6 +108,8 @@ None.
 |------|----------|---------|--------------|------------|
 | Intent | minor | The router entry also needs the one-trial limit. | upheld | Carry the same one-feature wording into both entry points. |
 | Intent | minor | “Completes the evaluation task itself” can imply the build lead performs the missing trial. | upheld | State that the build lead records and closes the inconclusive evaluation, with no substitute trial. |
+| Mechanics | major | A complete, honestly inconclusive report can still stall the task when trial reruns are unavailable. | upheld | Validate report completeness and branch scope; use trial commands as evidence and close on any fully recorded outcome. |
+| Mechanics | minor | A nonzero trial run or mismatched runs can be misread as a pass. | upheld | Require passing runs for a pass, record reproducible failures, and mark unresolved mismatches as could not try. |
 
 ## Prior Work
 
