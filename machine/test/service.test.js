@@ -801,7 +801,7 @@ test('a new worktree links the clone\'s installed packages and git ignores the l
   } finally { await env.close(); }
 });
 test('a hub 500 reaches the agent at once; a 502 is retried', async () => {
-  const hub = await hubServer(500); const env = await service(await temp(), { config: { hub_url: hub.url } }); try { await start(env); env.instance.retryWindow = 2000; env.instance.retryDelay = 5; await assert.rejects(() => env.instance.forwardSession(env.instance.sessions['wc-t-lead'], { action: 'start', attempt_id: 'a' }), (error) => error.status === 500); assert.equal(hub.calls.filter(call => call.path.endsWith('/session')).length, 1); hub.setStatus(502); env.instance.retryWindow = 30; await assert.rejects(() => env.instance.forwardSession(env.instance.sessions['wc-t-lead'], { action: 'start', attempt_id: 'b' }), /hub unavailable/); assert.ok(hub.calls.filter(call => call.path.endsWith('/session')).length > 2); } finally { await env.close(); await hub.close(); }
+  const hub = await hubServer(500); const env = await service(await temp(), { config: { hub_url: hub.url } }); try { await start(env); env.instance.retryWindow = 2000; env.instance.retryDelay = 5; await assert.rejects(() => env.instance.forwardSession(env.instance.sessions['wc-t-lead'], { action: 'start', attempt_id: 'a' }), (error) => error.status === 500); assert.equal(hub.calls.filter(call => call.path.endsWith('/session')).length, 1); hub.setStatus(502); env.instance.retryWindow = 500; await assert.rejects(() => env.instance.forwardSession(env.instance.sessions['wc-t-lead'], { action: 'start', attempt_id: 'b' }), /hub unavailable/); assert.ok(hub.calls.filter(call => call.path.endsWith('/session')).length > 2); } finally { await env.close(); await hub.close(); }
 });
 test('a refused start is a 400 with the reason', async () => {
   const env = await service(await temp()); try { const result = await api(env, 'POST', '/v1/sessions', { role: 'lead', cli: 'claude', thread_id: 't', token: 'alpha' }, hubHeader); assert.equal(result.status, 400); assert.match(result.body.error, /worktree or project_dir required/); } finally { await env.close(); }
@@ -3243,11 +3243,17 @@ test('exact stop pending with terminal still running and unsuccessful stop prese
 test('retire while starting and delayed launch after retirement', async () => {
   const root = await temp();
   const env = await service(root);
+  let releasePrep;
   try {
-    let releasePrep;
+    let enterPrep;
+    const prepEntered = new Promise(resolve => { enterPrep = resolve; });
     const prepWait = new Promise(resolve => { releasePrep = resolve; });
     const origPrepare = env.instance.prepareLaunch.bind(env.instance);
-    env.instance.prepareLaunch = async (...args) => { await prepWait; return origPrepare(...args); };
+    env.instance.prepareLaunch = async (...args) => {
+      enterPrep();
+      await prepWait;
+      return origPrepare(...args);
+    };
 
     const worktree = path.join(root, 'work-t3-lead-2');
     await fs.mkdir(worktree, { recursive: true });
@@ -3256,12 +3262,10 @@ test('retire while starting and delayed launch after retirement', async () => {
       name: 'wc-t3-lead-2', worktree, restart_attempt: 'att-retire', model: 'm-rep',
     }, hubHeader);
 
-    // Wait until start is in flight
-    const deadline = Date.now() + 2000;
-    while (!env.instance.startingNames.has('wc-t3-lead-2') && Date.now() < deadline) {
-      await new Promise(r => setTimeout(r, 10));
-    }
-    assert.ok(env.instance.startingNames.has('wc-t3-lead-2'));
+    await Promise.race([
+      prepEntered,
+      startReq.then(result => assert.fail(`launch finished before preparation was held: ${result.status}`)),
+    ]);
 
     env.instance.liveTmux = () => new Set();
     const retiring = await api(env, 'POST', '/v1/sessions/wc-t3-lead-2/restart', {
@@ -3289,7 +3293,10 @@ test('retire while starting and delayed launch after retirement', async () => {
       err => err.status === 409
     );
     assert.equal(reloaded.sessions['wc-t3-lead-2'], undefined);
-  } finally { await env.close(); }
+  } finally {
+    releasePrep?.();
+    await env.close();
+  }
 });
 
 test('read-only inspect distinguishes preparation, running, and exit', async () => {

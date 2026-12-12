@@ -26,24 +26,31 @@ function diagnostic(hop, attempt, started, outcome, force = false) {
 
 function waitForAdmission(entry, deadline, signal) {
   return new Promise((resolve, reject) => {
+    const waiter = { deadline, signal, expire, pending };
+    const timer = setTimeout(expire, Math.max(0, deadline - Date.now()));
     function pending() { finish(reject, appError(503, 'launch receipt pending')); }
-    const timer = setTimeout(() => {
+    function expire() {
       if (!entry.admitted && !entry.loggedQueueDeadline) {
         entry.loggedQueueDeadline = true;
         diagnostic('hub-admission', entry.attempt, entry.entered, 'queued-deadline', true);
       }
       pending();
-    }, Math.max(0, deadline - Date.now()));
+    }
     function finish(settle, result) {
-      if (!entry.waiters.delete(pending)) return;
+      if (!entry.waiters.delete(waiter)) return;
       clearTimeout(timer);
       signal?.removeEventListener('abort', pending);
       settle(result);
     }
-    entry.waiters.add(pending);
+    function reply(settle, result) {
+      if (Date.now() >= deadline) return expire();
+      if (signal?.aborted) return pending();
+      finish(settle, result);
+    }
+    entry.waiters.add(waiter);
     signal?.addEventListener('abort', pending, { once: true });
     if (signal?.aborted) pending();
-    entry.work.then(result => finish(resolve, result), error => finish(reject, error));
+    entry.work.then(result => reply(resolve, result), error => reply(reject, error));
   });
 }
 
@@ -65,6 +72,12 @@ function admit(hub, threadId, caller, payload, transport, launch) {
     active.set(key, entry);
     const admission = entry;
     entry.work = hub.withThread(threadId, async () => {
+      // A lock continuation can beat an expired timer to the event loop.
+      const now = Date.now();
+      for (const waiter of admission.waiters) {
+        if (waiter.deadline <= now) waiter.expire();
+        else if (waiter.signal?.aborted) waiter.pending();
+      }
       if (!admission.waiters.size || hub.closed) throw appError(503, 'launch receipt pending');
       admission.admitted = true;
       diagnostic('hub-admission', payload.attempt_id, entered, 'admitted');

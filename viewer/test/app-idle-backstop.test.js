@@ -209,7 +209,7 @@ test('blocked without a queue does nothing; with a queue it posts one card, hold
   cards = await f.prompts(); assert.equal(cards.length, 2); assert.equal(f.submits(worker).length, 0); assert.equal((await f.sess(worker)).queue.length, 2);
   await f.change(t => { t.sessions.find(s => s.name === worker.name).turn_ended = false; });
   await f.idle(worker, 'idle');
-  await until(() => f.submits(worker).length === 1);
+  await until(async () => f.submits(worker).length === 1 && (await f.sess(worker)).queue.length === 1);
   assert.equal((await f.sess(worker)).prompt_hold, undefined); assert.equal((await f.sess(worker)).queue.length, 1);
 }));
 

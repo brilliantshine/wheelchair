@@ -498,7 +498,7 @@ test('a dropped ready for an initialized lead releases its queue after the real 
   const { startSession } = require('../app/sessions');
   const { waitForHubEffect } = require('./helpers/app');
   const captures = [], events = [];
-  let allowReady = false;
+  let allowReady = false, allowRoster = false;
   const ctx = await setupRealMachine({
     machineOptions: { spoolInterval: 100 },
     beforeViewerStart: async ({ state, instance, project }) => {
@@ -526,6 +526,9 @@ test('a dropped ready for an initialized lead releases its queue after the real 
       };
       const handle = instance.handle.bind(instance);
       instance.handle = (request, response) => {
+        if (request.method === 'GET' && request.url === '/v1/sessions' && !allowRoster) {
+          return response.writeHead(503, { 'content-type': 'application/json' }).end('{"error":"roster held by fixture"}');
+        }
         if (request.url.startsWith('/v1/lead-input/')) {
           return response.writeHead(404, { 'content-type': 'application/json' }).end('{"error":"not found"}');
         }
@@ -567,6 +570,18 @@ test('a dropped ready for an initialized lead releases its queue after the real 
   const queued = await api(ctx, `/threads/${id}/messages`, { method: 'POST', body: { text } });
   assert.equal(queued.status, 202, JSON.stringify(queued.body));
   allowReady = true;
+  await waitForHubEffect(() => events.some(item => item.type === 'ready' && item.session === name), 'the dropped ready event');
+  const starting = (await read()).sessions.find(item => item.name === name);
+  assert.equal(starting.ready, false);
+  const earlier = await machinePost(ctx, '/machine/events', {
+    type: 'turn-ended', session: name, thread_id: id, pane_generation: starting.pane_generation,
+    session_instance: 'retired-launch', turn_end_seq: 1, delivery_id: 'stale-before-roster',
+  });
+  assert.equal(earlier.status, 202);
+  const pending = (await read()).sessions.find(item => item.name === name);
+  assert.notEqual(pending.turn_ended, true);
+  assert.equal(pending.queue.length, 1);
+  allowRoster = true;
   const ready = await waitForHubEffect(async () => {
     const target = (await read()).sessions.find(item => item.name === name);
     return target?.roster_ready_pending && target;

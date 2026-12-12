@@ -1547,12 +1547,16 @@ test('expired consultation at the queue head does not delay an ordinary message'
 });
 
 test('machine session polling resolves a waiter after the submitted lead dies', async (t) => {
-  const { hub, target, ordinary, machine } = await consultationFixture(t);
+  const { hub, target, ordinary, machine } = await consultationFixture(t, 5000);
   await hub.withThread(target.id, async () => { const thread = await hub.thread(target.id); thread.sessions[0].ready = true; await hub.save(thread); });
   const pending = require('../app/consultation.js').consult(hub, { calling_session: 'assistant-test', thread: ordinary.id, text: 'private' }, 'hub');
   const deadline = Date.now() + 5000;
   while (!machine.calls.some(call => call.path.endsWith('/submit')) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
   assert.ok(machine.calls.some(call => call.path.endsWith('/submit')));
+  await hub.withThread(target.id, async () => {
+    const current = await hub.thread(target.id);
+    assert.equal(current.sessions[0].queue.length, 0);
+  });
   machine.sessions.delete('lead-test');
   machine.sessions.set('assistant-test', { name: 'assistant-test', running: true });
   await sessions.pollDead(hub);

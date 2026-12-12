@@ -823,6 +823,12 @@ test('the first completion can prove an initialized launch before roster readine
     session_instance: item.target.session_instance, pane_generation: 1, turn_end_seq: 1,
     delivery_id: 'exact-first-completion-before-roster',
   };
+  const stale = { ...input, session_instance: 'retired-launch', delivery_id: 'stale-first-completion-before-roster' };
+  assert.deepEqual(await hub.event(stale), { ok: true });
+  const pending = await hub.thread(item.thread.id);
+  assert.ok(pending.delivered_ids.includes(stale.delivery_id));
+  assert.notEqual(pending.sessions[0].turn_ended, true);
+  assert.equal(pending.sessions[0].queue.length, 1);
   assert.deepEqual(await hub.event(input), { ok: true });
   assert.equal((await hub.thread(item.thread.id)).sessions[0].ready, false);
   assert.equal(machine.calls.some(call => call.path.endsWith('/submit')), false);

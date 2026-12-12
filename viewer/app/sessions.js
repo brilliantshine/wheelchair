@@ -2685,6 +2685,16 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   const lateIdleEnd = turnEnded && !idleBackstopEnd && target.turn_end_reason === 'idle' && (!target.turn_started_at || Date.parse(target.turn_started_at) <= Date.parse(target.idle_ended_at));
   const hasContextTokens = Number.isInteger(payload.context_tokens);
   const isTurnHook = ['turn-ended', 'turn_ended', 'turn ended', 'turn-failed', 'limit-hit'].includes(type);
+  // An earlier launch must not consume the current initial turn before roster recovery.
+  if (isTurnHook && target.first_message === true && (target.status === 'starting' || target.roster_ready_pending)
+      && typeof target.session_instance === 'string' && typeof payload.session_instance === 'string'
+      && payload.session_instance !== target.session_instance) {
+    if (payload.delivery_id) {
+      thread.delivered_ids = [...thread.delivered_ids, payload.delivery_id].slice(-500);
+      await hub.save(thread);
+    }
+    return { ok: true };
+  }
   const matchesTrackedTurn = leadInput.matchesTrackedTurn(target, payload);
   const matchesHoldTurn = Boolean(
     (target.active_completion_hold

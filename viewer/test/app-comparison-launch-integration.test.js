@@ -276,3 +276,26 @@ test('a launch whose only caller expires in admission logs that queue outcome wi
   await assert.rejects(work, { status: 503 });
   assert.equal(launched, false);
 });
+
+test('a queued waiter whose absolute deadline passed cannot win when its timer callback runs late', async t => {
+  const { admit } = require('../app/launch-admission');
+  const { promise: held, resolve: release } = Promise.withResolvers();
+  const hub = { threadLocks: new Map(), withThread: Hub.prototype.withThread };
+  const holder = hub.withThread('held-thread', () => held);
+  let now = Date.now(), started = false;
+  t.mock.method(Date, 'now', () => now);
+  const diagnostics = [];
+  t.mock.method(console, 'error', line => diagnostics.push(line));
+  t.after(release);
+  const deadline = now + 1000;
+  const outcome = admit(hub, 'held-thread', { name: 'fixture-caller' }, { attempt_id: 'late-timer' }, { deadline }, async () => {
+    started = true;
+  });
+  const rejected = assert.rejects(outcome, { status: 503, message: 'launch receipt pending' });
+  now = deadline + 1;
+  release();
+  await holder;
+  await rejected;
+  assert.equal(started, false);
+  assert.deepEqual(diagnostics, ['launch hop=hub-admission action=start attempt=late-timer elapsed_ms=1001 outcome=queued-deadline']);
+});
