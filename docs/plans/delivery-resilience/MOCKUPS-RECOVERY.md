@@ -14,6 +14,8 @@ The verifier's two saved FAIL reports predate comparison intake. Its registry ro
 
 The real hub and machine fixture injects a 1.25-second hold before hub admission on one attempt and a separate 1.25-second delay inside machine start on another. The admission hold appears under `hub-admission`. The downstream delay appears under both `hub-machine-start` and `machine-start`, whose elapsed times also include ordinary launch work. Keep all three lines when diagnosing a future timeout. [Launch integration fixture](../../../viewer/test/app-comparison-launch-integration.test.js)
 
+An `outcome=queued-deadline` line records that a caller reached the hub and ran out of time while waiting for admission. Check the exact attempt's roster and receipt afterward, since another caller for that attempt may still have received admission.
+
 The fixture drops one successful reply after the hub saves admission, stops the original worker, and retries the same request. The replay returns that stopped worker and its worktree. An altered brief with the same ID is refused. The historical 93-second failure predates these diagnostics, so its failing hop remains unknown.
 
 ## Retry the authorized attempt

@@ -57,7 +57,7 @@ While a Claude, Codex, or Antigravity lead is working, tap **Send now** to try s
 
 Wheelchair starts Antigravity sessions with `queuedMessages: 'send-immediately'`. To send a browser-terminal draft you wrote to an enrolled lead, copy it to chat, clear the terminal draft, and use **Send now** on the queued message. Leave the draft in place if Wheelchair is still checking an earlier delivery. The terminal shows this guidance if you press Enter on a draft. On an older machine or an unenrolled session, terminal input follows the legacy path. Sessions started before the Antigravity setting need a restart to pick it up.
 
-Source: `machine/test/lead-send-now-evidence.test.js:252-272`, `viewer/app/sessions.js:1320-1329`, `viewer/app/sessions.js:1382-1425`, `viewer/app/sessions.js:1528-1551`, `viewer/app/sessions.js:2484-2539`, `connectors/agy/machine.js:332`, `machine/lib/lead-terminal.js:1143-1154`, `viewer/pages/term-view.js:5-8`, `viewer/pages/term-view.js:102-109`
+Source: `machine/test/lead-send-now-evidence.test.js:252-272`, `viewer/app/sessions.js:1320-1329`, `viewer/app/sessions.js:1382-1425`, `viewer/app/sessions.js:1528-1551`, `viewer/app/sessions.js:2485-2540`, `connectors/agy/machine.js:332`, `machine/lib/lead-terminal.js:1143-1154`, `viewer/pages/term-view.js:5-8`, `viewer/pages/term-view.js:102-109`
 
 ### What does the queue delivery status mean?
 
@@ -73,7 +73,7 @@ If the message was already delivered, the app tells you. If delivery already sta
 
 While a live lead restart is in progress (including when no live lead is running yet), you can still write messages and upload attachments into the held queue. Card actions that require a live lead stay unavailable until one is running. If sending a message fails after attachments have uploaded, your thread draft keeps both the text and the uploaded attachment chips across a reload or retry.
 
-Source: `viewer/pages/thread.js:2464`, `viewer/app/sessions.js:2468`, `viewer/app/sessions.js:2473`, `viewer/pages/thread.js:2663`, `viewer/pages/thread.js:2666-2668`, `viewer/pages/thread.js:2673`, `viewer/pages/thread.js:2675`, `viewer/pages/thread.js:5469-5481`, `viewer/pages/thread.js:5556-5570`, `viewer/pages/assistant-popup.js:572`, `viewer/pages/assistant-popup.js:574`, `viewer/pages/thread.js:2698`, `viewer/pages/assistant-popup.js:609`, `viewer/pages/thread.js:2466`, `viewer/pages/assistant-popup.js:293`
+Source: `viewer/pages/thread.js:2464`, `viewer/app/sessions.js:2469`, `viewer/app/sessions.js:2474`, `viewer/pages/thread.js:2663`, `viewer/pages/thread.js:2666-2668`, `viewer/pages/thread.js:2673`, `viewer/pages/thread.js:2675`, `viewer/pages/thread.js:5469-5481`, `viewer/pages/thread.js:5556-5570`, `viewer/pages/assistant-popup.js:572`, `viewer/pages/assistant-popup.js:574`, `viewer/pages/thread.js:2698`, `viewer/pages/assistant-popup.js:609`, `viewer/pages/thread.js:2466`, `viewer/pages/assistant-popup.js:293`
 
 ### What if a quiet agent does not get my queued messages?
 
@@ -87,7 +87,7 @@ If the card says Wheelchair is still checking whether the lead received a messag
 
 For other holds, respond to a prompt or clear or send unfinished text that belongs to you. Closing the stuck-screen card leaves the hold in place. The next quiet check, within about 5 minutes, closes the card as **Cleared** if the screen has cleared, and messages resume when the other delivery checks pass. If the screen is still blocked, the card can return about every 5 minutes.
 
-Source: `machine/lib/activity.js:8`, `machine/lib/activity.js:46-54`, `machine/service.js:2998`, `machine/service.js:3030`, `viewer/app/sessions.js:2639-2640`, `viewer/app/delivery-checks.js:14-31`, `viewer/app/delivery-checks.js:35-38`, `viewer/app/delivery-checks.js:40-42`, `viewer/app/sessions.js:1354-1355`, `viewer/app/sessions.js:1396`, `viewer/app/sessions.js:1413`, `viewer/pages/term-view.js:281-283`, `machine/lib/lead-input.js:1022-1043`
+Source: `machine/lib/activity.js:8`, `machine/lib/activity.js:46-54`, `machine/service.js:2998`, `machine/service.js:3030`, `viewer/app/sessions.js:2651-2652`, `viewer/app/delivery-checks.js:14-31`, `viewer/app/delivery-checks.js:35-38`, `viewer/app/delivery-checks.js:40-42`, `viewer/app/sessions.js:1354-1355`, `viewer/app/sessions.js:1396`, `viewer/app/sessions.js:1413`, `viewer/pages/term-view.js:281-283`, `machine/lib/lead-input.js:1022-1043`
 
 ### How do I copy a code block from chat?
 

@@ -2,7 +2,13 @@
 slug: delivery-resilience
 date: 2026-12-12
 implemented-by: [gpt-6.1-terra, gpt-6.2-sol, claude-sonnet-5-5]
-verified-by: []
+verified-by:
+  - round: 1
+    lane: claude-opus-5-5
+    checks: gpt and claude implementation
+  - round: 1
+    lane: gpt-6.2-sol
+    checks: gpt and claude implementation
 ---
 
 # Completion Report — Delivery resilience
@@ -14,16 +20,16 @@ verified-by: []
 | Per-thread spool heads, bounded fair concurrency, retry and immediate slot refill | this run | `machine/service.js:4399` | Machine service tests for ordered spools, blocked A, later B, capped passes and durable retry |
 | Absolute five-second background transport budget, including partial replies | pre-existing; integrated this run | `machine/service.js:4532` | Machine service partial-stream timeout; implementation first landed at `893fa5a57` |
 | Legacy ownership, same-thread order and authoritative relay receipts | this run; extends pre-existing per-thread pause | `machine/service.js:4399` | Machine legacy input, authenticated ownership, restart, and deduplication fixtures |
-| Persist original clear ID after a staged reply; match open, generation and pending permission | this run | `machine/service.js:4532`, `viewer/app/sessions.js:2613` | Machine service and viewer prompt fixtures, including restart/lost reply, wrong prompt and missing open |
+| Persist original clear ID after a staged reply; match open, generation and pending permission | this run | `machine/service.js:4532`, `viewer/app/sessions.js:2625` | Machine service and viewer prompt fixtures, including restart/lost reply, wrong prompt and missing open |
 | Immediate and queued card ordering; journal relay fairness; original selected verifier transfer | this run; preserves pre-existing transfer | `machine/service.js:4491`, `machine/lib/comparison-runtime.js:128` | Machine comparison, service and lead-input suites; real machine/hub selected capture transfer |
-| Durable event intake, exact delivery IDs, async input wake and split admission/settlement | this run; extends pre-existing event receipt wake | `viewer/app/sessions.js:2613`, `viewer/app/sessions.js:1830` | Durable admission/lead delivery, report retry, comparison verifier; real machine/hub fixtures |
+| Durable event intake, exact delivery IDs, async input wake and split admission/settlement | this run; extends pre-existing event receipt wake | `viewer/app/sessions.js:2625`, `viewer/app/sessions.js:1830` | Durable admission/lead delivery, report retry, comparison verifier; real machine/hub fixtures |
 | Bounded report transcript lookup and atomic report intake, with text fast path | pre-existing; isolation and regression checks this run | `viewer/app/sessions.js:1143`, `viewer/test/app-report-retry.test.js:73` | Hold A's required lookup while B's event commits; A's report and ID save together once, and a text-bearing completion skips lookup |
 | Exact quota evidence, durable pending attribution, startup and final launch fencing, separate background settlement | this run | `viewer/app/quota-pending.js:26`, `viewer/app/quota-pending.js:63`, `viewer/app/usage.js:653` | Durable admission checks for restart, independent pool, older reset/deadline, duplicate intake, stale or unknown generation and dispatch race |
-| Keyed queue/roster work and exact positive readiness, with initialization and handoff gates | this run | `viewer/app/sessions.js:3671`, `viewer/app/sessions.js:4201` | Durable admission and comparative two-thread real-service tests; Check Once Built 1 below |
+| Keyed queue/roster work and exact positive readiness, with initialization and handoff gates | this run | `viewer/app/sessions.js:3690`, `viewer/app/sessions.js:4224` | Durable admission and comparative two-thread real-service tests; Check Once Built 1 below |
 | Remove routine hub-wide scans in delivery hot paths | pre-existing; new duties use the index | `viewer/app/thread-work.js:204`, `viewer/app/threads.js:161`, `viewer/app/project-lead.js:390` | Keyed retry and polling index checks |
 | Unrelated ready, retryable event failure, exact replay and ordered queue with attachments | this run | `viewer/test/app-comparison-publication-integration.test.js:247`, `viewer/test/app-comparison-publication-integration.test.js:386` | Real machine and hub, isolated agent/pane doubles; assertions below |
 | Queue display, current activity, exact mismatch proof and retry availability | this run | `viewer/app/delivery-status.js:31`, `viewer/app/chat.js:521`, `viewer/pages/thread.js:5173`, `viewer/pages/thread.js:5845` | Polling index plus Chromium and Firefox queue states, running/completed lead and resolved/no-op |
-| Exact authenticated retry, stale click, coalescing, current proof and take-back | this run | `viewer/app/retry-delivery.js:7`, `viewer/app/routes.js:1409`, `viewer/app/sessions.js:1904` | Polling index and real-service queue/attachment fixtures; browser action and queue tests |
+| Exact authenticated retry, stale click, coalescing, current proof and take-back | this run | `viewer/app/retry-delivery.js:7`, `viewer/app/routes.js:1409`, `viewer/app/sessions.js:1905` | Polling index and real-service queue/attachment fixtures; browser action and queue tests |
 | Bound launch diagnostics and keep action, identity, elapsed time and outcome private | this run | `machine/service.js:5117`, `viewer/app/launch-admission.js:20`, `viewer/app/sessions.js:1083` | Isolated admission and machine delays; launch integration and machine launch fixtures |
 | One authorized launch and durable outcome per binding; safe legacy replay/refusal and caller deadline | this run | `viewer/app/launch-admission.js:44`, `viewer/app/wc.js:15`, `machine/service.js:5117` | Real machine and hub lost reply, one worker and worktree, ended replay, changed binding refusal, old record refusal, expired waiter and CLI deadline |
 | Mockups incident comparison and operator recovery | this run | `docs/plans/delivery-resilience/MOCKUPS-RECOVERY.md:1`, `docs/plans/delivery-resilience/reports/T11.md:1` | Reviewed saved timed T2/roster, distinct saved verifier evidence, isolated launch reproduction |
@@ -84,7 +90,7 @@ The launch fixture's standalone timing trace recorded `hub-admission elapsed_ms=
 
 ### Full run and later checks
 
-Pending independent verification of the integrated commit.
+Verification pass 1 found required fixes. The full runner awaits a passing recheck of the remediated commit.
 
 ## Known gaps / residual risks
 
@@ -92,4 +98,8 @@ The saved Mockups T2 command failed after 93 seconds and the immediately followi
 
 ## Remediation rounds
 
-None at initial verification.
+### Remediation 1
+
+The verifiers rejected `3ed93d9a47205ccc7dd8f23f33fa59b3e6d99358`. The original starter runs above are historical build checks. The branch-only buffered assertion failed five focused repeats before repair. In the same verification pass, the real initialized launch without a ready notice stayed blocked, the expired launch waiter left no hub diagnostic, and the journal arrival and retry token tests exposed timing and random-substring assertions. See [the verbatim findings and repairs](REMEDIATION-1.md).
+
+The initialized fixture now captures the actual first completion, with a private launch instance and exact pane, after an acknowledged and dropped ready. The same first completion can be accepted before the roster arrives. The expired queue waiter produces a single sanitized queue diagnostic and launches no worker. The independent targeted candidate runs passed 5 cross-thread/initialized/admission checks, 3 journal checks, 2 buffered/token checks and 10 adjacent fixture checks. The full and independent rechecks remain pending.

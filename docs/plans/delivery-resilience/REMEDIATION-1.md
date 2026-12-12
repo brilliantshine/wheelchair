@@ -1,0 +1,36 @@
+# Verification 1 remediation
+
+Checked commit `3ed93d9a47205ccc7dd8f23f33fa59b3e6d99358`. Comparison commit `90c8beafbaec339d408874c2dde23b67ce53844a`. Claude Opus 5.5 and GPT-6.2 Sol both reported FAIL. The reports were checkpointed together in slot order.
+
+## Findings
+
+### Claude Opus 5.5
+
+GAP: Focused validation (Spec command 2), section 2 "Record hub events before running follow-up delivery" — One test in a Spec validation command fails every time on this branch but passes at the comparison commit. COMPLETION.md says the same command passed 92 of 92, which is not true for this commit. — `npm --prefix viewer test -- test/app-durable-delivery-admission.test.js test/app-durable-lead-delivery.test.js test/app-comparison-verifier-delivery.test.js test/app-comparison-fallback.test.js test/app-report-retry.test.js` exited 1 with `# pass 91 # fail 1`. The failing test is `not ok 50 - defect 1 & 2: Send now buffered draft retries as {retry:true, intent:ordinary}; multi-turn active_turns and Live Restart settlement`. Its assertion at `viewer/test/app-durable-lead-delivery.test.js:1050` is `1 !== 2` (expected 2 submits, got 1). Rerunning just that test failed 5 of 5 times here. At comparison commit 90c8beafbaec339d408874c2dde23b67ce53844a it passed 2 of 2 runs, and the whole file passed there (45 of 45). So the failure is new on this branch.
+
+### GPT-6.2 Sol
+
+GAP: Spec 2, initialized lead recovery — After roster recovery from a dropped ready event, the hub returned success for the machine’s real `turn-ended` event without recording it. The event carried pane generation 1 and turn sequence 1. The exact user input stayed queued. With normal ready delivery, the same fixture recorded the completion and pasted the queued input once. The checked-in initialized fixture supplies an `active_submit_id` that the machine’s startup path did not supply. [Intake guard](/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-9d4d035212ac-verifier-2/viewer/app/sessions.js:2689) · [Dropped-ready run](/tmp/wc-1000/a7afacbfede7/wc-scratch-3ukXbF/initialized-ready-final.log) · [Normal-ready control](/tmp/wc-1000/a7afacbfede7/wc-scratch-3ukXbF/initialized-control.log)
+
+GAP: Spec 4, launch diagnostics — A launch held at admission until its caller expired returned `503 launch receipt pending` without a hub diagnostic. The isolated check waited 1,256 ms and recorded `diagnostics: []`. That leaves a launch that reached the admission queue indistinguishable in the logs from one that never arrived. [Admission code](/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-9d4d035212ac-verifier-2/viewer/app/launch-admission.js:58) · [Diagnostic probe](/tmp/wc-1000/a7afacbfede7/wc-scratch-3ukXbF/expired-admission-diagnostic.log)
+
+GAP: Spec 2, buffered Send now regression check — `defect 1 & 2: Send now buffered draft retries as {retry:true, intent:ordinary}; multi-turn active_turns and Live Restart settlement` failed with `1 !== 2` in both candidate runs. The comparison file passed 45/45. An isolated probe observed the same single submit at the original assertion and then the second submit with the original ID and an empty queue after settlement. [Failing assertion](/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-9d4d035212ac-verifier-2/viewer/test/app-durable-lead-delivery.test.js:1050) · [Settlement probe](/tmp/wc-1000/a7afacbfede7/wc-scratch-3ukXbF/observe-buffered.log)
+
+GAP: Spec 1, journal and card ordering check — `a pending journal result and ordinary cards of one thread send in stored order and a direct-only card is refused behind them` expected the second ordinary card’s delivery ID as the third call and got `undefined`. The candidate file rerun passed 242/242. In 4 of 12 isolated probes, the original assertion point saw two calls, then all four arrived in order. The comparison file passed 231/231 and lacks this case. [Failing assertion](/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-9d4d035212ac-verifier-2/machine/test/service.test.js:6138)
+
+GAP: Spec 3, retry token check — `delivery status: a failed head is delayed with a token; an unattempted or cleanly refused head is not` failed with `the token is opaque`, `true !== false`. The assertion searches a random base64url HMAC for fixture identifiers, including the two-character `q1`, so an incidental match can fail the check. The candidate file rerun passed 26/26. The comparison file passed 9/9 and lacks this case. [Failing assertion](/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-9d4d035212ac-verifier-2/viewer/test/app-polling-index.test.js:830)
+
+The starter's expanded viewer run also reproduced ten fixture failures on the round 1 commit. All twenty cases from that run's comparison sample passed on the comparison commit. These include queued delivery checks after synthetic completions and a remote planning fixture where two machine names used one secret. The root-command rerun of the server reset fixture passed on both trees.
+
+## Repairs
+
+| Task | Required change | Validation |
+|------|-----------------|------------|
+| R1 | Bind the current machine's first genuine initialized turn completion to its private launch and pane. Admit that exact completion when an initialized launch's ready event was dropped, including when the completion arrives before the roster observation. Keep old pane, active input, initialization, permission, succession and archive gates. | Real machine and hub dropped-ready fixture with an actual initial prompt, one real first completion and exact output. Also rejects an earlier launch's apparent completion, and tests completion before the roster. |
+| R2 | Record a bounded queue-deadline diagnostic for a launch caller that expires before admission. Keep exact waiter deadlines and make no worker after the only caller expires. | Isolated held admission, expired receipt and diagnostic; existing injected hub and machine delays and exact-start replay. |
+| R3 | Await buffered Send now settlement before testing its original submit ID, ordinary retry intent and empty queue. | Exact failing test passed with the same submit ID and one settled draft. |
+| R4 | Wait for the service to settle both same-thread journal receipts and spool files before asserting the exact mixed card/result order. | Three focused journal checks passed, including cross-thread progress, FIFO and replay. |
+| R5 | Assert the token is a fixed 32-byte digest in the public encoding. Check long raw identities without treating incidental matches for short identifiers as leaks. | Token opacity, stable retry and exact attachment route checks. |
+| R6 | Wait for actual simulated turn start and settlement in adjacent succession, planning, recovery and project lead fixtures. Give the two registered machines distinct identities and prove the wrong machine gets a refusal under the same attempt ID. | Ten isolated affected fixture cases passed, both remote-authority cases passed with the explicit refusal, and the later stale-completion assertion uses coordinated test updates. |
+
+Both verifiers reported the buffered Send now assertion. The duplicate is recorded once for remediation. The sub-lead integrated all six changes at `02fa2ca4750830ea2a54f7fd6a6b4c8e7737674d`. The stage 1 comparison checkpoint is `delivery-resilience-verify1-checkpoint`.
