@@ -22,10 +22,8 @@ Read [IDEA.md](IDEA.md) for the agreed scope and [MAP.md](MAP.md) for the curren
 | D1 | Use Thorough mode and the confirmed idea. | The user approved the scope and the two-thread recovery check. | user |
 | D2 | Use the current queue status area for delivery text and a conditional Retry delivery control. A separate mockup is unnecessary for this small visible change. | People can see and act on the affected queue entry in its existing location. | defaulted |
 | D3 | Keep the historical Mockups finding open unless recorded evidence establishes a cause. | The elapsed time is consistent with exhausting the relay retry window. The available logs cannot identify the failing hop or tie the launch and verifier report to one cause. | defaulted |
-
 | D4 | Scope coordination to the delivery and launch entry points. | A general lock rewrite would affect routes outside the reported failures. | defaulted |
 | D5 | Keep the five-second background relay limit and the existing ninety-second launch budget, measured as elapsed time. | Absolute deadlines cap the final attempt and cover a response that never finishes. | defaulted |
-
 | D6 | Preserve the tracked prompt dependency and handle journal-backed reports with thread-local retry. | A durable staged clear can require a later open, and journal-backed reports can stall across threads just like ordinary cards. | review-round-1 |
 | D7 | Move usage follow-up outside intake. Reconcile exact ready and completion evidence, and let each timer tick admit newly eligible work outside any already blocked key. | The event can be saved without waiting on unrelated launches, inventory, locks or submits. | review-round-1 |
 | D8 | Replay an admitted attempt outcome after exit and check missing report source separately from delayed intake. | The roster can change before a retry, and the newly confirmed missing Codex association is earlier than comparison intake. | review-round-1 |
