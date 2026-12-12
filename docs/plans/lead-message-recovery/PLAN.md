@@ -1,6 +1,6 @@
 ---
 slug: lead-message-recovery
-status: implementing
+status: verifying
 created: 2026-12-11
 ---
 
