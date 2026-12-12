@@ -44,7 +44,7 @@ None.
 ### 2. Reproduce the refusal and verify the repair
 
 - Extend the isolated HTTP launch fixture through accepted build, ordinary Build progress, Full verifier launch, and Verify fixing progress. Add and commit a new `pending` repair row as the FAIL step prescribes, then dispatch it by the same task ID. Show the refusal on the old gate and demonstrate launch through the same entry point with the fix. Keep Verify pinned across dispatch and acceptance. Exercise a blocked or completed task and a task absent from the current committed plan, including one that appeared pending in earlier evidence. Assert rejected fresh starts create no machine launch or worker reservation. Cover a valid already-verifying build after restart or upgrade without requiring a fresh Build card.
-- Exercise exact replay after an unconfirmed receipt and a conflicting task on the same attempt. Show that a confirmed prior start still adopts its saved task and acceptance ID and that a definitive receipt miss rechecks eligibility before resending. Cover split-quota recovery with an unresolved receipt, an atomically retired ineligible attempt, and adoption if the machine reports that dispatch already started. Show a quota wait starts an eligible task and settles an ineligible one, with no machine start on a refused replay. Exercise rejection for a mismatched run, build, starter or predecessor task, plus a valid same-task replacement by the successor sub-lead when the saved worker record has no machine field. Check its checkout and report provenance. Cover malformed or missing committed evidence and a temporary read failure. Put machine-side evidence tests at the authenticated boundary and fixture tests on the normal hub route.
+- Exercise exact replay after an unconfirmed receipt and a conflicting task on the same attempt. Show that a confirmed prior start still adopts its saved task and acceptance ID and that a definitive receipt miss rechecks eligibility before resending. Cover split-quota recovery with an unresolved receipt, an atomically retired ineligible attempt, and adoption if the machine reports that dispatch already started. Show a quota wait starts an eligible task and settles an ineligible one, with no machine start on a refused replay. Reserve at least one wait during Build, then pin Verify with a conflicting committed task status before quota returns and show the committed row controls the outcome. Exercise rejection for a mismatched run, build, starter or predecessor task, plus a valid same-task replacement by the successor sub-lead when the saved worker record has no machine field. Check its checkout and report provenance. Cover malformed or missing committed evidence and a temporary read failure. Put machine-side evidence tests at the authenticated boundary and fixture tests on the normal hub route.
 
 Validation for §§1–2: `npm --prefix viewer test -- test/app-comparisons.test.js test/app-comparison-results.test.js test/app-comparison-rounds.test.js test/app-comparison-delivery.test.js test/app-comparison-fallback.test.js test/app-comparison-launch.test.js test/app-comparison-launch-integration.test.js test/app-comparison-publication-integration.test.js test/app-comparison-verifier-delivery.test.js test/app-comparison-workflow.test.js test/app-comparison-workflow-integration.test.js test/protocol-rules.test.js`
 
@@ -102,15 +102,23 @@ Validation: compare the instructions with the saved Mockups plan and remediation
 
 ### Round 3 — 2026-12-12
 
-**Lanes:** intent, Claude preferred. Mechanics, different provider preferred.
+**Lanes:** intent, Claude Opus 5.5. Mechanics, GPT-6.2 Sol. Cross-family: yes.
 
-**Input:** `46a0dce54d19e68ddabd94dfcba70a1c074ccc5a`. **State:** reserved.
+**Input:** `46a0dce54d19e68ddabd94dfcba70a1c074ccc5a`. **Outcome:** unclean.
 
 **Changed since Round 2:** Delayed launches use the task source for the current stage. Exact split-quota receipt states and shared atomic retire-or-adopt for ineligible saved dispatches. Exact machine receipt proves checkout ownership for older workers. Added corresponding tests.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
 | Intent | minor | A new receipt lookup for a worker with no machine field adds a network dependency to same-run replacement. | upheld | Use exact saved run and build as the legacy ownership proof, reject an explicit machine mismatch, and retain the existing owning-machine occupancy check. Handoff creates a new run. `viewer/app/sessions.js:1045,3477-3497`, `viewer/app/handoff-ops.js:167,414`. |
+| Mechanics | major | Retiring a prepared worker after a restart can strand its checkout and block branch allocation. | upheld | Await the split decision for interrupted-start recovery. `machine/service.js:1425-1434,1482-1489,1823-1846,2056-2059`. |
+| Mechanics | minor | A quota-wait test entirely in Verify misses the transition from Build. | upheld | Require one Build reservation and a conflicting committed row after Verify is pinned. `viewer/app/sessions.js:947-968,3898-3908`. |
+
+**Pending review decision (Round 3):** `split`, interrupted repair worker launch recovery. Keep new admission, current task checks, exact confirmed replay and replacement task ownership here under either choice. A split moves recovery of a saved, unresolved dispatch and prepared checkout handling to the dependent child. Exact saved question and child scope:
+
+```json
+{"kind":"question","fits":"The repair can unblock new workers. Recovering a worker launch interrupted by a machine restart also needs checkout handling.","question":"Should interrupted-launch recovery ship separately?","options":[{"id":"split","label":"Split it off","consequence":"Ship repair admission here. Track recovery of interrupted starts and their prepared checkouts in a dependent thread."},{"id":"keep","label":"Keep it here","consequence":"Ship repair admission and interrupted-start recovery in the same pull request."}],"leaning":"split","why":"The Mockups retries were refused before any worker or checkout was created. They can resume once admission is fixed.","review_stub":{"type":"split","option":"split","stub":{"title":"Recover interrupted repair worker launches","summary":"Build on docs/plans/repair-worker-admission/PLAN.md. Finish recovery when Full verification repair worker dispatch was saved but its outcome is unresolved, including split-quota placement changes. Keep the exact attempt and report identity, recheck current eligibility before dispatch, and use machine retirement or adoption without losing a prepared checkout or blocking the next launch. Verify restart after preparation, preservation of predecessor-owned work, and successful fresh dispatch after retirement. Missing verifier reports remain separate.","depends_on_parent":true,"group":"4184cced"}}}
+```
 
 ## Prior Work
 
