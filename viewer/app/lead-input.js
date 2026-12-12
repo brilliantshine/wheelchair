@@ -1267,6 +1267,12 @@ function applyPromptEvent(hub, thread, target, payload, { addCard } = {}) {
         ? Date.parse(target._legacy_prompt_guard.observed_at)
         : NaN;
       if (legacyPromptId) {
+        const guard = target._legacy_prompt_guard;
+        if (guard?.legacy_prompt_id === legacyPromptId && Number.isInteger(guard.pane_generation)
+            && Number.isInteger(payload.pane_generation) && payload.pane_generation < guard.pane_generation) {
+          recordSupersededPromptDeliveryId(target, payload.delivery_id);
+          return { handled: true, applied: false, superseded: true };
+        }
         if (target._legacy_prompt_guard?.legacy_prompt_id === legacyPromptId && target.needs_open && (payload.pane_generation == null || target._legacy_prompt_guard.pane_generation == null || payload.pane_generation === target._legacy_prompt_guard.pane_generation)) {
           return { handled: true, applied: false, duplicate: true };
         }
@@ -1287,6 +1293,12 @@ function applyPromptEvent(hub, thread, target, payload, { addCard } = {}) {
           return { handled: true, applied: false, superseded: true };
         }
         const earlyLegacyClear = target._early_legacy_prompt_clears?.[legacyPromptId];
+        if (Number.isInteger(earlyLegacyClear?.pane_generation) && Number.isInteger(payload.pane_generation)
+            && earlyLegacyClear.pane_generation < payload.pane_generation) {
+          delete target._early_legacy_prompt_clears[legacyPromptId];
+          if (!Object.keys(target._early_legacy_prompt_clears).length) delete target._early_legacy_prompt_clears;
+          recordSupersededPromptDeliveryId(target, earlyLegacyClear.delivery_id);
+        }
         if (earlyLegacyClear && (earlyLegacyClear.pane_generation == null || payload.pane_generation == null || earlyLegacyClear.pane_generation === payload.pane_generation)) {
           delete target._early_legacy_prompt_clears[legacyPromptId];
           if (Object.keys(target._early_legacy_prompt_clears).length === 0) {
@@ -1342,7 +1354,14 @@ function applyPromptEvent(hub, thread, target, payload, { addCard } = {}) {
     if (isPromptClear) {
       if (legacyPromptId) {
         if (target._legacy_prompt_guard?.legacy_prompt_id === legacyPromptId) {
-          if (payload.pane_generation != null && target._legacy_prompt_guard.pane_generation != null && payload.pane_generation !== target._legacy_prompt_guard.pane_generation) return { handled: true, applied: false, stale: true };
+          const currentPane = target._legacy_prompt_guard.pane_generation;
+          if (payload.pane_generation != null && currentPane != null && payload.pane_generation !== currentPane) {
+            if (Number.isInteger(payload.pane_generation) && Number.isInteger(currentPane) && payload.pane_generation < currentPane) {
+              recordSupersededPromptDeliveryId(target, payload.delivery_id);
+              return { handled: true, applied: false, superseded: true };
+            }
+            return { handled: true, applied: false, stale: true };
+          }
           closePromptCard(thread, target._legacy_prompt_guard.card_id || target.needs_card);
           delete target._legacy_prompt_guard;
           target.permission_open = false;

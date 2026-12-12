@@ -1410,6 +1410,31 @@ test('defect 2: replacement restart_context enrolls under /v1/lead-input, comple
   }
 });
 
+test('a staged legacy clear cannot retire the same prompt identity on a newer pane', async () => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 5000 });
+  try {
+    const identity = { session: h.leadName, thread_id: h.threadId };
+    const olderClear = { ...identity, type: 'prompt-cleared', legacy_prompt_id: 'shared', pane_generation: 1, delivery_id: 'prior-pane-clear' };
+    assert.equal((await h.hub.event(olderClear)).staged, true);
+    await h.hub.event({ ...identity, type: 'ready', pane_generation: 2, delivery_id: 'new-pane-ready' });
+    const opened = await h.hub.event({ ...identity, type: 'prompt', notification_type: 'permission_prompt', legacy_prompt_id: 'shared', pane_generation: 2, delivery_id: 'new-pane-open' });
+    assert.equal(opened.applied, true);
+    await h.restartHub();
+    const replay = await h.hub.event(olderClear);
+    assert.equal(replay.superseded, true);
+    assert.equal(replay.applied, false);
+    const delayedOpen = await h.hub.event({ ...identity, type: 'prompt', notification_type: 'permission_prompt', legacy_prompt_id: 'shared', pane_generation: 1, delivery_id: 'prior-pane-open' });
+    assert.equal(delayedOpen.superseded, true);
+    const saved = (await h.hub.thread(h.threadId)).sessions[0];
+    assert.equal(saved.permission_open, true);
+    assert.equal(saved._legacy_prompt_guard.pane_generation, 2);
+    const current = await h.hub.event({ ...olderClear, pane_generation: 2, delivery_id: 'current-pane-clear' });
+    assert.equal(current.applied, true);
+  } finally {
+    await h.close();
+  }
+});
+
 test('T17 legacy_prompt_id seam: open/clear matching, ack reset, replay after newer open & restart, stale/untagged guards, and staged delivery_id retention', { timeout: 20000 }, async () => {
   const h = await createIsolatedHarness({ queueRetryInterval: 5000 });
   try {
