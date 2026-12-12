@@ -3968,7 +3968,7 @@ function migrateSettledEndedLeadQueues(hub, thread) {
   return migrated;
 }
 
-async function reconcileLeadThread(hub, thread) {
+async function reconcileLeadThread(hub, thread, { pendingOrdinary } = {}) {
   const liveRestart = require('./live-restart.js');
   let changed = false;
   const applyCompletion = async (h, t, target, completion, receiptSubmitId = null) => {
@@ -3981,6 +3981,9 @@ async function reconcileLeadThread(hub, thread) {
 
   for (const target of thread.sessions || []) {
     if (target.role !== 'lead') continue;
+    // The live ordinary dispatch still owns this reservation. A compatibility receipt
+    // can show the paste before the submit reply delivers its managed turn generation.
+    if (target.name === pendingOrdinary?.name) continue;
     const queue = target.queue?.length ? target.queue : (thread.queues?.[target.name] || []);
     const inheritedPermissionHold = leadInput.hasInheritedPermissionHold(thread, target)
       && !liveRestart.isEndedRestartIdentity(thread, target.name);
@@ -4053,6 +4056,7 @@ async function reconcileLeadThread(hub, thread) {
 
   for (const target of thread.sessions || []) {
     if (target.role !== 'lead' || !target.deferred_switch) continue;
+    if (target.name === pendingOrdinary?.name) continue;
     if (succession.blocksDelivery(thread, target) || succession.ownedLimit(thread, target)) continue;
     if (await leadInput.evaluateDeferredSwitch(hub, thread, target, { trySwitch: tryDeferredAutoSwitch })) {
       changed = true;
@@ -4226,11 +4230,13 @@ async function retryQueues(hub) {
           await hub.withCoordinatedThread(id, async () => {
             const thread = await readThreadForWork(hub, id);
             if (!thread || thread.archived) return;
-            await reconcileLeadThread(hub, thread);
+            const pendingOrdinary = splitState(hub).inflight.get(id);
+            await reconcileLeadThread(hub, thread, { pendingOrdinary });
             const lead = thread.sessions.find(target => target.name === thread.active_lead);
             if (lead?.init_gate?.state === 'recovering' && !lead.init_gate.notice_id) await hub.save(thread);
             for (const target of thread.sessions) {
               if (target.init_gate?.state === 'pending') await deliverInitialization(hub, thread, target);
+              if (target.name === pendingOrdinary?.name) continue;
               if (target.restart_hold || succession.blocksDelivery(thread, target)) continue;
               if (target.live && target.recovery) {
                 await leadRecovery.tick(hub, thread, target, { applyProjectTools, enqueue, deliver });
