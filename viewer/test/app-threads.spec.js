@@ -501,12 +501,14 @@ for (const [label, size] of SIZES) {
       await open(page, made.id);
       const note = page.locator('#queued-note');
       await expect(note).toContainText('lead working');
+      await expect(page.locator('#working')).toBeVisible();
       await expect(page.locator('.sent-attachments.pending')).toContainText('note.txt');
       await expect(note.locator('button')).toHaveCount(0);
       delivery = { state: 'starting' }; await page.reload();
       await expect(note).toContainText('lead starting');
       delivery = { state: 'delayed' }; await page.reload();
       await expect(note).toContainText('delivery delayed');
+      await expect(page.locator('#working')).toBeHidden();
       await expect(note.locator('button')).toHaveCount(0);
       delivery = { state: 'delayed', retry_token: 'opaque-head-token' }; await page.reload();
       await expect(note.getByRole('button', { name: 'Retry delivery' })).toBeEnabled();
