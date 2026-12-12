@@ -3092,6 +3092,9 @@ async function sessionRequest(hub, payload) {
   if (duplicate && !unanswered) return finishStart({ session: publicSession(duplicate), duplicate: true });
   if (unanswered && unanswered.role !== payload.role) throw appError(409, 'that attempt id names a different role');
   if (unanswered) return finishStart({ session: publicSession(await resumeUnanswered(hub, thread, unanswered)), duplicate: true });
+  // A legacy ended record does not prove the original request.  Never turn an
+  // attempt whose outcome cannot be bound back to that request into a new start.
+  if (thread.sessions.some(sameAttempt)) throw appError(409, 'that attempt id has an ambiguous historical launch');
   if (payload.role === 'sub-lead' && thread.sessions.some(item => item.role === 'sub-lead' && hasUnansweredBuild(item))) {
     throw appError(409, 'a previous build launch is still unanswered');
   }
