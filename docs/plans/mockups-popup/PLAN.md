@@ -27,6 +27,7 @@ Review the desktop and phone popup, including how much room the viewer gets and 
 | 2 | Confirm the scope in IDEA.md. | The popup is where Collin wants to inspect and comment on mockups. | user |
 | 3 | Use the existing Mockups dialog with a full-size viewer inside it. | The dialog already owns version and screen selection, history, and return to chat. | defaulted |
 | 4 | Use the same popup for mockups outside the current gallery. | Opening a historical screen or a standalone mockup must still show the exact artifact that was picked. | defaulted |
+| 5 | Use ordinary scrolling to move around the mockup. | This gives scrolling a distinct job alongside drag-to-pan and pinch or button zoom. | defaulted |
 
 ## Spec
 
@@ -38,7 +39,7 @@ Review the desktop and phone popup, including how much room the viewer gets and 
 ### Layout, viewing, and comments
 
 - Center the dialog in the usable viewport and let the viewing area take the available space on desktop and phone. Use the app theme for the surrounding surface and preserve the original design colors and dimensions. Keep essential controls reachable at narrow widths, when resizing, and with the phone keyboard open. Exact layout comes from the agreed mockups.
-- Render the original sandboxed HTML at its declared dimensions. Support fit, actual size, zoom, panning, and wheel or trackpad scrolling within the viewer. Support touch pan and pinch and reachable keyboard controls. Preserve the original HTML route and sandbox. Reuse the current picture viewport and spot-comment logic where they fit, and scope their listeners and cleanup to the active viewer, including screen changes, closing, and reopening. Give the preview and the controls an accessible name and maintain dialog focus and Escape behavior.
+- Render the original sandboxed HTML at its declared dimensions. Support fit, actual size, zoom, and drag-to-pan within the viewer. Ordinary wheel or trackpad scrolling moves the view along the input axes; pinch and explicit zoom controls zoom. Support touch pan and reachable keyboard controls. Preserve the original HTML route and sandbox. Reuse the current picture viewport and spot-comment logic where they fit, and scope their listeners and cleanup to the active viewer, including screen changes, closing, and reopening. Give the preview and the controls an accessible name and maintain dialog focus and Escape behavior.
 - Let the user place a point or drag an area with the existing spot-comment controls. Gestures for moving and placing must be distinguishable and a pan or pinch must not leave an accidental pin. The mark remains attached to the original pixel coordinates across zoom, pan, and resize. Preserve drafts by exact mockup identity when switching screens or closing and reopening. Keep the draft on send failure. Send the existing comment format naming the correct file and original coordinates.
 - Keep the open viewer, chosen version, scroll and zoom position, and draft stable across normal thread polls. Reset viewport state when choosing a different original. Show a clear unavailable state when the chosen artifact stops being accessible.
 
