@@ -25,10 +25,10 @@ test('new recovery events require the registered machine before event processing
 function fixture() {
   const build = { run_id: 'run', approval_id: 'approval', mode: 'comparison' };
   const revision = 'a'.repeat(40);
-  const starter = { name: 'builder', role: 'sub-lead', live: false, queue: [] };
+  const starter = { name: 'builder', role: 'sub-lead', live: true, attempt_id: 'owner', local_run_id: 'run', comparison_build: build, queue: [] };
   const verifier = { name: 'verifier', role: 'verifier', started_by: 'builder', attempt_id: 'attempt', local_run_id: 'run', comparison_build: build, comparison_report: { round_id: 'round', slot: 1, pass: 1, revision }, cli: 'claude', live: false };
   const child = { name: verifier.name, attempt_id: verifier.attempt_id, started_by: starter.name, machine: 'machine', revision };
-  let thread = { id: 'thread', machine: 'machine', local_run_id: 'run', comparison_build: build, sessions: [starter, verifier], cards: [], comparison_rounds: [{ id: 'round', local_run_id: 'run', pass: 1, revision, build, slots: [{ slot: 1, children: [child] }] }] };
+  let thread = { id: 'thread', machine: 'machine', local_run_id: 'run', comparison_build: build, sessions: [starter, verifier], cards: [], comparison_rounds: [{ id: 'round', starter: 'builder', starter_attempt: 'owner', local_run_id: 'run', pass: 1, revision, build, slots: [{ slot: 1, children: [child] }] }] };
   let locked = false, response = null, calls = [];
   const hub = {
     thread: async () => thread, allThreads: async () => [thread], save: async () => {},
