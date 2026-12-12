@@ -231,7 +231,7 @@ Both reviews returned no findings.
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
-| T1 | Isolate ordered machine spools and immediate cards (tricky) | Machine spool scheduler, card sequencing and service fixtures | Standard / gpt-6.1-terra high retry | | Machine service, lead-input and comparison relay fixtures | pending |
+| T1 | Isolate ordered machine spools and immediate cards (tricky) | Machine spool scheduler, card sequencing and service fixtures | Standard / gpt-6.1-terra high retry | wc-9d4d035212ac-worker-7 | Machine service, lead-input and comparison relay fixtures | in_progress |
 | T2 | Durably acknowledge hub intake, isolate submits and recover ready leads (tricky) | Hub delivery and event paths and focused hub service fixtures | Standard / gpt-6.1-terra high retry | wc-9d4d035212ac-worker-5 | Durable admission, durable lead delivery, comparison verifier delivery, fallback and report retry | in_progress |
 | T3 | Show status and retry in the queue (tricky) | Thread queue UI, browser fixtures and guide | Standard / gpt-6.1-terra | wc-9d4d035212ac-worker-3 | Thread and chat stability browser fixtures | in_progress |
 | T4 | Bound and diagnose launch admission and replay (tricky) | Machine start and relay, hub launch admission, agent CLI start, launch fixtures and incident procedure | Standard / awaiting dispatch | | Comparison launch service and real-machine/hub launch integration | pending |
