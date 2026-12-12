@@ -9,6 +9,9 @@ verified-by:
   - round: 2
     lane: "Gemini 4 Neon"
     checks: "GPT implementation and Stop custody remediation"
+  - round: 3
+    lane: "Gemini 4 Neon"
+    checks: "Legacy activity remediation and integrated main merge"
 ---
 
 # Completion Report — Recover missing verifier reports
@@ -25,14 +28,14 @@ The implementation is checked against approval `cca0f1cd-284c-4681-851d-b39e6cbb
 | Separate exhausted observation and retained exact recovery | this run | `machine/lib/verifier-report-lookup.js:113`, `viewer/app/report-lookup.js:21` | Legacy Stop exhaustion, hub observation, expiry and C2 fixtures |
 | Acknowledgement before external extraction and shared work identity | this run | `viewer/app/hub.js:386`, `viewer/app/report-lookup.js:47`, `machine/API.md:384` | Verifier-delivery fixture and C2 restart |
 | Match the original turn in the raw provider source | this run | `connectors/codex/original-turn.js:77`, `machine/lib/verifier-report-lookup.js:191` | Restored original plus later assistant answer, wrong scope and incomplete evidence fixtures |
-| Select and transfer one result for the original identity | this run | `viewer/app/sessions.js:1228`, `viewer/app/comparison-workflow.js:94`, `viewer/app/sessions.js:4403` | Verifier-delivery, workflow, machine custody and C2 receipt assertions |
+| Select and transfer one result for the original identity | this run | `viewer/app/sessions.js:1228`, `viewer/app/comparison-workflow.js:94`, `viewer/app/sessions.js:4409` | Verifier-delivery, workflow, machine custody and C2 receipt assertions |
 | Safe current build status and exact historical reconciliation | this run | `viewer/app/comparison-recovery.js:94`, `viewer/app/comparison-recovery.js:177` | Private status and exact request fixtures, C2 owner read |
 | Capture preservation and the exact authorized stop | this run | `machine/lib/verifier-recovery-custody.js:48`, `machine/lib/archive-confirmed.js:267`, `machine/service.js:3900` | C1 and the authenticated machine recovery stop fixture |
 | Same-owner explicit slot replacement | this run | `viewer/app/comparison-replacement.js:22`, `machine/service.js:1677` | Comparison launch, fallback and authenticated machine recovery tests |
-| Fresh cohort after a build-owner handoff | this run | `viewer/app/comparison-recovery.js:141`, `viewer/app/sessions.js:4381` | C2 starts a fresh round, retires the old attempt and checks that the new roster stays intact |
+| Fresh cohort after a build-owner handoff | this run | `viewer/app/comparison-recovery.js:141`, `viewer/app/sessions.js:4387` | C2 starts a fresh round, retires the old attempt and checks that the new roster stays intact |
 | Historical settlement and exact private report access | this run | `viewer/app/comparison-workflow.js:81`, `viewer/app/sessions.js:1156`, `viewer/app/comparison-recovery.js:172`, `viewer/app/chat-comparisons.js:15` | Historical pending receipt, owner and request identity fixtures, and C2 public projection check |
-| Durable reserved launch, refusal and exact retirement | this run | `viewer/app/sessions.js:3548`, `machine/lib/verifier-launch-gate.js:31`, `machine/lib/verifier-replacement.js:58` | Machine launch gate and authenticated replacement restart fixtures |
-| Early completion and unresolved evidence before the launch receipt | this run | `viewer/app/sessions.js:2683`, `viewer/app/sessions.js:3501` | HTTP replacement fixtures with both event orders and an observation-only case |
+| Durable reserved launch, refusal and exact retirement | this run | `viewer/app/sessions.js:3554`, `machine/lib/verifier-launch-gate.js:31`, `machine/lib/verifier-replacement.js:58` | Machine launch gate and authenticated replacement restart fixtures |
+| Early completion and unresolved evidence before the launch receipt | this run | `viewer/app/sessions.js:2670`, `viewer/app/sessions.js:3507` | Authenticated HTTP replacement fixtures with both event orders and an observation-only case |
 | Owner runbook, canonical verification workflow and guide | this run | `MOCKUPS-RECOVERY.md`, `protocol/app/sub-lead.md:485`, `docs/guide/review-and-verification.md:37` | Protocol-rules test and source references verified against the implementation |
 
 ## Deviations from plan
@@ -75,7 +78,7 @@ ok 2 - C2 the original source returns after fresh round and cleanup and settles 
 
 ### Full run and later checks
 
-Independent round 2 passed at `db8c20f347b7db11aa789ca6b1b571048e93cb9e`. Its Spec commands passed 283 machine and 129 viewer tests, and C1 and C2 passed. The subsequent Full run caught the viewer activity regression documented in [Remediation 2](REMEDIATION-2.md) and was stopped. The patched candidate requires a new independent pass and Full run.
+Independent round 2 passed at `db8c20f347b7db11aa789ca6b1b571048e93cb9e`. Its Spec commands passed 283 machine and 129 viewer tests, and C1 and C2 passed. The subsequent Full run caught the viewer activity regression documented in [Remediation 2](REMEDIATION-2.md) and was stopped. Independent round 3 passed on the integrated merge at `4fbcac416d26eef71d00537182a2ac573e8973e2` with the same Spec and carried-check results. Its Full run caught a distinct ordinary event receipt error and was stopped for [Remediation 3](REMEDIATION-3.md). Neither stopped run supplies coverage.
 
 ## Known gaps / residual risks
 
@@ -88,3 +91,5 @@ Independent pass 1 checked `30caaab42a0b47be43c38b8eaeffadcbace82e1e` and found 
 The stopped-verifier fixture failed against the pre-fix code at the original spool-file assertion. After remediation, the two legacy verifier Stop checks and the independent C1/C2 fixture rerun each passed two tests with exit 0.
 
 Full verification exposed an ordinary compatibility failure. A legacy lead row without a connector label threw during turn closure. The same test passed in isolation at the comparison commit. The repair scopes lookup eligibility to an unstructured completion for an existing comparison verifier registration and a registered connector with the managed-turn capability. The existing activity and verifier delivery tests passed together, and C1 and C2 passed again.
+
+On the next Full attempt, the new eager hub authentication introduced a redundant thread load on ordinary events. The repair restores ordinary lock and receipt handling and resolves named machine authority after the normal thread load, before any private recovery event or launch evidence is processed. The focused gate passed the usage receipt test, Codex case 6, stopped-Restart initialization and queued child answer. C1 and C2 passed in the same receipt-focused rerun.
