@@ -261,6 +261,7 @@ flowchart TD
 | T7 | tricky — Reserved same-owner replacement, early evidence and launch settlement | viewer/app/comparison-replacement.js and launch-admission.js, launch integration fixture, reports/T7.md | Standard xhigh (gpt / gpt-6.1-terra) | `wc-bec032e67c26-worker-13` | Spec viewer command | done |
 | T8 | tricky — Retain original Stop custody while its verifier exits or pauses | machine/service.js, machine/test/service.test.js, reports/T8.md | Sub-lead (gpt / gpt-6.2-sol) | `wc-bec032e67c26-sub-lead` | Spec machine command and targeted regression | done |
 | T9 | small — Scope private lookup eligibility before connector dispatch | viewer/app/report-lookup.js, reports/T9.md | Sub-lead (gpt / gpt-6.2-sol) | `wc-bec032e67c26-sub-lead` | Activity and Codex missed-turn tests, Spec commands and C1/C2 | done |
+| T10 | small — Preserve ordinary receipt timing and authenticate recovery at intake | viewer/app/hub.js, viewer/app/routes.js, viewer/app/sessions.js, reports/T10.md | Standard (gpt) | pending | Hub receipt timing, private launch intake, Spec commands and C1/C2 | active |
 
 ## Log
 
