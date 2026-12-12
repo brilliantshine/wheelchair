@@ -1,0 +1,16 @@
+# Mockups popup remediation 1
+
+Checked commit 51a5465c1363c5bd5b75611bcc59e405848e1d81. All three Check Once Built rows passed in Chromium and Firefox. The focused Chromium jump-to-latest failure and the picked Gemini tool-name guard failure reproduced on the comparison commit.
+
+GAP: [desktop-layout] Approved desktop dark at 1440 × 900 — The rail adds “changed” and “unchanged” to the version badges, puts the selected row number on its own line, and adds “1 is actual size” to the keyboard hint — desktop capture pair, `viewer/pages/thread.js:4341` and `viewer/pages/thread.js:4368`.
+GAP: [phone-layout] Approved phone light at 390 × 844 — The header reads “Home, tonight · Version 2” across two lines instead of the approved single-line “Home · Version 2”. The header is 69 px tall versus 61 px. Close and Send use light blue with dark text instead of deep blue with white text, and both the canvas hint and pin status add copy — phone capture pair, `viewer/pages/thread.js:4301`, `viewer/pages/thread.css:1155` and `viewer/pages/diagram.js:166`.
+GAP: Unavailable original — When the exact HTML file disappears while its card remains listed, reopening preserves the draft but leaves Send, HTML and PNG enabled after the original route returns HTTP 404 — reproduced in Chromium and Firefox, `viewer/pages/mockup-popup.js:52` and `viewer/pages/mockup-popup.js:166`.
+GAP: Narrow viewport controls — Resizing an open popup to 600 px clips the entire Comment on a spot control. In both browsers the button starts beyond the dialog’s right edge — `viewer/pages/thread.css:1061` and `viewer/pages/thread.css:1145`.
+GAP: Keyboard viewport — At 844 × 390 with a simulated visual viewport spanning y=85–290, the dialog stays at y=24 and Send and Cancel sit at y=315–359 below the visible area — Chromium landscape probe, `viewer/pages/thread.js:4189` and `viewer/pages/thread.css:1145`.
+GAP: Open thread files — With the desktop Files sidebar collapsed, the action closes the popup, leaves Files hidden and drops focus to the document body — Chromium probe, `viewer/pages/thread.js:4158` and `viewer/pages/thread.css:576`.
+GAP: Files focus after resize — Opening from the phone Files sheet, resizing to desktop and closing leaves the thread inert behind a Files sheet with `display: none`. Focus lands on the document body — reproduced in Chromium and Firefox, `viewer/pages/thread.js:4258` and `viewer/pages/thread.css:302`.
+
+## Tasks
+
+- T2 owns exact original URL availability and the placed phone canvas hint.
+- T3 owns approved layout geometry and copy, narrow/short viewport reachability, and desktop/phone Files focus.
