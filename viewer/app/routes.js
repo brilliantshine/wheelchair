@@ -1380,6 +1380,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
     if (require('../pages/credential-guard.js').containsCredential(messageText)) {
       throw appError(400, 'Remove the credential from your message before sending. Use a private secret request card instead.');
     }
+    let wakeLead = null;
     const result = await hub.withThread(id, async () => {
       const thread = await hub.thread(id);
       require('./handoff.js').refuseFrozen(hub, thread);
@@ -1397,9 +1398,12 @@ async function handleThreads(hub, request, response, url, bits, body) {
         await hub.enqueue(thread, lead.name, `[wc:context restart] Thread state:\n${JSON.stringify({ thread: thread.id, title: thread.title, project_lead: true })}`, 'context', false, { save: false, deliver: false });
       }
       let message;
-      await hub.enqueue(thread, lead.name, String(body.text || ''), 'user', false, { onEnqueued: item => { message = item; } });
+      // Saved under the lock; the delivery wake runs after it, so the machine call holds no thread lock.
+      await hub.enqueue(thread, lead.name, String(body.text || ''), 'user', false, { deliver: false, onEnqueued: item => { message = item; } });
+      wakeLead = lead.name;
       return { queued: true, id: message.id, at: message.at };
     });
+    if (wakeLead) await require('./sessions.js').wakeOrdinary(hub, id, wakeLead).catch(() => {});
     return send(response, 202, result);
   }
   if (request.method === 'POST' && bits[2] === 'take-back') {
