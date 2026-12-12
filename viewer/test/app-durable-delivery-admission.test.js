@@ -579,3 +579,36 @@ test('replacement context exports refresh helpers and keeps receipt coordinates 
   const queue = [{ source: 'context', text: 'old context' }, { source: 'user', text: 'keep' }];
   assert.deepEqual(filterLeadQueueItems(thread, queue), [queue[1]]);
 });
+
+function pinnedLeadThread(extra = {}) {
+  const lead = { name: 'lead-a', role: 'lead', live: true, ready: true, turn_ended: true, queue: [{ submit_id: 's1', text: 'pinned', _lead_input: { protocol: 'enrolled', state: 'submitted' } }] };
+  const worker = { name: 'worker-a', role: 'worker', live: true, ready: true, turn_ended: true, queue: [{ text: 'work' }], ...extra };
+  const lead2 = { name: 'lead-b', role: 'lead', live: true, ready: true, turn_ended: true, queue: [{ text: 'next' }] };
+  return { thread: { id: 't', sessions: [lead, worker, lead2], queues: {}, cards: [] }, lead, worker, lead2 };
+}
+
+test('a pinned lead receipt no longer blocks non-lead queues but still blocks another lead', () => {
+  const { canDeliver } = require('../app/sessions.js');
+  const { thread, worker, lead2 } = pinnedLeadThread();
+  assert.equal(canDeliver({}, thread, worker), true);
+  assert.equal(canDeliver({}, thread, lead2), false);
+});
+
+test('non-lead delivery keeps its own per-target holds while a lead receipt is pinned', () => {
+  const { canDeliver } = require('../app/sessions.js');
+  for (const hold of [{ prompt_hold: { card: 'c', reason: 'prompt' } }, { permission_open: true }, { needs_open: true }, { turn_ended: false }]) {
+    const { thread, worker } = pinnedLeadThread(hold);
+    assert.equal(canDeliver({}, thread, worker), false, JSON.stringify(hold));
+  }
+  const { thread, worker } = pinnedLeadThread();
+  thread._archive_input_hold = true;
+  assert.equal(canDeliver({}, thread, worker), false);
+});
+
+test('foreign unresolved head on a lead stays blocked', () => {
+  const { canDeliver } = require('../app/sessions.js');
+  const { thread, lead2 } = pinnedLeadThread();
+  thread.sessions = thread.sessions.filter(s => s.name !== 'lead-a');
+  lead2.queue = [{ submit_id: 'x', text: 'moved', _lead_input: { session: 'lead-a', protocol: 'enrolled', state: 'submitted' } }];
+  assert.equal(canDeliver({}, thread, lead2), false);
+});

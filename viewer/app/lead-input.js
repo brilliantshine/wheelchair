@@ -1225,8 +1225,15 @@ function resolveDuplicatePromptEvent(thread, target, payload) {
   return { result: { ok: true, duplicate: true, applied: false }, changed: false };
 }
 
+// The Codex model picker is a terminal observation, never a permission card or hold.
+function isModelPickerPromptEvent(payload) {
+  return Boolean(payload && payload.scope === 'model_picker'
+    && (payload.type === 'prompt' || payload.type === 'prompt-cleared' || payload.type === 'permission-cleared'));
+}
+
 function applyPromptEvent(hub, thread, target, payload, { addCard } = {}) {
   const type = payload?.type;
+  if (isModelPickerPromptEvent(payload)) return { handled: true, applied: false, ignored: true, scope: 'model_picker' };
   const isPromptOpen = type === 'prompt' && payload.notification_type === 'permission_prompt';
   const isPromptClear = type === 'prompt-cleared' || type === 'permission-cleared';
   if (!isPromptOpen && !isPromptClear) return { handled: false };
@@ -1566,6 +1573,7 @@ module.exports = {
   retireInitialization,
   hasUnresolvedDelivery,
   hasUnresolvedOtherLead,
+  isModelPickerPromptEvent,
   hasBufferedDraft,
   hasUnresolvedInputForSwitch,
   archiveBlockReason,

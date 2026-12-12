@@ -273,3 +273,68 @@ test('Enter on an enrolled terminal draft explains how to send it through chat',
   await expect.poll(() => paneCalls).toBeGreaterThan(beforePoll);
   await expect(guidance).toHaveText('Copy the draft into chat, then clear the terminal composer.');
 });
+
+test('model picker shows scoped Back that sends only Escape with the exact picker identity', async ({ page }) => {
+  const keyPayloads = [];
+  const picker = { id: 'picker-1', scope: 'model_picker', action: 'Back', action_visible: true, action_line: 1, pane_generation: 3, action_keys: ['Escape'] };
+
+  await page.route('**/api/agents', (route) => route.fulfill({ json: { leads: [], machines: [] } }));
+  await page.route('**/api/threads?view=list', (route) => route.fulfill({ json: { threads: [] } }));
+  await page.route('**/api/sessions/wc-pick-lead/pane*', (route) => route.fulfill({
+    json: { pane: 'Approaching rate limits\n  Esc to go back\n', permission_prompt: picker },
+  }));
+  await page.route('**/api/sessions/wc-pick-lead/keys', async (route) => {
+    keyPayloads.push(route.request().postDataJSON());
+    await route.fulfill({ json: { ok: true, no_turn_change: true } });
+  });
+
+  await openPage(page, context, '/app/terminal?name=wc-pick-lead');
+  await expect(page.locator('#term-status')).toHaveText('live');
+  const back = page.getByRole('button', { name: 'Back', exact: true });
+  await expect(back).toBeVisible();
+  await back.click(); // not typing: refused with guidance, nothing sent
+  await expect(page.locator('.tv-guidance')).toContainText('Turn on Typing');
+  expect(keyPayloads).toEqual([]);
+
+  await page.getByRole('button', { name: 'View only' }).click();
+  await back.click();
+  await expect.poll(() => keyPayloads.length).toBe(1);
+  expect(keyPayloads[0]).toEqual({ keys: 'Escape', permission_prompt: picker });
+
+  await page.evaluate(() => { window.termView._onDataForTest('\r'); window.termView._onDataForTest('\t'); });
+  await expect(page.locator('.tv-guidance')).toContainText('only accepts Back');
+  await page.waitForTimeout(200);
+  expect(keyPayloads.length).toBe(1);
+});
+
+test('Back is absent for ordinary permission prompts and for a picker without a Back action; later frames refuse stale identity', async ({ page }) => {
+  let frame = 0;
+  const keyPayloads = [];
+  const frames = [
+    { pane: 'Allow tool?\n', permission_prompt: { id: 'p', action: 'Allow', action_visible: true, action_line: 0, pane_generation: 1 } },
+    { pane: 'Approaching rate limits\n', permission_prompt: { id: 'picker-x', scope: 'model_picker', action: null, action_visible: false, pane_generation: 1 } },
+    { pane: 'Approaching rate limits\n  Esc to go back\n', permission_prompt: { id: 'picker-2', scope: 'model_picker', action: 'Back', action_visible: true, action_line: 1, pane_generation: 2, action_keys: ['Escape'] } },
+  ];
+  await page.route('**/api/agents', (route) => route.fulfill({ json: { leads: [], machines: [] } }));
+  await page.route('**/api/threads?view=list', (route) => route.fulfill({ json: { threads: [] } }));
+  await page.route('**/api/sessions/wc-pick2-lead/pane*', (route) => route.fulfill({ json: frames[Math.min(frame, frames.length - 1)] }));
+  await page.route('**/api/sessions/wc-pick2-lead/keys', async (route) => {
+    const body = route.request().postDataJSON();
+    keyPayloads.push(body);
+    // The machine refuses a payload whose identity no longer matches the live picker.
+    const stale = body.permission_prompt?.id !== 'picker-2';
+    await route.fulfill({ status: stale ? 409 : 200, json: stale ? { error: 'prompt changed', guidance: 'The picker changed. Look again before choosing Back.' } : { ok: true, no_turn_change: true } });
+  });
+  await openPage(page, context, '/app/terminal?name=wc-pick2-lead');
+  await expect(page.locator('#term-status')).toHaveText('live');
+  await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeHidden();
+  frame = 1;
+  await page.waitForTimeout(1500);
+  await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeHidden();
+  frame = 2;
+  await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'View only' }).click();
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await expect.poll(() => keyPayloads.length).toBe(1);
+  expect(keyPayloads[0].permission_prompt.id).toBe('picker-2');
+});
