@@ -371,7 +371,7 @@ already run, not a whole-suite run; elsewhere run the full validation):
    `pass: N`, `phase: checking` and the machines used during the build.
    A verifier that reports `VERDICT: BLOCKED` hit a problem with its setup, not a gap: fix
    it or raise it to the lead, then start a fresh verifier (except a missing or rejected configured repo law file: do not start a fresh verifier; relay the repository and path to the lead with `asks: true` and pause retries until the lead tells you to resume). It never starts remediation.
-   Once every verifier has reported, seal and checkpoint the entire eligible roster in one
+   For unresolved reports and status checks, follow Unresolved comparison verifier reports below. Once every verifier has reported, seal and checkpoint the entire eligible roster in one
    `publish-comparisons` call, including no-evidence dispositions, before any batch delivery.
    Use the machine-authoritative round as cohort ID. A local receipt confirms enrollment only;
    retry an uncertain receipt with the same checkpoint ID. This checkpoint does not wait for
@@ -480,3 +480,44 @@ Save a `lesson` card (see `cards.md`) for the sub-lead, workers and researchers.
   lead a `message` with the proposed lesson text, the proof and the verifier's AI; the lead
   decides and saves it.
 - If it conflicts with these rules or should always apply, do not save it; send the lead a `message` suggesting a protocol change.
+
+
+## Unresolved comparison verifier reports
+
+Check private comparison build status with `wc.js session list` when resuming verification
+and before sealing a fresh round. An unresolved report is not a verdict. Use its exact
+machine, round, slot and attempt and the safe reason shown in status. Reconcile with
+`wc.js session verification-reconcile --verification-round <id> --verification-slot <n>
+--attempt <id>`; this establishes custody of existing captures, report evidence and bound
+sources, including captures without a journal entry, or a durable hold until custody is
+confirmed. Record missing evidence and preserve what remains. Keep recovery pending if
+custody or identity cannot be confirmed.
+
+After custody, use existing `session stop` authority if the exact verifier is still live.
+Confirm the matching machine-side stop for its launch and pane; a generic acknowledgment
+or hub stopped status is insufficient. Reconcile a lost reply against that confirmation.
+Do not replace or open a fresh round while liveness, deferred launch, or exact stop is
+unknown.
+
+If you opened the current unsealed round, explicitly replace the unresolved predecessor in
+its exact slot with `--verification-replaces <prior-session>` and a fresh attempt. An exact
+original report selected first wins. Reconcile uncertain launch replies by the same attempt;
+if uncertainty persists through the launch budget, use `wc.js session verification-settle
+--verification-round <id> --verification-slot <n> --attempt <id>` and wait for admission
+or durable retirement before another launch. An authoritative refusal releases the slot for
+a fresh explicit attempt. Preserve the existing selected `VERDICT: BLOCKED` retry above.
+
+If the build owner changed, reconcile the exact historical attempt and protect its sources
+first, then stop and confirm it if still live. Persist unresolved or pending registration as
+historical recovery work, retain the earlier round and open a fresh round at the current
+checked revision using `verification-open`. Run the full eligible cohort under its normal
+roster, verification, coverage and publication gates. Historical evidence cannot satisfy,
+be selected, omitted, checkpointed or published in the fresh cohort.
+
+Status shows pending registration and, after the matching journal receipt, the recovered
+private result handle. The active owner of the same approved build, run and machine may open
+the exact historical report with `wc.js session verification-report --verification-round
+<id> --verification-slot <n> --attempt <id> --result <id>`. It remains in its original
+round, can inform the fresh check, and cannot count as its verdict. Later owners use the same
+status and checks; no historical session notification is sent. Keep report text, source
+paths and handles out of public chat and diagnostics.

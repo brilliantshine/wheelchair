@@ -34,6 +34,14 @@ The build team fixes gaps and checks again, recording repair attempts in the pla
 
 Source: `protocol/app/sub-lead.md:413-421`, `protocol/app/sub-lead.md:440-455`, `protocol/app/lead.md:868-885`, `protocol/app/lead.md:990`
 
+### What happens if a verifier report is missing?
+
+The build owner checks the private comparison status and reconciles the exact verifier attempt. The original round owner can replace an unresolved check in its slot after its evidence is protected and any live verifier is confirmed stopped. After a build owner handoff, the current owner protects the earlier evidence and runs the eligible checks in a fresh round at the current revision. Normal verification and coverage gates still apply.
+
+A recovered historical report remains private in its original round. After its matching receipt, the current authorized owner can open it from build status, including after another handoff. It can inform the new check but cannot count as a result for the fresh round; no historical session notification is sent.
+
+Source: `protocol/app/sub-lead.md:487-522`
+
 ### What is Check it yourself?
 
 Check it yourself is a check card giving you steps to try, expected results and how to pick up the change. For full verification, an agent normally tries the steps on the exact version before Done, while a Post-verification card shows progress and offers **Skip**. Once finished, the Done card appears, followed by the check card, which says what matched, was not tried or appeared broken. **Fix it now** asks the lead to address a broken step on the checked version. If the pull request has merged, approve **Open a follow-up** to start a new thread for the issue. Quick and skip verification normally omit the check.
