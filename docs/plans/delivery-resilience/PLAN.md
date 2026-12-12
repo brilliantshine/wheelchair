@@ -239,10 +239,14 @@ Both reviews returned no findings.
 | T6 | Derive delivery status and handle eligible retries (tricky) | Hub retry, status and polling paths, API and focused service checks | Standard / awaiting dispatch | | Polling index and durable lead delivery | pending |
 | T7 | Preserve staged prompt-clear receipts and isolate journal report relay (tricky) | Machine spool and journal comparison retry, hub prompt receipt and relevant fixtures | Standard / awaiting dispatch | | Machine service, comparison runtime and worker-results, hub prompt and verifier checks | pending |
 | T8 | Persist quota attribution and fence matching launches (tricky) | Hub event and launch quota paths, usage modules and quota fixtures | Standard / awaiting dispatch | | Durable delivery admission and picker-selected quota suites | pending |
-| T9 | Carry one caller-visible budget across launch retries (tricky) | Agent CLI launch request and CLI fixture | Standard / gpt-6.1-terra | wc-9d4d035212ac-worker-8 | Viewer CLI fixture | in_progress |
+| T9 | Carry one caller-visible budget across launch retries (tricky) | Agent CLI launch request and CLI fixture | Standard / gpt-6.1-terra | wc-9d4d035212ac-worker-8 | Viewer CLI fixture | done |
 | T10 | Release the thread lock during ordinary input I/O (tricky) | Hub ordinary submit reservation and fresh settlement, transcript isolation fixtures | Standard / awaiting dispatch | | Durable admission, durable lead delivery and report retry | pending |
 
 ## Log
+
+- 2026-12-12 — T9 accepted (band: self): 11 CLI tests passed on rerun. Trimmed trailing whitespace in pasted worker evidence. Machine and hub use of the same deadline remains T4.
+- 2026-12-12 — Choice: T9, CLI deadline fixture: shorten the constant only in the compiled test module and combine a 503 retry with a stalled partial reply.
+- 2026-12-12 — Choice: T9, viewer/app/wc.js: report expired start as the existing hub unavailable error.
 
 - 2026-12-12 — T5 retry produced a partial fixture at 203fbabeb. The ordinary-ready failure and replay case passed a baseline probe. Row 1 failed before A entered its assumed endpoint and has no valid negative control. Kept the fixture off the build branch, preserved the attempt and changed the next brief to use a real A hub lock observed from the first timer tick. Escalated T5 to Standard xhigh.
 
