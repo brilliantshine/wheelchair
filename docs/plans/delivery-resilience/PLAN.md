@@ -233,7 +233,7 @@ Both reviews returned no findings.
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | Isolate ordered machine spools and immediate cards (tricky) | Machine spool scheduler, card sequencing and service fixtures | Standard / gpt-6.1-terra high retry | wc-9d4d035212ac-worker-7 | Machine service, lead-input and comparison relay fixtures | in_progress |
 | T2 | Apply keyed roster evidence and recover dropped readiness (tricky) | Hub roster timer and exact ready transition plus focused fixtures | Standard / gpt-6.1-terra xhigh retry | wc-9d4d035212ac-worker-9 | Durable admission, durable lead delivery, comparison verifier delivery, fallback and report retry | in_progress |
-| T3 | Show status and retry in the queue (tricky) | Thread queue UI, browser fixtures and guide | Standard / gpt-6.1-terra | wc-9d4d035212ac-worker-3 | Thread and chat stability browser fixtures | in_progress |
+| T3 | Show status and retry in the queue (tricky) | Thread queue UI, browser fixtures and guide | Standard / gpt-6.1-terra | wc-9d4d035212ac-worker-3 | Thread and chat stability browser fixtures | done |
 | T4 | Bound and diagnose launch admission and replay (tricky) | Machine start and relay, hub launch admission, launch integration fixtures and incident procedure | Standard / awaiting dispatch | | Comparison launch service and real-machine/hub launch integration | pending |
 | T5 | Prove integrated two-thread recovery and replay (tricky) | Comparison publication integration fixture and test helper as needed | Standard / gpt-6.1-terra xhigh retry | wc-9d4d035212ac-worker-10 | Isolated machine and hub, including Check Once Built row 1 | in_progress |
 | T6 | Derive delivery status and handle eligible retries (tricky) | Hub retry, status and polling paths, API and focused service checks | Standard / awaiting dispatch | | Polling index and durable lead delivery | pending |
@@ -243,6 +243,10 @@ Both reviews returned no findings.
 | T10 | Release the thread lock during ordinary input I/O (tricky) | Hub ordinary submit reservation and fresh settlement, transcript isolation fixtures | Standard / awaiting dispatch | | Durable admission, durable lead delivery and report retry | pending |
 
 ## Log
+
+- 2026-12-12 — T3 accepted (band: self): 330 Chromium and Firefox checks passed on independent rerun at 74df5bb69. Fixed pasted report whitespace. T6 owns the service projection and will align the separate chat working indicator with proved delayed delivery.
+- 2026-12-12 — Choice: T3, viewer/pages/thread.js: used lead starting, lead working and delivery delayed strings with legacy fallback.
+- 2026-12-12 — Choice: T3, viewer/pages/thread.js: enable retry only for a recognized projected state carrying an opaque token, disable throughout request and refresh.
 
 - 2026-12-12 — T9 accepted (band: self): 11 CLI tests passed on rerun. Trimmed trailing whitespace in pasted worker evidence. Machine and hub use of the same deadline remains T4.
 - 2026-12-12 — Choice: T9, CLI deadline fixture: shorten the constant only in the compiled test module and combine a 503 retry with a stalled partial reply.
