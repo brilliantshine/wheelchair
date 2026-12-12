@@ -1267,7 +1267,7 @@ function applyPromptEvent(hub, thread, target, payload, { addCard } = {}) {
         ? Date.parse(target._legacy_prompt_guard.observed_at)
         : NaN;
       if (legacyPromptId) {
-        if (target._legacy_prompt_guard?.legacy_prompt_id === legacyPromptId && target.needs_open) {
+        if (target._legacy_prompt_guard?.legacy_prompt_id === legacyPromptId && target.needs_open && (payload.pane_generation == null || target._legacy_prompt_guard.pane_generation == null || payload.pane_generation === target._legacy_prompt_guard.pane_generation)) {
           return { handled: true, applied: false, duplicate: true };
         }
         if ((target._retired_legacy_prompt_ids || []).some((r) => r.legacy_prompt_id === legacyPromptId)) {
@@ -1287,7 +1287,7 @@ function applyPromptEvent(hub, thread, target, payload, { addCard } = {}) {
           return { handled: true, applied: false, superseded: true };
         }
         const earlyLegacyClear = target._early_legacy_prompt_clears?.[legacyPromptId];
-        if (earlyLegacyClear) {
+        if (earlyLegacyClear && (earlyLegacyClear.pane_generation == null || payload.pane_generation == null || earlyLegacyClear.pane_generation === payload.pane_generation)) {
           delete target._early_legacy_prompt_clears[legacyPromptId];
           if (Object.keys(target._early_legacy_prompt_clears).length === 0) {
             delete target._early_legacy_prompt_clears;
@@ -1328,6 +1328,7 @@ function applyPromptEvent(hub, thread, target, payload, { addCard } = {}) {
         delete target._legacy_untracked_prompt_card;
         target._legacy_prompt_guard = {
           legacy_prompt_id: legacyPromptId,
+          pane_generation: payload.pane_generation ?? null,
           card_id: card.id,
           ...(payload.observed_at ? { observed_at: payload.observed_at } : {}),
         };
@@ -1341,6 +1342,7 @@ function applyPromptEvent(hub, thread, target, payload, { addCard } = {}) {
     if (isPromptClear) {
       if (legacyPromptId) {
         if (target._legacy_prompt_guard?.legacy_prompt_id === legacyPromptId) {
+          if (payload.pane_generation != null && target._legacy_prompt_guard.pane_generation != null && payload.pane_generation !== target._legacy_prompt_guard.pane_generation) return { handled: true, applied: false, stale: true };
           closePromptCard(thread, target._legacy_prompt_guard.card_id || target.needs_card);
           delete target._legacy_prompt_guard;
           target.permission_open = false;
@@ -1364,6 +1366,7 @@ function applyPromptEvent(hub, thread, target, payload, { addCard } = {}) {
         target._early_legacy_prompt_clears ||= {};
         target._early_legacy_prompt_clears[legacyPromptId] ||= {
           legacy_prompt_id: legacyPromptId,
+          pane_generation: payload.pane_generation ?? null,
           delivery_id: payload.delivery_id || null,
           at: new Date().toISOString(),
         };
@@ -1430,7 +1433,7 @@ function applyPromptEvent(hub, thread, target, payload, { addCard } = {}) {
 
     // If an early clear already arrived for this prompt_id, apply atomically without reopening.
     const earlyClear = target._early_prompt_clears?.[promptId];
-    if (earlyClear) {
+    if (earlyClear && (earlyClear.pane_generation == null || payload.pane_generation == null || earlyClear.pane_generation === payload.pane_generation)) {
       delete target._early_prompt_clears[promptId];
       if (Object.keys(target._early_prompt_clears).length === 0) delete target._early_prompt_clears;
       retirePromptId(target, promptId);
