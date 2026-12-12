@@ -266,7 +266,7 @@ test('forecast holds the immediate worker switch; the original session expiry st
   const now = Date.now(), hour = 3600000, at = ms => new Date(ms).toISOString();
   t.mock.timers.enable({ apis: ['Date'], now });
   const c = await fixture('claude');
-  await settings.update(c.hub, s => { s.lead_order = ['claude']; s.margin = 30; s.held_back.worker = true; });
+  await settings.update(c.hub, s => { s.lead_order = ['claude']; s.margin = 30; s.notify_below = 40; s.held_back.worker = true; });
   const reset = at(now + 10 * hour);
   for (const [ago, used] of [[9.1, 31], [7.6, 37], [6.1, 43], [4.6, 49], [3.1, 55], [1.6, 61], [0.1, 67]]) {
     await usage.recordProbe(c.hub, { account: 'default-claude', at: at(now - ago * hour), week: { used, resets_at: reset } }, { publishCurrent: false });

@@ -410,10 +410,11 @@ for (const [label, size] of [['phone', { width: 375, height: 800 }], ['desktop',
       await expect(claude).not.toContainText('Under your notify line');
     });
 
-    test('the reserve hint covers the estimate and the current-left fallback', async ({ page }) => {
+    test('the reserve hint explains current capacity and the forecast threshold', async ({ page }) => {
       await mock(page, { settings: { reserved_provider: 'Claude' } });
       await open(page, 'usage');
-      await expect(page.locator('.balancing')).toContainText('is estimated to have less than this left at refill (or, with no estimate and a known refill, has less than this left now)');
+      await expect(page.locator('.balancing')).toContainText('when Claude has less than this left');
+      await expect(page.locator('.balancing')).toContainText('Once current allowance is below Warn me below (%), the weekly forecast can also hold them if it projects less than this at refill');
     });
 
     test('Usage says no reading yet when there is none', async ({ page }) => {
@@ -464,7 +465,7 @@ for (const [label, size] of [['phone', { width: 375, height: 800 }], ['desktop',
       await expect(page.locator('.balancing')).toContainText('Held back when GPT runs short');
       await page.locator('#bal-save').click();
       await expect(checkbox).toHaveAttribute('aria-label', 'Save Claude for leads');
-      await expect(page.locator('.balancing')).toContainText('When Claude is estimated to have less than this left at refill');
+      await expect(page.locator('.balancing')).toContainText('when Claude has less than this left');
       state.settings.reserved_provider = null;
       await page.reload();
       await expect(checkbox).toHaveAttribute('aria-label', "Save the lead's provider for leads");

@@ -257,6 +257,14 @@ function forecast(accounts, readingsById, now = Date.now()) {
 function belowMargin(f, margin, now = Date.now()) {
   return Boolean(f.first_refill && f.left !== null && f.left - f.pace * (Date.parse(f.first_refill) - millis(now)) / HOUR < margin / 100);
 }
+function belowCurrentThreshold(forecast, threshold) {
+  return forecast.left !== null && forecast.left < threshold / 100;
+}
+function reserveHold(forecast, settings, now) {
+  if (!forecast.first_refill) return null;
+  if (belowCurrentThreshold(forecast, settings.margin)) return 'current';
+  return belowCurrentThreshold(forecast, settings.notify_below) && belowMargin(forecast, settings.margin, now) ? 'forecast' : null;
+}
 async function store(hub) { return readJson(path.join(hub.state.dir, 'usage.json'), { readings: {}, seen: {} }); }
 async function change(hub, fn) {
   const file = path.join(hub.state.dir, 'usage.json');
@@ -742,9 +750,11 @@ async function leadReserveEligibility(hub, { selection_key, quota_pool, account 
   const poolF = await poolForecast(hub, { selection_key, quota_pool, account, machine: canonicalMachine, sign_in_generation: sign_in_generation ?? states?.[canonicalMachine]?.status?.sign_in_generation, now: nowMs, machines: states });
   const effMargin = margin ?? settings.margin;
   const effHeldBack = held_back ?? settings.held_back;
-  const below = belowMargin(poolF, effMargin, nowMs);
+  const hold = reserveHold(poolF, { margin: effMargin, notify_below: settings.notify_below }, nowMs);
+  const below = hold !== null;
   const held = Boolean(pool && role && !['lead', 'sub-lead'].includes(role) && effHeldBack?.[role] === true && below);
-  return { available: placement.eligible, eligible: placement.eligible && !held, held_back: held, below_margin: below, forecast: poolF, reason: held ? 'held back for leads' : placement.reason };
+  const reason = held && placement.eligible ? (hold === 'forecast' ? 'held back for leads by the weekly forecast' : 'held back for leads') : placement.reason;
+  return { available: placement.eligible, eligible: placement.eligible && !held, held_back: held, below_margin: below, forecast: poolF, reason };
 }
 async function recordPoolEvent(hub, reading) {
   if (!reading?.account || !Number.isFinite(Date.parse(reading.at))) {
@@ -919,7 +929,7 @@ async function summary(hub, includeMachines = true, now = Date.now()) {
   for (const [provider, info] of Object.entries(PROVIDERS)) {
     const accounts = settings.accounts.filter((a) => a.provider === provider).map((a) => ({ ...a, live_sessions: threads.reduce((n, t) => n + t.sessions.filter((s) => s.live && s.account === a.id).length, 0) }));
     const f = forecast(accounts, placement, now);
-    const below_notify = f.left !== null && f.left < settings.notify_below / 100;
+    const below_notify = belowCurrentThreshold(f, settings.notify_below);
     const ranked = rank(accounts, placement, machines, settings, localName, now, data.last_chosen);
     const manifest = connectors.byProvider(provider), cli = manifest.cli;
     providers[provider] = { ...(manifest.capabilities.spend && includeMachines ? { spend: await spend(hub) } : {}), label: manifest.usage?.splitQuotas ? 'Antigravity (Gemini)' : info.label, left: f.left, amber: f.amber, runs_out_at: f.runs_out_at, first_refill: f.first_refill, below_notify, all_paused: manifest.capabilities.spend ? accounts.every((a) => a.paused) : f.all_paused, accounts: ranked.map((a) => { const chosen = displayWeekly(data, a.id); const weekly = chosen ? (chosen.resets_at && Date.parse(chosen.resets_at) <= nowMs ? { used: 0, resets_at: null } : chosen) : null; return { ...a, machines: Object.fromEntries(Object.entries(machines).map(([name, m]) => [name, machinePresence(m, a.id, cli)])), reading: data.readings?.[a.id] || null, weekly }; }) };
@@ -959,7 +969,7 @@ async function summary(hub, includeMachines = true, now = Date.now()) {
         reading: active ? result.reading : null,
         weekly: active ? result.reading?.week || null : null,
         forecast: prediction,
-        below_notify: Boolean(prediction.left !== null && prediction.left < settings.notify_below / 100),
+        below_notify: belowCurrentThreshold(prediction, settings.notify_below),
         eligible: result.eligible,
         reason: result.reason,
         blocked_until: result.blocked_until ?? null,
@@ -983,4 +993,4 @@ function weekKey(now) {
 async function alert(hub, now = Date.now()) { const { providers, seen } = await summary(hub, false, now); return { dot: Object.entries(providers).some(([p, f]) => (f.amber || f.below_notify) && seen[p] !== weekKey(now)) }; }
 async function seen(hub, now = Date.now()) { const { providers } = await summary(hub, false, now); await change(hub, (data) => { for (const [p, f] of Object.entries(providers)) if (f.amber || f.below_notify) data.seen[p] = weekKey(now); }); return { ok: true }; }
 function clearCache(hub) { cache.delete(hub); }
-module.exports = { recordSplitProbe, thirdPartyEligibility, poolPlacement, poolForecast, leadReserveEligibility, recordPoolEvent, recordPoolLimit, reconcileAgyLegacy, clearCache, effective, hasRoom, forecast, belowMargin, record, recordProbe, recordRecoveryLimit, recoveryReading, recoveryPlacement, probeState, placementReadings, readings, lastChosen, recordChosen, machineAccounts, spend, rank, summary, alert, seen };
+module.exports = { recordSplitProbe, thirdPartyEligibility, poolPlacement, poolForecast, leadReserveEligibility, recordPoolEvent, recordPoolLimit, reconcileAgyLegacy, clearCache, effective, hasRoom, forecast, belowMargin, reserveHold, record, recordProbe, recordRecoveryLimit, recoveryReading, recoveryPlacement, probeState, placementReadings, readings, lastChosen, recordChosen, machineAccounts, spend, rank, summary, alert, seen };
