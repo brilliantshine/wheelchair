@@ -90,7 +90,7 @@ The launch fixture's standalone timing trace recorded `hub-admission elapsed_ms=
 
 ### Full run and later checks
 
-Verification passes 1 through 4 found required fixes. The full runner awaits a passing two-provider check of the remediated commit.
+Verification passes 1 through 5 found required fixes. The full runner awaits a passing two-provider check of the remediated commit.
 
 ## Known gaps / residual risks
 
@@ -123,3 +123,9 @@ The repair `cb116070714e62c095bccea903d548e8ac5e282f` carries the exact launch i
 Both verifiers checked `dc48fee805980310d88a189f2501e2ef1047d21e` and passed all 330 browser cases, the held-thread test and the separate real failure and replay test. The checkpoint enrolled both reports. GPT found that a wrong-pane offline event consumed the first completion sequence even though the hub refused it. Claude observed a 33.743-second reviewer launch in one otherwise passing Codex scenario. Its 30-second outer test budget expired. See [the exact findings and repairs](REMEDIATION-4.md).
 
 The repair `308311b4517a92f5782a8db280b13a5e5a4f0d27` keeps the wrong-pane event from advancing the sequence and preserves the current launch's first exact offline completion. The real control cases and the legacy spool checks passed. The full machine and viewer focused groups passed 279 and 133 cases. The Codex fixture passed with a controlled 27-second hold inside its second reviewer start, completing in 42.3 seconds. The cause of the isolated 33.743-second launch remains undetermined.
+
+### Remediation 5
+
+Both verifiers checked `cf75e06cda50055c9dd297de9d1685130d35236d` and passed their 330 browser cases. Claude found three stale guide references. GPT reproduced the live equivalent of the offline pane-sequence problem through the authenticated bridge endpoint. Both reports are in the comparison checkpoint. See [the findings and repairs](REMEDIATION-5.md).
+
+The three source references now point at the original API descriptions. The shared hook guard at `e805f1eb89ffecbe9b593d5559d49b0a286aeaac` ignores a wrong current or future pane before either live or staged completion advances the sequence. Both real bridge routes passed their exact first-input regression. The focused machine and viewer suites passed 279 and 133 cases, and the final integration pair passed. The fresh independent verification and full-suite run are pending.
