@@ -266,3 +266,4 @@ flowchart TD
 - Capped Move to build question 9c52370a-0051-4bf7-a7fa-bf4e0eea8ad7 for candidate db572c15037b8cdadafa48df3f0a3e2b22ff5d52.
 
 - Ready check: Hub and local machine service responded and booted together from canonical commit `3d1468b56d4ab647385bb3dcd81356e73c4acefa`. Codex and Claude are installed, Codex preflight passed, Claude login was active, and no planning assignment is live.
+- Intended capped approval candidate: `2b6b1542c83b5067677eebee256591c0587977df`. Final candidate Spec and carried checks C1 and C2, linked to the accepted Move to build choice.
