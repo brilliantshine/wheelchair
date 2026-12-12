@@ -28,3 +28,18 @@ The roster responded at the next resume and confirmed Full mode, the original ve
 On 2026-12-12 UTC, after the retry delay, one authorized `wc.js session start --role worker --tier standard --provider claude` call for task `T2`, attempt `mockups-popup-remediation1-T2`, ran from 07:12:55 to 07:14:28. It used the saved brief and title and had no other worker launch outstanding. After 93 seconds it exited 1 with exactly `wc: hub unavailable`. Both local user services were active during the call. Their filtered journals had no matching session or timeout error in that interval.
 
 The authorized `wc.js session list` immediately afterward succeeded in 2 seconds, ending at 07:14:42 UTC. It reported Full verification and no remediation worker. No new worktree appeared. This isolates the observed failure to the launch operation while the roster route answers; the timing and CLI error do not identify the failing downstream service. T2 and T3 remain pending, T3 was not dispatched in this retry, and no remediation attempt was charged. The original verifier and its comparison roster were left in place.
+
+### Verifier report delivery
+
+The original verifier, `wc-4d7c0ee02ff3-verifier`, completed its FAIL report for `51a5465c1363c5bd5b75611bcc59e405848e1d81`. The Codex transcript for its checkout records both resend requests and both full FAIL responses on 2026-12-12 UTC.
+
+| Request reached verifier | Verifier re-emitted report |
+|---|---|
+| 07:09:16.748 | 07:10:06.157 |
+| 07:16:02.249 | 07:16:47.791 |
+
+The live verifier entry in the machine registry has both `codex_thread_id` and `source_transcript` unset. The Codex transcript exists for this verifier checkout, but the normal transcript lookup requires the thread ID. The hub still has no verifier result or comparison registration, so round 1 cannot seal its comparison roster.
+
+The saved report is at `/tmp/mockups-popup-verification.o01WEi/verifier-1-report.md`. The latest response recovered from the transcript is at `/tmp/mockups-popup-verification.o01WEi/verifier-1-reemitted-report.md`. The original captures remain in `/tmp/mockups-popup-verification.o01WEi/verifier-1-captures/`.
+
+Wait for the transcript association to recover before requesting another resend. Leave the registry, original verifier and comparison roster in place. T2 and T3 remain pending.
