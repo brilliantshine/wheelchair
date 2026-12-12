@@ -612,3 +612,21 @@ test('foreign unresolved head on a lead stays blocked', () => {
   lead2.queue = [{ submit_id: 'x', text: 'moved', _lead_input: { session: 'lead-a', protocol: 'enrolled', state: 'submitted' } }];
   assert.equal(canDeliver({}, thread, lead2), false);
 });
+
+test('a reading receipt does not wait for unrelated waiting launches', { timeout: 5000 }, async (t) => {
+  const { hub, machine } = await setupHub(t);
+  const thread = await makeThread(hub, machine);
+  const sessions = require('../app/sessions.js');
+  let release;
+  let started;
+  const launched = new Promise(resolve => { started = resolve; });
+  const held = new Promise(resolve => { release = resolve; });
+  t.mock.method(sessions, 'retryWaiting', async () => { started(); await held; });
+  t.after(() => release());
+  const result = await hub.event({ thread_id: thread.id, session: thread.sessions[0].name,
+    type: 'step', delivery_id: 'reading-wake', reading: { account: 'example' } });
+  assert.deepEqual(result, { ok: true });
+  assert.ok((await hub.thread(thread.id)).delivered_ids.includes('reading-wake'));
+  await launched;
+  release();
+});
