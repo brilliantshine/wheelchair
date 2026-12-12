@@ -88,7 +88,6 @@ created: 2026-12-12
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
-
 | Mechanics and Intent | blocking / major | A later Stop can overtake the original on the machine. | upheld | Reserve before either intake path can forward. Test late Stop arrivals on both. |
 | Mechanics and Intent | major | A deferred Stop can expire before the hub has any completion to show. | upheld | Relay a restartable unresolved observation using durable intake. |
 | Intent and Mechanics | blocking / major | The Mockups successor cannot recover the original sub-lead's slot or register its replacement's report. | upheld | Bind exact successor authority at both services and validate report acceptance and publication. |
