@@ -36,9 +36,9 @@ function parseTasks(markdown) {
     const row = cells(line);
     if (row.length !== header.length) return null;
     const id = row[idColumn].replace(/^`([^`]+)`$/, '$1');
-    const title = row[titleColumn].replace(/\\\|/g, '|').replace(/[\v\f\u0085\u2028\u2029]/g, ' ').slice(0, 200);
+    const title = row[titleColumn].replace(/\\\|/g, '|').replace(/[\v\f\u0085\u2028\u2029]/g, ' ');
     const status = row[statusColumn].replace(/^`([^`]+)`$/, '$1');
-    if (!id || id.length > 40 || ids.has(id) || !title || !STATUSES.has(status)) return null;
+    if (!id || ids.has(id) || !title || !STATUSES.has(status)) return null;
     ids.add(id);
     tasks.push({ id, title, status });
   }
@@ -48,9 +48,9 @@ function parseTasks(markdown) {
 function buildProgress(markdown) {
   if (markdown.match(/^status:[ \t]*([^\r\n]*)/m)?.[1].trim() !== 'implementing') return undefined;
   const tasks = parseTasks(markdown);
-  if (!tasks) return null;
+  if (!tasks || tasks.some(task => task.id.length > 40)) return null;
   const done = tasks.filter(task => task.status === 'done').length;
-  return { done, total: tasks.length, ...(tasks.length > 0 && tasks.length <= 100 ? { tasks } : {}) };
+  return { done, total: tasks.length, ...(tasks.length > 0 && tasks.length <= 100 ? { tasks: tasks.map(task => ({ ...task, title: task.title.slice(0, 200) })) } : {}) };
 }
 
 module.exports = { buildProgress, parseTasks };

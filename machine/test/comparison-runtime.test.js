@@ -8,7 +8,7 @@ const { execFileSync } = require('node:child_process');
 const { MachineService } = require('../service');
 const { makeTemp } = require('../../test-support/run-dir');
 const { BEGIN, END } = require('../lib/comparison-report');
-const { buildProgress } = require('../lib/build-progress');
+const { buildProgress, parseTasks } = require('../lib/build-progress');
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64');
 
@@ -168,6 +168,18 @@ test('hub repair evidence uses the active primary checkout and committed task ta
       table(rows) + '\n| Task | Objective | Status |\n| --- | --- | --- |\n| T3 | Third | pending |\n',
       table(rows) + '\nstatus: verifying\n',
     ]) { await commit(malformed); assert.equal((await post())[0], 409); }
+    const longId = 'R'.repeat(128);
+    const longTitle = 'Objective '.repeat(25);
+    const longRows = `| ${longId} | ${longTitle} | pending |`;
+    head = await commit(table(longRows));
+    assert.deepEqual(await post({ ...body, task: longId }), [200, { head, revision: head, status: 'verifying', task: longId, task_status: 'pending' }]);
+    assert.equal((await post({ ...body, task: longId.slice(0, -1) }))[0], 409);
+    assert.deepEqual(parseTasks(table(longRows)), [{ id: longId, title: longTitle.trim(), status: 'pending' }]);
+    assert.equal(buildProgress(table(longRows, 'implementing')), null);
+    const displayId = 'R'.repeat(40);
+    assert.deepEqual(buildProgress(table(`| ${displayId} | ${longTitle} | pending |`, 'implementing')), {
+      done: 0, total: 1, tasks: [{ id: displayId, title: longTitle.trim().slice(0, 200), status: 'pending' }],
+    });
     const progress = buildProgress(table(rows, 'implementing'));
     assert.equal(progress.total, 103); assert.equal(progress.done, 101); assert.equal(progress.tasks, undefined);
     assert.equal(buildProgress(table('| T1 | First | pending |', 'implementing')).tasks[0].status, 'pending');
