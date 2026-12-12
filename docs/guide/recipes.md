@@ -55,3 +55,9 @@ Source: `viewer/pages/settings.js:1253`, `viewer/pages/settings.js:1254`
 Approve it through a sudo card. Tell the lead what needs doing. The lead can present a sudo card with the exact command and why it is needed; read it and choose **Open to run**, **Decline**, or **Talk about it**. The separate root helper must be installed first. See [root command requests](sudo.md#how-does-an-agent-ask-to-run-a-root-command) and [sudo cards](sudo.md#what-can-i-do-with-a-sudo-card).
 
 Source: `protocol/app/lead.md:1451`, `protocol/app/cards-lead.md:393`, `protocol/app/cards-lead.md:406`, `protocol/app/cards-lead.md:412`
+
+### How do I try the engineering pilot on a feature?
+
+This is an invitation to one trial on one planned feature, not a standing setting. Add one line to an ordinary feature request: "Use the engineering pilot for this feature and save the result with the plan." The feature lead then reads `protocol/app/engineering-pilot.md` in the Wheelchair checkout it was started from, which works from any project. The lead saves its first design and one follow-up request, asks a planning specialist to compare designs, and after the build has a fresh agent try that follow-up on a scratch copy. The result appears in the feature's `COMPLETION.md` and in the thread before merge. Once this trial has a result, this recipe describes how it was run. Planning, review, build and verification work as usual, and wider adoption is a separate decision. A feature with no real design choice is a poor trial and runs normally.
+
+Source: `protocol/app/engineering-pilot.md:3`, `protocol/app/engineering-pilot.md:8`, `protocol/app/engineering-pilot.md:9`, `protocol/app/engineering-pilot.md:22`, `protocol/app/engineering-pilot.md:42`, `protocol/app/engineering-pilot.md:70`, `protocol/app/engineering-pilot.md:74`
