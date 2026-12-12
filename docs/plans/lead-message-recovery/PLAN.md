@@ -178,7 +178,7 @@ Update the affected Threads and Agents terminal guide entries and index descript
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | Claude tab expansion and competing receipt evidence (tricky) | Claude connector, lead-input fixture | Standard · Claude Sonnet 5.5 (xhigh) | wc-78a08549b954-worker-5 | Machine lead-input | in_progress |
-| T2 | Independent non-lead delivery, waiting guidance and Agents Back (tricky) | Viewer queue, idle guidance, terminal UI, API, focused tests | Standard · Claude Sonnet 5.5 (high) | wc-78a08549b954-worker-7 | Viewer Spec node and browser commands | in_progress |
+| T2 | Independent non-lead delivery, waiting guidance and Agents Back (tricky) | Viewer queue, idle guidance, terminal UI, API, focused tests | Standard · Claude Sonnet 5.5 (high) | wc-78a08549b954-worker-7 | Viewer Spec node and browser commands | done |
 | T3 | Current Codex picker recognition and scoped Escape (tricky) | Codex connector, machine terminal and idle paths, API, focused fixtures | Standard · Claude Sonnet 5.5 (high) | wc-78a08549b954-worker-6 | Machine Codex recovery, terminal, idle and name guard | in_progress |
 | T4 | Live send checkpoints and uncertain Enter fencing (tricky) | Machine enrolled submit and integration fixtures | Standard · Claude Sonnet 5.5 (high) | wc-78a08549b954-worker-8 | Machine lead delivery, Send now and name guard | in_progress |
 
@@ -196,3 +196,9 @@ Update the affected Threads and Agents terminal guide entries and index descript
 - 2026-12-11 — T2 and T3 first attempts used different action values for Back. The replacement briefs fix the wire shape and require partial picker, wrapped action row, last recapture and permission lifecycle safeguards.
 
 - 2026-12-11 — T4 first attempt recaptured before Enter but allowed a stale pane identity and an unconfirmed current Codex composer through that guard. Replacement requires both to refuse without sending.
+- 2026-12-11 — Choice: T2, `viewer/pages/term-view.js`: Back requires Typing to be on (otherwise it shows guidance and sends nothing), as in the first attempt.
+- 2026-12-11 — Choice: T2, `viewer/pages/term-view.js`: the control is shown when the labeled action is recognized even if its row is offscreen; clicking then explains how to see Back.
+- 2026-12-11 — Choice: T2, `viewer/pages/term-view.js`: every non-navigation key other than Escape is refused client-side on a picker, not only the prompt action keys; navigation keys keep their existing unscoped path.
+- 2026-12-11 — Choice: T2, `viewer/app/delivery-checks.js`: the unresolved-receipt ending replaces the restart advice for every stuck reason, not only draft.
+- 2026-12-11 — Choice: T2, `viewer/app/lead-input.js`: kept the hub-side picker ignore as an inline guard plus the existing small test, per the brief's allowance.
+- 2026-12-11 — T2 accepted (band: self): Seven Node files rerun with 186 passing and terminal browser coverage rerun with 18 passing across Chromium and Firefox. The page and machine agree on the cancel action and Back label.
