@@ -142,6 +142,6 @@ flowchart TD
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 
-| T1 | tricky — Publish the opt-in engineering pilot and guide | `protocol/app/engineering-pilot.md`, `protocol/app/AGENTS.md`, `docs/guide/recipes.md`, `docs/guide/README.md`, task report | Standard | | Protocol rules, comparison diff check, documentation walkthrough | pending |
+| T1 | tricky — Publish the opt-in engineering pilot and guide | `protocol/app/engineering-pilot.md`, `protocol/app/AGENTS.md`, `docs/guide/recipes.md`, `docs/guide/README.md`, task report | Standard (Claude Sonnet 5.5) | wc-b290a6881e3e-worker | Protocol rules, comparison diff check, documentation walkthrough | in_progress |
 
 ## Log
