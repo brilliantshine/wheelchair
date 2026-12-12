@@ -1,0 +1,35 @@
+---
+slug: delivery-resilience
+status: draft
+mode: thorough
+created: 2026-12-12
+---
+
+# Keep one stuck thread from delaying the others
+
+## What we're building
+
+Keep events and cards moving across threads when one delivery stalls. Recover when the app misses that a lead is ready, and show when delivery itself needs attention. Trace the failed Mockups worker launches and delayed verifier report, and identify a safe way to resume that build.
+
+## Why — the problem
+
+Claude, Antigravity, and Codex leads appeared busy even after the machine marked them ready. A timed-out event from another thread delayed the ready notice and held the user's first message. Replaying the notice immediately cleared the busy status, but the cause of the missing acknowledgment remains open. The event queue now moves on to other threads after a retryable failure. Pending cards can still hold up later cards for other threads.
+
+The older report of repeated whole-board reads predates the thread-scan fixes. The Mockups worker launch still timed out on a retry, and the roster answered two seconds later without showing a new worker. Whether that timeout and the delayed verifier report share a cause is open.
+
+## What good looks like
+
+- With delivery forced to time out in one thread, another thread can start and receive its first message. When the stalled thread recovers, its queued work arrives in order and without duplicates.
+- Events are acknowledged once safely recorded. Follow-up work can proceed separately, and retry attempts have clear time limits.
+- The app can recover a missed ready notice from the machine's current state. It distinguishes a working lead from stuck delivery.
+- If an Unstick action is useful, it rechecks the lead and retries the specific blocked delivery while preserving queued messages and attachments.
+- The Mockups investigation traces an authorized launch through the hub and machine, checks for related failures on other threads or machines, and demonstrates safe retry and a recovery path.
+
+## Not doing
+
+- Changing the Mockups popup or taking over its remediation work.
+
+## Constraints
+
+- Preserve queued messages and attachments, the order required within a thread, and existing delivery guarantees through retries.
+- Verify launch retry without creating duplicate workers.
