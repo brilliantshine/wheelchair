@@ -86,6 +86,17 @@ Update the machine and hub API docs where their recovery and card contracts chan
 
 ## Review Rounds
 
+### Round 1 — 2026-12-11
+
+**Lanes:** intent and mechanics. Cross-family requested.
+
+**Input:** `a04ce6e045613d19c39a0bb498283e5bc9abbfdf`. **State:** reserved.
+
+**Changed since prior round:** n/a (initial whole-Spec review).
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
