@@ -65,3 +65,13 @@ The lead relayed that the hub thread and machine registry had no record of the f
 One authorized retry used the same T2 attempt string and replacement-owned brief from 11:10:52 to 11:12:29 UTC. It exited 1 after 97 seconds with `wc: hub unavailable` and no receipt. The subsequent authorized roster answered and showed no T2 or T3 entry, and Git showed no new worker branch or worktree. Both services were active, and their journals had no matching launch error in the retry window. T2 and T3 remain pending under Full verification. The roster still shows the original verifier live.
 
 The retry log and roster snapshots are saved in `/tmp/mockups-popup-verification.o01WEi/T2-lead-retry-launch.log`, `T2-lead-retry-before-roster.json` and `T2-lead-retry-after-roster.json`. Earlier launch logs remain in the same directory.
+
+### Retry after delivery resilience PR #373
+
+With the canonical checkout and both services on `3d1468b56`, the preflight Full roster showed the original verifier live and no remediation worker. The exact replacement-owned T2 request for `mockups-popup-remediation1-T2` ran from 21:17:11 to 21:17:23 UTC on 2026-12-12. It exited 1 with `wc: {"refused":true,"error":"worker task is not active"}` and no receipt.
+
+For that attempt, the machine relay logged a timeout at 21:17:18.354438 UTC, then the hub logged `hub-admission outcome=terminal-refusal` at 21:17:22.962439 UTC and the relay logged the same outcome at 21:17:22.993091 UTC. Neither journal had a `hub-machine-start` or `machine-start` line for T2 in the retry window. The authorized roster at 21:17:34 UTC showed no T2 or T3 entry, and Git showed no new worker worktree.
+
+The running hub checks comparison worker eligibility against `thread.pinned.progress.tasks` in `viewer/app/comparison-workflow.js:39`. Verify progress excludes that field under `viewer/app/card.js:403`, and `viewer/app/cards.js:323` preserves Verify progress when build progress is posted. The committed task table shows T2 and T3 pending, but the supported Verify workflow supplies no task row to this admission check. T3 remains pending. Full verification, the original live verifier, the comparison round and the captures were preserved.
+
+The evidence is in `/tmp/mockups-popup-verification.o01WEi/T2-pr373-launch.log`, `T2-pr373-launch-diagnostics.log`, `T2-pr373-before-roster.log` and `T2-pr373-after-roster.log`.
