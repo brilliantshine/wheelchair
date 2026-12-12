@@ -25,6 +25,9 @@ created: 2026-12-11
 | 4 | Use the same popup for mockups outside the current gallery. | Opening a historical screen or a standalone mockup must still show the exact artifact that was picked. | defaulted |
 | 5 | Use ordinary scrolling to move around the mockup. | This gives scrolling a distinct job alongside drag-to-pan and pinch or button zoom. | defaulted |
 | 6 | Approve the desktop and phone screens in the frozen set recorded under Log. | Collin approved the exact layout proposal. | user |
+| 7 | Use each opener’s existing identity and original-file route. Freeze approval navigation to its proposed order. | Different entry points do not all have a gallery version. | review-round-1 |
+| 8 | After placing a mark, keep the draft open and make dragging pan. Move pin returns to placement. | The phone layout already shows Move pin beside an existing draft and says the canvas can be dragged to pan. | review-round-1 |
+| 9 | Show HTML and PNG download actions for the selected original in the popup’s Files view. | Existing full-size mockups provide both actions, and the approved layouts already have a Files control. | review-round-1 |
 
 ## Spec
 
@@ -37,19 +40,29 @@ created: 2026-12-11
 
 ### Opening and selection
 
-- Use one Mockups popup. The thread header opens the usual gallery selection. A mockup’s Open full size opens its exact original artifact in that popup with its known version and group context. Cover the gallery, designer replies, approval groups, legacy cards, the mockup side of comparisons and image pairs, and mockup files in the thread. A standalone mockup can appear alone when there is no applicable gallery group. Use the source card and explicit version to resolve identity, never a screen title or the latest version as a substitute. Keep old deep links and direct picture URLs usable. Remove the popup’s own Open full size control.
-- Preserve access to version history and files, existing exports, and disabled or unavailable states. Closing restores the prior reading position and focus to the invoking control when possible. An Open full size action from the phone Files sheet opens the popup and returns to the same Files entry when closed. With a desktop aside open, keep it mounted and inert behind the popup, preserve its draft, and restore focus to the originating chat control when the popup closes. Legacy picture pages and non-mockup artifact routes retain their current behavior, including scroll-to-zoom on picture pages that have it.
+- Use one Mockups popup. The header opens the usual gallery selection. Open full size opens the original identified by the calling screen. The popup itself has no Open full size action. Old deep links and direct picture URLs keep working. Legacy picture pages and non-mockup artifact routes retain their current behavior, including scroll-to-zoom on picture pages that have it.
+
+| Opener | Selection and original source |
+|--------|-------------------------------|
+| Gallery, designer reply, standalone card or mockup file entry | Use the exact mockup artifact or legacy diagram card and its existing HTML and download routes. If the opener carries a gallery version, use that version’s order and open the chosen card. A standalone card or file with no specified set can open as a single screen. |
+| Approve mockups question | Pending, settled, and imported read-only questions with an available selected preview expose Open full size. Withdrawn or replaced questions retain their existing preview behavior. Identify the set by the question and its frozen ordered members, including explicit-member selections with no gallery version. Use the selected member’s existing original routes. In this context the screen picker and Previous/Next stay inside that order. Close returns to the same question and preview when present. |
+| Grouped comparison, Mockup half | Open the bound mockup as a single screen using comparison group ID, entry ID, exact file and declared dimensions. Use the existing comparison mockup and download endpoints and their retry/unavailable behavior. A gallery member with a matching title or path never substitutes for the bound original. |
+| Legacy image pair, Mockup half | Open the image card’s embedded mockup as a single screen, using the image card ID, plan-relative artifact or graph reference, and dimensions. Use the same sandboxed source and download construction as the legacy picture page for that half. The Built half retains its picture route. |
+
+- Keep version history accessible when the open view has gallery context. The popup’s Files control shows a Files view with HTML and PNG actions for the selected original, alongside access to the thread’s files. Keep the HTML download available if PNG creation fails, and report that failure in the view. Scope actions and availability to the selected original and use its existing authorized routes.
+- Closing restores the prior reading position and focus to the invoking control when possible. Opening from the phone Files sheet hides the underlying sheet for the duration of the popup. Closing reopens Files and restores focus to the same entry, with Files Close as the fallback if it disappeared. With a desktop aside open, keep it mounted and inert behind the popup, preserve its draft, and restore focus to the originating chat control when the popup closes.
 
 ### Layout, viewing, and comments
 
 - Center the dialog in the usable viewport and let the viewing area take the available space on desktop and phone. Use the app theme for the surrounding surface and preserve the original design colors and dimensions. Keep essential controls reachable at narrow widths, when resizing, and with the phone keyboard open. Exact layout comes from the agreed mockups.
 - Render the original sandboxed HTML at its declared dimensions. Support fit, actual size, zoom, and drag-to-pan within the viewer. In the popup, ordinary wheel or trackpad scrolling moves the view along the input axes; pinch and explicit zoom controls zoom. Support touch pan and keyboard zoom, fit, and panning when focus is in the viewer. Browser pinch events over the viewer may zoom the content. Keep wheel scrolling inside the open dialog from moving the thread behind it. Preserve the original HTML route and sandbox. Reuse the current picture viewport and spot-comment logic where they fit, and scope their listeners and cleanup to the active viewer, including screen changes, closing, and reopening. Give the preview and the controls an accessible name and maintain dialog focus and Escape behavior.
-- Let the user place a point or drag an area with the existing spot-comment controls. In normal viewing, one-pointer drag pans. In spot mode, tap or click places a point and drag marks an area. Keep scrolling and pinch available while placing a comment, and support Space-drag to pan on desktop in spot mode. An interrupted drag, a pan or a pinch must not leave an accidental mark. The mark remains attached to the original pixel coordinates across zoom, pan, and resize. Preserve drafts by exact mockup identity when switching screens or closing and reopening. Keep the draft on send failure. Send the existing comment format naming the correct file and original coordinates.
-- Keep the open viewer, chosen version, scroll and zoom position, and draft stable across normal thread polls. Reset viewport state when choosing a different original. Show a clear unavailable state when the chosen artifact stops being accessible.
+- Comment on a spot enters placement. Tap or click places a point, and drag marks an area. A keyboard user can pan the canvas to align the desired spot with a visible center indicator and press a keyboard-accessible Place pin at center control, then type and send. After placing any mark, the composer stays open and drag pans again on desktop and phone. Move pin returns to placement while keeping the draft and last mark until a replacement is committed. Scrolling, pinch, and desktop Space-drag remain available during placement. Panning, pinch or an interrupted drag never create or replace a mark.
+- The mark stays attached to the original pixel coordinates across zoom, pan, and resize. Preserve drafts by exact mockup identity when switching screens or closing and reopening. Keep the draft on send failure. Send the existing comment format naming the correct file and original coordinates, subject to the same thread and artifact availability rules.
+- Keep the open viewer, chosen version, scroll and zoom position, and draft stable across normal thread polls. Reset viewport state when choosing a different original. If the selected artifact becomes unavailable, keep the selection identified and the unsent draft intact, show an unavailable state, and disable actions that depend on accessing that artifact.
 
 ### Validation
 
-- Run `npm --prefix viewer run test:browser -- app-mockups.spec.js app-picture-zoom.spec.js app-spot-comment.spec.js app-pictures.spec.js app-chat-stability.spec.js` for markup, responsive layout, routing, viewport gestures, and spot-comment regression coverage in the configured Chromium and Firefox projects. Cover a mockup larger than the viewing area, both theme families, an older version and a standalone mockup, touch and mouse interactions, sending after zoom and pan, and restoring focus after closing. Cover poll stability with a zoomed or panned mockup and an active comment draft, and exercise layout with the phone keyboard open.
+- Run `npm --prefix viewer run test:browser -- app-mockups.spec.js app-picture-zoom.spec.js app-spot-comment.spec.js app-pictures.spec.js app-chat-stability.spec.js app-screenshot-view.spec.js` for markup, responsive layout, routing, viewport gestures, and spot-comment regression coverage in the configured Chromium and Firefox projects. Cover a mockup larger than the viewing area, both theme families, an older version and a standalone mockup, touch and mouse interactions, sending after zoom and pan, and restoring focus after closing. Cover the exact comparison and frozen approval openers, the mobile Files round trip, HTML and PNG access within the popup, keyboard-only placement through Send, and one-finger panning after placing a phone pin. Simulate a phone keyboard by shrinking and offsetting the visual viewport and dispatching its resize and scroll events while keeping the layout viewport fixed. Verify the focused composer, Send and Cancel can be reached within the visible area.
 - Update the mockup instructions in `docs/guide/asides-diagrams-mockups.md` and the matching entry and source references in `docs/guide/README.md` where affected. Update the viewer router if file ownership changes.
 
 ## Accepted Risks
@@ -61,6 +74,8 @@ created: 2026-12-11
 
 | # | What to check | Round |
 |---|---------------|-------|
+| 1 | Delay loading a comparison mockup, then close and reopen on a different original before the response arrives. The late response leaves the new selection, viewport and draft untouched, and shortcuts affect only the open viewer. | 1 |
+| 2 | Retract the selected original during a poll with a zoomed view and unsent draft. The original stays identified as unavailable, the draft is retained, and a neighboring mockup never appears under that draft. | 1 |
 
 ## Review Rounds
 
@@ -68,7 +83,7 @@ created: 2026-12-11
 
 **Lanes:** Intent (Claude Opus 5.5), mechanics (GPT-6.2 Sol). Cross-family: yes.
 
-**Input:** `aee67f2e6829afc4b611617361bf788cec1b442a`. **State:** reserved.
+**Input:** `aee67f2e6829afc4b611617361bf788cec1b442a`. **Outcome:** unclean.
 
 **Changed since Round N-1:** n/a (initial whole-Spec review)
 
@@ -77,6 +92,16 @@ created: 2026-12-11
 | Intent | minor | Shared wheel handler could alter direct picture and screenshot behavior. | upheld | Specify that scroll-to-pan is for the popup, with legacy picture behavior preserved. |
 | Intent | minor | The popup’s own Open full size control needs an explicit disposition. | upheld | Remove the redundant control inside the popup. |
 | Intent | minor | The open-aside and Files guards could prevent mockup links from opening. | upheld | Define the modal and focus behavior for both entry points. |
+| Mechanics | blocking | Comparison and legacy image pair openers cannot derive gallery identity. | upheld | Specify identity, dimensions, and routes by opener. |
+| Mechanics | major | Approval navigation could leave the frozen ordered set. | upheld | Use the question’s frozen set and specify eligible question states. |
+| Mechanics | major | One-finger movement with a draft could replace a pin. | upheld | Return to panning after placement and use Move pin to re-enter placement. |
+| Mechanics | major | Keyboard-only placement is missing. | upheld | Specify center placement and exercise it through Send. |
+| Mechanics | minor | The Files sheet focus target could disappear when it closes. | upheld | Restore the sheet and the same entry, with a fallback. |
+| Mechanics | minor | The in-thread route could make HTML and PNG exports unreachable. | upheld | Put both actions in the popup’s Files view for the selected original. |
+| Mechanics | minor | The focused test command omits screenshot view coverage. | upheld | Add app-screenshot-view.spec.js. |
+| Mechanics | minor | A layout-viewport resize would not test the phone keyboard case. | upheld | Simulate visual-viewport-only shrink and check composer actions. |
+| Mechanics | minor | A late comparison response could take over a new viewer. | check-once-built | Check 1. |
+| Mechanics | minor | A poll that removes the selected card could substitute another original. | check-once-built | Check 2. |
 
 ## Prior Work
 
