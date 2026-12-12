@@ -4818,8 +4818,9 @@ class MachineService {
             }
           },
         });
-        if (current.lead_terminal?.active_prompt) {
-          const activePrompt = current.lead_terminal.active_prompt;
+        // A permission prompt that a model picker covers is a second tracked prompt with its own hold.
+        for (const activePrompt of [current.lead_terminal?.active_prompt, current.lead_terminal?.held_prompt]) {
+          if (!activePrompt) continue;
           const clearRes = await this.leadTerminal.clearPromptIfOwnedLocked(current, {
             prompt_id: activePrompt.id,
             pane_generation: forwarded.pane_generation ?? activePrompt.pane_generation,

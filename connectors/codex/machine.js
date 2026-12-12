@@ -41,6 +41,46 @@ function hookReviewOverlay(pane) {
     && /Review hooks/.test(pane) && /Trust all and continue/.test(pane)
     && /Continue without trusting/.test(pane) && /esc skip/i.test(pane);
 }
+// The running rate-limit "Keep current model" picker (rust-v0.172.0 codex-rs/tui chatwidget
+// rate_limit_switch_prompt_popup snapshot). It is drawn in place of the composer, and its selected row
+// starts with the same "›" marker as a draft, so it is recognised before any composer inspection.
+const PICKER_TITLE = 'Approaching rate limits';
+const PICKER_TAIL_LINES = 24;
+const PICKER_FULL = /^Approaching rate limits Switch to .{1,120}? for lower credit usage\? 1\. Switch to .{1,240}? 2\. Keep current model\b.{0,240}? 3\. Keep current model \(never show again\).{0,240}? enter select [·•] esc back$/;
+const PICKER_FOOTER_TAIL = /\benter select\s*[·•]\s*esc(?:\s+back)?\s*$/;
+function modelPickerObservation(pane) {
+  if (typeof pane !== 'string') return null;
+  const lines = [];
+  pane.split(/\r?\n/).forEach((text, index) => { if (text.trim()) lines.push({ index, text: text.trim() }); });
+  const tail = lines.slice(-PICKER_TAIL_LINES);
+  let start = -1;
+  for (let i = tail.length - 1; i >= 0; i--) if (tail[i].text === PICKER_TITLE) { start = i; break; }
+  const joinedTail = tail.slice(-4).map(l => l.text).join(' ').replace(/\s+/g, ' ');
+  if (start < 0) {
+    // Title scrolled off: footer last plus a choice row still shows an unreadable picker.
+    return PICKER_FOOTER_TAIL.test(joinedTail) && tail.some(l => /^[›❯]?\s*[123]\.\s+Keep current model\b/.test(l.text)) ? { partial: true } : null;
+  }
+  const block = tail.slice(start);
+  // A live composer or its footer below the title means the title is only scrollback.
+  for (const l of block.slice(1)) {
+    if (/^›(?!\s+[123]\.\s)/.test(l.text) || /^\?\s+for\s+shortcuts\b/.test(l.text) || /^\d+%\s+context\s+left\b/.test(l.text) || /^esc\s+to\s+(?:interrupt|cancel)\b/i.test(l.text)) return null;
+  }
+  const joined = block.map(l => l.text.replace(/^›\s+/, '')).join(' ').replace(/\s+/g, ' ');
+  const selected = block.filter(l => /^›\s+[123]\.\s/.test(l.text));
+  if (!PICKER_FULL.test(joined) || block.length > 16 || selected.length !== 1) return { partial: true };
+  // The action row is the visible row that exposes "esc back", never the "enter select" row. A footer wrapped
+  // as "... esc" then "back" counts only when the two rows are adjacent on the screen. No provable Back row: blocked, no key.
+  const footerStart = block.findIndex(l => /\benter select\b/.test(l.text));
+  if (footerStart < 0) return { partial: true };
+  let backRow = null;
+  const footer = block.slice(footerStart);
+  for (let i = 0; i < footer.length && backRow === null; i++) {
+    if (/\besc\s+back\s*$/.test(footer[i].text) && i === footer.length - 1) backRow = footer[i].index;
+    else if (/\besc\s*$/.test(footer[i].text) && i === footer.length - 2 && /^back\s*$/.test(footer[i + 1].text) && footer[i + 1].index === footer[i].index + 1) backRow = footer[i + 1].index;
+  }
+  if (backRow === null) return { partial: true };
+  return { action_line: backRow, content_text: joined };
+}
 function projectTrust(session, worktree) {
   return `projects={${JSON.stringify(worktree)}={trust_level="${session.project_lead === true ? 'untrusted' : 'trusted'}"}}`;
 }
@@ -572,7 +612,7 @@ module.exports = {
   },
   firstMessage(input, promptPath) { const first = input.brief || input.first_message || ''; return `[wc:role] Role: ${input.role}\nRead ${promptPath} before responding: it holds your role rules and card rules. Read it again only if it is no longer in your context.\n\n${first}`; },
   readyText(session, pane) {
-    if (hookReviewOverlay(pane) || !pane.includes('Ask Codex to do anything')) {
+    if (modelPickerObservation(pane) || hookReviewOverlay(pane) || !pane.includes('Ask Codex to do anything')) {
       startupComposerSince.delete(session);
       return false;
     }
@@ -614,10 +654,32 @@ module.exports = {
   },
   seed(dir, id) { c.seed(dir, usual(), 'AGENTS.md', 'codex', id); },
   leadInputComposer(session, pane) {
+    if (modelPickerObservation(pane)) return { focused: false, empty: false };
     return inspectCodexComposer(pane);
   },
   observeTerminalState(session, pane) {
-    return observeCodexTerminalState(session, pane);
+    const picker = modelPickerObservation(pane);
+    if (!picker) return observeCodexTerminalState(session, pane);
+    const composer = { found: false, focused: false, empty: false };
+    const none = { recognized: false, scope: 'model_picker', request_id: null, action: null, allowed_actions: [], action_keys: {}, action_visible: false, authorized_keys: { confirm: [], cancel: [], amend: [] } };
+    // A partial picker blocks input but never offers a key.
+    if (picker.partial) return { focus: 'modal', overlay: 'model_picker', prompt: none, composer };
+    return {
+      focus: 'prompt',
+      overlay: 'model_picker',
+      prompt: {
+        ...none,
+        recognized: true,
+        action: 'cancel',
+        allowed_actions: ['cancel'],
+        action_keys: { cancel: ['Escape'] },
+        action_visible: true,
+        action_line: picker.action_line,
+        content_text: picker.content_text,
+        authorized_keys: { confirm: [], cancel: ['Escape'], amend: [] },
+      },
+      composer,
+    };
   },
   async leadInputBoundary(session, pane, options = {}) {
     if (!session?.codex_thread_id) return options.kind === 'initialize' && session?.idle_start && !session.source_transcript ? (options.unbound_boundary || { unbound: true, was_unbound: true, pane_generation: session.pane_generation ?? null, created_at: new Date().toISOString() }) : null;

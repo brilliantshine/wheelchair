@@ -47,7 +47,8 @@ class ActivityTracker {
     if (working || now - s.lastActivity < this.idleMs || (s.lastVerdict !== null && now - s.lastVerdict < this.idleMs)) return null;
     let reason = null;
     if (typeof adapter?.observeTerminalState === 'function') {
-      if (obs?.focus === 'prompt' || obs?.focus === 'modal' || obs?.prompt?.recognized) reason = 'prompt';
+      if (obs?.overlay === 'model_picker' || obs?.prompt?.scope === 'model_picker') reason = 'model_picker';
+      else if (obs?.focus === 'prompt' || obs?.focus === 'modal' || obs?.prompt?.recognized) reason = 'prompt';
       else if (obs?.focus === 'composer' && obs?.composer?.found && obs.composer.focused && obs.composer.empty === false) reason = 'draft';
       else if (!(obs?.focus === 'composer' && obs?.composer?.found && obs.composer.focused && obs.composer.empty === true)) reason = 'unknown';
     } else if (typeof pane !== 'string') reason = 'unknown';
