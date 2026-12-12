@@ -40,12 +40,13 @@ function admit(thread, target, payload, observation = false) {
   return item;
 }
 function needsWork(thread) {
-  return (thread._report_lookup_work || []).some(x => x.completion && x.state !== 'settled' && !x.expired);
+  return (thread._report_lookup_work || []).some(recoverable);
 }
+const recoverable = item => (item.completion || item.observed_unresolved) && item.state !== 'settled' && !item.expired;
 const cursors = new WeakMap();
 async function retry(hub, threadId, snapshot, settle) {
   const now = (hub.reportNow || Date.now)();
-  const pending = (snapshot._report_lookup_work || []).filter(x => x.completion && x.state !== 'settled' && !x.expired && (!x.retry_at || now >= x.retry_at));
+  const pending = (snapshot._report_lookup_work || []).filter(x => recoverable(x) && (!x.retry_at || now >= x.retry_at));
   if (!pending.length) return;
   let byThread = cursors.get(hub);
   if (!byThread) { byThread = new Map(); cursors.set(hub, byThread); }
@@ -63,7 +64,7 @@ async function retry(hub, threadId, snapshot, settle) {
     await hub.withCoordinatedThread(threadId, async () => {
       const thread = await hub.thread(threadId);
       const current = (thread._report_lookup_work || []).find(x => x.thread_id === item.thread_id && x.session === item.session && x.event_id === item.event_id && x.machine === item.machine && equal(x.binding, item.binding) && equal(x.launch, item.launch) && equal(x.turn, item.turn));
-      if (!current || current.state === 'settled' || current.expired || !current.completion) return;
+      if (!current || !recoverable(current)) return;
       current.admitted_at ||= now;
       if (reply?.state === 'found' && typeof reply.text === 'string' && Buffer.byteLength(reply.text) <= 128 * 1024 && reply.text.trim()
           && await settle(hub, thread, current, reply.text)) {
