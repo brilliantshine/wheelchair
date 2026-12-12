@@ -1,6 +1,6 @@
 ---
 slug: verifier-report-recovery
-status: planning
+status: ready-for-review
 created: 2026-12-12
 ---
 
@@ -14,7 +14,6 @@ created: 2026-12-12
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
 |---|---------|-------------------------|-----------------|---------|
-| W1 | The ordinary report follow-up shares an extraction boundary. | Inspect the other thread before fixing ownership of reservation and source lookup. | No | Pending initial overlap check. |
 
 ## Decision Log
 
@@ -24,12 +23,15 @@ created: 2026-12-12
 | D2 | Recover only an original verifier and turn supported by matching evidence. | The same checkout can produce a later, unrelated answer. The original Mockups report association remains unproven. | defaulted |
 | D3 | Use the active build's replacement authority and current verification slot. | A missing report gives the owners a recovery decision while the build still needs an eligible verification result. | defaulted |
 
+| D4 | Build a shared exact-turn lookup and reservation for the affected legacy comparison verifier path. | The ordinary report follow-up is still an unopened stub. It can extend this interface to its other report paths. The Mockups thread retains its own verification work. | defaulted |
+| D5 | Use the existing comparison status and roster surface for the new status and reason. | A status line and the existing replacement command are enough to identify and recover the attempt. No separate mockup is needed for that change. | defaulted |
+
 ## Spec
 
 ### Keep the original completion
 
 - For legacy Codex planned comparison verifiers, handle both a rollout absent at valid first binding and an unreadable or empty rollout after established binding. After current session, startup marker where required, pane, suppression and archive checks, preserve the original Stop in the existing durable raw-event spool before acknowledging custody. Freeze its original session and launch identity, pane, claimed Codex thread/source evidence, observation boundary and delivery ID. Revalidate the exact binding and turn at promotion. A conflicting, stale or suppressed Stop cannot complete the turn. Keep prompt and archive fences, bound retry and retention, and let other owners drain while this Stop waits.
-- On the hub, use the parent durable event intake. When the event already carries a report that meets the existing acceptance rules, select locally. Otherwise atomically save the pending extraction and accepted completion before acknowledgment, with the original verifier, run, approval, revision, round, slot, completion identity and source evidence. Let bounded background work survive restart without a new hook and without blocking other threads. Preserve the first eligible completion while it is pending. Keep selection and transfer as distinct saved steps.
+- On the hub, use the parent durable event intake. When the event already carries a report that meets the existing acceptance rules, select locally. Otherwise atomically save the pending extraction and accepted completion before acknowledgment, with the original verifier, run, approval, revision, round, slot, completion identity and source evidence. Let bounded background work survive restart without a new hook and without blocking other threads. Preserve the first eligible completion while it is pending. Keep selection and transfer as distinct saved steps. Give the ordinary report follow-up a reusable private lookup contract and work identity. Scope enablement in this change to legacy Codex comparison verifiers and keep one reservation per original attempt.
 
 ### Match and deliver the report once
 
@@ -39,7 +41,7 @@ created: 2026-12-12
 ### Show an unresolved report and allow authorized replacement
 
 - When bounded recovery cannot establish the report, expose a durable unresolved state on the affected verification attempt using existing comparison status. Give the owning build's active sub-lead enough information in its comparison roster to identify the exact round, slot and verifier to recover, with a safe reason. Report bodies and private source evidence stay in their existing custody. Preserve the unresolved attempt across restart and display its relationship to a replacement in the roster.
-- Reuse the existing explicit comparison replacement workflow for the authorized owner. Bind the request to the active run, approval, revision, machine, unsealed round, exact current slot and predecessor, and require a fresh attempt ID. Admit at most one replacement or one selection of the original report. Use durable, replay-safe admission and journal retirement so a late result cannot become current after replacement and a restart or lost reply cannot create two replacements or discard evidence. A report selected for the original before replacement wins under the existing result rules. Preserve the original completion and source evidence, attempt history, reports and captures in their private stores. Unresolved records carry no verifier verdict. The replacement still must satisfy the current roster, journal receipt, verification, coverage and publication gates.
+- Reuse the existing explicit comparison replacement workflow for the authorized owner. Bind the request to the active run, approval, revision, machine, unsealed round, exact current slot and predecessor, and require a fresh attempt ID. Admit at most one replacement or one selection of the original report. Use durable, replay-safe admission and journal retirement so a late result cannot become current after replacement and a restart or lost reply cannot create two replacements or discard evidence. A report selected for the original before replacement wins under the existing result rules. Preserve the original completion and source evidence, attempt history, reports and captures in their private stores. For pre-upgrade evidence, the active sub-lead may request reconciliation of the exact current legacy attempt. Use authoritative saved roster and machine lifecycle evidence to distinguish an attempt that cannot supply a report from a still-running attempt or one with a report selected or awaiting a transfer receipt. If exact provenance is absent, keep saved captures as evidence, surface the unresolved status, and use the same explicit replacement route when the predecessor is safe to retire. A missing field or elapsed time alone cannot retire an attempt. Unresolved records carry no verifier verdict. The replacement still must satisfy the current roster, journal receipt, verification, coverage and publication gates.
 
 ### Document Mockups owner recovery
 
