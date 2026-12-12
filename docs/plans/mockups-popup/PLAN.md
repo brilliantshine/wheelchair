@@ -1,6 +1,6 @@
 ---
 slug: mockups-popup
-status: implementing
+status: verifying
 created: 2026-12-11
 ---
 
