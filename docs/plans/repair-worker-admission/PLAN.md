@@ -62,6 +62,17 @@ Validation: compare the instructions with the saved Mockups plan and remediation
 
 ## Review Rounds
 
+### Round 1 — 2026-12-12
+
+**Lanes:** intent, Claude preferred. Mechanics, different provider preferred.
+
+**Input:** `e5e92db4b450cbde64c5e4cfbac9a1da8384de96`. **State:** reserved.
+
+**Changed since prior round:** n/a (initial whole-Spec review).
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
