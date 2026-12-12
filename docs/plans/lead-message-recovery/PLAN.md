@@ -144,7 +144,7 @@ Update the affected Threads and Agents terminal guide entries and index descript
 
 ### Round 5 — 2026-12-11
 
-**Lanes:** intent and mechanics. Cross-family requested.
+**Lanes:** intent (Claude Opus 5.5), mechanics (GPT-6.2 Sol). Cross-family: yes.
 
 **Input:** `9f6453731`. **State:** reserved.
 
