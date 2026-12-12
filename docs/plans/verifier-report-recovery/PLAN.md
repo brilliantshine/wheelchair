@@ -42,6 +42,7 @@ created: 2026-12-12
 | D21 | Give a proven original completion priority over its unresolved observation during launch settlement. | Either event can arrive first while the replacement launch receipt is missing. | review-round-5 |
 | D22 | Bind private historical delivery to reconciliation, independent of any fresh round. | A proven original can resolve the report before the current owner needs to rerun checks. | review-round-6 |
 | D23 | Reconcile the full original submission identity before changing a private notice's recipient. | A lost acknowledgment must not create a duplicate on the successor's session. | review-round-6 |
+| D24 | Talk about historical report delivery before continuing review (check-in card 3eda716d-dcfd-4a8f-bbd9-03c1115d6437, round 6). | Pending follow-up decision: whether the active owner should open one saved private result or receive it as a private session notice. | user |
 
 ## Spec
 
