@@ -8,7 +8,7 @@
   "nodes": [
     {
       "id": "check",
-      "label": "Does the active build own a pending repair?",
+      "label": "Does the active build own an eligible repair task?",
       "kind": "decision",
       "exclusive": true,
       "ref": null,

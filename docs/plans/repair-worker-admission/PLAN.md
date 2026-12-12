@@ -1,6 +1,6 @@
 ---
 slug: repair-worker-admission
-status: ready-for-review
+status: approved
 created: 2026-12-12
 ---
 
@@ -33,6 +33,14 @@ None.
 
 ## Spec
 
+```mermaid
+flowchart TD
+    Request["The build requests a worker during Verify"] --> Plan["Read the current build's saved tasks"]
+    Plan --> Check{"Does the active build own an eligible repair task?"}
+    Check -->|Eligible| Launch["Start the worker and bind its report to the task"]
+    Check -->|Ineligible| Refuse["Refuse the launch before starting a worker"]
+```
+
 ### 1. Prove repair eligibility from the current build
 
 - Preserve ordinary comparison worker admission during Build and the existing standalone path. Once Verify progress is pinned for a comparison build, authorize fresh worker launches from the committed `Implementation Tasks` table in the active build's primary `PLAN.md` with `status: verifying`. Check the exact requested task ID and require `pending` or `in_progress`. Missing, ambiguous, malformed, unknown, completed and blocked task evidence refuses the start. An older Build card, a stale commit, a dirty file, or task data supplied in the launch request cannot authorize a repair.
@@ -45,7 +53,7 @@ None.
 ### 2. Reproduce the refusal and verify the repair
 
 - Extend the isolated HTTP launch fixture through accepted build, ordinary Build progress, Full verifier launch, and Verify fixing progress. Add and commit a new `pending` repair row as the FAIL step prescribes, then dispatch it by the same task ID. Show the refusal on the old gate and demonstrate launch through the same entry point with the fix. Keep Verify pinned across dispatch and acceptance. Exercise a blocked or completed task and a task absent from the current committed plan, including one that appeared pending in earlier evidence. Assert rejected fresh starts create no machine launch or worker reservation. Cover a valid already-verifying build after restart or upgrade without requiring a fresh Build card.
-- Exercise exact replay after an unconfirmed reply when the machine confirms the prior start, and reject a conflicting task on the same attempt. Verify the saved task and acceptance ID survive. Show a quota wait without a saved dispatch starts an eligible task and settles an ineligible one, with no machine start on a refused replay. Reserve at least one wait during Build, then pin Verify with a conflicting committed task status before quota returns and show the committed row controls the outcome. Exercise rejection for a mismatched run, build, starter or predecessor task, plus a valid same-task replacement by the successor sub-lead when the saved worker record has no machine field. Check its checkout and report provenance. Cover malformed or missing committed evidence and a temporary read failure. Put machine-side evidence tests at the authenticated boundary and fixture tests on the normal hub route.
+- Exercise exact replay after an unconfirmed reply when the machine confirms the prior start, and reject a conflicting task on the same attempt. Verify the saved task and acceptance ID survive. Reserve undispatched quota waits during Build, then pin Verify before quota returns. A row that stays eligible dispatches with its original attempt and acceptance ID while Verify remains pinned. A row that conflicts with its prior eligible status stops durably, with no machine start on replay. Exercise rejection for a mismatched run, build, starter or predecessor task, plus a valid same-task replacement by the successor sub-lead when the saved worker record has no machine field. Check its checkout and report provenance. Cover malformed or missing committed evidence and a temporary read failure. Put machine-side evidence tests at the authenticated boundary and fixture tests on the normal hub route.
 
 Validation for §§1–2: `npm --prefix viewer test -- test/app-comparisons.test.js test/app-comparison-results.test.js test/app-comparison-rounds.test.js test/app-comparison-delivery.test.js test/app-comparison-fallback.test.js test/app-comparison-launch.test.js test/app-comparison-launch-integration.test.js test/app-comparison-publication-integration.test.js test/app-comparison-verifier-delivery.test.js test/app-comparison-workflow.test.js test/app-comparison-workflow-integration.test.js test/protocol-rules.test.js`
 
@@ -125,15 +133,16 @@ Validation: compare the instructions with the saved Mockups plan and remediation
 
 ### Round 4 — 2026-12-12
 
-**Lanes:** intent, Claude preferred. Mechanics, different provider preferred.
+**Lanes:** intent, Claude Opus 5.5. Mechanics, GPT-6.2 Sol. Cross-family: yes.
 
-**Input:** `6c6519df5df403c61561e6ff42e191ab8752487e`. **State:** reserved.
+**Input:** `6c6519df5df403c61561e6ff42e191ab8752487e`. **Outcome:** clean.
 
 **Changed since Round 3:** The user-approved split moves saved interrupted machine dispatch recovery and prepared checkout handling to a dependent follow-up. Ordinary admission, first dispatch from an undispatched quota wait and exact confirmed replay remain. Older worker ownership uses the exact build and local run with the existing owning-machine check. The fixture now covers quota wait across the Build-to-Verify transition.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
 | Intent | minor | Older decisions could lead to implementing receipt-miss resends or older worker receipt checks in this thread. | upheld | Append the scope correction and place receipt-miss resends explicitly in the follow-up. `viewer/app/sessions.js:660-663`. |
+| Mechanics | minor | Only a refused Build-to-Verify quota wait was required explicitly. | upheld | Require a surviving Build reservation to dispatch with its original attempt and acceptance ID while Verify stays pinned. `viewer/app/sessions.js:947-968,3898-3908`. |
 
 ## Prior Work
 
