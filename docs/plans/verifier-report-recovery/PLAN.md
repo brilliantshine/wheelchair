@@ -161,6 +161,17 @@ created: 2026-12-12
 | Mechanics | major | An early replacement unresolved observation can disappear while launch is unsettled. | upheld | Stage it with the exact reservation and apply it on positive settlement. |
 | Mechanics | minor | Archive's independent cleanup paths need a custody test. | check-once-built | Check C1 covers Archive and restart during private capture custody. |
 
+### Round 5 — 2026-12-12
+
+**Lanes:** Intent and Mechanics pending.
+
+**Input:** `91639f31449e74dc9e4b45ee622f357793aa9a8b`. **State:** reserved.
+
+**Changed since Round 4:** Same-build historical reconciliation, exact stop after custody, historical-only journal receipt and cleanup, early replacement unresolved observation and confirm-archive custody check.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
