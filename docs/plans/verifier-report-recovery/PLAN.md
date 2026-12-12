@@ -256,9 +256,9 @@ flowchart TD
 | T2 | tricky — Durable completion intake and private report work scheduler | viewer/app event intake and report work, verifier-delivery fixture, reports/T2.md | Standard xhigh (gpt / gpt-6.1-terra) | `wc-bec032e67c26-worker-5` | Spec viewer command | in_progress |
 | T3 | tricky — Mockups owner runbook, guide and canonical verification workflow | protocol/app/sub-lead.md, docs/guide/, parent recovery note, owner runbook, reports/T3.md | Standard (gpt / gpt-6.1-terra) | `wc-bec032e67c26-worker-3` | protocol-rules and git diff --check | done |
 | T4 | tricky — Historical capture custody and Confirm Archive across restart, including C1 | machine archive/custody libraries and comparison-custody or exact-entrypoint tests, reports/T4.md | Standard (gpt / gpt-6.1-terra) | `wc-bec032e67c26-worker-6` | Spec machine command and C1 | in_progress |
-| T5 | tricky — Exact machine stop and durable replacement admission/refusal/retirement | machine/service.js launch and stop paths, comparison-launch and runtime tests, reports/T5.md | Standard | | Spec machine command | pending |
+| T5 | tricky — Exact machine stop and durable replacement admission/refusal/retirement | machine/lib/verifier-replacement.js, comparison-launch fixture, reports/T5.md | Standard | | Spec machine command | pending |
 | T6 | tricky — Historical reconciliation, private status/open and journal settlement, including C2 | viewer historical result/round workflow and comparison fixtures, reports/T6.md | Standard (gpt / gpt-6.1-terra) | `wc-bec032e67c26-worker-7` | Spec viewer command and C2 | in_progress |
-| T7 | tricky — Reserved same-owner replacement, early evidence and launch settlement | viewer recovery launch and roster paths, launch/fallback fixtures, reports/T7.md | Standard | | Spec viewer command | pending |
+| T7 | tricky — Reserved same-owner replacement, early evidence and launch settlement | viewer/app/comparison-replacement.js and launch-admission.js, launch integration fixture, reports/T7.md | Standard | | Spec viewer command | pending |
 
 ## Log
 
@@ -283,3 +283,5 @@ flowchart TD
 - 2026-12-12 — Choice: T3, protocol layout: Place the detailed recovery section after existing guidance and link from verification.
 - 2026-12-12 — Choice: T3, guide layout: Give recovery its own question and index link.
 - 2026-12-12 — T1 initial attempt returned no implementation in 3a236a000. T2 initial attempt 581310cb8 added only machine-sender authentication and remained incomplete. Reduced the retry scope to original source work at T1 and durable report intake at T2, while isolating custody, exact stop and launch receipts, historical access, and replacement admission as T4–T7. First escalation uses Standard with xhigh effort. The focused baseline passes do not cover recovery or C1/C2.
+
+- 2026-12-12 — T4 and T6 supply the custody and historical recovery fixtures for C1 and C2. The sub-lead owns shared adapter wiring and integrated checks. T5 and T7 have disjoint replacement implementation modules.
