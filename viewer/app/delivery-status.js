@@ -22,7 +22,7 @@ const crypto = require('node:crypto');
 const ROSTER_INTERVAL_MS = 10_000;
 const STARTUP_GRACE_MS = 2 * ROSTER_INTERVAL_MS;
 // How long a reserved, unanswered input may wait before an otherwise deliverable head is called delayed.
-const RECEIPT_DEADLINE_MS = 30_000;
+const RECEIPT_DEADLINE_MS = 10_000;
 const PROBE_DEADLINE_MS = 5_000;
 const MAX_PROOFS = 256;
 const TOKEN_PREFIX = 't1.';
@@ -31,7 +31,7 @@ const privateStates = new WeakMap();
 function privateState(hub) {
   let state = privateStates.get(hub);
   if (!state) {
-    state = { key: crypto.randomBytes(32), proofs: new Map(), probes: new Map() };
+    state = { key: crypto.randomBytes(32), proofs: new Map(), readiness: new Map(), probes: new Map() };
     privateStates.set(hub, state);
   }
   return state;
@@ -160,6 +160,19 @@ function proofHolds(thread, target, proof) {
 
 function keyOf(thread, target) { return `${thread.id}\u0000${target.name}`; }
 
+function captureReadiness(hub, thread, target, receipt, observedAt) {
+  if (!activeLeadFor(thread, target) || target.ready || !Number.isFinite(observedAt)
+      || receipt?.thread_id !== thread.id || receipt.name !== target.name || receipt.managed !== true
+      || receipt.running !== true || receipt.status !== 'ready' || !text(target.session_instance)
+      || receipt.session_instance !== target.session_instance || !Number.isInteger(target.pane_generation)
+      || receipt.pane_generation !== target.pane_generation) return;
+  const readiness = privateState(hub).readiness;
+  const key = keyOf(thread, target);
+  readiness.delete(key);
+  readiness.set(key, { ...identityOf(target), observedAt });
+  if (readiness.size > MAX_PROOFS) readiness.delete(readiness.keys().next().value);
+}
+
 // Validate one observation against the lead as it is now and, when exact, remember it privately.
 //   { seam: 'receipt', receipt }       an enrolled receipt read (GET /v1/lead-input/:name/receipts/:id)
 //   { seam: 'legacy', submission }     a legacy submission read (lead-recovery.querySubmission)
@@ -225,8 +238,8 @@ function probeCompletionProof(hub, thread, target) {
       return result.ok ? { captured: true, seam: result.seam } : { captured: false, reason: result.reason };
     } catch (error) {
       return { captured: false, reason: 'read failed' };
-    } finally { state.probes.delete(key); }
-  })();
+    }
+  })().finally(() => state.probes.delete(key));
   state.probes.set(key, run);
   return run;
 }
@@ -269,15 +282,22 @@ function evaluate(hub, thread, target, options) {
   // A buffered draft is the pane's own state and keeps its own explanation.
   if (head._lead_input?.state === 'buffered') return null;
   const at = nowMs(hub, options);
+  const entry = { head: head.id ?? null, at: head.at ?? null, submit: head.submit_id ?? null };
+  const lead = { thread: thread.id, lead: target.name, instance: target.session_instance ?? null, pane: target.pane_generation ?? null };
 
   if (!target.ready) {
     const created = ms(target.created_at);
-    if (target.status === 'waiting' || created === null || at - created >= STARTUP_GRACE_MS) return null;
-    return admits(hub, thread, target, queue, WITHOUT_RUNNING_TURN) ? { state: 'starting' } : null;
+    if (target.status === 'waiting' || created === null || !admits(hub, thread, target, queue, WITHOUT_RUNNING_TURN)) return null;
+    if (at - created < STARTUP_GRACE_MS) return { state: 'starting' };
+    const proof = privateState(hub).readiness.get(keyOf(thread, target));
+    if (!proof || proof.instance !== target.session_instance || proof.pane !== target.pane_generation
+        || at - proof.observedAt > ROSTER_INTERVAL_MS) return null;
+    if (target.first_message !== false || target.turn_ended !== undefined || target.turn_started_at || target.active_submit_id
+        || target.active_completion_hold || target.legacy_completion_hold || target.managed_turn_generation
+        || Object.keys(target.active_turns || {}).length || (target.turns || []).some(turn => !turn.ended_at)) return { state: 'delayed' };
+    const binding = { v: 1, ...lead, ...entry, kind: 'ready', observed: proof.observedAt };
+    return { state: 'delayed', retry_token: tokenFor(hub, binding), retry: { kind: 'ready' } };
   }
-
-  const entry = { head: head.id ?? null, at: head.at ?? null, submit: head.submit_id ?? null };
-  const lead = { thread: thread.id, lead: target.name, instance: target.session_instance ?? null, pane: target.pane_generation ?? null };
 
   if (target.turn_ended === false) {
     if (!admits(hub, thread, target, queue, WITHOUT_RUNNING_TURN)) return null;
@@ -304,6 +324,17 @@ function project(hub, thread, target, options) {
   const found = evaluate(hub, thread, target, options);
   if (!found) return undefined;
   return found.retry_token ? { state: found.state, retry_token: found.retry_token } : { state: found.state };
+}
+
+function publicDelivery(hub, thread, now) {
+  const lead = require('./lead-recipient.js').activeLead(thread);
+  const delivery = lead ? project(hub, thread, lead, { now }) : undefined;
+  return delivery ? { name: lead.name, delivery } : null;
+}
+
+function decorateChat(thread, projected) {
+  const target = thread.sessions?.find(session => session.name === projected?.name);
+  if (target) target.delivery = projected.delivery;
 }
 
 // For an authenticated retry route: recompute the exact token and target from the current thread and
@@ -337,7 +368,10 @@ module.exports = {
   STARTUP_GRACE_MS,
   RECEIPT_DEADLINE_MS,
   project,
+  publicDelivery,
+  decorateChat,
   resolveRetry,
+  captureReadiness,
   captureCompletionProof,
   probeCompletionProof,
   forgetCompletionProof,

@@ -535,6 +535,58 @@ test('delivery status: starting lasts two roster intervals, then falls back to t
   assert.equal(fx.project({ now: created + 1000 }), undefined, 'a hold wins over startup');
 });
 
+test('delivery chat exposes only safe proof and an exact retry settles the queued attachment once', async t => {
+  const fx = await deliveryFixture(t, { queue: ['first', `second ${ATTACHMENT}`] });
+  await fx.deliver();
+  const compact = { mode: 'latest', pending: [] };
+  const response = await fx.hub.conditionalChat(fx.thread.id, { compact });
+  const visible = reply => JSON.parse(reply.bodyBytes.toString()).thread.sessions.find(session => session.name === fx.target.name);
+  assert.deepEqual(visible(response).delivery, { state: 'working' });
+  assert.equal(fx.capture(fx.endedReceipt()).ok, true);
+  const delayed = await fx.hub.conditionalChat(fx.thread.id, { compact, ifNoneMatch: response.etag });
+  assert.equal(delayed.status, 200);
+  const projected = visible(delayed).delivery;
+  assert.equal(projected.state, 'delayed');
+  assert.deepEqual(Object.keys(projected).sort(), ['retry_token', 'state']);
+  const { retryDelivery } = require('../app/retry-delivery.js');
+  const helpers = {
+    recoverReady: async () => assert.fail('completion is not a readiness retry'),
+    submitHead: (threadId, name, entryId) => fx.hub.withCoordinatedThread(threadId, async () => {
+      const thread = await fx.hub.thread(threadId);
+      const lead = thread.sessions.find(session => session.name === name);
+      assert.equal(lead.queue[0].id, entryId);
+      return sessionsApp.deliver(fx.hub, thread, lead);
+    }),
+  };
+  const first = retryDelivery(fx.hub, fx.thread.id, projected.retry_token, helpers);
+  const second = retryDelivery(fx.hub, fx.thread.id, projected.retry_token, helpers);
+  assert.equal(first, second);
+  assert.equal((await first).ok, true);
+  assert.equal(fx.machine.submits.length, 2);
+  assert.ok(fx.machine.submits[1].text.includes(ATTACHMENT));
+  assert.deepEqual(await retryDelivery(fx.hub, fx.thread.id, projected.retry_token, helpers), { ok: true, delivery: null });
+  assert.equal(fx.machine.submits.length, 2);
+});
+
+test('delivery status: only fresh matching ready evidence makes a post-grace launch actionable', async t => {
+  const created = Date.now() - deliveryStatus.STARTUP_GRACE_MS - 1000;
+  const fx = await deliveryFixture(t, { lead: { ready: false, status: 'starting', first_message: false, turn_ended: undefined, created_at: new Date(created).toISOString() } });
+  const remote = {
+    name: fx.target.name, thread_id: fx.thread.id, managed: true, running: true, status: 'ready',
+    session_instance: fx.target.session_instance, pane_generation: fx.target.pane_generation,
+  };
+  const at = Date.now();
+  deliveryStatus.captureReadiness(fx.hub, fx.thread, fx.target, { ...remote, pane_generation: 99 }, at);
+  assert.equal(fx.project({ now: at }), undefined);
+  deliveryStatus.captureReadiness(fx.hub, fx.thread, fx.target, remote, at);
+  const projected = fx.project({ now: at });
+  assert.equal(projected.state, 'delayed');
+  assert.equal(deliveryStatus.resolveRetry(fx.hub, fx.thread, projected.retry_token, { now: at }).kind, 'ready');
+  assert.equal(fx.project({ now: at + deliveryStatus.ROSTER_INTERVAL_MS + 1 }), undefined);
+  fx.target.first_message = true;
+  assert.deepEqual(fx.project({ now: at }), { state: 'delayed' });
+});
+
 test('delivery status: an exact ended receipt for the tracked turn is delayed before any attempt, and one retry settles it', async t => {
   const fx = await deliveryFixture(t, { queue: ['first', `second ${ATTACHMENT}`, 'third'] });
   await fx.deliver();

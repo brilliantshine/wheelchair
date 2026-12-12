@@ -521,6 +521,8 @@ function assembleChatFromDeps(hub, deps, sample) {
 async function chatWithSnapshot(hub, id) {
   const deps = await gatherDependencies(hub, id);
   const { result, thread } = assembleChatFromDeps(hub, deps);
+  const delivery = require('./delivery-status.js');
+  delivery.decorateChat(result.thread, delivery.publicDelivery(hub, thread));
   return { result, thread };
 }
 
