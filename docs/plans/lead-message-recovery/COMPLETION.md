@@ -9,6 +9,13 @@ verified-by:
   - round: 1
     lane: GPT-6.2 Sol
     checks: Claude and GPT implementation
+  - round: 2
+    lane: Claude Opus 5.5
+    checks: Claude and GPT implementation and remediation
+  - round: 2
+    lane: GPT-6.2 Sol
+    checks: Claude and GPT implementation and remediation
+
 ---
 
 # Completion Report — Prevent lead messages from stalling
@@ -62,7 +69,30 @@ Both viewer commands exited 0. The browser command ran in Chromium and Firefox.
 
 ### Full run and later checks
 
-Pending independent verification.
+Both independent verifiers passed `2c4148c0c00f8cea344c241cc25988481d1e6b38` on attempt 2. Each reran the seven-file machine Spec command (122 pass, the one baseline name-guard failure), the seven-file viewer Node command (186 pass), the terminal browser command (18 pass in Chromium and Firefox), and the connector contract test (10 pass). The five prior gaps did not recur.
+
+The full runner exited 1 on the verified commit. Its complete summary follows.
+
+```text
+commit 2c4148c0c00f8cea344c241cc25988481d1e6b38
+suite viewer-browser exit 1 seconds 1719
+suite viewer-node exit 0 seconds 614
+suite machine exit 1 seconds 931
+suite test-support exit 0 seconds 85
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 18
+suite install exit 0 seconds 85
+suite sudo-helper exit 0 seconds 9
+suite secret-helper exit 0 seconds 36
+```
+
+The machine suite reproduced the baseline `machine/test/name-guard.test.js` failure **tool names do not dispatch outside connectors** on `5f5ef6a524c7c559560e5d37ced7a71830df3384`. The isolated comparison invocation `bash machine/test/run.sh machine/test/name-guard.test.js` exited 1 with the same `ERR_ASSERTION` and the same `viewer/pages/settings.js:2801` and `:2803` findings. Both independent verifiers reproduced it as well.
+
+The full browser suite reported eight waiting-line failures in `test/app-accounts.spec.js` and one Chromium timeout in the committed-graph arrow check in `test/browser.spec.js:2158`. Running `npm --prefix viewer run test:browser -- test/app-accounts.spec.js test/browser.spec.js --workers 6` on comparison commit `5f5ef6a524c7c559560e5d37ced7a71830df3384` exited 1 with 259 passing and the same nine failures. In both browsers the waiting-line assertion expected a time starting with a digit and received a day-prefixed time after midnight. The graph assertion reported the same 60,000 ms timeout on the comparison commit. The candidate graph check also passed in a separate focused run in Chromium and Firefox.
+
+The complete run covers the exact verified commit under the repository's baseline failure rule.
+
+Focused checks on later commits: none.
 
 ## Known gaps / residual risks
 
