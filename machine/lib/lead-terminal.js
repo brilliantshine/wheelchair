@@ -1408,7 +1408,6 @@ function createLeadTerminalController(deps = {}) {
 module.exports = {
   PRIVATE_TERMINAL_FIELDS,
   SAFE_NAVIGATION_KEYS,
-  MODEL_PICKER_SCOPE,
   sha256,
   ensureLeadTerminal,
   isSessionEnrolled,
