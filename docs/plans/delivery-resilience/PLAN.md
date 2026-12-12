@@ -1,6 +1,6 @@
 ---
 slug: delivery-resilience
-status: ready-for-review
+status: approved
 created: 2026-12-12
 ---
 
@@ -37,6 +37,17 @@ Read [IDEA.md](IDEA.md) for the agreed scope and [MAP.md](MAP.md) for the curren
 | D16 | Split deferred transcript-backed report lookup into a dependent follow-up. | Keep the ordinary bounded transcript read in this PR. The follow-up owns correct turn selection, source offsets and restartable reads. (review card 4b4fa5d3-1edc-4a91-a387-c2e13ca3f410) | idea-change |
 
 ## Spec
+
+```mermaid
+flowchart LR
+  A[Thread A saves queued work] --> AT[Thread A delivery times out]
+  AT --> AW[Keep the first item queued for retry]
+  AW --> AR[Confirm the first item and continue in order after recovery]
+  B[Thread B saves queued work] -->|Ready notice arrives| BR[The app saves and acknowledges the notice]
+  B -->|Ready notice is missing| BC[Check the machine still has the same lead ready]
+  BR --> BM[Thread B receives its first message]
+  BC --> BM
+```
 
 ### 1. Isolate machine event and card delivery
 
