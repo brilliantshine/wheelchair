@@ -253,7 +253,7 @@ flowchart TD
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | tricky — Legacy Codex original Stop reservation and exact private report lookup | connectors/codex/, machine/service.js event/lookup paths, machine/lib/verifier-report-lookup.js, machine/test/service.test.js, reports/T1.md | Standard xhigh (gpt / gpt-6.1-terra) | `wc-bec032e67c26-worker-4` | Spec machine command | in_progress |
-| T2 | tricky — Durable completion intake and private report work scheduler | viewer/app event intake and report work, verifier-delivery fixture, reports/T2.md | Standard xhigh retry | | Spec viewer command | pending |
+| T2 | tricky — Durable completion intake and private report work scheduler | viewer/app event intake and report work, verifier-delivery fixture, reports/T2.md | Standard xhigh (gpt / gpt-6.1-terra) | `wc-bec032e67c26-worker-5` | Spec viewer command | in_progress |
 | T3 | tricky — Mockups owner runbook, guide and canonical verification workflow | protocol/app/sub-lead.md, docs/guide/, parent recovery note, owner runbook, reports/T3.md | Standard (gpt / gpt-6.1-terra) | `wc-bec032e67c26-worker-3` | protocol-rules and git diff --check | done |
 | T4 | tricky — Historical capture custody and Confirm Archive across restart, including C1 | machine archive/custody libraries and comparison-custody or exact-entrypoint tests, reports/T4.md | Standard | | Spec machine command and C1 | pending |
 | T5 | tricky — Exact machine stop and durable replacement admission/refusal/retirement | machine/service.js launch and stop paths, comparison-launch and runtime tests, reports/T5.md | Standard | | Spec machine command | pending |
