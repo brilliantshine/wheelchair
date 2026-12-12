@@ -7,6 +7,7 @@ const path = require('node:path');
 const fs = require('node:fs/promises');
 const { setup, close, thread, api, machinePost } = require('./helpers/app');
 const { Hub } = require('../app/hub');
+const { strip: stripFollowThrough } = require('../app/follow-through');
 const { closeHttpServer } = require('../../test-support/http-teardown');
 
 test('authenticated comparison survives ended sharing session and existing Archive keeps the stored owner', { timeout: 30000 }, async t => {
@@ -240,4 +241,249 @@ test('authorized pair check distinguishes sanitized refusal from intentional una
     { id: 'withdrawn', mockup: null },
   ] });
   assert.deepEqual(response.entries, [{ id: 'bad', state: 'refused' }, { id: 'lost', state: 'unavailable' }, { id: 'withdrawn', state: 'withdrawn' }]);
+});
+
+// Real HTTP boundaries are intercepted; the provider pane alone is scripted.
+test('a later fresh lead recovers a dropped ready while another timer delivery is held', { timeout: 35000 }, async t => {
+  const { setupRealMachine } = require('./helpers/real-machine');
+  const { emptyThread } = require('../app/threads');
+  const { needsQueueRetry } = require('../app/sessions');
+  const captures = [], ready = [], roster = [];
+  let aName, bName, proxy;
+  let allowBReady = false;
+  const ctx = await setupRealMachine({ beforeViewerStart: async ({ state, instance, project, root }) => {
+    const saved = emptyThread({ project, machine: 'hub' });
+    aName = `wc-${saved.id}-lead`;
+    const at = new Date().toISOString();
+    const queue = [{ id: 'seeded-a-queue', text: 'held A message', source: 'user', at }];
+    saved.active_lead = aName;
+    saved.sessions.push({ name: aName, role: 'lead', cli: 'claude', provider: 'claude', machine: 'hub', live: true, ready: true, status: 'ready', first_message: false, turn_ended: true, queue, created_at: at });
+    saved.queues[aName] = queue;
+    assert.equal(needsQueueRetry(saved), true, 'A must be a candidate in the first retry pass');
+    await new Hub({ stateDir: state }).save(saved);
+    instance.sessions[aName] = { name: aName, thread_id: saved.id, role: 'lead', cli: 'claude', status: 'ready', worktree: project, created_at: at };
+    await instance.persistSessions();
+    const readyText = instance.readyText.bind(instance);
+    instance.readyText = (session, pane) => {
+      if (session.name === bName && !allowBReady) return false;
+      return readyText(session, pane);
+    };
+    const panes = new Set([aName]);
+    const start = instance.startIn.bind(instance);
+    instance.startIn = async (input, name, ...rest) => {
+      if (name !== aName) bName = name;
+      panes.add(name);
+      try { return await start(input, name, ...rest); } catch (error) { panes.delete(name); throw error; }
+    };
+    instance.liveTmux = () => new Set(panes);
+    const tmux = instance.tmux.bind(instance), buffers = new Map();
+    instance.tmux = (args, options = {}) => {
+      const value = flag => args[args.indexOf(flag) + 1];
+      if (args[0] === 'load-buffer') buffers.set(value('-b'), options.input);
+      if (args[0] === 'paste-buffer') { captures.push({ name: value('-t'), text: buffers.get(value('-b')), at: Date.now() }); buffers.delete(value('-b')); }
+      return tmux(args, options);
+    };
+    const handle = instance.handle.bind(instance);
+    instance.handle = (req, res) => {
+      if (req.url.startsWith('/v1/lead-input/')) { res.writeHead(404, { 'content-type': 'application/json' }).end('{"error":"not found"}'); return; }
+      if (req.url === '/v1/sessions') roster.push(Date.now());
+      return handle(req, res);
+    };
+    const trace = path.join(root, 'delivery-trace');
+    const release = path.join(root, 'delivery-release');
+    return { saved, trace, release, env: { WHEELCHAIR_QUEUE_RETRY_MS: '100', NODE_OPTIONS: `--require=${path.join(__dirname, 'helpers/delivery-lock-probe.js')}`, WC_DELIVERY_TRACE: trace, WC_DELIVERY_RELEASE: release, WC_DELIVERY_THREAD: saved.id } };
+  } });
+  t.after(async () => {
+    try {
+      await fs.writeFile(ctx.seeded.release, 'release');
+      if (proxy) await closeHttpServer(proxy);
+    } finally {
+      await ctx.close();
+    }
+  });
+  proxy = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = Buffer.concat(chunks);
+    if (req.url === '/api/machine/events') {
+      const event = JSON.parse(body);
+      assert.equal(req.headers['x-wheelchair-machine-secret'], ctx.machine.secret);
+      if (event.type === 'ready' && event.session === bName) {
+        ready.push({ event, at: Date.now() });
+        res.writeHead(202, { 'content-type': 'application/json' }).end('{"ok":true}');
+        return;
+      }
+    }
+    const upstream = http.request(ctx.server.url + req.url, { method: req.method, headers: req.headers }, reply => { res.writeHead(reply.statusCode, reply.headers); reply.pipe(res); });
+    upstream.on('error', () => res.destroy());
+    upstream.end(body);
+  });
+  await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve));
+  ctx.instance.config.hub_url = `http://127.0.0.1:${proxy.address().port}`;
+  const wait = async (read, label, ms = 15000) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) { const value = await read(); if (value) return value; await new Promise(resolve => setTimeout(resolve, 25)); }
+    assert.fail(label);
+  };
+  const trace = async () => (await fs.readFile(ctx.seeded.trace, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
+  assert.equal((await api(ctx, '/threads')).status, 200); // Instantiate the authenticated server's Hub.
+  const lock = await wait(async () => (await trace()).find(item => item.kind === 'lock-entered'), 'first retry tick did not acquire A lock', 5000);
+  const beforeB = Date.now();
+  const b = await thread(ctx, { project: ctx.project, cli: 'claude' });
+  assert.ok(b.id, JSON.stringify(b));
+  assert.equal(b.sessions[0].name, bName);
+  assert.equal(b.sessions[0].ready, false, 'Hub must return B as not ready');
+  const readB = async () => JSON.parse(await fs.readFile(path.join(ctx.state, 'threads', b.id + '.json'), 'utf8'));
+  const bSession = (await readB()).sessions.find(item => item.name === bName);
+  assert.equal(bSession.launch_confirmed, true);
+  assert.equal(bSession.ready, false);
+  assert.equal(bSession.first_message, false, 'B must have no startup prompt');
+  const firstMessage = 'first B message';
+  const queued = await api(ctx, `/threads/${b.id}/messages`, { method: 'POST', body: { text: firstMessage } });
+  assert.equal(queued.status, 202, JSON.stringify(queued.body));
+  const queuedSession = (await readB()).sessions.find(item => item.name === bName);
+  assert.equal(queuedSession.ready, false);
+  assert.deepEqual(queuedSession.queue.map(item => item.text), [firstMessage]);
+  assert.equal(captures.some(item => item.name === bName), false);
+  assert.equal(ready.length, 0);
+  const gateOpenedAt = Date.now();
+  allowBReady = true;
+  const dropped = await wait(() => ready[0], 'B ready was not dropped', 5000);
+  assert.equal(dropped.event.thread_id, b.id);
+  assert.equal(dropped.event.pane_generation, bSession.pane_generation);
+  assert.ok(dropped.event.delivery_id);
+  assert.ok(dropped.at >= gateOpenedAt);
+
+  let captured;
+  const end = performance.now() + 16000;
+  while (performance.now() < end && !captured) {
+    captured = captures.find(item => item.name === bName);
+    if (!captured) await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  const ticks = await trace();
+  const after = (await readB()).sessions.find(item => item.name === bName);
+  const laterTicks = ticks.slice(ticks.findIndex(item => item.kind === 'lock-entered') + 1)
+    .filter(item => item.kind === 'tick' && (!captured || item.at <= captured.at));
+  const lockReleased = ticks.some(item => ['lock-released', 'lock-expired'].includes(item.kind));
+  console.log('delivery-lock evidence', JSON.stringify({ lock, beforeB, launchReady: b.sessions[0].ready, firstMessage: bSession.first_message, queuedBeforeReady: queuedSession.queue.length, gateOpenedAt, laterTicks: laterTicks.length, roster, readyAttempts: ready.length, readyDroppedAt: dropped.at, bQueued: after.queue.length, bReady: after.ready, capturedAt: captured?.at || null, lockReleased }));
+  assert.equal(lockReleased, false);
+  assert.equal(captures.some(item => item.name === aName), false);
+  assert.ok(laterTicks.length >= 2, 'later actual retry ticks ran while A was locked');
+  assert.ok(roster.some(at => at >= gateOpenedAt && (!captured || at <= captured.at)), 'actual machine roster read after B became eligible');
+  assert.ok(captured, 'B remains queued after dropped ready while A lock is held');
+  assert.equal(stripFollowThrough(captured.text), firstMessage);
+  assert.ok(lock.at <= beforeB && captured.at >= dropped.at);
+  await wait(async () => (await readB()).sessions.find(item => item.name === bName).queue.length === 0, 'B queue did not settle', 3000);
+  await wait(async () => {
+    const files = await fs.readdir(path.join(ctx.machineState, 'spool', 'events'));
+    return !files.some(file => file.endsWith(`-${dropped.event.delivery_id}.json`));
+  }, 'B ready did not settle in the machine spool', 3000);
+  assert.equal(ready.length, 1, 'the dropped ready was not replayed');
+  assert.equal(captures.filter(item => item.name === bName).length, 1);
+  assert.equal((await trace()).some(item => ['lock-released', 'lock-expired'].includes(item.kind)), false);
+});
+
+test('two real threads progress across a failed event relay and replay one committed completion', { timeout: 45000 }, async t => {
+  const { setupRealMachine } = require('./helpers/real-machine');
+  const { event } = require('./helpers/app');
+  const crypto = require('node:crypto');
+  const ctx = await setupRealMachine({ machineOptions: { spoolInterval: 100 }, beforeViewerStart: async () => ({ env: { WHEELCHAIR_QUEUE_RETRY_MS: '100' } }) });
+  const service = ctx.instance, panes = new Set(), captures = [], trace = [];
+  let proxy, aName, held = true, lost = false;
+  t.after(async () => { held = false; if (proxy) await closeHttpServer(proxy); await ctx.close(); });
+  const start = service.startIn.bind(service);
+  service.startIn = async (input, name, ...rest) => {
+    panes.add(name);
+    try { return await start(input, name, ...rest); } catch (error) { panes.delete(name); throw error; }
+  };
+  service.liveTmux = () => new Set(panes);
+  const tmux = service.tmux.bind(service), buffers = new Map();
+  service.tmux = (args, options = {}) => {
+    const value = flag => args[args.indexOf(flag) + 1];
+    if (args[0] === 'load-buffer') buffers.set(value('-b'), options.input);
+    if (args[0] === 'paste-buffer') { captures.push({ name: value('-t'), text: buffers.get(value('-b')), at: performance.now() }); buffers.delete(value('-b')); }
+    return tmux(args, options);
+  };
+  const handle = service.handle.bind(service);
+  service.handle = (req, res) => {
+    if (req.url.startsWith('/v1/lead-input/')) { res.writeHead(404, { 'content-type': 'application/json' }).end('{"error":"not found"}'); return; }
+    return handle(req, res);
+  };
+  proxy = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = Buffer.concat(chunks);
+    const input = req.url === '/api/machine/events' ? JSON.parse(body) : null;
+    if (input) assert.equal(req.headers['x-wheelchair-machine-secret'], ctx.machine.secret);
+    if (input?.type === 'ready') trace.push({ kind: 'ready', session: input.session, at: performance.now() });
+    if (input?.session === aName && input.type === 'turn-ended' && held) {
+      trace.push({ kind: 'failed', id: input.delivery_id, at: performance.now() });
+      res.writeHead(503, { 'content-type': 'application/json' }).end('{"error":"fixture unavailable"}');
+      return;
+    }
+    const upstream = http.request(ctx.server.url + req.url, { method: req.method, headers: req.headers }, async reply => {
+      const parts = [];
+      for await (const part of reply) parts.push(part);
+      const output = Buffer.concat(parts);
+      if (input?.session === aName && input.type === 'turn-ended') {
+        trace.push({ kind: lost ? 'replay' : 'committed', id: input.delivery_id, status: reply.statusCode, body: JSON.parse(output), at: performance.now() });
+        if (!lost) { lost = true; res.destroy(); return; }
+      }
+      res.writeHead(reply.statusCode, reply.headers).end(output);
+    });
+    upstream.on('error', () => res.destroy());
+    upstream.end(body);
+  });
+  await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve));
+  service.config.hub_url = `http://127.0.0.1:${proxy.address().port}`;
+  const wait = async (read, label, ms = 15000) => {
+    const end = performance.now() + ms;
+    while (performance.now() < end) { const value = await read(); if (value) return value; await new Promise(resolve => setTimeout(resolve, 25)); }
+    assert.fail(label);
+  };
+  const a = await thread(ctx, { project: ctx.project, cli: 'claude', message: 'A first' });
+  assert.ok(a.id, JSON.stringify(a));
+  aName = a.sessions[0].name;
+  await wait(() => captures.find(item => item.name === aName && item.text?.includes('A first')), 'A first input missing');
+  const upload = await fetch(`${ctx.server.url}/api/threads/${a.id}/uploads?name=note.txt`, { method: 'POST', headers: { 'x-graph-token': ctx.server.token, origin: new URL(ctx.server.url).origin, 'content-type': 'application/octet-stream' }, body: 'real attachment bytes\n' });
+  assert.equal(upload.status, 201, await upload.clone().text());
+  const attached = (await upload.json()).path;
+  assert.deepEqual(await fs.readFile(attached), Buffer.from('real attachment bytes\n'));
+  const reference = `[attached: ${attached}]`;
+  for (const text of ['A second\n\n' + reference, 'A third']) {
+    const response = await api(ctx, `/threads/${a.id}/messages`, { method: 'POST', body: { text } });
+    assert.equal(response.status, 202, JSON.stringify(response.body));
+  }
+  const readA = async () => JSON.parse(await fs.readFile(path.join(ctx.state, 'threads', a.id + '.json'), 'utf8'));
+  const aQueue = (await readA()).sessions.find(item => item.name === aName).queue;
+  assert.deepEqual(aQueue.map(item => item.text), ['A second\n\n' + reference, 'A third']);
+  const delivery = crypto.randomUUID();
+  const emitted = service.emitEvent({ type: 'turn-ended', session: aName, thread_id: a.id, delivery_id: delivery, turn_end_seq: 1, prepared: true });
+  await wait(() => trace.find(item => item.kind === 'failed' && item.id === delivery), 'A event never failed at proxy');
+  const b = await thread(ctx, { project: ctx.project, cli: 'claude', message: 'B first' });
+  assert.ok(b.id, JSON.stringify(b));
+  const bName = b.sessions[0].name;
+  const bCapture = await wait(() => captures.find(item => item.name === bName && item.text?.includes('B first')), 'B did not progress while A relay failed');
+  assert.equal(stripFollowThrough(bCapture.text), 'B first');
+  assert.equal(held, true);
+  assert.ok(trace.some(item => item.kind === 'ready' && item.session === bName && item.at < bCapture.at));
+  assert.equal(captures.filter(item => item.name === aName).length, 1);
+  assert.ok(trace.find(item => item.kind === 'failed').at < bCapture.at);
+  held = false;
+  await emitted;
+  const replay = await wait(() => trace.find(item => item.kind === 'replay' && item.id === delivery), 'committed A event was not replayed');
+  assert.ok(trace.some(item => item.kind === 'committed' && item.id === delivery && item.status < 300));
+  assert.ok(replay.status < 300);
+  assert.equal(replay.body.duplicate, true, JSON.stringify(replay.body));
+  await wait(() => captures.find(item => item.name === aName && item.text?.includes(reference)), 'attached A entry missing');
+  const end = await event(ctx, a.id, aName, 'turn-ended', { turn_end_seq: 2, delivery_id: crypto.randomUUID() });
+  assert.ok(end.status < 300, JSON.stringify(end.body));
+  await wait(() => captures.find(item => item.name === aName && item.text?.includes('A third')), 'A third entry missing');
+  await wait(async () => {
+    const saved = await readA();
+    return saved.sessions.find(item => item.name === aName)?.queue.length === 0;
+  }, 'A queue did not settle');
+  const submitted = captures.filter(item => item.name === aName).map(item => stripFollowThrough(item.text));
+  assert.deepEqual(submitted, ['A first', 'A second\n\n' + reference, 'A third']);
+  assert.deepEqual(await fs.readFile(attached), Buffer.from('real attachment bytes\n'));
 });
