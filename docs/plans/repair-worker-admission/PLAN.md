@@ -157,7 +157,7 @@ Validation: compare the instructions with the saved Mockups plan and remediation
 | T2 | tricky: Hub admission, delayed first dispatch, replay and replacement ownership | viewer/app/ and focused viewer unit fixtures, excluding T3; reports/T2.md | Standard (GPT gpt-6.1-terra, high) | wc-d1a189c43e82-worker-6 | Spec viewer comparison commands excluding T3 and protocol | done |
 | T3 | tricky: Normal HTTP Build-to-Verify regression, identity and report provenance | viewer/test/app-comparison-launch-integration.test.js and existing HTTP fixture helper if needed; reports/T3.md | Heavy (GPT gpt-6.2-sol) | wc-d1a189c43e82-worker-11 | npm --prefix viewer test -- test/app-comparison-launch-integration.test.js | done |
 | T4 | tricky: Repair instructions, Mockups resume runbook and guide | protocol/app/sub-lead.md, docs/guide/ affected citations, MOCKUPS-RESUME.md and reports/T4.md | Standard (GPT gpt-6.1-terra) | wc-d1a189c43e82-worker-4 | Spec §3 source comparison and test/protocol-rules.test.js | done |
-| T5 | Remap shifted guide source citations | docs/guide/ and reports/T5.md | Light (GPT) | — | Scripted source remap and git diff --check | blocked |
+| T5 | Remap shifted guide source citations | docs/guide/ and REMEDIATION-1.md | GPT gpt-6.2-sol (sub-lead) | wc-d1a189c43e82-sub-lead | Scripted source remap and git diff --check | done |
 
 ## Log
 
@@ -186,3 +186,4 @@ Validation: compare the instructions with the saved Mockups plan and remediation
 - 2026-12-12 — Integrated build checks passed. The requested machine suite passed 270 tests, the viewer suite passed 158 tests, and the merged HTTP fixture passed all 17 tests. Starting Full verification.
 - 2026-12-12 — Full verifier 1 passed all functional checks and identified one required guide citation remap. T5 is pending for remediation 1.
 - 2026-12-12 — T5 launch refused before reservation: the running hub on 3d1468b56 returned worker task is not active. The pending row was already committed and Verify is pinned. Requested lead authorization to integrate the citation-only repair directly.
+- 2026-12-12 — T5 accepted: the lead authorized direct integration after the deployed gate refused the dispatch. Mapped 19 citations in five files from the comparison commit and matched the staged edits against the scratch review. The repair changes citations only.
