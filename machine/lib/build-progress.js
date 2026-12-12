@@ -8,14 +8,16 @@ function cells(line) {
 
 // PLAN.md is a hand-edited document. Reject an incomplete snapshot rather than
 // publishing a lower total by silently skipping a malformed row.
-function buildProgress(markdown) {
-  if (markdown.match(/^status:[ \t]*([^\r\n]*)/m)?.[1].trim() !== 'implementing') return undefined;
-  const section = markdown.split(/^## Implementation Tasks[ \t]*$/m)[1]?.split(/^#{1,2} /m)[0];
+function parseTasks(markdown) {
+  const sections = markdown.split(/^## Implementation Tasks[ \t]*$/m);
+  if (sections.length !== 2) return null;
+  const section = sections[1]?.split(/^#{1,2} /m)[0];
   if (!section) return null;
   const lines = section.split('\n').map(line => line.trim());
   const headerAt = lines.findIndex(line => line.startsWith('|'));
   if (headerAt === -1) return null;
   const header = cells(lines[headerAt]);
+  if (lines.slice(headerAt + 2).some(line => line.startsWith('|') && cells(line).join('\0') === header.join('\0'))) return null;
   const idColumn = header.findIndex(cell => ['#', 'ID', 'Task'].includes(cell));
   const titleColumn = header.indexOf('Objective');
   const statusColumn = header.indexOf('Status');
@@ -37,8 +39,15 @@ function buildProgress(markdown) {
     ids.add(id);
     tasks.push({ id, title, status });
   }
+  return tasks;
+}
+
+function buildProgress(markdown) {
+  if (markdown.match(/^status:[ \t]*([^\r\n]*)/m)?.[1].trim() !== 'implementing') return undefined;
+  const tasks = parseTasks(markdown);
+  if (!tasks) return null;
   const done = tasks.filter(task => task.status === 'done').length;
   return { done, total: tasks.length, ...(tasks.length > 0 && tasks.length <= 100 ? { tasks } : {}) };
 }
 
-module.exports = { buildProgress };
+module.exports = { buildProgress, parseTasks };

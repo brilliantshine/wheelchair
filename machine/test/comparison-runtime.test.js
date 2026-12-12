@@ -120,3 +120,41 @@ test('authenticated routes use saved reporter roster, real preparation, checkpoi
     assert.equal((await service.comparison.journal.status()).reports.find(r => r.result_id === 'result').terminal.ok, true);
   } finally { if (service) await new Promise(resolve => service.server.close(resolve)); await new Promise(resolve => hub.close(resolve)); }
 });
+
+test('hub repair evidence uses the active primary checkout and committed task table', async () => {
+  const root = await makeTemp('repair-evidence-');
+  const state = path.join(root, 'state'), repo = path.join(root, 'repo'), other = path.join(root, 'other');
+  await fs.mkdir(state); await fs.mkdir(repo); await fs.mkdir(other);
+  const secret = path.join(root, 'secret'); await fs.writeFile(secret, 'secret');
+  await fs.writeFile(path.join(state, 'machine.json'), JSON.stringify({ secret_file: secret, host: '127.0.0.1', port: 0 }));
+  const git = (...args) => execFileSync('git', ['-C', repo, ...args], { stdio: 'pipe' }).toString().trim();
+  git('init'); git('config', 'user.name', 'Test'); git('config', 'user.email', 'test@example.com');
+  const file = path.join(repo, 'docs/plans/example/PLAN.md'); await fs.mkdir(path.dirname(file), { recursive: true });
+  const table = (rows, status = 'verifying') => `status: ${status}\n## Implementation Tasks\n| ID | Objective | Status |\n| --- | --- | --- |\n${rows}\n`;
+  const rows = ['| T1 | First | pending |', '| T2 | Second | in_progress |', ...Array.from({ length: 101 }, (_, i) => `| X${i} | Extra | done |`)].join('\n');
+  const commit = async content => { await fs.writeFile(file, content); git('add', '.'); git('commit', '--allow-empty', '-m', 'plan'); return git('rev-parse', 'HEAD'); };
+  let head = await commit(table(rows));
+  const service = new MachineService({ stateDir: state });
+  service.liveTmux = () => new Set(['wc-thread-sub']); service.comparisonPaneMatches = () => true;
+  const build = { run_id: 'run', approval_id: 'approval', mode: 'comparison' };
+  const sub = { name: 'wc-thread-sub', thread_id: 'thread', role: 'sub-lead', attempt_id: 'attempt', session_instance: 'instance', token: 'token', status: 'ready', created_at: '2026-01-01T00:00:00Z', worktree: other, primary_worktree: repo, repos: { primary: { worktree: repo }, other: { worktree: other } }, comparison_build: build };
+  await service.listen(); service.sessions = { [sub.name]: sub };
+  const body = { thread_id: 'thread', starter: sub.name, starter_attempt: 'attempt', build, slug: 'example', task: 'T1' };
+  const post = async (data = body, auth = 'secret') => { const r = await fetch(`http://127.0.0.1:${service.server.address().port}/v1/comparison/repair-task`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-wheelchair-machine-secret': auth }, body: JSON.stringify(data) }); return [r.status, await r.json()]; };
+  try {
+    assert.deepEqual(await post(), [200, { head, revision: head, status: 'verifying', task: 'T1', task_status: 'pending' }]);
+    assert.deepEqual(await post({ ...body, task: 'T2' }), [200, { head, revision: head, status: 'verifying', task: 'T2', task_status: 'in_progress' }]);
+    for (const change of [{ task: 'X1' }, { task: 'absent' }, { task: 'T1', task_status: 'pending' }, { starter_attempt: 'wrong' }, { thread_id: 'wrong' }, { build: { ...build, approval_id: 'wrong' } }, { slug: '../example' }]) assert.equal((await post({ ...body, ...change }))[0], 409);
+    assert.equal((await post(body, 'wrong'))[0], 401);
+    await fs.writeFile(file, table(rows.replace('pending', 'done'))); assert.equal((await post())[0], 409);
+    head = await commit(table(rows.replace('pending', 'done'))); assert.equal((await post())[0], 409);
+    await commit(table(rows) + '\n## Implementation Tasks\n'); assert.equal((await post())[0], 409);
+    await commit(table(rows + '\n| T1 | Duplicate | pending |')); assert.equal((await post())[0], 409);
+    await commit(table(rows, 'implementing')); assert.equal((await post())[0], 409);
+    await commit(table(rows) + 'x'.repeat(2 * 1024 * 1024)); assert.equal((await post())[0], 409);
+    git('rm', 'docs/plans/example/PLAN.md'); git('commit', '-m', 'missing'); assert.equal((await post())[0], 409);
+    await fs.rename(repo, repo + '-unavailable'); assert.equal((await post())[0], 503); await fs.rename(repo + '-unavailable', repo);
+    sub.primary_worktree = other; assert.equal((await post())[0], 503);
+    sub.primary_worktree = path.join(root, 'unregistered'); assert.equal((await post())[0], 409);
+  } finally { await new Promise(resolve => service.server.close(resolve)); }
+});

@@ -1,6 +1,11 @@
 'use strict';
 
 const path = require('node:path');
+const { execFile } = require('node:child_process');
+const { promisify } = require('node:util');
+const gitFile = promisify(execFile);
+const { planState } = require('./plan-revision');
+const { parseTasks } = require('./build-progress');
 const { isDeepStrictEqual: equal } = require('node:util');
 const { createComparisonJournal } = require('./comparison-custody');
 const { createComparisonService } = require('./comparison-service');
@@ -192,6 +197,39 @@ function createComparisonRuntime(service, { requestJson, commandAsync, hubHeader
         wake();
         return reply;
       });
+    },
+    repairTask: async body => {
+      const refuse = () => { throw Object.assign(new Error('repair task refused'), { status: 409 }); };
+      const unavailable = () => { throw Object.assign(new Error('repair evidence unavailable'), { status: 503 }); };
+      if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).sort().join(',') !== 'build,slug,starter,starter_attempt,task,thread_id' || !['thread_id', 'starter', 'starter_attempt', 'task'].every(k => typeof body[k] === 'string' && body[k].length > 0 && body[k].length <= 128 && !/[\x00-\x1f\x7f]/.test(body[k])) || typeof body.slug !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,79}$/.test(body.slug) || body.slug.includes('..')) refuse();
+      const s = service.sessions[body.starter];
+      try { const a = active(s); if (a.thread_id !== body.thread_id || a.attempt !== body.starter_attempt || !equal(a.build, body.build)) refuse(); } catch { refuse(); }
+      const root = s.primary_worktree || s.worktree;
+      if (typeof root !== 'string' || !path.isAbsolute(root) || (s.repos && !Object.values(s.repos).some(r => r.worktree === root))) refuse();
+      const file = `docs/plans/${body.slug}/PLAN.md`;
+      const git = async (...args) => {
+        try { return (await gitFile('git', ['-C', root, ...args], { timeout: 15000, maxBuffer: 2 * 1024 * 1024 + 1024 })).stdout; }
+        catch { return unavailable(); }
+      };
+      const head = (await git('rev-parse', '--verify', 'HEAD^{commit}')).trim();
+      if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(head)) unavailable();
+      const entry = await git('ls-tree', '-z', head, '--', file);
+      const match = /^100(?:644|755) blob ([a-f0-9]{40,64})\t([^\0]+)\0$/.exec(entry);
+      if (!match || match[2] !== file) refuse();
+      const size = Number((await git('cat-file', '-s', match[1])).trim());
+      if (!Number.isSafeInteger(size) || size < 0 || size > 2 * 1024 * 1024) refuse();
+      const content = await git('cat-file', 'blob', match[1]);
+      const dirty = await git('status', '--porcelain', '--untracked-files=all', '--', file);
+      if (dirty) refuse();
+      const statuses = [...content.matchAll(/^status:[ \t]*([^\r\n]*)/gm)];
+      if (statuses.length !== 1 || statuses[0][1].trim() !== 'verifying') refuse();
+      const tasks = parseTasks(content);
+      const task = tasks?.find(t => t.id === body.task);
+      if (!task || !['pending', 'in_progress'].includes(task.status)) refuse();
+      const state = await planState(async (...args) => args[0] === 'show' ? content : git(...args), head, body.slug);
+      if (state.head !== head || !state.revision || (await git('rev-parse', '--verify', 'HEAD^{commit}')).trim() !== head || await git('status', '--porcelain', '--untracked-files=all', '--', file)) refuse();
+      try { const a = active(service.sessions[body.starter]); if (a.thread_id !== body.thread_id || a.attempt !== body.starter_attempt || !equal(a.build, body.build)) refuse(); } catch { refuse(); }
+      return { head, revision: state.revision, status: 'verifying', task: body.task, task_status: task.status };
     },
     heads: async body => {
       if (!exact(body, ['thread_id', 'local_run_id', 'session', 'attempt_id'])) fail();
