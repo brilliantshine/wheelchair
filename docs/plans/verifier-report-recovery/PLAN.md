@@ -211,6 +211,17 @@ created: 2026-12-12
 | Intent | minor | The historical fixture repeats an open-from-status assertion. | upheld | Keep one assertion and retain the historical cohort exclusion check. |
 | Mechanics | major | Automatic recovery after a handoff can select the original but send it to the stopped starter. | upheld | Use the historical result route on each settlement path and test background recovery before reconciliation and fresh round creation. |
 
+### Round 8 — 2026-12-12
+
+**Lanes:** Intent and Mechanics pending.
+
+**Input:** `44598c6f43b012b12842111096e58177a1ab82f5`. **State:** reserved.
+
+**Changed since Round 7:** Route automatic and explicit recovery by authoritative round ownership at settlement. Require build status checks on resume and before sealing the fresh round.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
