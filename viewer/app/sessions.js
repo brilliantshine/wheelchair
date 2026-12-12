@@ -1355,7 +1355,7 @@ function canDeliver(hub, thread, target, midTurn = false, ignoreLimit = false, r
     !require('./handoff.js').frozen(hub, thread)
     && !thread._archive_input_hold
     && (revalidatingSuccession || !succession.blocksDelivery(thread, target))
-    && !leadInput.hasUnresolvedOtherLead(thread, target.name)
+    && (target.role !== 'lead' || !leadInput.hasUnresolvedOtherLead(thread, target.name))
     && !foreignUnresolvedHead
     && target.live
     && target.ready

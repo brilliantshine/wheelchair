@@ -1227,6 +1227,10 @@ function resolveDuplicatePromptEvent(thread, target, payload) {
 
 function applyPromptEvent(hub, thread, target, payload, { addCard } = {}) {
   const type = payload?.type;
+  // Defensive: the machine keeps Codex model picker observations local; one that reaches the hub is never a permission card or hold.
+  if (payload?.scope === 'model_picker' && (type === 'prompt' || type === 'prompt-cleared' || type === 'permission-cleared')) {
+    return { handled: true, applied: false, ignored: true, scope: 'model_picker' };
+  }
   const isPromptOpen = type === 'prompt' && payload.notification_type === 'permission_prompt';
   const isPromptClear = type === 'prompt-cleared' || type === 'permission-cleared';
   if (!isPromptOpen && !isPromptClear) return { handled: false };

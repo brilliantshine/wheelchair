@@ -91,7 +91,16 @@
       if (['Left', 'Up', 'Down', 'Right'].includes(key)) button.setAttribute('aria-label', key);
       keys.append(button);
     }
+    const back = document.createElement('button');
+    back.type = 'button'; back.className = 'tv-back'; back.dataset.back = 'model_picker'; back.textContent = 'Back'; back.hidden = true;
+    const isPicker = prompt => Boolean(prompt && prompt.scope === 'model_picker');
+    // The machine labels the recognized picker action `Back` and carries it as action `cancel` with the
+    // picker's full identity. Anything less is not a Back this page may offer or send.
+    const isBackAction = prompt => isPicker(prompt) && prompt.label === 'Back' && prompt.action === 'cancel'
+      && typeof prompt.id === 'string' && prompt.id !== ''
+      && Number.isInteger(prompt.epoch) && Number.isInteger(prompt.action_row) && Number.isInteger(prompt.pane_generation);
     function updateGuidance() {
+      back.hidden = !isBackAction(displayedFrame.permission_prompt);
       let text = keyGuidance;
       if (!text && displayedFrame.owned_draft) {
         text = displayedFrame.owned_draft.guidance || 'Delivery of a queued message must settle before editing.';
@@ -204,7 +213,26 @@
       let capturedPrompt = null;
       let capturedInterrupt = null;
       if (activePrompt) {
-        if (!SAFE_NAV_KEYS.has(key) && isPromptActionKey(key, activePrompt)) {
+        if (isPicker(activePrompt) && !SAFE_NAV_KEYS.has(key)) {
+          // The picker takes only its labeled Back (Escape) with the picker's identity; every other key is refused here.
+          if (!isBackAction(activePrompt)) {
+            keyGuidance = 'Back is not available for this model picker yet. Look at the terminal again in a moment.';
+            updateGuidance();
+            return;
+          }
+          if (key !== 'Escape') {
+            keyGuidance = 'The model picker only accepts Back. Choose Back to close it.';
+            updateGuidance();
+            return;
+          }
+          if (!isPromptActionVisible(activePrompt)) {
+            keyGuidance = 'The Back line of the model picker is not in view. Scroll the terminal down to the bottom of the picker, then choose Back.';
+            updateGuidance();
+            if (active) options.onStatus('picker Back offscreen', false);
+            return;
+          }
+          capturedPrompt = sanitizePromptPayload(activePrompt);
+        } else if (!SAFE_NAV_KEYS.has(key) && isPromptActionKey(key, activePrompt)) {
           if (!isPromptActionVisible(activePrompt)) {
             keyGuidance = 'Scroll the permission prompt action into view before confirming.';
             updateGuidance();
@@ -250,6 +278,11 @@
       for (const key of keysFor(data)) sendKey(key);
     }
     const onSwitch = () => setTyping(!enabled);
+    const onBack = () => {
+      if (!enabled) { keyGuidance = 'Turn on Typing, then choose Back to close the model picker.'; updateGuidance(); return; }
+      sendKey('Escape'); term.focus();
+    };
+    back.addEventListener('click', onBack);
     const onKeys = event => {
       const button = event.target.closest('button[data-key]');
       if (button && enabled) { sendKey(button.dataset.key); term.focus(); }
@@ -339,7 +372,7 @@
       active = true; previous = null; polling = false; writeSeq = 0; lastLines = null; keyGuidance = '';
       displayedFrame = { permission_prompt: null, interrupt: null, owned_draft: null, writeSeq: 0 };
       container.classList.add('tv-view');
-      container.append(notice, guidanceEl, host, keys);
+      container.append(notice, guidanceEl, back, host, keys);
       term = new window.Terminal({ fontSize: 13, cols: 80, rows: 24, scrollback: 2000, cursorBlink: false, convertEol: false,
         theme: { background: '#0c0e10', foreground: '#e6e8ec', cursor: '#e6e8ec' } });
       term.open(host);
@@ -355,7 +388,7 @@
       active = false; enabled = false; generation++; writeSeq = 0; lastLines = null; keyGuidance = '';
       displayedFrame = { permission_prompt: null, interrupt: null, owned_draft: null, writeSeq: 0 };
       interval.stop(); observer.disconnect(); dataSubscription.dispose(); term.dispose();
-      notice.remove(); guidanceEl.remove(); host.remove(); keys.remove();
+      notice.remove(); guidanceEl.remove(); back.remove(); host.remove(); keys.remove();
       container.classList.remove('tv-view', 'tv-typing');
     }
     start();
@@ -363,7 +396,7 @@
       switchEl, setTyping, typing: () => enabled,
       retarget(next) { stop(); options = { ...options, ...next }; start(); },
       focus() { if (active) term.focus(); },
-      destroy() { if (!active) return; stop(); switchEl.removeEventListener('click', onSwitch); keys.removeEventListener('click', onKeys); switchEl.remove(); },
+      destroy() { if (!active) return; stop(); switchEl.removeEventListener('click', onSwitch); keys.removeEventListener('click', onKeys); back.removeEventListener('click', onBack); switchEl.remove(); },
       _onDataForTest: onData,
     };
   }
