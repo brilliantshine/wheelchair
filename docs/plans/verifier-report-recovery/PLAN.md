@@ -259,7 +259,7 @@ flowchart TD
 | T5 | tricky — Exact machine stop and durable replacement admission/refusal/retirement | machine/lib/verifier-replacement.js, comparison-launch fixture, reports/T5.md | Standard xhigh (gpt / gpt-6.1-terra) | `wc-bec032e67c26-worker-14` | Spec machine command | done |
 | T6 | tricky — Historical reconciliation, private status/open and journal settlement, including C2 | viewer historical result/round workflow and comparison fixtures, reports/T6.md | Standard xhigh (gpt / gpt-6.1-terra) | `wc-bec032e67c26-worker-11` | Spec viewer command and C2 | done |
 | T7 | tricky — Reserved same-owner replacement, early evidence and launch settlement | viewer/app/comparison-replacement.js and launch-admission.js, launch integration fixture, reports/T7.md | Standard xhigh (gpt / gpt-6.1-terra) | `wc-bec032e67c26-worker-13` | Spec viewer command | done |
-| T8 | tricky — Retain original Stop custody while its verifier exits or pauses | machine/service.js, machine/lib/verifier-report-lookup.js, machine/test/service.test.js, reports/T8.md | Standard | | Spec machine command and targeted regression | pending |
+| T8 | tricky — Retain original Stop custody while its verifier exits or pauses | machine/service.js, machine/test/service.test.js, reports/T8.md | Sub-lead (gpt / gpt-6.2-sol) | `wc-bec032e67c26-sub-lead` | Spec machine command and targeted regression | in_progress |
 
 ## Log
 
@@ -322,3 +322,5 @@ flowchart TD
 - 2026-12-12 — Integration decisions: Use the existing private session list for recovery status. Use comparison status work owned by the hub and keep the original result out of public projections. Keep the ordinary report stub's enablement out of this build. Origin and local refs still have no branch named for bf57f249f56e, and origin/main's changes since the parent merge are forecast-reserve work.
 
 - 2026-12-12 — Full independent pass 1 found an indefinite reserved Stop after ordinary verifier exit or transient lifecycle changes. Record and fix it under REMEDIATION-1.md before a fresh independent pass.
+
+- 2026-12-12 — The serving hub refused T8 dispatch with `worker task is not active` during verification. The sub-lead took the narrowly scoped fix in the feature worktree, preserving the committed verification state and required independent recheck.
