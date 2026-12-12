@@ -36,11 +36,11 @@ async function retry(hub, threadId, token, { recoverReady, submitHead }) {
     }
 
     return sessions.canDeliver(hub, thread, target) && target.queue?.[0]?.id === entry.id
-      ? { name: target.name, entryId: entry.id }
+      ? { name: target.name, entryId: entry.id, identity: sessions.retryHeadIdentity(thread, target, target.queue[0]) }
       : null;
   });
   if (candidate?.ready) await recoverReady(threadId, token, candidate.name, candidate.entryId);
-  else if (candidate) await submitHead(threadId, candidate.name, candidate.entryId);
+  else if (candidate) await submitHead(threadId, candidate.name, candidate.entryId, candidate.identity);
   const current = publicDelivery(hub, await hub.thread(threadId));
   return { ok: true, delivery: current?.delivery || null };
 }

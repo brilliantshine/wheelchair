@@ -1406,6 +1406,16 @@ async function handleThreads(hub, request, response, url, bits, body) {
     if (wakeLead) await require('./sessions.js').wakeOrdinary(hub, id, wakeLead).catch(() => {});
     return send(response, 202, result);
   }
+  if (request.method === 'POST' && bits[2] === 'retry-delivery' && bits.length === 3) {
+    if (typeof body.retry_token !== 'string' || !body.retry_token || body.retry_token.length > 128) {
+      throw appError(400, 'a delivery retry token is required');
+    }
+    const result = await require('./retry-delivery.js').retryDelivery(hub, id, body.retry_token, {
+      recoverReady: (...args) => require('./sessions.js').retryRosterReadiness(hub, ...args),
+      submitHead: (...args) => require('./sessions.js').retryOrdinaryHead(hub, ...args),
+    });
+    return send(response, 200, result);
+  }
   if (request.method === 'POST' && bits[2] === 'take-back') {
     return send(response, 200, await hub.takeBack(id, body));
   }

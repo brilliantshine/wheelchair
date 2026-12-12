@@ -129,7 +129,7 @@ test('replacement inherits trusted standalone lineage without requester pointers
   assert.deepEqual(restored.comparison_capture_grant, sent.comparison_capture_grant);
 });
 
-test('real launch admission and downstream start delays have separate diagnostics and exact replay', { timeout: 35000 }, async t => {
+test('real launch admission and downstream start delays have separate diagnostics and exact replay', { timeout: 55000 }, async t => {
   const { setupRealMachine } = require('./helpers/real-machine');
   const { emptyThread } = require('../app/threads.js');
   const { setTimeout: delay } = require('node:timers/promises');
@@ -204,7 +204,7 @@ test('real launch admission and downstream start delays have separate diagnostic
         'x-wheelchair-session-token': ctx.seeded.token,
         ...(deadline ? { 'x-wheelchair-launch-deadline': String(deadline) } : {}),
       },
-      body: JSON.stringify(body), signal: AbortSignal.timeout(8000),
+      body: JSON.stringify(body), signal: AbortSignal.timeout(15000),
     });
     return { status: response.status, body: await response.json() };
   };

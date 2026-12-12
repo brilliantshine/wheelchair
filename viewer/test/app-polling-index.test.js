@@ -568,6 +568,78 @@ test('delivery chat exposes only safe proof and an exact retry settles the queue
   assert.equal(fx.machine.submits.length, 2);
 });
 
+test('the user retry route submits the delayed head with its original attachment once', async t => {
+  const fx = await deliveryFixture(t, { queue: ['first', `second ${ATTACHMENT}`] });
+  await fx.deliver();
+  const proof = fx.endedReceipt();
+  fx.machine.receipts.set(proof.id, proof);
+  assert.equal(fx.capture(proof).ok, true);
+  const { retry_token } = fx.project();
+  const url = new URL(`http://localhost/wheelchair/api/threads/${fx.thread.id}/retry-delivery`);
+  async function click(token) {
+    const request = {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      async *[Symbol.asyncIterator]() { yield Buffer.from(JSON.stringify({ retry_token: token })); },
+    };
+    let status, body;
+    const response = { writeHead(value) { status = value; }, end(raw) { body = JSON.parse(raw); } };
+    await handle(fx.hub, request, response, url, false);
+    return { status, body };
+  }
+  assert.deepEqual(await click('stale-token'), { status: 200, body: { ok: true, delivery: { state: 'delayed', retry_token } } });
+  assert.equal(fx.machine.submits.length, 1);
+  const retries = await Promise.all([click(retry_token), click(retry_token)]);
+  assert.deepEqual(retries, Array(2).fill({ status: 200, body: { ok: true, delivery: null } }));
+  assert.equal(fx.machine.submits.length, 2);
+  assert.ok(fx.machine.submits[1].text.includes(ATTACHMENT));
+  assert.deepEqual(await click(retry_token), { status: 200, body: { ok: true, delivery: null } });
+  assert.equal(fx.machine.submits.length, 2);
+});
+
+for (const protocol of ['enrolled', 'legacy']) {
+  test(`a same-thread event commits while an ordinary ${protocol} submit awaits its reply`, { timeout: 5000 }, async t => {
+    const fx = await deliveryFixture(t, {
+      queue: ['head while pending'],
+      ...(protocol === 'legacy' ? { lead: { _lead_input_enrollment: undefined } } : {}),
+    });
+    await fx.hub.save(fx.thread);
+    const { promise: entered, resolve: started } = Promise.withResolvers();
+    const { promise: held, resolve: release } = Promise.withResolvers();
+    t.after(release);
+    const attempted = [];
+    const call = fx.hub.call;
+    fx.hub.call = async (...args) => {
+      const [, route, method, request] = args;
+      const endpoint = protocol === 'enrolled' ? '/v1/lead-input/' : '/v1/sessions/';
+      if (method === 'POST' && route.startsWith(endpoint) && route.endsWith('/submit')) {
+        attempted.push(request.id || request.submit_id);
+        started();
+        await held;
+      }
+      return call(...args);
+    };
+
+    const wake = sessionsApp.wakeOrdinary(fx.hub, fx.thread.id, fx.target.name);
+    await entered;
+    try {
+      const input = { thread_id: fx.thread.id, session: fx.target.name, type: 'step', step: 'arrived', delivery_id: 'step-during-submit' };
+      assert.deepEqual(await fx.hub.event(input), { ok: true });
+      const current = await fx.hub.thread(fx.thread.id);
+      const lead = current.sessions[0];
+      assert.ok(current.delivered_ids.includes(input.delivery_id));
+      assert.equal(lead.queue[0].submit_id, attempted[0]);
+      assert.equal(lead.queue.length, 1);
+      assert.deepEqual(await fx.hub.event(input), { ok: true, duplicate: true });
+    } finally { release(); }
+    await wake;
+    const saved = await fx.hub.thread(fx.thread.id);
+    assert.equal(saved.sessions[0].queue.length, 0);
+    assert.deepEqual(attempted, [saved.sent[0].submit_id]);
+    assert.equal(saved.delivered_ids.filter(id => id === 'step-during-submit').length, 1);
+  });
+}
+
 test('delivery status: only fresh matching ready evidence makes a post-grace launch actionable', async t => {
   const created = Date.now() - deliveryStatus.STARTUP_GRACE_MS - 1000;
   const fx = await deliveryFixture(t, { lead: { ready: false, status: 'starting', first_message: false, turn_ended: undefined, created_at: new Date(created).toISOString() } });

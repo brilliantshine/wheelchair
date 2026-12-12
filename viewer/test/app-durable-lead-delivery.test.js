@@ -2611,8 +2611,11 @@ test('confirmed stop releases proven unsent legacy input after replacement conte
     assert.equal(thread.sessions[1].queue[0].id, original.id);
     assert.equal(thread.sessions[1].queue[0].submit_id, undefined);
     await h.hub.event({ thread_id: h.threadId, session: 'wc-replacement', type: 'turn-ended', delivery_id: 'replacement-context-ended' });
-    await h.hub.retryQueues();
-    thread = await h.hub.thread(h.threadId);
+    thread = await waitFor(async () => {
+      await h.hub.retryQueues();
+      const saved = await h.hub.thread(h.threadId);
+      return saved.sent.length >= 2 && saved;
+    }, { label: 'replacement delivery after confirmed legacy stop' });
     assert.equal(thread.sent.length, 2);
     assert.equal(thread.sent[1].to, 'wc-replacement');
     assert.equal(thread.sent[1].queue_id, original.id);
