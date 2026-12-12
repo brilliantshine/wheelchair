@@ -2667,8 +2667,14 @@ function matchesStartupCompletion(target, payload) {
     && Number.isInteger(target.pane_generation) && payload.pane_generation === target.pane_generation;
 }
 
-async function event(hub, payload, receivedAt = new Date().toISOString(), { recovered = false, deliver: shouldDeliver = true, deferDelivery = false, thread: loadedThread = null, skipDefer = false, skipFollowBoundary = false, receiptResult = false, receiptSubmitId = null, skipRecoveryStage = false } = {}) {
+async function event(hub, payload, receivedAt = new Date().toISOString(), { recovered = false, deliver: shouldDeliver = true, deferDelivery = false, thread: loadedThread = null, skipDefer = false, skipFollowBoundary = false, receiptResult = false, receiptSubmitId = null, skipRecoveryStage = false, authenticateMachine = null } = {}) {
   const thread = loadedThread || await hub.thread(payload.thread_id);
+  const requiresRecoveryAuthority = authenticateMachine && (payload.report_lookup !== undefined || payload.type === 'verifier-report-unresolved'
+    || thread.comparison_rounds?.some(round => round.slots?.some(slot => slot._recovery?.state === 'pending' && slot._recovery.child.name === payload.session)));
+  if (requiresRecoveryAuthority) {
+    const machine = await authenticateMachine();
+    if (!machine || machine !== thread.machine) throw appError(403, 'comparison machine authority required');
+  }
   thread.delivered_ids ||= [];
   if (payload.delivery_id && thread.delivered_ids.includes(payload.delivery_id)) {
     const isPromptEvent = (payload.type === 'prompt' && payload.notification_type === 'permission_prompt')
