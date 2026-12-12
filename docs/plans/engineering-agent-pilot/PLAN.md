@@ -1,6 +1,6 @@
 ---
 slug: engineering-agent-pilot
-status: ready-for-review
+status: approved
 created: 2026-12-11
 ---
 
@@ -30,6 +30,14 @@ None.
 | 8 | Accept a fully recorded evaluation at any score. | The report is the deliverable. Failure or incomplete evidence is a result, while the normal feature checks stay required. | review-round-2 |
 
 ## Spec
+
+```mermaid
+flowchart TD
+  A[Save the initial design and one follow-up request] --> B[Ask the specialist to compare designs]
+  B --> C[Review and build the chosen design]
+  C --> D[Give a fresh agent the follow-up to try]
+  D --> E[Report what was easy and what the advice changed]
+```
 
 ### 1. Publish an opt-in playbook
 
