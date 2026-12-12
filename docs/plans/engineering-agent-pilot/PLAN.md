@@ -143,6 +143,9 @@ flowchart TD
 |---|-----------|--------------------|------|------------|------------|--------|
 
 | T1 | tricky — Publish the opt-in engineering pilot and guide | `protocol/app/engineering-pilot.md`, `protocol/app/AGENTS.md`, `docs/guide/recipes.md`, `docs/guide/README.md`, task report | Standard (Claude Sonnet 5.5) | wc-b290a6881e3e-worker | Protocol rules, comparison diff check, documentation walkthrough | done |
+| T2 | tricky — Clarify who finalizes trial scores | Playbook and guide citations, T2 report | Standard | | Protocol rules, comparison diff, scoring handoff | pending |
+| T3 | tricky — Allow cleanup if a rerun is unavailable | Playbook and guide citations, T3 report | Standard | | Protocol rules, comparison diff, unavailable rerun | pending |
+| T4 | tricky — Distinguish definitive refusal from a recoverable refusal | Playbook and guide citations, T4 report | Standard | | Protocol rules, comparison diff, refusal walkthrough | pending |
 
 ## Log
 
