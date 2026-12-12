@@ -144,7 +144,7 @@ flowchart TD
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
-| T1 | tricky: Implement approved Mockups dialog, source identity, viewport and comment interactions, regression coverage and guide | Viewer thread/picture/diagram pages, focused browser specs, viewer router and guide source references | Standard · Claude Sonnet 5.5 | wc-4d7c0ee02ff3-worker | Spec browser command with standalone picture and screenshot coverage. Check Once Built 1–3 for task acceptance and integrated verification. | in_progress |
+| T1 | tricky: Implement approved Mockups dialog, source identity, viewport and comment interactions, regression coverage and guide | Viewer thread/picture/diagram pages, focused browser specs, viewer router and guide source references | Standard · Claude Sonnet 5.5 | — | Spec browser command with standalone picture and screenshot coverage. Check Once Built 1–3 for task acceptance and integrated verification. | pending |
 
 ## Log
 
@@ -156,3 +156,5 @@ Decision 6 approved question `8bb51cff-1ff3-4f40-b7c5-0cdb33eae38a`, group `ga-b
 | `f7aa757e-75ee-4eca-a7f4-b176eb724183` | `docs/plans/mockups-popup/artifacts/mockup-popup-phone-light.html` | Mockups dialog, phone light, zoomed with spot comment | 390 × 844 |
 
 Ready check, 2026-12-11. The hub and machine returned session state, no planning assignment was live, Claude reported a valid login, and Codex preflight passed.
+
+- 2026-12-11 — T1 attempt 1 needs correction. Review of 8c47b7214 found legacy gallery Open full size drops its viewed version, polling can remove the selected version or close the viewer, unavailable drafts cannot be reopened, PNG failure is not scoped to the selected screen, and both captures differ from approved layout details. The fresh brief keeps the passing work and calls out these deviations. The attempt also committed captures in the report directory, which the retry will keep in scratch for evidence intake.
