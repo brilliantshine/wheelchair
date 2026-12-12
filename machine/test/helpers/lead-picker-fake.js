@@ -1,7 +1,6 @@
 'use strict';
-// Synthetic terminal captures for the submit checkpoint tests. The pane text,
-// the connector's terminal observation and tmux are all faked here; no real
-// provider, model or lead input is involved.
+// Synthetic terminal captures for the submit checkpoint tests. Picker captures
+// use the Codex connector's recognizer. tmux and transcript state are faked.
 const noWsl = { procRoot: __dirname, etcRoot: __dirname, runRoot: __dirname };
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -12,8 +11,6 @@ const connectors = require('../../../connectors');
 
 const hubHeader = { 'x-wheelchair-machine-secret': 'correct-secret' };
 const EMPTY = '› Ask anything\n';
-const PICKER = 'SYNTHETIC MODEL PICKER\n  1. Keep current model\n  Esc Back\n';
-const PARTIAL = 'SYNTHETIC MODEL PICKER (partial)\n';
 // A capture no recognizer claims: composer focus is lost without any picker.
 const UNRECOGNIZED = 'SYNTHETIC UNRECOGNIZED SURFACE\n';
 
@@ -28,20 +25,6 @@ async function freePort() {
 function observe(session, pane, { digest = true } = {}) {
   if (pane.startsWith('SYNTHETIC UNRECOGNIZED')) {
     return { focus: 'unknown', prompt: null, composer: { found: false, focused: false, empty: false }, run: null };
-  }
-  if (pane.startsWith('SYNTHETIC MODEL PICKER (partial)')) {
-    return { focus: 'modal', prompt: null, composer: null, run: null };
-  }
-  if (pane.startsWith('SYNTHETIC MODEL PICKER')) {
-    return {
-      focus: 'prompt',
-      prompt: {
-        recognized: true, scope: 'model_picker', request_id: null, action: 'Escape',
-        action_visible: true, allowed_actions: ['Escape'], content_digest: 'synthetic-picker',
-      },
-      composer: null,
-      run: null,
-    };
   }
   if (pane.startsWith('› [Pasted Content')) {
     return {
@@ -64,6 +47,9 @@ function observe(session, pane, { digest = true } = {}) {
 
 // Builds a service whose Codex-shaped lead sees only synthetic captures.
 async function createPickerHarness(root, { name = 'wc-t-codex' } = {}) {
+  const PICKER = await fs.readFile(path.join(__dirname, '../fixtures/codex-picker/selected-1.txt'), 'utf8');
+  const PARTIAL = PICKER.split('\n').slice(0, 5).join('\n');
+  const isPickerCapture = pane => pane === PICKER || pane === PARTIAL;
   const state = path.join(root, 'state');
   const secret = path.join(root, 'secret');
   const listen = await freePort();
@@ -88,7 +74,7 @@ async function createPickerHarness(root, { name = 'wc-t-codex' } = {}) {
     if (h.onTmux) h.onTmux(args);
     if (args[0] === 'load-buffer') buffers.set(args[2], opts?.input);
     if (args[0] === 'paste-buffer') {
-      if (!h.pane.startsWith('SYNTHETIC')) {
+      if (!isPickerCapture(h.pane) && h.pane !== UNRECOGNIZED) {
         const text = buffers.get(args[args.indexOf('-b') + 1]) || '';
         h.pane = text.length > 200 ? `› [Pasted Content ${text.length} chars]\n` : `› ${text}\n`;
       }
@@ -102,10 +88,13 @@ async function createPickerHarness(root, { name = 'wc-t-codex' } = {}) {
     return { ok: true, status: 0, stdout: '', stderr: '' };
   };
   const codex = connectors.machine('codex');
-  const keys = ['observeTerminalState', 'leadInputComposer', 'leadInputBoundary', 'leadInputEvidence', 'leadInputTurn', 'leadInputEnterEvidenceOnly'];
+  const keys = ['observeTerminalState', 'leadInputComposer', 'leadInputBoundary', 'leadInputEvidence', 'leadInputTurn'];
   const saved = Object.fromEntries(keys.map(k => [k, codex[k]]));
-  codex.observeTerminalState = (session, pane) => observe(session, pane, { digest: !h.noDigest });
+  codex.observeTerminalState = (session, pane) => isPickerCapture(pane)
+    ? saved.observeTerminalState.call(codex, session, pane)
+    : observe(session, pane, { digest: !h.noDigest });
   codex.leadInputComposer = (session, pane) => {
+    if (isPickerCapture(pane)) return saved.leadInputComposer.call(codex, session, pane);
     const ev = observe(session, pane);
     const result = ev.focus === 'composer'
       ? { focused: true, empty: ev.composer.empty, draft: ev.composer.draft_text ?? '', pasteIndicator: ev.composer.paste_indicator }
@@ -119,7 +108,6 @@ async function createPickerHarness(root, { name = 'wc-t-codex' } = {}) {
     if (h.onTurn) h.onTurn();
     return h.turn;
   };
-  codex.leadInputEnterEvidenceOnly = true;
   await instance.listen();
   h.session = instance.sessions[name] = {
     name, role: 'lead', cli: 'codex', account: 'default-gpt', account_dir: null, thread_id: 't',
