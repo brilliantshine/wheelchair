@@ -177,6 +177,17 @@ created: 2026-12-12
 | Mechanics | major | Generic stop acknowledgment may leave the historical pane alive. | upheld | Require machine-side proof and a durable matching confirmation before replacement or the fresh round. |
 | Mechanics | major | The unresolved observation can displace an exact completion during launch settlement. | upheld | Persist both and give the proven original priority in either arrival order across restart. |
 
+### Round 6 — 2026-12-12
+
+**Lanes:** Intent and Mechanics pending.
+
+**Input:** `1c46a6438e0eb9e1d7b7e060ee5e3b4ffc948f89`. **State:** reserved.
+
+**Changed since Round 5:** Exact machine stop confirmation, recovery event precedence, and one private historical result notice to the active owner.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
