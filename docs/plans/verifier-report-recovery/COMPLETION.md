@@ -12,6 +12,9 @@ verified-by:
   - round: 3
     lane: "Gemini 4 Neon"
     checks: "Legacy activity remediation and integrated main merge"
+  - round: 4
+    lane: "Gemini 4 Neon"
+    checks: "Final integrated candidate, ordinary event intake, Spec, picker and C1/C2"
 ---
 
 # Completion Report — Recover missing verifier reports
@@ -79,6 +82,41 @@ ok 2 - C2 the original source returns after fresh round and cleanup and settles 
 ### Full run and later checks
 
 Independent round 2 passed at `db8c20f347b7db11aa789ca6b1b571048e93cb9e`. Its Spec commands passed 283 machine and 129 viewer tests, and C1 and C2 passed. The subsequent Full run caught the viewer activity regression documented in [Remediation 2](REMEDIATION-2.md) and was stopped. Independent round 3 passed on the integrated merge at `4fbcac416d26eef71d00537182a2ac573e8973e2` with the same Spec and carried-check results. Its Full run caught a distinct ordinary event receipt error and was stopped for [Remediation 3](REMEDIATION-3.md). Neither stopped run supplies coverage.
+
+Independent round 4 passed at `7d5d7db833ada891eb24eae3ddc4703a16713a44` against comparison commit `817b2a06172ddcd3dc5cc12c97fcacbe142345cd`. The approved Spec and carried checks match revision `2b6b1542c83b5067677eebee256591c0587977df`.
+
+| Final independent check | Result |
+|-------------------------|--------|
+| Literal machine Spec command | Exit 0. All 283 tests passed. |
+| Literal viewer Spec command | Exit 0. All 129 tests passed. |
+| C1 and C2 | Exit 0. Both fixtures passed on the exact integrated commit. |
+| Previous Full viewer Node failures | Exit 0. All four targeted retries passed. All four also passed in the final Full viewer Node suite. |
+| Picker from `4fbcac416d26eef71d00537182a2ac573e8973e2` | Selected 116 viewer Node files and five machine files. With Spec overlaps counted once, 2,434 of 2,435 additional viewer tests and 46 of 47 additional machine tests passed. The verifier reproduced the queued child answer timeout and connector name guard failure on the comparison commit with identical errors. |
+
+Full runner command used `WHEELCHAIR_NODE_CONCURRENCY=2 WHEELCHAIR_BROWSER_WORKERS=3 bash test-support/full-run.sh <scratch-log-dir>`. The complete unedited summary follows.
+
+```text
+commit 7d5d7db833ada891eb24eae3ddc4703a16713a44
+suite viewer-browser exit 1 seconds 2239
+suite viewer-node exit 0 seconds 777
+suite machine exit 1 seconds 1030
+suite test-support exit 0 seconds 84
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 22
+suite install exit 0 seconds 83
+suite sudo-helper exit 0 seconds 10
+suite secret-helper exit 0 seconds 36
+```
+
+The Full coverage rule is satisfied. All nine suites completed. The raw runner exit was 1 and its three failures were reproduced at comparison commit `817b2a06172ddcd3dc5cc12c97fcacbe142345cd` with the same tests and errors.
+
+| Full failure | Same error on the comparison commit |
+|--------------|-------------------------------------|
+| `machine/test/name-guard.test.js:143`, tool names do not dispatch outside connectors | `node --test machine/test/name-guard.test.js` returned exit 1 on both revisions. The deep-equality failure lists the two Gemini dispatch literals in `viewer/pages/settings.js:2801` and `:2803` on both. |
+| Chromium `viewer/test/app-terminal-controls.spec.js:295`, model picker shows scoped Back that sends only Escape with the exact picker identity | The assertion at line 325 expected `only accepts Back` in `.tv-guidance` and received an empty string after 5,000 ms. The exact assertion failed on both revisions when the mocked Escape response finished after key evaluation and before the assertion read the guidance. |
+| Chromium `viewer/test/app-views.spec.js:1435`, discovery refresh rejects superseded results and retries failures | The assertion at line 1467 expected `retry` in `#side-projects` after 5,000 ms and still saw the same `fresh` sidebar text on both revisions. The exact assertion failed when the mocked error response finished after the test advanced its retry clock. |
+
+The comparison commit's uninstrumented Chromium suite passed with 1,753 tests and 27 skips. For the two intermittent assertions, a temporary Playwright preload ordered the existing mocked replies on both revisions. Both tested files and all product sources stayed byte-identical to their revisions. The selector, expected text, received text, timeout and assertion location match the original Full failures. The raw summary, test logs, baseline outputs and timing probe are retained in `/tmp/verifier-report-recovery.sIlTMOoV`.
 
 ## Known gaps / residual risks
 
