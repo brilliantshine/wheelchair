@@ -57,3 +57,11 @@ The authorized Full roster showed the former sub-lead stopped and no T2 or T3 wo
 On 2026-12-12 UTC, that call ran from 11:07:08 to 11:08:43 and exited 1 with `wc: hub unavailable` and no receipt. A subsequent authorized roster read succeeded and again showed no T2 or T3 worker. No new worker branch or worktree appeared. The launch path is still blocked. The CLI error does not identify which hop failed. T2 and T3 remain pending under Full verification. The original verifier is still live, and its round and captures were preserved. The stopped worker's uncommitted test diff remains in its checkout.
 
 The launch and roster are saved in `/tmp/mockups-popup-verification.o01WEi/T2-restart-launch.log` and `T2-restart-roster.json`.
+
+### Retry after launch investigation
+
+The lead relayed that the hub thread and machine registry had no record of the former starter's 11:02:23–11:03:55 UTC T2 call on 2026-12-12. Neither service journal showed a launch for that call, and both services handled a different thread's verifier during the same window. A fresh authorized roster also showed no pending replacement-owned T2 start.
+
+One authorized retry used the same T2 attempt string and replacement-owned brief from 11:10:52 to 11:12:29 UTC. It exited 1 after 97 seconds with `wc: hub unavailable` and no receipt. The subsequent authorized roster answered and showed no T2 or T3 entry, and Git showed no new worker branch or worktree. Both services were active, and their journals had no matching launch error in the retry window. T2 and T3 remain pending under Full verification. The roster still shows the original verifier live.
+
+The retry log and roster snapshots are saved in `/tmp/mockups-popup-verification.o01WEi/T2-lead-retry-launch.log`, `T2-lead-retry-before-roster.json` and `T2-lead-retry-after-roster.json`. Earlier launch logs remain in the same directory.
