@@ -132,3 +132,25 @@ test('CLI builds planned child flags with numeric slot', () => {
   assert.throws(() => cli.sessionRequest('start', ['--role', 'verifier', '--attempt', 'a', '--brief-file', file, '--verification-slot', '3']), /slot/);
   const worker = cli.sessionRequest('start', ['--role', 'worker', '--attempt', 'a', '--brief-file', file, '--task', 'T1']); assert.equal(worker.body.task, 'T1');
 });
+
+test('historical settlement preserves identity and private receipt across owner change', async () => {
+  const recovery = require('../app/comparison-recovery');
+  const results = require('../app/comparison-results');
+  const f = fixture(), { round_id } = await opened(f), one = launch(f, 'one');
+  workflow.bind(f.thread, f.caller, one.session, one.body, { round_id, slot: 1 });
+  const binding = results.binding(f.thread, one.session);
+  const selected = { event_id: 'original', report_text: 'private' };
+  const entry = workflow.selectVerifier(f.thread, one.session, 'machine', selected);
+  f.caller.live = false;
+  assert.equal(workflow.classifyRegistration(f.thread, round_id, entry.id).payload.history_only, true);
+  workflow.reconcile(f.thread, round_id, entry.id, { accepted: true, result_id: entry.id });
+  const next = { ...f.caller, name: 'next', attempt_id: 'next', live: true };
+  f.thread.sessions.push(next);
+  assert.equal(recovery.status(f.thread, next, binding).result_id, entry.id);
+  assert.equal(recovery.read(f.thread, next, binding, entry.id).text, 'private');
+  assert.deepEqual(recovery.request(f.thread, next, binding, 'preserve'), { action: 'preserve', thread_id: 'thread', binding });
+  assert.throws(() => recovery.read(f.thread, f.caller, binding, entry.id));
+  assert.throws(() => recovery.read(f.thread, next, { ...binding, slot: 2 }, entry.id));
+  assert.throws(() => recovery.read(f.thread, next, binding, 'other'));
+  assert.equal(workflow.selectVerifier(f.thread, one.session, 'machine', selected).id, entry.id);
+});
