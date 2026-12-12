@@ -258,7 +258,7 @@ flowchart TD
 | T4 | tricky — Historical capture custody and Confirm Archive across restart, including C1 | machine archive/custody libraries and comparison-custody or exact-entrypoint tests, reports/T4.md | Standard xhigh (gpt / gpt-6.1-terra) | `wc-bec032e67c26-worker-10` | Spec machine command and C1 | in_progress |
 | T5 | tricky — Exact machine stop and durable replacement admission/refusal/retirement | machine/lib/verifier-replacement.js, comparison-launch fixture, reports/T5.md | Standard xhigh retry | | Spec machine command | pending |
 | T6 | tricky — Historical reconciliation, private status/open and journal settlement, including C2 | viewer historical result/round workflow and comparison fixtures, reports/T6.md | Standard xhigh (gpt / gpt-6.1-terra) | `wc-bec032e67c26-worker-11` | Spec viewer command and C2 | in_progress |
-| T7 | tricky — Reserved same-owner replacement, early evidence and launch settlement | viewer/app/comparison-replacement.js and launch-admission.js, launch integration fixture, reports/T7.md | Standard xhigh retry | | Spec viewer command | pending |
+| T7 | tricky — Reserved same-owner replacement, early evidence and launch settlement | viewer/app/comparison-replacement.js and launch-admission.js, launch integration fixture, reports/T7.md | Standard xhigh (gpt / gpt-6.1-terra) | `wc-bec032e67c26-worker-13` | Spec viewer command | in_progress |
 
 ## Log
 
