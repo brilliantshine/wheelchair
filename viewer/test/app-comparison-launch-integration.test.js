@@ -189,8 +189,9 @@ test('successor replacement requires matching predecessor provenance and retains
     ['task', s => { s.comparison_report.task = 'T4'; }],
   ]) {
     const state = await f.hub.thread(f.made.id);
-    Object.assign(state.sessions.find(s => s.name === old.name), structuredClone(original));
-    mutate(state.sessions.find(s => s.name === old.name));
+    const index = state.sessions.findIndex(s => s.name === old.name);
+    state.sessions[index] = structuredClone(original);
+    mutate(state.sessions[index]);
     await f.hub.save(state);
     const result = await send(`wrong-${label}`);
     assert.equal(result.status, 409, `${label}: ${JSON.stringify(result.body)}`);
@@ -198,7 +199,7 @@ test('successor replacement requires matching predecessor provenance and retains
     assert.equal((await f.hub.thread(f.made.id)).sessions.some(s => s.attempt_id === `wrong-${label}`), false);
   }
   const mismatch = await f.hub.thread(f.made.id);
-  Object.assign(mismatch.sessions.find(s => s.name === old.name), structuredClone(original));
+  mismatch.sessions[mismatch.sessions.findIndex(s => s.name === old.name)] = structuredClone(original);
   mismatch.sessions.find(s => s.name === successor.name).comparison_build = { ...successor.comparison_build, approval_id: 'wrong-active-build' };
   await f.hub.save(mismatch);
   const wrongStarter = await send('wrong-active-starter');
@@ -206,10 +207,12 @@ test('successor replacement requires matching predecessor provenance and retains
   assert.equal(count(), before);
   assert.equal((await f.hub.thread(f.made.id)).sessions.some(s => s.attempt_id === 'wrong-active-starter'), false);
   const restored = await f.hub.thread(f.made.id);
-  Object.assign(restored.sessions.find(s => s.name === old.name), original);
-  delete restored.sessions.find(s => s.name === old.name).machine;
+  restored.sessions[restored.sessions.findIndex(s => s.name === old.name)] = structuredClone(original);
   restored.sessions.find(s => s.name === successor.name).comparison_build = structuredClone(successor.comparison_build);
   await f.hub.save(restored);
+  const restoredSaved = await f.hub.thread(f.made.id);
+  assert.deepEqual(restoredSaved.sessions.find(s => s.name === old.name), original);
+  assert.deepEqual(restoredSaved.sessions.find(s => s.name === successor.name).comparison_build, successor.comparison_build);
   const successorLookups = f.repairCalls.length;
   const result = await send('successor-worker');
   assert.equal(result.status, 200, JSON.stringify(result.body));
@@ -270,7 +273,10 @@ balancer.choose = async function(hub, thread, role, tier, input) {
   saved = await f.hub.thread(f.made.id);
   const stopped = saved.sessions.find(s => s.attempt_id === 'stale-wait');
   assert.equal(stopped.status, 'stopped');
-  assert.equal(stopped.pending_start, undefined);
+  for (const key of ['pending_start', 'waiting_until', 'waiting_reason', 'waiting_provider']) assert.equal(stopped[key], undefined, key);
+  assert.equal(stopped._launch_failure.status, 409);
+  assert.ok(stopped._launch_failure.message);
+  assert.equal(stopped.error, stopped._launch_failure.message);
   for (const attempt of ['eligible-wait', 'transient-wait']) {
     const session = saved.sessions.find(s => s.attempt_id === attempt);
     assert.notEqual(session.status, 'waiting');
@@ -280,6 +286,7 @@ balancer.choose = async function(hub, thread, role, tier, input) {
   assert.equal(f.ctx.machine.calls.filter(c => c.path === '/v1/sessions' && c.body.attempt_id === 'stale-wait').length, 0);
   const replay = await post(f, { action: 'start', role: 'worker', attempt_id: 'stale-wait', task: 'T2' });
   assert.equal(replay.status, 409, JSON.stringify(replay.body));
+  assert.equal(replay.body.detail, stopped._launch_failure.message);
   assert.equal(f.ctx.machine.calls.filter(c => c.path === '/v1/sessions' && c.body.attempt_id === 'stale-wait').length, 0);
   assert.equal(saved.pinned.progress.id, pin.body.id);
 });
@@ -316,9 +323,16 @@ balancer.choose = async function(hub, thread, role, tier, input) {
       const stopped = (await f.hub.thread(f.made.id)).sessions.find(s => s.attempt_id === request.attempt_id);
       assert.equal(stopped.status, 'stopped');
       for (const key of ['pending_start', 'waiting_until', 'waiting_reason', 'waiting_provider']) assert.equal(stopped[key], undefined, key);
+      assert.equal(stopped._launch_failure.status, 409);
+      assert.ok(stopped._launch_failure.message);
+      assert.equal(stopped.error, stopped._launch_failure.message);
+      const starts = () => f.ctx.machine.calls.filter(c => c.path === '/v1/sessions' && c.body.attempt_id === request.attempt_id).length;
+      assert.equal(starts(), 0);
       const replay = await post(f, request);
-      assert.equal(replay.status, 409, JSON.stringify(replay.body));
-      assert.equal(f.ctx.machine.calls.filter(c => c.path === '/v1/sessions' && c.body.attempt_id === request.attempt_id).length, 0);
+      assert.equal(replay.status, kind === 'stopped-starter' ? 403 : 409, JSON.stringify(replay.body));
+      if (kind !== 'stopped-starter') assert.equal(replay.body.detail, stopped._launch_failure.message);
+      else assert.equal(replay.body.detail, 'launch caller changed or ended');
+      assert.equal(starts(), 0);
     });
   }
 });
