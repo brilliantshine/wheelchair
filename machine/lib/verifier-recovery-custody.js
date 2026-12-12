@@ -25,6 +25,18 @@ function createVerifierRecoveryCustody(service, { validate, openSource = openUpl
   const root = path.join(service.stateDir, 'verifier-recovery-custody');
   const threadDir = thread => path.join(root, hash(thread));
   const keyFor = (binding, session) => hash([binding.reporter, binding.attempt_id, session.session_instance]);
+  function saved(thread, binding, session) {
+    const key = keyFor(binding, session);
+    const file = path.join(threadDir(thread), `${key}.json`);
+    let record;
+    try { record = JSON.parse(fs.readFileSync(file, 'utf8')); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
+    if (record && (record.thread_id !== thread || !equal(record.binding, binding)
+        || record.session_instance !== session.session_instance || record.started_by_instance !== session.started_by_instance)) {
+      throw new Error('recovery custody identity conflict');
+    }
+    return { record, key, file };
+  }
   function pending(thread) {
     try {
       const dir = threadDir(thread);
@@ -39,12 +51,9 @@ function createVerifierRecoveryCustody(service, { validate, openSource = openUpl
   async function preserve(thread, binding) {
     return service.withThreadLock(thread, async () => {
       const session = validate(thread, binding);
-      const key = keyFor(binding, session);
-      const file = path.join(threadDir(thread), `${key}.json`);
-      let record;
-      try { record = JSON.parse(fs.readFileSync(file, 'utf8')); }
-      catch (e) { if (e.code !== 'ENOENT') throw e; }
-      if (record && (record.thread_id !== thread || !equal(record.binding, binding) || record.session_instance !== session.session_instance || record.started_by_instance !== session.started_by_instance)) throw new Error('recovery custody identity conflict');
+      const stored = saved(thread, binding, session);
+      const { key, file } = stored;
+      let record = stored.record;
       if (!record) {
         record = { thread_id: thread, binding: structuredClone(binding), session_instance: session.session_instance, started_by_instance: session.started_by_instance, state: 'pending', sources: [] };
         write(file, record); // The hold precedes discovery and every source access.
@@ -52,8 +61,12 @@ function createVerifierRecoveryCustody(service, { validate, openSource = openUpl
       const live = service.liveTmux();
       const stopRequired = !live || live.has(session.name) || Boolean(service.startingNames?.has(session.name))
         || session.status !== 'stopped' || session.stopped === false;
+      if (stopRequired && !record.stop_required) {
+        record.stop_required = true;
+        write(file, record);
+      }
       const disposition = () => ({
-        state: 'preserved', stop_required: stopRequired,
+        state: 'preserved', stop_required: record.stop_required === true,
         missing_sources: record.sources.filter(source => source.state === 'missing').length,
       });
       if (record.state === 'preserved') return disposition();
@@ -108,6 +121,9 @@ function createVerifierRecoveryCustody(service, { validate, openSource = openUpl
       return disposition();
     });
   }
-  return { pending, preserve };
+  return { pending, preserve, receipt: (thread, binding, session) => {
+    const { record } = saved(thread, binding, session);
+    return record?.state === 'preserved' ? { stop_required: record.stop_required === true } : null;
+  } };
 }
 module.exports = { createVerifierRecoveryCustody };
