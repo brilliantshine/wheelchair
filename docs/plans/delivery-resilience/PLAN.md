@@ -234,11 +234,13 @@ Both reviews returned no findings.
 | T2 | Durably acknowledge hub intake, isolate submits and recover ready leads (tricky) | Hub delivery and event paths and focused hub service fixtures | Standard / gpt-6.1-terra high retry | | Durable admission, durable lead delivery, comparison verifier delivery, fallback and report retry | pending |
 | T3 | Show status and retry in the queue (tricky) | Thread queue UI, browser fixtures and guide | Standard / gpt-6.1-terra | wc-9d4d035212ac-worker-3 | Thread and chat stability browser fixtures | in_progress |
 | T4 | Bound and diagnose launch admission and replay (tricky) | Machine start and relay, hub launch admission, agent CLI start, launch fixtures and incident procedure | Standard / awaiting dispatch | | Comparison launch service and real-machine/hub launch integration | pending |
-| T5 | Prove integrated two-thread recovery and replay (tricky) | Comparison publication integration fixture and test helper as needed | Standard / gpt-6.1-terra | wc-9d4d035212ac-worker-4 | Isolated machine and hub, including Check Once Built row 1 | in_progress |
+| T5 | Prove integrated two-thread recovery and replay (tricky) | Comparison publication integration fixture and test helper as needed | Standard / gpt-6.1-terra high retry | | Isolated machine and hub, including Check Once Built row 1 | pending |
 | T6 | Derive delivery status and handle eligible retries (tricky) | Hub retry, status and polling paths, API and focused service checks | Standard / awaiting dispatch | | Polling index and durable lead delivery | pending |
 | T8 | Persist quota attribution and fence matching launches (tricky) | Hub event and launch quota paths, usage modules and quota fixtures | Standard / awaiting dispatch | | Durable delivery admission and picker-selected quota suites | pending |
 
 ## Log
+
+- 2026-12-12 — T5 first report 7a405c28f contained only a passing baseline run. No integration test landed. Re-briefed exact machine/hub fixture and interception seams and escalated to Standard high.
 
 - 2026-12-12 — T2 partial accepted for the waiting-launch wake only (band: self, 2446361b5). Reran the five focused viewer files, 75 passed. The first worker reported its remaining work incomplete. Narrowed T2 to the delivery/roster boundary and assigned durable quota attribution to T8. Escalated T2 to Standard high.
 - 2026-12-12 — Choice: T2, viewer/app/hub.js: scheduled the existing waiting-launch retry with setImmediate and kept periodic recovery.
