@@ -154,3 +154,93 @@ test('historical settlement preserves identity and private receipt across owner 
   assert.throws(() => recovery.read(f.thread, next, binding, 'other'));
   assert.equal(workflow.selectVerifier(f.thread, one.session, 'machine', selected).id, entry.id);
 });
+
+test('private recovery CLI carries an exact tuple and rejects missing or extra arguments', () => {
+  for (const action of ['verification-reconcile', 'verification-report', 'verification-settle']) {
+    const args = ['--verification-round', 'r', '--verification-slot', '2', '--attempt', 'a', ...(action === 'verification-report' ? ['--result', 'id'] : [])];
+    assert.deepEqual(cli.sessionRequest(action, args), { path: '/session', body: { action, verification_round: 'r', verification_slot: 2, attempt: 'a', ...(action === 'verification-report' ? { result: 'id' } : {}) } });
+    assert.throws(() => cli.sessionRequest(action, args.slice(0, 5)));
+    assert.throws(() => cli.sessionRequest(action, [...args, '--extra', 'x']));
+    assert.throws(() => cli.sessionRequest(action, args.map(x => x === '2' ? '3' : x)));
+  }
+  assert.throws(() => cli.sessionRequest('verification-report', ['--verification-round', 'r', '--verification-slot', '1', '--attempt', 'a', '--result']));
+});
+
+test('historical recovery fences old responses and gates fresh work on custody and exact stop', async () => {
+  const recovery = require('../app/comparison-recovery'), results = require('../app/comparison-results');
+  const f = fixture(), { round_id } = await opened(f), one = launch(f, 'one');
+  workflow.bind(f.thread, f.caller, one.session, one.body, { round_id, slot: 1 });
+  const binding = results.binding(f.thread, one.session);
+  f.caller.live = false;
+  const next = { ...f.caller, name: 'next', attempt_id: 'next', live: true };
+  f.thread.sessions.push(next);
+  assert.equal(recovery.list(f.thread, next)[0].state, 'unresolved');
+  assert.throws(() => recovery.prepareFresh(f.thread, next));
+  const old = recovery.begin(f.thread, next, binding, 'reconcile');
+  const current = recovery.begin(f.thread, next, binding, 'reconcile');
+  assert.throws(() => recovery.apply(f.thread, next, binding, 'reconcile', old.token, { state: 'found', event_id: 'old', text: 'old' }));
+  recovery.apply(f.thread, next, binding, 'reconcile', current.token, { state: 'pending', reason: 'waiting' });
+  assert.equal(recovery.status(f.thread, next, binding).state, 'pending');
+  const preserve = recovery.begin(f.thread, next, binding, 'preserve');
+  recovery.apply(f.thread, next, binding, 'preserve', preserve.token, { state: 'preserved', stop_required: true });
+  assert.throws(() => recovery.prepareFresh(f.thread, next));
+  const stop = recovery.begin(f.thread, next, binding, 'stop-status');
+  recovery.apply(f.thread, next, binding, 'stop-status', stop.token, { state: 'pending' });
+  assert.throws(() => recovery.prepareFresh(f.thread, next));
+  const stopped = recovery.begin(f.thread, next, binding, 'stop-status');
+  recovery.apply(f.thread, next, binding, 'stop-status', stopped.token, { state: 'stopped' });
+  recovery.prepareFresh(f.thread, next);
+  const saved = structuredClone(f.thread.comparison_rounds[0].slots);
+  const newer = await workflow.open(f.thread, next, { attempt: 'fresh', pass: 2, slots: 1 }, { slotLimit: 2, resolveRevision: async () => 'b'.repeat(40) });
+  assert.notEqual(newer.round_id, round_id);
+  assert.deepEqual(f.thread.comparison_rounds[0].slots, saved);
+  const found = recovery.begin(f.thread, next, binding, 'reconcile');
+  recovery.apply(f.thread, next, binding, 'reconcile', found.token, { state: 'found', event_id: 'original', text: 'saved private report' });
+  const pending = recovery.status(f.thread, next, binding);
+  assert.equal(pending.state, 'pending');
+  const resultId = f.thread.comparison_rounds[0]._registrations[0].result_id;
+  assert.throws(() => recovery.read(f.thread, next, binding, resultId));
+  assert.equal(workflow.registration(f.thread, round_id, resultId).payload.history_only, true);
+  workflow.reconcile(f.thread, round_id, resultId, { accepted: true, result_id: resultId });
+  assert.equal(recovery.read(f.thread, next, binding, resultId).text, 'saved private report');
+  assert.equal(workflow.selectVerifier(f.thread, one.session, 'machine', { event_id: 'original', report_text: 'saved private report' }).id, resultId);
+  for (const patch of [{ round_id: 'wrong' }, { slot: 2 }, { attempt_id: 'wrong' }, { reporter: 'wrong' }, { approval_id: 'wrong' }, { pass: 2 }]) assert.throws(() => recovery.read(f.thread, next, { ...binding, ...patch }, resultId));
+  const another = { ...next, name: 'another', attempt_id: 'another' }; f.thread.sessions.push(another);
+  assert.throws(() => recovery.list(f.thread, next));
+  another.live = false;
+  const stale = recovery.begin(f.thread, next, binding, 'preserve');
+  next.live = false; another.live = true;
+  assert.throws(() => recovery.apply(f.thread, another, binding, 'preserve', stale.token, { state: 'preserved', stop_required: false }));
+  assert.equal(recovery.read(f.thread, another, binding, resultId).text, 'saved private report');
+});
+
+test('legacy accepted unread registration stays visible without a saved receipt', async () => {
+  const recovery = require('../app/comparison-recovery'), results = require('../app/comparison-results');
+  const f = fixture(), { round_id } = await opened(f), one = launch(f, 'one');
+  workflow.bind(f.thread, f.caller, one.session, one.body, { round_id, slot: 1 });
+  const binding = results.binding(f.thread, one.session);
+  const entry = workflow.selectVerifier(f.thread, one.session, 'machine', { event_id: 'e', report_text: 'unread' });
+  workflow.reconcile(f.thread, round_id, entry.id, { accepted: true, result_id: entry.id });
+  delete f.thread.comparison_rounds[0]._registrations[0].receipt;
+  f.caller.live = false;
+  const next = { ...f.caller, name: 'next', attempt_id: 'next', live: true }; f.thread.sessions.push(next);
+  assert.equal(recovery.status(f.thread, next, binding).result_id, entry.id);
+  assert.equal(recovery.read(f.thread, next, binding, entry.id).text, 'unread');
+});
+
+test('custody and outstanding replies are fenced to the saved verifier instance and pane', async () => {
+  const recovery = require('../app/comparison-recovery'), results = require('../app/comparison-results');
+  const f = fixture(), { round_id } = await opened(f), one = launch(f, 'one');
+  one.session.session_instance = 'instance'; one.session.pane_generation = 'pane';
+  workflow.bind(f.thread, f.caller, one.session, one.body, { round_id, slot: 1 });
+  const binding = results.binding(f.thread, one.session); f.caller.live = false;
+  const next = { ...f.caller, name: 'next', attempt_id: 'next', live: true }; f.thread.sessions.push(next);
+  const pending = recovery.begin(f.thread, next, binding, 'preserve');
+  one.session.pane_generation = 'new-pane';
+  assert.throws(() => recovery.apply(f.thread, next, binding, 'preserve', pending.token, { state: 'preserved', stop_required: false }));
+  const fresh = recovery.begin(f.thread, next, binding, 'preserve');
+  recovery.apply(f.thread, next, binding, 'preserve', fresh.token, { state: 'preserved', stop_required: false });
+  recovery.prepareFresh(f.thread, next);
+  one.session.session_instance = 'new-instance';
+  assert.throws(() => recovery.prepareFresh(f.thread, next));
+});
