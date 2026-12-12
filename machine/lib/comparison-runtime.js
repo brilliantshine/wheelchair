@@ -34,7 +34,8 @@ function createComparisonRuntime(service, { requestJson, commandAsync, hubHeader
   };
   const selected = s => {
     const b = s.comparison_report;
-    const peers = sessions().filter(p => p.role === 'verifier' && p.thread_id === s.thread_id && p.started_by === s.started_by && p.started_by_instance === s.started_by_instance && equal(p.comparison_build, s.comparison_build) && p.comparison_report?.round_id === b.round_id);
+    const peers = sessions().filter(p => p.role === 'verifier' && !['refused', 'retired'].includes(p.verifier_replacement?.launch)
+      && p.thread_id === s.thread_id && p.started_by === s.started_by && p.started_by_instance === s.started_by_instance && equal(p.comparison_build, s.comparison_build) && p.comparison_report?.round_id === b.round_id);
     if (peers.some(p => p.comparison_report.pass !== b.pass || p.comparison_report.slot_count !== b.slot_count || !equal(p.comparison_report.revision, b.revision))) fail();
     const group = peers.filter(p => p.comparison_report.slot === b.slot);
     const roots = group.filter(p => p.comparison_report.replaces === undefined);
