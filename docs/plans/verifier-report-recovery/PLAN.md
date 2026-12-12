@@ -261,7 +261,7 @@ flowchart TD
 | T7 | tricky — Reserved same-owner replacement, early evidence and launch settlement | viewer/app/comparison-replacement.js and launch-admission.js, launch integration fixture, reports/T7.md | Standard xhigh (gpt / gpt-6.1-terra) | `wc-bec032e67c26-worker-13` | Spec viewer command | done |
 | T8 | tricky — Retain original Stop custody while its verifier exits or pauses | machine/service.js, machine/test/service.test.js, reports/T8.md | Sub-lead (gpt / gpt-6.2-sol) | `wc-bec032e67c26-sub-lead` | Spec machine command and targeted regression | done |
 | T9 | small — Scope private lookup eligibility before connector dispatch | viewer/app/report-lookup.js, reports/T9.md | Sub-lead (gpt / gpt-6.2-sol) | `wc-bec032e67c26-sub-lead` | Activity and Codex missed-turn tests, Spec commands and C1/C2 | done |
-| T10 | small — Preserve ordinary receipt timing and authenticate recovery at intake | viewer/app/hub.js, viewer/app/routes.js, viewer/app/sessions.js, reports/T10.md | Standard (gpt) | pending | Hub receipt timing, private launch intake, Spec commands and C1/C2 | active |
+| T10 | small — Preserve ordinary receipt timing and authenticate recovery at intake | viewer/app/hub.js, viewer/app/routes.js, viewer/app/sessions.js, reports/T10.md | Sub-lead (gpt / gpt-6.2-sol) | `wc-bec032e67c26-sub-lead` | Hub receipt timing, private launch intake, Spec commands and C1/C2 | done |
 
 ## Log
 
@@ -332,3 +332,5 @@ flowchart TD
 - 2026-12-12 — Independent pass 2 accepted the Stop custody repair. Its Full runner found a branch-only regression in ordinary activity turn closure. The serving hub refused T9 dispatch during verification. The sub-lead accepted the scoped guard fix after the activity and verifier-delivery tests and C1/C2 passed. A fresh independent pass and Full run are required.
 
 - 2026-12-12 — Integration overlap check found one shared guide citation with the forecast-reserve changes on `origin/main` at `817b2a06172ddcd3dc5cc12c97fcacbe142345cd`. Merged main at `71806ad0ab522aaa640a87435bde896b99dd2a0c`, keeping both citation updates and the approved Spec. The ordinary report follow-up still has no local or remote ref named for its thread. C1 and C2 passed on the merged tree. The same connector name guard error reproduces on the updated comparison commit and the integrated candidate.
+
+- 2026-12-12 — Independent pass 3 passed on the merge. Its Full runner caught a branch-only ordinary event receipt error. T10 dispatch was refused during verification. The sub-lead restored the original hub event lock and moved named machine authentication into the existing loaded-thread intake for private recovery events. Receipt timing, C1/C2, and the three other observed viewer Node retries passed. The guide citations were remapped again.
