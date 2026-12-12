@@ -1093,3 +1093,259 @@ test('activated idle Codex lead enrolls and submits first initialization envelop
     assert.equal(receipt.body.completion?.receipt_turn_id, 't1');
   } finally { await env.close(); }
 });
+
+const { createPickerHarness } = require('./helpers/lead-picker-fake');
+
+function ownedDraft(h) {
+  return h.session.lead_terminal?.owned_draft || null;
+}
+
+test('ordinary submit recaptures the live pane synchronously before paste and refuses a picker that appears during receipt persistence', async () => {
+  for (const [label, picker] of [['full', 'PICKER'], ['partial', 'PARTIAL']]) {
+    const root = await makeTemp(`lead-pre-paste-${label}-`);
+    const h = await createPickerHarness(root);
+    try {
+      await h.enroll();
+      h.onPersist(rec => rec.paste_possible && !rec.paste_succeeded, () => { h.pane = h[picker]; });
+      const blocked = await h.submit('r-pre', 'hello lead');
+      assert.equal(blocked.status, 200);
+      assert.equal(blocked.body.disposition, 'no_effect');
+      assert.ok(['prompt_open', 'modal_obscured'].includes(blocked.body.reason), blocked.body.reason);
+      assert.equal(h.pastes(), 0, 'no pane paste');
+      assert.equal(h.keys(), 0, 'no automated key');
+      assert.equal(h.count(a => a[0] === 'delete-buffer'), 1, 'temporary buffer discarded');
+      const rec = h.session.lead_input.receipts['r-pre'];
+      assert.equal(rec.paste_possible, false);
+      assert.equal(rec.enter_attempted, false);
+      assert.equal(Object.hasOwn(rec, 'text'), false);
+      assert.equal(ownedDraft(h), null);
+
+      // The picker clears: the same receipt keeps its identity and is delivered.
+      h.pane = h.EMPTY;
+      const delivered = await h.submit('r-pre', 'hello lead');
+      assert.equal(delivered.body.disposition, 'pending');
+      assert.equal(h.pastes(), 1);
+      assert.equal(h.enters(), 1);
+    } finally {
+      await h.close();
+    }
+  }
+});
+
+test('first post-paste observation blocks a picker and keeps the draft buffered with no Enter, then Enter-only retry obeys the live picker', async () => {
+  const root = await makeTemp('lead-post-paste-');
+  const h = await createPickerHarness(root);
+  try {
+    await h.enroll();
+    h.afterPaste = () => { h.pane = h.PICKER; };
+    const first = await h.submit('r-post', 'draft text');
+    assert.equal(first.body.disposition, 'buffered');
+    assert.equal(first.body.reason, 'prompt_open_after_paste');
+    assert.equal(h.pastes(), 1);
+    assert.equal(h.enters(), 0);
+    const rec = h.session.lead_input.receipts['r-post'];
+    assert.equal(rec.enter_attempted, false);
+    assert.equal(ownedDraft(h).possible_enter, false);
+    assert.equal(h.session.lead_terminal.owned_draft.receipt_id, 'r-post');
+
+    // Picker still open: the Enter-only retry sends nothing and pastes nothing more.
+    h.afterPaste = null;
+    const stillBlocked = await h.submit('r-post', 'draft text');
+    assert.equal(stillBlocked.body.disposition, 'buffered');
+    assert.equal(h.enters(), 0);
+    assert.equal(h.pastes(), 1);
+
+    // Picker closed, draft restored: the same receipt sends only Enter.
+    h.pane = '› draft text\n';
+    const retried = await h.submit('r-post', 'draft text');
+    assert.equal(retried.body.disposition, 'pending');
+    assert.equal(h.pastes(), 1);
+    assert.equal(h.enters(), 1);
+  } finally {
+    await h.close();
+  }
+});
+
+test('a failed or interrupted Enter stays pending and evidence-only through same-receipt retry until positive evidence', async () => {
+  for (const mode of ['fail', 'throw']) {
+    const root = await makeTemp(`lead-enter-${mode}-`);
+    const h = await createPickerHarness(root);
+    try {
+      await h.enroll();
+      h.enterResult = mode;
+      const first = await h.submit('r-enter', 'visible draft');
+      assert.equal(first.body.disposition, 'pending');
+      assert.equal(first.body.reason, 'tmux_enter_uncertain');
+      assert.equal(h.pane, '› visible draft\n', 'draft is still visible');
+      const rec = h.session.lead_input.receipts['r-enter'];
+      assert.equal(rec.enter_attempted, true);
+      assert.equal(ownedDraft(h).possible_enter, true);
+
+      h.enterResult = 'ok';
+      const retry = await h.submit('r-enter', 'visible draft');
+      assert.equal(retry.body.disposition, 'pending');
+      assert.equal(h.enters(), 1, 'no second Enter and no generic buffered retry');
+      assert.equal(h.pastes(), 1);
+      assert.equal(rec.enter_attempted, true);
+
+      h.evidence = { disposition: 'accepted', turn_id: 'turn-9', turn_state: 'active' };
+      const settled = await h.api('GET', `/v1/lead-input/${h.name}/receipts/r-enter`);
+      assert.equal(settled.body.disposition, 'accepted');
+      assert.equal(settled.body.turn_id, 'turn-9');
+    } finally {
+      await h.close();
+    }
+  }
+});
+
+test('ordinary composer, long paste, compaction, permission, switching, pane generation and Archive guards are unchanged at the final paste checkpoint', async () => {
+  const root = await makeTemp('lead-final-guards-');
+  const h = await createPickerHarness(root);
+  try {
+    await h.enroll();
+    const plain = await h.submit('r-plain', 'short message');
+    assert.equal(plain.body.disposition, 'pending');
+    assert.equal(h.pastes(), 1);
+    assert.equal(h.enters(), 1);
+    h.session.lead_input.receipts['r-plain'].disposition = 'accepted';
+
+    const long = await h.submit('r-long', 'x'.repeat(400));
+    assert.equal(long.body.disposition, 'pending');
+    assert.equal(h.pastes(), 2);
+    assert.equal(h.enters(), 2);
+    h.session.lead_input.receipts['r-long'].disposition = 'accepted';
+
+    h.pane = '› typed by the user\n';
+    const busy = await h.submit('r-busy', 'blocked');
+    assert.equal(busy.body.reason, 'composer_not_empty');
+    h.pane = h.EMPTY;
+
+    const cases = [
+      ['compacting', 'compacting', () => { h.session.compacting = true; }, () => { h.session.compacting = false; }],
+      ['prompt_open', 'prompt_open', () => { h.session.prompt_open = true; }, () => { h.session.prompt_open = false; }],
+      ['switching', 'switching', () => { h.session.active_switch = {}; }, () => { delete h.session.active_switch; }],
+      ['stale_pane_identity', 'stale_pane_identity', () => { h.session.pane_generation = 2; }, () => { h.session.pane_generation = 1; }],
+    ];
+    for (const [id, reason, flip, restore] of cases) {
+      const pastesBefore = h.pastes();
+      const origPersist = h.instance.persistSessions.bind(h.instance);
+      h.instance.persistSessions = async () => {
+        const rec = h.session.lead_input.receipts[`r-${id}`];
+        if (rec?.paste_possible && !rec.paste_succeeded) flip();
+        return origPersist();
+      };
+      const res = await h.submit(`r-${id}`, 'guarded');
+      h.instance.persistSessions = origPersist;
+      restore();
+      assert.equal(res.body.disposition, 'no_effect', id);
+      assert.equal(res.body.reason, reason, id);
+      assert.equal(h.pastes(), pastesBefore, `${id}: no pane paste`);
+    }
+
+    const pastesBefore = h.pastes();
+    const origPersist = h.instance.persistSessions.bind(h.instance);
+    h.instance.persistSessions = async () => {
+      if (h.session.lead_input.receipts['r-archive']?.paste_possible) h.instance.archivingThreads = new Set(['t']);
+      return origPersist();
+    };
+    const archived = await h.submit('r-archive', 'archive race');
+    h.instance.persistSessions = origPersist;
+    h.instance.archivingThreads = new Set();
+    assert.equal(archived.body.disposition, 'unsent');
+    assert.equal(archived.body.reason, 'archive_before_paste');
+    assert.equal(h.pastes(), pastesBefore);
+  } finally {
+    await h.close();
+  }
+});
+
+test('ordinary Enter refuses a stale pane identity, an unrecognized surface, an emptied composer and an altered buffered draft with no keypress', async () => {
+  // Each change lands after the early composer check, during the awaited composer read.
+  const cases = [
+    ['generation', 'stale_pane_identity_before_enter', h => { h.session.pane_generation = 2; }],
+    ['instance', 'stale_pane_identity_before_enter', h => { h.session.session_instance = 'inst-2'; }],
+    ['unrecognized', 'focus_unconfirmed_before_enter', h => { h.pane = h.UNRECOGNIZED; }],
+    ['emptied', 'draft_unverified_before_enter', h => { h.pane = h.EMPTY; }],
+    ['picker', 'prompt_open_before_enter', h => { h.pane = h.PICKER; }],
+  ];
+  for (const [label, reason, change] of cases) {
+    const root = await makeTemp(`lead-ordinary-enter-${label}-`);
+    const h = await createPickerHarness(root);
+    try {
+      await h.enroll();
+      const id = `r-enter-${label}`;
+      let fired = false;
+      h.afterComposer = () => {
+        if (!fired && h.session.lead_input.receipts[id]?.enter_attempted) { fired = true; change(h); }
+      };
+      const res = await h.submit(id, 'ordinary text');
+      assert.equal(res.body.disposition, 'buffered', label);
+      assert.equal(res.body.reason, reason, label);
+      assert.equal(h.pastes(), 1, label);
+      assert.equal(h.enters(), 0, `${label}: no Enter`);
+      assert.equal(h.keys(), 0, `${label}: no key`);
+      assert.equal(h.session.lead_input.receipts[id].enter_attempted, false);
+      assert.equal(ownedDraft(h).possible_enter, false);
+    } finally {
+      await h.close();
+    }
+  }
+});
+
+test('a stale generation that appears during the persisted Enter write-ahead leaves the new pane untouched', async () => {
+  const root = await makeTemp('lead-write-ahead-stale-');
+  const h = await createPickerHarness(root);
+  try {
+    await h.enroll();
+    h.onPersist(rec => rec.enter_attempted, () => { h.session.pane_generation = 2; });
+    const res = await h.submit('r-wa', 'ordinary text');
+    assert.equal(res.body.reason, 'stale_pane_identity_before_enter');
+    assert.equal(h.enters(), 0);
+    assert.equal(h.keys(), 0);
+    assert.equal(h.pastes(), 1);
+  } finally {
+    await h.close();
+  }
+});
+
+test('the final Archive check sits after the pane recapture and immediately before the paste', async () => {
+  const root = await makeTemp('lead-final-archive-');
+  const h = await createPickerHarness(root);
+  try {
+    await h.enroll();
+    // The fence is installed by the load-buffer call itself: after the early
+    // Archive check and before the final one.
+    h.onTmux = args => { if (args[0] === 'load-buffer') h.instance.archivingThreads = new Set(['t']); };
+    const res = await h.submit('r-arch', 'archive between load and paste');
+    h.instance.archivingThreads = new Set();
+    assert.equal(res.body.disposition, 'unsent');
+    assert.equal(res.body.reason, 'archive_before_paste');
+    assert.equal(h.pastes(), 0);
+    assert.equal(h.keys(), 0);
+    assert.equal(h.count(a => a[0] === 'delete-buffer'), 1);
+    const rec = h.session.lead_input.receipts['r-arch'];
+    assert.equal(rec.permanent, true);
+    assert.equal(rec.paste_possible, false);
+    assert.equal(ownedDraft(h), null);
+  } finally {
+    await h.close();
+  }
+});
+
+test('an unrecognized surface that appears during the awaited persistence also refuses the paste', async () => {
+  for (const [label, reason] of [['UNRECOGNIZED', 'focus_unconfirmed'], ['PICKER', 'prompt_open']]) {
+    const root = await makeTemp(`lead-pre-paste-surface-${label}-`);
+    const h = await createPickerHarness(root);
+    try {
+      await h.enroll();
+      h.onPersist(rec => rec.paste_possible && !rec.paste_succeeded, () => { h.pane = h[label]; });
+      const res = await h.submit('r-surface', 'text');
+      assert.equal(res.body.disposition, 'no_effect', label);
+      assert.equal(res.body.reason, reason);
+      assert.equal(h.pastes(), 0);
+      assert.equal(h.keys(), 0);
+    } finally {
+      await h.close();
+    }
+  }
+});
