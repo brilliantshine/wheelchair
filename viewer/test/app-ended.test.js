@@ -19,29 +19,40 @@ async function until(check) {
   assert.ok(check());
 }
 
-test('a session started while the poll waits for the thread lock is not reported ended', async () => {
+test('a session started after the initial roster read is not reported ended', async (t) => {
   const c = await setup();
+  let releaseListing;
   try {
     const { made, sub } = await threadWithWorker(c, '/tmp/ended-race', 'race');
     const hub = new Hub({ stateDir: c.state });
     const late = 'wc-late-worker';
-    let poll;
+    const listing = new Promise(resolve => { releaseListing = resolve; });
+    let rosterReads = 0;
+    const call = hub.call.bind(hub);
+    t.mock.method(hub, 'call', async (...args) => {
+      const response = await call(...args);
+      if (args[1] === '/v1/sessions' && args[2] === 'GET' && ++rosterReads === 1) await listing;
+      return response;
+    });
+    const poll = hub.pollDead();
+    await until(() => rosterReads >= 1);
     await hub.withThread(made.id, async () => {
-      const before = c.machine.calls.length;
-      poll = hub.pollDead();
-      // The poll has its listing and is now queued behind this lock.
-      await until(() => c.machine.calls.slice(before).some((call) => call.method === 'GET' && call.path === '/v1/sessions'));
-      // A start lands while the poll waits: in the machine and in the thread, after the listing.
+      // The first roster snapshot predates the persisted start.
       c.machine.sessions.set(late, { name: late, thread_id: made.id, role: 'worker', status: 'ready', running: true });
       const thread = await hub.thread(made.id);
       thread.sessions.push({ name: late, role: 'worker', started_by: sub.name, token: 'x', status: 'ready', live: true, queue: [], created_at: new Date().toISOString() });
       await hub.save(thread);
     });
+    releaseListing();
     await poll;
+    assert.equal(rosterReads, 2);
     const thread = await hub.thread(made.id);
     assert.equal(thread.sessions.find((s) => s.name === late).live, true);
     assert.equal((thread.sent || []).some((entry) => entry.text.includes(`${late} ended`)), false);
-  } finally { await close(c); }
+  } finally {
+    releaseListing?.();
+    await close(c);
+  }
 });
 
 test('a session the machine could not check stays live; one gone from tmux ends', async () => {
