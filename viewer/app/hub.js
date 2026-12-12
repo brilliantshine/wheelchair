@@ -74,6 +74,7 @@ class Hub {
     this.threadLocks = new Map();
     this.backgroundOps = new Set();
     this.queueRetryRuns = new Set();
+    this.pollRuns = new Set();
     this.planningLaunches = new Set();
     this.projectLocks = new Map();
     this.projectDispatchLocks = new Map();
@@ -170,7 +171,11 @@ class Hub {
     }, 2000);
     // Confirmed Archive cleanup: the indexed bucket holds only unfinished operations; each advance honours its own backoff.
     this.archiveTimer = setInterval(() => { if (this.closed) return; launch('archivePromise', () => require('./archive-confirmed.js').tick(this)); }, this.archiveTickInterval ?? 2500);
-    this.pollTimer = setInterval(() => { if (this.closed) return; launch('pollPromise', () => this.pollDead()); }, 10_000);
+    this.pollTimer = setInterval(() => {
+      if (this.closed) return;
+      const run = this.pollDead().catch(() => {}).finally(() => this.pollRuns.delete(run));
+      this.pollRuns.add(run);
+    }, 10_000);
     this.queueRetryTimer = setInterval(() => {
       if (this.closed) return;
       const run = this.retryQueues().catch(() => {}).finally(() => this.queueRetryRuns.delete(run));
@@ -204,7 +209,7 @@ class Hub {
     for (const timer of this.reconcileTimers) clearTimeout(timer);
     this.reconcileTimers.clear();
     this.reconcileScheduled.clear();
-    await Promise.allSettled([this.updatePromise, this.nameQueue, this.projectLeadChange, this.pollPromise, this.usagePollPromise, this.mergePollPromise, this.asidePromise, this.archivePromise, ...(this.archiveAdvances || []), this.transcriptPromise, this.waitPromise, this.privateSecretPromise, this.queueRetryPromise, ...this.queueRetryRuns, this.handoffSweepPromise, ...this.reconcilePromises, ...this.remotePlanPromises, ...this.state.writes.values(), ...this.threadLocks.values()].filter(Boolean));
+    await Promise.allSettled([this.updatePromise, this.nameQueue, this.projectLeadChange, ...this.pollRuns, this.usagePollPromise, this.mergePollPromise, this.asidePromise, this.archivePromise, ...(this.archiveAdvances || []), this.transcriptPromise, this.waitPromise, this.privateSecretPromise, this.queueRetryPromise, ...this.queueRetryRuns, this.handoffSweepPromise, ...this.reconcilePromises, ...this.remotePlanPromises, ...this.state.writes.values(), ...this.threadLocks.values()].filter(Boolean));
     await require('./auto-merge.js').settled(this);
     if (this.mergePolling) await Promise.allSettled([this.mergePolling]);
     this.chatCache.clear();
@@ -393,11 +398,7 @@ class Hub {
     if (payload.action === 'verification-omit') return sessions.verificationOmit(this, thread.id, payload);
     return this.withThread(thread.id, () => sessions.sessionRequest(this, payload));
   }
-  // One poll at a time: an overlapping poll would act on a listing older than the one before it.
-  pollDead() {
-    if (!this.polling) this.polling = sessions.pollDead(this).finally(() => { this.polling = null; });
-    return this.polling;
-  }
+  pollDead() { return sessions.pollDead(this); }
   pollIdle() {
     if (!this.usagePolling) this.usagePolling = require('./usage-poll.js').pollIdle(this).finally(() => { this.usagePolling = null; });
     return this.usagePolling;

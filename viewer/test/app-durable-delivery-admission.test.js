@@ -675,3 +675,137 @@ test('a later retry pass admits a new thread while another retry is held', async
   try { assert.deepEqual(seen, ['a', 'b']); } finally { release(); }
   await Promise.all([first, second]);
 });
+
+async function freshRosterThread(hub, machine) {
+  const thread = await makeThread(hub, machine);
+  const target = thread.sessions[0];
+  Object.assign(target, { cli: 'claude', provider: 'claude', status: 'starting', ready: false,
+    first_message: false, session_instance: `instance-${thread.id}`, pane_generation: 1 });
+  delete target.turn_ended;
+  const remote = { name: target.name, thread_id: thread.id, managed: true, running: true,
+    status: 'ready', session_instance: target.session_instance, pane_generation: 1 };
+  machine.sessions.set(target.name, remote);
+  await require('../app/sessions.js').enqueue(hub, thread, target.name, 'first queued message', 'app', false, { deliver: false });
+  return { thread, target, remote };
+}
+
+async function waitUntil(check, message) {
+  const deadline = Date.now() + 2500;
+  while (Date.now() < deadline) {
+    if (await check()) return;
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.fail(message);
+}
+
+test('later roster ticks recover and deliver a new thread while another roster application is held', { timeout: 8000 }, async t => {
+  const { hub, machine } = await setupHub(t);
+  const a = await freshRosterThread(hub, machine);
+  machine.sessions.delete(a.target.name);
+  let release, entered, rosterCalls = 0;
+  const hold = new Promise(resolve => { release = resolve; });
+  const locked = new Promise(resolve => { entered = resolve; });
+  const call = hub.call.bind(hub);
+  t.mock.method(hub, 'call', async (...args) => {
+    if (args[1] === '/v1/sessions' && ++rosterCalls === 2) { entered(); await hold; }
+    return call(...args);
+  });
+  const first = hub.pollDead();
+  try {
+    await Promise.race([locked, new Promise((_, reject) => setTimeout(() => reject(new Error('first application did not enter')), 2500))]);
+    const b = await freshRosterThread(hub, machine);
+    await hub.pollDead();
+    await waitUntil(() => machine.calls.some(call => call.path === `/v1/sessions/${b.target.name}/submit`), 'new thread was not delivered');
+    const saved = await hub.thread(b.thread.id);
+    assert.equal(saved.sessions[0].ready, true);
+    assert.equal(saved.sessions[0].queue.length, 0);
+    assert.equal((await hub.thread(a.thread.id)).sessions[0].ready, false);
+  } finally {
+    release();
+    await first;
+  }
+});
+
+test('roster recovery requires fresh exact proof and an unstarted unfenced launch', { timeout: 10000 }, async t => {
+  const { hub, machine } = await setupHub(t);
+  const cases = [
+    ['initialized', (target) => { target.first_message = true; }],
+    ['active turn', (target) => { target.turn_started_at = new Date().toISOString(); }],
+    ['ambiguous launch', (target) => { delete target.session_instance; }],
+    ['ambiguous first message', (target) => { delete target.first_message; }],
+    ['wrong thread', (_target, remote) => { remote.thread_id = 'other'; }],
+    ['starting machine', (_target, remote) => { remote.status = 'starting'; }],
+    ['old launch', (_target, remote) => { remote.session_instance = 'old-instance'; }],
+    ['old pane', (_target, remote) => { remote.pane_generation = 2; }],
+    ['unknown running', (_target, remote) => { delete remote.running; }],
+    ['unmanaged', (_target, remote) => { remote.managed = false; }],
+    ['switching', (target) => { target.switching = { id: 'switch' }; }],
+    ['succession gate', (target) => { target.init_gate = { state: 'pending' }; }],
+    ['handoff', (_target, _remote, thread) => { thread.handed_off = true; }],
+    ['archiving', (_target, _remote, thread) => { thread._archive_input_hold = { id: 'archive' }; }],
+  ];
+  for (const [label, mutate] of cases) {
+    const item = await freshRosterThread(hub, machine);
+    mutate(item.target, item.remote, item.thread);
+    await hub.save(item.thread);
+    await hub.pollDead();
+    const saved = await hub.thread(item.thread.id);
+    assert.equal(saved.sessions[0].ready, ['initialized', 'active turn'].includes(label), label);
+    assert.equal(saved.sessions[0].queue.length, 1, label);
+    assert.equal(machine.calls.some(call => call.path === `/v1/sessions/${item.target.name}/submit`), false, label);
+  }
+});
+
+test('roster recovery rechecks the current launch after the observation', { timeout: 8000 }, async t => {
+  const { hub, machine } = await setupHub(t);
+  const item = await freshRosterThread(hub, machine);
+  const call = hub.call.bind(hub);
+  let release, observed;
+  const hold = new Promise(resolve => { release = resolve; });
+  const entered = new Promise(resolve => { observed = resolve; });
+  t.mock.method(hub, 'call', async (...args) => {
+    if (args[1] === '/v1/sessions') {
+      const result = await call(...args);
+      observed();
+      await hold;
+      return result;
+    }
+    return call(...args);
+  });
+  t.after(() => release());
+  const poll = hub.pollDead();
+  await entered;
+  await hub.withThread(item.thread.id, async () => {
+    const current = await hub.thread(item.thread.id);
+    current.sessions[0].session_instance = 'replacement';
+    await hub.save(current);
+  });
+  release();
+  await poll;
+  const saved = await hub.thread(item.thread.id);
+  assert.equal(saved.sessions[0].ready, false);
+  assert.equal(saved.sessions[0].queue.length, 1);
+});
+
+test('recovered initialized launch waits for its matching turn end before delivery', { timeout: 8000 }, async t => {
+  const { hub, machine } = await setupHub(t);
+  const item = await freshRosterThread(hub, machine);
+  item.target.first_message = true;
+  item.target.turn_started_at = new Date().toISOString();
+  item.target.active_submit_id = 'initial-turn';
+  await hub.save(item.thread);
+  await hub.pollDead();
+  let current = await hub.thread(item.thread.id);
+  assert.equal(current.sessions[0].ready, true);
+  assert.equal(current.sessions[0].queue.length, 1);
+  assert.equal(machine.calls.some(call => call.path === `/v1/sessions/${item.target.name}/submit`), false);
+  await hub.event({ thread_id: item.thread.id, session: item.target.name, type: 'turn-ended', pane_generation: 2 });
+  await hub.event({ thread_id: item.thread.id, session: item.target.name, type: 'turn-ended', pane_generation: 1 });
+  current = await hub.thread(item.thread.id);
+  assert.equal(current.sessions[0].turn_ended, undefined);
+  assert.equal(current.sessions[0].queue.length, 1);
+  await hub.event({ thread_id: item.thread.id, session: item.target.name, type: 'turn-ended', pane_generation: 1, submission: { id: 'initial-turn', state: 'done' } });
+  await waitUntil(() => machine.calls.some(call => call.path === `/v1/sessions/${item.target.name}/submit`), 'matching completion did not release the queue');
+  current = await hub.thread(item.thread.id);
+  assert.equal(current.sessions[0].queue.length, 0);
+});
