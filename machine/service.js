@@ -476,19 +476,21 @@ function bodyOf(request) {
       catch { reject(Object.assign(new Error('invalid JSON'), { status: 400 })); }
     });
     request.on('error', reject);
+    request.on('aborted', () => reject(new Error('request aborted')));
   });
 }
 function send(response, status, data) {
   response.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
   response.end(json(data));
 }
-function requestJson(urlText, method, headers, payload, timeout = 5000, raw = false, wallClock = false) {
+function requestJson(urlText, method, headers, payload, timeout = 5000, raw = false, wallClock = false, signal = undefined) {
   return new Promise((resolve, reject) => {
     const url = new URL(urlText);
     const transport = url.protocol === 'https:' ? https : http;
     const data = payload === undefined ? '' : raw ? payload : json(payload);
-    let deadline;
-    const request = transport.request(url, { method, timeout, headers: { ...headers, 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } }, response => {
+    let deadline, responseStarted = false;
+    const request = transport.request(url, { method, timeout, signal, headers: { ...headers, 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } }, response => {
+      responseStarted = true;
       let answer = '';
       response.on('data', chunk => { answer += chunk; });
       let ended = false;
@@ -500,7 +502,7 @@ function requestJson(urlText, method, headers, payload, timeout = 5000, raw = fa
     request.on('timeout', () => request.destroy(new Error('timeout')));
     request.on('error', reject);
     if (wallClock) {
-      deadline = setTimeout(() => request.destroy(new Error('timeout')), timeout);
+      deadline = setTimeout(() => request.destroy(new Error(responseStarted ? 'response timeout' : 'timeout')), timeout);
       request.on('close', () => clearTimeout(deadline));
     }
     request.end(data);
@@ -1743,7 +1745,7 @@ class MachineService {
     // already have exited. Even a successful empty tmux listing cannot prove it never started.
     return 'starting';
   }
-  comparisonReceipt(name, threadId, role, attemptId, token) {
+  comparisonReceipt(name, threadId, role, attemptId, token, caller, callerInstance) {
     safeName(name, 'session name');
     if (!name.startsWith('wc-') || name.startsWith('wc-login-')) die('invalid session name');
     threadName(threadId);
@@ -1754,12 +1756,13 @@ class MachineService {
     const matches = COMPARISON_ROLES.has(role) && !planning.isPlanning(record) && record.thread_id === threadId && record.role === role && (record.attempt_id
       ? (record.dispatch_attempt_id || record.attempt_id) === attemptId
       : typeof token === 'string' && !!token && !!record.token && token === record.token);
-    if (!matches) throw Object.assign(new Error('start receipt identity mismatch or incompatible legacy receipt'), { status: 409 });
+    if (!matches || (caller && record.started_by !== caller) || (callerInstance && record.started_by_instance !== callerInstance)) throw Object.assign(new Error('start receipt identity mismatch or incompatible legacy receipt'), { status: 409 });
     if (record.comparison_launch === 'cancelled' || this.cancelledStarts.has(name)) throw Object.assign(new Error('session start was cancelled'), { status: 409 });
     const state = pending ? 'starting' : ['prepared', 'starting'].includes(record.comparison_launch)
       ? this.comparisonLaunchState(record) : 'started';
     if (state === 'absent') throw Object.assign(new Error('start receipt not found'), { status: 404 });
     const result = { state, thread_id: threadId, role, name, attempt_id: attemptId };
+    if (caller) { result.started_by = record.started_by; if (record.started_by_instance) result.started_by_instance = record.started_by_instance; if (record.session_instance) result.session_instance = record.session_instance; }
     if (record.comparison_build) result.comparison_build = structuredClone(record.comparison_build);
     if (state === 'started') { result.session = publicSession(record); delete result.session.token; }
     return result;
@@ -1874,6 +1877,7 @@ class MachineService {
     const sameKind = item => (!drafting && !planning.isPlanning(item)) || planning.sameStart(item, input);
     const sameAdmission = item => {
       if (!item || (!guard && !item.attempt_id && !item.restart_attempt)) return true;
+      if (guard && input.started_by && (item.name !== name || item.thread_id !== input.thread_id || item.role !== input.role || item.started_by !== input.started_by || (item.restart_attempt || item.dispatch_attempt_id || item.attempt_id || null) !== guard || item.token !== input.token || (item.started_by_instance && item.started_by_instance !== this.sessions[input.started_by]?.session_instance))) return false;
       if (!adapters[input.cli]?.splitQuotas && !adapters[item.cli]?.splitQuotas) return true;
       return item.thread_id === input.thread_id && (item.restart_attempt || item.dispatch_attempt_id || item.attempt_id || null) === guard && item.role === input.role && item.cli === input.cli &&
         (item.account || defaultAccount(item.cli)) === (input.account?.id || defaultAccount(input.cli)) &&
@@ -5082,24 +5086,52 @@ class MachineService {
     }
     return { ok: result.ok, status: result.status, stdout: result.stdout, stderr: result.stderr };
   }
-  async forwardSession(agent, input) {
+  launchDiagnostic(hop, action, attempt, started, outcome, force = false) {
+    const elapsed = Date.now() - started;
+    if (!force && elapsed < 1000) return;
+    const safeAttempt = typeof attempt === 'string' && /^[A-Za-z0-9._-]{1,128}$/.test(attempt) ? attempt : '-';
+    this.log(`launch hop=${hop} action=${action} attempt=${safeAttempt} elapsed_ms=${elapsed} outcome=${outcome}`);
+  }
+  async forwardSession(agent, input, { deadline, signal } = {}) {
     if (!this.config.hub_url) throw Object.assign(new Error('hub unavailable'), { status: 503 });
-    const until = Date.now() + this.retryWindow;
+    const launch = input?.action === 'start';
+    const started = Date.now();
+    const until = launch ? Math.min(started + this.retryWindow, Number.isSafeInteger(deadline) ? deadline : Infinity) : started + this.retryWindow;
+    const headers = { [HUB_HEADER]: await this.secret(), ...(launch ? { 'x-wheelchair-launch-deadline': String(until) } : {}) };
+    let diagnostics = 0;
+    const problem = (time, outcome) => { if (diagnostics++ < 8) this.launchDiagnostic('machine-forward', 'start', input.attempt_id, time, outcome, true); };
     while (true) {
+      if (launch && (signal?.aborted || Date.now() >= until)) {
+        this.launchDiagnostic('machine-forward', 'start', input.attempt_id, started, signal?.aborted ? 'disconnected' : 'deadline', true);
+        throw Object.assign(new Error('hub unavailable'), { status: 503 });
+      }
+      const attemptStarted = Date.now();
       try {
-        const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/session`, 'POST', { [HUB_HEADER]: await this.secret() }, { ...input, calling_session: agent.name });
-        if (response.status >= 200 && response.status < 300) return JSON.parse(response.body || '{}');
-        // The hub answered and refused: retrying repeats the refusal and, for a start, records
-        // another failed session each time. Hand the agent the hub's own reason instead.
-        // Only an unreachable or overloaded hub (502-504, or no answer) is worth retrying.
+        const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/session`, 'POST', headers, { ...input, calling_session: agent.name }, launch ? Math.max(1, until - Date.now()) : 5000, false, launch, launch ? signal : undefined);
+        if (response.status >= 200 && response.status < 300) {
+          if (launch) this.launchDiagnostic('machine-forward', 'start', input.attempt_id, attemptStarted, 'success');
+          return JSON.parse(response.body || '{}');
+        }
         if (response.status < 502 || response.status > 504) {
+          if (launch) this.launchDiagnostic('machine-forward', 'start', input.attempt_id, attemptStarted, 'terminal-refusal', true);
           let reason = 'hub refused the request';
           try { const body = JSON.parse(response.body || '{}'); reason = (typeof body.detail === 'string' && body.detail ? body.detail : body.error) || reason; } catch { /* keep the generic reason */ }
           throw Object.assign(new Error(reason), { status: response.status, refused: true });
         }
-      } catch (error) { if (error.refused) throw error; /* otherwise retry */ }
-      if (Date.now() >= until) throw Object.assign(new Error('hub unavailable'), { status: 503 });
-      await new Promise(resolve => setTimeout(resolve, this.retryDelay));
+        if (launch) problem(attemptStarted, 'retryable-response');
+      } catch (error) {
+        if (error.refused) throw error;
+        if (launch) problem(attemptStarted, signal?.aborted ? 'disconnected' : error.message === 'response timeout' ? 'dribble-timeout' : error.message === 'timeout' ? 'timeout' : 'transport-failure');
+      }
+      if (Date.now() >= until || (launch && signal?.aborted)) throw Object.assign(new Error('hub unavailable'), { status: 503 });
+      if (launch) {
+        await new Promise(resolve => {
+          const timer = setTimeout(done, Math.min(this.retryDelay, Math.max(0, until - Date.now())));
+          function done() { clearTimeout(timer); signal?.removeEventListener('abort', done); resolve(); }
+          signal?.addEventListener('abort', done, { once: true });
+          if (signal?.aborted) done();
+        });
+      } else await new Promise(resolve => setTimeout(resolve, this.retryDelay));
     }
   }
   loginRecord(account) {
@@ -5938,10 +5970,24 @@ class MachineService {
       }
       if (request.method === 'POST' && url.pathname === '/v1/planning-input') { await this.authorize(request, 'hub'); return send(response, 200, await planning.admit(await bodyOf(request), this.sessions, commandAsync)); }
       if (request.method === 'POST' && url.pathname === '/v1/sessions/retire-if-unadmitted') { await this.authorize(request, 'hub'); return send(response, 200, await this.retireIfUnadmitted(await bodyOf(request), { requestUrl: url })); }
-      if (request.method === 'POST' && url.pathname === '/v1/sessions') { await this.authorize(request, 'hub'); return send(response, 201, await this.start(await bodyOf(request))); }
+      if (request.method === 'POST' && url.pathname === '/v1/sessions') {
+        await this.authorize(request, 'hub');
+        const started = Date.now();
+        let input;
+        try {
+          input = await bodyOf(request);
+          this.launchDiagnostic('machine-start-entry', 'start', input.attempt_id, started, 'received');
+          const result = await this.start(input);
+          this.launchDiagnostic('machine-start', 'start', input.attempt_id, started, 'success');
+          if (!response.destroyed) return send(response, 201, result);
+        } catch (error) {
+          this.launchDiagnostic('machine-start', 'start', input?.attempt_id, started, error.status && error.status < 500 ? 'terminal-refusal' : 'failure', true);
+          throw error;
+        }
+      }
       if (request.method === 'GET' && pathBits[0] === 'v1' && pathBits[1] === 'sessions' && pathBits.length === 4 && pathBits[3] === 'start-receipt') {
         await this.authorize(request, 'hub');
-        return send(response, 200, this.comparisonReceipt(decodeURIComponent(pathBits[2]), url.searchParams.get('thread_id'), url.searchParams.get('role'), url.searchParams.get('attempt_id'), request.headers['x-wheelchair-start-token']));
+        return send(response, 200, this.comparisonReceipt(decodeURIComponent(pathBits[2]), url.searchParams.get('thread_id'), url.searchParams.get('role'), url.searchParams.get('attempt_id'), request.headers['x-wheelchair-start-token'], url.searchParams.get('started_by'), url.searchParams.get('started_by_instance')));
       }
       if (request.method === 'GET' && url.pathname === '/v1/sessions') { await this.authorize(request, 'hub'); await this.reconcilePiExits(); return send(response, 200, this.sessionList()); }
       if (request.method === 'POST' && url.pathname === '/v1/uploads') {
@@ -6320,10 +6366,21 @@ class MachineService {
         return response.end(relay.body);
       }
       if (request.method === 'POST' && url.pathname === '/v1/agent/session') {
+        const ingressDeadline = Date.now() + this.retryWindow;
         const agent = await this.authorize(request, 'agent');
-        const input = await bodyOf(request);
+        const rawDeadline = request.headers['x-wheelchair-launch-deadline'];
+        const deadline = Math.min(ingressDeadline, typeof rawDeadline === 'string' && /^\d{1,16}$/.test(rawDeadline) ? Number(rawDeadline) : Infinity);
+        const bodyTimer = rawDeadline === undefined ? null : setTimeout(() => request.destroy(), Math.max(0, deadline - Date.now()));
+        let input;
+        try { input = await bodyOf(request); } finally { if (bodyTimer) clearTimeout(bodyTimer); }
         if (planning.isPlanning(agent) && input?.action !== 'list') throw Object.assign(new Error("a planning drafter can't start or stop sessions"), { status: 403 });
-        return send(response, 200, await this.forwardSession(agent, input));
+        const controller = new AbortController();
+        const closed = () => { if (!response.writableEnded) controller.abort(); };
+        response.on('close', closed);
+        try {
+          const result = await this.forwardSession(agent, input, { deadline, signal: controller.signal });
+          if (!response.destroyed) return send(response, 200, result);
+        } finally { response.off('close', closed); }
       }
       throw Object.assign(new Error('not found'), { status: 404 });
     } catch (error) {
