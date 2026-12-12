@@ -142,9 +142,9 @@ flowchart TD
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | tricky — Publish the opt-in engineering pilot and guide | `protocol/app/engineering-pilot.md`, `protocol/app/AGENTS.md`, `docs/guide/recipes.md`, `docs/guide/README.md`, task report | Standard (Claude Sonnet 5.5) | wc-b290a6881e3e-worker | Protocol rules, comparison diff check, documentation walkthrough | done |
-| T2 | tricky — Clarify who finalizes trial scores | Playbook and guide citations, T2 report | Standard | | Protocol rules, comparison diff, scoring handoff | pending |
-| T3 | tricky — Allow cleanup if a rerun is unavailable | Playbook and guide citations, T3 report | Standard | | Protocol rules, comparison diff, unavailable rerun | pending |
-| T4 | tricky — Distinguish definitive refusal from a recoverable refusal | Playbook and guide citations, T4 report | Standard | | Protocol rules, comparison diff, refusal walkthrough | pending |
+| T2 | tricky — Clarify who finalizes trial scores | Playbook and guide citations, T2 report | GPT-6.2 Sol (build sub-lead) | wc-b290a6881e3e-sub-lead | Protocol rules, comparison diff, scoring handoff | done |
+| T3 | tricky — Allow cleanup if a rerun is unavailable | Playbook and guide citations, T3 report | GPT-6.2 Sol (build sub-lead) | wc-b290a6881e3e-sub-lead | Protocol rules, comparison diff, unavailable rerun | done |
+| T4 | tricky — Distinguish definitive refusal from a recoverable refusal | Playbook and guide citations, T4 report | GPT-6.2 Sol (build sub-lead) | wc-b290a6881e3e-sub-lead | Protocol rules, comparison diff, refusal walkthrough | done |
 
 ## Log
 
@@ -152,3 +152,4 @@ flowchart TD
 - 2026-12-11 — Choice: T1, playbook: used six numbered sections and named the ordinary per-task report path for the later exercise.
 - 2026-12-11 — Choice: T1, router: placed the entry before `aside.md`.
 - 2026-12-11 — T1 accepted (band: self): read the diff and report, confirmed ownership and independently passed 78 protocol tests, the comparison diff check and the documentation walkthrough.
+- 2026-12-11 — The app returned `hub unavailable` on the initial remediation launch and two retries using the same attempt ID. The build sub-lead made the three documentation clarifications in `dffa6f782` and reran the focused checks. The follow-up verifier remains independent.
