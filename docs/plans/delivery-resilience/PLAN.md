@@ -1,6 +1,6 @@
 ---
 slug: delivery-resilience
-status: planning
+status: ready-for-review
 created: 2026-12-12
 ---
 
@@ -14,8 +14,6 @@ Read [IDEA.md](IDEA.md) for the agreed scope and [MAP.md](MAP.md) for the curren
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
 |---|---------|-------------------------|-----------------|---------|
-| 1 | The machine's 93-second launch failure hides individual relay outcomes. | Check what can be reproduced in isolation and how to identify the failing hop next time. | Yes | See Spec. |
-| 2 | Both services can wait on locks after a caller's request expires. | Keep the launch fix local to its route and use the existing delivery backstops. | No | See Spec. |
 
 ## Decision Log
 
@@ -25,32 +23,47 @@ Read [IDEA.md](IDEA.md) for the agreed scope and [MAP.md](MAP.md) for the curren
 | D2 | Use the current queue status area for delivery text and a conditional Retry delivery control. A separate mockup is unnecessary for this small visible change. | People can see and act on the affected queue entry in its existing location. | defaulted |
 | D3 | Keep the historical Mockups finding open unless recorded evidence establishes a cause. | The elapsed time is consistent with exhausting the relay retry window. The available logs cannot identify the failing hop or tie the launch and verifier report to one cause. | defaulted |
 
+| D4 | Scope coordination to the delivery and launch entry points. | A general lock rewrite would affect routes outside the reported failures. | defaulted |
+| D5 | Keep the five-second background relay limit and the existing ninety-second launch budget, measured as elapsed time. | Absolute deadlines cap the final attempt and cover a response that never finishes. | defaulted |
+
 ## Spec
 
 ### 1. Isolate machine event and card delivery
 
-- Give each thread a single in-flight delivery per spool kind. Use bounded concurrency across threads and give an eligible thread a turn even when another has a long queue. A retryable failure keeps the exact file and delivery identity, pauses later same-kind work for that thread, and releases capacity. Keep the existing retry cadence or a bounded backoff. Use explicit per-attempt time limits and cap each drain pass's work so the next pass can run.
+- Give each thread a single in-flight delivery per spool kind. Use bounded concurrency across threads and give an eligible thread a turn even when another has a long queue. A retryable failure keeps the exact file and delivery identity, pauses later same-kind work for that thread, and releases capacity. Keep the existing retry cadence or a bounded backoff. Keep a five-second wall-clock limit for a background request, including partial responses. Let an unused slot pick up another eligible thread immediately. Cycle fairly among eligible thread heads, cap work scheduled per pass, and leave an unsent file durable for the next wake. Preserve the direct-card timeout and receipt contract.
 - Preserve per-thread ordering across spool files, new relay calls, and restart recovery. Use the stored or authenticated owner, with an isolated fallback for older files whose owner cannot be recovered. Keep existing event-versus-card causality rules. Retain the existing receipts, rejection paths, special prompt acknowledgments, and distinct handling for private or comparison evidence. Validate old on-disk entries as well as current ones.
 - Enqueued cards and immediate callers for the same thread must share ordering and in-flight protection with the drain. A queued card may wait behind older cards for its own thread. Synchronous-only cards fail truthfully if an older card in that thread remains pending or a receipt cannot be obtained. A different thread's queued card or comparison result cannot block them. Audit the specialized comparison worker and verifier report paths for the same failure shape.
 - Validate with the machine service fixtures. Add focused coverage in `machine/test/service.test.js` for legacy files, same-thread ordering, fast progress across threads, synchronous-only receipts and duplicate intake after a lost response.
 
 ### 2. Record hub events before running follow-up delivery
 
-- Keep intake authority, stale-event fencing, durable state/delivery-id writes and response fields inside event intake. Return acknowledgment after durable intake. Schedule downstream machine submits and other blocking follow-up outside the intake request and its thread lock. Use durable queue state and the existing retry pass so a crash between save and wake cannot strand work. Re-read the current target and queue entry before use. Preserve receipt-dependent prompt and structured completion semantics, and existing holds.
+- Keep intake authority, stale-event fencing, durable state/delivery-id writes and response fields inside event intake. Return acknowledgment after durable intake. Schedule downstream machine submits outside the intake request. Take the thread lock for admission and settlement, and release it during machine I/O where a guarded submission receipt or exact reservation can fence retries. A slow submit cannot inherit the intake lock, monopolize the retry pass, or block the durable acknowledgment of a subsequent eligible event. Do not change unrelated lock users. Use durable queue state and the existing retry pass so a crash between save and wake cannot strand work. Re-read the current target and queue entry before use. Preserve receipt-dependent prompt and structured completion semantics, and existing holds.
 - Ready recovery uses the existing machine roster poll. Act only on fresh, managed and positively running evidence for the exact current launch and pane. Recheck under the hub's thread mutation boundary, sharing normal ready transition checks or factoring a safe shared subset. Honor startup ownership, switch, restart, supersession, handoff, archive and comparison gates. Never infer idle from readiness or restart initialization as a side effect. Progress for one busy or locked thread must not stop roster recovery for other threads or machines. The normal ready notice remains the fast path. Older machines without sufficient identity evidence continue to rely on that path.
 - Validate the hub with the durable admission, durable lead delivery and comparison verifier delivery test files. Add an isolated real-machine/real-hub path based on the comparison integration fixture. Force a retryable failure or timeout in thread A and let thread B start and receive its first message while A remains stalled. Release A, replay a delivery already recorded before its acknowledgment was lost, and assert that A's queued entries apply in order once. Drop B's ready notice in a separate case and confirm it recovers through roster comparison. Include stale or ambiguous roster evidence and archive/succession fences.
 
 ### 3. Show and retry a stuck delivery
 
-- Display starting, working and delayed delivery distinctly in the existing queue status area. Base Working on positive current activity evidence. Use evidence of a delayed, eligible queue entry or a verified ready discrepancy for the delivery state. Permission prompts, account limits, review holds, and intentionally buffered messages retain their own explanations. Use a bounded grace period for normal startup and transient retry. Expose only the minimal user-safe status and retry eligibility in polls.
+- Display starting, working and delayed delivery distinctly in the existing queue status area. Base Working on positive current activity evidence. Use evidence of a delayed, eligible queue entry or a verified ready discrepancy for the delivery state. Permission prompts, account limits, review holds, and intentionally buffered messages retain their own explanations. Allow two normal roster poll intervals for startup. Treat a queue head as delayed only when it was eligible and a delivery attempt failed or its receipt wait exceeded the configured deadline. Preserve the normal queued state while a valid blocker exists. Expose only the minimal user-safe status and retry eligibility in polls.
 - Offer **Retry delivery** only for a specific eligible head or a confirmed readiness discrepancy with safe recovery. Recheck current ownership, generation, holds and the exact delivery on the authenticated user route. Coalesce repeated clicks, retain the same submission identity, and use the existing readiness reconciliation or submit path. A stale or already resolved click reports current state. Preserve order, attachments and take-back behavior. Unknown input outcomes stay under the existing receipt safeguards. Update the relevant guide and its index.
 - Add a targeted browser assertion for working versus delayed delivery, the enabled action and resolved/no-op states. Include queued attachments in the service-level verification.
 
 ### 4. Bound and diagnose launch retries
 
 - Record the evidence and limits of the Mockups diagnosis from MAP.md. Add narrowly scoped timing at the machine forwarding, hub admission/lock wait and machine-start/report boundary, with the action, attempt identity, elapsed time and outcome. Emit bounded diagnostics without credentials, brief contents, prompts, report bodies or attachment metadata. Distinguish absent receipt, queued admission, slow downstream operation and a terminal refusal. Keep normal traffic quiet.
-- Give one authorized launch attempt one in-flight admission across relay retries, keyed by its existing attempt identity and bound to the authorized caller and requested launch. Concurrent copies observe the same outcome or a bounded pending response, with the current machine launch and quota fences retained. Reconcile an ambiguous timeout with exact machine evidence before starting again. Preserve existing definitive refusals, replay behavior and comparison intake durability. Bound caller-visible retries across both the CLI and machine relay, including the last attempt, while preserving resumability for starts that have already entered the machine. Keep the admission change scoped to launch and report diagnostics, with no general lock rewrite.
+- Give one authorized launch attempt one in-flight admission across relay retries, keyed by its existing attempt identity and bound to the authorized caller and requested launch. Concurrent copies observe the same outcome or a bounded pending response, with the current machine launch and quota fences retained. Reconcile an ambiguous timeout with exact machine evidence before starting again. Preserve existing definitive refusals, replay behavior and comparison intake durability. Use one ninety-second wall-clock budget for caller-visible launch retries across the CLI and machine relay, including backoff and the last transport attempt. Preserve exact-attempt resumability for starts that have already entered the machine. Stop waiters after their deadline or disconnect while keeping any admitted launch recoverable by the same attempt. Keep the admission change scoped to launch and report diagnostics, with no general lock rewrite.
 - In isolated services, delay hub admission in one case and machine start in another, drop a launch reply, and retry with the same authorized attempt. Assert one worker/worktree, correct replay and separate reporting for the two hops. Delay verifier report intake in an independent case and confirm eventual receipt without a second report. Compare other-thread and current-machine evidence with the saved incident. Document a recovery procedure for the Mockups owners using the saved attempt IDs and exact roster/receipt checks. The Mockups worktree and its existing authorization remain with that thread.
+
+### Focused validation
+
+Run these commands from the repo root. The new tests live in the named existing suites.
+
+```bash
+bash machine/test/run.sh machine/test/service.test.js machine/test/lead-input.test.js machine/test/comparison-launch.test.js machine/test/comparison-worker-results.test.js
+npm --prefix viewer test -- test/app-durable-delivery-admission.test.js test/app-durable-lead-delivery.test.js test/app-comparison-verifier-delivery.test.js
+npm --prefix viewer test -- test/app-comparison-launch-integration.test.js test/app-comparison-publication-integration.test.js test/app-polling-index.test.js
+npm --prefix viewer run test:browser -- test/app-threads.spec.js
+git diff --check
+```
 
 ## Accepted Risks
 
