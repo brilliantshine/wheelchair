@@ -101,3 +101,11 @@ git diff --check
 |---|-----------|--------------------|------|------------|------------|--------|
 
 ## Log
+
+### Mockups incident update, 2026-12-12 UTC
+
+The Mockups lead confirmed that its `viewer/pages/thread.js` changes are in the popup layout, viewport and Files focus. This plan uses the queued-message status area. Neither saved remediation attempt appeared in the latest successful roster read. The last measured launch failure is still T2 at 07:12:55–07:14:28. The failing launch hop remains unknown.
+
+The Mockups team found the original verifier's resend inputs at 07:09:16 and 07:16:02 and the corresponding FAIL outputs at 07:10:06 and 07:16:47. Neither reached comparison intake. The machine registry was checked here and the verifier row lacks both `codex_thread_id` and `source_transcript`. The user data and captures remain with the owning thread.
+
+`connectors/codex/machine.js:14` returns no transcript without the Codex thread ID. `viewer/app/sessions.js:1088` reaches comparison selection only after extracting a report from the stop payload or transcript. `machine/lib/comparison-runtime.js:127` separately accepts an already extracted report with an exact selected identity. These are distinct checkpoints to trace. The missing identity can explain a failed transcript lookup. Whether it caused the missing report, and why the identity went missing, are still open. There is no evidence linking it to the launch timeout. After the current review, fold the updated evidence into the report-path checks and cover missing source association independently of delayed intake. Do not attach a transcript based on checkout alone or edit the live registry to recover the build.
