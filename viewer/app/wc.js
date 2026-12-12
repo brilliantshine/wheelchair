@@ -12,11 +12,12 @@ const { PHYSICAL_CLI } = require('../../connectors').antigravitySelection;
 const RETRY_MS = 90_000;
 const RETRY_DELAY_MS = 1_000;
 
-function request(urlText, token, body) {
+function request(urlText, token, body, deadline) {
   return new Promise((resolve, reject) => {
     const url = new URL(urlText);
     const payload = JSON.stringify(body);
     const transport = url.protocol === 'https:' ? https : http;
+    let timer;
     const request = transport.request(
       url,
       {
@@ -25,15 +26,20 @@ function request(urlText, token, body) {
           'content-type': 'application/json',
           'content-length': Buffer.byteLength(payload),
           'x-wheelchair-session-token': token,
+          ...(deadline === undefined ? {} : { 'x-wheelchair-launch-deadline': String(deadline) }),
         },
       },
       (response) => {
         let output = '';
         response.on('data', (chunk) => { output += chunk; });
-        response.on('end', () => resolve({ status: response.statusCode, output }));
+        response.on('end', () => { clearTimeout(timer); resolve({ status: response.statusCode, output }); });
+        response.on('error', (error) => { clearTimeout(timer); reject(error); });
       },
     );
-    request.on('error', reject);
+    request.on('error', (error) => { clearTimeout(timer); reject(error); });
+    if (deadline !== undefined) {
+      timer = setTimeout(() => request.destroy(new Error('hub unavailable')), Math.max(0, deadline - Date.now()));
+    }
     request.end(payload);
   });
 }
@@ -274,11 +280,12 @@ function wait(milliseconds) {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
 
-async function postSessionWithRetry(url, token, body) {
+async function postSessionWithRetry(url, token, body, launch = false) {
   const deadline = Date.now() + RETRY_MS;
   while (true) {
+    if (launch && Date.now() >= deadline) throw new Error('hub unavailable');
     try {
-      const result = await request(url, token, body);
+      const result = await request(url, token, body, launch ? deadline : undefined);
       if (result.status !== 503) return result;
     } catch {
       // The specified error is shared by a stopped local service and an unavailable hub.
@@ -315,7 +322,7 @@ async function main(argv) {
   if (!input) throw new Error('usage: wc.js tool|git|assistant|project-lead|package|session <start|stop|list|leads [--all-projects]>|screen|win …');
   const consultation = (group === 'assistant' && operation === 'consult') || (group === 'project-lead' && operation === 'consult-reply');
   const result = (group === 'session' || (group === 'board' && operation === 'groups') || (['assistant', 'project-lead', 'package'].includes(group) && ['projects', 'threads', 'thread', 'refresh', 'settings', ...(group === 'project-lead' ? ['board'] : [])].includes(operation)))
-    ? await postSessionWithRetry(`${base}${input.path}`, token, input.body)
+    ? await postSessionWithRetry(`${base}${input.path}`, token, input.body, group === 'session' && operation === 'start')
     : await request(`${base}${input.path}`, token, input.body);
   if (['assistant', 'project-lead', 'package'].includes(group) && (result.status < 200 || result.status >= 300)) {
     let failure; try { failure = JSON.parse(result.output); } catch { failure = {}; }
