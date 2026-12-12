@@ -240,10 +240,13 @@ Both reviews returned no findings.
 | T7 | Preserve staged prompt-clear receipts and isolate journal report relay (tricky) | Machine spool and journal comparison retry, hub prompt receipt and relevant fixtures | Standard / gpt-6.1-terra high retry | | Machine service, comparison runtime and worker-results, hub prompt and verifier checks | pending |
 | T8 | Persist quota attribution and fence matching launches (tricky) | Hub event and launch quota paths, usage modules and quota fixtures | Standard / awaiting dispatch | | Durable delivery admission and picker-selected quota suites | pending |
 | T9 | Carry one caller-visible budget across launch retries (tricky) | Agent CLI launch request and CLI fixture | Standard / gpt-6.1-terra | wc-9d4d035212ac-worker-8 | Viewer CLI fixture | done |
-| T10 | Release the thread lock during ordinary input I/O (tricky) | Hub ordinary submit reservation and fresh settlement, transcript isolation fixtures | Standard / gpt-6.1-terra | wc-9d4d035212ac-worker-13 | Durable admission, durable lead delivery and report retry | in_progress |
+| T10 | Release the thread lock during ordinary input I/O (tricky) | Hub ordinary submit reservation and fresh settlement, transcript isolation fixtures | Standard / gpt-6.1-terra high retry | | Durable admission, durable lead delivery and report retry | pending |
 | T11 | Bind hub launch admission and diagnose historical retries (tricky) | Hub launch admission, launch integration and Mockups owner procedure | Standard / awaiting dispatch | | Real machine and hub delays, lost reply, exact replay | pending |
 
 ## Log
+
+- 2026-12-12 — T10 first result e00297a74 contained passing unchanged fixtures and no implementation. Kept the task pending for a narrower Standard high retry.
+- 2026-12-12 — Integrated the staged legacy clear response with its exact original prompt and delivery IDs and extended the existing prompt fixture. Journal replay and bounded ordering checks remain T7.
 
 - 2026-12-12 — T5 accepted (band: self). Worker and independent runs passed all five real-service fixtures. Independent run overlaid exact 362855edd fixtures on e60a1b92e. Check Once Built row 1 held A's real lock from the first queue timer, made B eligible later, and observed B's first paste after 99 subsequent ticks while A remained held. B started with no initial prompt, had one dropped ready with no replay and settled the queue. Separate case forced 503 for A, observed B first, dropped A's committed reply, replayed the exact ID once and checked order, attachment bytes and queue settlement. Pre-roster negative control failed at B recovery.
 - 2026-12-12 — Choice: T5, isolated fixtures: gate readiness at the real B session name, compare pane text through the existing follow-through parser, verify exact ready-delivery spool settlement, and exercise the legacy submit route because the scripted pane cannot prove an enrolled epoch.
