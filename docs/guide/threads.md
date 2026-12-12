@@ -55,9 +55,9 @@ Source: `viewer/pages/thread.js:1261`, `viewer/pages/thread.js:1268`, `viewer/pa
 
 While a Claude, Codex, or Antigravity lead is working, tap **Send now** to try sending a queued message during the current turn. Claude can take the message during that turn or queue it for the next one. The other messages keep their place in the queue. **Send now** is unavailable while a live lead restart is in progress, until the replacement lead receives its restart context, or when an earlier unresolved delivery already owns the next dispatch. If the intended turn ends before **Send now** is sent, or if the machine cannot confirm a shared turn boundary, the message keeps its priority behind any required restart context (and ahead of automatic `Continue.`) and waits for ordinary delivery once turn completion and usage holds settle.
 
-Wheelchair starts Antigravity sessions with `queuedMessages: 'send-immediately'`. To send a browser-terminal draft to an enrolled lead, copy it to chat, clear the terminal draft, and use **Send now** on the queued message. The terminal shows this guidance if you press Enter on a draft. On an older machine or an unenrolled session, terminal input follows the legacy path. Sessions started before the Antigravity setting need a restart to pick it up.
+Wheelchair starts Antigravity sessions with `queuedMessages: 'send-immediately'`. To send a browser-terminal draft you wrote to an enrolled lead, copy it to chat, clear the terminal draft, and use **Send now** on the queued message. Leave the draft in place if Wheelchair is still checking an earlier delivery. The terminal shows this guidance if you press Enter on a draft. On an older machine or an unenrolled session, terminal input follows the legacy path. Sessions started before the Antigravity setting need a restart to pick it up.
 
-Source: `machine/test/lead-send-now-evidence.test.js:252-272`, `viewer/app/sessions.js:1265-1274`, `viewer/app/sessions.js:1327-1370`, `viewer/app/sessions.js:1458-1481`, `viewer/app/sessions.js:2191-2246`, `connectors/agy/machine.js:332`, `machine/lib/lead-terminal.js:1021-1032`, `viewer/pages/term-view.js:5-8`, `viewer/pages/term-view.js:94-100`
+Source: `machine/test/lead-send-now-evidence.test.js:252-272`, `viewer/app/sessions.js:1265-1274`, `viewer/app/sessions.js:1327-1370`, `viewer/app/sessions.js:1458-1481`, `viewer/app/sessions.js:2191-2246`, `connectors/agy/machine.js:332`, `machine/lib/lead-terminal.js:1143-1154`, `viewer/pages/term-view.js:5-8`, `viewer/pages/term-view.js:102-109`
 
 ### Can I take back a queued message?
 
@@ -73,11 +73,15 @@ Source: `viewer/pages/thread.js:2464`, `viewer/app/sessions.js:2175`, `viewer/ap
 
 Queued messages reach an agent once its turn is over. If an agent has finished its work but Wheelchair has not seen the turn end, Wheelchair checks it after about 5 minutes with no activity, then again about every 5 minutes while it stays quiet. Activity means its log grows, its screen changes, it is working, or a key is sent. The 5 minutes is approximate. If its screen shows an empty message box and it is not working, Wheelchair ends the turn and your messages continue. Other holds still apply. For example, a usage limit, an open permission request, a restart, an account switch, or a context compaction can keep messages waiting.
 
-If the screen shows something else, Wheelchair posts a needs card in the thread, **An agent is stuck on its screen**, and holds the queue. The card names the agent and what it sees: a question, unfinished text in its message box, or something Wheelchair cannot read. Wheelchair does not type your queued messages into that screen. **Send now** can bypass the stuck-screen hold.
+If the screen shows something else, Wheelchair posts a needs card in the thread, **An agent is stuck on its screen**, and holds that agent's queue. The card names the agent and describes what Wheelchair sees, such as a prompt or unfinished text in its message box. **Send now** can bypass the quiet-screen hold, but still checks whether the current screen can accept a message.
 
-To clear it, open the agent from **Agents** to see its browser terminal. Clear the terminal screen: answer the question, or clear or send the unfinished text, so the message box is empty and no prompt is waiting. Closing the card does not release the hold. The next check, within about 5 minutes, sees the clear screen, closes the card as **Cleared**, and messages resume unless another hold still applies. If the screen is still blocked, the card can come back, at most about every 5 minutes. For a lead, the card can end by saying a message to it may not have gone through; if its messages do not resume, restart it as described in [what if the lead stops or I am finished with a thread](#what-if-the-lead-stops-or-i-am-finished-with-a-thread).
+Open the agent's browser terminal from **Agents** to inspect the screen. If Codex shows the rate-limit model picker, turn on **Typing** and choose **Back** to close it. Wheelchair keeps queued messages away from the picker, including when you use **Send now**. Closing the picker can make the composer usable again.
 
-Source: `machine/lib/activity.js:8`, `machine/lib/activity.js:46-53`, `machine/service.js:2988`, `machine/service.js:3020`, `viewer/app/sessions.js:2346-2347`, `viewer/app/delivery-checks.js:14-25`, `viewer/app/delivery-checks.js:29-32`, `viewer/app/delivery-checks.js:34-36`, `viewer/app/sessions.js:1299-1300`, `viewer/app/sessions.js:1341`
+If the card says Wheelchair is still checking whether the lead received a message, inspect any visible draft and leave it in place. The lead's queue may still be waiting for delivery evidence after you close the picker. If Enter may already have been sent, this release has no safe manual retry. Other agents can still receive their queued messages.
+
+For other holds, respond to a prompt or clear or send unfinished text that belongs to you. Closing the stuck-screen card leaves the hold in place. The next quiet check, within about 5 minutes, closes the card as **Cleared** if the screen has cleared, and messages resume when the other delivery checks pass. If the screen is still blocked, the card can return about every 5 minutes.
+
+Source: `machine/lib/activity.js:8`, `machine/lib/activity.js:46-54`, `machine/service.js:2988`, `machine/service.js:3020`, `viewer/app/sessions.js:2346-2347`, `viewer/app/delivery-checks.js:14-31`, `viewer/app/delivery-checks.js:35-38`, `viewer/app/delivery-checks.js:40-42`, `viewer/app/sessions.js:1299-1300`, `viewer/app/sessions.js:1341`, `viewer/app/sessions.js:1358`, `viewer/pages/term-view.js:281-283`, `machine/lib/lead-input.js:1022-1043`
 
 ### How do I copy a code block from chat?
 
@@ -202,7 +206,7 @@ When a successful turn uses the last of the ordinary quota, waiting messages res
 
 Scanner recovery requires an enrolled turn with an existing session record. If a pre-upgrade lead is already stuck, let it exit cleanly and press **Restart lead** to move its waiting queue to a replacement.
 
-Source: `connectors/codex/machine.js:523`, `machine/lib/structured-turns.js:193`, `connectors/codex/stop-evidence.js:94`, `viewer/app/sessions.js:1372`, `viewer/app/sessions.js:1419`, `machine/lib/managed-turns.js:349`, `viewer/pages/thread.js:1909`
+Source: `connectors/codex/machine.js:563`, `machine/lib/structured-turns.js:193`, `connectors/codex/stop-evidence.js:94`, `viewer/app/sessions.js:1372`, `viewer/app/sessions.js:1419`, `machine/lib/managed-turns.js:349`, `viewer/pages/thread.js:1909`
 
 
 ### What if the new lead cannot finish starting?

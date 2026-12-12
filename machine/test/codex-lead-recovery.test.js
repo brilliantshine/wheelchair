@@ -583,3 +583,99 @@ test('idle initialize binds first Codex role turn to an unbound receipt', async 
   assert.equal(boundary.offset, 0);
   assert.equal(boundary.was_unbound, true);
 });
+
+// Synthetic panes derived from the rust-v0.172.0 rate_limit_switch_prompt_popup snapshot.
+const pickerFixture = name => fs.readFileSync(path.join(__dirname, 'fixtures/codex-picker', name), 'utf8');
+const BLOCKED_COMPOSER = { found: false, focused: false, empty: false };
+
+test('Codex model picker: every selected row and the wrapped forms are a recognised modal with no composer', () => {
+  const lines = new Map();
+  // action_line is the zero-based row that exposes "esc back", never the "enter select" row.
+  const cases = [
+    ['selected-1.txt', 10], ['selected-2.txt', 10], ['selected-3.txt', 10],
+    ['wrapped.txt', 14],            // "enter select · esc" on row 13, "back" on row 14
+    ['wrapped-after-dot.txt', 11],  // "enter select ·" on row 10, "esc back" on row 11
+    ['wrapped-before-dot.txt', 11], // "enter select" on row 10, "· esc back" on row 11
+  ];
+  for (const [file, backRow] of cases) {
+    const pane = pickerFixture(file);
+    assert.deepEqual(codex.leadInputComposer({}, pane), { focused: false, empty: false }, file);
+    assert.equal(codex.readyText({}, pane), false, file);
+    const obs = codex.observeTerminalState({}, pane);
+    assert.equal(obs.focus, 'prompt', file);
+    assert.equal(obs.overlay, 'model_picker', file);
+    assert.deepEqual(obs.composer, BLOCKED_COMPOSER, file);
+    assert.equal(obs.prompt.recognized, true, file);
+    assert.equal(obs.prompt.scope, 'model_picker', file);
+    assert.equal(obs.prompt.action, 'cancel', file);
+    assert.equal(obs.prompt.action_visible, true, file);
+    assert.deepEqual(obs.prompt.action_keys, { cancel: ['Escape'] }, file);
+    assert.deepEqual(obs.prompt.authorized_keys, { confirm: [], cancel: ['Escape'], amend: [] }, file);
+    assert.equal(obs.prompt.action_line, backRow, file);
+    assert.equal('selected' in obs.prompt, false, file);
+    lines.set(file, obs.prompt.content_text);
+  }
+  // Moving the selection changes the content bound to the Back action.
+  assert.notEqual(lines.get('selected-1.txt'), lines.get('selected-2.txt'));
+  assert.notEqual(lines.get('selected-2.txt'), lines.get('selected-3.txt'));
+  // Without any picker the composer check is untouched.
+  assert.deepEqual(codex.leadInputComposer({}, '› Ask Codex to do anything\n  ? for shortcuts\n'), { focused: true, empty: true });
+});
+
+test('Codex model picker: partial pictures block input but never offer a key', () => {
+  const full = pickerFixture('selected-1.txt');
+  const partials = [
+    full.replace(/\n  enter select · esc back\n$/, '\n'),                       // footer not drawn yet
+    full.replace('  3. Keep current model (never show again)  Hide future rate limit reminders\n                                            about switching models\n', ''),
+    full.replace('› 1.', '  1.'),                                              // no selected row
+    full.replace('  2. Keep current model', '› 2. Keep current model'),         // two selected rows
+    '  Approaching rate limits\n',                                              // only the title
+    full.split('\n').slice(3).join('\n'),                                       // title scrolled off, footer and choices left
+    pickerFixture('wrapped-gap.txt'),                                           // "esc" and "back" not on adjacent rows: no provable Back row
+  ];
+  for (const pane of partials) {
+    const obs = codex.observeTerminalState({}, pane);
+    assert.equal(obs.focus, 'modal', pane);
+    assert.equal(obs.overlay, 'model_picker', pane);
+    assert.equal(obs.prompt.recognized, false, pane);
+    assert.equal(obs.prompt.action, null, pane);
+    assert.equal(obs.prompt.action_visible, false, pane);
+    assert.deepEqual(obs.prompt.action_keys, {}, pane);
+    assert.deepEqual(obs.prompt.authorized_keys, { confirm: [], cancel: [], amend: [] }, pane);
+    assert.deepEqual(obs.composer, BLOCKED_COMPOSER, pane);
+    assert.deepEqual(codex.leadInputComposer({}, pane), { focused: false, empty: false }, pane);
+  }
+});
+
+test('Codex model picker: scrollback mentions, a live composer and long pastes are not the picker', () => {
+  const picker = pickerFixture('selected-1.txt');
+  const composerBelow = '\n› Ask Codex to do anything\n  ? for shortcuts   100% context left\n';
+  // The whole picture left in scrollback above a genuine empty composer or draft.
+  assert.deepEqual(codex.leadInputComposer({}, picker + composerBelow), { focused: true, empty: true });
+  assert.equal(codex.observeTerminalState({}, picker + composerBelow).focus, 'composer');
+  const draftBelow = picker + '\n› my own draft\n  ? for shortcuts\n';
+  assert.deepEqual(codex.leadInputComposer({}, draftBelow), { focused: true, empty: false, draft: 'my own draft' });
+  assert.equal(codex.observeTerminalState({}, draftBelow).prompt.recognized, false);
+  // Prose that merely mentions the words.
+  for (const prose of [
+    '• The rate limit screen says Approaching rate limits and offers to Keep current model.\n\n› Ask Codex to do anything\n  ? for shortcuts\n',
+    '• Choose 2. Keep current model, then press enter select · esc back\n\n› typed text\n  ? for shortcuts\n',
+  ]) {
+    assert.equal(codex.observeTerminalState({}, prose).focus, 'composer', prose);
+    assert.equal(codex.observeTerminalState({}, prose).overlay, undefined, prose);
+  }
+  // A genuine long paste indicator keeps its existing meaning.
+  const paste = '› [Pasted Content 4500 chars]\n  ? for shortcuts\n';
+  assert.deepEqual(codex.leadInputComposer({}, paste), { focused: true, empty: false, pasteIndicator: true });
+  const pasteObs = codex.observeTerminalState({}, paste);
+  assert.equal(pasteObs.focus, 'composer');
+  assert.equal(pasteObs.composer.paste_indicator, true);
+  // A long draft that quotes the picker title is still a draft behind the composer footer.
+  const quoted = '› Approaching rate limits\n  Switch to x for lower credit usage?\n  ? for shortcuts\n';
+  assert.equal(codex.observeTerminalState({}, quoted).focus, 'composer');
+  // Existing permission prompt and overlay behaviour is unchanged.
+  const perm = codex.observeTerminalState({}, 'Would you like to run the following command?\n  ls\n› 1. Yes, proceed (y)\n  2. No, and tell Codex what to do differently (esc)\nPress enter to confirm or esc to cancel\n');
+  assert.equal(perm.prompt.scope, 'permission');
+  assert.equal(perm.overlay, undefined);
+  assert.equal(codex.observeTerminalState({}, 'Select a model').focus, 'modal');
+});

@@ -242,7 +242,8 @@ test('enrolled receipt and unsettled completion preserve the lead turn and appro
   f.target.queue = [{ text: 'pending', submit_id: randomUUID(), _lead_input: { protocol: 'enrolled', state: 'pending' } }];
   await f.send('idle'); assert.equal(f.ends, 0); assert.equal(f.thread.cards.length, 0);
   await f.send('idle-blocked', { reason: 'prompt' }); assert.equal(f.thread.cards.length, 1);
-  assert.match(f.thread.cards[0].body, /answer it\. A message to it may not have gone through; if its messages don't resume, restart the lead\./);
+  assert.match(f.thread.cards[0].body, /answer it\. Wheelchair is still checking whether the lead received an earlier message, so messages stay held until that settles\./);
+  assert.doesNotMatch(f.thread.cards[0].body, /restart/);
   f.target.queue = []; f.target.active_completion_hold = { turn_id: 'x' }; await f.send('idle');
   assert.equal(f.ends, 0); assert.equal(f.target.prompt_hold, undefined);
 });
@@ -266,3 +267,46 @@ test('a current turn-failed clears the idle marker; a stale-pane one leaves it',
   await event(f.c, f.t.id, worker.name, 'turn-failed', { delivery_id: randomUUID(), pane_generation: 5 });
   assert.equal((await f.sess(worker)).turn_end_reason, undefined);
 }));
+
+test('picker verdict names Back and never opens a permission hold', async () => {
+  const f = fixture(); f.target.queue.push({ text: 'hello' });
+  await f.send('idle-blocked', { reason: 'model_picker' });
+  assert.equal(f.target.prompt_hold.reason, 'model_picker'); assert.match(f.thread.cards[0].body, /model picker.*Back/);
+  assert.notEqual(f.target.permission_open, true);
+  const leadInput = require('../app/lead-input.js');
+  for (const type of ['prompt', 'prompt-cleared']) {
+    const out = leadInput.applyPromptEvent({}, f.thread, f.target, { type, notification_type: 'permission_prompt', scope: 'model_picker', prompt_id: 'p', epoch: 1 }, { addCard() { throw new Error('card'); } });
+    assert.equal(out.ignored, true); assert.equal(out.scope, 'model_picker');
+  }
+  assert.equal(f.thread.cards.length, 1);
+  assert.match(f.thread.cards[0].body, /resume within about 5 minutes/);
+});
+
+test('picker waiting notice names Back and the receipt check when an enrolled receipt is unresolved', async () => {
+  const f = fixture(); f.target.role = 'lead';
+  f.target.queue.push({ text: 'x', submit_id: 's', _lead_input: { protocol: 'enrolled', state: 'submitted' } });
+  await f.send('idle-blocked', { reason: 'model_picker' });
+  const body = f.thread.cards[0].body;
+  assert.match(body, /model picker.*choose Back/); assert.match(body, /still checking whether the lead received/);
+  assert.doesNotMatch(body, /restart|resume within about 5 minutes|permission/i);
+});
+
+test('unresolved enrolled receipt: draft card inspects only, ordinary draft keeps clear-or-send advice', async () => {
+  const f = fixture(); f.target.role = 'lead';
+  f.target.queue.push({ text: 'x', submit_id: 's', _lead_input: { protocol: 'enrolled', state: 'submitted' } });
+  await f.send('idle-blocked', { reason: 'draft' });
+  const body = f.thread.cards[0].body;
+  assert.match(body, /still checking whether the lead received/); assert.match(body, /inspect/);
+  assert.doesNotMatch(body, /clear or send/); assert.doesNotMatch(body, /restart the lead/);
+  const g = fixture(); g.target.role = 'lead'; g.target.queue.push({ text: 'y' });
+  await g.send('idle-blocked', { reason: 'draft' });
+  assert.match(g.thread.cards[0].body, /clear or send it/); assert.match(g.thread.cards[0].body, /resume within about 5 minutes/);
+  const cardId = g.thread.cards[0].id;
+  Object.assign(g.target.queue[0], { submit_id: 's', _lead_input: { protocol: 'enrolled', state: 'submitted' } });
+  await g.send('idle-blocked', { reason: 'draft' });
+  assert.equal(g.thread.cards.length, 1);
+  assert.equal(g.thread.cards[0].id, cardId);
+  assert.equal(g.target.prompt_hold.card, cardId);
+  assert.match(g.thread.cards[0].body, /inspect.*still checking whether the lead received/);
+  assert.doesNotMatch(g.thread.cards[0].body, /clear or send|restart the lead/);
+});

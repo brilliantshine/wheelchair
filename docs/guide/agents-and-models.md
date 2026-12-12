@@ -42,7 +42,7 @@ The app chooses an available account with room, or waits for a reset when no sui
 
 At a usage limit, Codex can run a GPT lead's turn on Luna. When Wheelchair detects the downgrade, it pauses queued messages and lets any newer input Codex already accepted finish. It resumes the same conversation on the assigned model using another eligible GPT account or waits for ordinary usage to become available on the current account. It restores the original reasoning effort when known. If the first turn fell back to Luna and Wheelchair has no record of the original effort, the continuation says Codex is using its default. The queued messages go through after recovery.
 
-Source: `viewer/app/balancer.js:148-165`, `viewer/app/sessions.js:3509-3519`, `connectors/codex/machine.js:462-502`, `viewer/app/lead-recovery.js:125-136`, `viewer/app/lead-recovery.js:251-358`, `viewer/app/lead-recovery.js:621-802`
+Source: `viewer/app/balancer.js:148-165`, `viewer/app/sessions.js:3509-3519`, `connectors/codex/machine.js:502-542`, `viewer/app/lead-recovery.js:125-136`, `viewer/app/lead-recovery.js:251-358`, `viewer/app/lead-recovery.js:621-802`
 
 
 ### What happens when a lead account nears its limit?
@@ -73,8 +73,10 @@ Source: `viewer/pages/settings.js:26`, `viewer/pages/settings.js:27`, `viewer/pa
 
 Open **Agents** to inspect the listed leads and their agents and open a session's terminal, a live text view of the agent. The terminal panel offers **Full screen**, **Pop out** and **Close**. **Open in terminal** in a thread header's **⋯** menu and a session needs card (**Open terminal**) also open the terminal page; when opened from a thread, the terminal page's back link reads **← Back to thread** and returns to that thread, while opening it from **Agents** keeps **← Agents**.
 
-On enrolled leads, submitting a draft directly from the browser terminal (**Enter**, `C-m`, or Codex **Tab**) is temporarily guarded: send prompts through thread chat instead. Normal terminal editing works when no queued delivery owns the composer; while a queued delivery has a buffered draft in the composer, editing or submitting it in the terminal is blocked and the terminal shows guidance to copy the draft into chat and clear the composer (or wait for delivery to settle). Confirmed permission prompt replies (matching the displayed prompt and selected action) and runtime interruption keys (**Escape** / **Ctrl-C**, matching the displayed run) remain available; recall keys (such as **Up**) are blocked while Claude holds a provider-queued **Send now** input.
-Source: `viewer/pages/agents.js:294`, `viewer/pages/agents.js:478`, `viewer/pages/agents.js:90`, `viewer/pages/agents.html:32`, `viewer/pages/thread.js:1137`, `viewer/pages/thread.js:1140`, `viewer/pages/thread.js:4401`, `viewer/pages/terminal.html:20`, `viewer/pages/terminal.js:11`, `viewer/pages/terminal.js:13-15`
+On enrolled leads, use thread chat to submit prompts. You can edit your own terminal draft when the composer is free. When a queued delivery owns a buffered draft, the terminal blocks editing and submission. If delivery is still unresolved, inspect the draft and wait for evidence. If Enter may already have been sent, this release has no safe manual retry. Confirmed permission replies and runtime interruption keys (**Escape** or **Ctrl-C**, matching the displayed run) remain available. Recall keys such as **Up** are held while Claude has a provider-queued **Send now** input.
+
+When the Codex rate-limit model picker is open, the **Agents** terminal offers **Back** for its displayed action. Turn on **Typing** and choose **Back** with the picker’s Back line in view. Closing it can make the composer usable again while the lead queue continues to wait for delivery evidence.
+Source: `viewer/pages/agents.js:294`, `viewer/pages/agents.js:478`, `viewer/pages/agents.js:90`, `viewer/pages/agents.html:32`, `viewer/pages/thread.js:1137`, `viewer/pages/thread.js:1140`, `viewer/pages/thread.js:4401`, `viewer/pages/terminal.html:20`, `viewer/pages/terminal.js:11`, `viewer/pages/terminal.js:13-15`, `machine/lib/lead-terminal.js:249`, `machine/lib/lead-terminal.js:843-850`, `viewer/pages/term-view.js:99-103`, `viewer/pages/term-view.js:225-234`, `viewer/pages/term-view.js:281-283`
 
 ### Can I hide the Agents sidebars on desktop?
 
@@ -88,7 +90,7 @@ Open **Agents** and select a lead to see its tree. Wheelchair shows native subag
 
 **Working** means a start was observed. **Finished** means the provider reported a completed, failed or cancelled run. **No status reported** means wheelchair knows about the subagent but cannot determine its current state. Use **Show finished agents** to include finished Internal agents. The sidebar includes unknown entries only in the total.
 
-Source: `connectors/claude/machine.js:373`, `connectors/codex/machine.js:188`, `connectors/kimi/machine.js:133`, `viewer/app/agents.js:141`, `viewer/pages/agents.js:161`, `viewer/pages/agents.js:310`, `viewer/pages/agents.js:324`, `viewer/pages/agents.js:485`
+Source: `connectors/claude/machine.js:382`, `connectors/codex/machine.js:228`, `connectors/kimi/machine.js:133`, `viewer/app/agents.js:141`, `viewer/pages/agents.js:161`, `viewer/pages/agents.js:310`, `viewer/pages/agents.js:324`, `viewer/pages/agents.js:485`
 
 ### Where can I see archived packages?
 

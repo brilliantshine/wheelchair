@@ -1545,3 +1545,317 @@ test('connector promptEvidence permits guarded key, retained draft survives rest
   });
   assert.equal(JSON.stringify(restartedMeta).includes('SECRET_DRAFT_TEXT'), false);
 });
+
+// Real Codex adapter over synthetic panes derived from the rust-v0.172.0 rate-limit picker snapshot.
+const codexAdapter = require('../../connectors/codex/machine');
+const pickerPane = name => fs.readFileSync(path.join(__dirname, 'fixtures/codex-picker', name), 'utf8');
+const PERMISSION_PANE = 'Would you like to run the following command?\n  ls -la\n› 1. Yes, proceed (y)\n  2. No, and tell Codex what to do differently (esc)\nPress enter to confirm or esc to cancel\n';
+const IDLE_PANE = '› Ask Codex to do anything\n  ? for shortcuts\n';
+
+function pickerHarness(pane, extra = {}) {
+  return createHarness({
+    'wc-1-lead': { name: 'wc-1-lead', role: 'lead', cli: 'codex', thread_id: 'th-1', status: 'ready', pane_generation: 3, terminal_enrolled: true },
+  }, { adapters: { codex: codexAdapter }, panes: { 'wc-1-lead': pane }, ...extra });
+}
+const captured = meta => ({ scope: meta.scope, label: meta.label, id: meta.id, action: meta.action, pane_generation: meta.pane_generation, epoch: meta.epoch, action_row: meta.action_row });
+
+test('the model picker is a scoped Back action that never reaches the hub permission-card path', async () => {
+  const h = pickerHarness(pickerPane('selected-2.txt'));
+  const opened = await h.controller.observePane('wc-1-lead', { waitRelay: true });
+  assert.equal(opened.relayNeeded, false);
+  const meta = getPublicMetadata(h.sessions['wc-1-lead']).permission_prompt;
+  assert.deepEqual({ ...meta, id: 'x' }, { id: 'x', action: 'cancel', action_visible: true, action_row: 10, pane_generation: 3, scope: 'model_picker', label: 'Back', epoch: 1 });
+  assert.equal(h.sessions['wc-1-lead'].lead_terminal.pending_events.length, 0);
+  assert.deepEqual(h.emittedEvents, []);
+  // Moving the selection invalidates the Back action from the old frame.
+  h.panes.set('wc-1-lead', pickerPane('selected-3.txt'));
+  await h.controller.observePane('wc-1-lead', { waitRelay: true });
+  const selected = getPublicMetadata(h.sessions['wc-1-lead']).permission_prompt;
+  assert.notEqual(selected.id, meta.id);
+  assert.equal(selected.epoch, meta.epoch + 1);
+  await assert.rejects(() => h.controller.handleKey('wc-1-lead', { keys: 'Escape', permission_prompt: captured(meta) }), err => err.reason === 'prompt_id_mismatch');
+  assert.deepEqual(h.sentKeys, []);
+
+  // Explicit Escape closes the picker with exactly one key and relays nothing.
+  const done = await h.controller.handleKey('wc-1-lead', { keys: 'Escape', permission_prompt: captured(selected) });
+  assert.equal(done.kind, 'permission_response');
+  assert.deepEqual(h.sentKeys, [{ target: 'wc-1-lead', keys: 'Escape' }]);
+  // Picker clears once the composer returns; no clear event reaches the hub either.
+  h.panes.set('wc-1-lead', IDLE_PANE);
+  await h.controller.observePane('wc-1-lead', { waitRelay: true });
+  assert.equal(getPublicMetadata(h.sessions['wc-1-lead']).permission_prompt, null);
+  assert.equal(h.sessions['wc-1-lead'].lead_terminal.pending_events.length, 0);
+  assert.deepEqual(h.emittedEvents, []);
+});
+
+test('Back refuses stale, mismatched, offscreen, unscoped, other-generation, Archive and non-Escape input with zero keys', async () => {
+  let fenced = false;
+  const h = pickerHarness(pickerPane('selected-1.txt'), { archiveFenced: () => fenced });
+  await h.controller.observePane('wc-1-lead', { waitRelay: true });
+  const meta = getPublicMetadata(h.sessions['wc-1-lead']).permission_prompt;
+  const refuse = async (request, reason) => {
+    await assert.rejects(() => h.controller.handleKey('wc-1-lead', request), err => err.status === 409 && err.no_effect === true && err.reason === reason, `${reason} ${JSON.stringify(request)}`);
+    assert.equal(h.sentKeys.length, 0, reason);
+  };
+  // Unscoped input of any kind, including Escape, Enter and plain text, is blocked.
+  for (const keys of ['Escape', 'Enter', 'C-m', 'Down', '2', 'a']) await refuse({ keys }, 'prompt_scope_required');
+  // Any key but Escape, even scoped and exact.
+  for (const keys of ['Enter', 'C-m', 'Tab', 'Down', '2', 'C-c']) await refuse({ keys, permission_prompt: captured(meta) }, 'key_not_permitted_for_action');
+  // Stale id, epoch, generation, action and row.
+  await refuse({ keys: 'Escape', permission_prompt: { ...captured(meta), id: 'ep:3:1:old' } }, 'prompt_id_mismatch');
+  await refuse({ keys: 'Escape', permission_prompt: { ...captured(meta), epoch: 0 } }, 'prompt_epoch_mismatch');
+  await refuse({ keys: 'Escape', permission_prompt: { ...captured(meta), epoch: undefined } }, 'prompt_epoch_mismatch');
+  await refuse({ keys: 'Escape', permission_prompt: { ...captured(meta), pane_generation: 2 } }, 'pane_generation_mismatch');
+  await refuse({ keys: 'Escape', permission_prompt: { ...captured(meta), action: 'reject' } }, 'selected_action_mismatch');
+  await refuse({ keys: 'Escape', permission_prompt: { ...captured(meta), action_row: meta.action_row + 1 } }, 'selected_action_row_mismatch');
+  await refuse({ keys: 'Escape', permission_prompt: { ...captured(meta), action_row: undefined } }, 'selected_action_row_mismatch');
+  // The captured scope must be the active and live scope, and a label other than Back is not this action.
+  await refuse({ keys: 'Escape', permission_prompt: { ...captured(meta), scope: undefined } }, 'prompt_scope_mismatch');
+  await refuse({ keys: 'Escape', permission_prompt: { ...captured(meta), scope: 'permission_prompt' } }, 'prompt_scope_mismatch');
+  await refuse({ keys: 'Escape', permission_prompt: { ...captured(meta), label: 'Cancel' } }, 'prompt_scope_mismatch');
+  // A permission-scoped request cannot answer the picker.
+  await refuse({ keys: 'Enter', permission_prompt: { id: meta.id, action: 'approve_once', pane_generation: 3, epoch: 1, action_row: meta.action_row } }, 'selected_action_mismatch');
+  // Footer drawn partially: the row is no longer offered.
+  const full = pickerPane('selected-1.txt');
+  h.panes.set('wc-1-lead', full.replace(/\n  enter select · esc back\n$/, '\n'));
+  await refuse({ keys: 'Escape', permission_prompt: captured(meta) }, 'no_recognized_prompt');
+  assert.equal(getPublicMetadata(h.sessions['wc-1-lead']).permission_prompt, null);
+  // The footer moved to a different visible row and the old identity is stale.
+  h.panes.set('wc-1-lead', full.replace('\n\n  enter select', '\n\n\n\n  enter select'));
+  await refuse({ keys: 'Escape', permission_prompt: captured(meta) }, 'prompt_id_mismatch');
+  assert.ok(getPublicMetadata(h.sessions['wc-1-lead']).permission_prompt.epoch > meta.epoch);
+  // A different picker or an ordinary composer now.
+  h.panes.set('wc-1-lead', IDLE_PANE);
+  await refuse({ keys: 'Escape', permission_prompt: captured(meta) }, 'no_recognized_prompt');
+  // Back on the screen, but the Archive fence is up.
+  h.panes.set('wc-1-lead', full);
+  await h.controller.observePane('wc-1-lead', { waitRelay: true });
+  const live = getPublicMetadata(h.sessions['wc-1-lead']).permission_prompt;
+  fenced = true;
+  await refuse({ keys: 'Escape', permission_prompt: captured(live) }, 'thread_archiving');
+  fenced = false;
+  // A pane replacement: the old generation's action is refused.
+  h.sessions['wc-1-lead'].pane_generation = 4;
+  await refuse({ keys: 'Escape', permission_prompt: captured(live) }, 'pane_generation_mismatch');
+});
+
+test('a partly drawn picker blocks automated input and offers no key', async () => {
+  const h = pickerHarness(pickerPane('selected-1.txt').replace(/\n  enter select · esc back\n$/, '\n'));
+  await h.controller.observePane('wc-1-lead', { waitRelay: true });
+  assert.equal(getPublicMetadata(h.sessions['wc-1-lead']).permission_prompt, null);
+  for (const check of [h.controller.checkComposerForEnterLocked, h.controller.checkComposerForPasteLocked]) {
+    const r = check(h.sessions['wc-1-lead'], h.panes.get('wc-1-lead'), codexAdapter, { allowPasteIndicator: true });
+    assert.equal(r.ok, false);
+  }
+  await assert.rejects(() => h.controller.handleKey('wc-1-lead', { keys: 'Escape', permission_prompt: { id: 'ep:3:1:x', action: 'cancel', pane_generation: 3, epoch: 1, action_row: 10 } }), err => err.reason === 'no_recognized_prompt');
+  assert.equal(h.sentKeys.length, 0);
+});
+
+test('both lead input gates report the picker as blocked, with no composer, and a ready composer still passes', async () => {
+  const h = pickerHarness(IDLE_PANE);
+  const session = h.sessions['wc-1-lead'];
+  for (const name of ['selected-1.txt', 'selected-2.txt', 'selected-3.txt', 'wrapped.txt']) {
+    const pane = pickerPane(name);
+    const enter = h.controller.checkComposerForEnterLocked(session, pane, codexAdapter, { allowPasteIndicator: true });
+    assert.equal(enter.ok, false, name);
+    assert.equal(enter.reason, 'prompt_open', name);
+    const paste = h.controller.checkComposerForPasteLocked(session, pane, codexAdapter);
+    assert.equal(paste.ok, false, name);
+  }
+  assert.equal(h.controller.checkComposerForPasteLocked(session, IDLE_PANE, codexAdapter).ok, true);
+  // A genuine paste indicator remains acceptable for the first Enter.
+  assert.equal(h.controller.checkComposerForEnterLocked(session, '› [Pasted Content 4500 chars]\n  ? for shortcuts\n', codexAdapter, { allowPasteIndicator: true }).ok, true);
+});
+
+test('an actual Codex permission prompt keeps its card, epoch and key behaviour', async () => {
+  const h = pickerHarness(PERMISSION_PANE);
+  const opened = await h.controller.observePane('wc-1-lead', { waitRelay: true });
+  assert.equal(opened.relayNeeded, true);
+  const meta = getPublicMetadata(h.sessions['wc-1-lead']).permission_prompt;
+  assert.equal(meta.action, 'approve_once');
+  assert.equal(meta.scope, undefined);
+  assert.equal(meta.label, undefined);
+  assert.equal(h.emittedEvents.filter(e => e.type === 'prompt' && e.notification_type === 'permission_prompt').length, 1);
+  await assert.rejects(() => h.controller.handleKey('wc-1-lead', { keys: 'Enter' }), err => err.reason === 'prompt_scope_required');
+  // Permission answers need no row or epoch.
+  const ok = await h.controller.handleKey('wc-1-lead', { keys: 'Enter', permission_prompt: { id: meta.id, action: meta.action, pane_generation: 3 } });
+  assert.equal(ok.kind, 'permission_response');
+  h.panes.set('wc-1-lead', IDLE_PANE);
+  await h.controller.observePane('wc-1-lead', { waitRelay: true });
+  assert.equal(h.emittedEvents.filter(e => e.type === 'prompt-cleared').length, 1);
+});
+
+test('a partly drawn picker takes no unscoped key of any kind and offers no scoped one', async () => {
+  const h = pickerHarness(pickerPane('selected-1.txt').replace(/\n  enter select · esc back\n$/, '\n'));
+  await h.controller.observePane('wc-1-lead', { waitRelay: true });
+  for (const keys of ['Down', 'Up', 'Left', 'Right', 'Space', 'Tab', 'Home', 'a', '2', 'y', 'Enter', 'C-m', 'Escape', 'C-c', 'C-p']) {
+    await assert.rejects(() => h.controller.handleKey('wc-1-lead', { keys }), err => err.status === 409 && err.no_effect === true && err.reason === 'prompt_scope_required', keys);
+    await assert.rejects(() => h.controller.handleKey('wc-1-lead', { keys, interrupt: { pane_generation: 3, turn_id: 't1' } }), err => err.no_effect === true, keys);
+  }
+  assert.equal(h.sentKeys.length, 0);
+  // A full picture drawn partly (no provable Back row) is the same partial picture.
+  h.panes.set('wc-1-lead', pickerPane('wrapped-gap.txt'));
+  for (const keys of ['Down', 'Space', 'Escape']) {
+    await assert.rejects(() => h.controller.handleKey('wc-1-lead', { keys }), err => err.reason === 'prompt_scope_required', keys);
+  }
+  assert.equal(h.sentKeys.length, 0);
+  // Other surfaces keep their path: an ordinary composer takes navigation keys.
+  h.panes.set('wc-1-lead', IDLE_PANE);
+  await h.controller.handleKey('wc-1-lead', { keys: 'Down' });
+  assert.deepEqual(h.sentKeys, [{ target: 'wc-1-lead', keys: 'Down' }]);
+});
+
+test('wrapped footer: Back is the row that exposes "esc back", and an unprovable row authorizes nothing', async () => {
+  const h = pickerHarness(pickerPane('wrapped.txt'));
+  await h.controller.observePane('wc-1-lead', { waitRelay: true });
+  const meta = getPublicMetadata(h.sessions['wc-1-lead']).permission_prompt;
+  assert.equal(meta.action_row, 14);
+  // The "enter select" row (13) is not the action row.
+  await assert.rejects(() => h.controller.handleKey('wc-1-lead', { keys: 'Escape', permission_prompt: { ...captured(meta), action_row: 13 } }), err => err.reason === 'selected_action_row_mismatch');
+  assert.equal(h.sentKeys.length, 0);
+  await h.controller.handleKey('wc-1-lead', { keys: 'Escape', permission_prompt: captured(meta) });
+  assert.deepEqual(h.sentKeys, [{ target: 'wc-1-lead', keys: 'Escape' }]);
+
+  const g = pickerHarness(pickerPane('wrapped-after-dot.txt'));
+  await g.controller.observePane('wc-1-lead', { waitRelay: true });
+  const gm = getPublicMetadata(g.sessions['wc-1-lead']).permission_prompt;
+  assert.equal(gm.action_row, 11);
+  await assert.rejects(() => g.controller.handleKey('wc-1-lead', { keys: 'Escape', permission_prompt: { ...captured(gm), action_row: 10 } }), err => err.reason === 'selected_action_row_mismatch');
+  assert.equal(g.sentKeys.length, 0);
+
+  // No provable Back row: no snapshot action, so there is nothing to send.
+  const u = pickerHarness(pickerPane('wrapped-gap.txt'));
+  await u.controller.observePane('wc-1-lead', { waitRelay: true });
+  assert.equal(getPublicMetadata(u.sessions['wc-1-lead']).permission_prompt, null);
+  await assert.rejects(() => u.controller.handleKey('wc-1-lead', { keys: 'Escape', permission_prompt: { id: 'ep:3:1:x', scope: 'model_picker', label: 'Back', action: 'cancel', pane_generation: 3, epoch: 1, action_row: 14 } }), err => err.reason === 'no_recognized_prompt');
+  assert.equal(u.sentKeys.length, 0);
+});
+
+test('a picker that changes while the final observation is being saved gets no key', async () => {
+  const hooks = {};
+  const h = pickerHarness(pickerPane('selected-1.txt'), { onPersist: async s => { await hooks.persist?.(s); } });
+  await h.controller.observePane('wc-1-lead', { waitRelay: true });
+  const meta = getPublicMetadata(h.sessions['wc-1-lead']).permission_prompt;
+  const lt = () => h.sessions['wc-1-lead'].lead_terminal;
+  const moved = pickerPane('selected-1.txt').replace('\n\n  enter select', '\n\n\n\n  enter select');
+  const otherModel = pickerPane('selected-1.txt').replace(/gpt-6-luna/g, 'gpt-6-sol');
+  const newSelection = pickerPane('selected-2.txt');
+  for (const [change, reason] of [[IDLE_PANE, 'no_recognized_prompt'], [moved, 'selected_action_row_mismatch'], [otherModel, 'prompt_content_mismatch'], [newSelection, 'prompt_content_mismatch']]) {
+    h.panes.set('wc-1-lead', pickerPane('selected-1.txt'));
+    let saves = 0;
+    // Save 1 (the dismissal) forces the next observation to save too; the screen changes during that second save.
+    hooks.persist = async () => {
+      saves += 1;
+      if (saves === 1) lt().pending_observation = true;
+      if (saves === 2) h.panes.set('wc-1-lead', change);
+    };
+    await assert.rejects(() => h.controller.handleKey('wc-1-lead', { keys: 'Escape', permission_prompt: captured(meta) }), err => err.status === 409 && err.no_effect === true && err.reason === reason, reason);
+    assert.ok(saves >= 2, 'the screen did change during an awaited save');
+    assert.equal(h.sentKeys.length, 0, reason);
+    hooks.persist = null;
+    // Put the original picker back so the next change starts from the same state.
+    h.panes.set('wc-1-lead', pickerPane('selected-1.txt'));
+    await h.controller.observePane('wc-1-lead', { waitRelay: true });
+    Object.assign(meta, getPublicMetadata(h.sessions['wc-1-lead']).permission_prompt);
+  }
+  // With no change during the save, the same request sends exactly one Escape.
+  h.panes.set('wc-1-lead', pickerPane('selected-1.txt'));
+  let saves = 0;
+  hooks.persist = async () => { saves += 1; if (saves === 1) lt().pending_observation = true; };
+  await h.controller.handleKey('wc-1-lead', { keys: 'Escape', permission_prompt: captured(meta) });
+  assert.deepEqual(h.sentKeys, [{ target: 'wc-1-lead', keys: 'Escape' }]);
+});
+
+test('a picker that replaces a tracked permission prompt leaves its card to the ordinary clear, with no picker events', async () => {
+  const h = pickerHarness(PERMISSION_PANE);
+  const session = h.sessions['wc-1-lead'];
+  await h.controller.observePane('wc-1-lead', { waitRelay: true });
+  const perm = getPublicMetadata(session).permission_prompt;
+  const promptEvents = () => h.emittedEvents.filter(e => e.type === 'prompt' || e.type === 'prompt-cleared');
+  assert.deepEqual(promptEvents().map(e => [e.type, e.prompt_id]), [['prompt', perm.id]]);
+
+  // The picker replaces it on screen: the snapshot offers Back, the permission card is still tracked, nothing new is relayed.
+  h.panes.set('wc-1-lead', pickerPane('selected-1.txt'));
+  await h.controller.observePane('wc-1-lead', { waitRelay: true });
+  const back = getPublicMetadata(session).permission_prompt;
+  assert.equal(back.scope, 'model_picker');
+  assert.notEqual(back.id, perm.id);
+  assert.equal(promptEvents().length, 1);
+  assert.equal(session.lead_terminal.held_prompt.id, perm.id);
+
+  // The picker clears into a composer: the permission prompt settles through its one ordinary prompt-cleared event.
+  h.panes.set('wc-1-lead', IDLE_PANE);
+  await h.controller.observePane('wc-1-lead', { waitRelay: true });
+  assert.equal(getPublicMetadata(session).permission_prompt, null);
+  assert.equal(session.lead_terminal.held_prompt, null);
+  assert.deepEqual(promptEvents().map(e => [e.type, e.prompt_id]), [['prompt', perm.id], ['prompt-cleared', perm.id]]);
+  assert.equal(h.emittedEvents.some(e => e.prompt_id === back.id), false);
+  await h.controller.observePane('wc-1-lead', { waitRelay: true });
+  assert.equal(promptEvents().length, 2);
+});
+
+test('a permission prompt covered by a picker settles through the matched clear, and returns without a second card', async () => {
+  const h = pickerHarness(PERMISSION_PANE);
+  const session = h.sessions['wc-1-lead'];
+  await h.controller.observePane('wc-1-lead', { waitRelay: true });
+  const perm = getPublicMetadata(session).permission_prompt;
+  h.panes.set('wc-1-lead', pickerPane('selected-1.txt'));
+  await h.controller.observePane('wc-1-lead', { waitRelay: true });
+  const back = getPublicMetadata(session).permission_prompt;
+  const types = () => h.emittedEvents.filter(e => e.type === 'prompt' || e.type === 'prompt-cleared').map(e => [e.type, e.prompt_id]);
+
+  // The same permission prompt on screen again is the same card: no new epoch event, the permission action is back.
+  h.panes.set('wc-1-lead', PERMISSION_PANE);
+  await h.controller.observePane('wc-1-lead', { waitRelay: true });
+  assert.equal(getPublicMetadata(session).permission_prompt.id, perm.id);
+  assert.equal(session.lead_terminal.held_prompt, null);
+  assert.deepEqual(types(), [['prompt', perm.id]]);
+
+  // Cover it again and settle it by the matched turn-end clear (the existing service call): picker and card both settle.
+  h.panes.set('wc-1-lead', pickerPane('selected-2.txt'));
+  await h.controller.observePane('wc-1-lead', { waitRelay: true });
+  const again = getPublicMetadata(session).permission_prompt;
+  assert.equal(again.scope, 'model_picker');
+  const active = session.lead_terminal.active_prompt;
+  const res = await h.controller.clearPromptIfOwnedLocked(session, { prompt_id: active.id, pane_generation: 3, turn_id: null, epoch: active.epoch, reason: 'turn-ended' });
+  assert.equal(res.cleared, true);
+  assert.equal(res.relayNeeded, true);
+  await h.controller.relayPendingEvents('wc-1-lead');
+  assert.deepEqual(types(), [['prompt', perm.id], ['prompt-cleared', perm.id]]);
+  assert.equal(session.lead_terminal.held_prompt, null);
+  assert.equal(h.emittedEvents.some(e => e.prompt_id === back.id || e.prompt_id === active.id), false);
+});
+
+test('a different permission prompt replacing a picker supersedes the prompt the picker covered', async () => {
+  const h = pickerHarness(PERMISSION_PANE);
+  const session = h.sessions['wc-1-lead'];
+  await h.controller.observePane('wc-1-lead', { waitRelay: true });
+  const first = getPublicMetadata(session).permission_prompt;
+  h.panes.set('wc-1-lead', pickerPane('selected-1.txt'));
+  await h.controller.observePane('wc-1-lead', { waitRelay: true });
+  h.panes.set('wc-1-lead', PERMISSION_PANE.replace('ls -la', 'rm -rf build'));
+  await h.controller.observePane('wc-1-lead', { waitRelay: true });
+  const next = getPublicMetadata(session).permission_prompt;
+  assert.notEqual(next.id, first.id);
+  const events = h.emittedEvents.filter(e => e.type === 'prompt' || e.type === 'prompt-cleared');
+  assert.deepEqual(events.map(e => [e.type, e.prompt_id, e.supersedes_id]), [['prompt', first.id, null], ['prompt', next.id, first.id]]);
+  assert.equal(session.lead_terminal.held_prompt, null);
+});
+
+test('a real permission prompt after a picker with nothing before it is an ordinary card with no superseded id', async () => {
+  const h = pickerHarness(pickerPane('selected-1.txt'));
+  const session = h.sessions['wc-1-lead'];
+  await h.controller.observePane('wc-1-lead', { waitRelay: true });
+  assert.deepEqual(h.emittedEvents, []);
+  h.panes.set('wc-1-lead', PERMISSION_PANE);
+  await h.controller.observePane('wc-1-lead', { waitRelay: true });
+  const perm = getPublicMetadata(session).permission_prompt;
+  assert.equal(perm.scope, undefined);
+  assert.deepEqual(h.emittedEvents.map(e => [e.type, e.prompt_id, e.supersedes_id, e.reason]), [['prompt', perm.id, null, 'observed']]);
+  // It answers by its ordinary key path with no row or epoch.
+  await h.controller.handleKey('wc-1-lead', { keys: 'Enter', permission_prompt: { id: perm.id, action: perm.action, pane_generation: 3 } });
+  assert.deepEqual(h.sentKeys, [{ target: 'wc-1-lead', keys: 'Enter' }]);
+  h.panes.set('wc-1-lead', IDLE_PANE);
+  await h.controller.observePane('wc-1-lead', { waitRelay: true });
+  assert.deepEqual(h.emittedEvents.map(e => e.type), ['prompt', 'prompt-cleared']);
+});
