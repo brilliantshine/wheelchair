@@ -597,9 +597,26 @@ async function checkInitializedLeadAfterDroppedReady(t, offline) {
   });
   assert.equal(stale.status, 202);
   assert.equal((await read()).sessions.find(item => item.name === name).queue.length, 1);
+  const { spawn } = require('node:child_process');
+  const local = ctx.instance.sessions[name];
+  const postStop = generation => new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [path.resolve(__dirname, '../../machine/lib/hook-post.js'),
+      ctx.machineState, local.token, 'claude', name], {
+      env: { ...process.env, WHEELCHAIR_ACCOUNT: local.account, WHEELCHAIR_PANE_GENERATION: String(generation) },
+      stdio: ['pipe', 'ignore', 'inherit'],
+    });
+    child.once('error', reject);
+    child.once('close', code => code === 0 ? resolve() : reject(new Error('hook bridge exited with ' + code)));
+    child.stdin.end(JSON.stringify({ hook_event_name: 'Stop', last_assistant_message: 'Initialization complete' }));
+  });
+  const assertWrongPaneIgnored = async () => {
+    await postStop(local.pane_generation + 1);
+    await ctx.instance.drainSpool('events');
+    assert.equal(ctx.instance.sessions[name].turn_end_seq || 0, 0);
+    assert.equal(events.some(item => item.type === 'turn-ended' && item.session === name), false);
+  };
+
   if (offline) {
-    const { execFileSync } = require('node:child_process');
-    const local = ctx.instance.sessions[name];
     await ctx.instance.spool('events', {
       type: 'turn-ended', session: name, session_instance: 'retired-launch',
       origin: { account: local.account, generation: local.pane_generation },
@@ -609,25 +626,19 @@ async function checkInitializedLeadAfterDroppedReady(t, offline) {
     const config = path.join(ctx.machineState, 'machine.json');
     const savedConfig = await fs.readFile(config, 'utf8');
     await fs.writeFile(config, JSON.stringify({ ...JSON.parse(savedConfig), port: 0 }));
-    const spoolStop = generation => execFileSync(process.execPath, [path.resolve(__dirname, '../../machine/lib/hook-post.js'),
-      ctx.machineState, local.token, 'claude', name], {
-      input: JSON.stringify({ hook_event_name: 'Stop', last_assistant_message: 'Initialization complete' }),
-      env: { ...process.env, WHEELCHAIR_ACCOUNT: local.account, WHEELCHAIR_PANE_GENERATION: String(generation) },
-    });
     try {
-      spoolStop(local.pane_generation + 1);
-      await ctx.instance.drainSpool('events');
-      assert.equal(ctx.instance.sessions[name].turn_end_seq || 0, 0);
-      assert.equal(events.some(item => item.type === 'turn-ended' && item.session === name), false);
-      spoolStop(local.pane_generation);
+      await assertWrongPaneIgnored();
+      await postStop(local.pane_generation);
     } finally {
       await fs.writeFile(config, savedConfig);
     }
     await ctx.instance.drainSpool('events');
   } else {
-    await ctx.instance.hook(name, { type: 'turn-ended', payload: { last_assistant_message: 'Initialization complete' } });
+    await assertWrongPaneIgnored();
+    await postStop(local.pane_generation);
   }
-  const ended = await waitForHubEffect(() => events.find(item => item.type === 'turn-ended' && item.session === name), 'the real first completion');
+  const ended = await waitForHubEffect(() => events.find(item => item.type === 'turn-ended'
+    && item.session === name && item.turn_end_seq === 1), 'the real first completion');
   assert.equal(ended.session_instance, ready.session_instance);
   assert.equal(ended.pane_generation, ready.pane_generation);
   assert.equal(ended.turn_end_seq, 1);

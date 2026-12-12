@@ -4718,7 +4718,7 @@ class MachineService {
       }
       // An invalid current or future origin cannot advance the completion sequence.
       // Historical pane evidence still follows the existing report path.
-      if (hasRawLaunch && isTerminalHook && stampedOrigin && stampedOrigin.generation >= currentGeneration
+      if ((!spooled || hasRawLaunch) && isTerminalHook && stampedOrigin && stampedOrigin.generation >= currentGeneration
         && !matchesCurrentPane) return { ignored: true };
       if (event.type === 'internal_agent') {
         const payload = adapter.internalAgentHook?.(event.payload);
