@@ -13,11 +13,11 @@ When a lead goes quiet after the app tries to send it a message, the app checks 
 
 ## Why — the problem
 
-One message appeared in the Claude lead’s transcript but stayed pending in the app. It held up worker results, messages, and a card press for more than four hours. A prompt can also swallow a message before the lead starts, leaving its queue stuck with no recovery action.
+One message appeared in the Claude lead’s transcript but stayed pending in the app. Claude had written the message’s tabs as spaces, so the app missed the match and held up worker results, messages, and a card press for more than four hours. A prompt can also swallow a message before the lead starts, leaving its queue stuck with no recovery action.
 
 ## What good looks like
 
-- Replay the reported Claude case against the current delivery checks. When the transcript shows that Claude took the message, the app recognizes the delivery and moves on without resending. Fix any gap the replay still exposes.
+- The reported Claude case settles when the transcript shows the same message with tabs written as spaces. The app moves on without resending it or matching an unrelated message.
 - Other agents in the thread keep getting messages while the lead’s delivery is unresolved.
 - When recovery is needed, the card tells the user what to do. Dismissing it retries only when the message never started and it is safe to send. A late confirmation or repeated request causes no duplicate delivery. Once Archive begins, recovery cannot send the message.
 
