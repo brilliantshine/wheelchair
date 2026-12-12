@@ -143,7 +143,10 @@ test('idle reads a reviewer transcript, the lead receives the report, and a late
   const reviewer = await f.start(f.lead, 'reviewer', 'idle-rev');
   f.c.machine.sessions.get(reviewer.name).transcript = reportTranscript('VERDICT: PASS');
   assert.equal((await f.idle(reviewer)).status, 202);
-  await until(() => f.submits(f.lead).some(x => x.includes(`[wc:from ${reviewer.name}] result: VERDICT: PASS`)));
+  await until(async () => {
+    const pasted = f.submits(f.lead).some(x => x.includes(`[wc:from ${reviewer.name}] result: VERDICT: PASS`));
+    return pasted && (await f.sess(f.lead)).queue.length === 0;
+  });
   let state = await f.sess(reviewer); const endedAt = state.turn_ended_at; assert.equal(state.finished, true); assert.equal(state.turn_ended, true);
   assert.equal((await f.results()).length, 1);
   await f.change(t => { const r = t.sessions.find(s => s.name === reviewer.name); r.queue = entries(1); t.queues[reviewer.name] = r.queue; });
