@@ -1,0 +1,107 @@
+{
+  "schema": 1,
+  "title": "How the engineering pilot judges one feature",
+  "source": "plan-proposal",
+  "source_detail": "Engineering pilot plan, sections 2–4",
+  "explanation": "The pilot saves the initial design and the follow-up before the specialist weighs in, so the readout can show what changed. The normal feature checks run alongside the pilot and are omitted here.",
+  "groups": [],
+  "nodes": [
+    {
+      "id": "advice",
+      "label": "Ask the specialist to compare designs",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 140
+    },
+    {
+      "id": "baseline",
+      "label": "Save the lead’s first design and a follow-up request",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 0
+    },
+    {
+      "id": "build",
+      "label": "Review and build the chosen design",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 280
+    },
+    {
+      "id": "result",
+      "label": "Report what was easy and what the advice changed",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 560
+    },
+    {
+      "id": "trial",
+      "label": "Give a fresh agent the follow-up to try",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 420
+    }
+  ],
+  "edges": [
+    {
+      "id": "advice->build",
+      "from": "advice",
+      "to": "build",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "baseline->advice",
+      "from": "baseline",
+      "to": "advice",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "build->trial",
+      "from": "build",
+      "to": "trial",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "trial->result",
+      "from": "trial",
+      "to": "result",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    }
+  ]
+}
