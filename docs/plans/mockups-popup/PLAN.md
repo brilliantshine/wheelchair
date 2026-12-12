@@ -1,0 +1,72 @@
+---
+slug: mockups-popup
+status: planning
+created: 2026-12-11
+---
+
+# View and comment on mockups in one popup
+
+**Idea:** [IDEA.md](IDEA.md)
+
+## Open Questions
+
+### Agree the mockups
+
+Review the desktop and phone popup, including how much room the viewer gets and where the controls and spot comment appear. Record the exact agreed screens here before reviewing the Spec.
+
+## Watch List
+
+| # | Noticed | What needs looking into | Raised to user? | Outcome |
+|---|---------|-------------------------|-----------------|---------|
+
+## Decision Log
+
+| # | Decision | Rationale | Source |
+|---|----------|-----------|--------|
+| 1 | Use Thorough planning. | Cover normal interaction and regression scenarios in one change. | user |
+| 2 | Confirm the scope in IDEA.md. | The popup is where Collin wants to inspect and comment on mockups. | user |
+| 3 | Use the existing Mockups dialog with a full-size viewer inside it. | The dialog already owns version and screen selection, history, and return to chat. | defaulted |
+| 4 | Use the same popup for mockups outside the current gallery. | Opening a historical screen or a standalone mockup must still show the exact artifact that was picked. | defaulted |
+
+## Spec
+
+### Opening and selection
+
+- Use one Mockups popup. The thread header opens the usual gallery selection. A mockup’s Open full size opens its exact original artifact in that popup with its known version and group context. Cover the gallery, designer replies, approval groups, legacy cards, the mockup side of comparisons and image pairs, and mockup files in the thread. A standalone mockup can appear alone when there is no applicable gallery group. Use the source card and explicit version to resolve identity, never a screen title or the latest version as a substitute. Keep old deep links and direct picture URLs usable.
+- Preserve access to version history and files, existing exports, and disabled or unavailable states. Closing restores the prior reading position and focus to the invoking control when possible. Restore nested controls to their parent as appropriate. Keep screenshot and non-mockup artifact routes working as they do today.
+
+### Layout, viewing, and comments
+
+- Center the dialog in the usable viewport and let the viewing area take the available space on desktop and phone. Use the app theme for the surrounding surface and preserve the original design colors and dimensions. Keep essential controls reachable at narrow widths, when resizing, and with the phone keyboard open. Exact layout comes from the agreed mockups.
+- Render the original sandboxed HTML at its declared dimensions. Support fit, actual size, zoom, panning, and wheel or trackpad scrolling within the viewer. Support touch pan and pinch and reachable keyboard controls. Preserve the original HTML route and sandbox. Reuse the current picture viewport and spot-comment logic where they fit, and scope their listeners and cleanup to the active viewer, including screen changes, closing, and reopening. Give the preview and the controls an accessible name and maintain dialog focus and Escape behavior.
+- Let the user place a point or drag an area with the existing spot-comment controls. Gestures for moving and placing must be distinguishable and a pan or pinch must not leave an accidental pin. The mark remains attached to the original pixel coordinates across zoom, pan, and resize. Preserve drafts by exact mockup identity when switching screens or closing and reopening. Keep the draft on send failure. Send the existing comment format naming the correct file and original coordinates.
+- Keep the open viewer, chosen version, scroll and zoom position, and draft stable across normal thread polls. Reset viewport state when choosing a different original. Show a clear unavailable state when the chosen artifact stops being accessible.
+
+### Validation
+
+- Run `npm --prefix viewer run test:browser -- app-mockups.spec.js app-picture-zoom.spec.js app-spot-comment.spec.js` for markup, responsive layout, routing, viewport gestures, and spot-comment regression coverage in the configured Chromium and Firefox projects. Cover a mockup larger than the viewing area, both theme families, an older version and a standalone mockup, touch and mouse interactions, sending after zoom and pan, and restoring focus after closing.
+- Update the mockup instructions in `docs/guide/asides-diagrams-mockups.md` and the matching entry and source references in `docs/guide/README.md` where affected. Update the viewer router if file ownership changes.
+
+## Accepted Risks
+
+| Risk | Why accepted | Round |
+|------|--------------|-------|
+
+## Check Once Built
+
+| # | What to check | Round |
+|---|---------------|-------|
+
+## Review Rounds
+
+## Prior Work
+
+| Spec item | State | Evidence (file:line) | Confidence |
+|-----------|-------|----------------------|------------|
+
+## Implementation Tasks
+
+| # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
+|---|-----------|--------------------|------|------------|------------|--------|
+
+## Log
