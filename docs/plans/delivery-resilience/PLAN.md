@@ -239,7 +239,7 @@ Both reviews returned no findings.
 | T6 | Derive delivery status and handle eligible retries (tricky) | Hub retry, status and polling paths, API and focused service checks | Standard / awaiting dispatch | | Polling index and durable lead delivery | pending |
 | T7 | Preserve staged prompt-clear receipts and isolate journal report relay (tricky) | Machine spool and journal comparison retry, hub prompt receipt and relevant fixtures | Standard / awaiting dispatch | | Machine service, comparison runtime and worker-results, hub prompt and verifier checks | pending |
 | T8 | Persist quota attribution and fence matching launches (tricky) | Hub event and launch quota paths, usage modules and quota fixtures | Standard / awaiting dispatch | | Durable delivery admission and picker-selected quota suites | pending |
-| T9 | Carry one caller-visible budget across launch retries (tricky) | Agent CLI launch request and CLI fixture | Standard / awaiting dispatch | | Viewer CLI fixture | pending |
+| T9 | Carry one caller-visible budget across launch retries (tricky) | Agent CLI launch request and CLI fixture | Standard / gpt-6.1-terra | wc-9d4d035212ac-worker-8 | Viewer CLI fixture | in_progress |
 
 ## Log
 
