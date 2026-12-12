@@ -177,7 +177,7 @@ The Mockups team found the original verifier's resend inputs at 07:09:16 and 07:
 
 ### Verifier report follow-up handoff
 
-Round 4 split approved on `f5e1373c-8eec-4721-a8b8-223c5e422cdd`. Handoff complete. Stub card `b9612999-8dd9-4e49-8126-85b36d376504`.
+Round 4 split approved on `f5e1373c-8eec-4721-a8b8-223c5e422cdd`. Handoff complete. Stub card `b9612999-8dd9-4e49-8126-85b36d376504`, child thread `bec032e67c26`.
 
 The verifier report requirements at the split are preserved in the Spec of `d85efae2a` and the Review Rounds 2–4 tables above. The child carries the unreadable bound rollout check and the authorized replacement test.
 

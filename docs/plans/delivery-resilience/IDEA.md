@@ -28,7 +28,7 @@ The older report of repeated whole-board reads predates the thread-scan fixes. T
 ## Not doing
 
 - Changing the Mockups popup or taking over its remediation work.
-- Recovering verifier reports when their exact transcript source is missing or unreadable. Moved to **Recover missing verifier reports**.
+- Recovering verifier reports when their exact transcript source is missing or unreadable. Moved to **Recover missing verifier reports** (thread `bec032e67c26`).
 
 ## Constraints
 
