@@ -5599,7 +5599,7 @@ test('a result received during inherited input waits for its last turn, not for 
     const id = (await f.result(name)).body.id;
     assert.deepEqual(await waiting(f, next), ['newer'], 'pending while the inherited turn runs');
     await f.end(next);
-    await f.until(() => f.submits(next).length === 3, 'newer message');
+    await f.until(async () => f.submits(next).length === 3 && (await waiting(f, next)).length === 1, 'newer message settlement');
     assert.equal(f.submits(next)[2], 'newer');
     assert.deepEqual(await waiting(f, next), ['notice'], 'released at the last inherited boundary');
     assert.doesNotMatch(await f.public(), /"inherit(ed|ing)":/);

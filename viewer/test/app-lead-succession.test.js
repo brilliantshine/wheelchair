@@ -1095,6 +1095,10 @@ test('confirmed successor exit reconciles receipts and carries inherited assignm
   assert.match(input.text, /^\[wc:init\]\n\[wc:context restart\]/);
   const state = JSON.parse(input.text.split('\n')[2]);
   assert.deepEqual(state.children.map(item => [item.name, item.started_by, item.result_summary]), [[child, leadName, 'Preserved design']]);
+  await until(async () => {
+    await f.hub.retryQueues();
+    return !inSession(await f.saved(), op.candidate).queue.length;
+  });
   assert.deepEqual(inSession(await f.saved(), op.candidate).queue, []);
   assert.ok(restarted.queue.some(entry => entry.text === 'still waiting'));
   assert.ok(!restarted.queue.some(entry => entry.text === 'already accepted'));

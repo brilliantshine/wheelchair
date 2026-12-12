@@ -131,7 +131,7 @@ test('idle event drains only the head of a 163-message queue and a duplicate del
   const delivery_id = randomUUID(); const extra = { delivery_id, idle_since: new Date(Date.now() + 1000).toISOString() };
   const first = await event(f.c, f.t.id, worker.name, 'idle', extra);
   assert.equal(first.status, 202);
-  await until(() => f.submits(worker).length === 1);
+  await until(async () => f.submits(worker).length === 1 && (await f.sess(worker)).queue.length === 162);
   assert.equal((await f.sess(worker)).queue.length, 162); assert.equal((await f.sess(worker)).turn_end_reason, 'idle');
   const again = await event(f.c, f.t.id, worker.name, 'idle', extra);
   assert.equal(again.status, 200); assert.equal(again.body.duplicate, true);
@@ -229,11 +229,11 @@ test('a finished designer reopens and receives feedback only when it carries reo
   const designer = await f.start(f.lead, 'designer', 'idle-design');
   await f.change(t => { const d = t.sessions.find(s => s.name === designer.name); d.finished = true; d.turn_ended = false; d.queue = [{ id: randomUUID(), text: `[wc:from ${f.lead.name}] change the header`, source: 'session', reopen_designer: true, at: new Date().toISOString() }]; t.queues[designer.name] = d.queue; });
   assert.equal((await f.idle(designer)).status, 202);
-  await until(() => f.submits(designer).some(x => x.includes('change the header')));
+  await until(async () => f.submits(designer).some(x => x.includes('change the header')) && !(await f.sess(designer)).queue.length);
   assert.equal((await f.sess(designer)).finished, false);
   await f.change(t => { const d = t.sessions.find(s => s.name === designer.name); d.finished = true; d.turn_ended = false; d.queue = [{ id: randomUUID(), text: `[wc:from ${f.lead.name}] stale note`, source: 'session', reopen_designer: false, at: new Date().toISOString() }]; t.queues[designer.name] = d.queue; });
   assert.equal((await f.idle(designer)).status, 202);
-  await until(() => f.submits(designer).some(x => x.includes('stale note')));
+  await until(async () => f.submits(designer).some(x => x.includes('stale note')) && !(await f.sess(designer)).queue.length);
   assert.equal((await f.sess(designer)).finished, true);
 }));
 
