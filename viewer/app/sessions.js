@@ -2885,6 +2885,9 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       ok: true,
       applied: Boolean(promptResult.applied),
       ...(promptResult.staged ? { staged: true } : {}),
+      ...(promptResult.staged && payload.legacy_prompt_id && payload.delivery_id
+        ? { legacy_prompt_id: payload.legacy_prompt_id, delivery_id: payload.delivery_id }
+        : {}),
       ...(promptResult.superseded ? { superseded: true } : {}),
       ...(promptResult.duplicate ? { duplicate: true } : {}),
       ...(promptResult.ignored ? { ignored: true } : {}),
