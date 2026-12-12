@@ -103,6 +103,17 @@ created: 2026-12-11
 | Mechanics | minor | A late comparison response could take over a new viewer. | check-once-built | Check 1. |
 | Mechanics | minor | A poll that removes the selected card could substitute another original. | check-once-built | Check 2. |
 
+### Round 2 — 2026-12-11
+
+**Lanes:** Intent and mechanics. Cross-family requested.
+
+**Input:** `539f666c433037bbee63001c4d734a17339eb486`. **State:** reserved.
+
+**Changed since Round 1:** Source identity and frozen approval sets; Files exports and return focus; popup scrolling, pin placement and keyboard access; unavailable-state behavior and focused test coverage.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
