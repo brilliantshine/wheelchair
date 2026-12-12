@@ -126,7 +126,7 @@ git diff --check
 
 **Lanes:** intent (GPT / gpt-6.2-sol), mechanics (GPT / gpt-6.2-sol). Cross-family: no.
 
-**Input:** `c9bc17857aeaf6ffea6427a60fc3af11ede919d9`. **State:** reserved.
+**Input:** `c9bc17857aeaf6ffea6427a60fc3af11ede919d9`. **Outcome:** unclean.
 
 **Changed since Round 2:** Staged prompt receipt follow-up, matching quota admission hold, completed-turn status threshold, legacy launch replay and durable verifier report extraction.
 
@@ -134,6 +134,8 @@ git diff --check
 |------|----------|---------|--------------|------------|
 | Intent | major | Report extraction can still fetch a transcript before acknowledging the event. | upheld | `viewer/app/sessions.js:1092` can spend up to four seconds on machine I/O inside event intake. Persist pending extraction based on the event alone and fetch only in background. |
 | Intent | major | A recovered transcript can mix the original verifier completion with a later answer. | upheld | `connectors/codex/hub.js:194` reads the last assistant answer in the supplied text. Require a positively matched turn or bounded segment and leave ambiguous work unresolved. |
+| Mechanics | major | Legacy Codex can discard a verifier Stop before the hub can save it. | upheld | `connectors/codex/machine.js:502` returns ignored when the rollout is absent and `machine/service.js:4656` propagates that result. Retain the proven hook in the existing deferred spool on this temporary condition. |
+| Mechanics | major | A previously recorded quota reset can release a pending newer limit early. | upheld | `viewer/app/agy-usage.js:90` uses existing recorded windows and holds. Require the pending event’s own timing as part of the release decision. |
 
 ## Prior Work
 
