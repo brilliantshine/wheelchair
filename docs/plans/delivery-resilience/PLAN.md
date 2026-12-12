@@ -113,6 +113,8 @@ git diff --check
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | major | Acknowledging a verifier Stop before its transcript is available can strand report extraction. | upheld | `viewer/app/sessions.js:1111` returns without selecting a report and `:2323` short-circuits a recorded delivery. Require durable extraction work under the original identity, with an exact source boundary and the existing acceptance guards. |
+| Intent | minor | The failed-attempt threshold contradicts the completed-turn status when there was no submit attempt. | upheld | `viewer/app/sessions.js:1362` gates the first attempt on hub turn completion. Make matched completion evidence an independent trigger for delayed status and keep the failure threshold for ordinary eligible submissions. |
 
 ## Prior Work
 
