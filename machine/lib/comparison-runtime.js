@@ -50,14 +50,15 @@ function createComparisonRuntime(service, { requestJson, commandAsync, hubHeader
     }
     if (seen.size !== group.length || current !== s) fail();
   };
-  const custody = createVerifierRecoveryCustody(service, { validate: (thread, binding) => {
+  function recoverySession(thread, binding) {
     if (!binding || typeof binding !== 'object' || Array.isArray(binding) || Object.keys(binding).sort().join(',') !== 'approval_id,attempt_id,pass,reporter,revision,role,round_id,run_id,slot,started_by') fail();
     const s = reporter({ thread_id: thread, session: binding.reporter, attempt_id: binding.attempt_id, local_run_id: binding.run_id });
     const scope = scopeFor(s);
     const expected = { run_id: scope.local_run_id, approval_id: scope.build.approval_id, role: 'verifier', reporter: scope.reporter, attempt_id: scope.attempt, started_by: scope.started_by, revision: scope.revision, round_id: scope.round_id, slot: scope.slot, pass: scope.pass };
     if (!equal(expected, binding)) fail();
     return s;
-  } });
+  }
+  const custody = createVerifierRecoveryCustody(service, { validate: recoverySession });
   let adapter;
   const journal = createComparisonJournal({
     now: () => (typeof service.orderTime === 'function' ? service.orderTime() : Date.now()),
@@ -111,6 +112,8 @@ function createComparisonRuntime(service, { requestJson, commandAsync, hubHeader
   };
   return {
     journal, wake,
+    recoverySession,
+    recoveryCustodyReceipt: (thread, binding) => custody.receipt(thread, binding, recoverySession(thread, binding)),
     pendingRecovery: thread => custody.pending(thread),
     recovery: async body => {
       if (!body || Object.keys(body).sort().join(',') !== 'action,binding,thread_id' || body.action !== 'preserve' || typeof body.thread_id !== 'string' || !body.thread_id) fail();
