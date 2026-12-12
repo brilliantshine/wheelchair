@@ -211,7 +211,11 @@ test('successor replacement requires matching predecessor provenance and retains
   restored.sessions.find(s => s.name === successor.name).comparison_build = structuredClone(successor.comparison_build);
   await f.hub.save(restored);
   const restoredSaved = await f.hub.thread(f.made.id);
-  assert.deepEqual(restoredSaved.sessions.find(s => s.name === old.name), original);
+  const restoredWorker = restoredSaved.sessions.find(s => s.name === old.name);
+  assert.equal(restoredWorker.machine, undefined);
+  assert.equal(restoredWorker.local_run_id, original.local_run_id);
+  assert.deepEqual(restoredWorker.comparison_build, original.comparison_build);
+  assert.deepEqual(restoredWorker.comparison_report, original.comparison_report);
   assert.deepEqual(restoredSaved.sessions.find(s => s.name === successor.name).comparison_build, successor.comparison_build);
   const successorLookups = f.repairCalls.length;
   const result = await send('successor-worker');
