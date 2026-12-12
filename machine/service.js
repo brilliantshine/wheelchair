@@ -6194,6 +6194,10 @@ class MachineService {
         const result = await privateSecret.handleHubAction(privateSecret.defaultSocketPath(this.privateSecretSocket), await bodyOf(request));
         return send(response, result.status, result.body);
       }
+      if (request.method === 'POST' && url.pathname === '/v1/comparison/repair-task') {
+        await this.authorize(request, 'hub');
+        return send(response, 200, await this.comparison.repairTask(await bodyOf(request)));
+      }
       if (request.method === 'POST' && ['/v1/comparisons/checkpoint', '/v1/comparisons/verifier-report', '/v1/comparisons/heads', '/v1/comparisons/abandon', '/v1/comparisons/omit'].includes(url.pathname)) {
         await this.authorize(request, 'hub');
         const op = { checkpoint: 'checkpoint', 'verifier-report': 'verifierReport', heads: 'heads', abandon: 'abandon', omit: 'omit' }[url.pathname.split('/').pop()];
