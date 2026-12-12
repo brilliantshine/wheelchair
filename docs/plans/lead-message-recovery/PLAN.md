@@ -88,7 +88,7 @@ Update the machine and hub API docs where their recovery and card contracts chan
 
 ### Round 1 — 2026-12-11
 
-**Lanes:** intent and mechanics. Cross-family requested.
+**Lanes:** intent (Claude Opus 5.5), mechanics (GPT-6.2 Sol). Cross-family: yes.
 
 **Input:** `a04ce6e045613d19c39a0bb498283e5bc9abbfdf`. **State:** reserved.
 
