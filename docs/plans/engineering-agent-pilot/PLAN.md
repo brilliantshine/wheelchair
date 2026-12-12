@@ -94,6 +94,17 @@ None.
 | Mechanics | major | An unavailable trial can leave an ordinary task unfinished. | upheld | Make a recorded evaluation the deliverable and let the sub-lead complete it as inconclusive when ordinary recovery cannot yield evidence. |
 | Mechanics | minor | A later change can invalidate evidence from the trial commit. | upheld | Qualify the old evidence and require coverage of the final design before reporting success. |
 
+### Round 2 — 2026-12-11
+
+**Lanes:** intent and mechanics, providers pending.
+
+**Input:** `74377ed268db6473ad8380b0afff520837da4355`. **State:** reserved.
+
+**Changed since Round 1:** Limit the recipe to one trial, give the feature lead the canonical Wheelchair path, isolate discovery and the trial patch, make the report reproducible, and record inconclusive outcomes when evidence is missing or stale.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
