@@ -383,16 +383,12 @@ class Hub {
   appendSent(thread, entries) { return this.state.appendSent(thread.id, entries); }
   readSent(thread) { return this.state.readSent(thread.id); }
   async gallery(payload) { return this.withThread(payload.thread_id, () => this.updateThread(payload.thread_id, thread => require('./gallery.js').accept(this, thread, payload))); }
-  async event(payload, authenticatedMachine) {
+  async event(payload, machineAuthority) {
     const receivedAt = new Date().toISOString();
-    const result = await this.withCoordinatedThread(payload.thread_id, async () => {
-      const eventThread = await this.thread(payload.thread_id);
-      const stagedChild = eventThread.comparison_rounds?.some(r => r.slots?.some(s => s._recovery?.state === 'pending' && s._recovery.child.name === payload.session));
-      if (stagedChild || payload.report_lookup !== undefined || payload.type === 'verifier-report-unresolved') {
-        if (!authenticatedMachine || authenticatedMachine !== eventThread.machine) throw appError(403, 'comparison machine authority required');
-      }
-      return sessions.event(this, payload, receivedAt, { deferDelivery: true });
-    });
+    const authenticateMachine = typeof machineAuthority === 'function' ? machineAuthority : () => machineAuthority;
+    const result = await this.withThread(payload.thread_id, () => sessions.event(this, payload, receivedAt, {
+      deferDelivery: true, authenticateMachine,
+    }));
     // Waiting launches can require other thread locks and machine I/O. They are a wake,
     // not part of the durable event receipt; the periodic pass also retries them.
     const attributionPending = this.quotaPendingIndex?.has(payload.thread_id);
