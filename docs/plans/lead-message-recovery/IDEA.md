@@ -5,25 +5,25 @@ mode: thorough
 created: 2026-12-11
 ---
 
-# Recover a lead message a prompt ate
+# Prevent lead messages from stalling
 
 ## What we're building
 
-Wheelchair recognizes the Codex model picker and keeps queued lead messages away from it. When delivery to a quiet lead is unresolved, a card lets the user ask the app to check again. The app tries once more when it knows it withheld Enter and can safely continue.
+Wheelchair recognizes the Codex model picker and keeps queued lead messages away from it while it is visible. It recognizes the Claude message that already landed, and one unresolved lead message no longer holds up other agents.
 
 ## Why — the problem
 
-One message appeared in the Claude lead’s transcript but stayed pending in the app. Claude had written the message’s tabs as spaces, so the app missed the match and held up worker results, messages, and a card press for more than four hours. A prompt can also swallow a message before the lead starts, leaving its queue stuck with no recovery action.
+One message appeared in the Claude lead’s transcript but stayed pending in the app. Claude had written the message’s tabs as spaces, so the app missed the match and held up worker results, messages, and a card press for more than four hours. Codex’s model picker can also intercept paste and Enter if Wheelchair mistakes it for the message box.
 
 ## What good looks like
 
 - The reported Claude case settles when the transcript shows the same message with tabs written as spaces. The app moves on without resending it or matching an unrelated message.
 - Other agents in the thread keep getting messages while the lead’s delivery is unresolved.
-- When delivery is unresolved, dismissing the card checks again. If Enter may already have gone through and delivery stays unclear, the receipt stays pending. If Wheelchair held Enter and can safely submit the draft it owns, it does so once. Archive stops new retry dispatches.
+- With the Codex model picker visible, automated delivery keeps its place in the queue and sends no paste or Enter to the picker. The user can close the picker from Agents. If Enter may already have been sent and delivery stays unclear, Wheelchair keeps checking for evidence.
 
 ## Not doing
 
-Automatic answers to CLI prompts, delivery confirmation and retries for non-lead agents, or the separate timeout for relayed session commands.
+Receipt recovery cards, safe continuation of held drafts, restart-based recovery and older ambiguous receipts move to the dependent follow-up **Recover a held lead draft safely**. Automatic prompt answers, delivery confirmation and retries for non-lead agents, and the session relay timeout are outside this thread.
 
 ## Constraints
 
