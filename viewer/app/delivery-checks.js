@@ -13,7 +13,7 @@ async function verdict(hub, thread, target, payload, { held, end }) {
   if (stale) { record(); await hub.save(thread); return { ok: true }; }
   if (payload.type === 'idle-blocked') {
     const open = thread.cards.find(c => c.reason === 'prompt_stuck' && c.session === target.name && !c.answered);
-    if (target.queue?.length && !open) {
+    if (target.queue?.length || open) {
       const reason = ['prompt', 'model_picker', 'draft', 'unknown'].includes(payload.reason) ? payload.reason : 'unknown';
       const waiting = leadInput.hasUnresolvedEnrolledReceipt(thread, target);
       const action = reason === 'prompt' ? 'its screen is showing a question, so nothing will be typed in. Open it from the Agents tab and answer it'
@@ -25,7 +25,9 @@ async function verdict(hub, thread, target, payload, { held, end }) {
       const ending = waiting
         ? ". Wheelchair is still checking whether the lead received an earlier message, so messages stay held until that settles."
         : '; messages resume within about 5 minutes once its screen is clear, unless something else is holding them.';
-      const card = addCard(thread, { kind: 'needs', title: 'An agent is stuck on its screen', reason: 'prompt_stuck', body: `${target.name} has messages waiting, but ${action}${ending}` }, { system: true, session: target.name });
+      const body = `${target.name} has messages waiting, but ${action}${ending}`;
+      const card = open || addCard(thread, { kind: 'needs', title: 'An agent is stuck on its screen', reason: 'prompt_stuck', body }, { system: true, session: target.name });
+      if (open) open.body = body;
       target.prompt_hold = { card: card.id, reason };
     }
     record(); await hub.save(thread); return { ok: true };

@@ -298,7 +298,15 @@ test('unresolved enrolled receipt: draft card inspects only, ordinary draft keep
   const body = f.thread.cards[0].body;
   assert.match(body, /still checking whether the lead received/); assert.match(body, /inspect/);
   assert.doesNotMatch(body, /clear or send/); assert.doesNotMatch(body, /restart the lead/);
-  const g = fixture(); g.target.queue.push({ text: 'y' });
+  const g = fixture(); g.target.role = 'lead'; g.target.queue.push({ text: 'y' });
   await g.send('idle-blocked', { reason: 'draft' });
   assert.match(g.thread.cards[0].body, /clear or send it/); assert.match(g.thread.cards[0].body, /resume within about 5 minutes/);
+  const cardId = g.thread.cards[0].id;
+  Object.assign(g.target.queue[0], { submit_id: 's', _lead_input: { protocol: 'enrolled', state: 'submitted' } });
+  await g.send('idle-blocked', { reason: 'draft' });
+  assert.equal(g.thread.cards.length, 1);
+  assert.equal(g.thread.cards[0].id, cardId);
+  assert.equal(g.target.prompt_hold.card, cardId);
+  assert.match(g.thread.cards[0].body, /inspect.*still checking whether the lead received/);
+  assert.doesNotMatch(g.thread.cards[0].body, /clear or send|restart the lead/);
 });
