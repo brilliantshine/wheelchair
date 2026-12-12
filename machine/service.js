@@ -4430,9 +4430,11 @@ class MachineService {
     for (const file of files) {
       const receivedAt = nowIso();
       let payload = await readJson(path.join(dir, file), null); if (!payload) continue;
-      const threadId = kind === 'events' && (payload.prepared === true
-        ? payload.thread_id
-        : this.sessions[payload.session]?.thread_id);
+      // Raw hook files are not authenticated until their session is resolved.
+      // Prepared events and cards were written by the service with their owner.
+      const threadId = (kind === 'events' && payload.prepared !== true
+        ? this.sessions[payload.session]?.thread_id
+        : payload.thread_id || this.sessions[payload.session]?.thread_id) || null;
       if (pausedThreads.has(threadId)) continue;
       payload.delivery_id ||= this.deliveryId(file);
       if (kind === 'events' && payload.prepared !== true) {
@@ -4491,7 +4493,6 @@ class MachineService {
         // The original file and delivery id are retained for the next drain.
       }
       // A slow hub operation for one thread must not hold up another thread's ready event.
-      if (!threadId) break;
       pausedThreads.add(threadId);
     }
   }
