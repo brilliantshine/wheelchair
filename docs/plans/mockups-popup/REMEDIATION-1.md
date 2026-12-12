@@ -49,3 +49,11 @@ Wait for the transcript association to recover before requesting another resend.
 On 2026-12-12 UTC, the single authorized T2 launch ran from 11:02:23 to 11:03:55. It used `mockups-popup-remediation1-T2`, the original `T2-brief.md`, title “Keep unavailable originals and drafts safe”, Claude provider and Standard tier. After 92 seconds it exited 1 with exactly `wc: hub unavailable` and returned no launch receipt. The launch remains unresolved. No T3 launch or verifier resend was requested. The original capture and roster are retained, and the transcript-association recovery is tracked in `bec032e67c26`.
 
 The command and outcome are saved at `/tmp/mockups-popup-verification.o01WEi/T2-serialized-launch-latest.log`.
+
+### Replacement sub-lead launch
+
+The authorized Full roster showed the former sub-lead stopped and no T2 or T3 worker. The hub takes the same thread lock for the roster and worker starts, and saves the worker reservation before contacting the machine. Git showed only the two original worker branches and checkouts. With no predecessor reservation to resume, the replacement sub-lead issued one T2 start under its own starter identity with the saved attempt string, Claude Standard lane and task scope. The scratch brief updates only the sub-lead address.
+
+On 2026-12-12 UTC, that call ran from 11:07:08 to 11:08:43 and exited 1 with `wc: hub unavailable` and no receipt. A subsequent authorized roster read succeeded and again showed no T2 or T3 worker. No new worker branch or worktree appeared. The launch path is still blocked. The CLI error does not identify which hop failed. T2 and T3 remain pending under Full verification. The original verifier is still live, and its round and captures were preserved. The stopped worker's uncommitted test diff remains in its checkout.
+
+The launch and roster are saved in `/tmp/mockups-popup-verification.o01WEi/T2-restart-launch.log` and `T2-restart-roster.json`.
