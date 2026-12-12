@@ -224,19 +224,24 @@ Both reviews returned no findings.
 |-----------|-------|----------|------------|
 | Event spool per-thread pause | partial | #362, `machine/service.js:4424–4490`. Existing focused test passed on 90c8beafb. | high |
 | Remove routine hub-wide thread scans | pre-existing | #363, `viewer/app/threads.js:161` and `viewer/app/project-lead.js:399`. Verify the current hot paths during the incident trace. | high |
+| Event receipt independent of waiting-launch wake | partial | 2446361b5, focused step-event fixture and re-run of five viewer files. Attribution, delivery and roster isolation remain. | high |
 
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | Isolate ordered machine spools and journal report relay (tricky) | Machine delivery service, supporting machine libs, machine delivery fixtures | Standard / gpt-6.1-terra | wc-9d4d035212ac-worker | Machine service, lead-input, comparison worker-results and runtime fixtures | in_progress |
-| T2 | Durably acknowledge hub intake, isolate submits and roster recovery, fence pending quota (tricky) | Hub delivery and event paths, usage and quota modules, focused hub service fixtures | Standard / gpt-6.1-terra | wc-9d4d035212ac-worker-2 | Durable admission, durable lead delivery, comparison verifier delivery, fallback and report retry | in_progress |
+| T2 | Durably acknowledge hub intake, isolate submits and recover ready leads (tricky) | Hub delivery and event paths and focused hub service fixtures | Standard / gpt-6.1-terra high retry | | Durable admission, durable lead delivery, comparison verifier delivery, fallback and report retry | pending |
 | T3 | Show status and retry in the queue (tricky) | Thread queue UI, browser fixtures and guide | Standard / gpt-6.1-terra | wc-9d4d035212ac-worker-3 | Thread and chat stability browser fixtures | in_progress |
 | T4 | Bound and diagnose launch admission and replay (tricky) | Machine start and relay, hub launch admission, agent CLI start, launch fixtures and incident procedure | Standard / awaiting dispatch | | Comparison launch service and real-machine/hub launch integration | pending |
 | T5 | Prove integrated two-thread recovery and replay (tricky) | Comparison publication integration fixture and test helper as needed | Standard / gpt-6.1-terra | wc-9d4d035212ac-worker-4 | Isolated machine and hub, including Check Once Built row 1 | in_progress |
 | T6 | Derive delivery status and handle eligible retries (tricky) | Hub retry, status and polling paths, API and focused service checks | Standard / awaiting dispatch | | Polling index and durable lead delivery | pending |
+| T8 | Persist quota attribution and fence matching launches (tricky) | Hub event and launch quota paths, usage modules and quota fixtures | Standard / awaiting dispatch | | Durable delivery admission and picker-selected quota suites | pending |
 
 ## Log
+
+- 2026-12-12 — T2 partial accepted for the waiting-launch wake only (band: self, 2446361b5). Reran the five focused viewer files, 75 passed. The first worker reported its remaining work incomplete. Narrowed T2 to the delivery/roster boundary and assigned durable quota attribution to T8. Escalated T2 to Standard high.
+- 2026-12-12 — Choice: T2, viewer/app/hub.js: scheduled the existing waiting-launch retry with setImmediate and kept periodic recovery.
 
 - 2026-12-12 — Decomposed approved scope from f7b44589a. T5 owns Check Once Built row 1 and the full two-thread replay check. The prior baseline machine test exercised only a simulated ready relay.
 
