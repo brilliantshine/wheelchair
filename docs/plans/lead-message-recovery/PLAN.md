@@ -181,6 +181,9 @@ Update the affected Threads and Agents terminal guide entries and index descript
 | T2 | Independent non-lead delivery, waiting guidance and Agents Back (tricky) | Viewer queue, idle guidance, terminal UI, API, focused tests | Standard · Claude Sonnet 5.5 (high) | wc-78a08549b954-worker-7 | Viewer Spec node and browser commands | done |
 | T3 | Current Codex picker recognition and scoped Escape (tricky) | Codex connector, machine terminal and idle paths, API, focused fixtures | Standard · Claude Sonnet 5.5 (high) | wc-78a08549b954-worker-6 | Machine Codex recovery, terminal, idle and name guard | done |
 | T4 | Live send checkpoints and uncertain Enter fencing (tricky) | Machine enrolled submit and integration fixtures | Standard · Claude Sonnet 5.5 (high) | wc-78a08549b954-worker-8 | Machine lead delivery, Send now and name guard | done |
+| T5 | Bind Back to the live pane and the displayed row (tricky) | Codex observation, machine terminal and pane route, API contracts, machine fixtures | Standard | — | Terminal, picker and browser checks | pending |
+| T6 | Refresh stuck-screen advice when a receipt becomes unresolved (tricky) | Viewer idle verdicts and tests | Standard | — | Viewer Spec node command | pending |
+| T7 | Validate the optional connector capability (tricky) | Connector contract and machine test | Light | — | Machine connector contract | pending |
 
 ## Log
 
@@ -230,3 +233,4 @@ Update the affected Threads and Agents terminal guide entries and index descript
 
 - 2026-12-11 — Integration uses the actual Codex adapter opt-in and snapshot recognizer in the submit fixtures. The older buffered-retry fixture now withholds Enter on a picker so it still exercises the same Enter-only retry safely.
 - 2026-12-11 — Integration treats two distinct expanded Claude candidates as competing without changing exact-only queue order. The expanded attachment also has to belong to the main transcript session.
+- 2026-12-11 — Verification 1 found five gaps on the checked commit. Remediation 1 records them and their ownership.
