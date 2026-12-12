@@ -279,6 +279,16 @@ test('picker verdict names Back and never opens a permission hold', async () => 
     assert.equal(out.ignored, true); assert.equal(out.scope, 'model_picker');
   }
   assert.equal(f.thread.cards.length, 1);
+  assert.match(f.thread.cards[0].body, /resume within about 5 minutes/);
+});
+
+test('picker waiting notice names Back and the receipt check when an enrolled receipt is unresolved', async () => {
+  const f = fixture(); f.target.role = 'lead';
+  f.target.queue.push({ text: 'x', submit_id: 's', _lead_input: { protocol: 'enrolled', state: 'submitted' } });
+  await f.send('idle-blocked', { reason: 'model_picker' });
+  const body = f.thread.cards[0].body;
+  assert.match(body, /model picker.*choose Back/); assert.match(body, /still checking whether the lead received/);
+  assert.doesNotMatch(body, /restart|resume within about 5 minutes|permission/i);
 });
 
 test('unresolved enrolled receipt: draft card inspects only, ordinary draft keeps clear-or-send advice', async () => {

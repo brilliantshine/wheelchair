@@ -94,8 +94,13 @@
     const back = document.createElement('button');
     back.type = 'button'; back.className = 'tv-back'; back.dataset.back = 'model_picker'; back.textContent = 'Back'; back.hidden = true;
     const isPicker = prompt => Boolean(prompt && prompt.scope === 'model_picker');
+    // The machine labels the recognized picker action `Back` and carries it as action `cancel` with the
+    // picker's full identity. Anything less is not a Back this page may offer or send.
+    const isBackAction = prompt => isPicker(prompt) && prompt.label === 'Back' && prompt.action === 'cancel'
+      && typeof prompt.id === 'string' && prompt.id !== ''
+      && Number.isInteger(prompt.epoch) && Number.isInteger(prompt.action_row) && Number.isInteger(prompt.pane_generation);
     function updateGuidance() {
-      back.hidden = !(isPicker(displayedFrame.permission_prompt) && displayedFrame.permission_prompt.action === 'Back');
+      back.hidden = !isBackAction(displayedFrame.permission_prompt);
       let text = keyGuidance;
       if (!text && displayedFrame.owned_draft) {
         text = displayedFrame.owned_draft.guidance || 'Delivery of a queued message must settle before editing.';
@@ -208,12 +213,26 @@
       let capturedPrompt = null;
       let capturedInterrupt = null;
       if (activePrompt) {
-        if (isPicker(activePrompt) && !SAFE_NAV_KEYS.has(key) && isPromptActionKey(key, activePrompt) && (key !== 'Escape' || activePrompt.action !== 'Back')) {
-          keyGuidance = 'The model picker only accepts Back. Choose Back to close it.';
-          updateGuidance();
-          return;
-        }
-        if (!SAFE_NAV_KEYS.has(key) && isPromptActionKey(key, activePrompt)) {
+        if (isPicker(activePrompt) && !SAFE_NAV_KEYS.has(key)) {
+          // The picker takes only its labeled Back (Escape) with the picker's identity; every other key is refused here.
+          if (!isBackAction(activePrompt)) {
+            keyGuidance = 'Back is not available for this model picker yet. Look at the terminal again in a moment.';
+            updateGuidance();
+            return;
+          }
+          if (key !== 'Escape') {
+            keyGuidance = 'The model picker only accepts Back. Choose Back to close it.';
+            updateGuidance();
+            return;
+          }
+          if (!isPromptActionVisible(activePrompt)) {
+            keyGuidance = 'The Back line of the model picker is not in view. Scroll the terminal down to the bottom of the picker, then choose Back.';
+            updateGuidance();
+            if (active) options.onStatus('picker Back offscreen', false);
+            return;
+          }
+          capturedPrompt = sanitizePromptPayload(activePrompt);
+        } else if (!SAFE_NAV_KEYS.has(key) && isPromptActionKey(key, activePrompt)) {
           if (!isPromptActionVisible(activePrompt)) {
             keyGuidance = 'Scroll the permission prompt action into view before confirming.';
             updateGuidance();

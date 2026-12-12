@@ -274,18 +274,30 @@ test('Enter on an enrolled terminal draft explains how to send it through chat',
   await expect(guidance).toHaveText('Copy the draft into chat, then clear the terminal composer.');
 });
 
-test('model picker shows scoped Back that sends only Escape with the exact picker identity', async ({ page }) => {
-  const keyPayloads = [];
-  const picker = { id: 'picker-1', scope: 'model_picker', action: 'Back', action_visible: true, action_line: 1, pane_generation: 3, action_keys: ['Escape'] };
+// The machine's picker snapshot: scope, label Back, action cancel, and the exact epoch, row and generation.
+const pickerPrompt = (extra = {}) => ({
+  id: 'picker-1', scope: 'model_picker', label: 'Back', action: 'cancel', action_visible: true,
+  action_row: 1, epoch: 4, pane_generation: 3, ...extra,
+});
+const PICKER_PANE = 'Approaching rate limits\n  Esc to go back\n';
 
+async function routeTerminal(page, name, { frame, onKeys }) {
   await page.route('**/api/agents', (route) => route.fulfill({ json: { leads: [], machines: [] } }));
   await page.route('**/api/threads?view=list', (route) => route.fulfill({ json: { threads: [] } }));
-  await page.route('**/api/sessions/wc-pick-lead/pane*', (route) => route.fulfill({
-    json: { pane: 'Approaching rate limits\n  Esc to go back\n', permission_prompt: picker },
-  }));
-  await page.route('**/api/sessions/wc-pick-lead/keys', async (route) => {
-    keyPayloads.push(route.request().postDataJSON());
-    await route.fulfill({ json: { ok: true, no_turn_change: true } });
+  await page.route(`**/api/sessions/${name}/pane*`, (route) => route.fulfill({ json: frame() }));
+  await page.route(`**/api/sessions/${name}/keys`, async (route) => {
+    const body = route.request().postDataJSON();
+    const out = await onKeys(body);
+    await route.fulfill({ status: out.status || 200, json: out.json });
+  });
+}
+
+test('model picker shows scoped Back that sends only Escape with the exact picker identity', async ({ page }) => {
+  const keyPayloads = [];
+  const picker = pickerPrompt();
+  await routeTerminal(page, 'wc-pick-lead', {
+    frame: () => ({ pane: PICKER_PANE, permission_prompt: picker }),
+    onKeys: (body) => { keyPayloads.push(body); return { json: { ok: true, no_turn_change: true } }; },
   });
 
   await openPage(page, context, '/app/terminal?name=wc-pick-lead');
@@ -299,42 +311,89 @@ test('model picker shows scoped Back that sends only Escape with the exact picke
   await page.getByRole('button', { name: 'View only' }).click();
   await back.click();
   await expect.poll(() => keyPayloads.length).toBe(1);
-  expect(keyPayloads[0]).toEqual({ keys: 'Escape', permission_prompt: picker });
+  // Scoped Escape echoes the picker's action `cancel` plus its row, epoch, pane generation and scope.
+  expect(keyPayloads[0].keys).toBe('Escape');
+  expect(keyPayloads[0].permission_prompt).toMatchObject({
+    id: 'picker-1', scope: 'model_picker', action: 'cancel', action_row: 1, epoch: 4, pane_generation: 3,
+  });
+  expect(keyPayloads[0].interrupt).toBeUndefined();
 
-  await page.evaluate(() => { window.termView._onDataForTest('\r'); window.termView._onDataForTest('\t'); });
+  // Typed Enter or Tab never reaches the picker; only Escape can.
+  await page.evaluate(() => { window.termView._onDataForTest('\r'); window.termView._onDataForTest('\t'); window.termView._onDataForTest('y'); });
   await expect(page.locator('.tv-guidance')).toContainText('only accepts Back');
   await page.waitForTimeout(200);
   expect(keyPayloads.length).toBe(1);
+
+  // A typed Escape takes the same scoped path as the button.
+  await page.evaluate(() => window.termView._onDataForTest('\x1b'));
+  await expect.poll(() => keyPayloads.length).toBe(2);
+  expect(keyPayloads[1].permission_prompt.action).toBe('cancel');
+  expect(keyPayloads[1].permission_prompt.epoch).toBe(4);
 });
 
-test('Back is absent for ordinary permission prompts and for a picker without a Back action; later frames refuse stale identity', async ({ page }) => {
-  let frame = 0;
+test('Back is absent for permission prompts and for pickers without the labeled action; an offscreen Back explains how to see it', async ({ page }) => {
+  const valid = { pane: PICKER_PANE, permission_prompt: pickerPrompt() };
+  let current = valid;
   const keyPayloads = [];
-  const frames = [
-    { pane: 'Allow tool?\n', permission_prompt: { id: 'p', action: 'Allow', action_visible: true, action_line: 0, pane_generation: 1 } },
-    { pane: 'Approaching rate limits\n', permission_prompt: { id: 'picker-x', scope: 'model_picker', action: null, action_visible: false, pane_generation: 1 } },
-    { pane: 'Approaching rate limits\n  Esc to go back\n', permission_prompt: { id: 'picker-2', scope: 'model_picker', action: 'Back', action_visible: true, action_line: 1, pane_generation: 2, action_keys: ['Escape'] } },
-  ];
-  await page.route('**/api/agents', (route) => route.fulfill({ json: { leads: [], machines: [] } }));
-  await page.route('**/api/threads?view=list', (route) => route.fulfill({ json: { threads: [] } }));
-  await page.route('**/api/sessions/wc-pick2-lead/pane*', (route) => route.fulfill({ json: frames[Math.min(frame, frames.length - 1)] }));
-  await page.route('**/api/sessions/wc-pick2-lead/keys', async (route) => {
-    const body = route.request().postDataJSON();
-    keyPayloads.push(body);
-    // The machine refuses a payload whose identity no longer matches the live picker.
-    const stale = body.permission_prompt?.id !== 'picker-2';
-    await route.fulfill({ status: stale ? 409 : 200, json: stale ? { error: 'prompt changed', guidance: 'The picker changed. Look again before choosing Back.' } : { ok: true, no_turn_change: true } });
+  await routeTerminal(page, 'wc-pick2-lead', {
+    frame: () => current,
+    onKeys: (body) => { keyPayloads.push(body); return { json: { ok: true, no_turn_change: true } }; },
   });
   await openPage(page, context, '/app/terminal?name=wc-pick2-lead');
   await expect(page.locator('#term-status')).toHaveText('live');
-  await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeHidden();
-  frame = 1;
-  await page.waitForTimeout(1500);
-  await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeHidden();
-  frame = 2;
-  await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeVisible();
+  const back = page.getByRole('button', { name: 'Back', exact: true });
+  await expect(back).toBeVisible();
+  await page.getByRole('button', { name: 'View only' }).click();
+
+  const unusable = [
+    { pane: 'Allow tool?\n', permission_prompt: { id: 'p', action: 'Allow', action_visible: true, action_line: 0, pane_generation: 1 } },
+    { pane: PICKER_PANE, permission_prompt: pickerPrompt({ label: undefined }) },
+    { pane: PICKER_PANE, permission_prompt: pickerPrompt({ action: 'approve_once' }) },
+    { pane: PICKER_PANE, permission_prompt: pickerPrompt({ epoch: undefined }) },
+  ];
+  for (const frame of unusable) {
+    current = valid;
+    await expect(back).toBeVisible();
+    current = frame; // visible -> hidden, so the check below cannot pass on a frame that never arrived
+    await expect(back).toBeHidden();
+  }
+  // A picker without a usable Back accepts no key at all.
+  current = unusable[1];
+  await expect(back).toBeHidden();
+  await page.evaluate(() => window.termView._onDataForTest('\x1b'));
+  await expect(page.locator('.tv-guidance')).toContainText('Back is not available');
+  expect(keyPayloads).toEqual([]);
+
+  // The labeled Back whose row the machine reports as not visible: explain how to see it, send nothing.
+  current = { pane: PICKER_PANE, permission_prompt: pickerPrompt({ action_visible: false }) };
+  await expect(back).toBeVisible();
+  await back.click();
+  await expect(page.locator('.tv-guidance')).toContainText('Back line of the model picker is not in view');
+  await expect(page.locator('.tv-guidance')).not.toContainText(/permission/i);
+  await page.waitForTimeout(200);
+  expect(keyPayloads).toEqual([]);
+});
+
+test('Back sent from a displayed picker that has since changed is refused by the machine and the guidance shows', async ({ page }) => {
+  const keyPayloads = [];
+  // The page keeps showing picker epoch 4 while the live picker has moved on to epoch 5, row 2, generation 4.
+  const live = { epoch: 5, action_row: 2, pane_generation: 4 };
+  await routeTerminal(page, 'wc-pick3-lead', {
+    frame: () => ({ pane: PICKER_PANE, permission_prompt: pickerPrompt() }),
+    onKeys: (body) => {
+      keyPayloads.push(body);
+      const sent = body.permission_prompt || {};
+      const stale = sent.epoch !== live.epoch || sent.action_row !== live.action_row || sent.pane_generation !== live.pane_generation;
+      return stale
+        ? { status: 409, json: { refused: true, no_effect: true, reason: 'prompt_epoch_mismatch', guidance: 'The picker changed. Look again before choosing Back.' } }
+        : { json: { ok: true, no_turn_change: true } };
+    },
+  });
+  await openPage(page, context, '/app/terminal?name=wc-pick3-lead');
+  await expect(page.locator('#term-status')).toHaveText('live');
   await page.getByRole('button', { name: 'View only' }).click();
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await expect.poll(() => keyPayloads.length).toBe(1);
-  expect(keyPayloads[0].permission_prompt.id).toBe('picker-2');
+  expect(keyPayloads[0].permission_prompt).toMatchObject({ action: 'cancel', epoch: 4, action_row: 1, pane_generation: 3 });
+  await expect(page.locator('.tv-guidance')).toContainText('The picker changed');
 });
