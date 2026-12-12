@@ -204,3 +204,4 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [How do I give agents a tool or an API key?](recipes.md#how-do-i-give-agents-a-tool-or-an-api-key)
 - [How do I use a different AI for some of the work?](recipes.md#how-do-i-use-a-different-ai-for-some-of-the-work)
 - [How do I let an agent run a command that needs root?](recipes.md#how-do-i-let-an-agent-run-a-command-that-needs-root)
+- [How do I try the engineering pilot on a feature?](recipes.md#how-do-i-try-the-engineering-pilot-on-a-feature) An invitation to one feature trial; wider use is a separate decision.
