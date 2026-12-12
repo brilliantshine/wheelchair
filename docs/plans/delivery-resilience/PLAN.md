@@ -235,7 +235,7 @@ Both reviews returned no findings.
 | T2 | Apply keyed roster evidence and recover dropped readiness (tricky) | Hub roster timer and exact ready transition plus focused fixtures | Standard / gpt-6.1-terra xhigh retry | wc-9d4d035212ac-worker-9 | Durable admission, durable lead delivery, comparison verifier delivery, fallback and report retry | in_progress |
 | T3 | Show status and retry in the queue (tricky) | Thread queue UI, browser fixtures and guide | Standard / gpt-6.1-terra | wc-9d4d035212ac-worker-3 | Thread and chat stability browser fixtures | done |
 | T4 | Bound and diagnose launch admission and replay (tricky) | Machine start and relay, hub launch admission, launch integration fixtures and incident procedure | Standard / awaiting dispatch | | Comparison launch service and real-machine/hub launch integration | pending |
-| T5 | Prove integrated two-thread recovery and replay (tricky) | Comparison publication integration fixture and test helper as needed | Standard / gpt-6.1-terra xhigh retry | wc-9d4d035212ac-worker-10 | Isolated machine and hub, including Check Once Built row 1 | in_progress |
+| T5 | Prove integrated two-thread recovery and replay (tricky) | Comparison publication integration fixture and test helper as needed | Heavy / awaiting dispatch | | Isolated machine and hub, including Check Once Built row 1 | pending |
 | T6 | Derive delivery status and handle eligible retries (tricky) | Hub retry, status and polling paths, API and focused service checks | Standard / awaiting dispatch | | Polling index and durable lead delivery | pending |
 | T7 | Preserve staged prompt-clear receipts and isolate journal report relay (tricky) | Machine spool and journal comparison retry, hub prompt receipt and relevant fixtures | Standard / awaiting dispatch | | Machine service, comparison runtime and worker-results, hub prompt and verifier checks | pending |
 | T8 | Persist quota attribution and fence matching launches (tricky) | Hub event and launch quota paths, usage modules and quota fixtures | Standard / awaiting dispatch | | Durable delivery admission and picker-selected quota suites | pending |
@@ -243,6 +243,8 @@ Both reviews returned no findings.
 | T10 | Release the thread lock during ordinary input I/O (tricky) | Hub ordinary submit reservation and fresh settlement, transcript isolation fixtures | Standard / awaiting dispatch | | Durable admission, durable lead delivery and report retry | pending |
 
 ## Log
+
+- 2026-12-12 — T5 third attempt da062909f reached A’s actual thread lock and repeated the passing replay case. B was already ready from the start response even though the subsequent ready event was dropped. Re-briefed a machine-ready gate before launch, and escalated T5 to Heavy. Neither probe is credited as integrated coverage.
 
 - 2026-12-12 — T1 accepted (band: self), 258 independent passing checks at b37f6072f for machine spool scheduling and direct card order. Staged clear and comparison-journal isolation remain T7.
 - 2026-12-12 — Choice: T1, machine spool: two independent background heads per kind, 32 starts per pass, rotating selection with rescans, and one isolated fallback lane for unresolved owners. Idle overlapping drains wait for earlier passes then rescan.
