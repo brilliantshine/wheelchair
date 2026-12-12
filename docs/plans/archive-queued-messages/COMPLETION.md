@@ -18,6 +18,12 @@ verified-by:
   - round: 5
     lane: GPT gpt-6.2-sol
     checks: Codex direct remediation of the revised invariant
+  - round: 14
+    lane: GPT gpt-6.2-sol
+    checks: Independent PASS before the full-run viewer fixes
+  - round: 15
+    lane: GPT gpt-6.2-sol
+    checks: Independent PASS on 8524349df745a8a9688a0151d694bb25d125fb7d
 ---
 
 # Completion Report — Let Archive finish after confirmation
@@ -444,3 +450,27 @@ Round 14 passed independently on `03a4c6a88aa5ba9a05ab87d013f30b3e5c9ffb40` with
 The full run on that head completed all nine suites. REMEDIATION-14.md preserves its summary and the targeted evidence. The Archive timestamp fixture now exercises the prepared machine path. The browser computes sticky offsets after updating chat so Firefox keeps the reader's place when the visible gallery item is replaced. The Chromium graph test exceeded 60 seconds in the full load and passed on each checkout in isolation. The retry brief includes all three named checks.
 
 The repaired commit passed the exact Spec commands with 496 Hub, 317 Machine and 271 Browser tests. All 66 chat-stability tests and all seven session-meta tests passed. The Firefox control kept both the preexisting reader's position and the synchronous overlay offsets in four repetitions per case. The original test timing and assertions remain intact.
+
+
+### Final accepted verification and full run
+
+Verifier 15 returned PASS on `8524349df745a8a9688a0151d694bb25d125fb7d` in accepted result `5e77f805-4df4-4466-94b6-12ca04174a5f`. The comparison captures were checkpointed. Exact Spec checks passed with 496 Hub, 317 Machine and 271 Browser tests. The timestamp fixture, both repeated Firefox cases and the isolated Chromium graph check passed. The verifier confirmed all three Check Once Built cases and the coordinated direct rejected-retry case. The hub keeps first-tap warnings and the accepted Archive state through a reload while preservation is pending.
+
+The full run used the repository runner with four browser workers. Viewer Node passed 2,911 tests. Browser passed 3,208 tests with 57 configured skips. Machine passed 1,573 with one host-dependent skip and the single baseline failure below. The graph check passed inside the full run in 45.8 seconds. The Firefox scroll regression and the app-session-meta Archive timestamp case passed in their full suites.
+
+The machine test `tool names do not dispatch outside connectors` reported the same two existing `gemini` checks at `viewer/pages/settings.js:2801` and `:2803` on the tested commit and the comparison commit `9b23fcf70bb016b0705cba95164135b37b3fdf99`. The comparison command was `node --test machine/test/name-guard.test.js`. This is the sole nonzero result in the run. [Baseline comparison](/tmp/wc-archive-build.PAHjdtXv/full-pass-15/baseline.txt)
+
+```text
+commit 8524349df745a8a9688a0151d694bb25d125fb7d
+suite viewer-browser exit 0 seconds 1611
+suite viewer-node exit 0 seconds 344
+suite machine exit 1 seconds 676
+suite test-support exit 0 seconds 83
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 22
+suite install exit 0 seconds 97
+suite sudo-helper exit 0 seconds 10
+suite secret-helper exit 0 seconds 35
+```
+
+The accepted Full build retains Checkout and Download custody across unsettled handoff. The dependent follow-up owns automatic recovery of interrupted export results. No new verifier finding was accepted as a rare path.
