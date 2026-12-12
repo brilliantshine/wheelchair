@@ -1840,10 +1840,12 @@ async function runSplitJob(hub, job) {
 function wakeOrdinary(hub, threadId, name) {
   const state = splitState(hub);
   const running = state.wakes.get(threadId);
+  // A wake that joins a running pass returns at once: the pass picks its name up on the next round,
+  // and the joiner's caller must not wait on another delivery's machine call.
   if (running) {
     running.names.add(name);
     running.again = true;
-    return running.promise;
+    return Promise.resolve();
   }
   const record = { names: new Set([name]), again: false, promise: null };
   state.wakes.set(threadId, record);
@@ -1855,12 +1857,13 @@ function wakeOrdinary(hub, threadId, name) {
         record.names.clear();
         const split = { jobs: [] };
         try {
-          await hub.withCoordinatedThread(threadId, async () => {
+          // The plain thread lock, taken at once, as the event and message wakes always took it.
+          await hub.withThread(threadId, async () => {
             const current = await hub.thread(threadId);
             if (current.archived) return;
             for (const wanted of names) {
               const recipient = current.sessions.find(item => item.name === wanted);
-              if (recipient) await deliver(hub, current, recipient, { coordinated: true, split });
+              if (recipient) await deliver(hub, current, recipient, { split });
             }
           });
         } catch { /* the periodic retry reaches it again */ }

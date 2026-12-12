@@ -3596,3 +3596,125 @@ test('legacy fallback retains exact transcript evidence requirement', { timeout:
     assert.equal(thread.sent.length, 1);
   } finally { await h.close(); }
 });
+
+// Ordinary enrolled queue wakes make their machine call with no thread lock held.
+async function postMessage(hub, id, text) {
+  const { Readable } = require('node:stream');
+  const { handle } = require('../app/hub.js');
+  const req = Readable.from([Buffer.from(JSON.stringify({ text }))]);
+  req.method = 'POST';
+  let status, output;
+  const res = { writeHead(code) { status = code; }, end(bytes) { output = JSON.parse(bytes); } };
+  await handle(hub, req, res, new URL(`http://localhost/wheelchair/api/threads/${id}/messages`), false);
+  return { status, body: output };
+}
+
+function holdLeadSubmits(h, name) {
+  const held = { ids: [], release: null };
+  const gate = new Promise((resolve) => { held.release = resolve; });
+  let first = true;
+  h.machineState.onSubmitHook = async ({ name: session, body }) => {
+    if (session !== name) return false;
+    held.ids.push(body.id);
+    if (first) { first = false; await gate; }
+    return false;
+  };
+  return held;
+}
+
+const within = (promise, ms, label) => Promise.race([
+  promise,
+  new Promise((_, reject) => setTimeout(() => reject(new Error(`${label} blocked for ${ms}ms`)), ms)),
+]);
+
+test('an enrolled message submit holds no lock: a same-thread save and unrelated thread delivery finish during the wait', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 60000 });
+  try {
+    const other = JSON.parse(JSON.stringify(await h.hub.thread(h.threadId)));
+    other.id = 't2'; other.title = 'Unrelated'; other.queues = { 'wc-t2-lead': [] };
+    Object.assign(other.sessions[0], { name: 'wc-t2-lead', session_instance: 'inst-wc-t2-lead-1', queue: [] });
+    await h.hub.save(other);
+    const held = holdLeadSubmits(h, h.leadName);
+
+    const sending = postMessage(h.hub, h.threadId, 'First');
+    await waitFor(() => held.ids.length === 1, { label: 'held machine submit' });
+
+    // The lock is free: a same-thread save and an unrelated thread's whole delivery both complete.
+    await within(h.hub.withThread(h.threadId, async () => {
+      const current = await h.hub.thread(h.threadId);
+      current.title = 'Saved during the wait';
+      await h.hub.save(current);
+    }), 2000, 'same-thread save');
+    const second = await within(postMessage(h.hub, h.threadId, 'Second'), 2000, 'second message');
+    assert.equal(second.status, 202);
+    await within(postMessage(h.hub, 't2', 'Unrelated message'), 5000, 'unrelated thread');
+    await waitFor(() => h.machineState.terminalWrites.some((write) => write.name === 'wc-t2-lead'), { label: 'unrelated delivery' });
+    assert.deepEqual(h.machineState.terminalWrites.filter((write) => write.name === h.leadName).map((write) => write.text.split('\n')[0]), []);
+
+    held.release();
+    assert.equal((await sending).status, 202);
+    const settled = await waitFor(async () => {
+      const current = await h.hub.thread(h.threadId);
+      return current.sessions[0].turn_ended === false && current.sessions[0].queue.length === 1 ? current : null;
+    }, { label: 'settlement' });
+    assert.equal(settled.title, 'Saved during the wait');
+    assert.match(settled.sessions[0].queue[0].text, /Second/);
+    assert.equal(h.machineState.terminalWrites.filter((write) => write.name === h.leadName).length, 1);
+    assert.equal(held.ids.length, 1);
+  } finally { await h.close(); }
+});
+
+test('an enrolled submit settles on a fresh read; a lost reply reconciles the same ID and a changed pane is not settled', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 60000 });
+  try {
+    const held = holdLeadSubmits(h, h.leadName);
+    h.machineState.dropNextSubmitReply = true;
+    const sending = postMessage(h.hub, h.threadId, 'First');
+    await waitFor(() => held.ids.length === 1, { label: 'held machine submit' });
+    await h.hub.withThread(h.threadId, async () => {
+      const current = await h.hub.thread(h.threadId);
+      await h.hub.enqueue(current, h.leadName, 'Second', 'user', false, { deliver: false });
+      current.title = 'Event during the wait';
+      await h.hub.save(current);
+    });
+    held.release();
+    await sending;
+    const ambiguous = await h.hub.thread(h.threadId);
+    // The reply was lost: nothing is clobbered, the head keeps its ID and reservation.
+    assert.equal(ambiguous.title, 'Event during the wait');
+    assert.deepEqual(ambiguous.sessions[0].queue.map((entry) => entry.text.split('\n')[0]), ['First', 'Second']);
+    assert.equal(ambiguous.sessions[0].queue[0].submit_id, held.ids[0]);
+    assert.equal(ambiguous.sessions[0].queue[0]._lead_input.state, 'possible_dispatch');
+
+    await h.hub.retryQueues();
+    const settled = await waitFor(async () => {
+      const current = await h.hub.thread(h.threadId);
+      return current.sessions[0].queue.length === 1 ? current : null;
+    }, { label: 'retry settlement' });
+    // The retry reconciled the saved ID through the machine's receipt: no second ID, one terminal write.
+    assert.deepEqual(held.ids, [held.ids[0]]);
+    assert.equal(settled.sessions[0].turn_ended, false);
+    assert.equal(h.machineState.terminalWrites.filter((write) => write.name === h.leadName).length, 1);
+    assert.equal(settled.title, 'Event during the wait');
+    assert.match(settled.sessions[0].queue[0].text, /Second/);
+  } finally { await h.close(); }
+
+  const fenced = await createIsolatedHarness({ queueRetryInterval: 60000 });
+  try {
+    const held = holdLeadSubmits(fenced, fenced.leadName);
+    const sending = postMessage(fenced.hub, fenced.threadId, 'First');
+    await waitFor(() => held.ids.length === 1, { label: 'held machine submit' });
+    await fenced.hub.withThread(fenced.threadId, async () => {
+      const current = await fenced.hub.thread(fenced.threadId);
+      current.sessions[0].pane_generation = 2; // a restart replaced the pane the submit went to
+      await fenced.hub.save(current);
+    });
+    held.release();
+    await sending;
+    const after = await fenced.hub.thread(fenced.threadId);
+    assert.equal(after.sessions[0].queue.length, 1);
+    assert.equal(after.sessions[0].queue[0]._lead_input.state, 'possible_dispatch');
+    assert.equal(after.sessions[0].queue[0].submit_id, held.ids[0]);
+    assert.equal(after.sessions[0].turn_ended, true);
+  } finally { await fenced.close(); }
+});
