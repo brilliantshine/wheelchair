@@ -249,3 +249,4 @@ created: 2026-12-12
 - Review check-in card after round 6: 3eda716d-dcfd-4a8f-bbd9-03c1115d6437.
 - Historical delivery question for the round 6 check-in: 4b2f3d08-987b-43b2-8549-780112ee6d40.
 - Final review candidate after round 8: `db572c15037b8cdadafa48df3f0a3e2b22ff5d52`. Scope and expected results are the Spec in that revision. Carry C1 (Archive during capture custody) and C2 (late historical recovery after fresh-round cleanup). Pending capped choice: move to build approval or pause.
+- Capped Move to build question 9c52370a-0051-4bf7-a7fa-bf4e0eea8ad7 for candidate db572c15037b8cdadafa48df3f0a3e2b22ff5d52.
