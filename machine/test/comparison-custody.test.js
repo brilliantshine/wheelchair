@@ -479,7 +479,13 @@ test('recovery custody holds Archive across restart until exact registered sourc
   assert.ok(pending.some(x => x.code === 'verifier_recovery_custody'));
   assert.deepEqual(await fs.readFile(upload), png); assert.equal((await fs.lstat(screen)).isSymbolicLink(), true);
   await fs.unlink(screen); await fs.rename(original, screen);
-  assert.deepEqual(await service.comparison.recovery(request), { state: 'preserved', stop_required: false });
+  verifier.status = 'ready';
+  service.liveTmux = () => new Set([verifier.name]);
+  const reordered = Object.fromEntries(Object.entries(binding).reverse());
+  assert.deepEqual(await service.comparison.recovery({ ...request, binding: reordered }), { state: 'preserved', stop_required: true, missing_sources: 1 });
+  verifier.status = 'stopped';
+  service.liveTmux = () => new Set();
+  assert.deepEqual(await service.comparison.recovery(request), { state: 'preserved', stop_required: false, missing_sources: 1 });
   assert.equal(archive.blockers(record).some(x => x.code === 'verifier_recovery_custody'), false);
   const custodyRoot = path.join(stateDir, 'verifier-recovery-custody');
   const threadDir = path.join(custodyRoot, (await fs.readdir(custodyRoot))[0]);
