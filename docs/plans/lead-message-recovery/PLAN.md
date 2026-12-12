@@ -10,13 +10,18 @@ created: 2026-12-11
 
 ## Open Questions
 
-None for the user at this stage.
+### Q1. What should ship when the app cannot prove what happened after Enter?
+
+- **Context.** The Codex rate-limit picker can consume paste and Enter, but Wheelchair cannot tie an attempted Enter to that handler. A visible prompt and a later quiet screen can also precede delayed delivery. The official Codex screen fixture reproduces the current adapter mistaking the picker for the composer.
+- **Prevent and recover safely.** Fix the picker detection, add a recovery card and retry only when the machine knows it withheld Enter and proves the original draft or a fresh send is safe. If Enter may have gone through, recheck for delivery and leave the receipt pending when it stays unclear. Keep the Claude and non-lead delivery fixes in scope.
+- **Wait for delivery proof.** Keep post-Enter recovery as a requirement and hold this plan until a supported provider signal can reliably confirm that the exact attempt was discarded or deduplicate its replay.
+- **Recommendation.** Prevent and recover safely.
 
 ## Watch List
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
 |---|---------|-------------------------|-----------------|---------|
-| 1 | Planning | Find a real provider signal that proves an attempted Enter was consumed by a prompt before the message reached the input queue. | No | Open. Quiet and a missing transcript match are insufficient. |
+| 1 | Planning | Find a real provider signal that proves an attempted Enter was consumed by a prompt before the message reached the input queue. | Yes | No usable signal demonstrated on current transports. Q1 records the scope choice. |
 | 2 | Planning | Define how a dismissal, its machine result, and the next queue attempt survive lost responses and Archive. | No | Drafted below. |
 
 ## Decision Log
@@ -66,3 +71,4 @@ None for the user at this stage.
 
 - 2026-12-11 — The user confirmed the thorough scope after review of the recent merges. The current base includes PRs #364, #366, #368 and #369. The incident replay confirmed a mismatch between tabs in the queued message and four-space replacements in the Claude transcript.
 - 2026-12-11 — Initial recovery draft identified the provider proof gap after Enter. Verify practical feasibility before review.
+- 2026-12-11 — Codex 0.172.0 source shows the model picker can consume both input events. The official screen fixture is misclassified as the composer by the current adapter. Current terminal snapshots and transcripts cannot identify which handler consumed the exact Enter. The feasibility check used checked-in fakes and the official source fixture, without a live provider replay.
