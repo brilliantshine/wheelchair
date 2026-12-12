@@ -196,6 +196,17 @@ created: 2026-12-12
 | Mechanics | major | Historical reconciliation can find the report before a fresh round exists and route it to the stopped owner. | upheld | Apply the active-owner notice rule during reconciliation, independent of fresh round creation. |
 | Mechanics | minor | Recipient-scoped deduplication cannot settle an acknowledgment lost at handoff. | upheld | Preserve exact recipient and submission identity, reconcile before rerouting, and test accepted, no-effect and unknown outcomes. |
 
+### Round 7 — 2026-12-12
+
+**Lanes:** Intent and Mechanics pending.
+
+**Input:** `6abeb896a2b0b46f5043484254014e1b85873583`. **State:** reserved.
+
+**Changed since Round 6:** Build status opens one authorized private historical result after journal receipt. Historical reconciliation and exact reads work independently of a fresh round and require no session notification.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
