@@ -144,7 +144,7 @@ flowchart TD
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
-| T1 | tricky: Implement approved Mockups dialog, source identity, viewport and comment interactions, regression coverage and guide | Viewer thread/picture/diagram pages, focused browser specs, viewer router and guide source references | Standard · Claude Sonnet 5.5 · xhigh | wc-4d7c0ee02ff3-worker-2 | Spec browser command with standalone picture and screenshot coverage. Check Once Built 1–3 for task acceptance and integrated verification. | in_progress |
+| T1 | tricky: Implement approved Mockups dialog, source identity, viewport and comment interactions, regression coverage and guide | Viewer thread/picture/diagram pages, focused browser specs, viewer router and guide source references | Standard · Claude Sonnet 5.5 · xhigh | wc-4d7c0ee02ff3-worker-2 | Spec browser command with standalone picture and screenshot coverage. Check Once Built 1–3 for task acceptance and integrated verification. | done |
 
 ## Log
 
@@ -160,3 +160,20 @@ Ready check, 2026-12-11. The hub and machine returned session state, no planning
 - 2026-12-11 — T1 attempt 1 needs correction. Review of 8c47b7214 found legacy gallery Open full size drops its viewed version, polling can remove the selected version or close the viewer, unavailable drafts cannot be reopened, PNG failure is not scoped to the selected screen, and both captures differ from approved layout details. The fresh brief keeps the passing work and calls out these deviations. The attempt also committed captures in the report directory, which the retry will keep in scratch for evidence intake.
 
 - 2026-12-11 — T1 attempt 2 acceptance snapshot ran all six focused specs in Chromium and Firefox. All six executions of Check Once Built 1–3 passed. Totals were 451 passed, 2 skipped, and 3 failures reproduced on the comparison commit `5f5ef6a524c7c559560e5d37ced7a71830df3384`: Chromium jump-to-latest could not find `#card-history-239`, and both Firefox stored-reply variants measured `40.4000244140625` px of drift against their `<= 1` assertion. The snapshot still needs to be matched against the worker's final committed files. The layout captures have been reviewed and the remaining fit and spacing corrections sent to the worker.
+
+- 2026-12-11 — Choice: T1, Descriptor lifetime: comparison and image-pair descriptors live in `overlay.screens` while the popup is open; `draftScreens` keeps a card only while an unsent draft exists (`thread.js`).
+- 2026-12-11 — Choice: T1, "Gone" is decided only from the loaded page: an absent comparison group or image card is unknown, not gone, so paging never changes venue (`thread.js` `popupGone`).
+- 2026-12-11 — Choice: T1, Gone originals draw an empty striped ghost frame, never fetched, only to hold a viewer already on it or a draft (`mockup-popup.js`).
+- 2026-12-11 — Choice: T1, Keyboard help stays as screen-reader `aria-describedby` text, with the visible rail line kept to the approved paragraph (`thread.js`, `thread.css`).
+- 2026-12-11 — Choice: T1, The toolbar comment button hides while a composer is open; focus goes to Place pin at center or the text, and back to the button on close (`mockup-popup.js`).
+- 2026-12-11 — Choice: T1, Phone head title shows the selected screen and the version it first appeared in (matching its `V` chip and info line); for an approval's fixed set it shows only the screen name (`thread.js` `paintTool`).
+- 2026-12-11 — Choice: T1, The `short` layout is driven by the visual viewport height under 560px (`thread.js`, `thread.css`).
+- 2026-12-11 — Choice: T1, Pin is a 26x32 box anchored at its bottom centre (`thread.css`).
+- 2026-12-11 — Choice: T1, An opener naming a card whose version is not known opens that card alone (`thread.js`).
+- 2026-12-11 — Choice: T1, A version that leaves the thread leaves the popup on its last heading ("Earlier version") and selection; the history list then shows the remaining versions plus "Earlier mockups" (`thread.js`).
+- 2026-12-11 — Choice: T1, Popup Fit inset applies horizontally only (8.5% of canvas width, max 97px, when the canvas is wider than 600px); vertical padding stays 16px (`picture-viewport.js`).
+- 2026-12-11 — Choice: T1, Removed the unused `panBy/fit/actual/zoomBy` viewport return methods (`picture-viewport.js`).
+- 2026-12-11 — Choice: T1, Carried over from the candidate: single-screen popup for standalone/comparison/image, fixed-set mode for approvals, rail reusing `.mg-list`, `.mo-info` showing the first-appearing version, phone picker replacing Prev/Next, popup allowed over an open desktop aside but refused on a phone with the aside open, scrim per theme, Close `aria-label` "Close", fixed `.spot-box` sticky positioning.
+- 2026-12-11 — Choice: T1, Phone-title expectations in three existing tests (`approval group, phone`, `full-size link follows the viewed version, phone`) were updated to the selected-screen title (`app-mockups.spec.js`).
+- 2026-12-11 — Choice: T1, Citations remapped once from the merge-base, not from the candidate's double-shifted numbers (`docs/guide/*.md`, `viewer/AGENTS.md`).
+- 2026-12-11 — T1 accepted (band: self): merged the exact reported product and test commit `b2b4923e091b4427dfa4058b903ab2697a6b084b`. The independently rerun focused suite was 454 passed, 2 skipped on byte-matching product files. All 10 directly affected cases passed after the final added shared-composer assertion, including the Firefox legacy-focus case named in the worker report. Both approved capture sizes were compared. Comparison checkpoint acknowledged.
