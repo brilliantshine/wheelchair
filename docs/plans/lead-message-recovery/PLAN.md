@@ -227,3 +227,6 @@ Update the affected Threads and Agents terminal guide entries and index descript
 - 2026-12-11 — Choice: T1, The HTTP test drives a real `submit` through the fake tmux (pane flips to a pasted draft on paste and back on Enter) and uses an empty `❯ ` composer, because the real Claude composer reads `readyClaude`'s placeholder as a draft (`machine/test/lead-input.test.js`, test 15).
 - 2026-12-11 — Choice: T1, Ran seven neighbouring suites beyond the brief's one command to cover the existing fixtures the brief named, which live outside my files (validation only; no edits there).
 - 2026-12-11 — T1 accepted (band: self): Focused rerun passed 18 tests. HTTP lookup settled a pending tab-expanded receipt with unchanged pane input counts, and competing exact and expanded evidence stayed pending.
+
+- 2026-12-11 — Integration uses the actual Codex adapter opt-in and snapshot recognizer in the submit fixtures. The older buffered-retry fixture now withholds Enter on a picker so it still exercises the same Enter-only retry safely.
+- 2026-12-11 — Integration treats two distinct expanded Claude candidates as competing without changing exact-only queue order. The expanded attachment also has to belong to the main transcript session.
