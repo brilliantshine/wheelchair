@@ -81,6 +81,17 @@ Validation: compare the instructions with the saved Mockups plan and remediation
 | Mechanics | major | A definitive receipt miss can resend a now-ineligible attempt. | upheld | Recheck eligibility before resend, keeping the exact confirmed-receipt path. `viewer/app/sessions.js:612-643`. |
 | Mechanics | minor | Targeted checks omit mapped comparison coverage. | upheld | Include mapped viewer and machine comparison commands in §§1–2. `test-support/test-map.json:37-73`. |
 
+### Round 2 — 2026-12-12
+
+**Lanes:** intent, Claude preferred. Mechanics, different provider preferred.
+
+**Input:** `56bcbb28e31891e0e23e68e257f28915a8bfd567`. **State:** reserved.
+
+**Changed since Round 1:** FAIL step commits pending rows. Exact predecessor check. Delayed or receipt-miss first dispatch rechecks eligibility and settles terminal refusals. Added corresponding scenarios and mapped focused validation.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
