@@ -156,7 +156,7 @@ Validation: compare the instructions with the saved Mockups plan and remediation
 
 | T1 | tricky: Authenticated committed repair evidence and machine boundary tests | machine/ and reports/T1.md | Standard (GPT gpt-6.1-terra) | wc-d1a189c43e82-worker | Spec machine validation | in_progress |
 | T2 | tricky: Hub admission, delayed first dispatch, replay and replacement ownership | viewer/app/ and focused viewer unit fixtures, excluding T3; reports/T2.md | Standard (GPT gpt-6.1-terra) | wc-d1a189c43e82-worker-2 | Spec viewer comparison commands excluding T3 and protocol | in_progress |
-| T3 | tricky: Normal HTTP Build-to-Verify regression, identity and report provenance | viewer/test/app-comparison-launch-integration.test.js and existing HTTP fixture helper if needed; reports/T3.md | Standard | — | npm --prefix viewer test -- test/app-comparison-launch-integration.test.js | pending |
+| T3 | tricky: Normal HTTP Build-to-Verify regression, identity and report provenance | viewer/test/app-comparison-launch-integration.test.js and existing HTTP fixture helper if needed; reports/T3.md | Standard (GPT gpt-6.1-terra) | wc-d1a189c43e82-worker-3 | npm --prefix viewer test -- test/app-comparison-launch-integration.test.js | in_progress |
 | T4 | tricky: Repair instructions, Mockups resume runbook and guide | protocol/app/sub-lead.md, docs/guide/ affected citations, MOCKUPS-RESUME.md and reports/T4.md | Standard | — | Spec §3 source comparison and test/protocol-rules.test.js | pending |
 
 ## Log
