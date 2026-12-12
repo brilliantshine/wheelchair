@@ -1401,6 +1401,8 @@ test('defect 2: replacement restart_context enrolls under /v1/lead-input, comple
       receipt_turn_id: ctxHold.turn_id,
       delivery_id: 'del-ctx-done',
     });
+    const deadline = Date.now() + 2000;
+    while (h.machineState.terminalWrites.length < 2 && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
     assert.equal(h.machineState.terminalWrites.length, 2, 'report delivered only after restart_context completed');
     assert.equal(h.machineState.terminalWrites[1].text, 'Waiting report behind context');
   } finally {

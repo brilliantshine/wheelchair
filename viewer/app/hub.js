@@ -367,7 +367,7 @@ class Hub {
   async gallery(payload) { return this.withThread(payload.thread_id, () => this.updateThread(payload.thread_id, thread => require('./gallery.js').accept(this, thread, payload))); }
   async event(payload) {
     const receivedAt = new Date().toISOString();
-    const result = await this.withThread(payload.thread_id, () => sessions.event(this, payload, receivedAt));
+    const result = await this.withThread(payload.thread_id, () => sessions.event(this, payload, receivedAt, { deferDelivery: true }));
     // Waiting launches can require other thread locks and machine I/O. They are a wake,
     // not part of the durable event receipt; the periodic pass also retries them.
     if (payload.reading && !result.duplicate) setImmediate(() => {

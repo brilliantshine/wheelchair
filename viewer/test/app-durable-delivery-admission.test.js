@@ -630,3 +630,25 @@ test('a reading receipt does not wait for unrelated waiting launches', { timeout
   await launched;
   release();
 });
+
+test('an event receipt is saved before its queued delivery is attempted', { timeout: 5000 }, async (t) => {
+  const { hub, machine } = await setupHub(t);
+  const thread = await makeThread(hub, machine);
+  const target = thread.sessions[0];
+  target.role = 'worker';
+  await require('../app/sessions.js').enqueue(hub, thread, target.name, 'queued', 'app', false, { deliver: false });
+  let release, started;
+  const held = new Promise(resolve => { release = resolve; });
+  const submitting = new Promise(resolve => { started = resolve; });
+  const call = hub.call.bind(hub);
+  t.mock.method(hub, 'call', async (...args) => {
+    if (args[1].endsWith('/submit')) { started(); await held; }
+    return call(...args);
+  });
+  t.after(() => release());
+  const result = await hub.event({ thread_id: thread.id, session: target.name, type: 'ready', delivery_id: 'deferred-submit' });
+  assert.deepEqual(result, { ok: true });
+  assert.ok((await hub.thread(thread.id)).delivered_ids.includes('deferred-submit'));
+  await Promise.race([submitting, new Promise((_, reject) => setTimeout(() => reject(new Error('submit did not start')), 2000))]);
+  release();
+});

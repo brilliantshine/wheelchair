@@ -2317,7 +2317,7 @@ async function requestCompact(hub, threadId, name, turnEndedAt, machine) {
     if (!accepted) await deliver(hub, thread, target);
   });
 }
-async function event(hub, payload, receivedAt = new Date().toISOString(), { recovered = false, deliver: shouldDeliver = true, thread: loadedThread = null, skipDefer = false, skipFollowBoundary = false, receiptResult = false, receiptSubmitId = null } = {}) {
+async function event(hub, payload, receivedAt = new Date().toISOString(), { recovered = false, deliver: shouldDeliver = true, deferDelivery = false, thread: loadedThread = null, skipDefer = false, skipFollowBoundary = false, receiptResult = false, receiptSubmitId = null } = {}) {
   const thread = loadedThread || await hub.thread(payload.thread_id);
   thread.delivered_ids ||= [];
   if (payload.delivery_id && thread.delivered_ids.includes(payload.delivery_id)) {
@@ -2351,7 +2351,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
         pane_generation: payload.pane_generation, delivery_id: payload.delivery_id, end_reason: 'idle',
         ...(Number.isInteger(payload.context_tokens) ? { context_tokens: payload.context_tokens } : {}),
         ...(target.active_submit_id ? { submission: { id: target.active_submit_id, state: 'done' } } : {}),
-      }, receivedAt, { thread, deliver: shouldDeliver }),
+      }, receivedAt, { thread, deliver: shouldDeliver, deferDelivery }),
     });
   }
   if (await succession.candidateEvent(hub, thread, target, payload)
@@ -2858,7 +2858,16 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     if (freshTarget?.recovery && !freshTarget.restart_hold) await leadRecovery.tick(hub, freshThread, freshTarget, { applyProjectTools, enqueue, deliver });
   }).catch(() => {}));
   if (!effectiveStaleTurnEnd && !lateIdleEnd) deliveryTargets.add(target.name);
-  if (shouldDeliver) for (const name of deliveryTargets) await deliver(hub, thread, session(thread, name));
+  if (shouldDeliver && deferDelivery) {
+    for (const name of deliveryTargets) setImmediate(() => {
+      if (hub.closed) return;
+      hub.withThread(thread.id, async () => {
+        const current = await hub.thread(thread.id);
+        const recipient = current.sessions.find(item => item.name === name);
+        if (recipient && !current.archived) await deliver(hub, current, recipient);
+      }).catch(() => {});
+    });
+  } else if (shouldDeliver) for (const name of deliveryTargets) await deliver(hub, thread, session(thread, name));
   if (promptResult.handled) {
     return {
       ok: true,
