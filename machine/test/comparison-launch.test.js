@@ -104,7 +104,8 @@ case "$(basename "$0"):$1" in
       shift
     done
     if [ -f "$FAKE_TMUX_DIR/refuse-start" ]; then exit 1; fi
-    (set -C; printf '%s\\n' "$marker" > "$FAKE_TMUX_DIR/$name") ;;
+    (set -C; printf '%s\\n' "$marker" > "$FAKE_TMUX_DIR/$name")
+    case "$1" in *verifier-launch-gate.js*) bash -c "\${1%% && exec *}" ;; esac ;;
   tmux:show-environment) cat "$FAKE_TMUX_DIR/\${3#=}" ;;
   tmux:kill-session)
     target="\${3#=}"
@@ -511,6 +512,71 @@ test('checked worker HTTP result recovers a lost acknowledgement from its privat
     assert.equal((await submit(report)).body.id, first.body.id);
     assert.equal((await journal.status()).reports.length, 1);
   } finally { await env.close(); await closeHttpServer(hub); }
+});
+
+test('authenticated recovery stops the exact predecessor and retains replacement receipts across restart', async () => {
+  const root = await temp();
+  let env = await service(root);
+  try {
+    const repo = await comparisonRepo(root, env);
+    git(repo, 'remote', 'add', 'origin', repo);
+    const revision = git(repo, 'rev-parse', 'HEAD');
+    const build = { run_id: 'recovery-run', approval_id: 'approval', mode: 'comparison' };
+    const expected_version = env.instance.version;
+    const thread_id = 'recovery';
+    const starter = await start(env, { name: 'wc-recovery-sub-lead', role: 'sub-lead', thread_id, worktree: repo,
+      comparison_build: build, expected_version, attempt_id: 'starter' });
+    const original = { role: 'verifier', cli: 'claude', thread_id, token: 'verifier-token', name: 'wc-recovery-verifier',
+      attempt_id: 'original', started_by: starter.name, project_dir: repo, comparison_build: build, expected_version,
+      comparison_report: { round_id: 'round', pass: 1, slot: 1, slot_count: 1, revision } };
+    assert.equal((await postStart(env, original)).status, 201);
+    const binding = { role: 'verifier', reporter: original.name, run_id: build.run_id, approval_id: build.approval_id,
+      attempt_id: original.attempt_id, started_by: starter.name, round_id: 'round', pass: 1, slot: 1, revision };
+    const stop = () => api(env, 'DELETE', `/v1/sessions/${original.name}?recovery_stop=1`, { thread_id, binding }, hubHeader);
+    const recovery = action => api(env, 'POST', '/v1/comparisons/recovery', { thread_id, binding, action }, hubHeader);
+    assert.equal((await stop()).status, 202);
+    assert.equal((await recovery('preserve')).body.stop_required, true);
+    const pane = path.join(env.fake.tmux, original.name);
+    const marker = await fs.readFile(pane);
+    await fs.writeFile(pane, 'WHEELCHAIR_COMPARISON_INSTANCE=other');
+    assert.equal((await stop()).status, 202);
+    assert.equal(await fs.readFile(pane, 'utf8'), 'WHEELCHAIR_COMPARISON_INSTANCE=other');
+    await fs.writeFile(pane, marker);
+    const unknown = path.join(env.fake.tmux, 'unknown');
+    await fs.writeFile(unknown, '');
+    assert.equal((await stop()).status, 202);
+    await fs.unlink(unknown);
+    const stopped = await stop();
+    assert.deepEqual(stopped, { status: 200, body: { ok: true, state: 'stopped' } });
+    assert.deepEqual(await stop(), stopped);
+    assert.deepEqual((await recovery('stop-status')).body, { state: 'stopped' });
+
+    const candidate = (suffix, attempt_id) => ({ ...original, name: original.name + '-' + suffix, attempt_id,
+      comparison_report: { ...original.comparison_report, replaces: original.name }, recovery_replaces: { binding } });
+    const receipt = body => api(env, 'GET', `/v1/sessions/${body.name}/start-receipt?thread_id=${thread_id}&role=verifier&attempt_id=${body.attempt_id}`, undefined, hubHeader);
+    const refused = candidate('2', 'refused-attempt');
+    const prepare = env.instance.prepareLaunch.bind(env.instance);
+    env.instance.prepareLaunch = (input, ...args) => input.name === refused.name
+      ? Promise.reject(Object.assign(Error('fixture refused after preparation'), { status: 409 }))
+      : prepare(input, ...args);
+    assert.equal((await postStart(env, refused)).status, 409);
+    assert.equal((await receipt(refused)).body.state, 'refused');
+    const admitted = candidate('3', 'replacement-attempt');
+    const started = await postStart(env, admitted);
+    assert.equal(started.status, 201, JSON.stringify(started.body));
+    assert.equal(started.body.recovery_replaces, undefined);
+    const positive = await receipt(admitted);
+    assert.equal(positive.body.state, 'started');
+    assert.equal(positive.body.attempt_id, admitted.attempt_id);
+    assert.ok(positive.body.session_instance);
+    assert.equal(positive.body.pane_generation, 1);
+    await fs.unlink(path.join(env.fake.tmux, admitted.name));
+    await env.close();
+    env = await service(root);
+    assert.deepEqual(await receipt(admitted), positive);
+    assert.equal((await receipt(refused)).body.state, 'refused');
+    assert.deepEqual((await recovery('stop-status')).body, { state: 'stopped' });
+  } finally { await env.close(); }
 });
 
 test('a stopped planned verifier keeps its TMPDIR screenshot past cleanup grace before intake', async () => {
