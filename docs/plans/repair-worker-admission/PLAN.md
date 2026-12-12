@@ -99,6 +99,17 @@ Validation: compare the instructions with the saved Mockups plan and remediation
 | Mechanics | major | Split-quota recovery bypasses ordinary receipt-miss handling. | upheld | Distinguish exact, missing and unresolved receipts, recheck worker eligibility and use the atomic retire-or-adopt operation. Cover it in the launch fixture. `viewer/app/sessions.js:500-609`, `machine/service.js:1817-1857`. |
 | Mechanics | major | A predecessor worker record can lack its machine field. | upheld | Verify its exact authenticated launch receipt and saved checkout on the owning machine. Exercise this record shape with a successor sub-lead. `viewer/app/sessions.js:1003-1025,3477-3497`, `machine/service.js:1747-1769`. |
 
+### Round 3 — 2026-12-12
+
+**Lanes:** intent, Claude preferred. Mechanics, different provider preferred.
+
+**Input:** `46a0dce54d19e68ddabd94dfcba70a1c074ccc5a`. **State:** reserved.
+
+**Changed since Round 2:** Delayed launches use the task source for the current stage. Exact split-quota receipt states and shared atomic retire-or-adopt for ineligible saved dispatches. Exact machine receipt proves checkout ownership for older workers. Added corresponding tests.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
