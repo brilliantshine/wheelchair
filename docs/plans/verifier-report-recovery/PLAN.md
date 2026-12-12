@@ -252,13 +252,13 @@ flowchart TD
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
-| T1 | tricky — Legacy Codex original Stop reservation and exact private report lookup | connectors/codex/, machine/service.js event/lookup paths, machine/lib/verifier-report-lookup.js, machine/test/service.test.js, reports/T1.md | Heavy (gpt / gpt-6.2-sol) | `wc-bec032e67c26-worker-12` | Spec machine command | in_progress |
+| T1 | tricky — Legacy Codex original Stop reservation and exact private report lookup | connectors/codex/, machine/service.js event/lookup paths, machine/lib/verifier-report-lookup.js, machine/test/service.test.js, reports/T1.md | Heavy (gpt / gpt-6.2-sol) | `wc-bec032e67c26-worker-12` | Spec machine command | done |
 | T2 | tricky — Durable completion intake and private report work scheduler | viewer/app event intake and report work, verifier-delivery fixture, reports/T2.md | Standard xhigh (gpt / gpt-6.1-terra) | `wc-bec032e67c26-worker-5` | Spec viewer command | done |
 | T3 | tricky — Mockups owner runbook, guide and canonical verification workflow | protocol/app/sub-lead.md, docs/guide/, parent recovery note, owner runbook, reports/T3.md | Standard (gpt / gpt-6.1-terra) | `wc-bec032e67c26-worker-3` | protocol-rules and git diff --check | done |
-| T4 | tricky — Historical capture custody and Confirm Archive across restart, including C1 | machine archive/custody libraries and comparison-custody or exact-entrypoint tests, reports/T4.md | Standard xhigh (gpt / gpt-6.1-terra) | `wc-bec032e67c26-worker-10` | Spec machine command and C1 | in_progress |
-| T5 | tricky — Exact machine stop and durable replacement admission/refusal/retirement | machine/lib/verifier-replacement.js, comparison-launch fixture, reports/T5.md | Standard xhigh (gpt / gpt-6.1-terra) | `wc-bec032e67c26-worker-14` | Spec machine command | in_progress |
-| T6 | tricky — Historical reconciliation, private status/open and journal settlement, including C2 | viewer historical result/round workflow and comparison fixtures, reports/T6.md | Standard xhigh (gpt / gpt-6.1-terra) | `wc-bec032e67c26-worker-11` | Spec viewer command and C2 | in_progress |
-| T7 | tricky — Reserved same-owner replacement, early evidence and launch settlement | viewer/app/comparison-replacement.js and launch-admission.js, launch integration fixture, reports/T7.md | Standard xhigh (gpt / gpt-6.1-terra) | `wc-bec032e67c26-worker-13` | Spec viewer command | in_progress |
+| T4 | tricky — Historical capture custody and Confirm Archive across restart, including C1 | machine archive/custody libraries and comparison-custody or exact-entrypoint tests, reports/T4.md | Standard xhigh (gpt / gpt-6.1-terra) | `wc-bec032e67c26-worker-10` | Spec machine command and C1 | done |
+| T5 | tricky — Exact machine stop and durable replacement admission/refusal/retirement | machine/lib/verifier-replacement.js, comparison-launch fixture, reports/T5.md | Standard xhigh (gpt / gpt-6.1-terra) | `wc-bec032e67c26-worker-14` | Spec machine command | done |
+| T6 | tricky — Historical reconciliation, private status/open and journal settlement, including C2 | viewer historical result/round workflow and comparison fixtures, reports/T6.md | Standard xhigh (gpt / gpt-6.1-terra) | `wc-bec032e67c26-worker-11` | Spec viewer command and C2 | done |
+| T7 | tricky — Reserved same-owner replacement, early evidence and launch settlement | viewer/app/comparison-replacement.js and launch-admission.js, launch integration fixture, reports/T7.md | Standard xhigh (gpt / gpt-6.1-terra) | `wc-bec032e67c26-worker-13` | Spec viewer command | done |
 
 ## Log
 
@@ -303,3 +303,19 @@ flowchart TD
 - 2026-12-12 — Choice: T2, thread coordination: Use the same coordinated lock for admission and settlement.
 
 - 2026-12-12 — T5 and T7 produced tested partial guard modules without service integration. T7 can now wire the hub against accepted T2 event code. T5 carries a cross-process admission fence prototyped and exercised by the sub-lead, with service wiring to follow T1.
+
+- 2026-12-12 — T1 accepted (band: self, b2ff948f4). Reran the machine service gate, 245 passed. Exact legacy Stop admission, raw terminal proof, exhaustion and lookup are wired. Integrated the retained lookup with the authenticated build work scheduler so a verified original can settle without a new Stop.
+- 2026-12-12 — Choice: T1, reservation order: Order staged raw receipts by timestamp, filesystem modification time and filename. Match bridge source identity before adopting the raw receipt.
+- 2026-12-12 — Choice: T1, source proof: Store raw file identity, offsets and digest privately; prefer the exact terminal answer and use the saved startup marker or legacy role prefix.
+- 2026-12-12 — Choice: T1, retry bounds: Use a 60-second intake retry budget, 30-second machine sweep and the Spec's 24-hour exhaustion retention.
+- 2026-12-12 — T4 accepted (band: self, 7e040ec0c plus integration). Reran the 22-test custody/runtime gate and the real C1 Confirm Archive route with a restarted machine.
+- 2026-12-12 — Choice: T4, custody: Use same-attempt private manifests and exact registered source descriptors. Keep provider rollouts outside cleanup roots in their bound account locations. Permit custody while the original pane is live and persist the need for exact stop once observed.
+- 2026-12-12 — Choice: T4, historical receipt: Preserve accepted duplicate receipt identity after abandonment. Integration retains original latest-child and omission checks.
+- 2026-12-12 — T5 accepted (band: self, 570054e04 plus integration). Reran the 14-test launch gate and passed the authenticated stop, replaced-pane rejection, definitive refusal, fresh attempt and positive receipt restart fixture.
+- 2026-12-12 — Choice: T5, dispatch: Use a per-launch immutable filesystem claim inside tmux. A retirement winner fences delayed commands, and a persisted admission remains positive after pane exit.
+- 2026-12-12 — T6 accepted (band: self, a07ee8c47 plus integration). Reran the 24-test workflow gate. C2 proved one historical registration and private report in the original round with a matching machine journal receipt and the fresh roster unchanged.
+- 2026-12-12 — Choice: T6, ownership: Require a unique active same-build owner for private operations. Fence outstanding replies by the authorized owner, instance, pane generation and exact source binding.
+- 2026-12-12 — Choice: T6, exact access: Treat a saved legacy accepted registration as receipt evidence. The private CLI refuses extra flags. Pending responses omit report handles.
+- 2026-12-12 — T7 accepted (band: self, e792f4272 plus integration). Reran the 44-test guarded launch gate and passed HTTP staging in both arrival orders and with only an unresolved observation. Integrated terminal retirement and exact receipt pane identity.
+- 2026-12-12 — Choice: T7, staging: Save early completion and observation separately under the private slot reservation. Dispatch outside admission coordination, publish the child only on its exact positive receipt, and reconcile old staged evidence without a second launch.
+- 2026-12-12 — Integration decisions: Use the existing private session list for recovery status. Use comparison status work owned by the hub and keep the original result out of public projections. Keep the ordinary report stub's enablement out of this build. Origin and local refs still have no branch named for bf57f249f56e, and origin/main's changes since the parent merge are forecast-reserve work.
