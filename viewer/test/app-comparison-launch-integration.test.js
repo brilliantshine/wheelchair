@@ -4,17 +4,38 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+const { makeTemp } = require('../../test-support/run-dir');
 const { setup, close, thread, card, api, machinePost } = require('./helpers/app');
 const { Hub } = require('../app/hub');
 
 async function fixture(t) {
   const ctx = await setup();
   let head = 'a'.repeat(40), heads = [];
+  const repo = await makeTemp('repair-plan-');
+  const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim();
+  git('init', '-q'); git('config', 'user.name', 'Fixture'); git('config', 'user.email', 'fixture@example.test');
+  const commitRows = async rows => {
+    await fs.writeFile(path.join(repo, 'PLAN.md'), `status: verifying\n\n## Implementation Tasks\n\n| ID | Objective | Status |\n| --- | --- | --- |\n${rows.map(([id, status]) => `| ${id} | Repair ${id} | ${status} |`).join('\n')}\n`);
+    git('add', 'PLAN.md'); git('commit', '-qm', 'Commit repair evidence');
+    return git('rev-parse', 'HEAD');
+  };
+  await commitRows([['T1', 'pending']]);
+  const repairCalls = [];
   const proxy = http.createServer((req, res) => {
     if (req.url === '/v1/comparisons/heads' && req.method === 'POST') {
       const chunks = []; req.on('data', x => chunks.push(x)); req.on('end', () => {
         heads.push(JSON.parse(Buffer.concat(chunks)));
         res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ revision: head }));
+      }); return;
+    }
+    if (req.url === '/v1/comparison/repair-task' && req.method === 'POST') {
+      const chunks = []; req.on('data', x => chunks.push(x)); req.on('end', () => {
+        const body = JSON.parse(Buffer.concat(chunks)); repairCalls.push(body);
+        const revision = git('rev-parse', 'HEAD'), plan = git('show', `${revision}:PLAN.md`);
+        const match = plan.match(new RegExp(`^\\| ${body.task} \\|[^\\n]*\\| (pending|in_progress) \\|$`, 'm'));
+        res.writeHead(match ? 200 : 409, { 'content-type': 'application/json' });
+        res.end(JSON.stringify(match ? { head: revision, revision, status: 'verifying', task: body.task, task_status: match[1] } : { error: 'ineligible task' }));
       }); return;
     }
     const upstream = http.request({ host: '127.0.0.1', port: ctx.machine.port, method: req.method, path: req.url, headers: req.headers }, response => { res.writeHead(response.statusCode, response.headers); response.pipe(res); });
@@ -32,9 +53,42 @@ async function fixture(t) {
   const name = builder.body.session.name;
   const progress = await card(ctx, made.id, name, { kind: 'progress', done: 0, total: 2, machines: ['hub'], choice_waiting: false, tasks: [{ id: 'T1', title: 'First', status: 'pending' }, { id: 'T2', title: 'Second', status: 'in_progress' }] });
   assert.equal(progress.status, 202, JSON.stringify(progress.body));
-  return { ctx, made, lead, name, heads, setHead: value => { head = value; }, hub: new Hub({ stateDir: ctx.state }) };
+  return { ctx, made, lead, name, heads, repairCalls, commitRows, setHead: value => { head = value; }, hub: new Hub({ stateDir: ctx.state }) };
 }
 const post = (f, data) => machinePost(f.ctx, '/machine/session', { calling_session: f.name, ...data });
+
+test('committed repair task launches through HTTP with Verify pinned', async t => {
+  const f = await fixture(t);
+  const opened = await post(f, { action: 'verification-open', attempt: 'repair-open', pass: 1, slots: 1 });
+  assert.equal(opened.status, 200, JSON.stringify(opened.body));
+  const verifier = await post(f, { action: 'start', role: 'verifier', attempt_id: 'repair-verifier', verification_round: opened.body.round_id, verification_slot: 1 });
+  assert.equal(verifier.status, 200, JSON.stringify(verifier.body));
+  const pin = await card(f.ctx, f.made.id, f.name, { kind: 'progress', stage: 'verify', phase: 'fixing', pass: 1, found: 1, fixed: 0, machines: ['hub'], choice_waiting: false });
+  assert.equal(pin.status, 202, JSON.stringify(pin.body));
+  await f.commitRows([['T1', 'done'], ['T3', 'pending'], ['T4', 'blocked']]);
+  const before = f.ctx.machine.calls.filter(c => c.method === 'POST' && c.path === '/v1/sessions').length;
+  for (const task of ['T1', 'T2', 'T4']) {
+    const attempt_id = `refused-${task}`;
+    const refused = await post(f, { action: 'start', role: 'worker', attempt_id, task });
+    assert.equal(refused.status, 409, JSON.stringify(refused.body));
+    assert.equal((await f.hub.thread(f.made.id)).sessions.some(s => s.attempt_id === attempt_id), false);
+  }
+  assert.equal(f.ctx.machine.calls.filter(c => c.method === 'POST' && c.path === '/v1/sessions').length, before);
+  const request = { action: 'start', role: 'worker', attempt_id: 'repair-worker', task: 'T3' };
+  f.ctx.machine.dropNextStart = 1;
+  assert.equal((await post(f, request)).status, 503);
+  const pending = (await f.hub.thread(f.made.id)).sessions.find(s => s.attempt_id === request.attempt_id);
+  assert.equal(pending.comparison_report.task, 'T3');
+  assert.match(pending.comparison_report.acceptance_id, /^[0-9a-f-]{36}$/);
+  await f.commitRows([['T1', 'done'], ['T3', 'done'], ['T4', 'blocked']]);
+  assert.equal((await post(f, { ...request, task: 'T1' })).status, 409);
+  const worker = await post(f, request);
+  assert.equal(worker.status, 200, JSON.stringify(worker.body));
+  assert.deepEqual(f.ctx.machine.sessions.get(worker.body.session.name).comparison_report, pending.comparison_report);
+  assert.ok(f.repairCalls.some(call => call.task === 'T3'));
+  assert.equal((await f.hub.thread(f.made.id)).pinned.progress.id, pin.body.id);
+  assert.equal(f.ctx.machine.sessions.get(worker.body.session.name).comparison_report.task, 'T3');
+});
 
 test('a different registered machine cannot open or bind another machine’s roster', async t => {
   const f = await fixture(t);
