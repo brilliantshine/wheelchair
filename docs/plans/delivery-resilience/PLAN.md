@@ -202,6 +202,8 @@ git diff --check
 
 **Changed since Round 7:** The approved split moves background transcript-backed report lookup to a child. Existing bounded transcript reads and report settlement remain. Review the narrower event acknowledgment scope and the isolation check for an unrelated thread while a report read is pending.
 
+Intent review returned no findings. Mechanics review pending.
+
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
 
