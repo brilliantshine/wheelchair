@@ -232,7 +232,7 @@ Both reviews returned no findings.
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | Isolate ordered machine spools and immediate cards (tricky) | Machine spool scheduler, card sequencing and service fixtures | Standard / gpt-6.1-terra high retry | wc-9d4d035212ac-worker-7 | Machine service, lead-input and comparison relay fixtures | done |
-| T2 | Apply keyed roster evidence and recover dropped readiness (tricky) | Hub roster timer and exact ready transition plus focused fixtures | Standard / gpt-6.1-terra xhigh retry | wc-9d4d035212ac-worker-9 | Durable admission, durable lead delivery, comparison verifier delivery, fallback and report retry | in_progress |
+| T2 | Apply keyed roster evidence and recover dropped readiness (tricky) | Hub roster timer and exact ready transition plus focused fixtures | Standard / gpt-6.1-terra xhigh retry | wc-9d4d035212ac-worker-9 | Durable admission, durable lead delivery, comparison verifier delivery, fallback and report retry | done |
 | T3 | Show status and retry in the queue (tricky) | Thread queue UI, browser fixtures and guide | Standard / gpt-6.1-terra | wc-9d4d035212ac-worker-3 | Thread and chat stability browser fixtures | done |
 | T4 | Bound and diagnose the machine launch relay and start (tricky) | Machine launch forwarding, start and focused machine fixtures | Standard / awaiting dispatch | | Comparison launch and machine service | pending |
 | T5 | Prove integrated two-thread recovery and replay (tricky) | Comparison publication integration fixture and test helper as needed | Heavy / gpt-6.2-sol | wc-9d4d035212ac-worker-12 | Isolated machine and hub, including Check Once Built row 1 | in_progress |
@@ -244,6 +244,11 @@ Both reviews returned no findings.
 | T11 | Bind hub launch admission and diagnose historical retries (tricky) | Hub launch admission, launch integration and Mockups owner procedure | Standard / awaiting dispatch | | Real machine and hub delays, lost reply, exact replay | pending |
 
 ## Log
+
+- 2026-12-12 — T2 accepted (band: self): 81 owned focus checks passed at bba388fc1. Two adjacent fixtures assumed the previous timing. Moved the stale roster test’s hold to the roster response and checked the confirming read. The restart test now waits for the saved post-event delivery. Both files passed together, 65 tests. T5 still needs integrated real-service evidence.
+- 2026-12-12 — Choice: T2, roster work: 32 rotating thread and machine slots, a 10-second positive proof age, shared machine roster requests and per-thread confirming reads for missing sessions.
+- 2026-12-12 — Choice: T2, roster recovery: let active launches become ready while a private exact turn fence prevents premature delivery. Preserve the normal ready path and keep an ended initialized launch waiting when completion proof is unavailable.
+- 2026-12-12 — Choice: T2, focused fixtures: hold a missing-session confirmation on A while making B eligible and use a saved submission identity for the completion fixture.
 
 - 2026-12-12 — T5 third attempt da062909f reached A’s actual thread lock and repeated the passing replay case. B was already ready from the start response even though the subsequent ready event was dropped. Re-briefed a machine-ready gate before launch, and escalated T5 to Heavy. Neither probe is credited as integrated coverage.
 
