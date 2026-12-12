@@ -253,7 +253,7 @@ flowchart TD
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | tricky — Durable original Stop and exact turn lookup, machine custody, stop and guarded launch receipts | machine/, connectors/, reports/T1.md | Standard (gpt / gpt-6.1-terra) | `wc-bec032e67c26-worker` | Spec machine command | in_progress |
-| T2 | tricky — Durable report work, historical status and access, recovery roster and replacement settlement | viewer/, reports/T2.md | Standard | | Spec viewer command | pending |
+| T2 | tricky — Durable report work, historical status and access, recovery roster and replacement settlement | viewer/, reports/T2.md | Standard (gpt / gpt-6.1-terra) | `wc-bec032e67c26-worker-2` | Spec viewer command | in_progress |
 | T3 | tricky — Mockups owner runbook, guide and canonical verification workflow | protocol/app/sub-lead.md, docs/guide/, parent recovery note, owner runbook, reports/T3.md | Standard | | protocol-rules and git diff --check | pending |
 
 ## Log
