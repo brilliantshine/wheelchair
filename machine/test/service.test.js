@@ -4682,6 +4682,79 @@ test('confirmed Archive orders managed tmux input without fencing the detached l
   }
 });
 
+test('a delayed Codex hook completes the sent receipt when Archive refuses the prepared duplicate text', async () => {
+  const root = await temp();
+  const hub = await hubServer();
+  const env = fastDrain(await service(root, { pane: readyCodex, config: { hub_url: hub.url } }));
+  const prepared = createMockGate('prepared Codex boundary on disk');
+  const waitingHook = createMockGate('earlier hook arrived');
+  const drainingStop = createMockGate('prior stop draining');
+  const id = 'cf-codex-prepared-hook', threadId = 'codex-thread', message = 'Continue.';
+  let submit, priorStop, callback;
+  try {
+    const target = await start(env, { thread_id: id, cli: 'codex', idle_start: false });
+    const lead = env.instance.sessions[target.name];
+    lead.pending_initial = '';
+    lead.status = 'ready';
+    lead.turn_active = false;
+    const rollout = path.join(root, 'prior-rollout.jsonl');
+    const line = payload => `${JSON.stringify({ timestamp: new Date().toISOString(), type: 'event_msg', payload })}\n`;
+    await fs.writeFile(rollout, `${JSON.stringify({ type: 'session_meta', payload: { id: threadId } })}\n`);
+    lead.codex_thread_id = threadId;
+    lead.source_transcript = rollout;
+    const url = `/v1/sessions/${target.name}/submit`;
+    const send = submitId => api(env, 'POST', url, { text: message, submit_id: submitId }, hubHeader);
+    const read = submitId => api(env, 'GET', `${url}/${submitId}`, undefined, hubHeader);
+    const enters = async () => (await log(env)).split('\n').filter(line => line === `tmux send-keys -t ${target.name} Enter`).length;
+    const initialEnters = await enters();
+    assert.equal((await send('first')).status, 200);
+    assert.equal(await enters(), initialEnters + 1);
+    const blocker = await start(env, { thread_id: id, name: `${target.name}-2` });
+    const stop = env.instance.finalizeConfirmedStop.bind(env.instance);
+    env.instance.finalizeConfirmedStop = async (session, options) => {
+      if (session.name === blocker.name) await drainingStop.hold();
+      return stop(session, options);
+    };
+    priorStop = api(env, 'POST', `/v1/sessions/${blocker.name}/restart`, { action: 'stop', thread_id: id }, hubHeader);
+    await drainingStop.waitForReady(priorStop);
+    const persist = env.instance.persistSessions.bind(env.instance);
+    env.instance.persistSessions = async (...args) => {
+      const result = await persist(...args);
+      if (lead.protected_submits?.second) await prepared.hold();
+      return result;
+    };
+    submit = send('second');
+    await prepared.waitForReady(submit);
+    const archive = await confirm(env, id);
+    assert.equal(archive.status, 202);
+    const durable = JSON.parse(await fs.readFile(env.instance.archiveConfirmed.file, 'utf8'));
+    assert.equal(durable.records[id].operation_id, archive.body.operation_id);
+    await fs.appendFile(rollout, line({ type: 'task_started', turn_id: 'first-turn' })
+      + line({ type: 'user_message', message }) + line({ type: 'task_complete', turn_id: 'first-turn' }));
+    const hookLock = env.instance.withHookLock.bind(env.instance);
+    env.instance.withHookLock = (name, fn) => {
+      if (name === target.name) void waitingHook.hold();
+      return hookLock(name, fn);
+    };
+    callback = api(env, 'POST', '/v1/agent/hooks', { type: 'turn-ended', 'thread-id': threadId }, { 'x-wheelchair-session-token': 'alpha' });
+    await waitingHook.waitForReady(callback);
+    assert.equal((await read('second')).body.submission?.state, 'pending');
+    prepared.release();
+    assert.equal((await submit).status, 409);
+    assert.ok([200, 202].includes((await callback).status));
+    const completions = hub.calls.filter(call => call.path.endsWith('/events')).map(call => JSON.parse(call.body).submission).filter(Boolean);
+    assert.deepEqual(completions, [{ id: 'first', state: 'done' }]);
+    assert.equal(lead.accepted_submits.first.state, 'done');
+    assert.equal((await read('second')).status, 404);
+    assert.equal(await enters(), initialEnters + 1);
+  } finally {
+    prepared.release(); waitingHook.release(); drainingStop.release();
+    await Promise.allSettled([submit, priorStop, callback]);
+    await env.close();
+    await hub.close();
+  }
+});
+
 test('succession fence and terminal abort survive repeated requests', async () => {
   const env = await service(await temp());
   try {

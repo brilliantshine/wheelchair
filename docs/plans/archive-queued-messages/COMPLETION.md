@@ -419,3 +419,20 @@ The ordinary Claude and Codex paths now check Archive at the same terminal effec
 | Negative effect controls | Both ordinary held probes and all three neighboring effects failed when their terminal guards were removed. |
 
 The synchronous terminal write check is in `machine/service.js:1280`. The final legacy submit and protected receipt preparation are in `machine/service.js:3524`. The held and ordinary cases for both providers are in `machine/test/service.test.js:4564`. The included custody checks passed Check Once Built #1 through #3, plus the direct rejected-retry case that kept the earlier checkout and staging in custody with preservation withheld and the package pending.
+
+### Protected Codex receipt ordering
+
+Round 13 returned accepted FAIL on `aa9eb425236ac22a53c45fcd157df104becb9333`. All measured terminal effects and all required custody cases passed. The callback for a prior same-text Codex send could still access the later prepared boundary and falsely report it delivered. Three comparison captures were checkpointed under result `f1aea754-ee04-47c6-93ef-538a0abd37a1`.
+
+The second repair orders the protected boundary and the final Enter or rollback under the existing per-session hook lock in `machine/service.js:3524`. Confirmed Archive takes no hook lock at fence admission. The authenticated regression sends the first message, holds the protected second submit, confirms Archive, and queues the first completion. The second lookup stays pending until refusal and then becomes absent. The callback emits one completion, bound to the first send. The tmux count stays at one. The unchanged regression failed with the second completion ID when the ordering was removed. Adjacent terminal evidence and the handoff scope are recorded in REMEDIATION-4.md.
+
+| Validation | Result |
+|---|---|
+| Exact Hub Spec command | Exit 0, 496 passed. |
+| Exact Machine Spec command | Exit 0, 317 passed. |
+| Exact Browser Spec command | Exit 0, 271 passed in Chromium and Firefox. |
+| Adjacent terminal, connector and Pi machine cases | Exit 0, 44 passed. |
+| Focused Archive, admission and protocol | Exit 0, 158 passed. |
+| Focused ordinary and successor input boundary | Exit 0, 13 passed. |
+
+The exact machine and hub runs passed all three Check Once Built cases and the direct same-head rejected-retry case. The controlled callback test covers the machine report consumed by the hub's exact archived-evidence logic without a second Enter, delivery or completion.

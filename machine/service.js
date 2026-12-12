@@ -3521,7 +3521,7 @@ class MachineService {
     };
     let attemptEndSeq = session.turn_end_seq || 0;
     let attemptForwardedEndSeq = session.forwarded_turn_end_seq || 0;
-    const enter = async () => {
+    const sendEnter = async () => {
       this.assertSuccessionOpen(session.thread_id);
       const previous = protectedSubmit ? {
         boundary: session.protected_submit,
@@ -3549,6 +3549,9 @@ class MachineService {
         if (protectedSubmit) this.preparingSubmitEnter.delete(session);
       }
     };
+    // Completion hooks must see the earlier protected receipt until Enter
+    // succeeds or the prepared receipt is rolled back. Archive uses its own fence.
+    const enter = () => protectedSubmit ? this.withHookLock(name, sendEnter) : sendEnter();
     const pasteAndEnter = async () => {
       assertLive();
       this.assertSuccessionOpen(session.thread_id);

@@ -120,3 +120,11 @@ The lead authorized this first repair of ordinary legacy submit under the existi
 | Detached login and tools without a managed input pane | Detached login has no managed thread and retains its existing input path. Headless asides and tool processes use their existing launch and stop paths. |
 
 The held Claude and Codex cases, ordinary controls, earlier restart and initialization tests, and shared managed tmux effect passed locally. A scratch control without the applicable effect checks failed both ordinary held probes, the managed tmux case, and the prepared permission and interrupt cases. The approved interrupted-export handoff split remains in place.
+
+### Independent round 13 and protected receipt repair
+
+Accepted result `f1aea754-ee04-47c6-93ef-538a0abd37a1` returned FAIL on `aa9eb425236ac22a53c45fcd157df104becb9333`. Three comparison captures were checkpointed and the verifier stopped. Both authenticated ordinary submit probes, normal replay and the managed terminal effect audit passed. The exact suites passed 496 hub, 316 machine and 271 browser. All three Check Once Built rows and the direct rejected-retry case passed.
+
+The first ordinary legacy input repair still exposed the second protected Codex boundary to a late callback before Enter. An authenticated hook for the first same-text send reported the second submit ID as done after the durable Archive fence. The hub then marked the wrong archive queue row delivered. The second submit ultimately returned 409 and the machine recorded one Enter total. [Independent probe](/tmp/wc-1000/85d8d4a3177d/wc-scratch-ZnO1Es/codex-late-hook-1.log)
+
+The bounded second repair uses the existing per-session hook lock across protected boundary preparation and its Enter or rollback. Concurrent receipt reads still report pending. A late hook waits for the prepared state to resolve, then can only see the earlier valid receipt if Archive refused Enter. The confirmed fence does not take that hook lock. The authenticated regression returned 202 while the second send and first callback were held, then published completion for the first identity only. With the hook ordering removed, the unchanged regression reproduced the false second ID. Terminal input coverage and the dependent export split remain governed by the approved plan.
