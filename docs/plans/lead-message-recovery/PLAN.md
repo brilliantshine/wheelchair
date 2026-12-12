@@ -180,7 +180,7 @@ Update the affected Threads and Agents terminal guide entries and index descript
 | T1 | Claude tab expansion and competing receipt evidence (tricky) | Claude connector, lead-input fixture | Standard · Claude Sonnet 5.5 (xhigh) | wc-78a08549b954-worker-5 | Machine lead-input | in_progress |
 | T2 | Independent non-lead delivery, waiting guidance and Agents Back (tricky) | Viewer queue, idle guidance, terminal UI, API, focused tests | Standard · Claude Sonnet 5.5 (high) | wc-78a08549b954-worker-7 | Viewer Spec node and browser commands | in_progress |
 | T3 | Current Codex picker recognition and scoped Escape (tricky) | Codex connector, machine terminal and idle paths, API, focused fixtures | Standard · Claude Sonnet 5.5 (high) | wc-78a08549b954-worker-6 | Machine Codex recovery, terminal, idle and name guard | in_progress |
-| T4 | Live send checkpoints and uncertain Enter fencing (tricky) | Machine enrolled submit and integration fixtures | Standard · Claude Sonnet 5.5 | wc-78a08549b954-worker-2 | Machine lead delivery, Send now and name guard | in_progress |
+| T4 | Live send checkpoints and uncertain Enter fencing (tricky) | Machine enrolled submit and integration fixtures | Standard · Claude Sonnet 5.5 | — | Machine lead delivery, Send now and name guard | pending |
 
 ## Log
 
@@ -194,3 +194,5 @@ Update the affected Threads and Agents terminal guide entries and index descript
 - 2026-12-11 — T1 first attempt left the first-queued selection unchecked for competing exact and expanded attachment evidence. The replacement brief requires that case and HTTP reconciliation with unchanged input counts.
 
 - 2026-12-11 — T2 and T3 first attempts used different action values for Back. The replacement briefs fix the wire shape and require partial picker, wrapped action row, last recapture and permission lifecycle safeguards.
+
+- 2026-12-11 — T4 first attempt recaptured before Enter but allowed a stale pane identity and an unconfirmed current Codex composer through that guard. Replacement requires both to refuse without sending.
