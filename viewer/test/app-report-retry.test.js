@@ -6,6 +6,9 @@ const http = require('node:http');
 const fs = require('node:fs/promises');
 const { requestJson, MachineClient } = require('../app/machine-client.js');
 const { sessionTranscript } = require('../app/chat.js');
+const { Hub } = require('../app/hub.js');
+const { emptyThread } = require('../app/threads.js');
+const { makeDir } = require('./helpers/server.js');
 const sessions = require('../app/sessions.js');
 
 const claude = JSON.stringify({type:'assistant',message:{role:'assistant',content:[{type:'text',text:'report'}]}});
@@ -65,4 +68,51 @@ test('timeout and dropped response after headers are retried', async()=>{
     try { const start=Date.now(); await f.run(); assert.equal(count,2); assert.equal(f.thread.cards.filter(c=>c.kind==='result').length,1); assert.ok(Date.now()-start<4100); }
     finally { await new Promise(resolve=>server.close(resolve)); }
   }
+});
+
+test('a thread waiting for its bounded transcript read does not hold another thread’s receipt', { timeout: 6000 }, async t => {
+  const hub = new Hub({ stateDir: await makeDir('report-intake-') });
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  t.after(async () => { release(); await hub.close(); });
+  const makeThread = async name => {
+    const thread = emptyThread({ project: '/tmp/' + name });
+    const lead = { name: `${name}-lead`, role: 'lead', live: true, ready: false, queue: [] };
+    const reviewer = { name: `${name}-reviewer`, role: 'reviewer', started_by: lead.name, cli: 'claude', live: true, ready: true, queue: [] };
+    thread.sessions.push(lead, reviewer);
+    await hub.save(thread);
+    return { thread, reviewer };
+  };
+  const a = await makeThread('report-a');
+  const b = await makeThread('report-b');
+  let entered;
+  const reading = new Promise(resolve => { entered = resolve; });
+  const pass = t.mock.method(hub.client, 'passThrough', async (_machine, _url, _method, _body, timeout) => {
+    entered(timeout);
+    await held;
+    return ok(claude);
+  });
+  const complete = (source, delivery_id, fields = {}) => ({
+    thread_id: source.thread.id, session: source.reviewer.name, type: 'turn-ended', delivery_id, ...fields,
+  });
+  const eventA = complete(a, 'report-a-delivery');
+  const eventB = complete(b, 'report-b-delivery', { 'last-assistant-message': 'Already present report' });
+  const receiptA = hub.event(eventA);
+  assert.equal(await reading, 3000);
+  const receiptB = await hub.event(eventB);
+  assert.equal(receiptB.ok, true);
+  const savedB = await hub.thread(b.thread.id);
+  assert.deepEqual(savedB.delivered_ids, ['report-b-delivery']);
+  assert.equal(savedB.cards.find(card => card.kind === 'result')?.summary, 'Already present report');
+  const pendingA = await hub.thread(a.thread.id);
+  assert.deepEqual(pendingA.delivered_ids || [], []);
+  assert.equal(pendingA.cards.some(card => card.kind === 'result'), false);
+  assert.equal(pass.mock.callCount(), 1, 'the carried report text did not fetch a transcript');
+  release();
+  assert.equal((await receiptA).ok, true);
+  const savedA = await hub.thread(a.thread.id);
+  assert.deepEqual(savedA.delivered_ids, ['report-a-delivery']);
+  assert.equal(savedA.cards.find(card => card.kind === 'result')?.summary, 'report');
+  assert.equal((await hub.event(eventA)).duplicate, true);
+  assert.equal((await hub.thread(a.thread.id)).cards.filter(card => card.kind === 'result').length, 1);
 });
