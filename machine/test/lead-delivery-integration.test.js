@@ -612,16 +612,15 @@ test('real Codex rollout: same-turn Send now, ownedDraft Enter-only ordinary ret
     };
     sess.lead_input.active_turn_id = 'codex-t1';
 
-    // Send now pastes draft while Enter fails -> buffered draft hides idle footer, retains prior generation
-    env.setEnterFail(true);
+    // Send now pastes the draft, then sees a picker and withholds Enter.
+    const picker = await fs.readFile(path.join(__dirname, 'fixtures/codex-picker/selected-1.txt'), 'utf8');
+    const enterCount = () => env.tmuxCalls.filter(({ args }) => args[0] === 'send-keys' && args.includes('Enter')).length;
+    const enterBefore = enterCount();
     env.instance.tmux = (args, opts) => {
       env.tmuxCalls.push({ args, input: opts?.input });
       if (args[0] === 'paste-buffer') {
-        env.setPane('› follow-up draft\n');
+        env.setPane(picker);
         return { ok: true, status: 0, stdout: '', stderr: '' };
-      }
-      if (args[0] === 'send-keys' && args.includes('Enter')) {
-        return { ok: false, status: 1, stdout: '', stderr: 'enter failed' };
       }
       return { ok: true, status: 0, stdout: '', stderr: '' };
     };
@@ -637,9 +636,12 @@ test('real Codex rollout: same-turn Send now, ownedDraft Enter-only ordinary ret
     });
     assert.equal(sn.status, 200);
     assert.equal(sn.body.disposition, 'buffered');
+    assert.equal(sess.lead_input.receipts['rec-c2'].enter_attempted, false);
+    assert.equal(enterCount(), enterBefore);
     assert.equal(sess.managed_turn.generation, 'gen-codex-1');
 
     // Complete first turn in rollout -> managedRecover succeeds using ownedDraft!
+    env.setPane('› follow-up draft\n');
     await fs.appendFile(rollout, [
       JSON.stringify({ timestamp: '2026-12-06T00:00:02.000Z', type: 'event_msg', payload: { type: 'task_complete', turn_id: 'codex-t1' } }),
     ].join('\n') + '\n');
@@ -674,6 +676,7 @@ test('real Codex rollout: same-turn Send now, ownedDraft Enter-only ordinary ret
     assert.equal(retry.status, 200);
     assert.equal(retry.body.disposition, 'accepted');
     assert.equal(retry.body.turn_id, 'codex-t2');
+    assert.equal(enterCount(), enterBefore + 1);
 
     // Bound turn_aborted settles rec-c2 as ended
     await fs.appendFile(rollout, [
