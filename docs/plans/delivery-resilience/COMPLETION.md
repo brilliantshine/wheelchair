@@ -90,7 +90,7 @@ The launch fixture's standalone timing trace recorded `hub-admission elapsed_ms=
 
 ### Full run and later checks
 
-Verification passes 1 through 6 found required fixes. The full runner awaits a passing two-provider check of the remediated commit.
+Verification passes 1 through 7 found required fixes. The full runner awaits a passing two-provider check of the remediated commit.
 
 ## Known gaps / residual risks
 
@@ -135,3 +135,9 @@ The three source references now point at the original API descriptions. The shar
 Both verifiers checked `a30e329b09158e4652a5a5625ce16af5fec231d5`. Claude’s report registered. The same startup-binding issue seen in pass 2 held GPT’s report despite a compact restatement. The lead authorized preserving the incomplete roster and continuing with a fresh two-provider Full round. See [the exact findings and recovery decision](REMEDIATION-6.md).
 
 The repaired commit `4fb3649fddef80cb689e66f6d0105bf8bac02bcd` preserves Pi’s legacy unstamped completion path and requires the actual first startup completion before later same-launch copies can affect the initial turn. The real before-roster probe established exact startup proof with sequences arriving in order 2 then 1, then passed the one-input replay test. The integrated focused runs passed 279 machine and 133 viewer tests. The four startup and 13 Pi cases passed, and the two moved route sources were checked against the original code.
+
+### Remediation 7
+
+The seventh round checked `e268e53348c434050cec609d4a74cbc5cb431094`. Both verifiers passed the Spec commands, including all 330 browser cases, and the real two-thread checks. GPT passed. Claude found two load-sensitive assertions in additional viewer coverage. The product still delivered the second legacy input and rejected a new Gemini start while its configured model was absent. See [the two findings, both receipts, and fixture repairs](REMEDIATION-7.md).
+
+The test changes at `ea0a01cff3184bf40572645bd18d30666320c5db` wait for durable legacy queue settlement and a fresh Gemini catalog observation. The pair passed under six concurrent isolated runs. The independent recheck and full-suite run are pending.
