@@ -231,7 +231,7 @@ Both reviews returned no findings.
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
-| T1 | Isolate ordered machine spools and immediate cards (tricky) | Machine spool scheduler, card sequencing and service fixtures | Standard / gpt-6.1-terra high retry | wc-9d4d035212ac-worker-7 | Machine service, lead-input and comparison relay fixtures | in_progress |
+| T1 | Isolate ordered machine spools and immediate cards (tricky) | Machine spool scheduler, card sequencing and service fixtures | Standard / gpt-6.1-terra high retry | wc-9d4d035212ac-worker-7 | Machine service, lead-input and comparison relay fixtures | done |
 | T2 | Apply keyed roster evidence and recover dropped readiness (tricky) | Hub roster timer and exact ready transition plus focused fixtures | Standard / gpt-6.1-terra xhigh retry | wc-9d4d035212ac-worker-9 | Durable admission, durable lead delivery, comparison verifier delivery, fallback and report retry | in_progress |
 | T3 | Show status and retry in the queue (tricky) | Thread queue UI, browser fixtures and guide | Standard / gpt-6.1-terra | wc-9d4d035212ac-worker-3 | Thread and chat stability browser fixtures | done |
 | T4 | Bound and diagnose launch admission and replay (tricky) | Machine start and relay, hub launch admission, launch integration fixtures and incident procedure | Standard / awaiting dispatch | | Comparison launch service and real-machine/hub launch integration | pending |
@@ -243,6 +243,11 @@ Both reviews returned no findings.
 | T10 | Release the thread lock during ordinary input I/O (tricky) | Hub ordinary submit reservation and fresh settlement, transcript isolation fixtures | Standard / awaiting dispatch | | Durable admission, durable lead delivery and report retry | pending |
 
 ## Log
+
+- 2026-12-12 — T1 accepted (band: self), 258 independent passing checks at b37f6072f for machine spool scheduling and direct card order. Staged clear and comparison-journal isolation remain T7.
+- 2026-12-12 — Choice: T1, machine spool: two independent background heads per kind, 32 starts per pass, rotating selection with rescans, and one isolated fallback lane for unresolved owners. Idle overlapping drains wait for earlier passes then rescan.
+- 2026-12-12 — Choice: T1, machine spool identity: monotonic process-local card timestamps and durable generated IDs for legacy files before relay.
+- 2026-12-12 — Choice: T1, machine service fixtures: partial and held HTTP responses, with existing lost-response replay coverage.
 
 - 2026-12-12 — T3 accepted (band: self): 330 Chromium and Firefox checks passed on independent rerun at 74df5bb69. Fixed pasted report whitespace. T6 owns the service projection and will align the separate chat working indicator with proved delayed delivery.
 - 2026-12-12 — Choice: T3, viewer/pages/thread.js: used lead starting, lead working and delivery delayed strings with legacy fallback.
