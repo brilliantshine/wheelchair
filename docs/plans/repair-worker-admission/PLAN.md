@@ -114,7 +114,7 @@ Validation: compare the instructions with the saved Mockups plan and remediation
 | Mechanics | major | Retiring a prepared worker after a restart can strand its checkout and block branch allocation. | upheld | Deferred to the user-approved dependent split, which owns prepared checkout recovery. `machine/service.js:1425-1434,1482-1489,1823-1846,2056-2059`. |
 | Mechanics | minor | A quota-wait test entirely in Verify misses the transition from Build. | upheld | Require one Build reservation and a conflicting committed row after Verify is pinned. `viewer/app/sessions.js:947-968,3898-3908`. |
 
-**Approved split handoff (Round 3):** interrupted repair worker launch recovery. Child publication pending. Exact saved question and child scope:
+**Approved split handoff (Round 3):** interrupted repair worker launch recovery. Published by stub card `3a3d9ea7-1490-468b-85d6-fd1d40bccab7`. Exact saved question and child scope:
 
 **Question receipt:** `a6154361-f903-493e-b6c6-a791edde49d1`.
 
