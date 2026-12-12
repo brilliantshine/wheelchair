@@ -170,13 +170,14 @@ git diff --check
 
 **Lanes:** intent (GPT / gpt-6.2-sol), mechanics (GPT / gpt-6.2-sol). Cross-family: no.
 
-**Input:** `20bdc4ec25e825da35a7e0398849761d6e472ee4`. **State:** reserved.
+**Input:** `20bdc4ec25e825da35a7e0398849761d6e472ee4`. **Outcome:** unclean.
 
 **Changed since Round 5:** Durable ordinary report lookup and exactly-once restart coverage for available transcript sources. The missing-source recovery split is unchanged.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
-| Intent | major | An ordinary report lookup can read the wrong answer from a valid transcript after a later turn. | upheld | `viewer/app/chat.js:31` can fetch the full transcript, and `connectors/claude/hub.js:77` takes the last answer supplied. Bound ordinary lookups to exact completion evidence before selecting a report and test a later turn in the same transcript. |
+| Intent + Mechanics | major | An ordinary report lookup can read the wrong answer from a valid transcript after a later turn. | upheld | `viewer/app/chat.js:31` can fetch the full transcript, and `connectors/claude/hub.js:77` takes the last answer supplied. Bound ordinary lookups to exact completion evidence before selecting a report and test a later turn in the same transcript. |
+| Mechanics | minor | Duplicate-first coverage could conceal a missing startup wake. | upheld | Restore the transcript after restarting the hub, require the saved job to deliver before any replay, then replay solely to verify deduplication. |
 
 ## Prior Work
 
