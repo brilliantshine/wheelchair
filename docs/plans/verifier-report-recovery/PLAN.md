@@ -214,3 +214,4 @@ created: 2026-12-12
 
 - Review check-in pending after round 6. Intent: confirm further review of private report delivery through an owner handoff, or discuss the scope.
 - Review check-in card after round 6: 3eda716d-dcfd-4a8f-bbd9-03c1115d6437.
+- Historical delivery question for the round 6 check-in: 4b2f3d08-987b-43b2-8549-780112ee6d40.
