@@ -945,6 +945,7 @@ async function startSession(hub, thread, input) {
     await hub.save(thread);
   }
   const placement = await preparePlacement(hub, thread, role, input);
+  if (placement.wait && input._recovery) throw appError(503, 'replacement placement is pending');
   if (placement.wait) {
     const { selection } = placement;
     const waiting = input._waiting || {
@@ -1039,8 +1040,18 @@ async function startSession(hub, thread, input) {
       startBody.attempt_id = session.attempt_id;
     }
     session.comparison_build = binding;
-    try { bindComparisonChild(thread, session, input, startBody); }
-    catch (error) { if (!input._waiting) thread.sessions.splice(thread.sessions.indexOf(session), 1); throw error; }
+    try {
+      if (input._recovery) {
+        const recovery = input._recovery;
+        const round = thread.comparison_rounds.find(r => r.id === recovery.binding.round_id);
+        const child = { name: session.name, attempt_id: session.attempt_id, started_by: session.started_by, machine: thread.machine, revision: structuredClone(round.revision), replaces: recovery.binding.reporter };
+        session.comparison_report = { round_id: round.id, slot: recovery.binding.slot, pass: round.pass, revision: structuredClone(round.revision), slot_count: round.slots.length, replaces: recovery.binding.reporter };
+        session._comparison_plan = comparisonPlan(input);
+        startBody.comparison_report = structuredClone(session.comparison_report);
+        startBody.recovery_replaces = { binding: structuredClone(recovery.binding) };
+        require('./comparison-replacement.js').reserve(thread, thread.sessions.find(s => s.name === session.started_by), { binding: recovery.binding, child, request: input._recovery.request, custody: recovery.custody, stop: recovery.stop });
+      } else bindComparisonChild(thread, session, input, startBody);
+    } catch (error) { if (!input._waiting) thread.sessions.splice(thread.sessions.indexOf(session), 1); throw error; }
     if (role === 'sub-lead' && !session.comparison_capture_grant) {
       const predecessor = [...thread.sessions].reverse().find(s => s !== session && s.role === 'sub-lead' && !s.live && s.status === 'stopped' && !planning.is(s) && !s.post_verify_card && s.local_run_id === thread.local_run_id && (!s.machine || s.machine === thread.machine) && (isDeepStrictEqual(s.comparison_build, binding) || (!s.comparison_build && binding.mode === 'standalone')) && s.worktree && s.worktree === thread.worktree && (s.attempt_id || binding.mode === 'standalone'));
       if (predecessor) {
@@ -1068,6 +1079,8 @@ async function startSession(hub, thread, input) {
   }
   if (role === 'lead' && !thread.lead_name) await hub.saveWithLeadName(thread);
   else await hub.save(thread);
+
+  if (input._recovery) return { thread_id: thread.id, machine: thread.machine, name: session.name, attempt_id: session.attempt_id, body: structuredClone(startBody), binding: structuredClone(input._recovery.binding) };
 
   // The writes above awaited: a pending quota saved meanwhile for this exact scope still fences the start.
   const lateFence = split && quotaPending.fence(hub, { machine: await usage.canonicalAgyMachine(hub, thread.machine), account: selection.account.id, quota_pool: selection.quota_pool, sign_in_generation: selection.sign_in_generation });
@@ -1167,6 +1180,7 @@ async function deliverReport(hub, thread, target, payload) {
   const planned = target.role === 'verifier' && target.comparison_build?.mode === 'comparison' && target.comparison_report;
   let comparisonResult;
   if (planned) {
+    require('./comparison-replacement.js').guardSelection(thread, require('./comparison-results.js').binding(thread, target));
     try {
       comparisonResult = require('./comparison-workflow.js').selectVerifier(thread, target, thread.machine, { event_id: payload.delivery_id || target.name, report_text: text });
       if (/^VERDICT: BLOCKED\s*$/m.test(text)) target.outcome = 'blocked';
@@ -2641,7 +2655,7 @@ function matchesStartupCompletion(target, payload) {
     && Number.isInteger(target.pane_generation) && payload.pane_generation === target.pane_generation;
 }
 
-async function event(hub, payload, receivedAt = new Date().toISOString(), { recovered = false, deliver: shouldDeliver = true, deferDelivery = false, thread: loadedThread = null, skipDefer = false, skipFollowBoundary = false, receiptResult = false, receiptSubmitId = null } = {}) {
+async function event(hub, payload, receivedAt = new Date().toISOString(), { recovered = false, deliver: shouldDeliver = true, deferDelivery = false, thread: loadedThread = null, skipDefer = false, skipFollowBoundary = false, receiptResult = false, receiptSubmitId = null, skipRecoveryStage = false } = {}) {
   const thread = loadedThread || await hub.thread(payload.thread_id);
   thread.delivered_ids ||= [];
   if (payload.delivery_id && thread.delivered_ids.includes(payload.delivery_id)) {
@@ -2657,6 +2671,22 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     return { ok: true, duplicate: true };
   }
   const target = session(thread, payload.session);
+  if (!skipRecoveryStage && target.comparison_report) {
+    const slot = thread.comparison_rounds?.find(r => r.id === target.comparison_report.round_id)?.slots?.find(s => s.slot === target.comparison_report.slot);
+    const entry = [slot?._recovery, ...(slot?._recovery_history || [])].find(r => r?.child.name === target.name && r.child.attempt_id === target.attempt_id);
+    if (entry && entry.state !== 'started') {
+      if (entry.state === 'pending' && (payload.type === 'turn-ended' || payload.type === 'verifier-report-unresolved')) {
+        const binding = require('./comparison-results.js').binding(thread, target);
+        if (payload.type === 'verifier-report-unresolved' && (!isDeepStrictEqual(payload.binding, binding) || !payload.report_lookup?.event_id || payload.delivery_id === payload.report_lookup.event_id)) return { ok: true, ignored: 'invalid recovery event' };
+        if (payload.type === 'turn-ended' && payload.report_lookup && payload.report_lookup.event_id !== payload.delivery_id) return { ok: true, ignored: 'invalid recovery event' };
+        const other = entry.completion || entry.unresolved;
+        if (other?.session_instance && payload.session_instance && other.session_instance !== payload.session_instance) return { ok: true, ignored: 'invalid recovery instance' };
+        require('./comparison-replacement.js').stage(thread, { binding, machine: thread.machine, kind: payload.type === 'turn-ended' ? 'completion' : 'unresolved', event: payload });
+        await hub.save(thread);
+      }
+      return { ok: true, ignored: 'recovery launch not admitted' };
+    }
+  }
   if (payload.type === 'verifier-report-unresolved') {
     if (!require('./report-lookup.js').eligible(target, payload)) return { ok: true, ignored: 'ineligible' };
     try { require('./report-lookup.js').admit(thread, target, payload, true); } catch { return { ok: true, ignored: 'invalid' }; }
@@ -3398,7 +3428,125 @@ async function verificationOmit(hub, threadId, payload) {
   });
 }
 
-async function sessionRequest(hub, payload) {
+// A recovery is recognized only from saved exact unresolved work, never a caller claim.
+function recoveryForStart(thread, caller, payload) {
+  if (payload.action !== 'start' || payload.role !== 'verifier' || !payload.verification_replaces) return null;
+  const round = thread.comparison_rounds?.find(r => r.id === payload.verification_round);
+  const slot = round?.slots?.find(s => s.slot === payload.verification_slot);
+  const reservation = slot?._recovery;
+  if (reservation?.state === 'pending') {
+    if (reservation.child.attempt_id !== payload.attempt_id || reservation.binding.reporter !== payload.verification_replaces || reservation.child.started_by !== caller.name) throw appError(409, 'recovery launch pending');
+    return reservation.binding;
+  }
+  const previous = slot?.children?.at(-1);
+  const original = thread.sessions.find(s => s.name === previous?.name && s.attempt_id === previous?.attempt_id);
+  if (!original || original.name !== payload.verification_replaces || original.outcome === 'blocked' || original.status === 'blocked') return null;
+  const binding = require('./comparison-results.js').binding(thread, original);
+  return (thread._report_lookup_work || []).some(w => isDeepStrictEqual(w.binding, binding) && w.state === 'unresolved') ? binding : null;
+}
+
+async function prepareRecovery(hub, payload) {
+  const thread = await hub.threadBySession(payload.calling_session);
+  const caller = session(thread, payload.calling_session);
+  const binding = recoveryForStart(thread, caller, payload);
+  if (!binding) throw appError(409, 'unresolved replacement no longer available');
+  const { slot } = require('./comparison-replacement.js').context(thread, caller, binding);
+  const existing = slot._recovery;
+  if (existing?.state === 'pending') {
+    if (existing.digest !== require('./launch-admission.js').requestDigest(payload)) throw appError(409, 'recovery reservation conflicts');
+    const child = thread.sessions.find(s => s.name === existing.child.name && s.attempt_id === existing.child.attempt_id);
+    if (!child?.unanswered_start?.body) throw appError(503, 'replacement launch receipt pending');
+    return { thread_id: thread.id, machine: thread.machine, name: child.name, attempt_id: child.attempt_id, body: structuredClone(child.unanswered_start.body), binding: structuredClone(binding) };
+  }
+  const identity = { thread_id: thread.id, binding };
+  const custodyReply = await hub.call(thread.machine, '/v1/comparisons/recovery', 'POST', { action: 'preserve', ...identity });
+  if (custodyReply?.state !== 'preserved' || typeof custodyReply.stop_required !== 'boolean') throw appError(503, 'replacement custody pending');
+  let stop;
+  if (custodyReply.stop_required) {
+    const proof = await hub.call(thread.machine, '/v1/comparisons/recovery', 'POST', { action: 'stop-status', ...identity });
+    if (proof?.state !== 'stopped') throw appError(409, 'replacement requires exact stop confirmation');
+    stop = { state: 'stopped', ...identity };
+  }
+  return sessionRequest(hub, payload, { recovery: { binding, request: payload, custody: { state: 'preserved', ...identity, stop_required: custodyReply.stop_required === true }, stop } });
+}
+
+function exactRecoveryReceipt(prepared, receipt) {
+  return receipt && receipt.thread_id === prepared.thread_id && receipt.role === 'verifier' && receipt.name === prepared.name && receipt.attempt_id === prepared.attempt_id && ['started', 'refused', 'retired'].includes(receipt.state);
+}
+async function dispatchRecovery(hub, prepared) {
+  let reply;
+  try { reply = await hub.call(prepared.machine, '/v1/sessions', 'POST', prepared.body, START_TIMEOUT_MS); } catch { /* Generic HTTP errors are not receipts. */ }
+  if (exactRecoveryReceipt(prepared, reply)) return reply;
+  try {
+    const found = await hub.client.startReceipt(prepared.machine, prepared.body);
+    if (found.status === 200 && exactRecoveryReceipt(prepared, found.body)) return found.body;
+  } catch { /* Leave the reservation pending. */ }
+  throw appError(503, 'replacement launch receipt pending');
+}
+function stagedRecoveryMatches(child, entry) {
+  const completion = entry.completion;
+  return Boolean(completion && child.session_instance && Number.isInteger(child.pane_generation)
+    && completion.session_instance === child.session_instance && completion.pane_generation === child.pane_generation
+    && (!entry.unresolved || entry.unresolved.report_lookup?.event_id === completion.delivery_id));
+}
+async function settleRecovery(hub, prepared, receipt) {
+  const thread = await hub.thread(prepared.thread_id);
+  const slot = thread.comparison_rounds?.find(r => r.id === prepared.binding.round_id)?.slots?.find(s => s.slot === prepared.binding.slot);
+  const reservation = slot?._recovery;
+  const caller = thread.sessions.find(s => s.name === reservation?.child.started_by);
+  if (!reservation || !exactRecoveryReceipt(prepared, receipt)) throw appError(409, 'recovery receipt mismatch');
+  const wasPending = reservation.state === 'pending';
+  const entry = require('./comparison-replacement.js').settle(thread, caller, { binding: prepared.binding, child: reservation.child, receipt });
+  const child = thread.sessions.find(s => s.name === prepared.name && s.attempt_id === prepared.attempt_id);
+  if (wasPending) {
+    if (receipt.state === 'started') {
+      child.launch_confirmed = true; child.live = true; child.status = 'starting';
+      child.first_message = child.unanswered_start?.first_message === true;
+      if (child.first_message && !child.turn_started_at) { child.turn_started_at = new Date().toISOString(); beginTurn(child, child.turn_started_at); }
+    } else { child.live = false; child.status = receipt.state; }
+    delete child.unanswered_start;
+  }
+  await hub.save(thread);
+  if (entry.state === 'started' && stagedRecoveryMatches(child, entry)) {
+    // Persist after each replay. Event delivery IDs make restart replay idempotent.
+    for (const staged of [entry.unresolved, entry.completion]) {
+      if (staged) await event(hub, staged, new Date().toISOString(), { thread, deferDelivery: true, skipRecoveryStage: true });
+    }
+  }
+  return { session: publicSession(child) };
+}
+async function replayRecoveryStarts(hub) {
+  for (const snapshot of await hub.allThreads()) {
+    if (!(snapshot.comparison_rounds || []).some(r => r.slots?.some(s => s._recovery?.state === 'started' && (s._recovery.completion || s._recovery.unresolved)))) continue;
+    await hub.withCoordinatedThread(snapshot.id, async () => {
+      const thread = await hub.thread(snapshot.id);
+      for (const round of thread.comparison_rounds || []) for (const slot of round.slots || []) {
+        const entry = slot._recovery;
+        const child = thread.sessions.find(s => s.name === entry?.child.name && s.attempt_id === entry.child.attempt_id);
+        if (entry?.state !== 'started' || !entry.receipt || !child || !stagedRecoveryMatches(child, entry)) continue;
+        for (const staged of [entry.unresolved, entry.completion]) {
+          if (staged) await event(hub, staged, new Date().toISOString(), { thread, deferDelivery: true, skipRecoveryStage: true });
+        }
+      }
+    }).catch(() => {});
+  }
+}
+async function verificationSettle(hub, threadId, payload) {
+  const prepared = await hub.withThread(threadId, async () => {
+    const thread = await hub.thread(threadId), caller = session(thread, payload.calling_session);
+    const round = thread.comparison_rounds?.find(r => r.id === payload.verification_round);
+    const entry = round?.slots?.find(s => s.slot === payload.verification_slot)?._recovery;
+    if (!entry || entry.child.started_by !== caller.name || !caller.live || entry.child.attempt_id !== payload.attempt_id) throw appError(409, 'recovery reservation not found');
+    const child = thread.sessions.find(s => s.name === entry.child.name && s.attempt_id === entry.child.attempt_id);
+    return { thread_id: thread.id, machine: thread.machine, name: entry.child.name, attempt_id: entry.child.attempt_id, binding: entry.binding, receipt: entry.receipt, body: child.unanswered_start?.body || { thread_id: thread.id, role: 'verifier', name: entry.child.name, attempt_id: entry.child.attempt_id } };
+  });
+  let receipt = prepared.receipt;
+  try { if (!receipt) { const found = await hub.client.startReceipt(prepared.machine, prepared.body); if (found.status === 200 && exactRecoveryReceipt(prepared, found.body)) receipt = found.body; } } catch { /* pending */ }
+  if (!receipt) throw appError(503, 'replacement launch receipt pending');
+  return hub.withThread(threadId, () => settleRecovery(hub, prepared, receipt));
+}
+
+async function sessionRequest(hub, payload, options = {}) {
   const thread = await hub.threadBySession(payload.calling_session);
   if (thread.project_lead) throw appError(403, "a project lead can't do that");
   const caller = session(thread, payload.calling_session);
@@ -3449,6 +3597,7 @@ async function sessionRequest(hub, payload) {
   // The provider is chosen at start; a GPT worker refuses max there (startSession).
   if (payload.effort !== undefined && !['low', 'medium', 'high', 'xhigh', 'max'].includes(payload.effort)) throw appError(400, 'effort must be one of low, medium, high, xhigh, max');
   if (typeof payload.attempt_id !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(payload.attempt_id)) throw appError(400, 'a valid attempt_id is required');
+  if (payload.role === 'verifier' && payload.verification_round && !options.recovery) require('./comparison-replacement.js').guardLaunch(thread, payload.verification_round, payload.verification_slot);
   const launchBinding = {
     request: require('./launch-admission.js').requestDigest(payload),
     caller_instance: caller.session_instance || null,
@@ -3490,6 +3639,7 @@ async function sessionRequest(hub, payload) {
     started_by: caller.name,
     attempt_id: payload.attempt_id,
     _launch_binding: launchBinding,
+    ...(options.recovery ? { _recovery: options.recovery } : {}),
     ...(payload.round !== undefined ? { round: Number(payload.round) } : {}),
     ...(payload.task !== undefined ? { task: payload.task } : {}),
     ...(payload.replaces !== undefined ? { replaces: payload.replaces } : {}),
@@ -3510,6 +3660,7 @@ async function sessionRequest(hub, payload) {
     verify_ref: payload.role === 'verifier' ? thread.branch : undefined,
     ...(payload.role === 'worker' && payload.replaces ? await replacedWorker(hub, thread, payload.replaces) : {}),
   });
+  if (options.recovery) return started;
   return finishStart({ session: publicSession(started), ...(started.note ? { note: started.note } : {}) });
 }
 
@@ -4376,7 +4527,7 @@ module.exports = {
   reconcileLeadThread,
   reconcileStartup,
   retryQueues,
-  settleMatchedReport,
+  settleMatchedReport, recoveryForStart, prepareRecovery, dispatchRecovery, settleRecovery, verificationSettle, replayRecoveryStarts,
   retryWaiting,
   applyProjectTools,
   refreshProjectTools,
