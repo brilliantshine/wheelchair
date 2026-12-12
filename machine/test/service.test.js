@@ -6403,7 +6403,7 @@ test('legacy verifier Stop preserves its original delivery across competing hook
   } finally { await env.close(); await hub.close(); }
 });
 
-test('legacy verifier Stop exhaustion relays a distinct observation and retains exact lookup', async () => {
+test('legacy verifier Stop exhaustion after a verifier stops relays one observation and retains exact lookup', async () => {
   const root = await temp(), hub = await hubServer();
   const config = { hub_url: hub.url };
   let env = await service(root, { pane: readyCodex, config });
@@ -6451,6 +6451,31 @@ test('legacy verifier Stop exhaustion relays a distinct observation and retains 
     assert.ok(original.source.sourceIdentity?.ino);
     const spoolDir = path.join(env.state, 'spool', 'events');
     assert.deepEqual((await fs.readdir(spoolDir)).filter(name => name.endsWith('.json')), [original.raw_file]);
+
+    session.compacting = { started_at: new Date().toISOString() };
+    await env.instance.drainSpool('events');
+    assert.ok((await fs.readdir(spoolDir)).includes(original.raw_file));
+    session.compacting = null;
+    session.status = 'switching';
+    session.pane_generation += 1;
+    await env.instance.drainSpool('events');
+    assert.ok((await fs.readdir(spoolDir)).includes(original.raw_file));
+    session.status = 'ready';
+    const newer = await api(env, 'POST', '/v1/agent/hooks', {
+      type: 'turn-ended', 'thread-id': 'bound-session', 'turn-id': 'newer-pane-turn',
+      session_instance: session.session_instance, origin: { account: session.account, generation: session.pane_generation },
+    }, { 'x-wheelchair-session-token': token });
+    assert.equal(newer.body.ignored, true);
+    assert.equal((await env.instance.verifierReports.find(threadId, binding)).event_id, original.event_id);
+    session.status = 'stopped';
+    session.stopped_at = new Date().toISOString();
+    await env.instance.persistSessions();
+    await env.close();
+    env = await service(root, { pane: readyCodex, config });
+    env.instance.verifierReports.now = () => original.retry_until - 1;
+    await env.instance.drainSpool('events');
+    assert.ok((await fs.readdir(spoolDir)).includes(original.raw_file));
+    assert.equal(deliveries().some(event => ['turn-ended', 'verifier-report-unresolved'].includes(event.type)), false);
 
     await write(session.source_transcript, '{unreadable}\n');
     let time = original.retry_until + 1;
