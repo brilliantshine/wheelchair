@@ -235,3 +235,5 @@ The verifier report requirements at the split are preserved in the Spec of `d85e
 ### Pending review decision, round 7
 
 Offer to split the change that moves ordinary transcript-backed report reads after completion acknowledgment. The parent keeps independent event and card delivery, missed-ready recovery, queue status, durable acknowledgment for other events, and the Mockups worker-launch investigation. If split, its transcript-backed report read retains the current bounded synchronous behavior; the child owns selection order, the exact returned transcript window, and durable resumption. It is distinct from the missing-source recovery child. Board group: Agents & workflow. Depends on the parent delivery change.
+
+Pending split card receipt: `4b4fa5d3-1edc-4a91-a387-c2e13ca3f410`.
