@@ -122,6 +122,17 @@ Validation: compare the instructions with the saved Mockups plan and remediation
 {"kind":"question","fits":"The repair can unblock new workers. Recovering a worker launch interrupted by a machine restart also needs checkout handling.","question":"Should interrupted-launch recovery ship separately?","options":[{"id":"split","label":"Split it off","consequence":"Ship repair admission here. Track recovery of interrupted starts and their prepared checkouts in a dependent thread."},{"id":"keep","label":"Keep it here","consequence":"Ship repair admission and interrupted-start recovery in the same pull request."}],"leaning":"split","why":"The Mockups retries were refused before any worker or checkout was created. They can resume once admission is fixed.","review_stub":{"type":"split","option":"split","stub":{"title":"Recover interrupted repair worker launches","summary":"Build on docs/plans/repair-worker-admission/PLAN.md. Finish recovery when Full verification repair worker dispatch was saved but its outcome is unresolved, including split-quota placement changes. Keep the exact attempt and report identity, recheck current eligibility before dispatch, and use machine retirement or adoption without losing a prepared checkout or blocking the next launch. Verify restart after preparation, preservation of predecessor-owned work, and successful fresh dispatch after retirement. Missing verifier reports remain separate.","depends_on_parent":true,"group":"4184cced"}}}
 ```
 
+### Round 4 — 2026-12-12
+
+**Lanes:** intent, Claude preferred. Mechanics, different provider preferred.
+
+**Input:** `6c6519df5df403c61561e6ff42e191ab8752487e`. **State:** reserved.
+
+**Changed since Round 3:** The user-approved split moves saved interrupted machine dispatch recovery and prepared checkout handling to a dependent follow-up. Ordinary admission, first dispatch from an undispatched quota wait and exact confirmed replay remain. Older worker ownership uses the exact build and local run with the existing owning-machine check. The fixture now covers quota wait across the Build-to-Verify transition.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
