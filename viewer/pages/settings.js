@@ -2700,7 +2700,7 @@
     const provider = data.reserved_provider || "the lead's provider";
     return {
       save: `Save ${provider} for leads`,
-      margin: `When ${provider} is estimated to have less than this left at refill (or, with no estimate and a known refill, has less than this left now), ticked roles go to another provider, or wait if there is none`,
+      margin: `With a known refill, ticked roles go elsewhere or wait when ${provider} has less than this left. Once current allowance is below Warn me below (%), the weekly forecast can also hold them if it projects less than this at refill`,
       held: `Held back when ${provider} runs short`,
     };
   }
