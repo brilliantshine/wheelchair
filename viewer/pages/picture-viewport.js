@@ -16,7 +16,10 @@
   }
 
   function attach(opts) {
-    const { toolbarEl, bodyEl, contentEl, width, height, getSpotActive } = opts;
+    // The Mockups popup passes `popup` (explicit Fit and actual-size controls, the hint inside the canvas), `keyScope` (true, or an element: keys act only
+    // while focus is in the canvas or that element and never on the window), `wheelPan` (a plain wheel moves the view; ctrl or pinch zooms) and
+    // `onRender`. The picture page passes none of them and keeps its window-wide keys and wheel zoom.
+    const { toolbarEl, bodyEl, contentEl, width, height, getSpotActive, keyScope, wheelPan, popup, onRender, label } = opts;
     const isImage = contentEl.tagName === 'IMG';
     let scale = 1; let tx = 0; let ty = 0;
     let isFitted = true;
@@ -39,13 +42,22 @@
     const outBtn = control('zoom-out', '−', 'Zoom out');
     const levelBtn = control('zoom-reset', '100%', 'Reset zoom');
     const inBtn = control('zoom-in', '+', 'Zoom in');
-    const fitBtn = control('zoom-fit', 'Center / Fit');
-    toolbarEl.textContent = ''; toolbarEl.append(hintEl, group); toolbarEl.hidden = false;
+    const fitBtn = control('zoom-fit', popup ? 'Fit' : 'Center / Fit', popup ? 'Fit to view' : undefined);
+    const actualBtn = popup ? control('zoom-actual', '100%', 'Actual size') : null;
+    toolbarEl.textContent = ''; toolbarEl.append(...(popup ? [group] : [hintEl, group])); toolbarEl.hidden = false;
+    if (popup) { hintEl.classList.add('mp-hint'); hintEl.setAttribute('aria-hidden', 'true'); }
     // The page's viewport-only layout (picture.css) must not reach forms, plain HTML or graphs.
     const pageEl = bodyEl.closest('.picture-page');
     if (pageEl) pageEl.classList.add('has-viewport');
     bodyEl.classList.add('is-viewport');
     bodyEl.appendChild(viewportEl);
+    if (popup) viewportEl.appendChild(hintEl);
+    if (keyScope) {
+      viewportEl.tabIndex = 0;
+      viewportEl.setAttribute('role', 'group');
+      viewportEl.setAttribute('aria-roledescription', 'zoomable preview');
+      viewportEl.setAttribute('aria-label', label || 'Preview');
+    }
 
     // ---- Transform math ----
     const contentW = () => contentEl.offsetWidth || width || 0;
@@ -55,7 +67,9 @@
       const w = contentW(); const h = contentH();
       if (vpW <= 0 || vpH <= 0 || w <= 0 || h <= 0) return 1;
       const pad = vpW <= 600 ? 8 : 16;
-      return Math.min(1, Math.max(1, vpW - 2 * pad) / w, Math.max(1, vpH - 2 * pad) / h);
+      // The popup's wide canvas leaves a breathing margin on each side (8.5% of its width, at most 97px); narrow views keep the small pad.
+      const padX = popup && vpW > 600 ? Math.min(97, Math.round(vpW * 0.085)) : pad;
+      return Math.min(1, Math.max(1, vpW - 2 * padX) / w, Math.max(1, vpH - 2 * pad) / h);
     }
     const minScale = () => Math.min(0.1, fitScale());
 
@@ -69,6 +83,14 @@
       outBtn.disabled = !ready || scale <= minScale() + 0.001;
       inBtn.disabled = !ready || scale >= MAX_SCALE - 0.001;
       levelBtn.disabled = fitBtn.disabled = !ready;
+      if (actualBtn) {
+        // The popup marks which of Fit and actual size the view is at.
+        actualBtn.disabled = !ready;
+        const onFit = isFitted, onActual = Math.abs(scale - 1) < 0.005;
+        fitBtn.classList.toggle('on', onFit); fitBtn.setAttribute('aria-pressed', String(onFit));
+        actualBtn.classList.toggle('on', onActual); actualBtn.setAttribute('aria-pressed', String(onActual));
+      }
+      if (onRender) onRender({ scale, tx, ty });
     }
     function clampPan() {
       const w = contentW() * scale; const h = contentH() * scale;
@@ -109,6 +131,12 @@
     outBtn.addEventListener('click', () => zoomCentre(1 / STEP));
     inBtn.addEventListener('click', () => zoomCentre(STEP));
     fitBtn.addEventListener('click', fit);
+    if (actualBtn) actualBtn.addEventListener('click', () => showAt(1));
+    function panBy(dx, dy) {
+      if (!ready) return;
+      tx += dx; ty += dy; isFitted = false;
+      clampPan(); render();
+    }
     levelBtn.addEventListener('click', () => {
       if (Math.abs(scale - 1) > 0.01) showAt(1);
       else if (fitScale() < 0.99) fit();
@@ -120,6 +148,13 @@
 
     viewportEl.addEventListener('wheel', (ev) => {
       ev.preventDefault();
+      if (wheelPan && !ev.ctrlKey) {
+        const unit = ev.deltaMode === 1 ? 16 : ev.deltaMode === 2 ? viewportEl.clientHeight : 1;
+        let dx = ev.deltaX * unit; let dy = ev.deltaY * unit;
+        if (ev.shiftKey && dx === 0) { dx = dy; dy = 0; }
+        panBy(-dx, -dy);
+        return;
+      }
       const delta = ev.deltaMode === 1 ? ev.deltaY * 16 : ev.deltaMode === 2 ? ev.deltaY * viewportEl.clientHeight : ev.deltaY;
       const p = inner(ev.clientX, ev.clientY);
       zoomAt(p.x, p.y, clamp(Math.exp(-delta * (ev.ctrlKey ? 0.01 : 0.0025)), 0.5, 2));
@@ -156,6 +191,7 @@
       if (ev.pointerType === 'mouse' && ev.button !== 0 && ev.button !== 1) return;
       if (ev.pointerType === 'mouse' && ev.button === 1) ev.preventDefault();
       if (pointers.size === 0) { dragMoved = false; pinching = false; pinchIds = null; suppressNextClick = false; }
+      if (keyScope && document.activeElement !== viewportEl && !(ev.target.closest && ev.target.closest('textarea, input, button'))) viewportEl.focus({ preventScroll: true });
       // A spot gesture stays with the layer until a pinch takes over.
       const onSpot = Boolean(getSpotActive && getSpotActive() && ev.target && ev.target.closest && ev.target.closest('.spot-layer') && !(ev.pointerType === 'mouse' && (ev.button === 1 || spaceHeld)));
       pointers.set(ev.pointerId, { button: ev.button, onSpot, x: ev.clientX, y: ev.clientY, startX: ev.clientX, startY: ev.clientY, lastX: ev.clientX, lastY: ev.clientY });
@@ -219,6 +255,7 @@
       '+': () => zoomCentre(STEP), '=': () => zoomCentre(STEP), '-': () => zoomCentre(1 / STEP), '_': () => zoomCentre(1 / STEP),
       '0': fit, '1': () => showAt(1),
     };
+    const ARROWS = { ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
     const onKey = (ev) => {
       if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
       const t = ev.target;
@@ -227,12 +264,18 @@
         if (getSpotActive && getSpotActive()) { ev.preventDefault(); spaceHeld = true; }
         return;
       }
+      if (keyScope && Object.prototype.hasOwnProperty.call(ARROWS, ev.key)) {
+        const step = ev.shiftKey ? 192 : 48;
+        ev.preventDefault(); panBy(ARROWS[ev.key][0] * step, ARROWS[ev.key][1] * step);
+        return;
+      }
       if (!Object.prototype.hasOwnProperty.call(keys, ev.key)) return;
       ev.preventDefault(); keys[ev.key]();
     };
     const onKeyUp = (ev) => { if (ev.code === 'Space' && spaceHeld) { ev.preventDefault(); spaceHeld = false; } };
     const onBlur = () => { spaceHeld = false; };
-    window.addEventListener('keydown', onKey);
+    const keyTarget = keyScope === true ? viewportEl : keyScope || window;
+    keyTarget.addEventListener('keydown', onKey);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', onBlur);
 
@@ -273,7 +316,7 @@
         observer.disconnect();
         window.removeEventListener('pointerup', onPointerEnd);
         window.removeEventListener('pointercancel', onPointerEnd);
-        window.removeEventListener('keydown', onKey);
+        keyTarget.removeEventListener('keydown', onKey);
         window.removeEventListener('keyup', onKeyUp);
         window.removeEventListener('blur', onBlur);
         viewportEl.removeEventListener('mousedown', preventMiddle);

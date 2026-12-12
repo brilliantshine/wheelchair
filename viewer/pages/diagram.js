@@ -123,12 +123,18 @@
     const panel = el('div', 'spot-box'); panel.hidden = true;
     const coarse = !opts.touchDrag && window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
     const hint = el('p', 'dim spot-hint', coarse ? 'Tap the mockup to mark a spot (open full size to drag an area).' : 'Click or drag on the mockup to mark a spot or area.');
+    // The Mockups popup asks for a status line, Move pin and keyboard-reachable center placement (opts.popup).
+    const status = opts.popup ? el('span', 'dim spot-status') : null; if (status) status.setAttribute('role', 'status');
+    const heading = opts.popup ? el('div', 'spot-head') : null; if (heading) heading.append(el('span', 'spot-title', 'Comment on a spot'), status);
     const text = el('textarea', 'spot-text'); text.rows = 3; text.placeholder = 'Your comment on this spot or area'; text.setAttribute('aria-label', 'Comment on this spot or area');
     const row = el('div', 'actions');
-    const send = el('button', 'btn small primary', 'Send'); send.type = 'button';
+    const send = el('button', 'btn small primary', opts.popup ? 'Send comment' : 'Send'); send.type = 'button';
     const cancel = el('button', 'btn small', 'Cancel'); cancel.type = 'button';
+    const movePin = opts.popup ? el('button', 'btn small spot-move', 'Move pin') : null; if (movePin) movePin.type = 'button';
+    const center = opts.popup ? el('button', 'btn small spot-center', 'Place pin at center') : null; if (center) center.type = 'button';
     const err = el('span', 'spot-error'); err.setAttribute('role', 'alert');
-    row.append(send, cancel, err); panel.append(hint, text, row); after.after(panel);
+    // The shared composer keeps Send then Cancel; the popup's reads Move pin, Cancel, Send comment (Place pin at center first while unplaced).
+    row.append(...(opts.popup ? [center, movePin, cancel, send, err] : [send, cancel, err]).filter(Boolean)); panel.append(...[heading, hint, text, row].filter(Boolean)); after.after(panel);
     let told = 'false,false';
     function paint() {
       const on = !!(d && d.active); const placed = on && d.selection !== null;
@@ -148,9 +154,16 @@
         rect.hidden = false; rect.style.left = (selection.x1 / spec.width * 100) + '%'; rect.style.top = (selection.y1 / spec.height * 100) + '%';
         rect.style.width = ((selection.x2 - selection.x1 + 1) / spec.width * 100) + '%'; rect.style.height = ((selection.y2 - selection.y1 + 1) / spec.height * 100) + '%';
       }
+      const blocked = !!(opts.blocked && opts.blocked());
+      const moving = !!(opts.isMoving && opts.isMoving());
       hint.hidden = placed; text.hidden = false; send.hidden = false;
       if (text.value !== d.text) text.value = d.text;
-      text.disabled = d.pending || !placed; send.disabled = d.pending || !placed || !d.text.trim(); cancel.disabled = d.pending;
+      // A draft on an original that has gone stays readable and copyable but cannot be changed or sent; Cancel still discards it.
+      text.disabled = d.pending || !placed; text.readOnly = blocked; send.disabled = d.pending || blocked || !placed || !d.text.trim(); cancel.disabled = d.pending;
+      if (movePin) { movePin.hidden = !placed; movePin.disabled = d.pending || blocked || moving; }
+      if (center) { center.hidden = placed && !moving; center.disabled = d.pending || blocked || !(opts.centerEnabled && opts.centerEnabled()); }
+      // A live region: written only when its words change, so panning and zooming do not make it announce the same line again.
+      if (status) { const next = blocked ? 'This original is no longer available · your draft is kept, not sent' : placed ? (moving ? 'Placing again · your last mark stays until you place a new one' : (d.selection.kind === 'point' ? 'Pin placed' : 'Area marked') + ' · stays put as you pan and zoom') : 'Click, tap or drag on the mockup, or pan the center mark over a spot'; if (status.textContent !== next) status.textContent = next; }
       layer.classList.toggle('pending', d.pending); err.textContent = d.error || '';
     }
     if (d) d.paint = paint;
@@ -206,13 +219,16 @@
         d.selection = area.x1 === area.x2 && area.y1 === area.y2 ? { kind: 'point', x: area.x1, y: area.y1 } : area;
       } else d.selection = { kind: 'point', x: p.x, y: p.y };
       d.error = ''; d.paint();
+      if (opts.onMark) opts.onMark(d.selection);
     });
-    text.addEventListener('input', () => { if (!d) return; d.text = text.value; send.disabled = d.pending || d.selection === null || !d.text.trim(); });
+    text.addEventListener('input', () => { if (!d) return; d.text = text.value; send.disabled = d.pending || d.selection === null || !d.text.trim() || !!(opts.blocked && opts.blocked()); });
     cancel.addEventListener('click', discard);
+    if (movePin) movePin.addEventListener('click', () => { if (opts.onMovePin) opts.onMovePin(); if (d) d.paint(); });
+    if (center) center.addEventListener('click', () => { if (opts.onCenter) opts.onCenter(); });
     send.addEventListener('click', async () => {
       if (d && d.cancelDrag) d.cancelDrag();
       const mine = d; const comment = mine && mine.text.trim();
-      if (!mine || mine.pending || !comment || mine.selection === null) return;
+      if (!mine || mine.pending || !comment || mine.selection === null || (opts.blocked && opts.blocked())) return;
       mine.pending = true; mine.error = ''; mine.paint();
       try {
         await opts.send(spotText(spec, mine.selection, comment));
@@ -220,6 +236,25 @@
         if (opts.onSent) opts.onSent();
       } catch (e) { mine.pending = false; mine.error = 'Comment not sent: ' + (e && e.message ? e.message : String(e)); mine.paint(); }
     });
+    // Marks a point from client coordinates (the popup's center placement); false when there is no open, idle draft.
+    btn.spot = {
+      placeAtClient(clientX, clientY) {
+        if (!d || !d.active || d.pending) return false;
+        const p = point({ clientX, clientY }); if (!p) return false;
+        d.selection = { kind: 'point', x: p.x, y: p.y }; d.error = ''; d.paint();
+        if (opts.onMark) opts.onMark(d.selection);
+        return true;
+      },
+      repaint() { paint(); },
+      state: () => ({ active: !!(d && d.active), placed: !!(d && d.selection), pending: !!(d && d.pending), selection: d ? d.selection : null }),
+      focusText() { text.focus({ preventScroll: true }); },
+      cancelDrag() { if (d && d.cancelDrag) d.cancelDrag(); },
+      // Focus goes to the first control of an open composer that can take it: placing at the center, the text, then Cancel.
+      focusFirst() { for (const n of [center, text, cancel]) if (n && !n.hidden && !n.disabled) { n.focus({ preventScroll: true }); return; } },
+      hasFocus: () => panel.contains(document.activeElement),
+      // Leaves the draft in the store and stops this instance's gesture; a later spot() with the same key picks it up.
+      release() { if (d && d.cancelDrag) d.cancelDrag(); layer.remove(); panel.remove(); if (d && d.paint === paint) d.paint = () => {}; },
+    };
     paint(); return btn;
   }
   // The picture itself, as a card draws it: a form, or an iframe (html sandboxed).
