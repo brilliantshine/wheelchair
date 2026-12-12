@@ -198,7 +198,7 @@ created: 2026-12-12
 
 ### Round 7 — 2026-12-12
 
-**Lanes:** Intent and Mechanics pending.
+**Lanes:** Intent (claude / claude-opus-5-5), Mechanics (gpt / gpt-6.2-sol); cross-family: yes.
 
 **Input:** `6abeb896a2b0b46f5043484254014e1b85873583`. **State:** reserved.
 
