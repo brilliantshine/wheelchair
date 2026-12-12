@@ -152,6 +152,7 @@ git diff --check
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | major | An unresolved extraction has no demonstrated authorized recovery path for the affected build. | upheld | `viewer/app/comparison-rounds.js:68` requires explicit blocked replacement, and `viewer/app/comparison-workflow.js:36` requires authoritative blocked status or outcome from the prior verifier. Establish and test a recovery transition with safe evidence retention, without treating a missing report as a verifier verdict. |
 
 ## Prior Work
 
