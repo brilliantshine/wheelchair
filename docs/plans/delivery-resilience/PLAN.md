@@ -236,11 +236,11 @@ Both reviews returned no findings.
 | T3 | Show status and retry in the queue (tricky) | Thread queue UI, browser fixtures and guide | Standard / gpt-6.1-terra | wc-9d4d035212ac-worker-3 | Thread and chat stability browser fixtures | done |
 | T4 | Bound and diagnose the machine launch relay and start (tricky) | Machine launch forwarding, start and focused machine fixtures | Standard / gpt-6.1-terra | wc-9d4d035212ac-worker-14 | Comparison launch and machine service | done |
 | T5 | Prove integrated two-thread recovery and replay (tricky) | Comparison publication integration fixture and test helper as needed | Heavy / gpt-6.2-sol | wc-9d4d035212ac-worker-12 | Isolated machine and hub, including Check Once Built row 1 | done |
-| T6 | Derive delivery status and handle eligible retries (tricky) | Delivery status and retry proof module, with hub wiring after quota task | Standard / claude-sonnet-5-5 high retry | wc-9d4d035212ac-worker-19 | Polling index and durable lead delivery | in_progress |
+| T6 | Derive delivery status and handle eligible retries (tricky) | Delivery status and retry proof module, with hub wiring after quota task | Standard / claude-sonnet-5-5 high retry | wc-9d4d035212ac-worker-19 | Polling index and durable lead delivery | done |
 | T7 | Preserve staged prompt-clear receipts and isolate journal report relay (tricky) | Machine spool and journal comparison retry, hub prompt receipt and relevant fixtures | Standard / claude-sonnet-5-5 high retry | wc-9d4d035212ac-worker-17 | Machine service, comparison runtime and worker-results, hub prompt and verifier checks | done |
 | T8 | Persist quota attribution and fence matching launches (tricky) | Hub event and launch quota paths, usage modules and quota fixtures | Standard / claude-sonnet-5-5 | wc-9d4d035212ac-worker-18 | Durable delivery admission and picker-selected quota suites | done |
 | T9 | Carry one caller-visible budget across launch retries (tricky) | Agent CLI launch request and CLI fixture | Standard / gpt-6.1-terra | wc-9d4d035212ac-worker-8 | Viewer CLI fixture | done |
-| T10 | Release the thread lock during ordinary input I/O (tricky) | Hub ordinary submit reservation and fresh settlement, transcript isolation fixtures | Standard / claude-sonnet-5-5 high retry | wc-9d4d035212ac-worker-20 | Durable admission, durable lead delivery and report retry | in_progress |
+| T10 | Release the thread lock during ordinary input I/O (tricky) | Hub ordinary submit reservation and fresh settlement, transcript isolation fixtures | Standard / claude-sonnet-5-5 high retry | wc-9d4d035212ac-worker-20 | Durable admission, durable lead delivery and report retry | done |
 | T11 | Bind hub launch admission and diagnose historical retries (tricky) | Hub launch admission, launch integration and Mockups owner procedure | Sub-lead / gpt-6.2-sol | wc-9d4d035212ac-sub-lead | Real machine and hub delays, lost reply, exact replay | done |
 
 ## Log
@@ -313,6 +313,11 @@ Both reviews returned no findings.
 - 2026-12-12 — Choice: T2, viewer/app/hub.js: scheduled the existing waiting-launch retry with setImmediate and kept periodic recovery.
 
 - 2026-12-12 — Decomposed approved scope from f7b44589a. T5 owns Check Once Built row 1 and the full two-thread replay check. The prior baseline machine test exercised only a simulated ready relay.
+
+- 2026-12-12 — T6 accepted (band: self). The sub-lead wired the authenticated retry, shared roster check and bounded completion observation after T10 admission was available. The production route submitted one exact attachment for two clicks and returned current state for stale and resolved tokens.
+- 2026-12-12 — T10 integrated by the sub-lead (band: self, initial worker commits `0afcad181`, `de4c95945`). The ordinary enrolled, managed and legacy submits now complete their transport outside the thread boundary. Added and checked exact head settlement, same-thread event receipts, preserved queue appends, lost reply and stale pane rejection. Kept a required bounded report read and report settlement intact. Compatibility receipt reconcile waits for an in-flight managed submit to provide its generation; four real Codex recovery cases passed on the repaired tree.
+- 2026-12-12 — Choice: T10, queue wake: keep the plain thread lock for a normal wake and let package succession use its existing coordinated boundary. A caller joining an active wake can finish its own acknowledgment immediately.
+- 2026-12-12 — Choice: T10, in-flight receipt: keep one ordinary dispatch per thread and give its normal response custody of the saved reservation until it settles. The periodic pass reclaims work after an ambiguous response.
 
 ### Mockups incident update, 2026-12-12 UTC
 

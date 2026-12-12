@@ -34,7 +34,7 @@ The picker combines models observed on eligible signed-in machines. A model show
 
 **Usage** shows separate Gemini and third-party quotas. Third-party observations are shown by machine and are not added together as separate purchased capacity. A reading can be stale or unknown; an absent or invalid window is not a zero-usage reading. An exhausted window without a known reset has no ETA and remains blocked until a newer reading establishes room or an elapsed reset. Third-party readings are tied to a machine's current sign-in, so a new sign-in requires fresh evidence before starting third-party work. A third-party limit does not consume the Gemini quota or block your standalone Claude or GPT accounts.
 
-Source: `connectors/agy/selection.js:3-5`, `viewer/app/agy-catalog.js:44-95`, `viewer/app/agy-catalog.js:99-129`, `viewer/app/agy-admission.js:22-91`, `connectors/agy/machine.js:46-64`, `machine/API.md:338-352`, `viewer/app/usage.js:927-971`, `viewer/app/agy-usage.js:90-134`, `viewer/pages/settings.js:2738-2754`
+Source: `connectors/agy/selection.js:3-5`, `viewer/app/agy-catalog.js:44-95`, `viewer/app/agy-catalog.js:99-129`, `viewer/app/agy-admission.js:22-91`, `connectors/agy/machine.js:46-64`, `machine/API.md:338-352`, `viewer/app/usage.js:931-975`, `viewer/app/agy-usage.js:90-134`, `viewer/pages/settings.js:2738-2754`
 
 ### What happens when an account reaches its usage limit?
 
@@ -42,7 +42,7 @@ The app chooses an available account with room, or waits for a reset when no sui
 
 At a usage limit, Codex can run a GPT lead's turn on Luna. When Wheelchair detects the downgrade, it pauses queued messages and lets any newer input Codex already accepted finish. It resumes the same conversation on the assigned model using another eligible GPT account or waits for ordinary usage to become available on the current account. It restores the original reasoning effort when known. If the first turn fell back to Luna and Wheelchair has no record of the original effort, the continuation says Codex is using its default. The queued messages go through after recovery.
 
-Source: `viewer/app/balancer.js:148-165`, `viewer/app/sessions.js:3509-3519`, `connectors/codex/machine.js:502-542`, `viewer/app/lead-recovery.js:125-136`, `viewer/app/lead-recovery.js:251-358`, `viewer/app/lead-recovery.js:621-802`
+Source: `viewer/app/balancer.js:148-165`, `viewer/app/sessions.js:3897-3907`, `connectors/codex/machine.js:502-542`, `viewer/app/lead-recovery.js:125-136`, `viewer/app/lead-recovery.js:251-358`, `viewer/app/lead-recovery.js:621-802`
 
 
 ### What happens when a lead account nears its limit?
@@ -61,7 +61,7 @@ Source: `viewer/pages/agents.js:386-404`
 
 **Observed usage** is the freshest weekly reading per account. The provider bar combines those readings by account weight. **The weekly forecast** estimates whether the provider will run out before its first refill if the observed pace continues. A short burst counts toward usage. A forecast warning requires evidence of sustained use. **Provider limits** can end a turn and hold an account until its reset. Wheelchair also checks **Leave for you (%)** when choosing an account for a start or switch. Both checks apply independently of the forecast.
 
-Source: `viewer/pages/settings.js:2452`, `viewer/pages/settings.js:2458`, `viewer/pages/settings.js:2745`, `viewer/pages/settings.js:2790`, `viewer/app/usage.js:68-77`, `viewer/app/usage.js:184-217`, `viewer/app/usage.js:243-255`, `viewer/app/usage.js:50-53`, `viewer/app/sessions.js:2566-2577`
+Source: `viewer/pages/settings.js:2452`, `viewer/pages/settings.js:2458`, `viewer/pages/settings.js:2745`, `viewer/pages/settings.js:2790`, `viewer/app/usage.js:68-77`, `viewer/app/usage.js:184-217`, `viewer/app/usage.js:243-255`, `viewer/app/usage.js:50-53`, `viewer/app/sessions.js:2876-2887`
 
 ### How are models chosen?
 
