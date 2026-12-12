@@ -103,6 +103,17 @@ git diff --check
 | Mechanics | major | Already-journaled worker results serialize across threads. | upheld | `machine/service.js:4379` awaits each pending result in one loop. Require isolation for journal-backed retries and prove it with a pending report on each thread. |
 | Mechanics | minor | An in-flight tick may suppress subsequent global timer ticks. | check-once-built | The new outcome is recorded in Check Once Built 1. `viewer/app/hub.js:157` identifies the existing guard. |
 
+### Round 2 — 2026-12-12
+
+**Lanes:** intent (Claude preferred), mechanics (another family preferred).
+
+**Input:** `2e6c362a6f16ab7242a3dc8f7591cb7355c37b0e`. **State:** reserved.
+
+**Changed since Round 1:** Prompt-clear prerequisites and journal report scheduling. Event acknowledgment, usage attribution, repeating wakes, and ready or completed-turn evidence. Terminal launch replay, verifier source association and focused coverage.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
