@@ -653,6 +653,8 @@ module.exports = {
     });
   },
   seed(dir, id) { c.seed(dir, usual(), 'AGENTS.md', 'codex', id); },
+  // A failed tmux Enter can still have reached Codex. Keep the receipt pending.
+  leadInputEnterEvidenceOnly: true,
   leadInputComposer(session, pane) {
     if (modelPickerObservation(pane)) return { focused: false, empty: false };
     return inspectCodexComposer(pane);
