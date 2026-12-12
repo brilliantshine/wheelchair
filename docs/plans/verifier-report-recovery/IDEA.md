@@ -1,6 +1,6 @@
 ---
 slug: verifier-report-recovery
-status: draft
+status: confirmed
 mode: thorough
 created: 2026-12-12
 ---
