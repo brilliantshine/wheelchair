@@ -474,3 +474,24 @@ suite secret-helper exit 0 seconds 35
 ```
 
 The accepted Full build retains Checkout and Download custody across unsettled handoff. The dependent follow-up owns automatic recovery of interrupted export results. No new verifier finding was accepted as a rare path.
+
+### Pull request integration verification
+
+The branch merged main at `793ddd58e6f86c090b003d39d04a0f9b6e500610` to resolve PR #369. The merge retained both Archive and the structured follow-up changes. The follow-up recovery fixture now routes prepared machine calls through its existing test double.
+
+Independent verification passed on `26c2a8b9ce933e8ba8d8d79b85ac900323fc2e9f`. The 71 focused follow-up and succession tests passed, as did all 496 Hub, 317 Machine, and 271 Browser tests in the Spec. The preceding merge check also passed the four custody assertions, the Chromium all-graph case, and 60 focused Codex Stop tests. The fixture was the only change after that check.
+
+The repository full run used four browser workers. The only failure was `tool names do not dispatch outside connectors`, with the same two existing settings branches found by `node --test machine/test/name-guard.test.js` on the comparison commit.
+
+```text
+commit 26c2a8b9ce933e8ba8d8d79b85ac900323fc2e9f
+suite viewer-browser exit 0 seconds 1623
+suite viewer-node exit 0 seconds 343
+suite machine exit 1 seconds 672
+suite test-support exit 0 seconds 82
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 23
+suite install exit 0 seconds 97
+suite sudo-helper exit 0 seconds 8
+suite secret-helper exit 0 seconds 36
+```
