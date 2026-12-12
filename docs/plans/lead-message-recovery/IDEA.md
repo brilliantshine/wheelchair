@@ -9,7 +9,7 @@ created: 2026-12-11
 
 ## What we're building
 
-When a lead goes quiet after the app tries to send it a message, the app checks whether the lead picked it up. If a prompt may have swallowed it, the app shows a recovery card. Dismissing the card checks again and allows one retry when the message never started and the lead is ready to receive it.
+Wheelchair recognizes the Codex model picker and keeps queued lead messages away from it. When delivery to a quiet lead is unresolved, a card lets the user ask the app to check again. The app tries once more when it knows it withheld Enter and can safely continue.
 
 ## Why — the problem
 
@@ -19,7 +19,7 @@ One message appeared in the Claude lead’s transcript but stayed pending in the
 
 - The reported Claude case settles when the transcript shows the same message with tabs written as spaces. The app moves on without resending it or matching an unrelated message.
 - Other agents in the thread keep getting messages while the lead’s delivery is unresolved.
-- When recovery is needed, the card tells the user what to do. Dismissing it retries only when the message never started and it is safe to send. A late confirmation or repeated request causes no duplicate delivery. Once Archive begins, recovery cannot send the message.
+- When delivery is unresolved, dismissing the card checks again. If Enter may already have gone through and delivery stays unclear, the receipt stays pending. If Wheelchair held Enter and can safely submit the draft it owns, it does so once. Archive stops new retry dispatches.
 
 ## Not doing
 
