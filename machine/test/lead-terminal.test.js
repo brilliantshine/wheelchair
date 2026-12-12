@@ -64,6 +64,7 @@ function createHarness(initialSessions = {}, opts = {}) {
     },
     observePane: opts.observePane,
     checkFreshProviderRun: opts.checkFreshProviderRun,
+    archiveFenced: opts.archiveFenced,
     now: () => ++currentNow,
     randomUUID: () => `uuid-${++uuidCounter}`,
   });
@@ -898,6 +899,42 @@ test('permission action revalidates fresh pane after durable save and refuses tr
   assert.equal(h.emittedEvents[1].prompt_id, 'req-2');
   assert.equal(h.emittedEvents[1].supersedes_id, 'req-1');
 });
+
+for (const permission of [true, false]) {
+  test(`Archive refuses an already-prepared terminal ${permission ? 'permission reply' : 'interrupt'}`, async () => {
+    const name = 'wc-1-lead';
+    let fenced = false;
+    const h = createHarness({ [name]: {
+      name, role: 'lead', cli: 'claude', thread_id: 'th-1', status: 'ready',
+      pane_generation: 1, terminal_enrolled: true, active_turn_id: 'turn-1',
+    } }, {
+      observePane: makeFakeObserver(),
+      archiveFenced: id => id === 'th-1' && fenced,
+      panes: { [name]: JSON.stringify({
+        focus: permission ? 'prompt' : 'composer',
+        prompt: permission ? {
+          recognized: true, scope: 'permission_prompt', request_id: 'req-1',
+          action: 'Allow once', action_visible: true, allowed_actions: ['Allow once', 'Deny'],
+        } : null,
+        composer: { found: true, focused: !permission, empty: true },
+        run: { active: true, turn_id: 'turn-1' },
+      }) },
+      onPersist: sessions => {
+        const terminal = sessions[name].lead_terminal;
+        if (terminal?.active_prompt?.pending_dismissal || terminal?.active_interrupt?.status === 'persisted') fenced = true;
+      },
+    });
+    await h.controller.observePane(name);
+    const request = permission
+      ? { keys: 'Enter', permission_prompt: getPublicMetadata(h.sessions[name]).permission_prompt }
+      : { keys: 'C-c', interrupt: { pane_generation: 1, turn_id: 'turn-1' } };
+    await assert.rejects(() => h.controller.handleKey(name, request), err => err.status === 409 && err.reason === 'thread_archiving');
+    assert.equal(h.sentKeys.length, 0);
+    const terminal = h.sessions[name].lead_terminal;
+    if (permission) assert.equal(terminal.active_prompt.pending_dismissal, null);
+    else assert.equal(terminal.active_interrupt.status, 'refused');
+  });
+}
 
 test('compaction allows positively matched permission response while keeping unrelated keys blocked', async () => {
   const h = createHarness({

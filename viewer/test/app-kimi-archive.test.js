@@ -10,6 +10,7 @@ const { Hub } = require('../app/hub');
 test('archive stays open while a fatal stop is pending, then retries successfully', async () => {
   const dir = await makeTemp('kimi-archive-');
   const hub = new Hub({ stateDir: path.join(dir, 'state'), codeVersion: '' });
+  hub.prepareCall = async (...args) => () => hub.call(...args);
   await hub.state.init();
   await hub.save({
     id: 'thread-one', machine: 'hub', archived: false, archive: null,

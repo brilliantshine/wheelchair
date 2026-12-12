@@ -58,7 +58,7 @@ Your session's own `wc.js` and `card.js` calls are always allowed.
 7. When the app says the package is finished, read `finished_at` from
    `wc.js package status` and post a `package_done` card carrying that `finished_at`; see
    `cards-lead.md` for its fields and refusals (refresh `package status` on a stale-finish
-   refusal). The coordinator can be archived only when every linked member owned here is
+   refusal). Legacy Archive requires every linked member owned here to be
    merged by current completion evidence (with no newer open work) or archived, and—whenever
    the confirmed roadmap is fully eligible (using current evidence for owned members and
    carried merge/archive outcomes for away members)—its current closing card has been
@@ -68,7 +68,11 @@ Your session's own `wc.js` and `card.js` calls are always allowed.
    Members on another machine do not block archiving an unfinished coordinator. An item may
    show `away` (On another machine); once its pull request merges it counts as finished,
    checked by the hub on GitHub.
-   Archiving an unfinished coordinator stops unopened items; it never archives members.
+   On the thread page, confirmed Archive stops the coordinator and prevents further opens.
+   Already admitted members continue independently. A member with unresolved handoff
+   ownership stays pending for package completion even after it moves to Archive. The app
+   counts its Archive outcome once local ownership is settled, using the current merge
+   evidence and the existing rules for away members.
 8. On restart, run `wc.js session list` and stop any live designer, reviewer or mapper: a
    mapper's result would go to the dead lead. Start a fresh mapper if the roadmap still
    needs one. Run `node <root>/viewer/app/wc.js package status` for the roadmap, `rev`,

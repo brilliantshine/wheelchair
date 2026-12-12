@@ -146,7 +146,14 @@ async function run(hub, input, policy) {
     if (target.archived) throw appError(409, 'this thread is archived');
     return { ok: true, result: publicSession(await hub.restartLead(input.thread, 'assistant')) };
   }
-  if (action === 'archive') return { ok: true, result: await hub.archive(input.thread, 'assistant') };
+  if (action === 'archive') {
+    try { return { ok: true, result: await hub.archive(input.thread, 'assistant') }; }
+    catch (error) {
+      // The confirmed Archive (which keeps going through an offline machine or unfinished work) needs the user's own second tap.
+      if (error?.status === 409) throw appError(409, `${error.message} To archive it regardless and let cleanup finish later, open the thread and use Archive on the thread page.`);
+      throw error;
+    }
+  }
   if (policy.press) await policy.press(input);
   return { ok: true, result: await hub.press(input.thread, input.card, { action: input.press_action, value: input.value, ...(attribution !== 'assistant' ? { attribution } : {}) }, 'assistant') };
 }

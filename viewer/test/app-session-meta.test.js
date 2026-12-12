@@ -112,7 +112,15 @@ test('archive records end times and preserves existing values on success and par
   const { archive } = require('../app/threads.js');
   for (const uploads_removed of [true, false]) {
     const record = { id: 't', machine: 'hub', sessions: [{ live: true }, { live: true, ended_at: '2020-01-01T00:00:00.000Z' }], cards: [], asides: [] };
-    const hub = { thread: async () => record, save: async () => {}, call: async () => ({ kept: [], uploads_removed }) };
+    const hub = {
+      thread: async () => record,
+      save: async () => {},
+      call: async () => ({ lead_input_protocol: 1 }),
+      prepareCall: async (_machine, route) => {
+        assert.equal(route, '/v1/archive');
+        return async () => ({ kept: [], uploads_removed });
+      },
+    };
     await archive(hub, 't');
     assert.equal(record.sessions[0].live, false); assert.ok(Date.parse(record.sessions[0].ended_at));
     assert.equal(record.sessions[1].ended_at, '2020-01-01T00:00:00.000Z');

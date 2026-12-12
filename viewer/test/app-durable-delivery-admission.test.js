@@ -31,6 +31,8 @@ async function setupHub(t) {
     hub: { name: 'hub', address: '127.0.0.1', port: machine.port, secret: machine.secret },
   }));
   const hub = new Hub({ stateDir });
+  const prepare = hub.prepareCall.bind(hub);
+  hub.prepareCall = async (...args) => args[1] === '/v1/archive' && Object.hasOwn(hub, 'call') ? () => hub.call(...args) : prepare(...args);
   await hub.init();
   t.after(async () => {
     await hub.close();

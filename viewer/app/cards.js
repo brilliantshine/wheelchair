@@ -846,7 +846,8 @@ async function applySudoState(hub, thread, requestId, status) {
   }
   const leads = thread.sessions.filter((item) => item.role === 'lead');
   const lead = currentLiveLead(thread) || leads.find((item) => item.name === card.session && !item.succession_candidate && !item.succession_failed) || [...leads].reverse().find((item) => !item.succession_candidate && !item.succession_failed);
-  if (!lead) {
+  // After Archive the outcome is evidence on the card only: nothing is sent to a lead.
+  if (!lead || thread.archived) {
     await hub.save(thread);
     return true;
   }

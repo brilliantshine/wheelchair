@@ -342,3 +342,23 @@ test('archiving settles a start in flight and refuses later ones', async t => {
   const late = await f.start(f.input(admitted, { name: `${NAME}-2`, attempt_id: 'draft-2' }));
   assert.equal(late.status, 409);
 });
+test('a confirmed Archive retires a draft start in flight, removes its disposable checkout and refuses later ones', async t => {
+  const f = await fixture(t);
+  f.machine.archiveConfirmed.drainWaitMs = 20;
+  const admitted = (await f.admit(commit(f.primary, planFiles()))).body;
+  write(f.hold, '');
+  const first = f.start(f.input(admitted));
+  await until(() => fs.readFileSync(f.log, 'utf8').includes(`-s ${NAME} `), 'the held launch');
+  const confirm = step => f.call('POST', '/v1/archive-confirmed', { thread_id: THREAD, operation_id: 'op', incarnation: 'inc', step });
+  const pending = await confirm('stop');
+  assert.equal(pending.status, 202); assert.equal(pending.body.stopped, false);
+  assert.ok(pending.body.pending.some(p => p.code === 'planning_draft' && p.location === NAME), JSON.stringify(pending.body));
+  fs.rmSync(f.hold);
+  assert.equal((await first).status, 409);
+  await until(() => !f.machine.startingNames.size, 'the start to unwind');
+  let receipt = await confirm('stop'); assert.equal(receipt.body.stopped, true, JSON.stringify(receipt.body));
+  f.assertGone();
+  // The lead's own checkout is custody released only by the second step; the draft never counts as one.
+  const done = await confirm('preserve'); assert.equal(done.status, 200, JSON.stringify(done.body)); assert.deepEqual(done.body.worktrees.map(w => w.worktree), [f.lead.worktree]);
+  const late = await f.start(f.input(admitted, { name: `${NAME}-2`, attempt_id: 'draft-2' })); assert.equal(late.status, 409);
+});

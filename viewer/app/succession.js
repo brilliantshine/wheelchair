@@ -235,7 +235,7 @@ function expired(op) {
 }
 
 async function markReady(hub, thread, op, candidate, info) {
-  if (op.phase !== 'launch_dispatched' || op.decision) return;
+  if (thread.archived || op.phase !== 'launch_dispatched' || op.decision) return;
   if (expired(op)) {
     await markAbort(hub, thread, op, 'preparation deadline expired');
     return;
@@ -248,8 +248,10 @@ async function markReady(hub, thread, op, candidate, info) {
     if (info[key] != null) candidate[key] = info[key];
   }
   op.phase = 'candidate_ready';
-  await hub.save(thread);
-  schedule(hub, thread.id, op.attempt_id);
+  if (await hub.save(thread, { shouldCommit: (_settings, previous) => !previous?.archived
+    && matching(previous, op.attempt_id)?.phase === 'launch_dispatched' && !previous._succession.decision })) {
+    schedule(hub, thread.id, op.attempt_id);
+  }
 }
 
 async function revalidationFailure(hub, thread, op, fence, inspection) {
@@ -299,7 +301,12 @@ async function afterCandidateReady(hub, threadId, attemptId) {
   try {
     const remaining = Date.parse(op.deadline_at) - Date.now();
     if (remaining <= 0) throw new Error('preparation deadline expired');
-    fence = await successionCall(hub, thread, op, 'fence', op.predecessor, Math.min(CALL_MS, remaining));
+    fence = await dispatchSuccession(hub, thread, {
+      name: op.predecessor, attempt: op.attempt_id, action: 'fence', state: 'fenced',
+      needed: fresh => matching(fresh, attemptId)?.phase === 'fencing' && fresh._succession.predecessor === op.predecessor
+        && !fresh._succession.decision && !expired(fresh._succession),
+      timeout: Math.min(CALL_MS, remaining),
+    });
     if (fence.state !== 'fenced' || !Number.isInteger(fence.cards_pending) || fence.cards_pending < 0) {
       failure = 'predecessor fence not confirmed';
     } else if (fence.cards_pending > 0) {
@@ -315,15 +322,15 @@ async function afterCandidateReady(hub, threadId, attemptId) {
     if (hub.closed) return;
     const fresh = await hub.thread(threadId);
     const current = matching(fresh, attemptId);
-    if (current?.phase !== 'fencing' || current.decision) return;
+    if (fresh.archived || current?.phase !== 'fencing' || current.decision) return;
     const predecessor = fresh.sessions.find(session => session.name === current.predecessor);
     await refreshOwnedLimit(hub, fresh, predecessor);
     if (hub.closed) return;
     if (expired(current) || failure) return markAbort(hub, fresh, current, expired(current) ? 'preparation deadline expired' : failure);
     current.phase = 'ready_to_promote';
     current.fence_pane_generation = fence.pane_generation;
-    await hub.save(fresh);
-    ready = true;
+    ready = Boolean(await hub.save(fresh, { shouldCommit: (_settings, previous) => !previous?.archived
+      && matching(previous, attemptId)?.phase === 'fencing' && !previous._succession.decision }));
   });
   if (ready && !hub.closed) await module.exports.promote(hub, threadId, attemptId);
 }
@@ -406,7 +413,7 @@ async function promote(hub, threadId, attemptId) {
     if (hub.closed) return;
     const thread = await hub.thread(threadId);
     const op = matching(thread, attemptId);
-    if (op?.phase !== 'ready_to_promote' || op.decision) return;
+    if (thread.archived || op?.phase !== 'ready_to_promote' || op.decision) return;
     const predecessor = thread.sessions.find(session => session.name === op.predecessor);
     const successor = thread.sessions.find(session => session.name === op.candidate);
     let failure;
@@ -415,7 +422,7 @@ async function promote(hub, threadId, attemptId) {
       if (expired(op)) return markAbort(hub, thread, op, 'preparation deadline expired');
       context = await handoffContext(hub, thread, predecessor);
       await refreshOwnedLimit(hub, thread, predecessor);
-      const inspection = await restartCall(hub, thread, op, 'inspect');
+      const inspection = await inspectRestart(hub, thread, op);
       failure = await revalidationFailure(hub, thread, op, { pane_generation: op.fence_pane_generation }, inspection);
     } catch (error) {
       failure = `could not revalidate succession: ${error.message}`;
@@ -465,7 +472,7 @@ async function promote(hub, threadId, attemptId) {
         const settings = settingsStore.normalize(raw);
         const account = settings.accounts.find(item => item.id === op.account.id);
         const reading = (await usage.placementReadings(hub))[account?.id];
-        return !hub.closed && !expired(op) && matching(previous, attemptId)?.phase === 'ready_to_promote'
+        return !hub.closed && !previous?.archived && !expired(op) && matching(previous, attemptId)?.phase === 'ready_to_promote'
           && !settingsStore.isDisconnected(settings, canonicalMachine, thread.project)
           && !hub.removingProjects?.has(settingsStore.projectKey(canonicalMachine, thread.project))
           && account?.provider === op.provider && !account.paused && settings.harnesses[op.provider] !== false
@@ -504,7 +511,7 @@ function recoverInitialization(lead, reason) {
 // completion. The restart entry is released only by this exact successful turn.
 function applyInitializationEvent(thread, lead, payload, { appliedTurnEnd, receiptSubmitId, held }) {
   const gate = lead.init_gate;
-  if (gate?.state !== 'pending' || gate.stop_decision) return;
+  if (thread.archived || gate?.state !== 'pending' || gate.stop_decision) return;
   if (gate.deadline_at && expired(gate)) return recoverInitialization(lead, 'initialization deadline expired');
   if (lead.permission_open) return recoverInitialization(lead, 'initialization needs permission');
   if (held) return recoverInitialization(lead, 'initialization hit an account limit');
@@ -541,19 +548,15 @@ function promotedAttempt(thread, attemptId) {
 }
 
 async function reconcilePromotion(hub, thread, op) {
-  const successor = thread.sessions.find(session => session.name === op.candidate);
-  if (successor?.live && successor.init_gate?.state === 'pending' && !op.activated_at && !successor.init_gate.stop_decision
-      && !thread._archive_input_hold && !require('./handoff.js').frozen(hub, thread) && !expired(successor.init_gate)) {
-    const result = await successionCall(hub, thread, op, 'activate').catch(() => null);
-    if (result?.state === 'activated' && !hub.closed) {
-      await hub.withCoordinatedThread(thread.id, async () => {
-        const fresh = await hub.thread(thread.id);
-        const current = promotedAttempt(fresh, op.attempt_id);
-        if (!current || current.activated_at) return;
-        current.activated_at = new Date().toISOString();
-        await hub.save(fresh);
-      });
-    }
+  const needsActivation = fresh => {
+    const current = promotedAttempt(fresh, op.attempt_id);
+    return current?.candidate === op.candidate && !current.activated_at && activationLead(hub, fresh, op.candidate, op.attempt_id);
+  };
+  if (needsActivation(thread)) {
+    await dispatchSuccession(hub, thread, {
+      name: op.candidate, attempt: op.attempt_id, action: 'activate', state: 'activated', needed: needsActivation,
+      apply: fresh => { fresh._succession.activated_at = new Date().toISOString(); },
+    }).catch(() => {});
   }
   if (hub.closed) return;
   const canStop = await hub.withCoordinatedThread(thread.id, async () => {
@@ -571,8 +574,11 @@ async function reconcilePromotion(hub, thread, op) {
   });
   if (hub.closed || !canStop) return;
   if (!op.predecessor_stopped_at) {
-    const stop = await hub.call(thread.machine, `/v1/sessions/${encodeURIComponent(op.predecessor)}/restart`, 'POST',
-      { action: 'stop', thread_id: thread.id }, CALL_MS).catch(() => null);
+    const stop = await require('./archive-confirmed.js').dispatchRestartCleanup(hub, thread,
+      { action: 'stop', target: op.predecessor, attempt: op.attempt_id }, {
+        timeout: CALL_MS,
+        needed: fresh => Boolean(promotedAttempt(fresh, op.attempt_id) && !fresh._succession.predecessor_stopped_at),
+      }).catch(() => null);
     if (!['stopped', 'absent'].includes(stop?.state) || hub.closed) return;
     await hub.withCoordinatedThread(thread.id, async () => {
       const fresh = await hub.thread(thread.id);
@@ -610,7 +616,7 @@ async function reconcilePromotion(hub, thread, op) {
 async function confirmPromotedExit(hub, thread, lead) {
   const op = promotedAttempt(thread, lead.restart_attempt);
   if (lead.name !== thread.active_lead || !lead.restart_attempt || (!lead.init_gate && lead.name !== op?.candidate)) return null;
-  const result = await restartCall(hub, thread, { candidate: lead.name, attempt_id: lead.restart_attempt }, 'inspect').catch(() => null);
+  const result = await inspectRestart(hub, thread, { candidate: lead.name, attempt_id: lead.restart_attempt }).catch(() => null);
   if (result?.state === 'stopped' && result.session?.restart_attempt === lead.restart_attempt && result.session.name === lead.name) return true;
   return result?.state === 'retired' || (result?.state === 'absent' && lead.launch_confirmed === true);
 }
@@ -635,9 +641,13 @@ async function recordPromotedExit(hub, thread, lead) {
 }
 
 async function markAbort(hub, thread, op, reason) {
-  if (!decideAbort(op, reason)) return;
-  await hub.save(thread);
-  schedule(hub, thread.id, op.attempt_id);
+  if (thread.archived || !decideAbort(op, reason)) return;
+  if (await hub.save(thread, { shouldCommit: (_settings, previous) => {
+    const current = matching(previous, op.attempt_id);
+    return !previous?.archived && current && !current.decision;
+  } })) {
+    schedule(hub, thread.id, op.attempt_id);
+  }
 }
 
 async function candidateEvent(hub, thread, candidate, payload) {
@@ -654,25 +664,46 @@ async function candidateEvent(hub, thread, candidate, payload) {
   return true;
 }
 
-function restartCall(hub, thread, op, action) {
+function inspectRestart(hub, thread, op) {
   return hub.call(thread.machine, `/v1/sessions/${encodeURIComponent(op.candidate)}/restart`, 'POST',
-    { action, thread_id: thread.id, restart_attempt: op.attempt_id }, CALL_MS);
+    { action: 'inspect', thread_id: thread.id, restart_attempt: op.attempt_id }, CALL_MS);
 }
 
-function successionCall(hub, thread, op, action, name = op.candidate, timeout = CALL_MS) {
-  return hub.call(thread.machine, `/v1/sessions/${encodeURIComponent(name)}/succession`, 'POST',
-    { action, thread_id: thread.id, attempt_id: op.attempt_id }, timeout);
+function activationLead(hub, thread, name, attempt) {
+  const lead = thread.sessions.find(session => session.name === name && session.restart_attempt === attempt);
+  const gate = lead?.init_gate;
+  if (!hub.closed && !thread.archived && !thread._archive_input_hold && thread.active_lead === name && lead?.live && lead.ready
+      && gate?.state === 'pending' && !gate.stop_decision && !expired(gate) && !require('./handoff.js').frozen(hub, thread)) return lead;
+  return null;
+}
+
+function dispatchSuccession(hub, thread, { name, attempt, action, state, needed, apply, timeout = CALL_MS }) {
+  return require('./archive-confirmed.js').dispatchCleanup(hub, thread, { kind: 'succession', action, target: name, attempt },
+    `/v1/sessions/${encodeURIComponent(name)}/succession?cleanup_thread_id=${encodeURIComponent(thread.id)}`, {
+      method: 'POST', body: { action, thread_id: thread.id, attempt_id: attempt }, timeout,
+      needed: fresh => !hub.closed && !fresh.archived && needed(fresh),
+      proved: (result, error) => !error && result?.state === state,
+      apply: apply && (() => hub.updateThread(thread.id, fresh => { if (needed(fresh)) apply(fresh); })),
+    });
 }
 
 async function confirmAbort(hub, thread, op) {
   // Both sessions share the machine and its thread/attempt abort record. Aborting
   // via the candidate releases the predecessor fence and retires the exact launch.
-  let inspection = await restartCall(hub, thread, op, 'inspect').catch(() => null);
+  let inspection = await inspectRestart(hub, thread, op).catch(() => null);
   const alreadyAborted = inspection?.state === 'retired'
-    && (await successionCall(hub, thread, op, 'status').catch(() => null))?.state === 'aborted';
+    && (await hub.call(thread.machine, `/v1/sessions/${encodeURIComponent(op.candidate)}/succession`, 'POST',
+      { action: 'status', thread_id: thread.id, attempt_id: op.attempt_id }, CALL_MS).catch(() => null))?.state === 'aborted';
   if (!alreadyAborted) {
-    if ((await successionCall(hub, thread, op, 'abort')).state !== 'aborted') return false;
-    inspection = await restartCall(hub, thread, op, 'inspect');
+    const aborted = await require('./archive-confirmed.js').dispatchCleanup(hub, thread,
+      { kind: 'succession-abort', target: op.candidate, attempt: op.attempt_id },
+      `/v1/sessions/${encodeURIComponent(op.candidate)}/succession?cleanup_thread_id=${encodeURIComponent(thread.id)}`, {
+        method: 'POST', timeout: CALL_MS, body: { action: 'abort', thread_id: thread.id, attempt_id: op.attempt_id },
+        needed: fresh => matching(fresh, op.attempt_id)?.decision === 'aborted',
+        proved: (result, error) => !error && result?.state === 'aborted',
+      });
+    if (aborted.state !== 'aborted') return false;
+    inspection = await inspectRestart(hub, thread, op);
     if (inspection?.state !== 'retired') return false;
   }
   return true;
@@ -705,6 +736,7 @@ async function abort(hub, thread, op) {
   await hub.withCoordinatedThread(thread.id, async () => {
     if (hub.closed) return;
     const fresh = await hub.thread(thread.id);
+    if (require('./archive-confirmed.js').closed(fresh)) return;
     const current = matching(fresh, op.attempt_id);
     if (current?.decision !== 'aborted') return;
     if (current.cancel_for === 'restart' && restarting.get(hub)?.has(thread.id)) return;
@@ -780,7 +812,7 @@ async function cancelForArchive(hub, thread) {
   decideAbort(op, 'thread is archiving');
   op.cancel_for = 'archive';
   await hub.save(thread);
-  schedule(hub, thread.id, op.attempt_id);
+  if (!require('./archive-confirmed.js').closed(thread)) schedule(hub, thread.id, op.attempt_id);
   return [...attempts, { name: op.candidate, restart_attempt: op.attempt_id }];
 }
 
@@ -794,10 +826,15 @@ function finishArchiveCancellation(thread, attempts) {
     op.phase = 'cancelled';
     finishGatedRequest(op, 'failed', 'Thread archived');
   }
+  const succession = thread._succession;
+  if (require('./archive-confirmed.js').closed(thread) && succession?.cancel_for === 'archive'
+      && attempts.some(attempt => attempt.name === succession.candidate && attempt.restart_attempt === succession.attempt_id)) {
+    Object.assign(succession, { state: 'aborted', phase: 'settled' });
+  }
 }
 
 async function inspectLaunch(hub, thread, op) {
-  const inspected = await restartCall(hub, thread, op, 'inspect');
+  const inspected = await inspectRestart(hub, thread, op);
   const receipt = inspected?.session;
   const exact = receipt?.restart_attempt === op.attempt_id && receipt?.name === op.candidate && receipt?.idle_start === true;
   if (!['stopped', 'retired'].includes(inspected?.state) && !(exact && ['ready', 'stuck'].includes(receipt.status))) return;
@@ -816,6 +853,7 @@ async function inspectLaunch(hub, thread, op) {
 
 async function launch(hub, thread, op, body) {
   try {
+    await require('./archive-confirmed.js').refuse(hub, thread.id, 'the replacement launch');
     await hub.call(thread.machine, '/v1/sessions', 'POST', body, PREPARATION_MS);
   } catch (error) {
     if (error.status >= 400 && error.status < 500) {
@@ -835,6 +873,7 @@ async function advance(hub, id, attemptId) {
   let work;
   await hub.withCoordinatedThread(id, async () => {
     const thread = await hub.thread(id);
+    if (require('./archive-confirmed.js').closed(thread)) return;
     const promoted = promotedAttempt(thread, attemptId);
     if (promoted) { work = () => reconcilePromotion(hub, thread, promoted); return; }
     const op = matching(thread, attemptId);
@@ -1045,8 +1084,13 @@ async function gatedQuotaPool(hub, thread, lead, { check, requestedPool }) {
 // session or `retired` is an answer; anything else leaves the old identity to reconcile.
 async function retireIfUnadmitted(hub, thread, op) {
   try {
-    const answer = await hub.call(thread.machine, '/v1/sessions/retire-if-unadmitted', 'POST',
-      { name: op.name, thread_id: thread.id, attempt_id: op.launch_id }, CALL_MS);
+    const answer = await require('./archive-confirmed.js').dispatchRestartCleanup(hub, thread,
+      { action: 'retire-if-unadmitted', target: op.name, attempt: op.launch_id }, {
+        timeout: CALL_MS,
+        needed: fresh => !fresh.archived && fresh._gated_restart?.launch_id === op.launch_id
+          && fresh._gated_restart.name === op.name && fresh._gated_restart.phase === 'dispatched'
+          && !fresh._gated_restart.cancel_for && !fresh._gated_restart.admitted,
+      });
     if (answer?.state === 'admitted' && answer.session && typeof answer.session === 'object') return answer;
     if (answer?.state === 'retired') return { state: 'retired' };
   } catch {}
@@ -1142,10 +1186,19 @@ async function adoptInspectedAdmission(hub, thread, op) {
   });
 }
 
-function retirement(hub, thread, lead) {
+function retirement(hub, thread, lead, { op, phase } = {}) {
   const exact = lead.init_gate && lead.restart_attempt;
-  return hub.call(thread.machine, `/v1/sessions/${encodeURIComponent(lead.name)}/restart`, 'POST',
-    { action: exact ? 'retire' : 'stop', thread_id: thread.id, ...(exact ? { restart_attempt: exact } : {}) }, CALL_MS);
+  const matches = fresh => {
+    const saved = fresh._gated_restart;
+    if (op) {
+      if (saved?.phase !== phase || saved.from !== op.from || saved.launch_id !== op.launch_id
+          || saved.request?.attempt_id !== op.request?.attempt_id) return false;
+    } else if (!require('./handoff.js').frozen(hub, fresh) || fresh.active_lead !== lead.name) return false;
+    return !fresh.archived && fresh.sessions.some(session => session.name === lead.name && session.restart_attempt === lead.restart_attempt);
+  };
+  return require('./archive-confirmed.js').dispatchRestartCleanup(hub, thread, {
+    action: exact ? 'retire' : 'stop', target: lead.name, attempt: exact || op?.request?.attempt_id || op?.launch_id,
+  }, { timeout: CALL_MS, needed: matches });
 }
 
 function markGatedStopped(thread, lead) {
@@ -1190,8 +1243,9 @@ async function gatedReady(hub, thread, op, lead, info) {
       delete op.dispatch;
     }
   }
-  await hub.save(thread);
-  scheduleGated(hub, thread.id);
+  if (await hub.save(thread, { shouldCommit: (_settings, previous) => !previous?.archived
+    && previous._gated_restart?.launch_id === op.launch_id && previous._gated_restart.phase === 'dispatched'
+    && !previous._gated_restart.cancel_for })) scheduleGated(hub, thread.id);
 }
 
 async function gatedEvent(hub, thread, lead, payload) {
@@ -1277,34 +1331,42 @@ async function reserveGatedLaunch(hub, thread, op) {
   delete op.source;
   clearGatedWait(op);
   if (op.request) op.request.replacement = name;
-  await hub.save(thread);
-  scheduleGated(hub, thread.id);
+  if (await hub.save(thread, { shouldCommit: (_settings, previous) => !previous?.archived && previous.active_lead === origin.name
+    && previous._gated_restart?.phase === 'placement' && !previous._gated_restart.cancel_for
+    && previous._gated_restart.from === op.from && previous._gated_restart.request?.attempt_id === op.request?.attempt_id })) {
+    scheduleGated(hub, thread.id);
+  }
 }
 
 async function performGatedStop(hub, thread, op, target, phase) {
-  const result = await retirement(hub, thread, target).catch(() => null);
+  const result = await retirement(hub, thread, target, { op, phase }).catch(() => null);
   if (!result || !(target.init_gate && target.restart_attempt ? result.state === 'retired' : ['stopped', 'absent'].includes(result.state))) return;
   await hub.withCoordinatedThread(thread.id, async () => {
     if (hub.closed) return;
-    const current = await hub.thread(thread.id);
-    const saved = current._gated_restart;
-    if (saved?.phase !== phase || saved.from !== op.from || saved.launch_id !== op.launch_id) return;
-    const lead = current.sessions.find(item => item.name === target.name);
-    markGatedStopped(current, lead);
-    if (saved.cancel_for) {
-      if (saved.cancel_for === 'freeze' && lead.init_gate) lead.init_gate.freeze_retired_at = new Date().toISOString();
-      saved.phase = 'cancelled';
-      finishGatedRequest(saved, 'failed', 'Thread is archiving or frozen');
-    } else {
-      saved.phase = phase === 'stopping' ? 'placement' : 'recovery';
-    }
-    await hub.save(current);
-    if (saved.phase === 'placement') scheduleGated(hub, thread.id);
+    const archive = require('./archive-confirmed.js');
+    return archive.whileOpen(hub, thread.id, async () => {
+      const current = await hub.thread(thread.id);
+      const saved = current._gated_restart;
+      if (saved?.phase !== phase || saved.from !== op.from || saved.launch_id !== op.launch_id
+          || saved.request?.attempt_id !== op.request?.attempt_id) return;
+      const lead = current.sessions.find(item => item.name === target.name && item.restart_attempt === target.restart_attempt);
+      if (!lead) return;
+      markGatedStopped(current, lead);
+      if (saved.cancel_for) {
+        if (saved.cancel_for === 'freeze' && lead.init_gate) lead.init_gate.freeze_retired_at = new Date().toISOString();
+        saved.phase = 'cancelled';
+        finishGatedRequest(saved, 'failed', 'Thread is archiving or frozen');
+      } else {
+        saved.phase = phase === 'stopping' ? 'placement' : 'recovery';
+      }
+      await hub.save(current);
+      if (saved.phase === 'placement') scheduleGated(hub, thread.id);
+    });
   });
 }
 
 function inspectGated(hub, thread, op) {
-  return restartCall(hub, thread, { candidate: op.name, attempt_id: op.launch_id }, 'inspect').catch(() => null);
+  return inspectRestart(hub, thread, { candidate: op.name, attempt_id: op.launch_id }).catch(() => null);
 }
 
 // Acts on a ready, stuck, stopped or retired lookup of the exact launch; true when it did.
@@ -1350,6 +1412,7 @@ async function launchGated(hub, thread, op, body) {
   const posting = postingGated(hub);
   posting.add(op.launch_id);
   try {
+    await require('./archive-confirmed.js').refuse(hub, thread.id, 'the replacement launch');
     await hub.call(thread.machine, '/v1/sessions', 'POST', body, PREPARATION_MS);
   } catch (error) {
     if (error.status >= 400 && error.status < 500) {
@@ -1475,18 +1538,21 @@ async function reconcileGatedDispatch(hub, thread, op) {
 }
 
 async function activateGated(hub, thread, op) {
-  const result = await successionCall(hub, thread, { candidate: op.name, attempt_id: op.launch_id }, 'activate').catch(() => null);
+  const currentLead = fresh => {
+    const active = fresh._gated_restart;
+    return active?.name === op.name && active.launch_id === op.launch_id && active.phase === 'initializing'
+      && !active.cancel_for && activationLead(hub, fresh, op.name, op.launch_id);
+  };
+  const needed = fresh => { const lead = currentLead(fresh); return lead && !lead.init_gate.activated_at; };
+  const result = await dispatchSuccession(hub, thread, {
+    name: op.name, attempt: op.launch_id, action: 'activate', state: 'activated', needed,
+    apply: fresh => { currentLead(fresh).init_gate.activated_at = new Date().toISOString(); },
+  }).catch(() => null);
   if (result?.state !== 'activated' || hub.closed) return;
   await hub.withCoordinatedThread(thread.id, async () => {
     const current = await hub.thread(thread.id);
-    const active = current._gated_restart;
-    const lead = current.sessions.find(item => item.name === op.name);
-    if (active?.launch_id !== op.launch_id || active.phase !== 'initializing' || active.cancel_for
-        || lead.init_gate.state !== 'pending' || lead.init_gate.stop_decision
-        || current.archived || require('./handoff.js').frozen(hub, current)) return;
-    lead.init_gate.activated_at = new Date().toISOString();
-    await hub.save(current);
-    await require('./sessions.js').deliverInitialization(hub, current, lead);
+    const lead = currentLead(current);
+    if (lead?.init_gate.activated_at) await require('./sessions.js').deliverInitialization(hub, current, lead);
   });
 }
 
@@ -1495,22 +1561,28 @@ async function advanceGated(hub, id) {
   await hub.withCoordinatedThread(id, async () => {
     if (hub.closed) return;
     const thread = await hub.thread(id);
+    const archive = require('./archive-confirmed.js');
+    if (archive.closed(thread)) return;
     const op = thread._gated_restart;
     const active = thread.sessions.find(lead => lead.name === thread.active_lead);
     const frozen = require('./handoff.js').frozen(hub, thread);
     if (!gatedPending(thread)) {
       if (frozen && gateClosed(active) && active.restart_attempt && !active.init_gate.freeze_retired_at) {
-        active.init_gate.stop_decision = 'freeze';
-        await hub.save(thread);
+        await archive.whileOpen(hub, id, async () => {
+          active.init_gate.stop_decision = 'freeze';
+          await hub.save(thread);
+        });
         work = async () => {
           if ((await retirement(hub, thread, active).catch(() => null))?.state !== 'retired') return;
           await hub.withCoordinatedThread(id, async () => {
-            const current = await hub.thread(id);
-            const lead = current.sessions.find(item => item.name === active.name);
-            if (lead?.init_gate.stop_decision !== 'freeze') return;
-            markGatedStopped(current, lead);
-            lead.init_gate.freeze_retired_at = new Date().toISOString();
-            await hub.save(current);
+            return archive.whileOpen(hub, id, async () => {
+              const current = await hub.thread(id);
+              const lead = current.sessions.find(item => item.name === active.name);
+              if (lead?.init_gate.stop_decision !== 'freeze') return;
+              markGatedStopped(current, lead);
+              lead.init_gate.freeze_retired_at = new Date().toISOString();
+              await hub.save(current);
+            });
           });
         };
       }
@@ -1518,16 +1590,18 @@ async function advanceGated(hub, id) {
     }
     const target = thread.sessions.find(lead => lead.name === (op.name || op.source || op.from));
     if (op.cancel_for || frozen || thread.archived) {
-      op.cancel_for ||= frozen ? 'freeze' : 'archive';
-      if (target.init_gate) target.init_gate.stop_decision = op.cancel_for;
-      if (!op.name && op.phase !== 'stopping') {
-        op.phase = 'cancelled';
-        finishGatedRequest(op, 'failed', 'Thread is archiving or frozen');
-      } else if (op.phase !== 'stopping') {
-        op.phase = 'retiring';
-      }
-      await hub.save(thread);
-      if (op.phase !== 'cancelled') work = () => performGatedStop(hub, thread, op, target, op.phase);
+      await archive.whileOpen(hub, id, async () => {
+        op.cancel_for ||= frozen ? 'freeze' : 'archive';
+        if (target.init_gate) target.init_gate.stop_decision = op.cancel_for;
+        if (!op.name && op.phase !== 'stopping') {
+          op.phase = 'cancelled';
+          finishGatedRequest(op, 'failed', 'Thread is archiving or frozen');
+        } else if (op.phase !== 'stopping') {
+          op.phase = 'retiring';
+        }
+        await hub.save(thread);
+        if (op.phase !== 'cancelled') work = () => performGatedStop(hub, thread, op, target, op.phase);
+      });
       return;
     }
     if (op.phase === 'stopping' || op.phase === 'retiring') {

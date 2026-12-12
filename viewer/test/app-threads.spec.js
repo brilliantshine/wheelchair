@@ -932,9 +932,12 @@ for (const [label, size] of SIZES) {
 
       await page.locator('#head-menu-toggle').click();
       await page.getByRole('button', { name: 'Archive', exact: true }).click();
-      const archive = page.waitForRequest((r) => r.url().endsWith(`/threads/${made.id}/archive`));
+      const archive = page.waitForRequest((r) => r.url().endsWith(`/threads/${made.id}/archive-confirmed`) && r.method() === 'POST');
       await page.getByRole('button', { name: 'Confirm archive' }).click();
-      await archive;
+      const request = await archive;
+      const confirmation = request.postDataJSON();
+      expect(confirmation.confirmation_id).toEqual(expect.any(String));
+      expect(confirmation.incarnation).toEqual(expect.any(String));
       await expect(page.locator('#head .badge', { hasText: 'archived' })).toBeVisible();
       await expect(page.locator('#msg')).toBeDisabled();
     });

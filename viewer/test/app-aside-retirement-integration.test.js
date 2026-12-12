@@ -25,6 +25,7 @@ test('Antigravity aside reconciles a lost retirement reply after machine restart
 
   const hub = new Hub({ stateDir: hubDir });
   await hub.state.init();
+  hub.prepareCall = async (...args) => () => hub.call(...args);
   await settings.update(hub, (value) => { value.aside_access = 'full'; });
 
   const dispatches = [];
@@ -106,7 +107,7 @@ test('Antigravity aside reconciles a lost retirement reply after machine restart
     if (route === '/v1/model-catalog') return { state: 'known', models: [{ value: model, label: 'Gemini Hydrogen', efforts: [], pool: 'gemini' }] };
     if (route === '/v1/sessions') return [];
     const result = await request(route, method, body);
-    if (route === retirePath) {
+    if (route.split('?')[0] === retirePath) {
       assert.equal(result.state, 'retired');
       if (++retireCalls === 1) throw new Error('fixture dropped the retirement reply');
       recoveredReply = true;
@@ -157,6 +158,7 @@ test('admitted legacy aside recovers machine-bound model via GET receipt and con
 
   const hub = new Hub({ stateDir: hubDir });
   await hub.state.init();
+  hub.prepareCall = async (...args) => () => hub.call(...args);
   await settings.update(hub, (value) => { value.aside_access = 'full'; });
 
   const dispatches = [];
@@ -234,7 +236,7 @@ test('admitted legacy aside recovers machine-bound model via GET receipt and con
   const hubRoutes = [];
   let catalogState = { state: 'unknown', models: [] };
   hub.call = async (_, route, method, body) => {
-    hubRoutes.push({ route, method });
+    hubRoutes.push({ route: route.split('?')[0], method });
     if (route === '/v1/status') return status;
     if (route === '/v1/model-catalog') return catalogState;
     if (route === '/v1/sessions') return [];

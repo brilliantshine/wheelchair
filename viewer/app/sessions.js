@@ -367,6 +367,7 @@ function checkEffort(settings, role, cli, effort) {
 const START_TIMEOUT_MS = 60_000;
 async function startOnMachine(hub, machine, body) {
   let started;
+  await require('./archive-confirmed.js').refuse(hub, body?.thread_id, 'the start');
   try {
     started = await hub.call(machine, '/v1/sessions', 'POST', body, START_TIMEOUT_MS);
   } catch (error) {
@@ -818,6 +819,7 @@ function checkedBuildStart(body, started) {
 }
 
 async function provisionBuild(hub, thread, body) {
+  await require('./archive-confirmed.js').refuse(hub, thread.id, 'the start');
   return checkedBuildStart(body, await hub.call(thread.machine, '/v1/sessions', 'POST', body, START_TIMEOUT_MS));
 }
 
@@ -850,6 +852,8 @@ async function startSession(hub, thread, input) {
       throw appError(422, 'that post-verification card is no longer running');
     }
   }
+  // A confirmed Archive closes the thread to every start, including one admitted from an older copy.
+  if (await require('./archive-confirmed.js').closedNow(hub, thread.id) || require('./archive-confirmed.js').closed(thread)) throw appError(409, 'this thread is archived');
   if (!thread.assistant) await settingsStore.projectAdmission(hub, thread.machine, thread.project);
   if (thread.project_lead) await projectLead.guard(hub, thread);
   require('./handoff.js').refuseFrozen(hub, thread);
@@ -1272,7 +1276,9 @@ async function enqueue(hub, thread, name, text, source = 'app', first = false, {
   thread.queues[name] = target.queue;
   if (restartContext) restoreUnresolvedEntriesToOriginals(hub, thread, target);
   if (save) await hub.save(thread);
-  if (deliverNow) await deliver(hub, thread, target);
+  // Archive committed from another copy while this one was being prepared: the saved text went to the
+  // archive history and nothing is delivered.
+  if (deliverNow && !(await require('./archive-confirmed.js').closedNow(hub, thread.id))) await deliver(hub, thread, target);
   return target;
 }
 
@@ -1529,7 +1535,20 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
   }
 
   if (initializing) target.init_gate.dispatched_at ||= now;
-  await hub.save(thread);
+  if (initializing) {
+    const saved = await hub.save(thread, { shouldCommit: (_settings, previous) => {
+      const current = previous?.sessions.find(session => session.name === target.name && session.restart_attempt === target.restart_attempt);
+      return !previous?.archived && previous?.active_lead === target.name && current?.live
+        && current.init_gate?.state === 'pending' && !current.init_gate.stop_decision && current.init_gate.submit_id === next.submit_id;
+    } });
+    if (!saved) return false;
+  } else await hub.save(thread);
+  // Input fence after the awaited setup: an Archive committed from another copy moved this entry to
+  // the private history in that save, and nothing is sent.
+  if (require('./archive-confirmed.js').closed(thread)) {
+    await require('./archive-confirmed.js').provenUnsent(hub, thread.id, next.id);
+    return false;
+  }
 
   const body = {
     id: next.submit_id,
@@ -1546,8 +1565,21 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
 
   let res;
   try {
-    res = await hub.call(thread.machine, `/v1/lead-input/${encodeURIComponent(target.name)}/submit`, 'POST', body, 10_000);
+    const route = `/v1/lead-input/${encodeURIComponent(target.name)}/submit`;
+    if (initializing) {
+      const archive = require('./archive-confirmed.js');
+      const send = await hub.prepareCall(thread.machine, route, 'POST', body, 10_000);
+      const dispatch = await archive.dispatchPrepared(hub, thread.id, send, { beforeDispatch: fresh => {
+        const current = fresh.sessions.find(session => session.name === target.name && session.restart_attempt === target.restart_attempt);
+        return fresh.active_lead === target.name && fresh.machine === thread.machine && current?.live
+          && current.init_gate?.state === 'pending' && !current.init_gate.stop_decision && current.init_gate.submit_id === body.id;
+      } });
+      if (!dispatch.promise) return false;
+      res = await dispatch.promise;
+      if (await archive.closedNow(hub, thread.id)) return false;
+    } else res = await hub.call(thread.machine, route, 'POST', body, 10_000);
   } catch (error) {
+    if (initializing && await require('./archive-confirmed.js').closedNow(hub, thread.id)) return false;
     if (error.status === 409 && error.message?.includes('session is compacting')) {
       target.compacting = true;
       target.compacting_since = new Date().toISOString();
@@ -2301,6 +2333,16 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     return { ok: true, duplicate: true };
   }
   const target = session(thread, payload.session);
+  // After a confirmed Archive a late callback is evidence only: terminal turn/step/context evidence is
+  // kept, but no ready event, delivery or follow-up work comes of it.
+  if (require('./archive-confirmed.js').closed(thread)) {
+    if (['ready', 'switch-failed'].includes(payload.type)) {
+      if (payload.delivery_id) { thread.delivered_ids = [...thread.delivered_ids, payload.delivery_id].slice(-500); await hub.save(thread); }
+      return { ok: true, ignored: 'archived' };
+    }
+    shouldDeliver = false;
+    if (require('./archive-confirmed.js').lateEvidence(thread, payload)) await hub.save(thread);
+  }
   if (payload.type === 'idle' || payload.type === 'idle-blocked') {
     return require('./delivery-checks.js').verdict(hub, thread, target, payload, {
       held,
@@ -3128,22 +3170,48 @@ async function confirmOriginalStopped(hub, thread, target) {
 
 // The caller holds the thread lock. Authorization is checked by sessionRequest; export
 // stops its own sessions through the same lifecycle without needing a session caller.
-async function stopManagedSession(hub, thread, target) {
+async function stopManagedSession(hub, thread, target, { cleanup = false } = {}) {
   if (succession.gateClosed(target) && target.restart_attempt && require('./handoff.js').frozen(hub, thread)) {
     return { pending: true }; // The gated lifecycle owns exact retirement on Freeze.
   }
   // A planning attempt is released only by its own exact retirement.
-  if (planning.is(target)) return planning.stop(hub, thread, target);
-  const wasLive = target.live === true;
-  const inheritedPermissionHold = leadInput.hasInheritedPermissionHold(thread, target);
+  if (planning.is(target)) return planning.stop(hub, thread, target, { legacy: cleanup });
+  const route = `/v1/sessions/${encodeURIComponent(target.name)}`;
+  if (cleanup) {
+    const archive = require('./archive-confirmed.js');
+    const find = fresh => fresh.sessions.find(session => session.name === target.name && session.attempt_id === target.attempt_id);
+    const apply = (fresh, result) => {
+      const current = find(fresh);
+      if (current?.live) return finishManagedStop(hub, fresh, current, result);
+    };
+    if (target.status === 'waiting') {
+      return archive.whileOpen(hub, thread.id, async () => {
+        const fresh = await hub.thread(thread.id);
+        if (find(fresh)?.live && find(fresh).status === 'waiting') return apply(fresh);
+      });
+    }
+    return archive.dispatchCleanup(hub, thread, { kind: 'session', target: target.name, attempt: target.attempt_id },
+      `${route}?cleanup_thread_id=${encodeURIComponent(thread.id)}`, {
+        needed: fresh => Boolean(find(fresh)?.live),
+        proved: (result, error) => !error && result?.ok === true && !result.pending
+          && (!legacyStopNeedsProof(thread, target) || confirmOriginalStopped(hub, thread, target)),
+        apply,
+      });
+  }
   let result;
   if (target.status !== 'waiting') {
-    result = await hub.call(thread.machine, `/v1/sessions/${encodeURIComponent(target.name)}`, 'DELETE');
+    result = await hub.call(thread.machine, route, 'DELETE');
     if (result?.pending) return result;
   }
   if (legacyStopNeedsProof(thread, target) && !(await confirmOriginalStopped(hub, thread, target))) {
     throw appError(409, `cannot confirm ${target.name} stopped; try again`);
   }
+  return finishManagedStop(hub, thread, target, result);
+}
+
+async function finishManagedStop(hub, thread, target, result) {
+  const wasLive = target.live === true;
+  const inheritedPermissionHold = leadInput.hasInheritedPermissionHold(thread, target);
   if (result?.end_reason) target.end_reason = result.end_reason;
   if (hasUnansweredBuild(target)) delete target.unanswered_start;
   target.ended_at = new Date().toISOString();

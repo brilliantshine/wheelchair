@@ -115,6 +115,7 @@ These are called only when present; they need no flag in the manifest.
 | `startupCheck` | `startupCheck(session)` returns a reason or `null` | Why a session that never became ready ended, so the stop reason says more than "exited". |
 | `failureNote` | `failureNote(session)` returns text | Extra note on a "stuck" event and failed-turn messages (Pi version warning). |
 | `bindTranscript` | `bindTranscript(session)`; called as `.call(service, session)` | Poll-based binding; returns the transcript file path or `null`. |
+| `findArchiveTranscript` | `async findArchiveTranscript(session, accountDir)` | Finds a transcript after the Archive fence confirms stop. Returns the file path or verified absence as `null`. Throws if discovery cannot rule out a transcript. |
 | `spoolWaiting` | `spoolWaiting(session)`; called as `.call(service, session)` | Poller check; returns `true` when this session has a waiting spooled event, otherwise `false`. |
 | `validTranscript` | `validTranscript(session, stat, begin)`; called directly | Returns whether the opened transcript still matches the session's recorded file and is valid to read from `begin`. |
 | `stepVocabulary` | object | Tool names grouped by kind (`card`, `agents`, `web`, `files`, plus `fileSubstring` and `shellDescription`) used to classify tool calls into steps. |

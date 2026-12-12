@@ -1614,6 +1614,61 @@ test('R3: removal marker published during delayed eligibility read does not reti
   assert.equal(machine.calls.filter((c) => c.route === '/v1/sessions' && c.method === 'POST' && c.body.thread_id === 't-r3-race').length, 1);
 });
 
+for (const phase of ['initial stop', 'stop_pending retry', 'replacement retirement']) {
+  for (const admitted of [false, true]) {
+    test(`confirmed Archive owns live restart ${phase} while its ${admitted ? 'admitted reply' : 'transport preparation'} is held`, async () => {
+      const { hub, machine } = await makeFixture();
+      hub.archiveAutoSchedule = false;
+      const archive = require('../app/archive-confirmed.js');
+      const id = 't1', attemptId = 'archive-restart-test', lead = 'wc-t1-lead', replacement = 'wc-t1-lead-2';
+      const retiring = phase === 'replacement retirement';
+      const initial = phase === 'initial stop';
+      const intent = { attempt_id: attemptId, expected_lead: lead, state: 'pending', stop_dispatched: true,
+        phase: retiring ? 'retiring' : 'stop_pending', ...(retiring ? { replacement_name: replacement } : {}) };
+      await seedLiveThread(hub, initial ? {} : { _live_restart: intent });
+      const route = `/v1/sessions/${retiring ? replacement : lead}/restart`;
+      const action = retiring ? 'retire' : 'stop';
+      const sends = () => machine.calls.filter(call => call.route === route && call.body?.action === action);
+      const prepare = hub.client.prepareCall.bind(hub.client);
+      let announce, release;
+      const blocked = new Promise(resolve => { announce = resolve; });
+      const proceed = new Promise(resolve => { release = resolve; });
+      hub.client.prepareCall = async (machineName, path, method, body) => {
+        const send = await prepare(machineName, path, method, body);
+        if (path !== route || body?.action !== action) return send;
+        if (!admitted) { announce(); await proceed; return send; }
+        return async () => { const result = await send(); announce(); await proceed; return result; };
+      };
+      const restarting = initial
+        ? api(hub, 'POST', `/threads/${id}/restart`, { expected_lead: lead, attempt_id: attemptId })
+        : liveRestart.reconcileThread(hub, id);
+      try {
+        await withTimeout(blocked, 5000, phase);
+        const before = await hub.thread(id);
+        if (initial) assert.equal(before._live_restart.stop_dispatched, admitted);
+        const accepted = await withTimeout(api(hub, 'POST', `/threads/${id}/archive-confirmed`, {
+          confirmation_id: 'archive-restart-hold', incarnation: archive.incarnationOf(before),
+        }), 2500, 'Archive commits while restart transport is held');
+        assert.equal(accepted.status, 202, JSON.stringify(accepted.body));
+        const archived = await hub.thread(id);
+        assert.equal(archived._live_restart.state, 'failed');
+        assert.equal(archived._live_restart.error, 'Thread archived');
+        assert.deepEqual(archived._archive_operation.cleanup_dispatches.map(({ action, target, attempt }) => ({ action, target, attempt })),
+          admitted ? [{ action, target: retiring ? replacement : lead, attempt: attemptId }] : []);
+        release();
+        await restarting;
+        const after = await hub.thread(id);
+        assert.equal(after._archive_operation.operation_id, archived._archive_operation.operation_id);
+        assert.equal(after._live_restart.error, 'Thread archived');
+        assert.equal(after._live_restart_history.filter(entry => entry.attempt_id === attemptId).length, 1);
+        assert.equal(sends().length, Number(admitted));
+        if (admitted) assert.ok(after._archive_operation.cleanup_dispatches[0].confirmed_at);
+        assert.equal(machine.calls.some(call => call.route === '/v1/sessions' && call.method === 'POST'), false);
+      } finally { release(); await restarting; }
+    });
+  }
+}
+
 test('R4: re-observes machine capability and commit gate before first stop after removal pause; dispatched stop recovery keeps identity', async () => {
   const { hub, machine } = await makeFixture();
   const t = await seedLiveThread(hub, { id: 't-r4' });

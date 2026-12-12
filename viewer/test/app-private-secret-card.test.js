@@ -722,7 +722,7 @@ test('§3.7 Round 14 + HTTP handoff: older/same-head open, export/advance blocke
     context.machine.handoffReplies.status = {
       repository: 'github.com/a/b', branch: `wc/${t.id}`, head: 'a'.repeat(40), dirty: false, plan_status: 'approved',
     };
-    context.machine.handoffReplies.push = { result: 'landed' };
+    context.machine.handoffReplies.push = { head: 'a'.repeat(40), repository: 'github.com/a/b' };
     const exported = await api(context, `/threads/${t.id}/export`, { method: 'POST', body: {} });
     assert.equal(exported.status, 200);
     const exportedStr = JSON.stringify(exported.body);

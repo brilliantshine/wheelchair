@@ -1890,8 +1890,9 @@ Save a `lesson` card (see `cards.md`) for the lead, reviewers, verifiers, mapper
 
 ## Archiving
 
-Any thread can be archived by the user from its page. The app does it: it stops every
-session, commits what is uncommitted as `WIP: archived` locally, and removes the other
-worktrees. Archiving is refused while a `command` card is running or freshly starting
-(within 11 minutes of its latest Run dispatch). Nothing here is yours to do beyond not
-fighting it.
+The user can confirm Archive on an ordinary thread's page. The thread moves to Archive
+at confirmation. The app stops its sessions, closes admitted requests and preserves work.
+It can commit ordinary local changes as `WIP: archived` and remove a checkout once that is
+safe. The archived thread shows remaining dependencies and retained work. Legacy Archive
+used by agents and project disconnect still applies its cleanup refusal rules. Archive
+and its cleanup are the app's responsibility.

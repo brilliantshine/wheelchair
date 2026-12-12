@@ -276,6 +276,8 @@ a current head, an unanswered card and a live lead. They answer the card and sen
 The app posts this card when a completion's pull requests are confirmed merged at their saved heads (or by URL for a headless completion). It carries `kind`,
 `title` and `pr_url`, along with the usual stored card fields. For multi-repo it carries `prs` and requires the full set to match. An attributable historical card satisfies this effect after matching evidence is confirmed; legacy fallback sources retain their own cards without changing the current completion. A merge for earlier work leaves newer progress pinned. Archive (with confirmation)
 and Keep it are handled by the app; nothing reaches the lead, and no session may post it.
+Archive shows known warnings before confirmation, then moves the thread to Archive while
+the app settles remaining shutdown and preservation.
 
 ### `artifact`
 
@@ -439,8 +441,10 @@ can post the card. List approved tools first and use the exact revision from tha
 The card displays a request code once registration is confirmed. Ask the user to use **Open
 private entry** for an enrolled address or their trusted bookmark, then copy the code to the
 private page. The page shows the whole grant scope before entry. Decline or retract starts
-cancellation, and the card reports submission or closure. A dispatched code can block archive
-and handoff advance until the service confirms closure, even past the deadline.
+cancellation, and the card reports submission or closure. A dispatched code can block legacy
+Archive and handoff advance until the service confirms closure, even past the deadline.
+Confirmed Archive from the thread page moves the thread to Archive and keeps cleanup pending
+while the app resolves the issued request.
 
 ### `command`
 
@@ -464,8 +468,10 @@ within 10 minutes, and anything it leaves running in its own process group is ki
 A lost start reply (transport error, timeout, 5xx or unreadable reply) leaves the card in
 `starting`, where it cannot be retracted. The user can choose **Try again**, decline safely
 via the machine or locally after 11 minutes, or choose **Talk about it**. A definitive
-machine refusal on start moves `starting` to `failed`. Archiving is refused while a command
-is running or freshly starting (within 11 minutes of its latest Run dispatch).
+machine refusal on start moves `starting` to `failed`. Legacy Archive refuses to run while
+a command is running or freshly starting (within 11 minutes of its latest Run dispatch).
+When the user confirms Archive on the thread page, the thread moves to Archive immediately.
+Cleanup settles admitted commands and holds preservation until their outcomes are known.
 
 What reaches you is `[card <id>] ran: exit <n>` followed by output, `[card <id>] declined`,
 `[card <id>] expired`, `[card <id>] cancelled` followed by any output,

@@ -207,6 +207,17 @@ function settleAttempt(thread, op, { state, error, replacement, recovery }) {
   return outcome;
 }
 
+// A confirmed Archive retires an exact pending restart even before the machine has answered its
+// launch: the attempt fails (never succeeds or promotes), and its identity is handed to the machine
+// so the pane it may have started is retired too.
+function retireForArchive(thread) {
+  if (!isPending(thread)) return { attempts: [], changed: false };
+  const op = thread._live_restart;
+  const attempts = op.replacement_name ? [{ name: op.replacement_name, restart_attempt: op.attempt_id }] : [];
+  settleAttempt(thread, op, { state: 'failed', error: 'Thread archived', recovery: false });
+  return { attempts, changed: true };
+}
+
 const validPool = (pool) => (selectionKeyForPool(pool) ? pool : null);
 
 // The source pool comes from the admitted identity: its saved pool and model, never today's
@@ -520,57 +531,39 @@ function applySafeAdoption(hub, thread, op, receipt, sessions) {
 
 async function runRetireStep(hub, id, attemptId) {
   const sessions = require('./sessions.js');
-  let machineName, replacementName;
-  await hub.withCoordinatedThread(id, async () => {
-    const thread = await hub.thread(id);
-    const op = thread._live_restart;
-    if (!op || op.attempt_id !== attemptId || op.state !== 'pending' || op.phase !== 'retiring') return;
-    machineName = thread.machine;
-    replacementName = op.replacement_name;
-  });
+  const archive = require('./archive-confirmed.js');
+  const thread = await hub.threadSnapshot(id);
+  const replacementName = thread._live_restart?.replacement_name;
+  const needed = fresh => {
+    const op = fresh._live_restart;
+    return !fresh.archived && op?.attempt_id === attemptId && op.state === 'pending'
+      && op.phase === 'retiring' && op.replacement_name === replacementName;
+  };
+  if (!needed(thread)) return;
   if (!replacementName) return;
-  let reply;
   try {
-    reply = await hub.call(machineName, `/v1/sessions/${encodeURIComponent(replacementName)}/restart`, 'POST', {
-      action: 'retire',
-      thread_id: id,
-      restart_attempt: attemptId,
+    await archive.dispatchRestartCleanup(hub, thread, { action: 'retire', target: replacementName, attempt: attemptId }, {
+      needed,
+      apply: () => hub.updateThread(id, fresh => {
+        if (!needed(fresh)) return;
+        const op = fresh._live_restart;
+        closeSessionHolds(fresh, replacementName);
+        const replacement = fresh.sessions.find(s => s.name === replacementName);
+        if (replacement) {
+          replacement.live = false;
+          replacement.status = 'failed';
+          replacement.ended_at ||= new Date().toISOString();
+          sessions.endTurn(replacement, replacement.ended_at);
+          delete replacement.restart_hold;
+          sessions.refreshProjectTools(fresh);
+        }
+        settleAttempt(fresh, op, {
+          state: 'failed', error: op.error || 'replacement was retired', replacement: replacementName,
+          recovery: !fresh.sessions.some(s => s.role === 'lead' && s.live),
+        });
+      }),
     });
-  } catch {
-    return;
-  }
-  const replyMatches = reply?.state === 'retired' && (
-    !reply.session
-    || (
-      (!reply.session.name || reply.session.name === replacementName)
-      && (!reply.session.thread_id || reply.session.thread_id === id)
-      && (!reply.session.restart_attempt || reply.session.restart_attempt === attemptId)
-    )
-  );
-  if (replyMatches) {
-    await hub.withCoordinatedThread(id, async () => {
-      const thread = await hub.thread(id);
-      const op = thread._live_restart;
-      if (!op || op.attempt_id !== attemptId || op.state !== 'pending') return;
-      closeSessionHolds(thread, replacementName);
-      const replacement = (thread.sessions || []).find((s) => s.name === replacementName);
-      if (replacement) {
-        replacement.live = false;
-        replacement.status = 'failed';
-        replacement.ended_at ||= new Date().toISOString();
-        sessions.endTurn(replacement, replacement.ended_at);
-        delete replacement.restart_hold;
-        sessions.refreshProjectTools(thread);
-      }
-      settleAttempt(thread, op, {
-        state: 'failed',
-        error: op.error || 'replacement was retired',
-        replacement: replacementName,
-        recovery: !thread.sessions.some((s) => s.role === 'lead' && s.live),
-      });
-      await hub.save(thread);
-    });
-  }
+  } catch { /* Keep the exact retirement intent for the next reconciliation. */ }
 }
 
 async function tryAdoptWithReceipt(hub, id, attemptId, safeReceipt) {
@@ -813,8 +806,17 @@ async function retirePooledReplacement(hub, id, attemptId, machineName, replacem
   if (!intentSaved) return latest();
   let fenced;
   try {
-    fenced = await hub.client.retireUnadmittedSession(machineName, { name: replacementName, thread_id: id, attempt_id: attemptId });
+    if (snapshot.machine !== machineName) return latest();
+    fenced = await require('./archive-confirmed.js').dispatchRestartCleanup(hub, snapshot,
+      { action: 'retire-if-unadmitted', target: replacementName, attempt: attemptId }, {
+        timeout: 10_000,
+        needed: fresh => !fresh.archived && fresh._live_restart?.attempt_id === attemptId
+          && fresh._live_restart.state === 'pending' && fresh._live_restart.phase !== 'retiring'
+          && fresh._live_restart.replacement_name === replacementName
+          && fresh._live_restart.pool_retire_intent?.replacement_name === replacementName,
+      });
   } catch { return latest(); }
+  if (await require('./archive-confirmed.js').closedNow(hub, id)) return latest();
   if (fenced?.state === 'admitted') {
     if (matchesExpectedReplacement(id, currentOp, fenced.session)) {
       return { outcome: await tryAdoptWithReceipt(hub, id, attemptId, pickSafeReceipt(fenced.session)) };
@@ -1147,139 +1149,101 @@ async function settleOutgoingHold(hub, thread, expectedLeadName) {
   return outgoing.name;
 }
 
+function matchesStopAttempt(thread, attemptId, expectedLead, first) {
+  const op = thread._live_restart;
+  return !thread.archived && op?.attempt_id === attemptId && op.expected_lead === expectedLead
+    && op.state === 'pending' && ['stop_intent', 'stop_pending'].includes(op.phase)
+    && Boolean(op.stop_dispatched) !== first;
+}
+
+async function stopStep(hub, thread, op) {
+  const archive = require('./archive-confirmed.js');
+  const { id, machine, project } = thread;
+  const first = !op.stop_dispatched;
+  const needed = fresh => fresh.project === project && matchesStopAttempt(fresh, op.attempt_id, op.expected_lead, first);
+  let refusal, paused, committedStop;
+  if (first) {
+    if (await isRemovingProject(hub, machine, project)) return { done: true, outcome: publicOutcome(op) };
+    try {
+      await checkSourceLeadCell(hub, op.quota_pool, thread);
+      refusal = await checkPermanentEligibility(hub, thread, op);
+      if (!refusal) {
+        await settingsStore.projectAdmission(hub, machine, project);
+        await checkMachineCompatibility(hub, machine);
+      }
+    } catch (error) { refusal = error.message; }
+  }
+  let settled;
+  if (!refusal) {
+    const canonical = first ? await settingsStore.canonicalMachine(hub, machine) : null;
+    const key = settingsStore.projectKey(canonical, project);
+    const removing = () => Boolean(project && hub.removingProjects?.has(key));
+    try {
+      const value = await archive.dispatchRestartCleanup(hub, thread, { action: 'stop', target: op.expected_lead, attempt: op.attempt_id }, {
+        needed,
+        ...(first ? {
+          orderDispatch: dispatch => hub.withCoordinatedThread(id, () => settingsStore.withProjectDispatch(hub, machine, project, dispatch)),
+          beforeDispatch: async () => {
+            if (removing()) { paused = true; return false; }
+            const fresh = await hub.thread(id);
+            if (fresh.machine !== machine || !needed(fresh)) return false;
+            if ((refusal = await checkPermanentEligibility(hub, fresh, fresh._live_restart))) return false;
+            await hub.updateThread(id, next => {
+              if (!next._live_restart) return;
+              next._live_restart.stop_dispatched = true;
+              next._live_restart.phase = 'stop_pending';
+            }, {
+              beforeCommit: async (_next, previous) => {
+                if (removing()) { paused = true; return false; }
+                if (project && settingsStore.isDisconnected(settingsStore.normalize(await hub.state.settings(null)), canonical, project)) {
+                  refusal = 'This project is disconnected; add its folder again to reconnect it';
+                  return false;
+                }
+                return previous.machine === machine && needed(previous);
+              },
+              shouldPublish: () => {
+                if (removing()) { paused = true; return false; }
+                return true;
+              },
+              afterDurable: () => { committedStop = true; },
+            });
+            return Boolean(committedStop);
+          },
+        } : {}),
+      });
+      settled = { ok: true, value };
+    } catch (error) { settled = { ok: false, error }; }
+  }
+  if (paused || (first && !committedStop && await isRemovingProject(hub, machine, project)) || await archive.closedNow(hub, id)) {
+    return { done: true, outcome: latestOutcome(await hub.thread(id)) };
+  }
+  if (refusal) {
+    const result = await hub.withCoordinatedThread(id, () => archive.whileOpen(hub, id, async () => {
+      const fresh = await hub.thread(id);
+      if (!needed(fresh)) return { done: true, outcome: latestOutcome(fresh) };
+      const deliverTo = await settleOutgoingHold(hub, fresh, op.expected_lead);
+      const hasLiveLead = fresh.sessions.some(session => session.role === 'lead' && session.live);
+      const outcome = settleAttempt(fresh, fresh._live_restart, { state: 'failed', error: refusal, recovery: !hasLiveLead });
+      await hub.save(fresh);
+      return { done: true, outcome, deliverTo };
+    })).catch(async error => {
+      if (!await archive.closedNow(hub, id)) throw error;
+      return {};
+    });
+    return result.value || { done: true, outcome: latestOutcome(await hub.thread(id)) };
+  }
+  return { settled, first, target: op.expected_lead };
+}
+
 async function advanceAttemptLocked(hub, id, attemptId) {
   const sessions = require('./sessions.js');
   const quiet = require('./quiet.js');
-
-  // Step 1: Stop phase (intent / pending)
-  let stepAction = null;
-  await hub.withCoordinatedThread(id, async () => {
-    const thread = await hub.thread(id);
-    const op = thread._live_restart;
-    if (!op || op.attempt_id !== attemptId || op.state !== 'pending') {
-      stepAction = { done: true, outcome: publicOutcome(op) };
-      return;
-    }
-    if (!['stop_intent', 'stop_pending'].includes(op.phase)) {
-      stepAction = { next: op.phase };
-      return;
-    }
-    if (!op.stop_dispatched) {
-      try { await checkSourceLeadCell(hub, op.quota_pool, thread); } catch (error) {
-        const deliverTo = await settleOutgoingHold(hub, thread, op.expected_lead);
-        const outcome = settleAttempt(thread, op, { state: 'failed', error: error.message, recovery: false });
-        await hub.save(thread);
-        stepAction = { done: true, outcome, deliverTo };
-        return;
-      }
-      const permanentError = await checkPermanentEligibility(hub, thread, op);
-      if (permanentError) {
-        const deliverTo = await settleOutgoingHold(hub, thread, op.expected_lead);
-        const hasLiveLead = (thread.sessions || []).some((s) => s.role === 'lead' && s.live);
-        const outcome = settleAttempt(thread, op, { state: 'failed', error: permanentError, recovery: !hasLiveLead });
-        await hub.save(thread);
-        stepAction = { done: true, outcome, deliverTo };
-        return;
-      }
-
-      const canonicalMachineName = await settingsStore.canonicalMachine(hub, thread.machine);
-      const canonicalKey = settingsStore.projectKey(canonicalMachineName, thread.project);
-      let dispatch;
-      await settingsStore.withProjectDispatch(hub, thread.machine, thread.project, async () => {
-        if (await isRemovingProject(hub, thread.machine, thread.project)) {
-          dispatch = { paused: true };
-          return;
-        }
-        try {
-          await settingsStore.projectAdmission(hub, thread.machine, thread.project);
-          await checkMachineCompatibility(hub, thread.machine);
-        } catch (error) {
-          dispatch = { disconnected: true, error: error.message };
-          return;
-        }
-
-        const candidate = structuredClone(thread);
-        let sendStop = null;
-        let stopPromise = null;
-        let refusalError = null;
-        let pausedByPublish = false;
-
-        const saved = await hub.save(candidate, {
-          shouldCommit: async (rawSettings, previous) => {
-            const currentSettings = settingsStore.normalize(rawSettings);
-            if (candidate.project && hub?.removingProjects?.has(canonicalKey)) {
-              pausedByPublish = true;
-              return false;
-            }
-            if (candidate.project && settingsStore.isDisconnected(currentSettings, canonicalMachineName, candidate.project)) {
-              refusalError = 'This project is disconnected; add its folder again to reconnect it';
-              return false;
-            }
-            if (!previous?._live_restart || previous._live_restart.attempt_id !== attemptId || previous._live_restart.state !== 'pending' || previous._live_restart.stop_dispatched) {
-              return false;
-            }
-            return true;
-          },
-          beforeCommit: async (next) => {
-            next._live_restart.stop_dispatched = true;
-            next._live_restart.phase = 'stop_pending';
-            sendStop = await hub.prepareCall(
-              next.machine,
-              `/v1/sessions/${encodeURIComponent(op.expected_lead)}/restart`,
-              'POST',
-              { action: 'stop', thread_id: id },
-            );
-          },
-          shouldPublish: () => {
-            if (candidate.project && hub?.removingProjects?.has(canonicalKey)) {
-              pausedByPublish = true;
-              return false;
-            }
-            return true;
-          },
-          afterDurable: () => {
-            stopPromise = sendStop().then((value) => ({ ok: true, value }), (error) => ({ ok: false, error }));
-          },
-        });
-
-        if (!saved) {
-          if (pausedByPublish || await isRemovingProject(hub, thread.machine, thread.project)) {
-            dispatch = { paused: true };
-            return;
-          }
-          dispatch = { disconnected: true, error: refusalError || 'project admission refused' };
-          return;
-        }
-        dispatch = { promise: stopPromise };
-      });
-
-      if (dispatch.paused) {
-        stepAction = { done: true, outcome: publicOutcome(op) };
-        return;
-      }
-      if (dispatch.disconnected) {
-        const fresh = await hub.thread(id);
-        const freshOp = fresh._live_restart;
-        const deliverTo = await settleOutgoingHold(hub, fresh, freshOp.expected_lead);
-        const hasLiveLead = (fresh.sessions || []).some((s) => s.role === 'lead' && s.live);
-        const outcome = settleAttempt(fresh, freshOp, { state: 'failed', error: dispatch.error, recovery: !hasLiveLead });
-        await hub.save(fresh);
-        stepAction = { done: true, outcome, deliverTo };
-        return;
-      }
-      stepAction = { awaitStop: dispatch.promise, expectedLead: op.expected_lead, isFirstDispatch: true };
-      return;
-    }
-
-    // Already dispatched (recovery or stop_pending): retry exact stop even if liveness ended.
-    const sendStop = await hub.prepareCall(
-      thread.machine,
-      `/v1/sessions/${encodeURIComponent(op.expected_lead)}/restart`,
-      'POST',
-      { action: 'stop', thread_id: id },
-    );
-    stepAction = { awaitStop: sendStop().then((value) => ({ ok: true, value }), (error) => ({ ok: false, error })), expectedLead: op.expected_lead, isFirstDispatch: false };
-  });
+  const archive = require('./archive-confirmed.js');
+  const thread = await hub.threadSnapshot(id);
+  const op = thread._live_restart;
+  if (thread.archived || op?.attempt_id !== attemptId || op.state !== 'pending') return publicOutcome(op);
+  // Transport preparation and all machine checks happen before the short dispatch gates.
+  const stepAction = ['stop_intent', 'stop_pending'].includes(op.phase) ? await stopStep(hub, thread, op) : {};
 
   if (stepAction.deliverTo) {
     await hub.withThread(id, async () => {
@@ -1290,20 +1254,21 @@ async function advanceAttemptLocked(hub, id, attemptId) {
   }
   if (stepAction.done) return stepAction.outcome;
 
-  if (stepAction.awaitStop) {
-    const settledStop = await stepAction.awaitStop;
+  if (stepAction.settled) {
+    const settledStop = stepAction.settled;
     const stopReply = settledStop.ok ? settledStop.value : null;
     const stopError = settledStop.ok ? null : settledStop.error;
     let afterStop = null;
-    await hub.withCoordinatedThread(id, async () => {
+    await hub.withCoordinatedThread(id, () => archive.whileOpen(hub, id, async () => {
       const thread = await hub.thread(id);
       const op = thread._live_restart;
-      if (!op || op.attempt_id !== attemptId || op.state !== 'pending') {
+      if (!op || op.attempt_id !== attemptId || op.state !== 'pending' || op.expected_lead !== stepAction.target
+          || !['stop_intent', 'stop_pending'].includes(op.phase)) {
         afterStop = { done: true, outcome: publicOutcome(op) };
         return;
       }
       if (stopError) {
-        const definitiveRefusal = stepAction.isFirstDispatch && stopError.status >= 400 && stopError.status < 500;
+        const definitiveRefusal = stepAction.first && op.stop_dispatched && stopError.status >= 400 && stopError.status < 500;
         if (definitiveRefusal) {
           const deliverTo = await settleOutgoingHold(hub, thread, op.expected_lead);
           const hasLiveLead = (thread.sessions || []).some((s) => s.role === 'lead' && s.live);
@@ -1341,7 +1306,10 @@ async function advanceAttemptLocked(hub, id, attemptId) {
       op.phase = 'stop_pending';
       await hub.save(thread);
       afterStop = { done: true, outcome: publicOutcome(op) };
+    })).catch(async error => {
+      if (!await archive.closedNow(hub, id)) throw error;
     });
+    if (!afterStop) return latestOutcome(await hub.thread(id));
     if (afterStop.deliverTo) {
       await hub.withThread(id, async () => {
         const thread = await hub.thread(id);
@@ -1989,6 +1957,7 @@ async function resumeWaiting(hub, threadOrId, targetOrName, restartAttempt) {
 
 module.exports = {
   isPending,
+  retireForArchive,
   publicOutcome,
   latestOutcome,
   publicHistory,

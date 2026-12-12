@@ -11,6 +11,31 @@ const { isWindowsProgram } = require('../../machine/lib/project-programs');
 const { PRIVATE_TOOLS_MARKER, PRIVATE_TOOLS_RESERVED } = require('../../machine/lib/private-secret');
 const startupComposerSince = new WeakMap();
 
+async function findTranscript(session, dir, { strict = false } = {}) {
+  if (!session.codex_thread_id) return null;
+  let unreadable;
+  const suffix = `-${session.codex_thread_id}.jsonl`;
+  const find = async (directory) => {
+    let entries;
+    try { entries = await fs.promises.readdir(directory, { withFileTypes: true }); }
+    catch (error) {
+      if (strict && error.code !== 'ENOENT') unreadable ||= error;
+      return null;
+    }
+    for (const entry of entries) {
+      const file = path.join(directory, entry.name);
+      if (entry.isDirectory()) {
+        const hit = await find(file);
+        if (hit) return hit;
+      } else if (entry.name.endsWith(suffix)) return file;
+    }
+    return null;
+  };
+  const file = await find(path.join(dir || usual(), 'sessions'));
+  if (!file && unreadable) throw unreadable;
+  return file;
+}
+
 function hookReviewOverlay(pane) {
   return /Hooks need review/.test(pane) && /\b\d+ hooks? (?:is|are) new or changed\./.test(pane)
     && /Review hooks/.test(pane) && /Trust all and continue/.test(pane)
@@ -568,7 +593,8 @@ module.exports = {
     startupComposerSince.delete(session);
     return { keys: ['Escape'] };
   },
-  async findTranscript(session, dir) { if (!session.codex_thread_id) return null; const find = async directory => { for (const entry of await fs.promises.readdir(directory, { withFileTypes: true }).catch(() => [])) { const file = path.join(directory, entry.name); if (entry.isDirectory()) { const hit = await find(file); if (hit) return hit; } else if (entry.name.endsWith(`-${session.codex_thread_id}.jsonl`)) return file; } return null; }; return find(path.join(dir || usual(), 'sessions')); },
+  findTranscript,
+  async findArchiveTranscript(session, dir) { return findTranscript(session, dir, { strict: true }); },
   hookEvent(raw) { return raw.type === 'agent-turn-complete' ? { ...raw, type: 'turn-ended' } : null; },
   usageFrom(source) { let raw = source; if (typeof raw === 'string') { try { raw = JSON.parse(raw); } catch { return null; } } const limits = raw?.payload?.rate_limits; if (!limits) return null; let five_hour = null, week = null; for (const w of [limits.primary, limits.secondary]) { if (!w || typeof w.used_percent !== 'number') continue; const v = { used: w.used_percent, resets_at: c.iso(w.resets_at) }; if (w.window_minutes === 300) five_hour = v; if (w.window_minutes === 10080) week = v; } if (!five_hour && !week) return null; const quota_bucket = classifyBucket(limits.limit_id, limits.limit_name); return { at: c.iso(raw.timestamp) || new Date().toISOString(), five_hour, week, ...(limits.plan_type ? { plan_type: limits.plan_type } : {}), ...(limits.rate_limit_reached_type != null ? { reached: true } : {}), quota_bucket }; },
   versionObservation(r) {

@@ -92,7 +92,7 @@ report that outcome rather than assuming success.
 | `message <thread> --text-file <f>` | Queues the file's text for the latest live lead and prints `{ok:true, queued:true}`. Refused if no lead is live, or the thread is archived or handed off; it counts toward the 20 messages per thread per hour limit. |
 | `press <thread> <card> --action <action> [--value <text>]` | Presses a card button with the browser's checks. `sudo` and `command` cards are refused: “a root command needs you” and “a command to run needs you”. |
 | `restart <thread>` | Restarts the lead as the browser does; refused for archived or handed-off threads. |
-| `archive <thread>` | Archives the thread as the browser does. |
+| `archive <thread>` | Uses legacy Archive and reports any refusal. If cleanup prevents it, point Collin to **Archive** on the thread page for warnings and confirmation. |
 
 `<thread>` is a thread id. Your own thread is refused as a target of every action. So is a
 project lead thread: “that's a project lead; talk to it directly”.

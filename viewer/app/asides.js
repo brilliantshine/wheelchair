@@ -156,10 +156,10 @@ async function graph(hub, thread, aside, reply) {
     return { reply: text, graph: graphPath, graph_error: null };
   } catch (error) { return { reply: text, graph: null, graph_error: `Couldn't draw that: ${error.message}` }; }
 }
-async function readThreadLocked(hub, id) {
+async function readThreadLocked(hub, id, { snapshot = false } = {}) {
   const probe = hub.threadWork?.beginProbe?.(id);
   try {
-    return await hub.thread(id);
+    return await (snapshot ? require('./archive-confirmed.js').freshThread(hub, id) : hub.thread(id));
   } catch (error) {
     if (error?.status === 404) {
       if (probe) hub.threadWork.removeIfUntouched(id, probe);
@@ -218,8 +218,12 @@ async function claim(hub, id) {
         }
         const saved = await settings.load(hub);
         const style = settings.renderStyle(saved.style);
+        // `thread_id` scopes the start to its owner so an Archive of that thread can stop it. A body saved
+        // before this field existed is sent exactly as saved: the machine fingerprints the whole body, and
+        // a changed copy of an admitted turn would be an identity conflict.
         body = turn.dispatch || {
           turn_id: turn.id,
+          thread_id: thread.id,
           provider: aside.provider,
           account_dir: Object.hasOwn(aside, 'account_dir') ? aside.account_dir : (aside.account === `default-${aside.provider}` ? null : `~/.wheelchair/accounts/${aside.account}`),
           cwd: thread.worktree,
@@ -242,9 +246,19 @@ async function claim(hub, id) {
 }
 async function call(hub, id, item) {
   const base = `/v1/aside-turns/${encodeURIComponent(item.turnId)}`;
+  const retireIfUnadmitted = async () => {
+    const archive = require('./archive-confirmed.js');
+    const thread = await archive.freshThread(hub, id);
+    return archive.dispatchCleanup(hub, thread, { kind: 'aside-retire', target: item.turnId },
+      `${base}/retire-if-unadmitted?cleanup_thread_id=${encodeURIComponent(id)}`, {
+        machine: item.machine, method: 'POST', body: {},
+        needed: fresh => !fresh.archived && fresh.asides.some(aside => aside.turn?.id === item.turnId),
+        proved: (value, error) => !error && ['retired', 'admitted'].includes(value?.state),
+      });
+  };
   const retire = async (reason) => {
     try {
-      const receipt = await hub.call(item.machine, `${base}/retire-if-unadmitted`, 'POST', {});
+      const receipt = await retireIfUnadmitted();
       if (receipt.state === 'retired') return { ...receipt, reason };
       if (receipt.state === 'admitted' && receipt.result) return { ...receipt.result, admission_identity: receipt.identity };
     } catch { /* Keep reconciling the original ID until a durable receipt arrives. */ }
@@ -254,7 +268,7 @@ async function call(hub, id, item) {
     const result = await hub.call(item.machine, base, 'GET');
     if (result && result.state !== 'running' && item.needsIdentity) {
       try {
-        const receipt = await hub.call(item.machine, `${base}/retire-if-unadmitted`, 'POST', {});
+        const receipt = await retireIfUnadmitted();
         if (receipt?.state === 'admitted') return { ...result, admission_identity: receipt.identity ?? null };
       } catch (receiptError) {
         if (!item.hasTurnModel && !item.hasTurnPool && receiptError?.status !== 404 && receiptError?.status !== 400) return null;
@@ -305,6 +319,7 @@ async function call(hub, id, item) {
         return retire();
       }
     }
+    if (await require('./archive-confirmed.js').closedNow(hub, id)) return retire('Thread archived');
     try { await hub.call(item.machine, '/v1/aside-turns', 'POST', item.body); return { state: 'running' }; }
     catch (postError) {
       if (isSplit(item.provider) && postError?.status === 409) return retire(postError.message || 'Antigravity model is unavailable');
@@ -455,10 +470,20 @@ async function pass(hub, id) {
     return { acks, cancels, again: changed && !thread.archived && (thread.asides || []).some((a) => a.status === 'open' && a.pending.length && !a.failed && !a.turn) };
   });
   for (const cancel of cancels) {
-    const base = `/v1/aside-turns/${encodeURIComponent(cancel.turnId)}`;
-    await hub.call(cancel.machine, base, 'DELETE').catch(() => {});
+    const archive = require('./archive-confirmed.js');
+    const thread = await archive.freshThread(hub, id);
+    if (archive.closed(thread)) break;
+    await cancelTurn(hub, thread, cancel.turnId, cancel.machine, { recorded: false }).catch(() => {});
   }
-  for (const ack of acks) await hub.call(ack.machine, `/v1/aside-turns/${encodeURIComponent(ack.turnId)}/ack`, 'POST').catch(() => {});
+  for (const ack of acks) {
+    const archive = require('./archive-confirmed.js');
+    const thread = await archive.freshThread(hub, id);
+    if (archive.closed(thread)) break;
+    await archive.dispatchCleanup(hub, thread, { kind: 'aside-ack', target: ack.turnId },
+      `/v1/aside-turns/${encodeURIComponent(ack.turnId)}/ack?cleanup_thread_id=${encodeURIComponent(id)}`, {
+        machine: ack.machine, method: 'POST', proved: (value, error) => !error && value?.ok === true,
+      }).catch(() => {});
+  }
   return again;
 }
 const pumpStates = new WeakMap();
@@ -483,7 +508,19 @@ function pump(hub, id, { fromTimer = false } = {}) {
   return entry.promise;
 }
 function needsPump(thread) { return Boolean(thread && !thread.archived && (thread.asides || []).some((aside) => aside.turn || (aside.status === 'open' && aside.pending?.length && aside.failed == null))); }
-function needsCancel(thread) { return Boolean(thread?.pending_cancels?.length); }
+function needsCancel(thread) { return Boolean(thread?.pending_cancels?.length && !require('./archive-confirmed.js').closed(thread)); }
+
+function cancelTurn(hub, thread, target, machine, { recorded = true } = {}) {
+  const route = `/v1/aside-turns/${encodeURIComponent(target)}?cleanup_thread_id=${encodeURIComponent(thread.id)}`;
+  return require('./archive-confirmed.js').dispatchCleanup(hub, thread, { kind: 'aside', target }, route, {
+    machine,
+    needed: fresh => recorded ? fresh.pending_cancels?.includes(target) : !fresh.asides.some(aside => aside.turn?.id === target),
+    proved: (value, error) => value?.ok === true || error?.status === 404,
+    apply: () => hub.updateThread(thread.id, fresh => {
+      fresh.pending_cancels = (fresh.pending_cancels || []).filter(turn => turn !== target);
+    }),
+  });
+}
 const cancelStates = new WeakMap();
 async function sweepCancels(hub, id) {
   if (!cancelStates.has(hub)) cancelStates.set(hub, new Set());
@@ -491,32 +528,14 @@ async function sweepCancels(hub, id) {
   if (cancelSweeps.has(id)) return;
   cancelSweeps.add(id);
   try {
-    let machine, pending;
-    try {
-      ({ machine, pending } = await hub.withThread(id, async () => {
-        const thread = await readThreadLocked(hub, id);
-        return { machine: thread.machine, pending: [...(thread.pending_cancels || [])] };
-      }));
-    } catch (error) {
-      if (error?._threadMissing) return;
-      throw error;
-    }
-    if (!pending.length) return;
-    const confirmed = [];
-    for (const turnId of pending) {
-      try { await hub.call(machine, `/v1/aside-turns/${encodeURIComponent(turnId)}`, 'DELETE'); }
-      catch (error) { if (error.status !== 404) continue; }
-      confirmed.push(turnId);
-    }
-    if (!confirmed.length) return;
-    try {
-      await hub.withThread(id, async () => {
-        const thread = await readThreadLocked(hub, id);
-        thread.pending_cancels = (thread.pending_cancels || []).filter((turnId) => !confirmed.includes(turnId));
-        await hub.save(thread);
-      });
-    } catch (error) {
-      if (!error?._threadMissing) throw error;
+    const archive = require('./archive-confirmed.js');
+    const thread = await readThreadLocked(hub, id, { snapshot: true }).catch(error => {
+      if (error.status !== 404 && !error._threadMissing) throw error;
+    });
+    if (!needsCancel(thread)) return;
+    for (const target of thread.pending_cancels) {
+      if (await archive.closedNow(hub, id)) break;
+      await cancelTurn(hub, thread, target, thread.machine).catch(() => {});
     }
   } finally { cancelSweeps.delete(id); }
 }

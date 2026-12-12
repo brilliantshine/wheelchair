@@ -99,7 +99,16 @@ async function fixture(t, { lead: leadFields = {}, cells, catalog = CATALOG, gat
   async function open() {
     const hub = new Hub({ stateDir: dir, root, codeVersion: machine.status.version });
     await hub.state.init();
-    const call = hub.client.call.bind(hub.client);
+    const prepare = hub.client.prepareCall.bind(hub.client);
+    const call = async (...args) => (await prepare(...args))();
+    hub.client.prepareCall = async (host, route, method, body, ...args) => {
+      const [pathname] = route.split('?');
+      if (pathname.endsWith('/retire-if-unadmitted') || pathname.endsWith('/succession') || body?.kind === 'initialize'
+          || (pathname.endsWith('/restart') && ['stop', 'retire'].includes(body?.action))) {
+        return () => hub.client.call(host, pathname, method, body, ...args);
+      }
+      return prepare(host, route, method, body, ...args);
+    };
     hub.client.call = async (host, route, method, body, timeout) => {
       const name = route.split('/')[3];
       if (route === '/v1/model-catalog') {

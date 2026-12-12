@@ -384,6 +384,8 @@
   // The last list this tab saw, drawn at once on the next page load so switching threads
   // never shows an empty sidebar while the fresh list is fetched. Storage may throw; then skip it.
   const CACHE_KEY = 'wheelchair.threadList';
+  // A thread the hub just archived for this tab stays archived here until it is reopened as a new incarnation (archive-floor.js).
+  const floored = (list, fresh = true) => (window.WCArchiveFloor ? window.WCArchiveFloor.applyList(list, undefined, undefined, fresh) : list);
   function apply(list, features) {
     threads = list;
     stages = {}; waiting = {};
@@ -395,7 +397,7 @@
   }
   try {
     const cached = JSON.parse(sessionStorage.getItem(CACHE_KEY) || 'null');
-    if (cached && Array.isArray(cached.threads)) { leadsOn = !!cached.leadsOn; multiProjects = cached.multiProjects || []; apply(cached.threads, cached.features || {}); }
+    if (cached && Array.isArray(cached.threads)) { leadsOn = !!cached.leadsOn; multiProjects = cached.multiProjects || []; apply(floored(cached.threads, false), cached.features || {}); }
   } catch (e) { /* draw on the first fetch instead */ }
 
   async function pollOnboarding() {
@@ -459,7 +461,7 @@
       if (!res.ok) throw new Error('http ' + res.status);
       const payload = await res.json();
       if (seq !== pollSeq) return;
-      const list = payload.threads || []; notices = payload.revoke_notices || [];
+      const list = floored(payload.threads || []); notices = payload.revoke_notices || [];
       errorEl.hidden = true;
       if (projectLeads) leadsOn = projectLeads.on === true;
       if (multi) multiProjects = multi.multi_repo_projects || [];
@@ -473,7 +475,11 @@
     }
   }
 
-  window.addEventListener('wc-threads-refresh', () => poll());
+  window.addEventListener('wc-threads-refresh', () => {
+    // The page just recorded an accepted Archive: redraw from the cached list with it laid over, then fetch.
+    if (window.WCArchiveFloor && threads.length) { threads = floored(threads, false); render(); }
+    poll();
+  });
 
   archivedBtn.addEventListener('click', () => {
     showArchived = !showArchived;

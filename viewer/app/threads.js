@@ -707,8 +707,23 @@ async function restartLead(hub, id, by, options = {}) {
 const DEFINITIVE_PRE_CLEANUP_REFUSAL = new Set([400, 401, 403, 404, 409, 422]);
 
 async function archive(hub, id, by) {
+  const confirmed = require('./archive-confirmed.js');
+  const whileLegacy = async (apply) => {
+    const { taken, value } = await confirmed.whileOpen(hub, id, apply);
+    return taken || value;
+  };
+  try { return await archiveLegacy(hub, id, by, confirmed, whileLegacy); }
+  catch (error) {
+    // Refusals and lost replies from the old operation give way to the canonical Archive outcome.
+    return whileLegacy(() => { throw error; });
+  }
+}
+
+async function archiveLegacy(hub, id, by, confirmed, whileLegacy) {
   const leadInput = require('./lead-input.js');
   let thread = await hub.thread(id);
+  const existing = confirmed.legacyReply(thread);
+  if (existing) return existing;
   if (require('./live-restart.js').isPending(thread)) throw appError(409, 'A lead restart is in progress. Wait for it to finish before archiving.');
   if (special(thread)) throw appError(409, thread.project_lead ? "a project lead can't be archived" : "the assistant can't be archived");
   if (require('./handoff.js').unfinished(hub, thread)) throw appError(409, 'Retry the unfinished import first');
@@ -730,8 +745,11 @@ async function archive(hub, id, by) {
     ...(thread.asides || []).map((aside) => aside.turn?.id).filter((turnId) => typeof turnId === 'string' && turnId),
   ])];
   const archiveBody = { thread_id: thread.id, keep, ...(asideTurnIds.length ? { aside_turn_ids: asideTurnIds } : {}) };
-  if (!await require('./planning.js').retireForArchive(hub, thread)) throw appError(409, 'A planning assignment is still stopping; try again in a minute');
-  const cancelAttempts = await require('./succession.js').cancelForArchive(hub, thread);
+  if (!await require('./planning.js').retireForArchive(hub, thread, { legacy: true })) {
+    throw appError(409, 'A planning assignment is still stopping; try again in a minute');
+  }
+  const cancelAttempts = await whileLegacy(() => require('./succession.js').cancelForArchive(hub, thread));
+  if (!Array.isArray(cancelAttempts)) return cancelAttempts;
   if (cancelAttempts.length) archiveBody.cancel_attempts = cancelAttempts;
   if (thread.slug) {
     const remote = require('./remote-plan.js');
@@ -745,72 +763,82 @@ async function archive(hub, id, by) {
       const status = await require('./views.js').readStatus(thread, { isRemote: false });
       if (status != null) thread.last_status = status;
     }
-    await hub.save(thread);
+    const taken = await whileLegacy(async () => { await hub.save(thread); return null; });
+    if (taken) return taken;
   }
+  { const taken = await whileLegacy(() => null); if (taken) return taken; }
+  // The legacy input hold is created only on an affirmative answer that the machine does not protect
+  // Archive itself. An unanswered probe (offline, timed out) is not evidence either way: no hold is
+  // made on that guess, so a lost call can never strand one.
   const machineStatus = await hub.call(thread.machine, '/v1/status', 'GET', undefined, 5000).catch(() => null);
-  const machineProtectsArchive = machineStatus?.lead_input_protocol === 1;
-  let archivePromise;
+  const machineProtectsArchive = machineStatus === null || machineStatus?.lead_input_protocol === 1;
+  const dispatchArchive = await hub.prepareCall(thread.machine, '/v1/archive', 'POST', archiveBody, 30000);
   let holdId = null;
+  const packages = require('./packages.js');
+  let checkUnderSettings;
   if (thread.package) {
-    const packages = require('./packages.js');
-    const dispatchArchive = await hub.prepareCall(thread.machine, '/v1/archive', 'POST', archiveBody, 30000);
     await packages.recompute(hub, thread);
     thread = await hub.thread(id);
-    if (!machineProtectsArchive) holdId = await leadInput.beginArchiveInputHold(hub, thread);
-    let dispatched = false;
-    try {
-      await hub.state.withSettingsLock(async () => {
-        thread = await hub.thread(id);
-        const map = new Map((await hub.allThreads()).map(t => [t.id, t]));
-        const states = packages.itemStates(thread, map);
-        if (states.some(i => i.owned && !['merged', 'archived'].includes(i.state))) {
-          throw appError(409, 'parts are still running: archive or merge them first');
-        }
-        const fullyEligible = thread.package.rev === thread.package.confirmed_rev && states.length > 0 && states.every(i => ['merged', 'archived'].includes(i.state));
-        if (fullyEligible && (!packages.effectiveFinishedAt(thread, map) || !packages.hasClosing(thread))) {
-          throw appError(409, "the coordinator hasn't posted its closing summary yet");
-        }
-        // Machine lookup and authentication are complete. Invocation starts the HTTP request here.
-        archivePromise = dispatchArchive();
-        dispatched = true;
-      });
-    } catch (error) {
-      if (holdId && !dispatched) await leadInput.clearArchiveInputHold(hub, thread, holdId);
-      throw error;
-    }
-  } else {
-    if (!machineProtectsArchive) holdId = await leadInput.beginArchiveInputHold(hub, thread);
-    archivePromise = hub.call(thread.machine, '/v1/archive', 'POST', archiveBody, 30000);
+    checkUnderSettings = async () => {
+      thread = await hub.thread(id);
+      const map = new Map((await hub.allThreads()).map(t => [t.id, t]));
+      const states = packages.itemStates(thread, map);
+      if (states.some(i => i.owned && !['merged', 'archived'].includes(i.state))) {
+        throw appError(409, 'parts are still running: archive or merge them first');
+      }
+      const fullyEligible = thread.package.rev === thread.package.confirmed_rev && states.length > 0 && states.every(i => ['merged', 'archived'].includes(i.state));
+      if (fullyEligible && (!packages.effectiveFinishedAt(thread, map) || !packages.hasClosing(thread))) {
+        throw appError(409, "the coordinator hasn't posted its closing summary yet");
+      }
+    };
   }
-  let result;
+  let dispatch;
   try {
-    result = await archivePromise;
+    dispatch = await confirmed.dispatchPrepared(hub, id, dispatchArchive, {
+      beforeDispatch: async () => { if (!machineProtectsArchive) holdId = await leadInput.beginArchiveInputHold(hub, thread); },
+      checkUnderSettings,
+    });
   } catch (error) {
-    if (holdId && DEFINITIVE_PRE_CLEANUP_REFUSAL.has(error.status) && error.pre_cleanup !== false) {
-      await leadInput.clearArchiveInputHold(hub, thread, holdId);
+    return whileLegacy(async () => {
+      if (holdId) await leadInput.clearArchiveInputHold(hub, thread, holdId);
+      throw error;
+    });
+  }
+  if (dispatch.taken) return dispatch.taken;
+  let result;
+  try { result = await dispatch.promise; }
+  catch (error) {
+    return whileLegacy(async () => {
+      if (holdId && DEFINITIVE_PRE_CLEANUP_REFUSAL.has(error.status) && error.pre_cleanup !== false) {
+        await leadInput.clearArchiveInputHold(hub, thread, holdId);
+      }
+      throw error;
+    });
+  }
+  const taken = await whileLegacy(async () => {
+    const stoppedTurns = new Set(Array.isArray(result?.aside_turns_stopped) ? result.aside_turns_stopped : []);
+    if (thread.package && !thread.package.finished_at) thread.package.stopped_at ||= new Date().toISOString();
+    for (const aside of thread.asides || []) {
+      if (aside.status === 'open') require('./asides.js').close(aside);
+      if (aside.turn && !stoppedTurns.has(aside.turn.id)) {
+        const pending = thread.pending_cancels ||= [];
+        if (!pending.includes(aside.turn.id)) pending.push(aside.turn.id);
+      }
+      aside.turn = null;
     }
-    throw error;
-  }
-  const stoppedTurns = new Set(Array.isArray(result?.aside_turns_stopped) ? result.aside_turns_stopped : []);
-  if (thread.package && !thread.package.finished_at) thread.package.stopped_at ||= new Date().toISOString();
-  for (const aside of thread.asides || []) {
-    if (aside.status === 'open') require('./asides.js').close(aside);
-    if (aside.turn && !stoppedTurns.has(aside.turn.id)) {
-      const pending = thread.pending_cancels ||= [];
-      if (!pending.includes(aside.turn.id)) pending.push(aside.turn.id);
+    if (thread.pending_cancels?.length && stoppedTurns.size) {
+      thread.pending_cancels = thread.pending_cancels.filter((turnId) => !stoppedTurns.has(turnId));
     }
-    aside.turn = null;
-  }
-  if (thread.pending_cancels?.length && stoppedTurns.size) {
-    thread.pending_cancels = thread.pending_cancels.filter((turnId) => !stoppedTurns.has(turnId));
-  }
-  await hub.save(thread);
-  for (const turnId of [...(thread.pending_cancels || [])]) {
-    try { await hub.call(thread.machine, `/v1/aside-turns/${encodeURIComponent(turnId)}`, 'DELETE'); }
-    catch (error) { if (error.status !== 404) continue; }
-    thread.pending_cancels = thread.pending_cancels.filter((id) => id !== turnId);
-  }
-  await hub.save(thread);
+    await hub.save(thread);
+    return null;
+  });
+  if (taken) return taken;
+  await require('./asides.js').sweepCancels(hub, id);
+  return whileLegacy(async () => applyLegacyArchiveResult(hub, await hub.thread(id), result, { by, holdId, cancelAttempts }));
+}
+
+async function applyLegacyArchiveResult(hub, thread, result, { by, holdId, cancelAttempts }) {
+  const leadInput = require('./lead-input.js');
   thread.archive = result;
   if (result.pending === true) {
     const names = result.pending_sessions?.join(', ') || 'a session';
@@ -867,12 +895,29 @@ async function archivedMulti(hub, thread, file, error) {
   catch { throw appError(404, error); }
 }
 
+// While the Archive keeps the thread's own checkout (cleanup pending, or kept with a reason), plan
+// files are read from it only when `documents.retainedFile` proves the whole chain (checkout, docs,
+// plans, slug, any artifacts directory and the file) is real and inside the checkout: a regular file of at
+// most 2 MiB. A removed checkout, a remote machine or any link in the chain falls back to the saved ref;
+// the caller never guesses which one answered.
+async function retainedPlanFile(hub, thread, ...parts) {
+  const held = require('./archive-confirmed.js').checkoutState(thread);
+  if (held.state !== 'retained' || !require('./documents.js').validSlug(thread.slug) || multi.isMultiRepoThread(thread)) return null;
+  try {
+    if (await require('./remote-plan.js').isRemote(hub, thread)) return null;
+    const file = await require('./documents.js').retainedFile(held.path, thread.slug, parts);
+    return file ? await require('node:fs/promises').readFile(file, 'utf8') : null;
+  } catch { return null; }
+}
+
 async function archivedDocument(hub, id, file) {
   const thread = await hub.thread(id);
   if (!thread.archived || !thread.branch || !require('./documents.js').validSlug(thread.slug) || !ARCHIVED_DOCUMENTS.has(file)) {
     throw appError(404, 'archived document not found');
   }
   if (multi.isMultiRepoThread(thread)) return archivedMulti(hub, thread, file, 'archived document not found');
+  const retained = await retainedPlanFile(hub, thread, file);
+  if (retained !== null) return retained;
   const object = `${thread.branch}:docs/plans/${thread.slug}/${file}`;
   try {
     return (await execFileAsync(
@@ -894,9 +939,10 @@ async function archivedGraph(hub, id, file, dir = 'graphs') {
     throw appError(404, 'archived graph not found');
   }
   if (multi.isMultiRepoThread(thread)) { try { return JSON.parse(await archivedMulti(hub, thread, `${dir}/${file}`, 'archived graph not found')); } catch { throw appError(404, 'archived graph not found'); } }
+  const retained = await retainedPlanFile(hub, thread, dir, file);
   const object = `${thread.branch}:docs/plans/${thread.slug}/${dir}/${file}`;
   try {
-    const out = await execFileAsync('git', ['-C', thread.project, 'show', object], { maxBuffer: 2 * 1024 * 1024 });
+    const out = retained !== null ? { stdout: retained } : await execFileAsync('git', ['-C', thread.project, 'show', object], { maxBuffer: 2 * 1024 * 1024 });
     const parsed = JSON.parse(out.stdout);
     if (parsed && typeof parsed === 'object' && typeof parsed.form !== 'string' && parsed.schema === 1 && Array.isArray(parsed.nodes)) {
       const { validateGraph, needsLayout, positionGraph } = require('../server.js');
@@ -916,6 +962,8 @@ async function archivedHtml(hub, id, file, dir = 'graphs') {
   const thread = await hub.thread(id);
   if (!['artifacts', 'graphs'].includes(dir) || !thread.archived || !thread.branch || !thread.slug || !/^[A-Za-z0-9][A-Za-z0-9._-]*\.html$/.test(String(file)) || String(file).includes('..')) throw appError(404, 'archived diagram not found');
   if (multi.isMultiRepoThread(thread)) return archivedMulti(hub, thread, `${dir}/${file}`, 'archived diagram not found');
+  const retained = await retainedPlanFile(hub, thread, dir, file);
+  if (retained !== null) return retained;
   try {
     return (await execFileAsync('git', ['-C', thread.project, 'show', `${thread.branch}:docs/plans/${thread.slug}/${dir}/${file}`], { maxBuffer: 2 * 1024 * 1024 })).stdout;
   } catch { throw appError(404, 'archived diagram not found'); }
@@ -990,6 +1038,12 @@ async function pressCommand(hub, thread, card, input) {
     card.state = 'starting';
     card.starting_at = now();
     await hub.save(thread);
+    // Fence after the awaited setup: a command refused here never reached the machine, so its card is
+    // closed from that evidence (the thread is Archived; nothing runs).
+    if (await require('./archive-confirmed.js').closedNow(hub, thread.id)) {
+      await applyCommandState(hub, thread, card.id, { state: 'declined' });
+      throw appError(409, 'this thread is archived; the command was not started');
+    }
     try {
       status = await hub.client.commandStart(thread.machine, { id: card.id, thread_id: thread.id, command: card.command, cwd: thread.worktree });
       if (!validCommandStatus(status, { allowDeclined: true })) throw new Error('invalid response');
