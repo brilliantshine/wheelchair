@@ -155,7 +155,7 @@ git diff --check
 
 ### Round 5 — 2026-12-12
 
-**Lanes:** intent (Claude preferred), mechanics (another family preferred).
+**Lanes:** intent (GPT / gpt-6.2-sol), mechanics (GPT / gpt-6.2-sol). Cross-family: no.
 
 **Input:** `6486edb680da6a845f08015ae02cbc557b52a621`. **State:** reserved.
 
