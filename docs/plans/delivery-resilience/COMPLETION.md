@@ -9,6 +9,12 @@ verified-by:
   - round: 1
     lane: gpt-6.2-sol
     checks: gpt and claude implementation
+  - round: 11
+    lane: claude-opus-5-5
+    checks: Full verification PASS
+  - round: 11
+    lane: gpt-6.2-sol
+    checks: Full verification PASS
 ---
 
 # Completion Report — Delivery resilience
@@ -84,13 +90,34 @@ git diff --check
 exit 0
 ```
 
-The latest managed-generation change `4749cb5f9` addresses a race exposed by the broad viewer run. After a machine paste but before the response, periodic reconciliation could settle a compatibility receipt without the managed turn generation. The four real Codex cases for missed completion, stale generation, lost submit reply, and inferred limits passed on the repaired tree and at the comparison commit `90c8beafbaec339d408874c2dde23b67ce53844a`. The amended stub and follow-up tests wait for their actual recipient and receipt. Those narrow tests also passed. The selected broad-suite failures observed during development were rerun on the comparison commit where relevant; the 50 cases from the first broad run passed there and passed with the adapted fixtures. The verified commit's full-run results will replace this pending coverage record.
+The latest managed-generation change `4749cb5f9` addresses a race exposed by the broad viewer run. After a machine paste but before the response, periodic reconciliation could settle a compatibility receipt without the managed turn generation. The four real Codex cases for missed completion, stale generation, lost submit reply, and inferred limits passed on the repaired tree and at the comparison commit `90c8beafbaec339d408874c2dde23b67ce53844a`. The amended stub and follow-up tests wait for their actual recipient and receipt. Those narrow tests also passed. The selected broad-suite failures observed during development were rerun on the comparison commit where relevant; the 50 cases from the first broad run passed there and passed with the adapted fixtures.
 
 The launch fixture's standalone timing trace recorded `hub-admission elapsed_ms=1240 outcome=admitted` for `held-admission`. The separate `slow-machine` attempt recorded `hub-machine-start elapsed_ms=5390 outcome=success` and `machine-start elapsed_ms=5383 outcome=success`. Those latter times include ordinary machine start work and the injected 1.25-second hold. The lost response, expired waiter, terminal rejection and exact replay are independently asserted in the same fixture.
 
 ### Full run and later checks
 
-Verification passes 1 through 7 found required fixes. The full runner awaits a passing two-provider check of the remediated commit.
+Both independent verifiers passed `a57ab95cc566198d79d46f0e9d58487d086938b2` in pass 11. The authoritative round `2e273dce-d40b-40ef-be67-89b9c0f59075` enrolled Claude's report `9e59a90f-5c24-41d3-8431-6ff33ac58709` and GPT's report `2855261e-ef81-4079-873c-ca4edad1d816` at `delivery-resilience-verify11-checkpoint`. No rare paths were accepted.
+
+Each verifier passed 279 focused machine tests, 93 durable admission and report tests, 40 launch and publication integration and polling tests, 330 Chromium and Firefox delivery cases, and 18 picker-selected idle-backstop tests. The previously failing reviewer fixture passed within that full file. The 13 Pi cases and the named routing, settlement, startup, waiter and launch-deadline regressions also passed.
+
+GPT independently recorded the exact row 1 condition on the checked commit. The first tick acquired A's real lock before B became eligible. B recovered its only dropped ready notice via the real machine roster and pasted the first queued input during A's hold after 99 later ticks. In a separate real-service run, B used normal readiness while A's relay failed. A then committed an event, lost the acknowledgment and replayed the same ID. The hub recognized the duplicate and all three A inputs arrived once in order with the original attachment path and bytes.
+
+The full runner covered the same exact commit. Viewer Node passed all 3,000 tests. The browser suite passed 3,234 tests and skipped 57. The machine suite passed 1,625 tests and skipped two, with the comparison-confirmed failure described below.
+
+```text
+commit a57ab95cc566198d79d46f0e9d58487d086938b2
+suite viewer-browser exit 0 seconds 1302
+suite viewer-node exit 0 seconds 456
+suite machine exit 1 seconds 736
+suite test-support exit 0 seconds 78
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 18
+suite install exit 0 seconds 77
+suite sudo-helper exit 0 seconds 9
+suite secret-helper exit 0 seconds 35
+```
+
+The machine exit is the existing provider-name guard. The narrow command `node --test --test-name-pattern='^tool names do not dispatch outside connectors$' machine/test/name-guard.test.js` on `90c8beafbaec339d408874c2dde23b67ce53844a` failed with the same assertion and the same two Gemini checks at `viewer/pages/settings.js:2801` and `:2803`. All other suites exited zero. Earlier full-run failures, comparisons and repairs are recorded in [Remediation 8](REMEDIATION-8.md), [Remediation 9](REMEDIATION-9.md) and [Remediation 10](REMEDIATION-10.md).
 
 ## Known gaps / residual risks
 
@@ -146,7 +173,7 @@ The test changes at `ea0a01cff3184bf40572645bd18d30666320c5db` wait for durable 
 
 Both verifiers passed `d8242bf5ae182c4cf191f723dbfba5dd8c5897c0` and the comparison checkpoint enrolled both reports. The starter's first full run found a Chromium timeout in the repository-wide graph fixture. The same case passed in Firefox, in an isolated Chromium rerun, and at the comparison commit with six Chromium workers and overlapping machine checks. The machine suite's name-guard error matched the comparison exactly. See [the full-run summary, comparison and repair](REMEDIATION-8.md).
 
-The geometry fixture starts a separate viewer for each of 77 graphs. Its outer budget is now 120 seconds. The paired Chromium and Firefox rerun and six concurrent Chromium repetitions passed with unchanged graph selection and assertions. A fresh verification and full run cover this change.
+The geometry fixture starts a separate viewer for each of 77 graphs. Its outer budget is now 120 seconds. The paired Chromium and Firefox rerun and six concurrent Chromium repetitions passed with unchanged graph selection and assertions. Pass 9 and its full run verified this change.
 
 ### Remediation 9
 
