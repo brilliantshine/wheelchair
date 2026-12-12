@@ -212,7 +212,7 @@ When a successful turn uses the last of the ordinary quota, waiting messages res
 
 Scanner recovery requires an enrolled turn with an existing session record. If a pre-upgrade lead is already stuck, let it exit cleanly and press **Restart lead** to move its waiting queue to a replacement.
 
-Source: `connectors/codex/machine.js:563`, `machine/lib/structured-turns.js:193`, `connectors/codex/stop-evidence.js:94`, `viewer/app/sessions.js:1427`, `viewer/app/sessions.js:1474`, `machine/lib/managed-turns.js:349`, `viewer/pages/thread.js:1909`
+Source: `connectors/codex/machine.js:563`, `machine/lib/structured-turns.js:194`, `connectors/codex/stop-evidence.js:94`, `viewer/app/sessions.js:1427`, `viewer/app/sessions.js:1474`, `machine/lib/managed-turns.js:349`, `viewer/pages/thread.js:1909`
 
 
 ### What if the new lead cannot finish starting?
