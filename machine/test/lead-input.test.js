@@ -1433,9 +1433,9 @@ test('Claude receipt evidence treats exact and expanded candidates as competing,
   // The exact attachment's own linked consumption does not make the expanded one go away.
   pending(await evidence('qq-linked', [tabQueued('q1', SPACED_TEXT), tabQueued('q2', TAB_TEXT), tabHuman('h2', TAB_TEXT, { queued_command_id: 'q2' })]), 'later exact consumed');
   pending(await evidence('qq-consumed-first', [tabQueued('q1', TAB_TEXT), tabHuman('h1', TAB_TEXT, { queued_command_id: 'q1' }), tabQueued('q2', SPACED_TEXT)]), 'earlier exact consumed');
-  // Same-kind attachments keep their first-unclaimed order, for exact and for expansion-only evidence.
+  // Exact-only attachments keep their first-unclaimed order.
   queuedAt(await evidence('qq-exact', [tabQueued('q1', TAB_TEXT), tabQueued('q2', TAB_TEXT)]), 0);
-  queuedAt(await evidence('qq-spaced', [tabQueued('q1', SPACED_TEXT), tabQueued('q2', SPACED_TEXT)]), 0);
+  pending(await evidence('qq-spaced', [tabQueued('q1', SPACED_TEXT), tabQueued('q2', SPACED_TEXT)]), 'two distinct expanded attachments');
   queuedAt(await evidence('plain', [tabQueued('q1', 'plain'), tabQueued('q2', 'plain')], { text: 'plain' }), 0);
 
   // A claimed attachment is not a candidate, whichever kind it is, so the other one proceeds.
@@ -1447,12 +1447,13 @@ test('Claude receipt evidence treats exact and expanded candidates as competing,
   queuedAt(await evidence('claim-pair', [tabQueued('q1', TAB_TEXT), tabHuman('h1', TAB_TEXT, { queued_command_id: 'q1' }), tabQueued('q2', SPACED_TEXT)],
     { claims: o => [{ type: 'user', offset: o[1], queued_offset: o[0] }] }), 2);
 
-  // Across phases: a human row before the first attachment competes with it when their kinds differ.
+  // Across phases: expansion can add a competing human row or attachment.
   pending(await evidence('hq-exp-then-exact', [tabHuman('h1', SPACED_TEXT), tabQueued('q1', TAB_TEXT)]), 'expansion-only row before exact attachment');
   pending(await evidence('hq-exact-then-exp', [tabHuman('h1', TAB_TEXT), tabQueued('q1', SPACED_TEXT)]), 'exact row before expanded attachment');
   pending(await evidence('hh', [tabHuman('h1', SPACED_TEXT), tabHuman('h2', TAB_TEXT)]), 'expanded and exact human rows');
   settled(await evidence('hq-exact', [tabHuman('h1', TAB_TEXT), tabQueued('q1', TAB_TEXT)]), 'h1');
-  settled(await evidence('hq-spaced', [tabHuman('h1', SPACED_TEXT), tabQueued('q1', SPACED_TEXT)]), 'h1');
+  pending(await evidence('hq-spaced', [tabHuman('h1', SPACED_TEXT), tabQueued('q1', SPACED_TEXT)]), 'distinct expanded human and attachment');
+  settled(await evidence('other-session-queue', [tabQueued('foreign', SPACED_TEXT, { sessionId: 'other' }), tabHuman('h1', TAB_TEXT)]), 'h1');
   settled(await evidence('hq-claimed', [tabHuman('h1', SPACED_TEXT), tabQueued('q1', TAB_TEXT)], { claims: claimQueue(1) }), 'h1');
   queuedAt(await evidence('hq-row-claimed', [tabHuman('h1', SPACED_TEXT), tabQueued('q1', TAB_TEXT)], { claims: o => [{ type: 'user', offset: o[0] }] }), 1);
 
