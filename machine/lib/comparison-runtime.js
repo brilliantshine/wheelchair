@@ -51,6 +51,7 @@ function createComparisonRuntime(service, { requestJson, commandAsync, hubHeader
   };
   let adapter;
   const journal = createComparisonJournal({
+    now: () => (typeof service.orderTime === 'function' ? service.orderTime() : Date.now()),
     journalPath: path.join(service.stateDir, 'comparisons', 'journal.json'), uploadsDir: path.join(service.stateDir, 'uploads'),
     openSource: (scope, source) => adapter.open(scope, source),
     cleanup: { check: (...args) => service.comparisonCleanup().check(...args), remove: (...args) => service.comparisonCleanup().remove(...args) },

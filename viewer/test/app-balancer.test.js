@@ -5,7 +5,14 @@ const path = require('node:path');
 const { makeTempSync } = require('../../test-support/run-dir.js');
 require('./helpers/isolate-models.js');
 process.env.WHEELCHAIR_MODELS = path.join(makeTempSync('balancer-models-'), 'models');
-const { setup, close, api, machinePost, event } = require('./helpers/app.js');
+const { setup, close, api, machinePost, event, waitForHubEffect } = require('./helpers/app.js');
+
+function waitForSession(hub, threadId, name, status) {
+  return waitForHubEffect(async () => {
+    const target = (await hub.thread(threadId)).sessions.find(session => session.name === name);
+    return target?.status === status && target;
+  }, `${name} to become ${status}`);
+}
 
 test('default placement, strict and preferred constraints, and invalid flags', async () => {
   const c = await setup();
@@ -200,7 +207,7 @@ test('a reading promotes the same waiting worker and keeps its queue', async () 
     const token = target.token;
     await hub.save(stored);
     await event(c, made.id, lead.name, 'usage', { reading: { ...reading, at: new Date(Date.now() + 1000).toISOString(), week: { used: 0, resets_at: reset } } });
-    const promoted = (await hub.thread(made.id)).sessions.find((s) => s.name === waiting.name);
+    const promoted = await waitForSession(hub, made.id, waiting.name, 'ready');
     assert.equal(promoted.status, 'ready');
     assert.equal(promoted.token, token); assert.equal(promoted.attempt_id, 'wait-1'); assert.equal(promoted.started_by, sub.name);
     assert.equal(promoted.queue[0].text, 'kept');
@@ -227,7 +234,7 @@ test('a turn-ended reading promotes the same waiting worker and keeps its token'
     const target = stored.sessions.find((s) => s.name === waiting.name);
     const token = target.token;
     await event(c, made.id, lead.name, 'turn-ended', { reading: { ...reading, at: new Date(Date.now() + 1000).toISOString(), week: { used: 0, resets_at: reset } } });
-    const promoted = (await hub.thread(made.id)).sessions.find((s) => s.name === waiting.name);
+    const promoted = await waitForSession(hub, made.id, waiting.name, 'ready');
     assert.equal(promoted.status, 'ready');
     assert.equal(promoted.token, token);
   } finally { await close(c); }
@@ -282,7 +289,7 @@ test('promotion failure marks the waiting session failed', async () => {
     assert.equal(waiting.status, 'waiting');
     c.machine.startOk = false;
     await event(c, made.id, lead.name, 'usage', { reading: { ...reading, at: new Date(Date.now() + 1000).toISOString(), week: { used: 0, resets_at: reset } } });
-    const target = (await (new Hub({ stateDir: c.state })).thread(made.id)).sessions.find((s) => s.name === waiting.name);
+    const target = await waitForSession(new Hub({ stateDir: c.state }), made.id, waiting.name, 'failed');
     assert.equal(target.status, 'failed'); assert.equal(target.live, false); assert.ok(target.error);
   } finally { await close(c); }
 });
@@ -440,6 +447,10 @@ for (const role of ['reviewer', 'verifier', 'worker']) {
           await hub.save(stored);
           await releaseLimits(hub);
         } else assert.equal(current.limited_until, undefined);
+        await waitForHubEffect(async () => {
+          const settled = (await hub.thread(thread.id)).sessions.find(item => item.name === target.name);
+          return submits().length > 0 && !settled.queue.some(item => item.text === 'Continue.');
+        }, 'the limit continuation to settle');
         assert.deepEqual(submits(), ['Continue.']);
         await event(c, thread.id, target.name, 'turn-ended', { 'last-assistant-message': 'Complete report' });
         stored = await hub.thread(thread.id);

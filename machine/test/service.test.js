@@ -801,7 +801,7 @@ test('a new worktree links the clone\'s installed packages and git ignores the l
   } finally { await env.close(); }
 });
 test('a hub 500 reaches the agent at once; a 502 is retried', async () => {
-  const hub = await hubServer(500); const env = await service(await temp(), { config: { hub_url: hub.url } }); try { await start(env); env.instance.retryWindow = 2000; env.instance.retryDelay = 5; await assert.rejects(() => env.instance.forwardSession(env.instance.sessions['wc-t-lead'], { action: 'start', attempt_id: 'a' }), (error) => error.status === 500); assert.equal(hub.calls.filter(call => call.path.endsWith('/session')).length, 1); hub.setStatus(502); env.instance.retryWindow = 30; await assert.rejects(() => env.instance.forwardSession(env.instance.sessions['wc-t-lead'], { action: 'start', attempt_id: 'b' }), /hub unavailable/); assert.ok(hub.calls.filter(call => call.path.endsWith('/session')).length > 2); } finally { await env.close(); await hub.close(); }
+  const hub = await hubServer(500); const env = await service(await temp(), { config: { hub_url: hub.url } }); try { await start(env); env.instance.retryWindow = 2000; env.instance.retryDelay = 5; await assert.rejects(() => env.instance.forwardSession(env.instance.sessions['wc-t-lead'], { action: 'start', attempt_id: 'a' }), (error) => error.status === 500); assert.equal(hub.calls.filter(call => call.path.endsWith('/session')).length, 1); hub.setStatus(502); env.instance.retryWindow = 500; await assert.rejects(() => env.instance.forwardSession(env.instance.sessions['wc-t-lead'], { action: 'start', attempt_id: 'b' }), /hub unavailable/); assert.ok(hub.calls.filter(call => call.path.endsWith('/session')).length > 2); } finally { await env.close(); await hub.close(); }
 });
 test('a refused start is a 400 with the reason', async () => {
   const env = await service(await temp()); try { const result = await api(env, 'POST', '/v1/sessions', { role: 'lead', cli: 'claude', thread_id: 't', token: 'alpha' }, hubHeader); assert.equal(result.status, 400); assert.match(result.body.error, /worktree or project_dir required/); } finally { await env.close(); }
@@ -3243,11 +3243,17 @@ test('exact stop pending with terminal still running and unsuccessful stop prese
 test('retire while starting and delayed launch after retirement', async () => {
   const root = await temp();
   const env = await service(root);
+  let releasePrep;
   try {
-    let releasePrep;
+    let enterPrep;
+    const prepEntered = new Promise(resolve => { enterPrep = resolve; });
     const prepWait = new Promise(resolve => { releasePrep = resolve; });
     const origPrepare = env.instance.prepareLaunch.bind(env.instance);
-    env.instance.prepareLaunch = async (...args) => { await prepWait; return origPrepare(...args); };
+    env.instance.prepareLaunch = async (...args) => {
+      enterPrep();
+      await prepWait;
+      return origPrepare(...args);
+    };
 
     const worktree = path.join(root, 'work-t3-lead-2');
     await fs.mkdir(worktree, { recursive: true });
@@ -3256,12 +3262,10 @@ test('retire while starting and delayed launch after retirement', async () => {
       name: 'wc-t3-lead-2', worktree, restart_attempt: 'att-retire', model: 'm-rep',
     }, hubHeader);
 
-    // Wait until start is in flight
-    const deadline = Date.now() + 2000;
-    while (!env.instance.startingNames.has('wc-t3-lead-2') && Date.now() < deadline) {
-      await new Promise(r => setTimeout(r, 10));
-    }
-    assert.ok(env.instance.startingNames.has('wc-t3-lead-2'));
+    await Promise.race([
+      prepEntered,
+      startReq.then(result => assert.fail(`launch finished before preparation was held: ${result.status}`)),
+    ]);
 
     env.instance.liveTmux = () => new Set();
     const retiring = await api(env, 'POST', '/v1/sessions/wc-t3-lead-2/restart', {
@@ -3289,7 +3293,10 @@ test('retire while starting and delayed launch after retirement', async () => {
       err => err.status === 409
     );
     assert.equal(reloaded.sessions['wc-t3-lead-2'], undefined);
-  } finally { await env.close(); }
+  } finally {
+    releasePrep?.();
+    await env.close();
+  }
 });
 
 test('read-only inspect distinguishes preparation, running, and exit', async () => {
@@ -4799,6 +4806,102 @@ test('succession fence and terminal abort survive repeated requests', async () =
   } finally { await env.close(); }
 });
 
+test('background card delivery times out despite a streaming partial response', async () => {
+  const root = await temp();
+  const hub = http.createServer((request, response) => {
+    request.resume();
+    request.on('end', () => {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.write('{');
+      const timer = setInterval(() => response.write(' '), 100);
+      response.once('close', () => clearInterval(timer));
+    });
+  });
+  await new Promise(resolve => hub.listen(0, '127.0.0.1', resolve));
+  const env = await service(root, { config: { hub_url: `http://127.0.0.1:${hub.address().port}` } });
+  try {
+    const queued = await env.instance.spool('cards', { kind: 'message', session: 'wc-t-lead', thread_id: 't' });
+    const before = Date.now();
+    await env.instance.drainSpool('cards');
+    assert.ok(Date.now() - before < 7000);
+    assert.ok(await fs.stat(queued.file), 'unacknowledged card remains durable');
+  } finally { await env.close(); await closeHttpServer(hub); }
+});
+
+test('spool schedules other threads and legacy files while preserving a stalled thread order', async () => {
+  const root = await temp();
+  const gate = createMockGate('partial card');
+  const calls = [];
+  const hub = http.createServer((request, response) => {
+    let body = ''; request.on('data', chunk => { body += chunk; });
+    request.on('end', () => {
+      const card = JSON.parse(body); calls.push(card);
+      if (card.text === 'a1') {
+        response.writeHead(200, { 'content-type': 'application/json' }); response.write('{');
+        gate.hold().then(() => response.end('}'));
+      } else { response.writeHead(200, { 'content-type': 'application/json' }); response.end('{}'); }
+    });
+  });
+  await new Promise(resolve => hub.listen(0, '127.0.0.1', resolve));
+  const env = await service(root, { config: { hub_url: `http://127.0.0.1:${hub.address().port}` } });
+  try {
+    await env.instance.spool('cards', { kind: 'message', thread_id: 'a', text: 'a1' });
+    await env.instance.spool('cards', { kind: 'message', thread_id: 'a', text: 'a2' });
+    await env.instance.spool('cards', { kind: 'message', text: 'legacy' });
+    await env.instance.spool('cards', { kind: 'message', thread_id: 'b', text: 'b1' });
+    const draining = env.instance.drainSpool('cards');
+    await gate.waitForReady(draining);
+    const deadline = Date.now() + 3000;
+    while ((!calls.some(c => c.text === 'b1') || !calls.some(c => c.text === 'legacy')) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20));
+    assert.ok(calls.some(c => c.text === 'b1'));
+    assert.ok(calls.some(c => c.text === 'legacy'));
+    assert.ok(!calls.some(c => c.text === 'a2'));
+    gate.release(); await draining;
+    assert.deepEqual(calls.filter(c => c.thread_id === 'a').map(c => c.text), ['a1', 'a2']);
+  } finally { gate.release(); await env.close(); await closeHttpServer(hub); }
+});
+
+test('direct card admission isolates threads and refuses a synchronous card behind its own head', async () => {
+  const root = await temp(); const gate = createMockGate('thread a card');
+  const directGate = createMockGate('direct thread a card');
+  const calls = [];
+  const hub = http.createServer((request, response) => {
+    let body = ''; request.on('data', chunk => { body += chunk; });
+    request.on('end', () => {
+      const card = JSON.parse(body); calls.push(card);
+      const reply = () => { response.writeHead(200, { 'content-type': 'application/json' }); response.end('{}'); };
+      if (card.text === 'a1') gate.hold().then(reply);
+      else if (card.text === 'a3') directGate.hold().then(reply);
+      else reply();
+    });
+  });
+  await new Promise(resolve => hub.listen(0, '127.0.0.1', resolve));
+  const env = await service(root, { config: { hub_url: `http://127.0.0.1:${hub.address().port}` } });
+  try {
+    await start(env, { thread_id: 'a', token: 'a-token' });
+    await start(env, { thread_id: 'b', token: 'b-token' });
+    const first = await env.instance.spool('cards', { kind: 'message', thread_id: 'a', session: 'wc-a-lead', text: 'a1' });
+    const draining = env.instance.drainSpool('cards'); await gate.waitForReady(draining);
+    const other = await api(env, 'POST', '/v1/agent/cards', { kind: 'done' }, agentHeader('b-token'));
+    assert.equal(other.status, 200);
+    const refused = await api(env, 'POST', '/v1/agent/cards', { kind: 'done' }, agentHeader('a-token'));
+    assert.equal(refused.status, 503);
+    const queued = await api(env, 'POST', '/v1/agent/cards', { kind: 'message', text: 'a2' }, agentHeader('a-token'));
+    assert.equal(queued.status, 202);
+    assert.ok(!calls.some(c => c.text === 'a2'));
+    gate.release(); await draining;
+    const deadline = Date.now() + 3000;
+    while (!calls.some(c => c.text === 'a2') && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20));
+    assert.deepEqual(calls.filter(c => c.text === 'a1').map(c => c.delivery_id), [first.payload.delivery_id]);
+    assert.deepEqual(calls.filter(c => c.text === 'a1' || c.text === 'a2').map(c => c.text), ['a1', 'a2']);
+    const direct = api(env, 'POST', '/v1/agent/cards', { kind: 'message', text: 'a3' }, agentHeader('a-token'));
+    await directGate.waitForReady(direct);
+    assert.equal((await api(env, 'POST', '/v1/agent/cards', { kind: 'done' }, agentHeader('a-token'))).status, 503);
+    assert.equal((await api(env, 'POST', '/v1/agent/cards', { kind: 'done' }, agentHeader('b-token'))).status, 200);
+    directGate.release(); assert.equal((await direct).status, 200);
+  } finally { gate.release(); directGate.release(); await env.close(); await closeHttpServer(hub); }
+});
+
 test('succession fence counts an unacknowledged in-flight card and excludes another session', async () => {
   const root = await temp();
   const gate = createMockGate('card relay');
@@ -5886,4 +5989,296 @@ test('confirmed Archive reads remote checkout plan status before the machine rem
     await assert.rejects(fs.stat(worktree), { code: 'ENOENT' });
     assert.equal(git(['-C', repo, 'show', `wc/${id}:${plan}`]).stdout, 'status: verifying\n');
   } finally { await hub.close(); await env.close(); }
+});
+
+test('staged tracked clear leaves event FIFO and survives a service restart until its original receipt', async () => {
+  const root = await temp(); const calls = []; let opened = false;
+  const hub = http.createServer((request, response) => {
+    let body = ''; request.on('data', chunk => { body += chunk; });
+    request.on('end', () => {
+      const event = JSON.parse(body); calls.push(event);
+      if (event.type === 'prompt') opened = true;
+      const answer = event.type === 'prompt-cleared'
+        ? { delivery_id: event.delivery_id, ...(opened ? { applied: true } : { staged: true }) }
+        : { ok: true };
+      response.writeHead(200, { 'content-type': 'application/json' }); response.end(JSON.stringify(answer));
+    });
+  });
+  await new Promise(resolve => hub.listen(0, '127.0.0.1', resolve));
+  const config = { hub_url: `http://127.0.0.1:${hub.address().port}` };
+  let env = await service(root, { config });
+  try {
+    const clear = await env.instance.spool('events', { type: 'prompt-cleared', legacy_prompt_id: 'p', session: 'wc-t-lead', thread_id: 't', prepared: true });
+    await env.instance.spool('events', { type: 'ready', session: 'wc-t-lead', thread_id: 't', prepared: true });
+    await env.instance.drainSpool('events');
+    assert.ok(calls.some(event => event.type === 'ready'));
+    assert.deepEqual(await fs.readdir(path.join(env.state, 'spool', 'staged-clears')), [path.basename(clear.file)]);
+    await env.close(); env = await service(root, { config });
+    await env.instance.spool('events', { type: 'prompt', notification_type: 'permission_prompt', legacy_prompt_id: 'p', session: 'wc-t-lead', thread_id: 't', prepared: true });
+    await env.instance.drainSpool('events');
+    await env.instance.drainSpool('staged-clears');
+    assert.deepEqual(await fs.readdir(path.join(env.state, 'spool', 'staged-clears')), []);
+    assert.ok(calls.filter(event => event.type === 'prompt-cleared').every(event => event.delivery_id === clear.payload.delivery_id));
+  } finally { await env.close(); await closeHttpServer(hub); }
+});
+
+test('journal worker retries isolate threads and retain order within each thread', async () => {
+  const root = await temp(); const gate = createMockGate('journal thread a'); const calls = [];
+  const reports = ['a1', 'a2', 'b1'].map(id => ({ kind: 'worker', key: id, delivery_id: id, payload: { kind: 'result' }, scope: { thread_id: id[0], reporter: `wc-${id[0]}-worker`, revision: 'rev', report_path: 'report.md' } }));
+  const hub = http.createServer((request, response) => {
+    let body = ''; request.on('data', chunk => { body += chunk; });
+    request.on('end', () => {
+      const card = JSON.parse(body); calls.push(card.delivery_id);
+      const reply = () => { response.writeHead(200, { 'content-type': 'application/json' }); response.end(JSON.stringify({ id: card.delivery_id })); };
+      if (card.delivery_id === 'a1') gate.hold().then(reply); else reply();
+    });
+  });
+  await new Promise(resolve => hub.listen(0, '127.0.0.1', resolve));
+  const env = await service(root, { config: { hub_url: `http://127.0.0.1:${hub.address().port}` } });
+  const original = env.instance.comparison.journal;
+  env.instance.comparison.journal = { status: async () => ({ reports }), bindResult: async ({ worker_key, hiddenResultId }) => { reports.find(r => r.key === worker_key).result_id = hiddenResultId; } };
+  try {
+    const retry = env.instance.retryComparisonWorkerResults(); await gate.waitForReady(retry);
+    const deadline = Date.now() + 3000;
+    while (!reports[2].result_id && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(reports[2].result_id, 'b1'); assert.ok(!calls.includes('a2'));
+    gate.release(); await retry;
+    assert.deepEqual(calls.filter(id => id.startsWith('a')), ['a1', 'a2']);
+    assert.deepEqual(reports.map(r => r.result_id), ['a1', 'a2', 'b1']);
+  } finally { gate.release(); env.instance.comparison.journal = original; await env.close(); await closeHttpServer(hub); }
+});
+
+// A hub for the journal tests: authenticated, idempotent by thread and delivery ID, and able to hold or lose a reply.
+async function journalHub({ hold = () => null, lose = () => false } = {}) {
+  const calls = [], applied = new Map(); let inflight = 0, peak = 0; const perThread = new Map(); let perThreadPeak = 0;
+  const server = http.createServer((request, response) => {
+    let body = ''; request.on('data', chunk => { body += chunk; });
+    request.on('end', async () => {
+      if (request.headers['x-wheelchair-machine-secret'] !== 'correct-secret') { response.writeHead(401); response.end('{}'); return; }
+      const card = JSON.parse(body || '{}'); calls.push({ url: request.url, id: card.delivery_id, thread: card.thread_id, kind: card.kind });
+      inflight++; peak = Math.max(peak, inflight);
+      const now = (perThread.get(card.thread_id) || 0) + 1; perThread.set(card.thread_id, now); perThreadPeak = Math.max(perThreadPeak, now);
+      const key = `${card.thread_id}:${card.delivery_id}`; const duplicate = applied.has(key);
+      if (!duplicate) applied.set(key, calls.length);
+      try {
+        const gate = hold(card); if (gate) await gate;
+        if (lose(card)) { request.socket.destroy(); return; }
+        response.writeHead(200, { 'content-type': 'application/json' }); response.end(JSON.stringify({ id: card.delivery_id, ...(duplicate ? { duplicate: true } : {}) }));
+      } finally { inflight--; perThread.set(card.thread_id, perThread.get(card.thread_id) - 1); }
+    });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  return { url: `http://127.0.0.1:${server.address().port}`, calls, applied, peak: () => peak, perThreadPeak: () => perThreadPeak, close: () => closeHttpServer(server) };
+}
+const stubReport = (id, created) => ({ kind: 'worker', key: id, delivery_id: id, payload: { kind: 'result' }, created_at: created, scope: { thread_id: id[0], reporter: `wc-${id[0]}-worker`, revision: 'rev', report_path: 'report.md' } });
+function stubJournal(env, reports) {
+  const original = env.instance.comparison.journal;
+  env.instance.comparison.journal = { status: async () => ({ reports }), bindResult: async ({ worker_key, hiddenResultId }) => { reports.find(r => r.key === worker_key).result_id = hiddenResultId; }, rejectWorkerResult: async key => { reports.find(r => r.key === key).abandoned = true; } };
+  return () => { env.instance.comparison.journal = original; };
+}
+async function waitFor(check, ms = 4000) {
+  const stop = Date.now() + ms;
+  while (Date.now() < stop) {
+    if (await check()) return true;
+    await new Promise(resolve => setTimeout(resolve, 15));
+  }
+  return false;
+}
+
+test('journal relay admits at most two threads, rotates fairly and gives a freed slot to the next thread at once', async () => {
+  const root = await temp(); const gates = { a1: createMockGate('a1'), b1: createMockGate('b1') };
+  const hub = await journalHub({ hold: card => gates[card.delivery_id]?.hold() });
+  const reports = [stubReport('a1', 1), stubReport('a2', 2), stubReport('a3', 3), stubReport('b1', 4), stubReport('c1', 5), stubReport('d1', 6)];
+  const env = await service(root, { config: { hub_url: hub.url } }); const restore = stubJournal(env, reports);
+  try {
+    const pass = env.instance.drainSpool('cards');
+    await waitFor(() => hub.calls.length >= 2); await new Promise(resolve => setTimeout(resolve, 250));
+    // A and B hold both slots: nothing else is admitted, and A's next report waits behind a1.
+    assert.deepEqual(hub.calls.map(call => call.id), ['a1', 'b1']);
+    gates.b1.release();
+    await waitFor(() => reports.find(r => r.key === 'c1').result_id);
+    // B's slot goes to C at once while A is still stalled, and A's second report still waits.
+    assert.equal(reports.find(r => r.key === 'c1').result_id, 'c1'); assert.ok(!hub.calls.some(call => call.id === 'a2'));
+    await waitFor(() => reports.find(r => r.key === 'd1').result_id);
+    assert.equal(reports.find(r => r.key === 'd1').result_id, 'd1'); assert.ok(!hub.calls.some(call => call.id === 'a2'));
+    gates.a1.release(); await pass;
+    await env.instance.drainSpool('cards');
+    // The long queue did not go ahead of the single report of another thread, and each thread was one at a time.
+    assert.ok(hub.calls.findIndex(call => call.id === 'd1') < hub.calls.findIndex(call => call.id === 'a2'));
+    assert.deepEqual(hub.calls.filter(call => call.thread === 'a').map(call => call.id), ['a1', 'a2', 'a3']);
+    assert.ok(hub.peak() <= 2, `peak ${hub.peak()}`); assert.equal(hub.perThreadPeak(), 1);
+    assert.deepEqual(reports.map(r => r.result_id), reports.map(r => r.key));
+  } finally { gates.a1.release(); gates.b1.release(); restore(); await env.close(); await hub.close(); }
+});
+
+test('one journal pass schedules a bounded number of heads and leaves the rest for the next wake', async () => {
+  const root = await temp(); const hub = await journalHub();
+  const reports = Array.from({ length: 40 }, (_, i) => { const r = stubReport(`t${i}`, i + 1); r.scope.thread_id = `t${String(i).padStart(2, '0')}`; return r; });
+  const env = await service(root, { config: { hub_url: hub.url } }); const restore = stubJournal(env, reports);
+  try {
+    await env.instance.drainSpool('cards');
+    assert.equal(hub.calls.length, 32); assert.equal(reports.filter(r => r.result_id).length, 32);
+    await env.instance.drainSpool('cards');
+    assert.equal(hub.calls.length, 40); assert.equal(reports.filter(r => !r.result_id).length, 0);
+  } finally { restore(); await env.close(); await hub.close(); }
+});
+
+test('a pending journal result and ordinary cards of one thread send in stored order and a direct-only card is refused behind them', async () => {
+  const root = await temp(); const gate = createMockGate('card c1');
+  const hub = await journalHub({ hold: card => (card.kind === 'idea' ? gate.hold() : null) });
+  const reports = [];
+  const env = await service(root, { config: { hub_url: hub.url } }); const restore = stubJournal(env, reports);
+  try {
+    await start(env, { role: 'lead', thread_id: 't', token: 'tok' });
+    const header = { 'x-wheelchair-session-token': 'tok' };
+    const first = await env.instance.spool('cards', { kind: 'idea', session: 'wc-t-lead', thread_id: 't' });
+    const result = stubReport('t1', env.instance.orderTime()); result.scope.thread_id = 't'; result.scope.reporter = 'wc-t-worker'; reports.push(result);
+    const second = await env.instance.spool('cards', { kind: 'message', session: 'wc-t-lead', thread_id: 't' });
+    const other = stubReport('u1', env.instance.orderTime()); other.scope.thread_id = 'u'; reports.push(other);
+    const pass = env.instance.drainSpool('cards'); await gate.waitForReady(pass);
+    // The older card is held at the hub: the thread's result and later card wait, the other thread's result does not.
+    await waitFor(() => other.result_id); assert.equal(other.result_id, 'u1'); assert.equal(result.result_id, undefined);
+    // A direct-only card is refused truthfully while older items of its thread are pending; another thread is not.
+    assert.equal((await api(env, 'POST', '/v1/agent/cards', { kind: 'done' }, header)).status, 503);
+    assert.equal((await api(env, 'POST', '/v1/agent/cards', { kind: 'idea', bullets: [{ id: 'x', text: 'x' }] }, header)).body.spooled, true);
+    // A pending journal result alone, with no card file ahead, also refuses a direct-only card and queues an ordinary one.
+    await start(env, { role: 'lead', thread_id: 'v', token: 'vtok' });
+    const lone = stubReport('v1', env.instance.orderTime()); lone.scope.thread_id = 'v'; lone.scope.reporter = 'wc-v-worker'; reports.push(lone);
+    const alone = { 'x-wheelchair-session-token': 'vtok' };
+    assert.equal((await api(env, 'POST', '/v1/agent/cards', { kind: 'done' }, alone)).status, 503);
+    assert.equal((await api(env, 'POST', '/v1/agent/cards', { kind: 'idea', bullets: [{ id: 'y', text: 'y' }] }, alone)).body.spooled, true);
+    gate.release();
+    await pass;
+    const drained = await waitFor(async () => {
+      await env.instance.drainSpool('cards');
+      const files = await fs.readdir(path.join(env.state, 'spool', 'cards'));
+      return files.length === 0 && result.result_id && lone.result_id;
+    });
+    assert.ok(drained, 'the queued cards and both journal receipts settle');
+    const order = hub.calls.filter(call => call.thread === 't' && call.url.endsWith('/cards')).map(call => call.id);
+    assert.equal(order[0], first.payload.delivery_id); assert.equal(order[1], 't1'); assert.equal(order[2], second.payload.delivery_id);
+    assert.equal(order.length, 4); assert.equal(result.result_id, 't1');
+    assert.equal((await fs.readdir(path.join(env.state, 'spool', 'cards'))).length, 0);
+  } finally { gate.release(); restore(); await env.close(); await hub.close(); }
+});
+
+test('real durable journal: B gets a bound receipt while A is stalled, and A replays its exact lost report once after a restart', async () => {
+  const root = await temp(); const gate = createMockGate('worker a1 at the hub');
+  let lost = true;
+  // The hub records A's first report durably, holds it, then drops the reply.
+  const hub = await journalHub({ hold: card => (card.thread_id === 'ta' && card.comparison_result?.revision && lost ? gate.hold() : null), lose: card => { if (card.thread_id === 'ta' && lost) { return true; } return false; } });
+  const config = { hub_url: hub.url };
+  const repos = {};
+  for (const thread of ['ta', 'tb']) {
+    const repo = path.join(root, `repo-${thread}`); await fs.mkdir(repo, { recursive: true });
+    git(['-C', repo, 'init', '-q']); git(['-C', repo, 'config', 'user.name', 'Test']); git(['-C', repo, 'config', 'user.email', 'test@example.test']);
+    repos[thread] = repo;
+  }
+  const commit = async (thread, text) => { await fs.writeFile(path.join(repos[thread], 'report.md'), `# Report\n${text}\n`); git(['-C', repos[thread], 'add', 'report.md']); git(['-C', repos[thread], 'commit', '-qm', text]); return git(['-C', repos[thread], 'rev-parse', 'HEAD']).stdout.trim(); };
+  let env = await service(root, { config, realGit: true });
+  const build = { mode: 'comparison', run_id: 'run', approval_id: 'approval' };
+  const worker = thread => ({ name: `wc-${thread}-worker`, thread_id: thread, role: 'worker', cli: 'claude', status: 'ready', token: `${thread}-token`, attempt_id: `${thread}-attempt`, started_by: `wc-${thread}-sub`, session_instance: `${thread}-instance`, worktree: repos[thread], comparison_launch: 'started', comparison_build: build, comparison_report: { task: 'T1', acceptance_id: `${thread}-accept` }, created_at: '2026-01-01T00:00:00Z' });
+  const arm = async e => {
+    e.instance.sessions = { 'wc-ta-worker': worker('ta'), 'wc-tb-worker': worker('tb') };
+    e.instance.liveTmux = () => new Set(['wc-ta-worker', 'wc-tb-worker']); e.instance.comparisonPaneMatches = () => true;
+    await e.instance.persistSessions();
+  };
+  const post = (e, thread, body) => api(e, 'POST', '/v1/agent/cards', body, { 'x-wheelchair-session-token': `${thread}-token` });
+  const result = (rev, summary) => ({ kind: 'result', task: 'T1', outcome: 'done', summary, report: 'report.md', commit: rev });
+  const state = async e => (await e.instance.comparison.journal.status()).reports;
+  try {
+    await arm(env);
+    const a1 = await commit('ta', 'a1'), b1 = await commit('tb', 'b1');
+    const heldA = post(env, 'ta', result(a1, 'A one'));
+    await gate.waitForReady(heldA);
+    // B is a separate thread: it is answered and bound while A is held at the hub.
+    const bAnswer = await post(env, 'tb', result(b1, 'B one'));
+    assert.equal(bAnswer.status, 200, JSON.stringify(bAnswer.body));
+    let reports = await state(env);
+    const b = reports.find(r => r.scope.thread_id === 'tb'), a = reports.find(r => r.scope.thread_id === 'ta');
+    assert.equal(b.result_id, b.delivery_id); assert.equal(bAnswer.body.id, b.delivery_id); assert.equal(a.result_id, null);
+    // A's next result is journaled at once but does not overtake a1 or send while a1 is in flight.
+    const a2 = await commit('ta', 'a2');
+    const second = await post(env, 'ta', result(a2, 'A two'));
+    assert.equal(second.status, 202); assert.equal(second.body.spooled, true);
+    assert.equal(hub.calls.filter(call => call.thread === 'ta').length, 1);
+    // The hub already has a1; the reply is lost.
+    gate.release(); const first = await heldA; assert.equal(first.status, 202); assert.equal(first.body.spooled, true);
+    reports = await state(env);
+    assert.equal(reports.filter(r => r.scope.thread_id === 'ta' && !r.result_id).length, 2);
+    assert.equal(hub.applied.size, 2);
+    // Restart: the reports are replayed from disk with the same identities, one hub application each.
+    await env.close(); lost = false; env = await service(root, { config, realGit: true }); await arm(env);
+    await env.instance.drainSpool('cards');
+    reports = await state(env);
+    assert.equal(reports.length, 3); assert.ok(reports.every(r => r.result_id === r.delivery_id), JSON.stringify(reports.map(r => [r.scope.thread_id, r.result_id])));
+    const aIds = reports.filter(r => r.scope.thread_id === 'ta').map(r => r.delivery_id);
+    assert.deepEqual(hub.calls.filter(call => call.thread === 'ta').map(call => call.id), [aIds[0], aIds[0], aIds[1]]);
+    assert.equal(hub.applied.size, 3); assert.equal(new Set(hub.calls.map(call => call.id)).size, 3);
+    const total = hub.calls.length; await env.instance.drainSpool('cards'); assert.equal(hub.calls.length, total);
+    assert.equal(JSON.stringify(hub.calls).includes('A one'), false);
+  } finally { gate.release(); await env.close(); await hub.close(); }
+});
+
+test('staged clear keeps its exact identity and generation, holds for an unrelated or missing open, and ends once after a lost reply and restart', async () => {
+  const root = await temp(); const calls = []; const opened = new Set(); const applied = new Set(); let lose = false;
+  const hub = http.createServer((request, response) => {
+    let body = ''; request.on('data', chunk => { body += chunk; });
+    request.on('end', () => {
+      const event = JSON.parse(body); calls.push(event);
+      if (event.type === 'prompt') opened.add(`${event.legacy_prompt_id}:${event.pane_generation}`);
+      let answer = { ok: true };
+      if (event.type === 'prompt-cleared') {
+        const matched = opened.has(`${event.legacy_prompt_id}:${event.pane_generation}`) || applied.has(event.delivery_id);
+        if (matched) applied.add(event.delivery_id);
+        answer = { delivery_id: event.delivery_id, legacy_prompt_id: event.legacy_prompt_id, ...(matched ? { applied: true } : { staged: true }) };
+        if (matched && lose) { request.socket.destroy(); return; }
+      }
+      response.writeHead(200, { 'content-type': 'application/json' }); response.end(JSON.stringify(answer));
+    });
+  });
+  await new Promise(resolve => hub.listen(0, '127.0.0.1', resolve));
+  const config = { hub_url: `http://127.0.0.1:${hub.address().port}` };
+  const staged = e => path.join(e.state, 'spool', 'staged-clears');
+  let env = await service(root, { config });
+  try {
+    const clear = await env.instance.spool('events', { type: 'prompt-cleared', legacy_prompt_id: 'p1', pane_generation: 7, session: 'wc-t-lead', thread_id: 't', prepared: true });
+    const clears = () => calls.filter(event => event.type === 'prompt-cleared');
+    await env.instance.spool('events', { type: 'ready', session: 'wc-t-lead', thread_id: 't', prepared: true });
+    await env.instance.drainSpool('events');
+    // The clear left the ordinary FIFO and the event behind it was not held up.
+    assert.ok(calls.some(event => event.type === 'ready'));
+    assert.deepEqual(await fs.readdir(staged(env)), [path.basename(clear.file)]); assert.deepEqual(await fs.readdir(path.join(env.state, 'spool', 'events')), []);
+    // An unrelated prompt (another ID, another generation) and repeated passes without a match change nothing.
+    for (const open of [{ legacy_prompt_id: 'other', pane_generation: 7 }, { legacy_prompt_id: 'p1', pane_generation: 6 }]) {
+      await env.instance.spool('events', { type: 'prompt', notification_type: 'permission_prompt', session: 'wc-t-lead', thread_id: 't', prepared: true, ...open });
+      await env.instance.drainSpool('events'); await env.instance.drainSpool('staged-clears'); await env.instance.drainSpool('staged-clears');
+    }
+    assert.deepEqual(await fs.readdir(staged(env)), [path.basename(clear.file)]);
+    assert.ok(clears().length >= 3); assert.ok(clears().every(event => event.delivery_id === clear.payload.delivery_id && event.pane_generation === 7 && event.legacy_prompt_id === 'p1'));
+    assert.equal(applied.size, 0);
+    // The matching open arrives, but the hub's terminal reply is lost, and the service restarts.
+    await env.instance.spool('events', { type: 'prompt', notification_type: 'permission_prompt', legacy_prompt_id: 'p1', pane_generation: 7, session: 'wc-t-lead', thread_id: 't', prepared: true });
+    await env.instance.drainSpool('events'); lose = true;
+    await env.instance.drainSpool('staged-clears');
+    assert.equal(applied.size, 1); assert.deepEqual(await fs.readdir(staged(env)), [path.basename(clear.file)]);
+    await env.close(); lose = false; env = await service(root, { config });
+    await env.instance.drainSpool('staged-clears');
+    // The replay is the original clear and ends it terminally, once.
+    assert.deepEqual(await fs.readdir(staged(env)), []); assert.deepEqual([...applied], [clear.payload.delivery_id]);
+    const total = calls.length; await env.instance.drainSpool('staged-clears'); await env.instance.drainSpool('events'); assert.equal(calls.length, total);
+  } finally { await env.close(); await closeHttpServer(hub); }
+});
+
+test('journal relay takes one report from each waiting thread before a long queue sends its second', async () => {
+  const root = await temp(); const hub = await journalHub();
+  const reports = ['a1', 'a2', 'a3', 'a4', 'a5', 'b1', 'c1', 'd1'].map((id, i) => stubReport(id, i + 1));
+  const env = await service(root, { config: { hub_url: hub.url } }); const restore = stubJournal(env, reports);
+  try {
+    await env.instance.drainSpool('cards');
+    const order = hub.calls.map(call => call.id);
+    assert.deepEqual(new Set(order.slice(0, 4)), new Set(['a1', 'b1', 'c1', 'd1']), order.join());
+    assert.deepEqual(order.filter(id => id[0] === 'a'), ['a1', 'a2', 'a3', 'a4', 'a5']);
+    assert.ok(hub.peak() <= 2);
+  } finally { restore(); await env.close(); await hub.close(); }
 });

@@ -68,7 +68,7 @@ test('import restart saves context before launch, moves queues, and uses checkou
 });
 
 test('import restart normalizes old owner tags in context and saved state', async (t) => {
-  const { setup, close, event, thread: makeThread } = require('./helpers/app.js');
+  const { setup, close, event, thread: makeThread, waitForHubEffect } = require('./helpers/app.js');
   const { Hub } = require('../app/hub.js');
   const c = await setup(); t.after(() => close(c));
   const made = await makeThread(c);
@@ -83,7 +83,7 @@ test('import restart normalizes old owner tags in context and saved state', asyn
   await hub.save(thread);
   const lead = await hub.restartLead(made.id);
   await event(c, made.id, lead.name, 'turn-ended');
-  const delivered = c.machine.sessions.get(lead.name).submits[0];
+  const delivered = await waitForHubEffect(() => c.machine.sessions.get(lead.name).submits?.[0], 'import context delivery');
   assert.match(delivered, /^\[wc:context import\]/);
   const state = JSON.parse(delivered.split('Thread state:\n')[1]);
   assert.equal(state.recent_messages[0].source, 'user');

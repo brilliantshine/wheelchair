@@ -612,3 +612,380 @@ test('foreign unresolved head on a lead stays blocked', () => {
   lead2.queue = [{ submit_id: 'x', text: 'moved', _lead_input: { session: 'lead-a', protocol: 'enrolled', state: 'submitted' } }];
   assert.equal(canDeliver({}, thread, lead2), false);
 });
+
+test('a reading receipt does not wait for unrelated waiting launches', { timeout: 5000 }, async (t) => {
+  const { hub, machine } = await setupHub(t);
+  const thread = await makeThread(hub, machine);
+  const sessions = require('../app/sessions.js');
+  let release;
+  let started;
+  const launched = new Promise(resolve => { started = resolve; });
+  const held = new Promise(resolve => { release = resolve; });
+  t.mock.method(sessions, 'retryWaiting', async () => { started(); await held; });
+  t.after(() => release());
+  const result = await hub.event({ thread_id: thread.id, session: thread.sessions[0].name,
+    type: 'step', delivery_id: 'reading-wake', reading: { account: 'example' } });
+  assert.deepEqual(result, { ok: true });
+  assert.ok((await hub.thread(thread.id)).delivered_ids.includes('reading-wake'));
+  await launched;
+  release();
+});
+
+test('an event receipt is saved before its queued delivery is attempted', { timeout: 5000 }, async (t) => {
+  const { hub, machine } = await setupHub(t);
+  const thread = await makeThread(hub, machine);
+  const target = thread.sessions[0];
+  target.role = 'worker';
+  await require('../app/sessions.js').enqueue(hub, thread, target.name, 'queued', 'app', false, { deliver: false });
+  let release, started;
+  const held = new Promise(resolve => { release = resolve; });
+  const submitting = new Promise(resolve => { started = resolve; });
+  const call = hub.call.bind(hub);
+  t.mock.method(hub, 'call', async (...args) => {
+    if (args[1].endsWith('/submit')) { started(); await held; }
+    return call(...args);
+  });
+  t.after(() => release());
+  const result = await hub.event({ thread_id: thread.id, session: target.name, type: 'ready', delivery_id: 'deferred-submit' });
+  assert.deepEqual(result, { ok: true });
+  assert.ok((await hub.thread(thread.id)).delivered_ids.includes('deferred-submit'));
+  await Promise.race([submitting, new Promise((_, reject) => setTimeout(() => reject(new Error('submit did not start')), 2000))]);
+  release();
+});
+
+test('a later retry pass admits a new thread while another retry is held', async () => {
+  const { retryQueues } = require('../app/sessions.js');
+  let release, started;
+  const held = new Promise(resolve => { release = resolve; });
+  const entered = new Promise(resolve => { started = resolve; });
+  const seen = [];
+  let candidates = ['a'];
+  const hub = {
+    initialized: true,
+    threadWork: { candidateIds: async () => candidates },
+    threadSnapshot: async id => { seen.push(id); if (id === 'a') { started(); await held; } return null; },
+    withCoordinatedThread: async () => {},
+  };
+  const first = retryQueues(hub);
+  await entered;
+  candidates = ['a', 'b'];
+  const second = retryQueues(hub);
+  const deadline = Date.now() + 2000;
+  while (!seen.includes('b') && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
+  try { assert.deepEqual(seen, ['a', 'b']); } finally { release(); }
+  await Promise.all([first, second]);
+});
+
+async function freshRosterThread(hub, machine) {
+  const thread = await makeThread(hub, machine);
+  const target = thread.sessions[0];
+  Object.assign(target, { cli: 'claude', provider: 'claude', status: 'starting', ready: false,
+    first_message: false, session_instance: `instance-${thread.id}`, pane_generation: 1 });
+  delete target.turn_ended;
+  const remote = { name: target.name, thread_id: thread.id, managed: true, running: true,
+    status: 'ready', session_instance: target.session_instance, pane_generation: 1 };
+  machine.sessions.set(target.name, remote);
+  await require('../app/sessions.js').enqueue(hub, thread, target.name, 'first queued message', 'app', false, { deliver: false });
+  return { thread, target, remote };
+}
+
+async function waitUntil(check, message) {
+  const deadline = Date.now() + 2500;
+  while (Date.now() < deadline) {
+    if (await check()) return;
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.fail(message);
+}
+
+test('later roster ticks recover and deliver a new thread while another roster application is held', { timeout: 8000 }, async t => {
+  const { hub, machine } = await setupHub(t);
+  const a = await freshRosterThread(hub, machine);
+  machine.sessions.delete(a.target.name);
+  let release, entered, rosterCalls = 0;
+  const hold = new Promise(resolve => { release = resolve; });
+  const locked = new Promise(resolve => { entered = resolve; });
+  const call = hub.call.bind(hub);
+  t.mock.method(hub, 'call', async (...args) => {
+    if (args[1] === '/v1/sessions' && ++rosterCalls === 2) { entered(); await hold; }
+    return call(...args);
+  });
+  const first = hub.pollDead();
+  try {
+    await Promise.race([locked, new Promise((_, reject) => setTimeout(() => reject(new Error('first application did not enter')), 2500))]);
+    const b = await freshRosterThread(hub, machine);
+    await hub.pollDead();
+    await waitUntil(() => machine.calls.some(call => call.path === `/v1/sessions/${b.target.name}/submit`), 'new thread was not delivered');
+    await waitUntil(async () => (await hub.thread(b.thread.id)).sessions[0].queue.length === 0, 'delivered entry was not removed from the queue');
+    const saved = await hub.thread(b.thread.id);
+    assert.equal(saved.sessions[0].ready, true);
+    assert.equal(saved.sessions[0].queue.length, 0);
+    assert.equal((await hub.thread(a.thread.id)).sessions[0].ready, false);
+  } finally {
+    release();
+    await first;
+  }
+});
+
+test('roster recovery requires fresh exact proof and an unstarted unfenced launch', { timeout: 10000 }, async t => {
+  const { hub, machine } = await setupHub(t);
+  const cases = [
+    ['initialized', (target) => { target.first_message = true; }],
+    ['active turn', (target) => { target.turn_started_at = new Date().toISOString(); }],
+    ['ambiguous launch', (target) => { delete target.session_instance; }],
+    ['ambiguous first message', (target) => { delete target.first_message; }],
+    ['wrong thread', (_target, remote) => { remote.thread_id = 'other'; }],
+    ['starting machine', (_target, remote) => { remote.status = 'starting'; }],
+    ['old launch', (_target, remote) => { remote.session_instance = 'old-instance'; }],
+    ['old pane', (_target, remote) => { remote.pane_generation = 2; }],
+    ['unknown running', (_target, remote) => { delete remote.running; }],
+    ['unmanaged', (_target, remote) => { remote.managed = false; }],
+    ['switching', (target) => { target.switching = { id: 'switch' }; }],
+    ['succession gate', (target) => { target.init_gate = { state: 'pending' }; }],
+    ['handoff', (_target, _remote, thread) => { thread.handed_off = true; }],
+    ['archiving', (_target, _remote, thread) => { thread._archive_input_hold = { id: 'archive' }; }],
+  ];
+  for (const [label, mutate] of cases) {
+    const item = await freshRosterThread(hub, machine);
+    mutate(item.target, item.remote, item.thread);
+    await hub.save(item.thread);
+    await hub.pollDead();
+    const saved = await hub.thread(item.thread.id);
+    assert.equal(saved.sessions[0].ready, ['initialized', 'active turn'].includes(label), label);
+    assert.equal(saved.sessions[0].queue.length, 1, label);
+    assert.equal(machine.calls.some(call => call.path === `/v1/sessions/${item.target.name}/submit`), false, label);
+  }
+});
+
+test('roster recovery rechecks the current launch after the observation', { timeout: 8000 }, async t => {
+  const { hub, machine } = await setupHub(t);
+  const item = await freshRosterThread(hub, machine);
+  const call = hub.call.bind(hub);
+  let release, observed;
+  const hold = new Promise(resolve => { release = resolve; });
+  const entered = new Promise(resolve => { observed = resolve; });
+  t.mock.method(hub, 'call', async (...args) => {
+    if (args[1] === '/v1/sessions') {
+      const result = await call(...args);
+      observed();
+      await hold;
+      return result;
+    }
+    return call(...args);
+  });
+  t.after(() => release());
+  const poll = hub.pollDead();
+  await entered;
+  await hub.withThread(item.thread.id, async () => {
+    const current = await hub.thread(item.thread.id);
+    current.sessions[0].session_instance = 'replacement';
+    await hub.save(current);
+  });
+  release();
+  await poll;
+  const saved = await hub.thread(item.thread.id);
+  assert.equal(saved.sessions[0].ready, false);
+  assert.equal(saved.sessions[0].queue.length, 1);
+});
+
+test('recovered initialized launch waits for its matching turn end before delivery', { timeout: 8000 }, async t => {
+  const { hub, machine } = await setupHub(t);
+  const item = await freshRosterThread(hub, machine);
+  item.target.first_message = true;
+  item.target.turn_started_at = new Date().toISOString();
+  item.target.active_submit_id = 'initial-turn';
+  await hub.save(item.thread);
+  await hub.pollDead();
+  let current = await hub.thread(item.thread.id);
+  assert.equal(current.sessions[0].ready, true);
+  assert.equal(current.sessions[0].queue.length, 1);
+  assert.equal(machine.calls.some(call => call.path === `/v1/sessions/${item.target.name}/submit`), false);
+  await hub.event({ thread_id: item.thread.id, session: item.target.name, type: 'turn-ended', pane_generation: 2 });
+  await hub.event({ thread_id: item.thread.id, session: item.target.name, type: 'turn-ended', pane_generation: 1 });
+  current = await hub.thread(item.thread.id);
+  assert.equal(current.sessions[0].turn_ended, undefined);
+  assert.equal(current.sessions[0].queue.length, 1);
+  await hub.event({ thread_id: item.thread.id, session: item.target.name, type: 'turn-ended', pane_generation: 1, submission: { id: 'initial-turn', state: 'done' } });
+  await waitUntil(() => machine.calls.some(call => call.path === `/v1/sessions/${item.target.name}/submit`), 'matching completion did not release the queue');
+  await waitUntil(async () => (await hub.thread(item.thread.id)).sessions[0].queue.length === 0, 'delivered entry was not removed from the queue');
+  current = await hub.thread(item.thread.id);
+  assert.equal(current.sessions[0].queue.length, 0);
+});
+
+test('the first completion can prove an initialized launch before roster readiness applies', { timeout: 8000 }, async t => {
+  const { hub, machine } = await setupHub(t);
+  const item = await freshRosterThread(hub, machine);
+  item.target.first_message = true;
+  item.target.turn_started_at = new Date().toISOString();
+  await hub.save(item.thread);
+  const input = {
+    thread_id: item.thread.id, session: item.target.name, type: 'turn-ended',
+    session_instance: item.target.session_instance, pane_generation: 1, turn_end_seq: 1,
+    delivery_id: 'exact-first-completion-before-roster',
+  };
+  const stale = { ...input, session_instance: 'retired-launch', delivery_id: 'stale-first-completion-before-roster' };
+  assert.deepEqual(await hub.event(stale), { ok: true });
+  const pending = await hub.thread(item.thread.id);
+  assert.ok(pending.delivered_ids.includes(stale.delivery_id));
+  assert.notEqual(pending.sessions[0].turn_ended, true);
+  assert.equal(pending.sessions[0].queue.length, 1);
+  const later = { ...input, turn_end_seq: 2, delivery_id: 'later-copy-before-first-completion' };
+  assert.deepEqual(await hub.event(later), { ok: true });
+  const reordered = await hub.thread(item.thread.id);
+  assert.ok(reordered.delivered_ids.includes(later.delivery_id));
+  assert.notEqual(reordered.sessions[0].turn_ended, true);
+  assert.equal(reordered.sessions[0].queue.length, 1);
+  assert.deepEqual(await hub.event(input), { ok: true });
+  assert.equal((await hub.thread(item.thread.id)).sessions[0].ready, false);
+  assert.equal(machine.calls.some(call => call.path.endsWith('/submit')), false);
+  await waitUntil(async () => {
+    await hub.pollDead();
+    return (await hub.thread(item.thread.id)).sessions[0].queue.length === 0;
+  }, 'roster did not release the queue after its witnessed initial completion');
+  const saved = await hub.thread(item.thread.id);
+  assert.ok(saved.delivered_ids.includes(input.delivery_id));
+  assert.equal(saved.sessions[0].roster_startup_completion, undefined);
+  assert.deepEqual(machine.sessions.get(item.target.name).submits, ['first queued message']);
+});
+
+// ---- pending third-party quota attribution ----
+const quotaPending = require('../app/quota-pending.js');
+const usageModule = require('../app/usage.js');
+const SCOPE = { machine: 'hub', account: 'default-gemini', quota_pool: 'third-party', sign_in_generation: 'g1' };
+
+async function quotaFixture(t) {
+  const { hub, machine, stateDir } = await setupHub(t);
+  Object.assign(machine.status, { split_quotas: 1, sign_in_generation: 'g1', agy: { installed: true, logged_in: true },
+    accounts: [{ id: 'default-gemini', cli: 'agy', logged_in: true }] });
+  const thread = await makeThread(hub, machine);
+  Object.assign(thread.sessions[0], { role: 'worker', cli: 'agy', provider: 'gemini', account: 'default-gemini', quota_pool: 'third-party', model: 'claude-sonnet-5', sign_in_generation: 'g1' });
+  await hub.save(thread);
+  usageModule.clearCache(hub);
+  return { hub, machine, stateDir, thread, name: thread.sessions[0].name };
+}
+const limitEvent = (f, id, until, extra = {}) => ({ thread_id: f.thread.id, session: f.name, type: 'limit-hit', delivery_id: id, limited_until: until, ...extra });
+const future = (ms) => new Date(Date.now() + ms).toISOString();
+
+test('a quota limit saves its exact pending tuple and fences only its scope without any inventory', { timeout: 8000 }, async (t) => {
+  const f = await quotaFixture(t);
+  let inventory = 0;
+  t.mock.method(usageModule, 'machineAccounts', async () => { inventory++; return new Promise(() => {}); });
+  const until = future(3 * 3600_000);
+  assert.deepEqual(await f.hub.event(limitEvent(f, 'q-1', until)), { ok: true });
+  const saved = await f.hub.thread(f.thread.id);
+  assert.ok(saved.delivered_ids.includes('q-1'));
+  assert.equal(saved.pending_quota.length, 1);
+  assert.deepEqual({ ...saved.pending_quota[0], at: undefined, pane_generation: undefined }, {
+    id: 'q-1', machine: 'hub', canonical_machine: 'hub', account: 'default-gemini', quota_pool: 'third-party', sign_in_generation: 'g1',
+    model: 'claude-sonnet-5', at: undefined, limited_until: until, retry_hold: false, source_session: f.name, pane_generation: undefined, attempts: 0 });
+  assert.ok(Number.isFinite(Date.parse(saved.pending_quota[0].at)));
+  assert.ok(quotaPending.fence(f.hub, SCOPE));
+  for (const other of [{ account: 'other' }, { sign_in_generation: 'g2' }, { machine: 'elsewhere' }, { quota_pool: 'gemini' }]) assert.equal(quotaPending.fence(f.hub, { ...SCOPE, ...other }), null);
+  const placement = await usageModule.thirdPartyEligibility(f.hub, { ...SCOPE, machines: { hub: { reachable: true, accounts: { 'default-gemini': true }, status: { split_quotas: 1, sign_in_generation: 'g1' } } } });
+  assert.equal(placement.eligible, false);
+  assert.equal(placement.retry_at, until);
+  // Its own deadline passing does not release the saved hold.
+  assert.ok(quotaPending.fence(f.hub, SCOPE));
+});
+
+test('a limit with no stated end derives its hold from the event observation, not from receipt', { timeout: 8000 }, async (t) => {
+  const f = await quotaFixture(t);
+  t.mock.method(usageModule, 'machineAccounts', async () => new Promise(() => {}));
+  const observed = new Date(Date.now() - 5 * 60_000).toISOString();
+  await f.hub.event({ thread_id: f.thread.id, session: f.name, type: 'limit-hit', delivery_id: 'q-r', observed_at: observed });
+  const [entry] = (await f.hub.thread(f.thread.id)).pending_quota || [];
+  assert.ok(entry, 'pending saved');
+  assert.equal(entry.retry_hold, true);
+  assert.equal(Date.parse(entry.limited_until) - Date.parse(entry.at), 3600_000);
+});
+
+test('pending quota is rebuilt from saved work after restart and still fences launches', { timeout: 8000 }, async (t) => {
+  const f = await quotaFixture(t);
+  t.mock.method(usageModule, 'machineAccounts', async () => new Promise(() => {}));
+  await f.hub.event(limitEvent(f, 'q-restart', future(3600_000)));
+  await f.hub.close();
+  const hub2 = new Hub({ stateDir: f.stateDir });
+  await hub2.init();
+  t.after(() => hub2.close());
+  assert.ok(quotaPending.fence(hub2, SCOPE));
+  assert.equal(quotaPending.fence(hub2, { ...SCOPE, account: 'other' }), null);
+});
+
+test('background drain records the quota once, releases the fence and a replay is not charged twice', { timeout: 10000 }, async (t) => {
+  const f = await quotaFixture(t);
+  const until = future(3 * 3600_000);
+  await f.hub.event(limitEvent(f, 'q-drain', until));
+  await quotaPending.drain(f.hub, f.thread.id);
+  assert.equal(quotaPending.fence(f.hub, SCOPE), null);
+  const after = await f.hub.thread(f.thread.id);
+  assert.equal(after.pending_quota, undefined);
+  const store = JSON.parse(await fs.readFile(path.join(f.stateDir, 'usage.json'), 'utf8'));
+  const hold = Object.values(store.agy_third_party)[0].holds.generic;
+  assert.equal(hold.limited_until, until);
+  // Same observation again under a new delivery id: attributed already, nothing changes.
+  const sameAt = after.sessions[0].limit_observed_at;
+  await f.hub.event(limitEvent(f, 'q-drain-2', until, { observed_at: sameAt }));
+  await quotaPending.drain(f.hub, f.thread.id);
+  const again = JSON.parse(await fs.readFile(path.join(f.stateDir, 'usage.json'), 'utf8'));
+  assert.deepEqual(Object.values(again.agy_third_party)[0].holds.generic, hold);
+  assert.equal((await f.hub.thread(f.thread.id)).pending_quota, undefined);
+  // The recorded hold, not the pending fence, now blocks the scope.
+  const states = { hub: { reachable: true, accounts: { 'default-gemini': true }, status: { split_quotas: 1, sign_in_generation: 'g1' } } };
+  assert.equal((await usageModule.thirdPartyEligibility(f.hub, { ...SCOPE, machines: states })).eligible, false);
+});
+
+test('a changed sign-in generation drops the pending reading without recording; an unreachable source keeps it', { timeout: 10000 }, async (t) => {
+  const f = await quotaFixture(t);
+  await f.hub.event(limitEvent(f, 'q-gen', future(3600_000)));
+  const original = f.machine.status.sign_in_generation;
+  f.machine.status.sign_in_generation = 'g2';
+  usageModule.clearCache(f.hub);
+  await quotaPending.drain(f.hub, f.thread.id);
+  assert.equal(quotaPending.fence(f.hub, SCOPE), null);
+  const store = JSON.parse(await fs.readFile(path.join(f.stateDir, 'usage.json'), 'utf8').catch(() => '{}'));
+  assert.equal(Object.values(store.agy_third_party || {}).some(e => e.holds?.generic), false);
+  f.machine.status.sign_in_generation = original;
+  // Unreachable source: the entry stays fenced with backoff recorded.
+  await f.hub.event(limitEvent(f, 'q-down', future(3600_000), { observed_at: new Date().toISOString() }));
+  t.mock.method(usageModule, 'machineAccounts', async () => ({ hub: { reachable: false, accounts: {} } }));
+  await quotaPending.drain(f.hub, f.thread.id);
+  const kept = (await f.hub.thread(f.thread.id)).pending_quota;
+  assert.equal(kept.length, 1);
+  assert.equal(kept[0].attempts, 1);
+  assert.ok(kept[0].next_at);
+  assert.ok(quotaPending.fence(f.hub, SCOPE));
+});
+
+test('older apparent headroom and an earlier reset cannot clear a newer pending hold', { timeout: 8000 }, async (t) => {
+  const f = await quotaFixture(t);
+  const older = new Date(Date.now() - 600_000).toISOString();
+  const store = path.join(f.stateDir, 'usage.json');
+  await fs.writeFile(store, JSON.stringify({ readings: {}, seen: {}, agy_third_party: { [JSON.stringify(['default-gemini', 'hub'])]: {
+    account: 'default-gemini', machine: 'hub', sign_in_generation: 'g1', at: older, observed_at: older, state: 'present', valid_windows: 1,
+    windows: { week: { at: older, value: { used: 100, resets_at: new Date(Date.now() - 300_000).toISOString() } } }, holds: {}, history: [] } } }));
+  usageModule.clearCache(f.hub);
+  const states = { hub: { reachable: true, accounts: { 'default-gemini': true }, status: { split_quotas: 1, sign_in_generation: 'g1' } } };
+  const fresh = new Date().toISOString();
+  const entry = JSON.parse(await fs.readFile(store, 'utf8'));
+  Object.values(entry.agy_third_party)[0].at = fresh; Object.values(entry.agy_third_party)[0].observed_at = fresh;
+  Object.values(entry.agy_third_party)[0].windows.week.at = fresh;
+  await fs.writeFile(store, JSON.stringify(entry));
+  usageModule.clearCache(f.hub);
+  assert.equal((await usageModule.thirdPartyEligibility(f.hub, { ...SCOPE, machines: states })).eligible, true, 'headroom before the event');
+  t.mock.method(usageModule, 'machineAccounts', async () => new Promise(() => {}));
+  await f.hub.event(limitEvent(f, 'q-newer', future(5 * 3600_000)));
+  const blocked = await usageModule.thirdPartyEligibility(f.hub, { ...SCOPE, machines: states });
+  assert.equal(blocked.eligible, false);
+  assert.match(blocked.reason, /pending/);
+});
+
+test('conflicting model evidence keeps the inline conflict path and saves no pending work', { timeout: 8000 }, async (t) => {
+  const f = await quotaFixture(t);
+  const thread = await f.hub.thread(f.thread.id);
+  thread.sessions[0].model = 'gemini-3-pro';
+  await f.hub.save(thread);
+  await f.hub.event(limitEvent(f, 'q-conflict', future(3600_000)));
+  const saved = await f.hub.thread(f.thread.id);
+  assert.equal(saved.pending_quota, undefined);
+  assert.match(saved.sessions[0].quota_attribution_error || '', /not attributed/);
+});

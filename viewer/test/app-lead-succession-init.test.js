@@ -302,7 +302,10 @@ test('(5) stop decision survives hub restart and a late initialization success',
   await f.ready(op);
   assert.deepEqual(f.submits.map(x => x.kind), ['initialize', 'initialize']);
   await f.complete(op.name);
-  await f.tick();
+  await until(async () => {
+    await f.tick();
+    return f.submits.length >= 3;
+  });
   assert.deepEqual(f.submits.map(x => x.kind), ['initialize', 'initialize', 'user']);
 });
 

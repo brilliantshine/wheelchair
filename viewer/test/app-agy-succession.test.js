@@ -451,12 +451,11 @@ test('a Gemini gated restart does not allocate another ID while the fresh catalo
   }, 'first admission refusal and fence');
   const catalogsBefore = f.catalogs;
   await f.change(thread => { thread._gated_restart.retry_after = past; });
-  for (let i = 0; i < 5; i++) {
+  const op = await until(async () => {
     await f.tick();
-    await new Promise(resolve => setTimeout(resolve, 15));
-  }
-  const op = (await f.saved())._gated_restart;
-  assert.ok(f.catalogs > catalogsBefore, 'fresh catalog read');
+    const state = (await f.saved())._gated_restart;
+    return f.catalogs > catalogsBefore && state.waiting_reason && state;
+  }, 'fresh catalog read and waiting reason');
   assert.equal(f.starts.length, 1, 'no new POST while fresh catalog omits the configured model');
   assert.ok(op.waiting_reason, 'a pending reason stays visible');
   // The model returns: the same restart starts once, under a fresh exact identity.

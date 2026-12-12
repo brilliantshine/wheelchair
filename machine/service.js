@@ -476,18 +476,21 @@ function bodyOf(request) {
       catch { reject(Object.assign(new Error('invalid JSON'), { status: 400 })); }
     });
     request.on('error', reject);
+    request.on('aborted', () => reject(new Error('request aborted')));
   });
 }
 function send(response, status, data) {
   response.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
   response.end(json(data));
 }
-function requestJson(urlText, method, headers, payload, timeout = 5000, raw = false) {
+function requestJson(urlText, method, headers, payload, timeout = 5000, raw = false, wallClock = false, signal = undefined) {
   return new Promise((resolve, reject) => {
     const url = new URL(urlText);
     const transport = url.protocol === 'https:' ? https : http;
     const data = payload === undefined ? '' : raw ? payload : json(payload);
-    const request = transport.request(url, { method, timeout, headers: { ...headers, 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } }, response => {
+    let deadline, responseStarted = false;
+    const request = transport.request(url, { method, timeout, signal, headers: { ...headers, 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } }, response => {
+      responseStarted = true;
       let answer = '';
       response.on('data', chunk => { answer += chunk; });
       let ended = false;
@@ -498,6 +501,10 @@ function requestJson(urlText, method, headers, payload, timeout = 5000, raw = fa
     });
     request.on('timeout', () => request.destroy(new Error('timeout')));
     request.on('error', reject);
+    if (wallClock) {
+      deadline = setTimeout(() => request.destroy(new Error(responseStarted ? 'response timeout' : 'timeout')), timeout);
+      request.on('close', () => clearTimeout(deadline));
+    }
     request.end(data);
   });
 }
@@ -1738,7 +1745,7 @@ class MachineService {
     // already have exited. Even a successful empty tmux listing cannot prove it never started.
     return 'starting';
   }
-  comparisonReceipt(name, threadId, role, attemptId, token) {
+  comparisonReceipt(name, threadId, role, attemptId, token, caller, callerInstance) {
     safeName(name, 'session name');
     if (!name.startsWith('wc-') || name.startsWith('wc-login-')) die('invalid session name');
     threadName(threadId);
@@ -1746,15 +1753,17 @@ class MachineService {
     const pending = this.startingMeta.get(name);
     const record = pending || this.sessions[name];
     if (!record) throw Object.assign(new Error('start receipt not found'), { status: 404 });
-    const matches = COMPARISON_ROLES.has(role) && !planning.isPlanning(record) && record.thread_id === threadId && record.role === role && (record.attempt_id
+    const hasCallerProof = Boolean(caller && typeof token === 'string' && token && record.token === token);
+    const matches = (COMPARISON_ROLES.has(role) || hasCallerProof) && !planning.isPlanning(record) && record.thread_id === threadId && record.role === role && (record.attempt_id
       ? (record.dispatch_attempt_id || record.attempt_id) === attemptId
       : typeof token === 'string' && !!token && !!record.token && token === record.token);
-    if (!matches) throw Object.assign(new Error('start receipt identity mismatch or incompatible legacy receipt'), { status: 409 });
+    if (!matches || (caller && record.started_by !== caller) || (callerInstance && record.started_by_instance !== callerInstance)) throw Object.assign(new Error('start receipt identity mismatch or incompatible legacy receipt'), { status: 409 });
     if (record.comparison_launch === 'cancelled' || this.cancelledStarts.has(name)) throw Object.assign(new Error('session start was cancelled'), { status: 409 });
     const state = pending ? 'starting' : ['prepared', 'starting'].includes(record.comparison_launch)
       ? this.comparisonLaunchState(record) : 'started';
     if (state === 'absent') throw Object.assign(new Error('start receipt not found'), { status: 404 });
     const result = { state, thread_id: threadId, role, name, attempt_id: attemptId };
+    if (caller) { result.started_by = record.started_by; if (record.started_by_instance) result.started_by_instance = record.started_by_instance; if (record.session_instance) result.session_instance = record.session_instance; }
     if (record.comparison_build) result.comparison_build = structuredClone(record.comparison_build);
     if (state === 'started') { result.session = publicSession(record); delete result.session.token; }
     return result;
@@ -1869,6 +1878,7 @@ class MachineService {
     const sameKind = item => (!drafting && !planning.isPlanning(item)) || planning.sameStart(item, input);
     const sameAdmission = item => {
       if (!item || (!guard && !item.attempt_id && !item.restart_attempt)) return true;
+      if (guard && input.started_by && (item.name !== name || item.thread_id !== input.thread_id || item.role !== input.role || item.started_by !== input.started_by || (item.restart_attempt || item.dispatch_attempt_id || item.attempt_id || null) !== guard || item.token !== input.token || (item.started_by_instance && item.started_by_instance !== this.sessions[input.started_by]?.session_instance))) return false;
       if (!adapters[input.cli]?.splitQuotas && !adapters[item.cli]?.splitQuotas) return true;
       return item.thread_id === input.thread_id && (item.restart_attempt || item.dispatch_attempt_id || item.attempt_id || null) === guard && item.role === input.role && item.cli === input.cli &&
         (item.account || defaultAccount(item.cli)) === (input.account?.id || defaultAccount(input.cli)) &&
@@ -3215,6 +3225,8 @@ class MachineService {
       const event = { type: 'prompt-cleared', session: current.name, thread_id: current.thread_id };
       if (li?.legacy_prompt_id) {
         event.legacy_prompt_id = li.legacy_prompt_id;
+        if (li.legacy_prompt_generation != null) event.pane_generation = li.legacy_prompt_generation;
+        delete li.legacy_prompt_generation;
         if (li.legacy_prompt_observed_at) event.observed_at = li.legacy_prompt_observed_at;
         event.delivery_id = crypto.randomUUID();
         event.prepared = true;
@@ -4341,6 +4353,7 @@ class MachineService {
     const dir = path.join(this.stateDir, 'spool', kind);
     const deliveryId = payload.delivery_id || crypto.randomUUID();
     let timestamp = Date.now(), order = '';
+    if (kind === 'cards') timestamp = this.orderTime();
     if (kind === 'events') {
       // The ID is random. Use a separate sort key for locally prepared events in the same millisecond.
       timestamp = Math.max(timestamp, this.eventSpoolTime ?? 0);
@@ -4355,6 +4368,12 @@ class MachineService {
     await atomicWrite(file, `${json(stored)}\n`);
     return { file, payload: stored };
   }
+  // One strictly increasing clock stamps ordinary card files and journaled worker results, so a
+  // same-thread card and result compare by their stored times.
+  orderTime() {
+    this.cardSpoolTime = Math.max(Date.now(), (this.cardSpoolTime ?? 0) + 1);
+    return this.cardSpoolTime;
+  }
   deliveryId(file) {
     const match = /-([0-9a-f-]{36})\.json$/i.exec(file);
     return match ? match[1] : crypto.randomUUID();
@@ -4366,23 +4385,110 @@ class MachineService {
     await fsp.rename(from, path.join(toDir, file));
     this.log(`rejected ${kind} spool ${file}: ${reason}`);
   }
+  spoolOwner(kind, payload) {
+    // Raw hook files have not yet been authenticated; resolve their session.
+    return (kind === 'events' && payload.prepared !== true
+      ? this.sessions[payload.session]?.thread_id
+      : payload.thread_id || this.sessions[payload.session]?.thread_id) || null;
+  }
+  spoolActive(kind) {
+    this.activeSpoolThreads ||= new Map();
+    if (!this.activeSpoolThreads.has(kind)) this.activeSpoolThreads.set(kind, new Set());
+    return this.activeSpoolThreads.get(kind);
+  }
   async drainSpool(kind) {
-    if (kind === 'cards' && this.comparison?.journal && this.config.hub_url) {
-      this.retryComparisonWorkerResults().catch(() => this.log('comparison worker result retry failed'));
-    }
-    if (this.startingUp) return;
-    if (this.drains.has(kind)) return this.drains.get(kind);
-    const running = this.drainSpoolNow(kind).finally(() => this.drains.delete(kind));
-    this.drains.set(kind, running);
-    return running;
+    this.spoolPasses ||= new Map();
+    if (!this.spoolPasses.has(kind)) this.spoolPasses.set(kind, new Set());
+    const passes = this.spoolPasses.get(kind), earlier = [...passes];
+    const pass = this.runSpoolPass(kind, earlier);
+    passes.add(pass);
+    try { return await pass; } finally { passes.delete(pass); }
   }
-  async retryComparisonWorkerResults() {
+  // Journaled worker results already in the private journal and not yet bound to a hub receipt.
+  async pendingWorkerReports() {
+    if (!this.comparison?.journal) return [];
     const { reports } = await this.comparison.journal.status();
-    for (const report of reports) {
-      if (report.kind === 'worker' && !report.result_id && !report.abandoned) await this.relayComparisonWorkerResult(workerRelay(report));
+    return reports.filter(report => report.kind === 'worker' && !report.result_id && !report.abandoned);
+  }
+  // The earliest unsent item for each thread across the ordinary card files and the journal. Order
+  // is the stored time (file name or journal created_at), then journal before card, then identity.
+  async spoolHeads(kind, dir, skipped = new Set()) {
+    const files = (await fsp.readdir(dir).catch(() => [])).filter(f => f.endsWith('.json')).sort();
+    const heads = new Map();
+    for (const file of files) {
+      if (skipped.has(file)) continue;
+      const payload = await readJson(path.join(dir, file), null);
+      if (!payload) continue;
+      const owner = this.spoolOwner(kind, payload);
+      if (!heads.has(owner)) heads.set(owner, { file, key: [Number(/^(\d{1,15})-/.exec(file)?.[1] ?? 0), 1, this.deliveryId(file)] });
+    }
+    if (kind === 'cards') {
+      const seen = new Set();
+      for (const report of await this.pendingWorkerReports()) {
+        const owner = report.scope?.thread_id || null;
+        if (seen.has(owner)) continue;
+        seen.add(owner);
+        const key = [Number(report.created_at) || 0, 0, String(report.delivery_id)];
+        const current = heads.get(owner);
+        const earlier = !current || key[0] < current.key[0] || (key[0] === current.key[0] && key[1] < current.key[1]);
+        if (earlier) heads.set(owner, { report, key });
+      }
+    }
+    return heads;
+  }
+  async runSpoolPass(kind, earlier) {
+    if (this.startingUp || !this.config.hub_url) return;
+    const dir = path.join(this.stateDir, 'spool', kind);
+    if (kind === 'events') {
+      if (!this.legacySpoolRecovery) {
+        this.legacySpoolRecovery = (async () => {
+          const existing = [...await fsp.readdir(dir).catch(() => []), ...await fsp.readdir(path.join(this.stateDir, 'spool', 'staged-clears')).catch(() => [])];
+          for (const session of Object.values(this.sessions)) {
+            for (const event of [...(session.lead_input?.legacy_clears || [])]) {
+              if (event?.delivery_id && !existing.some(file => file.endsWith(`-${event.delivery_id}.json`))) await this.spool('events', event);
+            }
+          }
+        })().finally(() => { this.legacySpoolRecovery = null; });
+      }
+      await this.legacySpoolRecovery;
+    }
+    const active = this.spoolActive(kind), paused = new Set(), skipped = new Set();
+    let starts = 0;
+    const worker = async () => {
+      while (starts < 32) {
+        const heads = await this.spoolHeads(kind, dir, skipped);
+        // Rotate through eligible threads by name so a thread with a long queue cannot keep the slot.
+        const eligible = [...heads].filter(([owner]) => !paused.has(owner) && !active.has(owner)).sort(([a], [b]) => String(a ?? '').localeCompare(String(b ?? '')));
+        if (!eligible.length || starts >= 32 || active.size >= 2) return;
+        this.spoolCursor ||= new Map();
+        const cursor = this.spoolCursor.get(kind);
+        const [owner, head] = (cursor === undefined ? eligible[0] : eligible.find(([name]) => String(name ?? '').localeCompare(String(cursor ?? '')) > 0)) || eligible[0];
+        this.spoolCursor.set(kind, owner);
+        active.add(owner);
+        starts++;
+        try {
+          if (head.report) {
+            const result = await this.relayComparisonWorkerResult(workerRelay(head.report), { reserved: true });
+            // A refusal abandons the report, so the next one for the thread may go. Anything else waits.
+            if (result.body?.spooled || result.status < 200 || (result.status >= 300 && ![400, 403, 409, 422].includes(result.status))) paused.add(owner);
+          } else if (await fsp.stat(path.join(dir, head.file)).then(() => true, () => false)) {
+            // Another pass may have removed its snapshot before this reservation.
+            const outcome = await this.drainSpoolNow(kind, head.file);
+            if (outcome === 'skip') skipped.add(head.file);
+            else if (await fsp.stat(path.join(dir, head.file)).then(() => true, () => false)) paused.add(owner);
+          }
+        } finally { active.delete(owner); }
+      }
+    };
+    await Promise.all([worker(), worker()]);
+    if (!starts && earlier.length) {
+      await Promise.allSettled(earlier);
+      await Promise.all([worker(), worker()]);
     }
   }
-  relayComparisonWorkerResult(payload) {
+  // Retry every journaled worker result: the shared card pass sends them with the ordinary cards.
+  async retryComparisonWorkerResults() { return this.drainSpool('cards'); }
+  relayComparisonWorkerResult(payload, { reserved = false } = {}) {
     const inflight = this.comparisonWorkerRelays ||= new Map();
     const id = payload.delivery_id;
     const existing = inflight.get(id);
@@ -4390,8 +4496,17 @@ class MachineService {
     const relay = (async () => {
       const pending = { status: 202, body: { ok: true, spooled: true, id } };
       if (!this.config.hub_url) return pending;
+      const active = this.spoolActive('cards');
+      const owner = payload.thread_id || null;
+      if (!reserved) {
+        if (active.has(owner)) return pending;
+        active.add(owner);
+      }
       try {
-        const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/cards`, 'POST', { [HUB_HEADER]: await this.secret() }, payload);
+        // Only the thread's earliest durable item goes: an older card or result sends first.
+        const head = (await this.spoolHeads('cards', path.join(this.stateDir, 'spool', 'cards'))).get(owner);
+        if (!head?.report || head.report.delivery_id !== id) return pending;
+        const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/cards`, 'POST', { [HUB_HEADER]: await this.secret() }, payload, 5000, false, true);
         const body = JSON.parse(response.body || '{}');
         if (response.status >= 200 && response.status < 300) {
           const receipt = { delivery_id: id, worker_key: payload.comparison_result.key };
@@ -4403,39 +4518,37 @@ class MachineService {
           return { status: response.status, body: { error: 'comparison worker result refused' } };
         }
       } catch { /* The exact report and relay identity are already durable. */ }
+      finally {
+        if (!reserved) {
+          active.delete(owner);
+          this.drainSpool('cards').catch(error => this.log(error));
+        }
+      }
       return pending;
     })().finally(() => inflight.delete(id));
     inflight.set(id, relay);
     return relay;
   }
-  async drainSpoolNow(kind) {
+  async drainSpoolNow(kind, onlyFile = null) {
     if (!this.config.hub_url) return;
     const dir = path.join(this.stateDir, 'spool', kind);
-    if (kind === 'events') {
-      const existing = await fsp.readdir(dir).catch(() => []);
-      for (const session of Object.values(this.sessions)) {
-        for (const event of [...(session.lead_input?.legacy_clears || [])]) {
-          if (!event?.delivery_id) continue;
-          if (!existing.some(file => file.endsWith(`-${event.delivery_id}.json`))) await this.spool('events', event);
-        }
-      }
-    }
-    const files = (await fsp.readdir(dir).catch(() => [])).filter(f => f.endsWith('.json')).sort();
+    const files = (await fsp.readdir(dir).catch(() => [])).filter(f => f.endsWith('.json') && (!onlyFile || f === onlyFile)).sort();
     const pausedThreads = new Set();
     for (const file of files) {
       const receivedAt = nowIso();
       let payload = await readJson(path.join(dir, file), null); if (!payload) continue;
-      const threadId = kind === 'events' && (payload.prepared === true
-        ? payload.thread_id
-        : this.sessions[payload.session]?.thread_id);
+      const threadId = this.spoolOwner(kind, payload);
       if (pausedThreads.has(threadId)) continue;
-      payload.delivery_id ||= this.deliveryId(file);
+      if (!payload.delivery_id) {
+        payload.delivery_id = this.deliveryId(file);
+        await atomicWrite(path.join(dir, file), `${json(payload)}\n`);
+      }
       if (kind === 'events' && payload.prepared !== true) {
         const spooledMatch = /^(\d{13,15})-/.exec(file);
         const spooledAt = spooledMatch ? Number(spooledMatch[1]) : null;
         try {
           const prepared = await this.hook(payload.session, payload, { spooled: true, receivedAt, receiptSource: 'raw-spool', deliveryId: payload.delivery_id, spooledAt });
-          if (prepared.deferred) continue;
+          if (prepared.deferred) return 'skip';
           if (prepared.ignored) { await this.rejectSpool(kind, file, 'event ignored by the live hook handler'); continue; }
           payload = { ...prepared.event, delivery_id: payload.delivery_id };
         } catch (error) { await this.rejectSpool(kind, file, error.message || String(error)); continue; }
@@ -4443,8 +4556,8 @@ class MachineService {
       }
       try {
         const { prepared: ignoredPrepared, ...eventBody } = payload;
-        const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/${kind}`, 'POST', { [HUB_HEADER]: await this.secret() }, kind === 'events' ? eventBody : payload);
-        const trackedClear = kind === 'events' && payload.type === 'prompt-cleared' && Boolean(payload.legacy_prompt_id);
+        const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/${kind === 'staged-clears' ? 'events' : kind}`, 'POST', { [HUB_HEADER]: await this.secret() }, (kind === 'events' || kind === 'staged-clears') ? eventBody : payload, 5000, false, true);
+        const trackedClear = (kind === 'events' || kind === 'staged-clears') && payload.type === 'prompt-cleared' && Boolean(payload.legacy_prompt_id);
         if (response.status >= 200 && response.status < 300) {
           if (trackedClear) {
             let answer = null;
@@ -4454,7 +4567,13 @@ class MachineService {
               (answer.legacy_prompt_id === undefined || answer.legacy_prompt_id === payload.legacy_prompt_id) &&
               (answer.delivery_id === undefined || answer.delivery_id === payload.delivery_id)
             );
-            if (!idMatches || answer.staged === true || (answer.applied !== true && answer.superseded !== true)) continue;
+            if (idMatches && answer.delivery_id === payload.delivery_id && answer.staged === true && kind === 'events') {
+              const stagedDir = path.join(this.stateDir, 'spool', 'staged-clears');
+              await mkdir(stagedDir);
+              await fsp.rename(path.join(dir, file), path.join(stagedDir, file));
+              continue;
+            }
+            if (!idMatches || answer.staged === true || (answer.applied !== true && answer.superseded !== true)) return 'skip';
             await this.withSessionLock(payload.session, () => this.withHookLock(payload.session, async () => {
               const sess = this.sessions[payload.session];
               const li = sess?.lead_input;
@@ -4475,7 +4594,7 @@ class MachineService {
           continue;
         }
         if (response.status >= 400 && response.status < 500) {
-          if (trackedClear) continue;
+          if (trackedClear) return 'skip';
           let reason = `hub refused (${response.status})`;
           try { reason = JSON.parse(response.body || '{}').error || reason; } catch { /* keep status */ }
           if (kind === 'cards') await this.sudo.dropped(payload);
@@ -4486,7 +4605,6 @@ class MachineService {
         // The original file and delivery id are retained for the next drain.
       }
       // A slow hub operation for one thread must not hold up another thread's ready event.
-      if (!threadId) break;
       pausedThreads.add(threadId);
     }
   }
@@ -4524,7 +4642,17 @@ class MachineService {
     const runHook = async () => {
       const current = this.managed(session);
       const adapter = adapters[current.cli];
-      if (['turn-ended', 'turn-failed', 'limit-hit'].includes(event.type) && isTurnSuppressed(current, event)) {
+      const rawBridge = spooled && receiptSource === 'raw-spool';
+      const hasLaunchStamp = typeof event.session_instance === 'string';
+      const matchesLaunch = hasLaunchStamp && event.session_instance === current.session_instance;
+      if (rawBridge && hasLaunchStamp && !matchesLaunch) return { ignored: true };
+      const verifiedBridgeLaunch = matchesLaunch && (rawBridge || receiptSource === 'direct');
+      const currentGeneration = current.pane_generation || 1;
+      const matchesCurrentPane = stampedOrigin?.account === (current.account || defaultAccount(current.cli))
+        && stampedOrigin?.generation === currentGeneration;
+      const verifiedRawLaunch = rawBridge && matchesLaunch && matchesCurrentPane;
+      const isTerminalHook = ['turn-ended', 'turn-failed', 'limit-hit'].includes(event.type);
+      if (isTerminalHook && isTurnSuppressed(current, event)) {
         return { ignored: true };
       }
       const publish = async forwarded => {
@@ -4590,6 +4718,10 @@ class MachineService {
       if (current.role === 'lead' && typeof adapter?.onTurnEnded === 'function' && event.type === 'turn-ended' && stampedOrigin && current.previous_pane && stampedOrigin.account === current.previous_pane.account && stampedOrigin.generation === current.previous_pane.generation) {
         return forwardSourcePaneTurn(current.previous_pane);
       }
+      // An invalid current or future origin cannot advance the completion sequence.
+      // Historical pane evidence still follows the existing report path.
+      if (verifiedBridgeLaunch && isTerminalHook && stampedOrigin && stampedOrigin.generation >= currentGeneration
+        && !matchesCurrentPane) return { ignored: true };
       if (event.type === 'internal_agent') {
         const payload = adapter.internalAgentHook?.(event.payload);
         if (!payload) return { ignored: true };
@@ -4617,7 +4749,6 @@ class MachineService {
         const obs = await this.leadTerminal.onUnscopedPromptNotificationLocked(current, null, adapter);
         return { ignored: true, relayTerminal: Boolean(obs?.relayNeeded) };
       }
-      const isTerminalHook = ['turn-ended', 'turn-failed', 'limit-hit'].includes(event.type);
       const sourceId = typeof event.source_id === 'string' && event.source_id ? event.source_id : null;
       if (enrolled && isTerminalHook && sourceId) {
         if (current.lead_input.retired_candidates?.[sourceId]) return { ignored: true };
@@ -4787,8 +4918,12 @@ class MachineService {
       }
       if (event.type === 'limit-hit' && !enrolled) event = { ...event, limited_until: limitedUntil(current.last_reading) };
       if (event.type === 'prompt' && event.notification_type !== 'permission_prompt') return { ignored: true };
-      const { session: ignoredSession, thread_id: ignoredThread, delivery_id: ignoredDelivery, hook_timing: ignoredHookTiming, origin: ignoredOrigin, legacy_prompt_id: ignoredLegacyPromptId, ...rest } = event;
-      const forwarded = { ...rest, session, thread_id: current.thread_id, prepared: true, ...(hookTiming ? { hook_timing: hookTiming } : {}), ...(turnEndSeq !== null ? { turn_end_seq: turnEndSeq } : {}), ...(eventGeneration !== null ? { pane_generation: eventGeneration } : {}), ...(matchedGeneration ? { generation: matchedGeneration } : {}), ...(liPrep?.extra || {}) };
+      const { session: ignoredSession, thread_id: ignoredThread, delivery_id: ignoredDelivery, hook_timing: ignoredHookTiming, origin: ignoredOrigin, legacy_prompt_id: ignoredLegacyPromptId, session_instance: ignoredInstance, ...rest } = event;
+      // An offline bridge preserves the launch only when it proved the original pane.
+      // Prepared event replays retain their original identity.
+      const completionLaunch = (!spooled || verifiedRawLaunch) && event.type === 'turn-ended' && current.session_instance
+        && eventGeneration === current.pane_generation ? { session_instance: current.session_instance } : {};
+      const forwarded = { ...rest, ...completionLaunch, session, thread_id: current.thread_id, prepared: true, ...(hookTiming ? { hook_timing: hookTiming } : {}), ...(turnEndSeq !== null ? { turn_end_seq: turnEndSeq } : {}), ...(eventGeneration !== null ? { pane_generation: eventGeneration } : {}), ...(matchedGeneration ? { generation: matchedGeneration } : {}), ...(liPrep?.extra || {}) };
       let relayTerminal = false;
       let cursorCommitted = false;
       if (liPrep?.commitPrepared) {
@@ -4836,6 +4971,7 @@ class MachineService {
         if (!enrolled && !current.prompt_open && leadInput.isLeadInputEligible(current, this.manifestFor(current.cli), adapter)) {
           const li = leadInput.ensureLeadInputState(current);
           li.legacy_prompt_id = crypto.randomUUID();
+          li.legacy_prompt_generation = forwarded.pane_generation ?? null;
           const previous = Date.parse(li.legacy_prompt_observed_at || '');
           li.legacy_prompt_observed_at = new Date(Math.max(Date.now(), Number.isFinite(previous) ? previous + 1 : 0)).toISOString();
         }
@@ -4989,24 +5125,53 @@ class MachineService {
     }
     return { ok: result.ok, status: result.status, stdout: result.stdout, stderr: result.stderr };
   }
-  async forwardSession(agent, input) {
+  launchDiagnostic(hop, action, attempt, started, outcome, force = false) {
+    const elapsed = Date.now() - started;
+    if (!force && elapsed < 1000) return;
+    const safeAttempt = typeof attempt === 'string' && /^[A-Za-z0-9._-]{1,128}$/.test(attempt) ? attempt : '-';
+    this.log(`launch hop=${hop} action=${action} attempt=${safeAttempt} elapsed_ms=${elapsed} outcome=${outcome}`);
+  }
+  async forwardSession(agent, input, { deadline, signal } = {}) {
     if (!this.config.hub_url) throw Object.assign(new Error('hub unavailable'), { status: 503 });
-    const until = Date.now() + this.retryWindow;
+    const launch = input?.action === 'start';
+    const started = Date.now();
+    const until = launch ? Math.min(started + this.retryWindow, Number.isSafeInteger(deadline) ? deadline : Infinity) : started + this.retryWindow;
+    const headers = { [HUB_HEADER]: await this.secret(), ...(launch ? { 'x-wheelchair-launch-deadline': String(until) } : {}) };
+    let diagnostics = 0;
+    const problem = (time, outcome) => { if (diagnostics++ < 8) this.launchDiagnostic('machine-forward', 'start', input.attempt_id, time, outcome, true); };
     while (true) {
+      const attemptStarted = Date.now();
+      if (launch && (signal?.aborted || attemptStarted >= until)) {
+        this.launchDiagnostic('machine-forward', 'start', input.attempt_id, started, signal?.aborted ? 'disconnected' : 'deadline', true);
+        throw Object.assign(new Error('hub unavailable'), { status: 503 });
+      }
+      const attemptTimeout = launch ? Math.min(5000, until - attemptStarted) : 5000;
       try {
-        const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/session`, 'POST', { [HUB_HEADER]: await this.secret() }, { ...input, calling_session: agent.name });
-        if (response.status >= 200 && response.status < 300) return JSON.parse(response.body || '{}');
-        // The hub answered and refused: retrying repeats the refusal and, for a start, records
-        // another failed session each time. Hand the agent the hub's own reason instead.
-        // Only an unreachable or overloaded hub (502-504, or no answer) is worth retrying.
+        const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/session`, 'POST', headers, { ...input, calling_session: agent.name }, attemptTimeout, false, launch, launch ? signal : undefined);
+        if (response.status >= 200 && response.status < 300) {
+          if (launch) this.launchDiagnostic('machine-forward', 'start', input.attempt_id, attemptStarted, 'success');
+          return JSON.parse(response.body || '{}');
+        }
         if (response.status < 502 || response.status > 504) {
+          if (launch) this.launchDiagnostic('machine-forward', 'start', input.attempt_id, attemptStarted, 'terminal-refusal', true);
           let reason = 'hub refused the request';
           try { const body = JSON.parse(response.body || '{}'); reason = (typeof body.detail === 'string' && body.detail ? body.detail : body.error) || reason; } catch { /* keep the generic reason */ }
           throw Object.assign(new Error(reason), { status: response.status, refused: true });
         }
-      } catch (error) { if (error.refused) throw error; /* otherwise retry */ }
-      if (Date.now() >= until) throw Object.assign(new Error('hub unavailable'), { status: 503 });
-      await new Promise(resolve => setTimeout(resolve, this.retryDelay));
+        if (launch) problem(attemptStarted, 'retryable-response');
+      } catch (error) {
+        if (error.refused) throw error;
+        if (launch) problem(attemptStarted, signal?.aborted ? 'disconnected' : error.message === 'response timeout' ? 'dribble-timeout' : error.message === 'timeout' ? 'timeout' : 'transport-failure');
+      }
+      if (Date.now() >= until || (launch && signal?.aborted)) throw Object.assign(new Error('hub unavailable'), { status: 503 });
+      if (launch) {
+        await new Promise(resolve => {
+          const timer = setTimeout(done, Math.min(this.retryDelay, Math.max(0, until - Date.now())));
+          function done() { clearTimeout(timer); signal?.removeEventListener('abort', done); resolve(); }
+          signal?.addEventListener('abort', done, { once: true });
+          if (signal?.aborted) done();
+        });
+      } else await new Promise(resolve => setTimeout(resolve, this.retryDelay));
     }
   }
   loginRecord(account) {
@@ -5845,10 +6010,25 @@ class MachineService {
       }
       if (request.method === 'POST' && url.pathname === '/v1/planning-input') { await this.authorize(request, 'hub'); return send(response, 200, await planning.admit(await bodyOf(request), this.sessions, commandAsync)); }
       if (request.method === 'POST' && url.pathname === '/v1/sessions/retire-if-unadmitted') { await this.authorize(request, 'hub'); return send(response, 200, await this.retireIfUnadmitted(await bodyOf(request), { requestUrl: url })); }
-      if (request.method === 'POST' && url.pathname === '/v1/sessions') { await this.authorize(request, 'hub'); return send(response, 201, await this.start(await bodyOf(request))); }
+      if (request.method === 'POST' && url.pathname === '/v1/sessions') {
+        await this.authorize(request, 'hub');
+        const started = Date.now();
+        let input;
+        try {
+          input = await bodyOf(request);
+          this.launchDiagnostic('machine-start-entry', 'start', input.attempt_id, started, 'received');
+          const result = await this.start(input);
+          this.launchDiagnostic('machine-start', 'start', input.attempt_id, started, 'success');
+          if (response.destroyed) return;
+          return send(response, 201, result);
+        } catch (error) {
+          this.launchDiagnostic('machine-start', 'start', input?.attempt_id, started, error.status && error.status < 500 ? 'terminal-refusal' : 'failure', true);
+          throw error;
+        }
+      }
       if (request.method === 'GET' && pathBits[0] === 'v1' && pathBits[1] === 'sessions' && pathBits.length === 4 && pathBits[3] === 'start-receipt') {
         await this.authorize(request, 'hub');
-        return send(response, 200, this.comparisonReceipt(decodeURIComponent(pathBits[2]), url.searchParams.get('thread_id'), url.searchParams.get('role'), url.searchParams.get('attempt_id'), request.headers['x-wheelchair-start-token']));
+        return send(response, 200, this.comparisonReceipt(decodeURIComponent(pathBits[2]), url.searchParams.get('thread_id'), url.searchParams.get('role'), url.searchParams.get('attempt_id'), request.headers['x-wheelchair-start-token'], url.searchParams.get('started_by'), url.searchParams.get('started_by_instance')));
       }
       if (request.method === 'GET' && url.pathname === '/v1/sessions') { await this.authorize(request, 'hub'); await this.reconcilePiExits(); return send(response, 200, this.sessionList()); }
       if (request.method === 'POST' && url.pathname === '/v1/uploads') {
@@ -6109,10 +6289,22 @@ class MachineService {
           privateSecret.validateCardPayload(input);
         }
         input.delivery_id ||= relay.delivery_id;
-        // Cards keep their order: anything still spooled from a hub outage goes first.
-        const waiting = (await fsp.readdir(path.join(this.stateDir, 'spool', 'cards')).catch(() => [])).filter(f => f.endsWith('.json'));
-        if (waiting.length && this.config.hub_url) await this.drainSpool('cards');
-        const behind = (await fsp.readdir(path.join(this.stateDir, 'spool', 'cards')).catch(() => [])).some(f => f.endsWith('.json'));
+        const synchronous = ['done', 'package_done', 'lesson', 'permit', 'post_verify', 'resolve', 'disposition'].includes(input.kind);
+        const activeCards = this.spoolActive('cards');
+        const owner = agent.thread_id || null;
+        if (activeCards.has(owner) && !synchronous) {
+          const queued = await this.spool('cards', { ...input, session: agent.name, thread_id: agent.thread_id });
+          this.drainSpool('cards').catch(error => this.log(error));
+          return send(response, 202, { ok: true, spooled: true, id: queued.payload.delivery_id });
+        }
+        const busy = activeCards.has(owner);
+        if (!busy) activeCards.add(owner);
+        try {
+        const cardDir = path.join(this.stateDir, 'spool', 'cards');
+        const files = (await fsp.readdir(cardDir).catch(() => [])).filter(f => f.endsWith('.json'));
+        const cards = await Promise.all(files.map(file => readJson(path.join(cardDir, file), null)));
+        const behind = busy || cards.some(card => card && this.spoolOwner('cards', card) === owner)
+          || (await this.pendingWorkerReports()).some(report => (report.scope?.thread_id || null) === owner);
         if (['done', 'package_done', 'lesson', 'permit', 'post_verify', 'resolve', 'disposition'].includes(input.kind)) {
           const unavailable = { error: ({
             done: 'the app is unreachable; the done card was not recorded; try again in a minute',
@@ -6144,6 +6336,12 @@ class MachineService {
           return send(response, relay.status, body);
         } catch {
           return send(response, 202, { ok: true, spooled: true, id: queued.payload.delivery_id });
+        }
+        } finally {
+          if (!busy) {
+            activeCards.delete(owner);
+            this.drainSpool('cards').catch(error => this.log(error));
+          }
         }
         } finally { this.pendingCardRelays.delete(relayKey); }
       }
@@ -6210,10 +6408,22 @@ class MachineService {
         return response.end(relay.body);
       }
       if (request.method === 'POST' && url.pathname === '/v1/agent/session') {
+        const ingressDeadline = Date.now() + this.retryWindow;
         const agent = await this.authorize(request, 'agent');
-        const input = await bodyOf(request);
+        const rawDeadline = request.headers['x-wheelchair-launch-deadline'];
+        const deadline = Math.min(ingressDeadline, typeof rawDeadline === 'string' && /^\d{1,16}$/.test(rawDeadline) ? Number(rawDeadline) : Infinity);
+        const bodyTimer = rawDeadline === undefined ? null : setTimeout(() => request.destroy(), Math.max(0, deadline - Date.now()));
+        let input;
+        try { input = await bodyOf(request); } finally { if (bodyTimer) clearTimeout(bodyTimer); }
         if (planning.isPlanning(agent) && input?.action !== 'list') throw Object.assign(new Error("a planning drafter can't start or stop sessions"), { status: 403 });
-        return send(response, 200, await this.forwardSession(agent, input));
+        const controller = new AbortController();
+        const closed = () => { if (!response.writableEnded) controller.abort(); };
+        response.on('close', closed);
+        try {
+          const result = await this.forwardSession(agent, input, { deadline, signal: controller.signal });
+          if (response.destroyed) return;
+          return send(response, 200, result);
+        } finally { response.off('close', closed); }
       }
       throw Object.assign(new Error('not found'), { status: 404 });
     } catch (error) {
@@ -6242,7 +6452,7 @@ class MachineService {
     this.comparisonTimer = setInterval(() => this.comparison.wake(), this.spoolInterval);
     this.comparisonTimer.unref();
     this.server.once('close', () => clearInterval(this.comparisonTimer));
-    this.spoolTimer = setInterval(() => { for (const kind of ['events', 'cards']) this.drainSpool(kind).catch(error => this.log(error)); }, this.spoolInterval);
+    this.spoolTimer = setInterval(() => { for (const kind of ['events', 'cards', 'staged-clears']) this.drainSpool(kind).catch(error => this.log(error)); }, this.spoolInterval);
     this.spoolTimer.unref();
     this.structuredHookTimer = setInterval(() => {
       this.pollStructuredHooks().then(() => this.drainSpool('events')).catch(() => this.log('structured hook intake failed'));

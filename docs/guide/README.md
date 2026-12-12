@@ -10,6 +10,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [How can I see what the thread’s helpers are doing?](threads.md#how-can-i-see-what-the-threads-helpers-are-doing)
 - [How do I try a thread in my own copy?](threads.md#how-do-i-try-a-thread-in-my-own-copy)
 - [What does Send now do?](threads.md#what-does-send-now-do) Covers active-turn delivery, queue holds, and what to do with an Antigravity browser-terminal draft.
+- [What does the queue delivery status mean?](threads.md#what-does-the-queue-delivery-status-mean) Covers starting, working, delayed delivery and Retry delivery.
 - [Can I take back a queued message?](threads.md#can-i-take-back-a-queued-message) Includes held messages, attachment draft recovery during a restart, settlement-gated Take back, and offline sent history.
 - [What if a quiet agent does not get my queued messages?](threads.md#what-if-a-quiet-agent-does-not-get-my-queued-messages) Covers the roughly 5-minute check, the stuck-screen card, the Codex model picker and waiting for lead delivery evidence.
 - [How do I copy a code block from chat?](threads.md#how-do-i-copy-a-code-block-from-chat)

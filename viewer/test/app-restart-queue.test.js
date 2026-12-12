@@ -1,5 +1,7 @@
 'use strict';
 
+const { waitForHubEffect } = require('./helpers/app.js');
+
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
@@ -400,7 +402,10 @@ test('(3) restart_context receipt earlier/later than end/failure, discarded hook
 
     // Matching event seq 6 releases hold and drains u-1
     await hub.event({ thread_id: 't-race-1', session: 'lead-1', type: 'turn-ended', turn_end_seq: 6, delivery_id: 'd-match-6' });
-    saved = await hub.thread('t-race-1');
+    saved = await waitForHubEffect(async () => {
+      const current = await hub.thread('t-race-1');
+      return !current.sessions[0].queue.length && current;
+    }, 'input after the matching restart completion');
     assert.equal(saved.sessions[0].awaiting_turn_end_seq, undefined);
     assert.equal(saved.sessions[0].queue.length, 0);
     assert.equal(submits, 2);
@@ -449,10 +454,13 @@ test('(3) restart_context receipt earlier/later than end/failure, discarded hook
     };
     const t2 = await hub.thread('t-race-2');
     assert.equal(await sessions.deliver(hub, t2, t2.sessions[0]), false);
-    // turn-ended arrives on hub while ctx-2 is still queued; deliver() inside event() retries ctx-2 with same submit_id!
+    // The acknowledgment hands off a retry of ctx-2 under the original submit ID.
     await hub.event({ thread_id: 't-race-2', session: 'lead-1', type: 'turn-ended', turn_end_seq: 1, delivery_id: 'd-early-1' });
+    let saved = await waitForHubEffect(async () => {
+      const current = await hub.thread('t-race-2');
+      return current.sessions[0].queue[0]?.id === 'u-2' && current;
+    }, 'restart input replay settlement');
     assert.equal(seenSubmitIds[0], seenSubmitIds[1]);
-    let saved = await hub.thread('t-race-2');
     assert.equal(saved.sessions[0].awaiting_turn_end_seq, undefined);
     assert.equal(saved.sessions[0].turn_ended, true);
     assert.equal(saved.sessions[0].queue.length, 1);
@@ -1106,7 +1114,10 @@ test('(3e) legacy restart context establishes a durable floor and leaves busy Se
     turn_end_seq: 5,
     delivery_id: 'd-ctx-end-5',
   });
-  saved = await hub.thread('t-start-only');
+  saved = await waitForHubEffect(async () => {
+    const current = await hub.thread('t-start-only');
+    return !current.sessions[0].queue.length && current;
+  }, 'ordinary delivery after restart context');
   assert.equal(saved.sessions[0].turn_ended, false);
   assert.equal(saved.sessions[0].min_turn_end_seq, 5);
   assert.equal(saved.sessions[0].awaiting_restart_context_start_seq, undefined);

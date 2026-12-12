@@ -64,6 +64,7 @@ function needsRetryWaiting(t) {
 }
 const isMaybeActive = (t) => Boolean(!t.archived && (sessionsOf(t).some((s) => s.live === true) || (t.asides || []).some((a) => a.turn || a.status === 'open')));
 const isProjectLeadStop = (t) => Boolean(t.project_lead && t.stop_pending);
+const hasPendingQuota = (t) => Boolean(t.pending_quota?.length);
 const hasLiveSession = (t) => sessionsOf(t).some((s) => s.live);
 
 const WORK_PREDICATES = {
@@ -88,6 +89,7 @@ const WORK_PREDICATES = {
   project_lead_stop: isProjectLeadStop,
   has_live_session: hasLiveSession,
   archive_operation: needsArchiveOperation,
+  pending_quota: hasPendingQuota,
 };
 
 // A predicate that throws counts the thread in: a bucket may only be too wide.

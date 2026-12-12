@@ -229,8 +229,7 @@ function sanitizeSourceReading({ kind, raw, adapter, storedSession, bridgeStarte
   return null;
 }
 
-function buildSourceEvidence({ state, kind, session, raw, item, adapter, bridgeStartedAt, originAccount, originGeneration }) {
-  const storedSession = readStoredSession(state, session);
+function buildSourceEvidence({ storedSession, kind, session, raw, item, adapter, bridgeStartedAt, originAccount, originGeneration }) {
   const transcriptPath = item?.agy_transcript || item?.transcript_path || raw?.transcriptPath || raw?.transcript_path || null;
   const validTranscript = validateSourceTranscriptPath(transcriptPath, { kind, raw, item, storedSession });
   const transcript = validTranscript ? inspectTranscriptSnapshot(transcriptPath) : null;
@@ -324,9 +323,13 @@ async function main() {
   }
   const isCompletion = COMPLETION_EVENT_TYPES.has(item?.type);
   if (isCompletion) {
+    const storedSession = readStoredSession(state, session);
+    const knownLaunch = typeof token === 'string' && token.length > 0 && storedSession?.token === token && storedSession.cli === kind
+      && storedSession.account === originAccount && originGeneration !== null;
     payloadItem = {
       ...payloadItem,
-      source_evidence: buildSourceEvidence({ state, kind, session, raw, item, adapter, bridgeStartedAt, originAccount, originGeneration }),
+      ...(knownLaunch && storedSession.session_instance ? { session_instance: storedSession.session_instance } : {}),
+      source_evidence: buildSourceEvidence({ storedSession, kind, session, raw, item, adapter, bridgeStartedAt, originAccount, originGeneration }),
     };
   }
   let stagedPath = null;

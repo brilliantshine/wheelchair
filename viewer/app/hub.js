@@ -57,6 +57,7 @@ class Hub {
     this.state.afterSettingsWrite = value => require('./consultation.js').settingsChanged(this, value);
     this.state.afterThreadWrite = thread => {
       this.threadWork.apply(thread);
+      require('./quota-pending.js').publish(this, thread);
       this.assistantNotices.onThreadWrite(thread);
       this.chatCache.invalidate(thread.id);
       require('./consultation.js').threadChanged(this, thread);
@@ -64,6 +65,7 @@ class Hub {
     };
     this.state.afterThreadDelete = id => {
       this.threadWork.remove(id);
+      require('./quota-pending.js').unpublish(this, id);
       this.assistantNotices.onThreadDelete(id);
       this.chatCache.delete(id);
     };
@@ -73,6 +75,8 @@ class Hub {
     this.seenSaved = new Map();
     this.threadLocks = new Map();
     this.backgroundOps = new Set();
+    this.queueRetryRuns = new Set();
+    this.pollRuns = new Set();
     this.planningLaunches = new Set();
     this.projectLocks = new Map();
     this.projectDispatchLocks = new Map();
@@ -121,6 +125,9 @@ class Hub {
       this.assistantNotices.abortSeed(noticeSeedToken);
       this.threadWork.finishSeed([]);
     }
+    if (this.closed) return;
+    // Saved pending quota fences launches before any waiting launch is admitted.
+    await require('./quota-pending.js').restore(this);
     this.initialized = true;
     if (this.closed) return;
     await require('./background.js').sweep(this);
@@ -169,9 +176,18 @@ class Hub {
     }, 2000);
     // Confirmed Archive cleanup: the indexed bucket holds only unfinished operations; each advance honours its own backoff.
     this.archiveTimer = setInterval(() => { if (this.closed) return; launch('archivePromise', () => require('./archive-confirmed.js').tick(this)); }, this.archiveTickInterval ?? 2500);
-    this.pollTimer = setInterval(() => { if (this.closed) return; launch('pollPromise', () => this.pollDead()); }, 10_000);
-    this.queueRetryTimer = setInterval(() => { if (this.closed) return; launch('queueRetryPromise', () => this.retryQueues().then(() => require('./quiet.js').checkQuiet(this)).then(() => require('./follow-through.js').check(this))); }, this.queueRetryInterval);
-    this.waitTimer = setInterval(() => { if (this.closed) return; launch('waitPromise', () => Promise.allSettled([this.pollWaiting(), this.expireCommands(), this.pollMerged(), require('./packages.js').reconcileAll(this), sessions.retryWaiting(this), sessions.releaseLimits(this), autoUpdate.flushPending(this)])); }, 60_000);
+    this.pollTimer = setInterval(() => {
+      if (this.closed) return;
+      const run = this.pollDead().catch(() => {}).finally(() => this.pollRuns.delete(run));
+      this.pollRuns.add(run);
+    }, 10_000);
+    this.queueRetryTimer = setInterval(() => {
+      if (this.closed) return;
+      const run = this.retryQueues().catch(() => {}).finally(() => this.queueRetryRuns.delete(run));
+      this.queueRetryRuns.add(run);
+      launch('queueRetryPromise', () => require('./quiet.js').checkQuiet(this).then(() => require('./follow-through.js').check(this)));
+    }, this.queueRetryInterval);
+    this.waitTimer = setInterval(() => { if (this.closed) return; launch('waitPromise', () => Promise.allSettled([this.pollWaiting(), this.expireCommands(), this.pollMerged(), require('./packages.js').reconcileAll(this), sessions.retryWaiting(this), sessions.releaseLimits(this), require('./quota-pending.js').tick(this), autoUpdate.flushPending(this)])); }, 60_000);
     this.privateSecretTimer = setInterval(() => { if (this.closed) return; launch('privateSecretPromise', () => require('./private-secrets.js').reconcileAll(this)); }, this.privateSecretInterval ?? 3000);
     this.updateTimer = setInterval(() => { if (this.closed) return; launch('updatePromise', () => autoUpdate.periodicTick(this)); }, this.updateCheckInterval);
     this.transcriptTimer = setInterval(() => { if (this.closed) return; launch('transcriptPromise', () => this.pruneTranscripts()); }, 60_000);
@@ -185,6 +201,7 @@ class Hub {
     launch('privateSecretPromise', () => require('./private-secrets.js').reconcileAll(this));
     await this.pollWaiting();
     await this.expireCommands();
+    require('./quota-pending.js').tick(this).catch(() => {});
     await sessions.reconcileStartup(this);
     await sessions.retryWaiting(this);
   }
@@ -198,7 +215,7 @@ class Hub {
     for (const timer of this.reconcileTimers) clearTimeout(timer);
     this.reconcileTimers.clear();
     this.reconcileScheduled.clear();
-    await Promise.allSettled([this.updatePromise, this.nameQueue, this.projectLeadChange, this.pollPromise, this.usagePollPromise, this.mergePollPromise, this.asidePromise, this.archivePromise, ...(this.archiveAdvances || []), this.transcriptPromise, this.waitPromise, this.privateSecretPromise, this.queueRetryPromise, this.handoffSweepPromise, ...this.reconcilePromises, ...this.remotePlanPromises, ...this.state.writes.values(), ...this.threadLocks.values()].filter(Boolean));
+    await Promise.allSettled([this.updatePromise, this.nameQueue, this.projectLeadChange, ...this.pollRuns, this.usagePollPromise, this.mergePollPromise, this.asidePromise, this.archivePromise, ...(this.archiveAdvances || []), this.transcriptPromise, this.waitPromise, this.privateSecretPromise, this.queueRetryPromise, ...this.queueRetryRuns, this.handoffSweepPromise, ...this.reconcilePromises, ...this.remotePlanPromises, ...this.state.writes.values(), ...this.threadLocks.values()].filter(Boolean));
     await require('./auto-merge.js').settled(this);
     if (this.mergePolling) await Promise.allSettled([this.mergePolling]);
     this.chatCache.clear();
@@ -365,8 +382,19 @@ class Hub {
   appendSent(thread, entries) { return this.state.appendSent(thread.id, entries); }
   readSent(thread) { return this.state.readSent(thread.id); }
   async gallery(payload) { return this.withThread(payload.thread_id, () => this.updateThread(payload.thread_id, thread => require('./gallery.js').accept(this, thread, payload))); }
-  async event(payload) { const receivedAt = new Date().toISOString(); const result = await this.withThread(payload.thread_id, () => sessions.event(this, payload, receivedAt)); if (payload.reading && !result.duplicate) await sessions.retryWaiting(this); return result; }
-  async sessionRequest(payload, authenticatedMachine) {
+  async event(payload) {
+    const receivedAt = new Date().toISOString();
+    const result = await this.withThread(payload.thread_id, () => sessions.event(this, payload, receivedAt, { deferDelivery: true }));
+    // Waiting launches can require other thread locks and machine I/O. They are a wake,
+    // not part of the durable event receipt; the periodic pass also retries them.
+    const attributionPending = this.quotaPendingIndex?.has(payload.thread_id);
+    if (attributionPending && !result.duplicate) require('./quota-pending.js').wake(this, payload.thread_id);
+    if ((payload.reading || attributionPending) && !result.duplicate) setImmediate(() => {
+      if (!this.closed) sessions.retryWaiting(this).catch(() => {});
+    });
+    return result;
+  }
+  async sessionRequest(payload, authenticatedMachine, transport = {}) {
     const thread = await threads.threadBySession(this, payload.calling_session);
     const caller = thread.sessions.find(session => session.name === payload.calling_session);
     const comparisonStart = payload.action === 'start' && (caller?.comparison_build?.mode === 'comparison'
@@ -376,13 +404,25 @@ class Hub {
     if (authenticatedMachine && (comparisonStart || verification || comparisonList) && await authenticatedMachine() !== thread.machine) throw appError(403, 'comparison machine authority required');
     if (payload.action === 'verification-open') return sessions.verificationOpen(this, thread.id, payload);
     if (payload.action === 'verification-omit') return sessions.verificationOmit(this, thread.id, payload);
+    if (payload.action === 'start' && typeof payload.attempt_id === 'string' && payload.attempt_id) {
+      const source = authenticatedMachine && await authenticatedMachine();
+      const checkMachine = async current => {
+        if (authenticatedMachine && source !== await require('./settings.js').canonicalMachine(this, current.machine)) {
+          throw appError(403, 'launch machine authority required');
+        }
+      };
+      await checkMachine(thread);
+      return require('./launch-admission.js').admit(this, thread.id, caller, payload, transport, async () => {
+        const current = await this.thread(thread.id);
+        await checkMachine(current);
+        const author = current.sessions.find(session => session.name === caller.name);
+        if (!author?.live || author.session_instance !== caller.session_instance) throw appError(403, 'launch caller changed or ended');
+        return sessions.sessionRequest(this, payload);
+      });
+    }
     return this.withThread(thread.id, () => sessions.sessionRequest(this, payload));
   }
-  // One poll at a time: an overlapping poll would act on a listing older than the one before it.
-  pollDead() {
-    if (!this.polling) this.polling = sessions.pollDead(this).finally(() => { this.polling = null; });
-    return this.polling;
-  }
+  pollDead() { return sessions.pollDead(this); }
   pollIdle() {
     if (!this.usagePolling) this.usagePolling = require('./usage-poll.js').pollIdle(this).finally(() => { this.usagePolling = null; });
     return this.usagePolling;

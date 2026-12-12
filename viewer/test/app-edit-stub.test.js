@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { Hub } = require('../app/hub.js');
 const { stubParts, joinStubContext } = require('../app/threads.js');
-const { api, card, close, event, setup, thread } = require('./helpers/app.js');
+const { api, card, close, event, setup, thread, waitForHubEffect } = require('./helpers/app.js');
 const post = (c, route, body) => api(c, route, { method: 'POST', body });
 const put = (c, id, body) => api(c, `/threads/${id}/stub`, { method: 'PUT', body });
 const create = async (c, input = {}) => (await post(c, '/threads', { project: '/tmp/project', stub: true, message: 'Original', ...input })).body;
@@ -77,7 +77,8 @@ test('11, 16–18: addition, opening and downstream views', async () => run(asyn
   latest=await chat(c,t.id); assert.deepEqual([latest.title,latest.context,latest.stub_text,latest.stub_attachments],['Edited',edited.body.context,edited.body.stub_text,['/a']]);
   const hub=new Hub({stateDir:c.state}); const peers=await hub.sessionRequest({action:'leads',calling_session:parent.sessions[0].name}); const peer=peers.leads.find(x=>x.thread===t.id); assert.equal(peer.title,'Edited'); assert.equal(peer.summary,edited.body.context);
   const opened=(await post(c,`/threads/${t.id}/open`,{})).body; await event(c,t.id,opened.sessions[0].name,'turn-ended');
-  assert.equal(c.machine.sessions.get(opened.sessions[0].name).submits[0],`[wc:context stub] (saved from the New thread screen)\n${edited.body.context}\ncommits to cherry-pick: abc123`);
+  const submitted = await waitForHubEffect(() => c.machine.sessions.get(opened.sessions[0].name).submits?.[0], 'edited stub context delivery');
+  assert.equal(submitted,`[wc:context stub] (saved from the New thread screen)\n${edited.body.context}\ncommits to cherry-pick: abc123`);
 }));
 
 test('attachment splitting removes only recorded occurrences and local blank lines', () => {

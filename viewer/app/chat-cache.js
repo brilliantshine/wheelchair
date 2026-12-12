@@ -42,6 +42,7 @@ function serializeChatResponse(body) {
 }
 
 function decorateChatResult(result, thread, sample) {
+  require('./delivery-status.js').decorateChat(result.thread, sample.delivery);
   if (result.thread.stub) {
     const parts = require('./threads.js').stubParts(result.thread);
     result.thread.stub_text = parts.text;
@@ -270,6 +271,7 @@ function captureDynamicSample(hub, id, thread, { restartCanQueue = false, now } 
     handoffStatus,
     handoffStatusJson,
     restartCanQueue,
+    delivery: require('./delivery-status.js').publicDelivery(hub, thread, sampleNow),
     hub: sampleHub,
   };
 }
@@ -282,6 +284,7 @@ function isDynamicProofCurrent(hub, id, thread, deps, noticeIndex) {
   if ((hub.uploadsInFlight?.get(id) || 0) !== deps.uploadsInFlight) return false;
   if (JSON.stringify(hub.handoffStatus?.get(id) ?? null) !== deps.handoffStatusJson) return false;
   if (machineStateOf(hub, thread) !== deps.machineState) return false;
+  if (JSON.stringify(require('./delivery-status.js').publicDelivery(hub, thread, now)) !== deps.deliveryJson) return false;
   const leadSessions = (thread.sessions || []).filter((item) => item.role === 'lead');
   if (leadSessions.length !== deps.sessionParsedRefs.length) return false;
   for (let i = 0; i < leadSessions.length; i++) {
@@ -480,6 +483,7 @@ async function conditionalChat(hub, id, {
       packageParts: JSON.stringify(deps.packageParts),
       documentsJson: JSON.stringify(deps.documents),
       machineState: sample.machineState,
+      deliveryJson: JSON.stringify(sample.delivery),
       runningHandoffOp: sample.runningHandoffOp,
       uploadsInFlight: sample.uploadsInFlight,
       handoffStatusJson: sample.handoffStatusJson,

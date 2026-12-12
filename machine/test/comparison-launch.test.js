@@ -561,3 +561,68 @@ test('a stopped planned verifier keeps its TMPDIR screenshot past cleanup grace 
     await assert.rejects(fs.access(checkout), { code: 'ENOENT' });
   } finally { await env.close(); }
 });
+
+test('launch relay bounds a dribbling reply and carries one clamped deadline', async () => {
+  const root = await temp(); const env = await service(root); const calls = [];
+  const hub = http.createServer((req, res) => {
+    calls.push(req.headers['x-wheelchair-launch-deadline']);
+    req.resume(); req.on('end', () => {
+      if (calls.length === 1) { res.writeHead(503); res.end('{}'); return; }
+      res.writeHead(200); res.write('{');
+      const timer = setInterval(() => res.write(' '), 10);
+      res.on('close', () => clearInterval(timer));
+    });
+  });
+  await new Promise(resolve => hub.listen(0, '127.0.0.1', resolve));
+  try {
+    env.instance.config.hub_url = `http://127.0.0.1:${hub.address().port}`;
+    env.instance.retryWindow = 200; env.instance.retryDelay = 5;
+    const deadline = Date.now() + 120; const begin = Date.now();
+    await assert.rejects(env.instance.forwardSession({ name: 'wc-t-lead' }, { action: 'start', attempt_id: 'bounded' }, { deadline }), /hub unavailable/);
+    assert.ok(Date.now() - begin < 700);
+    assert.ok(calls.length >= 2); assert.ok(calls.every(value => Number(value) === deadline));
+  } finally { await env.close(); await closeHttpServer(hub); }
+});
+
+test('exact caller receipt and replay preserve one admitted launch', async () => {
+  const root = await temp(); const env = await service(root);
+  try {
+    const lead = await start(env);
+    const worktree = path.join(root, 'child'); await fs.mkdir(worktree);
+    const body = { name: 'wc-t-worker-1', role: 'worker', cli: 'claude', thread_id: 't', token: 'child-token', worktree, attempt_id: 'exact', started_by: lead.name };
+    const gate = createMockGate('lost reply');
+    const original = env.instance.prepareLaunch.bind(env.instance);
+    env.instance.prepareLaunch = async (...args) => { await gate.hold(); return original(...args); };
+    const controller = new AbortController();
+    const firstRequest = fetch(`${env.base}/v1/sessions`, { method: 'POST', headers: { 'content-type': 'application/json', ...hubHeader }, body: JSON.stringify(body), signal: controller.signal });
+    await gate.waitForReady(firstRequest);
+    controller.abort(); await assert.rejects(firstRequest);
+    gate.release();
+    while (env.instance.startingNames.size) await Promise.allSettled([...env.instance.startingNames.values()]);
+    const first = await postStart(env, body); assert.equal(first.status, 201);
+    const query = new URLSearchParams({ thread_id: 't', role: 'worker', attempt_id: 'exact', started_by: lead.name, started_by_instance: lead.session_instance });
+    const receipt = await api(env, 'GET', `/v1/sessions/${body.name}/start-receipt?${query}`, undefined, hubHeader);
+    assert.equal(receipt.status, 200); assert.equal(receipt.body.session_instance, first.body.session_instance);
+    query.set('started_by_instance', 'wrong');
+    assert.equal((await api(env, 'GET', `/v1/sessions/${body.name}/start-receipt?${query}`, undefined, hubHeader)).status, 409);
+    assert.equal((await postStart(env, body)).body.session_instance, first.body.session_instance);
+    assert.equal((await postStart(env, { ...body, started_by: 'wc-t-other' })).status, 409);
+    assert.equal(await countLaunches(env), 2);
+  } finally { await env.close(); }
+});
+
+test('partial launch request expires at its caller deadline', async () => {
+  const root = await temp(); const env = await service(root);
+  try {
+    await start(env);
+    const began = Date.now();
+    await new Promise((resolve, reject) => {
+      const req = http.request(`${env.base}/v1/agent/session`, { method: 'POST', headers: { 'x-wheelchair-session-token': 'alpha', 'x-wheelchair-launch-deadline': String(Date.now() + 100), 'content-type': 'application/json', 'content-length': 100 } });
+      const timer = setTimeout(() => { req.destroy(); reject(new Error('partial request did not expire')); }, 1500);
+      req.on('error', () => { clearTimeout(timer); resolve(); });
+      req.on('response', res => { res.resume(); res.on('end', () => { clearTimeout(timer); resolve(); }); });
+      req.write('{"action":"start"');
+    });
+    assert.ok(Date.now() - began < 1000);
+  } finally { await env.close(); }
+});

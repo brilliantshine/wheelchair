@@ -16,6 +16,7 @@ const THREAD = '123456789abc';
 const SLUG = 'a-plan';
 const LEAD = `wc-${THREAD}-lead`;
 const SECRET = 'correct-secret';
+const LOCAL_SECRET = 'different-local-machine-secret';
 const noWsl = { procRoot: __dirname, etcRoot: __dirname, runRoot: __dirname };
 const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const write = (file, body, mode) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, body, { mode }); };
@@ -89,12 +90,15 @@ esac
     cards: [], asides: [], pinned: {}, queues: {}, sent: [], archived: false, created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
   });
   const entry = { address: '127.0.0.1', secret: SECRET };
-  write(path.join(hubState, 'machines.json'), JSON.stringify({ hub: { ...entry, name: 'hub', port: await freePort() }, far: { ...entry, name: 'far', port: machine.server.address().port } }));
+  write(path.join(hubState, 'machines.json'), JSON.stringify({
+    hub: { ...entry, name: 'hub', port: await freePort(), secret: LOCAL_SECRET },
+    far: { ...entry, name: 'far', port: machine.server.address().port },
+  }));
   server = await startServer({ stateDir: hubState, port: hubPort, env: { WHEELCHAIR_AGY: '' } });
-  f.start = async (attempt, input_commit) => {
+  f.start = async (attempt, input_commit, secret = SECRET) => {
     const url = new URL(`${server.url}/api/machine/session`);
     const { response, text } = await fetchTextWithTimeout(url, {
-      method: 'POST', headers: { 'x-wheelchair-machine-secret': SECRET, 'content-type': 'application/json' },
+      method: 'POST', headers: { 'x-wheelchair-machine-secret': secret, 'content-type': 'application/json' },
       body: JSON.stringify({ calling_session: LEAD, action: 'start', role: 'sub-lead', purpose: 'planning', input_commit, attempt_id: attempt, brief: 'Draft it.', title: 'Draft' }),
     }, 15_000);
     return { status: response.status, body: text ? JSON.parse(text) : null };
@@ -108,6 +112,8 @@ test('a remote multi-repo planning start reads the committed primary plan, not t
   const committed = commit(f.primary, plan('planning'));
   const member = commit(f.second, { member: 'x\n' });
   write(path.join(f.primary, 'docs/plans', SLUG, 'PLAN.md'), doc('approved'));
+  const unauthorized = await f.start('attempt-1', committed, LOCAL_SECRET);
+  assert.equal(unauthorized.status, 403, JSON.stringify(unauthorized.body));
   const started = await f.start('attempt-1', committed);
   assert.equal(started.status, 200, JSON.stringify(started.body));
   assert.equal(started.body.session.purpose, 'planning', JSON.stringify(started.body));

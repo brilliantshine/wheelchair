@@ -417,8 +417,12 @@ test('child report, turn-failed, and session-ended notices route via resolveLead
     }
     return {};
   };
-  await require('../app/sessions.js').pollDead(hub);
-  saved = await hub.state.thread(thread.id);
+  const { waitForHubEffect } = require('./helpers/app.js');
+  saved = await waitForHubEffect(async () => {
+    await require('../app/sessions.js').pollDead(hub);
+    const current = await hub.state.thread(thread.id);
+    return !current.sessions.find(s => s.name === 'worker-child').live && current;
+  }, 'the stopped child to be recorded');
   assert.equal(saved.sessions.find((s) => s.name === 'worker-child').started_by, 'lead-1');
   assert.ok(saved.sessions.find((s) => s.name === 'lead-2').queue.some((m) => m.text.includes('worker-child ended: crashed')));
 });

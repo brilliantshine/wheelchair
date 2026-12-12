@@ -447,7 +447,10 @@ test('protected recovery switches to second account, blocks sendNow/compaction w
   // Deliver ready event twice + run retryQueues lookup; only one continuation is queued/sent.
   await c.hub.event({ thread_id: c.thread.id, session: 'agent', type: 'ready', switch_id: swId, pane_generation: 2, model: 'gpt-6.1-sol', effort: 'xhigh' });
   await c.hub.event({ thread_id: c.thread.id, session: 'agent', type: 'ready', switch_id: swId, pane_generation: 2, model: 'gpt-6.1-sol', effort: 'xhigh' });
-  await sessions.retryQueues(c.hub);
+  await waitFor(async () => {
+    await sessions.retryQueues(c.hub);
+    return c.submits.length && (await current(c)).active_submit_id;
+  });
 
   thread = await c.hub.thread(c.thread.id);
   assert.equal(thread.sessions[0].account, 'second');
@@ -484,12 +487,16 @@ test('a terminal receipt for the recovery continuation releases the next queued 
     thread_id: c.thread.id, session: 'agent', type: 'ready', switch_id,
     pane_generation: 2, model: 'gpt-6.1-sol', effort: 'high',
   });
+  await waitFor(async () => continuationIds.length > 0 && Boolean((await current(c)).delivery_error));
   assert.equal(continuationIds.length, 1);
   await sessions.retryQueues(c.hub);
   assert.deepEqual(continuationIds, [continuationIds[0], continuationIds[0]]);
   assert.equal((await current(c)).turn_ended, true);
   assert.equal((await current(c)).active_submit_id, undefined);
-  await sessions.retryQueues(c.hub);
+  await waitFor(async () => {
+    await sessions.retryQueues(c.hub);
+    return (await c.hub.thread(c.thread.id)).sent.some(entry => entry.text === 'next queued message');
+  });
   assert.deepEqual(c.submits.map(submission => submission.text), ['next queued message']);
   const done = await c.hub.thread(c.thread.id);
   assert.equal(done.sent.filter(entry => entry.submit_id === continuationIds[0]).length, 1);

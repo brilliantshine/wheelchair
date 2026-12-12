@@ -137,10 +137,13 @@ test('S4 answers during a held draft, adopts the corrected proposal, and resumes
     turnSequences.set(name, next);
     return ok(await event(context, id, name, 'turn-ended', { turn_end_seq: next }), 202);
   };
-  const see = (text, name = lead) => until(
-    () => submitted.find(item => item.name === name && item.text?.includes(text)),
-    `${name} never received ${text}`,
-  );
+  const see = (text, name = lead) => until(async () => {
+    const paste = submitted.find(item => item.name === name && item.text?.includes(text));
+    if (!paste) return false;
+    const saved = JSON.parse(await fs.readFile(path.join(context.state, 'threads', id + '.json'), 'utf8'));
+    const target = saved.sessions.find(item => item.name === name);
+    return target?.turn_ended === false && !target.queue.some(entry => entry.text.includes(text)) && paste;
+  }, `${name} never settled ${text}`);
   async function reply(input, text) {
     const transcript = path.join(context.root, lead + '.jsonl');
     const timestamp = new Date().toISOString();
