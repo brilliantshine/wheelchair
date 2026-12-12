@@ -144,6 +144,7 @@ flowchart TD
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
+| T1 | tricky: Implement approved Mockups dialog, source identity, viewport and comment interactions, regression coverage and guide | Viewer thread/picture/diagram pages, focused browser specs, viewer router and mockup guide/index | Standard | — | Spec browser command with standalone picture and screenshot coverage. Check Once Built 1–3 for task acceptance and integrated verification. | pending |
 
 ## Log
 
