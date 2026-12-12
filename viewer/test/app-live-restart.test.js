@@ -1219,8 +1219,10 @@ test('stopped retry, restart_context submit reconciliation, take-back, send-now,
   assert.equal(rep.queue.length, 1);
   assert.equal(rep.queue[0].id, 'u-next');
   await hub.event({ thread_id: 't-priv', session: rep.name, type: 'turn-ended', turn_end_seq: 1, delivery_id: 'ctx-end' });
-  const afterEnd = await hub.thread('t-priv');
-  assert.equal(afterEnd.sessions.find((s) => s.name === rep.name).queue.length, 0);
+  await until(async () => {
+    const afterEnd = await hub.thread('t-priv');
+    return afterEnd.sessions.find((s) => s.name === rep.name).queue.length === 0;
+  }, { label: 'queued delivery after the restart context ends' });
   assert.equal(submitCalls.length, 2);
   assert.equal(submitCalls[1].body.restart_context, undefined);
   assert.ok(submitCalls[1].body.text.includes('remaining unsent msg'));
