@@ -4642,6 +4642,10 @@ class MachineService {
     const runHook = async () => {
       const current = this.managed(session);
       const adapter = adapters[current.cli];
+      const hasRawLaunch = spooled && receiptSource === 'raw-spool' && typeof event.session_instance === 'string';
+      if (hasRawLaunch && event.session_instance !== current.session_instance) return { ignored: true };
+      const verifiedRawLaunch = hasRawLaunch && stampedOrigin?.account === (current.account || defaultAccount(current.cli))
+        && stampedOrigin?.generation === current.pane_generation;
       if (['turn-ended', 'turn-failed', 'limit-hit'].includes(event.type) && isTurnSuppressed(current, event)) {
         return { ignored: true };
       }
@@ -4906,11 +4910,11 @@ class MachineService {
       if (event.type === 'limit-hit' && !enrolled) event = { ...event, limited_until: limitedUntil(current.last_reading) };
       if (event.type === 'prompt' && event.notification_type !== 'permission_prompt') return { ignored: true };
       const { session: ignoredSession, thread_id: ignoredThread, delivery_id: ignoredDelivery, hook_timing: ignoredHookTiming, origin: ignoredOrigin, legacy_prompt_id: ignoredLegacyPromptId, session_instance: ignoredInstance, ...rest } = event;
-      // Bind a live completion to the machine's exact launch. Older raw spool files
-      // may describe a previous launch; prepared event replays retain their original identity.
-      const liveLaunch = !spooled && event.type === 'turn-ended' && current.session_instance
+      // An offline bridge preserves the launch only when it proved the original pane.
+      // Prepared event replays retain their original identity.
+      const completionLaunch = (!spooled || verifiedRawLaunch) && event.type === 'turn-ended' && current.session_instance
         && eventGeneration === current.pane_generation ? { session_instance: current.session_instance } : {};
-      const forwarded = { ...rest, ...liveLaunch, session, thread_id: current.thread_id, prepared: true, ...(hookTiming ? { hook_timing: hookTiming } : {}), ...(turnEndSeq !== null ? { turn_end_seq: turnEndSeq } : {}), ...(eventGeneration !== null ? { pane_generation: eventGeneration } : {}), ...(matchedGeneration ? { generation: matchedGeneration } : {}), ...(liPrep?.extra || {}) };
+      const forwarded = { ...rest, ...completionLaunch, session, thread_id: current.thread_id, prepared: true, ...(hookTiming ? { hook_timing: hookTiming } : {}), ...(turnEndSeq !== null ? { turn_end_seq: turnEndSeq } : {}), ...(eventGeneration !== null ? { pane_generation: eventGeneration } : {}), ...(matchedGeneration ? { generation: matchedGeneration } : {}), ...(liPrep?.extra || {}) };
       let relayTerminal = false;
       let cursorCommitted = false;
       if (liPrep?.commitPrepared) {

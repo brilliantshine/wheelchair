@@ -492,7 +492,7 @@ test('two real threads progress across a failed event relay and replay one commi
   assert.deepEqual(await fs.readFile(attached), Buffer.from('real attachment bytes\n'));
 });
 
-test('a dropped ready for an initialized lead releases its queue after the real first completion only', { timeout: 35000 }, async t => {
+async function checkInitializedLeadAfterDroppedReady(t, offline) {
   const { setupRealMachine } = require('./helpers/real-machine');
   const { emptyThread } = require('../app/threads');
   const { startSession } = require('../app/sessions');
@@ -597,7 +597,31 @@ test('a dropped ready for an initialized lead releases its queue after the real 
   });
   assert.equal(stale.status, 202);
   assert.equal((await read()).sessions.find(item => item.name === name).queue.length, 1);
-  await ctx.instance.hook(name, { type: 'turn-ended', payload: { last_assistant_message: 'Initialization complete' } });
+  if (offline) {
+    const { execFileSync } = require('node:child_process');
+    const local = ctx.instance.sessions[name];
+    await ctx.instance.spool('events', {
+      type: 'turn-ended', session: name, session_instance: 'retired-launch',
+      origin: { account: local.account, generation: local.pane_generation },
+    });
+    await ctx.instance.drainSpool('events');
+    assert.equal(ctx.instance.sessions[name].turn_end_seq || 0, 0);
+    const config = path.join(ctx.machineState, 'machine.json');
+    const savedConfig = await fs.readFile(config, 'utf8');
+    await fs.writeFile(config, JSON.stringify({ ...JSON.parse(savedConfig), port: 0 }));
+    try {
+      execFileSync(process.execPath, [path.resolve(__dirname, '../../machine/lib/hook-post.js'),
+        ctx.machineState, local.token, 'claude', name], {
+        input: JSON.stringify({ hook_event_name: 'Stop', last_assistant_message: 'Initialization complete' }),
+        env: { ...process.env, WHEELCHAIR_ACCOUNT: local.account, WHEELCHAIR_PANE_GENERATION: String(local.pane_generation) },
+      });
+    } finally {
+      await fs.writeFile(config, savedConfig);
+    }
+    await ctx.instance.drainSpool('events');
+  } else {
+    await ctx.instance.hook(name, { type: 'turn-ended', payload: { last_assistant_message: 'Initialization complete' } });
+  }
   const ended = await waitForHubEffect(() => events.find(item => item.type === 'turn-ended' && item.session === name), 'the real first completion');
   assert.equal(ended.session_instance, ready.session_instance);
   assert.equal(ended.pane_generation, ready.pane_generation);
@@ -611,4 +635,12 @@ test('a dropped ready for an initialized lead releases its queue after the real 
   assert.equal(settled.roster_ready_pending, undefined);
   assert.deepEqual(captures.filter(item => item?.includes(text)).map(stripFollowThrough), [text]);
   assert.equal(captures.filter(item => item?.includes('Initialized lead fixture')).length, 1);
+}
+
+test('a dropped ready for an initialized lead releases its queue after the real first completion only', { timeout: 35000 }, async t => {
+  await checkInitializedLeadAfterDroppedReady(t, false);
+});
+
+test('an initialized lead recovers dropped ready and its first completion from the offline bridge spool', { timeout: 35000 }, async t => {
+  await checkInitializedLeadAfterDroppedReady(t, true);
 });
