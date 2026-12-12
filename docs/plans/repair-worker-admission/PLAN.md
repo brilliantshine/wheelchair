@@ -154,7 +154,7 @@ Validation: compare the instructions with the saved Mockups plan and remediation
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 
-| T1 | tricky: Authenticated committed repair evidence and machine boundary tests | machine/ and reports/T1.md | Standard (GPT gpt-6.1-terra, high) | wc-d1a189c43e82-worker-7 | Spec machine validation | in_progress |
+| T1 | tricky: Authenticated committed repair evidence and machine boundary tests | machine/ and reports/T1.md | Standard (GPT gpt-6.1-terra, high) | wc-d1a189c43e82-worker-7 | Spec machine validation | pending |
 | T2 | tricky: Hub admission, delayed first dispatch, replay and replacement ownership | viewer/app/ and focused viewer unit fixtures, excluding T3; reports/T2.md | Standard (GPT gpt-6.1-terra, high) | wc-d1a189c43e82-worker-6 | Spec viewer comparison commands excluding T3 and protocol | done |
 | T3 | tricky: Normal HTTP Build-to-Verify regression, identity and report provenance | viewer/test/app-comparison-launch-integration.test.js and existing HTTP fixture helper if needed; reports/T3.md | Standard (GPT gpt-6.1-terra, high) | wc-d1a189c43e82-worker-8 | npm --prefix viewer test -- test/app-comparison-launch-integration.test.js | in_progress |
 | T4 | tricky: Repair instructions, Mockups resume runbook and guide | protocol/app/sub-lead.md, docs/guide/ affected citations, MOCKUPS-RESUME.md and reports/T4.md | Standard (GPT gpt-6.1-terra) | wc-d1a189c43e82-worker-4 | Spec §3 source comparison and test/protocol-rules.test.js | done |
@@ -173,3 +173,5 @@ Validation: compare the instructions with the saved Mockups plan and remediation
 - 2026-12-12 — Choice: T2, evidence handling: retry unproven successful responses as temporary failures and accept either Git object ID length.
 - 2026-12-12 — Choice: T2, waiting state: identify a comparison wait by saved binding or report, recognize withdrawn split dispatches from retired dispatch records, and pass validated task eligibility only through an internal argument.
 - 2026-12-12 — T2 accepted (band: self): reviewed the completed ownership and retry gate, and reran all 63 assigned viewer tests successfully.
+- 2026-12-12 — T1 focused review (band: self): authenticated boundary coverage is complete. The remaining parser correction moves the progress card's title and ID display limits out of the evidence parser.
+- 2026-12-12 — T2 cleanup: stopped the accepted replacement. A late follow-up commit based on the superseded historical-starter interpretation remains on its worker branch; it was not merged. The machine deferred that worktree's removal.
