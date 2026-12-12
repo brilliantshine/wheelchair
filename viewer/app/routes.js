@@ -996,8 +996,7 @@ async function handleMachine(hub, request, response, bits, body, authenticated) 
     return send(response, result[cards.REPLAY] ? 200 : 202, result);
   }
   if (bits[1] === 'events' && request.method === 'POST') {
-    const recoveryEvent = body.report_lookup !== undefined || body.type === 'verifier-report-unresolved';
-    const machine = recoveryEvent ? await hub.client.authenticatedMachine(request) : undefined;
+    const machine = await hub.client.authenticatedMachine(request);
     const result = await hub.event(body, machine);
     return send(response, result.duplicate ? 200 : 202, result);
   }
