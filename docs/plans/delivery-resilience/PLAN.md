@@ -180,6 +180,17 @@ git diff --check
 | Intent + Mechanics | major | An ordinary report lookup can read the wrong answer from a valid transcript after a later turn. | upheld | `viewer/app/chat.js:31` can fetch the full transcript, and `connectors/claude/hub.js:77` takes the last answer supplied. Bound ordinary lookups to exact completion evidence before selecting a report and test a later turn in the same transcript. |
 | Mechanics | minor | Duplicate-first coverage could conceal a missing startup wake. | upheld | Restore the transcript after restarting the hub, require the saved job to deliver before any replay, then replay solely to verify deduplication. |
 
+### Round 7 — 2026-12-12
+
+**Lanes:** intent (Claude preferred), mechanics (another family preferred).
+
+**Input:** `b961e0e39e68f368984d29d4800eab4c8bfff3a6`. **State:** reserved.
+
+**Changed since Round 6:** Original-turn or bounded source matching for ordinary reports, and restart recovery before replay in the Pi test.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
