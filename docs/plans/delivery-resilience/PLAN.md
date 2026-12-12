@@ -132,6 +132,8 @@ git diff --check
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | major | Report extraction can still fetch a transcript before acknowledging the event. | upheld | `viewer/app/sessions.js:1092` can spend up to four seconds on machine I/O inside event intake. Persist pending extraction based on the event alone and fetch only in background. |
+| Intent | major | A recovered transcript can mix the original verifier completion with a later answer. | upheld | `connectors/codex/hub.js:194` reads the last assistant answer in the supplied text. Require a positively matched turn or bounded segment and leave ambiguous work unresolved. |
 
 ## Prior Work
 
