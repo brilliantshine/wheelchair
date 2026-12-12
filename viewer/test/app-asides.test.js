@@ -166,8 +166,12 @@ test('routes anchor lead messages, expose summaries, hand off and archive', asyn
   try {
     await hub.event({ thread_id: 'routes', session: 'lead', type: 'turn-ended', codex_thread_id: 'event-codex' });
     assert.equal((await hub.thread('routes')).sessions[0].codex_thread_id, 'event-codex');
-    await hub.pollDead();
-    let listed = (await hub.thread('routes')).sessions[0];
+    const { waitForHubEffect } = require('./helpers/app.js');
+    const listed = await waitForHubEffect(async () => {
+      await hub.pollDead();
+      const target = (await hub.thread('routes')).sessions[0];
+      return target.cli_session_id === 'listed-cli' && target;
+    }, 'roster reconciliation');
     assert.equal(listed.cli_session_id, 'listed-cli'); assert.equal(listed.codex_thread_id, 'listed-codex');
     const chat = await request('GET', '/chat'); assert.equal(chat.body.items.at(-1).id, 'lead#0');
     assert.equal((await request('GET', '/chat')).body.items.at(-1).id, 'lead#0');

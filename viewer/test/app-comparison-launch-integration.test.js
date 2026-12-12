@@ -82,12 +82,32 @@ test('HTTP roster replay and exact child bindings survive lost launch response',
   const ended = await f.hub.thread(f.made.id), priorWorker = ended.sessions.find(s => s.attempt_id === 'w1');
   Object.assign(priorWorker, { live: false, status: 'stopped' }); await f.hub.save(ended);
   Object.assign(f.ctx.machine.sessions.get(priorWorker.name), { running: false, status: 'stopped' });
+  const launchCount = f.ctx.machine.calls.filter(c => c.method === 'POST' && c.path === '/v1/sessions').length;
+  const replay = await post(f, worker);
+  assert.equal(replay.status, 200, JSON.stringify(replay.body));
+  assert.equal(replay.body.duplicate, true);
+  assert.equal(replay.body.session.name, priorWorker.name);
+  assert.equal(replay.body.session.status, 'stopped');
+  assert.equal((await post(f, { ...worker, brief: 'Different request' })).status, 409);
+  assert.equal(f.ctx.machine.calls.filter(c => c.method === 'POST' && c.path === '/v1/sessions').length, launchCount);
   const nextWorker = await post(f, { ...worker, attempt_id: 'w2', replaces: priorWorker.name });
   assert.equal(nextWorker.status, 200, JSON.stringify(nextWorker.body));
   assert.notEqual(f.ctx.machine.sessions.get(nextWorker.body.session.name).comparison_report.acceptance_id, pending.comparison_report.acceptance_id);
   assert.equal((await post(f, { ...worker, attempt_id: 'w2' })).status, 409);
   assert.equal((await post(f, { ...worker, attempt_id: 'missing', task: 'unknown' })).status, 409);
   assert.equal((await post(f, { ...verifier, attempt_id: 'missing-round', verification_round: 'wrong' })).status, 409);
+});
+
+test('an ended legacy attempt cannot admit a new worker', async t => {
+  const f = await fixture(t);
+  const saved = await f.hub.thread(f.made.id);
+  saved.sessions.push({ name: `wc-${f.made.id}-worker-legacy`, role: 'worker', started_by: f.name,
+    attempt_id: 'legacy', live: false, status: 'stopped' });
+  await f.hub.save(saved);
+  const before = f.ctx.machine.calls.filter(c => c.path === '/v1/sessions').length;
+  const result = await post(f, { action: 'start', role: 'worker', attempt_id: 'legacy', task: 'T1' });
+  assert.equal(result.status, 409);
+  assert.equal(f.ctx.machine.calls.filter(c => c.path === '/v1/sessions').length, before);
 });
 
 test('replacement inherits trusted standalone lineage without requester pointers', async t => {
@@ -107,4 +127,175 @@ test('replacement inherits trusted standalone lineage without requester pointers
   assert.deepEqual(sent.comparison_capture_grant, { thread_id: f.made.id, local_run_id: saved.local_run_id, predecessors: [{ name: old.name, attempt_id: old.attempt_id, reporters: [{ name: child.name }] }] });
   const restored = (await f.hub.thread(f.made.id)).sessions.find(s => s.attempt_id === 'replacement');
   assert.deepEqual(restored.comparison_capture_grant, sent.comparison_capture_grant);
+});
+
+test('real launch admission and downstream start delays have separate diagnostics and exact replay', { timeout: 55000 }, async t => {
+  const { setupRealMachine } = require('./helpers/real-machine');
+  const { emptyThread } = require('../app/threads.js');
+  const { setTimeout: delay } = require('node:timers/promises');
+  const machineLog = [];
+  const launchedWorktrees = [];
+  const ctx = await setupRealMachine({
+    beforeViewerStart: async ({ state, root, project, instance }) => {
+      const saved = emptyThread({ project, machine: 'hub' });
+      const name = `wc-${saved.id}-sub-lead`;
+      const token = 'isolated-builder-token';
+      const workerProbe = path.join(root, 'delay-launch-admission.js');
+      await fs.writeFile(workerProbe, `
+        const { Hub } = require(${JSON.stringify(require.resolve('../app/hub.js'))});
+        const { setTimeout: delay } = require('node:timers/promises');
+        const original = Hub.prototype.sessionRequest;
+        let held = false;
+        Hub.prototype.sessionRequest = function (payload, ...options) {
+          if (payload.attempt_id === 'held-admission' && !held) {
+            held = true;
+            void this.withThread(${JSON.stringify(saved.id)}, () => delay(1250));
+          }
+          return original.call(this, payload, ...options);
+        };
+      `);
+      saved.branch = 'main';
+      saved.worktree = project;
+      const author = {
+        name, token, role: 'sub-lead', live: true, ready: true, status: 'ready',
+        cli: 'claude', provider: 'claude', session_instance: 'fixture-launcher',
+        worktree: project, local_run_id: saved.local_run_id, queue: [],
+      };
+      saved.sessions.push(author);
+      await new Hub({ stateDir: state }).save(saved);
+      instance.sessions[name] = { ...author, thread_id: saved.id };
+      await instance.persistSessions();
+      const panes = new Set([name]);
+      const start = instance.startIn.bind(instance);
+      instance.startIn = async (input, child, ...options) => {
+        panes.add(child);
+        try {
+          const result = await start(input, child, ...options);
+          launchedWorktrees.push({ attempt: input.attempt_id, worktree: result.worktree });
+          return result;
+        }
+        catch (error) { panes.delete(child); throw error; }
+      };
+      instance.liveTmux = () => new Set(panes);
+      const tmux = instance.tmux.bind(instance);
+      instance.tmux = (args, options) => {
+        if (args[0] === 'kill-session') panes.delete(args[args.indexOf('-t') + 1]?.replace(/^=/, ''));
+        return tmux(args, options);
+      };
+      const prepare = instance.prepareLaunch.bind(instance);
+      instance.prepareLaunch = async (input, ...args) => {
+        if (input.attempt_id === 'slow-machine') await delay(1250);
+        return prepare(input, ...args);
+      };
+      instance.log = line => machineLog.push(String(line));
+      return { threadId: saved.id, token, env: { NODE_OPTIONS: `--require=${workerProbe}` } };
+    },
+  });
+  t.after(() => ctx.close());
+  ctx.instance.config.hub_url = ctx.server.url;
+  let hubLog = '';
+  ctx.server.child.stderr.on('data', chunk => { hubLog += chunk; });
+  const launch = (attempt_id, brief = '') => ({ action: 'start', role: 'worker', provider: 'claude', attempt_id, brief });
+  const agent = async (body, deadline) => {
+    const response = await fetch(`http://127.0.0.1:${ctx.machine.port}/v1/agent/session`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-wheelchair-session-token': ctx.seeded.token,
+        ...(deadline ? { 'x-wheelchair-launch-deadline': String(deadline) } : {}),
+      },
+      body: JSON.stringify(body), signal: AbortSignal.timeout(15000),
+    });
+    return { status: response.status, body: await response.json() };
+  };
+  const first = launch('held-admission');
+  const [expired, ...copies] = await Promise.all([agent(first, Date.now() + 350), agent(first), agent(first)]);
+  assert.equal(expired.status, 503, JSON.stringify(expired.body));
+  assert.deepEqual(copies.map(result => result.status), [200, 200], JSON.stringify(copies));
+  assert.equal(copies[0].body.session.name, copies[1].body.session.name);
+  const admissionTiming = hubLog.match(/launch hop=hub-admission action=start attempt=held-admission elapsed_ms=\d{4,} outcome=admitted/);
+  assert.ok(admissionTiming, hubLog);
+
+  const handle = ctx.instance.handle.bind(ctx.instance);
+  let lostOnce = false;
+  ctx.instance.handle = (request, response) => {
+    if (!lostOnce && request.url === '/v1/agent/session') {
+      const end = response.end.bind(response);
+      response.end = (...args) => {
+        if (response.statusCode === 200) { lostOnce = true; response.destroy(); return response; }
+        return end(...args);
+      };
+    }
+    return handle(request, response);
+  };
+  const slow = launch('slow-machine');
+  await assert.rejects(agent(slow));
+  assert.equal(lostOnce, true, 'lose the first successful reply after hub admission');
+  const hub = new Hub({ stateDir: ctx.state });
+  const threadState = await hub.thread(ctx.seeded.threadId);
+  const original = threadState.sessions.find(session => session.attempt_id === slow.attempt_id);
+  assert.ok(original?.launch_confirmed);
+  const stopped = await agent({ action: 'stop', name: original.name });
+  assert.equal(stopped.status, 200, JSON.stringify(stopped.body));
+  const replay = await agent(slow);
+  assert.equal(replay.status, 200, JSON.stringify(replay.body));
+  assert.equal(replay.body.duplicate, true);
+  assert.equal(replay.body.session.name, original.name);
+  assert.equal(replay.body.session.worktree, original.worktree);
+  assert.equal(replay.body.session.live, false);
+  assert.match(replay.body.session.status, /^(stopped|ended)$/);
+  assert.equal((await agent(launch(slow.attempt_id, 'different brief'))).status, 409);
+  assert.equal(Object.values(ctx.instance.sessions).filter(session => session.attempt_id === slow.attempt_id).length, 1);
+  assert.equal(Object.values(ctx.instance.sessions).filter(session => session.attempt_id === first.attempt_id).length, 1);
+  assert.deepEqual(launchedWorktrees.filter(entry => entry.attempt === slow.attempt_id), [{ attempt: slow.attempt_id, worktree: original.worktree }]);
+  assert.ok((await fs.stat(original.worktree)).isDirectory());
+  const downstreamTiming = hubLog.match(/launch hop=hub-machine-start action=start attempt=slow-machine elapsed_ms=\d{4,} outcome=success/);
+  const machineTiming = machineLog.find(line => /launch hop=machine-start action=start attempt=slow-machine elapsed_ms=\d{4,} outcome=success/.test(line));
+  assert.ok(downstreamTiming, hubLog);
+  assert.ok(machineTiming);
+  t.diagnostic(admissionTiming[0]);
+  t.diagnostic(downstreamTiming[0]);
+  t.diagnostic(machineTiming);
+});
+
+test('a launch whose only caller expires in admission logs that queue outcome without starting', async t => {
+  const { admit } = require('../app/launch-admission');
+  const { promise: gate, resolve: release } = Promise.withResolvers();
+  let work, launched = false;
+  const hub = { withThread: (_id, callback) => { work = gate.then(callback); return work; } };
+  const diagnostics = [];
+  t.mock.method(console, 'error', line => diagnostics.push(line));
+  t.after(release);
+  const caller = { name: 'isolated-launcher' };
+  const payload = { action: 'start', role: 'worker', attempt_id: 'expired-while-queued' };
+  const admitted = admit(hub, 'isolated-thread', caller, payload, { deadline: Date.now() + 50 }, async () => { launched = true; });
+  await assert.rejects(admitted, { status: 503, message: 'launch receipt pending' });
+  assert.equal(diagnostics.length, 1);
+  assert.match(diagnostics[0], /^launch hop=hub-admission action=start attempt=expired-while-queued elapsed_ms=\d+ outcome=queued-deadline$/);
+  release();
+  await assert.rejects(work, { status: 503 });
+  assert.equal(launched, false);
+});
+
+test('a queued waiter whose absolute deadline passed cannot win when its timer callback runs late', async t => {
+  const { admit } = require('../app/launch-admission');
+  const { promise: held, resolve: release } = Promise.withResolvers();
+  const hub = { threadLocks: new Map(), withThread: Hub.prototype.withThread };
+  const holder = hub.withThread('held-thread', () => held);
+  let now = Date.now(), started = false;
+  t.mock.method(Date, 'now', () => now);
+  const diagnostics = [];
+  t.mock.method(console, 'error', line => diagnostics.push(line));
+  t.after(release);
+  const deadline = now + 1000;
+  const outcome = admit(hub, 'held-thread', { name: 'fixture-caller' }, { attempt_id: 'late-timer' }, { deadline }, async () => {
+    started = true;
+  });
+  const rejected = assert.rejects(outcome, { status: 503, message: 'launch receipt pending' });
+  now = deadline + 1;
+  release();
+  await holder;
+  await rejected;
+  assert.equal(started, false);
+  assert.deepEqual(diagnostics, ['launch hop=hub-admission action=start attempt=late-timer elapsed_ms=1001 outcome=queued-deadline']);
 });

@@ -131,7 +131,7 @@ test('idle event drains only the head of a 163-message queue and a duplicate del
   const delivery_id = randomUUID(); const extra = { delivery_id, idle_since: new Date(Date.now() + 1000).toISOString() };
   const first = await event(f.c, f.t.id, worker.name, 'idle', extra);
   assert.equal(first.status, 202);
-  await until(() => f.submits(worker).length === 1);
+  await until(async () => f.submits(worker).length === 1 && (await f.sess(worker)).queue.length === 162);
   assert.equal((await f.sess(worker)).queue.length, 162); assert.equal((await f.sess(worker)).turn_end_reason, 'idle');
   const again = await event(f.c, f.t.id, worker.name, 'idle', extra);
   assert.equal(again.status, 200); assert.equal(again.body.duplicate, true);
@@ -143,7 +143,10 @@ test('idle reads a reviewer transcript, the lead receives the report, and a late
   const reviewer = await f.start(f.lead, 'reviewer', 'idle-rev');
   f.c.machine.sessions.get(reviewer.name).transcript = reportTranscript('VERDICT: PASS');
   assert.equal((await f.idle(reviewer)).status, 202);
-  await until(() => f.submits(f.lead).some(x => x.includes(`[wc:from ${reviewer.name}] result: VERDICT: PASS`)));
+  await until(async () => {
+    const pasted = f.submits(f.lead).some(x => x.includes(`[wc:from ${reviewer.name}] result: VERDICT: PASS`));
+    return pasted && (await f.sess(f.lead)).queue.length === 0;
+  });
   let state = await f.sess(reviewer); const endedAt = state.turn_ended_at; assert.equal(state.finished, true); assert.equal(state.turn_ended, true);
   assert.equal((await f.results()).length, 1);
   await f.change(t => { const r = t.sessions.find(s => s.name === reviewer.name); r.queue = entries(1); t.queues[reviewer.name] = r.queue; });
@@ -209,7 +212,7 @@ test('blocked without a queue does nothing; with a queue it posts one card, hold
   cards = await f.prompts(); assert.equal(cards.length, 2); assert.equal(f.submits(worker).length, 0); assert.equal((await f.sess(worker)).queue.length, 2);
   await f.change(t => { t.sessions.find(s => s.name === worker.name).turn_ended = false; });
   await f.idle(worker, 'idle');
-  await until(() => f.submits(worker).length === 1);
+  await until(async () => f.submits(worker).length === 1 && (await f.sess(worker)).queue.length === 1);
   assert.equal((await f.sess(worker)).prompt_hold, undefined); assert.equal((await f.sess(worker)).queue.length, 1);
 }));
 
@@ -229,11 +232,11 @@ test('a finished designer reopens and receives feedback only when it carries reo
   const designer = await f.start(f.lead, 'designer', 'idle-design');
   await f.change(t => { const d = t.sessions.find(s => s.name === designer.name); d.finished = true; d.turn_ended = false; d.queue = [{ id: randomUUID(), text: `[wc:from ${f.lead.name}] change the header`, source: 'session', reopen_designer: true, at: new Date().toISOString() }]; t.queues[designer.name] = d.queue; });
   assert.equal((await f.idle(designer)).status, 202);
-  await until(() => f.submits(designer).some(x => x.includes('change the header')));
+  await until(async () => f.submits(designer).some(x => x.includes('change the header')) && !(await f.sess(designer)).queue.length);
   assert.equal((await f.sess(designer)).finished, false);
   await f.change(t => { const d = t.sessions.find(s => s.name === designer.name); d.finished = true; d.turn_ended = false; d.queue = [{ id: randomUUID(), text: `[wc:from ${f.lead.name}] stale note`, source: 'session', reopen_designer: false, at: new Date().toISOString() }]; t.queues[designer.name] = d.queue; });
   assert.equal((await f.idle(designer)).status, 202);
-  await until(() => f.submits(designer).some(x => x.includes('stale note')));
+  await until(async () => f.submits(designer).some(x => x.includes('stale note')) && !(await f.sess(designer)).queue.length);
   assert.equal((await f.sess(designer)).finished, true);
 }));
 

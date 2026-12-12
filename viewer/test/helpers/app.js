@@ -101,4 +101,14 @@ function card(context, threadId, session, value) {
   });
 }
 
-module.exports = { api, card, close, event, machinePost, setup, thread };
+async function waitForHubEffect(check, label, timeoutMs = 5000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const value = await check();
+    if (value) return value;
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  throw new Error(`Timed out waiting for ${label}`);
+}
+
+module.exports = { api, card, close, event, machinePost, setup, thread, waitForHubEffect };

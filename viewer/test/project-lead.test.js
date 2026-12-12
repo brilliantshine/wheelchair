@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { api, card, close, event, machinePost, setup, thread } = require('./helpers/app.js');
+const { api, card, close, event, machinePost, setup, thread, waitForHubEffect } = require('./helpers/app.js');
 const { makeDir } = require('./helpers/server.js');
 const { Hub } = require('../app/hub.js');
 const settings = require('../app/settings.js');
@@ -375,6 +375,17 @@ test('concurrent first sends start only one lead and preserve order', async (t) 
   assert.deepEqual(messages.map((m) => m.at), messages.map((m) => m.at).sort());
 });
 
+async function finishQueuedProjectLeadTurns(c, id, name, inputs) {
+  const received = () => c.machine.sessions.get(name).submits || [];
+  for (const input of inputs) {
+    if (!received().some(text => text.startsWith(input))) await event(c, id, name, 'turn-ended');
+    await waitForHubEffect(async () => {
+      const saved = (await savedLead(c, id)).sessions.find(session => session.name === name);
+      return received().some(text => text.startsWith(input)) && !saved.queue.some(entry => entry.text.startsWith(input));
+    }, `the project lead's ${input} input to settle`);
+  }
+}
+
 test('a dead lead restarts on a message and turn ends deliver queued messages', async (t) => {
   const c = await setup(); t.after(() => close(c)); await seed(c);
   const id = await enableAndCreate(c);
@@ -382,7 +393,7 @@ test('a dead lead restarts on a message and turn ends deliver queued messages', 
   await sendMessage(c, id, 'first'); await sendMessage(c, id, 'second');
   assert.equal(starts(c, id).length, 1);
   const lead = (await savedLead(c, id)).sessions.at(-1);
-  for (let i = 0; i < 3; i++) await event(c, id, lead.name, 'turn-ended');
+  await finishQueuedProjectLeadTurns(c, id, lead.name, ['[wc:context restart]', 'first', 'second']);
   const submitted = c.machine.calls.filter((call) => call.path.endsWith('/submit')).map((call) => call.body.text);
   assert.ok(submitted.indexOf('first') >= 0); assert.ok(submitted.indexOf('second') > submitted.indexOf('first'));
 });
@@ -855,6 +866,7 @@ test('silent restart transfers user messages once and preserves non-system quest
   assert.deepEqual(lead.queue.map(item => item.source), ['user']);
   assert.equal(lead.queue.filter(item => item.text === 'waiting').length, 1);
   await event(c, id, lead.name, 'turn-ended');
+  await waitForHubEffect(() => c.machine.sessions.get(lead.name).submits?.length >= 2, 'message after silent restart');
   const submits = c.machine.sessions.get(lead.name).submits;
   assert.equal(submits.filter(text => text === 'waiting').length, 1);
   assert.match(submits[0], /^\[wc:context restart\]/);
@@ -947,6 +959,7 @@ test('busy lead drops auto-group work when a question opens before turn end', as
   saved = await hub.thread(source.id); assert.deepEqual(saved.sessions[0].queue.map(x => x.source), ['app', 'user']);
   saved.cards.push({ kind: 'question', id: 'q' }); await hub.save(saved);
   await hub.event({ thread_id: source.id, session: saved.sessions[0].name, type: 'turn-ended' });
+  await waitForHubEffect(async () => !(await hub.thread(source.id)).sessions[0].queue.length, 'replacement after obsolete auto-group work');
   assert.deepEqual(submitted, ['user follow-up']);
   assert.deepEqual((await hub.thread(source.id)).sessions[0].queue, []);
 });
@@ -1039,6 +1052,8 @@ test('real auto-group lifecycle hides queued and transcript turns in all wake mo
   await checkChat(id);
   c.machine.sessions.get(lead.name).submits = [];
   await event(c, id, lead.name, 'turn-ended');
+  await waitForHubEffect(async () => c.machine.sessions.get(lead.name).submits?.length
+    && !(await hub.thread(id)).sessions.at(-1).queue.length, 'queued auto-group work to settle');
   addTranscript(lead); await checkChat(id);
   // End the lead without a user decision; the silent wake has no divider.
   await hub.withThread(id, async () => {
@@ -1532,12 +1547,16 @@ test('expired consultation at the queue head does not delay an ordinary message'
 });
 
 test('machine session polling resolves a waiter after the submitted lead dies', async (t) => {
-  const { hub, target, ordinary, machine } = await consultationFixture(t);
+  const { hub, target, ordinary, machine } = await consultationFixture(t, 5000);
   await hub.withThread(target.id, async () => { const thread = await hub.thread(target.id); thread.sessions[0].ready = true; await hub.save(thread); });
   const pending = require('../app/consultation.js').consult(hub, { calling_session: 'assistant-test', thread: ordinary.id, text: 'private' }, 'hub');
   const deadline = Date.now() + 5000;
   while (!machine.calls.some(call => call.path.endsWith('/submit')) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
   assert.ok(machine.calls.some(call => call.path.endsWith('/submit')));
+  await hub.withThread(target.id, async () => {
+    const current = await hub.thread(target.id);
+    assert.equal(current.sessions[0].queue.length, 0);
+  });
   machine.sessions.delete('lead-test');
   machine.sessions.set('assistant-test', { name: 'assistant-test', running: true });
   await sessions.pollDead(hub);
@@ -1794,7 +1813,7 @@ test('recovery: a confirmed dead lead with queued user text starts a replacement
   assert.deepEqual(userTexts(replacement), ['one', 'two']);
   assert.ok(replacement.queue.filter((m) => m.source === 'user').every((m) => m.recovery_attempted === true));
   assert.equal(record.lead_start_error, undefined);
-  for (let i = 0; i < 3; i++) await event(c, id, replacement.name, 'turn-ended');
+  await finishQueuedProjectLeadTurns(c, id, replacement.name, ['[wc:context restart]', 'one', 'two']);
   const submitted = c.machine.sessions.get(replacement.name).submits || [];
   assert.ok(submitted.indexOf('one') >= 0 && submitted.indexOf('two') > submitted.indexOf('one'), JSON.stringify(submitted));
 });

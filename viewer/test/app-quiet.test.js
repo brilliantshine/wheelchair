@@ -26,7 +26,12 @@ async function fixture(extraEnv = {}) {
 // s is mid-turn on that work and owes a reply; its next turn end is then the one under test.
 async function feed(f, s, from) {
   const done = async () => { const x = await f.session(s); return f.submits(s).some(t => t.includes(`[wc:from ${from.name}]`)) && x.owes_reply && !x.turn_ended && !x.queue?.length; };
-  for (let i = 0; i < 5 && !(await done()); i++) { const n = f.submits(s).length; await f.end(s); await until(async () => f.submits(s).length > n || await done()); }
+  const deliveries = async () => (await f.read()).sent.filter(item => item.to === s.name).length;
+  for (let i = 0; i < 5 && !(await done()); i++) {
+    const before = await deliveries();
+    await f.end(s);
+    await until(async () => (await deliveries()) > before || await done());
+  }
   await until(done);
 }
 async function run(fn, extraEnv) { const f = await fixture(extraEnv); try { await fn(f); } finally { await close(f.c); } }
@@ -124,7 +129,9 @@ test('starter message before warning leaves quiet stage unchanged', () => run(as
 test('retry of unanswered child start resets its starter after success', () => run(async f => {
   const id = await seedQuiet(f, f.sub);
   const t = await f.read(); const child = t.sessions.find(x => x.name === f.worker.name);
-  child.live = false; child.unanswered_start = { body: { name: child.name, token: child.token, role: 'worker' }, first_message: false };
+  const request = f.c.machine.calls.find(call => call.method === 'POST' && call.path === '/v1/sessions' && call.body.name === child.name);
+  assert.ok(request);
+  child.live = false; child.unanswered_start = { body: request.body, first_message: false };
   await f.hub.save(t);
   await f.start(f.sub, 'worker', 'worker');
   const fresh = await f.read(); assert.equal(fresh.sessions.find(x => x.name === f.sub.name).quiet_card, undefined);

@@ -322,7 +322,7 @@ test('14. Hub.event with a reading runs retryWaiting without a scan', async (t) 
   const placed = spyPlacement(t);
   rec.reset();
   await hub.event({ thread_id: 'reader', session: 'reader-w', type: 'usage', reading: { account: 'default-gpt', at: new Date().toISOString(), five_hour: null, week: { used: 1, resets_at: future() } } });
-  await settle(hub);
+  await settle(hub, () => scansInRetry !== null, 'background waiting-launch retry');
   assert.equal(retried, 1, 'the reading triggered retryWaiting');
   assert.equal(scansInRetry, 0, 'retryWaiting made no allThreads call');
   assert.ok(placed.includes('retry-a'), 'the waiting start reached the real balancer');

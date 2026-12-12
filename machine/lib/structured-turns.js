@@ -109,6 +109,7 @@ async function prepareStructuredCompletion(service, session, evidence, {
   const event = {
     type: evidence.outcome === 'failure' ? 'turn-failed' : 'turn-ended',
     session: session.name, thread_id: session.thread_id, prepared: true, structured_stop: true,
+    ...(owns && session.session_instance ? { session_instance: session.session_instance } : {}),
     provider_turn_id: evidence.turn_id, ...(evidence.observed_at ? { observed_at: evidence.observed_at } : {}), turn_end_seq: turnEndSeq, pane_generation: origin.generation,
     account: origin.account, delivery_id: deliveryId,
     verified_answer: evidence.outcome === 'success' ? evidence.answer ?? null : null,

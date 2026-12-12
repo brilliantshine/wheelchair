@@ -480,6 +480,51 @@ for (const [label, size] of SIZES) {
       await expect(page.locator('#attachments .attachment-chip')).toHaveCount(0);
     });
 
+    test('queue delivery projection distinguishes activity and retries the current head', async ({ page }) => {
+      const made = await ctx.make({ cli: 'claude' });
+      await ctx.patch(made.id, t => {
+        Object.assign(t.sessions[0], { ready: true, turn_ended: false, queue: [{ id: 'head', text: 'Keep this queued\n[attached: /tmp/123-note.txt]', source: 'user', at: new Date().toISOString() }] });
+        t.queues = { [t.sessions[0].name]: t.sessions[0].queue };
+      });
+      let delivery = { state: 'working' };
+      await page.route((url) => isChatPoll(url, made.id), async route => {
+        const { response, json: body } = await fetchUnconditionalChat(route);
+        body.thread.sessions.find(s => s.role === 'lead' && s.live).delivery = delivery;
+        await fulfillChatJson(route, response, body);
+      });
+      let requests = [];
+      await page.route(`**/api/threads/${made.id}/retry-delivery`, async route => {
+        requests.push(route.request().postDataJSON());
+        delivery = undefined; // A resolved or stale retry returns success and the current projection.
+        await route.fulfill({ json: { ok: true } });
+      });
+      await open(page, made.id);
+      const note = page.locator('#queued-note');
+      await expect(note).toContainText('lead working');
+      await expect(page.locator('#working')).toBeVisible();
+      await expect(page.locator('.sent-attachments.pending')).toContainText('note.txt');
+      await expect(note.locator('button')).toHaveCount(0);
+      delivery = { state: 'starting' }; await page.reload();
+      await expect(note).toContainText('lead starting');
+      delivery = { state: 'delayed' }; await page.reload();
+      await expect(note).toContainText('delivery delayed');
+      await expect(page.locator('#working')).toBeHidden();
+      await expect(note.locator('button')).toHaveCount(0);
+      delivery = { state: 'delayed', retry_token: 'opaque-head-token' }; await page.reload();
+      await expect(note.getByRole('button', { name: 'Retry delivery' })).toBeEnabled();
+      await expect(page.locator('.bubble.pending').filter({ hasText: 'Keep this queued' }).getByRole('button', { name: 'Take back' })).toBeVisible();
+      await note.getByRole('button', { name: 'Retry delivery' }).click();
+      await expect.poll(() => requests.length).toBe(1);
+      expect(requests[0]).toEqual({ retry_token: 'opaque-head-token' });
+      await expect(note.locator('button')).toHaveCount(0);
+      await expect(note).toContainText('waiting for the lead to finish its turn');
+      await expect(page.locator('.bubble.pending').filter({ hasText: 'Keep this queued' })).toBeVisible();
+      await expect(page.locator('.sent-attachments.pending')).toContainText('note.txt');
+      await page.locator('.bubble.pending').filter({ hasText: 'Keep this queued' }).getByRole('button', { name: 'Take back' }).click();
+      await expect(page.locator('#msg')).toHaveValue('Keep this queued');
+      await expect(page.locator('#attachments')).toContainText('note.txt');
+    });
+
     test('send now hands a queued message to a busy lead', async ({ page }) => {
       const made = await ctx.make({ cli: 'claude' });
       ctx.enrollForSendNow(made.sessions[0]);

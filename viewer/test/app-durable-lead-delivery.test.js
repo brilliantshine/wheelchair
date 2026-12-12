@@ -484,8 +484,10 @@ test('two waiting reports + lost ack + hub restart: active vs ended settlement c
       delivery_id: 'del-turn-1',
     });
 
-    await waitFor(() => h.machineState.terminalWrites.length === 2, { label: 'report 1 delivered' });
-    const midThread = await h.hub.thread(h.threadId);
+    const midThread = await waitFor(async () => {
+      const current = await h.hub.thread(h.threadId);
+      return h.machineState.terminalWrites.length === 2 && current.sent.length === 2 && current;
+    }, { label: 'report 1 delivery and settlement' });
     assert.equal(midThread.sessions[0].queue.length, 1, 'report 2 waits while report 1 turn is active');
     assert.equal(midThread.sent.length, 2);
 
@@ -498,8 +500,10 @@ test('two waiting reports + lost ack + hub restart: active vs ended settlement c
       delivery_id: 'del-turn-2',
     });
 
-    await waitFor(() => h.machineState.terminalWrites.length === 3, { label: 'report 2 delivered' });
-    const finalThread = await h.hub.thread(h.threadId);
+    const finalThread = await waitFor(async () => {
+      const current = await h.hub.thread(h.threadId);
+      return h.machineState.terminalWrites.length === 3 && current.sent.length === 3 && current;
+    }, { label: 'report 2 delivery and settlement' });
     assert.equal(finalThread.sessions[0].queue.length, 0);
     assert.equal(finalThread.sent.length, 3, 'exact 3 sent history rows');
   } finally {
@@ -584,9 +588,12 @@ test('mixed-version: older machine without lead-input skips Send now while busy 
       type: 'turn-ended',
       delivery_id: 'del-legacy-turn',
     });
-    await waitFor(() => h.machineState.legacySubmits.length === 1, { label: 'ordinary legacy fallback delivered' });
+    const delivered = await waitFor(async () => {
+      const current = await h.hub.thread(h.threadId);
+      return h.machineState.legacySubmits.length === 1 && current.sessions[0].queue.length === 0 && current;
+    }, { label: 'ordinary legacy fallback settled' });
     assert.equal(h.machineState.legacySubmits[0].body.mid_turn, undefined);
-    assert.ok((await h.hub.thread(h.threadId)).sessions[0].legacy_completion_hold, 'deferred Send now holds Archive after ordinary delivery');
+    assert.ok(delivered.sessions[0].legacy_completion_hold, 'deferred Send now holds Archive after ordinary delivery');
   } finally {
     await h.close();
   }
@@ -1038,14 +1045,16 @@ test('defect 1 & 2: Send now buffered draft retries as {retry:true, intent:ordin
       receipt_turn_id: 'turn-pred',
       delivery_id: 'del-pred-end',
     });
-    await h.hub.retryQueues();
+    const afterThread = await waitFor(async () => {
+      await h.hub.retryQueues();
+      const saved = await h.hub.thread(h.threadId);
+      return submitPayloads.length === 2 && !saved.sessions[0].queue.length && saved;
+    }, { label: 'buffered draft released and settled after turn end' });
 
     assert.equal(submitPayloads.length, 2);
     assert.equal(submitPayloads[1].retry, true);
     assert.equal(submitPayloads[1].intent, 'ordinary');
     assert.equal(submitPayloads[1].id, submitPayloads[0].id);
-
-    const afterThread = await h.hub.thread(h.threadId);
     assert.equal(afterThread.sessions[0].queue.length, 0);
   } finally {
     await h.close();
@@ -1401,8 +1410,35 @@ test('defect 2: replacement restart_context enrolls under /v1/lead-input, comple
       receipt_turn_id: ctxHold.turn_id,
       delivery_id: 'del-ctx-done',
     });
+    const deadline = Date.now() + 2000;
+    while (h.machineState.terminalWrites.length < 2 && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
     assert.equal(h.machineState.terminalWrites.length, 2, 'report delivered only after restart_context completed');
     assert.equal(h.machineState.terminalWrites[1].text, 'Waiting report behind context');
+  } finally {
+    await h.close();
+  }
+});
+
+test('a staged legacy clear cannot retire the same prompt identity on a newer pane', async () => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 5000 });
+  try {
+    const identity = { session: h.leadName, thread_id: h.threadId };
+    const olderClear = { ...identity, type: 'prompt-cleared', legacy_prompt_id: 'shared', pane_generation: 1, delivery_id: 'prior-pane-clear' };
+    assert.equal((await h.hub.event(olderClear)).staged, true);
+    await h.hub.event({ ...identity, type: 'ready', pane_generation: 2, delivery_id: 'new-pane-ready' });
+    const opened = await h.hub.event({ ...identity, type: 'prompt', notification_type: 'permission_prompt', legacy_prompt_id: 'shared', pane_generation: 2, delivery_id: 'new-pane-open' });
+    assert.equal(opened.applied, true);
+    await h.restartHub();
+    const replay = await h.hub.event(olderClear);
+    assert.equal(replay.superseded, true);
+    assert.equal(replay.applied, false);
+    const delayedOpen = await h.hub.event({ ...identity, type: 'prompt', notification_type: 'permission_prompt', legacy_prompt_id: 'shared', pane_generation: 1, delivery_id: 'prior-pane-open' });
+    assert.equal(delayedOpen.superseded, true);
+    const saved = (await h.hub.thread(h.threadId)).sessions[0];
+    assert.equal(saved.permission_open, true);
+    assert.equal(saved._legacy_prompt_guard.pane_generation, 2);
+    const current = await h.hub.event({ ...olderClear, pane_generation: 2, delivery_id: 'current-pane-clear' });
+    assert.equal(current.applied, true);
   } finally {
     await h.close();
   }
@@ -1531,6 +1567,8 @@ test('T17 legacy_prompt_id seam: open/clear matching, ack reset, replay after ne
     });
     assert.equal(unknownWhileB.applied, false);
     assert.equal(unknownWhileB.staged, true);
+    assert.equal(unknownWhileB.legacy_prompt_id, 'lp-unknown-while-B');
+    assert.equal(unknownWhileB.delivery_id, 'd-clear-unknown-while-B');
     assert.equal(unknownWhileB.superseded, undefined);
     const lateOpenUnknown = await h.hub.event({
       type: 'prompt',
@@ -1939,7 +1977,8 @@ test('R3-D: legacy completion advances the ordinary queue', { timeout: 20000 }, 
     });
     assert.equal(h.machineState.legacySubmits.length, 1);
     await h.hub.event({ thread_id: h.threadId, session: h.leadName, type: 'turn-ended', delivery_id: 'r3d-queue-end' });
-    await waitFor(() => h.machineState.legacySubmits.length === 2, { label: 'next legacy input' });
+    await waitFor(async () => h.machineState.legacySubmits.length === 2
+      && (await h.hub.thread(h.threadId)).sessions[0].queue.length === 0, { label: 'next legacy input settled' });
     assert.equal((await h.hub.thread(h.threadId)).sessions[0].queue.length, 0);
   } finally { await h.close(); }
 });
@@ -2582,8 +2621,11 @@ test('confirmed stop releases proven unsent legacy input after replacement conte
     assert.equal(thread.sessions[1].queue[0].id, original.id);
     assert.equal(thread.sessions[1].queue[0].submit_id, undefined);
     await h.hub.event({ thread_id: h.threadId, session: 'wc-replacement', type: 'turn-ended', delivery_id: 'replacement-context-ended' });
-    await h.hub.retryQueues();
-    thread = await h.hub.thread(h.threadId);
+    thread = await waitFor(async () => {
+      await h.hub.retryQueues();
+      const saved = await h.hub.thread(h.threadId);
+      return saved.sent.length >= 2 && saved;
+    }, { label: 'replacement delivery after confirmed legacy stop' });
     assert.equal(thread.sent.length, 2);
     assert.equal(thread.sent[1].to, 'wc-replacement');
     assert.equal(thread.sent[1].queue_id, original.id);
@@ -3566,4 +3608,126 @@ test('legacy fallback retains exact transcript evidence requirement', { timeout:
     assert.equal(thread.follow_through[0].state, 'pending');
     assert.equal(thread.sent.length, 1);
   } finally { await h.close(); }
+});
+
+// Ordinary enrolled queue wakes make their machine call with no thread lock held.
+async function postMessage(hub, id, text) {
+  const { Readable } = require('node:stream');
+  const { handle } = require('../app/hub.js');
+  const req = Readable.from([Buffer.from(JSON.stringify({ text }))]);
+  req.method = 'POST';
+  let status, output;
+  const res = { writeHead(code) { status = code; }, end(bytes) { output = JSON.parse(bytes); } };
+  await handle(hub, req, res, new URL(`http://localhost/wheelchair/api/threads/${id}/messages`), false);
+  return { status, body: output };
+}
+
+function holdLeadSubmits(h, name) {
+  const held = { ids: [], release: null };
+  const gate = new Promise((resolve) => { held.release = resolve; });
+  let first = true;
+  h.machineState.onSubmitHook = async ({ name: session, body }) => {
+    if (session !== name) return false;
+    held.ids.push(body.id);
+    if (first) { first = false; await gate; }
+    return false;
+  };
+  return held;
+}
+
+const within = (promise, ms, label) => Promise.race([
+  promise,
+  new Promise((_, reject) => setTimeout(() => reject(new Error(`${label} blocked for ${ms}ms`)), ms)),
+]);
+
+test('an enrolled message submit holds no lock: a same-thread save and unrelated thread delivery finish during the wait', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 60000 });
+  try {
+    const other = JSON.parse(JSON.stringify(await h.hub.thread(h.threadId)));
+    other.id = 't2'; other.title = 'Unrelated'; other.queues = { 'wc-t2-lead': [] };
+    Object.assign(other.sessions[0], { name: 'wc-t2-lead', session_instance: 'inst-wc-t2-lead-1', queue: [] });
+    await h.hub.save(other);
+    const held = holdLeadSubmits(h, h.leadName);
+
+    const sending = postMessage(h.hub, h.threadId, 'First');
+    await waitFor(() => held.ids.length === 1, { label: 'held machine submit' });
+
+    // The lock is free: a same-thread save and an unrelated thread's whole delivery both complete.
+    await within(h.hub.withThread(h.threadId, async () => {
+      const current = await h.hub.thread(h.threadId);
+      current.title = 'Saved during the wait';
+      await h.hub.save(current);
+    }), 2000, 'same-thread save');
+    const second = await within(postMessage(h.hub, h.threadId, 'Second'), 2000, 'second message');
+    assert.equal(second.status, 202);
+    await within(postMessage(h.hub, 't2', 'Unrelated message'), 5000, 'unrelated thread');
+    await waitFor(() => h.machineState.terminalWrites.some((write) => write.name === 'wc-t2-lead'), { label: 'unrelated delivery' });
+    assert.deepEqual(h.machineState.terminalWrites.filter((write) => write.name === h.leadName).map((write) => write.text.split('\n')[0]), []);
+
+    held.release();
+    assert.equal((await sending).status, 202);
+    const settled = await waitFor(async () => {
+      const current = await h.hub.thread(h.threadId);
+      return current.sessions[0].turn_ended === false && current.sessions[0].queue.length === 1 ? current : null;
+    }, { label: 'settlement' });
+    assert.equal(settled.title, 'Saved during the wait');
+    assert.match(settled.sessions[0].queue[0].text, /Second/);
+    assert.equal(h.machineState.terminalWrites.filter((write) => write.name === h.leadName).length, 1);
+    assert.equal(held.ids.length, 1);
+  } finally { await h.close(); }
+});
+
+test('an enrolled submit settles on a fresh read; a lost reply reconciles the same ID and a changed pane is not settled', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 60000 });
+  try {
+    const held = holdLeadSubmits(h, h.leadName);
+    h.machineState.dropNextSubmitReply = true;
+    const sending = postMessage(h.hub, h.threadId, 'First');
+    await waitFor(() => held.ids.length === 1, { label: 'held machine submit' });
+    await h.hub.withThread(h.threadId, async () => {
+      const current = await h.hub.thread(h.threadId);
+      await h.hub.enqueue(current, h.leadName, 'Second', 'user', false, { deliver: false });
+      current.title = 'Event during the wait';
+      await h.hub.save(current);
+    });
+    held.release();
+    await sending;
+    const ambiguous = await h.hub.thread(h.threadId);
+    // The reply was lost: nothing is clobbered, the head keeps its ID and reservation.
+    assert.equal(ambiguous.title, 'Event during the wait');
+    assert.deepEqual(ambiguous.sessions[0].queue.map((entry) => entry.text.split('\n')[0]), ['First', 'Second']);
+    assert.equal(ambiguous.sessions[0].queue[0].submit_id, held.ids[0]);
+    assert.equal(ambiguous.sessions[0].queue[0]._lead_input.state, 'possible_dispatch');
+
+    await h.hub.retryQueues();
+    const settled = await waitFor(async () => {
+      const current = await h.hub.thread(h.threadId);
+      return current.sessions[0].queue.length === 1 ? current : null;
+    }, { label: 'retry settlement' });
+    // The retry reconciled the saved ID through the machine's receipt: no second ID, one terminal write.
+    assert.deepEqual(held.ids, [held.ids[0]]);
+    assert.equal(settled.sessions[0].turn_ended, false);
+    assert.equal(h.machineState.terminalWrites.filter((write) => write.name === h.leadName).length, 1);
+    assert.equal(settled.title, 'Event during the wait');
+    assert.match(settled.sessions[0].queue[0].text, /Second/);
+  } finally { await h.close(); }
+
+  const fenced = await createIsolatedHarness({ queueRetryInterval: 60000 });
+  try {
+    const held = holdLeadSubmits(fenced, fenced.leadName);
+    const sending = postMessage(fenced.hub, fenced.threadId, 'First');
+    await waitFor(() => held.ids.length === 1, { label: 'held machine submit' });
+    await fenced.hub.withThread(fenced.threadId, async () => {
+      const current = await fenced.hub.thread(fenced.threadId);
+      current.sessions[0].pane_generation = 2; // a restart replaced the pane the submit went to
+      await fenced.hub.save(current);
+    });
+    held.release();
+    await sending;
+    const after = await fenced.hub.thread(fenced.threadId);
+    assert.equal(after.sessions[0].queue.length, 1);
+    assert.equal(after.sessions[0].queue[0]._lead_input.state, 'possible_dispatch');
+    assert.equal(after.sessions[0].queue[0].submit_id, held.ids[0]);
+    assert.equal(after.sessions[0].turn_ended, true);
+  } finally { await fenced.close(); }
 });

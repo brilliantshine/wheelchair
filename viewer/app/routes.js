@@ -1031,6 +1031,21 @@ async function handleMachine(hub, request, response, bits, body, authenticated) 
     catch (error) { if (!error.status) throw error; return send(response, error.status, { error: error.message }); }
   }
   if (bits[1] === 'session' && request.method === 'POST') {
+    if (body.action === 'start') {
+      const rawDeadline = request.headers['x-wheelchair-launch-deadline'];
+      const deadline = typeof rawDeadline === 'string' && /^\d{1,16}$/.test(rawDeadline) ? Number(rawDeadline) : undefined;
+      const controller = new AbortController();
+      const disconnect = () => { if (!response.writableEnded) controller.abort(); };
+      response.once('close', disconnect);
+      if (response.destroyed) controller.abort();
+      try {
+        const result = await hub.sessionRequest(body, () => hub.client.authenticatedMachine(request), { deadline, signal: controller.signal });
+        if (!response.destroyed) return send(response, 200, result);
+        return;
+      } finally {
+        response.off('close', disconnect);
+      }
+    }
     return send(response, 200, await hub.sessionRequest(body, () => hub.client.authenticatedMachine(request)));
   }
   throw appError(404, 'route not found');
@@ -1365,6 +1380,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
     if (require('../pages/credential-guard.js').containsCredential(messageText)) {
       throw appError(400, 'Remove the credential from your message before sending. Use a private secret request card instead.');
     }
+    let wakeLead = null;
     const result = await hub.withThread(id, async () => {
       const thread = await hub.thread(id);
       require('./handoff.js').refuseFrozen(hub, thread);
@@ -1382,10 +1398,23 @@ async function handleThreads(hub, request, response, url, bits, body) {
         await hub.enqueue(thread, lead.name, `[wc:context restart] Thread state:\n${JSON.stringify({ thread: thread.id, title: thread.title, project_lead: true })}`, 'context', false, { save: false, deliver: false });
       }
       let message;
-      await hub.enqueue(thread, lead.name, String(body.text || ''), 'user', false, { onEnqueued: item => { message = item; } });
+      // Saved under the lock; the delivery wake runs after it, so the machine call holds no thread lock.
+      await hub.enqueue(thread, lead.name, String(body.text || ''), 'user', false, { deliver: false, onEnqueued: item => { message = item; } });
+      wakeLead = lead.name;
       return { queued: true, id: message.id, at: message.at };
     });
+    if (wakeLead) await require('./sessions.js').wakeOrdinary(hub, id, wakeLead).catch(() => {});
     return send(response, 202, result);
+  }
+  if (request.method === 'POST' && bits[2] === 'retry-delivery' && bits.length === 3) {
+    if (typeof body.retry_token !== 'string' || !body.retry_token || body.retry_token.length > 128) {
+      throw appError(400, 'a delivery retry token is required');
+    }
+    const result = await require('./retry-delivery.js').retryDelivery(hub, id, body.retry_token, {
+      recoverReady: (...args) => require('./sessions.js').retryRosterReadiness(hub, ...args),
+      submitHead: (...args) => require('./sessions.js').retryOrdinaryHead(hub, ...args),
+    });
+    return send(response, 200, result);
   }
   if (request.method === 'POST' && bits[2] === 'take-back') {
     return send(response, 200, await hub.takeBack(id, body));
