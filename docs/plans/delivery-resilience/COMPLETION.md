@@ -141,3 +141,9 @@ The repaired commit `4fb3649fddef80cb689e66f6d0105bf8bac02bcd` preserves Pi’s 
 The seventh round checked `e268e53348c434050cec609d4a74cbc5cb431094`. Both verifiers passed the Spec commands, including all 330 browser cases, and the real two-thread checks. GPT passed. Claude found two load-sensitive assertions in additional viewer coverage. The product still delivered the second legacy input and rejected a new Gemini start while its configured model was absent. See [the two findings, both receipts, and fixture repairs](REMEDIATION-7.md).
 
 The test changes at `ea0a01cff3184bf40572645bd18d30666320c5db` wait for durable legacy queue settlement and a fresh Gemini catalog observation. The pair passed under six concurrent isolated runs. The independent recheck and full-suite run are pending.
+
+### Remediation 8
+
+Both verifiers passed `d8242bf5ae182c4cf191f723dbfba5dd8c5897c0` and the comparison checkpoint enrolled both reports. The starter's first full run found a Chromium timeout in the repository-wide graph fixture. The same case passed in Firefox, in an isolated Chromium rerun, and at the comparison commit with six Chromium workers and overlapping machine checks. The machine suite's name-guard error matched the comparison exactly. See [the full-run summary, comparison and repair](REMEDIATION-8.md).
+
+The geometry fixture starts a separate viewer for each of 77 graphs. Its outer budget is now 120 seconds. The paired Chromium and Firefox rerun and six concurrent Chromium repetitions passed with unchanged graph selection and assertions. A fresh verification and full run cover this change.

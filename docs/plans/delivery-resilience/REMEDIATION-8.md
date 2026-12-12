@@ -26,3 +26,5 @@ suite secret-helper exit 0 seconds 35
 | Task | Change | Validation |
 |---|---|---|
 | R8-1 | Give the sequential server starts in the all-graphs fixture an outer budget of 120 seconds. Preserve the graph enumeration, per-server startup guard and every geometry assertion. | Run the exact case in Chromium and Firefox. Run six isolated Chromium repeats under six workers. Fresh independent verification and a new full run are required. |
+
+The fixture repair is at . The direct Chromium and Firefox check passed in 42.8 and 20.9 seconds. All six concurrent Chromium repeats passed in 26.6 to 45.3 seconds. The scope preserves every graph, assertion and cleanup. The comparison-enabled worker launch required an active build task. With the plan already verifying, the GPT sub-lead made the scoped edit and retained the verification stage.
