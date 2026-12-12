@@ -241,9 +241,11 @@ Both reviews returned no findings.
 | T8 | Persist quota attribution and fence matching launches (tricky) | Hub event and launch quota paths, usage modules and quota fixtures | Standard / awaiting dispatch | | Durable delivery admission and picker-selected quota suites | pending |
 | T9 | Carry one caller-visible budget across launch retries (tricky) | Agent CLI launch request and CLI fixture | Standard / gpt-6.1-terra | wc-9d4d035212ac-worker-8 | Viewer CLI fixture | done |
 | T10 | Release the thread lock during ordinary input I/O (tricky) | Hub ordinary submit reservation and fresh settlement, transcript isolation fixtures | Standard / gpt-6.1-terra high retry | | Durable admission, durable lead delivery and report retry | pending |
-| T11 | Bind hub launch admission and diagnose historical retries (tricky) | Hub launch admission, launch integration and Mockups owner procedure | Standard / gpt-6.1-terra | wc-9d4d035212ac-worker-15 | Real machine and hub delays, lost reply, exact replay | in_progress |
+| T11 | Bind hub launch admission and diagnose historical retries (tricky) | Hub launch admission, launch integration and Mockups owner procedure | Standard / gpt-6.1-terra high retry | | Real machine and hub delays, lost reply, exact replay | pending |
 
 ## Log
+
+- 2026-12-12 — T11 partial accepted for refusing ambiguous ended legacy attempt reuse (band: self, 5319a5e62). Independent launch integration rerun passed four tests. Durable exact replay and isolated timing remain. Escalated the outstanding work to Standard high.
 
 - 2026-12-12 — Bound staged prompt receipt and integrated publication passed 53 viewer checks, including both real two-thread fixtures. The chat working indicator now follows the queue’s projected activity when present. Four focused Firefox and Chromium checks passed.
 
