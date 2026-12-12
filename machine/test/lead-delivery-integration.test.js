@@ -29,14 +29,13 @@ async function port() {
 async function setupService(root, { paneText = readyClaude, serviceOptions = {} } = {}) {
   const state = path.join(root, 'state');
   const secret = path.join(root, 'secret');
-  const listen = await port();
   await write(secret, 'correct-secret\n', 0o600);
-  await write(path.join(state, 'machine.json'), JSON.stringify({ secret_file: secret, host: '127.0.0.1', port: listen }));
+  await write(path.join(state, 'machine.json'), JSON.stringify({ secret_file: secret, host: '127.0.0.1', port: 0 }));
   const instance = new MachineService({
     win: noWsl,
     stateDir: state,
     host: '127.0.0.1',
-    port: listen,
+    port: 0,
     pasteSettleMs: 0,
     submitVerifyTimeoutMs: 25,
     submitVerifyPollMs: 5,
@@ -65,7 +64,7 @@ async function setupService(root, { paneText = readyClaude, serviceOptions = {} 
   return {
     instance,
     state,
-    base: `http://127.0.0.1:${listen}`,
+    base: `http://127.0.0.1:${instance.server.address().port}`,
     tmuxCalls,
     setPane: v => { currentPane = v; },
     setLive: s => { liveSet = s; },
@@ -1132,6 +1131,63 @@ test('ordinary submit recaptures the live pane synchronously before paste and re
     } finally {
       await h.close();
     }
+  }
+});
+
+test('Agents history displays Back on its rendered row and validates Escape against the live picker', async () => {
+  const env = await setupService(await makeTemp('lead-picker-history-'));
+  try {
+    const name = 'wc-t-codex';
+    seedLead(env, { name, cli: 'codex', account: 'default-gpt', codex_thread_id: 'thread-1' });
+    assert.equal((await api(env, 'POST', `/v1/lead-input/${name}/enroll`, { enrollment_id: 'enr-picker-history' })).status, 200);
+
+    const full = await fs.readFile(path.join(__dirname, 'fixtures/codex-picker/selected-1.txt'), 'utf8');
+    const partial = full.replace(/\n  enter select · esc back\n$/, '\n');
+    let prefix = 'older output\nmore history\n';
+    let displayed = full;
+    let live = full;
+    env.instance.pane = (_name, _color, history) => history ? prefix + displayed : live;
+    const snapshot = () => api(env, 'GET', `/v1/sessions/${name}/pane?history=2000`);
+    const back = prompt => api(env, 'POST', `/v1/sessions/${name}/keys`, { keys: 'Escape', permission_prompt: prompt });
+    const sent = () => env.tmuxCalls.filter(call => call.args[0] === 'send-keys');
+    const first = (await snapshot()).body.permission_prompt;
+    assert.equal(first.label, 'Back');
+    assert.equal(first.action_row, 10);
+    assert.equal(first.action_line, 12);
+
+    prefix += 'one more history row\n';
+    const shifted = (await snapshot()).body.permission_prompt;
+    assert.equal(shifted.id, first.id);
+    assert.equal(shifted.epoch, first.epoch);
+    assert.equal(shifted.action_row, 10);
+    assert.equal(shifted.action_line, 13);
+    assert.equal((await back(first)).status, 200);
+    assert.deepEqual(sent().map(call => call.args[3]), ['Escape']);
+
+    live = partial;
+    assert.equal((await snapshot()).body.permission_prompt, null, 'a history frame that disagrees with the live pane has no Back');
+    displayed = partial;
+    assert.equal((await snapshot()).body.permission_prompt, null, 'a partial redraw has no Back');
+    assert.equal((await back(shifted)).status, 409);
+    assert.equal(sent().length, 1);
+
+    displayed = live = full;
+    const reopened = (await snapshot()).body.permission_prompt;
+    assert.notEqual(reopened.id, first.id);
+    assert.ok(reopened.epoch > first.epoch);
+    assert.equal((await back(first)).status, 409);
+    assert.equal(sent().length, 1);
+
+    displayed = live = full.replace('\n\n  enter select', '\n\n\n  enter select');
+    const moved = (await snapshot()).body.permission_prompt;
+    assert.equal(moved.action_row, 11);
+    assert.ok(moved.epoch > reopened.epoch);
+    assert.equal((await back(reopened)).status, 409);
+    assert.equal((await back(moved)).status, 200);
+    assert.deepEqual(sent().map(call => call.args[3]), ['Escape', 'Escape']);
+    assert.equal(env.tmuxCalls.some(call => call.args[0] === 'paste-buffer'), false);
+  } finally {
+    await env.close();
   }
 });
 

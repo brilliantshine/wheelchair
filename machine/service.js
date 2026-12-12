@@ -5922,9 +5922,26 @@ class MachineService {
             const current = this.managed(name);
             const pane = this.pane(name, true, history);
             const plainPane = stripAnsi(pane);
-            const obs = await this.leadTerminal.observePaneLocked(current, plainPane, adapters[current.cli]);
+            const adapter = adapters[current.cli];
+            let screen = plainPane;
+            let scrollback = 0;
+            // Picker authorization uses the live screen coordinates. A history
+            // frame can display Back only when that screen is its exact suffix.
+            if (history && (current.lead_terminal?.active_prompt?.scope === 'model_picker'
+              || adapter?.observeTerminalState?.(current, plainPane)?.overlay === 'model_picker')) {
+              try { screen = stripAnsi(this.pane(name, true)); } catch { screen = ''; }
+              const prefix = screen && plainPane.endsWith(screen) ? plainPane.slice(0, -screen.length) : null;
+              scrollback = prefix === null || (prefix && !prefix.endsWith('\n'))
+                ? null
+                : prefix.split('\n').length - 1;
+            }
+            const obs = await this.leadTerminal.observePaneLocked(current, screen, adapter);
             relayNeeded = Boolean(obs?.relayNeeded);
             const meta = getTerminalPublicMetadata(current);
+            if (scrollback === null) meta.permission_prompt = null;
+            else if (scrollback && meta.permission_prompt?.scope === 'model_picker') {
+              meta.permission_prompt.action_line = meta.permission_prompt.action_row + scrollback;
+            }
             return { pane, ...meta };
           }));
           if (relayNeeded) this.leadTerminal.scheduleRelay(name);

@@ -615,9 +615,9 @@ test('Codex model picker: every selected row and the wrapped forms are a recogni
     assert.equal('selected' in obs.prompt, false, file);
     lines.set(file, obs.prompt.content_text);
   }
-  // Moving the selection keeps the same picker instance.
-  assert.equal(lines.get('selected-1.txt'), lines.get('selected-2.txt'));
-  assert.equal(lines.get('selected-2.txt'), lines.get('selected-3.txt'));
+  // Moving the selection changes the content bound to the Back action.
+  assert.notEqual(lines.get('selected-1.txt'), lines.get('selected-2.txt'));
+  assert.notEqual(lines.get('selected-2.txt'), lines.get('selected-3.txt'));
   // Without any picker the composer check is untouched.
   assert.deepEqual(codex.leadInputComposer({}, '› Ask Codex to do anything\n  ? for shortcuts\n'), { focused: true, empty: true });
 });

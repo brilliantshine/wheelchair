@@ -294,9 +294,10 @@ async function routeTerminal(page, name, { frame, onKeys }) {
 
 test('model picker shows scoped Back that sends only Escape with the exact picker identity', async ({ page }) => {
   const keyPayloads = [];
-  const picker = pickerPrompt();
+  const history = Array.from({ length: 40 }, (_, row) => `Earlier terminal output ${row + 1}\n`);
+  const picker = pickerPrompt({ action_line: history.length + 1 });
   await routeTerminal(page, 'wc-pick-lead', {
-    frame: () => ({ pane: PICKER_PANE, permission_prompt: picker }),
+    frame: () => ({ pane: history.join('') + PICKER_PANE, permission_prompt: picker }),
     onKeys: (body) => { keyPayloads.push(body); return { json: { ok: true, no_turn_change: true } }; },
   });
 
@@ -311,10 +312,11 @@ test('model picker shows scoped Back that sends only Escape with the exact picke
   await page.getByRole('button', { name: 'View only' }).click();
   await back.click();
   await expect.poll(() => keyPayloads.length).toBe(1);
-  // Scoped Escape echoes the picker's action `cancel` plus its row, epoch, pane generation and scope.
+  // The history row determines visibility. Escape retains the live pane row for validation.
   expect(keyPayloads[0].keys).toBe('Escape');
   expect(keyPayloads[0].permission_prompt).toMatchObject({
-    id: 'picker-1', scope: 'model_picker', action: 'cancel', action_row: 1, epoch: 4, pane_generation: 3,
+    id: 'picker-1', scope: 'model_picker', action: 'cancel', action_row: 1,
+    action_line: history.length + 1, epoch: 4, pane_generation: 3,
   });
   expect(keyPayloads[0].interrupt).toBeUndefined();
 

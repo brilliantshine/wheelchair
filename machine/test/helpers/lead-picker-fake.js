@@ -4,7 +4,6 @@
 const noWsl = { procRoot: __dirname, etcRoot: __dirname, runRoot: __dirname };
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const http = require('node:http');
 const crypto = require('node:crypto');
 const { MachineService } = require('../../service.js');
 const connectors = require('../../../connectors');
@@ -13,14 +12,6 @@ const hubHeader = { 'x-wheelchair-machine-secret': 'correct-secret' };
 const EMPTY = '› Ask anything\n';
 // A capture no recognizer claims: composer focus is lost without any picker.
 const UNRECOGNIZED = 'SYNTHETIC UNRECOGNIZED SURFACE\n';
-
-async function freePort() {
-  const server = http.createServer();
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  const value = server.address().port;
-  await new Promise(resolve => server.close(resolve));
-  return value;
-}
 
 function observe(session, pane, { digest = true } = {}) {
   if (pane.startsWith('SYNTHETIC UNRECOGNIZED')) {
@@ -52,16 +43,15 @@ async function createPickerHarness(root, { name = 'wc-t-codex' } = {}) {
   const isPickerCapture = pane => pane === PICKER || pane === PARTIAL;
   const state = path.join(root, 'state');
   const secret = path.join(root, 'secret');
-  const listen = await freePort();
   await fs.mkdir(state, { recursive: true });
   await fs.writeFile(secret, 'correct-secret\n', { mode: 0o600 });
-  await fs.writeFile(path.join(state, 'machine.json'), JSON.stringify({ secret_file: secret, host: '127.0.0.1', port: listen }));
+  await fs.writeFile(path.join(state, 'machine.json'), JSON.stringify({ secret_file: secret, host: '127.0.0.1', port: 0 }));
   const instance = new MachineService({
-    win: noWsl, stateDir: state, host: '127.0.0.1', port: listen,
+    win: noWsl, stateDir: state, host: '127.0.0.1', port: 0,
     pasteSettleMs: 0, submitVerifyTimeoutMs: 20, submitVerifyPollMs: 5,
   });
   const h = {
-    instance, state, name, base: `http://127.0.0.1:${listen}`, tmuxCalls: [],
+    instance, state, name, tmuxCalls: [],
     pane: EMPTY, onTmux: null, afterComposer: null, noDigest: false, afterPaste: null, enterResult: 'ok', evidence: { disposition: 'pending' },
     turn: { turn_id: 'turn-1', turn_state: 'active' }, onTurn: null,
     EMPTY, PICKER, PARTIAL, UNRECOGNIZED,
@@ -109,6 +99,7 @@ async function createPickerHarness(root, { name = 'wc-t-codex' } = {}) {
     return h.turn;
   };
   await instance.listen();
+  h.base = `http://127.0.0.1:${instance.server.address().port}`;
   h.session = instance.sessions[name] = {
     name, role: 'lead', cli: 'codex', account: 'default-gpt', account_dir: null, thread_id: 't',
     token: 'tok-1', status: 'ready', pane_generation: 1, session_instance: 'inst-1',

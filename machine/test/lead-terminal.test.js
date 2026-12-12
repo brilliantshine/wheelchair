@@ -1567,13 +1567,17 @@ test('the model picker is a scoped Back action that never reaches the hub permis
   assert.deepEqual({ ...meta, id: 'x' }, { id: 'x', action: 'cancel', action_visible: true, action_row: 10, pane_generation: 3, scope: 'model_picker', label: 'Back', epoch: 1 });
   assert.equal(h.sessions['wc-1-lead'].lead_terminal.pending_events.length, 0);
   assert.deepEqual(h.emittedEvents, []);
-  // Moving the selection keeps the same picker.
+  // Moving the selection invalidates the Back action from the old frame.
   h.panes.set('wc-1-lead', pickerPane('selected-3.txt'));
   await h.controller.observePane('wc-1-lead', { waitRelay: true });
-  assert.equal(getPublicMetadata(h.sessions['wc-1-lead']).permission_prompt.id, meta.id);
+  const selected = getPublicMetadata(h.sessions['wc-1-lead']).permission_prompt;
+  assert.notEqual(selected.id, meta.id);
+  assert.equal(selected.epoch, meta.epoch + 1);
+  await assert.rejects(() => h.controller.handleKey('wc-1-lead', { keys: 'Escape', permission_prompt: captured(meta) }), err => err.reason === 'prompt_id_mismatch');
+  assert.deepEqual(h.sentKeys, []);
 
   // Explicit Escape closes the picker with exactly one key and relays nothing.
-  const done = await h.controller.handleKey('wc-1-lead', { keys: 'Escape', permission_prompt: captured(meta) });
+  const done = await h.controller.handleKey('wc-1-lead', { keys: 'Escape', permission_prompt: captured(selected) });
   assert.equal(done.kind, 'permission_response');
   assert.deepEqual(h.sentKeys, [{ target: 'wc-1-lead', keys: 'Escape' }]);
   // Picker clears once the composer returns; no clear event reaches the hub either.
@@ -1615,9 +1619,11 @@ test('Back refuses stale, mismatched, offscreen, unscoped, other-generation, Arc
   const full = pickerPane('selected-1.txt');
   h.panes.set('wc-1-lead', full.replace(/\n  enter select · esc back\n$/, '\n'));
   await refuse({ keys: 'Escape', permission_prompt: captured(meta) }, 'no_recognized_prompt');
-  // The footer moved: same picker, different visible row.
+  assert.equal(getPublicMetadata(h.sessions['wc-1-lead']).permission_prompt, null);
+  // The footer moved to a different visible row and the old identity is stale.
   h.panes.set('wc-1-lead', full.replace('\n\n  enter select', '\n\n\n\n  enter select'));
-  await refuse({ keys: 'Escape', permission_prompt: captured(meta) }, 'selected_action_row_mismatch');
+  await refuse({ keys: 'Escape', permission_prompt: captured(meta) }, 'prompt_id_mismatch');
+  assert.ok(getPublicMetadata(h.sessions['wc-1-lead']).permission_prompt.epoch > meta.epoch);
   // A different picker or an ordinary composer now.
   h.panes.set('wc-1-lead', IDLE_PANE);
   await refuse({ keys: 'Escape', permission_prompt: captured(meta) }, 'no_recognized_prompt');
@@ -1733,7 +1739,8 @@ test('a picker that changes while the final observation is being saved gets no k
   const lt = () => h.sessions['wc-1-lead'].lead_terminal;
   const moved = pickerPane('selected-1.txt').replace('\n\n  enter select', '\n\n\n\n  enter select');
   const otherModel = pickerPane('selected-1.txt').replace(/gpt-6-luna/g, 'gpt-6-sol');
-  for (const [change, reason] of [[IDLE_PANE, 'no_recognized_prompt'], [moved, 'selected_action_row_mismatch'], [otherModel, 'prompt_content_mismatch']]) {
+  const newSelection = pickerPane('selected-2.txt');
+  for (const [change, reason] of [[IDLE_PANE, 'no_recognized_prompt'], [moved, 'selected_action_row_mismatch'], [otherModel, 'prompt_content_mismatch'], [newSelection, 'prompt_content_mismatch']]) {
     h.panes.set('wc-1-lead', pickerPane('selected-1.txt'));
     let saves = 0;
     // Save 1 (the dismissal) forces the next observation to save too; the screen changes during that second save.

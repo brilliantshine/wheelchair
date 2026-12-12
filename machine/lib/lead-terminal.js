@@ -238,7 +238,8 @@ function getPublicMetadata(session) {
   const paneGen = session.pane_generation || 1;
 
   let permission_prompt = null;
-  if (lt?.active_prompt && lt.active_prompt.pane_generation === paneGen) {
+  if (lt?.active_prompt && lt.active_prompt.pane_generation === paneGen
+    && (lt.active_prompt.scope !== MODEL_PICKER_SCOPE || lt.active_prompt.focus_confirmed)) {
     permission_prompt = {
       id: lt.active_prompt.id,
       action: lt.active_prompt.action ?? null,
@@ -497,7 +498,9 @@ function createLeadTerminalController(deps = {}) {
       const actionKeys = p.action_keys && typeof p.action_keys === 'object' ? structuredClone(p.action_keys) : null;
       const actionRow = Number.isInteger(p.action_line) ? p.action_line : (Number.isInteger(p.action_row) ? p.action_row : null);
 
-      if (isSamePrompt(lt.active_prompt, p, paneGen, contentDigest, runTurnId)) {
+      const sameAction = scope !== MODEL_PICKER_SCOPE
+        || (lt.active_prompt?.focus_confirmed && lt.active_prompt.action_row === actionRow);
+      if (sameAction && isSamePrompt(lt.active_prompt, p, paneGen, contentDigest, runTurnId)) {
         if (
           lt.active_prompt.action !== action
           || lt.active_prompt.action_visible !== actionVisible
@@ -594,6 +597,9 @@ function createLeadTerminalController(deps = {}) {
           receipt_id: frozen.receipt_id || null,
           reason: clearCheck.reason,
         });
+        changed = true;
+      } else if (lt.active_prompt.scope === MODEL_PICKER_SCOPE && lt.active_prompt.focus_confirmed) {
+        lt.active_prompt.focus_confirmed = false;
         changed = true;
       }
     }

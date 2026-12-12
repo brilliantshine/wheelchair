@@ -79,7 +79,7 @@ function modelPickerObservation(pane) {
     else if (/\besc\s*$/.test(footer[i].text) && i === footer.length - 2 && /^back\s*$/.test(footer[i + 1].text) && footer[i + 1].index === footer[i].index + 1) backRow = footer[i + 1].index;
   }
   if (backRow === null) return { partial: true };
-  return { action_line: backRow, content_text: joined };
+  return { action_line: backRow, content_text: block.map(line => line.text).join('\n') };
 }
 function projectTrust(session, worktree) {
   return `projects={${JSON.stringify(worktree)}={trust_level="${session.project_lead === true ? 'untrusted' : 'trusted'}"}}`;
