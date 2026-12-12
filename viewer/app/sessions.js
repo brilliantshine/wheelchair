@@ -3524,7 +3524,15 @@ async function sessionRequest(hub, payload) {
 async function replacedWorker(hub, thread, name, caller, task) {
   const replaced = session(thread, name);
   if (replaced.role !== 'worker' || replaced.live) throw appError(400, 'replacement must be a dead worker in this thread');
-  if (caller.comparison_build?.mode === 'comparison' && (replaced.local_run_id !== thread.local_run_id || !isDeepStrictEqual(replaced.comparison_build, caller.comparison_build) || replaced.comparison_report?.task !== task || (replaced.machine && replaced.machine !== thread.machine))) throw appError(409, 'replacement does not own this task and build');
+  if (caller.comparison_build?.mode === 'comparison') {
+    const starter = thread.sessions.find(item => item.name === replaced.started_by);
+    if (replaced.local_run_id !== thread.local_run_id || !isDeepStrictEqual(replaced.comparison_build, caller.comparison_build)
+      || replaced.comparison_report?.task !== task || (replaced.machine !== undefined && replaced.machine !== thread.machine)
+      || !starter || starter.role !== 'sub-lead' || planning.is(starter) || starter.local_run_id !== thread.local_run_id
+      || !isDeepStrictEqual(starter.comparison_build, caller.comparison_build) || (starter.machine !== undefined && starter.machine !== thread.machine)) {
+      throw appError(409, 'replacement does not own this task and build');
+    }
+  }
   let listed;
   try {
     listed = await hub.call(thread.machine, '/v1/sessions', 'GET');
