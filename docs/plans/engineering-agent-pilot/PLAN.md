@@ -111,6 +111,17 @@ None.
 | Mechanics | major | A complete, honestly inconclusive report can still stall the task when trial reruns are unavailable. | upheld | Validate report completeness and branch scope; use trial commands as evidence and close on any fully recorded outcome. |
 | Mechanics | minor | A nonzero trial run or mismatched runs can be misread as a pass. | upheld | Require passing runs for a pass, record reproducible failures, and mark unresolved mismatches as could not try. |
 
+### Round 3 — 2026-12-11
+
+**Lanes:** intent and mechanics, providers pending.
+
+**Input:** `ceed84ffcb37533620d83d2587c0c40a7cd53133`. **State:** reserved.
+
+**Changed since Round 2:** Keep the one-feature limit in both entry points, accept honest incomplete reports without changing normal feature gates, and require passing executions for a passing check.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
