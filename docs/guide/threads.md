@@ -87,7 +87,7 @@ If the card says Wheelchair is still checking whether the lead received a messag
 
 For other holds, respond to a prompt or clear or send unfinished text that belongs to you. Closing the stuck-screen card leaves the hold in place. The next quiet check, within about 5 minutes, closes the card as **Cleared** if the screen has cleared, and messages resume when the other delivery checks pass. If the screen is still blocked, the card can return about every 5 minutes.
 
-Source: `machine/lib/activity.js:8`, `machine/lib/activity.js:46-54`, `machine/service.js:2998`, `machine/service.js:3030`, `viewer/app/sessions.js:2651-2652`, `viewer/app/delivery-checks.js:14-31`, `viewer/app/delivery-checks.js:35-38`, `viewer/app/delivery-checks.js:40-42`, `viewer/app/sessions.js:1354-1355`, `viewer/app/sessions.js:1396`, `viewer/app/sessions.js:1413`, `viewer/pages/term-view.js:281-283`, `machine/lib/lead-input.js:1022-1043`
+Source: `machine/lib/activity.js:8`, `machine/lib/activity.js:46-54`, `machine/service.js:2998`, `machine/service.js:3030`, `viewer/app/sessions.js:2654-2655`, `viewer/app/delivery-checks.js:14-31`, `viewer/app/delivery-checks.js:35-38`, `viewer/app/delivery-checks.js:40-42`, `viewer/app/sessions.js:1354-1355`, `viewer/app/sessions.js:1396`, `viewer/app/sessions.js:1413`, `viewer/pages/term-view.js:281-283`, `machine/lib/lead-input.js:1022-1043`
 
 ### How do I copy a code block from chat?
 
