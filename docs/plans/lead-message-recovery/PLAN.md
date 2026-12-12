@@ -180,7 +180,7 @@ Update the affected Threads and Agents terminal guide entries and index descript
 | T1 | Claude tab expansion and competing receipt evidence (tricky) | Claude connector, lead-input fixture | Standard · Claude Sonnet 5.5 (xhigh) | wc-78a08549b954-worker-5 | Machine lead-input | in_progress |
 | T2 | Independent non-lead delivery, waiting guidance and Agents Back (tricky) | Viewer queue, idle guidance, terminal UI, API, focused tests | Standard · Claude Sonnet 5.5 (high) | wc-78a08549b954-worker-7 | Viewer Spec node and browser commands | done |
 | T3 | Current Codex picker recognition and scoped Escape (tricky) | Codex connector, machine terminal and idle paths, API, focused fixtures | Standard · Claude Sonnet 5.5 (high) | wc-78a08549b954-worker-6 | Machine Codex recovery, terminal, idle and name guard | in_progress |
-| T4 | Live send checkpoints and uncertain Enter fencing (tricky) | Machine enrolled submit and integration fixtures | Standard · Claude Sonnet 5.5 (high) | wc-78a08549b954-worker-8 | Machine lead delivery, Send now and name guard | in_progress |
+| T4 | Live send checkpoints and uncertain Enter fencing (tricky) | Machine enrolled submit and integration fixtures | Standard · Claude Sonnet 5.5 (high) | wc-78a08549b954-worker-8 | Machine lead delivery, Send now and name guard | done |
 
 ## Log
 
@@ -202,3 +202,11 @@ Update the affected Threads and Agents terminal guide entries and index descript
 - 2026-12-11 — Choice: T2, `viewer/app/delivery-checks.js`: the unresolved-receipt ending replaces the restart advice for every stuck reason, not only draft.
 - 2026-12-11 — Choice: T2, `viewer/app/lead-input.js`: kept the hub-side picker ignore as an inline guard plus the existing small test, per the brief's allowance.
 - 2026-12-11 — T2 accepted (band: self): Seven Node files rerun with 186 passing and terminal browser coverage rerun with 18 passing across Chromium and Firefox. The page and machine agree on the cancel action and Back label.
+- 2026-12-11 — Choice: T4, `leadInputEnterEvidenceOnly` doubles as the switch for the strict pre-Enter composer recheck, so other providers keep overlay-only pre-Enter semantics and no provider name appears in machine code (`machine/lib/lead-input.js`).
+- 2026-12-11 — Choice: T4, Stale instance/generation/account at pre-Enter is recorded as buffered with `stale_pane_identity_before_enter` through the existing buffer-without-Enter path, rather than no_effect, because the paste already happened (`machine/lib/lead-input.js`).
+- 2026-12-11 — Choice: T4, The final check also compares the account, like the pre-paste identity check (`machine/lib/lead-input.js`).
+- 2026-12-11 — Choice: T4, Exact-draft fallback for a retry whose observation carries no digest uses the adapter's own `observeTerminalState` draft text (`machine/lib/lead-input.js`).
+- 2026-12-11 — Choice: T4, The Archive pre-paste refusal wins only when the pane recapture passes; if both fail the pane reason is reported (`machine/lib/lead-input.js`).
+- 2026-12-11 — Choice: T4, Post-paste observation stays overlay-only; the existing post-paste composer checks cover the rest (`machine/lib/lead-input.js`).
+- 2026-12-11 — Choice: T4, The fake is a shared helper file instead of inline in each test (`machine/test/helpers/lead-picker-fake.js`).
+- 2026-12-11 — T4 accepted (band: self): Focused rerun had 34 passing and the same settings name-guard failure as the comparison commit. Verify the real Codex opt-in and picker capture in the integrated machine suite.
