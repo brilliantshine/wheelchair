@@ -212,3 +212,4 @@ created: 2026-12-12
 - Recovery approach question for the round 3 check-in: 7af82602-0740-4ed9-88b8-5d7c032c4f11.
 
 - Review check-in pending after round 6. Intent: confirm further review of private report delivery through an owner handoff, or discuss the scope.
+- Review check-in card after round 6: 3eda716d-dcfd-4a8f-bbd9-03c1115d6437.
