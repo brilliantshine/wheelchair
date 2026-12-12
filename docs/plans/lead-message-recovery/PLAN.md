@@ -120,6 +120,17 @@ Update the affected Threads and Agents terminal guide entries and index descript
 | Mechanics | major | Pending on restart can mean clean no-match, incomplete transcript, or competing evidence. | upheld | Require exact retirement, positive proof of no Enter and no competing evidence from a verified source sweep before release. Moved with the receipt recovery scope (Decision 9). |
 
 
+### Round 4 — 2026-12-11
+
+**Lanes:** intent and mechanics. Cross-family requested.
+
+**Input:** `c2a544241`. **State:** reserved.
+
+**Changed since Round 3:** Diff `8c182fcee` to `c2a544241`. The user's split choice removes the receipt-owned card, guarded held-draft continuation, restart fallback and legacy receipt migration. Review the remaining Codex picker gates, explicit Back action, and pending evidence for uncertain new Codex Enter in the narrowed scope. Check for any spec references or behavior that still depend on the split work.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
