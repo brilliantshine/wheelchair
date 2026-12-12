@@ -120,6 +120,17 @@ Update the machine and hub API docs where their recovery and card contracts chan
 | Mechanics | minor | Agents guide and index omit the scoped Back action. | upheld | §6 includes both. |
 
 
+### Round 3 — 2026-12-11
+
+**Lanes:** intent and mechanics. Cross-family requested.
+
+**Input:** `8c182fcee8f2fe4e2ed7956f0b99ff1f5eb4f544`. **State:** reserved.
+
+**Changed since Round 2:** Diff `e26a4d4d5` to `8c182fcee8f2fe4e2ed7956f0b99ff1f5eb4f544`. Review the pre-paste lineage, ambiguous legacy failures through stop and finalize, receipt-card precedence, and the restart path and guide for proven withheld Enter with an unprovable draft.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
