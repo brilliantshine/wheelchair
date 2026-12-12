@@ -17,9 +17,9 @@ One message appeared in the Claude lead’s transcript but stayed pending in the
 
 ## What good looks like
 
-- When Claude’s transcript shows that it took the message, the app recognizes the delivery and moves on without resending.
+- Replay the reported Claude case against the current delivery checks. When the transcript shows that Claude took the message, the app recognizes the delivery and moves on without resending. Fix any gap the replay still exposes.
 - Other agents in the thread keep getting messages while the lead’s delivery is unresolved.
-- When recovery is needed, the card tells the user what to do. Dismissing it retries only when the message never started and it is safe to send. A late confirmation or repeated request causes no duplicate delivery.
+- When recovery is needed, the card tells the user what to do. Dismissing it retries only when the message never started and it is safe to send. A late confirmation or repeated request causes no duplicate delivery. Once Archive begins, recovery cannot send the message.
 
 ## Not doing
 
@@ -27,4 +27,4 @@ Automatic answers to CLI prompts, delivery confirmation and retries for non-lead
 
 ## Constraints
 
-Build on the merged idle backstop. Preserve the safeguards that prevent messages from reaching two leads during a handoff.
+Build on the merged idle backstop and reuse the existing checks for Claude messages delivered during a turn. Preserve the safeguards that prevent messages from reaching two leads during a handoff or being sent after Archive begins.
