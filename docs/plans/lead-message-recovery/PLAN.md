@@ -179,7 +179,7 @@ Update the affected Threads and Agents terminal guide entries and index descript
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | Claude tab expansion and competing receipt evidence (tricky) | Claude connector, lead-input fixture | Standard · Claude Sonnet 5.5 (xhigh) | wc-78a08549b954-worker-5 | Machine lead-input | in_progress |
 | T2 | Independent non-lead delivery, waiting guidance and Agents Back (tricky) | Viewer queue, idle guidance, terminal UI, API, focused tests | Standard · Claude Sonnet 5.5 (high) | wc-78a08549b954-worker-7 | Viewer Spec node and browser commands | done |
-| T3 | Current Codex picker recognition and scoped Escape (tricky) | Codex connector, machine terminal and idle paths, API, focused fixtures | Standard · Claude Sonnet 5.5 (high) | wc-78a08549b954-worker-6 | Machine Codex recovery, terminal, idle and name guard | in_progress |
+| T3 | Current Codex picker recognition and scoped Escape (tricky) | Codex connector, machine terminal and idle paths, API, focused fixtures | Standard · Claude Sonnet 5.5 (high) | wc-78a08549b954-worker-6 | Machine Codex recovery, terminal, idle and name guard | done |
 | T4 | Live send checkpoints and uncertain Enter fencing (tricky) | Machine enrolled submit and integration fixtures | Standard · Claude Sonnet 5.5 (high) | wc-78a08549b954-worker-8 | Machine lead delivery, Send now and name guard | done |
 
 ## Log
@@ -210,3 +210,11 @@ Update the affected Threads and Agents terminal guide entries and index descript
 - 2026-12-11 — Choice: T4, Post-paste observation stays overlay-only; the existing post-paste composer checks cover the rest (`machine/lib/lead-input.js`).
 - 2026-12-11 — Choice: T4, The fake is a shared helper file instead of inline in each test (`machine/test/helpers/lead-picker-fake.js`).
 - 2026-12-11 — T4 accepted (band: self): Focused rerun had 34 passing and the same settings name-guard failure as the comparison commit. Verify the real Codex opt-in and picker capture in the integrated machine suite.
+- 2026-12-11 — Choice: T3, Wrapped footer `... esc` / `back`: the action row is the `back` row, only when it is the row directly after `esc` on the screen; a gap or any other shape is a partial picker (connectors/codex/machine.js).
+- 2026-12-11 — Choice: T3, `label` in the request is optional but must be `Back` when present; `scope`, `epoch`, `action_row` are required (lead-terminal.js validatePermissionResponse).
+- 2026-12-11 — Choice: T3, Any key other than Escape is `key_not_permitted_for_action`; a changed picker body is a new refusal `prompt_content_mismatch` (lead-terminal.js).
+- 2026-12-11 — Choice: T3, The live recapture applies only to picker requests, so existing permission behaviour is unchanged (lead-terminal.js handleKeyLocked).
+- 2026-12-11 — Choice: T3, Held permission prompt is stored as `lead_terminal.held_prompt` and is not shown in the snapshot while the picker is active (lead-terminal.js, service.js).
+- 2026-12-11 — Choice: T3, Request with `interrupt` on a picker screen is refused by the picker guard or `dialog_has_focus`; both are zero-key refusals (lead-terminal.js).
+- 2026-12-11 — Choice: T3, Extra fixtures `wrapped-after-dot`, `wrapped-before-dot`, `wrapped-gap` added (machine/test/fixtures/codex-picker).
+- 2026-12-11 — T3 accepted (band: self): Focused rerun had 70 passing and the same settings name-guard baseline failure. Checked exact scope, Back row and live recapture, no picker permission events, and recovery of an actual permission prompt covered by the picker.
