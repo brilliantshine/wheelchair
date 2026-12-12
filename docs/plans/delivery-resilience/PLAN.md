@@ -153,6 +153,17 @@ git diff --check
 | Intent + Mechanics | major | An unresolved extraction has no demonstrated authorized recovery path for the affected build. | upheld | `viewer/app/comparison-rounds.js:68` requires explicit blocked replacement, and `viewer/app/comparison-workflow.js:36` requires authoritative blocked status or outcome from the prior verifier. Moved to the approved child. It will establish and test a recovery transition with evidence retention, without treating a missing report as a verdict. |
 | Mechanics | minor | Bound Codex rollout becomes unreadable before the Stop can be prepared. | check-once-built | Move this check to the child: receive a legacy Codex verifier Stop while its bound rollout is unreadable, keep it durable through restart and forward it once when its exact turn can be verified. `connectors/codex/machine.js:290,519` identifies the empty read. |
 
+### Round 5 — 2026-12-12
+
+**Lanes:** intent (Claude preferred), mechanics (another family preferred).
+
+**Input:** `6486edb680da6a845f08015ae02cbc557b52a621`. **State:** reserved.
+
+**Changed since Round 4:** The approved split moves missing verifier report and replacement work to its child. The parent retains event acknowledgment, ordinary report transfer, and the worker-launch diagnosis and safe retry.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
