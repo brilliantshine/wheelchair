@@ -77,6 +77,17 @@ git diff --check
 
 ## Review Rounds
 
+### Round 1 — 2026-12-12
+
+**Lanes:** intent (Claude preferred), mechanics (another family preferred).
+
+**Input:** `8e0e32e7ee08f576afbb2e99f6976fc7778cc9ca`. **State:** reserved.
+
+**Changed since Round 0:** Initial whole-Spec review.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
