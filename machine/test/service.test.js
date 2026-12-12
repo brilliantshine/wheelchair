@@ -4799,6 +4799,28 @@ test('succession fence and terminal abort survive repeated requests', async () =
   } finally { await env.close(); }
 });
 
+test('background card delivery times out despite a streaming partial response', async () => {
+  const root = await temp();
+  const hub = http.createServer((request, response) => {
+    request.resume();
+    request.on('end', () => {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.write('{');
+      const timer = setInterval(() => response.write(' '), 100);
+      response.once('close', () => clearInterval(timer));
+    });
+  });
+  await new Promise(resolve => hub.listen(0, '127.0.0.1', resolve));
+  const env = await service(root, { config: { hub_url: `http://127.0.0.1:${hub.address().port}` } });
+  try {
+    const queued = await env.instance.spool('cards', { kind: 'message', session: 'wc-t-lead', thread_id: 't' });
+    const before = Date.now();
+    await env.instance.drainSpool('cards');
+    assert.ok(Date.now() - before < 7000);
+    assert.ok(await fs.stat(queued.file), 'unacknowledged card remains durable');
+  } finally { await env.close(); await closeHttpServer(hub); }
+});
+
 test('succession fence counts an unacknowledged in-flight card and excludes another session', async () => {
   const root = await temp();
   const gate = createMockGate('card relay');

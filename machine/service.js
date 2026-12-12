@@ -482,11 +482,12 @@ function send(response, status, data) {
   response.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
   response.end(json(data));
 }
-function requestJson(urlText, method, headers, payload, timeout = 5000, raw = false) {
+function requestJson(urlText, method, headers, payload, timeout = 5000, raw = false, wallClock = false) {
   return new Promise((resolve, reject) => {
     const url = new URL(urlText);
     const transport = url.protocol === 'https:' ? https : http;
     const data = payload === undefined ? '' : raw ? payload : json(payload);
+    let deadline;
     const request = transport.request(url, { method, timeout, headers: { ...headers, 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } }, response => {
       let answer = '';
       response.on('data', chunk => { answer += chunk; });
@@ -498,6 +499,10 @@ function requestJson(urlText, method, headers, payload, timeout = 5000, raw = fa
     });
     request.on('timeout', () => request.destroy(new Error('timeout')));
     request.on('error', reject);
+    if (wallClock) {
+      deadline = setTimeout(() => request.destroy(new Error('timeout')), timeout);
+      request.on('close', () => clearTimeout(deadline));
+    }
     request.end(data);
   });
 }
@@ -4391,7 +4396,7 @@ class MachineService {
       const pending = { status: 202, body: { ok: true, spooled: true, id } };
       if (!this.config.hub_url) return pending;
       try {
-        const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/cards`, 'POST', { [HUB_HEADER]: await this.secret() }, payload);
+        const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/cards`, 'POST', { [HUB_HEADER]: await this.secret() }, payload, 5000, false, true);
         const body = JSON.parse(response.body || '{}');
         if (response.status >= 200 && response.status < 300) {
           const receipt = { delivery_id: id, worker_key: payload.comparison_result.key };
@@ -4443,7 +4448,7 @@ class MachineService {
       }
       try {
         const { prepared: ignoredPrepared, ...eventBody } = payload;
-        const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/${kind}`, 'POST', { [HUB_HEADER]: await this.secret() }, kind === 'events' ? eventBody : payload);
+        const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/${kind}`, 'POST', { [HUB_HEADER]: await this.secret() }, kind === 'events' ? eventBody : payload, 5000, false, true);
         const trackedClear = kind === 'events' && payload.type === 'prompt-cleared' && Boolean(payload.legacy_prompt_id);
         if (response.status >= 200 && response.status < 300) {
           if (trackedClear) {
