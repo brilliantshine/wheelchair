@@ -156,9 +156,11 @@ Validation: compare the instructions with the saved Mockups plan and remediation
 
 | T1 | tricky: Authenticated committed repair evidence and machine boundary tests | machine/ and reports/T1.md | Standard (GPT gpt-6.1-terra) | wc-d1a189c43e82-worker | Spec machine validation | in_progress |
 | T2 | tricky: Hub admission, delayed first dispatch, replay and replacement ownership | viewer/app/ and focused viewer unit fixtures, excluding T3; reports/T2.md | Standard (GPT gpt-6.1-terra) | wc-d1a189c43e82-worker-2 | Spec viewer comparison commands excluding T3 and protocol | in_progress |
-| T3 | tricky: Normal HTTP Build-to-Verify regression, identity and report provenance | viewer/test/app-comparison-launch-integration.test.js and existing HTTP fixture helper if needed; reports/T3.md | Standard (GPT gpt-6.1-terra) | wc-d1a189c43e82-worker-3 | npm --prefix viewer test -- test/app-comparison-launch-integration.test.js | in_progress |
+| T3 | tricky: Normal HTTP Build-to-Verify regression, identity and report provenance | viewer/test/app-comparison-launch-integration.test.js and existing HTTP fixture helper if needed; reports/T3.md | Standard (GPT gpt-6.1-terra) | wc-d1a189c43e82-worker-3 | npm --prefix viewer test -- test/app-comparison-launch-integration.test.js | pending |
 | T4 | tricky: Repair instructions, Mockups resume runbook and guide | protocol/app/sub-lead.md, docs/guide/ affected citations, MOCKUPS-RESUME.md and reports/T4.md | Standard (GPT gpt-6.1-terra) | wc-d1a189c43e82-worker-4 | Spec §3 source comparison and test/protocol-rules.test.js | in_progress |
 
 ## Log
 
 - 2026-12-12 — Started the approved Full build from f5b06e94d and Start building card 06124f48-a834-427a-8fe7-094ed14aa9f2. Check Once Built has no additional rows.
+- 2026-12-12 — T3 partial checkpoint (band: self): integrated the isolated old-gate reproduction at 14cfcb853. Fresh committed repair returned HTTP 409, worker task is not active. T3 remains pending until the complete HTTP scenarios pass with T1 and T2.
+- 2026-12-12 — Choice: T3, HTTP fixture: use an isolated Git commit behind the machine evidence route double. T1 verifies the real authenticated machine boundary.
