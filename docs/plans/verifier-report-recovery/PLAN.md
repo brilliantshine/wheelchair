@@ -259,6 +259,7 @@ flowchart TD
 | T5 | tricky — Exact machine stop and durable replacement admission/refusal/retirement | machine/lib/verifier-replacement.js, comparison-launch fixture, reports/T5.md | Standard xhigh (gpt / gpt-6.1-terra) | `wc-bec032e67c26-worker-14` | Spec machine command | done |
 | T6 | tricky — Historical reconciliation, private status/open and journal settlement, including C2 | viewer historical result/round workflow and comparison fixtures, reports/T6.md | Standard xhigh (gpt / gpt-6.1-terra) | `wc-bec032e67c26-worker-11` | Spec viewer command and C2 | done |
 | T7 | tricky — Reserved same-owner replacement, early evidence and launch settlement | viewer/app/comparison-replacement.js and launch-admission.js, launch integration fixture, reports/T7.md | Standard xhigh (gpt / gpt-6.1-terra) | `wc-bec032e67c26-worker-13` | Spec viewer command | done |
+| T8 | tricky — Retain original Stop custody while its verifier exits or pauses | machine/service.js, machine/lib/verifier-report-lookup.js, machine/test/service.test.js, reports/T8.md | Standard | | Spec machine command and targeted regression | pending |
 
 ## Log
 
@@ -319,3 +320,5 @@ flowchart TD
 - 2026-12-12 — T7 accepted (band: self, e792f4272 plus integration). Reran the 44-test guarded launch gate and passed HTTP staging in both arrival orders and with only an unresolved observation. Integrated terminal retirement and exact receipt pane identity.
 - 2026-12-12 — Choice: T7, staging: Save early completion and observation separately under the private slot reservation. Dispatch outside admission coordination, publish the child only on its exact positive receipt, and reconcile old staged evidence without a second launch.
 - 2026-12-12 — Integration decisions: Use the existing private session list for recovery status. Use comparison status work owned by the hub and keep the original result out of public projections. Keep the ordinary report stub's enablement out of this build. Origin and local refs still have no branch named for bf57f249f56e, and origin/main's changes since the parent merge are forecast-reserve work.
+
+- 2026-12-12 — Full independent pass 1 found an indefinite reserved Stop after ordinary verifier exit or transient lifecycle changes. Record and fix it under REMEDIATION-1.md before a fresh independent pass.
