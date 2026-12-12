@@ -4346,6 +4346,10 @@ class MachineService {
     const dir = path.join(this.stateDir, 'spool', kind);
     const deliveryId = payload.delivery_id || crypto.randomUUID();
     let timestamp = Date.now(), order = '';
+    if (kind === 'cards') {
+      timestamp = Math.max(timestamp, (this.cardSpoolTime ?? 0) + 1);
+      this.cardSpoolTime = timestamp;
+    }
     if (kind === 'events') {
       // The ID is random. Use a separate sort key for locally prepared events in the same millisecond.
       timestamp = Math.max(timestamp, this.eventSpoolTime ?? 0);
@@ -4371,15 +4375,81 @@ class MachineService {
     await fsp.rename(from, path.join(toDir, file));
     this.log(`rejected ${kind} spool ${file}: ${reason}`);
   }
+  spoolOwner(kind, payload) {
+    // Raw hook files have not yet been authenticated; resolve their session.
+    return (kind === 'events' && payload.prepared !== true
+      ? this.sessions[payload.session]?.thread_id
+      : payload.thread_id || this.sessions[payload.session]?.thread_id) || null;
+  }
+  spoolActive(kind) {
+    this.activeSpoolThreads ||= new Map();
+    if (!this.activeSpoolThreads.has(kind)) this.activeSpoolThreads.set(kind, new Set());
+    return this.activeSpoolThreads.get(kind);
+  }
   async drainSpool(kind) {
+    this.spoolPasses ||= new Map();
+    if (!this.spoolPasses.has(kind)) this.spoolPasses.set(kind, new Set());
+    const passes = this.spoolPasses.get(kind), earlier = [...passes];
+    const pass = this.runSpoolPass(kind, earlier);
+    passes.add(pass);
+    try { return await pass; } finally { passes.delete(pass); }
+  }
+  async runSpoolPass(kind, earlier) {
     if (kind === 'cards' && this.comparison?.journal && this.config.hub_url) {
       this.retryComparisonWorkerResults().catch(() => this.log('comparison worker result retry failed'));
     }
-    if (this.startingUp) return;
-    if (this.drains.has(kind)) return this.drains.get(kind);
-    const running = this.drainSpoolNow(kind).finally(() => this.drains.delete(kind));
-    this.drains.set(kind, running);
-    return running;
+    if (this.startingUp || !this.config.hub_url) return;
+    const dir = path.join(this.stateDir, 'spool', kind);
+    if (kind === 'events') {
+      if (!this.legacySpoolRecovery) {
+        this.legacySpoolRecovery = (async () => {
+          const existing = await fsp.readdir(dir).catch(() => []);
+          for (const session of Object.values(this.sessions)) {
+            for (const event of [...(session.lead_input?.legacy_clears || [])]) {
+              if (event?.delivery_id && !existing.some(file => file.endsWith(`-${event.delivery_id}.json`))) await this.spool('events', event);
+            }
+          }
+        })().finally(() => { this.legacySpoolRecovery = null; });
+      }
+      await this.legacySpoolRecovery;
+    }
+    const active = this.spoolActive(kind), paused = new Set(), skipped = new Set();
+    let starts = 0;
+    const worker = async () => {
+      while (starts < 32) {
+        const files = (await fsp.readdir(dir).catch(() => [])).filter(f => f.endsWith('.json')).sort();
+        const heads = new Map();
+        for (const file of files) {
+          if (skipped.has(file)) continue;
+          const payload = await readJson(path.join(dir, file), null);
+          if (!payload) continue;
+          const owner = this.spoolOwner(kind, payload);
+          if (!heads.has(owner)) heads.set(owner, file);
+        }
+        const eligible = [...heads].filter(([owner]) => !paused.has(owner) && !active.has(owner));
+        if (!eligible.length || starts >= 32 || active.size >= 2) return;
+        this.spoolCursor ||= new Map();
+        const cursor = this.spoolCursor.get(kind);
+        const index = cursor === undefined ? 0 : (eligible.findIndex(([owner]) => owner === cursor) + 1) % eligible.length;
+        const [owner, file] = eligible[index];
+        this.spoolCursor.set(kind, owner);
+        active.add(owner);
+        starts++;
+        try {
+          // Another pass may have removed its snapshot before this reservation.
+          if (await fsp.stat(path.join(dir, file)).then(() => true, () => false)) {
+            const outcome = await this.drainSpoolNow(kind, file);
+            if (outcome === 'skip') skipped.add(file);
+            else if (await fsp.stat(path.join(dir, file)).then(() => true, () => false)) paused.add(owner);
+          }
+        } finally { active.delete(owner); }
+      }
+    };
+    await Promise.all([worker(), worker()]);
+    if (!starts && earlier.length) {
+      await Promise.allSettled(earlier);
+      await Promise.all([worker(), worker()]);
+    }
   }
   async retryComparisonWorkerResults() {
     const { reports } = await this.comparison.journal.status();
@@ -4413,34 +4483,26 @@ class MachineService {
     inflight.set(id, relay);
     return relay;
   }
-  async drainSpoolNow(kind) {
+  async drainSpoolNow(kind, onlyFile = null) {
     if (!this.config.hub_url) return;
     const dir = path.join(this.stateDir, 'spool', kind);
-    if (kind === 'events') {
-      const existing = await fsp.readdir(dir).catch(() => []);
-      for (const session of Object.values(this.sessions)) {
-        for (const event of [...(session.lead_input?.legacy_clears || [])]) {
-          if (!event?.delivery_id) continue;
-          if (!existing.some(file => file.endsWith(`-${event.delivery_id}.json`))) await this.spool('events', event);
-        }
-      }
-    }
-    const files = (await fsp.readdir(dir).catch(() => [])).filter(f => f.endsWith('.json')).sort();
+    const files = (await fsp.readdir(dir).catch(() => [])).filter(f => f.endsWith('.json') && (!onlyFile || f === onlyFile)).sort();
     const pausedThreads = new Set();
     for (const file of files) {
       const receivedAt = nowIso();
       let payload = await readJson(path.join(dir, file), null); if (!payload) continue;
-      const threadId = kind === 'events' && (payload.prepared === true
-        ? payload.thread_id
-        : this.sessions[payload.session]?.thread_id);
+      const threadId = this.spoolOwner(kind, payload);
       if (pausedThreads.has(threadId)) continue;
-      payload.delivery_id ||= this.deliveryId(file);
+      if (!payload.delivery_id) {
+        payload.delivery_id = this.deliveryId(file);
+        await atomicWrite(path.join(dir, file), `${json(payload)}\n`);
+      }
       if (kind === 'events' && payload.prepared !== true) {
         const spooledMatch = /^(\d{13,15})-/.exec(file);
         const spooledAt = spooledMatch ? Number(spooledMatch[1]) : null;
         try {
           const prepared = await this.hook(payload.session, payload, { spooled: true, receivedAt, receiptSource: 'raw-spool', deliveryId: payload.delivery_id, spooledAt });
-          if (prepared.deferred) continue;
+          if (prepared.deferred) return 'skip';
           if (prepared.ignored) { await this.rejectSpool(kind, file, 'event ignored by the live hook handler'); continue; }
           payload = { ...prepared.event, delivery_id: payload.delivery_id };
         } catch (error) { await this.rejectSpool(kind, file, error.message || String(error)); continue; }
@@ -4459,7 +4521,7 @@ class MachineService {
               (answer.legacy_prompt_id === undefined || answer.legacy_prompt_id === payload.legacy_prompt_id) &&
               (answer.delivery_id === undefined || answer.delivery_id === payload.delivery_id)
             );
-            if (!idMatches || answer.staged === true || (answer.applied !== true && answer.superseded !== true)) continue;
+            if (!idMatches || answer.staged === true || (answer.applied !== true && answer.superseded !== true)) return 'skip';
             await this.withSessionLock(payload.session, () => this.withHookLock(payload.session, async () => {
               const sess = this.sessions[payload.session];
               const li = sess?.lead_input;
@@ -4480,7 +4542,7 @@ class MachineService {
           continue;
         }
         if (response.status >= 400 && response.status < 500) {
-          if (trackedClear) continue;
+          if (trackedClear) return 'skip';
           let reason = `hub refused (${response.status})`;
           try { reason = JSON.parse(response.body || '{}').error || reason; } catch { /* keep status */ }
           if (kind === 'cards') await this.sudo.dropped(payload);
@@ -4491,7 +4553,6 @@ class MachineService {
         // The original file and delivery id are retained for the next drain.
       }
       // A slow hub operation for one thread must not hold up another thread's ready event.
-      if (!threadId) break;
       pausedThreads.add(threadId);
     }
   }
@@ -6114,10 +6175,21 @@ class MachineService {
           privateSecret.validateCardPayload(input);
         }
         input.delivery_id ||= relay.delivery_id;
-        // Cards keep their order: anything still spooled from a hub outage goes first.
-        const waiting = (await fsp.readdir(path.join(this.stateDir, 'spool', 'cards')).catch(() => [])).filter(f => f.endsWith('.json'));
-        if (waiting.length && this.config.hub_url) await this.drainSpool('cards');
-        const behind = (await fsp.readdir(path.join(this.stateDir, 'spool', 'cards')).catch(() => [])).some(f => f.endsWith('.json'));
+        const synchronous = ['done', 'package_done', 'lesson', 'permit', 'post_verify', 'resolve', 'disposition'].includes(input.kind);
+        const activeCards = this.spoolActive('cards');
+        const owner = agent.thread_id || null;
+        if (activeCards.has(owner) && !synchronous) {
+          const queued = await this.spool('cards', { ...input, session: agent.name, thread_id: agent.thread_id });
+          this.drainSpool('cards').catch(error => this.log(error));
+          return send(response, 202, { ok: true, spooled: true, id: queued.payload.delivery_id });
+        }
+        const busy = activeCards.has(owner);
+        if (!busy) activeCards.add(owner);
+        try {
+        const cardDir = path.join(this.stateDir, 'spool', 'cards');
+        const files = (await fsp.readdir(cardDir).catch(() => [])).filter(f => f.endsWith('.json'));
+        const cards = await Promise.all(files.map(file => readJson(path.join(cardDir, file), null)));
+        const behind = busy || cards.some(card => card && this.spoolOwner('cards', card) === owner);
         if (['done', 'package_done', 'lesson', 'permit', 'post_verify', 'resolve', 'disposition'].includes(input.kind)) {
           const unavailable = { error: ({
             done: 'the app is unreachable; the done card was not recorded; try again in a minute',
@@ -6149,6 +6221,12 @@ class MachineService {
           return send(response, relay.status, body);
         } catch {
           return send(response, 202, { ok: true, spooled: true, id: queued.payload.delivery_id });
+        }
+        } finally {
+          if (!busy) {
+            activeCards.delete(owner);
+            this.drainSpool('cards').catch(error => this.log(error));
+          }
         }
         } finally { this.pendingCardRelays.delete(relayKey); }
       }

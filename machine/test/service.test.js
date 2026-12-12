@@ -4821,6 +4821,80 @@ test('background card delivery times out despite a streaming partial response', 
   } finally { await env.close(); await closeHttpServer(hub); }
 });
 
+test('spool schedules other threads and legacy files while preserving a stalled thread order', async () => {
+  const root = await temp();
+  const gate = createMockGate('partial card');
+  const calls = [];
+  const hub = http.createServer((request, response) => {
+    let body = ''; request.on('data', chunk => { body += chunk; });
+    request.on('end', () => {
+      const card = JSON.parse(body); calls.push(card);
+      if (card.text === 'a1') {
+        response.writeHead(200, { 'content-type': 'application/json' }); response.write('{');
+        gate.hold().then(() => response.end('}'));
+      } else { response.writeHead(200, { 'content-type': 'application/json' }); response.end('{}'); }
+    });
+  });
+  await new Promise(resolve => hub.listen(0, '127.0.0.1', resolve));
+  const env = await service(root, { config: { hub_url: `http://127.0.0.1:${hub.address().port}` } });
+  try {
+    await env.instance.spool('cards', { kind: 'message', thread_id: 'a', text: 'a1' });
+    await env.instance.spool('cards', { kind: 'message', thread_id: 'a', text: 'a2' });
+    await env.instance.spool('cards', { kind: 'message', text: 'legacy' });
+    await env.instance.spool('cards', { kind: 'message', thread_id: 'b', text: 'b1' });
+    const draining = env.instance.drainSpool('cards');
+    await gate.waitForReady(draining);
+    const deadline = Date.now() + 3000;
+    while ((!calls.some(c => c.text === 'b1') || !calls.some(c => c.text === 'legacy')) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20));
+    assert.ok(calls.some(c => c.text === 'b1'));
+    assert.ok(calls.some(c => c.text === 'legacy'));
+    assert.ok(!calls.some(c => c.text === 'a2'));
+    gate.release(); await draining;
+    assert.deepEqual(calls.filter(c => c.thread_id === 'a').map(c => c.text), ['a1', 'a2']);
+  } finally { gate.release(); await env.close(); await closeHttpServer(hub); }
+});
+
+test('direct card admission isolates threads and refuses a synchronous card behind its own head', async () => {
+  const root = await temp(); const gate = createMockGate('thread a card');
+  const directGate = createMockGate('direct thread a card');
+  const calls = [];
+  const hub = http.createServer((request, response) => {
+    let body = ''; request.on('data', chunk => { body += chunk; });
+    request.on('end', () => {
+      const card = JSON.parse(body); calls.push(card);
+      const reply = () => { response.writeHead(200, { 'content-type': 'application/json' }); response.end('{}'); };
+      if (card.text === 'a1') gate.hold().then(reply);
+      else if (card.text === 'a3') directGate.hold().then(reply);
+      else reply();
+    });
+  });
+  await new Promise(resolve => hub.listen(0, '127.0.0.1', resolve));
+  const env = await service(root, { config: { hub_url: `http://127.0.0.1:${hub.address().port}` } });
+  try {
+    await start(env, { thread_id: 'a', token: 'a-token' });
+    await start(env, { thread_id: 'b', token: 'b-token' });
+    const first = await env.instance.spool('cards', { kind: 'message', thread_id: 'a', session: 'wc-a-lead', text: 'a1' });
+    const draining = env.instance.drainSpool('cards'); await gate.waitForReady(draining);
+    const other = await api(env, 'POST', '/v1/agent/cards', { kind: 'done' }, agentHeader('b-token'));
+    assert.equal(other.status, 200);
+    const refused = await api(env, 'POST', '/v1/agent/cards', { kind: 'done' }, agentHeader('a-token'));
+    assert.equal(refused.status, 503);
+    const queued = await api(env, 'POST', '/v1/agent/cards', { kind: 'message', text: 'a2' }, agentHeader('a-token'));
+    assert.equal(queued.status, 202);
+    assert.ok(!calls.some(c => c.text === 'a2'));
+    gate.release(); await draining;
+    const deadline = Date.now() + 3000;
+    while (!calls.some(c => c.text === 'a2') && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20));
+    assert.deepEqual(calls.filter(c => c.text === 'a1').map(c => c.delivery_id), [first.payload.delivery_id]);
+    assert.deepEqual(calls.filter(c => c.text === 'a1' || c.text === 'a2').map(c => c.text), ['a1', 'a2']);
+    const direct = api(env, 'POST', '/v1/agent/cards', { kind: 'message', text: 'a3' }, agentHeader('a-token'));
+    await directGate.waitForReady(direct);
+    assert.equal((await api(env, 'POST', '/v1/agent/cards', { kind: 'done' }, agentHeader('a-token'))).status, 503);
+    assert.equal((await api(env, 'POST', '/v1/agent/cards', { kind: 'done' }, agentHeader('b-token'))).status, 200);
+    directGate.release(); assert.equal((await direct).status, 200);
+  } finally { gate.release(); directGate.release(); await env.close(); await closeHttpServer(hub); }
+});
+
 test('succession fence counts an unacknowledged in-flight card and excludes another session', async () => {
   const root = await temp();
   const gate = createMockGate('card relay');
