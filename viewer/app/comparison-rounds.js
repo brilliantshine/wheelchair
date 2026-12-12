@@ -89,4 +89,4 @@ function verifierReport(thread, caller, id, slot) {
   return { round_id: id, slot, pass: round.pass, revision: structuredClone(round.revision), ...(child.replaces ? { replaces: child.replaces } : {}) };
 }
 function workerReport(input) { return { task: required(input.task, 'task'), acceptance_id: required(input.acceptance_id, 'acceptance'), revision: revision(input.revision) }; }
-module.exports = { open, bind, roster, verifierReport, workerReport };
+module.exports = { authorize, open, bind, roster, verifierReport, workerReport };
