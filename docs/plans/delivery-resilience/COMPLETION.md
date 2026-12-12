@@ -25,13 +25,13 @@ verified-by:
 | Durable event intake, exact delivery IDs, async input wake and split admission/settlement | this run; extends pre-existing event receipt wake | `viewer/app/sessions.js:2625`, `viewer/app/sessions.js:1830` | Durable admission/lead delivery, report retry, comparison verifier; real machine/hub fixtures |
 | Bounded report transcript lookup and atomic report intake, with text fast path | pre-existing; isolation and regression checks this run | `viewer/app/sessions.js:1143`, `viewer/test/app-report-retry.test.js:73` | Hold A's required lookup while B's event commits; A's report and ID save together once, and a text-bearing completion skips lookup |
 | Exact quota evidence, durable pending attribution, startup and final launch fencing, separate background settlement | this run | `viewer/app/quota-pending.js:26`, `viewer/app/quota-pending.js:63`, `viewer/app/usage.js:653` | Durable admission checks for restart, independent pool, older reset/deadline, duplicate intake, stale or unknown generation and dispatch race |
-| Keyed queue/roster work and exact positive readiness, with initialization and handoff gates | this run | `viewer/app/sessions.js:3690`, `viewer/app/sessions.js:4224` | Durable admission and comparative two-thread real-service tests; Check Once Built 1 below |
+| Keyed queue/roster work and exact positive readiness, with initialization and handoff gates | this run | `viewer/app/sessions.js:3700`, `viewer/app/sessions.js:4234` | Durable admission and comparative two-thread real-service tests; Check Once Built 1 below |
 | Remove routine hub-wide scans in delivery hot paths | pre-existing; new duties use the index | `viewer/app/thread-work.js:204`, `viewer/app/threads.js:161`, `viewer/app/project-lead.js:390` | Keyed retry and polling index checks |
 | Unrelated ready, retryable event failure, exact replay and ordered queue with attachments | this run | `viewer/test/app-comparison-publication-integration.test.js:247`, `viewer/test/app-comparison-publication-integration.test.js:386` | Real machine and hub, isolated agent/pane doubles; assertions below |
 | Queue display, current activity, exact mismatch proof and retry availability | this run | `viewer/app/delivery-status.js:31`, `viewer/app/chat.js:521`, `viewer/pages/thread.js:5173`, `viewer/pages/thread.js:5845` | Polling index plus Chromium and Firefox queue states, running/completed lead and resolved/no-op |
 | Exact authenticated retry, stale click, coalescing, current proof and take-back | this run | `viewer/app/retry-delivery.js:7`, `viewer/app/routes.js:1409`, `viewer/app/sessions.js:1905` | Polling index and real-service queue/attachment fixtures; browser action and queue tests |
 | Bound launch diagnostics and keep action, identity, elapsed time and outcome private | this run | `machine/service.js:5117`, `viewer/app/launch-admission.js:20`, `viewer/app/sessions.js:1083` | Isolated admission and machine delays; launch integration and machine launch fixtures |
-| One authorized launch and durable outcome per binding; safe legacy replay/refusal and caller deadline | this run | `viewer/app/launch-admission.js:44`, `viewer/app/wc.js:15`, `machine/service.js:5117` | Real machine and hub lost reply, one worker and worktree, ended replay, changed binding refusal, old record refusal, expired waiter and CLI deadline |
+| One authorized launch and durable outcome per binding; safe legacy replay/refusal and caller deadline | this run | `viewer/app/launch-admission.js:51`, `viewer/app/wc.js:15`, `machine/service.js:5117` | Real machine and hub lost reply, one worker and worktree, ended replay, changed binding refusal, old record refusal, expired waiter and CLI deadline |
 | Mockups incident comparison and operator recovery | this run | `docs/plans/delivery-resilience/MOCKUPS-RECOVERY.md:1`, `docs/plans/delivery-resilience/reports/T11.md:1` | Reviewed saved timed T2/roster, distinct saved verifier evidence, isolated launch reproduction |
 
 ## Deviations from plan
@@ -90,7 +90,7 @@ The launch fixture's standalone timing trace recorded `hub-admission elapsed_ms=
 
 ### Full run and later checks
 
-Verification pass 1 found required fixes. The full runner awaits a passing recheck of the remediated commit.
+Verification passes 1 and 2 found required fixes. The full runner awaits a passing two-provider check of the remediated commit.
 
 ## Known gaps / residual risks
 
@@ -105,3 +105,9 @@ The verifiers rejected `3ed93d9a47205ccc7dd8f23f33fa59b3e6d99358`. The original 
 The initialized fixture now captures the actual first completion, with a private launch instance and exact pane, after an acknowledged and dropped ready. The same first completion can be accepted before the roster arrives. The expired queue waiter produces a single sanitized queue diagnostic and launches no worker. The independent targeted candidate runs passed 5 cross-thread/initialized/admission checks, 3 journal checks, 2 buffered/token checks and 10 adjacent fixture checks. The full and independent rechecks remain pending.
 
 On the integrated remediation, the focused machine command passed 279 tests. The combined two focused viewer commands passed 131 tests and the adjacent fixture recheck passed 11 tests. The later-ready test recorded 99 timer ticks while thread A was still held. Six additional fixture timing cases from the root picker rerun passed after the fixture assertions waited for durable settlement. Their comparison rerun passed all six.
+
+### Remediation 2
+
+The second round checked `f540d559c9a6f5693c0aa74c9171b09e0c1d4fda`. Claude’s report registered. The lead confirmed a Codex startup binding check prevented the GPT report from registering despite two completed session responses. The lead authorized preserving that round and its evidence while opening a fresh Full round. See [the findings, report receipt and repairs](REMEDIATION-2.md).
+
+Commit `c81a61df5d6f4bca0d4ff296b757e642fe12492c` rejects explicitly stale startup completions before they can change the current initial turn. It checks the caller’s absolute deadline under the admission lock, even when a timeout callback has yet to run. The focused machine and viewer runs passed 279 and 132 checks. The independent affected-case reruns passed for idle settlement, consultation polling, and the two cancellation timing cases. The exact real-machine later-ready check recorded 99 subsequent timer ticks with A still held. The independent comparison found the same provider-name guard failure and also reproduced an anchored-reader browser failure at the same assertion. The fresh verification and full coverage are pending.
