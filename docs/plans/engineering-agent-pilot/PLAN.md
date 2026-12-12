@@ -142,6 +142,11 @@ flowchart TD
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 
-| T1 | tricky — Publish the opt-in engineering pilot and guide | `protocol/app/engineering-pilot.md`, `protocol/app/AGENTS.md`, `docs/guide/recipes.md`, `docs/guide/README.md`, task report | Standard (Claude Sonnet 5.5) | wc-b290a6881e3e-worker | Protocol rules, comparison diff check, documentation walkthrough | in_progress |
+| T1 | tricky — Publish the opt-in engineering pilot and guide | `protocol/app/engineering-pilot.md`, `protocol/app/AGENTS.md`, `docs/guide/recipes.md`, `docs/guide/README.md`, task report | Standard (Claude Sonnet 5.5) | wc-b290a6881e3e-worker | Protocol rules, comparison diff check, documentation walkthrough | done |
 
 ## Log
+
+- 2026-12-11 — Choice: T1, guide: appended the recipe and index entry to the existing list and cited the playbook in the recipe.
+- 2026-12-11 — Choice: T1, playbook: used six numbered sections and named the ordinary per-task report path for the later exercise.
+- 2026-12-11 — Choice: T1, router: placed the entry before `aside.md`.
+- 2026-12-11 — T1 accepted (band: self): read the diff and report, confirmed ownership and independently passed 78 protocol tests, the comparison diff check and the documentation walkthrough.
