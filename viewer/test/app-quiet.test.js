@@ -124,7 +124,9 @@ test('starter message before warning leaves quiet stage unchanged', () => run(as
 test('retry of unanswered child start resets its starter after success', () => run(async f => {
   const id = await seedQuiet(f, f.sub);
   const t = await f.read(); const child = t.sessions.find(x => x.name === f.worker.name);
-  child.live = false; child.unanswered_start = { body: { name: child.name, token: child.token, role: 'worker' }, first_message: false };
+  const request = f.c.machine.calls.find(call => call.method === 'POST' && call.path === '/v1/sessions' && call.body.name === child.name);
+  assert.ok(request);
+  child.live = false; child.unanswered_start = { body: request.body, first_message: false };
   await f.hub.save(t);
   await f.start(f.sub, 'worker', 'worker');
   const fresh = await f.read(); assert.equal(fresh.sessions.find(x => x.name === f.sub.name).quiet_card, undefined);

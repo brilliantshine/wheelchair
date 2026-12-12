@@ -476,6 +476,10 @@ test('two real threads progress across a failed event relay and replay one commi
   assert.ok(replay.status < 300);
   assert.equal(replay.body.duplicate, true, JSON.stringify(replay.body));
   await wait(() => captures.find(item => item.name === aName && item.text?.includes(reference)), 'attached A entry missing');
+  await wait(async () => {
+    const target = (await readA()).sessions.find(item => item.name === aName);
+    return target?.queue.length === 1 && target.queue[0].text === 'A third' && target.turn_ended === false;
+  }, 'attached A entry did not settle before its turn ended');
   const end = await event(ctx, a.id, aName, 'turn-ended', { turn_end_seq: 2, delivery_id: crypto.randomUUID() });
   assert.ok(end.status < 300, JSON.stringify(end.body));
   await wait(() => captures.find(item => item.name === aName && item.text?.includes('A third')), 'A third entry missing');

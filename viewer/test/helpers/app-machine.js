@@ -179,16 +179,21 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
     if (request.method === 'GET' && receiptName) {
       if (status.comparison_launch !== 1) return send(response, 404, { error: 'not found' });
       const name = decodeURIComponent(receiptName);
-      const { thread_id, role, attempt_id } = Object.fromEntries(url.searchParams);
+      const { thread_id, role, attempt_id, started_by, started_by_instance } = Object.fromEntries(url.searchParams);
       const session = sessions.get(name);
       if (!session) return send(response, 404, { error: 'start receipt not found' });
       const exact = session.attempt_id ? session.attempt_id === attempt_id
         : session.token && session.token === request.headers['x-wheelchair-start-token'];
-      if (!comparisonRoles.has(role) || session.purpose === 'planning' || session.thread_id !== thread_id
-        || session.role !== role || !exact) return send(response, 409, { error: 'start receipt identity mismatch or incompatible legacy receipt' });
+      const callerTokenMatches = Boolean(started_by && session.token && session.token === request.headers['x-wheelchair-start-token']);
+      if ((!comparisonRoles.has(role) && !callerTokenMatches) || session.purpose === 'planning' || session.thread_id !== thread_id
+        || session.role !== role || !exact || (started_by && session.started_by !== started_by)
+        || (started_by_instance && session.started_by_instance !== started_by_instance)) {
+        return send(response, 409, { error: 'start receipt identity mismatch or incompatible legacy receipt' });
+      }
       const publicSession = startProjection(session);
       delete publicSession.token;
       return send(response, 200, { state: 'started', name, thread_id, role, attempt_id,
+        ...(started_by ? { started_by: session.started_by, started_by_instance: session.started_by_instance } : {}),
         comparison_build: session.comparison_build, session: publicSession });
     }
     if (request.method === 'POST' && url.pathname === '/v1/sessions') {
@@ -407,6 +412,7 @@ function startSession(response, sessions, input) {
   if (sessions.has(input.name)) return response && send(response, 201, startProjection(sessions.get(input.name)));
   const session = {
     ...input,
+    started_by_instance: sessions.get(input.started_by)?.session_instance,
     status: 'ready',
     running: true,
     worktree: input.worktree || `/tmp/${input.name}`,

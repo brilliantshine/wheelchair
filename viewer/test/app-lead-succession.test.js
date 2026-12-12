@@ -218,9 +218,14 @@ async function fixture(t, { provider = 'claude', capability = 1, alternate = tru
   f.saved = () => f.hub.thread('t1');
   f.complete = async (name, changes = {}) => {
     const { status, receipts } = machine.leadInputs.get(name);
-    const turnId = status.turn_id;
-    const receipt = [...receipts.values()].find(item => item.turn_id === turnId);
-    assert.ok(receipt && turnId, `no active receipt for ${name}`);
+    const receipt = await until(async () => {
+      const active = status.turn_id && [...receipts.values()].find(item => item.turn_id === status.turn_id);
+      if (!active) return false;
+      const saved = await f.saved();
+      const target = inSession(saved, name);
+      return (target?.init_gate?.submit_id === active.id || saved.sent?.some(entry => entry.submit_id === active.id)) && active;
+    });
+    const turnId = receipt.turn_id;
     const event = { type: 'turn-ended', thread_id: 't1', session: name, pane_generation: 1,
       delivery_id: `completed-${turnId}`, receipt_turn_id: turnId, ...changes };
     Object.assign(receipt, { turn_state: 'ended', completion: event });
@@ -850,8 +855,10 @@ test('ladder fallback changes the thread provider and keeps the next gated recov
   assert.equal((await f.saved()).lead_succession[0].to_account.id, 'default-gpt');
   await f.complete(op.candidate);
   f.machine.sessions.get(op.candidate).running = false;
-  await f.hub.pollDead();
-  await until(() => f.starts[1]);
+  await until(async () => {
+    await f.hub.pollDead();
+    return f.starts[1];
+  });
   assert.equal(f.starts[1].idle_start, true);
   assert.equal(f.starts[1].cli, 'codex');
   assert.equal(f.starts[1].account.id, 'default-gpt');
@@ -885,6 +892,7 @@ test('unknown predecessor work stays pinned across restart, then confirmed unsen
   assert.deepEqual(inSession(saved, op.candidate).queue.map(entry => entry.id), ['q1', 'q2']);
   await f.complete(op.candidate);
   await f.complete(op.candidate);
+  await until(() => f.inputs.length >= 3);
   assert.deepEqual(f.inputs.slice(1).map(input => input.text.split('\n')[0]), ['first', 'second']);
   assert.notEqual(f.inputs[1].id, 'ambiguous');
 });
@@ -917,6 +925,7 @@ test('user messages, card answers and child reports retain order across promotio
   assert.deepEqual(inSession(saved, op.candidate).queue.map(entry => entry.text), expected);
   for (const work of expected) await f.complete(op.candidate);
   await f.hub.retryQueues();
+  await until(() => f.inputs.length >= expected.length + 1);
   assert.deepEqual(f.inputs.slice(1).map(input => input.text.split('\n')[0]), expected);
   assert.ok(f.inputs.every(input => input.name === op.candidate));
 });
@@ -969,6 +978,7 @@ test('hub restart after decision resumes activation, initialization and stop wit
   assert.deepEqual(f.inputs.map(input => input.id), [submitId]);
   assert.equal(inSession(await f.saved(), op.candidate).init_gate.state, 'pending');
   await f.complete(op.candidate);
+  await until(() => f.inputs.length >= 2);
   assert.deepEqual(f.inputs.map(input => input.kind), ['initialize', 'user']);
   assert.equal((await f.saved()).lead_succession.length, 1);
 });
@@ -1012,6 +1022,7 @@ for (const failure of ['none', 'failed', 'interrupted', 'limited', 'reset limit'
       assert.deepEqual(successor.queue.map(entry => entry.text), ['queued work']);
       assert.equal(f.inputs.length, 1);
     } else {
+      await until(() => f.inputs.length >= 2);
       assert.deepEqual(f.inputs.map(input => input.kind), ['initialize', 'user']);
       await post(f.hub, `sessions/${op.candidate}/keys`, { keys: 'x' }, 200);
     }
@@ -1049,7 +1060,10 @@ test('confirmed successor exit reconciles receipts and carries inherited assignm
   await finishPromotion(f, op);
   await f.complete(op.candidate);
   const info = f.machine.leadInputs.get(op.candidate);
-  const receipt = info.receipts.get(f.inputs[1].id);
+  const receipt = await until(async () => {
+    const accepted = info.receipts.get(f.inputs[1]?.id);
+    return accepted && (await f.saved()).sent.some(entry => entry.submit_id === accepted.id) && accepted;
+  });
   Object.assign(receipt, { turn_state: 'ended', no_completion_due: true });
   await f.change(thread => {
     const successor = inSession(thread, op.candidate);
@@ -1059,8 +1073,8 @@ test('confirmed successor exit reconciles receipts and carries inherited assignm
   });
   await f.message('still waiting');
   f.machine.sessions.get(op.candidate).running = false;
-  await f.hub.pollDead();
   const saved = await until(async () => {
+    await f.hub.pollDead();
     const thread = await f.saved();
     return thread.active_lead !== op.candidate && thread;
   });
@@ -1098,6 +1112,7 @@ test('a queued stage-two quiet reminder is delivered once to the successor and r
   await f.complete(op.candidate);
   await f.complete(op.candidate);
   await f.hub.retryQueues();
+  await until(async () => Boolean(inSession(await f.saved(), child).quiet_starter_at));
   assert.equal(f.inputs.filter(input => input.text.startsWith(reminder.text)).length, 1);
   const saved = await f.saved();
   assert.ok(inSession(saved, child).quiet_starter_at);
@@ -1165,6 +1180,7 @@ test('remote handoff context includes readable completion', async t => {
   assert.deepEqual(state.plan_files, ['docs/plans/remote-plan/COMPLETION.md']);
   const expected = ['queued work', '[card command] ran: exit 0', '[card sudo] sudo ran: exit 0', 'later user message'];
   for (const _ of expected) await f.complete(op.candidate);
+  await until(() => f.inputs.length >= expected.length + 1);
   assert.deepEqual(f.inputs.slice(1).map(input => input.text.split('\n')[0]), expected);
 });
 

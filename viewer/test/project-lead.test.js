@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { api, card, close, event, machinePost, setup, thread } = require('./helpers/app.js');
+const { api, card, close, event, machinePost, setup, thread, waitForHubEffect } = require('./helpers/app.js');
 const { makeDir } = require('./helpers/server.js');
 const { Hub } = require('../app/hub.js');
 const settings = require('../app/settings.js');
@@ -855,6 +855,7 @@ test('silent restart transfers user messages once and preserves non-system quest
   assert.deepEqual(lead.queue.map(item => item.source), ['user']);
   assert.equal(lead.queue.filter(item => item.text === 'waiting').length, 1);
   await event(c, id, lead.name, 'turn-ended');
+  await waitForHubEffect(() => c.machine.sessions.get(lead.name).submits?.length >= 2, 'message after silent restart');
   const submits = c.machine.sessions.get(lead.name).submits;
   assert.equal(submits.filter(text => text === 'waiting').length, 1);
   assert.match(submits[0], /^\[wc:context restart\]/);
@@ -947,6 +948,7 @@ test('busy lead drops auto-group work when a question opens before turn end', as
   saved = await hub.thread(source.id); assert.deepEqual(saved.sessions[0].queue.map(x => x.source), ['app', 'user']);
   saved.cards.push({ kind: 'question', id: 'q' }); await hub.save(saved);
   await hub.event({ thread_id: source.id, session: saved.sessions[0].name, type: 'turn-ended' });
+  await waitForHubEffect(async () => !(await hub.thread(source.id)).sessions[0].queue.length, 'replacement after obsolete auto-group work');
   assert.deepEqual(submitted, ['user follow-up']);
   assert.deepEqual((await hub.thread(source.id)).sessions[0].queue, []);
 });
@@ -1039,6 +1041,8 @@ test('real auto-group lifecycle hides queued and transcript turns in all wake mo
   await checkChat(id);
   c.machine.sessions.get(lead.name).submits = [];
   await event(c, id, lead.name, 'turn-ended');
+  await waitForHubEffect(async () => c.machine.sessions.get(lead.name).submits?.length
+    && !(await hub.thread(id)).sessions.at(-1).queue.length, 'queued auto-group work to settle');
   addTranscript(lead); await checkChat(id);
   // End the lead without a user decision; the silent wake has no divider.
   await hub.withThread(id, async () => {
