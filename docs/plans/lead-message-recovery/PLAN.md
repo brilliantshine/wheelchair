@@ -177,7 +177,7 @@ Update the affected Threads and Agents terminal guide entries and index descript
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
-| T1 | Claude tab expansion and competing receipt evidence (tricky) | Claude connector, lead-input fixture | Standard · Claude Sonnet 5.5 (xhigh) | wc-78a08549b954-worker-5 | Machine lead-input | in_progress |
+| T1 | Claude tab expansion and competing receipt evidence (tricky) | Claude connector, lead-input fixture | Standard · Claude Sonnet 5.5 (xhigh) | wc-78a08549b954-worker-5 | Machine lead-input | done |
 | T2 | Independent non-lead delivery, waiting guidance and Agents Back (tricky) | Viewer queue, idle guidance, terminal UI, API, focused tests | Standard · Claude Sonnet 5.5 (high) | wc-78a08549b954-worker-7 | Viewer Spec node and browser commands | done |
 | T3 | Current Codex picker recognition and scoped Escape (tricky) | Codex connector, machine terminal and idle paths, API, focused fixtures | Standard · Claude Sonnet 5.5 (high) | wc-78a08549b954-worker-6 | Machine Codex recovery, terminal, idle and name guard | done |
 | T4 | Live send checkpoints and uncertain Enter fencing (tricky) | Machine enrolled submit and integration fixtures | Standard · Claude Sonnet 5.5 (high) | wc-78a08549b954-worker-8 | Machine lead delivery, Send now and name guard | done |
@@ -218,3 +218,12 @@ Update the affected Threads and Agents terminal guide entries and index descript
 - 2026-12-11 — Choice: T3, Request with `interrupt` on a picker screen is refused by the picker guard or `dialog_has_focus`; both are zero-key refusals (lead-terminal.js).
 - 2026-12-11 — Choice: T3, Extra fixtures `wrapped-after-dot`, `wrapped-before-dot`, `wrapped-gap` added (machine/test/fixtures/codex-picker).
 - 2026-12-11 — T3 accepted (band: self): Focused rerun had 70 passing and the same settings name-guard baseline failure. Checked exact scope, Back row and live recapture, no picker permission events, and recovery of an actual permission prompt covered by the picker.
+- 2026-12-11 — Choice: T1, The cross-kind rule compares exact versus expanded, not "any two attachments", so same-kind attachments keep first-unclaimed order and a tab-free receipt behaves exactly as before (`connectors/claude/machine.js`, top-level selection).
+- 2026-12-11 — Choice: T1, Competition is symmetric: exact-before-expanded and expanded-before-exact are both `pending`, including a human row before an attachment (same file).
+- 2026-12-11 — Choice: T1, A positively linked `send_now` steer skips the human-versus-attachment comparison, because its link is stronger evidence (same file).
+- 2026-12-11 — Choice: T1, Human rows after the first attachment are not counted as separate prompts, and consumption is not required to match the attachment's kind, so a mixed-kind linked or no-id consumption still settles as before (same file; `resolveQueued` unchanged).
+- 2026-12-11 — Choice: T1, Ambiguity returns `pending`, not `queued`, so a contested attachment is not claimed by this receipt (same file).
+- 2026-12-11 — Choice: T1, Expansion applies only when the receipt text holds a tab; edge tabs are already removed by the existing trim, so only interior tabs are observable (`claudeReceiptTextMatch`).
+- 2026-12-11 — Choice: T1, The HTTP test drives a real `submit` through the fake tmux (pane flips to a pasted draft on paste and back on Enter) and uses an empty `❯ ` composer, because the real Claude composer reads `readyClaude`'s placeholder as a draft (`machine/test/lead-input.test.js`, test 15).
+- 2026-12-11 — Choice: T1, Ran seven neighbouring suites beyond the brief's one command to cover the existing fixtures the brief named, which live outside my files (validation only; no edits there).
+- 2026-12-11 — T1 accepted (band: self): Focused rerun passed 18 tests. HTTP lookup settled a pending tab-expanded receipt with unchanged pane input counts, and competing exact and expanded evidence stayed pending.
