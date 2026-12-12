@@ -260,6 +260,7 @@ flowchart TD
 | T6 | tricky — Historical reconciliation, private status/open and journal settlement, including C2 | viewer historical result/round workflow and comparison fixtures, reports/T6.md | Standard xhigh (gpt / gpt-6.1-terra) | `wc-bec032e67c26-worker-11` | Spec viewer command and C2 | done |
 | T7 | tricky — Reserved same-owner replacement, early evidence and launch settlement | viewer/app/comparison-replacement.js and launch-admission.js, launch integration fixture, reports/T7.md | Standard xhigh (gpt / gpt-6.1-terra) | `wc-bec032e67c26-worker-13` | Spec viewer command | done |
 | T8 | tricky — Retain original Stop custody while its verifier exits or pauses | machine/service.js, machine/test/service.test.js, reports/T8.md | Sub-lead (gpt / gpt-6.2-sol) | `wc-bec032e67c26-sub-lead` | Spec machine command and targeted regression | done |
+| T9 | small — Scope private lookup eligibility before connector dispatch | viewer/app/report-lookup.js, reports/T9.md | Standard (gpt) | pending | Activity and Codex missed-turn tests, Spec commands and C1/C2 | active |
 
 ## Log
 
