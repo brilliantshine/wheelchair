@@ -1,6 +1,6 @@
 ---
 slug: verifier-report-recovery
-status: verifying
+status: done
 created: 2026-12-12
 ---
 
