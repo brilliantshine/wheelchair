@@ -1,6 +1,6 @@
 ---
 slug: mockups-popup
-status: ready-for-review
+status: approved
 created: 2026-12-11
 ---
 
@@ -59,6 +59,21 @@ created: 2026-12-11
 - Comment on a spot enters placement. Tap or click places a point, and drag marks an area. A keyboard user can pan the canvas to align the desired spot with a visible center indicator and press a keyboard-accessible Place pin at center control, then type and send. Disable center placement while the indicator is outside the rendered mockup. After placing any mark, the composer stays open and drag pans again on desktop and phone. Move pin returns to placement while keeping the draft and last mark until a replacement is committed. Scrolling, pinch, and desktop Space-drag remain available during placement. Panning, pinch or an interrupted drag never create or replace a mark.
 - The mark stays attached to the original pixel coordinates across zoom, pan, and resize. Preserve drafts by exact mockup identity when switching screens or closing and reopening. Keep the draft on send failure. Send the existing comment format naming the correct file and original coordinates, subject to the same thread and artifact availability rules.
 - Keep the open viewer, chosen version, scroll and zoom position, and draft stable across normal thread polls. Reset viewport state when choosing a different original. If the selected artifact becomes unavailable, keep the selection identified and the unsent draft intact, show an unavailable state, and disable actions that depend on accessing that artifact.
+
+### Viewing and commenting flow
+
+```mermaid
+flowchart TD
+  open["Open the selected mockup"] --> viewer["Inspect the original in the popup"]
+  viewer --> place["Choose Comment on a spot"]
+  place --> draft["Place a mark and write a comment"]
+  draft --> inspect["Pan or zoom with the draft open"]
+  inspect --> draft
+  draft --> move["Choose Move pin to place again"]
+  move --> place
+  draft --> send["Send the comment"]
+  viewer --> back["Close and return to the opener"]
+```
 
 ### Validation
 
@@ -138,3 +153,5 @@ Decision 6 approved question `8bb51cff-1ff3-4f40-b7c5-0cdb33eae38a`, group `ga-b
 |------|------|--------|------|
 | `bad4bd14-269f-43fe-87ca-63090ac8bcc7` | `docs/plans/mockups-popup/artifacts/mockup-popup-desktop-dark-v2.html` | Mockups dialog, desktop dark, wide mockup at fit | 1440 × 900 |
 | `f7aa757e-75ee-4eca-a7f4-b176eb724183` | `docs/plans/mockups-popup/artifacts/mockup-popup-phone-light.html` | Mockups dialog, phone light, zoomed with spot comment | 390 × 844 |
+
+Ready check, 2026-12-11. The hub and machine returned session state, no planning assignment was live, Claude reported a valid login, and Codex preflight passed.
