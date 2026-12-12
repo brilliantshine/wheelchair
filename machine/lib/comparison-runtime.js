@@ -1,6 +1,7 @@
 'use strict';
 
 const path = require('node:path');
+const fs = require('node:fs/promises');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const gitFile = promisify(execFile);
@@ -202,15 +203,33 @@ function createComparisonRuntime(service, { requestJson, commandAsync, hubHeader
       const refuse = () => { throw Object.assign(new Error('repair task refused'), { status: 409 }); };
       const unavailable = () => { throw Object.assign(new Error('repair evidence unavailable'), { status: 503 }); };
       if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).sort().join(',') !== 'build,slug,starter,starter_attempt,task,thread_id' || !['thread_id', 'starter', 'starter_attempt', 'task'].every(k => typeof body[k] === 'string' && body[k].length > 0 && body[k].length <= 128 && !/[\x00-\x1f\x7f]/.test(body[k])) || typeof body.slug !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,79}$/.test(body.slug) || body.slug.includes('..')) refuse();
-      const s = service.sessions[body.starter];
-      try { const a = active(s); if (a.thread_id !== body.thread_id || a.attempt !== body.starter_attempt || !equal(a.build, body.build)) refuse(); } catch { refuse(); }
+      const checkStarter = () => {
+        const s = service.sessions[body.starter];
+        let a;
+        try { a = normalizeActiveAgent(s, sessions()); } catch { refuse(); }
+        if (a.thread_id !== body.thread_id || a.attempt !== body.starter_attempt || !equal(a.build, body.build)) refuse();
+        let live;
+        try { live = service.liveTmux(); } catch { unavailable(); }
+        if (!live) unavailable();
+        if (!live.has(s.name) || !service.comparisonPaneMatches(s)) refuse();
+        return s;
+      };
+      const s = checkStarter();
       const root = s.primary_worktree || s.worktree;
       if (typeof root !== 'string' || !path.isAbsolute(root) || (s.repos && !Object.values(s.repos).some(r => r.worktree === root))) refuse();
       const file = `docs/plans/${body.slug}/PLAN.md`;
+      const deadline = Date.now() + 8000;
       const git = async (...args) => {
-        try { return (await gitFile('git', ['-C', root, ...args], { timeout: 15000, maxBuffer: 2 * 1024 * 1024 + 1024 })).stdout; }
+        const timeout = deadline - Date.now();
+        if (timeout <= 0) unavailable();
+        try { return (await gitFile('git', ['-C', root, ...args], { timeout, maxBuffer: 2 * 1024 * 1024 + 1024 })).stdout; }
         catch { return unavailable(); }
       };
+      let actualRoot;
+      try { actualRoot = await fs.realpath(root); } catch { unavailable(); }
+      let top;
+      try { top = await fs.realpath((await git('rev-parse', '--show-toplevel')).trim()); } catch { unavailable(); }
+      if (top !== actualRoot) unavailable();
       const head = (await git('rev-parse', '--verify', 'HEAD^{commit}')).trim();
       if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(head)) unavailable();
       const entry = await git('ls-tree', '-z', head, '--', file);
@@ -227,8 +246,10 @@ function createComparisonRuntime(service, { requestJson, commandAsync, hubHeader
       const task = tasks?.find(t => t.id === body.task);
       if (!task || !['pending', 'in_progress'].includes(task.status)) refuse();
       const state = await planState(async (...args) => args[0] === 'show' ? content : git(...args), head, body.slug);
-      if (state.head !== head || !state.revision || (await git('rev-parse', '--verify', 'HEAD^{commit}')).trim() !== head || await git('status', '--porcelain', '--untracked-files=all', '--', file)) refuse();
-      try { const a = active(service.sessions[body.starter]); if (a.thread_id !== body.thread_id || a.attempt !== body.starter_attempt || !equal(a.build, body.build)) refuse(); } catch { refuse(); }
+      if (state.head !== head || !state.revision) refuse();
+      if ((await git('rev-parse', '--verify', 'HEAD^{commit}')).trim() !== head) unavailable();
+      if (await git('status', '--porcelain', '--untracked-files=all', '--', file)) refuse();
+      checkStarter();
       return { head, revision: state.revision, status: 'verifying', task: body.task, task_status: task.status };
     },
     heads: async body => {

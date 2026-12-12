@@ -17,7 +17,8 @@ function parseTasks(markdown) {
   const headerAt = lines.findIndex(line => line.startsWith('|'));
   if (headerAt === -1) return null;
   const header = cells(lines[headerAt]);
-  if (lines.slice(headerAt + 2).some(line => line.startsWith('|') && cells(line).join('\0') === header.join('\0'))) return null;
+  if (lines.slice(headerAt + 2).some((line, i, rest) => line.startsWith('|') && rest[i + 1]?.startsWith('|') && cells(rest[i + 1]).every(cell => /^:?-{3,}:?$/.test(cell)))) return null;
+  if (header.filter(cell => ['#', 'ID', 'Task'].includes(cell)).length !== 1 || header.filter(cell => cell === 'Objective').length !== 1 || header.filter(cell => cell === 'Status').length !== 1) return null;
   const idColumn = header.findIndex(cell => ['#', 'ID', 'Task'].includes(cell));
   const titleColumn = header.indexOf('Objective');
   const statusColumn = header.indexOf('Status');
@@ -27,9 +28,11 @@ function parseTasks(markdown) {
 
   const tasks = [];
   const ids = new Set();
+  let ended = false;
   for (const line of lines.slice(headerAt + 2)) {
     if (!line && tasks.length === 0) continue;
-    if (!line.startsWith('|')) break;
+    if (!line.startsWith('|')) { ended = true; continue; }
+    if (ended) return null;
     const row = cells(line);
     if (row.length !== header.length) return null;
     const id = row[idColumn].replace(/^`([^`]+)`$/, '$1');
