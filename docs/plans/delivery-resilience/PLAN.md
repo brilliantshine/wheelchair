@@ -74,6 +74,7 @@ git diff --check
 
 | # | What to check | Round |
 |---|---------------|-------|
+| 1 | Hold thread A's submit or lock across multiple timer ticks. Make B eligible after the first tick starts. While A is still held, B recovers the dropped ready and receives its first queued message. | review-round-1 |
 
 ## Review Rounds
 
@@ -81,7 +82,7 @@ git diff --check
 
 **Lanes:** intent (GPT / gpt-6.2-sol), mechanics (GPT / gpt-6.2-sol). Cross-family: no.
 
-**Input:** `8e0e32e7ee08f576afbb2e99f6976fc7778cc9ca`. **State:** reserved.
+**Input:** `8e0e32e7ee08f576afbb2e99f6976fc7778cc9ca`. **Outcome:** unclean.
 
 **Changed since Round 0:** Initial whole-Spec review.
 
@@ -89,9 +90,13 @@ git diff --check
 |------|----------|---------|--------------|------------|
 | Intent | major | A stalled turn-end event makes a finished lead look like it is working. | upheld | `canDeliver` in `viewer/app/sessions.js:1362` requires hub turn completion and `viewer/app/status.js:47` reads the same state. Revise delayed status to accept independently matched current-turn completion evidence and test the stalled-event state. |
 | Intent | major | A reading-bearing event awaits unrelated waiting launches before receipt. | upheld | `viewer/app/hub.js:368` awaits `retryWaiting`, which acquires other thread locks and can launch sessions. Move this wake after acknowledgment and cover it in an isolated test. |
-| Intent | major | Ready recovery can leave a fresh lead without any turn-end event to release its first message. | upheld | `markIdleIfFresh` at `viewer/app/sessions.js:1147` relies on `first_message === false`. Reuse that transition for proven fresh leads and check first-message delivery after dropping ready. |
-| Intent | major | An ended session can fall through to another launch on replay of its attempt ID. | upheld | `viewer/app/sessions.js:3058` considers live or unanswered attempts. Preserve a terminal outcome for replay and test a lost reply followed by session exit before the same-ID retry. |
-| Intent | minor | Focused validation misses adjacent suites selected for these files. | upheld | `test-support/test-map.json:61` and `:73` select additional machine comparison and hub fallback checks. Add the mapped focused tests and run the picker against the implementation diff. |
+| Intent + Mechanics | major / blocking | Ready recovery can leave a fresh lead without any turn-end event to release its first message. | upheld | `markIdleIfFresh` at `viewer/app/sessions.js:1147` relies on `first_message === false`. Upheld as blocking because a plain fresh start otherwise has no turn to release its queue. Reuse that transition for proven fresh leads and check first-message delivery after dropping ready. |
+| Intent + Mechanics | major | An ended session can fall through to another launch on replay of its attempt ID. | upheld | `viewer/app/sessions.js:3058` considers live or unanswered attempts. Preserve a terminal outcome for replay and test a lost reply followed by session exit before the same-ID retry. |
+| Intent + Mechanics | minor | Focused validation misses adjacent suites selected for these files. | upheld | `test-support/test-map.json:61` and `:73` select additional machine comparison and hub fallback checks. Add the mapped focused tests and run the picker against the implementation diff. |
+| Mechanics | blocking | A staged tracked prompt clear would block its own matching prompt-open. | upheld | The machine retains the clear at `machine/service.js:4447`; the hub records the prerequisite state at `viewer/app/lead-input.js:1289` and `:1364`. Preserve that dependency exception and replay the original ID. |
+| Mechanics | major | Third-party quota events can wait for all registered machines before the event is saved. | upheld | `viewer/app/sessions.js:2543` calls `viewer/app/usage.js:770`, whose fresh inventory probes all machines at `:808`. Persist exact event evidence and its local fence before acknowledging. Verify attribution outside intake. The shared waiting-launch delay is recorded in the Intent finding. |
+| Mechanics | major | Already-journaled worker results serialize across threads. | upheld | `machine/service.js:4379` awaits each pending result in one loop. Require isolation for journal-backed retries and prove it with a pending report on each thread. |
+| Mechanics | minor | An in-flight tick may suppress subsequent global timer ticks. | check-once-built | The new outcome is recorded in Check Once Built 1. `viewer/app/hub.js:157` identifies the existing guard. |
 
 ## Prior Work
 
