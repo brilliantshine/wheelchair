@@ -538,8 +538,14 @@ test('Codex adapter route acceptance with simulated rollout UserMessage and rest
     // 1. Submit via Codex route; rollout UserMessage not written yet -> pending, persists receipt.text
     const origTmux = env.instance.tmux;
     env.instance.tmux = (args, opts) => {
-      if (args[0] === 'paste-buffer') composerState = { focused: true, empty: false, pasteIndicator: true, draft: 'codex prompt' };
-      if (args[0] === 'send-keys' && args.includes('Enter')) composerState = { focused: true, empty: true };
+      if (args[0] === 'paste-buffer') {
+        composerState = { focused: true, empty: false, pasteIndicator: true, draft: 'codex prompt' };
+        env.setPane('› codex prompt\n');
+      }
+      if (args[0] === 'send-keys' && args.includes('Enter')) {
+        composerState = { focused: true, empty: true };
+        env.setPane('› Ask Codex to do anything\n');
+      }
       return origTmux(args, opts);
     };
     const sub = await api(env, 'POST', '/v1/lead-input/wc-t-codex/submit', {
@@ -598,6 +604,7 @@ test('Codex adapter route acceptance with simulated rollout UserMessage and rest
     env.instance.persistSessions = async () => {
       if (s.lead_input.receipts['r-modal-enter']?.enter_attempted) {
         composerState = { focused: false, empty: false, pasteIndicator: true };
+        env.setPane('Unrecognized terminal surface\n');
       }
       return origPersist();
     };
@@ -611,11 +618,14 @@ test('Codex adapter route acceptance with simulated rollout UserMessage and rest
     assert.equal(env.tmuxCalls.filter(c => c.args[0] === 'send-keys' && c.args.includes('Enter')).length, 0);
     delete s.lead_input.receipts['r-modal-enter'];
 
-    // 4. Tmux Enter definite failure without positive no-effect evidence (composer empty) keeps pending
+    // 4. A failed tmux Enter stays pending even while the draft is visible.
     composerState = { focused: true, empty: true };
+    env.setPane('› Ask Codex to do anything\n');
     env.instance.tmux = (args, opts) => {
-      if (args[0] === 'paste-buffer') composerState = { focused: true, empty: false, pasteIndicator: true, draft: 'uncertain enter' };
-      if (args[0] === 'send-keys' && args.includes('Enter')) composerState = { focused: true, empty: true };
+      if (args[0] === 'paste-buffer') {
+        composerState = { focused: true, empty: false, pasteIndicator: true, draft: 'uncertain enter' };
+        env.setPane('› uncertain enter\n');
+      }
       return origTmux(args, opts);
     };
     env.setEnterFail(true);
@@ -625,6 +635,7 @@ test('Codex adapter route acceptance with simulated rollout UserMessage and rest
     });
     assert.equal(enterUncertain.body.disposition, 'pending');
     assert.equal(enterUncertain.body.reason, 'tmux_enter_uncertain');
+    assert.equal(s.lead_input.receipts['r-enter-uncertain'].enter_attempted, true);
   } finally {
     codex.leadInputComposer = origComposer;
     codex.leadInputBoundary = origBoundary;
