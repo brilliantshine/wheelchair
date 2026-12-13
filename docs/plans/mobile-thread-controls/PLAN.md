@@ -75,6 +75,15 @@ Avoid leaving a hidden duplicate in the tab order. Across the mobile/desktop bre
 
 ## Review Rounds
 
+### Round 1 — 2026-12-13
+
+**Input:** `00ffbd8e69b7`. **State:** reserved.
+
+**Changed since a previous round:** n/a (initial whole-Spec review).
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
