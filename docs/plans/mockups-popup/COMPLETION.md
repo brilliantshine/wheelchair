@@ -81,7 +81,31 @@ exit 0
 
 ### Full run and later checks
 
-Pending independent verification on the repaired head.
+Independent Full verification passed on `e41cb9c5b155b608f614f927ec96091129a52d56`. The exact six-spec command exited 0 with 488 passed and two existing skips across Chromium and Firefox. Both browsers passed all three Check Once Built scenarios, the repaired scroll-anchor check, the legacy hash focus regression and the 404 → 503 → 200 comparison draft regression. The verifier also checked the corrected guide and four extra Firefox focus repeats. The desktop and phone comparison captures were checkpointed and published in round `e5384889-5f19-421e-b734-94b1e52f272c`, exact result `17e8eb3b-07ec-43c2-8faf-0af990ad3357`. The approved measured layout variances are recorded in Verification 3 below.
+
+The full runner completed on the same clean commit. Its saved `summary.txt` is under `/tmp/mockups-popup-verification.o01WEi/full-e41cb9c5b`.
+
+```text
+commit e41cb9c5b155b608f614f927ec96091129a52d56
+suite viewer-browser exit 1 seconds 1379
+suite viewer-node exit 0 seconds 431
+suite machine exit 1 seconds 775
+suite test-support exit 0 seconds 81
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 18
+suite install exit 0 seconds 88
+suite sudo-helper exit 0 seconds 10
+suite secret-helper exit 0 seconds 34
+```
+
+The two nonzero suites each had one failure. Both failures reproduced at the comparison commit, `5f5ef6a524c7c559560e5d37ced7a71830df3384`.
+
+| Suite | Exact failure reproduced on the comparison commit |
+| --- | --- |
+| Viewer browser | Firefox `app-project-board.spec.js:397`, “keyboard visibility save restores focus only when focus is lost.” At line 402 the checkbox remained enabled after the second Space press. The same `toBeDisabled` assertion failed in four of 48 comparison runs. The full browser suite had 3,313 passes and 57 skips. |
+| Machine | `machine/test/name-guard.test.js:143`, “tool names do not dispatch outside connectors.” Candidate and comparison show the same `ERR_ASSERTION` for the two existing Gemini references in `viewer/pages/settings.js:2801` and `:2803`. The full machine suite had 1,576 passes and two skips. |
+
+Full-run and comparison logs, including the exact Firefox failure contexts, are preserved under the run directory and the independent verifier’s scoped evidence directory.
 
 ## Known gaps / residual risks
 
@@ -164,4 +188,4 @@ T11 landed as `1a724301bbf4e87025c87449c2c89a64f2076723`. The comparison fixture
 
 The second exact pass 4 recovery returned the FAIL result on the frozen commit with the three historical findings recorded above. Both named captures were checkpointed and published under receipt `83319b33-b1be-4c87-b8b3-1a80e9e43a6c`. All earlier report and capture copies were preserved.
 
-On `84a71c870cceca9ed17c99c52983554a09e4afdb`, the sub-lead ran the exact six-spec validation in Chromium and Firefox using three workers. Exit 0, 488 passed and two existing skips. The separate independent pass at the repaired head and the full runner remain required.
+On `84a71c870cceca9ed17c99c52983554a09e4afdb`, the sub-lead ran the exact six-spec validation in Chromium and Firefox using three workers. Exit 0, 488 passed and two existing skips. The separate independent pass and full runner results are recorded above.
