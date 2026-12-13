@@ -179,7 +179,7 @@ Add an optional case-sensitive search control, off by default. With the control 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|---|---|---|---|---|---|
 | T1 | tricky — Build authenticated thread search and validate the server contract | viewer/app/{routes,hub,compact,chat-cache,chat-search}.js, shared Markdown and attachment reader helpers, Node tests, API.md | Standard · GPT gpt-6.1-terra (high) | wc-abdea5204873-worker-2 | Spec Node commands and server cases | done |
-| T3 | tricky — Build the phone and desktop search panel and result navigation | viewer/pages/thread.{js,html,css}, search browser spec and Firefox list, viewer router and thread guide | Standard · GPT gpt-6.1-terra | wc-abdea5204873-worker-3 | Spec browser commands, comparison captures and Check Once Built 1 and 2 | pending |
+| T3 | tricky — Build the phone and desktop search panel and result navigation | viewer/pages/thread.{js,html,css}, search browser spec and Firefox list, viewer router and thread guide | Standard · GPT gpt-6.1-terra (high) | wc-abdea5204873-worker-4 | Spec browser commands, comparison captures and Check Once Built 1 and 2 | in_progress |
 | T2 | Evaluate the case-sensitive follow-up and report findings | docs/plans/thread-history-search/reports/T2.md only | Standard | | Source-only discovery, isolated trial and starter rerun | pending |
 
 ## Log
