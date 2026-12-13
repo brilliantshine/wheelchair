@@ -95,3 +95,7 @@ The first full run found fixture failures. See `REMEDIATION-1.md` for the tested
 ## Remediation rounds
 
 Round 1 fixture failures and retry commands are recorded in [REMEDIATION-1.md](REMEDIATION-1.md).
+
+### Remediation 1 integrated results
+
+The Codex, planning and Pi test fixtures now model exact pane targeting. The theme fixture exercises acquisition, release and cursor restoration. Independent reruns passed 17 Codex and planning cases, 13 Pi cases using the supervised runner, and 50 theme cases. The current board browser file passed 49 cases and skipped 1. Its intermittent Firefox failure and the machine name-guard failure both reproduced with the same error on the comparison commit, as recorded in REMEDIATION-1.md.

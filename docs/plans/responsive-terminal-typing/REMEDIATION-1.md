@@ -36,3 +36,7 @@ suite install exit 0 seconds 86
 suite sudo-helper exit 0 seconds 10
 suite secret-helper exit 0 seconds 33
 ```
+
+## Board comparison confirmation
+
+The Firefox test `keyboard visibility save restores focus only when focus is lost` also failed on clean comparison commit `bf1eb3150e30618012ea6a2d364c184764c3229b`. Running `npm --prefix viewer run test:browser -- test/app-project-board.spec.js --project firefox --grep 'keyboard visibility save' --repeat-each 80 --workers 6` there got 79 passes and one failure. The failing run reached `viewer/test/app-project-board.spec.js:402:77` on the second Space, then timed out after 5,000 ms at `expect(locator).toBeDisabled()` for `Show Backlog in threads list`, expected disabled and received enabled. This matches the first full run's test and error. The fixture and board implementation are unchanged.

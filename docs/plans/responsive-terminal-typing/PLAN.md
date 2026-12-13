@@ -179,11 +179,15 @@ flowchart TD
 | T6 | tricky — Legacy and managed-turn submission atomicity and exact transfer | Legacy submit and recovery sections of machine/service.js, machine/lib/managed-turns.js, machine/test/service.test.js, machine contracts | GPT Heavy / gpt-6.2-sol (xhigh) | wc-398f904b2bc2-worker-21 | Machine service, legacy transfer and typed hold checks | done |
 | T7 | tricky — Compaction writes, retry, and cleanup obey terminal control | Compaction sections of machine/service.js and machine/test/session-compaction.test.js | GPT Standard / gpt-6.1-terra (xhigh) | wc-398f904b2bc2-worker-17 | Machine compaction and Check Once Built #1 cleanup | done |
 | T8 | Positive Pi editor evidence after manual typing | Pi machine adapter, connector contract and machine/test/pi.test.js | GPT Standard / gpt-6.1-terra (xhigh) | wc-398f904b2bc2-worker-20 | Pi editor fixture gate | done |
-| T9 | Keep exact pane identity in existing service integration fixtures | Codex missed-turn, S4 planning, and Pi turn tests | GPT Standard / gpt-6.1-terra | wc-398f904b2bc2-worker-24 | Full failing Node and machine files | in_progress |
+| T9 | Keep exact pane identity in existing service integration fixtures | Codex missed-turn, S4 planning, and Pi turn tests | GPT Standard / gpt-6.1-terra | wc-398f904b2bc2-worker-24 | Full failing Node and machine files | done |
 | T10 | Make the cursor theme fixture acquire managed Typing | `viewer/test/theme-rendering.spec.js` | GPT Standard / gpt-6.1-terra | wc-398f904b2bc2-worker-22 | Theme browser suite | done |
 | T11 | Investigate the Firefox keyboard focus fixture failure | `viewer/test/app-project-board.spec.js` | GPT Standard / gpt-6.1-terra | wc-398f904b2bc2-worker-23 | Project board browser suite and failing case | done |
 
 ## Log
+
+- 2026-12-13 — T9 accepted (band: scout): `ad39c0376`. The independent Codex and S4 viewer files passed all 17 tests. The supervised Pi machine file passed all 13 tests.
+- 2026-12-13 — Choice: T9, fake transport identity: return fixed synthetic tmux server, window and pane IDs for the observed live session. Normalize the Codex capture target with a fixture helper and normalize the one S4 target inline.
+- 2026-12-13 — The board keyboard failure reproduced on the comparison commit with the same second-Space assertion and error. Preserve the board and its fixture. The existing name-guard failure also matches comparison.
 
 - 2026-12-13 — T11 investigation accepted (band: scout): `4acc496f5`. Independent board run passed 49 cases and skipped one. The unchanged Firefox case reproduced once during the worker's stress run. Isolated redraw observation identifies a possible unrelated board race but does not prove the original timing. The next verification still includes the full board file.
 - 2026-12-13 — Choice: T11, reproduction: repeat the existing keyboard test 12 times per browser with six workers, then force a redraw between Space key events in a temporary fixture to isolate the activation behavior. Preserve the committed fixture and report the possible product race.
