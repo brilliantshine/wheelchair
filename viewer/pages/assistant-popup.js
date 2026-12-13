@@ -140,9 +140,12 @@
   const liveLead = (d) => leadsOf(d).some((s) => s.live);
   const working = (d) => leadsOf(d).some((s) => s.live && s.ready && s.turn_ended === false);
 
-  // Why a queued message cannot start, when Settings → Models is what holds the lead back.
-  function configWait(d) {
+  function deliveryWait(d) {
     const lead = leadsOf(d).filter((s) => s.live).pop();
+    if (waitingOf(d).some(entry => !entry.terminal_transferred)) {
+      if (lead?.delivery?.state === 'typing_paused') return 'Queued chat is paused while Typing is on.';
+      if (lead?.delivery?.state === 'typing_draft') return 'Queued chat is waiting for the terminal draft to be cleared.';
+    }
     const reason = lead && lead.status === 'waiting' && lead.waiting_reason;
     return reason && reason.endsWith('in Settings → Models') ? reason + '.' : '';
   }
@@ -288,8 +291,9 @@
       const fromProjectLead = /^\[wc:project-lead\](?:\s|$)/.test(String(q.text || ''));
       const bubble = el('div', 'wc-asst-human wc-asst-pending', fromProjectLead ? String(q.text).replace(/^\[wc:project-lead\]\s*/, '') : q.text);
       if (fromProjectLead) bubble.prepend(el('span', 'wc-asst-tag', 'From your project lead'));
-      bubble.append(el('span', 'wc-asst-queued-tag', 'queued'));
-      if (!d.thread.archived && !/^\[wc:(?:assistant|project-lead)\](?:\s|$)/.test(String(q.text || ''))) {
+      if (q.terminal_transferred) bubble.append(el('span', 'wc-asst-queued-tag', 'may already be sent'));
+      else bubble.append(el('span', 'wc-asst-queued-tag', 'queued'));
+      if (!q.terminal_transferred && !d.thread.archived && !/^\[wc:(?:assistant|project-lead)\](?:\s|$)/.test(String(q.text || ''))) {
         if (q.submit_id) bubble.append(el('span', 'wc-asst-queued-tag', 'may already be sent'));
         else {
           const key = q.id || q.at;
@@ -510,7 +514,7 @@
       const dismiss = el('button', '', '×'); dismiss.type = 'button'; dismiss.setAttribute('aria-label', 'Dismiss');
       dismiss.addEventListener('click', () => { c.takeBackNote = ''; render(); }); noteEl.append(dismiss);
     }
-    renderWait(configWait(c.data));
+    renderWait(deliveryWait(c.data));
     syncPopupWarn();
     if (!c.data) { stopped.hidden = true; input.disabled = false; send.disabled = true; return; }
     const live = liveLead(c.data);
