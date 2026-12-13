@@ -2,7 +2,22 @@
 slug: confirm-agent-message-start
 date: 2026-12-13
 implemented-by: gpt-6.1-terra standard and gpt-6.2-sol sub-lead integration
-verified-by: []
+verified-by:
+  - round: 1
+    lane: Gemini 4 Neon
+    checks: "Initial approved checks and downgrade replay and found unavailable dismissal alert gap"
+  - round: 2
+    lane: Gemini 4 Neon
+    checks: "Alert remediation passed and found seven legacy machine fixture gaps"
+  - round: 3
+    lane: Gemini 4 Neon
+    checks: "Approved checks and 311 older-machine fixture checks passed"
+  - round: 4
+    lane: Gemini 4 Neon
+    checks: "Lifecycle remedy, approved checks and both timing retries passed"
+  - round: 6
+    lane: Gemini 4 Neon
+    checks: "Final approved checks, staged-clear fixture, earlier retry commands and downgrade replay passed"
 ---
 
 # Completion Report — Confirm agents start on delivered messages
@@ -75,7 +90,32 @@ Additional targeted checks passed for the machine core, connector evidence, hub 
 
 ### Full run and later checks
 
-Pending independent verification and full run.
+Independent verification passed on `44b69388a25b0a95c9555cecfc8e69d60a006514`. It re-ran every approved command above, the 245-test machine service fixture, the 96 affected lifecycle checks, both isolated timing retries, the existing needs card in Chromium, and the real mixed-version loopback check. Row 1 recorded old delivery ID `9e9e16ff-41b7-475c-b358-c881ff89072a` and confirmed one settlement and no duplicate key. Attempt 5 ended before producing a verdict. Attempt 6 checked the same commit and delivered the independent pass.
+
+Full run command, with lower concurrency after earlier timing contention:
+
+```bash
+WHEELCHAIR_NODE_CONCURRENCY=3 WHEELCHAIR_BROWSER_WORKERS=4 bash test-support/full-run.sh <isolated-log-dir>
+```
+
+Unedited runner summary:
+
+```text
+commit 44b69388a25b0a95c9555cecfc8e69d60a006514
+suite viewer-browser exit 0 seconds 1741
+suite viewer-node exit 0 seconds 549
+suite machine exit 1 seconds 777
+suite test-support exit 0 seconds 83
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 22
+suite install exit 0 seconds 99
+suite sudo-helper exit 0 seconds 8
+suite secret-helper exit 0 seconds 36
+```
+
+The full run meets the repository's coverage rule. The machine suite's only failed test was the existing “tool names do not dispatch outside connectors” assertion in `machine/test/name-guard.test.js:143`. The same test and exact Gemini provider-order lines at `viewer/pages/settings.js:2801` and `:2803` fail on comparison commit `a9281d383c12ca4551baeaab617b7f914c51031a` using `bash machine/test/run.sh machine/test/name-guard.test.js`. All other suite exits were zero.
+
+Focused checks on later commits: none. The completion evidence adds only plan documentation.
 
 ## Known gaps / residual risks
 
