@@ -175,12 +175,20 @@ flowchart TD
 | T2 | tricky — Hub Typing admission and queue accounting | viewer/app/, viewer/AGENTS.md, viewer/test/app-hub.test.js and viewer/test/app-compaction.test.js | GPT Heavy / gpt-6.2-sol | wc-398f904b2bc2-worker-12 | Approved hub suite, supports integrated Check Once Built #2 | in_progress |
 | T3 | tricky — Ordered browser batches, visible echo and terminal guidance | viewer/pages/ and terminal browser fixtures | GPT Heavy / gpt-6.2-sol | wc-398f904b2bc2-worker-10 | Approved browser suite and before/after timings | in_progress |
 | T4 | Guide entries and source references | docs/guide/ | Standard (resolved at dispatch) | — | Verify guide links and source pointers against integrated code | pending |
-| T5 | tricky — Enrolled receipt atomic write and transfer fence | machine/lib/lead-input.js, enrolled completion hook section of machine/service.js, and machine/test/lead-input.test.js | GPT Heavy / gpt-6.2-sol | wc-398f904b2bc2-worker-13 | Machine lead-input and receipt contention checks #1–2 | in_progress |
+| T5 | tricky — Enrolled receipt atomic write and transfer fence | machine/lib/lead-input.js, enrolled completion hook section of machine/service.js, and machine/test/lead-input.test.js | GPT Heavy / gpt-6.2-sol | wc-398f904b2bc2-worker-13 | Machine lead-input and receipt contention checks #1–2 | done |
 | T6 | tricky — Legacy and managed-turn submission atomicity and exact transfer | Legacy submit and recovery sections of machine/service.js, machine/lib/managed-turns.js, machine/test/service.test.js, machine contracts | GPT Standard / gpt-6.1-terra (xhigh) | wc-398f904b2bc2-worker-14 | Machine service, legacy transfer and typed hold checks | in_progress |
 | T7 | tricky — Compaction writes, retry, and cleanup obey terminal control | Compaction sections of machine/service.js and machine/test/session-compaction.test.js | GPT Standard / gpt-6.1-terra | wc-398f904b2bc2-worker-15 | Machine compaction and Check Once Built #1 cleanup | in_progress |
 | T8 | Positive Pi editor evidence after manual typing | Pi machine adapter, connector contract and machine/test/pi.test.js | GPT Standard / gpt-6.1-terra | wc-398f904b2bc2-worker-16 | Pi editor fixture gate | in_progress |
 
 ## Log
+
+- 2026-12-12 — T5 accepted (band: self): `4e0914d9c` stages provider receipt and Stop evidence outside the mutation locks where a live pane can accept Typing. Independent lead-input gate passed all 27 tests. The real Codex fixture covered the direct hook, raw spool, confirmed Stop, live lock-held revisit and transfer during first-bind observation. Empty visual evidence was checkpointed.
+- 2026-12-12 — Choice: T5, unattended admission: report `typing_paused` if the Typing integration is unavailable.
+- 2026-12-12 — Choice: T5, provider evidence: fence separate receipt, turn and structured Stop phases with a durable attempt ID, and persist cloned boundary changes only after validating the original receipt.
+- 2026-12-12 — Choice: T5, initialize Stop: reuse the existing pending candidate and one retry after first-provider binding, with startup and readiness revisits for live lock-held delivery.
+- 2026-12-12 — Choice: T5, confirmed Stop: permit inline initialize evidence in caller-held locks when the tmux session is proven absent.
+- 2026-12-12 — Choice: T5, Kimi polling: mark exact-session polls as caller-locked during Stop or pane loss, including when the registry is still ready.
+- 2026-12-12 — Choice: T5, fixtures: wrap the real Codex evidence adapter after a positive observation and use saved real rollout and Kimi wire fixtures.
 
 - 2026-12-12 — T6's first attempt through `af7256e10` verified the typed HTTP error projection and documented isolated tmux, with legacy write atomicity, compaction and Pi still open. Narrowed T6 to legacy writers and split compaction into T7 and Pi editor evidence into T8. T7 supports Check Once Built #1 alongside the enrolled writer fixture and the sub-lead's integrated run.
 
