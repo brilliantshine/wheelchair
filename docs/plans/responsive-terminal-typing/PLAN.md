@@ -173,12 +173,14 @@ flowchart TD
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | tricky — Machine manual Typing ownership, wire and direct/scoped writes | machine/lib/{terminal-typing,lead-terminal}.js and manual sections of machine/service.js, machine/test/lead-terminal.test.js, API and router | GPT Heavy / gpt-6.2-sol | wc-398f904b2bc2-worker-8 | Machine lead-terminal and isolated ownership/transport checks | done |
 | T2 | tricky — Hub Typing admission and queue accounting | viewer/app/, viewer/AGENTS.md, viewer/test/app-hub.test.js and viewer/test/app-compaction.test.js | GPT Standard / gpt-6.1-terra (xhigh) | wc-398f904b2bc2-worker-6 | Approved hub suite, supports integrated Check Once Built #2 | in_progress |
-| T3 | tricky — Ordered browser batches, visible echo and terminal guidance | viewer/pages/ and terminal browser fixtures | GPT Standard / gpt-6.1-terra (xhigh) | wc-398f904b2bc2-worker-7 | Approved browser suite and before/after timings | in_progress |
+| T3 | tricky — Ordered browser batches, visible echo and terminal guidance | viewer/pages/ and terminal browser fixtures | GPT Heavy retry (tier escalation) | — | Approved browser suite and before/after timings | pending |
 | T4 | Guide entries and source references | docs/guide/ | Standard (resolved at dispatch) | — | Verify guide links and source pointers against integrated code | pending |
 | T5 | tricky — Enrolled receipt atomic write and transfer fence | machine/lib/lead-input.js and machine/test/lead-input.test.js | GPT Standard / gpt-6.1-terra | wc-398f904b2bc2-worker-5 | Machine lead-input and receipt contention checks #1–2 | in_progress |
 | T6 | tricky — Legacy chat and compaction through the Typing fence, with Pi composer evidence | machine/service.js legacy and compaction, machine/test/{service,session-compaction,pi}.test.js, connectors/ | GPT Standard / gpt-6.1-terra | wc-398f904b2bc2-worker-9 | Approved machine service, compaction and Pi suite and check #1 cleanup | in_progress |
 
 ## Log
+
+- 2026-12-12 — T3 attempt 2 at `5352cf96a` fixed picker guidance and passed targeted cases, but left delayed acquisition cancellation and machine-double latency unverified. The complete browser gate produced no final summary. The sub-lead added exact-generation cancellation to the existing release operation, including cancellation before admission and after a lost acknowledgment. The machine terminal gate passed 37 tests. The Heavy browser retry must use that contract and finish machine-arrival and integrated browser evidence.
 
 - 2026-12-12 — T1 accepted (band: self): `4f9fb5ea8` fixed the escaped semicolon and pins the batch to one physical tmux pane. Independent rerun passed 37 tests, including the exact-byte isolated tmux fixture. Empty visual evidence was checkpointed.
 - 2026-12-12 — Choice: T1, pane identity: bind the server PID, window ID and pane ID on acquire, and retire ownership when a later request sees a different active pane.
