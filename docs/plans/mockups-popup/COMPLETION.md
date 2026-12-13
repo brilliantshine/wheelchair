@@ -145,3 +145,5 @@ The original attempt’s exact reconciliation recorded unresolved completion wit
 ### Remediation 3
 
 The independent focus probe held a same-origin image on the legacy deep link until the gallery heading had focus. Two preview card elements shared the fragment ID. After the held resource finished, Firefox moved focus to the body. In the isolated repair probe, omitting the fragment ID from both preview copies preserved focus through load in Chromium and Firefox. The fallback still resolved the legacy link to the gallery heading.
+
+The isolated T9 candidate passed all 224 Mockups browser cases, four Firefox repeats of the held-load regression, and all ten combined cases for Check Once Built 1–3, legacy focus and the T8 comparison draft recovery. The candidate patch, guide patch, logs and bounded worker brief are saved under `/tmp/mockups-popup-verification.o01WEi`. These runs checked the candidate in a separate checkout based on `ab2894ac6`. T9 integration and verification of the repaired feature head remain pending.
