@@ -207,9 +207,9 @@ Give an automatic retry 90 seconds of non-working time to show a start before ra
 | T2 | Hub durable chain, verdict and dismissal policy (tricky) | viewer/app/message-start.js, viewer/test/app-message-start-core.test.js | Standard, gpt-6.1-terra high | wc-879b5ca6f20a-worker-4 | Focused hub core fixtures | in_progress |
 | T3 | User guide and focused selection after T1, T2 and T5–T8 (tricky) | docs/guide, test-support/test-map.json | Standard, worker ladder | — | Focused picker and source reference review | pending |
 | T4 | Report-only S6 evaluation after normal implementation integration (T1–T3, T5–T8, plus row 1 acceptance) | reports/T4.md on branch, trial in history-free scratch | Standard, worker ladder | — | Playbook discovery, isolated trial checks and sub-lead inspection/rerun | pending |
-| T5 | Connector-specific bounded watch evidence (tricky) | connectors, machine/test/message-start-evidence.test.js | Standard, high effort retry | — | Connector evidence, contract and lead regressions | pending |
-| T6 | Machine service wiring after T1 + T5 (tricky) | machine/service.js, machine/AGENTS.md, machine/API.md, machine/test/message-start.test.js | Standard, worker ladder | — | All S5 machine commands | pending |
-| T7 | Hub delivery wiring and projections after T2 (tricky) | viewer/app except message-start.js, viewer/AGENTS.md | Standard, worker ladder | — | Existing ordinary delivery, lead, Send now and comparison regressions | pending |
+| T5 | Connector-specific bounded watch evidence (tricky) | connectors, machine/test/message-start-evidence.test.js | Standard, gpt-6.1-terra high | wc-879b5ca6f20a-worker-6 | Connector evidence, contract and lead regressions | in_progress |
+| T6 | Machine service wiring after T1, integrate with T5 (tricky) | machine/service.js, machine/lib/message-start.js, machine/test/message-start-core.test.js, machine/AGENTS.md, machine/API.md, machine/test/message-start.test.js | Standard, worker ladder | — | All S5 machine commands | pending |
+| T7 | Hub delivery wiring and projections after T2 (tricky) | viewer/app, viewer/test/app-message-start-core.test.js, viewer/AGENTS.md | Standard, worker ladder | — | Existing ordinary delivery, lead, Send now and comparison regressions | pending |
 | T8 | Hub integration coverage after T6 + T7 (tricky) | viewer/test/app-message-start.test.js, viewer/test/app-message-start.spec.js | Standard, worker ladder | — | S5 hub commands, new needs interaction and existing override | pending |
 
 ## Log
