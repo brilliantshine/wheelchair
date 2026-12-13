@@ -212,7 +212,7 @@ Give an automatic retry 90 seconds of non-working time to show a start before ra
 | T7 | Hub delivery wiring and projections after T2 (tricky) | viewer/app, viewer/test/app-message-start-core.test.js, viewer/AGENTS.md | sub-lead integration | wc-879b5ca6f20a-sub-lead-2 | Existing ordinary delivery, lead, Send now and comparison regressions | done |
 | T8 | Hub integration coverage after T6 + T7 (tricky) | viewer/test/app-message-start.test.js, viewer/test/app-message-start.spec.js | sub-lead and Standard, gpt-6.1-terra high | wc-879b5ca6f20a-worker-13 | S5 hub commands, new needs interaction and existing override | done |
 | T9 | Machine route fixtures and API/router after T6 (tricky) | machine/test/message-start.test.js, machine/AGENTS.md, machine/API.md | Standard, gpt-6.1-terra | wc-879b5ca6f20a-worker-11 | All approved S5 machine checks | done |
-| T10 | Reopen a dismissed alert while evidence stays unavailable (tricky) | viewer/app/message-start.js, viewer/test/app-message-start-core.test.js | Standard, gpt-6.1-terra | wc-879b5ca6f20a-worker-15 | Core, hub integration and needs browser checks | in_progress |
+| T10 | Reopen a dismissed alert while evidence stays unavailable (tricky) | viewer/app/message-start.js, viewer/test/app-message-start-core.test.js | Standard, gpt-6.1-terra | wc-879b5ca6f20a-worker-15 | Core, hub integration and needs browser checks | done |
 
 ## Log
 
@@ -251,3 +251,5 @@ Give an automatic retry 90 seconds of non-working time to show a start before ra
 - 2026-12-13 — Choice: T4, isolated experiment: select the automatic window once at attempt creation, use a fake clock in scratch and supply the clean export SHA through a fixture-only Git shim for regression checks.
 
 - 2026-12-13. Verification 1 on `fbfa4dbee61624894bc4227ce123dde12072e10b` reproduced Check Once Built row 1 and passed the required checks except the confirmed name-guard baseline. The verifier found one must-fix gap in reopening a dismissed card when evidence remains unavailable. See REMEDIATION-1.md.
+- 2026-12-13 — T10 accepted (band: self): `9f3cac00efbb781f52ca6f346dec6a7cfa07000c` and sub-lead integration reopen one card while status remains unavailable, preserve authorization and keep it visible through independent holds. The replacement closes on a legitimately admitted retry with its own resolution note, or closes as confirmed on proof. Sixteen Node checks and the existing needs browser interaction passed after integration.
+- 2026-12-13 — Choice: T10, focused fixtures: exercise both explicit unavailable and the existing wall-time lookup deadline, deduplicated notice, late proof and held retry admission.
