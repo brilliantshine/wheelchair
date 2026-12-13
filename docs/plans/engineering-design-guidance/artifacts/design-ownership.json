@@ -1,0 +1,180 @@
+{
+  "schema": 1,
+  "title": "How a design choice becomes an ownership check",
+  "source": "plan-proposal",
+  "source_detail": "docs/plans/engineering-design-guidance/PLAN.md, S1–S3",
+  "explanation": "The promise recorded after the comparison is what normal review and verification check. The picture shows when the optional exercise saves its baseline and leaves out the scratch build and scoring steps.",
+  "groups": [],
+  "nodes": [
+    {
+      "id": "baseline",
+      "label": "Save the initial estimate and follow-up",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 129,
+      "y": 280
+    },
+    {
+      "id": "choice",
+      "label": "Does the feature have a real ownership choice?",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 0
+    },
+    {
+      "id": "compare",
+      "label": "Compare credible designs",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 259,
+      "y": 420
+    },
+    {
+      "id": "normal",
+      "label": "Use the ordinary workflow",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 140
+    },
+    {
+      "id": "pilot",
+      "label": "Did the user opt into the scratch exercise?",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 140
+    },
+    {
+      "id": "record",
+      "label": "Record the choice and promised ownership",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 259,
+      "y": 560
+    },
+    {
+      "id": "review",
+      "label": "Review the plan independently",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 259,
+      "y": 700
+    },
+    {
+      "id": "verify",
+      "label": "Check the finished diff and covered callers",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 259,
+      "y": 840
+    }
+  ],
+  "edges": [
+    {
+      "id": "baseline->compare",
+      "from": "baseline",
+      "to": "compare",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "choice->normal",
+      "from": "choice",
+      "to": "normal",
+      "label": "No",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "choice->pilot",
+      "from": "choice",
+      "to": "pilot",
+      "label": "Yes",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "compare->record",
+      "from": "compare",
+      "to": "record",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "pilot->baseline",
+      "from": "pilot",
+      "to": "baseline",
+      "label": "Yes",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "pilot->compare",
+      "from": "pilot",
+      "to": "compare",
+      "label": "No",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "record->review",
+      "from": "record",
+      "to": "review",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "review->verify",
+      "from": "review",
+      "to": "verify",
+      "label": "After build",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    }
+  ]
+}

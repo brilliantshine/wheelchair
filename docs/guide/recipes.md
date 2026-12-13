@@ -12,7 +12,7 @@ Source: `viewer/pages/new.html:20`, `viewer/pages/new.html:22`, `viewer/pages/ne
 
 Start a thread, describe the idea, and take it into planning. Choose **Take it into planning**, confirm the goal and answer design questions; after review, decide when to start building. See [feature planning](threads.md#what-happens-when-a-feature-goes-into-planning).
 
-Source: `protocol/app/lead.md:307`, `protocol/app/cards-lead.md:17`, `protocol/app/lead.md:376`, `protocol/app/lead.md:386`, `protocol/app/lead.md:810`
+Source: `protocol/app/lead.md:307`, `protocol/app/cards-lead.md:17`, `protocol/app/lead.md:376`, `protocol/app/lead.md:386`, `protocol/app/lead.md:828`
 
 ### How do I work on two things at once in the same project?
 
@@ -54,10 +54,14 @@ Source: `viewer/pages/settings.js:1253`, `viewer/pages/settings.js:1254`
 
 Approve it through a sudo card. Tell the lead what needs doing. The lead can present a sudo card with the exact command and why it is needed; read it and choose **Open to run**, **Decline**, or **Talk about it**. The separate root helper must be installed first. See [root command requests](sudo.md#how-does-an-agent-ask-to-run-a-root-command) and [sudo cards](sudo.md#what-can-i-do-with-a-sudo-card).
 
-Source: `protocol/app/lead.md:1451`, `protocol/app/cards-lead.md:393`, `protocol/app/cards-lead.md:406`, `protocol/app/cards-lead.md:412`
+Source: `protocol/app/lead.md:1469`, `protocol/app/cards-lead.md:393`, `protocol/app/cards-lead.md:406`, `protocol/app/cards-lead.md:412`
 
 ### How do I try the engineering pilot on a feature?
 
-This is an invitation to one trial on one planned feature, not a standing setting. Add one line to an ordinary feature request: "Use the engineering pilot for this feature and save the result with the plan." The feature lead then reads `protocol/app/engineering-pilot.md` in the Wheelchair checkout it was started from, which works from any project. The lead saves its first design and one follow-up request, asks a planning specialist to compare designs, and after the build has a fresh agent try that follow-up on a scratch copy. The result appears in the feature's `COMPLETION.md` and in the thread before merge. Once this trial has a result, this recipe describes how it was run. Planning, review, build and verification work as usual, and wider adoption is a separate decision. A feature with no real design choice is a poor trial and runs normally.
+When a planned feature has a meaningful choice about ownership or module boundaries, the lead can [ask for a comparison of credible designs](../../protocol/app/lead.md#handing-long-planning-work-to-a-sub-lead) and record the choice in the plan. An ordinary fix with a clear owner follows its usual path.
 
-Source: `protocol/app/engineering-pilot.md:3`, `protocol/app/engineering-pilot.md:8`, `protocol/app/engineering-pilot.md:9`, `protocol/app/engineering-pilot.md:22`, `protocol/app/engineering-pilot.md:42`, `protocol/app/engineering-pilot.md:70`, `protocol/app/engineering-pilot.md:74`
+For stronger evidence, ask: “Use the engineering pilot for this feature and save the result with the plan.” The optional [playbook](../../protocol/app/engineering-pilot.md) applies to one planned feature with a real design choice and a plausible small follow-up. Before asking for advice, the lead saves an initial estimate and that fixed follow-up. After the build, a fresh agent tries the follow-up in an isolated scratch copy; the result goes into the feature's `COMPLETION.md` and the thread.
+
+The [thread history search pilot](../plans/thread-history-search/COMPLETION.md#engineering-pilot) and [message start confirmation pilot](../plans/confirm-agent-message-start/COMPLETION.md#engineering-pilot) each passed find it, change it and check it. Only the implemented designs were exercised; the initial designs were estimates, and neither pilot established time savings.
+
+Source: `protocol/app/lead.md:423-434`, `protocol/app/lead.md:480-484`, `protocol/app/engineering-pilot.md:3`, `protocol/app/engineering-pilot.md:7`, `protocol/app/engineering-pilot.md:13`, `protocol/app/engineering-pilot.md:42`, `protocol/app/engineering-pilot.md:70`, `docs/plans/thread-history-search/COMPLETION.md:139-145`, `docs/plans/confirm-agent-message-start/COMPLETION.md:130-136`
