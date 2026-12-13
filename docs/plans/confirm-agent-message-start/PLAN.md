@@ -203,7 +203,7 @@ Give an automatic retry 90 seconds of non-working time to show a start before ra
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 
-| T1 | Machine durable watch state and guarded keys (tricky) | machine/lib/message-start.js, machine/test/message-start-core.test.js | Standard, gpt-6.1-terra high | wc-879b5ca6f20a-worker-3 | Focused machine core fixtures | in_progress |
+| T1 | Machine durable watch state and guarded keys (tricky) | machine/lib/message-start.js, machine/test/message-start-core.test.js | Standard, gpt-6.1-terra high | wc-879b5ca6f20a-worker-3 | Focused machine core fixtures | done |
 | T2 | Hub durable chain, verdict and dismissal policy (tricky) | viewer/app/message-start.js, viewer/test/app-message-start-core.test.js | Standard, gpt-6.1-terra high | wc-879b5ca6f20a-worker-4 | Focused hub core fixtures | in_progress |
 | T3 | User guide and focused selection after T1, T2 and T5–T8 (tricky) | docs/guide, test-support/test-map.json | Standard, worker ladder | — | Focused picker and source reference review | pending |
 | T4 | Report-only S6 evaluation after normal implementation integration (T1–T3, T5–T8, plus row 1 acceptance) | reports/T4.md on branch, trial in history-free scratch | Standard, worker ladder | — | Playbook discovery, isolated trial checks and sub-lead inspection/rerun | pending |
@@ -221,3 +221,6 @@ Give an automatic retry 90 seconds of non-working time to show a start before ra
 - 2026-12-13. First T1 and T2 lanes filed blocked reports without implementation. Reassigning the same two IDs to narrow core tasks and separating connector, runtime wiring and regression boundaries. Only the report commits `570c5320a` and `b1429d905` were present, and neither was integrated.
 
 - 2026-12-13. T5 first attempt stopped before code after the name guard hit two existing Gemini settings lines. Reproduced the same named test and errors at comparison commit `a9281d383c12ca4551baeaab617b7f914c51031a`. The required integrated command stays in S5. Reassigning the connector-only gate at higher effort.
+- 2026-12-13 — T1 accepted (band: self): core commit `73f04be3c4fe75e7985bf3dfc9cd33cfdee8e72e` with six independently rerun core checks. The explicit pre-key refusal marker, post-save Enter guard, evidence binding and run scope remain required in T6 before integration acceptance.
+- 2026-12-13 — Choice: T1, machine watch state: injected service locking and whole-record persistence, stale samples held to twice the cadence, standalone exact draft versus immediate collapsed paste, durable intent recovery, and normalized evidence and spool adapters.
+- 2026-12-13 — Choice: T1, core tests: six fake-driven cases exercise replay, proof, timing, key fencing, stop and ambiguity.
