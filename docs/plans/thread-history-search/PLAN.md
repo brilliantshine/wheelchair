@@ -173,11 +173,18 @@ Add an optional case-sensitive search control, off by default. With the control 
 | Spec item | State | Evidence (file:line) | Confidence |
 |---|---|---|---|
 
+| Existing history pagination, row keys and historical links | pre-existing | viewer/app/compact.js:46,175 and viewer/pages/thread.js:252,284 (starting checkout 5d35a8364) | high |
+
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|---|---|---|---|---|---|
 
+| T1 | tricky — Build and document in-thread history search | Viewer chat read and compact publication, shared Markdown, thread search UI and row jump, focused viewer tests, viewer router and thread guide | Standard | | Spec Node/browser commands and Check Once Built 1 and 2 | pending |
+| T2 | Evaluate the case-sensitive follow-up and report findings | docs/plans/thread-history-search/reports/T2.md only | Standard | | Source-only discovery, isolated trial and starter rerun | pending |
+
 ## Log
 
 - Approval readiness: both local services are active from the canonical checkout, the hub and machine answered the session query, and Codex preflight passed. The app rechecks readiness at build acceptance.
+
+- 2026-12-12 — Started fresh on the approved plan 5d35a8364 (approval 5965c6d6-63f8-4f29-84f6-74fb7539b296). T1 owns both Check Once Built rows and the integrated build will rerun both. T2 follows T1 acceptance and integration.
