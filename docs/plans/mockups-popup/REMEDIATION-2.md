@@ -18,3 +18,15 @@ GAP: repo law CONTRIBUTING.md:43 — The picture guide retains stale viewport re
 The original comparison roster and its evidence remain historical. Verification 2's fresh receipt and evidence are kept with its own round. Continue Full verification at the repaired commit after both tasks have passed acceptance.
 
 The verifier saved its FAIL report and captures, but the authorized exact reconciliation reported no recorded completion. Custody was preserved with zero missing sources. The same reconciliation confirmed the exact stop. A same-slot recovery start then returned the replacement verifier's name and attempt, which match the roster. The roster omits the replacement's checkout fields, and its isolated Git checkout is pinned to `e7e7648ac67d32b0c6f32aca1ee891728e0e6aea`. It will supply the current round's result while T4 and T5 repair the checked findings. The original report and captures are retained separately.
+
+### Findings added by the same-slot rerun
+
+GAP: Check once built #2 — Retracting a zoomed selection in a two-screen Earlier mockups set switches to the neighboring original at Fit and hides the unsent draft. The published-version fixture passes. Both browsers reproduced the legacy case.
+
+GAP: Bound comparison availability — When the exact comparison route starts returning 404 while the chat row still advertises it, polls leave Send and downloads enabled. Reopening on that 404 shows the unavailable message but hides the saved composer until the original loads successfully. Reproduced in both browsers.
+
+GAP: Space-drag during placement — Immediately after Comment on a spot focuses Place pin at center, holding Space and dragging draws an area and leaves the viewport stationary. Focusing the canvas first lets the same gesture pan. Reproduced in both browsers.
+
+The desktop layout finding also identified the filled blue outline on Fit as a difference from the approved dark render. The phone layout finding also identified the default primary color as `#2c6fb3` instead of the approved `#1f6fb8` for Close and Send. These refine the two layout findings already listed above.
+
+T6 owns the three added functional cases. T7 follows T5 on the remaining layout treatments. The other route and composer gaps corroborate the original verification 2 findings.
