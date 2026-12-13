@@ -136,3 +136,31 @@ Round 1 fixture failures and retry commands are recorded in [REMEDIATION-1.md](R
 ### Remediation 1 integrated results
 
 The Codex, planning and Pi test fixtures now model exact pane targeting. The theme fixture exercises acquisition, release and cursor restoration. Independent reruns passed 17 Codex and planning cases, 13 Pi cases using the supervised runner, and 50 theme cases. The current board browser file passed 49 cases and skipped 1. Its intermittent Firefox failure and the machine name-guard failure both reproduced with the same error on the comparison commit, as recorded in REMEDIATION-1.md.
+
+## Merge with main
+
+GitHub reported conflicts with thread history search from main at `a9281d383c12ca4551baeaab617b7f914c51031a`. The merge at `e4ebf88b89e0902478f8fabdbf5e69e75c33118d` preserved both guide changes and updated shared source references. Independent verification passed on that exact commit. It resolved all 1,272 guide references, confirmed both Check Once Built rows, and passed targeted browser, machine, hub, chat and history search checks. The 20-character burst plus Enter took two requests in each browser. First machine arrival, Enter and visible echo were 18/226/381 ms in Chromium and 17/225/384 ms in Firefox.
+
+Full run summary for the merge:
+
+```text
+commit e4ebf88b89e0902478f8fabdbf5e69e75c33118d
+suite viewer-browser exit 1 seconds 1473
+suite viewer-node exit 1 seconds 496
+suite machine exit 1 seconds 768
+suite test-support exit 0 seconds 81
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 17
+suite install exit 0 seconds 86
+suite sudo-helper exit 0 seconds 10
+suite secret-helper exit 0 seconds 35
+```
+
+Every failure reproduced on the comparison commit `a9281d383c12ca4551baeaab617b7f914c51031a`, with the same test and error:
+
+- Chromium mockup gallery link, `viewer/test/app-mockups.spec.js:2563`. The new picture tab hit the same 30-second URL wait timeout on 4 of 12 comparison repetitions.
+- Credential routing through lead succession, `viewer/test/app-lead-succession-routing.test.js:216`. The same test reported “no active receipt for wc-t1-lead” on the first targeted comparison run.
+- Connector name guard, `machine/test/name-guard.test.js:143`. The comparison failed on the same two Gemini settings lines with the same deep-equality error.
+- Permission prompt clearance, `machine/test/service.test.js:1158`. The same test's clear count was 0 instead of 1 on 2 of 60 parallel comparison repetitions. The assertion is at line 859 on the comparison commit.
+
+The merge was the commit tested. The subsequent completion report update selected no additional focused checks in the full-run reuse query.
