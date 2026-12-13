@@ -171,8 +171,14 @@ flowchart TD
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | tricky — Machine Typing ownership, atomic writes, receipt fencing and safe composer | machine/ and connectors/ | Standard (resolved at dispatch) | — | Approved machine suite, Check Once Built #1 | pending |
+| T2 | tricky — Hub Typing admission and queue accounting | viewer/app/, viewer/AGENTS.md, viewer/test/app-hub.test.js and viewer/test/app-compaction.test.js | Standard (resolved at dispatch) | — | Approved hub suite, Check Once Built #2 | pending |
+| T3 | tricky — Ordered browser batches, visible echo and terminal guidance | viewer/pages/ and terminal browser fixtures | Standard (resolved at dispatch) | — | Approved browser suite and before/after timings | pending |
+| T4 | Guide entries and source references | docs/guide/ | Standard (resolved at dispatch) | — | Verify guide links and source pointers against integrated code | pending |
 
 ## Log
+
+- 2026-12-12 — Decomposed the approved revision into machine, hub, browser and guide lanes. Check Once Built #1 is task-owned by T1. #2 is owned by the sub-lead on the integrated build, with T1 and T2 supplying evidence at their respective boundaries.
 
 - Round 3 pending review decision: offer a separate follow-up for recovering chat messages when delivery is uncertain. The parent still delivers fast direct Typing, preserves affected text with its uncertainty status, and resumes safe waiting chat. The follow-up owns evidence reconciliation and recovery actions for that retained text. Proposed destination: Threads & app UI. No commit dependency is named. The follow-up depends on the parent's behavior.
 - Issued the Round 3 split question as card `d7aaae86-b4df-4fcd-a5e8-6c780ab781d0`.
