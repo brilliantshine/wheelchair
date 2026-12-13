@@ -113,6 +113,18 @@ created: 2026-12-12
 | Mechanics | major | Pi readiness does not establish empty input. | upheld | Require a positive Pi editor observation and validate both empty and draft panes. |
 | Mechanics | major | A timed-out old batch can reach the machine after fresh input. | upheld | Retire the failed input generation at the mutation boundary before sending any fresh keys. |
 
+
+### Round 3 — 2026-12-12
+
+**Lanes:** intent and mechanics. Provider placement pending.
+
+**Input:** `21f34ceeb11544bea1746eedca9bdab62dabd151`. **State:** reserved.
+
+**Changed since Round 2:** Failed input generation retirement, inactivity expiry, exact late evidence after Stop, enrolled and legacy retry, Take back, and a positive composer check and recheck for resumed chat.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
