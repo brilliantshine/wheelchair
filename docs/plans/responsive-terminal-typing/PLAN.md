@@ -60,6 +60,17 @@ created: 2026-12-12
 
 ## Review Rounds
 
+### Round 1 — 2026-12-12
+
+**Lanes:** intent and mechanics. Provider placement pending.
+
+**Input:** `bfa4b9c0b7f039d44decebc80a5d75a129b6b929`. **State:** reserved.
+
+**Changed since Round 0:** n/a (initial whole-Spec review)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
