@@ -179,9 +179,9 @@ flowchart TD
 | T6 | tricky — Legacy and managed-turn submission atomicity and exact transfer | Legacy submit and recovery sections of machine/service.js, machine/lib/managed-turns.js, machine/test/service.test.js, machine contracts | GPT Heavy / gpt-6.2-sol (xhigh) | wc-398f904b2bc2-worker-21 | Machine service, legacy transfer and typed hold checks | done |
 | T7 | tricky — Compaction writes, retry, and cleanup obey terminal control | Compaction sections of machine/service.js and machine/test/session-compaction.test.js | GPT Standard / gpt-6.1-terra (xhigh) | wc-398f904b2bc2-worker-17 | Machine compaction and Check Once Built #1 cleanup | done |
 | T8 | Positive Pi editor evidence after manual typing | Pi machine adapter, connector contract and machine/test/pi.test.js | GPT Standard / gpt-6.1-terra (xhigh) | wc-398f904b2bc2-worker-20 | Pi editor fixture gate | done |
-| T9 | Keep exact pane identity in existing service integration fixtures | Codex missed-turn, S4 planning, and Pi turn tests | GPT Standard | — | Full failing Node and machine files | pending |
-| T10 | Make the cursor theme fixture acquire managed Typing | `viewer/test/theme-rendering.spec.js` | GPT Standard | — | Theme browser suite | pending |
-| T11 | Investigate the Firefox keyboard focus fixture failure | `viewer/test/app-project-board.spec.js` | GPT Standard | — | Project board browser suite and failing case | pending |
+| T9 | Keep exact pane identity in existing service integration fixtures | Codex missed-turn, S4 planning, and Pi turn tests | GPT Standard / gpt-6.1-terra | wc-398f904b2bc2-worker-24 | Full failing Node and machine files | in_progress |
+| T10 | Make the cursor theme fixture acquire managed Typing | `viewer/test/theme-rendering.spec.js` | GPT Standard / gpt-6.1-terra | wc-398f904b2bc2-worker-22 | Theme browser suite | in_progress |
+| T11 | Investigate the Firefox keyboard focus fixture failure | `viewer/test/app-project-board.spec.js` | GPT Standard / gpt-6.1-terra | wc-398f904b2bc2-worker-23 | Project board browser suite and failing case | in_progress |
 
 ## Log
 

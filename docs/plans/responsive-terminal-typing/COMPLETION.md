@@ -2,7 +2,10 @@
 slug: responsive-terminal-typing
 date: 2026-12-13
 implemented-by: GPT Heavy (gpt-6.2-sol) and GPT Standard (gpt-6.1-terra), with sub-lead integration
-verified-by: []
+verified-by:
+  - round: 1
+    lane: Gemini 4 Neon
+    checks: GPT implementation lanes
 ---
 
 # Completion Report — Make terminal typing responsive
@@ -74,9 +77,21 @@ The worker reports in this plan directory carry scoped command output. Integrate
 | `bash machine/test/run.sh machine/test/comparison-exact-entrypoint.test.js machine/test/comparison-fallback.test.js machine/test/comparison-launch.test.js machine/test/comparison-runtime.test.js machine/test/comparison-worker-cleanup.test.js machine/test/upload-source-integration.test.js` | 26 passed, 0 failures. |
 | Isolated tmux exact-byte test | Literal switches, a literal semicolon and adjacent special keys retained byte and key order on the target pane. |
 
+### Independent verification
+
+Gemini 4 Neon passed round 1 on `73b4877a4409a4f8a69bf2b24724981b1406bbb2` against comparison and picker base `bf1eb3150e30618012ea6a2d364c184764c3229b`. It reran all six commands above, confirmed both Check Once Built rows, and resolved all 1,149 source references across the affected guides. Browser results were 214 passed and 30 skipped. The other commands passed 235 hub, 378 machine, 1 integration, 46 additive viewer, and 26 additive machine tests.
+
+| Browser | First machine arrival | Enter arrival | Requests | Visible echo |
+| --- | ---: | ---: | ---: | ---: |
+| Chromium | 16 ms | 226 ms | 2 | 392 ms |
+| Firefox | 18 ms | 225 ms | 2 | 386 ms |
+
+Its ready single key, with the next poll held, reached the machine at 17 ms and echoed at 82 ms in Chromium. Firefox measured 21 ms and 42 ms. The held hub thread lock fixture measured 0.87 ms with zero admission writes and 2.00 ms with one durable admission write.
+
 ### Full run and later checks
 
-Pending independent verification and full-run result.
+The first full run found fixture failures. See `REMEDIATION-1.md` for the tested commit, suite summary and comparison checks. Final coverage is pending remediation and re-verification.
 
 ## Remediation rounds
 
+Round 1 fixture failures and retry commands are recorded in [REMEDIATION-1.md](REMEDIATION-1.md).
