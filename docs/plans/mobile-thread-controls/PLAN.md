@@ -1,6 +1,6 @@
 ---
 slug: mobile-thread-controls
-status: ready-for-review
+status: approved
 created: 2026-12-13
 ---
 
@@ -47,6 +47,21 @@ Keep the navigation on one row at 390 CSS pixels with the counts shown in the mo
 Below 900 CSS pixels, expose **Search this thread** as a clearly labeled action near the top of the existing thread header’s `…` menu where the current opener is available. On searchable threads without an actions menu, including Assistant and project lead threads, show an icon button labeled **Search this thread** in the header instead. Reuse the magnifying glass in the header comparison screen `artifacts/mockup-header-390.html` for that button. Keep the correct opener available across header redraws. Selecting Search closes the actions menu if open, scrolls the existing search panel into view and focuses its input. Preserve the existing query, results, stale-result retry, result jump and cancellation behavior. The close button and Escape within the focused Search panel close Search and restore focus without scrolling. Restore focus to the current actions toggle for a menu launch, or the current header Search icon for a direct launch. A foreground Assistant sheet, Files, Mockups, aside or actions menu retains its existing Escape handling. Dismissing that surface leaves the background Search input, results and request state intact. If a pending result jump finishes while a foreground surface is open, do not install a new chat view, scroll or move focus behind it. Leave the result available to select again after dismissing that surface and use the existing retry behavior if it has gone stale. At desktop widths keep the existing opener and restore focus to it when closing Search.
 
 Avoid leaving a hidden duplicate in the tab order. Across the mobile/desktop breakpoint, leave any open search and its current input or results intact and make focus return to the opener appropriate to the current layout. Keep latest-message and decision jumps near the composer and independently usable. Remove the mobile padding and position workarounds dedicated to the old floating launcher only where the relocated launcher makes them obsolete. Existing search and conversation endpoints and data stay as they are.
+
+### How Search opens and closes
+
+```mermaid
+flowchart TD
+  A{Which thread layout is visible?}
+  A -->|Mobile with actions menu| B[Open the menu and select Search]
+  A -->|Mobile without actions menu| C[Tap Search in the thread header]
+  A -->|Desktop| D[Use the existing Search button]
+  B --> E[Focus the Search input]
+  C --> E
+  D --> E
+  E --> F[Select a result to go to its message]
+  E --> G[Close Search and return focus to its current control]
+```
 
 ### Mockups
 
@@ -116,3 +131,5 @@ Avoid leaving a hidden duplicate in the tab order. Across the mobile/desktop bre
 |---|-----------|--------------------|------|------------|--------|
 
 ## Log
+
+- Ready check: hub and machine reachable, all planning sessions stopped, Codex and Claude installed and signed in, and Codex preflight passed. The approval rechecks machine compatibility and readiness when pressed.
