@@ -68,7 +68,7 @@ function scriptPane(context) {
     if (args[0] === 'kill-session') panes.delete(value('-t').replace(/^=/, '').replace(/:$/, ''));
     if (args[0] === 'load-buffer') buffers.set(value('-b'), options.input);
     if (args[0] === 'paste-buffer') {
-      submitted.push({ name: value('-t'), text: buffers.get(value('-b')), at: performance.now() });
+      submitted.push({ name: value('-t').replace(/^=/, '').split(':')[0], text: buffers.get(value('-b')), at: performance.now() });
       buffers.delete(value('-b'));
     }
     return tmux(args, options);

@@ -18,7 +18,7 @@ On success, **Agents** refreshes and selects the replacement lead (or shows it w
 
 An Antigravity lead restarts in its original quota pool. Before stopping it, the app checks the lead model configured for that pool on the machine running the thread. If the pool is unknown, its lead model is off or unresolved, or the machine confirms that the model is unavailable, **Agents** shows the reason and leaves the lead running. After the lead stops, the replacement waits in the same pool if its model becomes unavailable or the pool needs current quota evidence. **Agents** shows the reason while the restart waits.
 
-Source: `viewer/pages/agents.js:557`, `viewer/pages/agents.js:592`, `viewer/pages/agents.js:596-606`, `viewer/pages/agents.js:8-23`, `viewer/app/API.md:45`, `viewer/app/API.md:249`, `protocol/app/lead.md:1606`, `protocol/app/cards.md:205`, `protocol/app/cards.md:213`, `viewer/app/live-restart.js:42-54`, `viewer/app/live-restart.js:250`, `viewer/app/live-restart.js:769-782`, `viewer/app/succession.js:964-972`, `viewer/app/succession.js:1142-1168`
+Source: `viewer/pages/agents.js:557`, `viewer/pages/agents.js:592`, `viewer/pages/agents.js:596-606`, `viewer/pages/agents.js:8-23`, `viewer/app/API.md:45`, `viewer/app/API.md:250`, `protocol/app/lead.md:1606`, `protocol/app/cards.md:205`, `protocol/app/cards.md:213`, `viewer/app/live-restart.js:42-54`, `viewer/app/live-restart.js:250`, `viewer/app/live-restart.js:769-782`, `viewer/app/succession.js:971-979`, `viewer/app/succession.js:1156-1182`
 
 ### Which AI providers can I use?
 
@@ -34,7 +34,7 @@ The picker combines models observed on eligible signed-in machines. A model show
 
 **Usage** shows separate Gemini and third-party quotas. Third-party observations are shown by machine and are not added together as separate purchased capacity. A reading can be stale or unknown; an absent or invalid window is not a zero-usage reading. An exhausted window without a known reset has no ETA and remains blocked until a newer reading establishes room or an elapsed reset. Third-party readings are tied to a machine's current sign-in, so a new sign-in requires fresh evidence before starting third-party work. A third-party limit does not consume the Gemini quota or block your standalone Claude or GPT accounts.
 
-Source: `connectors/agy/selection.js:3-5`, `viewer/app/agy-catalog.js:44-95`, `viewer/app/agy-catalog.js:99-129`, `viewer/app/agy-admission.js:22-91`, `connectors/agy/machine.js:46-64`, `machine/API.md:338-352`, `viewer/app/usage.js:941-985`, `viewer/app/agy-usage.js:90-134`, `viewer/pages/settings.js:2738-2754`
+Source: `connectors/agy/selection.js:3-5`, `viewer/app/agy-catalog.js:44-95`, `viewer/app/agy-catalog.js:99-129`, `viewer/app/agy-admission.js:22-91`, `connectors/agy/machine.js:46-64`, `machine/API.md:339-353`, `viewer/app/usage.js:941-985`, `viewer/app/agy-usage.js:90-134`, `viewer/pages/settings.js:2738-2754`
 
 ### What happens when an account reaches its usage limit?
 
@@ -42,7 +42,7 @@ The app chooses an available account with room, or waits for a reset when no sui
 
 At a usage limit, Codex can run a GPT lead's turn on Luna. When Wheelchair detects the downgrade, it pauses queued messages and lets any newer input Codex already accepted finish. It resumes the same conversation on the assigned model using another eligible GPT account or waits for ordinary usage to become available on the current account. It restores the original reasoning effort when known. If the first turn fell back to Luna and Wheelchair has no record of the original effort, the continuation says Codex is using its default. The queued messages go through after recovery.
 
-Source: `viewer/app/balancer.js:148-165`, `viewer/app/sessions.js:4427-4437`, `connectors/codex/machine.js:518-558`, `viewer/app/lead-recovery.js:125-136`, `viewer/app/lead-recovery.js:251-358`, `viewer/app/lead-recovery.js:621-802`
+Source: `viewer/app/balancer.js:148-165`, `viewer/app/sessions.js:4507-4517`, `connectors/codex/machine.js:518-558`, `viewer/app/lead-recovery.js:125-136`, `viewer/app/lead-recovery.js:251-358`, `viewer/app/lead-recovery.js:628-809`
 
 
 ### What happens when a lead account nears its limit?
@@ -61,7 +61,7 @@ Source: `viewer/pages/agents.js:386-404`
 
 **Observed usage** is the freshest weekly reading per account. The provider bar combines those readings by account weight. **The weekly forecast** estimates whether the provider will run out before its first refill if the observed pace continues. A short burst counts toward usage. A forecast warning requires evidence of sustained use. The forecast can hold selected roles under **Keep for leads (%)** once the provider's current allowance drops below **Warn me below (%)**. **Provider limits** can end a turn and hold an account until its reset. Wheelchair also checks **Leave for you (%)** when choosing an account for a start or switch. Both checks apply independently of the forecast.
 
-Source: `viewer/pages/settings.js:2452`, `viewer/pages/settings.js:2458`, `viewer/pages/settings.js:2745`, `viewer/pages/settings.js:2790`, `viewer/app/usage.js:68-77`, `viewer/app/usage.js:184-217`, `viewer/app/usage.js:243-266`, `viewer/app/usage.js:50-53`, `viewer/app/sessions.js:3231-3242`
+Source: `viewer/pages/settings.js:2452`, `viewer/pages/settings.js:2458`, `viewer/pages/settings.js:2745`, `viewer/pages/settings.js:2790`, `viewer/app/usage.js:68-77`, `viewer/app/usage.js:184-217`, `viewer/app/usage.js:243-266`, `viewer/app/usage.js:50-53`, `viewer/app/sessions.js:3310-3321`
 
 ### How are models chosen?
 
@@ -73,10 +73,14 @@ Source: `viewer/pages/settings.js:26`, `viewer/pages/settings.js:27`, `viewer/pa
 
 Open **Agents** to inspect the listed leads and their agents and open a session's terminal, a live text view of the agent. The terminal panel offers **Full screen**, **Pop out** and **Close**. **Open in terminal** in a thread header's **⋯** menu and a session needs card (**Open terminal**) also open the terminal page; when opened from a thread, the terminal page's back link reads **← Back to thread** and returns to that thread, while opening it from **Agents** keeps **← Agents**.
 
-On enrolled leads, use thread chat to submit prompts. You can edit your own terminal draft when the composer is free. When a queued delivery owns a buffered draft, the terminal blocks editing and submission. If delivery is still unresolved, inspect the draft and wait for evidence. If Enter may already have been sent, this release has no safe manual retry. Confirmed permission replies and runtime interruption keys (**Escape** or **Ctrl-C**, matching the displayed run) remain available. Recall keys such as **Up** are held while Claude has a provider-queued **Send now** input.
+Turn on **Typing** to send keys directly to a managed agent's live terminal, including Enter at a prompt or model picker, or while a warning or queued delivery is present. The on-screen keys work too. Labeled actions such as **Back** remain scoped to the displayed prompt; if it has changed, the action is refused. View only remains the default.
+
+Only one view controls a terminal at a time. Turning on **Typing** in another view takes control and returns the first view to View only. Typing times out after two minutes without a key or labeled action; turn it on again to send keys. A failed send may have reached the terminal: unsent keys are discarded, including a waiting Enter, and are not replayed.
+
+Typing pauses queued chat. After leaving Typing or timing out, waiting messages resume in order only when the terminal is ready and its composer is positively empty. If a draft or an unknown input state remains, messages stay queued until it is safe. If taking control affects a chat delivery, its original text stays in chat for review as **may already be sent**, with no **Send now**, **Retry delivery** or **Take back** for that entry.
 
 When the Codex rate-limit model picker is open, the **Agents** terminal offers **Back** for its displayed action. Turn on **Typing** and choose **Back** with the picker’s Back line in view. Closing it can make the composer usable again while the lead queue continues to wait for delivery evidence.
-Source: `viewer/pages/agents.js:294`, `viewer/pages/agents.js:478`, `viewer/pages/agents.js:90`, `viewer/pages/agents.html:32`, `viewer/pages/thread.js:1204`, `viewer/pages/thread.js:1207`, `viewer/pages/thread.js:4786`, `viewer/pages/terminal.html:20`, `viewer/pages/terminal.js:11`, `viewer/pages/terminal.js:13-15`, `machine/lib/lead-terminal.js:249`, `machine/lib/lead-terminal.js:843-850`, `viewer/pages/term-view.js:99-103`, `viewer/pages/term-view.js:225-234`, `viewer/pages/term-view.js:281-283`
+Source: `viewer/pages/agents.js:294`, `viewer/pages/agents.js:478`, `viewer/pages/agents.js:90`, `viewer/pages/agents.html:32`, `viewer/pages/thread.js:1204`, `viewer/pages/thread.js:1207`, `viewer/pages/thread.js:4788`, `viewer/pages/terminal.html:20`, `viewer/pages/terminal.js:11`, `viewer/pages/terminal.js:13-15`, `viewer/pages/term-view.js:440-447`, `viewer/pages/term-view.js:463-464`, `viewer/pages/term-view.js:555-563`, `viewer/pages/term-view.js:231-257`, `machine/lib/terminal-typing.js:80-87`, `machine/lib/terminal-typing.js:157-180`, `machine/lib/lead-input.js:178-190`, `viewer/app/typing-transfers.js:92-107`, `viewer/pages/thread.js:2540-2552`
 
 ### Can I hide the Agents sidebars on desktop?
 

@@ -48,9 +48,9 @@ function createMessageStart(deps) {
     }
     return { started, unsafe, queued };
   }
-  async function guard(session, pane, text, mode, collapsedAllowed) {
+  async function guard(session, pane, text, mode, collapsedAllowed, keys) {
     let s;
-    try { s = await deps.observe(session, pane); } catch { return 'screen_unavailable'; }
+    try { s = await deps.observe(session, pane, keys); } catch { return 'screen_unavailable'; }
     if (!s || s.session_instance !== session || s.pane_generation !== pane || !s.eligible ||
         s.working !== false || s.focused !== true || s.readable !== true) return 'screen_unsafe';
     if (mode === 'paste') return s.draft === '' ? null : 'draft_not_empty';
@@ -93,43 +93,46 @@ function createMessageStart(deps) {
       if (Object.values(chain.attempts).some(a => a.may_enter && a.state !== 'unstarted'))
         return refuse('unavailable', 'attempt_pending');
     }
-    let reason = await guard(session, pane, text, 'paste', false);
+    if (kind === 'automatic' && deps.retryAllowed && !await deps.retryAllowed(session, Object.values(chain.attempts)))
+      return refuse('blocked', 'terminal_taken_over');
+    const keys = {};
+    let reason = await guard(session, pane, text, 'paste', false, keys);
     let standalone = false;
     if (reason === 'draft_not_empty' && kind !== 'initial') {
-      reason = await guard(session, pane, text, 'enter', false);
+      reason = await guard(session, pane, text, 'enter', false, keys);
       standalone = !reason;
     }
     if (reason) return refuse('blocked', reason);
     let boundary;
     try {
       a.scope = deps.scope ? copy(await deps.scope(session, pane)) : null;
-      boundary = await deps.boundary(session, pane, copy(a.scope));
+      boundary = await deps.boundary(session, pane, copy(a.scope), keys);
     } catch { boundary = null; }
     if (!boundary && kind !== 'initial') return refuse('unavailable', 'boundary_unavailable');
     a.boundary = boundary || null;
     await save(session, data);
-    reason = await guard(session, pane, text, standalone ? 'enter' : 'paste', false);
+    reason = await guard(session, pane, text, standalone ? 'enter' : 'paste', false, keys);
     if (reason) { await emit(session, data, chain, a, 'blocked', reason); return reply(session, chainId, id, a.state, reason, chain); }
     if (!standalone) {
       a.no_keys = false;
       await save(session, data); // Paste may take effect even if the call fails.
-      reason = await guard(session, pane, text, 'paste', false);
+      reason = await guard(session, pane, text, 'paste', false, keys);
       if (reason) { a.no_keys = true; return refuse('blocked', reason); }
-      try { await deps.paste(session, pane, text); } catch {
+      try { await deps.paste(session, pane, text, keys); } catch {
         await emit(session, data, chain, a, 'blocked', 'paste_uncertain');
         return reply(session, chainId, id, a.state, a.reason, chain);
       }
       await deps.pasteDelay();
     }
-    reason = await guard(session, pane, text, 'enter', !standalone);
+    reason = await guard(session, pane, text, 'enter', !standalone, keys);
     if (reason) { await emit(session, data, chain, a, 'blocked', reason); return reply(session, chainId, id, a.state, reason, chain); }
     const hadNoKeys = a.no_keys;
     a.may_enter = true;
     a.no_keys = false;
     await save(session, data); // durable pre-Enter intent; crash is ambiguous
-    reason = await guard(session, pane, text, 'enter', !standalone);
+    reason = await guard(session, pane, text, 'enter', !standalone, keys);
     if (reason) { a.may_enter = false; a.no_keys = hadNoKeys; return refuse('blocked', reason); }
-    try { await deps.enter(session, pane); } catch {
+    try { await deps.enter(session, pane, keys); } catch {
       await emit(session, data, chain, a, 'unavailable', 'enter_uncertain');
       return reply(session, chainId, id, a.state, a.reason, chain);
     }

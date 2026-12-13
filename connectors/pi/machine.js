@@ -163,6 +163,27 @@ module.exports = {
     return [resolveCli(), '--provider', 'openrouter', '--model', i.model, '--mode', 'json', '-p', ...(i.mode === 'fork' ? ['--fork', i.from, '--session-id', i.new_id] : ['--session', i.from]), '--append-system-prompt', prompt, '--no-extensions', ...(i.effort ? ['--thinking', i.effort] : []), '--tools', i.access === 'full' ? 'read,bash,edit,write,grep,find,ls' : 'read,grep,find,ls', ...(i.access === 'full' ? [] : ['-e', path.join(__dirname, 'guard.js')])];
   },
   firstMessage(input) { return input.brief || input.first_message || ''; },
+  // The pane must be an unjoined current viewport, paired with its tmux cursor.
+  manualResumeComposer(session, pane, screen) {
+    const unknown = { focused: false, empty: false };
+    if (typeof pane !== 'string' || !screen || screen.inMode !== false ||
+        !Number.isInteger(screen.paneHeight) || screen.paneHeight < 5 ||
+        !Number.isInteger(screen.cursorX) || !Number.isInteger(screen.cursorY)) return unknown;
+    const lines = pane.replace(/\n$/, '').split('\n').map(line => line.replace(/\r$/, ''));
+    if (lines.length !== screen.paneHeight) return unknown;
+    const top = lines.length - 5;
+    const rule = line => /^─{3,} *$/.test(line);
+    const [usage, model, extra] = lines[top + 4].trim().split(/ {2,}/);
+    const contextUsage = /(?:^| )(?:\d+(?:\.\d+)?%|\?)\/\d+(?:\.\d+)?[kmb]?(?: \(auto\))?(?: • xp)?$/i;
+    const modelLabel = /^(?:\([\w.-]+\) )?\S+(?: • (?:thinking off|\S+))?(?: → \S+(?: • \S+)?)?$/;
+    if (!rule(lines[top]) || !rule(lines[top + 2]) ||
+        lines[top].trimEnd() !== lines[top + 2].trimEnd() ||
+        !/^(?:\/|~(?:\/|$))\S*.*$/.test(lines[top + 3]) ||
+        !contextUsage.test(usage) || !model || extra !== undefined || !modelLabel.test(model) ||
+        screen.cursorY !== top + 1 || screen.cursorX !== 0 ||
+        !/^ *$/.test(lines[top + 1])) return unknown;
+    return { focused: true, empty: true };
+  },
   readyText(session, pane) {
     const lines = pane.split(/\r?\n/);
     if (lines.some((line, index) => {

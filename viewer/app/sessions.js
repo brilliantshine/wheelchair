@@ -294,10 +294,17 @@ function refreshProjectTools(thread) {
 
 const isPublicEntry = (entry) => !entry.private_comparison_report && !['consultation', 'initialize', followThrough.SOURCE].includes(entry.source) && !isPlanningNotice(entry);
 
+function refusedBeforeTypingWrite(entry) {
+  const receipt = entry._lead_input;
+  return Boolean(entry.submit_id && receipt?.id === entry.submit_id
+    && receipt.state === 'no_effect' && receipt.typing_refusal === true);
+}
+
 function publicQueueEntry(entry) {
   if (!entry || typeof entry !== 'object') return entry;
   const { _managed_retry, _lead_input, _send_now_boundary, _message_start_submit, _message_sender, follow, follow_id, inherited, ...publicEntry } = entry;
-  if (_message_start_submit) delete publicEntry.submit_id;
+  // Keep the private reservation for retry. The app uses the public ID to mark uncertain delivery.
+  if (_message_start_submit || refusedBeforeTypingWrite(entry)) delete publicEntry.submit_id;
   if (leadInput.isPermanentNoEffect(_lead_input)) {
     publicEntry.permanent_refusal = true;
     if (_lead_input.reason) publicEntry.refusal_reason = _lead_input.reason;
@@ -1651,6 +1658,7 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
   }
 
   const now = new Date().toISOString();
+  const safeTypingRefusal = (!next._lead_input && !next.submit_id) || next._lead_input?.typing_refusal === true;
   const isEnterOnlyRetry = next._lead_input?.state === 'buffered';
   const sendOrdinaryBufferedRetry = Boolean(isEnterOnlyRetry && !sendNowMode && target.turn_ended);
   const submitIntent = isEnterOnlyRetry
@@ -1691,6 +1699,7 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
     next._lead_input.initial_intent ||= next._lead_input.intent || submitIntent;
     next._lead_input.intent = submitIntent;
     if (!isEnterOnlyRetry) next._lead_input.state = 'possible_dispatch';
+    delete next._lead_input.typing_refusal;
     next._lead_input.dispatched_at ||= now;
   }
 
@@ -1733,6 +1742,7 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
       name: target.name,
       route,
       body,
+      safeTypingRefusal,
       fence: {
         entry_id: next.id,
         state: next._lead_input.state,
@@ -1762,15 +1772,22 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
     } else res = await hub.call(thread.machine, route, 'POST', body, 10_000);
   } catch (error) {
     if (initializing && await require('./archive-confirmed.js').closedNow(hub, thread.id)) return false;
-    return applyEnrolledResult(hub, thread, target, next, { initializing, sendNowMode, error });
+    return applyEnrolledResult(hub, thread, target, next, { initializing, sendNowMode, safeTypingRefusal, error });
   }
-  return applyEnrolledResult(hub, thread, target, next, { initializing, sendNowMode, res });
+  return applyEnrolledResult(hub, thread, target, next, { initializing, sendNowMode, safeTypingRefusal, res });
 }
 
 // The outcome of one enrolled submit: a thrown error or the machine reply. It mutates the thread it
 // is given, so a split caller passes a fresh read taken under the lock.
-async function applyEnrolledResult(hub, thread, target, next, { initializing, sendNowMode, res = null, error = null }) {
+async function applyEnrolledResult(hub, thread, target, next, { initializing, sendNowMode, safeTypingRefusal = false, res = null, error = null }) {
   if (error) {
+    if (['typing_paused', 'typing_draft'].includes(error.code)) {
+      if (safeTypingRefusal) { next._lead_input.state = 'no_effect'; next._lead_input.typing_refusal = true; }
+      target.delivery_error = { text: error.message, code: error.code, at: new Date().toISOString() };
+      await hub.save(thread);
+      return false;
+    }
+    if (require('./typing-transfers.js').active(hub, thread.id, target.name)) return false;
     if (error.status === 409 && error.message?.includes('session is compacting')) {
       target.compacting = true;
       target.compacting_since = new Date().toISOString();
@@ -1789,6 +1806,12 @@ async function applyEnrolledResult(hub, thread, target, next, { initializing, se
     return false;
   }
 
+  if (require('./typing-transfers.js').active(hub, thread.id, target.name)) return false;
+
+  if (res?.terminal_transferred === true && res.id === next.submit_id) {
+    if (require('./typing-transfers.js').hold(thread, target, next)) await hub.save(thread);
+    return true;
+  }
   const disp = res?.disposition;
   if (sendNowMode && Number.isInteger(res?.turn_end_seq)) {
     target.min_turn_end_seq = Math.max(target.min_turn_end_seq || 0, res.turn_end_seq);
@@ -1935,7 +1958,7 @@ async function runSplitJob(hub, job) {
         if (!found) return;
         const applied = job.legacy
           ? await applyLegacyResult(hub, fresh, found.target, found.next, job.legacy.details, outcome, { split: true })
-          : await applyEnrolledResult(hub, fresh, found.target, found.next, { initializing: false, sendNowMode: false, ...outcome });
+          : await applyEnrolledResult(hub, fresh, found.target, found.next, { initializing: false, sendNowMode: false, safeTypingRefusal: job.safeTypingRefusal, ...outcome });
         more = Boolean(applied && found.target.queue?.length);
       } finally { if (state.inflight.get(job.threadId) === job) state.inflight.delete(job.threadId); }
     });
@@ -1976,12 +1999,24 @@ function wakeOrdinary(hub, threadId, name) {
             }
           });
         } catch { /* the periodic retry reaches it again */ }
-        for (const job of split.jobs) await runSplitJob(hub, job).catch(() => {});
-        if (!record.again) break;
+        for (const job of split.jobs) { record.job = job; await runSplitJob(hub, job).catch(() => {}); record.job = null; }
+        if (record.retired || !record.again) break;
       }
     } finally { if (state.wakes.get(threadId) === record) state.wakes.delete(threadId); }
   })();
   return record.promise;
+}
+
+// A transferred exact attempt no longer owns the automatic dispatch slot. The old
+// network reply remains fenced by splitFence and cannot settle the new queue head.
+function releaseTransferred(hub, threadId, name, entry) {
+  const state = splitState(hub);
+  const job = state.inflight.get(threadId);
+  if (!job || job.name !== name || job.fence.entry_id !== entry.id
+      || (job.legacy ? job.fence.submit_id : job.body.id) !== entry.submit_id) return;
+  state.inflight.delete(threadId);
+  const wake = state.wakes.get(threadId);
+  if (wake?.job === job) { wake.retired = true; state.wakes.delete(threadId); }
 }
 
 function retryHeadIdentity(thread, target, entry) {
@@ -2116,6 +2151,7 @@ function watchPolicy(hub) {
     call: (thread, target, operation, input) => hub.call(thread.machine, watchedRoute(target, operation, input),
       operation === 'status' ? 'GET' : 'POST', operation === 'status' ? undefined : input, 5000),
     admit(thread, target, chain, attempt) {
+      if (require('./typing-transfers.js').active(hub, thread.id, target.name)) return false;
       if (target.session_instance !== chain.session_instance || target.pane_generation !== attempt.payload.pane_generation
         || (!chain.first_delivered && target.queue?.[0]?.id !== chain.entry.id)) return false;
       const head = chain.first_delivered ? { id: chain.entry.id } : target.queue[0];
@@ -2252,6 +2288,9 @@ async function startWatchedDelivery(hub, thread, target, next, { managedEligible
 }
 
 async function deliver(hub, thread, target, { midTurn = false, successionOnly = false, skipSuccession = false, coordinated = false, split = null, expectedEntry = null } = {}) {
+  // Do not create a new reservation while a manual mutation is identifying the
+  // attempts it may have transferred. The reconciliation completion wakes us.
+  if (require('./typing-transfers.js').active(hub, thread.id, target.name)) return false;
   if (!midTurn && !successionOnly && target._message_start && !target.queue?.[0]?.send_now_priority) return false;
   if (succession.blocksDelivery(thread, target) || target.queue?.[0]?.source === 'initialize') return false;
   const checkSuccession = !midTurn && !skipSuccession;
@@ -2290,6 +2329,13 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
   if (successionOnly || !canDeliver(hub, thread, target, midTurn)) return false;
   const pending = splitState(hub).inflight.get(thread.id);
   if (!midTurn && next.source !== 'consultation' && pending && (split || pending.name === target.name)) return false;
+  const transfers = require('./typing-transfers.js');
+  const admission = transfers.admittedAttempt(thread, target, next);
+  if (admission && transfers.needsHold(admission, await transfers.queryAttempt(hub, admission))) {
+    if (transfers.hold(thread, target, next)) await hub.save(thread);
+    if (target.queue?.length) setImmediate(() => wakeOrdinary(hub, thread.id, target.name).catch(() => {}));
+    return false;
+  }
   // Newer input may start a turn only after the inheritance has been seen to end.
   if (target.inheriting && !midTurn) planning.adopt(hub, thread);
   if (next.restart_context && !next.submit_id && !next._lead_input) {
@@ -2381,6 +2427,8 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
       protocol: 'legacy',
       machine: thread.machine,
       session: target.name,
+      session_instance: target.session_instance ?? null,
+      pane_generation: target.pane_generation ?? null,
       kind: next.source,
       intent: (midTurn || next.send_now_priority) ? 'send_now' : 'ordinary',
       text: submitted,
@@ -2392,6 +2440,7 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
     };
   } else if (existingLegacyPin) {
     existingLegacyPin.state = 'possible_dispatch';
+    delete existingLegacyPin.typing_refusal;
     existingLegacyPin.dispatched_at = now;
     legacyTransitionToDispatch = true;
   }
@@ -2471,8 +2520,29 @@ async function applyLegacyResult(hub, thread, target, next, details, outcome, { 
   const { submitted, deliveredStyleVersion, hadSubmitId, hadAmbiguous, managedEligible,
     protectedLead, midTurn, marked, followRecord, show, submittedAt } = details;
   const { submitResult, error, usedLegacyFallback = false } = outcome;
+  if (require('./typing-transfers.js').active(hub, thread.id, target.name)
+      && !['typing_paused', 'typing_draft'].includes(error?.code)) return false;
   let alreadyHandled = false;
+  if (submitResult?.submission?.terminal_transferred === true && submitResult.submission.id === next.submit_id) {
+    if (require('./typing-transfers.js').hold(thread, target, next)) await hub.save(thread);
+    return true;
+  }
   if (error) {
+    if (['typing_paused', 'typing_draft'].includes(error.code)) {
+      if (hadAmbiguous) {
+        target.delivery_error = { text: error.message, code: error.code, at: new Date().toISOString() };
+        await hub.save(thread);
+        return false;
+      }
+      next._lead_input ||= { id: next.submit_id, protocol: 'legacy', machine: thread.machine,
+        session: target.name, session_instance: target.session_instance ?? null,
+        pane_generation: target.pane_generation ?? null, kind: next.source, text: submitted,
+        ...(deliveredStyleVersion !== undefined ? { style_version: deliveredStyleVersion } : {}), entry_id: next.id };
+      next._lead_input.state = 'no_effect'; next._lead_input.typing_refusal = true;
+      target.delivery_error = { text: error.message, code: error.code, at: new Date().toISOString() };
+      await hub.save(thread);
+      return false;
+    }
     const initialRefusedConn = !error.status && (error.code === 'ECONNREFUSED' || error.cause?.code === 'ECONNREFUSED');
     if (error.status === 409 && error.message?.includes('session is compacting')) {
       if (!hadSubmitId && !hadAmbiguous) leadInput.clearEntryReservation(next, { preservePriority: true });
@@ -2703,12 +2773,14 @@ async function takeBack(hub, thread, { id, at }) {
   const msgId = typeof id === 'string' && id.trim() ? id.trim() : '';
   const msgAt = typeof at === 'string' && at.trim() ? at.trim() : '';
   if (!msgId && !msgAt) throw appError(400, 'missing message id or timestamp');
+  if (require('./typing-transfers.js').matches(thread, msgId, msgAt)) throw appError(409, 'this message may already have been sent to the lead');
   const leads = [...thread.sessions].reverse().filter(s => s.role === 'lead');
   for (const lead of [...leads.filter(s => s.live), ...leads.filter(s => !s.live)]) {
+    if (require('./typing-transfers.js').active(hub, thread.id, lead.name)) throw appError(409, 'terminal input is being reconciled');
     const index = (lead.queue || []).findIndex(item => isTakeBackableUserEntry(item) && (msgId ? item.id === msgId : item.at === msgAt));
     if (index < 0) continue;
     const candidate = lead.queue[index];
-    if (candidate.submit_id) {
+    if (candidate.submit_id && !refusedBeforeTypingWrite(candidate)) {
       const canFinalizeEnrolled = candidate._lead_input?.protocol === 'enrolled' || lead._lead_input_enrollment?.state === 'committed';
       const alreadyFinal = leadInput.isPermanentNoEffect(candidate._lead_input) || candidate._lead_input?.state === 'unsent';
       if (!alreadyFinal) {
@@ -2750,8 +2822,10 @@ async function takeBack(hub, thread, { id, at }) {
 // at the turn's end. Both CLIs take input typed mid-turn and read it at their next step, so
 // the message joins the running turn rather than interrupting it.
 async function sendNow(hub, thread, at) {
+  if (require('./typing-transfers.js').matches(thread, '', at)) throw appError(409, 'this message may already have been sent to the lead');
   const lead = currentLiveLead(thread);
   if (!lead) throw appError(409, 'no live lead');
+  if (require('./typing-transfers.js').active(hub, thread.id, lead.name)) throw appError(409, 'terminal input is being reconciled');
   if (succession.blocksDelivery(thread, lead)) throw appError(409, 'cannot send now during lead succession');
   if (require('./live-restart.js').isSendNowBlocked(thread, lead)) throw appError(409, 'cannot send now while restart is in progress');
   const index = (lead.queue || []).findIndex((item) => item.source === 'user' && item.at === at);
@@ -2960,7 +3034,12 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
       return { ok: true, ignored: 'archived' };
     }
     shouldDeliver = false;
-    if (require('./archive-confirmed.js').lateEvidence(thread, payload)) await hub.save(thread);
+    const archivedId = payload.submission?.id || payload.submit_id;
+    const archivedEntry = (thread._archived_queue || []).find(item => item.submit_id === archivedId && item.session === target.name);
+    const admission = archivedEntry?._typing_admission;
+    const typingReceipt = admission && !archivedEntry.terminal_transferred
+      ? await require('./typing-transfers.js').queryAttempt(hub, admission) : null;
+    if (require('./archive-confirmed.js').lateEvidence(thread, payload, typingReceipt)) await hub.save(thread);
   }
   if (payload.type === 'idle' || payload.type === 'idle-blocked') {
     return require('./delivery-checks.js').verdict(hub, thread, target, payload, {
@@ -4026,6 +4105,7 @@ async function confirmOriginalStopped(hub, thread, target) {
 // The caller holds the thread lock. Authorization is checked by sessionRequest; export
 // stops its own sessions through the same lifecycle without needing a session caller.
 async function stopManagedSession(hub, thread, target, { cleanup = false } = {}) {
+  if (require('./typing-transfers.js').active(hub, thread.id, target.name)) return { pending: true };
   if (succession.gateClosed(target) && target.restart_attempt && require('./handoff.js').frozen(hub, thread)) {
     return { pending: true }; // The gated lifecycle owns exact retirement on Freeze.
   }
@@ -4832,6 +4912,7 @@ module.exports = {
   retryRosterReadiness,
   retryHeadIdentity,
   wakeOrdinary,
+  releaseTransferred,
   canDeliver,
   hasSuccessionWork,
   enqueue,

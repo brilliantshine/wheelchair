@@ -6,6 +6,7 @@ const http = require('node:http');
 const path = require('node:path');
 const { MachineService } = require('../service');
 const adapter = require('../../connectors/agy/machine');
+const { createTerminalTyping } = require('../lib/terminal-typing');
 const { makeTemp } = require('../../test-support/run-dir');
 const fixture = name => fs.readFileSync(path.join(__dirname, 'fixtures/agy', `${name}.txt`), 'utf8');
 const idle = fixture('idle'), working = fixture('working');
@@ -70,6 +71,89 @@ test('recovery ends a dead pane and timeout waits for idle', async () => {
   await until(() => e.events.length > 0); assert.equal(e.events[0].error,'compaction timed out');
   e.session.compacting = {started_at:Date.now(),baseline_size:0,cancelling:false}; e.service.liveTmux = () => new Set();
   await e.service.recoverCompactions(); assert.equal(e.events.at(-1).error,'session ended during compaction');
+});
+test('compaction saved before typing stamps can clean only on an untouched pane', async () => {
+  const e = await setup();
+  e.session.compacting = { started_at: Date.now(), baseline_size: 0, cancelling: true };
+  assert.equal(e.service.clearCompactionInput('wc-test', e.session.compacting.started_at), true);
+  assert.deepEqual(e.calls.map(args => args.at(-1)), ['Escape', 'C-u']);
+  e.calls.length = 0;
+  e.session.typing_takeover = { session_instance: 'fixture', pane_generation: 1, stamp: 'manual' };
+  assert.equal(e.service.clearCompactionInput('wc-test', e.session.compacting.started_at), false);
+  assert.deepEqual(e.calls, []);
+});
+test('manual ownership waits for compaction write but not verification or cleanup', async t => {
+  const e = await setup(), start = Date.now(), order = [];
+  Object.assign(e.session, { session_instance: 'instance', pane_generation: 1 });
+  e.service.typing = createTerminalTyping(e.service, { transferForManualLocked: async () => {} });
+  e.service.transferLegacyForTypingLocked = async () => {};
+  const originalLock = e.service.withSessionLock.bind(e.service), originalAccepted = adapter.compactAccepted;
+  let unlockWrite, enteredWrite, releaseVerification, enteredVerification;
+  const writeGate = new Promise(resolve => { unlockWrite = resolve; });
+  const writeEntered = new Promise(resolve => { enteredWrite = resolve; });
+  const verificationGate = new Promise(resolve => { releaseVerification = resolve; });
+  const verificationEntered = new Promise(resolve => { enteredVerification = resolve; });
+  let lockCount = 0;
+  e.service.withSessionLock = (name, fn) => originalLock(name, async () => {
+    const result = await fn();
+    if (++lockCount === 2) { order.push(`write-held@${Date.now()-start}`); enteredWrite(); await writeGate; }
+    return result;
+  });
+  adapter.compactAccepted = async () => { order.push(`verify-held@${Date.now()-start}`); enteredVerification(); await verificationGate; order.push(`verify-released@${Date.now()-start}`); return 'dropped'; };
+  t.after(() => { adapter.compactAccepted = originalAccepted; unlockWrite(); releaseVerification(); e.service.stopCompactionWatcher('wc-test'); });
+  e.service.submitMaxRetries = 2; e.service.submitVerifyTimeoutMs = 0; e.service.compactTimeoutMs = 1;
+  e.service.tmux = args => {
+    if (args[0] === 'display-message') return {ok:true, stdout:'wc-test\t123\t@1\t%2\t0\n'};
+    e.calls.push(args); order.push(`${args[0]}:${args.at(-1)}@${Date.now()-start}`); return {ok:true};
+  };
+  const identity = {view:'view', generation:'gen', session_instance:'instance', pane_generation:1};
+  const meta = e.service.typing.metadata(e.session, identity.view, identity.generation);
+  const compact = e.service.compact('wc-test'); await writeEntered;
+  let acquired = false;
+  const acquiring = e.service.typing.execute('wc-test', {...identity, op:'acquire', epoch:meta.epoch, revision:meta.revision}).then(result => { acquired = true; return result; });
+  await sleep(30); assert.equal(acquired, false); order.push(`release-write@${Date.now()-start}`); unlockWrite();
+  const owned = await acquiring; await verificationEntered;
+  await e.service.typing.execute('wc-test', {...identity, op:'batch', epoch:owned.typing.epoch, revision:owned.typing.revision, seq:1, entries:[{text:'manual'}]});
+  order.push(`manual-complete@${Date.now()-start}`);
+  await assert.rejects(e.service.compact('wc-test'), {status:409, code:'typing_paused'});
+  e.setPane(working); e.service.watchCompaction('wc-test');
+  await until(() => e.session.compacting?.cancelling);
+  const before = e.calls.length; releaseVerification(); await compact; await sleep(30);
+  assert.equal(e.calls.length, before);
+  assert.deepEqual(e.calls.filter(x => ['Enter','Escape','C-u'].includes(x.at(-1))).map(x => x.at(-1)), ['Enter']);
+  assert.ok(e.calls.some(x => x[0] === 'send-keys' && x.includes('=wc-test:@1.%2') && x.includes('manual')));
+  console.log(`compaction contention pane =wc-test:@1.%2 order ${order.join(' ')}; elapsed ${Date.now()-start}ms`);
+});
+test('released manual ownership cannot revive an old compaction retry or cleanup', async t => {
+  const e = await setup(); Object.assign(e.session, {session_instance:'instance', pane_generation:1});
+  e.service.typing = createTerminalTyping(e.service, {transferForManualLocked: async () => {}});
+  e.service.transferLegacyForTypingLocked = async () => {};
+  e.service.tmux = args => { if (args[0] === 'display-message') return {ok:true, stdout:'wc-test\t123\t@1\t%2\t0\n'}; e.calls.push(args); return {ok:true}; };
+  let release, entered; const gate = new Promise(resolve => { release = resolve; }), waiting = new Promise(resolve => { entered = resolve; });
+  const original = adapter.compactAccepted;
+  adapter.compactAccepted = async () => { entered(); await gate; return 'dropped'; };
+  t.after(() => { adapter.compactAccepted = original; release(); e.service.stopCompactionWatcher('wc-test'); });
+  e.service.submitMaxRetries = 2; e.service.submitVerifyTimeoutMs = 0;
+  const compact = e.service.compact('wc-test'); await waiting;
+  const identity = {view:'view',generation:'gen',session_instance:'instance',pane_generation:1};
+  const meta = e.service.typing.metadata(e.session, identity.view, identity.generation);
+  const owned = await e.service.typing.execute('wc-test', {...identity,op:'acquire',epoch:meta.epoch,revision:meta.revision});
+  await e.service.typing.execute('wc-test', {...identity,op:'batch',epoch:owned.typing.epoch,revision:owned.typing.revision,seq:1,entries:[{text:'draft'}]});
+  await e.service.typing.execute('wc-test', {...identity,op:'release',epoch:owned.typing.epoch,revision:owned.typing.revision});
+  const before = e.calls.length; release(); await compact;
+  e.setPane(working); e.service.compactTimeoutMs = 1; e.service.watchCompaction('wc-test');
+  await until(() => e.session.compacting?.cancelling); await sleep(30);
+  assert.equal(e.calls.length, before);
+});
+test('subsequent compaction owns cleanup after a prior takeover', async () => {
+  const e = await setup();
+  e.session.typing_takeover = { session_instance:'instance', pane_generation:1, stamp:'prior' };
+  await assert.rejects(e.service.compact('wc-test'), {status:503});
+  assert.deepEqual(e.calls.filter(x => x[0] === 'send-keys').map(x => x.at(-1)), ['Enter','Escape','C-u']);
+  e.calls.length = 0;
+  e.session.compacting = { started_at:Date.now(), baseline_size:0, cancelling:true };
+  assert.equal(e.service.clearCompactionInput('wc-test'), false);
+  assert.deepEqual(e.calls, []);
 });
 test('launch flags and redaction preserve the configured limit', () => {
   const context = {stateDir:'/tmp',promptPath:'/prompt'}, session = {name:'wc-test',cli_session_id:'id',permission_mode:'auto'};

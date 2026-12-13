@@ -91,6 +91,12 @@ set -eu
 echo "$(basename \"$0\") $*" >> "$FAKE_LOG"
 case "$(basename \"$0\"):$1" in
   tmux:capture-pane) cat "$FAKE_PANE" ;;
+  tmux:display-message)
+    if [[ "\${5:-}" == *'#{pane_dead}' ]]; then
+      target="\${4#=}"; printf '%s\\t123\\t@1\\t%%2\\t0\\n' "\${target%%:*}"
+    elif [[ "\${5:-}" == '#{cursor_x}'* && "\${6:-}" == ';' && "\${7:-}" == 'capture-pane' && "\${9:-}" == '-t' && "\${10:-}" == "$4" ]]; then
+      printf '0\\t3\\t5\\t0\\n'; cat "$FAKE_PANE"
+    fi ;;
   tmux:list-sessions) if [ -n "\${FAKE_LS_ERR:-}" ]; then printf '%s\\n' "$FAKE_LS_ERR" >&2; exit 1; fi; printf '%s\\n' \${FAKE_SESSIONS:-} ;;
   tmux:load-buffer) cat >> "$FAKE_LOG" ;;
   systemd-run:*) [ -z "\${FAKE_SCOPE_SLEEP:-}" ] || sleep "$FAKE_SCOPE_SLEEP"; exit 1 ;;
@@ -192,6 +198,299 @@ async function startedWorktree(env, root, threadId) {
   return { repo, session, worktree: session.worktree };
 }
 
+test('submission and compaction HTTP routes preserve typing holds only', async () => {
+  const env = await service(await temp());
+  const leadInput = require('../lib/lead-input');
+  const original = leadInput.submitLeadInput;
+  let code = 'typing_paused';
+  const fail = async () => { throw Object.assign(new Error('hold'), { status: 409, code }); };
+  try {
+    env.instance.submit = fail;
+    env.instance.managedSubmit = fail;
+    env.instance.compact = fail;
+    leadInput.submitLeadInput = fail;
+    for (const path of ['/v1/sessions/wc-t-lead/submit', '/v1/managed-turns/wc-t-lead/submit', '/v1/lead-input/wc-t-lead/submit', '/v1/sessions/wc-t-lead/compact']) {
+      for (code of ['typing_paused', 'typing_draft', 'OTHER']) {
+        const result = await api(env, 'POST', path, {}, hubHeader);
+        assert.equal(result.status, 409);
+        assert.deepEqual(result.body, { error: 'hold', ...(code === 'OTHER' ? {} : { code }) });
+      }
+    }
+  } finally { leadInput.submitLeadInput = original; await env.close(); }
+});
+
+test('legacy keys cannot bypass another view owning a lead or worker pane', async () => {
+  const { createTerminalTyping } = require('../lib/terminal-typing');
+  const instance = Object.create(MachineService.prototype);
+  instance.sessions = {};
+  instance.managed = name => instance.sessions[name];
+  instance.withSessionLock = async (_name, fn) => fn();
+  instance.withHookLock = async (_name, fn) => fn();
+  instance.archiveInputClosed = () => false;
+  instance.assertSuccessionInput = () => {};
+  const writes = [];
+  instance.tmux = args => {
+    if (args[0] === 'display-message') return { ok: true, stdout: `${args[3].slice(1, -1)}\t123\t@1\t%2\t0\n` };
+    writes.push(args); return { ok: true };
+  };
+  instance.pane = () => { throw new Error('unexpected pane observation'); };
+  instance.typing = createTerminalTyping(instance, { randomUUID: () => 'epoch' });
+  for (const role of ['lead', 'worker']) {
+    const name = `wc-typing-${role}`;
+    const session = instance.sessions[name] = { name, role, cli: 'pi', session_instance: `instance-${role}`, pane_generation: 1, status: 'ready', thread_id: 'typing' };
+    const meta = instance.typing.metadata(session);
+    const input = { op: 'acquire', session_instance: session.session_instance, pane_generation: 1, epoch: meta.epoch, revision: meta.revision, view: 'view', generation: 'generation' };
+    const acquired = await instance.typing.execute(name, input);
+    await assert.rejects(instance.rawKeys(name, 'x'), { status: 409, code: 'typing_paused' });
+    assert.equal(writes.length, 0);
+    await instance.typing.execute(name, { ...input, op: 'release', revision: acquired.typing.revision });
+    assert.deepEqual(await instance.rawKeys(name, 'x'), { ok: true, compacting: false });
+    assert.deepEqual(writes.pop(), ['send-keys', '-t', name, 'x']);
+  }
+});
+
+for (const managed of [false, true]) {
+  test(`manual Typing transfers the exact ${managed ? 'managed-turn' : 'legacy worker'} write while verification waits`, async () => {
+    const env = await service(await temp(), { pane: readyCodex, serviceOptions: { pasteSettleMs: 0, submitVerifyTimeoutMs: 0 } });
+    const adapter = require('../../connectors/codex/machine');
+    const methods = ['submitBaseline', 'submitCheck', 'managedTurnBaseline', 'observeTerminalState', 'submissionOutcome'];
+    const originals = Object.fromEntries(methods.map(key => [key, adapter[key]]));
+    const verifier = createMockGate('post-write legacy verifier');
+    const lookup = createMockGate('protected submission status lookup');
+    const atomicWrite = createMockGate('durable intent before paste');
+    let submission, batch, pendingStatus, acquire, reads = 0, checks = 0;
+    const duringVerification = async request => {
+      let timeout;
+      try {
+        return await Promise.race([request, new Promise((_, reject) => {
+          timeout = setTimeout(() => reject(new Error('request waited for legacy verification')), 5000);
+        })]);
+      } finally { clearTimeout(timeout); }
+    };
+    try {
+      const started = await start(env, { cli: 'codex', role: managed ? 'lead' : 'worker' });
+      const session = env.instance.sessions[started.name];
+      assert.equal(session.status, 'ready');
+      session.turn_active = false;
+      const binding = { session_instance: session.session_instance, pane_generation: session.pane_generation };
+      const legacyUrl = `/v1/sessions/${session.name}/submit`;
+      const submitUrl = managed ? `/v1/managed-turns/${session.name}/submit` : legacyUrl;
+      const send = id => api(env, 'POST', submitUrl, { text: 'Original input', submit_id: id }, hubHeader);
+      const status = id => api(env, 'GET', `${legacyUrl}/${id}`, undefined, hubHeader);
+      const type = (op, data = {}) => api(env, 'POST', `/v1/sessions/${session.name}/typing`, { ...owner, op, ...data }, hubHeader);
+      const meta = env.instance.typing.metadata(session);
+      const owner = { ...binding, view: 'view', generation: 'generation', epoch: meta.epoch, revision: meta.revision };
+      adapter.submitBaseline = () => ({ transcriptSize: 17 });
+      adapter.managedTurnBaseline = () => ({ file: 'rollout', dev: 1, ino: 1, boundary_offset: 17, text_digest: 'digest' });
+      adapter.submitCheck = async () => ++checks === 1 ? verifier.hold() : 'accepted';
+      adapter.submissionOutcome = async observed => {
+        const result = await lookup.hold();
+        if (result) observed.protected_submit.turn_id = 'old-turn';
+        return result;
+      };
+      let composer = { focused: false, empty: true };
+      adapter.observeTerminalState = () => { reads++; return { composer }; };
+      const tmux = env.instance.tmux.bind(env.instance);
+      const writes = [];
+      env.instance.tmux = (args, options) => {
+        if (['paste-buffer', 'send-keys'].includes(args[0])) writes.push(args);
+        return tmux(args, options);
+      };
+      if (managed) {
+        const save = env.instance.persistSessions.bind(env.instance);
+        env.instance.persistSessions = async () => {
+          await save();
+          if (session.legacy_submit_attempts?.[0]?.id === 'original' && !writes.length) await atomicWrite.hold();
+        };
+      }
+      submission = send('original');
+      if (managed) {
+        await atomicWrite.waitForReady(submission);
+        assert.equal(writes.length, 0);
+        const queued = env.instance.submitQueues.get(session.name);
+        acquire = env.instance.typing.execute(session.name, { ...owner, op: 'acquire' });
+        assert.notEqual(env.instance.submitQueues.get(session.name), queued);
+        assert.equal(env.instance.typing.isActive(session), false);
+        atomicWrite.release();
+      }
+      await verifier.waitForReady(submission);
+      assert.deepEqual(writes.map(args => args[0]), ['paste-buffer', 'send-keys']);
+      const persisted = async () => JSON.parse(await fs.readFile(env.instance.sessionsPath, 'utf8'))[session.name];
+      const intent = (await persisted()).legacy_submit_attempts[0];
+      assert.equal(intent.id, 'original');
+      assert.equal(intent.text, 'Original input');
+      assert.equal(intent.transcript_offset, 17);
+      assert.deepEqual({ session_instance: intent.session_instance, pane_generation: intent.pane_generation }, binding);
+      if (managed) {
+        const pending = await persisted();
+        assert.equal(pending.managed_turn.submit_id, 'original');
+        assert.equal(pending.managed_turn.in_flight, true);
+        assert.equal(pending.protected_submits.original.id, 'original');
+        for (const [id, generation, state] of [['older', binding.pane_generation, 'running'],
+          ['other-pane', binding.pane_generation - 1, 'running'], ['confirmed', binding.pane_generation, 'done']]) {
+          session.accepted_submits[id] = { id, accepted: state === 'done', state };
+          session.protected_submits[id] = { id, pane_generation: generation, text: id, state };
+        }
+        pendingStatus = status('original');
+        await lookup.waitForReady(pendingStatus);
+        owner.revision = (await duringVerification(acquire)).typing.revision;
+      } else {
+        assert.equal((await duringVerification(send('competing'))).status, 503);
+        const acquired = await duringVerification(type('acquire'));
+        assert.equal(acquired.status, 200);
+        owner.revision = acquired.body.typing.revision;
+      }
+      assert.equal((await duringVerification(send('no-effect'))).body.code, 'typing_paused');
+      batch = type('batch', { seq: 1, entries: [{ text: 'manual draft' }, { key: 'Left' }] });
+      const typed = await duringVerification(batch);
+      assert.equal(typed.status, 200, JSON.stringify(typed.body));
+      assert.equal(reads, 0);
+      assert.deepEqual(writes.map(args => args.at(-1)), [`=${session.name}:@1.%2`, 'Enter', 'manual draft', 'Left']);
+      const transferred = { id: 'original', state: 'unknown', ...binding, terminal_transferred: true };
+      const held = (await persisted()).legacy_submit_attempts[0];
+      assert.equal(held.state, 'terminal_transferred');
+      assert.equal(held.attempt_id, intent.attempt_id);
+      assert.equal(held.text, intent.text);
+      assert.deepEqual((await duringVerification(status('original'))).body.submission, transferred);
+      assert.deepEqual((await duringVerification(send('original'))).body.submission, transferred);
+      if (managed) {
+        assert.equal(held.evidence.id, 'original');
+        assert.equal(session.managed_turn.invalidated, true);
+        assert.equal((await status('older')).body.submission.terminal_transferred, true);
+        assert.equal(session.protected_submits['other-pane'].state, 'running');
+        assert.equal((await status('confirmed')).body.submission.state, 'done');
+        lookup.release({ id: 'original', state: 'done', consumed: true });
+        assert.deepEqual((await pendingStatus).body.submission, transferred);
+      }
+      assert.equal((await type('release')).status, 200);
+      assert.equal(writes.length, 4);
+      assert.equal(Boolean(session.turn_active), false);
+
+      assert.equal((await send('next')).body.code, 'typing_draft');
+      composer = { focused: true, empty: false };
+      assert.equal((await send('next')).body.code, 'typing_draft');
+      assert.equal(writes.length, 4);
+      assert.equal((await status('next')).status, 404);
+      composer = { focused: true, empty: true };
+      assert.equal((await duringVerification(send('next'))).status, 200);
+      assert.equal(writes.length, 6);
+      const laterTurn = session.managed_turn;
+      if (managed) verifier.release('accepted');
+      else verifier.release('pending-enter');
+      assert.deepEqual((await submission).body.submission, transferred);
+      assert.equal(writes.length, 6);
+      assert.equal(checks, 2);
+      assert.equal(session.managed_turn, laterTurn);
+      assert.deepEqual((await status('original')).body.submission, transferred);
+
+      assert.equal((await api(env, 'DELETE', `/v1/sessions/${session.name}`, undefined, hubHeader)).status, 200);
+      assert.deepEqual((await status('original')).body.submission, transferred);
+      assert.deepEqual((await send('original')).body.submission, transferred);
+      // Archive forgets the stopped worker, but its transferred receipt survives.
+      if (managed) delete env.instance.sessions[session.name];
+      else assert.equal((await api(env, 'POST', '/v1/archive', { thread_id: session.thread_id }, hubHeader)).status, 200);
+      assert.equal(env.instance.sessions[session.name], undefined);
+      assert.deepEqual((await status('original')).body.submission, transferred);
+      env.instance.sessions[session.name] = { ...started, status: 'ready', session_instance: 'replacement', pane_generation: 2 };
+      assert.deepEqual((await send('original')).body.submission, transferred);
+      assert.equal(writes.length, 6);
+    } finally {
+      atomicWrite.release();
+      lookup.release(null);
+      verifier.release('dropped');
+      await Promise.allSettled([submission, batch, pendingStatus, acquire]);
+      for (const key of methods) {
+        if (originals[key] === undefined) delete adapter[key];
+        else adapter[key] = originals[key];
+      }
+      await env.close();
+    }
+  });
+}
+
+test('compaction refuses an idle pane while legacy submit verification is held', async () => {
+  const root = await temp();
+  const pane = await fs.readFile(path.join(__dirname, 'fixtures/agy/idle.txt'), 'utf8');
+  const env = await service(root, { pane, serviceOptions: { pasteSettleMs: 0, submitVerifyTimeoutMs: 0, submitMaxRetries: 0 } });
+  const adapter = require('../../connectors/agy/machine');
+  const originalCheck = adapter.submitCheck;
+  const verifier = createMockGate('post-write legacy verifier');
+  const name = 'wc-compaction-legacy-worker', url = `/v1/sessions/${name}`;
+  let submission;
+  try {
+    const transcript = path.join(root, 'agy-transcript.jsonl');
+    await fs.writeFile(transcript, '');
+    const session = env.instance.sessions[name] = {
+      name, role: 'worker', cli: 'agy', thread_id: 'compaction-legacy', status: 'ready',
+      session_instance: 'compaction-legacy-pane', pane_generation: 1, turn_active: false, source_transcript: transcript,
+    };
+    assert.equal(adapter.compactReady(session, pane), true);
+    adapter.submitCheck = () => verifier.hold();
+    const paneWrites = async () => (await log(env)).split('\n').filter(line => /^tmux (load-buffer|paste-buffer|send-keys) /.test(line));
+    await withEnv({ FAKE_SESSIONS: name }, async () => {
+      submission = api(env, 'POST', `${url}/submit`, { text: 'Original input', submit_id: 'legacy' }, hubHeader);
+      await verifier.waitForReady(submission);
+      assert.equal(session.turn_active, false);
+      const originalWrites = await paneWrites();
+      assert.equal(originalWrites.length, 3);
+      assert.equal(originalWrites.at(-1), `tmux send-keys -t =${name}:@1.%2 Enter`);
+
+      const compaction = await fetch(`${env.base}${url}/compact`, { method: 'POST', headers: hubHeader, signal: AbortSignal.timeout(5000) });
+      const result = await compaction.json();
+      assert.equal(compaction.status, 409, JSON.stringify(result));
+      assert.deepEqual(result, { error: 'session is not ready for compaction' });
+      assert.equal(session.compacting, undefined);
+      assert.deepEqual(await paneWrites(), originalWrites);
+
+      verifier.release('accepted');
+      assert.equal((await submission).status, 200);
+    });
+  } finally {
+    verifier.release('accepted');
+    await Promise.allSettled([submission]);
+    adapter.submitCheck = originalCheck;
+    env.instance.stopCompactionWatcher(name);
+    await env.close();
+  }
+});
+
+test('legacy submit uses the Pi live composer seam after manual Typing', async () => {
+  const env = await service(await temp(), { serviceOptions: { pasteSettleMs: 0 } });
+  const adapter = require('../../connectors/pi/machine');
+  const original = adapter.manualResumeComposer;
+  try {
+    const started = await start(env, { role: 'worker' });
+    const session = env.instance.sessions[started.name];
+    session.cli = 'pi';
+    const binding = { session_instance: session.session_instance, pane_generation: session.pane_generation };
+    session.typing_takeover = { ...binding, stamp: 'test-takeover' };
+    const drafts = ['ready footer, unknown editor', 'ready footer, draft', 'ready footer, empty editor'];
+    let inspections = 0;
+    adapter.manualResumeComposer = (observed, pane, screen) => {
+      assert.equal(observed, session);
+      assert.deepEqual(screen, { cursorX: 0, cursorY: 3, paneHeight: 5, inMode: false });
+      const i = drafts.indexOf(pane.trim());
+      assert.ok(i >= 0);
+      inspections++;
+      return [null, { focused: true, empty: false }, { focused: true, empty: true }][i];
+    };
+    const before = (await log(env)).split('\n').length;
+    for (const [i, pane] of drafts.entries()) {
+      await write(env.fake.pane, pane);
+      const result = await api(env, 'POST', `/v1/sessions/${session.name}/submit`, { text: 'queued', submit_id: 'queue-id' }, hubHeader);
+      assert.equal(result.status, i < 2 ? 409 : 200, JSON.stringify(result.body));
+      if (i < 2) assert.equal(result.body.code, 'typing_draft');
+    }
+    const writes = (await log(env)).split('\n').slice(before - 1).filter(line => /paste-buffer|send-keys/.test(line));
+    assert.equal(writes.length, 2);
+    assert.equal(inspections, 4);
+  } finally {
+    if (original === undefined) delete adapter.manualResumeComposer;
+    else adapter.manualResumeComposer = original;
+    await env.close();
+  }
+});
+
 test('hub route refuses a session token', async () => {
   const env = await service(await temp()); try { assert.equal((await api(env, 'GET', '/v1/sessions', undefined, { 'x-wheelchair-session-token': 'alpha' })).status, 401); } finally { await env.close(); }
 });
@@ -204,9 +503,9 @@ test('archive stops the thread sessions and not another thread', async () => {
     assert.equal(result.status, 200); assert.deepEqual(result.body.stopped.sort(), ['wc-archive-lead', 'wc-archive-worker']);
     assert.equal(env.instance.sessions['wc-archive-lead'], undefined);
     assert.equal(env.instance.sessions['wc-other-lead'].thread_id, 'other');
-    assert.match(await log(env), /kill-session -t wc-archive-lead/);
-    assert.match(await log(env), /kill-session -t wc-archive-worker/);
-    assert.doesNotMatch(await log(env), /kill-session -t wc-other-lead/);
+    assert.match(await log(env), /kill-session -t =wc-archive-lead/);
+    assert.match(await log(env), /kill-session -t =wc-archive-worker/);
+    assert.doesNotMatch(await log(env), /kill-session -t =wc-other-lead/);
   } finally { await env.close(); }
 });
 test('archive commits a dirty worktree and removes it while retaining its branch', async () => {
@@ -313,7 +612,7 @@ test('session is stuck after 30 seconds then becomes ready', async () => {
   const env = await service(await temp(), { pane: 'loading' }); try { await start(env); const session = env.instance.sessions['wc-t-lead']; session.created_at = new Date(Date.now() - 31_000).toISOString(); await env.instance.checkReady(session); assert.equal(session.status, 'stuck'); await write(env.fake.pane, readyClaude); await env.instance.checkReady(session); assert.equal(session.status, 'ready'); } finally { await env.close(); }
 });
 test('submit is bracketed paste followed by one Enter', async () => {
-  const env = await service(await temp()); try { await start(env); await api(env, 'POST', '/v1/sessions/wc-t-lead/submit', { text: 'first\nsecond' }, hubHeader); const calls = await log(env); assert.match(calls, /load-buffer -b/); assert.match(calls, /paste-buffer -p -d -b .* -t wc-t-lead/); assert.match(calls, /send-keys -t wc-t-lead Enter/); } finally { await env.close(); }
+  const env = await service(await temp()); try { await start(env); await api(env, 'POST', '/v1/sessions/wc-t-lead/submit', { text: 'first\nsecond' }, hubHeader); const calls = await log(env); assert.match(calls, /load-buffer -b/); assert.match(calls, /paste-buffer -p -d -b .* -t =wc-t-lead:@1.%2/); assert.match(calls, /send-keys -t =wc-t-lead:@1.%2 Enter/); } finally { await env.close(); }
 });
 test('raw keys add no Enter', async () => {
   const env = await service(await temp()); try { await start(env); const before = (await log(env)).split('\n').length; await api(env, 'POST', '/v1/sessions/wc-t-lead/keys', { keys: 'C-c' }, hubHeader); const after = (await log(env)).split('\n').slice(before - 1).join('\n'); assert.match(after, /send-keys -t wc-t-lead C-c/); assert.doesNotMatch(after, /C-c Enter/); } finally { await env.close(); }
@@ -1635,7 +1934,7 @@ test('Antigravity start, prompt polling, status and login completion', async () 
     const hub = await hubServer(); const env = await service(root, { pane: '? for shortcuts', config: { hub_url: hub.url } });
     try {
       const tmux = env.instance.tmux.bind(env.instance);
-      env.instance.tmux = (args, options) => { const result = tmux(args, options); if (args[0] === 'send-keys' && args.at(-1) === 'Enter' && args[2] === 'wc-t-lead') require('node:fs').writeFileSync(env.fake.pane, require('node:fs').readFileSync(path.join(__dirname, 'fixtures/agy/working.txt'))); return result; };
+      env.instance.tmux = (args, options) => { const result = tmux(args, options); if (args[0] === 'send-keys' && args.at(-1) === 'Enter' && ['wc-t-lead', '=wc-t-lead:@1.%2'].includes(args[2])) require('node:fs').writeFileSync(env.fake.pane, require('node:fs').readFileSync(path.join(__dirname, 'fixtures/agy/working.txt'))); return result; };
       const session = await start(env, { cli: 'agy', model: 'gemini-3-pro' });
       assert.deepEqual(JSON.parse(await fs.readFile(path.join(env.state, 'settings', `${session.name}.json`))), { trustedWorkspaces: [session.worktree], queuedMessages: 'send-immediately' });
       assert.match(await log(env), /WHEELCHAIR_SESSION_NAME=wc-t-lead/);
@@ -4130,14 +4429,14 @@ test('overlapping managed Send Now IDs reconcile independently and Enter-to-ack 
   assert.deepEqual((await api(env, 'GET', `/v1/sessions/${session.name}/submit/sub-pending`, undefined, hubHeader)).body, { submission: { id: 'sub-pending', state: 'running' } });
   assert.equal(session.accepted_submits['sub-pending'].accepted, true);
 
-  // Definitive tmux Enter rejection retires the prepared intent (404 on GET /submit/:id)
+  // A failed Enter rolls back the protected boundary and retains the possible draft.
   env.instance.tmux = (args, opts) => (args[0] === 'send-keys' && args.includes('Enter')) ? { ok: false, status: 1, stdout: '', stderr: 'pane dead' } : origTmux(args, opts);
   codexAdapter.submissionBoundary = async (s, text, id) => {
     s.protected_submit = { id, state: 'running', text, unbound: true, created_at: Date.now() };
   };
   const rejectedEnter = await api(env, 'POST', `/v1/sessions/${session.name}/submit`, { text: 'enter fails', submit_id: 'sub-enter-fail' }, hubHeader);
   assert.equal(rejectedEnter.status, 409);
-  assert.equal((await api(env, 'GET', `/v1/sessions/${session.name}/submit/sub-enter-fail`, undefined, hubHeader)).status, 404);
+  assert.equal((await api(env, 'GET', `/v1/sessions/${session.name}/submit/sub-enter-fail`, undefined, hubHeader)).body.submission.state, 'pending');
   env.instance.tmux = origTmux;
 
   // 5. Startup-hook-proven conversation binds all pending unbound boundaries, preserving individual times
@@ -4589,11 +4888,11 @@ for (const cli of ['claude', 'codex']) {
         const tmux = env.instance.tmux.bind(env.instance);
         env.instance.tmux = (args, options) => {
           const result = tmux(args, options);
-          if (result.ok && args[0] === 'paste-buffer' && args.includes(target.name)) {
+          if (result.ok && args[0] === 'paste-buffer' && args.includes(`=${target.name}:@1.%2`)) {
             pasted++;
             if (archive && cli === 'claude') void inputGate.hold();
           }
-          if (result.ok && args[0] === 'send-keys' && args.includes(target.name) && args.at(-1) === 'Enter') enters++;
+          if (result.ok && args[0] === 'send-keys' && args.includes(`=${target.name}:@1.%2`) && args.at(-1) === 'Enter') enters++;
           return result;
         };
         if (archive) {
@@ -4636,8 +4935,8 @@ for (const cli of ['claude', 'codex']) {
           assert.ok(!lead.turn_active);
           assert.equal(lead.accepted_submits?.[submitId], undefined);
           assert.equal(lead.protected_submits?.[submitId], undefined);
-          assert.equal((await read()).status, 404);
-          assert.equal(env.instance.pendingPastes.get(target.name), 'Ordinary message');
+          assert.equal((await read()).body.submission.state, 'pending');
+          assert.equal(lead.legacy_submit_attempts[0].text, 'Ordinary message');
         } else {
           assert.equal(response.status, 200, JSON.stringify(response));
           assert.equal(enters, 1);
@@ -4712,7 +5011,11 @@ test('a delayed Codex hook completes the sent receipt when Archive refuses the p
     const url = `/v1/sessions/${target.name}/submit`;
     const send = submitId => api(env, 'POST', url, { text: message, submit_id: submitId }, hubHeader);
     const read = submitId => api(env, 'GET', `${url}/${submitId}`, undefined, hubHeader);
-    const enters = async () => (await log(env)).split('\n').filter(line => line === `tmux send-keys -t ${target.name} Enter`).length;
+    const enters = async () => (await log(env)).split('\n').filter(line => {
+      const [tool, command, flag, pane, key, ...rest] = line.split(' ');
+      return tool === 'tmux' && command === 'send-keys' && flag === '-t' && key === 'Enter' && rest.length === 0
+        && (pane === target.name || pane.startsWith(`=${target.name}:`));
+    }).length;
     const initialEnters = await enters();
     assert.equal((await send('first')).status, 200);
     assert.equal(await enters(), initialEnters + 1);
@@ -4745,14 +5048,20 @@ test('a delayed Codex hook completes the sent receipt when Archive refuses the p
     };
     callback = api(env, 'POST', '/v1/agent/hooks', { type: 'turn-ended', 'thread-id': threadId }, { 'x-wheelchair-session-token': 'alpha' });
     await waitingHook.waitForReady(callback);
-    assert.equal((await read('second')).body.submission?.state, 'pending');
+    assert.deepEqual(await read('second'), { status: 200, body: { submission: { id: 'second', state: 'pending' } } });
+    assert.equal(await enters(), initialEnters + 1);
     prepared.release();
     assert.equal((await submit).status, 409);
     assert.ok([200, 202].includes((await callback).status));
     const completions = hub.calls.filter(call => call.path.endsWith('/events')).map(call => JSON.parse(call.body).submission).filter(Boolean);
     assert.deepEqual(completions, [{ id: 'first', state: 'done' }]);
     assert.equal(lead.accepted_submits.first.state, 'done');
-    assert.equal((await read('second')).status, 404);
+    const second = { id: 'second', state: 'pending', session_instance: lead.session_instance, pane_generation: lead.pane_generation };
+    assert.deepEqual(await read('second'), { status: 200, body: { submission: second } });
+    assert.equal(lead.protected_submits.second, undefined);
+    const sessions = JSON.parse(await fs.readFile(env.instance.sessionsPath, 'utf8'));
+    const draft = sessions[target.name].legacy_submit_attempts.find(attempt => attempt.id === 'second');
+    assert.deepEqual({ id: draft.id, state: draft.state, session_instance: draft.session_instance, pane_generation: draft.pane_generation, text: draft.text }, { ...second, text: message });
     assert.equal(await enters(), initialEnters + 1);
   } finally {
     prepared.release(); waitingHook.release(); drainingStop.release();

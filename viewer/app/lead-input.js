@@ -822,6 +822,7 @@ function clearEntryReservation(entry, { preservePriority = false } = {}) {
 }
 
 async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
+  if (require('./typing-transfers.js').active(hub, thread.id, target?.name)) return { changed: false, unresolved: true };
   if (!target || target.role !== 'lead') return { changed: false, unresolved: false };
   const queue = sessionQueue(thread, target);
   let changed = false;
@@ -831,6 +832,12 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
     const entry = queue[i];
     if (!entry.submit_id || entry.source === 'consultation') continue;
     const rec = entry._lead_input;
+    // The machine explicitly declined before writing. Keep this exact reservation for
+    // the next queue wake instead of finalizing an absent receipt as unsent.
+    if (rec?.state === 'no_effect' && rec.typing_refusal === true) {
+      if (!target.live) { clearEntryReservation(entry, { preservePriority: Boolean(entry.send_now_priority) }); changed = true; }
+      continue;
+    }
     if (isPermanentNoEffect(rec)) {
       unresolved = true;
       break;
@@ -869,9 +876,11 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
       break;
     }
 
+    const transfers = require('./typing-transfers.js');
+    const admission = transfers.admittedAttempt(thread, target, entry);
     let lookup;
     try {
-      lookup = await queryReceipt(hub, thread, target, entry.submit_id);
+      lookup = admission ? await transfers.queryAttempt(hub, admission) : await queryReceipt(hub, thread, target, entry.submit_id);
     } catch (error) {
       if (error.status === 404 && error.message === 'not found') {
         // Endpoint unsupported on older machine; cannot finalize enrolled state without it.
@@ -882,6 +891,11 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
       break;
     }
 
+    if ((admission && transfers.needsHold(admission, lookup))
+        || (lookup?.terminal_transferred === true && lookup.id === entry.submit_id)) {
+      if (transfers.hold(thread, target, entry)) { changed = true; i--; }
+      continue;
+    }
     const disp = lookup?.disposition;
     const initializing = entry.source === 'initialize' && entry.submit_id === target.init_gate?.submit_id;
     if (disp === 'accepted') {

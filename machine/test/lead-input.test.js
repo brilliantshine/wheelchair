@@ -41,6 +41,7 @@ async function setupService(root, { paneText = readyClaude, serviceOptions = {} 
     submitVerifyPollMs: 5,
     ...serviceOptions,
   });
+  instance.typing = { assertUnattended() {}, hasTakenOver() { return false; }, isActive() { return false; } };
   let currentPane = paneText;
   const tmuxCalls = [];
   let liveSet = new Set(['wc-t-lead']);
@@ -1554,4 +1555,358 @@ test('an enrolled Claude receipt left pending by a tab-expanded transcript settl
     assert.equal(inputCalls(), 6);
     assert.equal(env.tmuxCalls.length, callsAfterSecond);
   } finally { await env.close(); }
+});
+
+test('manual transfer waits for enrolled write but not its held verification, and fences later matching evidence', async () => {
+  const root = await makeTemp('lead-input-transfer-');
+  const env = await setupService(root, { serviceOptions: { submitVerifyTimeoutMs: 5000 } });
+  const adapter = connectors.machine('claude');
+  const old = { composer: adapter.leadInputComposer, boundary: adapter.leadInputBoundary, evidence: adapter.leadInputEvidence, turn: adapter.leadInputTurn };
+  const leadInput = require('../lib/lead-input');
+  let composer = { focused: true, empty: true };
+  let manualActive = false;
+  let takenOver = false;
+  let unblockWrite, unblockEvidence, enteredWrite, enteredEvidence;
+  const writeEntered = new Promise(resolve => { enteredWrite = resolve; });
+  const writeRelease = new Promise(resolve => { unblockWrite = resolve; });
+  const evidenceEntered = new Promise(resolve => { enteredEvidence = resolve; });
+  const evidenceRelease = new Promise(resolve => { unblockEvidence = resolve; });
+  const start = Date.now();
+  const events = [];
+  let holdWrite = false;
+  const persist = env.instance.persistSessions.bind(env.instance);
+  env.instance.persistSessions = async () => {
+    if (holdWrite) { holdWrite = false; events.push(['write-held', Date.now() - start]); enteredWrite(); await writeRelease; }
+    return persist();
+  };
+  env.instance.typing = {
+    isActive: () => manualActive,
+    hasTakenOver: () => takenOver,
+    assertUnattended() { if (manualActive) throw Object.assign(new Error('typing active'), { status: 409, code: 'typing_paused' }); },
+  };
+  adapter.leadInputComposer = () => composer;
+  adapter.leadInputBoundary = () => ({ file: 'log', offset: 0 });
+  adapter.leadInputTurn = () => ({ turn_id: null, turn_state: 'ended' });
+  adapter.leadInputEvidence = async (_session, rec) => {
+    if (rec.id === 'old') { events.push(['verification-held', Date.now() - start]); enteredEvidence(); await evidenceRelease; }
+    return { disposition: 'accepted', turn_id: `turn-${rec.id}`, turn_state: 'active' };
+  };
+  const tmux = env.instance.tmux;
+  env.instance.tmux = (args, opts) => {
+    if (args[0] === 'paste-buffer') { composer = { focused: true, empty: false, pasteIndicator: true, draft: 'same' }; holdWrite = true; }
+    if (args[0] === 'send-keys' && args.includes('Enter')) composer = { focused: true, empty: true };
+    return tmux(args, opts);
+  };
+  const payload = id => ({ id, text: 'same', kind: 'user', pane_generation: 1, session_instance: 'inst-1', account: 'default-claude', intent: 'ordinary' });
+  try {
+    const session = seedLead(env);
+    await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'transfer' });
+    const typing = env.instance.typing;
+    env.instance.typing = undefined;
+    await assert.rejects(leadInput.submitLeadInput(env.instance, session.name, payload('unavailable'),
+      { adapters: { claude: adapter }, defaultAccount: () => 'default-claude' }), { code: 'typing_paused' });
+    env.instance.typing = typing;
+    const first = api(env, 'POST', '/v1/lead-input/wc-t-lead/submit', payload('old'));
+    await writeEntered;
+    let manualDone = false;
+    const manual = env.instance.withSessionLock(session.name, () => env.instance.withHookLock(session.name, async () => {
+      manualActive = true;
+      takenOver = true;
+      await leadInput.transferForManualLocked(env.instance, session);
+      env.instance.tmux(['send-keys', '-t', session.name, 'x']);
+      manualDone = true;
+      events.push(['manual-key', Date.now() - start]);
+    }));
+    await new Promise(resolve => setTimeout(resolve, 30));
+    assert.equal(manualDone, false);
+    unblockWrite();
+    await Promise.all([manual, evidenceEntered]);
+    assert.equal(env.tmuxCalls.filter(c => c.args.includes('Enter')).length, 1);
+    const before = env.tmuxCalls.length;
+    await api(env, 'POST', '/v1/lead-input/wc-t-lead/submit', payload('old'));
+    assert.equal(env.tmuxCalls.length, before);
+    const opts = { adapters: { claude: adapter }, defaultAccount: () => 'default-claude' };
+    await assert.rejects(leadInput.submitLeadInput(env.instance, session.name, payload('paused'), opts), { code: 'typing_paused' });
+    manualActive = false;
+    composer = { focused: true, empty: false, draft: 'manual text' };
+    await assert.rejects(leadInput.submitLeadInput(env.instance, session.name, payload('draft'), opts), { code: 'typing_draft' });
+    assert.equal(env.tmuxCalls.length, before);
+    composer = { focused: true, empty: true };
+    const later = await api(env, 'POST', '/v1/lead-input/wc-t-lead/submit', payload('later'));
+    assert.equal(later.body.disposition, 'accepted');
+    events.push(['later-accepted', Date.now() - start]);
+    unblockEvidence();
+    const original = await first;
+    assert.equal(original.body.terminal_transferred, true);
+    assert.notEqual(original.body.disposition, 'accepted');
+    assert.equal(session.lead_input.receipts.old.text, 'same');
+    const fetched = await api(env, 'GET', '/v1/lead-input/wc-t-lead/receipts/old');
+    assert.equal(fetched.body.terminal_transferred, true);
+    await api(env, 'POST', '/v1/lead-input/wc-t-lead/receipts/old/finalize', {});
+    await leadInput.finalizeOnStop(env.instance, session);
+    assert.equal(session.lead_input.receipts.old.text, 'same');
+
+    let releaseRead, readEntered;
+    const readHeld = new Promise(resolve => { readEntered = resolve; });
+    const readRelease = new Promise(resolve => { releaseRead = resolve; });
+    session.lead_input.receipts.lookup = { ...session.lead_input.receipts.old, id: 'lookup', terminal_transferred: false, attempt_id: 'lookup-attempt' };
+    adapter.leadInputEvidence = async () => { readEntered(); await readRelease; return { disposition: 'accepted', turn_id: 'late', turn_state: 'active' }; };
+    const read = api(env, 'GET', '/v1/lead-input/wc-t-lead/receipts/lookup');
+    await readHeld;
+    await env.instance.withSessionLock(session.name, () => env.instance.withHookLock(session.name, async () => {
+      await leadInput.transferForManualLocked(env.instance, session);
+      events.push(['manual-during-lookup', Date.now() - start]);
+    }));
+    releaseRead();
+    const readResult = await read;
+    assert.equal(readResult.body.terminal_transferred, true);
+    assert.notEqual(readResult.body.disposition, 'accepted');
+    console.log(`transfer evidence target ${session.name}: ${JSON.stringify(events)}`);
+  } finally {
+    unblockWrite(); unblockEvidence();
+    adapter.leadInputComposer = old.composer; adapter.leadInputBoundary = old.boundary; adapter.leadInputEvidence = old.evidence; adapter.leadInputTurn = old.turn;
+    await env.close();
+  }
+});
+
+test('receipt turn and structured Stop observations release locks and discard retired attempts', async () => {
+  const root = await makeTemp('lead-input-staged-observation-');
+  const env = await setupService(root);
+  const adapter = connectors.machine('claude');
+  const old = { turn: adapter.leadInputTurn, verify: adapter.verifyStructuredStop };
+  const leadInput = require('../lib/lead-input');
+  const opts = { adapters: { claude: adapter }, defaultAccount: () => 'default-claude' };
+  const wait = promise => Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error('observation deadline')), 3000))]);
+  try {
+    const session = seedLead(env, { hook_transport: 'structured-stop', codex_thread_id: 'thread-1' });
+    await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'staged' });
+    const base = { id: 'r', kind: 'user', disposition: 'accepted', attempt_id: 'attempt-1',
+      session_instance: 'inst-1', pane_generation: 1, account: 'default-claude',
+      turn_id: 'turn-1', turn_state: 'active', boundary: { thread_id: 'thread-1' },
+      transcript_record: { file: 'transcript', dev: 1, ino: 2, offset: 10 } };
+    session.lead_input.receipts.r = { ...base };
+    let entered, release;
+    let held = new Promise(resolve => { entered = resolve; });
+    let resume = new Promise(resolve => { release = resolve; });
+    adapter.leadInputTurn = async () => { entered(); await resume; return { turn_id: 'turn-1', turn_state: 'ended' }; };
+    const lookup = leadInput.getLeadInputReceipt(env.instance, session.name, 'r', opts);
+    await wait(held);
+    await wait(env.instance.withSessionLock(session.name, () => env.instance.withHookLock(session.name, async () => {
+      session.lead_input.receipts.r = { ...base, attempt_id: 'attempt-2' };
+    })));
+    release();
+    await wait(lookup);
+    assert.equal(session.lead_input.receipts.r.turn_state, 'active');
+    assert.equal(session.lead_input.receipts.r.attempt_id, 'attempt-2');
+
+    session.lead_input.receipts.r.turn_state = 'ended';
+    held = new Promise(resolve => { entered = resolve; });
+    resume = new Promise(resolve => { release = resolve; });
+    adapter.verifyStructuredStop = async () => { entered(); await resume; return { status: 'pending', cursor: 'late-cursor' }; };
+    const lookupStop = leadInput.getLeadInputReceipt(env.instance, session.name, 'r', opts);
+    await wait(held);
+    await wait(env.instance.withSessionLock(session.name, () => env.instance.withHookLock(session.name, async () => {
+      session.lead_input.receipts.r = { ...base, attempt_id: 'attempt-3', turn_state: 'ended' };
+    })));
+    release();
+    await wait(lookupStop);
+    assert.equal(session.lead_input.receipts.r.attempt_id, 'attempt-3');
+    assert.equal(session.lead_input.receipts.r.structured_recovery_cursor, undefined);
+    adapter.verifyStructuredStop = async () => ({ status: 'pending', cursor: 'current-cursor' });
+    await leadInput.getLeadInputReceipt(env.instance, session.name, 'r', opts);
+    assert.equal(session.lead_input.receipts.r.structured_recovery_cursor, 'current-cursor');
+  } finally {
+    adapter.leadInputTurn = old.turn;
+    adapter.verifyStructuredStop = old.verify;
+    await env.close();
+  }
+});
+
+test('Codex first verified initialize Stop binds the rollout and completes the saved receipt', async t => {
+  const cases = ['direct hook', 'raw spool', 'raw spool during Stop', 'live locked revisit', 'transfer during hook observation'];
+  for (const delivery of cases) await t.test(delivery, { timeout: 5000 }, async () => {
+    const root = await makeTemp('lead-input-codex-first-stop-');
+    const env = await setupService(root, { paneText: '› Ask Codex to do anything\n' });
+    const adapter = connectors.machine('codex');
+    const leadInput = require('../lib/lead-input');
+    const originalEvidence = adapter.leadInputEvidence;
+    const account = 'default-codex';
+    const threadId = 'codex-first-thread';
+    const turnId = 'codex-first-turn';
+    const sourceId = 'codex-first-stop';
+    const accountDir = path.join(root, 'codex');
+    const rollout = path.join(accountDir, 'sessions', '2026', '12', `rollout-2026-12-12-${threadId}.jsonl`);
+    const thread = seedLead(env, { cli: 'codex', account, account_dir: accountDir, idle_start: true,
+      restart_attempt: 'restart-first-stop', succession_activated: true, hook_transport: 'legacy' });
+    const { name } = thread;
+    const headers = { 'x-wheelchair-session-token': thread.token };
+    const wait = promise => Promise.race([promise, new Promise((_, reject) => {
+      const timer = setTimeout(() => reject(new Error('initialize observation deadline')), 2000);
+      timer.unref();
+    })]);
+    let releaseObservation;
+    let postingStop;
+    try {
+      const tmux = env.instance.tmux;
+      env.instance.tmux = (args, opts) => {
+        if (args[0] === 'paste-buffer') env.setPane('› [Pasted Content 1]\n');
+        if (args[0] === 'send-keys' && args.includes('Enter')) env.setPane('› Ask Codex to do anything\n');
+        return tmux(args, opts);
+      };
+      const enrolled = await api(env, 'POST', `/v1/lead-input/${name}/enroll`, { enrollment_id: 'codex-initialize' });
+      assert.equal(enrolled.status, 200);
+      const submitted = await api(env, 'POST', `/v1/lead-input/${name}/submit`, {
+        id: 'init', kind: 'initialize', text: 'Initialize the replacement lead', intent: 'ordinary',
+        account, session_instance: thread.session_instance, pane_generation: thread.pane_generation,
+      });
+      assert.equal(submitted.status, 200);
+      assert.equal(submitted.body.disposition, 'pending');
+      const init = thread.lead_input.receipts.init;
+      assert.equal(init.enter_attempted, true);
+      assert.equal(init.boundary.unbound, true);
+      assert.equal(thread.codex_thread_id, undefined);
+      assert.equal(thread.source_transcript, undefined);
+
+      const timestamp = new Date(Date.parse(init.boundary.created_at) + 100).toISOString();
+      const rows = [
+        { type: 'session_meta', payload: { id: threadId, cwd: thread.worktree } },
+        { type: 'event_msg', payload: { type: 'task_started', turn_id: turnId } },
+        { type: 'event_msg', payload: { type: 'user_message', message: init.text } },
+        { type: 'event_msg', payload: { type: 'task_complete', turn_id: turnId } },
+      ];
+      await write(rollout, rows.map(row => JSON.stringify({ timestamp, ...row })).join('\n') + '\n');
+      const event = { type: 'turn-ended', 'thread-id': threadId, 'turn-id': turnId, 'input-messages': [init.text],
+        source_id: sourceId, session_instance: thread.session_instance, origin: { account, generation: 1 } };
+
+      const ignored = await api(env, 'POST', '/v1/agent/hooks', { ...event, 'input-messages': ['Generate a title'] }, headers);
+      assert.equal(ignored.body.ignored, true);
+      assert.equal(thread.codex_thread_id, undefined);
+      assert.equal(init.disposition, 'pending');
+
+      let raw;
+      if (delivery === 'direct hook') {
+        const response = await api(env, 'POST', '/v1/agent/hooks', event, headers);
+        assert.deepEqual(response, { status: 202, body: { ok: true } });
+      } else if (delivery === 'raw spool' || delivery === 'raw spool during Stop' || delivery === 'live locked revisit') {
+        raw = await env.instance.spool('events', { ...event, session: name, prepared: false });
+        if (delivery === 'raw spool') await env.instance.prepareOfflineHooks();
+        if (delivery === 'raw spool during Stop') {
+          const stopped = await api(env, 'DELETE', `/v1/sessions/${name}`);
+          assert.equal(stopped.status, 200);
+          assert.equal(thread.status, 'stopped');
+        }
+        if (delivery === 'live locked revisit') {
+          await env.instance.withSessionLock(name, () => env.instance.withHookLock(name, () =>
+            env.instance.prepareOfflineHooksForSession(name)));
+          assert.equal(init.disposition, 'pending');
+          assert.equal(thread.lead_input.pending_candidates[sourceId].event['thread-id'], threadId);
+          await env.instance.pollReadiness();
+          await env.instance.prepareOfflineHooks();
+        }
+      } else {
+        let observed;
+        const observationEntered = new Promise(resolve => { observed = resolve; });
+        const observationHeld = new Promise(resolve => { releaseObservation = resolve; });
+        adapter.leadInputEvidence = async (session, receipt, pane) => {
+          assert.equal(session.codex_thread_id, threadId);
+          assert.equal(session.source_transcript, rollout);
+          const evidence = await originalEvidence.call(adapter, session, receipt, pane);
+          assert.equal(evidence.disposition, 'accepted');
+          observed();
+          await observationHeld;
+          return evidence;
+        };
+        postingStop = api(env, 'POST', '/v1/agent/hooks', event, headers);
+        await wait(observationEntered);
+        const saved = JSON.parse(await fs.readFile(path.join(env.state, 'sessions.json'), 'utf8'))[name];
+        assert.equal(saved.codex_thread_id, threadId);
+        assert.equal(saved.lead_input.pending_candidates[sourceId].event['thread-id'], threadId);
+        await wait(env.instance.withSessionLock(name, () => env.instance.withHookLock(name, async () => {
+          await leadInput.transferForManualLocked(env.instance, thread);
+          env.instance.tmux(['send-keys', '-t', name, 'x']);
+        })));
+        releaseObservation();
+        assert.deepEqual(await wait(postingStop), { status: 202, body: { ok: true } });
+        assert.equal(init.terminal_transferred, true);
+        assert.equal(init.boundary.unbound, true);
+        assert.equal(init.disposition, 'pending');
+        assert.equal(init.completion, null);
+        assert.ok(thread.lead_input.prepared_completions[sourceId]);
+        return;
+      }
+
+      assert.equal(thread.codex_thread_id, threadId);
+      assert.equal(thread.source_transcript, rollout);
+      assert.equal(init.disposition, 'accepted');
+      assert.equal(init.boundary.unbound, false);
+      assert.equal(init.transcript_record.file, rollout);
+      assert.equal(init.turn_state, 'ended');
+      assert.equal(init.completion.receipt_turn_id, turnId);
+      assert.equal(init.completion_applied, true);
+      assert.equal(thread.lead_input.pending_candidates[sourceId], undefined);
+      assert.deepEqual(thread.lead_input.prepared_completions[sourceId].event, init.completion);
+      const saved = JSON.parse(await fs.readFile(path.join(env.state, 'sessions.json'), 'utf8'))[name];
+      assert.deepEqual(saved.lead_input.receipts.init.completion, init.completion);
+      if (raw) {
+        const prepared = JSON.parse(await fs.readFile(raw.file, 'utf8'));
+        assert.equal(prepared.prepared, true);
+        assert.equal(prepared.delivery_id, raw.payload.delivery_id);
+        assert.equal(prepared.receipt_turn_id, turnId);
+      }
+    } finally {
+      releaseObservation?.();
+      await postingStop?.catch(() => {});
+      adapter.leadInputEvidence = originalEvidence;
+      await env.close();
+    }
+  });
+});
+
+test('targeted Kimi Stop polling reconciles the first initialize receipt under the caller lock', { timeout: 5000 }, async () => {
+  const root = await makeTemp('lead-input-kimi-first-stop-');
+  const idlePane = '│ >\nAsk When Needed\ncontext: 0%\n';
+  const env = await setupService(root, { paneText: idlePane });
+  clearInterval(env.instance.kimiTimer);
+  try {
+    const account = 'default-kimi';
+    const accountDir = path.join(root, 'kimi');
+    const session = seedLead(env, { cli: 'kimi', account, account_dir: accountDir, idle_start: true,
+      ready_at: new Date().toISOString(), restart_attempt: 'kimi-stop', succession_activated: true });
+    const { name } = session;
+    const tmux = env.instance.tmux;
+    env.instance.tmux = (args, opts) => {
+      if (args[0] === 'paste-buffer') env.setPane('│ > [Pasted Content 2000 chars]\ncontext: 0%\n');
+      if (args[0] === 'send-keys' && args.includes('Enter')) env.setPane(idlePane);
+      return tmux(args, opts);
+    };
+    const enrolled = await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'kimi-initialize' });
+    assert.equal(enrolled.status, 200);
+    const submitted = await api(env, 'POST', '/v1/lead-input/wc-t-lead/submit', {
+      id: 'init', kind: 'initialize', text: 'Initialize the replacement lead', intent: 'ordinary',
+      account, session_instance: session.session_instance, pane_generation: session.pane_generation,
+    });
+    assert.equal(submitted.body.disposition, 'pending');
+    const init = session.lead_input.receipts.init;
+    assert.equal(init.boundary.unbound, true);
+    assert.equal(init.enter_attempted, true);
+    const wire = path.join(accountDir, 'sessions', 'work', 'first', 'agents', 'main', 'wire.jsonl');
+    const rows = [
+      { type: 'metadata', protocol_version: '1.5', min_protocol_version: '1.5' },
+      { type: 'turn.prompt', agentId: 'main', turnId: 0, origin: { kind: 'user' }, input: [{ type: 'text', text: init.text }] },
+      { type: 'turn.ended', agentId: 'main', turnId: 0, reason: 'completed' },
+    ];
+    await write(wire, rows.map(row => JSON.stringify(row)).join('\n') + '\n');
+    const response = await fetch(env.base + '/v1/sessions/' + name, {
+      method: 'DELETE', headers: hubHeader, signal: AbortSignal.timeout(3000),
+    });
+    assert.equal(response.status, 200);
+    assert.equal(session.status, 'stopped');
+    assert.equal(session.kimi_last_turn, 0);
+    assert.equal(init.transcript_record.file, wire);
+    assert.equal(init.turn_state, 'ended');
+    assert.equal(init.completion.receipt_turn_id, '0');
+  } finally {
+    env.instance.server.closeAllConnections();
+    await env.close();
+  }
 });

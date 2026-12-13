@@ -470,11 +470,21 @@ function assembleChatFromDeps(hub, deps, sample) {
     parent_pr_url: prOf(parent),
     ...(require('./multi-repo.js').isMultiRepoThread(parent) ? { parent_prs: require('./cards.js').currentDone(parent)?.prs } : {}),
   };
+  const transfers = require('./typing-transfers.js');
+  for (const session of publicThread.sessions) {
+    const held = followThrough.publicEntries(transfers.rows(thread, session.name), thread);
+    if (held.length) session.queue = [...held, ...(session.queue || [])].sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')));
+  }
+  delete publicThread._typing_transferred;
   if (deps.compact) {
     delete publicThread.queues;
     delete publicThread.sent;
   } else {
     publicThread.queues = comparisons.publicRecord(Object.fromEntries(Object.entries(publicQueues(thread.queues || {})).map(([name, queue]) => [name, Array.isArray(queue) ? followThrough.publicEntries(queue, thread) : queue])));
+    for (const session of thread.sessions || []) {
+      const held = followThrough.publicEntries(transfers.rows(thread, session.name), thread);
+      if (held.length) publicThread.queues[session.name] = [...held, ...(publicThread.queues[session.name] || [])].sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')));
+    }
     publicThread.sent = comparisons.publicRecord(followThrough.publicEntries((thread.sent || []).filter(entry => entry.source !== 'consultation'), thread));
   }
   if (publicThread.taken_back) publicThread.taken_back = followThrough.publicEntries(publicThread.taken_back, thread);

@@ -212,7 +212,10 @@ function create(deps) {
     if (chain.result === 'no-effect') {
       if (!accepted) return false;
       const entry = target.queue?.find(item => item.id === chain.entry.id && item.submit_id === chain.chain_id);
-      if (entry) delete entry.submit_id;
+      if (entry) {
+        delete entry.submit_id;
+        delete entry._message_start_submit;
+      }
     } else if (!accepted) {
       (target._message_start_acks ||= []).push(identity);
     }

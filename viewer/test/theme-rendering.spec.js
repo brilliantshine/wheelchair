@@ -8,6 +8,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { test, expect } = require('@playwright/test');
 const { isChatPoll, startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
+const { terminalMachine } = require('./helpers/app-terminal-machine');
 
 const EMERALD = '#10b981';
 const LIGHT_BG = 'rgb(246, 247, 249)';
@@ -128,12 +129,21 @@ const AGENT_NODE = { name: 'wc-a-worker', role: 'worker', display_title: 'Build 
     current: { kind: 'web', label: 'Running tests', since: new Date().toISOString() },
     latest: [{ label: 'Step', at: new Date().toISOString(), state: 'running' }] } };
 async function openAgents(page, saved) {
+  const machine = terminalMachine();
+  const session = { session_instance: 'theme-agent-instance', pane_generation: 1 };
   const lead = { name: 'wc-a-lead', role: 'lead', display_title: 'A thread', live: true, state: 'working', children: [AGENT_NODE] };
   await page.route('**/api/agents', (route) => route.fulfill({ json: { leads: [{ thread_id: 'a', thread_title: 'A thread', lead_name: 'Alpha',
     project: 'project-a', stage: 'building', counts: { total: 2 }, session: lead, asides: [] }], machines: [] } }));
-  await page.route('**/api/sessions/*/pane?*', (route) => route.fulfill({ json: { pane: 'Agent terminal ready' } }));
+  await page.route('**/api/sessions/wc-a-worker/{pane,typing}*', async (route) => {
+    const url = new URL(route.request().url());
+    const operation = url.pathname.split('/').at(-1);
+    const result = await machine.terminal({ operation, session, query: url.searchParams,
+      input: operation === 'typing' ? route.request().postDataJSON() : undefined });
+    await route.fulfill({ status: result.status || 200, json: result.body });
+  });
   await open(page, '/app/agents?lead=a&agent=wc-a-worker', saved);
   await expect(page.locator('.activity-trail')).toHaveCount(1);
+  return machine;
 }
 
 test('a saved light theme with a custom accent applies to every signed-in page', async ({ page }) => {
@@ -408,7 +418,7 @@ test('the terminal stays dark with a readable typing cursor in light mode', asyn
       set: (value) => { Real = value; } });
   });
   const saved = await setTheme(page, { accent: EMERALD });
-  await openAgents(page, saved);
+  const machine = await openAgents(page, saved);
   await page.getByRole('button', { name: 'Open terminal' }).click();
   const host = page.locator('#agents-terminal .tv-host');
   await expect(host).toHaveCSS('background-color', DARK_TERM);
@@ -420,7 +430,10 @@ test('the terminal stays dark with a readable typing cursor in light mode', asyn
   expect(await cssVar(page, '--warn')).not.toBe('#d9a441');
   expect(await page.evaluate(() => window.__terms.at(-1).options.theme)).toEqual({ background: '#0c0e10', foreground: '#e6e8ec', cursor: '#d9a441' });
   await page.getByRole('button', { name: 'Typing' }).click();
-  expect(await page.evaluate(() => window.__terms.at(-1).options.theme.cursor)).toBe('#e6e8ec');
+  await expect.poll(() => machine.owner).toBeNull();
+  expect(machine.calls.map((call) => call.op)).toEqual(['acquire', 'release']);
+  await expect(page.getByRole('button', { name: 'View only' })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.__terms.at(-1).options.theme.cursor)).toBe('#e6e8ec');
 });
 
 // signin.html carries no stylesheet, so its default is the browser's own; the theme must not reach it.

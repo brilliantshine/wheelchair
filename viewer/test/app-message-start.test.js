@@ -43,6 +43,10 @@ test('authenticated positive event settles a reserved delivery before its late r
   const saved = await f.hub.thread(f.thread.id);
   assert.equal(saved.sessions[0].queue[0].submit_id, submit.body.attempt_id);
   assert.equal(saved.sessions[0].retain_queue, true);
+  const typingTransfers = require('../app/typing-transfers.js');
+  assert.deepEqual(typingTransfers.attemptsFor(saved, f.target.name, {
+    session_instance: 'instance-1', pane_generation: 1,
+  }), []);
   const verdict = { type: 'message-start-verdict', delivery_id: 'proof-1', session: f.target.name,
     thread_id: f.thread.id, version: 1, session_instance: 'instance-1', chain_id: submit.body.chain_id,
     attempt_id: submit.body.attempt_id, state: 'started' };

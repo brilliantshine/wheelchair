@@ -54,7 +54,7 @@ function createHarness(initialSessions = {}, opts = {}) {
     },
     tmux: (args) => {
       if (args[0] === 'send-keys') {
-        sentKeys.push({ target: args[2], keys: args[3] });
+        sentKeys.push({ target: args[2], keys: args.at(-1) });
       }
       return opts.tmuxResult || { ok: true, status: 0, stdout: '', stderr: '' };
     },
@@ -1858,4 +1858,220 @@ test('a real permission prompt after a picker with nothing before it is an ordin
   h.panes.set('wc-1-lead', IDLE_PANE);
   await h.controller.observePane('wc-1-lead', { waitRelay: true });
   assert.deepEqual(h.emittedEvents.map(e => e.type), ['prompt', 'prompt-cleared']);
+});
+
+// The transfer callback is the seam supplied by T5; this fixture deliberately supplies it.
+test('manual typing route fences ownership, transports literal batches, and preserves takeover across restart', async () => {
+  const http = require('node:http');
+  const { MachineService } = require('../service');
+  const { createTerminalTyping, LEASE_MS } = require('../lib/terminal-typing');
+  const service = Object.create(MachineService.prototype);
+  const session = { name: 'wc-test-lead', session_instance: 'instance-a', pane_generation: 3, status: 'ready', thread_id: 'thread' };
+  service.sessions = { [session.name]: session };
+  service.authorize = async () => {};
+  service.managed = name => { if (!service.sessions[name]) throw Object.assign(new Error('missing'), { status: 404 }); return service.sessions[name]; };
+  service.archiveInputClosed = () => false;
+  service.assertSuccessionInput = () => {};
+  service.pane = () => 'opaque pane';
+  service.withSessionLock = async (_name, fn) => fn();
+  service.withHookLock = async (_name, fn) => fn();
+  service.persistSessions = async () => {};
+  const sent = [];
+  let probes = 0;
+  service.tmux = args => {
+    if (args[0] === 'display-message') {
+      probes++;
+      assert.equal(args[3], '=wc-test-lead:');
+      return { ok: true, stdout: 'wc-test-lead\t123\t@1\t%2\t0\n' };
+    }
+    sent.push(args);
+    return { ok: true };
+  };
+  let time = 1000, transfers = 0;
+  service.typing = createTerminalTyping(service, { now: () => time, randomUUID: () => 'boot-a', transferForManualLocked: async () => { transfers++; } });
+  const server = http.createServer((req, res) => service.handle(req, res));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}/v1/sessions/${session.name}`;
+  const get = async suffix => (await fetch(base + suffix)).json();
+  const post = async body => { const response = await fetch(base + '/typing', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); return { status: response.status, body: await response.json() }; };
+  try {
+    const initial = (await get('/pane')).typing;
+    const common = { session_instance: initial.session_instance, pane_generation: initial.pane_generation, epoch: initial.epoch, revision: initial.revision, view: 'view-a', generation: 'gen-a' };
+    const acquired = await post({ ...common, op: 'acquire' });
+    assert.equal(acquired.body.typing.state, 'owned');
+    assert.equal(service.typing.isActive(session), true);
+    assert.throws(() => service.typing.assertUnattended(session), { code: 'typing_paused' });
+    const active = { ...common, revision: acquired.body.typing.revision };
+    const delayed = { ...active, view: 'view-delayed', generation: 'candidate' };
+    assert.equal((await post({ ...delayed, op: 'release', cancel: true })).status, 200);
+    assert.equal((await post({ ...delayed, op: 'acquire' })).body.code, 'typing_stale');
+    assert.equal(service.typing.metadata(session, active.view, active.generation).state, 'owned');
+    const batch = await post({ ...active, op: 'batch', seq: 1, entries: [{ text: '-hello' }, { text: ';' }, { key: 'Enter' }, { text: '世界\\;' }, { key: 'Escape' }, { key: 'C-[' }, { key: 'F12' }, { key: 'M-a' }] });
+    assert.equal(batch.status, 200);
+    assert.equal(probes, 2, 'one pane lookup for acquisition and one for the whole batch');
+    assert.deepEqual(sent, [
+      ['send-keys', '-t', '=wc-test-lead:@1.%2', '-l', '--', '-hello\\;'],
+      ['send-keys', '-t', '=wc-test-lead:@1.%2', '--', 'Enter'],
+      ['send-keys', '-t', '=wc-test-lead:@1.%2', '-l', '--', '世界\\\\;'],
+      ...['Escape', 'C-[', 'F12', 'M-a'].map(key => ['send-keys', '-t', '=wc-test-lead:@1.%2', '--', key]),
+    ]);
+    assert.equal(transfers, 1);
+    assert.equal(service.typing.hasTakenOver(session), true);
+    assert.equal((await post({ ...active, op: 'batch', seq: 1, entries: [{ key: 'Enter' }] })).body.code, 'typing_stale');
+    const rotation = await post({ ...active, op: 'rotate', next_generation: 'gen-next' });
+    assert.equal(rotation.body.typing.state, 'owned');
+    assert.equal((await post({ ...active, op: 'batch', seq: 2, entries: [{ key: 'Enter' }] })).body.code, 'typing_not_owner');
+    const nextView = { ...active, revision: rotation.body.typing.revision, view: 'view-b', generation: 'gen-b', op: 'acquire' };
+    const takeover = await post(nextView);
+    assert.equal(takeover.status, 200);
+    assert.equal((await post({ ...active, op: 'release' })).body.code, 'typing_not_owner');
+    assert.equal((await get('/pane?typing_view=view-a&typing_generation=gen-a')).typing.state, 'busy');
+    const b = { ...nextView, revision: takeover.body.typing.revision };
+    time += LEASE_MS;
+    assert.equal((await get('/pane?typing_view=view-b&typing_generation=gen-b')).typing.state, 'expired');
+    assert.equal((await post({ ...b, op: 'batch', seq: 1, entries: [{ key: 'Enter' }] })).body.code, 'typing_expired');
+    const lostAck = { ...b, generation: 'no-ack', revision: (await get('/pane')).typing.revision };
+    assert.equal((await post({ ...lostAck, op: 'acquire' })).status, 200);
+    assert.equal((await post({ ...lostAck, op: 'release', cancel: true })).body.typing.state, 'idle');
+    assert.equal((await post({ ...lostAck, op: 'batch', seq: 1, entries: [{ key: 'Enter' }] })).body.code, 'typing_not_owner');
+    const replacement = createTerminalTyping(service, { randomUUID: () => 'boot-b', transferForManualLocked: async () => {} });
+    assert.equal(replacement.hasTakenOver(session), true);
+    assert.equal(replacement.hasTakenOver({ ...session, pane_generation: 4 }), false);
+    service.typing = replacement;
+    assert.equal((await post({ ...b, op: 'acquire' })).body.code, 'typing_stale');
+  } finally { await new Promise(resolve => server.close(resolve)); }
+});
+
+test('manual batch refuses invalid input and rechecks lifecycle before every write', async () => {
+  const { createTerminalTyping } = require('../lib/terminal-typing');
+  const session = { name: 'wc-test', session_instance: 'one', pane_generation: 1, status: 'ready', thread_id: 'thread' };
+  let closed = false; const sent = [];
+  const svc = {
+    sessions: { [session.name]: session },
+    managed: () => session,
+    archiveInputClosed: () => closed,
+    assertSuccessionInput() {},
+    withSessionLock: (_n, f) => f(),
+    withHookLock: (_n, f) => f(),
+    persistSessions: async () => {},
+    tmux: args => {
+      if (args[0] === 'display-message') return { ok: true, stdout: 'wc-test\t123\t@1\t%2\t0\n' };
+      sent.push(args);
+      closed = true;
+      return { ok: true };
+    },
+  };
+  const typing = createTerminalTyping(svc, { randomUUID: () => 'boot', transferForManualLocked: async () => {} });
+  const a = { session_instance: 'one', pane_generation: 1, epoch: 'boot', revision: 0, view: 'v', generation: 'g' };
+  const acquired = await typing.execute(session.name, { ...a, op: 'acquire' });
+  const active = { ...a, revision: acquired.typing.revision };
+  await assert.rejects(typing.execute(session.name, { ...active, op: 'batch', seq: 1, entries: [{ text: 'x\n' }] }), { status: 400 });
+  await assert.rejects(typing.execute(session.name, { ...active, op: 'batch', seq: 1, entries: [{ text: 'a' }, { key: 'Enter' }] }), { code: 'typing_stale' });
+  assert.equal(sent.length, 1);
+});
+
+test('real isolated tmux preserves literal bytes and keeps a split batch on its original pane', async () => {
+  const { spawnSync } = require('node:child_process');
+  const { randomUUID } = require('node:crypto');
+  const { setTimeout: delay } = require('node:timers/promises');
+  const { MachineService } = require('../service');
+  const { createTerminalTyping } = require('../lib/terminal-typing');
+  const socket = `wc-typing-${randomUUID()}`;
+  const dir = makeTempSync('typing-tmux-');
+  const first = path.join(dir, 'first');
+  const second = path.join(dir, 'second');
+  const tmux = (...args) => {
+    const result = spawnSync('tmux', ['-L', socket, '-f', '/dev/null', ...args], { encoding: 'utf8', timeout: 2000 });
+    assert.equal(result.status, 0, result.error?.message || result.stderr);
+    return result.stdout.trim();
+  };
+  async function waitFor(predicate) {
+    const deadline = Date.now() + 2000;
+    while (!predicate() && Date.now() < deadline) await delay(10);
+    assert.ok(predicate(), 'timed out waiting for isolated pane cat');
+  }
+
+  // Run the real service boundary with only the tmux socket selection replaced.
+  fs.writeFileSync(path.join(dir, 'tmux'), '#!/bin/sh\nPATH=$WC_TEST_ORIGINAL_PATH\nexport PATH\nexec tmux -L "$WC_TEST_TMUX_SOCKET" -f /dev/null "$@"\n', { mode: 0o700 });
+  const env = { ...process.env, PATH: `${dir}:${process.env.PATH}`, WC_TEST_ORIGINAL_PATH: process.env.PATH, WC_TEST_TMUX_SOCKET: socket };
+  const name = 'wc-test-real';
+  const session = { name, session_instance: 'real', pane_generation: 1, status: 'ready', thread_id: 'thread', idle_backstop: { submitted_since: false } };
+  const svc = Object.create(MachineService.prototype);
+  svc.sessions = { [name]: session };
+  svc.archiveInputClosed = () => false;
+  svc.withSessionLock = (_n, f) => f();
+  svc.withHookLock = (_n, f) => f();
+  svc.persistSessions = async () => {};
+  const activity = [];
+  svc.activity = { input: target => activity.push(target) };
+  let fenceAtWrite = false;
+  let physicalWrites = 0;
+  let probes = 0;
+  let otherPane;
+  svc.tmux = args => {
+    const isWrite = args[0] === 'send-keys';
+    if (isWrite) physicalWrites++;
+    if (args[0] === 'display-message') probes++;
+    svc.archiveFenced = () => fenceAtWrite && isWrite;
+    const result = MachineService.prototype.tmux.call(svc, args, { env, timeout: 2000 });
+    if (isWrite && physicalWrites === 1) {
+      assert.equal(session.idle_backstop.submitted_since, false);
+      tmux('select-pane', '-t', otherPane);
+    }
+    return result;
+  };
+  const typing = createTerminalTyping(svc, { transferForManualLocked: async () => {} });
+  const cat = file => ['sh', '-c', 'stty raw -echo && exec cat > "$1"', 'sh', file];
+  try {
+    tmux('new-session', '-d', '-s', name, ...cat(first));
+    otherPane = tmux('split-window', '-d', '-P', '-F', '#{pane_id}', '-t', `=${name}:`, ...cat(second));
+    await waitFor(() => fs.existsSync(first) && fs.existsSync(second));
+    const common = { ...typing.metadata(session), view: 'real-view', generation: 'first' };
+    const acquired = await typing.execute(name, { ...common, op: 'acquire' });
+    const active = { ...common, revision: acquired.typing.revision };
+    await typing.execute(name, { ...active, op: 'batch', seq: 1,
+      entries: [{ text: 'Enter' }, { key: 'Escape' }, { text: '-lead;inside' }, { text: ';' }, { key: 'C-m' }, { text: '世界\\;' }, { key: 'Escape' }, { key: 'C-[' }, { text: 'end\\' }] });
+    const expected = Buffer.from('Enter\x1b-lead;inside;\r世界\\;\x1b\x1bend\\');
+    await waitFor(() => fs.statSync(first).size >= expected.length);
+    assert.deepEqual(fs.readFileSync(first), expected);
+    assert.equal(fs.statSync(second).size, 0);
+    assert.equal(probes, 2);
+    assert.equal(physicalWrites, 8);
+    assert.deepEqual(activity, Array(8).fill(name));
+    assert.equal(session.idle_backstop.submitted_since, true);
+
+    await assert.rejects(typing.execute(name, { ...active, op: 'batch', seq: 2, entries: [{ key: 'Enter' }] }), { code: 'typing_stale' });
+    assert.equal(physicalWrites, 8);
+    const next = { ...typing.metadata(session), view: common.view, generation: 'second' };
+    const reacquired = await typing.execute(name, { ...next, op: 'acquire' });
+    fenceAtWrite = true;
+    await assert.rejects(typing.execute(name, { ...next, revision: reacquired.typing.revision, op: 'batch', seq: 1, entries: [{ text: 'blocked' }] }), { status: 409 });
+    assert.equal(physicalWrites, 9);
+    assert.equal(activity.length, 8);
+    assert.equal(fs.statSync(second).size, 0);
+    fenceAtWrite = false;
+    await assert.rejects(typing.execute(name, { ...next, revision: reacquired.typing.revision, op: 'batch', seq: 2, entries: [{ key: 'Enter' }] }), /rotate typing generation/);
+    assert.equal(physicalWrites, 9);
+  } finally {
+    spawnSync('tmux', ['-L', socket, 'kill-server'], { timeout: 2000 });
+  }
+});
+
+test('manual scoped action rechecks its ownership fence immediately before the key', async () => {
+  const h = createHarness({ 'wc-1-lead': { name: 'wc-1-lead', role: 'lead', cli: 'claude', thread_id: 'th-1', status: 'ready', pane_generation: 2, terminal_enrolled: true, turn_active: true, active_turn_id: 'turn-1' } }, {
+    observePane: makeFakeObserver(),
+    panes: { 'wc-1-lead': JSON.stringify({ focus: 'prompt', prompt: { recognized: true, scope: 'permission_prompt', request_id: 'req-10', action: 'Deny', action_visible: true, allowed_actions: ['Deny'], content_text: 'Run command?' }, composer: null, run: { active: true, turn_id: 'turn-1' } }) },
+  });
+  await h.controller.observePane('wc-1-lead', { waitRelay: true });
+  const manual = {
+    beforeWrite() { throw Object.assign(new Error('ownership changed'), { code: 'typing_not_owner' }); },
+    target: '=wc-1-lead:@1.%2',
+    capture: () => h.panes.get('wc-1-lead'),
+  };
+  await assert.rejects(h.controller.handleKeyLocked(h.sessions['wc-1-lead'], { keys: 'Enter', permission_prompt: { id: 'req-10', action: 'Deny', pane_generation: 2 } }, { needed: false }, manual), { code: 'typing_not_owner' });
+  assert.equal(h.sentKeys.length, 0);
+  assert.equal(h.sessions['wc-1-lead'].lead_terminal.active_prompt.pending_dismissal, null);
+  const result = await h.controller.handleKeyLocked(h.sessions['wc-1-lead'], { keys: 'Enter', permission_prompt: { id: 'req-10', action: 'Deny', pane_generation: 2 } }, { needed: false }, { ...manual, beforeWrite() {} });
+  assert.equal(result.result.kind, 'permission_response');
+  assert.deepEqual(h.sentKeys, [{ target: '=wc-1-lead:@1.%2', keys: 'Enter' }]);
 });

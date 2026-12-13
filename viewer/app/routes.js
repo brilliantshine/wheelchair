@@ -37,9 +37,14 @@ const HTML_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; 
 const HTML_HEADERS = { 'content-type': 'text/html; charset=utf-8', 'x-content-type-options': 'nosniff', 'content-security-policy': HTML_CSP };
 
 
-async function readBody(request) {
+async function readBody(request, limit = Infinity) {
   const chunks = [];
-  for await (const chunk of request) chunks.push(chunk);
+  let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > limit) throw appError(413, 'request body too large');
+    chunks.push(chunk);
+  }
   if (!chunks.length) return {};
   try {
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
@@ -115,7 +120,8 @@ async function handle(hub, request, response, url, machineAuthenticated) {
     return send(response, 200, await settings.mergeIncoming(hub, incoming, { source: 'file' }));
   }
   const write = ['POST', 'PUT', 'DELETE'].includes(request.method);
-  const body = write ? await readBody(request) : {};
+  const typingWrite = request.method === 'POST' && bits.length === 3 && bits[0] === 'sessions' && bits[2] === 'typing';
+  const body = write ? await readBody(request, typingWrite ? 32768 : Infinity) : {};
   if (bits[0] === 'boards') {
     const boards = require('./boards.js');
     if (bits.length === 1 && request.method === 'GET') return send(response, 200, await boards.getBoard(hub, { machine: url.searchParams.get('machine'), project: url.searchParams.get('project') }));
@@ -1532,7 +1538,20 @@ async function handleSessions(hub, request, response, bits, body) {
     if (history !== null && (!/^\d+$/.test(history) || Number(history) > 2000)) throw appError(400, 'invalid history');
     const machine = await hub.findSessionMachine(bits[1]);
     if (!machine) throw appError(404, 'session not found');
-    return send(response, 200, await hub.call(machine, `/v1/sessions/${encoded}/pane${history === null ? '' : `?history=${history}`}`, 'GET'));
+    const forwarded = new URLSearchParams();
+    if (history !== null) forwarded.set('history', history);
+    for (const field of ['typing_view', 'typing_generation']) {
+      const value = query.get(field);
+      if (value !== null) {
+        if (!/^[A-Za-z0-9_-]{1,64}$/.test(value)) throw appError(400, 'invalid typing identity');
+        forwarded.set(field, value);
+      }
+    }
+    return send(response, 200, await hub.call(machine, `/v1/sessions/${encoded}/pane${forwarded.size ? `?${forwarded}` : ''}`, 'GET'));
+  }
+  if (bits.length === 3 && bits[2] === 'typing' && request.method === 'POST') {
+    const result = await require('./typing.js').dispatch(hub, bits[1], body);
+    return send(response, result.status, result.body);
   }
   if (bits[2] === 'keys' && request.method === 'POST') {
     if (!bits[1].startsWith('wc-')) throw appError(403, 'session is read-only');

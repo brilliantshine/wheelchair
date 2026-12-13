@@ -15,13 +15,19 @@ async function fixture() {
   await fs.writeFile(path.join(state, 'machine.json'), JSON.stringify({ secret_file: secret, host: '127.0.0.1', port: 0 }));
   const transcript = path.join(root, 'transcript.jsonl');
   await fs.writeFile(transcript, JSON.stringify({ type: 'prior' }) + '\n');
-  const service = new MachineService({ stateDir: state, host: '127.0.0.1', port: 0, pasteSettleMs: 0, win: { procRoot: __dirname, etcRoot: __dirname, runRoot: __dirname } });
+  let clock = 0;
+  const service = new MachineService({ stateDir: state, host: '127.0.0.1', port: 0, pasteSettleMs: 0, messageStartNow: () => clock, win: { procRoot: __dirname, etcRoot: __dirname, runRoot: __dirname } });
   const session = { name: 'wc-t-worker', role: 'worker', cli: 'claude', account: 'default-claude', thread_id: 't', token: 'token', status: 'ready', pane_generation: 1, session_instance: 'instance-1', worktree: root, source_transcript: transcript, cli_session_id: 'session', created_at: new Date().toISOString() };
   let pane = 'auto mode on\n❯ \n';
   const calls = [];
   service.liveTmux = () => new Set([session.name]);
   service.pane = () => pane;
-  service.tmux = (args, opts) => { calls.push({ args, input: opts?.input }); if (args[0] === 'paste-buffer') pane = 'auto mode on\n❯ hello\n'; return { ok: true, status: 0, stdout: '', stderr: '' }; };
+  service.tmux = (args, opts) => {
+    calls.push({ args, input: opts?.input });
+    if (args[0] === 'paste-buffer') pane = 'auto mode on\n❯ hello\n';
+    const stdout = args[0] === 'display-message' ? `${session.name}\t1234\t@1\t%1\t0\n` : '';
+    return { ok: true, status: 0, stdout, stderr: '' };
+  };
   await service.listen();
   service.sessions[session.name] = session;
   const base = `http://127.0.0.1:${service.server.address().port}`;
@@ -29,7 +35,7 @@ async function fixture() {
     const response = await fetch(base + route, { method, headers: { 'content-type': 'application/json', ...(auth ? { 'x-wheelchair-machine-secret': 'correct-secret' } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
     return { status: response.status, body: await response.json() };
   }
-  return { service, session, transcript, calls, api, close: async () => { service.server.closeAllConnections?.(); await new Promise(resolve => service.server.close(resolve)); } };
+  return { service, session, transcript, calls, api, setClock: value => { clock = value; }, close: async () => { service.server.closeAllConnections?.(); await new Promise(resolve => service.server.close(resolve)); } };
 }
 const prefix = '/v1/sessions/wc-t-worker/message-start/v1';
 const input = { version: 1, session_instance: 'instance-1', chain_id: 'attempt-1', attempt_id: 'attempt-1', pane_generation: 1, text: 'hello', kind: 'initial', window_ms: 60000 };
@@ -83,5 +89,36 @@ test('stopped instance lookup is read-only and a successor generation receives n
     assert.equal((await h.api('POST', `${prefix}/submit`, { ...input, chain_id: 'attempt-2', attempt_id: 'attempt-2' })).status, 409);
     assert.equal((await h.api('POST', '/v1/sessions/wc-t-worker/submit', { text: 'hello', submit_id: 'attempt-1' })).status, 409);
     assert.equal(enters(h), 1);
+  } finally { await h.close(); }
+});
+
+test('manual typing pauses watched writes and a takeover requires a user retry', async () => {
+  const h = await fixture();
+  try {
+    let typing = true;
+    h.service.typing.isActive = () => typing;
+    assert.equal((await h.api('POST', `${prefix}/submit`, input)).status, 409);
+    assert.equal((await h.api('GET', status(false))).body.state, 'absent');
+    assert.equal(enters(h), 0);
+    typing = false;
+    assert.equal((await h.api('POST', `${prefix}/submit`, input)).body.state, 'watching');
+    assert.equal(enters(h), 1);
+    const writes = h.calls.filter(({ args }) => ['paste-buffer', 'send-keys'].includes(args[0]));
+    assert.equal(writes.length, 2);
+    for (const { args } of writes) assert.equal(args[args.indexOf('-t') + 1], '=wc-t-worker:@1.%1');
+
+    h.session.typing_takeover = { session_instance: 'instance-1', pane_generation: 1, stamp: 'manual' };
+    for (let time = 0; time <= 60_000; time += 10_000) {
+      h.setClock(time);
+      await h.service.messageStartController().sample('instance-1');
+    }
+    assert.equal((await h.api('GET', status(false))).body.state, 'unstarted');
+    const retry = await h.api('POST', `${prefix}/submit`, { ...input, attempt_id: 'attempt-2', kind: 'automatic' });
+    assert.equal(retry.body.state, 'blocked');
+    assert.equal(retry.body.reason, 'terminal_taken_over');
+    assert.equal(enters(h), 1);
+    const user = await h.api('POST', `${prefix}/submit`, { ...input, attempt_id: 'attempt-3', kind: 'user' });
+    assert.equal(user.body.state, 'watching');
+    assert.equal(enters(h), 2);
   } finally { await h.close(); }
 });
