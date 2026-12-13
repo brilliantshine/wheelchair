@@ -1,6 +1,6 @@
 ---
 slug: engineering-design-guidance
-status: draft
+status: confirmed
 mode: thorough
 created: 2026-12-13
 ---

@@ -1,0 +1,71 @@
+---
+slug: engineering-design-guidance
+status: planning
+created: 2026-12-13
+---
+
+# Compare designs when ownership is in question
+
+**Idea:** [IDEA.md](IDEA.md). **Current workflow:** [MAP.md](MAP.md).
+
+## Open Questions
+
+None.
+
+## Watch List
+
+| # | Noticed | What needs looking into | Raised to user? | Outcome |
+|---|---------|-------------------------|-----------------|---------|
+
+## Decision Log
+
+| # | Decision | Rationale | Source |
+|---|----------|-----------|--------|
+| 1 | Use Thorough mode for this patch. | The lead guidance and guide recipe can be reviewed together. | user |
+| 2 | Put the trigger and plan record in the lead protocol and leave scratch evidence in the pilot playbook. | Putting both in the playbook would give a single reference but make routine advice harder to discover and blur the opt-in trial. A short rule next to the existing assignment needs cross-links but keeps each procedure with its reader. | defaulted |
+| 3 | Use the existing Spec and Decision Log and check the promised design during normal review and verification. | A new plan section or gate would add steps for small fixes. The existing fields already distinguish the decision and rationale from the boundary an implementer and verifier must check. | defaulted |
+
+## Spec
+
+### S1. Design comparison in the lead protocol
+
+Update `protocol/app/lead.md` alongside the existing planning assignment guidance. Teach the lead to use an existing bounded assignment when a planned feature has a consequential, credible choice about which module owns a rule or state, or how responsibilities divide across module boundaries. Use an established owner directly when the choice is clear, including fixes that touch several callers. Ordinary fixes follow their usual path.
+
+Brief the assignment with the question, constraints and relevant evidence. Ask for the simplest credible approach and at least one credible alternative, their ownership, caller responsibilities, near-term trade-offs and the recommendation with source evidence. Use a named requirement or realistic follow-up when a future-change claim matters. Consider keeping the current owner and moving the responsibility when both are credible. The lead checks the recommendation and records it, the alternative and trade-offs, and the reason for the adopted choice in the existing Decision Log. Put the promised owner, what callers do and any relevant preservation constraints in the Spec, in terms an implementer can follow and a verifier can inspect. The lead owns the final choice even when it differs from the assignment's recommendation. Use the existing assignment lifecycle, approval and restart rules.
+
+### S2. Independent review and verification
+
+Add focused checks alongside the existing lenses in `protocol/app/reviewer.md` and Spec checks in `protocol/app/verifier.md`, only for applicable plans that promise an ownership boundary. In plan review, evaluate the proposed owner and caller responsibilities independently against the goal and current source, including simpler alternatives, and flag a promise too vague to verify. In verification, use the approved Spec and the finished diff and sources to check that the named owner actually holds the rule or state, that touched callers delegate as promised, and that any specified behavior at the boundary is preserved. Where applicable, use focused checks for caller behavior and cite diff or source evidence for placement even when tests pass. Follow the existing review scope, verification levels and gap handling. Add no reviewer, verifier or gate.
+
+### S3. Guide and optional exercise
+
+Update the recipe in `docs/guide/recipes.md` and its entry in `docs/guide/README.md` so users can find ordinary design comparison guidance and request the stronger optional scratch exercise. Link the playbook and both Engineering pilot sections. Describe the three observed passes in each trial and the evidence limits: only the implemented designs were exercised, the initial designs were estimates, and neither pilot established time savings. A brief clarification in `protocol/app/engineering-pilot.md` should distinguish the now-documented ordinary comparison from opting into the full playbook. Keep the exercise's fixed follow-up, fresh worker, isolated scratch work, report-only output and scoring as written. Keep the `protocol/app/AGENTS.md` routing accurate if the playbook description needs adjustment. Fix affected guide source pointers. Scope ends at these protocol and guide documents plus ordinary thread records.
+
+### Validation
+
+- For S1–S2, run `npm --prefix viewer test -- test/protocol-rules.test.js`.
+- For S1–S3, read the finished diff from the comparison commit using `git diff --check "$(git merge-base HEAD origin/main)" HEAD` and `git diff "$(git merge-base HEAD origin/main)" HEAD -- protocol/app docs/guide`. Walk through an ordinary fix with an established owner, a planned feature with two credible owners, and a feature opted into the scratch exercise. Check that only the second case needs the ordinary comparison because of its design choice, and that the exercise is opt-in even when the comparison is useful. It must remain available for a qualifying feature with a real design choice and realistic follow-up. Confirm the Decision Log and Spec tell a reviewer what to assess and a verifier what to find in the diff. Check the guide links, headings and updated source references against their targets, and read the two completion sections to verify the results and time-savings wording. Record evidence for each walkthrough in COMPLETION.md.
+
+## Accepted Risks
+
+| Risk | Why accepted | Round |
+|------|--------------|-------|
+
+## Check Once Built
+
+| # | What to check | Round |
+|---|---------------|-------|
+
+## Review Rounds
+
+## Prior Work
+
+| Spec item | State | Evidence | Confidence |
+|-----------|-------|----------|------------|
+
+## Implementation Tasks
+
+| # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
+|---|-----------|--------------------|------|------------|------------|--------|
+
+## Log
