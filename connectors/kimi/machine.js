@@ -348,6 +348,8 @@ const poller = {
    * - `turnPoller.call(service, 'kimi', { sessionName? })`: when `sessionName` is
    *   provided, targets that exact session (including `status === 'stopped'`) for
    *   unread completion discovery without inventing a file binding or calling `fatalKimi`.
+   *   Targeted service calls run during Stop or confirmed pane-loss reconciliation
+   *   with the session mutation lock held.
    * - Calls `this.hook(session.name, event, { connectorCursor, stoppedReconcile? })`
    *   with deterministic `event.source_id` (namespaced by session, launch, pane,
    *   bound file dev/ino, row offset, and turnId) and `connectorCursor`:
@@ -445,7 +447,7 @@ const poller = {
             };
             await this.hook(session.name, event, {
               connectorCursor,
-              ...(targetedStopped ? { stoppedReconcile: true } : {}),
+              ...(targetName ? { stoppedReconcile: true } : {}),
             });
             if (session.kimi_last_turn === undefined || session.kimi_last_turn < row.turnId) {
               session.kimi_last_turn = row.turnId;

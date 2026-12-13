@@ -568,14 +568,65 @@ async function readReceiptEvidence(service, name, id, adapters, defaultAccount) 
   }
 }
 
-// Call before the hook caller acquires either mutation lock. The hook itself
-// still decides whether this exact initialization is eligible for completion.
-async function prepareReceiptEvidenceForHook(service, name, { adapters, defaultAccount }) {
-  const ids = await service.withSessionLock(name, () => service.withHookLock(name, async () => {
+function pendingInitializeReceipts(session, defaultAcct) {
+  if (!session.idle_start) return [];
+  return Object.values(session.lead_input?.receipts || {}).filter(r =>
+    r && !r.terminal_transferred && r.kind === 'initialize' && r.boundary?.was_unbound
+    && r.session_instance === session.session_instance && r.pane_generation === (session.pane_generation || 1)
+    && r.account === (session.account || defaultAcct) && ['pending', 'buffered', 'queued'].includes(r.disposition));
+}
+
+function snapshotInitializeReceipt(service, session, rec, adapter, defaultAcct) {
+  return { session, rec, adapter, defaultAcct, pane: safePane(service, session.name),
+    sessionSnapshot: structuredClone(session), receiptSnapshot: structuredClone(rec) };
+}
+
+function initializeBindingMatches(session, { session: original, sessionSnapshot }) {
+  return session === original && [
+    'session_instance', 'pane_generation', 'account', 'account_dir', 'cli', 'restart_attempt',
+    'source_transcript', 'codex_thread_id', 'kimi_session_id', 'kimi_log_id', 'agy_conversation_id',
+  ].every(key => JSON.stringify(session[key]) === JSON.stringify(sessionSnapshot[key]));
+}
+
+async function observeInitializeReceipt(stage) {
+  if (!stage) return null;
+  const { adapter, sessionSnapshot, receiptSnapshot, pane } = stage;
+  const receipt = structuredClone(receiptSnapshot);
+  const evidence = await adapter.leadInputEvidence(sessionSnapshot, receipt, pane);
+  return { stage, evidence, boundary: receipt.boundary };
+}
+
+async function applyInitializeReceiptLocked(service, session, observation) {
+  if (!observation) return;
+  const { stage, evidence, boundary } = observation;
+  const { rec, receiptSnapshot, adapter, defaultAcct } = stage;
+  if (service.sessions[session.name] !== session || !initializeBindingMatches(session, stage)
+      || !pendingInitializeReceipts(session, defaultAcct).includes(rec)
+      || session.lead_input.receipts[rec.id] !== rec || JSON.stringify(rec) !== JSON.stringify(receiptSnapshot)) return;
+  const bound = JSON.stringify(boundary) !== JSON.stringify(receiptSnapshot.boundary);
+  if (bound) rec.boundary = boundary;
+  const changed = await reconcileReceiptLocked(service, session, rec, adapter, defaultAcct, {
+    revisit: false, evidence, applyingEvidence: true,
+  });
+  if (bound || changed) await service.persistSessions();
+}
+
+// A lock-held hook on a live pane can save its candidate for the ordinary
+// revisit. Refresh that exact initialize receipt before taking the locks.
+async function refreshPendingInitializeReceipt(service, name, { adapters, defaultAccount }) {
+  const stage = await service.withSessionLock(name, () => service.withHookLock(name, () => {
     const session = service.managed(name);
-    return Object.values(session.lead_input?.receipts || {}).filter(r => r && !r.terminal_transferred && r.kind === 'initialize' && r.boundary?.was_unbound && ['pending', 'buffered', 'queued'].includes(r.disposition)).map(r => r.id);
+    if (!Object.keys(session.lead_input?.pending_candidates || {}).length) return null;
+    const defaultAcct = defaultAccount(session.cli);
+    const [rec] = pendingInitializeReceipts(session, defaultAcct);
+    const adapter = adapters[session.cli];
+    if (!rec || typeof adapter?.leadInputEvidence !== 'function') return null;
+    return snapshotInitializeReceipt(service, session, rec, adapter, defaultAcct);
   }));
-  await Promise.all(ids.map(id => readReceiptEvidence(service, name, id, adapters, defaultAccount)));
+  if (!stage) return;
+  const observation = await observeInitializeReceipt(stage);
+  await service.withSessionLock(name, () => service.withHookLock(name, () =>
+    applyInitializeReceiptLocked(service, service.managed(name), observation)));
 }
 
 async function submitLeadInput(service, name, input, { adapters, defaultAccount }) {
@@ -1478,7 +1529,7 @@ async function submitConsultation(service, name, input, { adapters, defaultAccou
   }));
 }
 
-async function prepareCompletionForHook(service, session, event, adapter, { receivedAt = null, deliveryId = null, limitedUntil, defaultAccount, stableIdleTurnId = null }) {
+async function prepareCompletionForHook(service, session, event, adapter, { receivedAt = null, deliveryId = null, limitedUntil, defaultAccount, stableIdleTurnId = null, canStageInitialize = false, stoppedReconcile = false, initializeObservation = null }) {
   if (!session?.lead_input) return null;
   const li = ensureLeadInputState(session);
   const sourceId = typeof event.source_id === 'string' && event.source_id ? event.source_id : deliveryId;
@@ -1536,9 +1587,18 @@ async function prepareCompletionForHook(service, session, event, adapter, { rece
   // A first-turn completion may bind the transcript before any receipt poll has
   // reconciled the unbound initialize submission. Attach that receipt before
   // preparing the completion, or hold the event until evidence is available.
-  const initializing = Object.values(li.receipts || {}).filter(r => !r?.terminal_transferred && r?.kind === 'initialize' && r.boundary?.was_unbound && ['pending', 'buffered', 'queued'].includes(r.disposition));
-  for (const rec of initializing) await reconcileReceiptLocked(service, session, rec, adapter, defaultAccount, { revisit: false });
-  if (initializing.some(r => ['pending', 'buffered', 'queued'].includes(r.disposition))) {
+  const defaultAcct = defaultAccount(session.cli);
+  await applyInitializeReceiptLocked(service, session, initializeObservation);
+  let [initializing] = pendingInitializeReceipts(session, defaultAcct);
+  const canObserve = initializing && typeof adapter?.leadInputEvidence === 'function';
+  if (canObserve && stoppedReconcile && isPaneDefinitivelyGone(service, session)) {
+    // An offline Stop must settle before pane-loss finalization. The absent
+    // pane cannot admit a manual mutation while this terminal evidence is read.
+    const stage = snapshotInitializeReceipt(service, session, initializing, adapter, defaultAcct);
+    await applyInitializeReceiptLocked(service, session, await observeInitializeReceipt(stage));
+    [initializing] = pendingInitializeReceipts(session, defaultAcct);
+  }
+  if (initializing) {
     const stageId = sourceId || crypto.randomUUID();
     li.pending_candidates[stageId] ||= {
       source_id: stageId, event: event.source_id ? event : { ...event, source_id: stageId },
@@ -1546,7 +1606,9 @@ async function prepareCompletionForHook(service, session, event, adapter, { rece
       idle_since_ms: null, idle_observations: 0, stable_idle_turn_id: null,
     };
     await service.persistSessions();
-    return { deferred: true };
+    return { deferred: true, sourceId: stageId,
+      initializeStage: canStageInitialize && canObserve
+        ? snapshotInitializeReceipt(service, session, initializing, adapter, defaultAcct) : null };
   }
 
   const resolvedDeliveryId = deliveryId || crypto.randomUUID();
@@ -1840,7 +1902,9 @@ module.exports = {
   finalizeLeadInputReceipt,
   submitConsultation,
   prepareCompletionForHook,
-  prepareReceiptEvidenceForHook,
+  initializeBindingMatches,
+  observeInitializeReceipt,
+  refreshPendingInitializeReceipt,
   revisitPendingCandidates,
   hasApplicablePendingCandidate,
   preparedGenuineCompletion,
