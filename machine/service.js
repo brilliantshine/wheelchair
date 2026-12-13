@@ -2815,7 +2815,7 @@ class MachineService {
     for (const state of [this.submitting, this.idleSince, this.activity, this.pendingPastes, this.readyChecks, this.acceptedSubmits, this.pendingConsultations]) state?.delete(name);
   }
   async stopFatal(session) {
-    if (session.session_instance) await this.messageStartController().stop(session.session_instance).catch(error => this.log(error.message));
+    if (this.hasMessageStart(session)) await this.messageStartController().stop(session.session_instance).catch(error => this.log(error.message));
     this.clearSubmitState(session.name);
     this.abortToolRuns(session.name);
     await this.removeMcpConfig(session.name);
@@ -3565,6 +3565,9 @@ class MachineService {
     if (!this.messageStartInstances.has(name)) this.messageStartInstances.set(name, new Set());
     this.messageStartInstances.get(name).add(instance);
   }
+  hasMessageStart(session) {
+    return !!session?.session_instance && !!this.messageStartInstances?.get(session.name)?.has(session.session_instance);
+  }
   async isWatchedSubmitId(session, id) {
     if (!id || session.role === 'lead') return false;
     const instances = new Set([session.session_instance, ...(this.messageStartInstances?.get(session.name) || [])]);
@@ -3689,15 +3692,17 @@ class MachineService {
     }));
   }
   async sampleMessageStarts() {
-    const now = (this.options.messageStartNow || messageStartNow)();
-    if (this.messageStartSampledAt !== undefined && now - this.messageStartSampledAt < (this.options.messageStartSampleMs ?? 10000)) return;
+    const now = (this.options?.messageStartNow || messageStartNow)();
+    if (this.messageStartSampledAt !== undefined && now - this.messageStartSampledAt < (this.options?.messageStartSampleMs ?? 10000)) return;
     this.messageStartSampledAt = now;
-    const live = this.liveTmux();
+    let live, liveRead = false;
     for (const s of Object.values(this.sessions)) {
+      if (!this.hasMessageStart(s)) continue;
       const record = await this.messageStartRecord(s.session_instance).catch(error => { this.log(error.message); return null; });
       if (!record || !Object.keys(record.data.chains).length) continue;
       await this.withSessionLock(s.name, () => this.withHookLock(s.name, async () => {
         if (this.sessions[s.name] !== s) return;
+        if (!liveRead) { live = this.liveTmux(); liveRead = true; }
         if (live && !live.has(s.name) && !s.active_switch) await this.messageStartController().stop(s.session_instance);
         else await this.messageStartController().sample(s.session_instance);
       }));
@@ -4086,7 +4091,7 @@ class MachineService {
       if (!live || this.startingNames.has(name) || !session.comparison_instance || session.comparison_launch !== 'started') return { state: 'pending', pending: true };
       if (live.has(name)) {
         if (!this.comparisonPaneMatches(session)) return { state: 'pending', pending: true };
-        await this.withHookLock(name, () => this.messageStartController().stop(session.session_instance));
+        if (this.hasMessageStart(session)) await this.withHookLock(name, () => this.messageStartController().stop(session.session_instance));
         this.tmux(['kill-session', '-t', `=${name}`]);
       }
       const fresh = this.liveTmux();
@@ -4121,7 +4126,7 @@ class MachineService {
     this.managed(name);
     return this.withSessionLock(name, async () => {
       const pre = this.managed(name);
-      await this.withHookLock(name, () => this.messageStartController().stop(pre.session_instance));
+      if (this.hasMessageStart(pre)) await this.withHookLock(name, () => this.messageStartController().stop(pre.session_instance));
       const adapter = adapters[pre.cli];
       const enrolled = isSessionEnrolled(pre);
       if (enrolled) {
@@ -4288,7 +4293,7 @@ class MachineService {
         }
         return { state: 'stopped', session: publicSession(current) };
       }
-      await this.withSessionLock(name, () => this.withHookLock(name, () => this.messageStartController().stop(current.session_instance)));
+      if (this.hasMessageStart(current)) await this.withSessionLock(name, () => this.withHookLock(name, () => this.messageStartController().stop(current.session_instance)));
       this.tmux(['kill-session', '-t', `=${name}`]);
       const live = this.liveTmux();
       if (!live) return { state: 'unknown' };
