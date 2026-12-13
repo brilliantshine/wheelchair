@@ -11,7 +11,7 @@ const { Hub } = require('../app/hub');
 
 async function fixture(t, options = {}) {
   const ctx = await setup(options);
-  let head = 'a'.repeat(40), heads = [];
+  let head = 'a'.repeat(40), heads = [], intercept = null;
   const repo = await makeTemp('repair-plan-');
   const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim();
   git('init', '-q'); git('config', 'user.name', 'Fixture'); git('config', 'user.email', 'fixture@example.test');
@@ -24,6 +24,7 @@ async function fixture(t, options = {}) {
   const repairCalls = [];
   let repairOverride = null;
   const proxy = http.createServer((req, res) => {
+    if (intercept && intercept(req, res)) return;
     if (req.url === '/v1/comparisons/heads' && req.method === 'POST') {
       const chunks = []; req.on('data', x => chunks.push(x)); req.on('end', () => {
         heads.push(JSON.parse(Buffer.concat(chunks)));
@@ -58,7 +59,7 @@ async function fixture(t, options = {}) {
   const name = builder.body.session.name;
   const progress = await card(ctx, made.id, name, { kind: 'progress', done: 0, total: 2, machines: ['hub'], choice_waiting: false, tasks: [{ id: 'T1', title: 'First', status: 'pending' }, { id: 'T2', title: 'Second', status: 'pending' }] });
   assert.equal(progress.status, 202, JSON.stringify(progress.body));
-  return { ctx, made, lead, name, heads, repairCalls, commitRows, overrideRepair: value => { repairOverride = value; }, setHead: value => { head = value; }, hub: new Hub({ stateDir: ctx.state }) };
+  return { ctx, made, lead, name, heads, repairCalls, commitRows, overrideRepair: value => { repairOverride = value; }, setHead: value => { head = value; }, setIntercept: value => { intercept = value; }, hub: new Hub({ stateDir: ctx.state }) };
 }
 const post = (f, data) => machinePost(f.ctx, '/machine/session', { calling_session: f.name, ...data });
 
@@ -604,3 +605,123 @@ test('a queued waiter whose absolute deadline passed cannot win when its timer c
   assert.equal(started, false);
   assert.deepEqual(diagnostics, ['launch hop=hub-admission action=start attempt=late-timer elapsed_ms=1001 outcome=queued-deadline']);
 });
+
+test('recovery dispatch releases the thread lock before waiting for its receipt', async () => {
+  const { admitRecovery } = require('../app/launch-admission');
+  const hub = { threadLocks: new Map(), withThread: Hub.prototype.withThread };
+  const { promise, resolve } = Promise.withResolvers();
+  let dispatched = false, staged = false;
+  const launch = admitRecovery(hub, 'recovery', { name: 'owner' }, { attempt_id: 'child' }, {}, {
+    prepare: async () => ({ name: 'child' }),
+    dispatch: async () => { dispatched = true; return promise; },
+    settle: async (_prepared, receipt) => receipt,
+  });
+  while (!dispatched) await new Promise(resolve => setImmediate(resolve));
+  await hub.withThread('recovery', () => { staged = true; });
+  assert.equal(staged, true);
+  resolve({ state: 'started' });
+  assert.deepEqual(await launch, { state: 'started' });
+});
+
+test('recovery reservation survives serialization and retains both early events on settlement', () => {
+  const recovery = require('../app/comparison-replacement');
+  const revision = 'a'.repeat(40);
+  const build = { mode: 'comparison', run_id: 'run', approval_id: 'approval' };
+  const owner = { name: 'owner', attempt_id: 'owner-attempt', role: 'sub-lead', live: true, local_run_id: 'run', comparison_build: build };
+  const report = { round_id: 'round', slot: 1, pass: 1, revision };
+  const original = { name: 'original', attempt_id: 'old', started_by: 'owner', role: 'verifier', local_run_id: 'run', comparison_build: build, comparison_report: report };
+  const child = { name: 'child', attempt_id: 'new', started_by: 'owner', machine: 'machine', revision, replaces: 'original' };
+  const replacement = { ...original, name: child.name, attempt_id: child.attempt_id, comparison_report: { ...report, replaces: 'original' } };
+  const binding = require('../app/comparison-results').binding({ comparison_build: build, local_run_id: 'run' }, original);
+  const childBinding = require('../app/comparison-results').binding({ comparison_build: build, local_run_id: 'run' }, replacement);
+  const base = { id: 'thread', machine: 'machine', local_run_id: 'run', comparison_build: build, sessions: [owner, original, replacement], comparison_rounds: [{ id: 'round', starter: 'owner', starter_attempt: 'owner-attempt', build, local_run_id: 'run', revision, pass: 1, sealed: false, slots: [{ slot: 1, children: [{ name: 'original', attempt_id: 'old', machine: 'machine' }] }] }] };
+  for (const order of [['completion', 'unresolved'], ['unresolved', 'completion']]) {
+    let thread = structuredClone(base);
+    const request = { attempt_id: 'new', role: 'verifier' };
+    recovery.reserve(thread, thread.sessions[0], { binding, child, request, custody: { state: 'preserved', thread_id: 'thread', binding }, now: 1 });
+    assert.throws(() => recovery.guardSelection(thread, binding), { status: 409 });
+    for (const kind of order) {
+      thread = JSON.parse(JSON.stringify(thread));
+      recovery.stage(thread, { binding: childBinding, machine: 'machine', kind, event: { delivery_id: kind } });
+    }
+    const receipt = { state: 'started', thread_id: 'thread', role: 'verifier', name: 'child', attempt_id: 'new' };
+    const settled = recovery.settle(thread, thread.sessions[0], { binding, child, receipt });
+    assert.equal(settled.completion.delivery_id, 'completion');
+    assert.equal(settled.unresolved.delivery_id, 'unresolved');
+    assert.equal(thread.comparison_rounds[0].slots[0].children.at(-1).name, 'child');
+  }
+  for (const state of ['refused', 'retired']) {
+    const thread = structuredClone(base);
+    recovery.reserve(thread, thread.sessions[0], { binding, child, request: { attempt_id: 'new' }, custody: { state: 'preserved', thread_id: 'thread', binding }, now: 1 });
+    recovery.stage(thread, { binding: childBinding, machine: 'machine', kind: 'completion', event: { delivery_id: 'completion' } });
+    recovery.settle(thread, thread.sessions[0], { binding, child, receipt: { state, thread_id: 'thread', role: 'verifier', name: 'child', attempt_id: 'new' }, now: 100000 });
+    assert.equal(thread.comparison_rounds[0].slots[0].children.at(-1).name, 'original');
+    assert.equal(thread.comparison_rounds[0].slots[0]._recovery.completion.delivery_id, 'completion');
+  }
+});
+
+
+for (const ordering of ['completion first', 'observation first', 'observation only']) {
+test(`HTTP recovery settles staged early evidence after the exact receipt, ${ordering}`, async t => {
+  const f = await fixture(t);
+  const opened = await post(f, { action: 'verification-open', attempt: 'open-recovery', pass: 1, slots: 1 });
+  const input = { action: 'start', role: 'verifier', provider: 'gpt', attempt_id: 'original-recovery', verification_round: opened.body.round_id, verification_slot: 1 };
+  const original = await post(f, input);
+  assert.equal(original.status, 200, JSON.stringify(original.body));
+  const saved = await f.hub.thread(f.made.id);
+  const predecessor = saved.sessions.find(s => s.name === original.body.session.name);
+  const binding = require('../app/comparison-results').binding(saved, predecessor);
+  saved._report_lookup_work = [{ thread_id: saved.id, session: predecessor.name, event_id: 'old-event', binding, machine: saved.machine, state: 'unresolved', completion: false }];
+  await f.hub.save(saved);
+  let release, dispatchedResolve;
+  const dispatched = new Promise(resolve => { dispatchedResolve = resolve; });
+  const held = new Promise(resolve => { release = resolve; });
+  t.after(() => release());
+  let sent;
+  const json = (res, value) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); };
+  f.setIntercept((req, res) => {
+    if (req.url === '/v1/comparisons/recovery') {
+      req.resume(); req.on('end', () => json(res, { state: 'preserved', stop_required: false })); return true;
+    }
+    if (req.url === '/v1/sessions' && req.method === 'POST') {
+      const chunks = []; req.on('data', x => chunks.push(x)); req.on('end', async () => {
+        sent = JSON.parse(Buffer.concat(chunks)); dispatchedResolve(); await held;
+        json(res, { thread_id: sent.thread_id, role: 'verifier', name: sent.name, status: 'ready' });
+      }); return true;
+    }
+    if (req.method === 'GET' && req.url.includes('/start-receipt?')) {
+      json(res, { thread_id: sent.thread_id, role: 'verifier', name: sent.name, attempt_id: sent.attempt_id, state: 'started',
+        session_instance: 'proved-child-instance', pane_generation: 1 }); return true;
+    }
+    return false;
+  });
+  const replacement = post(f, { ...input, attempt_id: 'replacement-recovery', verification_replaces: predecessor.name });
+  await Promise.race([dispatched, new Promise((_, reject) => setTimeout(() => reject(Error('replacement was not dispatched')), 5000))]);
+  let current = await f.hub.thread(f.made.id);
+  const slot = current.comparison_rounds.find(r => r.id === opened.body.round_id).slots[0];
+  assert.equal(slot.children.at(-1).name, predecessor.name);
+  assert.deepEqual(sent.recovery_replaces, { binding });
+  const child = current.sessions.find(s => s.attempt_id === 'replacement-recovery');
+  const childBinding = require('../app/comparison-results').binding(current, child);
+  const eventBase = { thread_id: current.id, session: child.name, session_instance: 'proved-child-instance', pane_generation: 1, report_lookup: { event_id: 'child-event' } };
+  const completion = { ...eventBase, type: 'turn-ended', delivery_id: 'child-event', turn_end_seq: 1, 'last-assistant-message': 'VERDICT: PASS\nReplacement result.' };
+  const unresolved = { ...eventBase, type: 'verifier-report-unresolved', delivery_id: 'child-notice', binding: childBinding };
+  const staged = ordering === 'observation only' ? [unresolved] : ordering === 'completion first' ? [completion, unresolved] : [unresolved, completion];
+  for (const item of staged) assert.equal((await machinePost(f.ctx, '/machine/events', item)).status, 202);
+  current = await f.hub.thread(f.made.id);
+  assert.equal(current.comparison_rounds[0].slots[0]._recovery.completion?.delivery_id, ordering === 'observation only' ? undefined : 'child-event');
+  assert.equal(current.comparison_rounds[0].slots[0]._recovery.unresolved.delivery_id, 'child-notice');
+  assert.equal((await post(f, { ...input, attempt_id: 'competing', verification_replaces: predecessor.name })).status, 409);
+  release();
+  const result = await replacement;
+  assert.equal(result.status, 200, JSON.stringify(result.body));
+  current = await f.hub.thread(f.made.id);
+  assert.equal(current.comparison_rounds[0].slots[0].children.at(-1).name, child.name);
+  const work = current._report_lookup_work.find(item => item.session === child.name);
+  assert.equal(work?.state, ordering === 'observation only' ? 'unresolved' : 'settled');
+  const selected = current.comparison_rounds[0]._registrations || [];
+  assert.equal(selected.length, ordering === 'observation only' ? 0 : 1);
+  if (ordering === 'observation only') assert.notEqual(current.sessions.find(item => item.name === child.name).turn_ended, true);
+  else assert.equal(selected[0].payload.report_text, completion['last-assistant-message']);
+});
+}

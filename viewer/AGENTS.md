@@ -23,6 +23,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/machine-client.js` | The authenticated client for machine-service routes, including JSON status and body pass-through. |
 | `app/comparison-media.js`, `app/comparison-results.js`, `app/comparison-rounds.js`, `app/comparison-delivery.js`, `app/chat-comparisons.js` | Exact mockup bindings and published media, private result identity, planned verifier roster, atomic admission and receipts, and allowlisted chat projection. |
 | `app/comparison-workflow.js`, `app/comparison-fallback.js`, `app/comparison-publication.js` | Bind and retire planned verification attempts, record provider fallback, register selected reports, and authorize machine checkpoint proof and pair checks. |
+| `app/report-lookup.js`, `app/comparison-recovery.js`, `app/comparison-replacement.js` | Durable private report lookup, exact historical status and read access, and recovery launch reservation and settlement. |
 | `test/app-comparison-{delivery,fallback,launch,launch-integration,publication-integration,results,rounds,verifier-delivery,workflow,workflow-integration}.test.js`, `test/app-comparisons.test.js`, `test/card-comparisons.test.js` | Focused comparison admission, launch, identity, roster, media and CLI fixtures. |
 | `app/completion-merges.js` | Completion snapshots and attribution of merge evidence. |
 | `app/polling.js` | Pure compact thread projections for read-only polling routes; ordered history is reduced to public output and derived facts. |

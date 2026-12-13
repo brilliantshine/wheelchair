@@ -203,6 +203,7 @@ class Hub {
     await this.expireCommands();
     require('./quota-pending.js').tick(this).catch(() => {});
     await sessions.reconcileStartup(this);
+    await sessions.replayRecoveryStarts(this);
     await sessions.retryWaiting(this);
   }
 
@@ -382,9 +383,12 @@ class Hub {
   appendSent(thread, entries) { return this.state.appendSent(thread.id, entries); }
   readSent(thread) { return this.state.readSent(thread.id); }
   async gallery(payload) { return this.withThread(payload.thread_id, () => this.updateThread(payload.thread_id, thread => require('./gallery.js').accept(this, thread, payload))); }
-  async event(payload) {
+  async event(payload, machineAuthority) {
     const receivedAt = new Date().toISOString();
-    const result = await this.withThread(payload.thread_id, () => sessions.event(this, payload, receivedAt, { deferDelivery: true }));
+    const authenticateMachine = typeof machineAuthority === 'function' ? machineAuthority : () => machineAuthority;
+    const result = await this.withThread(payload.thread_id, () => sessions.event(this, payload, receivedAt, {
+      deferDelivery: true, authenticateMachine,
+    }));
     // Waiting launches can require other thread locks and machine I/O. They are a wake,
     // not part of the durable event receipt; the periodic pass also retries them.
     const attributionPending = this.quotaPendingIndex?.has(payload.thread_id);
@@ -404,6 +408,9 @@ class Hub {
     if (authenticatedMachine && (comparisonStart || verification || comparisonList) && await authenticatedMachine() !== thread.machine) throw appError(403, 'comparison machine authority required');
     if (payload.action === 'verification-open') return sessions.verificationOpen(this, thread.id, payload);
     if (payload.action === 'verification-omit') return sessions.verificationOmit(this, thread.id, payload);
+    if (payload.action === 'verification-settle') return sessions.verificationSettle(this, thread.id, payload);
+    if (payload.action === 'verification-reconcile') return require('./comparison-recovery.js').reconcileRequest(this, thread.id, payload);
+    if (payload.action === 'verification-report') return this.withCoordinatedThread(thread.id, async () => require('./comparison-recovery.js').readRequest(await this.thread(thread.id), payload));
     if (payload.action === 'start' && typeof payload.attempt_id === 'string' && payload.attempt_id) {
       const source = authenticatedMachine && await authenticatedMachine();
       const checkMachine = async current => {
@@ -412,6 +419,19 @@ class Hub {
         }
       };
       await checkMachine(thread);
+      if (sessions.recoveryForStart(thread, caller, payload)) {
+        return require('./launch-admission.js').admitRecovery(this, thread.id, caller, payload, transport, {
+          prepare: async () => {
+            const current = await this.thread(thread.id);
+            await checkMachine(current);
+            const author = current.sessions.find(s => s.name === caller.name);
+            if (!author?.live || author.session_instance !== caller.session_instance) throw appError(403, 'launch caller changed or ended');
+            return sessions.prepareRecovery(this, payload);
+          },
+          dispatch: prepared => sessions.dispatchRecovery(this, prepared),
+          settle: (prepared, receipt) => sessions.settleRecovery(this, prepared, receipt),
+        });
+      }
       return require('./launch-admission.js').admit(this, thread.id, caller, payload, transport, async () => {
         const current = await this.thread(thread.id);
         await checkMachine(current);

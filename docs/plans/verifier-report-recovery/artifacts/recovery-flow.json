@@ -1,0 +1,190 @@
+{
+  "schema": 1,
+  "title": "How a missing verifier report can be recovered",
+  "source": "plan-proposal",
+  "source_detail": "docs/plans/verifier-report-recovery/PLAN.md",
+  "explanation": "The original report reaches its round only when the app can tie it to the original turn. When the match remains unresolved, the current build owner protects the evidence and either replaces their own check or runs a fresh round after a handoff. The picture leaves out service retries.",
+  "groups": [],
+  "nodes": [
+    {
+      "id": "deliver",
+      "label": "Deliver the original report once",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 280
+    },
+    {
+      "id": "fresh",
+      "label": "Run the full set of checks in a fresh round",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 133,
+      "y": 560
+    },
+    {
+      "id": "match",
+      "label": "Can the report be tied to that turn?",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 132,
+      "y": 140
+    },
+    {
+      "id": "owner",
+      "label": "Did the current owner open the round?",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 263,
+      "y": 420
+    },
+    {
+      "id": "replace",
+      "label": "Replace the missing check in its slot",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 393,
+      "y": 560
+    },
+    {
+      "id": "saved",
+      "label": "Save the original completion",
+      "kind": "store",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 132,
+      "y": 0
+    },
+    {
+      "id": "unresolved",
+      "label": "Show what is unresolved and protect the evidence",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 263,
+      "y": 280
+    },
+    {
+      "id": "verify",
+      "label": "Apply normal verification gates",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 197,
+      "y": 700
+    }
+  ],
+  "edges": [
+    {
+      "id": "deliver-verify",
+      "from": "deliver",
+      "to": "verify",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "fresh-verify",
+      "from": "fresh",
+      "to": "verify",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "match-deliver",
+      "from": "match",
+      "to": "deliver",
+      "label": "Exact match",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "match-unresolved",
+      "from": "match",
+      "to": "unresolved",
+      "label": "Match unproven",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "owner-fresh",
+      "from": "owner",
+      "to": "fresh",
+      "label": "New owner",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "owner-replace",
+      "from": "owner",
+      "to": "replace",
+      "label": "Same owner",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "replace-verify",
+      "from": "replace",
+      "to": "verify",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "saved-match",
+      "from": "saved",
+      "to": "match",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "unresolved-owner",
+      "from": "unresolved",
+      "to": "owner",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    }
+  ]
+}

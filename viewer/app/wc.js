@@ -49,7 +49,7 @@ function flags(args) {
   for (let index = 0; index < args.length; index += 1) {
     if (args[index] === '-m') output.message = args[++index];
     else if (!args[index].startsWith('--')) output._.push(args[index]);
-    else { const name = args[index].slice(2), value = args[index + 1]; if (['round', 'verification-round', 'verification-slot', 'verification-replaces', 'task', 'attempt', 'pass', 'slots'].includes(name) && (value === undefined || value.startsWith('--'))) throw new Error(`--${name} requires a value`); output[name] = value; index += 1; }
+    else { const name = args[index].slice(2), value = args[index + 1]; if (['round', 'verification-round', 'verification-slot', 'verification-replaces', 'task', 'attempt', 'pass', 'slots', 'result'].includes(name) && (value === undefined || value.startsWith('--'))) throw new Error(`--${name} requires a value`); output[name] = value; index += 1; }
   }
   return output;
 }
@@ -94,7 +94,7 @@ function gitRequest(operation, tail) {
 }
 
 function sessionRequest(operation, tail) {
-  if (!['start', 'stop', 'list', 'leads', 'history', 'planning-result', 'planning-close', 'planning-supersede', 'verification-open', 'verification-omit'].includes(operation)) {
+  if (!['start', 'stop', 'list', 'leads', 'history', 'planning-result', 'planning-close', 'planning-supersede', 'verification-open', 'verification-omit', 'verification-reconcile', 'verification-report', 'verification-settle'].includes(operation)) {
     throw new Error('unsupported session operation');
   }
   if (operation === 'leads') return { path: '/session', body: { action: 'leads', all_projects: tail.includes('--all-projects') } };
@@ -102,6 +102,11 @@ function sessionRequest(operation, tail) {
   if (operation === 'verification-open') {
     if (!parsed.attempt || !/^[1-9][0-9]*$/.test(parsed.pass || '') || !/^[1-2]$/.test(parsed.slots || '') || !Number.isSafeInteger(Number(parsed.pass))) throw new Error('verification-open requires --attempt, positive --pass and --slots 1 or 2');
     return { path: '/session', body: { action: operation, attempt: parsed.attempt, pass: Number(parsed.pass), slots: Number(parsed.slots) } };
+  }
+  if (['verification-reconcile', 'verification-report', 'verification-settle'].includes(operation)) {
+    const allowed = new Set(['_', 'verification-round', 'verification-slot', 'attempt', ...(operation === 'verification-report' ? ['result'] : [])]);
+    if (Object.keys(parsed).some(key => !allowed.has(key)) || parsed._.length || !parsed['verification-round'] || !/^[1-2]$/.test(parsed['verification-slot'] || '') || !parsed.attempt || (operation === 'verification-report' && !parsed.result)) throw new Error(`${operation} requires --verification-round, --verification-slot 1 or 2, --attempt${operation === 'verification-report' ? ' and --result' : ''}`);
+    return { path: '/session', body: { action: operation, verification_round: parsed['verification-round'], verification_slot: Number(parsed['verification-slot']), attempt: parsed.attempt, ...(operation === 'verification-report' ? { result: parsed.result } : {}) } };
   }
   if (operation === 'verification-omit') {
     if (!parsed['verification-round'] || parsed['verification-slot'] !== '2' || parsed._.length) throw new Error('verification-omit requires --verification-round and --verification-slot 2');
