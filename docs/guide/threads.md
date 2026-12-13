@@ -19,7 +19,7 @@ Source: `viewer/app/chat-comparisons.js:38-58`, `viewer/pages/thread.js:3745-376
 
 A long thread opens with its recent messages. Press **Load older messages** to bring earlier messages into view, and repeat to read further back. Browser Find searches the messages currently loaded on the page. Use **Jump to the latest message** to return to recent activity.
 
-Source: `viewer/pages/thread.html:71`, `viewer/pages/thread.js:255`, `viewer/app/compact.js:172`, `viewer/pages/thread.html:85`
+Source: `viewer/pages/thread.html:71`, `viewer/pages/thread.js:255`, `viewer/app/compact.js:182`, `viewer/pages/thread.html:85`
 
 ### How do I search a thread's history?
 
@@ -99,7 +99,7 @@ Source: `machine/lib/activity.js:8`, `machine/lib/activity.js:46-54`, `machine/s
 
 Tap **Copy** at the top of the code block. **Copied** confirms that the block's text is on your clipboard, with its line breaks and indentation intact. The button appears when your browser offers clipboard access.
 
-Source: `viewer/pages/md.js:161`
+Source: `viewer/pages/md.js:164`
 
 ### How does the lead choose between a small fix and a planned feature?
 
@@ -189,7 +189,7 @@ If **Permission needed** is still open after an update, Wheelchair may be waitin
 
 On a package coordinator, the confirmation warns about unfinished members and a missing closing summary. The coordinator stops opening new parts. Members already admitted continue independently. A member whose handoff is unresolved can appear in Archive while its outcome is still pending for the package.
 
-Source: `viewer/pages/thread.js:1985`, `viewer/app/threads.js:701`, `viewer/app/threads.js:703`, `protocol/app/coordinator.md:71-75`, `viewer/app/routes.js:1492`, `viewer/pages/thread.js:1732`, `viewer/pages/thread.js:1095`, `viewer/pages/thread.js:2560`
+Source: `viewer/pages/thread.js:1985`, `viewer/app/threads.js:701`, `viewer/app/threads.js:703`, `protocol/app/coordinator.md:71-75`, `viewer/app/routes.js:1501`, `viewer/pages/thread.js:1732`, `viewer/pages/thread.js:1095`, `viewer/pages/thread.js:2560`
 
 ### What if the lead ends a turn before finishing my request?
 
