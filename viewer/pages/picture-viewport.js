@@ -163,7 +163,7 @@
     // ---- Drag and pinch ----
     const pointers = new Map();
     let pinchIds = null; let prevMid = null; let prevDist = 0;
-    let dragMoved = false; let pinching = false; let suppressNextClick = false; let spaceHeld = false;
+    let dragMoved = false; let pinching = false; let suppressNextClick = false; let spaceHeld = false; let spaceUsed = false;
 
     function capture(pointerId) { try { viewportEl.setPointerCapture(pointerId); } catch (e) { /* the pointer is already gone */ } }
     function pair() {
@@ -194,6 +194,7 @@
       if (keyScope && document.activeElement !== viewportEl && !(ev.target.closest && ev.target.closest('textarea, input, button'))) viewportEl.focus({ preventScroll: true });
       // A spot gesture stays with the layer until a pinch takes over.
       const onSpot = Boolean(getSpotActive && getSpotActive() && ev.target && ev.target.closest && ev.target.closest('.spot-layer') && !(ev.pointerType === 'mouse' && (ev.button === 1 || spaceHeld)));
+      if (spaceHeld && ev.pointerType === 'mouse' && ev.button === 0) spaceUsed = true;
       pointers.set(ev.pointerId, { button: ev.button, onSpot, x: ev.clientX, y: ev.clientY, startX: ev.clientX, startY: ev.clientY, lastX: ev.clientX, lastY: ev.clientY });
       if (pointers.size === 2) {
         pinching = true; suppressNextClick = true;
@@ -256,14 +257,24 @@
       '0': fit, '1': () => showAt(1),
     };
     const ARROWS = { ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
+    // Space held while placing turns a drag into a pan. On a button (the placement controls beside the canvas) a plain Space keeps its own job:
+    // it is not stopped here and the button activates on release, unless the Space was used to drag.
+    function onSpace(ev) {
+      if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+      const t = ev.target;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      if (!(getSpotActive && getSpotActive())) return;
+      if (!(t && t.tagName === 'BUTTON')) ev.preventDefault();
+      if (!spaceHeld) spaceUsed = false;
+      spaceHeld = true;
+    }
+    const onBodyKey = (ev) => { if (ev.code === 'Space' && !viewportEl.contains(ev.target)) onSpace(ev); };
+    const onBodyFocusOut = (ev) => { if (!ev.relatedTarget || !bodyEl.contains(ev.relatedTarget)) { spaceHeld = false; spaceUsed = false; } };
     const onKey = (ev) => {
       if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
       const t = ev.target;
       if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
-      if (ev.code === 'Space') {
-        if (getSpotActive && getSpotActive()) { ev.preventDefault(); spaceHeld = true; }
-        return;
-      }
+      if (ev.code === 'Space') { onSpace(ev); return; }
       if (keyScope && Object.prototype.hasOwnProperty.call(ARROWS, ev.key)) {
         const step = ev.shiftKey ? 192 : 48;
         ev.preventDefault(); panBy(ARROWS[ev.key][0] * step, ARROWS[ev.key][1] * step);
@@ -272,10 +283,15 @@
       if (!Object.prototype.hasOwnProperty.call(keys, ev.key)) return;
       ev.preventDefault(); keys[ev.key]();
     };
-    const onKeyUp = (ev) => { if (ev.code === 'Space' && spaceHeld) { ev.preventDefault(); spaceHeld = false; } };
-    const onBlur = () => { spaceHeld = false; };
+    const onKeyUp = (ev) => {
+      if (ev.code !== 'Space' || !spaceHeld) return;
+      if (spaceUsed || !(ev.target && ev.target.tagName === 'BUTTON')) ev.preventDefault();
+      spaceHeld = false; spaceUsed = false;
+    };
+    const onBlur = () => { spaceHeld = false; spaceUsed = false; };
     const keyTarget = keyScope === true ? viewportEl : keyScope || window;
     keyTarget.addEventListener('keydown', onKey);
+    if (keyScope === true) { bodyEl.addEventListener('keydown', onBodyKey); bodyEl.addEventListener('focusout', onBodyFocusOut); }
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', onBlur);
 
@@ -317,6 +333,8 @@
         window.removeEventListener('pointerup', onPointerEnd);
         window.removeEventListener('pointercancel', onPointerEnd);
         keyTarget.removeEventListener('keydown', onKey);
+        bodyEl.removeEventListener('keydown', onBodyKey); bodyEl.removeEventListener('focusout', onBodyFocusOut);
+        spaceHeld = false; spaceUsed = false;
         window.removeEventListener('keyup', onKeyUp);
         window.removeEventListener('blur', onBlur);
         viewportEl.removeEventListener('mousedown', preventMiddle);
