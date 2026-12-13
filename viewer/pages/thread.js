@@ -4299,7 +4299,7 @@
   // The viewer for the selected screen: resolved fresh on every call, so a poll can only change availability, never the identity.
   function showSelected(o, cardId) {
     if (overlay !== o || !o.stage) return;
-    if (!o.viewer) o.viewer = window.WCMockupPopup.create({ canvasHost: o.stage, zoomEl: o.zoomEl, spotHostEl: o.spotHostEl, canSend: canSendNow,
+    if (!o.viewer) o.viewer = window.WCMockupPopup.create({ canvasHost: o.stage, zoomEl: o.zoomEl, spotHostEl: o.spotHostEl, canSend: canSendNow, hasDraft: (screen) => draftScreens.has(screen.id),
       send: async (text) => {
         const why = cantSendWhy();
         if (why) throw new Error(why);

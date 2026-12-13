@@ -5,7 +5,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const { test, expect } = require('@playwright/test');
-const { startWorld, signIn } = require('./helpers/app-threads-world');
+const { startWorld, signIn, isChatPoll } = require('./helpers/app-threads-world');
 
 let ctx;
 test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
@@ -781,11 +781,19 @@ async function seedGallery() {
 test.describe('mockups popup: unavailable original', () => {
   test.use({ viewport: DESKTOP });
   test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
-  test('an open original that goes 404 stays unavailable through a 503 and returns only on a 200', async ({ page }) => {
-    const { made } = await seedGallery();
-    let status = 200;
-    await page.clock.install();
-    await page.route(/\/mockups\/[^/]+\/html$/, async (route) => { if (status === 200) await route.continue(); else await route.fulfill({ status, body: 'x' }); });
+  // The popup rechecks its exact route on its own timer (15 s). Under a fake clock, advance it until that route's fetch is actually
+  // answered and return the status, so every step waits on a real probe response instead of a guessed poll time.
+  const ORIGIN = /\/mockups\/[^/]+\/html$/;
+  async function nextProbe(page) {
+    for (let i = 0; i < 20; i++) {
+      const seen = page.waitForResponse((r) => ORIGIN.test(new URL(r.url()).pathname) && r.request().resourceType() === 'fetch', { timeout: 1500 }).catch(() => null);
+      await page.clock.runFor(16000);
+      const r = await seen;
+      if (r) { await page.evaluate(() => 0); return r.status(); } // the round trip lets the popup finish handling that answer
+    }
+    throw new Error('the popup never probed its exact route');
+  }
+  async function openDraft(page, made) {
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
     await page.locator('.gallery').getByRole('link', { name: 'Open full size' }).click();
     const o = page.locator('.mo-dialog');
@@ -793,27 +801,60 @@ test.describe('mockups popup: unavailable original', () => {
     await o.getByRole('button', { name: 'Comment on a spot' }).click();
     await o.getByRole('button', { name: 'Place pin at center' }).click();
     await o.locator('.spot-text').fill('Keep me');
-    const advance = async (want) => {
-      for (let i = 0; i < 12; i++) { await page.clock.runFor(16000); if (await o.locator('.mp-veil').isVisible() === want) return; await page.waitForTimeout(150); }
-    };
-    status = 404; await advance(true);
+    return o;
+  }
+  test('an open original that goes 404 stays unavailable through a 503 and returns only on a 200', async ({ page }) => {
+    const { made } = await seedGallery();
+    let status = 200;
+    await page.clock.install();
+    await page.route(ORIGIN, async (route) => { if (status === 200) await route.continue(); else await route.fulfill({ status, body: 'x' }); });
+    const o = await openDraft(page, made);
+    status = 404; expect(await nextProbe(page)).toBe(404);
     await expect(o.locator('.mp-veil')).toBeVisible();
     await expect(o.locator('.spot-box').getByRole('button', { name: 'Send' })).toBeDisabled();
-    status = 503; await page.clock.runFor(16000); await page.waitForTimeout(300); await page.clock.runFor(16000); await page.waitForTimeout(300);
+    status = 503; expect(await nextProbe(page)).toBe(503); expect(await nextProbe(page)).toBe(503);
     await expect(o.locator('.mp-veil')).toBeVisible();
     await expect(o.locator('.mo-name')).toHaveText('Screen 1');
     await expect(o.locator('.spot-text')).toHaveValue('Keep me');
     await expect(o.locator('.spot-box').getByRole('button', { name: 'Send' })).toBeDisabled();
-    status = 200; await advance(false);
+    status = 200; expect(await nextProbe(page)).toBe(200);
     await expect(o.locator('.mp-veil')).toBeHidden();
     await expect(page.frameLocator('.mo-dialog iframe').locator('#screen')).toHaveText('Screen 1');
     await expect(o.locator('.spot-text')).toHaveValue('Keep me');
     await expect(o.locator('.spot-box').getByRole('button', { name: 'Send' })).toBeEnabled();
   });
+  test('real 304 chat polls do not stop the exact route recheck; the 404 shows the veil with the draft kept and no new chat render', async ({ page }) => {
+    test.setTimeout(90000); // real time: the popup's recheck interval is 15 s and the polls are the page's own
+    const { made } = await seedGallery();
+    let gone = false;
+    const chat = [];
+    page.on('response', (r) => { if (isChatPoll(new URL(r.url()), made.id)) chat.push(r.status()); });
+    await page.route(ORIGIN, async (route) => { if (gone) await route.fulfill({ status: 404, body: 'gone' }); else await route.continue(); });
+    const o = await openDraft(page, made);
+    // Let the thread settle until its polls are unchanged (304), so no render can come from a changed chat.
+    await expect.poll(() => chat.length >= 3 && chat.slice(-3).every((c) => c === 304), { timeout: 30000 }).toBe(true);
+    await page.evaluate(() => { window.__chatMutations = 0; new MutationObserver((l) => { window.__chatMutations += l.filter((m) => !(m.target.nodeType === 1 ? m.target : m.target.parentElement)?.closest('.gallery')).length; }).observe(document.getElementById('chat'), { subtree: true, childList: true, attributes: true, characterData: true }); });
+    const from = chat.length; gone = true;
+    const probe = await page.waitForResponse((r) => ORIGIN.test(new URL(r.url()).pathname) && r.request().resourceType() === 'fetch', { timeout: 30000 });
+    expect(probe.status()).toBe(404);
+    await expect(o.locator('.mp-veil')).toBeVisible();
+    expect(chat.length - from).toBeGreaterThan(0);
+    expect(chat.slice(from).every((c) => c === 304)).toBe(true);
+    await expect(o.locator('.mp-veil')).toBeVisible();
+    await expect(o.locator('.mo-name')).toHaveText('Screen 1');
+    await expect(o.locator('.spot-text')).toHaveValue('Keep me');
+    await expect(o.locator('.spot-box').getByRole('button', { name: 'Send' })).toBeDisabled();
+    await expect(o.getByRole('button', { name: 'Move pin' })).toBeDisabled();
+    await expect(o.locator('.spot-box').getByRole('button', { name: 'Cancel', exact: true })).toBeEnabled();
+    await o.getByRole('button', { name: 'Files' }).click();
+    await expect(o.locator('.mo-dl-html')).toHaveAttribute('aria-disabled', 'true');
+    await expect(o.locator('.mo-dl-png')).toBeDisabled();
+    expect(await page.evaluate(() => window.__chatMutations)).toBe(0);
+  });
   test('a 404 on the exact original keeps the name and draft and disables Send, Move pin, HTML and PNG; a normal original stays usable', async ({ page }) => {
     const { made, card } = await seedGallery();
-    let htmlHits = 0; let gone = false;
-    await page.route(/\/mockups\/[^/]+\/html$/, async (route) => { htmlHits += 1; if (gone) await route.fulfill({ status: 404, body: 'gone' }); else await route.continue(); });
+    let htmlHits = 0; let gone = false; let failing = 0;
+    await page.route(/\/mockups\/[^/]+\/html$/, async (route) => { htmlHits += 1; if (gone) await route.fulfill({ status: failing || 404, body: 'gone' }); else await route.continue(); });
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
     const open = () => page.locator('.gallery').getByRole('link', { name: 'Open full size' }).click();
     const o = page.locator('.mo-dialog');
@@ -840,7 +881,18 @@ test.describe('mockups popup: unavailable original', () => {
     // Unchanged polls inside the trust window fetch nothing more.
     const hits = htmlHits; await page.waitForTimeout(2500);
     expect(htmlHits).toBe(hits);
-    // It comes back: reopening draws it again.
+    // A 503 on reopening cannot revive an original already confirmed gone.
+    await page.keyboard.press('Escape'); await expect(o).toHaveCount(0);
+    failing = 503;
+    await open();
+    await expect(o.locator('.mp-veil')).toBeVisible();
+    await expect(o.locator('.spot-text')).toHaveValue('Keep me');
+    await expect(o.locator('.spot-box').getByRole('button', { name: 'Send' })).toBeDisabled();
+    await expect(o.getByRole('button', { name: 'Move pin' })).toBeDisabled();
+    await o.getByRole('button', { name: 'Files' }).click();
+    await expect(o.locator('.mo-dl-html')).toHaveAttribute('aria-disabled', 'true');
+    await expect(o.locator('.mo-dl-png')).toBeDisabled();
+    // It comes back: only a confirmed success draws it again.
     await page.keyboard.press('Escape'); await expect(o).toHaveCount(0);
     gone = false;
     await open();
@@ -848,6 +900,54 @@ test.describe('mockups popup: unavailable original', () => {
     await expect(o.locator('.mp-veil')).toBeHidden();
     await expect(o.locator('.spot-text')).toHaveValue('Keep me');
     await expect(o.locator('.spot-box').getByRole('button', { name: 'Send' })).toBeEnabled();
+  });
+});
+
+test.describe('mockups popup: comparison draft after the exact route is gone', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+  test('a draft on a bound comparison original reopens read-only, tied to the screen and unavailable, after a 404', async ({ page }) => {
+    const { made } = await seed();
+    const dir = path.join(ctx.machine.uploadsDir, made.id); await fs.mkdir(dir, { recursive: true });
+    const file = path.join(dir, '1-shot.png'); await fs.writeFile(file, solid(10, 10));
+    const card = await ctx.post(made.id, { kind: 'image', path: file, title: 'Home screen', mockup: { graph: 'home', width: 390, height: 844 } });
+    const size = { width: 390, height: 844 };
+    const comparison = { id: 'group', byline: 'Verifier · build check', summary: 'Matches.', entries: [{ id: 'e0', name: 'Today', status: 'matches', gap_count: 0, note: '',
+      built: { card, ...size, availability: 'available' }, mockup: { member: 'same', file: 'docs/plans/historical/artifacts/thread-v3.html', ...size, availability: 'available' } }] };
+    await page.route((url) => isChatPoll(url, made.id), async (route) => {
+      const headers = { ...route.request().headers() }; delete headers['if-none-match'];
+      const response = await route.fetch({ headers }); const json = await response.json();
+      json.page.rows = json.page.rows.filter((row) => row.card_id !== card.id).concat([{ key: 'comparison:group', comparison, at: new Date().toISOString() }]);
+      json.page.revision = `${json.page.revision}:${JSON.stringify(comparison)}`;
+      const out = { ...response.headers() }; delete out.etag; delete out['content-length']; delete out['content-encoding'];
+      await route.fulfill({ status: response.status(), headers: out, json });
+    });
+    let status = 200;
+    await page.route('**/comparison/group/*/mockup', (route) => status === 200
+      ? route.fulfill({ contentType: 'text/html', body: '<body style="margin:0;background:white"><h1 id="proof">Exact mockup</h1></body>' })
+      : route.fulfill({ status }));
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    const group = page.locator('[data-key="comparison:group"]');
+    const open = () => group.getByRole('link', { name: 'Open full size — Mockup' }).click();
+    const o = page.locator('.mo-dialog');
+    await open();
+    await expect(page.frameLocator('.mo-dialog iframe').locator('#proof')).toBeVisible();
+    await o.getByRole('button', { name: 'Comment on a spot' }).click();
+    await o.getByRole('button', { name: 'Place pin at center' }).click();
+    await o.locator('.spot-text').fill('Comparison draft');
+    await page.keyboard.press('Escape'); await expect(o).toHaveCount(0);
+    status = 404;
+    await open();
+    await expect(o.locator('.mp-veil')).toBeVisible();
+    await expect(o.locator('.mo-title')).toHaveText('Today');
+    await expect(o.locator('.spot-text')).toHaveValue('Comparison draft'); await expect(o.locator('.spot-text')).toHaveAttribute('readonly', '');
+    await expect(o.locator('.spot-pin')).toBeVisible();
+    await expect(o.getByRole('button', { name: 'Send comment' })).toBeDisabled();
+    await expect(o.getByRole('button', { name: 'Move pin' })).toBeDisabled();
+    await expect(o.locator('.spot-box').getByRole('button', { name: 'Cancel', exact: true })).toBeEnabled();
+    await o.locator('.mo-files').click();
+    await expect(o.locator('.mo-dl-html')).toHaveAttribute('aria-disabled', 'true');
+    await expect(o.locator('.mo-dl-png')).toBeDisabled();
   });
 });
 

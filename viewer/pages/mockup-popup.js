@@ -24,6 +24,9 @@
       return r.status === 404 || r.status === 410 ? 'gone' : r.ok ? 'ok' : 'unknown';
     } catch { return 'unknown'; }
   }
+  // Exact routes confirmed gone (404/410), kept across popups: only a confirmed success on the same route clears one, so a 503 on reopening
+  // cannot revive an original already known to be gone. Nothing here is shared with any other route.
+  const goneRoutes = new Set();
   const PNG_FAILED = 'This browser could not make a PNG of this mockup. Download HTML instead.';
 
   // opts: {canvasHost, zoomEl (the zoom controls go here), spotHostEl (where the Comment on a spot button goes), canSend() -> bool, send(text) -> Promise,
@@ -33,9 +36,11 @@
     let token = 0; let destroyed = false;
     let pending = null; // the screen whose original is being fetched
     let failure = null; // the screen whose original could not be fetched
+    let timer = null; // the one pending exact-route recheck of the mounted original
     const host = opts.canvasHost;
 
     function unmount() {
+      clearTimeout(timer); timer = null;
       const m = mounted; mounted = null;
       if (m) {
         if (m.api) m.api.release();
@@ -143,6 +148,7 @@
       } };
       opts.spotHostEl.append(btn);
       ready = true;
+      schedule(mounted);
       // The wrapper is now in the document: the first fit happens inside attach(); refresh once the draft state is painted.
       refresh(); hint();
       if (ghost) mounted.setUnavailable(true);
@@ -156,6 +162,11 @@
       try { response = await screen.load(); } catch { response = { status: 503, ok: false }; }
       if (destroyed || mine !== token) return; // a later screen, or a closed popup, owns the canvas now
       pending = null;
+      if (!response.ok && response.status === 404 && opts.hasDraft && opts.hasDraft(screen)) {
+        // An original that is gone but has an unsent draft: show the draft where it was placed, read-only, on an empty frame.
+        build(screen, { ghost: true, routeGone: true });
+        return;
+      }
       if (!response.ok) {
         const retryable = response.status !== 404;
         failure = { id: screen.id, sig: screen.sig };
@@ -166,19 +177,29 @@
     }
 
     // The original's route answered 404 while the popup sits on it (or on opening it): keep its name, draft and unavailable state.
-    function recheck(m) {
-      if (!hasRoute(m.screen) || m.checking || m.dataGone || Date.now() - m.checkedAt < RECHECK_MS) return;
+    // The popup's own timer drives this, so it keeps running when the thread's polls answer 304 and never call show().
+    function schedule(m) {
+      clearTimeout(timer); timer = null;
+      if (destroyed || mounted !== m || !hasRoute(m.screen) || m.dataGone) return;
+      timer = setTimeout(() => { timer = null; if (!destroyed && mounted === m) recheck(m, true); }, Math.max(0, RECHECK_MS - (Date.now() - m.checkedAt)));
+    }
+    function recheck(m, force) {
+      if (!hasRoute(m.screen) || m.checking || m.dataGone || (!force && Date.now() - m.checkedAt < RECHECK_MS)) return;
       m.checking = true;
+      clearTimeout(timer); timer = null;
+      const src = m.screen.src;
       probe(m.screen).then((res) => {
         m.checking = false;
         if (destroyed || mounted !== m) return;
         m.checkedAt = Date.now();
+        if (res === 'gone') goneRoutes.add(src); else if (res === 'ok') goneRoutes.delete(src);
         if (res === 'gone' && !m.routeGone) { m.routeGone = true; m.setUnavailable(true); }
         else if (res === 'ok' && m.routeGone) {
           m.routeGone = false;
           if (m.ghost) { token += 1; build(m.screen, {}); return; }
           m.setUnavailable(m.dataGone);
         }
+        schedule(m);
         opts.onChange();
       });
     }
@@ -188,7 +209,8 @@
       const res = await probe(screen);
       if (destroyed || mine !== token) return;
       pending = null;
-      build(screen, res === 'gone' ? { ghost: true, routeGone: true } : {});
+      if (res === 'gone') goneRoutes.add(screen.src); else if (res === 'ok') goneRoutes.delete(screen.src);
+      build(screen, res === 'gone' || (res === 'unknown' && goneRoutes.has(screen.src)) ? { ghost: true, routeGone: true } : {});
     }
 
     // state: {gone} — the original is no longer reachable. Calling show() again for the screen already drawn only refreshes its
