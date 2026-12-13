@@ -25,7 +25,19 @@ async function setupRealMachine({ machineOptions, machineConfig, beforeViewerSta
   git('-C', project, 'commit', '-m', 'initial');
   git('-C', project, 'remote', 'add', 'origin', origin);
   git('-C', project, 'push', '-u', 'origin', 'main');
-  const script = `#!/bin/sh\ncase "$(basename "$0"):$1" in\n  systemd-run:*) exit 1 ;;\n  tmux:capture-pane) printf 'auto mode on\\n❯ Try anything\\n' ;;\n  claude:--version) echo claude-test ;;\n  claude:auth) echo '{"loggedIn":true}' ;;\nesac\n`;
+  const script = `#!/bin/sh
+case "$(basename "$0"):$1" in
+  systemd-run:*) exit 1 ;;
+  tmux:capture-pane) printf 'auto mode on\\n❯ Try anything\\n' ;;
+  tmux:display-message)
+    if [ "$5" = '#{session_name}\t#{pid}\t#{window_id}\t#{pane_id}\t#{pane_dead}' ]; then
+      target=\${4#=}
+      printf '%s\\t2468\\t@1\\t%%1\\t0\\n' "\${target%%:*}"
+    fi ;;
+  claude:--version) echo claude-test ;;
+  claude:auth) echo '{"loggedIn":true}' ;;
+esac
+`;
   for (const name of ['tmux', 'systemctl', 'systemd-run', 'claude', 'agy']) await fs.writeFile(path.join(bin, name), script, { mode: 0o755 });
   const priorPath = process.env.PATH;
   const priorHome = process.env.HOME;
