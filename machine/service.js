@@ -3401,13 +3401,16 @@ class MachineService {
     if (expectedStartedAt !== null && session?.compacting?.started_at !== expectedStartedAt) return false;
     const record = session?.compacting;
     const writable = () => {
+      if (!session || !record) return false;
       try { this.assertSuccessionInput(session); } catch { return false; }
       const live = this.liveTmux();
-      return this.sessions?.[name] === session && session?.compacting === record && session.status === 'ready' && !session.end_reason &&
-      live?.has(name) && record && Object.hasOwn(record, 'takeover_stamp') &&
-      record.session_instance === (session.session_instance ?? null) && record.pane_generation === (session.pane_generation || 1) &&
-      record.takeover_stamp === JSON.stringify(session.typing_takeover ?? null) &&
-      !this.typing.isActive(session) && !this.archiveInputClosed(session.thread_id) && !leadInput.hasUnsettledLeadInput(session);
+      const sameBinding = Object.hasOwn(record, 'takeover_stamp')
+        ? record.session_instance === (session.session_instance ?? null) && record.pane_generation === (session.pane_generation || 1)
+          && record.takeover_stamp === JSON.stringify(session.typing_takeover ?? null)
+        : !session.typing_takeover;
+      return this.sessions?.[name] === session && session.compacting === record && session.status === 'ready' && !session.end_reason
+        && live?.has(name) && sameBinding && !this.typing.isActive(session) && !this.archiveInputClosed(session.thread_id)
+        && !leadInput.hasUnsettledLeadInput(session);
     };
     if (!writable()) return false;
     this.tmux(['send-keys', '-t', name, 'Escape']);
