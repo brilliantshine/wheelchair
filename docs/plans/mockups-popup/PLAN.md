@@ -154,7 +154,7 @@ flowchart TD
 | T6 | tricky: Preserve Earlier mockup and bound comparison drafts during retraction and restore Space-drag at default focus | mockup-popup.js, thread.js, picture-viewport.js and app-picture-zoom.spec.js | Standard · Claude Sonnet 5.5 · medium | wc-4d7c0ee02ff3-worker-8 | Picture-zoom and screenshot specs in both browsers and targeted Check Once Built 1–3 | done |
 | T7 | tricky: Match the approved light primary blue and dark Fit control treatment | thread.css and app-mockups.spec.js | Standard · Claude Sonnet 5.5 · medium | wc-4d7c0ee02ff3-worker-9 | Mockups browser spec in both browsers and exact approved-layout captures | done |
 | T8 | tricky: Keep the comparison draft and pin visible when a known-gone source returns 503 on reopen | mockup-popup.js and app-picture-zoom.spec.js | Standard · Claude Sonnet 5.5 · medium | wc-4d7c0ee02ff3-worker-10 | Picture zoom and screenshot browser specs in Chromium and Firefox | in_progress |
-| T9 | tricky: Make the legacy gallery deep link reliably focus its heading and correct the guide’s opener and wheel wording | thread.js, app-mockups.spec.js and the pictures entry in the guide | Standard | — | Mockups browser spec in Chromium and Firefox, repeated Firefox focus regression, and guide review | pending |
+| T9 | tricky: Make the legacy gallery deep link reliably focus its heading and correct the guide’s opener and wheel wording | thread.js, app-mockups.spec.js and the pictures entry in the guide | Standard · Claude Sonnet 5.5 · medium | wc-4d7c0ee02ff3-worker-11 | Mockups browser spec in Chromium and Firefox, repeated Firefox focus regression, and guide review | in_progress |
 
 ## Log
 
