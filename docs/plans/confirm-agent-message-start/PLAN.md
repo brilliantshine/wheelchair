@@ -144,6 +144,17 @@ Give an automatic retry 90 seconds of non-working time to show a start before ra
 | mechanics | minor | The machine API contract selects another targeted test | upheld | Add the hook timing lookup check. |
 
 
+### Round 3 — 2026-12-13
+
+**Lanes:** intent (Claude preferred), mechanics (distinct provider where available).
+
+**Input:** `9eb76943944b97be6e9999e07d33bb99e6a42275`. **State:** reserved.
+
+**Changed since Round 2:** S2 and S4 settle hub-observed stopped targets, including positively absent attempts, and preserve the ordinary queue hold across a hub downgrade. S4 adds stopped-target notice copy. S5 and Check Once Built add the selected API regression and mixed-version verdict check. Compare last completed input `895bd4d3e` with this input for the full change scope.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
