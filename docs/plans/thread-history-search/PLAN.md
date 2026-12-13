@@ -180,7 +180,7 @@ Add an optional case-sensitive search control, off by default. With the control 
 |---|---|---|---|---|---|---|
 | T1 | tricky — Build authenticated thread search and validate the server contract | viewer/app/{routes,hub,compact,chat-cache,chat-search}.js, shared Markdown and attachment reader helpers, Node tests, API.md | Standard · GPT gpt-6.1-terra (high) | wc-abdea5204873-worker-2 | Spec Node commands and server cases | done |
 | T3 | tricky — Build the phone and desktop search panel and result navigation | viewer/pages/thread.{js,html,css}, search browser spec and Firefox list, viewer router and thread guide | Standard · GPT gpt-6.1-terra (xhigh) | wc-abdea5204873-worker-5 | Spec browser commands, comparison captures and Check Once Built 1 and 2 | done |
-| T2 | Evaluate the case-sensitive follow-up and report findings | docs/plans/thread-history-search/reports/T2.md only | Standard | | Source-only discovery, isolated trial and starter rerun | pending |
+| T2 | Evaluate the case-sensitive follow-up and report findings | docs/plans/thread-history-search/reports/T2.md only | Standard · GPT gpt-6.1-terra | wc-abdea5204873-worker-6 | Source-only discovery, isolated trial and starter rerun | in_progress |
 
 ## Log
 
@@ -201,3 +201,4 @@ Add an optional case-sensitive search control, off by default. With the control 
 - 2026-12-12 — Choice: T3, retry: stale import identity uses the existing thread-changed text and inline Retry.
 - 2026-12-12 — Choice: T3, fixtures: combined close/reopen cases, used a rewritten import identity and stable-row fixture for the race cases, and paired comparable screenshot copy with real-route behavioral fixtures.
 - 2026-12-12 — T3 accepted (band: self) at 6219d1fd2. The starter reran all 24 focused browser checks, including both Check Once Built rows, and inspected both exact mockup pairs. The result checkpoint was enrolled. The machine marked the worker image sources unavailable, so the verifier will provide its own captures from its session scratch.
+- 2026-12-12 — Dispatched the report-only pilot as one fresh ordinary worker on integrated revision 7f359ccf7b3b82042055caa25a0219a541182f7e, with source-only discovery from a scrubbed scratch export.
