@@ -1,0 +1,21 @@
+{
+  "form": "side-by-side",
+  "explanation": "Both options save one report with the original verifier and round. The difference is how the current owner gets the report. The comparison leaves out transcript recovery and replacement launch details.",
+  "columns": [
+    {
+      "title": "Open from build status",
+      "items": [
+        "The owner sees that the original report was recovered.",
+        "The owner opens the one saved report through the build’s private recovery view.",
+        "The same report is available after a handoff."
+      ]
+    },
+    {
+      "title": "Send a private notice",
+      "items": [
+        "The app sends the report to the active owner’s session.",
+        "If delivery is uncertain at handoff, the app checks the first delivery before it can send to the new owner."
+      ]
+    }
+  ]
+}

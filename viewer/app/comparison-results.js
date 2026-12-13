@@ -45,13 +45,18 @@ function reserveWorker(thread, session, card, adjunct) {
   (thread._comparison_results ||= []).push(candidate);
   return { entry: candidate, replay: false };
 }
-function reserveVerifier(thread, session, machine, selected) {
+function verifierAttempt(thread, session, machine) {
   const b = binding(thread, session);
-  if (b.role !== 'verifier' || machine !== thread.machine || !selected || !string(selected.event_id)) reject();
+  if (b.role !== 'verifier' || machine !== thread.machine) reject();
   const round = (thread.comparison_rounds || []).find(r => r.id === b.round_id);
   const slotEntry = round?.slots?.find(s => s.slot === b.slot);
   const child = slotEntry?.children?.at(-1);
   if (!round || slotEntry?.omission || round.local_run_id !== b.run_id || round.pass !== b.pass || !equal(round.revision, b.revision) || !equal(round.build, thread.comparison_build) || !child || child.name !== b.reporter || child.attempt_id !== b.attempt_id || child.started_by !== b.started_by || child.machine !== machine || !equal(child.revision, b.revision) || child.replaces !== session.comparison_report.replaces) reject();
+  return b;
+}
+function reserveVerifier(thread, session, machine, selected) {
+  const b = verifierAttempt(thread, session, machine);
+  if (!selected || !string(selected.event_id)) reject();
   const report = selected.report ? reportIdentity(selected.report, b.revision) : null;
   const entries = thread._comparison_results ||= [];
   const old = entries.find(x => x.binding?.role === 'verifier' && x.binding.attempt_id === b.attempt_id && (x.event_id === selected.event_id || (equal(x.binding, b) && equal(x.report, report))));
@@ -76,4 +81,4 @@ function resolve(thread, machine, id, sharing, checkpoint) {
   }
   return structuredClone(e);
 }
-module.exports = { binding, reserveWorker, reserveVerifier, resolve };
+module.exports = { binding, reserveWorker, verifierAttempt, reserveVerifier, resolve };

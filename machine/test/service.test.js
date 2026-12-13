@@ -6282,3 +6282,250 @@ test('journal relay takes one report from each waiting thread before a long queu
     assert.ok(hub.peak() <= 2);
   } finally { restore(); await env.close(); await hub.close(); }
 });
+
+test('Codex original-turn reader requires exact raw source and ignores later answers', async () => {
+  const { readOriginalTurn } = require('../../connectors/codex/original-turn');
+  const root = await temp();
+  const file = path.join(root, 'sessions', '2026', 'rollout-original-session.jsonl');
+  const args = { accountDir: root, file, sessionId: 'original-session', turnId: 'original-turn', cwd: '/checkout' };
+  const row = (type, payload) => JSON.stringify({ type, payload }) + '\n';
+  const meta = row('session_meta', { id: 'original-session', cwd: '/checkout' });
+  const start = row('event_msg', { type: 'task_started', turn_id: 'original-turn' });
+  const finish = row('event_msg', { type: 'task_complete', turn_id: 'original-turn', last_agent_message: 'original report' });
+  const later = row('event_msg', { type: 'task_started', turn_id: 'later' })
+    + row('event_msg', { type: 'task_complete', turn_id: 'later', last_agent_message: 'later answer' });
+  assert.equal((await readOriginalTurn(args)).state, 'pending');
+  await write(file, meta + start);
+  assert.equal((await readOriginalTurn(args)).state, 'pending');
+  await write(file, meta + start + finish + later);
+  assert.deepEqual(await readOriginalTurn(args), { state: 'found', text: 'original report' });
+  assert.equal((await readOriginalTurn({ ...args, baseline: Buffer.byteLength(meta + start) })).state, 'unresolved');
+  assert.equal((await readOriginalTurn({ ...args, baseline: 1 })).state, 'unresolved');
+  assert.equal((await readOriginalTurn({ ...args, sourceIdentity: { dev: -1, ino: -1 } })).state, 'unresolved');
+  await write(file, meta + finish + later);
+  assert.equal((await readOriginalTurn(args)).state, 'unresolved');
+  await write(file, meta + start + row('event_msg', { type: 'task_complete', turn_id: 'original-turn' }) + later);
+  assert.equal((await readOriginalTurn(args)).state, 'pending');
+  await write(file, row('session_meta', { id: 'original-session', session_id: 'other-session', cwd: '/checkout' }) + start + finish + later);
+  assert.equal((await readOriginalTurn(args)).state, 'unresolved');
+  await write(file, row('session_meta', { id: 'other-session', cwd: '/checkout' }) + start + finish + later);
+  assert.equal((await readOriginalTurn(args)).state, 'unresolved');
+  await write(file, meta + start + row('event_msg', { type: 'task_complete', turn_id: 'later', last_agent_message: 'wrong' }) + finish);
+  assert.equal((await readOriginalTurn(args)).state, 'unresolved');
+});
+
+test('legacy verifier Stop preserves its original delivery across competing hooks and restart', async () => {
+  const root = await temp(), hub = await hubServer();
+  const config = { hub_url: hub.url };
+  let env = await service(root, { pane: readyCodex, config });
+  const verifierThread = 'originalreport';
+  const reporter = 'wc-originalreport-verifier';
+  const token = 'verifier-token';
+  const auth = { 'x-wheelchair-session-token': token };
+  const revision = 'a'.repeat(40);
+  const binding = {
+    run_id: 'run', approval_id: 'approval', role: 'verifier', reporter, attempt_id: 'attempt',
+    started_by: 'wc-originalreport-sub-lead', revision, round_id: 'round', slot: 1, pass: 1,
+  };
+  const originalId = crypto.randomUUID();
+  const row = (type, payload) => JSON.stringify({ type, payload }) + '\n';
+  const events = () => hub.calls.filter(call => call.path.endsWith('/events')).map(call => JSON.parse(call.body));
+  try {
+    await start(env, { thread_id: verifierThread, role: 'verifier', name: reporter, cli: 'codex', token });
+    const session = env.instance.sessions[reporter];
+    session.account_dir = path.join(root, 'account');
+    session.attempt_id = binding.attempt_id;
+    session.started_by = binding.started_by;
+    session.comparison_build = { mode: 'comparison', run_id: binding.run_id, approval_id: binding.approval_id };
+    session.comparison_report = { revision, round_id: binding.round_id, slot: 1, pass: 1, slot_count: 1 };
+    await env.instance.persistSessions();
+    await start(env, { thread_id: 'otherowner', token: 'other-token' });
+    const rollout = path.join(session.account_dir, 'sessions', '2026', 'rollout-provider-session.jsonl');
+    const stop = (turn, overrides = {}) => ({
+      type: 'turn-ended', 'thread-id': 'provider-session', 'turn-id': turn,
+      'input-messages': ['[wc:role] Role: verifier\nCheck the build.'],
+      session_instance: session.session_instance, origin: { account: session.account, generation: session.pane_generation },
+      ...overrides,
+    });
+    const spoolDir = path.join(env.state, 'spool', 'events');
+    const stage = async (turn, deliveryId, offset, overrides = {}) => {
+      const filename = `${String(Date.now() + offset).padStart(15, '0')}-${deliveryId}.json`;
+      await write(path.join(spoolDir, filename), JSON.stringify({ ...stop(turn, overrides), session: reporter }));
+    };
+    session.managed_turn = { suppressed_turn_ids: ['suppressed'] };
+    // Keep the older original staged until the competing live POST has arrived.
+    const drain = env.instance.drainSpool.bind(env.instance);
+    env.instance.drainSpool = async () => {};
+    await stage('stale', crypto.randomUUID(), -100, { session_instance: crypto.randomUUID() });
+    await stage('suppressed', crypto.randomUUID(), -75);
+    await stage('original', originalId, -50);
+    const later = await api(env, 'POST', '/v1/agent/hooks', stop('live-later'), auth);
+    assert.equal(later.status, 202);
+    assert.equal(later.body.deferred, true);
+    env.instance.drainSpool = drain;
+    await stage('raw-later', crypto.randomUUID(), 0);
+    await api(env, 'POST', '/v1/agent/hooks', { type: 'turn-ended' }, { 'x-wheelchair-session-token': 'other-token' });
+    await env.instance.drainSpool('events');
+    assert.ok(events().some(event => event.thread_id === 'otherowner' && event.type === 'turn-ended'));
+    assert.equal(events().some(event => event.session === reporter && event.type === 'turn-ended'), false);
+
+    const request = { thread_id: verifierThread, session: reporter, event_id: originalId, binding };
+    const lookup = (body = request, headers = hubHeader) => api(env, 'POST', '/v1/report-lookup', body, headers);
+    assert.equal((await lookup()).body.state, 'pending');
+    assert.equal((await lookup(request, auth)).status, 401);
+    env.instance.closingThreads.set(verifierThread, 1);
+    assert.equal((await api(env, 'POST', '/v1/agent/hooks', stop('archived-later'), auth)).body.ignored, true);
+    await env.instance.drainSpool('events');
+    assert.equal((await lookup()).body.state, 'unresolved');
+    env.instance.closingThreads.delete(verifierThread);
+    await write(rollout, '');
+    await env.close();
+    env = await service(root, { pane: readyCodex, config });
+    await write(rollout, '{broken json}\n');
+    await env.instance.drainSpool('events');
+    assert.equal((await lookup()).body.state, 'pending');
+
+    const turn = (id, answer, marker = '') => row('event_msg', { type: 'task_started', turn_id: id })
+      + (marker ? row('event_msg', { type: 'user_message', message: marker }) : '')
+      + row('event_msg', { type: 'task_complete', turn_id: id, last_agent_message: answer });
+    await write(rollout, row('session_meta', { id: 'provider-session', cwd: session.worktree })
+      + turn('original', 'VERDICT: PASSED\nOriginal evidence', '[wc:role] Role: verifier\nCheck the build.')
+      + turn('live-later', 'Wrong live answer') + turn('raw-later', 'Wrong replay answer'));
+    await env.instance.drainSpool('events');
+    const completions = events().filter(event => event.session === reporter && event.type === 'turn-ended');
+    assert.equal(completions.length, 1);
+    assert.deepEqual(completions[0].report_lookup, { event_id: originalId });
+    assert.equal(completions[0].delivery_id, originalId);
+    assert.doesNotMatch(JSON.stringify(completions), /Original evidence|Wrong live answer|Wrong replay answer|rollout-provider-session/);
+    assert.deepEqual((await lookup()).body, { state: 'found', text: 'VERDICT: PASSED\nOriginal evidence' });
+    assert.equal((await lookup({ ...request, binding: { ...binding, slot: 2 } })).body.state, 'unresolved');
+    assert.equal((await lookup({ ...request, event_id: crypto.randomUUID() })).body.state, 'unresolved');
+  } finally { await env.close(); await hub.close(); }
+});
+
+test('legacy verifier Stop exhaustion after a verifier stops relays one observation and retains exact lookup', async () => {
+  const root = await temp(), hub = await hubServer();
+  const config = { hub_url: hub.url };
+  let env = await service(root, { pane: readyCodex, config });
+  const threadId = 'exhaustedreport', reporter = 'wc-exhaustedreport-verifier', token = 'exhausted-token';
+  const binding = {
+    role: 'verifier', reporter, attempt_id: 'exhausted-attempt', started_by: 'wc-exhaustedreport-sub-lead',
+    run_id: 'exhausted-run', approval_id: 'approval', revision: 'b'.repeat(40), round_id: 'round', slot: 1, pass: 1,
+  };
+  const deliveries = () => hub.calls.filter(call => call.path.endsWith('/events'))
+    .map(call => ({ ...JSON.parse(call.body), status: call.status })).filter(event => event.session === reporter);
+  const row = (type, payload) => JSON.stringify({ type, payload }) + '\n';
+  try {
+    await start(env, { thread_id: threadId, role: 'verifier', name: reporter, cli: 'codex', token });
+    const session = env.instance.sessions[reporter];
+    session.account_dir = path.join(root, 'account');
+    session.attempt_id = binding.attempt_id;
+    session.started_by = binding.started_by;
+    session.comparison_build = { mode: 'comparison', run_id: binding.run_id, approval_id: binding.approval_id };
+    session.comparison_report = { revision: binding.revision, round_id: binding.round_id, slot: 1, pass: 1, slot_count: 1 };
+    session.codex_thread_id = 'bound-session';
+    session.source_transcript = path.join(session.account_dir, 'sessions', '2026', 'rollout-bound-session.jsonl');
+    await write(session.source_transcript, '');
+    await env.instance.persistSessions();
+
+    // Exercise the real notify bridge. Its live POST must adopt the raw spool receipt it staged.
+    const packet = JSON.stringify({
+      type: 'agent-turn-complete', 'thread-id': 'bound-session', 'turn-id': 'original',
+      'last-assistant-message': 'Inline answer must stay private.', transcript_path: session.source_transcript,
+    });
+    await new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, [path.join(__dirname, '../lib/hook-post.js'), env.state, token, 'codex', reporter], {
+        env: { ...process.env, TMUX_PANE: '%4', WHEELCHAIR_ACCOUNT: session.account, WHEELCHAIR_PANE_GENERATION: String(session.pane_generation) },
+        stdio: ['pipe', 'ignore', 'inherit'],
+      });
+      trackChild(child);
+      child.on('error', reject);
+      child.on('exit', code => code === 0 ? resolve() : reject(new Error(`notify exited ${code}`)));
+      child.stdin.end(packet);
+    });
+    await env.instance.drainSpool('events');
+    const original = await env.instance.verifierReports.find(threadId, binding);
+    assert.equal(original.phase, 'reserved');
+    assert.equal(original.launch.pane_id, '%4');
+    assert.equal(original.source.turnId, 'original');
+    assert.ok(original.source.sourceIdentity?.ino);
+    const spoolDir = path.join(env.state, 'spool', 'events');
+    assert.deepEqual((await fs.readdir(spoolDir)).filter(name => name.endsWith('.json')), [original.raw_file]);
+
+    session.compacting = { started_at: new Date().toISOString() };
+    await env.instance.drainSpool('events');
+    assert.ok((await fs.readdir(spoolDir)).includes(original.raw_file));
+    session.compacting = null;
+    session.status = 'switching';
+    session.pane_generation += 1;
+    await env.instance.drainSpool('events');
+    assert.ok((await fs.readdir(spoolDir)).includes(original.raw_file));
+    session.status = 'ready';
+    const newer = await api(env, 'POST', '/v1/agent/hooks', {
+      type: 'turn-ended', 'thread-id': 'bound-session', 'turn-id': 'newer-pane-turn',
+      session_instance: session.session_instance, origin: { account: session.account, generation: session.pane_generation },
+    }, { 'x-wheelchair-session-token': token });
+    assert.equal(newer.body.ignored, true);
+    assert.equal((await env.instance.verifierReports.find(threadId, binding)).event_id, original.event_id);
+    session.status = 'stopped';
+    session.stopped_at = new Date().toISOString();
+    await env.instance.persistSessions();
+    await env.close();
+    env = await service(root, { pane: readyCodex, config });
+    env.instance.verifierReports.now = () => original.retry_until - 1;
+    await env.instance.drainSpool('events');
+    assert.ok((await fs.readdir(spoolDir)).includes(original.raw_file));
+    assert.equal(deliveries().some(event => ['turn-ended', 'verifier-report-unresolved'].includes(event.type)), false);
+
+    await write(session.source_transcript, '{unreadable}\n');
+    let time = original.retry_until + 1;
+    env.instance.verifierReports.now = () => time;
+    hub.setStatus(503);
+    await env.instance.drainSpool('events');
+    const observation = deliveries().find(event => event.type === 'verifier-report-unresolved');
+    assert.equal(observation.status, 503);
+    assert.notEqual(observation.delivery_id, original.event_id);
+    assert.deepEqual(observation.report_lookup, { event_id: original.event_id });
+    assert.deepEqual(observation.binding, binding);
+    assert.equal(observation.session_instance, session.session_instance);
+    assert.equal(Object.hasOwn(observation, 'turn_end_seq'), false);
+    assert.doesNotMatch(JSON.stringify(observation), /Inline answer|rollout-bound-session|\{unreadable\}/);
+    assert.equal((await fs.readdir(spoolDir)).some(name => name === original.raw_file), false);
+    assert.equal(env.instance.sessions[reporter].turn_end_seq || 0, 0);
+
+    await env.close();
+    hub.setStatus(200);
+    env = await service(root, { pane: readyCodex, config });
+    env.instance.verifierReports.now = () => time;
+    const resumed = await env.instance.verifierReports.find(threadId, binding);
+    assert.equal(resumed.notice.acknowledged, true);
+    const late = await api(env, 'POST', '/v1/agent/hooks', {
+      type: 'turn-ended', 'thread-id': 'bound-session', 'turn-id': 'later', 'last-assistant-message': 'Wrong answer',
+      session_instance: session.session_instance, origin: { account: session.account, generation: session.pane_generation },
+    }, { 'x-wheelchair-session-token': token });
+    assert.equal(late.status, 202);
+    const notices = deliveries().filter(event => event.type === 'verifier-report-unresolved');
+    assert.ok(notices.some(event => event.status === 200));
+    assert.deepEqual(new Set(notices.map(event => event.delivery_id)), new Set([observation.delivery_id]));
+
+    const request = { thread_id: threadId, session: reporter, event_id: original.event_id, binding };
+    const lookup = (body = request) => api(env, 'POST', '/v1/report-lookup', body, hubHeader);
+    assert.equal((await lookup()).body.state, 'unresolved');
+    assert.equal((await lookup({ ...request, event_id: observation.delivery_id })).body.state, 'unresolved');
+    const turn = (turn_id, last_agent_message) => row('event_msg', { type: 'task_started', turn_id })
+      + row('event_msg', { type: 'task_complete', turn_id, last_agent_message });
+    await write(session.source_transcript, row('session_meta', { id: 'bound-session', cwd: session.worktree })
+      + turn('original', 'Bound original report') + turn('later', 'Later report'));
+    time = resumed.next_probe_at + 1;
+    await env.instance.verifierReports.tick();
+    assert.ok((await env.instance.verifierReports.find(threadId, binding)).proof?.digest);
+    assert.deepEqual((await lookup({ ...request, file: path.join(root, 'wrong.jsonl') })).body, { state: 'found', text: 'Bound original report' });
+    assert.equal(deliveries().some(event => event.type === 'turn-ended'), false);
+    time = resumed.expires_at;
+    assert.deepEqual((await lookup()).body, { state: 'unresolved', reason: 'Original source recovery expired.' });
+    const expired = await env.instance.verifierReports.find(threadId, binding);
+    assert.equal(expired.event_id, original.event_id);
+    assert.equal(expired.phase, 'expired');
+    assert.equal(expired.source, undefined);
+  } finally { await env.close(); await hub.close(); }
+});

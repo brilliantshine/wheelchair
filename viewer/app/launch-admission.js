@@ -92,4 +92,26 @@ function admit(hub, threadId, caller, payload, transport, launch) {
   return waitForAdmission(entry, deadline, transport.signal);
 }
 
-module.exports = { admit, diagnostic, requestDigest };
+// Recovery preparation and settlement run under the same thread lock as event
+// intake, but the machine call must not hold it while early events arrive.
+const recoveries = new WeakMap();
+function admitRecovery(hub, threadId, caller, payload, transport, { prepare, dispatch, settle }) {
+  let active = recoveries.get(hub);
+  if (!active) { active = new Map(); recoveries.set(hub, active); }
+  const key = JSON.stringify([threadId, caller.name, payload.attempt_id]);
+  const digest = requestDigest(payload);
+  let entry = active.get(key);
+  if (entry && entry.digest !== digest) throw appError(409, 'that attempt id binds a different launch request');
+  if (!entry) {
+    entry = { digest };
+    active.set(key, entry);
+    entry.work = admit(hub, threadId, caller, payload, transport, prepare)
+      .then(async prepared => {
+        const receipt = await dispatch(prepared);
+        return hub.withThread(threadId, () => settle(prepared, receipt));
+      }).finally(() => active.delete(key));
+  }
+  return entry.work;
+}
+
+module.exports = { admit, admitRecovery, diagnostic, requestDigest, BUDGET_MS };

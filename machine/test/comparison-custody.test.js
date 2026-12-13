@@ -330,6 +330,32 @@ test('unused holds end at sharing and abandoned attempts keep late evidence priv
   await assert.rejects(restarted.checkpoint(cp('late-verifier', [closed], [late.result_id], [{ result_id: late.result_id, disposition: 'no_evidence' }])), /roster mismatch/);
 });
 
+test('historical late registration keeps its receipt and cannot enter a checkpoint', async () => {
+  const { journal, config, file } = await fixture();
+  const s = scope('historical');
+  await journal.abandonAttempt({ scope: s });
+  const input = { scope: s, hiddenResultId: 'original-result', reportText: `${BEGIN}${JSON.stringify(shot(file))}${END}`, historyOnly: true };
+  const first = await journal.intakeVerifier(input);
+  assert.equal(first.disposition, 'evidence');
+  const restarted = createComparisonJournal(config);
+  assert.deepEqual(await restarted.intakeVerifier(input), first);
+  assert.deepEqual(await restarted.intakeVerifier({ ...input, historyOnly: false }), first);
+  assert.equal((await restarted.status()).reports.length, 1);
+  await assert.rejects(restarted.checkpoint(cp('historical', [s], [first.result_id])), /roster mismatch/);
+});
+
+test('historical duplicate of an abandoned receipt remains accepted and private', async () => {
+  const { journal, config, file } = await fixture(); const s = scope('abandoned-duplicate');
+  const input = { scope: s, hiddenResultId: 'original', reportText: `${BEGIN}${JSON.stringify(shot(file))}${END}` };
+  await journal.intakeVerifier(input); await journal.abandonAttempt({ scope: s });
+  const restarted = createComparisonJournal(config);
+  const historical = await restarted.intakeVerifier({ ...input, historyOnly: true });
+  assert.deepEqual(await restarted.intakeVerifier(input), historical);
+  assert.equal(historical.result_id, 'original');
+  assert.equal((await restarted.status()).reports[0].history_only, true);
+  await assert.rejects(restarted.checkpoint(cp('abandoned', [s], ['original'])), /roster mismatch/);
+});
+
 test('deferred cleanup holds all worker revisions while one capture remains pending', async () => {
   let unavailable = false;
   const removed = [];
@@ -418,4 +444,54 @@ test('normalizes optional public text for unsealed persisted choices without cha
   const batch = JSON.parse((await empty.journal.status()).reports[0].sealed);
   assert.equal(Object.hasOwn(batch, 'summary'), false);
   assert.equal(Object.hasOwn(batch.entries[0], 'note'), false);
+});
+
+test('recovery custody holds Archive across restart until exact registered sources are copied or missing', async () => {
+  const { registerCapture } = require('../lib/upload-scope');
+  const { createComparisonRuntime } = require('../lib/comparison-runtime');
+  const { ArchiveConfirmed } = require('../lib/archive-confirmed');
+  const dir = makeTempSync('verifier-recovery-');
+  const stateDir = path.join(dir, 'state'); await fs.mkdir(stateDir);
+  const uploads = path.join(stateDir, 'uploads', 'thread'); const screens = path.join(stateDir, 'screens', 'thread');
+  await fs.mkdir(uploads, { recursive: true }); await fs.mkdir(screens, { recursive: true });
+  const upload = path.join(uploads, 'upload.png'), screen = path.join(screens, 'screen.png'), missing = path.join(screens, 'missing.png');
+  for (const file of [upload, screen, missing]) await fs.writeFile(file, png);
+  const build = { mode: 'comparison', run_id: 'run', approval_id: 'approval' };
+  const starter = { name: 'wc-thread-sub', thread_id: 'thread', session_instance: 'starter-instance', comparison_build: build };
+  const verifier = { name: 'wc-thread-verifier', thread_id: 'thread', role: 'verifier', attempt_id: 'attempt', session_instance: 'instance', started_by: starter.name, started_by_instance: starter.session_instance, comparison_build: build, comparison_launch: 'started', comparison_report: { revision: 'a'.repeat(40), round_id: 'round', slot: 1, slot_count: 1, pass: 1 }, status: 'stopped' };
+  for (const file of [upload, screen, missing]) registerCapture(stateDir, verifier, file);
+  await fs.unlink(missing);
+  const original = `${screen}.original`; await fs.rename(screen, original); await fs.symlink(original, screen);
+  const service = { stateDir, config: {}, sessions: { [starter.name]: starter, [verifier.name]: verifier }, startingNames: new Map(), liveTmux: () => new Set(), uploadCredentialPaths: () => [], withThreadLock: async (_thread, fn) => fn(), uploadRequests: new Map(), toolRuns: new Map(), commands: { entries: {} }, asideTurns: { forThread: () => [] }, win: { archiveCheck: () => ({ pending: [] }) }, archivedThreads: new Set(), persistArchiveMarkers: async () => {}, screens: { removeThreadDir: async () => fs.rm(screens, { recursive: true, force: true }) } };
+  const runtime = () => createComparisonRuntime(service, { requestJson: async () => {}, commandAsync: async () => {}, hubHeader: 'secret' });
+  service.comparison = runtime();
+  const binding = { run_id: 'run', approval_id: 'approval', role: 'verifier', reporter: verifier.name, attempt_id: 'attempt', started_by: starter.name, revision: 'a'.repeat(40), round_id: 'round', slot: 1, pass: 1 };
+  const request = { action: 'preserve', thread_id: 'thread', binding };
+  await assert.rejects(service.comparison.recovery({ ...request, binding: { ...binding, started_by: 'other' } }), /refused/);
+  assert.equal((await service.comparison.recovery(request)).state, 'pending');
+  service.comparison = runtime();
+  const archive = new ArchiveConfirmed(service, { atomicWrite: async () => {} });
+  const record = { thread_id: 'thread', keep: [], kept_files: [], manifest: { uploads: {} } };
+  assert.ok(archive.blockers(record).some(x => x.code === 'verifier_recovery_custody'));
+  const before = []; await archive.preserveStep(record, before, []);
+  assert.ok(before.some(x => x.code === 'verifier_recovery_custody'));
+  const pending = []; await archive.preserveUploads(record, uploads, pending, []);
+  assert.ok(pending.some(x => x.code === 'verifier_recovery_custody'));
+  assert.deepEqual(await fs.readFile(upload), png); assert.equal((await fs.lstat(screen)).isSymbolicLink(), true);
+  await fs.unlink(screen); await fs.rename(original, screen);
+  verifier.status = 'ready';
+  service.liveTmux = () => new Set([verifier.name]);
+  const reordered = Object.fromEntries(Object.entries(binding).reverse());
+  assert.deepEqual(await service.comparison.recovery({ ...request, binding: reordered }), { state: 'preserved', stop_required: true, missing_sources: 1 });
+  verifier.status = 'stopped';
+  service.liveTmux = () => new Set();
+  assert.deepEqual(await service.comparison.recovery(request), { state: 'preserved', stop_required: true, missing_sources: 1 });
+  assert.equal(archive.blockers(record).some(x => x.code === 'verifier_recovery_custody'), false);
+  const custodyRoot = path.join(stateDir, 'verifier-recovery-custody');
+  const threadDir = path.join(custodyRoot, (await fs.readdir(custodyRoot))[0]);
+  const manifest = JSON.parse(await fs.readFile(path.join(threadDir, (await fs.readdir(threadDir)).find(n => n.endsWith('.json')))));
+  assert.deepEqual(manifest.sources.map(s => s.state), ['copied', 'copied', 'missing']);
+  for (const source of manifest.sources.filter(s => s.state === 'copied')) assert.deepEqual(await fs.readFile(source.copy), png);
+  await archive.preserveUploads(record, uploads, [], []);
+  await assert.rejects(fs.stat(upload), { code: 'ENOENT' }); await assert.rejects(fs.stat(screen), { code: 'ENOENT' });
 });

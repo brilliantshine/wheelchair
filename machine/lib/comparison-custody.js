@@ -131,11 +131,14 @@ function createComparisonJournal({ journalPath, uploadsDir, openSource, relay, c
     const existing = state.reports.find(r => r.key === key);
     if (existing) {
       if (existing.canonical !== canonical) throw new Error('comparison intake conflict');
+      if (input.historyOnly && !existing.history_only && !existing.checkpoint_id) {
+        await mutate(next => { findRecord(next, key).history_only = true; });
+      }
       return receipt(existing);
     }
     if (binding && state.reports.some(r => r.result_id === binding)) throw new Error('result identity conflict');
     const omittedSlot = kind === 'verifier' && (state.omissions || []).some(o => o.thread_id === scope.thread_id && o.local_run_id === scope.local_run_id && o.round_id === scope.round_id && o.slot === scope.slot);
-    const abandoned = state.abandoned_attempts.includes(attemptKey(scope)) || omittedSlot;
+    const abandoned = omittedSlot || (!input.historyOnly && state.abandoned_attempts.includes(attemptKey(scope)));
     const createdAt = now();
     const entries = attachment && !abandoned ? makeEntries(attachment) : [];
     const report = {
@@ -143,7 +146,7 @@ function createComparisonJournal({ journalPath, uploadsDir, openSource, relay, c
       payload: input.payload ?? null, created_at: createdAt, entries, malformed, abandoned,
       legacy_hold_until: !abandoned && !attachment ? createdAt + HOLD : null,
       disposition: abandoned ? 'abandoned' : entries.length ? 'evidence' : attachment ? 'no_evidence' : 'undetermined',
-      checkpoint_id: null
+      checkpoint_id: null, ...(input.historyOnly ? { history_only: true } : {})
     };
     await mutate(next => { next.reports.push(report); });
     return receipt(report);
@@ -176,7 +179,7 @@ function createComparisonJournal({ journalPath, uploadsDir, openSource, relay, c
     const prepared = roster.map((member, order) => {
       const choice = reports.find(x => x.result_id === member.result_id);
       const report = findReport(state, member.result_id);
-      if (!choice || !same(member.scope, report.scope) || !sameRun(report.scope, scope) || report.checkpoint_id || report.abandoned) throw new Error('roster mismatch');
+      if (!choice || !same(member.scope, report.scope) || !sameRun(report.scope, scope) || report.checkpoint_id || report.abandoned || report.history_only) throw new Error('roster mismatch');
       if (!['publish', 'no_evidence', 'withdraw'].includes(choice.disposition)) throw new Error('invalid disposition');
       if (choice.disposition === 'publish' && !report.entries.length) throw new Error('no evidence to publish');
       if (choice.disposition === 'no_evidence' && report.entries.length) throw new Error('evidence exists');

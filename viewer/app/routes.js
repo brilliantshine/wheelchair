@@ -996,7 +996,7 @@ async function handleMachine(hub, request, response, bits, body, authenticated) 
     return send(response, result[cards.REPLAY] ? 200 : 202, result);
   }
   if (bits[1] === 'events' && request.method === 'POST') {
-    const result = await hub.event(body);
+    const result = await hub.event(body, () => hub.client.authenticatedMachine(request));
     return send(response, result.duplicate ? 200 : 202, result);
   }
   if (bits[1] === 'command-outcome' && request.method === 'POST') {
