@@ -108,12 +108,21 @@ function createTerminalTyping(service, options = {}) {
   async function execute(name, input) {
     validate(input);
     const batch = input.op === 'batch' ? entries(input) : null;
+    if (input.cancel !== undefined && (input.op !== 'release' || input.cancel !== true)) invalid('invalid typing cancellation');
     if (input.op === 'rotate' && (!validId(input.next_generation) || input.next_generation === input.generation)) invalid('invalid next generation');
     if (input.op === 'action' && (!(validKey(input.keys) || input.keys === 'y' || input.keys === 'n') || Boolean(input.permission_prompt) === Boolean(input.interrupt))) invalid('scoped action required');
     if (['batch', 'action'].includes(input.op) && (!Number.isSafeInteger(input.seq) || input.seq < 1)) invalid('invalid batch sequence');
     return service.withSessionLock(name, () => service.withHookLock(name, async () => {
       const s = service.managed(name); identity(s, name, input);
       const r = record(s); expire(r);
+      if (input.op === 'release' && input.cancel === true) {
+        if (input.epoch !== epoch) conflict(s, input, 'typing_stale', 'typing epoch changed');
+        // Cancel the exact candidate even if its acquire is still in transit.
+        // A view can only release that same pair, never a newer owner.
+        if (r.owner?.view === input.view && r.owner.generation === input.generation) retire(r);
+        else r.retired.add(`${input.view}\0${input.generation}`);
+        return { ok: true, typing: metadata(s, input.view, input.generation) };
+      }
       if (input.op === 'status') {
         if (input.epoch !== epoch) conflict(s, input, 'typing_stale', 'typing epoch changed');
         const pane = physicalPane(s, input);
