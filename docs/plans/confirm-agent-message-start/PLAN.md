@@ -213,7 +213,7 @@ Give an automatic retry 90 seconds of non-working time to show a start before ra
 | T8 | Hub integration coverage after T6 + T7 (tricky) | viewer/test/app-message-start.test.js, viewer/test/app-message-start.spec.js | sub-lead and Standard, gpt-6.1-terra high | wc-879b5ca6f20a-worker-13 | S5 hub commands, new needs interaction and existing override | done |
 | T9 | Machine route fixtures and API/router after T6 (tricky) | machine/test/message-start.test.js, machine/AGENTS.md, machine/API.md | Standard, gpt-6.1-terra | wc-879b5ca6f20a-worker-11 | All approved S5 machine checks | done |
 | T10 | Reopen a dismissed alert while evidence stays unavailable (tricky) | viewer/app/message-start.js, viewer/test/app-message-start-core.test.js | Standard, gpt-6.1-terra | wc-879b5ca6f20a-worker-15 | Core, hub integration and needs browser checks | done |
-| T11 | Advertise older-machine capability explicitly in seven regression fixtures (tricky) | viewer/test/app-{codex-stop,compaction,hub,kimi-hub,lead-succession-routing,restart-routing,switch}.test.js | Standard, builder provider GPT | — | Seven failing picker files and focused hub watch fixtures | pending |
+| T11 | Advertise older-machine capability explicitly in seven regression fixtures (tricky) | viewer/test/app-{codex-stop,compaction,hub,kimi-hub,lead-succession-routing,restart-routing,switch}.test.js | Standard, gpt-6.1-terra | wc-879b5ca6f20a-worker-16 | Seven failing picker files and focused hub watch fixtures | in_progress |
 
 ## Log
 
