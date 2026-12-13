@@ -172,7 +172,7 @@ flowchart TD
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | tricky — Machine manual Typing ownership, wire and direct/scoped writes | machine/lib/{terminal-typing,lead-terminal}.js and manual sections of machine/service.js, machine/test/lead-terminal.test.js, API and router | GPT Heavy / gpt-6.2-sol | wc-398f904b2bc2-worker-8 | Machine lead-terminal and isolated ownership/transport checks | done |
-| T2 | tricky — Hub Typing admission and queue accounting | viewer/app/, viewer/AGENTS.md, viewer/test/app-hub.test.js and viewer/test/app-compaction.test.js | GPT Heavy / gpt-6.2-sol | wc-398f904b2bc2-worker-12 | Approved hub suite, supports integrated Check Once Built #2 | in_progress |
+| T2 | tricky — Hub Typing admission and queue accounting | viewer/app/, viewer/AGENTS.md, viewer/test/app-hub.test.js and viewer/test/app-compaction.test.js | GPT Heavy / gpt-6.2-sol | wc-398f904b2bc2-worker-12 | Approved hub suite, supports integrated Check Once Built #2 | done |
 | T3 | tricky — Ordered browser batches, visible echo and terminal guidance | viewer/pages/ and terminal browser fixtures | GPT Heavy / gpt-6.2-sol | wc-398f904b2bc2-worker-10 | Approved browser suite and before/after timings | in_progress |
 | T4 | Guide entries and source references | docs/guide/ | Standard (resolved at dispatch) | — | Verify guide links and source pointers against integrated code | pending |
 | T5 | tricky — Enrolled receipt atomic write and transfer fence | machine/lib/lead-input.js, enrolled completion hook section of machine/service.js, and machine/test/lead-input.test.js | GPT Heavy / gpt-6.2-sol | wc-398f904b2bc2-worker-13 | Machine lead-input and receipt contention checks #1–2 | done |
@@ -181,6 +181,14 @@ flowchart TD
 | T8 | Positive Pi editor evidence after manual typing | Pi machine adapter, connector contract and machine/test/pi.test.js | GPT Standard / gpt-6.1-terra | wc-398f904b2bc2-worker-16 | Pi editor fixture gate | in_progress |
 
 ## Log
+
+- 2026-12-12 — T2 accepted (band: self): `243ef0bdc`. Independent unchanged-snapshot hub and compaction gate passed all 235 tests. Verified scoped admission under held unrelated thread work, exact custody across restart and Archive, and same-ID retry after proven pause refusal. Empty visual evidence was checkpointed.
+- 2026-12-12 — Choice: T2, durable admission: persist exact at-risk attempts through the existing atomic thread-state queue and retain those records across stale saves.
+- 2026-12-12 — Choice: T2, legacy binding: use the original entry and submit IDs to recover captured pane coordinates for old entries.
+- 2026-12-12 — Choice: T2, reconciliation: coalesce scans by exact attempt and hold uncertainty on unavailable, mismatched or generic running evidence.
+- 2026-12-12 — Choice: T2, Archive: carry exact transfer identity through admission or restart custody, and record known no-effect typing refusals as unsent.
+- 2026-12-12 — Choice: T2, thread persistence: restore exact typing custody before moving stale queued inputs into Archive history.
+- 2026-12-12 — Choice: T2, fixtures: compare zero-write and one-write contention, hold the manual reply in Archive, simulate restart before custody, and log exact IDs and relative time in the HTTP receipt race.
 
 - 2026-12-12 — T5 accepted (band: self): `4e0914d9c` stages provider receipt and Stop evidence outside the mutation locks where a live pane can accept Typing. Independent lead-input gate passed all 27 tests. The real Codex fixture covered the direct hook, raw spool, confirmed Stop, live lock-held revisit and transfer during first-bind observation. Empty visual evidence was checkpointed.
 - 2026-12-12 — Choice: T5, unattended admission: report `typing_paused` if the Typing integration is unavailable.
