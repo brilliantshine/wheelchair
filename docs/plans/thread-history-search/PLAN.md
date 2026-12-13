@@ -179,7 +179,7 @@ Add an optional case-sensitive search control, off by default. With the control 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|---|---|---|---|---|---|
 | T1 | tricky — Build authenticated thread search and validate the server contract | viewer/app/{routes,hub,compact,chat-cache,chat-search}.js, shared Markdown and attachment reader helpers, Node tests, API.md | Standard · GPT gpt-6.1-terra (high) | wc-abdea5204873-worker-2 | Spec Node commands and server cases | done |
-| T3 | tricky — Build the phone and desktop search panel and result navigation | viewer/pages/thread.{js,html,css}, search browser spec and Firefox list, viewer router and thread guide | Standard · GPT gpt-6.1-terra (xhigh) | wc-abdea5204873-worker-5 | Spec browser commands, comparison captures and Check Once Built 1 and 2 | in_progress |
+| T3 | tricky — Build the phone and desktop search panel and result navigation | viewer/pages/thread.{js,html,css}, search browser spec and Firefox list, viewer router and thread guide | Standard · GPT gpt-6.1-terra (xhigh) | wc-abdea5204873-worker-5 | Spec browser commands, comparison captures and Check Once Built 1 and 2 | done |
 | T2 | Evaluate the case-sensitive follow-up and report findings | docs/plans/thread-history-search/reports/T2.md only | Standard | | Source-only discovery, isolated trial and starter rerun | pending |
 
 ## Log
@@ -196,3 +196,8 @@ Add an optional case-sensitive search control, off by default. With the control 
 - 2026-12-12 — T3 attempt 1 returned blocked at ec48cd264 after its off-window test failed twice. Retrying with its draft patch after T1 landed, real endpoint assertions, row-key selector correction, a held successful row response, import race checks and fresh visual evidence.
 - 2026-12-12 — The comparison service refused the T1 no-image checkpoint because the same worker attempt submitted two results. The worker is stopped and the machine's cleanup safeguard retained its worktree. No T1 capture was expected. T3 still needs approved visual evidence from its fresh attempt.
 - 2026-12-12 — T3 attempt 2 supplied real-route browser fixtures and all 16 focused search checks passed, but reported blocked at 751352bce: initial wider commands failed before updates and both retries were terminated. The code still leaves stale open/close search UI after cancellation. Retry at Standard xhigh with the scoped draft, a narrow close/reopen correction and a fresh comparison result. The starter will rerun the named broad browser gates on the resulting tree.
+- 2026-12-12 — Choice: T3, opener: reused the jump-control group while closed and moved the same opener inline while open, with focus restored on dismissal.
+- 2026-12-12 — Choice: T3, results: limited the result viewport height and used local month/day/time labels matching the reference.
+- 2026-12-12 — Choice: T3, retry: stale import identity uses the existing thread-changed text and inline Retry.
+- 2026-12-12 — Choice: T3, fixtures: combined close/reopen cases, used a rewritten import identity and stable-row fixture for the race cases, and paired comparable screenshot copy with real-route behavioral fixtures.
+- 2026-12-12 — T3 accepted (band: self) at 6219d1fd2. The starter reran all 24 focused browser checks, including both Check Once Built rows, and inspected both exact mockup pairs. The result checkpoint was enrolled. The machine marked the worker image sources unavailable, so the verifier will provide its own captures from its session scratch.
