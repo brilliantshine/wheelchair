@@ -178,7 +178,7 @@ flowchart TD
 | T5 | tricky — Enrolled receipt atomic write and transfer fence | machine/lib/lead-input.js, enrolled completion hook section of machine/service.js, and machine/test/lead-input.test.js | GPT Heavy / gpt-6.2-sol | wc-398f904b2bc2-worker-13 | Machine lead-input and receipt contention checks #1–2 | done |
 | T6 | tricky — Legacy and managed-turn submission atomicity and exact transfer | Legacy submit and recovery sections of machine/service.js, machine/lib/managed-turns.js, machine/test/service.test.js, machine contracts | GPT Heavy / gpt-6.2-sol | wc-398f904b2bc2-worker-19 | Machine service, legacy transfer and typed hold checks | in_progress |
 | T7 | tricky — Compaction writes, retry, and cleanup obey terminal control | Compaction sections of machine/service.js and machine/test/session-compaction.test.js | GPT Standard / gpt-6.1-terra (xhigh) | wc-398f904b2bc2-worker-17 | Machine compaction and Check Once Built #1 cleanup | done |
-| T8 | Positive Pi editor evidence after manual typing | Pi machine adapter, connector contract and machine/test/pi.test.js | GPT Standard retry (effort escalation) | — | Pi editor fixture gate | pending |
+| T8 | Positive Pi editor evidence after manual typing | Pi machine adapter, connector contract and machine/test/pi.test.js | GPT Standard / gpt-6.1-terra (xhigh) | wc-398f904b2bc2-worker-20 | Pi editor fixture gate | in_progress |
 
 ## Log
 
