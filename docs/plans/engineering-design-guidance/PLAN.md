@@ -114,7 +114,7 @@ Update the recipe in `docs/guide/recipes.md` and its entry in `docs/guide/README
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
-| T1 | Implement S1–S3 documentation and preserve guide references (tricky) | Approved protocol and guide documents, affected guide source pointers, reports/T1.md | Standard | — | Approved focused tests, Markdown and source checks | pending |
+| T1 | Implement S1–S3 documentation and preserve guide references (tricky) | Approved protocol and guide documents, affected guide source pointers, reports/T1.md | Standard, gpt-6.1-terra | wc-9486a37a72bd-worker | Approved focused tests, Markdown and source checks | in_progress |
 
 ## Log
 
