@@ -155,7 +155,7 @@ flowchart TD
 | T7 | tricky: Match the approved light primary blue and dark Fit control treatment | thread.css and app-mockups.spec.js | Standard · Claude Sonnet 5.5 · medium | wc-4d7c0ee02ff3-worker-9 | Mockups browser spec in both browsers and exact approved-layout captures | done |
 | T8 | tricky: Keep the comparison draft and pin visible when a known-gone source returns 503 on reopen | mockup-popup.js and app-picture-zoom.spec.js | Standard · Claude Sonnet 5.5 · medium | wc-4d7c0ee02ff3-worker-10 | Picture zoom and screenshot browser specs in Chromium and Firefox | done |
 | T9 | tricky: Make the legacy gallery deep link reliably focus its heading and correct the guide’s opener and wheel wording | thread.js, app-mockups.spec.js and the pictures entry in the guide | Standard · Claude Sonnet 5.5 · high | wc-4d7c0ee02ff3-worker-12 | Mockups browser spec in Chromium and Firefox, repeated Firefox focus regression, and guide review | done |
-| T10 | Update the scroll-anchor fixture to find the selected preview by its existing card identity | app-chat-stability.spec.js | Light · Claude | — | Chat stability browser spec in Chromium and Firefox | pending |
+| T10 | Update the scroll-anchor fixture to find the selected preview by its existing card identity | app-chat-stability.spec.js | Light · Claude Haiku 5.5 · default | wc-4d7c0ee02ff3-worker-13 | Chat stability browser spec in Chromium and Firefox | in_progress |
 
 ## Log
 
@@ -231,3 +231,4 @@ Ready check, 2026-12-11. The hub and machine returned session state, no planning
 - 2026-12-12 — Choice: T9, regression validation. The worker ran three Firefox repeats and restored the competing IDs once to confirm the failure.
 - 2026-12-12 — T9 accepted (band: self): merged `3e8762ca139589c8018e12dd6c0f7dd7dbd2774e`. The 224-test suite passed on identical product files. The worker’s exact suite also passed 224 cases. Both fallback tests passed independently in Chromium and Firefox, and the exact regression passed three independent Firefox repeats. Exact result acceptance and empty evidence intake were confirmed.
 - 2026-12-12 — Verification 4 scoped the first failure in the repaired head to the chat scroll-anchor test’s obsolete fragment ID. Both browsers passed the independently probed selector using existing preview card data. T10 updates that fixture and keeps the scroll assertion intact.
+- 2026-12-12 — T10 dispatched on a clean worktree at `7f7a670e6`. The launch receipt agreed with the Full roster. The original pass 4 attempt had no exact completion binding. Custody reported zero missing sources, all captures were copied and hashed, and the exact stop was confirmed before the same-slot recovery.
