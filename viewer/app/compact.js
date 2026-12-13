@@ -162,8 +162,9 @@ function projectChat(result, query, { revisionIndex, sequence = 0 } = {}) {
   const revision = revisionIndex ? revisionIndex.revision(result.thread.id, JSON.stringify(result.thread.imported || null), rows, sequence, [legacy && gallery ? legacyProof(gallery, new Set(legacy.map((c) => c.id))) : gallery, galleryWarning]) : hash(JSON.stringify([cutoff, rows, gallery, galleryWarning]));
   if (query.mode === 'search') {
     const eligible = new Set(itemRows);
-    const candidates = [];
-    for (const row of rows) {
+    function* candidates() {
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const row = rows[i];
       if (!eligible.has(row)) continue;
       const json = require('./chat-cache.js').serializeChatJson(row.item);
       const item = json === undefined ? null : JSON.parse(json);
@@ -173,9 +174,10 @@ function projectChat(result, query, { revisionIndex, sequence = 0 } = {}) {
       const text = item.type === 'assistant' ? require('../pages/md.js').text(body) : body;
       if (containsCredential(text)) continue;
       const author = item.type === 'human' ? 'You' : result.thread.assistant ? 'Assistant' : result.thread.project_lead ? result.thread.title : result.thread.lead_name || 'Lead';
-      candidates.push({ key: row.key, author, at: item.at, text });
+      yield { key: row.key, author, at: item.at, text };
     }
-    return { revision, import_identity: JSON.stringify(result.thread.imported || null), ...require('./chat-search.js').search(candidates, query.value) };
+    }
+    return { revision, import_identity: JSON.stringify(result.thread.imported || null), ...require('./chat-search.js').search(candidates(), query.value) };
   }
   let start = Math.max(0, rows.length - 50), end = rows.length;
   let comparisonTarget;

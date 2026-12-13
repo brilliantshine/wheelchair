@@ -23,8 +23,8 @@ function excerpt(text, span) {
 
 function search(rows, phrase) {
   const find = matcher(phrase), hits = [];
-  for (let i = rows.length - 1; i >= 0; i--) {
-    const row = rows[i], span = find(row.text);
+  for (const row of rows) {
+    const span = find(row.text);
     if (!span) continue;
     if (hits.length === 30) return { hits, has_more: true };
     hits.push({ key: row.key, author: row.author, at: row.at, excerpt: excerpt(row.text, span) });

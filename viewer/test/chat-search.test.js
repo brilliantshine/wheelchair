@@ -17,7 +17,7 @@ test('simple folding returns literal original spans and bounded original-case ex
 
 test('newest first, distinct keys and overflow only on the next match', () => {
   const rows = Array.from({ length: 31 }, (_, i) => ({ key: String(i), author: 'You', at: '', text: 'same' }));
-  const result = search(rows, 'SAME');
+  const result = search([...rows].reverse(), 'SAME');
   assert.equal(result.hits.length, 30);
   assert.equal(result.hits[0].key, '30');
   assert.equal(result.hits.at(-1).key, '1');
@@ -50,4 +50,28 @@ test('compact search excludes pre-import, hidden, tool, attachment and credentia
   assert.deepEqual(out.hits.map((hit) => hit.excerpt.match), Array(4).fill('needle'));
   assert.equal(run('secret-path').hits.length, 0);
   assert.doesNotMatch(JSON.stringify(out), /sk-proj|secret-path|hidden/);
+});
+
+test('chat Markdown extraction shares nested inline, list, table and code traversal', () => {
+  const md = require('../pages/md.js');
+  const rendered = md.text('**outer _inner_ end** [link *label*](https://hidden.example/path)\nnext line\n\n- first\n  - nested `  code  `\n\n| one | two |\n| --- | --- |\n| three | four |\n\n```secret-language\n  exact  \n  code\n```');
+  assert.equal(rendered, 'outer inner end link label\nnext line\nfirst\nnested   code  \none\ttwo\nthree\tfour\n  exact  \n  code');
+  assert.doesNotMatch(rendered, /hidden\.example|secret-language|```/);
+});
+
+test('both original views are credential guarded, including formatting overlap, with clean control', () => {
+  const { projectChat, RevisionIndex } = require('../app/compact.js');
+  const token = 'sk-proj-AbCdEfGhIjKlMnOpQrStUvWx';
+  const items = [
+    `needle **${token}**`,
+    'needle sk-proj-AbCdEfGhIj**KlMnOpQrStUvWx**',
+    'needle sk-proj-AbCdEfGhIjKlMnOpQrSt**UvWxYZ**',
+    'needle clean',
+  ].map((text, i) => ({ type: 'assistant', id: String(i), at: `2026-01-01T00:00:0${i}Z`, text }));
+  const data = { thread: { id: 'credential', cards: [], sessions: [] }, items, cards: [], pinned: [], asides: [], taken_back: [], documents: [], queued: 0 };
+  const index = new RevisionIndex();
+  const result = projectChat(data, { mode: 'search', value: 'needle' }, { revisionIndex: index, sequence: index.begin() });
+  assert.equal(result.hits.length, 1);
+  assert.match(result.hits[0].excerpt.after, /clean/);
+  assert.doesNotMatch(JSON.stringify(result), /sk-proj|AbCdEf/);
 });
