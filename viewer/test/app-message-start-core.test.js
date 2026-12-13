@@ -133,3 +133,19 @@ test('malformed optional evidence is rejected before applying proof', async () =
   }
   assert.equal(f.counts.sent, 0);
 });
+
+test('a lost settlement acknowledgement is retried without owning the ordinary queue', async () => {
+  const f = fixture();
+  await f.reserve();
+  await f.api.settle(f.thread, f.target, f.envelope('started'));
+  f.setReply(new Error('ack timeout'));
+  assert.equal(await f.api.acknowledge(f.thread, f.target), false);
+  assert.equal(f.api.get(f.target), null);
+  assert.equal(f.target.retain_queue, undefined);
+  assert.deepEqual(f.target._message_start_acks, [{ session_instance: 'instance', chain_id: 'id-1' }]);
+  f.setReply({ version: 1, session_instance: 'instance', chain_id: 'id-1', acknowledged: true });
+  await f.api.retryAcks(f.thread, f.target);
+  assert.equal(f.target._message_start_acks, undefined);
+  assert.equal(f.counts.sent, 1);
+  assert.deepEqual(f.counts.calls.map(item => item.action), ['ack', 'ack']);
+});
