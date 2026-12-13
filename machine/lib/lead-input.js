@@ -78,6 +78,7 @@ function formatReceipt(session, id, rec, defaultAcct) {
     transcript_record: rec?.transcript_record ?? null,
     reason: rec?.reason ?? null,
     permanent: Boolean(rec?.permanent),
+    ...(rec?.terminal_transferred ? { terminal_transferred: true } : {}),
   };
   if (
     rec?.disposition === 'accepted'
@@ -94,7 +95,7 @@ function hasUnsettledLeadInput(session) {
   const li = session?.lead_input;
   if (!li) return false;
   for (const rec of Object.values(li.receipts || {})) {
-    if (!rec) continue;
+    if (!rec || rec.terminal_transferred) continue;
     if (rec.disposition === 'pending' || rec.disposition === 'buffered' || rec.disposition === 'queued') {
       return true;
     }
@@ -115,7 +116,7 @@ function owningReceipt(session, excludeId = null) {
   const li = session?.lead_input;
   if (!li) return null;
   for (const rec of Object.values(li.receipts || {})) {
-    if (!rec || rec.id === excludeId) continue;
+    if (!rec || rec.terminal_transferred || rec.id === excludeId) continue;
     if (rec.disposition === 'pending' || rec.disposition === 'buffered' || rec.disposition === 'queued') {
       return rec;
     }
@@ -172,6 +173,21 @@ function liveSubmitBlock(service, session, input, name, adapter, { enter = false
   if (!adapter?.leadInputEnterEvidenceOnly) return null;
   if (retry && reason === 'draft_unverified' && observedDraftIsExact(session, adapter, pane, input.text)) return null;
   return reason;
+}
+
+function assertTypingAvailable(service, session) {
+  if (typeof service.typing?.assertUnattended !== 'function' ||
+      typeof service.typing?.hasTakenOver !== 'function') {
+    throw Object.assign(new Error('terminal typing state unavailable'), { status: 409, code: 'typing_paused' });
+  }
+  service.typing.assertUnattended(session);
+}
+
+function assertSafeResume(service, session, composer) {
+  if (service.typing.hasTakenOver(session) &&
+      (!composer?.focused || composer.empty !== true || composer.pasteIndicator)) {
+    throw Object.assign(new Error('terminal composer must be empty and focused'), { status: 409, code: 'typing_draft' });
+  }
 }
 
 function safePane(service, name) {
@@ -271,15 +287,15 @@ function markLegacyClearAcknowledged(session) {
   li.legacy_clear_ack_required = false;
 }
 
-async function reconcileReceiptLocked(service, session, rec, adapter, defaultAcct, { revisit = true } = {}) {
-  if (!rec) return false;
+async function reconcileReceiptLocked(service, session, rec, adapter, defaultAcct, { revisit = true, evidence = null, applyingEvidence = false } = {}) {
+  if (!rec || rec.terminal_transferred || (!applyingEvidence && service.leadInputVerifying?.has(rec))) return false;
   const li = ensureLeadInputState(session);
   let changed = false;
   const pane = safePane(service, session.name);
 
   if (rec.disposition === 'pending' || rec.disposition === 'buffered' || rec.disposition === 'queued') {
-    if (typeof adapter?.leadInputEvidence === 'function') {
-      const ev = await adapter.leadInputEvidence(session, rec, pane);
+    if (evidence) {
+      const ev = evidence;
       if (ev && ev.disposition && ev.disposition !== rec.disposition) {
         if (ev.disposition === 'accepted') {
           rec.disposition = 'accepted';
@@ -503,6 +519,38 @@ async function enrollLeadInput(service, name, input, { adapters, defaultAccount 
   }));
 }
 
+// Snapshot and reserve the exact receipt under the mutation locks; provider reads
+// never own those locks. A transfer, replacement, or new attempt fences the result.
+async function readReceiptEvidence(service, name, id, adapters, defaultAccount) {
+  const staged = await service.withSessionLock(name, () => service.withHookLock(name, async () => {
+    const session = service.managed(name);
+    const rec = session.lead_input?.receipts?.[id];
+    const adapter = adapters[session.cli];
+    if (!rec || rec.terminal_transferred || !['pending', 'buffered', 'queued'].includes(rec.disposition) ||
+        typeof adapter?.leadInputEvidence !== 'function' || service.leadInputVerifying?.has(rec)) return null;
+    service.leadInputVerifying ||= new Set();
+    service.leadInputVerifying.add(rec);
+    return { session, rec, adapter, sessionSnapshot: structuredClone(session), receiptSnapshot: structuredClone(rec),
+      pane: safePane(service, name), attemptId: rec.attempt_id, instance: session.session_instance,
+      generation: session.pane_generation || 1, account: session.account, defaultAcct: defaultAccount(session.cli) };
+  }));
+  if (!staged) return;
+  const { session, rec, adapter, sessionSnapshot, receiptSnapshot, pane, attemptId, instance, generation, account, defaultAcct } = staged;
+  try {
+    const evidence = await adapter.leadInputEvidence(sessionSnapshot, receiptSnapshot, pane);
+    await service.withSessionLock(name, () => service.withHookLock(name, async () => {
+      const current = service.managed(name);
+      if (current !== session || current.session_instance !== instance || (current.pane_generation || 1) !== generation ||
+          current.account !== account || current.lead_input?.receipts?.[id] !== rec || rec.attempt_id !== attemptId ||
+          rec.terminal_transferred || JSON.stringify(rec) !== JSON.stringify(receiptSnapshot)) return;
+      const changed = await reconcileReceiptLocked(service, current, rec, adapter, defaultAcct, { evidence, applyingEvidence: true });
+      if (changed) await service.persistSessions();
+    }));
+  } finally {
+    service.leadInputVerifying.delete(rec);
+  }
+}
+
 async function submitLeadInput(service, name, input, { adapters, defaultAccount }) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
     throw Object.assign(new Error('invalid submit body'), { status: 400 });
@@ -515,7 +563,8 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
   if (typeof input.account !== 'string' || !input.account) throw Object.assign(new Error('account required'), { status: 400 });
   if (!VALID_INTENTS.has(input.intent)) throw Object.assign(new Error('invalid intent'), { status: 400 });
 
-  return service.withSessionLock(name, () => service.withHookLock(name, async () => {
+  await readReceiptEvidence(service, name, input.id, adapters, defaultAccount);
+  const result = await service.withSessionLock(name, () => service.withHookLock(name, async () => {
     const session = service.managed(name);
     service.assertSuccessionInput?.(session);
     const adapter = adapters[session.cli];
@@ -544,6 +593,7 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
           existing.text_fingerprint !== fp) {
         throw Object.assign(new Error('receipt identity mismatch'), { status: 409 });
       }
+      if (existing.terminal_transferred || service.leadInputVerifying?.has(existing)) return formatReceipt(session, input.id, existing, defaultAcct);
       if (existing.disposition === 'unsent') {
         throw Object.assign(new Error('receipt finalized unsent'), { status: 409, disposition: 'unsent' });
       }
@@ -635,6 +685,7 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
       throw Object.assign(new Error('stale pane identity'), { status: 409 });
     }
 
+    assertTypingAvailable(service, session);
     const owner = owningReceipt(session, input.id);
     if (owner) {
       return existing?.disposition === 'buffered'
@@ -651,6 +702,7 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
 
     const composer = await getComposer(session, adapter, pane, service);
     const isRetryBuffered = existing?.disposition === 'buffered';
+    assertSafeResume(service, session, composer);
 
     let priorManagedTurn = null;
     let pendingManagedBaseline = null;
@@ -801,6 +853,7 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
       created_at: nowIso(),
     };
     rec.text ||= input.text;
+    rec.attempt_id = crypto.randomUUID();
     rec.boundary = boundary;
     if (!isRetryBuffered) rec.paste_possible = true;
     rec.disposition = isRetryBuffered ? 'buffered' : 'pending';
@@ -1074,17 +1127,47 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
       }
 
       if (typeof adapter?.leadInputEvidence === 'function') {
-        const deadline = Date.now() + (service.submitVerifyTimeoutMs ?? 1000);
-        let ev = null;
-        do {
-          const checkPane = safePane(service, name);
-          ev = await adapter.leadInputEvidence(session, rec, checkPane);
-          if (ev && (ev.disposition === 'accepted' || ev.disposition === 'queued' || ev.disposition === 'unsent')) break;
-          if (Date.now() < deadline) {
-            await new Promise(resolve => setTimeout(resolve, Math.min(service.submitVerifyPollMs ?? 100, Math.max(0, deadline - Date.now()))));
-          }
-        } while (Date.now() < deadline);
-
+        service.leadInputVerifying ||= new Set();
+        service.leadInputVerifying.add(rec);
+        return { verify: { session, rec, adapter, defaultAcct, priorManagedTurn } };
+      } else {
+        rec.disposition = 'accepted';
+        rec.turn_id = rec.intended_turn_id || `turn:${rec.id}`;
+        rec.turn_state = 'active';
+        li.active_turn_id = rec.turn_id;
+        session.turn_active = true;
+        await service.leadTerminal?.clearOwnedDraftLocked?.(session, input.id);
+      }
+      rec.updated_at = nowIso();
+      await service.persistSessions();
+      return formatReceipt(session, input.id, rec, defaultAcct);
+    } finally {
+      service.submitting.delete(name);
+    }
+  }));
+  if (!result?.verify) return result;
+  const { session, rec, adapter, defaultAcct, priorManagedTurn } = result.verify;
+  const sessionSnapshot = structuredClone(session);
+  const receiptSnapshot = structuredClone(rec);
+  const attemptId = rec.attempt_id;
+  let ev = null;
+  try {
+    const deadline = Date.now() + (service.submitVerifyTimeoutMs ?? 1000);
+    do {
+      ev = await adapter.leadInputEvidence(sessionSnapshot, receiptSnapshot, safePane(service, name));
+      if (ev && ['accepted', 'queued', 'unsent'].includes(ev.disposition)) break;
+      if (Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, Math.min(service.submitVerifyPollMs ?? 100, Math.max(0, deadline - Date.now()))));
+    } while (Date.now() < deadline);
+    return await service.withSessionLock(name, () => service.withHookLock(name, async () => {
+      const current = service.managed(name);
+      const currentRec = current.lead_input?.receipts?.[input.id];
+      if (current !== session || currentRec !== rec || current.session_instance !== rec.session_instance ||
+          (current.pane_generation || 1) !== rec.pane_generation || (current.account || defaultAcct) !== rec.account ||
+          rec.attempt_id !== attemptId || rec.terminal_transferred || JSON.stringify(rec) !== JSON.stringify(receiptSnapshot)) {
+        return formatReceipt(current, input.id, currentRec, defaultAcct);
+      }
+      const li = ensureLeadInputState(current);
+      const nowIso = () => new Date().toISOString();
         if (ev?.disposition === 'accepted') {
           rec.disposition = 'accepted';
           rec.turn_id = ev.turn_id ?? rec.intended_turn_id ?? `turn:${rec.id}`;
@@ -1130,25 +1213,18 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
           rec.disposition = 'pending';
           rec.reason = 'evidence_pending';
         }
-      } else {
-        rec.disposition = 'accepted';
-        rec.turn_id = rec.intended_turn_id || `turn:${rec.id}`;
-        rec.turn_state = 'active';
-        li.active_turn_id = rec.turn_id;
-        session.turn_active = true;
-        await service.leadTerminal?.clearOwnedDraftLocked?.(session, input.id);
-      }
       rec.updated_at = nowIso();
       await service.persistSessions();
-      return formatReceipt(session, input.id, rec, defaultAcct);
-    } finally {
-      service.submitting.delete(name);
-    }
-  }));
+      return formatReceipt(current, input.id, rec, defaultAcct);
+    }));
+  } finally {
+    service.leadInputVerifying.delete(rec);
+  }
 }
 
 async function getLeadInputReceipt(service, name, id, { adapters, defaultAccount }) {
   if (typeof id !== 'string' || !id) throw Object.assign(new Error('id required'), { status: 400 });
+  await readReceiptEvidence(service, name, id, adapters, defaultAccount);
   return service.withSessionLock(name, () => service.withHookLock(name, async () => {
     const session = service.managed(name);
     const adapter = adapters[session.cli];
@@ -1184,6 +1260,7 @@ async function finalizeLeadInputReceipt(service, name, id, input, { adapters, de
   if (input !== undefined && (!input || typeof input !== 'object' || Array.isArray(input))) {
     throw Object.assign(new Error('invalid finalize body'), { status: 400 });
   }
+  await readReceiptEvidence(service, name, id, adapters, defaultAccount);
   return service.withSessionLock(name, () => service.withHookLock(name, async () => {
     const session = service.managed(name);
     const adapter = adapters[session.cli];
@@ -1202,6 +1279,7 @@ async function finalizeLeadInputReceipt(service, name, id, input, { adapters, de
     }
 
     const now = new Date().toISOString();
+    if (rec?.terminal_transferred) return formatReceipt(session, id, rec, defaultAcct);
     if (!rec) {
       const fenced = {
         id,
@@ -1318,9 +1396,11 @@ async function submitConsultation(service, name, input, { adapters, defaultAccou
       throw Object.assign(new Error('pane owned by enrolled operation'), { status: 409 });
     }
 
+    assertTypingAvailable(service, session);
     const pane = safePane(service, name);
     if (pane === null) throw Object.assign(new Error('pane unavailable'), { status: 409 });
     const composer = await getComposer(session, adapter, pane, service);
+    assertSafeResume(service, session, composer);
 
     service.pendingConsultations ||= new Map();
     const prior = service.pendingConsultations.get(name);
@@ -1424,7 +1504,7 @@ async function prepareCompletionForHook(service, session, event, adapter, { rece
   // A first-turn completion may bind the transcript before any receipt poll has
   // reconciled the unbound initialize submission. Attach that receipt before
   // preparing the completion, or hold the event until evidence is available.
-  const initializing = Object.values(li.receipts || {}).filter(r => r?.kind === 'initialize' && r.boundary?.was_unbound && ['pending', 'buffered', 'queued'].includes(r.disposition));
+  const initializing = Object.values(li.receipts || {}).filter(r => !r?.terminal_transferred && r?.kind === 'initialize' && r.boundary?.was_unbound && ['pending', 'buffered', 'queued'].includes(r.disposition));
   for (const rec of initializing) await reconcileReceiptLocked(service, session, rec, adapter, defaultAccount, { revisit: false });
   if (initializing.some(r => ['pending', 'buffered', 'queued'].includes(r.disposition))) {
     const stageId = sourceId || crypto.randomUUID();
@@ -1667,13 +1747,29 @@ function settleStoppedReceipt(li, rec, now = new Date().toISOString()) {
   if (li.active_turn_id === rec.turn_id) li.active_turn_id = null;
 }
 
+// Caller holds the session and hook locks, before the first manual mutation.
+async function transferForManualLocked(service, session) {
+  const li = ensureLeadInputState(session);
+  let changed = false;
+  for (const rec of Object.values(li.receipts)) {
+    if (!rec || rec.terminal_transferred || !['pending', 'buffered'].includes(rec.disposition)) continue;
+    if (!rec.paste_possible && !rec.paste_succeeded && !rec.enter_attempted) continue;
+    rec.terminal_transferred = true;
+    rec.updated_at = new Date().toISOString();
+    await service.leadTerminal?.clearOwnedDraftLocked?.(session, rec.id);
+    changed = true;
+  }
+  if (changed) await service.persistSessions();
+  return changed;
+}
+
 async function finalizeOnStop(service, session, { adapter = null, stopConfirmed = true } = {}) {
   if (!session?.lead_input) return false;
   const li = ensureLeadInputState(session);
   let changed = false;
   const now = new Date().toISOString();
   for (const rec of Object.values(li.receipts || {})) {
-    if (!rec) continue;
+    if (!rec || rec.terminal_transferred) continue;
     if (rec.disposition === 'buffered' && !rec.enter_attempted) {
       rec.disposition = 'unsent';
       rec.permanent = true;
@@ -1716,5 +1812,6 @@ module.exports = {
   hasApplicablePendingCandidate,
   preparedGenuineCompletion,
   finalizeOnStop,
+  transferForManualLocked,
   buildAdapterState,
 };
