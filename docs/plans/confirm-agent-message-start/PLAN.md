@@ -149,13 +149,15 @@ Give an automatic retry 90 seconds of non-working time to show a start before ra
 
 **Lanes:** intent (claude-opus-5-5), mechanics (gpt-6.2-sol), cross-family yes.
 
-**Input:** `9eb76943944b97be6e9999e07d33bb99e6a42275`. **State:** reserved.
+**Input:** `9eb76943944b97be6e9999e07d33bb99e6a42275`. **Outcome:** unclean (one major and one minor finding upheld, one rare path accepted).
 
 **Changed since Round 2:** S2 and S4 settle hub-observed stopped targets, including positively absent attempts, and preserve the ordinary queue hold across a hub downgrade. S4 adds stopped-target notice copy. S5 and Check Once Built add the selected API regression and mixed-version verdict check. Compare last completed input `895bd4d3e` with this input for the full change scope.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
 | intent | minor | Downgrade during an unresolved watch can leave ordinary delivery paused without the new alert | accepted-risk | The older hub honors the hold. The updated hub reconciles it when restored. |
+| mechanics | major | An older hub can save a dismissal without updating the watched chain | upheld | Consume the persisted dismissal from the current card exactly once under the chain lock. |
+| mechanics | minor | An upgrade can replace a legacy reservation with a fresh watched ID | upheld | Reconcile the existing entry through the legacy path using its existing ID. |
 
 
 ## Prior Work
