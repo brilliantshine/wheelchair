@@ -128,7 +128,10 @@ flowchart TD
 ## Implementation Tasks
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
-|---|-----------|--------------------|------|------------|--------|
+|---|-----------|--------------------|------|------------|------------|--------|
+| T1 | Mobile launcher and responsive shared app bar (tricky) | nav.js, app.css, assistant-popup.{js,css}, app-assistant-popup.spec.js, app-ui.spec.js, report T1 | Standard | — | Assistant popup and app UI browser specs | pending |
+| T2 | Mobile Search, foreground surfaces, and thread jumps (tricky) | thread.{html,js,css}, app-thread-search.spec.js, app-thread-header-menu.spec.js, app-threads.spec.js, report T2 | Standard | — | Thread Search, header menu, threads, and Mockups browser specs | pending |
+| T3 | Mobile guide, source references, and viewer router (tricky) | docs/guide source references, three named guide files, viewer/AGENTS.md, report T3 | Standard | — | Check guide links and each affected source reference | pending |
 
 ## Log
 
