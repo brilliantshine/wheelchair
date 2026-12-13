@@ -80,7 +80,7 @@ Update the recipe in `docs/guide/recipes.md` and its entry in `docs/guide/README
 
 ### Round 2 — 2026-12-13
 
-**Lanes:** intent and mechanics, cross-family requested.
+**Lanes:** intent Claude Opus 5.5, mechanics GPT 6.2 Sol, cross-family yes.
 
 **Input:** `b9b1f057e0ed5f701981744a6b9518f9b9061bdd`. **State:** reserved.
 
