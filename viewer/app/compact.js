@@ -169,7 +169,7 @@ function projectChat(result, query, { revisionIndex, sequence = 0 } = {}) {
       const item = json === undefined ? null : JSON.parse(json);
       if (!item || !['human', 'assistant'].includes(item.type) || typeof item.text !== 'string') continue;
       const body = item.type === 'human' && !item.card ? splitAttached(item.text).text : item.text;
-      if (containsCredential(body)) continue;
+      if (containsCredential(item.text)) continue;
       const text = item.type === 'assistant' ? require('../pages/md.js').text(body) : body;
       if (containsCredential(text)) continue;
       const author = item.type === 'human' ? 'You' : result.thread.assistant ? 'Assistant' : result.thread.project_lead ? result.thread.title : result.thread.lead_name || 'Lead';
