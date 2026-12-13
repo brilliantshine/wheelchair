@@ -17,6 +17,7 @@ module.exports = [
   'app-mockup-png.spec.js', // Mockup image drawing.
   'app-screenshot-view.spec.js', // Screenshot images.
   'app-spot-comment.spec.js', // Drawing and positioning comments.
+  'app-thread-search.spec.js', // Search result navigation and scrolling.
   'app-chat-stability.spec.js', // Chat scroll behaviour.
   'app-views.spec.js', // Pointer-anchored zoom after scrolling.
   'app-thread-header-menu.spec.js', // Phone menu and modal layout.
