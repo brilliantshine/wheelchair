@@ -160,6 +160,17 @@ Give an automatic retry 90 seconds of non-working time to show a start before ra
 | mechanics | minor | An upgrade can replace a legacy reservation with a fresh watched ID | upheld | Reconcile the existing entry through the legacy path using its existing ID. |
 
 
+### Round 4 — 2026-12-13
+
+**Lanes:** intent (Claude preferred), mechanics (distinct provider where available).
+
+**Input:** `720fdac2749b173e243ebcf5a2f9e5405a45ddfc`. **State:** reserved.
+
+**Changed since Round 3:** S2 keeps existing legacy attempts on their original path across an upgrade. S4 reads the user's saved dismissal and durably consumes it once, including after upgrade. S5 adds both regression cases. The downgrade limitation is in Accepted Risks. Compare this input with `9eb769439`.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
