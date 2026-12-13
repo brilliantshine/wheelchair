@@ -273,7 +273,8 @@ test('lead-recipient helper contract handles superseded live leads and missing s
 test('delivered eligible designer feedback reopens across sender restart while late historical message does not', async () => {
   const { hub, thread } = await fixture();
   const submitCalls = [];
-  hub.call = async (_machine, route, _method, body) => {
+  hub.call = async (_machine, route, method, body) => {
+    if (method === 'GET' && /^\/v1\/sessions\/[^/]+\/message-start\/v1\/capability$/.test(route)) throw Object.assign(new Error('not found'), { status: 404 });
     submitCalls.push({ route, body });
     return { ok: true };
   };
