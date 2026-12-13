@@ -127,7 +127,7 @@ Give an automatic retry 90 seconds of non-working time to show a start before ra
 
 **Lanes:** intent (claude-opus-5-5), mechanics (gpt-6.2-sol), cross-family yes.
 
-**Input:** `895bd4d3efe7e447fee90f58cedb0a6d650efc53`. **State:** reserved.
+**Input:** `895bd4d3efe7e447fee90f58cedb0a6d650efc53`. **Outcome:** unclean (one major and three minor findings upheld).
 
 **Changed since Round 1:** S2 separates read-only status, admitted dispatch and spool receipt from chain retirement, and defines reconciliation at stop or loss. S4 adds an alert deadline for unavailable status and retires no-effect initial attempts before redispatch. S5 adds focused checks. Compare Round 1 input `0cf77d6b3` with this round's input for the full change scope.
 
@@ -135,6 +135,10 @@ Give an automatic retry 90 seconds of non-working time to show a start before ra
 |------|----------|---------|--------------|------------|
 | intent | minor | The retry notice gives the wrong expectation when the target has stopped | upheld | S4 gives the stopped-target notice and card distinct copy and handles later stop. |
 | intent | minor | Automatically send a positively absent attempt after an availability alert | declined | S4 gives the user the next decision once the alert is shown. Read-only status may still settle an earlier start. |
+| mechanics | major | A stopped target with a positively absent attempt can strand its reservation | upheld | S2 treats a stopped target with no recorded attempt as a stopped-agent alert. |
+| mechanics | minor | An older hub can replay an unresolved watched entry through legacy submit | upheld | Keep an ordinary queue hold an older hub already honors and reject watched IDs on the legacy machine route. |
+| mechanics | minor | An older hub can discard the transport copy of a verdict and record its delivery ID | check-once-built | See Check Once Built 1. |
+| mechanics | minor | The machine API contract selects another targeted test | upheld | Add the hook timing lookup check. |
 
 
 ## Prior Work
