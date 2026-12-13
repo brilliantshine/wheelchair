@@ -1,6 +1,6 @@
 ---
 slug: thread-history-search
-status: ready-for-review
+status: approved
 created: 2026-12-12
 ---
 
@@ -43,6 +43,20 @@ Decision 5 agreement evidence. Question `8bd10056-8f74-40f6-9315-b005b2288859`, 
 - Match a trimmed literal phrase using Unicode simple case folding, as in an escaped JavaScript Unicode-aware case-insensitive regular expression. Match spans retain their original text length in code points. Accept one query of 1–120 Unicode code points after trimming. Show at most 30 results, newest first in compact timeline order, one result per matching row. Provide the opaque row key, display author and time, and a bounded excerpt of at most 200 code points with the first match marked in its original casing. Include the full match in the excerpt, mark truncation and return whether more rows matched. Reject invalid queries, including duplicate query parameters.
 - Match the displayed text. For user bubbles use the existing attachment/body split where the renderer uses it. For lead messages share the chat Markdown lexer/traversal for a text extraction path. Search visible prose, labels and code. Omit formatting syntax, link destinations that are hidden from the reader, fence metadata and renderer controls. Preserve visible literal text and whitespace inside code, and retain separators between block, line and table cell contents. Apply publication rules before text extraction. Use the existing credential guard on the published message body and independently on its unmodified extracted display text. Exclude the whole message from search if either scan recognizes a credential. Only messages that pass both scans can contribute hits or excerpts. Render results with text nodes.
 - A result opens and focuses its exact message using the existing compact row navigation, including when no intervening pages are loaded. Preserve distinct occurrences of identical text. Verify the search revision and import identity before using a loaded row or installing a fetched window. On a newer search snapshot, reconcile against the current timeline first. On a deleted or changed target, invalidated search, or failed jump, provide a search-specific retry. Discard superseded search responses after query changes, panel close, thread changes or import reset. Let ordinary deep links, older-page loading and browser find follow their current behavior.
+
+### Search flow
+
+The search reads eligible messages, returns a short list of matches and opens the selected message through the existing history jump. A stale result leaves the reader’s place intact and offers a retry.
+
+```mermaid
+flowchart TD
+  A[Submit a phrase] --> B[Read eligible messages in this thread]
+  B --> C[Show matching excerpts or an empty result]
+  C --> D[Select a match]
+  D --> E{Does the result still match this history?}
+  E -- Yes --> F[Open the message in context]
+  E -- No --> G[Keep the reading position and offer a retry]
+```
 
 ### Ownership and API
 
@@ -165,3 +179,5 @@ Add an optional case-sensitive search control, off by default. With the control 
 |---|---|---|---|---|---|---|
 
 ## Log
+
+- Approval readiness: both local services are active from the canonical checkout, the hub and machine answered the session query, and Codex preflight passed. The app rechecks readiness at build acceptance.
