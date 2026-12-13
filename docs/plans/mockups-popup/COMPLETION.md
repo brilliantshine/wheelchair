@@ -141,3 +141,7 @@ The independent verifier checked `2a3b31f2779f0bb75c2f37548d46779ecb435869` and 
 Collin chose **Accept layout differences** on card `0b646428-4529-4440-80f1-4734b28dfcef` after two remediation attempts. At 1440 × 900, the accepted desktop variance is the 92 px Close button versus the approved 82 px and the corresponding History and Files shift. At 390 × 844, the accepted phone variances are the 146 px Send comment button versus the approved 130 px and the pin sitting 5 px higher. The comparison draft, Firefox focus and guide findings remain required. Full verification and the full runner remain pending.
 
 The original attempt’s exact reconciliation recorded unresolved completion with preserved custody and zero missing sources. Its exact stop was confirmed, and the report and four built and reference captures remain preserved. The same-slot recovery on the frozen commit produced an accepted FAIL receipt. Both recovery captures were checkpointed and published before the recovered verifier was stopped.
+
+### Remediation 3
+
+The independent focus probe held a same-origin image on the legacy deep link until the gallery heading had focus. Two preview card elements shared the fragment ID. After the held resource finished, Firefox moved focus to the body. In the isolated repair probe, omitting the fragment ID from both preview copies preserved focus through load in Chromium and Firefox. The fallback still resolved the legacy link to the gallery heading.
