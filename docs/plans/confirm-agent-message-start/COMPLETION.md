@@ -97,4 +97,6 @@ Compared with the saved direct-extension estimate, the actual follow-up changed 
 
 ## Remediation rounds
 
-None yet.
+1. The Gemini verifier on `fbfa4dbee61624894bc4227ce123dde12072e10b` found that a dismissed card could leave the queue silently held while recovery stayed unavailable. [REMEDIATION-1.md](REMEDIATION-1.md) records the reproduced gap. Worker change `9f3cac00efbb781f52ca6f346dec6a7cfa07000c` and the subsequent admission integration reopen the card once, retain the unbound dismissal authorization, and close the replacement only on confirmed start or admitted retry. Sixteen focused Node checks and the browser interaction passed.
+2. Check Once Built row 1 passed again after remediation on `976e87527ec54bbc2ae73fd79dd6bfe2d80ed769`. The old hub recorded delivery ID `fe57cada-88df-4b19-9019-9faa70af3f07`, kept the gate through generic receipt, and discarded the transport copy. The new hub found the proof via read-only status and released the gate with one settlement and no duplicate key.
+3. The original pilot scores apply directly to `1931bd21346de3b62f12e505f999266fb105418e`. I reapplied the same isolated one-line trial and its three test patches to a clean, history-free export of `976e87527ec54bbc2ae73fd79dd6bfe2d80ed769`. The 27 changed-behavior checks, including both new dismissal tests, and all 66 preservation checks passed. The retry window owner and single duration assignment stayed the same, so the evidence still applies after the alert remediation. No trial code entered the feature.
