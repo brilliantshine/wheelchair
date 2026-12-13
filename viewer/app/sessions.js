@@ -2177,9 +2177,9 @@ function watchPolicy(hub) {
       }
       return card.id;
     },
-    resolveAlert(thread, _target, _chain, alert) {
+    resolveAlert(thread, _target, _chain, alert, note = 'Start confirmed') {
       const card = thread.cards.find(item => item.id === alert.card_id && !item.answered);
-      if (card) require('./cards.js').resolveCard(card, 'app', 'Start confirmed');
+      if (card) require('./cards.js').resolveCard(card, 'app', note);
     },
   });
 }
