@@ -173,10 +173,13 @@ module.exports = {
     if (lines.length !== screen.paneHeight) return unknown;
     const top = lines.length - 5;
     const rule = line => /^─{3,} *$/.test(line);
+    const [usage, model, extra] = lines[top + 4].trim().split(/ {2,}/);
+    const contextUsage = /(?:^| )(?:\d+(?:\.\d+)?%|\?)\/\d+(?:\.\d+)?[kmb]?(?: \(auto\))?(?: • xp)?$/i;
+    const modelLabel = /^(?:\([\w.-]+\) )?\S+(?: • (?:thinking off|\S+))?(?: → \S+(?: • \S+)?)?$/;
     if (!rule(lines[top]) || !rule(lines[top + 2]) ||
         lines[top].trimEnd() !== lines[top + 2].trimEnd() ||
         !/^(?:\/|~(?:\/|$))\S*.*$/.test(lines[top + 3]) ||
-        !/\b\d+(?:\.\d+)?%\/\S+\s+\(auto\).*\S+\s+•\s+\S+\s*$/.test(lines[top + 4]) ||
+        !contextUsage.test(usage) || !model || extra !== undefined || !modelLabel.test(model) ||
         screen.cursorY !== top + 1 || screen.cursorX !== 0 ||
         !/^ *$/.test(lines[top + 1])) return unknown;
     return { focused: true, empty: true };
