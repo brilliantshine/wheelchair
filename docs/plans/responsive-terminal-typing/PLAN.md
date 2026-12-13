@@ -171,14 +171,16 @@ flowchart TD
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | tricky — Machine manual Typing ownership, wire and direct/scoped writes | machine/lib/{terminal-typing,lead-terminal}.js and manual sections of machine/service.js, machine/test/lead-terminal.test.js, API and router | GPT Standard / gpt-6.1-terra (xhigh) | wc-398f904b2bc2-worker-4 | Machine lead-terminal and isolated ownership/transport checks | in_progress |
+| T1 | tricky — Machine manual Typing ownership, wire and direct/scoped writes | machine/lib/{terminal-typing,lead-terminal}.js and manual sections of machine/service.js, machine/test/lead-terminal.test.js, API and router | GPT Heavy retry (tier escalation) | — | Machine lead-terminal and isolated ownership/transport checks | pending |
 | T2 | tricky — Hub Typing admission and queue accounting | viewer/app/, viewer/AGENTS.md, viewer/test/app-hub.test.js and viewer/test/app-compaction.test.js | GPT Standard / gpt-6.1-terra (xhigh) | wc-398f904b2bc2-worker-6 | Approved hub suite, supports integrated Check Once Built #2 | in_progress |
-| T3 | tricky — Ordered browser batches, visible echo and terminal guidance | viewer/pages/ and terminal browser fixtures | GPT Standard retry (effort escalation) | — | Approved browser suite and before/after timings | pending |
+| T3 | tricky — Ordered browser batches, visible echo and terminal guidance | viewer/pages/ and terminal browser fixtures | GPT Standard / gpt-6.1-terra (xhigh) | wc-398f904b2bc2-worker-7 | Approved browser suite and before/after timings | in_progress |
 | T4 | Guide entries and source references | docs/guide/ | Standard (resolved at dispatch) | — | Verify guide links and source pointers against integrated code | pending |
 | T5 | tricky — Enrolled receipt atomic write and transfer fence | machine/lib/lead-input.js and machine/test/lead-input.test.js | GPT Standard / gpt-6.1-terra | wc-398f904b2bc2-worker-5 | Machine lead-input and receipt contention checks #1–2 | in_progress |
 | T6 | tricky — Legacy chat and compaction through the Typing fence, with Pi composer evidence | machine/service.js legacy and compaction, machine/test/{service,session-compaction,pi}.test.js, connectors/ | Standard (resolved at dispatch) | — | Approved machine service, compaction and Pi suite and check #1 cleanup | pending |
 
 ## Log
+
+- 2026-12-12 — T1 attempt 2 at `5d4612c0a` passed the isolated machine lead-terminal suite (36 tests) on independent rerun. A real isolated tmux argv check then showed its trailing-semicolon escape adds a visible backslash. The draft also re-runs tmux list-sessions for each sub-write. Returned to a narrower Heavy attempt with the corrected escaping and one liveness lookup per batch as acceptance requirements.
 
 - 2026-12-12 — T2 draft `2696981f7` did not pass the live receipt-order regression consistently. T3 prototype `1e1fa5593` did not pass its browser gate. Neither was integrated. Fresh narrowed retry briefs retain their owned draft commits as starting material and require complete passing evidence.
 
