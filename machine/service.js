@@ -18,7 +18,7 @@ const { windowsTarget, rewriteUrl } = require('./lib/win-mark');
 const { missingPrograms } = require('./lib/project-programs');
 const { projectIdentity, readKeyStore, launchKeys, keyReferences, usableReason } = require('./lib/project-keys');
 const leadInput = require('./lib/lead-input');
-const { createMessageStart } = require('./lib/message-start');
+const { createMessageStart, messageStartNow } = require('./lib/message-start');
 const {
   createLeadTerminalController,
   getPublicMetadata: getTerminalPublicMetadata,
@@ -2812,6 +2812,7 @@ class MachineService {
     for (const state of [this.submitting, this.idleSince, this.activity, this.pendingPastes, this.readyChecks, this.acceptedSubmits, this.pendingConsultations]) state?.delete(name);
   }
   async stopFatal(session) {
+    if (session.session_instance) await this.messageStartController().stop(session.session_instance).catch(error => this.log(error.message));
     this.clearSubmitState(session.name);
     this.abortToolRuns(session.name);
     await this.removeMcpConfig(session.name);
@@ -3546,7 +3547,15 @@ class MachineService {
     return path.join(this.stateDir, 'message-start', crypto.createHash('sha256').update(instance).digest('hex') + '.json');
   }
   async messageStartRecord(instance) {
-    return readJson(this.messageStartFile(instance), null);
+    if (typeof instance !== 'string' || !instance) return null;
+    try {
+      const record = JSON.parse(await fsp.readFile(this.messageStartFile(instance), 'utf8'));
+      if (record?.instance !== instance || !record.data?.chains || !record.data?.retired) throw new Error('invalid watch ledger');
+      return record;
+    } catch (error) {
+      if (error.code === 'ENOENT') return null;
+      throw Object.assign(new Error('message start ledger unavailable'), { status: 503 });
+    }
   }
   messageStartController() {
     if (this.messageStart) return this.messageStart;
@@ -3558,25 +3567,39 @@ class MachineService {
     };
     const pane = (instance, generation) => { const s = exact(instance, generation); return this.pane(s.name); };
     this.messageStart = createMessageStart({
-      now: () => Number(process.hrtime.bigint() / 1000000n), cadenceMs: 2000,
+      now: this.options.messageStartNow || messageStartNow, cadenceMs: this.options.messageStartSampleMs ?? 10000,
       load: async instance => (await this.messageStartRecord(instance))?.data || null,
       save: async (instance, data) => {
         const existing = await this.messageStartRecord(instance), s = current(instance);
         if (!existing && !s) throw new Error('unknown session instance');
         await writeReportFile(this.messageStartFile(instance), JSON.stringify({ instance, name: existing?.name || s.name, thread_id: existing?.thread_id || s.thread_id, data }));
       },
-      scope: async (instance, generation) => { const s = exact(instance, generation); const scope = { ...s }; delete scope.token; return scope; },
+      scope: async (instance, generation) => {
+        const s = exact(instance, generation);
+        const { cli, cli_session_id, source_transcript, codex_thread_id, agy_conversation_id, kimi_session_id,
+          kimi_log_id, account, account_dir, worktree, primary_worktree, pane_generation, turn_end_seq } = s;
+        return { cli, cli_session_id, source_transcript, codex_thread_id, agy_conversation_id, kimi_session_id,
+          kimi_log_id, account, account_dir, worktree, primary_worktree, pane_generation, turn_end_seq: turn_end_seq || 0 };
+      },
       boundary: async (instance, generation, scope) => adapters[scope.cli].messageStartBoundary(scope, pane(instance, generation)),
       evidence: async (instance, attempt) => {
         const adapter = adapters[attempt.scope?.cli];
         if (!adapter?.messageStartEvidence) return { disposition: 'unavailable' };
         let screen = ''; try { screen = pane(instance, attempt.pane_generation); } catch { /* original transcript remains authoritative */ }
-        return adapter.messageStartEvidence(attempt.scope, attempt.boundary, attempt.payload.text, screen);
+        const proof = await adapter.messageStartEvidence(attempt.scope, attempt.boundary, attempt.payload.text, screen);
+        const s = current(instance);
+        if (proof.disposition === 'started' && (s?.pane_generation || 1) === attempt.pane_generation
+            && (s?.turn_end_seq || 0) > attempt.scope.turn_end_seq && proof.turn_state === 'ended') {
+          proof.turn_end_seq = s.turn_end_seq;
+        }
+        return proof;
       },
       observe: async (instance, generation) => {
         const s = exact(instance, generation), screen = this.pane(s.name), adapter = adapters[s.cli];
         const o = adapter.observeTerminalState(s, screen), c = o?.composer;
-        const eligible = s.status === 'ready' && !s.end_reason && !s.compacting && !s.prompt_open && !s.active_switch && !s.lead_terminal?.active_prompt && !s.lead_input?.enrolled && !this.archiveFenced(s.thread_id) && !this.closingThreads?.has(s.thread_id);
+        let successionOpen = true;
+        try { this.assertSuccessionInput(s); } catch { successionOpen = false; }
+        const eligible = successionOpen && s.role !== 'lead' && s.status === 'ready' && !s.end_reason && !s.compacting && !s.prompt_open && !s.active_switch && !s.lead_terminal?.active_prompt && !s.lead_input?.enrolled && !this.archiveInputClosed(s.thread_id);
         return { session_instance: instance, pane_generation: generation, eligible, readable: typeof screen === 'string' && !!screen.trim(), working: o?.run?.active === true, focused: o?.focus === 'composer' && c?.found === true && c?.focused === true, draft: c?.empty === true ? '' : c?.draft_text, collapsed: c?.paste_indicator === true };
       },
       paste: async (instance, generation, text) => {
@@ -3586,7 +3609,20 @@ class MachineService {
         if (!this.tmux(['paste-buffer', '-p', '-d', '-b', buffer, '-t', `=${s.name}`]).ok) { this.tmux(['delete-buffer', '-b', buffer]); throw new Error('paste failed'); }
       },
       pasteDelay: () => new Promise(resolve => setTimeout(resolve, this.pasteSettleMs)),
-      enter: async (instance, generation) => { const s = exact(instance, generation); if (!this.tmux(['send-keys', '-t', `=${s.name}`, 'Enter']).ok) throw new Error('enter failed'); },
+      enter: async (instance, generation) => {
+        const s = exact(instance, generation);
+        if (!this.tmux(['send-keys', '-t', `=${s.name}`, 'Enter']).ok) throw new Error('enter failed');
+        this.activity.input(s.name);
+        this.idleSince?.delete(s.name);
+        if (s.idle_backstop) s.idle_backstop.submitted_since = true;
+      },
+      started: async (instance, attempt, verdict) => {
+        const s = current(instance);
+        if (!s || s.status !== 'ready' || s.end_reason || (s.pane_generation || 1) !== attempt.pane_generation
+          || verdict.turn_state === 'ended' || (s.turn_end_seq || 0) !== attempt.scope?.turn_end_seq) return;
+        s.turn_active = true;
+        await this.persistSessions();
+      },
       spool: async (instance, verdict) => {
         const record = await this.messageStartRecord(instance);
         if (!record) throw new Error('unknown session instance');
@@ -3626,7 +3662,7 @@ class MachineService {
       if (action === 'submit') {
         const session = this.sessions[name], adapter = adapters[session?.cli];
         if (!session || session.session_instance !== input.session_instance || !adapter?.messageStartBoundary || !adapter?.messageStartEvidence || !adapter?.observeTerminalState) throw Object.assign(new Error('message start unavailable'), { status: 409 });
-        this.assertSuccessionInput(session);
+        if (session.role === 'lead') throw Object.assign(new Error('message start unavailable'), { status: 409 });
         if (session.accepted_submits?.[input.attempt_id] || this.acceptedSubmits?.get(name)?.has(input.attempt_id) || session.managed_turn?.submit_id === input.attempt_id) throw Object.assign(new Error('legacy identity reserved'), { status: 409 });
         try { return await controller.submit(input); } catch (error) { error.status ||= 409; throw error; }
       }
@@ -3635,9 +3671,13 @@ class MachineService {
     }));
   }
   async sampleMessageStarts() {
+    const now = (this.options.messageStartNow || messageStartNow)();
+    if (this.messageStartSampledAt !== undefined && now - this.messageStartSampledAt < (this.options.messageStartSampleMs ?? 10000)) return;
+    this.messageStartSampledAt = now;
     const live = this.liveTmux();
     for (const s of Object.values(this.sessions)) {
-      if (!s.session_instance || !await this.messageStartRecord(s.session_instance)) continue;
+      const record = await this.messageStartRecord(s.session_instance).catch(error => { this.log(error.message); return null; });
+      if (!record || !Object.keys(record.data.chains).length) continue;
       await this.withSessionLock(s.name, () => this.withHookLock(s.name, async () => {
         if (this.sessions[s.name] !== s) return;
         if (live && !live.has(s.name) && !s.active_switch) await this.messageStartController().stop(s.session_instance);
