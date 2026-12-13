@@ -25,6 +25,8 @@ None.
 | 2 | Put the trigger and plan record in the lead protocol and leave scratch evidence in the pilot playbook. | Putting both in the playbook would give a single reference but make routine advice harder to discover and blur the opt-in trial. A short rule next to the existing assignment needs cross-links but keeps each procedure with its reader. | defaulted |
 | 3 | Use the existing Spec and Decision Log and check the promised design during normal review and verification. | A new plan section or gate would add steps for small fixes. The existing fields already distinguish the decision and rationale from the boundary an implementer and verifier must check. | defaulted |
 
+| 4 | Use the plan review lenses as written and clarify the evidence for placement in verification. | The existing reviewer lenses already test simplicity and whether a promise can be verified. Behavior tests can pass even when a rule lives in the wrong module. | review-round-1 |
+
 ## Spec
 
 ### S1. Design comparison in the lead protocol
@@ -33,9 +35,9 @@ Update `protocol/app/lead.md` alongside the existing planning assignment guidanc
 
 Brief the assignment with the question, constraints and relevant evidence. Ask for the simplest credible approach and at least one credible alternative, their ownership, caller responsibilities, near-term trade-offs and the recommendation with source evidence. Use a named requirement or realistic follow-up when a future-change claim matters. Consider keeping the current owner and moving the responsibility when both are credible. The lead checks the recommendation and records it, the alternative and trade-offs, and the reason for the adopted choice in the existing Decision Log. Put the promised owner, what callers do and any relevant preservation constraints in the Spec, in terms an implementer can follow and a verifier can inspect. The lead owns the final choice even when it differs from the assignment's recommendation. Use the existing assignment lifecycle, approval and restart rules.
 
-### S2. Independent review and verification
+### S2. Ownership evidence in normal review and verification
 
-Add focused checks alongside the existing lenses in `protocol/app/reviewer.md` and Spec checks in `protocol/app/verifier.md`, only for applicable plans that promise an ownership boundary. In plan review, evaluate the proposed owner and caller responsibilities independently against the goal and current source, including simpler alternatives, and flag a promise too vague to verify. In verification, use the approved Spec and the finished diff and sources to check that the named owner actually holds the rule or state, that touched callers delegate as promised, and that any specified behavior at the boundary is preserved. Where applicable, use focused checks for caller behavior and cite diff or source evidence for placement even when tests pass. Follow the existing review scope, verification levels and gap handling. Add no reviewer, verifier or gate.
+The independent plan reviewer uses the existing lenses in `protocol/app/reviewer.md` to assess the lead's Spec, including whether the proposed owner suits the goal and whether the ownership promise can be checked. In `protocol/app/verifier.md`, add one clarification to the existing Spec checks: where the Spec promises ownership, cite finished diff or source evidence showing where the rule or state lives and how the touched callers use that owner. Passing behavior tests alone cannot establish placement. Use the existing checks for relevant behavior and the existing review scope, verification levels and gap handling.
 
 ### S3. Guide and optional exercise
 
@@ -68,6 +70,7 @@ Update the recipe in `docs/guide/recipes.md` and its entry in `docs/guide/README
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | minor | S2 duplicated the existing reviewer and verifier checks. | upheld | S2 uses the existing reviewer lenses and limits the verifier edit to source or diff evidence for ownership. |
 
 ## Prior Work
 
