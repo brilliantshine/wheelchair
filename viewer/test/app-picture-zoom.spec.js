@@ -760,3 +760,108 @@ test.describe('spot pinch takeover', () => {
     expect((await state(page)).k).toBeGreaterThan(before.k); await expect(page.locator('.spot-pin')).toBeHidden(); await expect(page.locator('.spot-rect')).toBeHidden();
   });
 });
+
+// ============================================================================================
+// Mockups popup: the exact original route (T2 remediation 1).
+// ============================================================================================
+async function seedGallery() {
+  const made = await ctx.make({ cli: 'claude' });
+  const worktree = path.join(ctx.state, 'worktree');
+  const dir = path.join(worktree, 'docs/plans/dark/graphs');
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, 'screen1.html'), '<body style="margin:0"><h1 id="screen">Screen 1</h1></body>');
+  await ctx.patch(made.id, (t) => { t.worktree = worktree; t.slug = 'dark'; });
+  const card = await ctx.post(made.id, { kind: 'diagram', plan: 'dark', graph: 'screen1', title: 'Screen 1', format: 'mockup', width: 390, height: 260 });
+  await ctx.patch(made.id, (t) => {
+    t.gallery = { versions: [{ id: 'v1', label: null, origin: 'publication', result_id: 'r1', created_at: new Date().toISOString(), members: [card.id] }], current: 'v1', publications: {}, recoveries: {}, warning: null };
+  });
+  return { made, card };
+}
+
+test.describe('mockups popup: unavailable original', () => {
+  test.use({ viewport: DESKTOP });
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+  test('an open original that goes 404 stays unavailable through a 503 and returns only on a 200', async ({ page }) => {
+    const { made } = await seedGallery();
+    let status = 200;
+    await page.clock.install();
+    await page.route(/\/mockups\/[^/]+\/html$/, async (route) => { if (status === 200) await route.continue(); else await route.fulfill({ status, body: 'x' }); });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await page.locator('.gallery').getByRole('link', { name: 'Open full size' }).click();
+    const o = page.locator('.mo-dialog');
+    await expect(page.frameLocator('.mo-dialog iframe').locator('#screen')).toHaveText('Screen 1');
+    await o.getByRole('button', { name: 'Comment on a spot' }).click();
+    await o.getByRole('button', { name: 'Place pin at center' }).click();
+    await o.locator('.spot-text').fill('Keep me');
+    const advance = async (want) => {
+      for (let i = 0; i < 12; i++) { await page.clock.runFor(16000); if (await o.locator('.mp-veil').isVisible() === want) return; await page.waitForTimeout(150); }
+    };
+    status = 404; await advance(true);
+    await expect(o.locator('.mp-veil')).toBeVisible();
+    await expect(o.locator('.spot-box').getByRole('button', { name: 'Send' })).toBeDisabled();
+    status = 503; await page.clock.runFor(16000); await page.waitForTimeout(300); await page.clock.runFor(16000); await page.waitForTimeout(300);
+    await expect(o.locator('.mp-veil')).toBeVisible();
+    await expect(o.locator('.mo-name')).toHaveText('Screen 1');
+    await expect(o.locator('.spot-text')).toHaveValue('Keep me');
+    await expect(o.locator('.spot-box').getByRole('button', { name: 'Send' })).toBeDisabled();
+    status = 200; await advance(false);
+    await expect(o.locator('.mp-veil')).toBeHidden();
+    await expect(page.frameLocator('.mo-dialog iframe').locator('#screen')).toHaveText('Screen 1');
+    await expect(o.locator('.spot-text')).toHaveValue('Keep me');
+    await expect(o.locator('.spot-box').getByRole('button', { name: 'Send' })).toBeEnabled();
+  });
+  test('a 404 on the exact original keeps the name and draft and disables Send, Move pin, HTML and PNG; a normal original stays usable', async ({ page }) => {
+    const { made, card } = await seedGallery();
+    let htmlHits = 0; let gone = false;
+    await page.route(/\/mockups\/[^/]+\/html$/, async (route) => { htmlHits += 1; if (gone) await route.fulfill({ status: 404, body: 'gone' }); else await route.continue(); });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    const open = () => page.locator('.gallery').getByRole('link', { name: 'Open full size' }).click();
+    const o = page.locator('.mo-dialog');
+    await open();
+    await expect(page.frameLocator('.mo-dialog iframe').locator('#screen')).toHaveText('Screen 1');
+    expect(await o.locator('iframe').getAttribute('sandbox')).toBe('');
+    await expect(o.locator('.mo-name')).toHaveText('Screen 1');
+    // A draft, then close.
+    await o.getByRole('button', { name: 'Comment on a spot' }).click();
+    await o.getByRole('button', { name: 'Place pin at center' }).click();
+    await o.locator('.spot-text').fill('Keep me');
+    await page.keyboard.press('Escape'); await expect(o).toHaveCount(0);
+    // The original is gone while its card stays listed.
+    gone = true;
+    await open();
+    await expect(o.locator('.mp-veil')).toBeVisible();
+    await expect(o.locator('.mo-name')).toHaveText('Screen 1');
+    await expect(o.locator('.spot-text')).toHaveValue('Keep me');
+    await expect(o.locator('.spot-box').getByRole('button', { name: 'Send' })).toBeDisabled();
+    await expect(o.getByRole('button', { name: 'Move pin' })).toBeDisabled();
+    await o.getByRole('button', { name: 'Files' }).click();
+    await expect(o.locator('.mo-dl-html')).toHaveAttribute('aria-disabled', 'true');
+    await expect(o.locator('.mo-dl-png')).toBeDisabled();
+    // Unchanged polls inside the trust window fetch nothing more.
+    const hits = htmlHits; await page.waitForTimeout(2500);
+    expect(htmlHits).toBe(hits);
+    // It comes back: reopening draws it again.
+    await page.keyboard.press('Escape'); await expect(o).toHaveCount(0);
+    gone = false;
+    await open();
+    await expect(page.frameLocator('.mo-dialog iframe').locator('#screen')).toHaveText('Screen 1');
+    await expect(o.locator('.mp-veil')).toBeHidden();
+    await expect(o.locator('.spot-text')).toHaveValue('Keep me');
+    await expect(o.locator('.spot-box').getByRole('button', { name: 'Send' })).toBeEnabled();
+  });
+});
+
+test.describe('mockups popup: placed phone hint', () => {
+  test.use({ viewport: PHONE, hasTouch: true });
+  test('the hint after a pin is placed reads exactly Drag to pan · pinch to zoom', async ({ page }) => {
+    const { made } = await seedGallery();
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await page.locator('.gallery').getByRole('link', { name: 'Open full size' }).click();
+    const o = page.locator('.mo-dialog');
+    await expect(page.frameLocator('.mo-dialog iframe').locator('#screen')).toBeVisible();
+    await o.getByRole('button', { name: 'Comment on a spot' }).click();
+    await o.getByRole('button', { name: 'Place pin at center' }).click();
+    await expect(o.locator('.spot-pin')).toBeVisible();
+    await expect(o.locator('.mp-hint')).toHaveText('Drag to pan · pinch to zoom');
+  });
+});

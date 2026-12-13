@@ -11,6 +11,19 @@
     return n;
   };
   const isCoarse = () => window.matchMedia('(pointer: coarse)').matches || window.innerWidth <= 600;
+  // How long an exact source route's status is trusted while the popup stays on it; unchanged polls inside this window fetch nothing.
+  const RECHECK_MS = 15000;
+  const hasRoute = (screen) => !screen.load && !!screen.src;
+  // The exact original route's status: 'gone' for a 404 or 410, 'ok' for a success, 'unknown' for anything else (a 503, a network error).
+  // An unknown answer never changes what is known: a first mount draws the frame as before, and an original already known to be gone
+  // stays unavailable until a real success.
+  async function probe(screen) {
+    try {
+      const r = await fetch(screen.src, { cache: 'no-store', credentials: 'same-origin' });
+      if (r.body) r.body.cancel().catch(() => {});
+      return r.status === 404 || r.status === 410 ? 'gone' : r.ok ? 'ok' : 'unknown';
+    } catch { return 'unknown'; }
+  }
   const PNG_FAILED = 'This browser could not make a PNG of this mockup. Download HTML instead.';
 
   // opts: {canvasHost, zoomEl (the zoom controls go here), spotHostEl (where the Comment on a spot button goes), canSend() -> bool, send(text) -> Promise,
@@ -83,7 +96,7 @@
         const st = api && api.state();
         if (!st || !st.active) viewport.setHint(hintDefault());
         else if (placing()) viewport.setHint((isCoarse() ? 'Tap' : 'Click') + ' or drag to mark a spot or area, or use Place pin at center');
-        else viewport.setHint('Drag to pan · pinch to zoom · Move pin to place again');
+        else viewport.setHint('Drag to pan · pinch to zoom');
       }
       const viewport = window.WCPictureViewport.attach({
         toolbarEl: opts.zoomEl, bodyEl: host, contentEl: wrap, width: spec.width, height: spec.height,
@@ -123,7 +136,7 @@
         send: opts.send,
       });
       api = btn.spot;
-      mounted = { screen, viewport, api, btn, ghost, setUnavailable(flag) {
+      mounted = { screen, viewport, api, btn, ghost, routeGone: !!content.routeGone, dataGone: ghost && !content.routeGone, checkedAt: Date.now(), checking: false, setUnavailable(flag) {
         unavailable = !!flag; veil.hidden = !unavailable; host.classList.toggle('mp-unavailable', unavailable);
         if (unavailable) api.cancelDrag();
         refresh();
@@ -152,18 +165,47 @@
       build(screen, { html: response.html });
     }
 
+    // The original's route answered 404 while the popup sits on it (or on opening it): keep its name, draft and unavailable state.
+    function recheck(m) {
+      if (!hasRoute(m.screen) || m.checking || m.dataGone || Date.now() - m.checkedAt < RECHECK_MS) return;
+      m.checking = true;
+      probe(m.screen).then((res) => {
+        m.checking = false;
+        if (destroyed || mounted !== m) return;
+        m.checkedAt = Date.now();
+        if (res === 'gone' && !m.routeGone) { m.routeGone = true; m.setUnavailable(true); }
+        else if (res === 'ok' && m.routeGone) {
+          m.routeGone = false;
+          if (m.ghost) { token += 1; build(m.screen, {}); return; }
+          m.setUnavailable(m.dataGone);
+        }
+        opts.onChange();
+      });
+    }
+    async function mountRoute(screen, mine) {
+      pending = { id: screen.id, sig: screen.sig };
+      message('Loading mockup…');
+      const res = await probe(screen);
+      if (destroyed || mine !== token) return;
+      pending = null;
+      build(screen, res === 'gone' ? { ghost: true, routeGone: true } : {});
+    }
+
     // state: {gone} — the original is no longer reachable. Calling show() again for the screen already drawn only refreshes its
-    // availability, so the thread's polls never rebuild, refetch or move a viewer.
+    // availability, so the thread's polls never rebuild or move a viewer; an exact source route is re-checked at most every RECHECK_MS.
     function show(screen, state = {}) {
       if (destroyed) return;
       const gone = !!state.gone;
       const same = (x) => x && x.id === screen.id && x.sig === screen.sig;
-      if (mounted && same(mounted.screen) && !(mounted.ghost && !gone)) { mounted.screen = screen; mounted.setUnavailable(gone); opts.onChange(); return; }
+      if (mounted && same(mounted.screen) && !(mounted.ghost && !gone && !mounted.routeGone)) {
+        const m = mounted; m.screen = screen; m.dataGone = gone;
+        m.setUnavailable(gone || m.routeGone); recheck(m); opts.onChange(); return;
+      }
       if (!mounted && !gone && (same(pending) || same(failure))) return;
       pending = null; failure = null;
       const mine = ++token;
       if (gone) { build(screen, { ghost: true }); return; }
-      if (!screen.load) { build(screen, {}); return; }
+      if (!screen.load) { if (hasRoute(screen)) mountRoute(screen, mine); else build(screen, {}); return; }
       load(screen, mine);
     }
 
