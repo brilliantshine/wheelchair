@@ -1,33 +1,82 @@
 'use strict';
 
-const fs = require('node:fs/promises');
-const path = require('node:path');
-const crypto = require('node:crypto');
-const marked = new WeakMap();
-function markerPath(hub, id, name) {
-  const key = crypto.createHash('sha256').update(JSON.stringify([id, name])).digest('hex');
-  return path.join(hub.stateDir, 'typing-admissions', key);
+function binding(thread, target, entry, original) {
+  return {
+    thread: thread.id,
+    machine: entry._lead_input?.machine ?? original?.machine ?? thread.machine,
+    session: entry._lead_input?.session ?? entry._managed_retry?.session ?? original?.session ?? target.name,
+    session_instance: entry._lead_input?.session_instance ?? original?.session_instance ?? target.session_instance ?? null,
+    pane_generation: entry._lead_input?.pane_generation ?? original?.pane_generation ?? target.pane_generation ?? null,
+    owner_session: target.name,
+    entry_id: entry.id,
+    submit_id: entry.submit_id,
+    protocol: entry._lead_input?.protocol ?? (target._lead_input_enrollment?.state === 'committed' ? 'enrolled' : 'legacy'),
+  };
 }
-// This independent local fence survives a hub restart without waiting for the
-// thread lock. Archive admission and this write share the short admission lane.
-async function markAdmission(hub, id, name) {
-  let map = marked.get(hub);
-  if (!map) marked.set(hub, map = new Map());
-  const file = markerPath(hub, id, name);
-  if (map.has(file)) return map.get(file);
-  const write = (async () => {
-    await fs.mkdir(path.dirname(file), { recursive: true });
-    const handle = await fs.open(file, 'a');
-    try { await handle.sync(); } finally { await handle.close(); }
-    const directory = await fs.open(path.dirname(file), 'r');
-    try { await directory.sync(); } finally { await directory.close(); }
-  })();
-  map.set(file, write);
-  try { await write; } catch (error) { map.delete(file); throw error; }
+const keyOf = attempt => JSON.stringify([
+  attempt.thread, attempt.machine, attempt.session, attempt.session_instance, attempt.pane_generation,
+  attempt.owner_session, attempt.entry_id, attempt.submit_id,
+]);
+
+function atRisk(entry) {
+  const input = entry._lead_input;
+  return Boolean(entry.id && entry.submit_id && entry.source !== 'consultation'
+    && !(entry.private_secret_notice && !input)
+    && !['no_effect', 'unsent', 'accepted'].includes(input?.state)
+    && input?.typing_refusal !== true);
 }
-async function hasAdmission(hub, id, name) {
-  try { await fs.access(markerPath(hub, id, name)); return true; }
-  catch (error) { return error.code !== 'ENOENT'; }
+
+function attemptsFor(thread, name, body) {
+  const target = thread.sessions.find(item => item.name === name);
+  const queue = target.queue?.length ? target.queue : thread.queues?.[name] || [];
+  return queue.filter(atRisk).map(entry => admittedAttempt(thread, target, entry) || binding(thread, target, entry)).filter(attempt =>
+    attempt.machine === thread.machine && attempt.session === name
+    && attempt.session_instance === body.session_instance && attempt.pane_generation === body.pane_generation);
+}
+
+function sameAdmission(thread, target, entry, attempt) {
+  return atRisk(entry) && keyOf(attempt) === keyOf(binding(thread, target, entry, attempt));
+}
+
+function admittedAttempt(thread, target, entry) {
+  if (!thread._typing_admissions?.length || !atRisk(entry)) return null;
+  // Older legacy reservations lack a pane binding in the entry itself. Their
+  // original entry and submit ID identify the binding captured at admission.
+  return thread._typing_admissions.find(attempt => attempt.entry_id === entry.id && attempt.submit_id === entry.submit_id
+    && sameAdmission(thread, target, entry, attempt)) || null;
+}
+
+// Archive and manual dispatch share an admission lane. Use the atomic state
+// queue here, independently of the broad thread lock and any machine I/O.
+async function markAdmission(hub, thread, attempts) {
+  const known = new Set((thread._typing_admissions || []).map(keyOf));
+  const added = attempts.filter(attempt => !known.has(keyOf(attempt)));
+  if (!added.length) return false;
+  await hub.updateThread(thread.id, current => { (current._typing_admissions ||= []).push(...added); });
+  return true;
+}
+
+async function queryAttempt(hub, attempt) {
+  try {
+    const thread = { machine: attempt.machine }, target = { name: attempt.session };
+    return attempt.protocol === 'enrolled'
+      ? await require('./lead-input.js').queryReceipt(hub, thread, target, attempt.submit_id)
+      : await require('./lead-recovery.js').querySubmission(hub, thread, target, attempt.submit_id);
+  } catch {
+    return null;
+  }
+}
+
+function exactReceipt(attempt, receipt) {
+  return receipt?.id === attempt.submit_id
+    && (receipt.session_instance == null || receipt.session_instance === attempt.session_instance)
+    && (receipt.pane_generation == null || receipt.pane_generation === attempt.pane_generation);
+}
+
+function needsHold(attempt, receipt) {
+  return !exactReceipt(attempt, receipt) || receipt.terminal_transferred === true
+    || receipt.disposition === 'absent' || receipt.state === 'unknown'
+    || (attempt.protocol === 'legacy' && receipt.state === 'running');
 }
 
 const pending = new WeakMap();
@@ -43,21 +92,28 @@ function active(hub, id, name) { return Boolean(pending.get(hub)?.get(JSON.strin
 // An exact machine record, rather than terminal text or a generic running state, is
 // the only evidence that manual input took custody of a pending attempt.
 function hold(thread, target, entry) {
-  const queue = target.queue || [];
+  const queue = target.queue?.length ? target.queue : thread.queues?.[target.name] || [];
   const index = queue.findIndex(item => item.id === entry.id && item.submit_id === entry.submit_id);
   if (index < 0 || !entry.submit_id) return false;
+  const attempt = admittedAttempt(thread, target, entry) || binding(thread, target, entry);
   const [saved] = queue.splice(index, 1);
-  thread.queues ||= {};
-  thread.queues[target.name] = queue;
+  target.queue = queue;
+  (thread.queues ||= {})[target.name] = queue;
   thread._typing_transferred ||= [];
   if (!thread._typing_transferred.some(item => item.entry.id === saved.id && item.entry.submit_id === saved.submit_id)) {
-    thread._typing_transferred.push({ machine: saved._lead_input?.machine ?? thread.machine, session: saved._lead_input?.session ?? saved._managed_retry?.session ?? target.name, owner_session: target.name, session_instance: saved._lead_input?.session_instance ?? target.session_instance ?? null,
-      pane_generation: saved._lead_input?.pane_generation ?? target.pane_generation ?? null, entry: saved });
+    const { machine, session, owner_session, session_instance, pane_generation } = attempt;
+    thread._typing_transferred.push({ machine, session, owner_session, session_instance, pane_generation, entry: saved });
   }
   return true;
 }
 // Stale whole-thread writes must not erase custody or revive its old queue entry.
 function protect(previous, thread) {
+  const admissions = previous?._typing_admissions || [];
+  if (admissions.length) {
+    thread._typing_admissions = [...new Map(
+      [...admissions, ...(thread._typing_admissions || [])].map(attempt => [keyOf(attempt), attempt]),
+    ).values()];
+  }
   const old = previous?._typing_transferred || [];
   if (!old.length) return;
   const merged = new Map([...(thread._typing_transferred || []), ...old].map(item => [JSON.stringify([item.session, item.entry.id, item.entry.submit_id]), item]));
@@ -76,58 +132,49 @@ function rows(thread, name) {
   }));
 }
 function matches(thread, id, at) {
-  return (thread._typing_transferred || []).some(item => id ? item.entry.id === id : item.entry.at === at);
+  const selected = entry => id ? entry.id === id : entry.at === at;
+  return (thread._typing_transferred || []).some(item => selected(item.entry))
+    || Boolean(thread._typing_admissions?.length && thread.sessions?.some(target =>
+      (target.queue || []).some(entry => selected(entry) && admittedAttempt(thread, target, entry))));
 }
+
 const scans = new WeakMap();
-function reconcile(hub, threadId, name) {
+function reconcile(hub, threadId, name, attempts) {
+  if (!attempts.length) return Promise.resolve();
   let map = scans.get(hub);
   if (!map) scans.set(hub, map = new Map());
   const key = JSON.stringify([threadId, name]);
-  const existing = map.get(key);
-  if (existing) { existing.again = true; return existing.promise; }
-  const run = { again: false, promise: null };
+  let run = map.get(key);
+  if (run) {
+    for (const attempt of attempts) run.attempts.set(keyOf(attempt), attempt);
+    return run.promise;
+  }
+  run = { attempts: new Map(attempts.map(attempt => [keyOf(attempt), attempt])) };
   map.set(key, run);
   run.promise = (async () => {
-    do { run.again = false; await reconcileOnce(hub, threadId, name); } while (run.again);
+    while (run.attempts.size) {
+      const batch = [...run.attempts.values()];
+      run.attempts.clear();
+      for (const attempt of batch) await reconcileAttempt(hub, attempt);
+    }
   })().finally(() => map.delete(key));
   return run.promise;
 }
-async function reconcileOnce(hub, threadId, name) {
-  const before = await hub.threadSnapshot(threadId);
-  const target = before.sessions?.find(item => item.name === name);
-  if (!target) return;
-  const attempts = (target.queue || []).filter(entry => entry.submit_id && !entry._lead_input?.typing_refusal).map(entry => ({
-    id: entry.id, submit: entry.submit_id, protocol: entry._lead_input?.protocol,
-    machine: entry._lead_input?.machine ?? before.machine, session: entry._lead_input?.session ?? entry._managed_retry?.session ?? name,
-    instance: entry._lead_input?.session_instance ?? target.session_instance ?? null,
-    pane: entry._lead_input?.pane_generation ?? target.pane_generation ?? null,
-  }));
-  for (const attempt of attempts) {
-    let record;
-    try {
-      const originalThread = { ...before, machine: attempt.machine };
-      const originalTarget = { ...target, name: attempt.session };
-      record = attempt.protocol === 'enrolled'
-        ? await require('./lead-input.js').queryReceipt(hub, originalThread, originalTarget, attempt.submit)
-        : await require('./lead-recovery.js').querySubmission(hub, originalThread, originalTarget, attempt.submit);
-    } catch { record = null; }
-    // An unavailable or mismatched record cannot prove the old attempt stayed untouched.
-    // Keep its original identity and text as uncertain until a later recovery workflow.
-    if (record && record.id === attempt.submit && record.state !== 'unknown' && record.disposition !== 'absent' && record.terminal_transferred !== true) continue;
-    await hub.withThread(threadId, async () => {
-      const fresh = await hub.thread(threadId);
-      const current = fresh.sessions?.find(item => item.name === name);
-      const entry = current?.queue?.find(item => item.id === attempt.id && item.submit_id === attempt.submit);
-      if (!entry || (entry._lead_input?.machine ?? fresh.machine) !== attempt.machine
-          || (entry._lead_input?.session ?? entry._managed_retry?.session ?? name) !== attempt.session
-          || (entry._lead_input?.session_instance ?? current.session_instance ?? null) !== attempt.instance
-          || (entry._lead_input?.pane_generation ?? current.pane_generation ?? null) !== attempt.pane) return;
-      if (hold(fresh, current, entry)) {
-        await hub.save(fresh);
-        require('./sessions.js').releaseTransferred(hub, threadId, name, entry);
-      }
-    });
-  }
-  require('./sessions.js').wakeOrdinary(hub, threadId, name).catch(() => {});
+
+async function reconcileAttempt(hub, attempt) {
+  if (hub.closed || !needsHold(attempt, await queryAttempt(hub, attempt))) return;
+  await hub.withThread(attempt.thread, async () => {
+    const fresh = await hub.thread(attempt.thread);
+    const target = fresh.sessions?.find(item => item.name === attempt.owner_session);
+    if (hub.closed || !target) return;
+    const queue = target.queue?.length ? target.queue : fresh.queues?.[target.name] || [];
+    const entry = queue.find(item => item.id === attempt.entry_id && item.submit_id === attempt.submit_id);
+    if (!entry || !sameAdmission(fresh, target, entry, attempt)) return;
+    if (hold(fresh, target, entry)) {
+      await hub.save(fresh);
+      require('./sessions.js').releaseTransferred(hub, attempt.thread, target.name, entry);
+    }
+  });
 }
-module.exports = { hold, rows, matches, reconcile, begin, active, protect, markAdmission, hasAdmission };
+
+module.exports = { hold, rows, matches, reconcile, begin, active, protect, attemptsFor, markAdmission, admittedAttempt, queryAttempt, exactReceipt, needsHold };

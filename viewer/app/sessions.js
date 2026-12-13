@@ -2149,6 +2149,13 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
   if (successionOnly || !canDeliver(hub, thread, target, midTurn)) return false;
   const pending = splitState(hub).inflight.get(thread.id);
   if (!midTurn && next.source !== 'consultation' && pending && (split || pending.name === target.name)) return false;
+  const transfers = require('./typing-transfers.js');
+  const admission = transfers.admittedAttempt(thread, target, next);
+  if (admission && transfers.needsHold(admission, await transfers.queryAttempt(hub, admission))) {
+    if (transfers.hold(thread, target, next)) await hub.save(thread);
+    if (target.queue?.length) setImmediate(() => wakeOrdinary(hub, thread.id, target.name).catch(() => {}));
+    return false;
+  }
   // Newer input may start a turn only after the inheritance has been seen to end.
   if (target.inheriting && !midTurn) planning.adopt(hub, thread);
   if (next.restart_context && !next.submit_id && !next._lead_input) {
@@ -2239,6 +2246,8 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
       protocol: 'legacy',
       machine: thread.machine,
       session: target.name,
+      session_instance: target.session_instance ?? null,
+      pane_generation: target.pane_generation ?? null,
       kind: next.source,
       intent: (midTurn || next.send_now_priority) ? 'send_now' : 'ordinary',
       text: submitted,
@@ -2824,24 +2833,10 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     shouldDeliver = false;
     const archivedId = payload.submission?.id || payload.submit_id;
     const archivedEntry = (thread._archived_queue || []).find(item => item.submit_id === archivedId && item.session === target.name);
-    let maySettle = !archivedEntry;
-    if (archivedEntry && !archivedEntry.terminal_transferred
-        && !await require('./typing-transfers.js').hasAdmission(hub, thread.id, target.name)) {
-      maySettle = true;
-    } else if (archivedEntry && !archivedEntry.terminal_transferred) {
-      let evidence;
-      try {
-        evidence = archivedEntry.receipt?.protocol === 'legacy'
-          ? await leadRecovery.querySubmission(hub, thread, target, archivedId)
-          : await leadInput.queryReceipt(hub, thread, target, archivedId);
-      } catch { /* an unavailable record cannot exclude transfer */ }
-      if (evidence?.id === archivedId && evidence.terminal_transferred === true) {
-        archivedEntry.terminal_transferred = true;
-        archivedEntry.v = (archivedEntry.v || 0) + 1;
-        await hub.save(thread);
-      } else maySettle = evidence?.id === archivedId && evidence.terminal_transferred !== true;
-    }
-    if (maySettle && require('./archive-confirmed.js').lateEvidence(thread, payload)) await hub.save(thread);
+    const admission = archivedEntry?._typing_admission;
+    const typingReceipt = admission && !archivedEntry.terminal_transferred
+      ? await require('./typing-transfers.js').queryAttempt(hub, admission) : null;
+    if (require('./archive-confirmed.js').lateEvidence(thread, payload, typingReceipt)) await hub.save(thread);
   }
   if (payload.type === 'idle' || payload.type === 'idle-blocked') {
     return require('./delivery-checks.js').verdict(hub, thread, target, payload, {

@@ -5620,6 +5620,9 @@ test('typing batch admission bounds text, entries and identity', () => {
   const { validate } = require('../app/typing.js');
   const batch = { op: 'batch', session_instance: 'instance', pane_generation: 1, epoch: 'boot', view: 'view', generation: 'generation', revision: 0, seq: 1, entries: [{ text: '-;\\🙂' }, { key: 'Enter' }] };
   assert.doesNotThrow(() => validate(batch));
+  assert.doesNotThrow(() => validate({ ...batch, op: 'release', cancel: true }));
+  assert.throws(() => validate({ ...batch, cancel: true }), { status: 400 });
+  assert.throws(() => validate({ ...batch, op: 'release', cancel: false }), { status: 400 });
   for (const bad of [
     { entries: [{ text: 'a\nb' }] }, { entries: [{ text: 'x'.repeat(4097) }] },
     { entries: Array.from({ length: 65 }, () => ({ key: 'Enter' })) },
@@ -5631,17 +5634,18 @@ test('typing dispatch starts without waiting for the thread lock and rechecks me
   const { dispatch } = require('../app/typing.js');
   const body = { op: 'batch', session_instance: 'instance', pane_generation: 1, epoch: 'boot', view: 'view', generation: 'gen', revision: 1, seq: 1, entries: [{ key: 'Enter' }] };
   const record = { id: 'id', machine: 'hub', sessions: [{ name: 'wc-test-lead', role: 'lead', live: true, ready: true, session_instance: 'instance', pane_generation: 1 }] };
-  let reached = false;
+  const reached = [];
   const hub = {
-    stateDir: await makeTemp('typing-admission-fence-'),
     threadBySession: async () => structuredClone(record),
     threadSnapshot: async () => structuredClone(record),
     withThread: () => { throw new Error('thread lock taken'); },
-    client: { preparePassThrough: async () => () => { reached = true; return Promise.resolve({ status: 200, body: { ok: true } }); } },
+    client: { preparePassThrough: async (_machine, _route, _method, input) => () => { reached.push(input); return Promise.resolve({ status: 200, body: { ok: true } }); } },
   };
   const start = performance.now();
   assert.equal((await dispatch(hub, 'wc-test-lead', body)).status, 200);
-  assert.ok(reached);
+  const cancellation = { ...body, op: 'release', cancel: true };
+  assert.equal((await dispatch(hub, 'wc-test-lead', cancellation)).status, 200);
+  assert.deepEqual(reached, [body, cancellation]);
   assert.ok(performance.now() - start < 1000);
   record.sessions[0].pane_generation = 2;
   await assert.rejects(dispatch(hub, 'wc-test-lead', body), { status: 409 });
@@ -5704,7 +5708,7 @@ test('a stale thread save cannot revive a transferred attempt or expose its rece
   assert.doesNotMatch(serializeChatJson(stale), /private-submit|_typing_transferred/);
 });
 
-test('first typing batch reaches the machine while an unrelated hub thread lock is held', async () => {
+test('first typing batch reaches the machine while an unrelated hub thread lock is held', async t => {
   const { dispatch } = require('../app/typing.js');
   const hub = new Hub({ stateDir: await makeTemp('typing-contention-'), codeVersion: '' });
   await hub.state.init();
@@ -5718,37 +5722,62 @@ test('first typing batch reaches the machine while an unrelated hub thread lock 
   const entered = new Promise(resolve => { locked = resolve; });
   const work = hub.withThread(id, async () => { locked(); await held; });
   await entered;
-  let reachedAt;
+  const update = hub.updateThread.bind(hub);
+  let admissionWrites = 0, reachedAt;
+  hub.updateThread = (...args) => { admissionWrites++; return update(...args); };
   hub.client.preparePassThrough = async () => () => { reachedAt = performance.now(); return Promise.resolve({ status: 200, body: { ok: true } }); };
-  const started = performance.now();
+  const body = { op: 'batch', session_instance: 'instance', pane_generation: 1, epoch: 'boot', view: 'view', generation: 'gen', revision: 0, seq: 1, entries: [{ key: 'Enter' }] };
+  let deadline;
   try {
-    const result = await Promise.race([
-      dispatch(hub, name, { op: 'batch', session_instance: 'instance', pane_generation: 1, epoch: 'boot', view: 'view', generation: 'gen', revision: 0, seq: 1, entries: [{ key: 'Enter' }] }),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('typing waited for lock')), 1000)),
-    ]);
-    assert.equal(result.status, 200);
-    assert.ok(reachedAt >= started && reachedAt - started < 1000);
-  } finally { release(); await work; hub.closed = true; }
+    for (const risk of [false, true]) {
+      if (risk) await update(id, thread => {
+        thread.sessions[0].queue = [{ id: 'at-risk', submit_id: 'contended-attempt', source: 'user', text: 'original' }];
+      });
+      const started = performance.now();
+      const result = await Promise.race([
+        dispatch(hub, name, { ...body, seq: risk ? 2 : 1 }),
+        new Promise((_, reject) => { deadline = setTimeout(() => reject(new Error('typing waited for lock')), 1000); }),
+      ]);
+      clearTimeout(deadline);
+      assert.equal(result.status, 200);
+      assert.ok(hub.isThreadLocked(id));
+      assert.equal(admissionWrites, risk ? 1 : 0);
+      assert.equal((await hub.threadSnapshot(id))._typing_admissions?.[0]?.submit_id, risk ? 'contended-attempt' : undefined);
+      t.diagnostic(`first key while thread lock held: risk=${risk}, admission writes=${admissionWrites}, machine arrival=${(reachedAt - started).toFixed(2)} ms`);
+    }
+  } finally { clearTimeout(deadline); hub.closed = true; release(); await work; }
 });
 
-test('archive retains an admitted manual transfer and ignores later delivery evidence', async () => {
+test('archive retains only the admitted exact attempt while a manual reply is held', async t => {
   const archive = require('../app/archive-confirmed.js');
-  const transfers = require('../app/typing-transfers.js');
+  const { dispatch } = require('../app/typing.js');
   const hub = new Hub({ stateDir: await makeTemp('typing-archive-'), codeVersion: '' });
   await hub.state.init(); hub.archiveAutoSchedule = false;
   const entry = { id: 'entry', at: '2026-01-01T00:00:00Z', source: 'user', text: 'original', submit_id: 'submit', _lead_input: { id: 'submit', protocol: 'enrolled', state: 'possible_dispatch', session: 'wc-archive-lead', session_instance: 'instance', pane_generation: 1, machine: 'hub' } };
-  const target = { name: 'wc-archive-lead', role: 'lead', live: true, ready: true, session_instance: 'instance', pane_generation: 1, queue: [entry] };
+  const paused = { ...entry, id: 'paused', submit_id: 'paused-submit', text: 'waiting', _lead_input: { ...entry._lead_input, id: 'paused-submit', state: 'no_effect', typing_refusal: true } };
+  const target = { name: 'wc-archive-lead', role: 'lead', live: true, ready: true, session_instance: 'instance', pane_generation: 1, queue: [entry, paused] };
   const thread = { id: 'archive-test', machine: 'hub', sessions: [target], queues: { [target.name]: target.queue }, cards: [], pinned: {}, sent: [] };
   await hub.save(thread);
-  const finish = transfers.begin(hub, thread.id, target.name);
+  let finish, keyArrived, replied = false;
+  const arrived = new Promise(resolve => { keyArrived = resolve; });
+  const reply = new Promise(resolve => { finish = resolve; }).then(() => { replied = true; return { status: 200 }; });
+  hub.client.preparePassThrough = async () => () => { keyArrived(); return reply; };
+  const body = { op: 'batch', session_instance: 'instance', pane_generation: 1, epoch: 'boot', view: 'view', generation: 'gen', revision: 1, seq: 1, entries: [{ key: 'Enter' }] };
+  const key = dispatch(hub, target.name, body);
   try {
+    await Promise.race([arrived, key.then(() => assert.fail('manual request returned before the held reply'))]);
+    const started = performance.now();
     await archive.confirm(hub, thread.id, { confirmation_id: 'confirmation-1', incarnation: archive.incarnationOf(thread) });
+    assert.equal(replied, false);
     const saved = await hub.thread(thread.id);
+    assert.deepEqual(saved._typing_admissions.map(attempt => attempt.submit_id), ['submit']);
     assert.equal(saved._typing_transferred[0].entry.text, 'original');
     assert.equal(saved._typing_transferred[0].entry._lead_input.session_instance, 'instance');
     assert.equal(archive.lateEvidence(saved, { type: 'turn-ended', session: target.name, submission: { id: 'submit', state: 'done' } }), false);
-    assert.equal(saved._archived_queue.length, 0);
-  } finally { finish(); hub.closed = true; }
+    assert.deepEqual(saved._archived_queue.map(item => [item.id, item.state, Boolean(item._typing_admission)]), [['paused', 'unsent', false]]);
+    await assert.rejects(dispatch(hub, target.name, { ...body, seq: 2 }), { status: 409 });
+    t.diagnostic(`Archive committed in ${(performance.now() - started).toFixed(2)} ms while manual reply was held; exact submit retained, paused-submit outside fence`);
+  } finally { hub.closed = true; finish(); await key; }
 });
 
 test('a transferred in-flight receipt frees the slot for later identical chat', async () => {
@@ -5805,7 +5834,7 @@ test('a transferred in-flight receipt frees the slot for later identical chat', 
   } finally { releaseVerification(); await oldWake.catch(() => {}); hub.closed = true; }
 });
 
-test('live hub keeps transferred receipt uncertain while later identical chat is delivered', async () => {
+test('live hub keeps transferred receipt uncertain while later identical chat is delivered', async t => {
   const http = require('node:http');
   const dir = await makeTemp('typing-live-hub-');
   const receipts = new Map(), writes = [], calls = [];
@@ -5885,6 +5914,7 @@ test('live hub keeps transferred receipt uncertain while later identical chat is
       const rows = chat.thread?.queues?.[name] || [];
       return rows.length === 1 && rows[0].text === 'identical' && rows[0].terminal_transferred === true;
     }, 'public original held and later queue removed');
+    const laterSettledAt = performance.now();
     releaseVerification();
     assert.equal((await first).status, 202);
     const saved = JSON.parse(await fs.readFile(file, 'utf8'));
@@ -5902,6 +5932,11 @@ test('live hub keeps transferred receipt uncertain while later identical chat is
     const retried = calls.findIndex((call, index) => index > released && call.path.endsWith('/submit') && call.id === pausedId);
     assert.ok(refused < released && released < retried, 'release wakes the same refused reservation');
     assert.ok(performance.now() - started < 15000);
+    t.diagnostic(JSON.stringify({
+      manual_ops: ops, first_submit: writes[0].id, pause_refused: pausedId, later_settled: writes[1].id,
+      later_settled_ms: Number((laterSettledAt - started).toFixed(2)),
+      old_reply_ms: Number((performance.now() - started).toFixed(2)), old_held: saved._typing_transferred[0].entry.submit_id,
+    }));
   } finally {
     releaseVerification();
     if (server) await server.stop();
@@ -5973,28 +6008,79 @@ test('a proven no-effect typing refusal can migrate when its lead ends', async (
   assert.equal(entry._lead_input, undefined);
 });
 
-test('a durable manual admission fences archived evidence after a hub restart', async () => {
+test('after restart Archive preserves a missing exact receipt and settles later ordinary evidence on the same pane', async t => {
   const archive = require('../app/archive-confirmed.js');
-  const transfers = require('../app/typing-transfers.js');
+  const { dispatch } = require('../app/typing.js');
   const dir = await makeTemp('typing-archive-restart-');
   const first = new Hub({ stateDir: dir, codeVersion: '' }); await first.state.init();
   const id = 'archive-restart', name = 'wc-archive-lead';
   const entry = { id: 'old', submit_id: 'submit-old', text: 'original', source: 'user', at: '2026-01-01T00:00:00Z', _lead_input: { id: 'submit-old', protocol: 'enrolled', state: 'possible_dispatch', session: name, machine: 'hub', session_instance: 'instance', pane_generation: 1 } };
-  const target = { name, role: 'lead', live: true, ready: true, session_instance: 'instance', pane_generation: 1, queue: [entry] };
+  const otherPane = { ...entry, id: 'other-pane', submit_id: 'submit-other-pane', _lead_input: { ...entry._lead_input, id: 'submit-other-pane', pane_generation: 0 } };
+  const target = { name, role: 'lead', live: true, ready: true, session_instance: 'instance', pane_generation: 1, queue: [entry, otherPane] };
   const thread = { id, machine: 'hub', sessions: [target], queues: { [name]: target.queue }, cards: [], pinned: {}, sent: [] };
   await first.save(thread);
-  await transfers.markAdmission(first, id, name);
-  first.closed = true;
-  const hub = new Hub({ stateDir: dir, codeVersion: '' }); await hub.state.init(); hub.archiveAutoSchedule = false;
-  hub.call = async () => ({ id: 'submit-old', disposition: 'accepted', terminal_transferred: true });
+  const stale = await first.thread(id);
+  let finish, mutationReached;
+  const reply = new Promise(resolve => { finish = resolve; });
+  const reached = new Promise(resolve => { mutationReached = resolve; });
+  first.client.preparePassThrough = async () => () => { mutationReached(); return reply; };
+  const key = dispatch(first, name, { op: 'batch', session_instance: 'instance', pane_generation: 1, epoch: 'boot', view: 'view', generation: 'gen', revision: 1, seq: 1, entries: [{ key: 'C-u' }] });
+  const hub = new Hub({ stateDir: dir, codeVersion: '' });
   try {
-    assert.equal(await transfers.hasAdmission(hub, id, name), true);
+    await Promise.race([reached, key.then(() => assert.fail('manual request returned before the hub restart'))]);
+    // A still-running operation can publish a copy read before the typing admission.
+    await first.save(stale);
+    await first.close();
+    await hub.state.init(); hub.archiveAutoSchedule = false;
+    const later = { ...entry, id: 'later', submit_id: 'submit-later', text: 'ordinary later', _lead_input: { ...entry._lead_input, id: 'submit-later' } };
+    await hub.updateThread(id, current => { current.sessions[0].queue.push(later); });
+    const reads = [];
+    let transferred = false;
+    hub.call = async (machine, route, method, body) => {
+      assert.equal(machine, 'hub');
+      if (route === '/v1/status') return { archive_confirmed_protocol: 1 };
+      if (route === '/v1/archive-confirmed') {
+        const { thread_id, operation_id, incarnation, step } = body;
+        return { protocol: 1, thread_id, operation_id, incarnation, revision: step === 'stop' ? 1 : 2,
+          stopped: true, legacy_drained: true, complete: step === 'preserve',
+          pending: [], attention: [], stopped_sessions: [name], kept_files: [], worktrees: [] };
+      }
+      assert.equal(method, 'GET');
+      const submitId = route.split('/').at(-1);
+      assert.equal(route, `/v1/lead-input/${name}/receipts/${submitId}`);
+      reads.push(submitId);
+      if (submitId !== 'submit-old') return { disposition: 'unknown' };
+      return { id: submitId, disposition: transferred ? 'accepted' : 'absent', terminal_transferred: transferred, session_instance: 'instance', pane_generation: 1 };
+    };
+    const started = performance.now();
     await archive.confirm(hub, id, { confirmation_id: 'confirmation-restart', incarnation: archive.incarnationOf(thread) });
-    await hub.event({ thread_id: id, session: name, type: 'turn-ended', delivery_id: 'late', submission: { id: 'submit-old', state: 'done' } });
-    const saved = await hub.thread(id);
+    let saved = await hub.thread(id);
+    assert.deepEqual(saved._typing_admissions, [{
+      thread: id, machine: 'hub', session: name, session_instance: 'instance', pane_generation: 1,
+      owner_session: name, entry_id: 'old', submit_id: 'submit-old', protocol: 'enrolled',
+    }]);
+    assert.deepEqual(saved._archived_queue.map(row => [row.id, row.state, Boolean(row._typing_admission)]),
+      [['old', 'uncertain', true], ['other-pane', 'uncertain', false], ['later', 'uncertain', false]]);
+    const complete = (submit, delivery) => hub.event({ thread_id: id, session: name, type: 'turn-ended', delivery_id: delivery, submission: { id: submit, state: 'done' } });
+    await complete('submit-old', 'late-old');
+    await complete('submit-later', 'late-later');
+    saved = await hub.thread(id);
     assert.equal(saved._archived_queue[0].text, 'original');
+    assert.equal(saved._archived_queue[0].terminal_transferred, undefined);
+    const states = saved._archived_queue.map(row => [row.id, row.state]);
+    assert.deepEqual(states, [['old', 'uncertain'], ['other-pane', 'uncertain'], ['later', 'delivered']]);
+    assert.deepEqual(reads, ['submit-old']);
+    t.diagnostic(`restart Archive and callbacks: ${JSON.stringify(states)}, receipt lookups=${JSON.stringify(reads)}, ${(performance.now() - started).toFixed(2)} ms`);
+    await archive.advance(hub, id, { force: true });
+    saved = await hub.thread(id);
+    assert.equal(saved._archive_operation.complete, true);
+    assert.equal(saved._archived_queue[0].state, 'uncertain', 'final Archive cleanup cannot treat a missing exact receipt as unsent');
+    assert.deepEqual(reads, ['submit-old', 'submit-old', 'submit-other-pane']);
+    transferred = true;
+    await complete('submit-old', 'late-confirmed-transfer');
+    saved = await hub.thread(id);
     assert.equal(saved._archived_queue[0].state, 'uncertain');
     assert.equal(saved._archived_queue[0].terminal_transferred, true);
     assert.equal(saved._archived_queue[0].receipt.session_instance, 'instance');
-  } finally { hub.closed = true; }
+  } finally { hub.closed = true; finish({ status: 200 }); await key; }
 });

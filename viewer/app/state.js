@@ -511,9 +511,9 @@ class State {
         if (beforeCommit && (await beforeCommit(thread, previous, settings)) === false) return false;
         // A caller can save a thread it read before reconciliation updated its private record.
         if (previous?._package_reconcile) thread._package_reconcile = previous._package_reconcile;
-        // A stale whole-record save never undoes a committed confirmed Archive (see archive-confirmed.js).
-        require('./archive-confirmed.js').protectArchive(previous, thread);
+        // Restore exact typing custody before Archive moves any stale queued input to history.
         require('./typing-transfers.js').protect(previous, thread);
+        require('./archive-confirmed.js').protectArchive(previous, thread);
         require('./packages.js').prepareThreadWrite(previous, thread);
         retainEndedChildren(thread);
         require('./signin-requests.js').cleanupTerminal(thread);
@@ -546,8 +546,8 @@ class State {
       await this.withSettingsLock(async () => {
         if (beforeCommit && (await beforeCommit(thread, previous)) === false) return;
         const settings = await this.settings(null);
-        require('./archive-confirmed.js').protectArchive(previous, thread);
         require('./typing-transfers.js').protect(previous, thread);
+        require('./archive-confirmed.js').protectArchive(previous, thread);
         require('./packages.js').prepareThreadWrite(previous, thread);
         retainEndedChildren(thread);
         require('./signin-requests.js').cleanupTerminal(thread);

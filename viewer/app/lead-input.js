@@ -876,9 +876,11 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
       break;
     }
 
+    const transfers = require('./typing-transfers.js');
+    const admission = transfers.admittedAttempt(thread, target, entry);
     let lookup;
     try {
-      lookup = await queryReceipt(hub, thread, target, entry.submit_id);
+      lookup = admission ? await transfers.queryAttempt(hub, admission) : await queryReceipt(hub, thread, target, entry.submit_id);
     } catch (error) {
       if (error.status === 404 && error.message === 'not found') {
         // Endpoint unsupported on older machine; cannot finalize enrolled state without it.
@@ -889,8 +891,9 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
       break;
     }
 
-    if (lookup?.terminal_transferred === true && lookup.id === entry.submit_id) {
-      if (require('./typing-transfers.js').hold(thread, target, entry)) { changed = true; i--; }
+    if ((admission && transfers.needsHold(admission, lookup))
+        || (lookup?.terminal_transferred === true && lookup.id === entry.submit_id)) {
+      if (transfers.hold(thread, target, entry)) { changed = true; i--; }
       continue;
     }
     const disp = lookup?.disposition;
