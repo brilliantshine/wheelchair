@@ -163,7 +163,7 @@
       if (movePin) { movePin.hidden = !placed; movePin.disabled = d.pending || blocked || moving; }
       if (center) { center.hidden = placed && !moving; center.disabled = d.pending || blocked || !(opts.centerEnabled && opts.centerEnabled()); }
       // A live region: written only when its words change, so panning and zooming do not make it announce the same line again.
-      if (status) { const next = blocked ? 'This original is no longer available · your draft is kept, not sent' : placed ? (moving ? 'Placing again · your last mark stays until you place a new one' : (d.selection.kind === 'point' ? 'Pin placed' : 'Area marked') + ' · stays put as you pan and zoom') : 'Click, tap or drag on the mockup, or pan the center mark over a spot'; if (status.textContent !== next) status.textContent = next; }
+      if (status) { const next = blocked ? 'This original is no longer available · your draft is kept, not sent' : placed ? (moving ? 'Placing again · your last mark stays until you place a new one' : (d.selection.kind === 'point' ? 'Pin placed' : 'Area marked') + ' · stays put as you pan') : 'Click, tap or drag on the mockup, or pan the center mark over a spot'; if (status.textContent !== next) status.textContent = next; }
       layer.classList.toggle('pending', d.pending); err.textContent = d.error || '';
     }
     if (d) d.paint = paint;
