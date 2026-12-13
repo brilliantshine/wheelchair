@@ -1055,6 +1055,9 @@ html[data-theme-mode="light"] .mo-dialog { box-shadow: 0 10px 40px #0004; }
 /* The popup's primary buttons use the app's primary-entry colours: deep blue with white text in the default light theme, the accent elsewhere. */
 .mo-dialog button.primary, .mo-dialog .btn.primary { background: var(--private-entry-primary-bg, var(--accent)); border-color: var(--private-entry-primary-bg, var(--accent)); color: var(--private-entry-primary-ink, var(--accent-ink)); }
 .mo-dialog button.primary:hover:not(:disabled), .mo-dialog .btn.primary:hover:not(:disabled) { background: var(--private-entry-primary-hover, var(--accent-hover)); border-color: var(--private-entry-primary-hover, var(--accent-hover)); color: var(--private-entry-primary-hover-ink, var(--accent-hover-ink)); }
+/* The approved default light popup draws Close and Send comment in #1f6fb8 with white text; configured themes keep their own accent. */
+html[data-theme-mode="light"][data-theme-preset="default"] .mo-dialog button.primary:not(:hover), html[data-theme-mode="light"][data-theme-preset="default"] .mo-dialog .btn.primary:not(:hover),
+html[data-theme-mode="light"][data-theme-preset="default"] .mo-dialog button.primary:disabled, html[data-theme-mode="light"][data-theme-preset="default"] .mo-dialog .btn.primary:disabled { background: #1f6fb8; border-color: #1f6fb8; color: #fff; }
 .mo-close { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .mo-close > span:first-child { font-size: 17px; line-height: 1; }
 .mo-warning { margin: 0; padding: 8px 16px; background: var(--warn-bg); border-bottom: 1px solid var(--warn-line); color: var(--warn); font-size: 13px; }
@@ -1066,6 +1069,8 @@ html[data-theme-mode="light"] .mo-dialog { box-shadow: 0 10px 40px #0004; }
 .mo-name { flex: 0 1 auto; font-weight: 600; font-size: 14px; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .mo-info { font-size: 12px; margin-right: 6px; white-space: nowrap; }
 .mo-picker { display: none; }
+/* The approved default dark popup marks the current zoom with the accent text alone: no fill and no inset outline. */
+html[data-theme-mode="dark"][data-theme-preset="default"] .mo-zoom .picture-zoom-controls button.on, html[data-theme-mode="dark"][data-theme-preset="default"] .mo-zoom .picture-zoom-controls button.on:hover:not(:disabled) { background: transparent; box-shadow: none; }
 .mo-zoom { display: flex; flex: none; }
 .mo-spot-host { display: flex; flex: none; margin-left: auto; }
 /* Below a wide window the size line gives way, so Comment on a spot keeps its place in the toolbar; what still does not fit wraps to a second row. */
