@@ -121,7 +121,7 @@ Source: `protocol/app/lead.md:286`, `protocol/app/lead.md:307`
 
 You agree on the idea, answer design questions, review the plan and decide when to start building. A mapper, an agent that examines the project, investigates while you discuss the idea; the lead confirms the goal before design questions. Independent reviewers examine the plan, and you can discuss objections before pressing **Start building**. A sub-lead, an agent coordinating the build, directs workers, agents that implement tasks; the result is checked and the lead opens a pull request. See [plan modes](plan-modes.md), [review and verification](review-and-verification.md), and [pull requests](pull-requests.md).
 
-Source: `protocol/app/lead.md:361`, `protocol/app/lead.md:376`, `protocol/app/lead.md:386`, `protocol/app/lead.md:568`, `protocol/app/lead.md:804`, `protocol/app/lead.md:817`, `protocol/app/lead.md:845`, `protocol/app/lead.md:893`
+Source: `protocol/app/lead.md:361`, `protocol/app/lead.md:376`, `protocol/app/lead.md:386`, `protocol/app/lead.md:586`, `protocol/app/lead.md:822`, `protocol/app/lead.md:835`, `protocol/app/lead.md:863`, `protocol/app/lead.md:911`
 
 ### Can I keep talking while the plan is being drafted?
 
@@ -129,7 +129,7 @@ Yes. For a long piece of planning, such as comparing options or writing a first 
 
 If you change direction, the lead records it and sets aside a draft written for the old direction, asking for a new one if needed. A restarted lead picks up from the recorded decisions and handles your waiting messages before using a returned draft. A new sub-lead starts the build after you press **Start building** for the saved plan. If the plan changes before that sub-lead starts, the lead needs a fresh approval.
 
-Source: `protocol/app/lead.md:416-421`, `protocol/app/lead.md:434-435`, `protocol/app/lead.md:439-446`, `protocol/app/lead.md:463-473`, `protocol/app/lead.md:789-791`, `protocol/app/lead.md:849-850`, `protocol/app/lead.md:1616-1624`
+Source: `protocol/app/lead.md:416-421`, `protocol/app/lead.md:447-435`, `protocol/app/lead.md:452-446`, `protocol/app/lead.md:476-473`, `protocol/app/lead.md:807-791`, `protocol/app/lead.md:867-850`, `protocol/app/lead.md:1634-1624`
 
 ### How do I find my way around the app?
 
@@ -183,7 +183,7 @@ The feature's records live under `docs/plans/<slug>/` in the project:
 
 The `status:` in `PLAN.md` tracks `planning → ready-for-review → approved → implementing → verifying → done`. With verification set to skip, it goes directly from `implementing` to `done`.
 
-Source: `protocol/app/mapper.md:45`, `protocol/app/mapper.md:63`, `protocol/app/mapper.md:64`, `protocol/templates/IDEA.md:10`, `protocol/templates/IDEA.md:31`, `protocol/app/lead.md:376`, `protocol/templates/PLAN.md:16`, `protocol/templates/PLAN.md:38`, `protocol/templates/PLAN.md:48`, `protocol/templates/PLAN.md:83`, `protocol/templates/PLAN.md:132`, `protocol/app/lead.md:1830`, `protocol/app/sub-lead.md:327`, `protocol/app/sub-lead.md:333`, `protocol/app/sub-lead.md:454`, `protocol/app/lead.md:381`, `protocol/app/lead.md:403`, `protocol/app/lead.md:797`, `protocol/app/lead.md:848`, `protocol/app/sub-lead.md:308`, `protocol/app/lead.md:893`, `protocol/app/lead.md:259`, `protocol/app/sub-lead.md:304-308`
+Source: `protocol/app/mapper.md:45`, `protocol/app/mapper.md:63`, `protocol/app/mapper.md:64`, `protocol/templates/IDEA.md:10`, `protocol/templates/IDEA.md:31`, `protocol/app/lead.md:376`, `protocol/templates/PLAN.md:16`, `protocol/templates/PLAN.md:38`, `protocol/templates/PLAN.md:48`, `protocol/templates/PLAN.md:83`, `protocol/templates/PLAN.md:132`, `protocol/app/lead.md:1848`, `protocol/app/sub-lead.md:327`, `protocol/app/sub-lead.md:333`, `protocol/app/sub-lead.md:454`, `protocol/app/lead.md:381`, `protocol/app/lead.md:403`, `protocol/app/lead.md:815`, `protocol/app/lead.md:866`, `protocol/app/sub-lead.md:308`, `protocol/app/lead.md:911`, `protocol/app/lead.md:259`, `protocol/app/sub-lead.md:304-308`
 
 ### What if the lead stops or I am finished with a thread?
 

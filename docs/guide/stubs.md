@@ -6,7 +6,7 @@ A stub is a saved starting point for another thread. It waits until you open it.
 
 A follow-up becomes a stub when it needs its own thread, such as a new idea during a build, a split-off feature or a later problem. Its summary carries the request, what the original thread learned, and links to relevant plans and pull requests, proposals to merge changes. The stub's own lead does not start just because the stub was created. When a lead creates a stub in a project with groups, it can place the stub in a fitting group right away. If it is left ungrouped, its own lead tries to place it when opened.
 
-Source: `protocol/app/lead.md:1505`, `protocol/app/lead.md:284`, `protocol/app/lead.md:1481-1484`, `protocol/app/lead.md:1488`, `viewer/app/threads.js:136-138`
+Source: `protocol/app/lead.md:1523`, `protocol/app/lead.md:284`, `protocol/app/lead.md:1499-1484`, `protocol/app/lead.md:1506`, `viewer/app/threads.js:136-138`
 
 ### What am I approving on a follow-up card?
 
@@ -36,7 +36,7 @@ Source: `protocol/app/cards-lead.md:87-110`, `protocol/app/lead.md:70-100`, `vie
 
 Press **Start a thread about it** on an item in the done card, the box reporting finished work. The press approves a stub for that item. Open the stub when you want to start. A follow-up needing its parent thread's unmerged work can wait for the parent, or you can choose to start it now.
 
-Source: `protocol/app/lead.md:898`, `protocol/app/lead.md:1486`, `viewer/app/threads.js:326`, `viewer/pages/thread.js:758`, `viewer/pages/thread.js:1952`
+Source: `protocol/app/lead.md:916`, `protocol/app/lead.md:1504`, `viewer/app/threads.js:326`, `viewer/pages/thread.js:758`, `viewer/pages/thread.js:1952`
 
 ### Can I save an idea without starting work?
 
@@ -58,4 +58,4 @@ Source: `viewer/pages/thread.js:1831`, `viewer/pages/thread.js:1851-1852`, `view
 
 Partly. A two-part plan with deferred items creates a follow-up stub after done. A proof of concept lists deferred items on the done card but creates no automatic follow-up; use **Start a thread about it** if you want one. See [plan modes](plan-modes.md).
 
-Source: `protocol/app/lead.md:940`, `protocol/app/lead.md:947`
+Source: `protocol/app/lead.md:958`, `protocol/app/lead.md:965`
