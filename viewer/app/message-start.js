@@ -152,8 +152,7 @@ function create(deps) {
     if (auth?.attempt_id) return chain.attempts[auth.attempt_id];
     if (a.state === 'absent' && auth) {
       auth.attempt_id = chain.current;
-      if (chain.alert) resolveAlert(thread, target, chain, chain.alert);
-      chain.alert = null; await persist(thread); return a;
+      await persist(thread); return a;
     }
     if (a.state !== 'unstarted' && !(a.state === 'blocked' && auth)) return null;
     let kind;
@@ -163,11 +162,7 @@ function create(deps) {
     const nextId = uuid();
     const next = attempt(chain, kind, nextId, paneGeneration);
     if (kind === 'automatic') chain.automatic_used = true;
-    else {
-      auth.attempt_id = nextId;
-      if (chain.alert) resolveAlert(thread, target, chain, chain.alert);
-      chain.alert = null;
-    }
+    else auth.attempt_id = nextId;
     await persist(thread); return next;
   }
   async function prepareSubmit(thread, target) {
@@ -176,6 +171,10 @@ function create(deps) {
     if (a.state !== 'reserved' && a.state !== 'absent') return null;
     if (a.state === 'absent' && chain.alert && chain.authorization?.attempt_id !== chain.current) return null;
     if (!ownsGate(target, chain) || !await admit(thread, target, chain, a)) return null;
+    if (chain.alert && chain.authorization?.attempt_id === a.payload.attempt_id) {
+      resolveAlert(thread, target, chain, chain.alert, 'Retry admitted');
+      chain.alert = null;
+    }
     a.state = 'dispatching';
     a.dispatched_at = new Date(now()).toISOString();
     await persist(thread);
