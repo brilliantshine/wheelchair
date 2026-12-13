@@ -43,7 +43,12 @@ function create(deps) {
     return chain;
   }
   function validEnvelope(chain, value, status) {
-    return value && value.version === 1 && value.session_instance === chain.session_instance && value.chain_id === chain.chain_id
+    return value && typeof value === 'object' && !Array.isArray(value)
+      && (value.reason === undefined || typeof value.reason === 'string')
+      && (value.no_keys === undefined || typeof value.no_keys === 'boolean')
+      && (value.pane_generation === undefined || (Number.isInteger(value.pane_generation) && value.pane_generation >= 0))
+      && (value.turn_end_seq === undefined || (Number.isInteger(value.turn_end_seq) && value.turn_end_seq >= 0))
+      && value.version === 1 && value.session_instance === chain.session_instance && value.chain_id === chain.chain_id
       && id(value.attempt_id) && !!chain.attempts[value.attempt_id] && STATES.has(value.state)
       && (status || value.state !== 'absent');
   }
@@ -76,6 +81,12 @@ function create(deps) {
     if (TERMINAL.has(value.state)) { a.state = value.state; finish(thread, target, chain, a, value); return; }
     if (chain.settled || value.attempt_id !== chain.current) return;
     a.state = value.state;
+    // A dismissal authorizes one attempt, including a replay of a positively absent ID.
+    // Once that attempt reaches a no-start outcome, another dismissal is required.
+    if (chain.authorization?.attempt_id === value.attempt_id
+        && ['unstarted', 'blocked', 'unavailable', 'stopped'].includes(value.state)) {
+      chain.authorization = null;
+    }
     if (value.state === 'watching') delivered(thread, target, chain, a, value);
     if (value.state === 'unstarted') {
       delivered(thread, target, chain, a, value);
@@ -130,7 +141,7 @@ function create(deps) {
     const a = current(chain), auth = chain.authorization;
     if (auth?.attempt_id) return chain.attempts[auth.attempt_id];
     if (a.state === 'absent' && auth) { auth.attempt_id = chain.current; chain.alert = null; await persist(thread); return a; }
-    if (a.state !== 'unstarted') return null;
+    if (a.state !== 'unstarted' && !(a.state === 'blocked' && auth)) return null;
     let kind;
     if (auth) kind = 'user';
     else if (!chain.alert && a.payload.kind === 'initial' && !chain.automatic_used) kind = 'automatic';

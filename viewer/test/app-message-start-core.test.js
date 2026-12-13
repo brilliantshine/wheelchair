@@ -105,3 +105,31 @@ test('only an explicit pre-key initial refusal releases the reservation', async 
   g.setReply({ version: 1, session_instance: 'instance', chain_id: 'id-1', acknowledged: true });
   await g.api.acknowledge(g.thread, g.target); assert.equal(g.entry.submit_id, undefined);
 });
+
+
+test('a dismissal is spent by a terminal retry and another unsafe result reopens the alert', async () => {
+  const f = fixture(); const c = await f.reserve();
+  await f.api.settle(f.thread, f.target, f.envelope('unavailable'));
+  await f.api.consumeDismissal(f.thread, f.target, { id: 'card-1', answered: true, resolved_by: 'user', resolved_note: 'Dismissed' });
+  await f.api.settle(f.thread, f.target, f.envelope('absent'), { status: true });
+  await f.api.bind(f.thread, f.target, 'pane');
+  await f.api.settle(f.thread, f.target, f.envelope('blocked'));
+  assert.equal(c.authorization, null);
+  assert.deepEqual(f.counts.alerts, ['unavailable', 'blocked']);
+  assert.equal(await f.api.bind(f.thread, f.target, 'pane'), null);
+  await f.api.consumeDismissal(f.thread, f.target, { id: 'card-2', answered: true, resolved_by: 'user', resolved_note: 'Dismissed' });
+  const next = await f.api.bind(f.thread, f.target, 'pane');
+  assert.equal(next.payload.kind, 'user');
+  assert.notEqual(next.payload.attempt_id, 'id-1');
+  await f.api.settle(f.thread, f.target, f.envelope('unstarted', next.payload.attempt_id));
+  assert.equal(c.authorization, null);
+  assert.deepEqual(f.counts.alerts, ['unavailable', 'blocked', 'unstarted']);
+});
+
+test('malformed optional evidence is rejected before applying proof', async () => {
+  const f = fixture(); await f.reserve();
+  for (const extra of [{reason: 1}, {no_keys: 'true'}, {pane_generation: '1'}, {turn_end_seq: -1}]) {
+    assert.equal(await f.api.settle(f.thread, f.target, { ...f.envelope('started'), ...extra }), false);
+  }
+  assert.equal(f.counts.sent, 0);
+});
