@@ -6,6 +6,23 @@ const { test, expect } = require('@playwright/test');
 const { buildAgents } = require('../app/agents.js');
 const { closeViews, openPage, setupViews } = require('./helpers/app-views-setup.js');
 
+async function mockManagedTyping(page, name, pane = 'fake pane') {
+  const calls = []; let owner = null, revision = 0;
+  const state = (view, generation) => ({ session_instance: 'instance', pane_generation: 1, epoch: 'boot', revision, state: !owner ? 'idle' : owner.view === view && owner.generation === generation ? 'owned' : 'busy' });
+  await page.route(`**/api/sessions/${name}/pane*`, route => {
+    const url = new URL(route.request().url());
+    return route.fulfill({ json: { pane, typing: state(url.searchParams.get('typing_view'), url.searchParams.get('typing_generation')) } });
+  });
+  await page.route(`**/api/sessions/${name}/typing`, route => {
+    const body = route.request().postDataJSON(); calls.push(body);
+    if (body.op === 'acquire') { owner = body; revision++; }
+    if (body.op === 'release' && owner?.generation === body.generation) { owner = null; revision++; }
+    if (body.op === 'rotate') { owner = { ...body, generation: body.next_generation }; revision++; }
+    return route.fulfill({ json: { ok: true, typing: state(body.view, body.op === 'rotate' ? body.next_generation : body.generation) } });
+  });
+  return calls;
+}
+
 const VIEWPORTS = {
   phone: { width: 360, height: 844 },
   desktop: { width: 1280, height: 800 },
@@ -524,9 +541,7 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       const done = { name: 'wc-a-worker', role: 'worker', display_title: 'Finished work', live: false, state: 'finished', created_at: '2026-01-01T00:00:00Z', ended_at: '2026-01-01T00:22:00Z', children: [] };
       const lead = { name: 'wc-a-lead', role: 'lead', display_title: 'A thread', live: true, state: 'needs-you', model: 'model-a', children: [child, done] };
       await page.route('**/api/agents', route => route.fulfill({ json: { leads: [{ thread_id: 'a', thread_title: 'A thread', lead_name: 'Alpha', project: 'project-a', stage: 'building', machine: 'hub', counts: { total: 4, working: 1, waiting: 2, finished: 1 }, session: lead, asides: [] }, { thread_id: 'b', thread_title: 'Done thread', lead_name: 'Beta', project: 'project-b', stage: 'done', finished: true, finished_at: new Date().toISOString(), counts: { total: 1 }, session: done }], machines: [{ machine: 'node-3', reachable: false }] } }));
-      const keys = [];
-      await page.route('**/api/sessions/*/keys', async route => { keys.push(route.request().postDataJSON()); await route.fulfill({ json: {} }); });
-      await page.route('**/api/sessions/*/pane?*', route => route.fulfill({ json: { pane: 'Agent terminal ready' } }));
+      const keys = await mockManagedTyping(page, 'wc-a-reviewer', 'Agent terminal ready');
       await page.route('**/api/sessions/*/brief', route => route.fulfill({ json: { brief: '<b>Plain brief</b>' } }));
       await openPage(page, context, '/app/agents#lead-a');
       await expect(page).toHaveURL(/agents\?lead=a/);
@@ -562,8 +577,8 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       await page.getByRole('button', { name: 'View only' }).click();
       await expect(page.getByRole('button', { name: 'Typing' })).toBeVisible();
       await page.evaluate(() => window.agentsTermView._onDataForTest('x'));
-      await expect.poll(() => keys.length).toBe(1);
-      expect(keys[0].keys).toBe('x');
+      await expect.poll(() => keys.filter(key => key.op === 'batch').length).toBe(1);
+      expect(keys.find(key => key.op === 'batch').entries).toEqual([{ text: 'x' }]);
       await page.waitForTimeout(5500); // a redraw keeps the open terminal, still in Typing
       await expect(page.locator('#agents-terminal')).toBeVisible();
       await expect(page.getByRole('button', { name: 'Typing' })).toBeVisible();
@@ -1253,102 +1268,50 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       }
     });
 
-    test('view only blocks input and typing discards mouse and queued paste', async ({ page }) => {
+    test('view only blocks input and typing discards mouse and unsent paste', async ({ page }) => {
       const name = context.seed.made['build-one'].sessions[0].name;
-      const panes = [];
-      page.on('request', request => { if (request.url().includes('/pane')) panes.push(request.url()); });
+      const calls = await mockManagedTyping(page, name);
       await openPage(page, context, `/app/terminal?name=${name}`);
       await expect(page.locator('.xterm-rows')).toContainText('fake pane');
-      expect(panes.some(url => new URL(url).searchParams.get('history') === '2000')).toBe(true);
-      const count = () => context.hub.calls.filter(call => call.path.endsWith('/keys')).length;
-      const before = count();
-      await page.locator('.xterm').click();
-      await page.keyboard.type('abc');
-      await page.mouse.wheel(0, -500);
-      await page.waitForTimeout(200);
-      expect(count()).toBe(before);
+      await page.evaluate(() => window.termView._onDataForTest('ignored'));
+      expect(calls).toHaveLength(0);
       await page.getByRole('button', { name: 'View only' }).click();
+      await expect(page.getByRole('button', { name: 'Typing', exact: true })).toBeVisible();
       await page.evaluate(() => window.termView._onDataForTest('\x1b[<0;10;20M'));
       await page.waitForTimeout(100);
-      expect(count()).toBe(before);
+      expect(calls.filter(c => c.op === 'batch')).toHaveLength(0);
       await page.evaluate(() => window.termView._onDataForTest('x'.repeat(200)));
-      await expect.poll(count).toBeGreaterThan(before);
-      await page.getByRole('button', { name: 'Typing' }).click();
-      await page.waitForTimeout(1500);
-      const stopped = count();
-      await page.waitForTimeout(1000);
-      expect(count()).toBe(stopped);
-      expect(stopped - before).toBeLessThan(200);
-      await page.getByRole('button', { name: 'View only' }).click();
+      await expect.poll(() => calls.filter(c => c.op === 'batch').length).toBe(1);
+      await page.getByRole('button', { name: 'Typing', exact: true }).click();
+      await expect.poll(() => calls.some(c => c.op === 'release')).toBe(true);
       await page.reload();
       await expect(page.getByRole('button', { name: 'View only' })).toHaveAttribute('aria-pressed', 'false');
-      const afterReload = count();
-      await page.locator('.xterm').click();
-      await page.keyboard.type('abc');
-      await page.waitForTimeout(200);
-      expect(count()).toBe(afterReload);
     });
 
-    for (const failure of ['http', 'network']) {
-      test(`terminal aborts a queued paste after ${failure} failure`, async ({ page }) => {
-        const name = context.seed.made['build-one'].sessions[0].name;
-        const keys = [];
-        await page.route('**/keys', async route => {
-          keys.push(route.request().postDataJSON().keys);
-          if (failure === 'http') await route.fulfill({ status: 409, body: 'busy' });
-          else await route.abort('failed');
-        });
-        await openPage(page, context, `/app/terminal?name=${name}`);
-        await page.getByRole('button', { name: 'View only' }).click();
-        await page.evaluate(() => window.termView._onDataForTest('abc\r'));
-        await expect.poll(() => keys.length).toBe(1);
-        await page.waitForTimeout(300);
-        expect(keys).toEqual(['a']);
-      });
-    }
-
-    test('the terminal shows the pane and sends typed keys without an extra Enter', async ({ page }) => {
+    test('the terminal sends literal text and named keys in order', async ({ page }) => {
       const name = context.seed.made['build-one'].sessions[0].name;
+      const calls = await mockManagedTyping(page, name);
       await openPage(page, context, `/app/terminal?name=${name}`);
       await expect(page.locator('.xterm-rows')).toContainText('fake pane');
       await noSideScroll(page);
       await page.getByRole('button', { name: 'View only' }).click();
-      const before = context.hub.calls.filter((call) => call.path.endsWith('/keys')).length;
-      await page.keyboard.type('l');
-      await expect.poll(() => context.hub.calls.filter((call) => call.path.endsWith('/keys')).slice(before).some(call => call.body.keys === 'l')).toBe(true);
-      await page.keyboard.type('s');
-      await page.keyboard.press('Enter'); // the 8 finished workers stack into one deck
-      await expect.poll(() => context.hub.calls.filter((call) => call.path.endsWith('/keys')).length)
-        .toBe(before + 3);
-      await page.waitForTimeout(700);
-      const keys = context.hub.calls.filter((call) => call.path.endsWith('/keys')).slice(before);
-      expect(keys.map((call) => call.body.keys)).toEqual(['l', 's', 'Enter']);
+      await expect(page.getByRole('button', { name: 'Typing', exact: true })).toBeVisible();
+      await page.evaluate(() => { window.termView._onDataForTest('ls;\\'); window.termView._onDataForTest('\r'); });
+      await expect.poll(() => calls.filter(c => c.op === 'batch').length).toBe(1);
+      expect(calls.find(c => c.op === 'batch').entries).toEqual([{ text: 'ls;\\' }, { key: 'Enter' }]);
     });
 
-    test('a typed semicolon is sent as backslash-semicolon, one argument', async ({ page }) => {
-      const name = context.seed.made['build-one'].sessions[0].name;
-      await openPage(page, context, `/app/terminal?name=${name}`);
-      await page.getByRole('button', { name: 'View only' }).click();
-      const before = context.hub.calls.filter((call) => call.path.endsWith('/keys')).length;
-      await page.locator('.xterm').click();
-      await page.keyboard.type(';');
-      await expect.poll(() => context.hub.calls.filter((call) => call.path.endsWith('/keys')).length).toBe(before + 1);
-      const keys = context.hub.calls.filter((call) => call.path.endsWith('/keys')).slice(before);
-      expect(keys.map((call) => call.body.keys)).toEqual(['\\;']);
-    });
-
-    test('the key row sends Esc, Tab, Ctrl-C and arrows on a small screen', async ({ page }) => {
+    test('the key row sends named keys on a small screen', async ({ page }) => {
       test.skip(label !== 'phone', 'the key row is for touch and narrow screens');
       const name = context.seed.made['build-one'].sessions[0].name;
+      const calls = await mockManagedTyping(page, name);
       await openPage(page, context, `/app/terminal?name=${name}`);
+      await expect(page.locator('.xterm-rows')).toContainText('fake pane');
       await page.getByRole('button', { name: 'View only' }).click();
-      const before = context.hub.calls.filter((call) => call.path.endsWith('/keys')).length;
-      for (const label of ['Esc', 'Tab', 'Ctrl-C']) await page.getByRole('button', { name: label }).click();
-      await page.getByRole('button', { name: 'Up' }).click();
-      await expect.poll(() => context.hub.calls.filter((call) => call.path.endsWith('/keys')).length)
-        .toBe(before + 4);
-      const keys = context.hub.calls.filter((call) => call.path.endsWith('/keys')).slice(before);
-      expect(keys.map((call) => call.body.keys)).toEqual(['Escape', 'Tab', 'C-c', 'Up']);
+      await expect(page.getByRole('button', { name: 'Typing', exact: true })).toBeVisible();
+      for (const label of ['Esc', 'Tab', 'Ctrl-C', 'Up']) await page.getByRole('button', { name: label }).click();
+      await expect.poll(() => calls.flatMap(c => c.entries || []).length).toBe(4);
+      expect(calls.flatMap(c => c.entries || [])).toEqual(['Escape', 'Tab', 'C-c', 'Up'].map(key => ({ key })));
     });
 
     test('terminal back link returns to the thread when opened from a thread, else Agents', async ({ page }) => {

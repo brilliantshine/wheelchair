@@ -290,7 +290,7 @@
       if (fromProjectLead) bubble.prepend(el('span', 'wc-asst-tag', 'From your project lead'));
       bubble.append(el('span', 'wc-asst-queued-tag', 'queued'));
       if (!d.thread.archived && !/^\[wc:(?:assistant|project-lead)\](?:\s|$)/.test(String(q.text || ''))) {
-        if (q.submit_id) bubble.append(el('span', 'wc-asst-queued-tag', 'may already be sent'));
+        if (q.submit_id || q.terminal_transferred) bubble.append(el('span', 'wc-asst-queued-tag', 'may already be sent'));
         else {
           const key = q.id || q.at;
           const b = el('button', 'wc-asst-take-back', c.takingBack[key] ? 'Taking back…' : 'Take back');

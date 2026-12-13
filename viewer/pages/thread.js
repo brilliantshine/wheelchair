@@ -2472,18 +2472,19 @@
       const at = p.queued && p.queued.at;
       const key = p.queued && (p.queued.id || at);
       const isCardQueue = Boolean(p.queued && p.queued.source === 'card');
-      const canTakeBack = Boolean(p.queued && !isCardQueue && !thread().archived && !/^\[wc:(?:assistant|project-lead)\](?:\s|$)/.test(String(p.queued.text || '')));
-      entries.push({ key: pkey, sig: JSON.stringify([p.sent, Boolean(p.queued), p.queued && p.queued.source, at, canSendNow, at && sendingNow[at], Boolean(key && takingBack[key]), Boolean(p.queued && p.queued.submit_id), Boolean(p.queued && p.queued.fromLiveLead), canTakeBack]), make: () => {
+      const transferred = Boolean(p.queued?.terminal_transferred);
+      const canTakeBack = Boolean(p.queued && !transferred && !isCardQueue && !thread().archived && !/^\[wc:(?:assistant|project-lead)\](?:\s|$)/.test(String(p.queued.text || '')));
+      entries.push({ key: pkey, sig: JSON.stringify([p.sent, Boolean(p.queued), p.queued && p.queued.source, transferred, at, canSendNow, at && sendingNow[at], Boolean(key && takingBack[key]), Boolean(p.queued && p.queued.submit_id), Boolean(p.queued && p.queued.fromLiveLead), canTakeBack]), make: () => {
         const b = el('div', 'bubble human pending' + (shownText.card ? ' card' : ''), parts.text);
         const agent = agentName(shownText.by);
         if (agent) b.prepend(el('span', 'by-assistant', 'From your ' + agent));
         b.appendChild(el('span', 'tag', p.sent ? 'sent' : 'queued'));
         const actions = el('div', 'bubble-actions');
         const busy = Boolean(sendingNow[at] || takingBack[key]);
-        if (p.queued && !isCardQueue && p.queued.fromLiveLead && canSendNow) actions.appendChild(button(sendingNow[at] ? 'Sending…' : 'Send now', 'send-now', () => sendNow(at), busy));
+        if (p.queued && !transferred && !isCardQueue && p.queued.fromLiveLead && canSendNow) actions.appendChild(button(sendingNow[at] ? 'Sending…' : 'Send now', 'send-now', () => sendNow(at), busy));
         if (canTakeBack && !p.queued.submit_id) actions.appendChild(button(takingBack[key] ? 'Taking back…' : 'Take back', 'take-back', () => takeBack(p.queued), busy));
         if (actions.childNodes.length) b.appendChild(actions);
-        if (canTakeBack && p.queued.submit_id) b.appendChild(el('span', 'tag', 'may already be sent'));
+        if (transferred || (canTakeBack && p.queued.submit_id)) b.appendChild(el('span', 'tag', 'may already be sent'));
         return b;
       } });
       if (parts.files.length) entries.push({ key: pkey + ':files', sig: JSON.stringify([parts.files, thread().archived, thread().kept_files, thread().archive_available_files]), make: () => attachedRow(parts.files, true) });
@@ -6182,9 +6183,9 @@
   }
   function renderDeliveryNote(t, queuedTotal) {
     const delivery = leadSession()?.delivery;
-    const status = { starting: 'lead starting', working: 'lead working', delayed: 'delivery delayed' }[delivery?.state];
+    const status = { starting: 'lead starting', working: 'lead working', delayed: 'delivery delayed', typing_paused: 'paused while Typing is on', typing_draft: 'waiting for the terminal draft to be cleared' }[delivery?.state];
     const message = queuedTotal + (status ? ' queued: ' + status : t.restart_pending ? ' queued: waiting for the restarted lead' : t.project_lead && !liveLead() ? ' queued: waiting for the lead to start' : ' queued: waiting for the lead to finish its turn');
-    const token = status && delivery?.retry_token;
+    const token = status && !['typing_paused', 'typing_draft'].includes(delivery?.state) && delivery?.retry_token;
     const signature = JSON.stringify([message, token, deliveryRetrying]);
     if (signature === queuedNoteSig) return;
     queuedNoteSig = signature; queuedNote.textContent = message;

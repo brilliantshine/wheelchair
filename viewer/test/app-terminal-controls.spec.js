@@ -1,6 +1,6 @@
 'use strict';
 
-// Displayed terminal frame metadata, action-specific key binding, scrollback/wrap/resize
+// Legacy account sign-in frame metadata, action-specific key binding, scrollback/wrap/resize
 // visibility, dynamic same-prompt selection, and persistent guidance on terminal.html / TermView.
 const { test, expect } = require('@playwright/test');
 const { closeViews, openPage, setupViews } = require('./helpers/app-views-setup.js');
@@ -18,12 +18,12 @@ test('pending unpainted newer frame keeps displayed permission_prompt and never 
 
   await page.route('**/api/agents', (route) => route.fulfill({ json: { leads: [], machines: [] } }));
   await page.route('**/api/threads?view=list', (route) => route.fulfill({ json: { threads: [] } }));
-  await page.route('**/api/sessions/wc-t1-lead/pane*', async (route) => {
+  await page.route('**/api/accounts/wc-t1-lead/signin/hub/pane*', async (route) => {
     paneCalls++;
     if (paneCalls === 1) {
       await route.fulfill({
         json: {
-          pane: 'Allow tool? [Allow]\n',
+          text: 'Allow tool? [Allow]\n',
           permission_prompt: { id: 'prompt-1', action: 'Allow', action_visible: true, action_line: 0, pane_generation: 1 },
           interrupt: { pane_generation: 1, turn_id: 'turn-1' },
         },
@@ -33,18 +33,18 @@ test('pending unpainted newer frame keeps displayed permission_prompt and never 
     await secondPaneGate;
     await route.fulfill({
       json: {
-        pane: 'Next prompt? [Deny]\n',
+        text: 'Next prompt? [Deny]\n',
         permission_prompt: { id: 'prompt-2', action: 'Deny', action_visible: true, action_line: 0, pane_generation: 2 },
         interrupt: { pane_generation: 2, turn_id: 'turn-2' },
       },
     });
   });
-  await page.route('**/api/sessions/wc-t1-lead/keys', async (route) => {
+  await page.route('**/api/accounts/wc-t1-lead/signin/hub/keys', async (route) => {
     keyPayloads.push(route.request().postDataJSON());
     await route.fulfill({ json: { ok: true, compacting: false, no_turn_change: true } });
   });
 
-  await openPage(page, context, '/app/terminal?name=wc-t1-lead');
+  await openPage(page, context, '/app/terminal?login=wc-t1-lead&machine=hub');
   await expect(page.locator('#term-status')).toHaveText('live');
   await page.getByRole('button', { name: 'View only' }).click();
   await expect(page.getByRole('button', { name: 'Typing' })).toBeVisible();
@@ -83,12 +83,12 @@ test('old runtime interrupt captures displayed turn_id outside prompt while newe
 
   await page.route('**/api/agents', (route) => route.fulfill({ json: { leads: [], machines: [] } }));
   await page.route('**/api/threads?view=list', (route) => route.fulfill({ json: { threads: [] } }));
-  await page.route('**/api/sessions/wc-int-lead/pane*', async (route) => {
+  await page.route('**/api/accounts/wc-int-lead/signin/hub/pane*', async (route) => {
     paneCalls++;
     if (paneCalls === 1) {
       await route.fulfill({
         json: {
-          pane: 'Running turn-1...\n> \n',
+          text: 'Running turn-1...\n> \n',
           permission_prompt: null,
           interrupt: { pane_generation: 1, turn_id: 'turn-1' },
         },
@@ -98,18 +98,18 @@ test('old runtime interrupt captures displayed turn_id outside prompt while newe
     await secondPaneGate;
     await route.fulfill({
       json: {
-        pane: 'Running turn-2...\n> \n',
+        text: 'Running turn-2...\n> \n',
         permission_prompt: null,
         interrupt: { pane_generation: 1, turn_id: 'turn-2' },
       },
     });
   });
-  await page.route('**/api/sessions/wc-int-lead/keys', async (route) => {
+  await page.route('**/api/accounts/wc-int-lead/signin/hub/keys', async (route) => {
     keyPayloads.push(route.request().postDataJSON());
     await route.fulfill({ json: { ok: true, kind: 'interrupt' } });
   });
 
-  await openPage(page, context, '/app/terminal?name=wc-int-lead');
+  await openPage(page, context, '/app/terminal?login=wc-int-lead&machine=hub');
   await expect(page.locator('#term-status')).toHaveText('live');
   await page.getByRole('button', { name: 'View only' }).click();
 
@@ -133,22 +133,22 @@ test('dynamic same-prompt new selection allows safe navigation and binds Enter t
 
   await page.route('**/api/agents', (route) => route.fulfill({ json: { leads: [], machines: [] } }));
   await page.route('**/api/threads?view=list', (route) => route.fulfill({ json: { threads: [] } }));
-  await page.route('**/api/sessions/wc-dyn-lead/pane*', async (route) => {
+  await page.route('**/api/accounts/wc-dyn-lead/signin/hub/pane*', async (route) => {
     await route.fulfill({
       json: {
-        pane: `Allow tool?\n> ${selection}\n`,
+        text: `Allow tool?\n> ${selection}\n`,
         permission_prompt: { id: 'prompt-dyn', action: selection, action_visible: true, action_line: 1, pane_generation: 1 },
       },
     });
   });
-  await page.route('**/api/sessions/wc-dyn-lead/keys', async (route) => {
+  await page.route('**/api/accounts/wc-dyn-lead/signin/hub/keys', async (route) => {
     const body = route.request().postDataJSON();
     keyPayloads.push(body);
     if (body.keys === 'Down') selection = 'Deny';
     await route.fulfill({ json: { ok: true, no_turn_change: true } });
   });
 
-  await openPage(page, context, '/app/terminal?name=wc-dyn-lead');
+  await openPage(page, context, '/app/terminal?login=wc-dyn-lead&machine=hub');
   await expect(page.locator('#term-status')).toHaveText('live');
   await page.getByRole('button', { name: 'View only' }).click();
 
@@ -173,19 +173,19 @@ test('refuses permission actions (Enter, Tab, Escape) when action_line becomes o
 
   await page.route('**/api/agents', (route) => route.fulfill({ json: { leads: [], machines: [] } }));
   await page.route('**/api/threads?view=list', (route) => route.fulfill({ json: { threads: [] } }));
-  await page.route('**/api/sessions/wc-resize-lead/pane*', (route) => route.fulfill({
+  await page.route('**/api/accounts/wc-resize-lead/signin/hub/pane*', (route) => route.fulfill({
     json: {
-      pane,
+      text: pane,
       permission_prompt: { id: 'prompt-resize', action: 'Allow', action_visible: true, action_line: 1, pane_generation: 1 },
     },
   }));
-  await page.route('**/api/sessions/wc-resize-lead/keys', async (route) => {
+  await page.route('**/api/accounts/wc-resize-lead/signin/hub/keys', async (route) => {
     keyPayloads.push(route.request().postDataJSON());
     await route.fulfill({ json: { ok: true } });
   });
 
   await page.setViewportSize({ width: 1000, height: 800 });
-  await openPage(page, context, '/app/terminal?name=wc-resize-lead');
+  await openPage(page, context, '/app/terminal?login=wc-resize-lead&machine=hub');
   await expect(page.locator('#term-status')).toHaveText('live');
   await page.getByRole('button', { name: 'View only' }).click();
 
@@ -205,17 +205,17 @@ test('same-text prompt replacement updates metadata once confirmed current and k
   const keyPayloads = [];
   await page.route('**/api/agents', (route) => route.fulfill({ json: { leads: [], machines: [] } }));
   await page.route('**/api/threads?view=list', (route) => route.fulfill({ json: { threads: [] } }));
-  await page.route('**/api/sessions/wc-t3-lead/pane*', async (route) => {
+  await page.route('**/api/accounts/wc-t3-lead/signin/hub/pane*', async (route) => {
     paneCalls++;
     const promptId = paneCalls >= 2 ? 'prompt-same-2' : 'prompt-same-1';
     await route.fulfill({
       json: {
-        pane: 'Allow tool? [Allow]\n',
+        text: 'Allow tool? [Allow]\n',
         permission_prompt: { id: promptId, action: 'Allow', action_visible: true, action_line: 0, pane_generation: 1 },
       },
     });
   });
-  await page.route('**/api/sessions/wc-t3-lead/keys', async (route) => {
+  await page.route('**/api/accounts/wc-t3-lead/signin/hub/keys', async (route) => {
     const body = route.request().postDataJSON();
     keyPayloads.push(body);
     if (body.keys === 'BSpace') {
@@ -228,7 +228,7 @@ test('same-text prompt replacement updates metadata once confirmed current and k
     await route.fulfill({ json: { ok: true, compacting: false, no_turn_change: true } });
   });
 
-  await openPage(page, context, '/app/terminal?name=wc-t3-lead');
+  await openPage(page, context, '/app/terminal?login=wc-t3-lead&machine=hub');
   await expect(page.locator('#term-status')).toHaveText('live');
   await page.getByRole('button', { name: 'View only' }).click();
 
@@ -250,11 +250,11 @@ test('same-text prompt replacement updates metadata once confirmed current and k
 
 test('Enter on an enrolled terminal draft explains how to send it through chat', async ({ page }) => {
   let paneCalls = 0;
-  await page.route('**/api/sessions/wc-draft-lead/pane*', (route) => {
+  await page.route('**/api/accounts/wc-draft-lead/signin/hub/pane*', (route) => {
     paneCalls++;
-    return route.fulfill({ json: { pane: '› my terminal draft\n' } });
+    return route.fulfill({ json: { text: '› my terminal draft\n' } });
   });
-  await page.route('**/api/sessions/wc-draft-lead/keys', (route) => {
+  await page.route('**/api/accounts/wc-draft-lead/signin/hub/keys', (route) => {
     expect(route.request().postDataJSON()).toEqual({ keys: 'Enter' });
     return route.fulfill({
       status: 409,
@@ -262,7 +262,7 @@ test('Enter on an enrolled terminal draft explains how to send it through chat',
     });
   });
 
-  await openPage(page, context, '/app/terminal?name=wc-draft-lead');
+  await openPage(page, context, '/app/terminal?login=wc-draft-lead&machine=hub');
   await expect(page.locator('#term-status')).toHaveText('live');
   await page.getByRole('button', { name: 'View only' }).click();
   await page.evaluate(() => window.termView._onDataForTest('\r'));
@@ -284,8 +284,8 @@ const PICKER_PANE = 'Approaching rate limits\n  Esc to go back\n';
 async function routeTerminal(page, name, { frame, onKeys }) {
   await page.route('**/api/agents', (route) => route.fulfill({ json: { leads: [], machines: [] } }));
   await page.route('**/api/threads?view=list', (route) => route.fulfill({ json: { threads: [] } }));
-  await page.route(`**/api/sessions/${name}/pane*`, (route) => route.fulfill({ json: frame() }));
-  await page.route(`**/api/sessions/${name}/keys`, async (route) => {
+  await page.route(`**/api/accounts/${name}/signin/hub/pane*`, (route) => route.fulfill({ json: frame() }));
+  await page.route(`**/api/accounts/${name}/signin/hub/keys`, async (route) => {
     const body = route.request().postDataJSON();
     const out = await onKeys(body);
     await route.fulfill({ status: out.status || 200, json: out.json });
@@ -297,11 +297,11 @@ test('model picker shows scoped Back that sends only Escape with the exact picke
   const history = Array.from({ length: 40 }, (_, row) => `Earlier terminal output ${row + 1}\n`);
   const picker = pickerPrompt({ action_line: history.length + 1 });
   await routeTerminal(page, 'wc-pick-lead', {
-    frame: () => ({ pane: history.join('') + PICKER_PANE, permission_prompt: picker }),
+    frame: () => ({ text: history.join('') + PICKER_PANE, permission_prompt: picker }),
     onKeys: (body) => { keyPayloads.push(body); return { json: { ok: true, no_turn_change: true } }; },
   });
 
-  await openPage(page, context, '/app/terminal?name=wc-pick-lead');
+  await openPage(page, context, '/app/terminal?login=wc-pick-lead&machine=hub');
   await expect(page.locator('#term-status')).toHaveText('live');
   const back = page.getByRole('button', { name: 'Back', exact: true });
   await expect(back).toBeVisible();
@@ -334,24 +334,24 @@ test('model picker shows scoped Back that sends only Escape with the exact picke
 });
 
 test('Back is absent for permission prompts and for pickers without the labeled action; an offscreen Back explains how to see it', async ({ page }) => {
-  const valid = { pane: PICKER_PANE, permission_prompt: pickerPrompt() };
+  const valid = { text: PICKER_PANE, permission_prompt: pickerPrompt() };
   let current = valid;
   const keyPayloads = [];
   await routeTerminal(page, 'wc-pick2-lead', {
     frame: () => current,
     onKeys: (body) => { keyPayloads.push(body); return { json: { ok: true, no_turn_change: true } }; },
   });
-  await openPage(page, context, '/app/terminal?name=wc-pick2-lead');
+  await openPage(page, context, '/app/terminal?login=wc-pick2-lead&machine=hub');
   await expect(page.locator('#term-status')).toHaveText('live');
   const back = page.getByRole('button', { name: 'Back', exact: true });
   await expect(back).toBeVisible();
   await page.getByRole('button', { name: 'View only' }).click();
 
   const unusable = [
-    { pane: 'Allow tool?\n', permission_prompt: { id: 'p', action: 'Allow', action_visible: true, action_line: 0, pane_generation: 1 } },
-    { pane: PICKER_PANE, permission_prompt: pickerPrompt({ label: undefined }) },
-    { pane: PICKER_PANE, permission_prompt: pickerPrompt({ action: 'approve_once' }) },
-    { pane: PICKER_PANE, permission_prompt: pickerPrompt({ epoch: undefined }) },
+    { text: 'Allow tool?\n', permission_prompt: { id: 'p', action: 'Allow', action_visible: true, action_line: 0, pane_generation: 1 } },
+    { text: PICKER_PANE, permission_prompt: pickerPrompt({ label: undefined }) },
+    { text: PICKER_PANE, permission_prompt: pickerPrompt({ action: 'approve_once' }) },
+    { text: PICKER_PANE, permission_prompt: pickerPrompt({ epoch: undefined }) },
   ];
   for (const frame of unusable) {
     current = valid;
@@ -367,7 +367,7 @@ test('Back is absent for permission prompts and for pickers without the labeled 
   expect(keyPayloads).toEqual([]);
 
   // The labeled Back whose row the machine reports as not visible: explain how to see it, send nothing.
-  current = { pane: PICKER_PANE, permission_prompt: pickerPrompt({ action_visible: false }) };
+  current = { text: PICKER_PANE, permission_prompt: pickerPrompt({ action_visible: false }) };
   await expect(back).toBeVisible();
   await back.click();
   await expect(page.locator('.tv-guidance')).toContainText('Back line of the model picker is not in view');
@@ -381,7 +381,7 @@ test('Back sent from a displayed picker that has since changed is refused by the
   // The page keeps showing picker epoch 4 while the live picker has moved on to epoch 5, row 2, generation 4.
   const live = { epoch: 5, action_row: 2, pane_generation: 4 };
   await routeTerminal(page, 'wc-pick3-lead', {
-    frame: () => ({ pane: PICKER_PANE, permission_prompt: pickerPrompt() }),
+    frame: () => ({ text: PICKER_PANE, permission_prompt: pickerPrompt() }),
     onKeys: (body) => {
       keyPayloads.push(body);
       const sent = body.permission_prompt || {};
@@ -391,11 +391,161 @@ test('Back sent from a displayed picker that has since changed is refused by the
         : { json: { ok: true, no_turn_change: true } };
     },
   });
-  await openPage(page, context, '/app/terminal?name=wc-pick3-lead');
+  await openPage(page, context, '/app/terminal?login=wc-pick3-lead&machine=hub');
   await expect(page.locator('#term-status')).toHaveText('live');
   await page.getByRole('button', { name: 'View only' }).click();
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await expect.poll(() => keyPayloads.length).toBe(1);
   expect(keyPayloads[0].permission_prompt).toMatchObject({ action: 'cancel', epoch: 4, action_row: 1, pane_generation: 3 });
   await expect(page.locator('.tv-guidance')).toContainText('The picker changed');
+});
+
+
+test('managed burst is ordered and echoes actual output after a delayed response', async ({ page }) => {
+  let start, echo = '', first = 0, last = 0, visible = 0, owner = null, requests = 0; const received = [];
+  const metadata = () => ({ session_instance: 'instance', pane_generation: 1, epoch: 'boot', revision: 1, state: owner ? 'owned' : 'idle' });
+  await page.route('**/api/sessions/wc-burst-lead/pane*', route => route.fulfill({ json: { pane: echo || 'ready', typing: metadata() } }));
+  await page.route('**/api/sessions/wc-burst-lead/typing', async route => {
+    const body = route.request().postDataJSON();
+    if (body.op === 'acquire') owner = body.generation;
+    if (body.op === 'batch') {
+      const now = Date.now() - start; if (!requests++) first = now;
+      received.push(...body.entries); last = now;
+      for (const entry of body.entries) echo += entry.text || (entry.key === 'Enter' ? '\n' : '');
+      if (requests === 1) await new Promise(resolve => setTimeout(resolve, 200));
+    }
+    await route.fulfill({ json: { ok: true, typing: metadata() } });
+  });
+  await openPage(page, context, '/app/terminal?name=wc-burst-lead');
+  await expect(page.locator('.xterm-rows')).toContainText('ready');
+  await page.getByRole('button', { name: 'View only' }).click();
+  await expect(page.getByRole('button', { name: 'Typing', exact: true })).toBeVisible();
+  start = Date.now();
+  await page.evaluate(() => window.termView._onDataForTest('a'));
+  await expect.poll(() => requests, { intervals: [5] }).toBe(1);
+  await page.evaluate(() => window.termView._onDataForTest('bcdefghijklmnopqrst\r'));
+  await expect.poll(() => received.length).toBe(3);
+  await expect(page.locator('.xterm-rows')).toContainText('abcdefghijklmnopqrst'); visible = Date.now() - start;
+  expect(received).toEqual([{ text: 'a' }, { text: 'bcdefghijklmnopqrst' }, { key: 'Enter' }]);
+  expect(requests).toBeLessThanOrEqual(3);
+  console.log(JSON.stringify({first_ms:first, last_ms:last, requests, entries:received, visible_ms:visible}));
+});
+
+test('uncertain send discards queued Enter and rotates before accepting more input', async ({ page }) => {
+  const calls = []; let owner = null; let releaseFailure;
+  const failed = new Promise(resolve => { releaseFailure = resolve; });
+  const state = () => ({ session_instance: 'instance', pane_generation: 1, epoch: 'boot', revision: 1, state: owner ? 'owned' : 'idle' });
+  await page.route('**/api/sessions/wc-fail-lead/pane*', route => route.fulfill({ json: { pane: 'ready', typing: state() } }));
+  await page.route('**/api/sessions/wc-fail-lead/typing', async route => {
+    const body = route.request().postDataJSON(); calls.push(body);
+    if (body.op === 'acquire') owner = body.generation;
+    if (body.op === 'batch' && calls.filter(c => c.op === 'batch').length === 1) {
+      await failed; await route.abort('failed'); return;
+    }
+    if (body.op === 'rotate') owner = body.next_generation;
+    await route.fulfill({ json: { ok: true, typing: state() } });
+  });
+  await openPage(page, context, '/app/terminal?name=wc-fail-lead');
+  await expect(page.locator('.xterm-rows')).toContainText('ready');
+  await page.getByRole('button', { name: 'View only' }).click();
+  await expect(page.getByRole('button', { name: 'Typing', exact: true })).toBeVisible();
+  await page.evaluate(() => window.termView._onDataForTest('a'));
+  await expect.poll(() => calls.filter(c => c.op === 'batch').length).toBe(1);
+  await page.evaluate(() => window.termView._onDataForTest('pending\r'));
+  releaseFailure();
+  await expect.poll(() => calls.some(c => c.op === 'rotate')).toBe(true);
+  await expect(page.locator('.tv-guidance')).toContainText('may have reached');
+  await page.evaluate(() => window.termView._onDataForTest('z'));
+  await expect.poll(() => calls.filter(c => c.op === 'batch').length).toBe(2);
+  const batches = calls.filter(c => c.op === 'batch');
+  expect(batches.map(c => c.entries)).toEqual([[{ text: 'a' }], [{ text: 'z' }]]);
+  expect(batches[1].generation).not.toBe(batches[0].generation);
+});
+
+test('a ready single key refreshes actual echo with future background polls held', async ({ page }) => {
+  // Hold scheduling, not a snapshot already in flight, so the send-triggered refresh can run.
+  await page.addInitScript(() => {
+    const original = window.setInterval;
+    window.setInterval = function (fn, delay, ...args) {
+      if (delay === 1000) return 0;
+      return original(fn, delay, ...args);
+    };
+  });
+  let paneCalls = 0, echo = 'ready', owned = false;
+  const state = () => ({ session_instance: 'instance', pane_generation: 1, epoch: 'boot', revision: 1, state: owned ? 'owned' : 'idle' });
+  await page.route('**/api/sessions/wc-echo-lead/pane*', route => { paneCalls++; return route.fulfill({ json: { pane: echo, typing: state() } }); });
+  await page.route('**/api/sessions/wc-echo-lead/typing', async route => {
+    const body = route.request().postDataJSON();
+    if (body.op === 'acquire') owned = true;
+    if (body.op === 'batch') echo = 'ready x';
+    await route.fulfill({ json: { ok: true, typing: state() } });
+  });
+  await openPage(page, context, '/app/terminal?name=wc-echo-lead');
+  await expect(page.locator('.xterm-rows')).toContainText('ready');
+  expect(paneCalls).toBe(1);
+  await page.getByRole('button', { name: 'View only' }).click();
+  await expect(page.getByRole('button', { name: 'Typing', exact: true })).toBeVisible();
+  await page.evaluate(() => window.termView._onDataForTest('x'));
+  await expect(page.locator('.xterm-rows')).toContainText('ready x');
+  expect(paneCalls).toBeGreaterThan(1);
+});
+
+test('a second terminal takes control and the first view drops its buffered keys', async ({ page }) => {
+  let owner = null, revision = 0; const batches = [];
+  const state = (view, generation) => ({ session_instance: 'instance', pane_generation: 1, epoch: 'boot', revision, state: !owner ? 'idle' : owner.view === view && owner.generation === generation ? 'owned' : 'busy' });
+  await page.context().route('**/api/sessions/wc-tabs-lead/pane*', route => {
+    const url = new URL(route.request().url());
+    return route.fulfill({ json: { pane: 'ready', typing: state(url.searchParams.get('typing_view'), url.searchParams.get('typing_generation')) } });
+  });
+  await page.context().route('**/api/sessions/wc-tabs-lead/typing', async route => {
+    const body = route.request().postDataJSON();
+    if (body.op === 'acquire') { owner = body; revision++; }
+    if (body.op === 'batch') batches.push(body);
+    await route.fulfill({ json: { ok: true, typing: state(body.view, body.generation) } });
+  });
+  const second = await page.context().newPage();
+  try {
+    await openPage(page, context, '/app/terminal?name=wc-tabs-lead');
+    await openPage(second, context, '/app/terminal?name=wc-tabs-lead');
+    await expect(page.locator('.xterm-rows')).toContainText('ready');
+    await expect(second.locator('.xterm-rows')).toContainText('ready');
+    await page.getByRole('button', { name: 'View only' }).click();
+    await expect(page.getByRole('button', { name: 'Typing', exact: true })).toBeVisible();
+    await second.getByRole('button', { name: 'View only' }).click();
+    await expect(second.getByRole('button', { name: 'Typing', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'View only' })).toBeVisible();
+    await expect(page.locator('.tv-guidance')).toContainText('control changed');
+    await page.evaluate(() => window.termView._onDataForTest('must not send\r'));
+    await second.evaluate(() => window.termView._onDataForTest('x'));
+    await expect.poll(() => batches.length).toBe(1);
+    expect(batches[0].entries).toEqual([{ text: 'x' }]);
+  } finally {
+    await second.close();
+    await page.context().unroute('**/api/sessions/wc-tabs-lead/pane*');
+    await page.context().unroute('**/api/sessions/wc-tabs-lead/typing');
+  }
+});
+
+test('managed picker accepts direct keys and scopes the labeled Back action', async ({ page }) => {
+  let owner = null; const calls = [];
+  const typing = () => ({ session_instance: 'instance', pane_generation: 1, epoch: 'boot', revision: 1, state: owner ? 'owned' : 'idle' });
+  await page.route('**/api/sessions/wc-managed-picker/pane*', route => route.fulfill({ json: { pane: PICKER_PANE, permission_prompt: pickerPrompt(), typing: typing() } }));
+  await page.route('**/api/sessions/wc-managed-picker/typing', async route => {
+    const body = route.request().postDataJSON(); calls.push(body);
+    if (body.op === 'acquire') owner = body.generation;
+    if (body.op === 'action') return route.fulfill({ status: 409, json: { error: 'prompt changed', guidance: 'The picker changed. Look again before choosing Back.' } });
+    await route.fulfill({ json: { ok: true, typing: typing() } });
+  });
+  await openPage(page, context, '/app/terminal?name=wc-managed-picker');
+  await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'View only' }).click();
+  await expect(page.getByRole('button', { name: 'Typing', exact: true })).toBeVisible();
+  await page.evaluate(() => window.termView._onDataForTest('y\r'));
+  await expect.poll(() => calls.some(c => c.op === 'batch')).toBe(true);
+  expect(calls.find(c => c.op === 'batch').entries).toEqual([{ text: 'y' }, { key: 'Enter' }]);
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await expect.poll(() => calls.some(c => c.op === 'action')).toBe(true);
+  expect(calls.find(c => c.op === 'action')).toMatchObject({ keys: 'Escape', permission_prompt: { id: 'picker-1', action: 'cancel', epoch: 4 } });
+  await expect(page.locator('.tv-guidance')).toContainText('The picker changed');
+  expect(calls.filter(c => c.op === 'batch')).toHaveLength(1);
 });

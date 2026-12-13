@@ -58,6 +58,82 @@
     let options = { ...initial }, term, observer, interval, dataSubscription;
     let generation = 0, active = false, enabled = false, previous = null, polling = false, defaultCursor;
     let sending = Promise.resolve();
+    const managed = options.paneField === 'pane';
+    const view = crypto.randomUUID();
+    let identity = null, owner = null, acquiring = false, pending = [], batchSeq = 0, draining = null, timer = null;
+    let refreshPending = false, echoTimer = null;
+    const encoder = new TextEncoder();
+    const common = (op, own = owner) => ({ op, ...own });
+    async function operation(payload, base = options.base) {
+      const response = await fetch(`${base}/typing`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) { const error = new Error(body.error || `typing ${response.status}`); error.code = body.code; error.guidance = body.guidance; throw error; }
+      return body.typing;
+    }
+    function clearPending() { pending = []; clearTimeout(timer); timer = null; }
+    function loseOwner(message) {
+      const old = owner; owner = null; clearPending(); if (old) operation(common('release', old)).catch(() => {}); setTyping(false); keyGuidance = message; updateGuidance(); options.onStatus(message, false);
+    }
+    function requestEcho() {
+      if (!active) return;
+      if (polling) refreshPending = true; else poll();
+      clearTimeout(echoTimer); echoTimer = setTimeout(() => { if (active && enabled) { if (polling) refreshPending = true; else poll(); } }, 250);
+    }
+    async function drain() {
+      timer = null;
+      if (draining || !owner || !enabled || !pending.length) return;
+      const current = owner, version = generation;
+      const entries = []; let bytes = 0;
+      while (pending.length && entries.length < 64) {
+        const item = pending[0];
+        if (item.text !== undefined) {
+          let part = '';
+          for (const ch of item.text) { const size = encoder.encode(ch).length; if (bytes + size > 4096) break; bytes += size; part += ch; }
+          if (!part) break;
+          entries.push({ text: part }); item.text = item.text.slice(part.length); if (!item.text) pending.shift();
+        } else { entries.push(pending.shift()); }
+      }
+      const flight = {}; draining = flight;
+      try {
+        await operation({ ...common('batch', current), seq: ++batchSeq, entries });
+        if (active && version === generation && owner === current) requestEcho();
+      } catch (error) {
+        if (active && version === generation && owner === current) {
+          clearPending();
+          if (['typing_expired', 'typing_not_owner', 'typing_stale'].includes(error.code)) {
+            loseOwner(error.code === 'typing_expired' ? 'Typing timed out. Turn it on to send keys.' : 'Typing control changed. Turn it on again to send keys.');
+          } else {
+            keyGuidance = error.guidance || 'The send may have reached the terminal. Unsent keys were discarded.'; updateGuidance();
+            const next = crypto.randomUUID();
+            try {
+              const state = await operation({ ...common('rotate', current), next_generation: next });
+              if (version === generation && owner === current) { owner = { ...current, generation: next, revision: state.revision }; batchSeq = 0; clearPending(); options.onStatus('Send uncertain; typing is ready again.', false); }
+            } catch { if (version === generation && owner === current) loseOwner('Send uncertain. Turn Typing on again to send keys.'); }
+          }
+        }
+      } finally { if (draining === flight) { draining = null; if (pending.length && enabled && owner) drain(); } }
+    }
+    function enqueue(entry) {
+      if (!owner || !enabled) return;
+      const last = pending[pending.length - 1];
+      if (entry.text !== undefined && last?.text !== undefined) last.text += entry.text; else pending.push(entry);
+      if (!draining && !timer) timer = setTimeout(drain, 10);
+    }
+    async function acquire() {
+      if (!identity || !active) { keyGuidance = 'Terminal is not ready for Typing.'; updateGuidance(); return; }
+      const version = ++generation, base = options.base; acquiring = true;
+      const candidate = { session_instance: identity.session_instance, pane_generation: identity.pane_generation, epoch: identity.epoch, revision: identity.revision, view, generation: crypto.randomUUID() };
+      try {
+        const state = await operation(common('acquire', candidate), base);
+        candidate.revision = state.revision;
+        if (!active || version !== generation) { operation(common('release', candidate), base).catch(() => {}); return; }
+        owner = candidate; batchSeq = 0; setTyping(true);
+      } catch (error) { if (active && version === generation) { loseOwner('Could not confirm Typing control. Refresh and turn it on again.'); poll(); } } finally { if (version === generation) acquiring = false; }
+    }
+    function release() {
+      const old = owner, base = options.base; owner = null; draining = null; clearPending();
+      if (old) operation(common('release', old), base).catch(() => {});
+    }
     let writeSeq = 0;
     let lastLines = null;
     let displayedFrame = { permission_prompt: null, interrupt: null, owned_draft: null, writeSeq: 0 };
@@ -191,7 +267,7 @@
       switchEl.textContent = enabled ? 'Typing' : 'View only';
       switchEl.setAttribute('aria-pressed', String(enabled));
       container.classList.toggle('tv-typing', enabled);
-      notice.textContent = enabled ? `Keys and pastes go straight to ${options.label}.` : '';
+      notice.textContent = enabled ? `Keys and pastes go straight to ${options.label}. Typing pauses queued chat; leaving Typing resumes it when safe. Typing times out after two minutes of inactivity.` : '';
       notice.hidden = !enabled;
       updateGuidance();
       if (term) {
@@ -206,6 +282,7 @@
       }
     }
     function sendKey(key) {
+      if (managed) { enqueue({ key }); return; }
       const queuedGeneration = generation;
       const base = options.base;
       const activePrompt = displayedFrame.permission_prompt;
@@ -275,12 +352,29 @@
       if (!enabled) return;
       data = data.replace(mouseReport, '');
       if (!data) return;
-      for (const key of keysFor(data)) sendKey(key);
+      if (!managed) { for (const key of keysFor(data)) sendKey(key); return; }
+      if (SEQUENCES[data]) { enqueue({ key: SEQUENCES[data] }); return; }
+      for (const char of data) {
+        const code = char.codePointAt(0);
+        if (SEQUENCES[char]) enqueue({ key: SEQUENCES[char] });
+        else if (code >= 1 && code <= 26) enqueue({ key: `C-${String.fromCharCode(code + 96)}` });
+        else if (code >= 32 && code !== 127) enqueue({ text: char });
+      }
     }
-    const onSwitch = () => setTyping(!enabled);
+    const onSwitch = () => { if (!managed) setTyping(!enabled); else if (enabled || acquiring) { acquiring = false; release(); setTyping(false); } else acquire(); };
     const onBack = () => {
       if (!enabled) { keyGuidance = 'Turn on Typing, then choose Back to close the model picker.'; updateGuidance(); return; }
-      sendKey('Escape'); term.focus();
+      if (managed) {
+        const prompt = displayedFrame.permission_prompt;
+        if (!isBackAction(prompt) || !isPromptActionVisible(prompt)) { keyGuidance = 'Scroll the model picker Back action into view first.'; updateGuidance(); return; }
+        // Preserve ordering with pending raw input before the scoped action.
+        if (pending.length || draining) { keyGuidance = 'Wait for pending keys before choosing Back.'; updateGuidance(); return; }
+        const current = owner, version = generation;
+        const flight = {}; draining = flight;
+        operation({ ...common('action', current), seq: ++batchSeq, keys: 'Escape', permission_prompt: sanitizePromptPayload(prompt) }).then(() => requestEcho()).catch(error => {
+          if (version === generation && owner === current) loseOwner(error.guidance || 'Action failed. Turn Typing on again.');
+        }).finally(() => { if (draining === flight) { draining = null; if (pending.length) drain(); } });
+      } else sendKey('Escape'); term.focus();
     };
     back.addEventListener('click', onBack);
     const onKeys = event => {
@@ -303,15 +397,24 @@
       if (polling || !active) return;
       polling = true;
       // Typing changes must not invalidate reads; lifecycle is tracked separately.
-      const currentTerm = term;
+      const currentTerm = term, polledOwner = owner;
       try {
-        const response = await fetch(`${options.base}/pane${options.history ? `?history=${options.history}` : ''}`);
+        const params = new URLSearchParams();
+        if (options.history) params.set('history', options.history);
+        if (managed && owner) { params.set('typing_view', view); params.set('typing_generation', owner.generation); }
+        const response = await fetch(`${options.base}/pane${params.size ? `?${params}` : ''}`);
         if (!response.ok) {
           const body = await response.json().catch(() => ({}));
           throw new Error(body.error || String(response.status));
         }
         const body = await response.json();
         if (!active || currentTerm !== term) return;
+        if (managed) {
+          if (polledOwner === owner) identity = body.typing || null;
+          if (owner && owner === polledOwner && (!identity || identity.state !== 'owned' || identity.epoch !== owner.epoch || identity.session_instance !== owner.session_instance || identity.pane_generation !== owner.pane_generation)) {
+            loseOwner(identity?.state === 'expired' ? 'Typing timed out. Turn it on to send keys.' : 'Typing control changed. Turn it on again to send keys.');
+          }
+        }
         const pane = stripMouseModes(String(body[options.paneField] ?? ''));
         const nextFrame = {
           permission_prompt: body.permission_prompt && typeof body.permission_prompt === 'object' ? body.permission_prompt : null,
@@ -364,9 +467,10 @@
       } catch (failure) {
         if (!active || currentTerm !== term) return;
         const message = `unreachable: ${failure.message}`;
+        if (managed && owner) loseOwner('Connection lost. Turn Typing on again after reconnecting.');
         options.onStatus(message, false);
         if (previous !== message) { previous = message; term.write(`\x1b[3J\x1b[2J\x1b[H${message}${enabled ? '\x1b[?25h' : '\x1b[?25l'}`); }
-      } finally { if (currentTerm === term) polling = false; }
+      } finally { if (currentTerm === term) { polling = false; if (refreshPending) { refreshPending = false; poll(); } } }
     }
     function start() {
       active = true; previous = null; polling = false; writeSeq = 0; lastLines = null; keyGuidance = '';
@@ -385,6 +489,7 @@
       poll(); interval = window.wcPoller(poll, 1000);
     }
     function stop() {
+      if (managed) release(); acquiring = false; clearTimeout(echoTimer); identity = null; refreshPending = false;
       active = false; enabled = false; generation++; writeSeq = 0; lastLines = null; keyGuidance = '';
       displayedFrame = { permission_prompt: null, interrupt: null, owned_draft: null, writeSeq: 0 };
       interval.stop(); observer.disconnect(); dataSubscription.dispose(); term.dispose();
