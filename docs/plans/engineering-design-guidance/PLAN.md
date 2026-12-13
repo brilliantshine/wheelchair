@@ -1,6 +1,6 @@
 ---
 slug: engineering-design-guidance
-status: ready-for-review
+status: approved
 created: 2026-12-13
 ---
 
@@ -29,6 +29,19 @@ None.
 | 5 | Verify all callers covered by the Spec. | A caller can still enforce the old rule even when that file does not appear in the diff. | review-round-1 |
 
 ## Spec
+
+```mermaid
+flowchart TD
+  choice{"Does the feature have a real ownership choice?"}
+  choice -- No --> normal["Use the ordinary workflow"]
+  choice -- Yes --> pilot{"Did the user opt into the scratch exercise?"}
+  pilot -- Yes --> baseline["Save the initial estimate and follow-up"]
+  pilot -- No --> compare["Compare credible designs"]
+  baseline --> compare
+  compare --> record["Record the choice and promised ownership"]
+  record --> review["Review the plan independently"]
+  review -- After build --> verify["Check the finished diff and covered callers"]
+```
 
 ### S1. Design comparison in the lead protocol
 
@@ -103,3 +116,5 @@ Update the recipe in `docs/guide/recipes.md` and its entry in `docs/guide/README
 |---|-----------|--------------------|------|------------|------------|--------|
 
 ## Log
+
+- Approval readiness: the hub and machine answered, no planning assignment is live, and Codex login and preflight passed. Claude reported a signed-in session. The app rechecks machine version and account readiness when Start building is pressed.
