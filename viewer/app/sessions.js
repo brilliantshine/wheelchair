@@ -294,9 +294,17 @@ function refreshProjectTools(thread) {
 
 const isPublicEntry = (entry) => !entry.private_comparison_report && !['consultation', 'initialize', followThrough.SOURCE].includes(entry.source) && !isPlanningNotice(entry);
 
+function refusedBeforeTypingWrite(entry) {
+  const receipt = entry._lead_input;
+  return Boolean(entry.submit_id && receipt?.id === entry.submit_id
+    && receipt.state === 'no_effect' && receipt.typing_refusal === true);
+}
+
 function publicQueueEntry(entry) {
   if (!entry || typeof entry !== 'object') return entry;
   const { _managed_retry, _lead_input, _send_now_boundary, follow, follow_id, inherited, ...publicEntry } = entry;
+  // Keep the private reservation for retry. The app uses the public ID to mark uncertain delivery.
+  if (refusedBeforeTypingWrite(entry)) delete publicEntry.submit_id;
   if (leadInput.isPermanentNoEffect(_lead_input)) {
     publicEntry.permanent_refusal = true;
     if (_lead_input.reason) publicEntry.refusal_reason = _lead_input.reason;
@@ -2588,7 +2596,7 @@ async function takeBack(hub, thread, { id, at }) {
     const index = (lead.queue || []).findIndex(item => isTakeBackableUserEntry(item) && (msgId ? item.id === msgId : item.at === msgAt));
     if (index < 0) continue;
     const candidate = lead.queue[index];
-    if (candidate.submit_id) {
+    if (candidate.submit_id && !refusedBeforeTypingWrite(candidate)) {
       const canFinalizeEnrolled = candidate._lead_input?.protocol === 'enrolled' || lead._lead_input_enrollment?.state === 'committed';
       const alreadyFinal = leadInput.isPermanentNoEffect(candidate._lead_input) || candidate._lead_input?.state === 'unsent';
       if (!alreadyFinal) {

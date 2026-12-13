@@ -462,9 +462,14 @@ test('chat shows the projected Typing hold and retains transferred text without 
   try {
     const stored = JSON.parse(await fs.readFile(fixture.file, 'utf8'));
     const lead = stored.sessions[0];
-    const waiting = { id: 'waiting', at: new Date().toISOString(), text: 'Ordinary waiting message', source: 'user' };
-    const retained = { ...waiting, id: 'retained', text: 'Original transferred message', submit_id: 'private-submit-proof' };
-    lead.queue = [waiting];
+    const waiting = {
+      id: 'waiting', at: new Date().toISOString(), text: 'Ordinary waiting message', source: 'user',
+      submit_id: 'untouched-attempt',
+      _lead_input: { id: 'untouched-attempt', protocol: 'legacy', state: 'no_effect', typing_refusal: true },
+    };
+    const uncertain = { ...waiting, id: 'uncertain', text: 'Unresolved delivery', _lead_input: undefined, submit_id: 'uncertain-attempt' };
+    const retained = { ...uncertain, id: 'retained', text: 'Original transferred message', submit_id: 'private-submit-proof' };
+    lead.queue = [waiting, uncertain];
     stored.queues = { [lead.name]: lead.queue };
     stored._typing_transferred = [{ session: lead.name, entry: retained }];
     lead.delivery_error = { code: 'typing_paused' };
@@ -472,7 +477,14 @@ test('chat shows the projected Typing hold and retains transferred text without 
     await openPage(page, fixture, `/app/thread?id=${fixture.id}`);
     const note = page.locator('#queued-note');
     const original = page.locator('#chat .bubble', { hasText: retained.text });
+    const ordinary = page.locator('#chat .bubble', { hasText: waiting.text });
+    const unresolved = page.locator('#chat .bubble', { hasText: uncertain.text });
     await expect(note).toContainText('paused while Typing is on');
+    await expect(ordinary).toContainText('queued');
+    await expect(ordinary).not.toContainText('may already be sent');
+    await expect(ordinary.getByRole('button', { name: 'Take back' })).toBeVisible();
+    await expect(unresolved).toContainText('may already be sent');
+    await expect(unresolved.getByRole('button', { name: 'Take back' })).toHaveCount(0);
     await expect(original).toContainText('may already be sent');
     await expect(original.getByRole('button', { name: /Send now|Take back|Retry delivery/ })).toHaveCount(0);
     await expect(note.getByRole('button', { name: 'Retry delivery' })).toHaveCount(0);
@@ -480,6 +492,10 @@ test('chat shows the projected Typing hold and retains transferred text without 
     lead.delivery_error = { code: 'typing_draft' };
     await fs.writeFile(fixture.file, JSON.stringify(stored));
     await expect(note).toContainText('waiting for the terminal draft to be cleared');
+    await expect(original).toContainText('may already be sent');
+    await ordinary.getByRole('button', { name: 'Take back' }).click();
+    await expect(page.locator('#msg')).toHaveValue(waiting.text);
+    await expect(ordinary).toHaveCount(0);
     await expect(original).toContainText('may already be sent');
   } finally { await fixture.stop(); }
 });
