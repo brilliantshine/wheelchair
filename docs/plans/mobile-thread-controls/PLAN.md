@@ -76,6 +76,7 @@ Avoid leaving a hidden duplicate in the tab order. Across the mobile/desktop bre
 ## Review Rounds
 
 ### Round 1 — 2026-12-13
+**Lanes:** Claude / claude-opus-5-5 (intent); GPT / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Input:** `00ffbd8e69b7`. **State:** reserved.
 
