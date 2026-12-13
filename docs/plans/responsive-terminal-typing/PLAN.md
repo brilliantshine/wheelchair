@@ -173,7 +173,7 @@ flowchart TD
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | tricky — Machine manual Typing ownership, wire and direct/scoped writes | machine/lib/{terminal-typing,lead-terminal}.js and manual sections of machine/service.js, machine/test/lead-terminal.test.js, API and router | GPT Heavy / gpt-6.2-sol | wc-398f904b2bc2-worker-8 | Machine lead-terminal and isolated ownership/transport checks | done |
 | T2 | tricky — Hub Typing admission and queue accounting | viewer/app/, viewer/AGENTS.md, viewer/test/app-hub.test.js and viewer/test/app-compaction.test.js | GPT Heavy / gpt-6.2-sol | wc-398f904b2bc2-worker-12 | Approved hub suite, supports integrated Check Once Built #2 | done |
-| T3 | tricky — Ordered browser batches, visible echo and terminal guidance | viewer/pages/ and terminal browser fixtures | GPT Heavy / gpt-6.2-sol | wc-398f904b2bc2-worker-10 | Approved browser suite and before/after timings | in_progress |
+| T3 | tricky — Ordered browser batches, visible echo and terminal guidance | viewer/pages/ and terminal browser fixtures | GPT Heavy / gpt-6.2-sol | wc-398f904b2bc2-worker-10 | Approved browser suite and before/after timings | done |
 | T4 | Guide entries and source references | docs/guide/ | GPT Standard / gpt-6.1-terra | wc-398f904b2bc2-worker-18 | Verify guide links and source pointers against integrated code | done |
 | T5 | tricky — Enrolled receipt atomic write and transfer fence | machine/lib/lead-input.js, enrolled completion hook section of machine/service.js, and machine/test/lead-input.test.js | GPT Heavy / gpt-6.2-sol | wc-398f904b2bc2-worker-13 | Machine lead-input and receipt contention checks #1–2 | done |
 | T6 | tricky — Legacy and managed-turn submission atomicity and exact transfer | Legacy submit and recovery sections of machine/service.js, machine/lib/managed-turns.js, machine/test/service.test.js, machine contracts | GPT Heavy / gpt-6.2-sol | wc-398f904b2bc2-worker-19 | Machine service, legacy transfer and typed hold checks | in_progress |
@@ -181,6 +181,14 @@ flowchart TD
 | T8 | Positive Pi editor evidence after manual typing | Pi machine adapter, connector contract and machine/test/pi.test.js | GPT Standard / gpt-6.1-terra | wc-398f904b2bc2-worker-16 | Pi editor fixture gate | in_progress |
 
 ## Log
+
+- 2026-12-13 — T3 accepted (band: self): `51143adf1`. The isolated two-file browser gate independently passed 214 tests with 30 skips. The real hub and HTTP machine double received the ordered 20-character burst and Enter in two requests per browser under the artificial delay. Chromium measured 24 ms first arrival, 240 ms Enter and 402 ms visible echo. Firefox measured 25 ms, 267 ms and 402 ms. Checkpointed the standalone Typing screenshot without a mockup.
+- 2026-12-13 — Choice: T3, cadence: coalesce for 10 ms, wait at least 50 ms between prompt pane captures, and follow up after 250 ms for CLI echo lag.
+- 2026-12-13 — Choice: T3, uncertain release: use a five-second deadline and immediate release with retries at 150 and 600 ms, and require a scoped state and revision that rule out stale admission.
+- 2026-12-13 — Choice: T3, reconnect and teardown: reconcile unresolved release before reacquisition, send keepalive cleanup on pagehide, and cancel the proposed generation when abandoning an uncertain rotation.
+- 2026-12-13 — Choice: T3, IDs: generate 128-bit URL-safe view and generation IDs using browser cryptography available on HTTP origins.
+- 2026-12-13 — Choice: T3, chat: show transferred text with uncertainty and hide Send now while ordinary queued chat is paused or waiting for the draft to clear.
+- 2026-12-13 — Choice: T3, fixtures: use an opt-in machine responder with separate admission and reply barriers, observe xterm rows separately from HTTP arrival, and wait for dock geometry before checking tree scroll limits.
 
 - 2026-12-13 — T4 accepted (band: scout): `2ec8a53cd`. Five guide headings and index anchors and 62 cited ranges passed independently against the worker's declared source revisions. Its browser references target T3's accepted-candidate source. The sub-lead will confirm all references on the integrated tip. Empty visual evidence was checkpointed.
 - 2026-12-13 — Choice: T4, chat guidance: retain the existing Antigravity queued-messages setting and restart note while removing obsolete draft-copy guidance.
