@@ -148,7 +148,7 @@ flowchart TD
 | T2 | tricky: Gate popup actions on the availability of the exact original URL | mockup-popup.js and app-picture-zoom.spec.js | Standard · Claude Sonnet 5.5 · medium | wc-4d7c0ee02ff3-worker-3 | Browser picture-zoom and screenshot specs in both browsers | done |
 | T3 | tricky: Match both approved layouts and repair narrow and landscape controls and Files handoff | thread.js, thread.css, diagram.js, app-mockups.spec.js and affected guide citations | Standard · Claude Sonnet 5.5 · medium | wc-4d7c0ee02ff3-worker-4 | app-mockups.spec.js plus approved captures and reported probes | done |
 | T4 | tricky: Preserve exact-source availability and drafts through 304 polls, reopen and comparison 404 | mockup-popup.js, thread.js, app-picture-zoom.spec.js and picture viewport guide citations | Standard · Claude Sonnet 5.5 · medium | wc-4d7c0ee02ff3-worker-5 | Picture zoom and screenshot specs in Chromium and Firefox, plus deterministic source state probes | in_progress |
-| T5 | tricky: Match the version badge and phone composer to the approved layouts | thread.css and app-mockups.spec.js | Standard | — | Mockups browser spec in Chromium and Firefox plus both approved layout captures | pending |
+| T5 | tricky: Match the version badge and phone composer to the approved layouts | thread.css and app-mockups.spec.js | Standard · Claude Sonnet 5.5 · medium | wc-4d7c0ee02ff3-worker-6 | Mockups browser spec in Chromium and Firefox plus both approved layout captures | in_progress |
 
 ## Log
 
