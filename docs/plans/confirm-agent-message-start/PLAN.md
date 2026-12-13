@@ -215,7 +215,7 @@ Give an automatic retry 90 seconds of non-working time to show a start before ra
 | T10 | Reopen a dismissed alert while evidence stays unavailable (tricky) | viewer/app/message-start.js, viewer/test/app-message-start-core.test.js | Standard, gpt-6.1-terra | wc-879b5ca6f20a-worker-15 | Core, hub integration and needs browser checks | done |
 | T11 | Advertise older-machine capability explicitly in seven regression fixtures (tricky) | viewer/test/app-{codex-stop,compaction,hub,kimi-hub,lead-succession-routing,restart-routing,switch}.test.js | Standard, gpt-6.1-terra | wc-879b5ca6f20a-worker-16 | Seven failing picker files and focused hub watch fixtures | done |
 | T12 | Preserve legacy idle polling and stop outside watched sessions (tricky) | machine/service.js | Standard, gpt-6.1-terra | wc-879b5ca6f20a-worker-17 | Antigravity, Kimi, Pi, watch transport and idle fixtures | done |
-| T13 | Scope staged-clear fixture to its expected event route (tricky) | machine/test/service.test.js | Light, builder provider GPT | — | Machine service fixture and watched submit check | pending |
+| T13 | Scope staged-clear fixture to its expected event route (tricky) | machine/test/service.test.js | Light, gpt-6-luna | wc-879b5ca6f20a-worker-18 | Machine service fixture and watched submit check | in_progress |
 
 ## Log
 
