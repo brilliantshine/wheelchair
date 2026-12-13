@@ -7,7 +7,9 @@ verified-by: []
 
 # Completion Report — View and comment on mockups in one popup
 
-## Spec coverage
+## Initial Spec coverage
+
+The table records the implementation before independent verification 1. The repairs and their current source references are in Remediation 1 below.
 
 | Spec item | Origin | Implemented at | Validated by |
 |---|---|---|---|
@@ -26,7 +28,7 @@ verified-by: []
 | Normal polls preserve the open original, viewport and draft. Unavailable originals stay identified with artifact actions disabled | this run | `viewer/pages/thread.js:4058`, `viewer/pages/thread.js:4065`, `viewer/pages/thread.js:4308`, `viewer/pages/mockup-popup.js:139`, `viewer/pages/mockup-popup.js:157` | Held comparison response, gallery/version disappearance, exact comparison and image withdrawal, all Check Once Built rows |
 | User guide, index and affected source references | this run | `docs/guide/asides-diagrams-mockups.md:43`, `docs/guide/README.md:158`, `viewer/AGENTS.md:103` | Guide and source reference review |
 
-## Deviations from plan
+## Initial deviations from plan
 
 The built capture uses the active app palette, including its Close and Send accent. The desktop rail keeps the existing changed and unchanged version labels. Longer phone screen names and status text can wrap, and the zoomed sample can show a different crop depending on how it was panned. The accepted capture pair is at the exact approved viewport sizes.
 
@@ -79,7 +81,7 @@ exit 0
 
 ### Full run and later checks
 
-Pending independent verification.
+Pending independent verification on the repaired head.
 
 ## Known gaps / residual risks
 
@@ -87,4 +89,22 @@ Layout comparisons used real browser captures and geometry assertions. The compa
 
 ## Remediation rounds
 
-None started.
+### Remediation 1
+
+Independent verification 1 returned FAIL on `51a5465c1363c5bd5b75611bcc59e405848e1d81`. The seven findings are recorded in [REMEDIATION-1.md](REMEDIATION-1.md). Reconciliation of the original round preserved custody with zero missing sources and confirmed the exact verifier stop. The original completion was unresolved in the historical round. The saved FAIL report and capture set were retained.
+
+| Finding | Repair at the integrated head | Check |
+|---|---|---|
+| Exact original unavailable | The popup probes the exact route and retains the selection, viewport and unsent draft when it goes away. Download and Send stay disabled until confirmed recovery. `viewer/pages/mockup-popup.js:20`, `:169`, `:196`, `:226` | Unchanged poll, 404 on reopen, and 404 to 503 to 200 while open in `viewer/test/app-picture-zoom.spec.js:784` and `:813` |
+| Desktop dark | 24 px inset, 260 px rail, single-line 44 px rows, version-only badges, provenance in the accessible name and tooltip, and the approved key hint. `viewer/pages/thread.css:1048`, `:1095`, `viewer/pages/thread.js:4374`, `:4404` | 1440 × 900 at 78% Fit in `viewer/test/app-mockups.spec.js:1919` |
+| Phone light | One-line short heading, deep-blue and white app primary colors, placed pin status and canvas hint. `viewer/pages/thread.js:4330`, `viewer/pages/thread.css:1056`, `viewer/pages/diagram.js:166`, `viewer/pages/mockup-popup.js:99` | 390 × 844 at 100% with a draft in `viewer/test/app-mockups.spec.js:2200`, and exact hint in `viewer/test/app-picture-zoom.spec.js:856` |
+| Narrow controls | Toolbar wraps with the comment action still inside the dialog. `viewer/pages/thread.css:1064` | Resize across 600 px in `viewer/test/app-mockups.spec.js:2703` |
+| Keyboard viewport | The dialog follows the offset visual viewport, and the short composer and actions scroll inside it. `viewer/pages/thread.js:4215`, `viewer/pages/thread.css:1158` | Fixed 844 × 390 layout and visually reachable actions in `viewer/test/app-mockups.spec.js:2725` |
+| Open thread files | Existing desktop Files column expands and takes focus. Its toggle uses the live column state. `viewer/pages/thread.js:570`, `:4166` | Handoff from collapsed Files and first-toggle behavior in `viewer/test/app-mockups.spec.js:2765` |
+| Files focus after resize | Closing the popup on desktop leaves the phone sheet closed and focuses a visible Files entry or the thread header. `viewer/pages/thread.js:4277` | Open and collapsed desktop column variants in `viewer/test/app-mockups.spec.js:2795` |
+
+T2 was accepted at `3baed9628d7d970ee89ffd310ed2c442e780c11d`. The independent picture-zoom and screenshot specs passed with 97 passes and one existing skip. T3 was accepted at `f7878810b318578eb259dea71b775f9794413902`. The independent Mockups suite passed 224 cases on identical product files, and the final Files-toggle assertion passed in Chromium and Firefox. The comparison service marked both T3 screenshot entries unavailable. Raw worker captures were preserved for inspection, and the fresh verifier will capture both layouts independently from the integrated head.
+
+Integrated check at `fc991dd84d9fcc1097a001886ad2b0d5fd8daaa8` used the approved desktop and phone layout tests, the three Check Once Built scenarios and the narrow, landscape and Files focus tests. All 20 cases passed in Chromium and Firefox. Check Once Built 1, 2 and 3 each passed in both browsers on the integrated product files.
+
+The guide now gives the current unavailable-original behavior and says where to find provenance in the popup. The worker remapped the affected guide citations, and the sub-lead updated the popup module citations after integration.
