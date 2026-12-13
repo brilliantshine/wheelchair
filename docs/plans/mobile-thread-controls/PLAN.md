@@ -129,10 +129,11 @@ flowchart TD
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
-| T1 | Mobile launcher and responsive shared app bar (tricky) | nav.js, app.css, assistant-popup.{js,css}, app-assistant-popup.spec.js, app-ui.spec.js, report T1 | Standard / gpt-6.1-terra | wc-beeda0c195b9-worker | Assistant popup and app UI browser specs | in_progress |
+| T1 | Mobile launcher and responsive shared app bar (tricky) | nav.js, app.css, assistant-popup.{js,css}, app-assistant-popup.spec.js, app-ui.spec.js, report T1 | Standard / gpt-6.1-terra | wc-beeda0c195b9-worker | Assistant popup and app UI browser specs | pending |
 | T2 | Mobile Search, foreground surfaces, and thread jumps (tricky) | thread.{html,js,css}, app-thread-search.spec.js, app-thread-header-menu.spec.js, app-threads.spec.js, report T2 | Standard / gpt-6.1-terra | wc-beeda0c195b9-worker-2 | Thread Search, header menu, threads, and Mockups browser specs | in_progress |
 | T3 | Mobile guide, source references, and viewer router (tricky) | docs/guide source references, three named guide files, viewer/AGENTS.md, report T3 | Standard | — | Check guide links and each affected source reference | pending |
 
 ## Log
 
 - Ready check: hub and machine reachable, all planning sessions stopped, Codex and Claude installed and signed in, and Codex preflight passed. The approval rechecks machine compatibility and readiness when pressed.
+- 2026-12-13 — T1 attempt 1 stopped at the twice-failed browser gate. Its report at 2ccb04566 records a Firefox desktop geometry failure and a late-availability fixture that waited 15 seconds on a 30-second poll. The diff also nested the desktop button within the sticky nav stacking context. The second brief preserves the working mobile controls, fixes the clock and layout assertions, and retains the desktop mount. Escalation: Standard / high effort.
