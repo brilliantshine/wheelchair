@@ -211,7 +211,7 @@ Give an automatic retry 90 seconds of non-working time to show a start before ra
 | T6 | Machine service wiring from integrated T1 + T5 (tricky) | machine/service.js, machine/lib/message-start.js | Standard, gpt-6.1-terra high | wc-879b5ca6f20a-worker-9 | Syntax, machine core, connector evidence and idle regressions | in_progress |
 | T7 | Hub delivery wiring and projections after T2 (tricky) | viewer/app, viewer/test/app-message-start-core.test.js, viewer/AGENTS.md | sub-lead integration | wc-879b5ca6f20a-sub-lead-2 | Existing ordinary delivery, lead, Send now and comparison regressions | in_progress |
 | T8 | Hub integration coverage after T6 + T7 (tricky) | viewer/test/app-message-start.test.js, viewer/test/app-message-start.spec.js | Standard, gpt-6.1-terra | wc-879b5ca6f20a-worker-10 | S5 hub commands, new needs interaction and existing override | in_progress |
-| T9 | Machine route fixtures and API/router after T6 (tricky) | machine/test/message-start.test.js, machine/AGENTS.md, machine/API.md | Standard, worker ladder | — | All approved S5 machine checks | pending |
+| T9 | Machine route fixtures and API/router after T6 (tricky) | machine/test/message-start.test.js, machine/AGENTS.md, machine/API.md | Standard, gpt-6.1-terra | wc-879b5ca6f20a-worker-11 | All approved S5 machine checks | in_progress |
 
 ## Log
 
