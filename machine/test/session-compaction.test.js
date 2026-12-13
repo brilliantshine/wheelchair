@@ -72,6 +72,16 @@ test('recovery ends a dead pane and timeout waits for idle', async () => {
   e.session.compacting = {started_at:Date.now(),baseline_size:0,cancelling:false}; e.service.liveTmux = () => new Set();
   await e.service.recoverCompactions(); assert.equal(e.events.at(-1).error,'session ended during compaction');
 });
+test('compaction saved before typing stamps can clean only on an untouched pane', async () => {
+  const e = await setup();
+  e.session.compacting = { started_at: Date.now(), baseline_size: 0, cancelling: true };
+  assert.equal(e.service.clearCompactionInput('wc-test', e.session.compacting.started_at), true);
+  assert.deepEqual(e.calls.map(args => args.at(-1)), ['Escape', 'C-u']);
+  e.calls.length = 0;
+  e.session.typing_takeover = { session_instance: 'fixture', pane_generation: 1, stamp: 'manual' };
+  assert.equal(e.service.clearCompactionInput('wc-test', e.session.compacting.started_at), false);
+  assert.deepEqual(e.calls, []);
+});
 test('manual ownership waits for compaction write but not verification or cleanup', async t => {
   const e = await setup(), start = Date.now(), order = [];
   Object.assign(e.session, { session_instance: 'instance', pane_generation: 1 });
