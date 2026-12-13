@@ -1,0 +1,251 @@
+{
+  "schema": 1,
+  "title": "When Wheelchair retries a message",
+  "source": "plan-proposal",
+  "source_detail": "docs/plans/confirm-agent-message-start/PLAN.md, S2–S4",
+  "explanation": "The agent’s own log can settle delivery even after the alert appears. The picture shows the supported delivery path and leaves out the existing rules for lead messages and Send now.",
+  "groups": [],
+  "nodes": [
+    {
+      "id": "alert",
+      "label": "Keep the message and alert you and the sender",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 340,
+      "y": 420
+    },
+    {
+      "id": "clear",
+      "label": "Can Wheelchair safely try again?",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 504,
+      "y": 280
+    },
+    {
+      "id": "dismiss",
+      "label": "Dismiss the alert after checking the agent",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 560
+    },
+    {
+      "id": "done",
+      "label": "Mark the message picked up",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 467,
+      "y": 980
+    },
+    {
+      "id": "proof",
+      "label": "Did the log confirm the agent started?",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 634,
+      "y": 140
+    },
+    {
+      "id": "recheck",
+      "label": "Check earlier log evidence and the input box again",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 155,
+      "y": 700
+    },
+    {
+      "id": "result",
+      "label": "Did the log confirm the retry started?",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 523,
+      "y": 840
+    },
+    {
+      "id": "retry",
+      "label": "Try once more",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 667,
+      "y": 420
+    },
+    {
+      "id": "send",
+      "label": "Check the input box and send the message",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 634,
+      "y": 0
+    }
+  ],
+  "edges": [
+    {
+      "id": "alert->dismiss",
+      "from": "alert",
+      "to": "dismiss",
+      "label": "You clear the issue",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "alert->done",
+      "from": "alert",
+      "to": "done",
+      "label": "The log confirms a late start",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "clear->alert",
+      "from": "clear",
+      "to": "alert",
+      "label": "Could be a duplicate or unsafe to type",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "clear->retry",
+      "from": "clear",
+      "to": "retry",
+      "label": "Earlier attempt ruled out and input safe",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "dismiss->recheck",
+      "from": "dismiss",
+      "to": "recheck",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "proof->clear",
+      "from": "proof",
+      "to": "clear",
+      "label": "No start confirmed",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "proof->done",
+      "from": "proof",
+      "to": "done",
+      "label": "Confirmed",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "recheck->alert",
+      "from": "recheck",
+      "to": "alert",
+      "label": "Still unsafe",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "recheck->done",
+      "from": "recheck",
+      "to": "done",
+      "label": "An earlier start is confirmed",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "recheck->result",
+      "from": "recheck",
+      "to": "result",
+      "label": "One safe attempt",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "result->alert",
+      "from": "result",
+      "to": "alert",
+      "label": "Still no confirmation",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "result->done",
+      "from": "result",
+      "to": "done",
+      "label": "Confirmed",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "retry->result",
+      "from": "retry",
+      "to": "result",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "send->proof",
+      "from": "send",
+      "to": "proof",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    }
+  ]
+}
