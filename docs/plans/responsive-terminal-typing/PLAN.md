@@ -116,7 +116,7 @@ created: 2026-12-12
 
 ### Round 3 — 2026-12-12
 
-**Lanes:** intent and mechanics. Provider placement pending.
+**Lanes:** Claude / Opus 5.5 (intent), GPT / GPT-6.2 Sol (mechanics). Cross-family: yes.
 
 **Input:** `21f34ceeb11544bea1746eedca9bdab62dabd151`. **State:** reserved.
 
