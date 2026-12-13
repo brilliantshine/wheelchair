@@ -24,3 +24,30 @@ test('newest first, distinct keys and overflow only on the next match', () => {
   assert.equal(result.has_more, true);
   assert.equal(search(rows.slice(0, 30), 'same').has_more, false);
 });
+
+test('compact search excludes pre-import, hidden, tool, attachment and credential rows while retaining card answers and duplicate keys', () => {
+  const { projectChat, RevisionIndex } = require('../app/compact.js');
+  const index = new RevisionIndex();
+  const at = (n) => `2026-01-01T00:00:${String(n).padStart(2, '0')}.000Z`;
+  const items = [
+    { type: 'human', text: 'needle before import', at: at(1) },
+    { type: 'tool', text: 'needle tool', at: at(4) },
+    { type: 'human', text: 'needle\n\n[attached: secret-path]', at: at(5) },
+    { type: 'human', card: true, text: 'needle answer', at: at(6) },
+    { type: 'human', text: 'needle credential sk-proj-AbCdEfGhIjKlMnOpQrStUvWx', at: at(7) },
+    { type: 'human', text: 'needle duplicate', at: at(8) },
+    { type: 'human', text: 'needle duplicate', at: at(8) },
+    { type: 'human', text: 'needle hidden', source: 'consultation', at: at(9) },
+  ];
+  const data = { thread: { id: 'test', imported: { at: at(3) }, cards: [], sessions: [] }, items, cards: [], pinned: [], asides: [], taken_back: [], documents: [], queued: 0 };
+  const page = projectChat(data, { mode: 'latest', pending: [], pendingAt: [] }, { revisionIndex: index, sequence: index.begin() });
+  const run = (value) => projectChat(data, { mode: 'search', value }, { revisionIndex: index, sequence: index.begin() });
+  const out = run('needle');
+  assert.equal(out.revision, page.page.revision);
+  assert.equal(out.import_identity, JSON.stringify(data.thread.imported));
+  assert.equal(out.hits.length, 4);
+  assert.notEqual(out.hits[0].key, out.hits[1].key);
+  assert.deepEqual(out.hits.map((hit) => hit.excerpt.match), Array(4).fill('needle'));
+  assert.equal(run('secret-path').hits.length, 0);
+  assert.doesNotMatch(JSON.stringify(out), /sk-proj|secret-path|hidden/);
+});
