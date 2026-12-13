@@ -58,6 +58,17 @@ Update the recipe in `docs/guide/recipes.md` and its entry in `docs/guide/README
 
 ## Review Rounds
 
+### Round 1 — 2026-12-13
+
+**Lanes:** intent and mechanics, cross-family requested.
+
+**Input:** `c2129836a9f978891f8fde277eee6fab6e1634a8`. **State:** reserved.
+
+**Changed since Round N-1:** Initial whole-Spec review.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
