@@ -215,7 +215,7 @@ Give an automatic retry 90 seconds of non-working time to show a start before ra
 | T10 | Reopen a dismissed alert while evidence stays unavailable (tricky) | viewer/app/message-start.js, viewer/test/app-message-start-core.test.js | Standard, gpt-6.1-terra | wc-879b5ca6f20a-worker-15 | Core, hub integration and needs browser checks | done |
 | T11 | Advertise older-machine capability explicitly in seven regression fixtures (tricky) | viewer/test/app-{codex-stop,compaction,hub,kimi-hub,lead-succession-routing,restart-routing,switch}.test.js | Standard, gpt-6.1-terra | wc-879b5ca6f20a-worker-16 | Seven failing picker files and focused hub watch fixtures | done |
 | T12 | Preserve legacy idle polling and stop outside watched sessions (tricky) | machine/service.js | Standard, gpt-6.1-terra | wc-879b5ca6f20a-worker-17 | Antigravity, Kimi, Pi, watch transport and idle fixtures | done |
-| T13 | Scope staged-clear fixture to its expected event route (tricky) | machine/test/service.test.js | Light, gpt-6-luna | wc-879b5ca6f20a-worker-18 | Machine service fixture and watched submit check | in_progress |
+| T13 | Scope staged-clear fixture to its expected event route (tricky) | machine/test/service.test.js | Light, gpt-6-luna | wc-879b5ca6f20a-worker-18 | Machine service fixture and watched submit check | done |
 
 ## Log
 
@@ -266,3 +266,5 @@ Give an automatic retry 90 seconds of non-working time to show a start before ra
 - 2026-12-13 — Choice: T12, lifecycle: shared exact instance predicate, one lazy tmux snapshot per active sampling pass, and optional options access for existing prototype-based fixtures.
 
 - 2026-12-13. Verification 4 passed at `fcac62ddc6ba7d27eaaed5feadf606ff73c5547b`, including both timed retries. Full rerun cleared the previous gaps and reproduced the Chromium model-picker failure on the comparison commit. A new staged-clear fixture error remains open because the exact comparison reruns passed. See REMEDIATION-4.md.
+- 2026-12-13 — T13 accepted (band: self): `20e615424aee4cf6edc42ce637e50de80e2f6f82` scopes the staged-clear receiver to the real event method and route. Independently passed the 245-test machine fixture file, two watched route checks and the final isolated fixture probe. The added GET is bounded and within the fixture cleanup boundary.
+- 2026-12-13 — Choice: T13, fixture validation: exercise a bodyless unrelated GET and confirm it gets 404 before JSON parsing or recording an event.
