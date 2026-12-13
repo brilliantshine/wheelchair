@@ -399,14 +399,15 @@ async function conditionalChat(hub, id, {
   encoding = 'identity',
 } = {}) {
   const remotePlan = require('./remote-plan.js');
+  const searching = compact?.mode === 'search';
   const cacheKey = id + (compact ? '\0' + JSON.stringify(compact) : '') + (encoding === 'gzip' ? '\0gzip' : '');
   const representation = encoding === 'gzip' ? { encoding } : {};
   const sequence = compact && cache ? cache.revisions.begin() : 0;
-  let startToken = cache ? cache.beginRead(cacheKey) : null;
+  let startToken = cache && !searching ? cache.beginRead(cacheKey) : null;
   let dueWorkRan = false;
   let prefetched;
   try {
-    const cached = cache ? cache.get(cacheKey) : undefined;
+    const cached = cache && !searching ? cache.get(cacheKey) : undefined;
     if (cached) {
       const check = await validateCachedEntry(hub, id, cached, { noticeIndex });
       if (check.valid) {
@@ -461,6 +462,11 @@ async function conditionalChat(hub, id, {
     if (decorate) await decorate(result, thread, sample, hub);
     const responseResult = compact ? require('./compact.js').projectChat(result, compact, { revisionIndex: cache?.revisions, sequence }) : result;
     if (compact?.mode === 'latest' && thread.assistant) responseResult.notice_revision = noticeIndex?.revision?.() ?? null;
+    if (searching) {
+      remotePlan.refresh(hub, thread);
+      if (onDueWork) await onDueWork(thread, hub);
+      return { status: 200, result: responseResult, thread };
+    }
     const identity = serializeChatResponse(responseResult);
     const { bodyBytes, etag } = encoding === 'gzip'
       ? require('./chat-encoding.js').encode(identity, encoding)

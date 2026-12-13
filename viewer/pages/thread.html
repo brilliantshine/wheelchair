@@ -1,6 +1,7 @@
 <!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="/wheelchair/assets/pages/attachment-body.js" defer></script>
 <script src="/wheelchair/assets/pages/theme-palette.js"></script>
 <script src="/wheelchair/assets/pages/theme.js"></script>
 <link rel="stylesheet" href="/wheelchair/assets/pages/background.css">
@@ -60,6 +61,13 @@
     <section id="pinned" aria-label="Pinned"></section>
     <div class="chat-wrap">
       <p id="export-reason" class="dim" hidden></p>
+      <div class="thread-search-tools"><button type="button" id="thread-search-open">⌕ &nbsp; Search this thread</button></div>
+      <section id="thread-search" class="thread-search" aria-label="Search this thread" hidden>
+        <div class="thread-search-head"><strong>Search this thread</strong><button type="button" id="thread-search-close" aria-label="Close search">×</button></div>
+        <form id="thread-search-form"><input id="thread-search-query" type="search" aria-label="Search this thread" autocomplete="off"><button type="submit">Search</button></form>
+        <div id="thread-search-status" role="status" aria-live="polite"></div>
+        <div id="thread-search-results"></div>
+      </section>
       <button type="button" id="load-older" class="small" hidden>Load older messages</button>
       <section id="chat" aria-label="Chat"></section>
       <section id="cards"></section>

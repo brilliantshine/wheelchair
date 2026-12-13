@@ -86,6 +86,69 @@
   let sourceNotices = new Map(), sourceNoticeRevealed = new Set(), sourceNoticeLimit = 50, sourceNoticeRevision = null, sourceNoticeNext = 'start', sourceNoticeRequest = null, sourceNoticeVersion = 0;
   const olderButton = $('load-older');
   const cutoffOf = (out) => JSON.stringify(out.thread.imported || null);
+  const searchPanel = $('thread-search'), searchOpen = $('thread-search-open'), searchInput = $('thread-search-query');
+  const searchStatus = $('thread-search-status'), searchResults = $('thread-search-results');
+  let searchGeneration = 0, searchAction = 0, searchSnapshot = null;
+  function invalidateSearch() { searchGeneration++; searchAction++; searchSnapshot = null; }
+  function searchMessage(message, retry = false) {
+    searchStatus.replaceChildren(document.createTextNode(message));
+    if (retry) {
+      const button = document.createElement('button'); button.type = 'button'; button.textContent = 'Retry';
+      button.addEventListener('click', runSearch); searchStatus.append(' ', button);
+    }
+  }
+  const searchTools = searchOpen.parentElement, searchJumps = document.querySelector('.thread-jumps');
+  searchJumps.prepend(searchOpen);
+  function closeSearch() { invalidateSearch(); searchResults.replaceChildren(); searchMessage(''); searchPanel.hidden = true; searchJumps.prepend(searchOpen); searchOpen.focus({ preventScroll: true }); }
+  searchOpen.addEventListener('click', () => { searchTools.append(searchOpen); searchPanel.hidden = false; searchPanel.scrollIntoView({ block: 'start' }); searchInput.focus({ preventScroll: true }); });
+  $('thread-search-close').addEventListener('click', closeSearch);
+  searchPanel.addEventListener('keydown', (event) => { if (event.key === 'Escape') { event.preventDefault(); closeSearch(); } });
+  searchInput.addEventListener('input', () => { invalidateSearch(); searchResults.replaceChildren(); searchMessage(''); });
+  $('thread-search-form').addEventListener('submit', (event) => { event.preventDefault(); void runSearch(); });
+  async function runSearch() {
+    invalidateSearch();
+    const generation = searchGeneration, query = searchInput.value.trim(), cutoff = compactView?.cutoff;
+    searchResults.replaceChildren();
+    if (!query || Array.from(query).length > 120) { searchMessage('Enter a phrase of 1–120 characters.'); return; }
+    searchMessage('Searching…');
+    try {
+      const params = new URLSearchParams({ compact: '1', search: query });
+      const res = await fetch(T + '/chat?' + params, { cache: 'no-store' });
+      if (!res.ok) throw new Error('Search failed');
+      const out = await res.json();
+      if (generation !== searchGeneration || searchPanel.hidden || cutoff !== compactView?.cutoff) return;
+      if (out.import_identity !== cutoff) { searchMessage('The thread changed. Search again.', true); return; }
+      searchSnapshot = out;
+      searchMessage(out.hits.length ? `${out.hits.length} result${out.hits.length === 1 ? '' : 's'}${out.has_more ? ' · More results available' : ''} · Select a result to open its message` : 'No matches found.');
+      for (const hit of out.hits) {
+        const row = document.createElement('button'); row.type = 'button'; row.className = 'thread-search-result';
+        const label = document.createElement('strong'); label.textContent = hit.author + ' · ' + (hit.at ? new Date(hit.at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');
+        const go = document.createElement('span'); go.className = 'thread-search-go'; go.textContent = 'Open ↗';
+        const excerpt = document.createElement('p'), mark = document.createElement('mark');
+        const x = hit.excerpt; mark.textContent = x.match;
+        excerpt.append(document.createTextNode((x.truncated_before ? '…' : '') + x.before), mark, document.createTextNode(x.after + (x.truncated_after ? '…' : '')));
+        row.append(label, go, excerpt); row.addEventListener('click', () => void openSearchHit(hit, out, generation)); searchResults.append(row);
+      }
+    } catch (error) { if (generation === searchGeneration && !searchPanel.hidden) searchMessage('Could not search this thread.', true); }
+  }
+  async function openSearchHit(hit, snapshot, generation) {
+    const action = ++searchAction;
+    const current = () => action === searchAction && generation === searchGeneration && !searchPanel.hidden && searchSnapshot === snapshot;
+    searchMessage('Opening message…');
+    if (compactLatest?.page.revision !== snapshot.revision) await poll(true);
+    if (!current()) return;
+    if (compactView?.cutoff !== snapshot.import_identity || compactLatest?.page.revision !== snapshot.revision || compactView?.revision !== snapshot.revision) {
+      searchMessage('The thread changed. Search again to open this message.', true); return;
+    }
+    // A selection may have deferred drawing a newer version of this same row.
+    if (sigs.chat !== null) sigs.chat = null;
+    const selection = window.getSelection(); if (selection && selectingInChat()) selection.removeAllRanges();
+    render({ keepPlace: true });
+    const node = await focusChatTarget('row', hit.key, false, { snapshot, current });
+    if (!current()) return;
+    if (!node) searchMessage('Could not open this result. Search again.', true);
+    else searchMessage(`${snapshot.hits.length} result${snapshot.hits.length === 1 ? '' : 's'}${snapshot.has_more ? ' · More results available' : ''} · Select a result to open its message`);
+  }
   function projectedNotices(view) {
     const dates = view.rows.map((row) => row.item?.at || view.bodies[row.card_id]?.at || '').filter(Boolean);
     const first = dates[0], last = dates.at(-1);
@@ -249,7 +312,7 @@
     groupPicks.set(occ, member);
     item.click();
   }
-  async function focusChatTarget(mode, value, defaultGallery = false) {
+  async function focusChatTarget(mode, value, defaultGallery = false, search = null) {
     if (!data) return null;
     let mockupTarget = null;
     let comparisonEntry = null;
@@ -282,6 +345,7 @@
       }
     }
     const token = ++navigationToken;
+    if (search && (!search.current() || compactView?.revision !== search.snapshot.revision || compactLatest?.page.revision !== search.snapshot.revision || compactView?.cutoff !== search.snapshot.import_identity)) return null;
     let node = comparisonKey ? chatTarget('row', comparisonKey) : mockupTarget ? chatTarget('row', mockupTarget.key) : mode === 'card' && data?.gallery?.anchor === value && !compactView ? chatEl.querySelector('[data-key=gallery]') : chatTarget(mode, value);
     const wanted = mode === 'card' && data?.gallery ? (data.gallery.aliases?.[value] || value) : null;
     if ((!node || (compactView && wanted && data.gallery.members[wanted])) && compactView) {
@@ -290,8 +354,8 @@
       try {
         for (let attempt = 0; attempt < 3; attempt++) {
           const out = await compactPage(mode, value);
-          if (token !== navigationToken || compactView?.cutoff !== cutoff) return null;
-          if (cutoffOf(out) === cutoff && out.page.revision === compactLatest?.page.revision &&
+          if (token !== navigationToken || compactView?.cutoff !== cutoff || (search && !search.current())) return null;
+          if (cutoffOf(out) === cutoff && (!search || out.page.revision === search.snapshot.revision) && out.page.revision === compactLatest?.page.revision &&
               compactView.revision === compactLatest.page.revision) {
             supersedeView();
             installView(pageView(out));
@@ -312,10 +376,10 @@
           }
           if (attempt === 2) throw new Error('The thread changed while opening the entry. Please try again.');
           await poll(true);
-          if (token !== navigationToken || compactView?.cutoff !== cutoff) return null;
+          if (token !== navigationToken || compactView?.cutoff !== cutoff || (search && !search.current())) return null;
         }
       } catch (e) {
-        if (token === navigationToken) showError('Could not open the chat entry: ' + e.message);
+        if (token === navigationToken && !search) showError('Could not open the chat entry: ' + e.message);
       }
     }
     if (!node && mode === 'card' && data?.gallery && token === navigationToken && !chatEl.querySelector('[data-key=gallery]')) {
@@ -2579,17 +2643,7 @@
     syncQueuedNote();
   }
 
-  // A message's trailing `[attached: <path>]` lines become files shown under its bubble.
-  function splitAttached(text) {
-    const lines = String(text || '').split('\n');
-    const files = [];
-    while (lines.length) {
-      const m = /^\[attached: (.+)\]$/.exec(lines[lines.length - 1]);
-      if (!m) { if (files.length && !lines[lines.length - 1].trim()) { lines.pop(); continue; } break; }
-      files.unshift(m[1]); lines.pop();
-    }
-    return { text: lines.join('\n').trim(), files };
-  }
+  const splitAttached = window.WCAttachmentBody.splitAttached;
   // Images as previews, anything else as a chip; each opens the upload. An archived thread's
   // uploads are gone, so nothing is fetched and each shows only its name.
   function attachedRow(paths, pending) {
@@ -5742,7 +5796,7 @@
         const followingBottom = !compactBehind && chatPlace().near;
         compactLatest = out;
         if (!previous || previous.cutoff !== latest.cutoff) {
-          if (previous) navigationToken++;
+          if (previous) { navigationToken++; invalidateSearch(); searchResults.replaceChildren(); searchMessage('The thread changed. Search again.', true); }
           supersedeView();
           resetCompactNotices();
           noticeOpening = true;

@@ -1311,6 +1311,15 @@ async function handleThreads(hub, request, response, url, bits, body) {
   if (request.method === 'GET' && bits[2] === 'chat') {
     const params = url.searchParams;
     const useCompact = params.get('compact') === '1';
+    if (params.has('search')) {
+      const phrase = params.get('search').trim();
+      if (!useCompact || params.getAll('compact').length !== 1 || params.getAll('search').length !== 1 ||
+          !phrase || Array.from(phrase).length > 120 ||
+          ['older', 'newer', 'item', 'card', 'row', 'notice_page', 'notice_since', 'pending', 'pending_at'].some((key) => params.has(key))) throw appError(400, 'invalid chat search');
+      const result = await hub.conditionalChat(id, { compact: { mode: 'search', value: phrase, pending: [], pendingAt: [] } });
+      response.setHeader('cache-control', 'no-store');
+      return send(response, 200, result.result);
+    }
     const encoding = chatEncoding.encoding(request.headers?.['accept-encoding']);
     const ifNoneMatch = request.headers?.['if-none-match'];
     if (useCompact && (params.has('notice_page') || params.has('notice_since'))) {
