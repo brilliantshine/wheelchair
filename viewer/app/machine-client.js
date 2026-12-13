@@ -77,7 +77,9 @@ class MachineClient {
     return async () => {
       const result = await requestJson(url, method, { 'x-wheelchair-machine-secret': secret }, body, timeout);
       if (result.status < 200 || result.status >= 300) {
-        throw appError(result.status || 502, result.body.error || 'machine refused request');
+        const error = appError(result.status || 502, result.body.error || 'machine refused request');
+        if (typeof result.body.code === 'string') error.code = result.body.code;
+        throw error;
       }
       return result.body;
     };
@@ -100,6 +102,13 @@ class MachineClient {
       if (error.status) throw error;
       throw appError(502, `Can't reach ${machineName}.`);
     } finally { clearTimeout(timer); }
+  }
+
+  async preparePassThrough(machineName, suffix, method, body, timeout = 5000) {
+    const machine = await this.state.machine(machineName);
+    const secret = await this.secret(machine);
+    const url = this.url(machine, suffix);
+    return () => requestJson(url, method, { 'x-wheelchair-machine-secret': secret }, body, timeout, true);
   }
 
   async passThrough(machineName, suffix, method, body, timeout = 5000, signal) {

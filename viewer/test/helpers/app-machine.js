@@ -132,6 +132,13 @@ async function startMachine(secret = 'machine-test-secret', options = {}) {
     const write = ['POST', 'PUT'].includes(request.method);
     const input = write ? await readBody(request) : {};
     calls.push({ method: request.method, path: url.pathname, body: input });
+    const terminal = url.pathname.match(/^\/v1\/sessions\/([^/]+)\/(pane|keys|typing)$/);
+    if (options.terminal && terminal) {
+      const session = sessions.get(decodeURIComponent(terminal[1]));
+      const reply = await options.terminal({ operation: terminal[2], session, input, query: url.searchParams });
+      if (reply === 'drop') return response.destroy();
+      if (reply) return send(response, reply.status || 200, reply.body);
+    }
     if (/^\/v1\/projects\/(browse|check-duplicate|clone|init)$/.test(url.pathname)) {
       const key = url.pathname.split('/').pop();
       let reply = projectSetupReplies[key] ?? (key === 'check-duplicate' ? { duplicate: false } : { status: 404, body: { error: 'not found' } });

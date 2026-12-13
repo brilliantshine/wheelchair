@@ -307,6 +307,7 @@ function classifyError(error) {
   return Number.isInteger(error?.status) && REFUSAL_STATUS.has(error.status) ? { kind: 'refused', detail: error.message } : { kind: 'unknown', detail: error?.message };
 }
 function quietReason(hub, thread) {
+  if (thread._typing_transferred?.length || (thread.sessions || []).some(s => require('./typing-transfers.js').active(hub, thread.id, s.name))) return 'Terminal input is being reconciled';
   if (require('./live-restart.js').isPending(thread)) return 'A lead restart is in progress';
   if ((thread.cards || []).some(c => c.kind === 'post_verify' && c.state === 'running' && !c.answered && !c.retracted_at)) return 'post-verification is still running';
   const sessions = thread.sessions || [];

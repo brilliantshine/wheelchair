@@ -19,6 +19,55 @@ test('Pi command writes an extension and applies reviewer and account settings',
   assert.equal(pi.readyText({}, 'escape interrupt · ctrl+c/ctrl+d clear/exit\n─────\n─────\nopenrouter/auto • medium'), true);
   assert.equal(pi.readyText({}, 'escape interrupt · ctrl+c/ctrl+d clear/exit Trust project folder?'), false);
 });
+// The 120x28 layout is from the isolated offline Pi probe described in T8;
+// the second is the saved Pi 1.5.2 capture in openrouter-harness/samples/screens.
+test('Pi manual resumption requires the current focused empty editor', async t => {
+  const rule = '─'.repeat(120);
+  const rows = [...Array(23).fill(''), rule, '', rule, '/scratch', '0.0%/2.0M (auto)                                        openrouter/auto • medium'];
+  const pane = rows.join('\n') + '\n';
+  const screen = { cursorX: 0, cursorY: 24, paneHeight: 28, inMode: false };
+  const yes = { focused: true, empty: true };
+  const no = { focused: false, empty: false };
+  const observe = (text, options = screen) => pi.manualResumeComposer({}, text, options);
+  const savedRows = fs.readFileSync(path.join(__dirname, '../../docs/plans/openrouter-harness/samples/screens/agent-agent.txt'), 'utf8')
+    .replace(/\n$/, '').split('\n');
+  savedRows[savedRows.length - 2] = '/scratch'; // The archived sample redacts its cwd.
+  const saved = savedRows.join('\n') + '\n';
+  const savedScreen = { ...screen, paneHeight: savedRows.length, cursorY: savedRows.length - 4 };
+  const change = (index, text) => rows.map((row, i) => i === index ? text : row).join('\n') + '\n';
+  const cases = [
+    ['offline empty editor', pane, screen, yes],
+    ['scrolled saved editor', saved, savedScreen, yes],
+    ['auto-compaction disabled', change(27, '0.0%/2.0M     openrouter/auto • medium'), screen, yes],
+    ['non-reasoning model', change(27, '0.0%/32k (auto)     openrouter/plain-model'), screen, yes],
+    ['unknown context usage and prefixed model', change(27, '?/2.0M     (openrouter) auto • thinking off'), screen, yes],
+    ['whitespace at Home', change(24, '   '), screen, yes],
+    ['visible single-line draft', change(24, 'draft text'), { ...screen, cursorX: 10 }, no],
+    ['visible draft with cursor at Home', change(24, 'draft text'), screen, no],
+    ['blank-looking spaces with nonzero cursor', pane, { ...screen, cursorX: 3 }, no],
+    ['multiple blank editor rows', [...rows.slice(0, 24), '', ...rows.slice(24)].join('\n') + '\n', { ...screen, paneHeight: 29, cursorY: 24 }, no],
+    ['multi-line draft', [...rows.slice(0, 24), 'first', 'second', ...rows.slice(25)].join('\n') + '\n', { ...screen, paneHeight: 29, cursorY: 25, cursorX: 6 }, no],
+    ['missing top rule', change(23, ''), screen, no],
+    ['missing bottom rule', change(25, ''), screen, no],
+    ['misaligned rules', change(25, '─'.repeat(119)), screen, no],
+    ['busy border', change(23, '── Working ──'), screen, no],
+    ['missing cwd', change(26, ''), screen, no],
+    ['missing model', change(27, ''), screen, no],
+    ['stale footer followed by overlay', pane + 'Choose model\n', { ...screen, paneHeight: 29 }, no],
+    ['overlay covers editor', change(24, 'Choose model'), screen, no],
+    ['overlay covers footer', change(27, 'Choose model'), screen, no],
+    ['cursor outside editor', pane, { ...screen, cursorY: 22 }, no],
+    ['missing cursor', pane, { ...screen, cursorY: undefined }, no],
+    ['missing mode', pane, { ...screen, inMode: undefined }, no],
+    ['copy mode', pane, { ...screen, inMode: true }, no],
+    ['height mismatch or history', pane, { ...screen, paneHeight: 29 }, no],
+    ['missing viewport', '', screen, no],
+    ['missing screen', pane, null, no],
+    ['partial viewport', rows.slice(23).join('\n') + '\n', screen, no],
+  ];
+  for (const [name, text, options, expected] of cases) await t.test(name, () => assert.deepEqual(observe(text, options), expected));
+});
+
 test('login status checks presence without returning credentials', () => {
   const dir = makeTempSync('pi-auth-'); assert.equal(pi.loginStatus(dir).logged_in, false);
   fs.writeFileSync(path.join(dir, 'auth.json'), JSON.stringify({ openrouter: { key: 'sk-or-v1-0000synthetic0000' } }));

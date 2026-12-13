@@ -280,7 +280,11 @@ test('a later fresh lead recovers a dropped ready while another timer delivery i
     instance.tmux = (args, options = {}) => {
       const value = flag => args[args.indexOf(flag) + 1];
       if (args[0] === 'load-buffer') buffers.set(value('-b'), options.input);
-      if (args[0] === 'paste-buffer') { captures.push({ name: value('-t'), text: buffers.get(value('-b')), at: Date.now() }); buffers.delete(value('-b')); }
+      if (args[0] === 'paste-buffer') {
+        const name = value('-t').replace(/^=/, '').split(':', 1)[0];
+        captures.push({ name, text: buffers.get(value('-b')), at: Date.now() });
+        buffers.delete(value('-b'));
+      }
       return tmux(args, options);
     };
     const handle = instance.handle.bind(instance);
@@ -401,7 +405,11 @@ test('two real threads progress across a failed event relay and replay one commi
   service.tmux = (args, options = {}) => {
     const value = flag => args[args.indexOf(flag) + 1];
     if (args[0] === 'load-buffer') buffers.set(value('-b'), options.input);
-    if (args[0] === 'paste-buffer') { captures.push({ name: value('-t'), text: buffers.get(value('-b')), at: performance.now() }); buffers.delete(value('-b')); }
+    if (args[0] === 'paste-buffer') {
+      const name = value('-t').replace(/^=/, '').split(':', 1)[0];
+      captures.push({ name, text: buffers.get(value('-b')), at: performance.now() });
+      buffers.delete(value('-b'));
+    }
     return tmux(args, options);
   };
   const handle = service.handle.bind(service);

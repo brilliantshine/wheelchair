@@ -18,6 +18,7 @@ const { windowsTarget, rewriteUrl } = require('./lib/win-mark');
 const { missingPrograms } = require('./lib/project-programs');
 const { projectIdentity, readKeyStore, launchKeys, keyReferences, usableReason } = require('./lib/project-keys');
 const leadInput = require('./lib/lead-input');
+const { createTerminalTyping } = require('./lib/terminal-typing');
 const {
   createLeadTerminalController,
   getPublicMetadata: getTerminalPublicMetadata,
@@ -289,7 +290,7 @@ async function readJson(file, fallback) {
 }
 function publicSession(record) {
   const copy = { ...record };
-  for (const key of ['kimi_session_id', 'source_transcript', 'transcript_source', 'kimi_log_id', 'kimi_offset', 'kimi_last_turn', 'kimi_missing_since', 'internal_agent_files', 'managed_turn', 'accepted_submits', 'protected_submit', 'protected_submits', 'source_effort', 'previous_pane', 'pane_baseline', 'pane_started_ms', 'structured_stops', 'structured_completions', 'startup_role_marker', 'lead_input', 'comparison_build', 'comparison_report', 'comparison_launch', 'comparison_instance', 'comparison_omission', 'comparison_capture_grant', 'comparison_capture_sources', 'comparison_source_exit_ms', 'verifier_replacement', 'recovery_replaces', 'comparison_recovery_stop', 'started_by_instance', 'dispatch_attempt_id', ...PRIVATE_TERMINAL_FIELDS]) delete copy[key];
+  for (const key of ['kimi_session_id', 'source_transcript', 'transcript_source', 'kimi_log_id', 'kimi_offset', 'kimi_last_turn', 'kimi_missing_since', 'internal_agent_files', 'managed_turn', 'accepted_submits', 'legacy_submit_attempts', 'protected_submit', 'protected_submits', 'source_effort', 'previous_pane', 'pane_baseline', 'pane_started_ms', 'structured_stops', 'structured_completions', 'startup_role_marker', 'lead_input', 'comparison_build', 'comparison_report', 'comparison_launch', 'comparison_instance', 'comparison_omission', 'comparison_capture_grant', 'comparison_capture_sources', 'comparison_source_exit_ms', 'verifier_replacement', 'recovery_replaces', 'comparison_recovery_stop', 'started_by_instance', 'dispatch_attempt_id', ...PRIVATE_TERMINAL_FIELDS]) delete copy[key];
   if (record.comparison_launch) { delete copy.token; delete copy.attempt_id; }
   return copy;
 }
@@ -331,6 +332,27 @@ function consumedStructuredSubmission(session, id, boundary, outcome) {
     }
   }
   return true;
+}
+function legacyAttempt(session, id) {
+  return id && session.legacy_submit_attempts?.find(attempt => attempt.id === id);
+}
+function legacySubmission(attempt) {
+  return {
+    id: attempt.id,
+    state: attempt.state === 'terminal_transferred' ? 'unknown' : 'pending',
+    session_instance: attempt.session_instance,
+    pane_generation: attempt.pane_generation,
+    ...(attempt.state === 'terminal_transferred' ? { terminal_transferred: true } : {}),
+  };
+}
+function legacyTransferResult(attempt) {
+  return { ok: true, duplicate: true, submission: legacySubmission(attempt) };
+}
+function submitBinding(session) {
+  return { session_instance: session.session_instance ?? null, pane_generation: session.pane_generation || 1 };
+}
+function sameSubmitBinding(session, binding) {
+  return (session.session_instance ?? null) === binding.session_instance && (session.pane_generation || 1) === binding.pane_generation;
 }
 function textDigest(text) { return crypto.createHash('sha256').update(text).digest('hex'); }
 // Positive proof that this exact input reached the tool, apart from the delivery verdict.
@@ -612,6 +634,14 @@ class MachineService {
     this.screens = new ScreenManager(this);
     this.win = new WinBridge(this, options.win || {});
     this.traceLogger = options.traceLogger || createAsyncTraceLogger();
+    this.typing = createTerminalTyping(this, {
+      transferForManualLocked: leadInput.transferForManualLocked && (session => leadInput.transferForManualLocked(this, session)),
+      capturePane: (session, target) => {
+        const args = ['capture-pane', '-p', ...(connectors.manifest(session.cli)?.joinPaneLines ? ['-J'] : []), '-t', target];
+        const result = this.tmux(args);
+        return result.ok ? scrubOutput(result.stdout) : null;
+      },
+    });
     this.leadTerminal = createLeadTerminalController({
       getSession: name => this.sessions[name] || null,
       getSessions: () => Object.values(this.sessions),
@@ -1015,6 +1045,7 @@ class MachineService {
     await this.prepareOfflineHooks();
     for (const s of Object.values(this.sessions)) {
       if (s?.lead_input && Object.keys(s.lead_input.pending_candidates || {}).length > 0) {
+        await leadInput.refreshPendingInitializeReceipt(this, s.name, { adapters, defaultAccount }).catch(error => this.log(error));
         await this.withSessionLock(s.name, () => this.withHookLock(s.name, () => leadInput.revisitPendingCandidates(this, s))).catch(error => this.log(error));
       }
     }
@@ -1315,9 +1346,9 @@ class MachineService {
   }
   // `color` keeps the escape codes (capture-pane -e) for the terminal page; the internal
   // checks that match pane text read it plain.
-  pane(name, color = false, history = 0) {
+  pane(name, color = false, history = 0, target = `=${name}:`) {
     const session = this.managed(name);
-    const result = this.tmux(['capture-pane', '-p', ...(connectors.manifest(session.cli)?.joinPaneLines ? ['-J'] : []), ...(color ? ['-e'] : []), ...(history > 0 ? ['-S', `-${history}`] : []), '-t', `=${name}:`]);
+    const result = this.tmux(['capture-pane', '-p', ...(connectors.manifest(session.cli)?.joinPaneLines ? ['-J'] : []), ...(color ? ['-e'] : []), ...(history > 0 ? ['-S', `-${history}`] : []), '-t', target]);
     if (!result.ok) throw Object.assign(new Error(result.stderr.trim() || 'tmux pane unavailable'), { status: 409 });
     return scrubOutput(result.stdout);
   }
@@ -2802,6 +2833,7 @@ class MachineService {
   abortToolRuns(name) { for (const controller of this.toolRuns?.get(name) || []) controller.abort(); }
   clearSubmitState(name) {
     this.stopCompactionWatcher(name);
+    this.legacySubmitClaims?.delete(name);
     for (const state of [this.submitting, this.idleSince, this.activity, this.pendingPastes, this.readyChecks, this.acceptedSubmits, this.pendingConsultations]) state?.delete(name);
   }
   async stopFatal(session) {
@@ -2812,6 +2844,7 @@ class MachineService {
     this.tmux(['kill-session', '-t', `=${session.name}`]);
     const live = this.liveTmux();
     if (!live || live.has(session.name)) return { pending: true, end_reason: session.end_reason };
+    await this.retainLegacySubmitsOnStop(session);
     session.status = 'stopped'; session.prompt_open = false; session.stopped_at = new Date().toISOString();
     if (session.compacting) await this.finishCompaction(session, false, 'session ended during compaction', { wait: false });
     await this.persistSessions();
@@ -3088,6 +3121,7 @@ class MachineService {
           await this.reconcileEnrolledInterrupt(s.name);
         }
         if (Object.keys(s.lead_input?.pending_candidates || {}).length > 0) {
+          await leadInput.refreshPendingInitializeReceipt(this, s.name, { adapters, defaultAccount });
           await this.withSessionLock(s.name, () => this.withHookLock(s.name, async () => {
             const cur = this.sessions[s.name];
             if (!cur?.lead_input) return;
@@ -3368,11 +3402,13 @@ class MachineService {
     this.piStartupRetries ||= new Map();
     const previous = this.piStartupRetries.get(session.name);
     if (previous) clearTimeout(previous.timer);
+    const binding = submitBinding(session);
     const retry = { deadline: Date.now() + 60_000, lastEnter: 0 };
     this.piStartupRetries.set(session.name, retry);
     const check = () => {
       if (this.piStartupRetries.get(session.name) !== retry) return;
-      if (this.sessions[session.name] !== session || session.status !== 'ready' || session.end_reason
+      if (this.sessions[session.name] !== session || !sameSubmitBinding(session, binding)
+          || session.status !== 'ready' || session.end_reason || this.typing.isActive(session) || this.typing.hasTakenOver(session)
           || this.archiveFenced(session.thread_id) || Date.now() >= retry.deadline) {
         this.piStartupRetries.delete(session.name); return;
       }
@@ -3388,8 +3424,22 @@ class MachineService {
   clearCompactionInput(name, expectedStartedAt = null) {
     const session = this.sessions?.[name];
     if (expectedStartedAt !== null && session?.compacting?.started_at !== expectedStartedAt) return false;
-    if (session && (this.archiveFenced(session.thread_id) || leadInput.hasUnsettledLeadInput(session))) return false;
+    const record = session?.compacting;
+    const writable = () => {
+      if (!session || !record) return false;
+      try { this.assertSuccessionInput(session); } catch { return false; }
+      const live = this.liveTmux();
+      const sameBinding = Object.hasOwn(record, 'takeover_stamp')
+        ? record.session_instance === (session.session_instance ?? null) && record.pane_generation === (session.pane_generation || 1)
+          && record.takeover_stamp === JSON.stringify(session.typing_takeover ?? null)
+        : !session.typing_takeover;
+      return this.sessions?.[name] === session && session.compacting === record && session.status === 'ready' && !session.end_reason
+        && live?.has(name) && sameBinding && !this.typing.isActive(session) && !this.archiveInputClosed(session.thread_id)
+        && !leadInput.hasUnsettledLeadInput(session);
+    };
+    if (!writable()) return false;
     this.tmux(['send-keys', '-t', name, 'Escape']);
+    if (!writable()) return false;
     this.tmux(['send-keys', '-t', name, 'C-u']);
     return true;
   }
@@ -3484,82 +3534,178 @@ class MachineService {
     poll().catch(error => { this.stopCompactionWatcher(name); this.log(error); });
   }
   async compact(name) {
-    const session = this.managed(name);
+    const session = this.managed(name), adapter = adapters[session.cli];
+    const generation = session.pane_generation || 1, instance = session.session_instance ?? null, takeover = JSON.stringify(session.typing_takeover ?? null);
     const check = () => {
+      this.typing.assertUnattended(session);
       this.assertSuccessionInput(session);
+      if (this.archiveInputClosed(session.thread_id)) throw Object.assign(new Error('thread is archiving'), { status: 409 });
       const live = this.liveTmux();
       if (session.compacting) throw Object.assign(new Error('session is compacting'), { status: 409 });
       if (leadInput.hasUnsettledLeadInput(session)) throw Object.assign(new Error('lead input or turn completion is unsettled'), { status: 409 });
-      if (this.sessions[name] !== session || !live || !live.has(name) || session.status !== 'ready' || session.end_reason || session.turn_active || !connectors.manifest(session.cli)?.capabilities.runtimeCompact)
+      if (this.sessions[name] !== session || (session.session_instance ?? null) !== instance || (session.pane_generation || 1) !== generation || !live || !live.has(name) || session.status !== 'ready' || session.end_reason || session.turn_active || this.submitting.has(name) || !connectors.manifest(session.cli)?.capabilities.runtimeCompact)
         throw Object.assign(new Error('session is not ready for compaction'), { status: 409 });
     };
     check();
-    return this.withSessionLock(name, async () => {
-      check(); const adapter = adapters[session.cli];
-      const deadline = Date.now() + (this.compactIdleWaitMs ?? 5000);
-      while (!adapter.compactReady(session, this.pane(name))) {
-        if (Date.now() >= deadline) throw Object.assign(new Error('session is not idle'), { status: 409 });
-        await new Promise(resolve => setTimeout(resolve, Math.min(100, Math.max(0, deadline - Date.now())))); check();
-      }
-      check(); const baseline = adapter.submitBaseline(session, this.pane(name));
+    const deadline = Date.now() + (this.compactIdleWaitMs ?? 5000);
+    while (!adapter.compactReady(session, this.pane(name))) {
+      if (Date.now() >= deadline) throw Object.assign(new Error('session is not idle'), { status: 409 });
+      await new Promise(resolve => setTimeout(resolve, Math.min(100, Math.max(0, deadline - Date.now())))); check();
+    }
+    let baseline, record, entered = false;
+    await this.withSessionLock(name, async () => {
+      check();
+      if (JSON.stringify(session.typing_takeover ?? null) !== takeover || !adapter.compactReady(session, this.pane(name))) throw Object.assign(new Error('session is not idle'), { status: 409 });
+      baseline = adapter.submitBaseline(session, this.pane(name));
       invalidateManagedTurn(session, 'compact');
-      session.compacting = { started_at: Date.now(), baseline_size: baseline.transcriptSize, cancelling: false, error: null };
+      record = session.compacting = { started_at: Date.now(), baseline_size: baseline.transcriptSize, cancelling: false, error: null, takeover_stamp: takeover, session_instance: instance, pane_generation: generation };
       await this.persistSessions();
-      const active = () => session.compacting && !session.compacting.cancelling;
-      const enter = () => { if (!this.tmux(['send-keys', '-t', name, 'Enter']).ok) throw new Error('enter failed'); };
-      const paste = async () => {
-        const buffer = `wc-${crypto.randomUUID()}`;
-        if (!this.tmux(['load-buffer', '-b', buffer, '-'], { input: adapter.compactCommand() }).ok) throw new Error('load failed');
-        if (!this.tmux(['paste-buffer', '-p', '-d', '-b', buffer, '-t', name]).ok) { this.tmux(['delete-buffer', '-b', buffer]); throw new Error('paste failed'); }
-        if ((this.pasteSettleMs ?? 50) > 0) await new Promise(resolve => setTimeout(resolve, this.pasteSettleMs ?? 50));
-        if (active()) { enter(); entered = true; }
-      };
-      let verdict = 'dropped', entered = false;
-      try {
-        for (let attempt = 0; attempt <= (this.submitMaxRetries ?? 2); attempt++) {
-          if (!active()) return { ok: true };
-          if (attempt === 0 || verdict === 'dropped') await paste(); else { enter(); entered = true; }
-          if (!active()) return { ok: true };
-          const until = Date.now() + (this.submitVerifyTimeoutMs ?? 1000);
-          do {
-            if (!active()) return { ok: true };
-            verdict = adapter.compactAccepted(session, this.pane(name), baseline);
-            if (verdict === 'accepted') break;
-            if (Date.now() < until) await new Promise(resolve => setTimeout(resolve, Math.min(this.submitVerifyPollMs ?? 100, Math.max(0, until - Date.now()))));
-          } while (Date.now() < until);
-          if (verdict === 'accepted' || verdict === 'inconclusive') { if (active()) this.watchCompaction(name); return { ok: true }; }
-        }
-      } catch { if (!active()) return { ok: true }; if (entered) { this.watchCompaction(name); return { ok: true }; } }
-      if (active()) { session.compacting = null; await this.persistSessions(); this.clearCompactionInput(name); }
-      throw Object.assign(new Error('session did not accept compaction command'), { status: 503 });
     });
-  }
-  async submit(name, text, { allowStarting = false, submitId = null, midTurn = false, restartContext = false } = {}) {
-    this.managed(name);
-    return this.withSessionLock(name, async () => {
-      const session = this.managed(name);
-      if (!allowStarting) this.assertSuccessionInput(session);
-      if (!allowStarting && session.lead_input?.enrolled) {
-        throw Object.assign(new Error('session is enrolled in lead-input'), { status: 409 });
-      }
-      if (this.closingThreads?.has(session.thread_id) || this.archivingThreads?.has(session.thread_id) || this.archivedThreads?.has(session.thread_id)) {
-        throw Object.assign(new Error('thread is archiving'), { status: 409 });
-      }
-      if (session.managed_turn) {
-        await this.withHookLock(name, async () => {
-          if (invalidateManagedTurn(this.managed(name), midTurn ? 'send_now' : 'legacy_submit')) {
-            await this.persistSessions();
+    const active = () => this.sessions[name] === session && session.compacting === record && !record.cancelling && (session.session_instance ?? null) === instance && (session.pane_generation || 1) === generation && session.status === 'ready' && !session.end_reason && !this.archiveFenced(session.thread_id);
+    const writable = () => {
+      try { this.assertSuccessionInput(session); } catch { return false; }
+      return active() && !this.archiveInputClosed(session.thread_id) && Boolean(this.liveTmux()?.has(name)) &&
+        !this.submitting.has(name) && !leadInput.hasUnsettledLeadInput(session) && !this.typing.isActive(session) && JSON.stringify(session.typing_takeover ?? null) === takeover;
+    };
+    let verdict = 'dropped';
+    try {
+      for (let attempt = 0; attempt <= (this.submitMaxRetries ?? 2); attempt++) {
+        const wrote = await this.withSessionLock(name, async () => {
+          if (!writable()) return false;
+          if (attempt === 0 || verdict === 'dropped') {
+            const buffer = `wc-${crypto.randomUUID()}`;
+            if (!this.tmux(['load-buffer', '-b', buffer, '-'], { input: adapter.compactCommand() }).ok) throw new Error('load failed');
+            if (!writable()) { this.tmux(['delete-buffer', '-b', buffer]); return false; }
+            if (!this.tmux(['paste-buffer', '-p', '-d', '-b', buffer, '-t', name]).ok) { this.tmux(['delete-buffer', '-b', buffer]); throw new Error('paste failed'); }
+            if ((this.pasteSettleMs ?? 50) > 0) await new Promise(resolve => setTimeout(resolve, this.pasteSettleMs ?? 50));
           }
+          if (!writable()) return false;
+          if (!this.tmux(['send-keys', '-t', name, 'Enter']).ok) throw new Error('enter failed');
+          entered = true; return true;
+        });
+        if (!wrote) { if (active()) this.watchCompaction(name); return { ok: true }; }
+        const until = Date.now() + (this.submitVerifyTimeoutMs ?? 1000);
+        do {
+          if (!active()) return { ok: true };
+          verdict = await adapter.compactAccepted(session, this.pane(name), baseline);
+          if (verdict === 'accepted') break;
+          if (Date.now() < until) await new Promise(resolve => setTimeout(resolve, Math.min(this.submitVerifyPollMs ?? 100, Math.max(0, until - Date.now()))));
+        } while (Date.now() < until);
+        if (verdict === 'accepted' || verdict === 'inconclusive') { if (active()) this.watchCompaction(name); return { ok: true }; }
+      }
+    } catch { if (!active()) return { ok: true }; if (entered) { this.watchCompaction(name); return { ok: true }; } }
+    await this.withSessionLock(name, async () => {
+      if (!writable()) { if (active()) this.watchCompaction(name); return; }
+      this.clearCompactionInput(name, record.started_at); session.compacting = null; await this.persistSessions();
+    });
+    if (session.compacting === record) return { ok: true };
+    throw Object.assign(new Error('session did not accept compaction command'), { status: 503 });
+  }
+  legacySubmitPane(session) {
+    if (!session.session_instance) return { target: session.name, server: null };
+    const result = this.tmux(['display-message', '-p', '-t', `=${session.name}:`,
+      '#{session_name}\t#{pid}\t#{window_id}\t#{pane_id}\t#{pane_dead}']);
+    const [name, server, window, pane, dead] = result.stdout?.trim().split('\t') || [];
+    if (!result.ok || name !== session.name || !/^\d+$/.test(server || '') || !/^@\d+$/.test(window || '') || !/^%\d+$/.test(pane || '') || dead !== '0') {
+      throw Object.assign(new Error('session pane is not live'), { status: 409 });
+    }
+    return { target: `=${name}:${window}.${pane}`, server };
+  }
+  assertLegacyComposer(session, adapter, target) {
+    let composer;
+    if (typeof adapter?.manualResumeComposer === 'function') {
+      // One tmux command list pairs the unjoined viewport with its cursor and mode.
+      const result = this.tmux(['display-message', '-p', '-t', target,
+        '#{cursor_x}\t#{cursor_y}\t#{pane_height}\t#{pane_in_mode}',
+        ';', 'capture-pane', '-p', '-t', target]);
+      const newline = result.stdout?.indexOf('\n') ?? -1;
+      const fields = result.stdout?.slice(0, newline).split('\t') || [];
+      if (result.ok && newline >= 0 && /^\d+$/.test(fields[0]) && /^\d+$/.test(fields[1]) &&
+          /^\d+$/.test(fields[2]) && /^[01]$/.test(fields[3]) && fields.length === 4) {
+        const [cursorX, cursorY, paneHeight, inMode] = fields.map(Number);
+        composer = adapter.manualResumeComposer(session, scrubOutput(result.stdout.slice(newline + 1)), {
+          cursorX, cursorY, paneHeight, inMode: inMode === 1,
         });
       }
-      return this.runSubmit(name, text, { allowStarting, submitId, midTurn, restartContext });
+    } else {
+      const pane = this.pane(session.name, false, 0, target);
+      composer = adapter?.observeTerminalState?.(session, pane)?.composer ?? adapter?.leadInputComposer?.(session, pane);
+    }
+    if (composer?.focused !== true || composer.empty !== true || composer.found === false) {
+      throw Object.assign(new Error('terminal composer is not confirmed empty'), { status: 409, code: 'typing_draft' });
+    }
+  }
+  dropLegacyAttempt(session, id) {
+    if (session.legacy_submit_attempts) session.legacy_submit_attempts = session.legacy_submit_attempts.filter(attempt => attempt.id !== id);
+  }
+  async retainedLegacySubmit(name, id) {
+    if (!this.stateDir || !/^wc-[A-Za-z0-9._-]+$/.test(name)) return null;
+    const records = await readJson(path.join(this.stateDir, 'legacy-submit-custody', `${name}.json`), []);
+    return records.find(attempt => attempt.id === id) || null;
+  }
+  async retainLegacySubmitsOnStop(session) {
+    const records = session.legacy_submit_attempts?.filter(attempt =>
+      attempt.state === 'terminal_transferred' || !['done', 'aborted'].includes(session.accepted_submits?.[attempt.id]?.state));
+    if (!records?.length) return;
+    const file = path.join(this.stateDir, 'legacy-submit-custody', `${session.name}.json`);
+    const retained = await readJson(file, []);
+    const byAttempt = new Map(retained.map(attempt => [attempt.attempt_id ?? attempt.id, attempt]));
+    for (const attempt of records) byAttempt.set(attempt.attempt_id ?? attempt.id, attempt);
+    await atomicWrite(file, json([...byAttempt.values()]));
+  }
+  async transferLegacyForTypingLocked(session) {
+    const records = session.legacy_submit_attempts || [];
+    const boundaries = Object.entries(session.protected_submits || {});
+    if (session.protected_submit && !boundaries.some(([id]) => id === session.protected_submit.id)) {
+      boundaries.push([session.protected_submit.id, session.protected_submit]);
+    }
+    // Before the write-intent journal, a protected pending receipt and its
+    // bound provider boundary were the only durable evidence of a possible write.
+    for (const [id, boundary] of boundaries) {
+      const receipt = session.accepted_submits?.[id];
+      if (!id || legacyAttempt(session, id) || receipt?.accepted !== false ||
+          boundary?.id !== id || boundary.pane_generation !== (session.pane_generation || 1)) continue;
+      records.push({ id, attempt_id: crypto.randomUUID(), text: boundary.text, ...submitBinding(session), state: 'pending', evidence: boundary });
+    }
+    if (!records.length) return;
+    session.legacy_submit_attempts = records;
+    const physical = this.legacySubmitPane(session);
+    let changed = false;
+    for (const attempt of records) {
+      if (!sameSubmitBinding(session, attempt) || attempt.state === 'terminal_transferred') continue;
+      if (attempt.target && (attempt.target !== physical.target || attempt.server !== physical.server)) continue;
+      const { id } = attempt;
+      const receipt = session.accepted_submits?.[id];
+      const boundary = boundaries.find(([boundaryId]) => boundaryId === id)?.[1];
+      if (['done', 'aborted'].includes(receipt?.state) || receipt?.provider_turn_id || boundary?.turn_id) continue;
+      attempt.state = 'terminal_transferred';
+      if (boundary) attempt.evidence = boundary;
+      if (session.protected_submits) delete session.protected_submits[id];
+      if (session.protected_submit?.id === id) delete session.protected_submit;
+      if (receipt) delete session.accepted_submits[id];
+      if (session.managed_turn?.submit_id === id) invalidateManagedTurn(session, 'terminal_transferred');
+      changed = true;
+    }
+    if (changed) {
+      this.pendingPastes?.delete(session.name);
+      await this.persistSessions();
+      const claim = this.legacySubmitClaims?.get(session.name);
+      if (claim?.session === session && claim.intent?.state === 'terminal_transferred') {
+        this.legacySubmitClaims.delete(session.name);
+        this.submitting.delete(session.name);
+      }
+    }
+  }
+  async submit(name, text, { allowStarting = false, submitId = null, midTurn = false, restartContext = false } = {}) {
+    return this.runSubmit(name, text, {
+      allowStarting, submitId, midTurn, restartContext,
+      prepareLocked: session => session.managed_turn && this.withHookLock(name, async () => {
+        if (invalidateManagedTurn(session, midTurn ? 'send_now' : 'legacy_submit')) await this.persistSessions();
+      }),
     });
   }
   async managedSubmit(name, input) {
-    return managedSubmit(this, name, input, {
-      adapters,
-      runSubmitLocked: (sessionName, text, opts) => this.runSubmit(sessionName, text, opts),
-    });
+    return managedSubmit(this, name, input, { adapters });
   }
   async managedRecover(name, input) {
     return managedRecover(this, name, input, { adapters, defaultAccount, limitedUntil });
@@ -3570,64 +3716,72 @@ class MachineService {
   async pollStructuredHooks() {
     return pollStructuredHooks(this, adapters, defaultAccount);
   }
-  async runSubmit(name, text, { allowStarting, submitId, midTurn = false, includeTurnEndSeq = false, managedGeneration = null, restartContext = false, guardedResume = false }) {
+  async runSubmit(name, text, {
+    allowStarting = false, submitId, midTurn = false, includeTurnEndSeq = false, restartContext = false,
+    prepareLocked, finishLocked, validateLocked,
+  }) {
     this.submitting ||= new Set();
+    this.legacySubmitClaims ||= new Map();
     this.idleSince ||= new Map();
     this.pendingPastes ||= new Map();
     this.acceptedSubmits ||= new Map();
     if (restartContext && !submitId) die('submit_id required for restart_context');
+    if (typeof submitId !== 'string' || !submitId) submitId = null;
     const session = this.managed(name), adapter = adapters[session.cli];
+    const binding = submitBinding(session);
     const protectedSubmit = !allowStarting && isProtectedSubmit(session, adapter);
-    const trackingId = submitId || (protectedSubmit ? crypto.randomUUID() : null);
+    let trackingId = submitId || crypto.randomUUID();
+    const keepSeq = midTurn || includeTurnEndSeq;
+    let physical, baseline, intent, prep, managedGeneration, guardedResume;
+    let takeoverStamp, needsEmptyComposer = false, claimed = false;
+    const stamp = () => session.typing_takeover?.stamp;
     const assertLive = () => {
-      if (this.sessions[name] !== session) throw Object.assign(new Error('session is not ready'), { status: 409 });
+      if (this.sessions[name] !== session || !sameSubmitBinding(session, binding)) throw Object.assign(new Error('session is not ready'), { status: 409 });
       if (session.end_reason) throw Object.assign(new Error(session.end_reason), { status: 409 });
-      if (this.protectedReadiness?.has(session)) throw Object.assign(new Error('session is not ready'), { status: 409 });
-      if (!(allowStarting ? ['starting', 'stuck'].includes(session.status) : session.status === 'ready'))
+      if (this.protectedReadiness?.has(session) || session.active_switch || session.archived_pending ||
+          !(allowStarting ? ['starting', 'stuck'].includes(session.status) : session.status === 'ready'))
         throw Object.assign(new Error('session is not ready'), { status: 409 });
     };
-    assertLive();
-    if (session.compacting) throw Object.assign(new Error('session is compacting'), { status: 409 });
-    if (restartContext && session.restart_submit?.submit_id === submitId) {
-      return {
-        ok: true,
-        duplicate: true,
-        turn_start_seq: session.restart_submit.turn_start_seq,
-        ...(Number.isInteger(session.restart_submit.turn_end_seq) ? { turn_end_seq: session.restart_submit.turn_end_seq } : {}),
-      };
-    }
-    const keepSeq = midTurn || includeTurnEndSeq;
-    const existingPersisted = submitId && Object.hasOwn(session.accepted_submits || {}, submitId) ? session.accepted_submits[submitId] : null;
-    if (existingPersisted && !existingPersisted.accepted && protectedSubmit && typeof adapter?.submissionOutcome === 'function') {
-      const boundary = session.protected_submits?.[submitId] || (session.protected_submit?.id === submitId ? session.protected_submit : null);
-      if (boundary) {
-        const observed = session.hook_transport === 'structured-stop' ? { ...boundary } : boundary;
-        const outcome = await adapter.submissionOutcome({ ...session, protected_submit: observed });
-        if (consumedStructuredSubmission(session, submitId, observed, outcome)) {
-          await this.persistSessions();
-          return { ok: true, duplicate: true, ...(keepSeq && Number.isInteger(existingPersisted.turnEndSeq) ? { turn_end_seq: existingPersisted.turnEndSeq } : {}), ...(existingPersisted.generation ? { generation: existingPersisted.generation } : {}), submission: { id: submitId, state: 'running' } };
+    const assertAdmitted = () => {
+      assertLive();
+      this.assertSuccessionOpen(session.thread_id);
+      if (session.compacting) throw Object.assign(new Error('session is compacting'), { status: 409 });
+      if (!allowStarting) {
+        this.assertSuccessionInput(session);
+        if (session.lead_input?.enrolled) throw Object.assign(new Error('session is enrolled in lead-input'), { status: 409 });
+      }
+    };
+    const assertWritable = () => {
+      assertAdmitted();
+      if (!allowStarting) this.typing.assertUnattended(session);
+    };
+    const assertAttempt = () => {
+      if (!allowStarting) {
+        const current = this.legacySubmitPane(session);
+        if (current.target !== physical.target || current.server !== physical.server || stamp() !== takeoverStamp) {
+          throw Object.assign(new Error('session pane changed during submission'), { status: 409 });
         }
-        if (session.hook_transport !== 'structured-stop' && outcome && outcome.id === submitId && (outcome.state === 'done' || outcome.state === 'aborted' || outcome.consumed === true)) {
-          existingPersisted.accepted = true;
-          existingPersisted.state = outcome.state || 'running';
-          if (outcome.state === 'done' || outcome.state === 'aborted') {
-            if (session.protected_submits) delete session.protected_submits[submitId];
-            if (session.protected_submit?.id === submitId) session.protected_submit.state = outcome.state;
-          }
-          await this.persistSessions();
-          return { ok: true, duplicate: true, ...(keepSeq && Number.isInteger(existingPersisted.turnEndSeq) ? { turn_end_seq: existingPersisted.turnEndSeq } : {}), ...(existingPersisted.generation ? { generation: existingPersisted.generation } : {}), submission: { id: submitId, state: existingPersisted.state } };
+        if ((prep?.generation && session.managed_turn?.generation !== prep.generation) ||
+            (intent && legacyAttempt(session, intent.id) !== intent)) {
+          throw Object.assign(new Error('submission attempt changed'), { status: 409 });
         }
       }
-    }
-    const persistedSaved = existingPersisted?.accepted ? existingPersisted : null;
-    const saved = persistedSaved || (submitId && this.acceptedSubmits.get(name)?.get(submitId));
-    const provenDigest = submitId && this.acceptedSubmits.get(name)?.get(submitId)?.provenDigest;
-    if (saved) return { ok: true, duplicate: true, ...(provenDigest && provenDigest === textDigest(text) ? submitEvidence(submitId) : {}), ...(keepSeq && Number.isInteger(saved.turnEndSeq) ? { turn_end_seq: saved.turnEndSeq } : {}), ...(saved.generation ? { generation: saved.generation } : {}), ...(protectedSubmit ? { submission: { id: submitId, state: saved.state || 'running' } } : {}) };
+    };
+    const assertTarget = () => {
+      assertWritable();
+      assertAttempt();
+      if ((prep?.generation || prep?.guardedResume) && session.managed_turn?.invalidated) {
+        throw Object.assign(new Error('managed turn guard superseded'), { status: 409 });
+      }
+    };
+    const transferResult = () => intent?.state === 'terminal_transferred' ? legacyTransferResult(intent) : null;
+    const removeIntent = () => {
+      if (intent) this.dropLegacyAttempt(session, intent.id);
+    };
     const recordAccepted = (turnEndSeq, proven) => {
-      if (!trackingId) return;
       if (protectedSubmit || guardedResume) {
         const record = session.accepted_submits?.[trackingId];
-        recordSessionSubmit(session, trackingId, { ...(session.hook_transport === 'structured-stop' ? record : {}), id: trackingId, state: record?.state || 'running', accepted: true, turnEndSeq: keepSeq ? turnEndSeq : null, ...(managedGeneration ? { generation: managedGeneration } : {}), at: new Date().toISOString() });
+        recordSessionSubmit(session, trackingId, { ...(session.hook_transport === 'structured-stop' ? record : {}), id: trackingId, state: record?.state || 'running', accepted: true, turnEndSeq: keepSeq ? turnEndSeq : null, ...(managedGeneration ? { generation: managedGeneration } : {}), ...(record?.provider_turn_id ? { provider_turn_id: record.provider_turn_id } : {}), at: new Date().toISOString() });
       }
       if (!submitId) return;
       if (!this.acceptedSubmits.has(name)) this.acceptedSubmits.set(name, new Map());
@@ -3653,7 +3807,7 @@ class MachineService {
     let attemptEndSeq = session.turn_end_seq || 0;
     let attemptForwardedEndSeq = session.forwarded_turn_end_seq || 0;
     const sendEnter = async () => {
-      this.assertSuccessionOpen(session.thread_id);
+      assertTarget();
       const previous = protectedSubmit ? {
         boundary: session.protected_submit,
         tracked: session.protected_submits?.[trackingId],
@@ -3664,8 +3818,9 @@ class MachineService {
       try {
         await captureProtectedBoundary();
         attemptForwardedEndSeq = session.forwarded_turn_end_seq || 0;
-        const fenced = this.archiveInputClosed(session.thread_id);
-        if (!fenced && this.tmux(['send-keys', '-t', name, 'Enter']).ok) return;
+        let refused;
+        try { assertTarget(); } catch (error) { refused = error; }
+        if (!refused && this.tmux(['send-keys', '-t', physical.target, 'Enter']).ok) return;
         if (protectedSubmit && trackingId) {
           if (previous.receipt) session.accepted_submits[trackingId] = previous.receipt;
           else delete session.accepted_submits[trackingId];
@@ -3675,7 +3830,7 @@ class MachineService {
           else delete session.protected_submit;
           await this.persistSessions();
         }
-        throw Object.assign(new Error(fenced ? 'thread is archiving' : 'tmux submit failed'), { status: 409 });
+        throw refused || Object.assign(new Error('tmux submit failed'), { status: 409 });
       } finally {
         if (protectedSubmit) this.preparingSubmitEnter.delete(session);
       }
@@ -3683,23 +3838,66 @@ class MachineService {
     // Completion hooks must see the earlier protected receipt until Enter
     // succeeds or the prepared receipt is rolled back. Archive uses its own fence.
     const enter = () => protectedSubmit ? this.withHookLock(name, sendEnter) : sendEnter();
-    const pasteAndEnter = async () => {
-      assertLive();
-      this.assertSuccessionOpen(session.thread_id);
-      const buffer = `wc-${crypto.randomUUID()}`;
-      if (!this.tmux(['load-buffer', '-b', buffer, '-'], { input: text }).ok) throw Object.assign(new Error('tmux buffer failed'), { status: 409 });
-      if (!this.tmux(['paste-buffer', '-p', '-d', '-b', buffer, '-t', name]).ok) {
-        this.tmux(['delete-buffer', '-b', buffer]);
-        throw Object.assign(new Error('tmux submit failed'), { status: 409 });
+    const stageWrite = async (paste) => {
+      assertTarget();
+      if (paste) {
+        const buffer = `wc-${crypto.randomUUID()}`;
+        const previouslyWritten = Boolean(intent);
+        let attemptedPaste = false;
+        if (!this.tmux(['load-buffer', '-b', buffer, '-'], { input: text }).ok) throw Object.assign(new Error('tmux buffer failed'), { status: 409 });
+        try {
+          if (!allowStarting) {
+            if (!intent) {
+              intent = { id: trackingId, attempt_id: crypto.randomUUID(), anonymous: !submitId, text, ...binding, ...physical };
+              (session.legacy_submit_attempts ||= []).push(intent);
+            }
+            claim.intent = intent;
+            intent.state = 'pending';
+            intent.transcript_offset = baseline?.transcriptSize ?? null;
+            await this.persistSessions();
+          }
+          assertTarget();
+          if (needsEmptyComposer) this.assertLegacyComposer(session, adapter, physical.target);
+          attemptedPaste = true;
+          if (!this.tmux(['paste-buffer', '-p', '-d', '-b', buffer, '-t', physical.target]).ok) throw Object.assign(new Error('tmux submit failed'), { status: 409 });
+        } catch (error) {
+          this.tmux(['delete-buffer', '-b', buffer]);
+          if (intent && !previouslyWritten && !attemptedPaste) {
+            removeIntent();
+            await this.persistSessions();
+          }
+          if (previouslyWritten && error.code === 'typing_draft') throw Object.assign(new Error('submission outcome is uncertain'), { status: 503 });
+          throw error;
+        }
+        if ((this.pasteSettleMs ?? 50) > 0) await new Promise(resolve => setTimeout(resolve, this.pasteSettleMs ?? 50));
+      } else if (intent) {
+        claim.intent = intent;
+        intent.state = 'pending';
+        await this.persistSessions();
       }
-      if ((this.pasteSettleMs ?? 50) > 0) { await new Promise(resolve => setTimeout(resolve, this.pasteSettleMs ?? 50)); assertLive(); }
       attemptEndSeq = session.turn_end_seq || 0;
-      try { await enter(); } catch (error) { this.pendingPastes.set(name, text); throw error; }
+      try { await enter(); } catch (error) {
+        this.pendingPastes.set(name, text);
+        if (intent && error.message === 'tmux submit failed') {
+          intent.state = 'pending_enter';
+          await this.persistSessions();
+        }
+        throw error;
+      }
     };
     const finishAccepted = async (transcriptOffset = null, proven = false) => {
       if (session.idle_backstop) session.idle_backstop.submitted_since = true;
       this.pendingPastes.delete(name);
       recordAccepted(attemptEndSeq, proven);
+      if (intent) {
+        if (proven || (!submitId && !protectedSubmit) || ['done', 'aborted'].includes(session.accepted_submits?.[trackingId]?.state)) removeIntent();
+        else {
+          intent.state = 'uncertain';
+          intent.acknowledged = true;
+          intent.turnEndSeq = keepSeq ? attemptEndSeq : null;
+          if (managedGeneration) intent.generation = managedGeneration;
+        }
+      }
       if (restartContext) {
         const currentForwarded = session.forwarded_turn_end_seq || 0;
         const endedDuringSubmit = currentForwarded > attemptForwardedEndSeq;
@@ -3724,7 +3922,7 @@ class MachineService {
         session.turn_active = true;
         if (transcriptOffset !== null) session.turn_transcript_offset = transcriptOffset;
       }
-      if ((session.turn_end_seq || 0) === attemptEndSeq || protectedSubmit || guardedResume) await this.persistSessions();
+      if ((session.turn_end_seq || 0) === attemptEndSeq || protectedSubmit || guardedResume || intent) await this.persistSessions();
       return {
         ok: true,
         ...(proven ? submitEvidence(submitId) : {}),
@@ -3732,84 +3930,198 @@ class MachineService {
         ...(protectedSubmit ? { submission: { id: trackingId, state: session.accepted_submits?.[trackingId]?.state || 'running' } } : {}),
       };
     };
-    this.submitting.add(name); this.idleSince.delete(name);
-    try {
-      if (!adapter?.submitBaseline || !adapter?.submitCheck) {
-        await pasteAndEnter();
-        if (adapter?.retryStartupEnter) this.retryPiStartupEnter(session);
-        return await finishAccepted();
+    const releaseClaim = () => {
+      if (this.legacySubmitClaims.get(name) === claim) {
+        this.legacySubmitClaims.delete(name);
+        this.submitting.delete(name);
       }
-      const baseline = adapter.submitBaseline(session, this.pane(name), { midTurn });
-      if (!baseline.hasPendingText) this.pendingPastes.delete(name);
-      let verdict = 'inconclusive';
-      for (let attempt = 0; attempt <= (this.submitMaxRetries ?? 2); attempt++) {
-        if (attempt === 0) {
-          if (baseline.hasPendingText && this.pendingPastes.get(name) === text) {
-            attemptEndSeq = session.turn_end_seq || 0;
-            try { await enter(); } catch (error) { this.pendingPastes.set(name, text); throw error; }
-          }
-          else await pasteAndEnter();
+    };
+    const claim = { session, binding, submitId };
+    const settle = async (result, error) => {
+      try {
+        if (this.sessions[name] === session && sameSubmitBinding(session, binding) && this.legacySubmitClaims.get(name) === claim) {
+          result = await finishLocked?.(session, prep, result, error) ?? result;
         }
+        if (error) throw error;
+        return result;
+      } finally { releaseClaim(); }
+    };
+
+    // Recover retained and preexisting protected receipts outside the terminal mutation lock.
+    const retained = submitId && !legacyAttempt(session, submitId) && await this.retainedLegacySubmit(name, submitId);
+    if (submitId && !this.legacySubmitClaims.has(name) && session.accepted_submits?.[submitId]?.accepted === false && legacyAttempt(session, submitId)?.state !== 'terminal_transferred') {
+      await this.getSubmissionStatus(name, submitId);
+    }
+    try {
+      const first = await this.withSessionLock(name, async () => {
+        const previous = legacyAttempt(session, submitId);
+        if (previous?.state === 'terminal_transferred') return legacyTransferResult(previous);
+        if (!previous && retained?.state === 'terminal_transferred') return legacyTransferResult(retained);
+        assertAdmitted();
+        validateLocked?.(session, adapter);
+        if (restartContext && session.restart_submit?.submit_id === submitId) {
+          return {
+            ok: true, duplicate: true, turn_start_seq: session.restart_submit.turn_start_seq,
+            ...(Number.isInteger(session.restart_submit.turn_end_seq) ? { turn_end_seq: session.restart_submit.turn_end_seq } : {}),
+          };
+        }
+        const persisted = submitId && Object.hasOwn(session.accepted_submits || {}, submitId) ? session.accepted_submits[submitId] : null;
+        const cached = submitId && this.acceptedSubmits.get(name)?.get(submitId);
+        const saved = (persisted?.accepted ? persisted : null) || cached || (previous?.acknowledged ? previous : null);
+        if (saved) return {
+          ok: true, duplicate: true,
+          ...(cached?.provenDigest === textDigest(text) ? submitEvidence(submitId) : {}),
+          ...(keepSeq && Number.isInteger(saved.turnEndSeq) ? { turn_end_seq: saved.turnEndSeq } : {}),
+          ...(saved.generation ? { generation: saved.generation } : {}),
+          ...(protectedSubmit ? { submission: { id: submitId, state: saved.state === 'uncertain' ? 'running' : saved.state || 'running' } } : {}),
+        };
+        if (!allowStarting) this.typing.assertUnattended(session);
+        if (retained && !previous) throw Object.assign(new Error('submission outcome is uncertain'), { status: 503 });
+        if (this.legacySubmitClaims.has(name)) throw Object.assign(new Error('submission is being verified'), { status: 503 });
+        physical = allowStarting ? { target: name, server: null } : this.legacySubmitPane(session);
+        takeoverStamp = stamp();
+        needsEmptyComposer = !allowStarting && this.typing.hasTakenOver(session);
+        if (needsEmptyComposer) this.assertLegacyComposer(session, adapter, physical.target);
+        if (adapter?.submitBaseline && adapter?.submitCheck) baseline = adapter.submitBaseline(session, this.pane(name, false, 0, physical.target), { midTurn });
+        // Only the exact stored draft can resume by Enter. The anonymous
+        // compatibility retry is limited to the same live pre-takeover pane.
+        const pending = previous || (!submitId && !takeoverStamp && session.legacy_submit_attempts?.findLast(item =>
+          item.anonymous && item.text === text && item.state === 'pending_enter'));
+        const resume = Boolean(pending?.state === 'pending_enter' && pending.text === text && sameSubmitBinding(session, pending) &&
+          pending.server === physical.server && pending.target === physical.target && !takeoverStamp && baseline?.hasPendingText);
+        if (previous && !resume) throw Object.assign(new Error('submission outcome is uncertain'), { status: 503 });
+        if (resume) { intent = pending; trackingId = intent.id; }
+        this.legacySubmitClaims.set(name, claim);
+        this.submitting.add(name);
+        claimed = true;
+        this.idleSince.delete(name);
+        try {
+          prep = await prepareLocked?.(session, adapter);
+          managedGeneration = prep?.generation;
+          guardedResume = prep?.guardedResume;
+          attemptEndSeq = session.turn_end_seq || 0;
+          attemptForwardedEndSeq = session.forwarded_turn_end_seq || 0;
+          await stageWrite(!(resume || (allowStarting && baseline?.hasPendingText && this.pendingPastes.get(name) === text)));
+          if (!baseline) {
+            if (allowStarting && adapter?.retryStartupEnter) this.retryPiStartupEnter(session);
+            return settle(await finishAccepted());
+          }
+        } catch (error) { return settle(null, error); }
+        return null;
+      });
+      if (first) return first;
+
+      for (let attempt = 0; attempt <= (this.submitMaxRetries ?? 2); attempt++) {
         const deadline = Date.now() + (this.submitVerifyTimeoutMs ?? 1000);
+        let verdict;
         do {
+          if (transferResult()) break;
           assertLive();
           if (!midTurn && (session.turn_end_seq || 0) !== attemptEndSeq) { verdict = 'accepted'; break; }
-          verdict = adapter.submitCheck(session, this.pane(name), baseline, text, { midTurn });
-          if (verdict === 'accepted') break;
+          verdict = await adapter.submitCheck(session, this.pane(name, false, 0, physical.target), baseline, text, { midTurn });
+          if (verdict === 'accepted' || transferResult()) break;
           if (Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, Math.min(this.submitVerifyPollMs ?? 100, Math.max(0, deadline - Date.now()))));
         } while (Date.now() < deadline);
-        if (verdict === 'accepted' || verdict === 'inconclusive') {
-          const proven = Boolean(submitId) && adapter.submitEvidence?.(session, baseline, text) === true;
-          return await finishAccepted(baseline.transcriptSize ?? 0, proven);
-        }
-        if (attempt < (this.submitMaxRetries ?? 2)) {
-          if (verdict === 'pending-enter') { assertLive(); attemptEndSeq = session.turn_end_seq || 0; attemptForwardedEndSeq = session.forwarded_turn_end_seq || 0; try { await enter(); } catch (error) { this.pendingPastes.set(name, text); throw error; } }
-          else if (verdict === 'dropped') await pasteAndEnter();
-        }
+        const accepted = verdict === 'accepted' || verdict === 'inconclusive';
+        const proven = !transferResult() && accepted && Boolean(submitId) && await adapter.submitEvidence?.(session, baseline, text) === true;
+        const result = await this.withSessionLock(name, async () => {
+          if (transferResult()) return settle(transferResult());
+          assertLive();
+          if (this.legacySubmitClaims.get(name) !== claim) throw Object.assign(new Error('submission claim ended'), { status: 409 });
+          assertAttempt();
+          if (accepted) return settle(await finishAccepted(baseline.transcriptSize ?? 0, proven));
+          if (intent && verdict === 'pending-enter') {
+            intent.state = 'pending_enter';
+            this.pendingPastes.set(name, text);
+            await this.persistSessions();
+          }
+          if (attempt < (this.submitMaxRetries ?? 2)) {
+            if (!allowStarting && this.typing.isActive(session)) throw Object.assign(new Error('submission outcome is uncertain'), { status: 503 });
+            if (verdict === 'pending-enter' || verdict === 'dropped') await stageWrite(verdict === 'dropped');
+            return null;
+          }
+          if (allowStarting && verdict === 'pending-enter') this.pendingPastes.set(name, text);
+          if (verdict !== 'pending-enter') this.pendingPastes.delete(name);
+          if (intent && verdict === 'dropped') {
+            removeIntent();
+            await this.persistSessions();
+          }
+          throw Object.assign(new Error('session did not accept submitted message'), { status: 503 });
+        });
+        if (result) return result;
       }
-      if (verdict === 'pending-enter') this.pendingPastes.set(name, text); else this.pendingPastes.delete(name);
-      throw Object.assign(new Error('session did not accept submitted message'), { status: 503 });
-    } finally { this.submitting.delete(name); }
+    } catch (error) {
+      if (!claimed || this.legacySubmitClaims.get(name) !== claim) {
+        if (transferResult()) return transferResult();
+        throw error;
+      }
+      return this.withSessionLock(name, () => transferResult() ? settle(transferResult()) : settle(null, error));
+    }
   }
   async getSubmissionStatus(name, id) {
-    const session = this.managed(name);
-    const adapter = adapters[session.cli];
-    const record = Object.hasOwn(session.accepted_submits || {}, id) ? session.accepted_submits[id] : (session.protected_submit?.id === id ? session.protected_submit : null);
-    if (!record) throw Object.assign(new Error('unknown submission'), { status: 404 });
-    if (this.preparingSubmitEnter?.get(session) === id && record.accepted === false) return { submission: { id, state: 'pending' } };
-    if (record.state === 'done' || record.state === 'aborted') return { submission: { id, state: record.state } };
-    const boundary = session.protected_submits?.[id] || (session.protected_submit?.id === id ? session.protected_submit : null);
-    if (typeof adapter?.submissionOutcome === 'function' && boundary) {
-      const structured = session.hook_transport === 'structured-stop';
-      const observed = structured ? { ...boundary } : boundary;
-      const outcome = await adapter.submissionOutcome({ ...session, protected_submit: observed });
-      if (structured && (record.state === 'done' || record.state === 'aborted')) {
-        return { submission: { id, state: record.state } };
+    const session = this.sessions[name] ? this.managed(name) : null;
+    const attempt = session && legacyAttempt(session, id);
+    if (attempt?.state === 'terminal_transferred') return { submission: legacySubmission(attempt) };
+    const adapter = adapters[session?.cli];
+    const receipt = () => Object.hasOwn(session?.accepted_submits || {}, id) ? session.accepted_submits[id]
+      : (session?.protected_submit?.id === id ? session.protected_submit : null);
+    const boundaryForId = () => (Object.hasOwn(session?.protected_submits || {}, id) ? session.protected_submits[id] : null)
+      || (session?.protected_submit?.id === id ? session.protected_submit : null);
+    const record = receipt();
+    if (!record) {
+      if (attempt) return { submission: legacySubmission(attempt) };
+      const retained = await this.retainedLegacySubmit(name, id);
+      if (retained) return { submission: legacySubmission(retained) };
+      throw Object.assign(new Error('unknown submission'), { status: 404 });
+    }
+    const readStatus = (current = record) => ({
+      submission: attempt?.state === 'terminal_transferred'
+        ? legacySubmission(attempt)
+        : { id, state: current?.accepted === false ? 'pending' : current?.state || 'running' },
+    });
+    if (['done', 'aborted'].includes(record.state)) return { submission: { id, state: record.state } };
+    if (this.preparingSubmitEnter?.get(session) === id && record.accepted === false) return readStatus();
+    const boundary = boundaryForId();
+    if (typeof adapter?.submissionOutcome !== 'function' || !boundary) return readStatus();
+
+    const binding = submitBinding(session);
+    const startedStopped = session.status === 'stopped';
+    const structured = session.hook_transport === 'structured-stop';
+    const snapshot = JSON.stringify(boundary);
+    const observed = { ...boundary };
+    const outcome = await adapter.submissionOutcome({ ...session, protected_submit: observed });
+    return this.withSessionLock(name, () => this.withHookLock(name, async () => {
+      const transferred = legacyAttempt(session, id);
+      if (transferred?.state === 'terminal_transferred') return { submission: legacySubmission(transferred) };
+      if (this.sessions[name] !== session || !sameSubmitBinding(session, binding) || (!startedStopped && session.status === 'stopped')) {
+        return attempt ? { submission: legacySubmission(attempt) } : { submission: { id, state: 'unknown' } };
       }
+      const current = receipt();
+      if (['done', 'aborted'].includes(current?.state)) return { submission: { id, state: current.state } };
+      if (current !== record || boundaryForId() !== boundary || JSON.stringify(boundary) !== snapshot) return readStatus(current);
       if (consumedStructuredSubmission(session, id, observed, outcome)) {
         await this.persistSessions();
         return { submission: { id, state: 'running' } };
       }
-      if (!structured && outcome && outcome.id === id && (outcome.state === 'done' || outcome.state === 'aborted')) {
+      if (!structured && outcome?.id === id && ['done', 'aborted'].includes(outcome.state)) {
         record.state = outcome.state;
         record.accepted = true;
-        if (session.accepted_submits?.[id]) { session.accepted_submits[id].state = outcome.state; session.accepted_submits[id].accepted = true; }
         if (session.protected_submit?.id === id) session.protected_submit.state = outcome.state;
         if (session.protected_submits) delete session.protected_submits[id];
         if (!Object.keys(session.protected_submits || {}).length) session.turn_active = false;
+        if (this.legacySubmitClaims?.get(name)?.submitId !== id) this.dropLegacyAttempt(session, id);
         await this.persistSessions();
         return { submission: { id, state: outcome.state } };
       }
-      if (!structured && outcome && outcome.id === id && outcome.consumed === true) {
+      if (!structured && outcome?.id === id && outcome.consumed === true) {
         record.accepted = true;
         record.state = 'running';
-        if (session.accepted_submits?.[id]) { session.accepted_submits[id].accepted = true; session.accepted_submits[id].state = 'running'; }
+        if (outcome.turn_id || observed.turn_id) record.provider_turn_id = outcome.turn_id || observed.turn_id;
         await this.persistSessions();
         return { submission: { id, state: 'running' } };
       }
-    }
-    if (record.accepted === false) return { submission: { id, state: 'pending' } };
-    return { submission: { id, state: record.state || 'running' } };
+      return readStatus();
+    }));
   }
   rawLocked(session, keys) {
     const name = session.name;
@@ -3838,6 +4150,9 @@ class MachineService {
     try {
       return await this.withSessionLock(name, () => this.withHookLock(name, async () => {
         const current = this.managed(name);
+        // Legacy key requests have no view identity and must not bypass a
+        // different view's exclusive manual-typing ownership.
+        this.typing.assertUnattended(current);
         if (current.idle_start || ['Enter', 'C-m', 'KP_Enter', 'C-j'].includes(keys)) this.assertSuccessionInput(current);
         if (this.closingThreads?.has(current.thread_id) || this.archivingThreads?.has(current.thread_id) || this.archivedThreads?.has(current.thread_id)) {
           throw Object.assign(new Error('thread is archiving'), { status: 409 });
@@ -3942,6 +4257,7 @@ class MachineService {
     this.managed(name);
     return this.withSessionLock(name, async () => {
       const pre = this.managed(name);
+      if (pre !== saved) throw Object.assign(new Error('session changed before stop'), { status: 409 });
       const adapter = adapters[pre.cli];
       const enrolled = isSessionEnrolled(pre);
       if (enrolled) {
@@ -3956,7 +4272,7 @@ class MachineService {
         }
       } else if (!pre.end_reason) {
         // Exact targeting avoids matching a longer name once this session exits.
-        this.tmux(['kill-session', '-t', planning.isPlanning(pre) || pre.comparison_launch ? `=${name}` : name]);
+        this.tmux(['kill-session', '-t', `=${name}`]);
       }
       if (enrolled && typeof adapter?.reconcileSessionOnStop !== 'function' && typeof adapter?.turnPoller === 'function') {
         await adapter.turnPoller.call(this, pre.cli, { sessionName: name }).catch(error => this.log(error));
@@ -3971,6 +4287,7 @@ class MachineService {
           await leadInput.revisitPendingCandidates(this, session);
           await leadInput.finalizeOnStop(this, session, { adapter, stopConfirmed: true });
         }
+        await this.retainLegacySubmitsOnStop(session);
         this.clearSubmitState(name);
         this.abortToolRuns(name);
         if (session.end_reason) return this.stopFatal(session);
@@ -4002,6 +4319,7 @@ class MachineService {
       }
       await leadInput.finalizeOnStop(this, session, { adapter });
     }
+    await this.retainLegacySubmitsOnStop(session);
     this.clearSubmitState(name);
     this.abortToolRuns(name);
     await this.removeMcpConfig(name);
@@ -5008,9 +5326,10 @@ class MachineService {
         });
       } catch { /* diagnostics must never disrupt hook handling */ }
     }
-    const runHook = async () => {
+    const runHook = async (initializeObservation = null) => {
       const current = this.managed(session);
       const adapter = adapters[current.cli];
+      if (initializeObservation && !leadInput.initializeBindingMatches(current, initializeObservation.stage)) return { deferred: true };
       const rawBridge = spooled && receiptSource === 'raw-spool';
       const hasLaunchStamp = typeof event.session_instance === 'string';
       const matchesLaunch = hasLaunchStamp && event.session_instance === current.session_instance;
@@ -5165,7 +5484,12 @@ class MachineService {
         return { ignored: true };
       }
       const liPrep = enrolled && isTerminalHook
-        ? await leadInput.prepareCompletionForHook(this, current, turnEndedResult ? { ...event, ...(turnEndedResult.reading ? { reading: turnEndedResult.reading } : {}) } : event, adapter, { receivedAt, deliveryId, limitedUntil, defaultAccount, stableIdleTurnId })
+        ? await leadInput.prepareCompletionForHook(this, current,
+          turnEndedResult?.reading ? { ...event, reading: turnEndedResult.reading } : event, adapter, {
+            receivedAt, deliveryId, limitedUntil, defaultAccount, stableIdleTurnId, initializeObservation,
+            canStageInitialize: !lockHeld && !stoppedReconcile && !initializeObservation,
+            stoppedReconcile: lockHeld || stoppedReconcile,
+          })
         : null;
       if (liPrep?.ignored) {
         current.usage_offset = priorUsageOffset;
@@ -5173,6 +5497,10 @@ class MachineService {
       }
       if (liPrep?.deferred) {
         current.usage_offset = priorUsageOffset;
+        if (liPrep.initializeStage) {
+          if (!event.source_id) event = { ...event, source_id: liPrep.sourceId };
+          return { initializeStage: liPrep.initializeStage };
+        }
         return { deferred: true };
       }
       if (liPrep?.replay) {
@@ -5364,7 +5692,14 @@ class MachineService {
       if (cursorCommitted) pub.cursorCommitted = true;
       return pub;
     };
-    const outcome = lockHeld ? await runHook() : await this.withHookLock(session, runHook);
+    const withHook = observation => this.withHookLock(session, () => runHook(observation));
+    let outcome = lockHeld ? await runHook() : await withHook();
+    if (outcome.initializeStage) {
+      // The validated hook has bound its provider and saved the candidate.
+      // Read the bound receipt without holding either terminal mutation lock.
+      const observation = await leadInput.observeInitializeReceipt(outcome.initializeStage);
+      outcome = await this.withSessionLock(session, () => withHook(observation));
+    }
     if (outcome.relayTerminal) this.leadTerminal.scheduleRelay(session);
     if (outcome.drainEvents && !lockHeld) {
       if (outcome.waitDrain) await this.drainSpool('events');
@@ -6476,7 +6811,7 @@ class MachineService {
           }
           const session = this.managed(name);
           if (!isSessionEnrolled(session)) {
-            return send(response, 200, { pane: this.pane(name, true, history) });
+            return send(response, 200, { pane: this.pane(name, true, history), typing: this.typing.paneMetadata(session, url.searchParams.get('typing_view'), url.searchParams.get('typing_generation')) });
           }
           let relayNeeded = false;
           const payload = await this.withSessionLock(name, () => this.withHookLock(name, async () => {
@@ -6503,7 +6838,7 @@ class MachineService {
             else if (scrollback && meta.permission_prompt?.scope === 'model_picker') {
               meta.permission_prompt.action_line = meta.permission_prompt.action_row + scrollback;
             }
-            return { pane, ...meta };
+            return { pane, ...meta, typing: this.typing.paneMetadata(current, url.searchParams.get('typing_view'), url.searchParams.get('typing_generation')) };
           }));
           if (relayNeeded) this.leadTerminal.scheduleRelay(name);
           return send(response, 200, payload);
@@ -6523,6 +6858,10 @@ class MachineService {
         }
         if (request.method === 'POST' && pathBits[3] === 'submit' && pathBits.length === 4) { const input = await bodyOf(request); const result = await this.submit(name, String(input.text || ''), { submitId: input.submit_id, midTurn: input.mid_turn === true, restartContext: input.restart_context === true }); return send(response, 200, result); }
         if (request.method === 'GET' && pathBits[3] === 'submit' && pathBits.length === 5) return send(response, 200, await this.getSubmissionStatus(name, decodeURIComponent(pathBits[4])));
+        if (request.method === 'POST' && pathBits[3] === 'typing' && pathBits.length === 4) {
+          try { return send(response, 200, await this.typing.execute(name, await bodyOf(request))); }
+          catch (error) { return send(response, error.status || 500, { error: error.message || String(error), ...(error.code ? { code: error.code } : {}), ...(error.typing ? { typing: error.typing } : {}), ...(error.refused ? { refused: true } : {}), ...(error.no_effect ? { no_effect: true } : {}), ...(error.reason ? { reason: error.reason } : {}), ...(error.guidance ? { guidance: error.guidance } : {}) }); }
+        }
         if (request.method === 'POST' && pathBits[3] === 'keys') {
           const input = await bodyOf(request);
           const payload = typeof input === 'string'
@@ -6836,6 +7175,7 @@ class MachineService {
           ...(error.reason ? { reason: error.reason } : {}),
           ...(error.guidance ? { guidance: error.guidance } : {}),
           ...(error.disposition ? { disposition: error.disposition } : {}),
+          ...(['typing_paused', 'typing_draft'].includes(error.code) ? { code: error.code } : {}),
           error: error.message || String(error),
         });
       }

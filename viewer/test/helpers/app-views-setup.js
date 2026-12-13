@@ -101,6 +101,39 @@ async function closeViews(context) {
   await context.second.stop();
 }
 
+async function setupTerminal({ cwd, terminal, version }) {
+  const stateDir = await makeDir('app-terminal-state-');
+  const hub = await startMachine(undefined, { terminal });
+  if (version) hub.status.version = version;
+  let server;
+  try {
+    await fs.writeFile(path.join(stateDir, 'machines.json'), JSON.stringify({
+      hub: { name: 'hub', address: '127.0.0.1', port: hub.port, secret: hub.secret },
+    }));
+    server = await startServer({ stateDir, cwd });
+    const origin = new URL(server.url).origin;
+    const response = await fetch(`${server.url}/api/threads`, {
+      method: 'POST',
+      headers: { origin, 'content-type': 'application/json', 'x-graph-token': server.token },
+      body: JSON.stringify({ project: '/tmp/terminal-project', cli: 'codex', machine: 'hub' }),
+    });
+    if (!response.ok) throw new Error(`terminal thread ${response.status}: ${await response.text()}`);
+    const { id } = await response.json();
+    const file = path.join(stateDir, 'threads', `${id}.json`);
+    const stored = JSON.parse(await fs.readFile(file, 'utf8'));
+    const name = stored.sessions[0].name;
+    const identity = { session_instance: 'fixture-instance', pane_generation: 7 };
+    Object.assign(stored.sessions[0], identity, { live: true, ready: true });
+    Object.assign(hub.sessions.get(name), identity);
+    await fs.writeFile(file, JSON.stringify(stored));
+    return { server, hub, name, id, file, async stop() { await server.stop(); await hub.stop(); } };
+  } catch (error) {
+    await server?.stop();
+    await hub.stop();
+    throw error;
+  }
+}
+
 // The app pages need the remember cookie; the list page sets it when opened with the token.
 async function openPage(page, context, route) {
   const signIn = new URL(`${context.server.url}/`);
@@ -109,4 +142,4 @@ async function openPage(page, context, route) {
   await page.goto(`${context.server.url}${route}`);
 }
 
-module.exports = { closeViews, openPage, setupViews };
+module.exports = { closeViews, openPage, setupTerminal, setupViews };

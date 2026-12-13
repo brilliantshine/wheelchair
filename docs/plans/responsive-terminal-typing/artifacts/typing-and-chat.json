@@ -1,0 +1,192 @@
+{
+  "schema": 1,
+  "title": "What happens to chat when you type in the terminal",
+  "source": "plan-proposal",
+  "source_detail": "responsive-terminal-typing PLAN.md, manual typing and queued delivery",
+  "explanation": "Follow [the message review path](#review-path) to see how Typing keeps an affected chat message available. The picture leaves out screen refresh and shows why waiting chat may stay on hold after you finish typing.",
+  "groups": [
+    {
+      "id": "review-path",
+      "label": null,
+      "note": null,
+      "visible": false,
+      "nodes": [
+        "delivery",
+        "keys",
+        "review"
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "id": "delivery",
+      "label": "Could manual input affect a message already in the terminal?",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 280
+    },
+    {
+      "id": "hold",
+      "label": "Keep messages waiting and show why",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 840
+    },
+    {
+      "id": "keys",
+      "label": "Send the keys to the same live terminal in order",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 560
+    },
+    {
+      "id": "pause",
+      "label": "Pause automatic chat delivery to this session",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 140
+    },
+    {
+      "id": "ready",
+      "label": "Can the terminal safely accept chat after Typing ends?",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 700
+    },
+    {
+      "id": "resume",
+      "label": "Resume waiting chat when the terminal can safely accept it",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 840
+    },
+    {
+      "id": "review",
+      "label": "Keep the original message in chat for review",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 420
+    },
+    {
+      "id": "typing",
+      "label": "Turn on Typing and press a key",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 0
+    }
+  ],
+  "edges": [
+    {
+      "id": "delivery->keys",
+      "from": "delivery",
+      "to": "keys",
+      "label": "No",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "delivery->review",
+      "from": "delivery",
+      "to": "review",
+      "label": "Yes",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "keys->ready",
+      "from": "keys",
+      "to": "ready",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "pause->delivery",
+      "from": "pause",
+      "to": "delivery",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "ready->hold",
+      "from": "ready",
+      "to": "hold",
+      "label": "No",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "ready->resume",
+      "from": "ready",
+      "to": "resume",
+      "label": "Yes",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "review->keys",
+      "from": "review",
+      "to": "keys",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "typing->pause",
+      "from": "typing",
+      "to": "pause",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    }
+  ]
+}

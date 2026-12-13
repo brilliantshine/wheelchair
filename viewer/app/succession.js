@@ -166,6 +166,7 @@ function planStatus(hub, thread) {
 // Delivery callers already own the thread lock. A package member also needs its
 // coordinator lock, so its caller re-enters the delivery boundary with both locks.
 async function tryReserve(hub, thread, lead, { queueDeliverable, coordinated = false }) {
+  if (require('./typing-transfers.js').active(hub, thread.id, lead.name)) return false;
   if (!queueDeliverable || !lead.account || gatedPending(thread) || needsReconcile(thread) || lead.role !== 'lead' || !admitted(hub, thread, lead)
       || !leadInput.isEnrollableLead(thread, lead) || !settled(thread, lead)) return false;
   const [settings, readings] = await Promise.all([settingsStore.load(hub), usage.readings(hub)]);
@@ -214,7 +215,13 @@ async function tryReserve(hub, thread, lead, { queueDeliverable, coordinated = f
     ...(limit ? { limit_owned: { limited_until: limit } } : {}),
   };
   thread.sessions.push(candidate);
-  await hub.save(thread);
+  const saved = await require('./archive-confirmed.js').withAdmission(hub, thread.id, async () => {
+    const fresh = await require('./archive-confirmed.js').freshThread(hub, thread.id);
+    if (require('./typing-transfers.js').active(hub, thread.id, lead.name)
+        || !admitted(hub, fresh, fresh.sessions.find(item => item.name === lead.name))) return false;
+    return Boolean(await hub.save(thread));
+  });
+  if (!saved) { thread.sessions.pop(); thread._succession = previous; return false; }
   schedule(hub, thread.id, id);
   return true;
 }
@@ -1024,6 +1031,7 @@ async function pressRecovery(hub, thread, card) {
 }
 
 async function requestGatedRestart(hub, thread, lead, { by, attemptId, recovery = false, automatic = false, quotaPool: requestedPool } = {}) {
+  if (require('./typing-transfers.js').active(hub, thread.id, lead.name)) throw appError(409, 'terminal input is being reconciled');
   if (gatedPending(thread)) throw appError(409, 'A gated lead restart is already in progress');
   if (thread.archived || thread._archive_input_hold || thread._gated_restart?.cancel_for === 'archive') {
     throw appError(409, 'Thread is archiving or archived');
@@ -1052,7 +1060,13 @@ async function requestGatedRestart(hub, thread, lead, { by, attemptId, recovery 
     ...(restartEntry ? { restart_entry: restartEntry } : {}),
     ...(attemptId ? { request: { attempt_id: attemptId, expected_lead: lead.name, state: 'pending' } } : {}),
   };
-  await hub.save(thread);
+  const saved = await require('./archive-confirmed.js').withAdmission(hub, thread.id, async () => {
+    const fresh = await require('./archive-confirmed.js').freshThread(hub, thread.id);
+    if (require('./typing-transfers.js').active(hub, thread.id, lead.name) || fresh.archived
+        || fresh._archive_input_hold || require('./handoff.js').frozen(hub, fresh)) return false;
+    return Boolean(await hub.save(thread));
+  });
+  if (!saved) throw appError(409, 'terminal input or thread state changed');
   scheduleGated(hub, thread.id);
   return thread._gated_restart;
 }

@@ -276,9 +276,14 @@ async function createHarness(options = {}) {
         writeFakeSessions(current);
         return { ok: true, status: 0, stdout: '', stderr: '' };
       }
+      if (cmd === 'display-message' && args.at(-1) === '#{session_name}\t#{pid}\t#{window_id}\t#{pane_id}\t#{pane_dead}') {
+        const name = targetSession(args[args.indexOf('-t') + 1]);
+        const live = liveSessions.has(name) || readFakeSessions().has(name);
+        return { ok: live, status: live ? 0 : 1, stdout: live ? `${name}\t2468\t@1\t%1\t0\n` : '', stderr: '' };
+      }
       if (cmd === 'capture-pane') {
         const tIdx = args.indexOf('-t');
-        const target = tIdx >= 0 ? String(args[tIdx + 1] || '').replace(/^=/, '').replace(/:$/, '') : '';
+        const target = tIdx >= 0 ? targetSession(args[tIdx + 1]) : '';
         return { ok: true, status: 0, stdout: panes.get(target) ?? IDLE_PANE, stderr: '' };
       }
       return { ok: true, status: 0, stdout: '', stderr: '' };
@@ -441,6 +446,8 @@ async function createHarness(options = {}) {
   };
   return harness;
 }
+
+function targetSession(target) { return String(target || '').replace(/^=/, '').split(':')[0]; }
 
 async function waitFor(fn, { timeoutMs = 4000, intervalMs = 25, label = 'condition' } = {}) {
   const deadline = Date.now() + timeoutMs;
@@ -693,6 +700,7 @@ test('case 1: bound regular lead recovers missed rollout end, empty Enter preser
     await sendUserMessage(h, threadId, 'First app turn');
     await waitFor(() => Boolean(h.machine.sessions[leadName]?.managed_turn?.generation), { label: 'managed_turn enrolled' });
     const gen1 = h.machine.sessions[leadName].managed_turn.generation;
+    assert.ok(h.tmuxCalls.some(({ args }) => args[0] === 'paste-buffer' && args[args.indexOf('-t') + 1] === `=${leadName}:@1.%1`), 'managed legacy submit uses the physical pane target');
 
     h.panes.set(leadName, WORKING_PANE);
     await saveReviewerResult(h, leadName, 'att-1', 'REVIEW_REPORT_ONE');
@@ -1437,13 +1445,14 @@ test('case 10: real MachineService /v1/lead-input wire: enrollment_id, rollout-b
 
     await h.api(`/sessions/${leadName}/hooks`, { method: 'GET' }).catch(() => {});
     // Trigger receipt reconciliation via machine GET /v1/lead-input/:name/receipts/:id
-    const recRes = await fetch(`http://127.0.0.1:${h.machine.config.port}/v1/lead-input/${leadName}/receipts/${firstId}`, {
-      headers: { 'x-wheelchair-machine-secret': h.secret },
-    });
-    assert.equal(recRes.status, 200);
-    const recBody = await recRes.json();
-    assert.equal(recBody.disposition, 'accepted');
-    assert.equal(recBody.turn_state, 'ended');
+    await waitFor(async () => {
+      const recRes = await fetch(`http://127.0.0.1:${h.machine.config.port}/v1/lead-input/${leadName}/receipts/${firstId}`, {
+        headers: { 'x-wheelchair-machine-secret': h.secret },
+      });
+      assert.equal(recRes.status, 200);
+      const recBody = await recRes.json();
+      return recBody.disposition === 'accepted' && recBody.turn_state === 'ended';
+    }, { label: 'receipt accepted and ended' });
 
     // Verify finalize on an absent receipt returns permanent:true fence, not a payload refusal
     const absentId = crypto.randomUUID();
@@ -1480,7 +1489,7 @@ for (const outcome of ['active', 'ended', 'replacement']) {
       const bufferText = new Map();
       let draft = null;
       const enterCount = (name) => h.tmuxCalls.filter(({ args }) =>
-        args[0] === 'send-keys' && args[args.indexOf('-t') + 1] === name && args.at(-1) === 'Enter').length;
+        args[0] === 'send-keys' && targetSession(args[args.indexOf('-t') + 1]) === name && args.at(-1) === 'Enter').length;
       const initialEnterCount = enterCount(leadName);
       let replacementEnterCount;
       h.setTmuxHandler((args, opts) => {
@@ -1488,7 +1497,7 @@ for (const outcome of ['active', 'ended', 'replacement']) {
         const target = args[args.indexOf('-t') + 1];
         const ok = { ok: true, status: 0, stdout: '', stderr: '' };
         if (args[0] === 'load-buffer') bufferText.set(buffer, opts?.input);
-        if (target !== recipient) return undefined;
+        if (targetSession(target) !== recipient) return undefined;
         if (args[0] === 'paste-buffer') {
           draft = bufferText.get(buffer);
           assert.equal(typeof draft, 'string');
@@ -1750,7 +1759,7 @@ test('an unscoped older-Hub permission holds queued inputs until confirmed repla
         return { ...ok, ok: false, status: 1, stderr: 'fixture kill failed' };
       }
       if (args[0] === 'load-buffer') buffers.set(buffer, opts?.input);
-      if (!replacement || target !== replacement) return undefined;
+      if (!replacement || targetSession(target) !== replacement) return undefined;
       if (args[0] === 'paste-buffer') {
         assert.equal(draft, undefined);
         draft = buffers.get(buffer);

@@ -78,6 +78,7 @@ function formatReceipt(session, id, rec, defaultAcct) {
     transcript_record: rec?.transcript_record ?? null,
     reason: rec?.reason ?? null,
     permanent: Boolean(rec?.permanent),
+    ...(rec?.terminal_transferred ? { terminal_transferred: true } : {}),
   };
   if (
     rec?.disposition === 'accepted'
@@ -94,7 +95,7 @@ function hasUnsettledLeadInput(session) {
   const li = session?.lead_input;
   if (!li) return false;
   for (const rec of Object.values(li.receipts || {})) {
-    if (!rec) continue;
+    if (!rec || rec.terminal_transferred) continue;
     if (rec.disposition === 'pending' || rec.disposition === 'buffered' || rec.disposition === 'queued') {
       return true;
     }
@@ -115,7 +116,7 @@ function owningReceipt(session, excludeId = null) {
   const li = session?.lead_input;
   if (!li) return null;
   for (const rec of Object.values(li.receipts || {})) {
-    if (!rec || rec.id === excludeId) continue;
+    if (!rec || rec.terminal_transferred || rec.id === excludeId) continue;
     if (rec.disposition === 'pending' || rec.disposition === 'buffered' || rec.disposition === 'queued') {
       return rec;
     }
@@ -172,6 +173,21 @@ function liveSubmitBlock(service, session, input, name, adapter, { enter = false
   if (!adapter?.leadInputEnterEvidenceOnly) return null;
   if (retry && reason === 'draft_unverified' && observedDraftIsExact(session, adapter, pane, input.text)) return null;
   return reason;
+}
+
+function assertTypingAvailable(service, session) {
+  if (typeof service.typing?.assertUnattended !== 'function' ||
+      typeof service.typing?.hasTakenOver !== 'function') {
+    throw Object.assign(new Error('terminal typing state unavailable'), { status: 409, code: 'typing_paused' });
+  }
+  service.typing.assertUnattended(session);
+}
+
+function assertSafeResume(service, session, composer) {
+  if (service.typing.hasTakenOver(session) &&
+      (!composer?.focused || composer.empty !== true || composer.pasteIndicator)) {
+    throw Object.assign(new Error('terminal composer must be empty and focused'), { status: 409, code: 'typing_draft' });
+  }
 }
 
 function safePane(service, name) {
@@ -271,15 +287,15 @@ function markLegacyClearAcknowledged(session) {
   li.legacy_clear_ack_required = false;
 }
 
-async function reconcileReceiptLocked(service, session, rec, adapter, defaultAcct, { revisit = true } = {}) {
-  if (!rec) return false;
+async function reconcileReceiptLocked(service, session, rec, adapter, defaultAcct, { revisit = true, evidence = null, turnEvidence = null, structuredEvidence = null, structuredObserved = false, applyingEvidence = false } = {}) {
+  if (!rec || rec.terminal_transferred || (!applyingEvidence && service.leadInputVerifying?.has(rec))) return false;
   const li = ensureLeadInputState(session);
   let changed = false;
   const pane = safePane(service, session.name);
 
   if (rec.disposition === 'pending' || rec.disposition === 'buffered' || rec.disposition === 'queued') {
-    if (typeof adapter?.leadInputEvidence === 'function') {
-      const ev = await adapter.leadInputEvidence(session, rec, pane);
+    if (evidence) {
+      const ev = evidence;
       if (ev && ev.disposition && ev.disposition !== rec.disposition) {
         if (ev.disposition === 'accepted') {
           rec.disposition = 'accepted';
@@ -330,12 +346,7 @@ async function reconcileReceiptLocked(service, session, rec, adapter, defaultAcc
   const inline = Number.isInteger(inlineOffset);
   if (rec.disposition === 'accepted' && rec.turn_state !== 'ended') {
     if (typeof adapter?.leadInputTurn === 'function' && (pane !== null || inline)) {
-      const state = buildAdapterState(li, { turn_id: rec.turn_id });
-      if (inline) {
-        state.inline_request_offset = inlineOffset;
-        state.boundary = rec.boundary;
-      }
-      const turn = await adapter.leadInputTurn(session, pane, state);
+      const turn = turnEvidence;
       if (turn && turn.turn_id === rec.turn_id && turn.turn_state === 'ended') {
         rec.turn_state = 'ended';
         delete rec.text;
@@ -364,17 +375,13 @@ async function reconcileReceiptLocked(service, session, rec, adapter, defaultAcc
       delete rec.text;
       if (li.active_turn_id === rec.turn_id) li.active_turn_id = null;
       changed = true;
-    } else if (rec.turn_state === 'ended' && !rec.no_completion_due && rec.account === (session.account || defaultAcct)
+    } else if (structuredObserved && rec.turn_state === 'ended' && !rec.no_completion_due && rec.account === (session.account || defaultAcct)
         && rec.pane_generation === (session.pane_generation || 1) && rec.session_instance === session.session_instance
         && rec.boundary?.thread_id && rec.boundary.thread_id === session.codex_thread_id
         && rec.transcript_record?.file && adapter?.verifyStructuredStop && service.prepareStructuredCompletion
         && !Object.values(session.structured_stops || {}).some(item => item.observation?.turn_id === rec.turn_id)
         && !(await hasRawStructuredStop(service, session))) {
-      const evidence = await adapter.verifyStructuredStop(session, {
-        session_id: rec.boundary.thread_id,
-        turn_id: rec.turn_id,
-        transcript_path: rec.transcript_record.file,
-      }, rec.structured_recovery_cursor);
+      const evidence = structuredEvidence;
       if (evidence?.status === 'pending') {
         rec.structured_recovery_cursor = evidence.cursor;
         changed = true;
@@ -503,6 +510,125 @@ async function enrollLeadInput(service, name, input, { adapters, defaultAccount 
   }));
 }
 
+// Snapshot and reserve the exact receipt under the mutation locks; provider reads
+// never own those locks. A transfer, replacement, or new attempt fences the result.
+async function readReceiptEvidence(service, name, id, adapters, defaultAccount) {
+  // Each phase is independently fenced. Acceptance can reveal a turn, and an
+  // ended turn can reveal a structured Stop, so observe them in that order.
+  for (const phase of ['evidence', 'turnEvidence', 'structuredEvidence']) {
+    const staged = await service.withSessionLock(name, () => service.withHookLock(name, async () => {
+      const session = service.managed(name);
+      const rec = session.lead_input?.receipts?.[id];
+      const adapter = adapters[session.cli];
+      if (!rec || rec.terminal_transferred || service.leadInputVerifying?.has(rec)) return null;
+      const pane = safePane(service, name);
+      const inline = Number.isInteger(rec.transcript_record?.inline_request_offset);
+      if (phase === 'evidence' && (!['pending', 'buffered', 'queued'].includes(rec.disposition) || typeof adapter?.leadInputEvidence !== 'function')) return null;
+      if (phase === 'turnEvidence' && (rec.disposition !== 'accepted' || rec.turn_state === 'ended' || typeof adapter?.leadInputTurn !== 'function' || (pane === null && !inline))) return null;
+      if (phase === 'structuredEvidence' && (rec.disposition !== 'accepted' || rec.turn_state !== 'ended' || rec.completion || rec.no_completion_due || session.hook_transport !== 'structured-stop' || rec.account !== (session.account || defaultAccount(session.cli)) || rec.pane_generation !== (session.pane_generation || 1) || rec.session_instance !== session.session_instance || !rec.boundary?.thread_id || rec.boundary.thread_id !== session.codex_thread_id || !rec.transcript_record?.file || !adapter?.verifyStructuredStop || !service.prepareStructuredCompletion || Object.values(session.structured_stops || {}).some(item => item.observation?.turn_id === rec.turn_id) || await hasRawStructuredStop(service, session))) return null;
+      service.leadInputVerifying ||= new Set();
+      service.leadInputVerifying.add(rec);
+      return { session, rec, adapter, pane, sessionSnapshot: structuredClone(session), receiptSnapshot: structuredClone(rec), instance: session.session_instance, generation: session.pane_generation || 1, account: session.account, defaultAcct: defaultAccount(session.cli) };
+    }));
+    if (!staged) continue;
+    const { session, rec, adapter, pane, sessionSnapshot, receiptSnapshot, instance, generation, account, defaultAcct } = staged;
+    try {
+      let observed;
+      const observedReceipt = structuredClone(receiptSnapshot);
+      if (phase === 'evidence') observed = await adapter.leadInputEvidence(sessionSnapshot, observedReceipt, pane);
+      if (phase === 'turnEvidence') {
+        const state = buildAdapterState(sessionSnapshot.lead_input, { turn_id: receiptSnapshot.turn_id });
+        if (Number.isInteger(receiptSnapshot.transcript_record?.inline_request_offset)) {
+          state.inline_request_offset = receiptSnapshot.transcript_record.inline_request_offset;
+          state.boundary = receiptSnapshot.boundary;
+        }
+        observed = await adapter.leadInputTurn(sessionSnapshot, pane, state);
+      }
+      if (phase === 'structuredEvidence') observed = await adapter.verifyStructuredStop(sessionSnapshot, {
+        session_id: receiptSnapshot.boundary.thread_id, turn_id: receiptSnapshot.turn_id,
+        transcript_path: receiptSnapshot.transcript_record.file,
+      }, receiptSnapshot.structured_recovery_cursor);
+      await service.withSessionLock(name, () => service.withHookLock(name, async () => {
+        const current = service.managed(name);
+        if (current !== session || current.session_instance !== instance || (current.pane_generation || 1) !== generation || current.account !== account || current.lead_input?.receipts?.[id] !== rec || rec.terminal_transferred || JSON.stringify(rec) !== JSON.stringify(receiptSnapshot)) return;
+        for (const key of ['source_transcript', 'codex_thread_id', 'kimi_session_id', 'kimi_log_id', 'agy_conversation_id']) {
+          if (JSON.stringify(current[key]) !== JSON.stringify(sessionSnapshot[key])) return;
+        }
+        let changed = false;
+        if (phase === 'evidence' && JSON.stringify(observedReceipt.boundary) !== JSON.stringify(receiptSnapshot.boundary)) {
+          rec.boundary = observedReceipt.boundary;
+          changed = true;
+        }
+        changed = await reconcileReceiptLocked(service, current, rec, adapter, defaultAcct, { [phase]: observed, structuredObserved: phase === 'structuredEvidence', applyingEvidence: true }) || changed;
+        if (changed) await service.persistSessions();
+      }));
+    } finally {
+      service.leadInputVerifying.delete(rec);
+    }
+  }
+}
+
+function pendingInitializeReceipts(session, defaultAcct) {
+  if (!session.idle_start) return [];
+  return Object.values(session.lead_input?.receipts || {}).filter(r =>
+    r && !r.terminal_transferred && r.kind === 'initialize' && r.boundary?.was_unbound
+    && r.session_instance === session.session_instance && r.pane_generation === (session.pane_generation || 1)
+    && r.account === (session.account || defaultAcct) && ['pending', 'buffered', 'queued'].includes(r.disposition));
+}
+
+function snapshotInitializeReceipt(service, session, rec, adapter, defaultAcct) {
+  return { session, rec, adapter, defaultAcct, pane: safePane(service, session.name),
+    sessionSnapshot: structuredClone(session), receiptSnapshot: structuredClone(rec) };
+}
+
+function initializeBindingMatches(session, { session: original, sessionSnapshot }) {
+  return session === original && [
+    'session_instance', 'pane_generation', 'account', 'account_dir', 'cli', 'restart_attempt',
+    'source_transcript', 'codex_thread_id', 'kimi_session_id', 'kimi_log_id', 'agy_conversation_id',
+  ].every(key => JSON.stringify(session[key]) === JSON.stringify(sessionSnapshot[key]));
+}
+
+async function observeInitializeReceipt(stage) {
+  if (!stage) return null;
+  const { adapter, sessionSnapshot, receiptSnapshot, pane } = stage;
+  const receipt = structuredClone(receiptSnapshot);
+  const evidence = await adapter.leadInputEvidence(sessionSnapshot, receipt, pane);
+  return { stage, evidence, boundary: receipt.boundary };
+}
+
+async function applyInitializeReceiptLocked(service, session, observation) {
+  if (!observation) return;
+  const { stage, evidence, boundary } = observation;
+  const { rec, receiptSnapshot, adapter, defaultAcct } = stage;
+  if (service.sessions[session.name] !== session || !initializeBindingMatches(session, stage)
+      || !pendingInitializeReceipts(session, defaultAcct).includes(rec)
+      || session.lead_input.receipts[rec.id] !== rec || JSON.stringify(rec) !== JSON.stringify(receiptSnapshot)) return;
+  const bound = JSON.stringify(boundary) !== JSON.stringify(receiptSnapshot.boundary);
+  if (bound) rec.boundary = boundary;
+  const changed = await reconcileReceiptLocked(service, session, rec, adapter, defaultAcct, {
+    revisit: false, evidence, applyingEvidence: true,
+  });
+  if (bound || changed) await service.persistSessions();
+}
+
+// A lock-held hook on a live pane can save its candidate for the ordinary
+// revisit. Refresh that exact initialize receipt before taking the locks.
+async function refreshPendingInitializeReceipt(service, name, { adapters, defaultAccount }) {
+  const stage = await service.withSessionLock(name, () => service.withHookLock(name, () => {
+    const session = service.managed(name);
+    if (!Object.keys(session.lead_input?.pending_candidates || {}).length) return null;
+    const defaultAcct = defaultAccount(session.cli);
+    const [rec] = pendingInitializeReceipts(session, defaultAcct);
+    const adapter = adapters[session.cli];
+    if (!rec || typeof adapter?.leadInputEvidence !== 'function') return null;
+    return snapshotInitializeReceipt(service, session, rec, adapter, defaultAcct);
+  }));
+  if (!stage) return;
+  const observation = await observeInitializeReceipt(stage);
+  await service.withSessionLock(name, () => service.withHookLock(name, () =>
+    applyInitializeReceiptLocked(service, service.managed(name), observation)));
+}
+
 async function submitLeadInput(service, name, input, { adapters, defaultAccount }) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
     throw Object.assign(new Error('invalid submit body'), { status: 400 });
@@ -515,7 +641,8 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
   if (typeof input.account !== 'string' || !input.account) throw Object.assign(new Error('account required'), { status: 400 });
   if (!VALID_INTENTS.has(input.intent)) throw Object.assign(new Error('invalid intent'), { status: 400 });
 
-  return service.withSessionLock(name, () => service.withHookLock(name, async () => {
+  await readReceiptEvidence(service, name, input.id, adapters, defaultAccount);
+  const result = await service.withSessionLock(name, () => service.withHookLock(name, async () => {
     const session = service.managed(name);
     service.assertSuccessionInput?.(session);
     const adapter = adapters[session.cli];
@@ -544,6 +671,7 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
           existing.text_fingerprint !== fp) {
         throw Object.assign(new Error('receipt identity mismatch'), { status: 409 });
       }
+      if (existing.terminal_transferred || service.leadInputVerifying?.has(existing)) return formatReceipt(session, input.id, existing, defaultAcct);
       if (existing.disposition === 'unsent') {
         throw Object.assign(new Error('receipt finalized unsent'), { status: 409, disposition: 'unsent' });
       }
@@ -635,6 +763,7 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
       throw Object.assign(new Error('stale pane identity'), { status: 409 });
     }
 
+    assertTypingAvailable(service, session);
     const owner = owningReceipt(session, input.id);
     if (owner) {
       return existing?.disposition === 'buffered'
@@ -651,6 +780,7 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
 
     const composer = await getComposer(session, adapter, pane, service);
     const isRetryBuffered = existing?.disposition === 'buffered';
+    assertSafeResume(service, session, composer);
 
     let priorManagedTurn = null;
     let pendingManagedBaseline = null;
@@ -801,6 +931,7 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
       created_at: nowIso(),
     };
     rec.text ||= input.text;
+    rec.attempt_id = crypto.randomUUID();
     rec.boundary = boundary;
     if (!isRetryBuffered) rec.paste_possible = true;
     rec.disposition = isRetryBuffered ? 'buffered' : 'pending';
@@ -1074,17 +1205,52 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
       }
 
       if (typeof adapter?.leadInputEvidence === 'function') {
-        const deadline = Date.now() + (service.submitVerifyTimeoutMs ?? 1000);
-        let ev = null;
-        do {
-          const checkPane = safePane(service, name);
-          ev = await adapter.leadInputEvidence(session, rec, checkPane);
-          if (ev && (ev.disposition === 'accepted' || ev.disposition === 'queued' || ev.disposition === 'unsent')) break;
-          if (Date.now() < deadline) {
-            await new Promise(resolve => setTimeout(resolve, Math.min(service.submitVerifyPollMs ?? 100, Math.max(0, deadline - Date.now()))));
-          }
-        } while (Date.now() < deadline);
-
+        service.leadInputVerifying ||= new Set();
+        service.leadInputVerifying.add(rec);
+        return { verify: { session, rec, adapter, defaultAcct, priorManagedTurn } };
+      } else {
+        rec.disposition = 'accepted';
+        rec.turn_id = rec.intended_turn_id || `turn:${rec.id}`;
+        rec.turn_state = 'active';
+        li.active_turn_id = rec.turn_id;
+        session.turn_active = true;
+        await service.leadTerminal?.clearOwnedDraftLocked?.(session, input.id);
+      }
+      rec.updated_at = nowIso();
+      await service.persistSessions();
+      return formatReceipt(session, input.id, rec, defaultAcct);
+    } finally {
+      service.submitting.delete(name);
+    }
+  }));
+  if (!result?.verify) return result;
+  const { session, rec, adapter, defaultAcct, priorManagedTurn } = result.verify;
+  const sessionSnapshot = structuredClone(session);
+  const receiptSnapshot = structuredClone(rec);
+  const observedReceipt = structuredClone(receiptSnapshot);
+  const attemptId = rec.attempt_id;
+  let ev = null;
+  try {
+    const deadline = Date.now() + (service.submitVerifyTimeoutMs ?? 1000);
+    do {
+      ev = await adapter.leadInputEvidence(sessionSnapshot, observedReceipt, safePane(service, name));
+      if (ev && ['accepted', 'queued', 'unsent'].includes(ev.disposition)) break;
+      if (Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, Math.min(service.submitVerifyPollMs ?? 100, Math.max(0, deadline - Date.now()))));
+    } while (Date.now() < deadline);
+    return await service.withSessionLock(name, () => service.withHookLock(name, async () => {
+      const current = service.managed(name);
+      const currentRec = current.lead_input?.receipts?.[input.id];
+      if (current !== session || currentRec !== rec || current.session_instance !== rec.session_instance ||
+          (current.pane_generation || 1) !== rec.pane_generation || (current.account || defaultAcct) !== rec.account ||
+          rec.attempt_id !== attemptId || rec.terminal_transferred || JSON.stringify(rec) !== JSON.stringify(receiptSnapshot)) {
+        return formatReceipt(current, input.id, currentRec, defaultAcct);
+      }
+      for (const key of ['source_transcript', 'codex_thread_id', 'kimi_session_id', 'kimi_log_id', 'agy_conversation_id']) {
+        if (JSON.stringify(current[key]) !== JSON.stringify(sessionSnapshot[key])) return formatReceipt(current, input.id, rec, defaultAcct);
+      }
+      if (JSON.stringify(observedReceipt.boundary) !== JSON.stringify(receiptSnapshot.boundary)) rec.boundary = observedReceipt.boundary;
+      const li = ensureLeadInputState(current);
+      const nowIso = () => new Date().toISOString();
         if (ev?.disposition === 'accepted') {
           rec.disposition = 'accepted';
           rec.turn_id = ev.turn_id ?? rec.intended_turn_id ?? `turn:${rec.id}`;
@@ -1130,25 +1296,18 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
           rec.disposition = 'pending';
           rec.reason = 'evidence_pending';
         }
-      } else {
-        rec.disposition = 'accepted';
-        rec.turn_id = rec.intended_turn_id || `turn:${rec.id}`;
-        rec.turn_state = 'active';
-        li.active_turn_id = rec.turn_id;
-        session.turn_active = true;
-        await service.leadTerminal?.clearOwnedDraftLocked?.(session, input.id);
-      }
       rec.updated_at = nowIso();
       await service.persistSessions();
-      return formatReceipt(session, input.id, rec, defaultAcct);
-    } finally {
-      service.submitting.delete(name);
-    }
-  }));
+      return formatReceipt(current, input.id, rec, defaultAcct);
+    }));
+  } finally {
+    service.leadInputVerifying.delete(rec);
+  }
 }
 
 async function getLeadInputReceipt(service, name, id, { adapters, defaultAccount }) {
   if (typeof id !== 'string' || !id) throw Object.assign(new Error('id required'), { status: 400 });
+  await readReceiptEvidence(service, name, id, adapters, defaultAccount);
   return service.withSessionLock(name, () => service.withHookLock(name, async () => {
     const session = service.managed(name);
     const adapter = adapters[session.cli];
@@ -1184,6 +1343,7 @@ async function finalizeLeadInputReceipt(service, name, id, input, { adapters, de
   if (input !== undefined && (!input || typeof input !== 'object' || Array.isArray(input))) {
     throw Object.assign(new Error('invalid finalize body'), { status: 400 });
   }
+  await readReceiptEvidence(service, name, id, adapters, defaultAccount);
   return service.withSessionLock(name, () => service.withHookLock(name, async () => {
     const session = service.managed(name);
     const adapter = adapters[session.cli];
@@ -1202,6 +1362,7 @@ async function finalizeLeadInputReceipt(service, name, id, input, { adapters, de
     }
 
     const now = new Date().toISOString();
+    if (rec?.terminal_transferred) return formatReceipt(session, id, rec, defaultAcct);
     if (!rec) {
       const fenced = {
         id,
@@ -1318,9 +1479,11 @@ async function submitConsultation(service, name, input, { adapters, defaultAccou
       throw Object.assign(new Error('pane owned by enrolled operation'), { status: 409 });
     }
 
+    assertTypingAvailable(service, session);
     const pane = safePane(service, name);
     if (pane === null) throw Object.assign(new Error('pane unavailable'), { status: 409 });
     const composer = await getComposer(session, adapter, pane, service);
+    assertSafeResume(service, session, composer);
 
     service.pendingConsultations ||= new Map();
     const prior = service.pendingConsultations.get(name);
@@ -1366,7 +1529,7 @@ async function submitConsultation(service, name, input, { adapters, defaultAccou
   }));
 }
 
-async function prepareCompletionForHook(service, session, event, adapter, { receivedAt = null, deliveryId = null, limitedUntil, defaultAccount, stableIdleTurnId = null }) {
+async function prepareCompletionForHook(service, session, event, adapter, { receivedAt = null, deliveryId = null, limitedUntil, defaultAccount, stableIdleTurnId = null, canStageInitialize = false, stoppedReconcile = false, initializeObservation = null }) {
   if (!session?.lead_input) return null;
   const li = ensureLeadInputState(session);
   const sourceId = typeof event.source_id === 'string' && event.source_id ? event.source_id : deliveryId;
@@ -1424,9 +1587,18 @@ async function prepareCompletionForHook(service, session, event, adapter, { rece
   // A first-turn completion may bind the transcript before any receipt poll has
   // reconciled the unbound initialize submission. Attach that receipt before
   // preparing the completion, or hold the event until evidence is available.
-  const initializing = Object.values(li.receipts || {}).filter(r => r?.kind === 'initialize' && r.boundary?.was_unbound && ['pending', 'buffered', 'queued'].includes(r.disposition));
-  for (const rec of initializing) await reconcileReceiptLocked(service, session, rec, adapter, defaultAccount, { revisit: false });
-  if (initializing.some(r => ['pending', 'buffered', 'queued'].includes(r.disposition))) {
+  const defaultAcct = defaultAccount(session.cli);
+  await applyInitializeReceiptLocked(service, session, initializeObservation);
+  let [initializing] = pendingInitializeReceipts(session, defaultAcct);
+  const canObserve = initializing && typeof adapter?.leadInputEvidence === 'function';
+  if (canObserve && stoppedReconcile && isPaneDefinitivelyGone(service, session)) {
+    // An offline Stop must settle before pane-loss finalization. The absent
+    // pane cannot admit a manual mutation while this terminal evidence is read.
+    const stage = snapshotInitializeReceipt(service, session, initializing, adapter, defaultAcct);
+    await applyInitializeReceiptLocked(service, session, await observeInitializeReceipt(stage));
+    [initializing] = pendingInitializeReceipts(session, defaultAcct);
+  }
+  if (initializing) {
     const stageId = sourceId || crypto.randomUUID();
     li.pending_candidates[stageId] ||= {
       source_id: stageId, event: event.source_id ? event : { ...event, source_id: stageId },
@@ -1434,7 +1606,9 @@ async function prepareCompletionForHook(service, session, event, adapter, { rece
       idle_since_ms: null, idle_observations: 0, stable_idle_turn_id: null,
     };
     await service.persistSessions();
-    return { deferred: true };
+    return { deferred: true, sourceId: stageId,
+      initializeStage: canStageInitialize && canObserve
+        ? snapshotInitializeReceipt(service, session, initializing, adapter, defaultAcct) : null };
   }
 
   const resolvedDeliveryId = deliveryId || crypto.randomUUID();
@@ -1442,10 +1616,10 @@ async function prepareCompletionForHook(service, session, event, adapter, { rece
   let matchedReceipts = [];
   if (compTurnId !== null && compTurnId !== undefined) {
     matchedReceipts = Object.values(li.receipts || {}).filter(
-      r => r && r.turn_id !== null && r.turn_id !== undefined && String(r.turn_id) === String(compTurnId)
+      r => r && !r.terminal_transferred && r.turn_id !== null && r.turn_id !== undefined && String(r.turn_id) === String(compTurnId)
     );
   } else if (!comp?.predecessor && comp?.disposition !== 'ambiguous' && comp?.disposition !== 'unattributed') {
-    const activeReceipts = Object.values(li.receipts || {}).filter(r => r && r.disposition === 'accepted' && r.turn_state !== 'ended');
+    const activeReceipts = Object.values(li.receipts || {}).filter(r => r && !r.terminal_transferred && r.disposition === 'accepted' && r.turn_state !== 'ended');
     if (activeReceipts.length === 1) matchedReceipts = [activeReceipts[0]];
   }
   const matchedReceipt = matchedReceipts[0] || null;
@@ -1667,13 +1841,29 @@ function settleStoppedReceipt(li, rec, now = new Date().toISOString()) {
   if (li.active_turn_id === rec.turn_id) li.active_turn_id = null;
 }
 
+// Caller holds the session and hook locks, before the first manual mutation.
+async function transferForManualLocked(service, session) {
+  const li = ensureLeadInputState(session);
+  let changed = false;
+  for (const rec of Object.values(li.receipts)) {
+    if (!rec || rec.terminal_transferred || !['pending', 'buffered'].includes(rec.disposition)) continue;
+    if (!rec.paste_possible && !rec.paste_succeeded && !rec.enter_attempted) continue;
+    rec.terminal_transferred = true;
+    rec.updated_at = new Date().toISOString();
+    await service.leadTerminal?.clearOwnedDraftLocked?.(session, rec.id);
+    changed = true;
+  }
+  if (changed) await service.persistSessions();
+  return changed;
+}
+
 async function finalizeOnStop(service, session, { adapter = null, stopConfirmed = true } = {}) {
   if (!session?.lead_input) return false;
   const li = ensureLeadInputState(session);
   let changed = false;
   const now = new Date().toISOString();
   for (const rec of Object.values(li.receipts || {})) {
-    if (!rec) continue;
+    if (!rec || rec.terminal_transferred) continue;
     if (rec.disposition === 'buffered' && !rec.enter_attempted) {
       rec.disposition = 'unsent';
       rec.permanent = true;
@@ -1712,9 +1902,13 @@ module.exports = {
   finalizeLeadInputReceipt,
   submitConsultation,
   prepareCompletionForHook,
+  initializeBindingMatches,
+  observeInitializeReceipt,
+  refreshPendingInitializeReceipt,
   revisitPendingCandidates,
   hasApplicablePendingCandidate,
   preparedGenuineCompletion,
   finalizeOnStop,
+  transferForManualLocked,
   buildAdapterState,
 };
