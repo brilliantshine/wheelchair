@@ -91,6 +91,18 @@ created: 2026-12-12
 | Mechanics | minor | Focused tests selected for hub and service changes are omitted. | upheld | Include the test picker’s focused commands. |
 | Mechanics | minor | Verify that an outstanding receipt read cannot hold up a manual key. | check-once-built | Added the held-verification case to Check Once Built. |
 
+
+### Round 2 — 2026-12-12
+
+**Lanes:** intent and mechanics. Provider placement pending.
+
+**Input:** `fdd3252f10bb6b5d5693fd2bfbb55202c28ba7af`. **State:** reserved.
+
+**Changed since Round 1:** Direct prompt and compaction input, hub and machine lock contention, failure drain, exclusive view ownership, pause and resume with drafts, old receipt retry, and focused validation.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |

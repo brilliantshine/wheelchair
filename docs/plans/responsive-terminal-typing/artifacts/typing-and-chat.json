@@ -3,7 +3,7 @@
   "title": "What happens to chat when you type in the terminal",
   "source": "plan-proposal",
   "source_detail": "responsive-terminal-typing PLAN.md, manual typing and queued delivery",
-  "explanation": "Follow [the message review path](#review-path) to see how Typing keeps an affected chat message available while you press keys. The picture leaves out how the terminal screen refreshes.",
+  "explanation": "Follow [the message review path](#review-path) to see how Typing keeps an affected chat message available. The picture leaves out screen refresh and shows why waiting chat may stay on hold after you finish typing.",
   "groups": [
     {
       "id": "review-path",
@@ -30,6 +30,17 @@
       "y": 280
     },
     {
+      "id": "hold",
+      "label": "Keep messages waiting and show why",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 840
+    },
+    {
       "id": "keys",
       "label": "Send the keys to the same live terminal in order",
       "kind": "step",
@@ -52,15 +63,26 @@
       "y": 140
     },
     {
-      "id": "resume",
-      "label": "Resume waiting chat after manual typing ends",
-      "kind": "step",
-      "exclusive": false,
+      "id": "ready",
+      "label": "Can the terminal safely accept chat after Typing ends?",
+      "kind": "decision",
+      "exclusive": true,
       "ref": null,
       "note": null,
       "graph": null,
       "x": 130,
       "y": 700
+    },
+    {
+      "id": "resume",
+      "label": "Resume waiting chat when the terminal can safely accept it",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 840
     },
     {
       "id": "review",
@@ -107,9 +129,9 @@
       "note": null
     },
     {
-      "id": "keys->resume",
+      "id": "keys->ready",
       "from": "keys",
-      "to": "resume",
+      "to": "ready",
       "label": null,
       "kind": "sequence",
       "value": null,
@@ -121,6 +143,26 @@
       "from": "pause",
       "to": "delivery",
       "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "ready->hold",
+      "from": "ready",
+      "to": "hold",
+      "label": "No",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "ready->resume",
+      "from": "ready",
+      "to": "resume",
+      "label": "Yes",
       "kind": "sequence",
       "value": null,
       "inferred": false,
