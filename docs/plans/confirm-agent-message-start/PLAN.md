@@ -125,7 +125,7 @@ Give an automatic retry 90 seconds of non-working time to show a start before ra
 
 ### Round 2 — 2026-12-13
 
-**Lanes:** intent (Claude preferred), mechanics (distinct provider where available).
+**Lanes:** intent (claude-opus-5-5), mechanics (gpt-6.2-sol), cross-family yes.
 
 **Input:** `895bd4d3efe7e447fee90f58cedb0a6d650efc53`. **State:** reserved.
 
