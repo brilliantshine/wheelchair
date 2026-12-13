@@ -753,6 +753,22 @@ test('conditionalChat reuses strong ETag and 304 before assembly/decoration on l
 
   const multi = await conditionalChat(hub, 'large-t', { ifNoneMatch: `"other", ${first.etag}`, cache, decorate });
   assert.equal(multi.status, 304);
+  const compact = { mode: 'latest', value: null, pending: [], pendingAt: [] };
+  const page = await conditionalChat(hub, 'large-t', { cache, compact, decorate });
+  const entries = cache.entries.size;
+  const found = await conditionalChat(hub, 'large-t', { cache, compact: { ...compact, mode: 'search', value: 'prompt' }, ifNoneMatch: page.etag, decorate });
+  assert.equal(found.status, 200);
+  assert.equal(found.result.revision, JSON.parse(page.bodyBytes).page.revision);
+  assert.equal(cache.entries.size, entries);
+  assert.equal((await conditionalChat(hub, 'large-t', { cache, compact, ifNoneMatch: page.etag, decorate })).status, 304);
+  const assistantThread = deepFreeze({ ...thread, id: 'assistant-t', assistant: true });
+  const assistantHub = { ...hub, threadSnapshot: async () => assistantThread };
+  const noticeIndex = { isReady: () => true, version: 1, revision: () => 'notice-1' };
+  const assistantPage = await conditionalChat(assistantHub, 'assistant-t', { cache, compact, noticeIndex });
+  const assistantSearch = await conditionalChat(assistantHub, 'assistant-t', { cache, compact: { ...compact, mode: 'search', value: 'prompt' }, noticeIndex });
+  assert.equal(assistantSearch.result.revision, JSON.parse(assistantPage.bodyBytes).page.revision);
+  assert.equal((await conditionalChat(assistantHub, 'assistant-t', { cache, compact, noticeIndex, ifNoneMatch: assistantPage.etag })).status, 304);
+
 });
 
 test('conditionalChat invalidates on live, late-ended, and local-fallback transcript changes and starting_fresh expiry', async () => {
@@ -2026,6 +2042,17 @@ test('compact projection pages visible rows in renderer order and preserves meta
   assert.ok(after.page.rows.every((r) => !r.item || Date.parse(r.item.at) >= Date.parse(at(30))));
 });
 
+test('compact projection omits empty human messages but retains attachment-only rows', () => {
+  const { projectChat } = require('../app/compact.js');
+  const items = [
+    { type: 'human', text: '  ', at: '2026-01-01T00:00:01Z' },
+    { type: 'human', text: '[attached: /tmp/file]', at: '2026-01-01T00:00:02Z' },
+  ];
+  const data = { thread: { id: 'empty-human', cards: [], sessions: [] }, items, cards: [], pinned: [], asides: [], taken_back: [], documents: [], queued: 0 };
+  const result = projectChat(data, { mode: 'latest', pending: [], pendingAt: [] });
+  assert.deepEqual(result.page.rows.map((row) => row.item.text), ['[attached: /tmp/file]']);
+});
+
 test('compact revision index rejects stale request publication', () => {
   const { RevisionIndex } = require('../app/compact.js');
   const index = new RevisionIndex();
@@ -2588,6 +2615,8 @@ test('reply projection 9: a carried historical target becomes one row, deduped, 
   assert.equal(all.filter((r) => r.key.startsWith('history:')).length, 1);
   assert.equal(first.page.rows.some((r) => r.key === 'history:carried-1'), false, 'the target is off-page');
   assert.equal(project(f, 'row=history:carried-1').page.rows.some((r) => r.key === 'history:carried-1'), true);
+  const searchHistory = require('../app/compact.js').projectChat(f, { mode: 'search', value: 'make it taller' });
+  assert.deepEqual(searchHistory.hits, [], 'gallery-only carried history is not eligible for search');
   // The full fallback carries the same reply rows and the same historical row.
   const deps = { thread: { ...f.thread, sessions: [], queues: {}, sent: [], pinned: {}, asides: [], taken_back: [] }, sessionParsed: [items], items, settings: { tool_steps: 'show' }, notices: null, parent: null, isSpecial: true, planStatus: null, board: undefined, documents: [] };
   const { result } = assembleChatFromDeps({ now: () => 0 }, deps, { now: 0, frozen: false });
@@ -2815,4 +2844,39 @@ test('comparison ties follow ordinary and design rows, then sequence and saved o
   assert.ok(keys.indexOf('card:ordinary:1') < keys.indexOf('reply:tie'));
   assert.ok(keys.indexOf('reply:tie') < keys.indexOf('comparison:first'));
   assert.deepEqual(keys.filter(key => key.startsWith('comparison:')), ['comparison:first', 'comparison:second', 'comparison:later']);
+});
+
+test('search route validates authentication and combinations, shares page revision and leaves conditional pages intact', async (t) => {
+  const { api, close, setup } = require('./helpers/app.js');
+  const fs = require('node:fs/promises');
+  const { emptyThread } = require('../app/threads.js');
+  const c = await setup(); t.after(() => close(c));
+  const seed = async (id, extra = {}) => {
+    const record = { ...emptyThread({ machine: 'hub', project: '/tmp/project' }), id, ...extra };
+    await fs.mkdir(path.join(c.state, 'threads'), { recursive: true });
+    await fs.writeFile(path.join(c.state, 'threads', id + '.json'), JSON.stringify(record));
+  };
+  await seed('search-regular');
+  const base = '/threads/search-regular/chat';
+  const unauthorized = await fetch(c.server.url + '/api' + base + '?compact=1&search=hello');
+  assert.equal(unauthorized.status, 401);
+  for (const query of ['search=x', 'compact=1&search=', 'compact=1&search=x&search=y', 'compact=1&compact=1&search=x', 'compact=1&search=' + 'a'.repeat(121), ...['older', 'newer', 'item', 'card', 'row', 'notice_page', 'notice_since', 'pending', 'pending_at'].map((key) => `compact=1&search=x&${key}=x`)]) {
+    assert.equal((await api(c, base + '?' + query)).status, 400, query);
+  }
+  assert.equal((await api(c, '/settings/preferences', { method: 'PUT', body: { assistant: 'on' } })).status, 200);
+  const assistant = (await api(c, '/assistant')).body.thread;
+  for (const id of ['search-regular', assistant]) {
+    const url = new URL(c.server.url + '/api/threads/' + id + '/chat');
+    url.searchParams.set('token', c.server.token); url.searchParams.set('compact', '1');
+    const page = await fetch(url); assert.equal(page.status, 200);
+    const tag = page.headers.get('etag'); const body = await page.json();
+    const baseline = await fetch(url, { headers: { 'if-none-match': tag } });
+    const search = new URL(url); search.searchParams.set('search', 'hello');
+    const found = await fetch(search, { headers: { 'if-none-match': tag } });
+    assert.equal(found.status, 200); assert.equal(found.headers.get('cache-control'), 'no-store');
+    assert.equal(found.headers.get('etag'), null);
+    assert.equal((await found.json()).revision, body.page.revision);
+    const after = await fetch(url, { headers: { 'if-none-match': tag } });
+    assert.equal(after.status, baseline.status);
+  }
 });
