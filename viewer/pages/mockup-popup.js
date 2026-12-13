@@ -14,14 +14,15 @@
   // How long an exact source route's status is trusted while the popup stays on it; unchanged polls inside this window fetch nothing.
   const RECHECK_MS = 15000;
   const hasRoute = (screen) => !screen.load && !!screen.src;
-  // Whether the exact original route still answers: only a 404 or 410 says it is gone. Any other outcome draws the frame as before,
-  // so a flaky network never turns a reachable original into an unavailable one.
+  // The exact original route's status: 'gone' for a 404 or 410, 'ok' for a success, 'unknown' for anything else (a 503, a network error).
+  // An unknown answer never changes what is known: a first mount draws the frame as before, and an original already known to be gone
+  // stays unavailable until a real success.
   async function probe(screen) {
     try {
       const r = await fetch(screen.src, { cache: 'no-store', credentials: 'same-origin' });
       if (r.body) r.body.cancel().catch(() => {});
-      return r.status === 404 || r.status === 410 ? 'gone' : 'ok';
-    } catch { return 'ok'; }
+      return r.status === 404 || r.status === 410 ? 'gone' : r.ok ? 'ok' : 'unknown';
+    } catch { return 'unknown'; }
   }
   const PNG_FAILED = 'This browser could not make a PNG of this mockup. Download HTML instead.';
 
@@ -191,7 +192,7 @@
     }
 
     // state: {gone} — the original is no longer reachable. Calling show() again for the screen already drawn only refreshes its
-    // availability, so the thread's polls never rebuild, refetch or move a viewer.
+    // availability, so the thread's polls never rebuild or move a viewer; an exact source route is re-checked at most every RECHECK_MS.
     function show(screen, state = {}) {
       if (destroyed) return;
       const gone = !!state.gone;

@@ -780,6 +780,36 @@ async function seedGallery() {
 
 test.describe('mockups popup: unavailable original', () => {
   test.use({ viewport: DESKTOP });
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+  test('an open original that goes 404 stays unavailable through a 503 and returns only on a 200', async ({ page }) => {
+    const { made } = await seedGallery();
+    let status = 200;
+    await page.clock.install();
+    await page.route(/\/mockups\/[^/]+\/html$/, async (route) => { if (status === 200) await route.continue(); else await route.fulfill({ status, body: 'x' }); });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await page.locator('.gallery').getByRole('link', { name: 'Open full size' }).click();
+    const o = page.locator('.mo-dialog');
+    await expect(page.frameLocator('.mo-dialog iframe').locator('#screen')).toHaveText('Screen 1');
+    await o.getByRole('button', { name: 'Comment on a spot' }).click();
+    await o.getByRole('button', { name: 'Place pin at center' }).click();
+    await o.locator('.spot-text').fill('Keep me');
+    const advance = async (want) => {
+      for (let i = 0; i < 12; i++) { await page.clock.runFor(16000); if (await o.locator('.mp-veil').isVisible() === want) return; await page.waitForTimeout(150); }
+    };
+    status = 404; await advance(true);
+    await expect(o.locator('.mp-veil')).toBeVisible();
+    await expect(o.locator('.spot-box').getByRole('button', { name: 'Send' })).toBeDisabled();
+    status = 503; await page.clock.runFor(16000); await page.waitForTimeout(300); await page.clock.runFor(16000); await page.waitForTimeout(300);
+    await expect(o.locator('.mp-veil')).toBeVisible();
+    await expect(o.locator('.mo-name')).toHaveText('Screen 1');
+    await expect(o.locator('.spot-text')).toHaveValue('Keep me');
+    await expect(o.locator('.spot-box').getByRole('button', { name: 'Send' })).toBeDisabled();
+    status = 200; await advance(false);
+    await expect(o.locator('.mp-veil')).toBeHidden();
+    await expect(page.frameLocator('.mo-dialog iframe').locator('#screen')).toHaveText('Screen 1');
+    await expect(o.locator('.spot-text')).toHaveValue('Keep me');
+    await expect(o.locator('.spot-box').getByRole('button', { name: 'Send' })).toBeEnabled();
+  });
   test('a 404 on the exact original keeps the name and draft and disables Send, Move pin, HTML and PNG; a normal original stays usable', async ({ page }) => {
     const { made, card } = await seedGallery();
     let htmlHits = 0; let gone = false;
