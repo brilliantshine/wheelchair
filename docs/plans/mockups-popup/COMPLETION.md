@@ -161,3 +161,7 @@ Pass 4 checked `a5ad3f86197a198dcddffd75e4e96c949a61faef`. Its focused run retur
 T10 landed as `f1c69a44fd1f842a73553339f7564a5c6591c83d`. The fixture now finds the same preview through its existing card data. It preserves the scroll setup and assertions. The worker and independent Chat Stability runs each passed all 66 cases in Chromium and Firefox.
 
 T11 landed as `1a724301bbf4e87025c87449c2c89a64f2076723`. The comparison fixture now waits for the exact route response with the current phase’s status. It retains the existing timer intervals and all view, draft and action assertions. The worker and independent picture-zoom and screenshot suites each passed 115 cases with one existing skip. The thread navigation guide and its index now identify which Files entries open the Mockups popup and which open the picture page.
+
+The second exact pass 4 recovery returned the FAIL result on the frozen commit with the three historical findings recorded above. Both named captures were checkpointed and published under receipt `83319b33-b1be-4c87-b8b3-1a80e9e43a6c`. All earlier report and capture copies were preserved.
+
+On `84a71c870cceca9ed17c99c52983554a09e4afdb`, the sub-lead ran the exact six-spec validation in Chromium and Firefox using three workers. Exit 0, 488 passed and two existing skips. The separate independent pass at the repaired head and the full runner remain required.
