@@ -175,10 +175,12 @@ flowchart TD
 | T2 | tricky — Hub Typing admission and queue accounting | viewer/app/, viewer/AGENTS.md, viewer/test/app-hub.test.js and viewer/test/app-compaction.test.js | GPT Standard / gpt-6.1-terra (xhigh) | wc-398f904b2bc2-worker-6 | Approved hub suite, supports integrated Check Once Built #2 | in_progress |
 | T3 | tricky — Ordered browser batches, visible echo and terminal guidance | viewer/pages/ and terminal browser fixtures | GPT Heavy / gpt-6.2-sol | wc-398f904b2bc2-worker-10 | Approved browser suite and before/after timings | in_progress |
 | T4 | Guide entries and source references | docs/guide/ | Standard (resolved at dispatch) | — | Verify guide links and source pointers against integrated code | pending |
-| T5 | tricky — Enrolled receipt atomic write and transfer fence | machine/lib/lead-input.js and machine/test/lead-input.test.js | GPT Standard / gpt-6.1-terra | wc-398f904b2bc2-worker-5 | Machine lead-input and receipt contention checks #1–2 | in_progress |
+| T5 | tricky — Enrolled receipt atomic write and transfer fence | machine/lib/lead-input.js and machine/test/lead-input.test.js | GPT Standard retry (effort escalation) | — | Machine lead-input and receipt contention checks #1–2 | pending |
 | T6 | tricky — Legacy chat and compaction through the Typing fence, with Pi composer evidence | machine/service.js legacy and compaction, machine/test/{service,session-compaction,pi}.test.js, connectors/ | GPT Standard / gpt-6.1-terra | wc-398f904b2bc2-worker-9 | Approved machine service, compaction and Pi suite and check #1 cleanup | in_progress |
 
 ## Log
+
+- 2026-12-12 — T5 draft through `7081cc3b4` passed the machine lead-input gate and the atomic/held-verifier scenario. The staged path still needs compatible initialize-Stop reconciliation and removal of slow structured receipt verification from the mutation locks. The retry owns enrolled staging and will give the sub-lead the exact service hook seam. T6 owns HTTP projection of the stable pause and draft codes.
 
 - 2026-12-12 — T3 attempt 2 at `5352cf96a` fixed picker guidance and passed targeted cases, but left delayed acquisition cancellation and machine-double latency unverified. The complete browser gate produced no final summary. The sub-lead added exact-generation cancellation to the existing release operation, including cancellation before admission and after a lost acknowledgment. The machine terminal gate passed 37 tests. The Heavy browser retry must use that contract and finish machine-arrival and integrated browser evidence.
 
