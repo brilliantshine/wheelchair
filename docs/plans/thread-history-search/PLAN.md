@@ -1,6 +1,6 @@
 ---
 slug: thread-history-search
-status: planning
+status: ready-for-review
 created: 2026-12-12
 ---
 
@@ -58,6 +58,13 @@ Decision 5 agreement evidence. Question `8bd10056-8f74-40f6-9315-b005b2288859`, 
 ### Report-only pilot task
 
 After integration of the normal implementation, a fresh worker gets the fixed exercise below and normal project rules, without the design notes or owner hints. The build sub-lead follows the discovery, scratch patch, review and reporting steps in `protocol/app/engineering-pilot.md`. The branch deliverable is only the task report under `docs/plans/thread-history-search/reports/`. The sub-lead inspects the scratch evidence and reruns available focused checks, records the three scores and their evidence in `COMPLETION.md`, and closes the evaluation regardless of score. The normal feature verification still runs. Summarize the pilot before merge.
+
+### Mockups
+
+| Path | Screen and state | Size |
+|---|---|---|
+| `docs/plans/thread-history-search/artifacts/mockup-phone-search.html` | Phone · search results | 390 × 844 |
+| `docs/plans/thread-history-search/artifacts/mockup-desktop-search.html` | Desktop · search results | 1440 × 900 |
 
 ### Prior mockups
 
