@@ -17,7 +17,7 @@ async function fixture() {
   await fs.writeFile(transcript, JSON.stringify({ type: 'prior' }) + '\n');
   const service = new MachineService({ stateDir: state, host: '127.0.0.1', port: 0, pasteSettleMs: 0, win: { procRoot: __dirname, etcRoot: __dirname, runRoot: __dirname } });
   const session = { name: 'wc-t-worker', role: 'worker', cli: 'claude', account: 'default-claude', thread_id: 't', token: 'token', status: 'ready', pane_generation: 1, session_instance: 'instance-1', worktree: root, source_transcript: transcript, cli_session_id: 'session', created_at: new Date().toISOString() };
-  let pane = 'auto mode on\n❯ Try anything\n';
+  let pane = 'auto mode on\n❯ \n';
   const calls = [];
   service.liveTmux = () => new Set([session.name]);
   service.pane = () => pane;
@@ -49,7 +49,7 @@ test('authenticated watch opens matching evidence, survives transport receipts a
     assert.equal((await h.api('POST', `${prefix}/submit`, input)).body.state, 'watching');
     assert.equal(enters(h), 1);
     assert.equal((await h.api('POST', '/v1/sessions/wc-t-worker/submit', { text: 'hello', submit_id: 'attempt-1' })).status, 409);
-    await fs.appendFile(h.transcript, JSON.stringify({ type: 'user', origin: { kind: 'human' }, sessionId: 'session', uuid: 'turn', message: { content: 'hello' } }) + '\n');
+    await fs.appendFile(h.transcript, JSON.stringify({ type: 'user', origin: { kind: 'human' }, sessionId: 'session', uuid: 'turn', message: { role: 'user', content: 'hello' } }) + '\n');
     const opened = await h.api('GET', status(true));
     assert.equal(opened.body.state, 'started');
     assert.equal(opened.body.verdicts.length, 1);
