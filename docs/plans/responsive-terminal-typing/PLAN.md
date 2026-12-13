@@ -174,13 +174,17 @@ flowchart TD
 | T1 | tricky — Machine manual Typing ownership, wire and direct/scoped writes | machine/lib/{terminal-typing,lead-terminal}.js and manual sections of machine/service.js, machine/test/lead-terminal.test.js, API and router | GPT Heavy / gpt-6.2-sol | wc-398f904b2bc2-worker-8 | Machine lead-terminal and isolated ownership/transport checks | done |
 | T2 | tricky — Hub Typing admission and queue accounting | viewer/app/, viewer/AGENTS.md, viewer/test/app-hub.test.js and viewer/test/app-compaction.test.js | GPT Heavy / gpt-6.2-sol | wc-398f904b2bc2-worker-12 | Approved hub suite, supports integrated Check Once Built #2 | done |
 | T3 | tricky — Ordered browser batches, visible echo and terminal guidance | viewer/pages/ and terminal browser fixtures | GPT Heavy / gpt-6.2-sol | wc-398f904b2bc2-worker-10 | Approved browser suite and before/after timings | in_progress |
-| T4 | Guide entries and source references | docs/guide/ | Standard (resolved at dispatch) | — | Verify guide links and source pointers against integrated code | pending |
+| T4 | Guide entries and source references | docs/guide/ | GPT Standard / gpt-6.1-terra | wc-398f904b2bc2-worker-18 | Verify guide links and source pointers against integrated code | in_progress |
 | T5 | tricky — Enrolled receipt atomic write and transfer fence | machine/lib/lead-input.js, enrolled completion hook section of machine/service.js, and machine/test/lead-input.test.js | GPT Heavy / gpt-6.2-sol | wc-398f904b2bc2-worker-13 | Machine lead-input and receipt contention checks #1–2 | done |
 | T6 | tricky — Legacy and managed-turn submission atomicity and exact transfer | Legacy submit and recovery sections of machine/service.js, machine/lib/managed-turns.js, machine/test/service.test.js, machine contracts | GPT Standard / gpt-6.1-terra (xhigh) | wc-398f904b2bc2-worker-14 | Machine service, legacy transfer and typed hold checks | in_progress |
-| T7 | tricky — Compaction writes, retry, and cleanup obey terminal control | Compaction sections of machine/service.js and machine/test/session-compaction.test.js | GPT Standard / gpt-6.1-terra (xhigh) | wc-398f904b2bc2-worker-17 | Machine compaction and Check Once Built #1 cleanup | in_progress |
+| T7 | tricky — Compaction writes, retry, and cleanup obey terminal control | Compaction sections of machine/service.js and machine/test/session-compaction.test.js | GPT Standard / gpt-6.1-terra (xhigh) | wc-398f904b2bc2-worker-17 | Machine compaction and Check Once Built #1 cleanup | done |
 | T8 | Positive Pi editor evidence after manual typing | Pi machine adapter, connector contract and machine/test/pi.test.js | GPT Standard / gpt-6.1-terra | wc-398f904b2bc2-worker-16 | Pi editor fixture gate | in_progress |
 
 ## Log
+
+- 2026-12-12 — T7 accepted (band: self): `105e3b604` passed all 15 compaction tests on independent rerun and timed actual Typing admission before verification release. Empty visual evidence was checkpointed. The integrated compatibility check then passed all 16 tests. It added cleanup for pre-upgrade records only on panes with no takeover marker.
+- 2026-12-12 — Choice: T7, durable ownership: stamp each owner's first manual mutation with a UUID and persist the exact takeover, session instance and pane generation on each compaction.
+- 2026-12-12 — Choice: T7, fixture design: hold the real mutation callback and provider verification separately, and use a distinct release regression to show old retry and cleanup stay fenced.
 
 - 2026-12-12 — T7 draft `ea29f00c3` separated compaction write and observation waits, but the contention fixture used an ownership double and did not independently hold the post-write verifier. Retry requires the real controller, an explicit verification hold and exact compaction cleanup after earlier manual takeover.
 
