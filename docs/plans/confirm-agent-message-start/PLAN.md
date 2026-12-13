@@ -1,6 +1,6 @@
 ---
 slug: confirm-agent-message-start
-status: planning
+status: ready-for-review
 created: 2026-12-13
 ---
 
@@ -10,15 +10,11 @@ created: 2026-12-13
 
 ## Open Questions
 
-None for the user yet.
+None.
 
 ## Watch List
 
-| # | Noticed | What needs looking into | Raised to user? | Outcome |
-|---|---------|-------------------------|-----------------|---------|
-| 1 | Some agents have no usable log boundary | Define the initial fallback explicitly and ensure lost evidence cannot authorize retransmission | No | Open |
-| 2 | Parent review rounds 1–3 flagged delivery and retry races | Resolve unbound or replaced panes, stale and out-of-order events, exact drafts, alert and hold interactions, lost replies, turn-start side effects, and private fields | No | Open |
-| 3 | The feature adds a needs card and sender notice | Check whether existing alert surfaces cover both and which user-visible checks apply | No | Open |
+Empty. Items from the baseline are resolved in S2–S5.
 
 ## Decision Log
 
@@ -28,9 +24,52 @@ None for the user yet.
 | 2 | Carry forward the split from the parent plan and build on the merged idle backstop | Parent Decisions 2, 8, 10 and 14 and S0/S2 at `5c2e59282` define the starting point. The final parent plan's rounds 1–3 record gaps to address. | adopted |
 | 3 | Run the engineering pilot and save its result with the plan | Compare ownership before implementation and test the chosen design with one isolated follow-up | user |
 
+| 4 | Use the historical coverage limit for Pi, older machines and initial submits without a usable log boundary | Preserve first delivery for those paths. A capable adapter still guards its keys, and losing evidence after an attempt never grants a resend. | defaulted |
+| 5 | Extract one narrow start-check owner on the hub and one on the machine | Keep the attempt policy separate from general queue behavior, and the elapsed-time and evidence logic separate from the idle timer. Keep the connector-specific reading in the connectors. | adopted |
+| 6 | Use the existing needs-card surface | It already supports a session reference and dismissal. Only the message, hold and dismissal consequence change. | defaulted |
+
 ## Spec
 
-Draft pending the engineering pilot design comparison and normal review.
+### S1. Scope and ownership
+
+- Apply to ordinary queued submits to non-lead agents, including sub-leads and designers and agent messages or results that take this path. Keep the existing eligibility and ordering rules. Lead receipts, Send now, mid-turn submits, managed turns, restart context and consultation keep their current paths. In particular, the two ordinary delivery holds do not gate the user's Send now override.
+- `viewer/app/message-start.js` owns durable attempt state, one settlement path for replies and events, and the retry and alert policy. `viewer/app/sessions.js` owns queue ordering, transaction and dispatch wiring, and the shared first-delivery and turn bookkeeping. `viewer/app/delivery-checks.js` keeps ownership of idle verdicts and the stuck-screen hold. Coordinate the two delivery cards where they meet.
+- `machine/lib/message-start.js` owns persisted attempt replay, key intent, log evidence, accumulated non-working time and verdict recovery. `machine/service.js` owns authenticated routes, locks and current session fences, terminal operations, and submit and hook bookkeeping. Sample watches alongside the idle tracker before its idle-only early return. `machine/lib/activity.js` keeps its independent idle timer. Connectors interpret their own screen and transcript through their existing optional observations and evidence hooks, with narrow additions where these cannot distinguish an intact scan from unavailable evidence.
+
+### S2. Dispatch, identity and versioning
+
+- Use a separate versioned, machine-authenticated watched-submit operation and a read-only capability check. An older machine cannot interpret a watched request as legacy input. Use the legacy path for an initial submit only when the capability check establishes that the machine is older or the adapter lacks support, including Pi. A missing initial log boundary on a capable adapter permits one guarded first submit (S3), recorded as unverified. None of these paths can authorize a later retry of an ambiguous watched attempt. Preserve the existing legacy paths for an older hub.
+- Before dispatch, the hub durably reserves the exact queue entry, session identity, chain ID and attempt ID. The first attempt ID also identifies the chain. Keep an immutable payload per attempt and its kind (initial, automatic retry, or user retry). The hub selects and sends the attempt's 60-second non-working window. A timeout, transport failure or unknown/malformed response retains the reservation for same-ID reconciliation. Only a validated affirmative capability response enables watched dispatch. Establish unsupported capability before reservation and typing. A lost probe response or a watched response from an unknown session does not grant legacy fallback.
+- The machine validates the authenticated session, exact IDs and payload, and checks for a persisted attempt before readiness/screen checks. An identical replay returns current state without keys. Reject a reused ID with a different payload. Persist the expected pane and evidence boundary, exact text and pre-key intent before any key. A failure between intent and key completion keeps the attempt reconciliable as potentially typed. Persist a terminal verdict and its stable event identity before spooling it. Regenerate missing spool work on restart or retry and keep enough state to replay lost replies or events.
+- Use a typed, validated reply for expected blocked or no-key outcomes. Include version, chain ID, attempt ID and reason. An HTTP or decoding error does not stand in for a blocked verdict. Post metadata-only verdicts through the existing ordered spool. A generic event 2xx does not authorize removal. After an atomic hub settlement, send a separate, authenticated, idempotent chain acknowledgement. The machine can then remove text and evidence coordinates, retaining sufficient session-scoped retired identity to deny delayed attempt requests. Keep pending acknowledgement work indexed through restarts and with an empty queue. Retain an unsettled message and the evidence needed to reconcile it across restart, pane replacement and ordinary session end. A stopped or replaced session identity cannot authorize a submit to a successor.
+
+### S3. Log proof, time and key safety
+
+- Capture a bound transcript identity and boundary before keys, including an absent file where the connector can establish the expected identity. Classify the provider result as an exact start, exact provider admission still queued, an intact bounded scan with no match, or unavailable evidence. A match must identify this input after its boundary. Working indicators, generic log activity and a bare hook do not count. A correlated queued record suppresses retries while it is still pending. Recheck it through provider consumption or withdrawal. Apply start effects only on a correlated start, separate from provisional submission bookkeeping.
+- While watching, sample on the injectable roughly 10-second cadence. Accumulate only sampled non-working intervals. Working time pauses the clock, and stale samples, unavailable screen observations and downtime do not grant elapsed time. A readable observation whose run field is absent counts as non-working. Test for matching evidence before expiring the window. An intact no-match scan at expiry permits consideration of the next attempt. If the boundary becomes unavailable, keep the chain and raise the failed-delivery alert when the machine cannot safely reconcile it. For an initial submit with no usable boundary at all, run the guarded keys once and use explicit unverified completion when the machine confirms the legacy submit succeeded. If key completion is ambiguous, retain the message and alert without granting a retry. Do not turn lack of evidence into evidence of absence.
+- Check the entire chain before a new attempt, including after pane replacement, using the original scope and transcript identity for each bound attempt. A positive match wins. If any potentially typed attempt cannot be checked reliably, return a no-key outcome for the alert. A newly available transcript or new pane cannot clear ambiguity about an old one. Continue to accept late proof while an attempt or alert is held. A prior attempt known to have sent no Enter cannot count as started through that attempt, but a leftover draft still gates the next key.
+- On a capable adapter validate session and pane generation, eligibility, working state and fresh positive composer focus immediately before each paste and Enter. Check again after saving intent and after the paste delay. Paste only when the composer is empty. Press Enter only when it holds the exact payload after trimming trailing whitespace. The collapsed-paste indicator grants Enter only immediately following this same invocation's paste into a positively empty composer on the same pane. Standalone Enter on a retry needs the exact draft. Prompt, modal, unknown focus, working screen, nonmatching draft and unreadable captures block the key. Do not translate the older Antigravity in-call re-paste or re-press loop to watched submits. Keep that loop on the original legacy path.
+
+### S4. Settlement, retry and alerts
+
+- Feed versioned replies and events into one settlement operation under the thread lock. Match exact session and chain identity and a known attempt ID. Preserve proof before considering a retry. Apply terminal proof from any attempt even with a lost reply, a still-reserved entry, an alert or a newly queued retry. Repeated verdicts change nothing. A negative verdict applies only to the current pending attempt and cannot override proof. A watched chain owns its place in ordinary delivery until settled, including when it has no ordinary queue entry left.
+- Use the normal first-delivery effects once per original entry when the first potentially delivered submit is accepted or proven from a still-reserved state. This includes removing the original reservation from queue order, mirroring queues, one sent-history entry and any applicable peer, quiet, follow-through and designer reopening effects. A definitive no-key first refusal leaves the item in its queue position. Keep provisional busy state attributable to the attempt. A later attempt changes only its own turn state. Apply normal begin-turn effects at most once for the actual run, and never revive a run already ended by a correlated hook. An unsure or refused attempt cannot end another turn or manufacture a turn-end report.
+- An initial screen refusal before any key leaves the message in its original place and gives the existing stuck-screen hold the incident. A proven unstarted initial submit grants one automatic retry with a fresh attempt ID. Release only a provisional busy state owned by the unstarted attempt, so a matching draft can get Enter without pretending a turn completed. Preserve permission, quota, archive, handoff, readiness, other active turns and all independent holds. Late idle or Stop evidence from an earlier attempt cannot clear the new run or hold. Keep later ordinary messages behind the retry and preserve existing pinned queue priority.
+- If the retry cannot safely send or expires, retain the original message, hold later ordinary delivery and show one system needs card on the recipient. If evidence is unavailable and safe reconciliation is impossible, alert without typing. Include the agent name, how to open it from Agents, and what dismissing the card will do. Reuse the existing needs surface. Give the failed chain priority over a redundant stuck-screen card and never lift an independent hold. An idle verdict can clear a stuck-screen hold it owns. It cannot authorize a retry of a failed chain.
+- Record authenticated sender provenance on delivered agent messages and results. Notify that sender once per failed chain to leave the retained message with Wheelchair and avoid sending it again. Messages from the user or the app get only the user alert. Save sender-notice and alert state together with chain transitions, using stable IDs and the normal durable enqueue path. App-generated notices cannot generate reciprocal sender notices. If the sender has ended, retain the alert for the user and do not redirect the notice to a successor.
+- A user's explicit dismissal of the current failed-chain card grants one further attempt to the same target. A read-only check is allowed under holds. Recheck all previous proof and the current screen before a key. If it cannot safely type or still cannot confirm delivery, re-open the alert. Leave the retained entry available for reconciliation if the target has ended, with no keys and clear card copy. A late match settles its own card, cancels a pending retry and releases its hold without typing again. Closing a card for a late match is not a user dismissal. Reservation replay, reconciliation and acknowledgement are scheduled even with an empty queue.
+
+### S5. Projections, docs and validation
+
+- Keep attempt records, sender attribution, private queue copies, log boundaries and cleanup state off public machine and hub session views, thread projections, chat/history/exports and mirrored queue entries. Preserve visibility of existing ordinary sent items and user-visible alerts. Test public session and thread views for visible and hidden messages.
+- Update the viewer and machine routers, `machine/API.md`, connector contract documentation if an evidence hook changes, the affected guide page and `docs/guide/README.md`. Update `test-support/test-map.json` if needed for focused selection. Use isolated machine and viewer fixtures.
+- Add machine tests in `machine/test/message-start.test.js` for persisted same-ID replay, crash before/after keys, verdict recovery, earlier proof across pane replacement and acknowledgement, unbound or replaced transcripts, exact drafts, collapsed-paste Enter, screen safety, watch timing and provider admission. Run `bash machine/test/run.sh machine/test/message-start.test.js machine/test/idle-backstop.test.js machine/test/lead-input.test.js machine/test/connectors-contract.test.js machine/test/name-guard.test.js`.
+- Add hub tests in `viewer/test/app-message-start.test.js` for settlement before reply, late versus duplicate verdicts, retry budgets and holds, alert/card and sender deduplication, session end, lost replies, mixed versions, ordinary delivery effects and privacy. Run `npm --prefix viewer test -- test/app-message-start.test.js test/app-idle-backstop.test.js test/app-durable-delivery-admission.test.js` and `npm --prefix viewer run test:browser -- test/app-send-now.spec.js` for the preserved override.
+- Use the existing needs-card interaction for the new alert. Check that its text, agent link and dismissal action render in that surface and take the intended recovery path.
+
+### S6. Engineering pilot evaluation
+
+Add a report-only Implementation Task after normal implementation is integrated. Start one fresh ordinary worker at that integrated revision. Give it the follow-up and the expected preserved behavior below, the scratch and report boundaries, and normal project instructions. Leave out the design notes and hints about ownership. Follow `protocol/app/engineering-pilot.md` for source-only discovery, isolated trial check commands, inspection and rerun, score finalization and incomplete-run handling. The only allowed branch deliverable is the task report. The build sub-lead records the finalized scores in `COMPLETION.md`. Trial changes stay in scratch.
 
 ## Engineering pilot
 
@@ -39,6 +78,12 @@ Draft pending the engineering pilot design comparison and normal review.
 Extend the hub's ordinary delivery path in `viewer/app/sessions.js` and the existing backstop helper in `viewer/app/delivery-checks.js`. The hub would own the reservation and attempt chain, apply each outcome once, and coordinate the queue, existing turn-start effects, alerts and hold. Reuse `viewer/app/cards.js` and `viewer/app/threads.js` for sender attribution and card behavior, plus `viewer/app/machine-client.js` where outcomes cross the HTTP boundary. Keep private attempt state out of public session and thread views.
 
 On the machine, extend `runSubmit` and the existing activity poll in `machine/service.js` to persist a watch before sending a key, read connector evidence against its saved starting point, and report the result through the existing event spool. Reuse the adapter observations and evidence hooks in `connectors/{codex,claude,agy,kimi}/machine.js` and the clock and activity seam in `machine/lib/activity.js`. Keep delivery policy on the hub and the actual decision that it is safe to press a key on the machine. Expect focused coverage in `machine/test/` and `viewer/test/`.
+
+### Recommendation and adopted design
+
+The comparison kept the estimate's division of responsibility between the hub, machine and connectors. It recommended small local extractions over keeping their durable state in the general delivery and idle files. The current delivery path has distinct first-delivery effects in `viewer/app/sessions.js:2406`–`:2506`; the idle tracker is deliberately process-local in `machine/lib/activity.js:6`–`:19`. Use two narrow owners as specified in S1 and an explicit version boundary so an older machine never misreads a watched attempt as ordinary input. Set the time budget by attempt kind at dispatch and pass it to the machine, which measures elapsed non-working time. The trial can then vary the retry window without altering the idle clock or repeating timing policy across callers.
+
+Direct extension would add fewer files but couple the shared queue and idle paths to a durable per-message lifecycle. Extracting a shared subsystem for all terminal submits would also involve leads and managed turns, which have their own receipt and completion contracts. S1 adopts the local extraction. The comparison was source-based. Real CLI evidence and timing, mixed-version behavior and the trial remain to be checked.
 
 ### Follow-up request for the trial
 
