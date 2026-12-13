@@ -176,11 +176,19 @@ flowchart TD
 | T3 | tricky — Ordered browser batches, visible echo and terminal guidance | viewer/pages/ and terminal browser fixtures | GPT Heavy / gpt-6.2-sol | wc-398f904b2bc2-worker-10 | Approved browser suite and before/after timings | done |
 | T4 | Guide entries and source references | docs/guide/ | GPT Standard / gpt-6.1-terra | wc-398f904b2bc2-worker-18 | Verify guide links and source pointers against integrated code | done |
 | T5 | tricky — Enrolled receipt atomic write and transfer fence | machine/lib/lead-input.js, enrolled completion hook section of machine/service.js, and machine/test/lead-input.test.js | GPT Heavy / gpt-6.2-sol | wc-398f904b2bc2-worker-13 | Machine lead-input and receipt contention checks #1–2 | done |
-| T6 | tricky — Legacy and managed-turn submission atomicity and exact transfer | Legacy submit and recovery sections of machine/service.js, machine/lib/managed-turns.js, machine/test/service.test.js, machine contracts | GPT Heavy / gpt-6.2-sol (xhigh) | wc-398f904b2bc2-worker-21 | Machine service, legacy transfer and typed hold checks | in_progress |
+| T6 | tricky — Legacy and managed-turn submission atomicity and exact transfer | Legacy submit and recovery sections of machine/service.js, machine/lib/managed-turns.js, machine/test/service.test.js, machine contracts | GPT Heavy / gpt-6.2-sol (xhigh) | wc-398f904b2bc2-worker-21 | Machine service, legacy transfer and typed hold checks | done |
 | T7 | tricky — Compaction writes, retry, and cleanup obey terminal control | Compaction sections of machine/service.js and machine/test/session-compaction.test.js | GPT Standard / gpt-6.1-terra (xhigh) | wc-398f904b2bc2-worker-17 | Machine compaction and Check Once Built #1 cleanup | done |
 | T8 | Positive Pi editor evidence after manual typing | Pi machine adapter, connector contract and machine/test/pi.test.js | GPT Standard / gpt-6.1-terra (xhigh) | wc-398f904b2bc2-worker-20 | Pi editor fixture gate | done |
 
 ## Log
+
+- 2026-12-13 — T6 accepted (band: self): `86ebd69d1`. Independent final service and compaction gate passed all 267 tests on fixed source. Exact legacy write custody, Archiving after paste without Enter, typed hold responses and the legacy-submit/compaction contention check passed. Empty visual evidence was checkpointed.
+- 2026-12-13 — Choice: T6, pane binding: pin legacy writes to the tmux server PID and window/pane IDs as well as the exact session instance and generation.
+- 2026-12-13 — Choice: T6, claim and recovery: give a competing verification request 503, retire only the exact claim after durable transfer, and preserve pending or unknown status without treating it as delivery.
+- 2026-12-13 — Choice: T6, custody: save unresolved exact attempts in a private per-session Stop record. Recover older protected claims only with the exact binding and allow anonymous pre-takeover retry only on the same live pane.
+- 2026-12-13 — Choice: T6, resumption: capture the unjoined Pi viewport and cursor together and recheck positive evidence before paste. End Pi startup retries when manual Typing takes over.
+- 2026-12-13 — Choice: T6, managed turns: adapt guard preparation and exact settlement to the shared submit sequence and delay managed recovery while the submit claim is active.
+- 2026-12-13 — Choice: T6, compaction and fixtures: use the existing submitting set and readiness response, hold real provider verification in an Antigravity fixture and check the second archived draft's persisted text and binding.
 
 - 2026-12-13 — T6 draft `fad641ae6` implements exact pinned legacy submissions and passed 249 of 250 service tests, including the new legacy and Pi-capture cases. The remaining test counts only unqualified Enter targets and expects a missing status where durable write intent now preserves a pending attempt. Returned for the fixed-snapshot gate and a direct compaction admission check while a legacy verifier is held.
 
