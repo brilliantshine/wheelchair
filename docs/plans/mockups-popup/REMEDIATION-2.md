@@ -30,3 +30,5 @@ GAP: Space-drag during placement — Immediately after Comment on a spot focuses
 The desktop layout finding also identified the filled blue outline on Fit as a difference from the approved dark render. The phone layout finding also identified the default primary color as `#2c6fb3` instead of the approved `#1f6fb8` for Close and Send. These refine the two layout findings already listed above.
 
 T6 owns the three added functional cases. T7 follows T5 on the remaining layout treatments. The other route and composer gaps corroborate the original verification 2 findings.
+
+The same-slot rerun's exact reconciliation found its durable report. The comparison checkpoint accepted the report and published both captures. The roster confirmed the verifier stopped. Receipts are preserved with the pass 2 launch and comparison evidence.
