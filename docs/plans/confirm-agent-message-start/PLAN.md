@@ -212,6 +212,7 @@ Give an automatic retry 90 seconds of non-working time to show a start before ra
 | T7 | Hub delivery wiring and projections after T2 (tricky) | viewer/app, viewer/test/app-message-start-core.test.js, viewer/AGENTS.md | sub-lead integration | wc-879b5ca6f20a-sub-lead-2 | Existing ordinary delivery, lead, Send now and comparison regressions | done |
 | T8 | Hub integration coverage after T6 + T7 (tricky) | viewer/test/app-message-start.test.js, viewer/test/app-message-start.spec.js | sub-lead and Standard, gpt-6.1-terra high | wc-879b5ca6f20a-worker-13 | S5 hub commands, new needs interaction and existing override | done |
 | T9 | Machine route fixtures and API/router after T6 (tricky) | machine/test/message-start.test.js, machine/AGENTS.md, machine/API.md | Standard, gpt-6.1-terra | wc-879b5ca6f20a-worker-11 | All approved S5 machine checks | done |
+| T10 | Reopen a dismissed alert while evidence stays unavailable (tricky) | viewer/app/message-start.js, viewer/test/app-message-start-core.test.js | Standard, builder provider GPT | — | Core, hub integration and needs browser checks | pending |
 
 ## Log
 
@@ -248,3 +249,5 @@ Give an automatic retry 90 seconds of non-working time to show a start before ra
 - 2026-12-13. Re-ran Check Once Built row 1 after service/UI fixture integration at `dafe3c786bf94cc35de9246efde519991f17af31` with the real older hub and the isolated patched service. The empty queue and original gate survived HTTP 202, the event file went away, and durable status settled despite the old delivery ID with one sent item and one Enter in total.
 - 2026-12-13 — T4 accepted (band: self): report-only commit `8d44e4090` from integrated base `1931bd21346de3b62f12e505f999266fb105418e`. Inspected the scratch patch and discovery note, independently reran 25 changed-behavior and 66 preservation checks, confirmed only the task report changed on the branch.
 - 2026-12-13 — Choice: T4, isolated experiment: select the automatic window once at attempt creation, use a fake clock in scratch and supply the clean export SHA through a fixture-only Git shim for regression checks.
+
+- 2026-12-13. Verification 1 on `fbfa4dbee61624894bc4227ce123dde12072e10b` reproduced Check Once Built row 1 and passed the required checks except the confirmed name-guard baseline. The verifier found one must-fix gap in reopening a dismissed card when evidence remains unavailable. See REMEDIATION-1.md.
