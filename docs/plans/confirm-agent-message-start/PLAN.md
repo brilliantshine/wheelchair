@@ -123,6 +123,17 @@ Give an automatic retry 90 seconds of non-working time to show a start before ra
 | mechanics | minor | Focused comparison and upload-source tests are missing | upheld | List the focused commands selected by the test map. |
 
 
+### Round 2 — 2026-12-13
+
+**Lanes:** intent (Claude preferred), mechanics (distinct provider where available).
+
+**Input:** `895bd4d3efe7e447fee90f58cedb0a6d650efc53`. **State:** reserved.
+
+**Changed since Round 1:** S2 separates read-only status, admitted dispatch and spool receipt from chain retirement, and defines reconciliation at stop or loss. S4 adds an alert deadline for unavailable status and retires no-effect initial attempts before redispatch. S5 adds focused checks. Compare Round 1 input `0cf77d6b3` with this round's input for the full change scope.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
