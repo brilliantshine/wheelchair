@@ -146,3 +146,4 @@ created: 2026-12-12
 ## Log
 
 - Round 3 pending review decision: offer a separate follow-up for recovering chat messages when delivery is uncertain. The parent still delivers fast direct Typing, preserves affected text with its uncertainty status, and resumes safe waiting chat. The follow-up owns evidence reconciliation and recovery actions for that retained text. Proposed destination: Threads & app UI. No commit dependency is named. The follow-up depends on the parent's behavior.
+- Issued the Round 3 split question as card `d7aaae86-b4df-4fcd-a5e8-6c780ab781d0`.
