@@ -1950,6 +1950,10 @@ test.describe('Mockups popup, desktop', () => {
     }));
     expect(lines.map((l) => l.sameLine)).toEqual([true, true, true]);
     expect(lines.map((l) => l.chip)).toEqual(['V2', 'V2', 'V1']);
+    // All three version badges, the unchanged Gear checklist V1 included, share the approved green treatment (#1d2a23 fill on the dark theme).
+    const chipLooks = await o.locator('.mo-rail .mg-item > .mg-chip').evaluateAll((nodes) => nodes.map((n) => { const k = getComputedStyle(n); return k.backgroundColor + '|' + k.borderTopColor + '|' + k.color; }));
+    expect(chipLooks).toHaveLength(3); expect(new Set(chipLooks).size).toBe(1);
+    expect(chipLooks[0].split('|')[0]).toBe('rgb(29, 42, 35)');
     expect(lines.map((l) => l.label)).toEqual(['1 Route overview, V2 · changed', '2 Route overview, wide, V2 · changed', '3 Gear checklist, V1 · unchanged']);
     expect(lines.map((l) => l.title)).toEqual(lines.map((l) => l.label));
     expect(list.height).toBeLessThan(rows.reduce((a, h) => a + h, 0) + 8); // no stretching beyond its rows
@@ -2258,6 +2262,11 @@ test.describe('Mockups popup, phone', () => {
     near(heading.top, status.top, 4); expect(status.left).toBeGreaterThan(heading.right);
     await expect(o.locator('.spot-title')).toHaveText('Comment on a spot'); await expect(o.locator('.spot-status')).toHaveText('Pin placed · stays put as you pan');
     expect(status.height).toBeLessThan(20); // one line at 390px
+    // The empty error row takes no room (it showed 8px under the actions); Send comment is 14px as approved (it wraps to two lines when the font is wide enough to need it).
+    await expect(o.locator('.spot-error')).toHaveText(''); expect(await o.locator('.spot-error').evaluate((n) => getComputedStyle(n).display)).toBe('none');
+    const sendBox = await boxOf(o.getByRole('button', { name: 'Send comment', exact: true }));
+    expect(await o.getByRole('button', { name: 'Send comment', exact: true }).evaluate((n) => { const k = getComputedStyle(n); return k.fontSize; })).toBe('14px');
+    near(sendBox.bottom, 844 - 8 - 1 - 10, 1); // only the composer's 10px padding and the dialog's border sit under the actions
     const sendLook = await o.getByRole('button', { name: 'Send comment', exact: true }).evaluate((n) => ({ bg: getComputedStyle(n).backgroundColor, ink: getComputedStyle(n).color }));
     expect(sendLook.ink).toBe('rgb(255, 255, 255)'); expect(sendLook.bg).toBe(closeLook.bg);
     const text = await boxOf(o.locator('.spot-text')), canvas = await boxOf(popupVp(page));
