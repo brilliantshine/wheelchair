@@ -38,6 +38,9 @@ test('Pi manual resumption requires the current focused empty editor', async t =
   const cases = [
     ['offline empty editor', pane, screen, yes],
     ['scrolled saved editor', saved, savedScreen, yes],
+    ['auto-compaction disabled', change(27, '0.0%/2.0M     openrouter/auto • medium'), screen, yes],
+    ['non-reasoning model', change(27, '0.0%/32k (auto)     openrouter/plain-model'), screen, yes],
+    ['unknown context usage and prefixed model', change(27, '?/2.0M     (openrouter) auto • thinking off'), screen, yes],
     ['whitespace at Home', change(24, '   '), screen, yes],
     ['visible single-line draft', change(24, 'draft text'), { ...screen, cursorX: 10 }, no],
     ['visible draft with cursor at Home', change(24, 'draft text'), screen, no],
