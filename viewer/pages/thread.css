@@ -1097,6 +1097,8 @@ html[data-theme-mode="light"] .mo-dialog { box-shadow: 0 10px 40px #0004; }
 .mo-rail .mg-num { flex: none; }
 .mo-rail .mg-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
 .mo-rail .mg-label > .mg-chip { flex: none; }
+/* The approved rail gives every version badge, the unchanged one included, the green treatment; the row's name still says whether it changed. */
+.mo-rail .mg-item > .mg-chip:not(.mg-sel-chip) { border-color: var(--good-line); background: var(--good-soft); color: var(--good-text); }
 .mo-keys { margin: 12px 0 0; padding: 0; font-size: 12px; }
 .mo-history { flex: none; max-height: 40%; overflow-y: auto; padding: 4px 16px 8px; border-bottom: 1px solid var(--line); }
 .mo-history-row { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--line); }
@@ -1187,6 +1189,13 @@ html[data-theme-mode="light"] .mo-dialog { box-shadow: 0 10px 40px #0004; }
   .mo-body .mg-stage > .spot-box .actions .btn { flex: 1 1 0; min-width: 0; }
   .mo-body .mg-stage > .spot-box .actions .primary { flex: 1.4 1 0; margin-left: 0; }
   .mo-body .mg-stage > .spot-box .spot-error { flex: 1 0 100%; }
+  /* An empty error row takes no room; a real message still shows. */
+  .mo-body .mg-stage > .spot-box .spot-error:empty { display: none; }
+  .mo-body .mg-stage > .spot-box .actions .btn { font-size: 14px; line-height: 1.25; white-space: normal; }
+}
+/* From 360px up, the popup's Send comment takes wider inline padding so the 14px label wraps to the approved two lines at 390px, with "comment" whole; below that the label is wider than its button's text area anyway. */
+@media (min-width: 360px) and (max-width: 599px) {
+  .mo-body .mg-stage > .spot-box .actions .primary { padding: 3px 24px; } /* the two lines fit inside the 44px hit height */
 }
 /* A short visible area (a landscape phone, or the keyboard up on a small one): the composer trims itself so the canvas and every action stay reachable. */
 @media (max-height: 560px) {
