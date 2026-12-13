@@ -3399,8 +3399,19 @@ class MachineService {
   clearCompactionInput(name, expectedStartedAt = null) {
     const session = this.sessions?.[name];
     if (expectedStartedAt !== null && session?.compacting?.started_at !== expectedStartedAt) return false;
-    if (session && (this.typing.isActive(session) || this.typing.hasTakenOver(session) || this.archiveFenced(session.thread_id) || leadInput.hasUnsettledLeadInput(session))) return false;
+    const record = session?.compacting;
+    const writable = () => {
+      try { this.assertSuccessionInput(session); } catch { return false; }
+      const live = this.liveTmux();
+      return this.sessions?.[name] === session && session?.compacting === record && session.status === 'ready' && !session.end_reason &&
+      live?.has(name) && record && Object.hasOwn(record, 'takeover_stamp') &&
+      record.session_instance === (session.session_instance ?? null) && record.pane_generation === (session.pane_generation || 1) &&
+      record.takeover_stamp === JSON.stringify(session.typing_takeover ?? null) &&
+      !this.typing.isActive(session) && !this.archiveInputClosed(session.thread_id) && !leadInput.hasUnsettledLeadInput(session);
+    };
+    if (!writable()) return false;
     this.tmux(['send-keys', '-t', name, 'Escape']);
+    if (!writable()) return false;
     this.tmux(['send-keys', '-t', name, 'C-u']);
     return true;
   }
@@ -3496,14 +3507,15 @@ class MachineService {
   }
   async compact(name) {
     const session = this.managed(name), adapter = adapters[session.cli];
-    const generation = session.pane_generation || 1, takeover = session.typing_takeover;
+    const generation = session.pane_generation || 1, instance = session.session_instance ?? null, takeover = JSON.stringify(session.typing_takeover ?? null);
     const check = () => {
       this.typing.assertUnattended(session);
       this.assertSuccessionInput(session);
+      if (this.archiveInputClosed(session.thread_id)) throw Object.assign(new Error('thread is archiving'), { status: 409 });
       const live = this.liveTmux();
       if (session.compacting) throw Object.assign(new Error('session is compacting'), { status: 409 });
       if (leadInput.hasUnsettledLeadInput(session)) throw Object.assign(new Error('lead input or turn completion is unsettled'), { status: 409 });
-      if (this.sessions[name] !== session || (session.pane_generation || 1) !== generation || !live || !live.has(name) || session.status !== 'ready' || session.end_reason || session.turn_active || !connectors.manifest(session.cli)?.capabilities.runtimeCompact)
+      if (this.sessions[name] !== session || (session.session_instance ?? null) !== instance || (session.pane_generation || 1) !== generation || !live || !live.has(name) || session.status !== 'ready' || session.end_reason || session.turn_active || !connectors.manifest(session.cli)?.capabilities.runtimeCompact)
         throw Object.assign(new Error('session is not ready for compaction'), { status: 409 });
     };
     check();
@@ -3515,14 +3527,18 @@ class MachineService {
     let baseline, record, entered = false;
     await this.withSessionLock(name, async () => {
       check();
-      if (session.typing_takeover !== takeover || !adapter.compactReady(session, this.pane(name))) throw Object.assign(new Error('session is not idle'), { status: 409 });
+      if (JSON.stringify(session.typing_takeover ?? null) !== takeover || !adapter.compactReady(session, this.pane(name))) throw Object.assign(new Error('session is not idle'), { status: 409 });
       baseline = adapter.submitBaseline(session, this.pane(name));
       invalidateManagedTurn(session, 'compact');
-      record = session.compacting = { started_at: Date.now(), baseline_size: baseline.transcriptSize, cancelling: false, error: null };
+      record = session.compacting = { started_at: Date.now(), baseline_size: baseline.transcriptSize, cancelling: false, error: null, takeover_stamp: takeover, session_instance: instance, pane_generation: generation };
       await this.persistSessions();
     });
-    const active = () => this.sessions[name] === session && session.compacting === record && !record.cancelling && (session.pane_generation || 1) === generation && session.status === 'ready' && !session.end_reason && !this.archiveFenced(session.thread_id);
-    const writable = () => active() && !this.typing.isActive(session) && session.typing_takeover === takeover;
+    const active = () => this.sessions[name] === session && session.compacting === record && !record.cancelling && (session.session_instance ?? null) === instance && (session.pane_generation || 1) === generation && session.status === 'ready' && !session.end_reason && !this.archiveFenced(session.thread_id);
+    const writable = () => {
+      try { this.assertSuccessionInput(session); } catch { return false; }
+      return active() && !this.archiveInputClosed(session.thread_id) && Boolean(this.liveTmux()?.has(name)) &&
+        !leadInput.hasUnsettledLeadInput(session) && !this.typing.isActive(session) && JSON.stringify(session.typing_takeover ?? null) === takeover;
+    };
     let verdict = 'dropped';
     try {
       for (let attempt = 0; attempt <= (this.submitMaxRetries ?? 2); attempt++) {
@@ -3543,7 +3559,7 @@ class MachineService {
         const until = Date.now() + (this.submitVerifyTimeoutMs ?? 1000);
         do {
           if (!active()) return { ok: true };
-          verdict = adapter.compactAccepted(session, this.pane(name), baseline);
+          verdict = await adapter.compactAccepted(session, this.pane(name), baseline);
           if (verdict === 'accepted') break;
           if (Date.now() < until) await new Promise(resolve => setTimeout(resolve, Math.min(this.submitVerifyPollMs ?? 100, Math.max(0, until - Date.now()))));
         } while (Date.now() < until);
@@ -3552,7 +3568,7 @@ class MachineService {
     } catch { if (!active()) return { ok: true }; if (entered) { this.watchCompaction(name); return { ok: true }; } }
     await this.withSessionLock(name, async () => {
       if (!writable()) { if (active()) this.watchCompaction(name); return; }
-      session.compacting = null; await this.persistSessions(); this.clearCompactionInput(name);
+      this.clearCompactionInput(name, record.started_at); session.compacting = null; await this.persistSessions();
     });
     if (session.compacting === record) return { ok: true };
     throw Object.assign(new Error('session did not accept compaction command'), { status: 503 });

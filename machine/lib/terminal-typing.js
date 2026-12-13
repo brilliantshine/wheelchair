@@ -165,7 +165,7 @@ function createTerminalTyping(service, options = {}) {
         beforeWrite();
         await service.transferLegacyForTypingLocked?.(s);
         beforeWrite();
-        s.typing_takeover = { session_instance: s.session_instance, pane_generation: s.pane_generation || 1 };
+        s.typing_takeover = { session_instance: s.session_instance, pane_generation: s.pane_generation || 1, stamp: randomUUID() };
         await service.persistSessions();
         beforeWrite();
         writer.transferred = true;
