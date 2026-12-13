@@ -84,6 +84,8 @@ flowchart TD
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
+| Desktop dark at 1440 × 900: Close is 92 px wide versus the approved 82 px, with the corresponding History and Files shift. | Collin selected Accept layout differences on card `0b646428-4529-4440-80f1-4734b28dfcef`. Acceptance covers this measured layout variance. | verification-3 |
+| Phone light at 390 × 844: Send comment is 146 px wide versus the approved 130 px, and the pin sits 5 px higher in the same crop. | Collin selected Accept layout differences on the same card. Acceptance covers these measured layout variances. | verification-3 |
 
 ## Check Once Built
 
@@ -151,6 +153,8 @@ flowchart TD
 | T5 | tricky: Match the version badge and phone composer to the approved layouts | thread.css and app-mockups.spec.js | Standard · Claude Sonnet 5.5 · high | wc-4d7c0ee02ff3-worker-7 | Mockups browser spec in Chromium and Firefox plus both approved layout captures | done |
 | T6 | tricky: Preserve Earlier mockup and bound comparison drafts during retraction and restore Space-drag at default focus | mockup-popup.js, thread.js, picture-viewport.js and app-picture-zoom.spec.js | Standard · Claude Sonnet 5.5 · medium | wc-4d7c0ee02ff3-worker-8 | Picture-zoom and screenshot specs in both browsers and targeted Check Once Built 1–3 | done |
 | T7 | tricky: Match the approved light primary blue and dark Fit control treatment | thread.css and app-mockups.spec.js | Standard · Claude Sonnet 5.5 · medium | wc-4d7c0ee02ff3-worker-9 | Mockups browser spec in both browsers and exact approved-layout captures | done |
+| T8 | tricky: Keep the comparison draft and pin visible when a known-gone source returns 503 on reopen | mockup-popup.js and app-picture-zoom.spec.js | Standard | — | Picture zoom and screenshot browser specs in Chromium and Firefox | pending |
+| T9 | tricky: Make the legacy gallery deep link reliably focus its heading and correct the guide’s opener and wheel wording | thread.js, app-mockups.spec.js and the pictures entry in the guide | Standard | — | Mockups browser spec in Chromium and Firefox, repeated Firefox focus regression, and guide review | pending |
 
 ## Log
 
@@ -216,3 +220,4 @@ Ready check, 2026-12-11. The hub and machine returned session state, no planning
 - 2026-12-12 — Choice: T7, themed controls: use accent text alone for the selected zoom in the default dark popup, including actual size when selected. Apply the approved default light primary fill only at rest and keep the app's existing hover treatment.
 - 2026-12-12 — T7 accepted (band: self): merged `2a8334506f7c991114bcc769c1055a1c9d2d1630`. The worker's exact Mockups suite had 224 passes. The independent run on identical product files passed 222 cases and caught the obsolete Fit-fill inequality in the two layout executions. The corrected final layout tests passed all four executions in Chromium and Firefox. Both exact result capture entries are ready.
 - 2026-12-12 — Verification 3 returned FAIL on `2a3b31f2779f0bb75c2f37548d46779ecb435869`. The desktop and phone layout gaps remain after two remediation attempts. Other outstanding findings are the exact comparison draft on 503 reopen, the focused Firefox legacy-card heading failure and the picture guide wording. Escalation is pending. Full verification remains open.
+- Collin accepted the measured desktop and phone layout variances on card `0b646428-4529-4440-80f1-4734b28dfcef`. The comparison draft, legacy Firefox focus and guide findings remain required. T8 and T9 repair those findings under Full verification.

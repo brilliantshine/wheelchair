@@ -138,6 +138,6 @@ The independent verifier checked `2a3b31f2779f0bb75c2f37548d46779ecb435869` and 
 | Focused Firefox validation | The legacy-card deep link rendered the gallery heading but left it unfocused for the 5-second assertion. The three isolated candidate retries passed. The comparison commit passed 12 isolated retries and all 78 tests in its Firefox Mockups spec. |
 | Guide wording | The picture entry still describes a separate page and wheel zoom for Open full size on a mockup. Current Mockups openers use the popup and its wheel pans. |
 
-The two approved layout gaps remain after two remediation attempts. The build is awaiting the lead's decision under the surviving-gap rule. The full runner has yet to start.
+Collin chose **Accept layout differences** on card `0b646428-4529-4440-80f1-4734b28dfcef` after two remediation attempts. At 1440 × 900, the accepted desktop variance is the 92 px Close button versus the approved 82 px and the corresponding History and Files shift. At 390 × 844, the accepted phone variances are the 146 px Send comment button versus the approved 130 px and the pin sitting 5 px higher. The comparison draft, Firefox focus and guide findings remain required. Full verification and the full runner remain pending.
 
 The supported exact reconciliation recorded unresolved completion with preserved custody and zero missing sources. The verifier remains live. The completed report and all four built and reference captures are preserved in scratch pending the exact receipt.
