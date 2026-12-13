@@ -1,6 +1,6 @@
 ---
 slug: thread-history-search
-status: implementing
+status: verifying
 created: 2026-12-12
 ---
 
@@ -205,3 +205,4 @@ Add an optional case-sensitive search control, off by default. With the control 
 - 2026-12-12 — Choice: T2, probe: used an unchecked checkbox and optional 0/1 request parameter, invalidated visible results on toggle, preserved the existing matcher span contract, and used a scratch fixture-only Git shim.
 - 2026-12-12 — Choice: T2, checks: added separate mixed-case fixtures at the projection and browser layers and tested the cap in both modes.
 - 2026-12-12 — T2 accepted (band: scout, zero code lines) at b2763154f. Verified the branch contained only its report, reproduced the pristine export and scratch diff, and reran 100 Node and 26 browser checks on the patched export. Evidence and final scores are in COMPLETION.md.
+- 2026-12-12 — Both Check Once Built rows passed in both engines. The named wider browser suites reported every runnable test passed. Their outer shells were interrupted after the Playwright summaries, so an additional isolated supervisor check remains in progress as independent verification starts. Focused Node checks passed after rerunning one timing failure. The machine name guard reproduced the same failure on the comparison commit.
