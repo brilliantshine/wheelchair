@@ -28,6 +28,7 @@ Empty. Items from the baseline are resolved in S2–S5.
 | 5 | Extract one narrow start-check owner on the hub and one on the machine | Keep the attempt policy separate from general queue behavior, and the elapsed-time and evidence logic separate from the idle timer. Keep the connector-specific reading in the connectors. | adopted |
 | 6 | Use the existing needs-card surface | It already supports a session reference and dismissal. Only the message, hold and dismissal consequence change. Skip a mockup for this copy-only change in the existing card. | defaulted |
 | 7 | Check the screen before the initial watched send as well as retries | The inherited S0 rule covers every watched key. On supported paths, an agent with stray text in its input box now waits on the existing stuck-screen hold. | review-round-1 |
+| 8 | Alert after 60 seconds without a valid answer about a reserved send, or after a final scan cannot confirm a start on a stopped agent | Keep the original message and allow late proof to settle it. A read-only status check cannot type under a hold. | review-round-1 |
 
 ## Spec
 
