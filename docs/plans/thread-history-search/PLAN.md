@@ -100,6 +100,17 @@ Add an optional case-sensitive search control, off by default. With the control 
 
 ## Review Rounds
 
+### Round 1 — 2026-12-12
+
+**Lanes:** intent and mechanics pending dispatch.
+
+**Input:** `a1301f898da130c4cc63cc34fb2bfb6ee3a73f1a`. **State:** reserved.
+
+**Changed since the previous round:** n/a (initial whole-Spec review)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|---|---|---|---|---|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
