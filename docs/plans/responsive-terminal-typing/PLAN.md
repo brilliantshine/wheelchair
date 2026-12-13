@@ -96,12 +96,19 @@ created: 2026-12-12
 
 **Lanes:** Claude / Opus 5.5 (intent), GPT / GPT-6.2 Sol (mechanics). Cross-family: yes.
 
-**Input:** `fdd3252f10bb6b5d5693fd2bfbb55202c28ba7af`. **State:** reserved.
+**Input:** `fdd3252f10bb6b5d5693fd2bfbb55202c28ba7af`. **Outcome:** unclean.
 
 **Changed since Round 1:** Direct prompt and compaction input, hub and machine lock contention, failure drain, exclusive view ownership, pause and resume with drafts, old receipt retry, and focused validation.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | minor | An open but idle terminal can retain its chat hold. | upheld | Set a key-activity expiry and exclude passive browser traffic. |
+| Intent | minor | The current queue has no per-entry Retry action. | upheld | Reuse queue-level Retry delivery and the existing Take back action with exact-entry protection. |
+| Intent | minor | There is no trigger for checking if held chat can resume. | upheld | Wake on release and recheck on the existing idle and queue retry paths. |
+| Mechanics | blocking | The retry contract assumes enrollment for legacy sessions. | upheld | Use protocol-appropriate evidence and original delivery path, without treating a missing legacy record as proof. |
+| Mechanics | major | Stop finalization can declare a manually controlled draft unsent. | upheld | Keep transfer fencing and exact late evidence through stop, removal and replacement. |
+| Mechanics | major | Pi readiness does not establish empty input. | upheld | Require a positive Pi editor observation and validate both empty and draft panes. |
+| Mechanics | major | A timed-out old batch can reach the machine after fresh input. | upheld | Retire the failed input generation at the mutation boundary before sending any fresh keys. |
 
 ## Prior Work
 
