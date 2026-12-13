@@ -57,7 +57,7 @@ Decision 5 agreement evidence. Question `8bd10056-8f74-40f6-9315-b005b2288859`, 
 - Run `npm --prefix viewer run test:browser -- test/app-chat-stability.spec.js test/app-handoff.spec.js test/app-thread-header-menu.spec.js` and any new search spec through the same wrapper. Use the isolated server helper. Cover narrow and desktop layouts, keyboard and focus, pending requests across import, same-text matches, stale jumps, and opening an off-window match without fetching intervening pages. Put any new spec that tests scrolling in `viewer/test/firefox-specs.js`.
 - Run the commands selected by `node test-support/pick-tests.js --base <comparison-commit>` for the actual resulting paths. For the planned route, hub and thread-page edits, this includes `npm --prefix viewer test -- test/app-comparison-fallback.test.js test/app-comparison-launch-integration.test.js test/app-comparison-publication-integration.test.js test/app-comparison-verifier-delivery.test.js`, `npm --prefix viewer run test:browser -- test/app-mockups.spec.js test/app-screenshot-view.spec.js test/app-spot-comment.spec.js`, and the picker's supervised `machine/test/name-guard.test.js` command.
 - Test revision agreement between search and page reads in regular and assistant conversations. Use synthetic credentials to test a source-detected value next to formatting, a value formed across inline formatting, and a value recognized at different lengths in the published body and display text. A query for nearby prose must omit each of those messages. Verify the response contains no credential material and that records without credentials still match.
-- Update `viewer/app/API.md`, the affected file ownership entries in `viewer/AGENTS.md`, and the thread guide and index. State that search covers user and lead messages, including visible answers to cards. Explain that card bodies and tool output are outside search and that messages with recognized credentials are skipped. Follow the repo's focused and full verification rules for the chosen thread verification level.
+- Update `viewer/app/API.md`, the affected file ownership entries in `viewer/AGENTS.md`, and the thread guide and index. State that search covers user and lead messages, including answers to cards when those answers appear as chat messages. Explain that card bodies and tool output are outside search and that messages with recognized credentials are skipped. Follow the repo's focused and full verification rules for the chosen thread verification level.
 
 ### Report-only pilot task
 
@@ -145,13 +145,14 @@ Add an optional case-sensitive search control, off by default. With the control 
 
 **Lanes:** Claude claude-opus-5-5 (intent); GPT gpt-6.2-sol (mechanics); cross-family: yes.
 
-**Input:** `9cee00fcdad2ff182cad29451a54c93db776eda9`. **State:** reserved.
+**Input:** `9cee00fcdad2ff182cad29451a54c93db776eda9`. **Outcome:** clean.
 
 **Changed since Round 2:** skip a message when either published or rendered text contains a recognized credential, test overlapping detections, and clarify visible card answers and credential exclusions in the guide. See `git diff 03be93f63 9cee00fcdad2ff182cad29451a54c93db776eda9 -- docs/plans/thread-history-search/PLAN.md`.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |---|---|---|---|---|
 | Intent | minor | The rare revision-eviction case was missing from Accepted Risks. | upheld | Recorded under Accepted Risks. |
+| Mechanics | minor | Guide wording could include card answers shown only on a card. | upheld | Specify that an answer is searchable when it appears as a chat message. |
 
 ## Prior Work
 
