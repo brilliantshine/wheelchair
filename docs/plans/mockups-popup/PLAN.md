@@ -150,7 +150,7 @@ flowchart TD
 | T4 | tricky: Preserve exact-source availability and drafts through 304 polls, reopen and comparison 404 | mockup-popup.js, thread.js, app-picture-zoom.spec.js and picture viewport guide citations | Standard · Claude Sonnet 5.5 · medium | wc-4d7c0ee02ff3-worker-5 | Picture zoom and screenshot specs in Chromium and Firefox, plus deterministic source state probes | done |
 | T5 | tricky: Match the version badge and phone composer to the approved layouts | thread.css and app-mockups.spec.js | Standard · Claude Sonnet 5.5 · high | wc-4d7c0ee02ff3-worker-7 | Mockups browser spec in Chromium and Firefox plus both approved layout captures | done |
 | T6 | tricky: Preserve Earlier mockup and bound comparison drafts during retraction and restore Space-drag at default focus | mockup-popup.js, thread.js, picture-viewport.js and app-picture-zoom.spec.js | Standard · Claude Sonnet 5.5 · medium | wc-4d7c0ee02ff3-worker-8 | Picture-zoom and screenshot specs in both browsers and targeted Check Once Built 1–3 | in_progress |
-| T7 | tricky: Match the approved light primary blue and dark Fit control treatment | thread.css and app-mockups.spec.js | Standard | — | Mockups browser spec in both browsers and exact approved-layout captures | pending |
+| T7 | tricky: Match the approved light primary blue and dark Fit control treatment | thread.css and app-mockups.spec.js | Standard · Claude Sonnet 5.5 · medium | wc-4d7c0ee02ff3-worker-9 | Mockups browser spec in both browsers and exact approved-layout captures | in_progress |
 
 ## Log
 
