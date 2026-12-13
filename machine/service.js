@@ -1002,7 +1002,10 @@ class MachineService {
     for (const file of await fsp.readdir(path.join(this.stateDir, 'message-start')).catch(() => [])) {
       if (!file.endsWith('.json')) continue;
       const record = await readJson(path.join(this.stateDir, 'message-start', file), null);
-      if (record?.instance && record?.name) await this.withSessionLock(record.name, () => this.withHookLock(record.name, () => this.messageStartController().recover(record.instance)));
+      if (record?.instance && record?.name) {
+        this.indexMessageStart(record.name, record.instance);
+        await this.withSessionLock(record.name, () => this.withHookLock(record.name, () => this.messageStartController().recover(record.instance)));
+      }
     }
     await this.recoverFromTmux();
     await this.sweepPlanningCheckouts();
@@ -3557,6 +3560,19 @@ class MachineService {
       throw Object.assign(new Error('message start ledger unavailable'), { status: 503 });
     }
   }
+  indexMessageStart(name, instance) {
+    this.messageStartInstances ||= new Map();
+    if (!this.messageStartInstances.has(name)) this.messageStartInstances.set(name, new Set());
+    this.messageStartInstances.get(name).add(instance);
+  }
+  async isWatchedSubmitId(session, id) {
+    if (!id || session.role === 'lead') return false;
+    const instances = new Set([session.session_instance, ...(this.messageStartInstances?.get(session.name) || [])]);
+    for (const instance of instances) {
+      if (instance && await this.messageStartController().hasId(instance, id)) return true;
+    }
+    return false;
+  }
   messageStartController() {
     if (this.messageStart) return this.messageStart;
     const current = instance => Object.values(this.sessions).find(s => s.session_instance === instance);
@@ -3572,7 +3588,9 @@ class MachineService {
       save: async (instance, data) => {
         const existing = await this.messageStartRecord(instance), s = current(instance);
         if (!existing && !s) throw new Error('unknown session instance');
-        await writeReportFile(this.messageStartFile(instance), JSON.stringify({ instance, name: existing?.name || s.name, thread_id: existing?.thread_id || s.thread_id, data }));
+        const name = existing?.name || s.name;
+        await writeReportFile(this.messageStartFile(instance), JSON.stringify({ instance, name, thread_id: existing?.thread_id || s.thread_id, data }));
+        this.indexMessageStart(name, instance);
       },
       scope: async (instance, generation) => {
         const s = exact(instance, generation);
@@ -3692,7 +3710,7 @@ class MachineService {
     this.managed(name);
     return this.withSessionLock(name, async () => {
       const session = this.managed(name);
-      if (submitId && await this.messageStartController().hasId(session.session_instance, submitId)) throw Object.assign(new Error('message start identity reserved'), { status: 409 });
+      if (await this.isWatchedSubmitId(session, submitId)) throw Object.assign(new Error('message start identity reserved'), { status: 409 });
       if (!allowStarting) this.assertSuccessionInput(session);
       if (!allowStarting && session.lead_input?.enrolled) {
         throw Object.assign(new Error('session is enrolled in lead-input'), { status: 409 });
@@ -3715,7 +3733,7 @@ class MachineService {
   }
   async managedSubmitFenced(name, input) {
     const session = this.managed(name);
-    if (input?.submit_id && await this.withSessionLock(name, () => this.messageStartController().hasId(session.session_instance, input.submit_id))) throw Object.assign(new Error('message start identity reserved'), { status: 409 });
+    if (input?.submit_id && await this.withSessionLock(name, () => this.isWatchedSubmitId(session, input.submit_id))) throw Object.assign(new Error('message start identity reserved'), { status: 409 });
     return managedSubmit(this, name, input, {
       adapters,
       runSubmitLocked: (sessionName, text, opts) => this.runSubmit(sessionName, text, opts),
