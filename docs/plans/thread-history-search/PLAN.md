@@ -178,8 +178,8 @@ Add an optional case-sensitive search control, off by default. With the control 
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|---|---|---|---|---|---|
-| T1 | tricky — Build authenticated thread search and validate the server contract | viewer/app/{routes,hub,compact,chat-cache,chat-search}.js, shared Markdown and attachment reader helpers, Node tests, API.md | Standard · GPT gpt-6.1-terra (high) | wc-abdea5204873-worker-2 | Spec Node commands and server cases | in_progress |
-| T3 | tricky — Build the phone and desktop search panel and result navigation | viewer/pages/thread.{js,html,css}, search browser spec and Firefox list, viewer router and thread guide | Standard · GPT gpt-6.1-terra | wc-abdea5204873-worker-3 | Spec browser commands, comparison captures and Check Once Built 1 and 2 | in_progress |
+| T1 | tricky — Build authenticated thread search and validate the server contract | viewer/app/{routes,hub,compact,chat-cache,chat-search}.js, shared Markdown and attachment reader helpers, Node tests, API.md | Standard · GPT gpt-6.1-terra (high) | wc-abdea5204873-worker-2 | Spec Node commands and server cases | done |
+| T3 | tricky — Build the phone and desktop search panel and result navigation | viewer/pages/thread.{js,html,css}, search browser spec and Firefox list, viewer router and thread guide | Standard · GPT gpt-6.1-terra | wc-abdea5204873-worker-3 | Spec browser commands, comparison captures and Check Once Built 1 and 2 | pending |
 | T2 | Evaluate the case-sensitive follow-up and report findings | docs/plans/thread-history-search/reports/T2.md only | Standard | | Source-only discovery, isolated trial and starter rerun | pending |
 
 ## Log
@@ -189,3 +189,8 @@ Add an optional case-sensitive search control, off by default. With the control 
 - 2026-12-12 — Started fresh on the approved plan 5d35a8364 (approval 5965c6d6-63f8-4f29-84f6-74fb7539b296). T1 owns both Check Once Built rows and the integrated build will rerun both. T2 follows T1 acceptance and integration.
 
 - 2026-12-12 — T1 attempt 1 returned blocked at d310442d9 with only its incomplete report. Split the remaining work into disjoint server and page tasks, with a fixed response contract. T3 owns both Check Once Built rows.
+- 2026-12-12 — Choice: T1, chat Markdown: reused the renderer traversal with a synchronous minimal text tree and explicit block, line and cell separators.
+- 2026-12-12 — Choice: T1, display metadata: used the chat renderer's thread-derived lead name and “You” for human hits.
+- 2026-12-12 — Choice: T1, excerpts: centered context around the first span and used spare context on the other side.
+- 2026-12-12 — T1 accepted (band: self) at e99f3b7ab. The starter reran 107 chat, search and Markdown tests and 42 comparison tests. Verified the empty-row regression correction, shared revisions, lazy candidate projection, publication/credential boundaries, and that the branch report was its only plan path.
+- 2026-12-12 — T3 attempt 1 returned blocked at ec48cd264 after its off-window test failed twice. Retrying with its draft patch after T1 landed, real endpoint assertions, row-key selector correction, a held successful row response, import race checks and fresh visual evidence.
