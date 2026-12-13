@@ -948,7 +948,7 @@ function createLeadTerminalController(deps = {}) {
    * Lock-held key handler. Caller must already hold withSessionLock + withHookLock.
    * Returns `{ result, relayNeeded }`.
    */
-  async function handleKeyLocked(session, request = {}, relayState = { needed: false }) {
+  async function handleKeyLocked(session, request = {}, relayState = { needed: false }, manual = null) {
     const keys = typeof request === 'string' ? request : request.keys;
     if (typeof keys !== 'string' || !keys) {
       throw Object.assign(new Error('keys required'), { status: 400 });
@@ -965,7 +965,13 @@ function createLeadTerminalController(deps = {}) {
 
     const lt = ensureLeadTerminal(session);
     const adapter = getAdapter(session.cli);
-    const pane = safePane(name);
+    const capture = manual ? () => {
+      try { return manual.capture(); } catch { return null; }
+    } : () => safePane(name);
+    const sendKey = () => runTmux(manual
+      ? ['send-keys', '-t', manual.target, '--', keys]
+      : ['send-keys', '-t', name, keys]);
+    const pane = capture();
     if (pane === null) throw makeRefusal('pane_unavailable');
 
     // Synchronize prompt observation before classifying the key.
@@ -996,7 +1002,7 @@ function createLeadTerminalController(deps = {}) {
 
       // Immediately after durable save and before keypress, capture a fresh pane
       // and reclassify epoch, selected action, and permitted action for that key.
-      const freshPane = safePane(name);
+      const freshPane = capture();
       if (freshPane === null) {
         if (lt.active_prompt?.id === savedPromptId) lt.active_prompt.pending_dismissal = null;
         lt.last_refusal = { kind: 'permission_response', reason: 'pane_unavailable', prompt_id: savedPromptId, epoch: savedEpoch, at: now() };
@@ -1012,7 +1018,7 @@ function createLeadTerminalController(deps = {}) {
       // The observation above can await a save after its own capture. For the picker, recapture and validate once more
       // with no await between this check, the Archive fence and the key, so a screen that changed meanwhile gets no key.
       if (recheck.ok && !epochChanged && lt.active_prompt.scope === MODEL_PICKER_SCOPE) {
-        const livePane = safePane(name);
+        const livePane = capture();
         recheck = livePane === null
           ? { ok: false, reason: 'pane_unavailable' }
           : validatePermissionResponse(session, lt, observeEvidence(session, livePane, adapter), request.permission_prompt, keys, adapter);
@@ -1028,11 +1034,17 @@ function createLeadTerminalController(deps = {}) {
         throw makeRefusal(refusalReason);
       }
 
-      const sendRes = runTmux(['send-keys', '-t', name, keys]);
+      try { manual?.beforeWrite(); }
+      catch (error) {
+        if (lt.active_prompt?.pending_dismissal?.prompt_id === savedPromptId) lt.active_prompt.pending_dismissal = null;
+        await persistSessions();
+        throw error;
+      }
+      const sendRes = sendKey();
       if (!sendRes.ok) throw Object.assign(new Error('tmux keys failed'), { status: 409 });
 
       // Re-observe immediately to see if prompt already cleared synchronously.
-      const postPane = safePane(name);
+      const postPane = capture();
       if (postPane !== null) {
         const postObs = await observePaneLocked(session, postPane, adapter);
         if (postObs.relayNeeded) relayState.needed = true;
@@ -1091,7 +1103,7 @@ function createLeadTerminalController(deps = {}) {
         ? await checkFreshProviderRun(session, intent)
         : null;
 
-      const freshPane = safePane(name);
+      const freshPane = capture();
       if (freshPane === null) {
         intent.status = 'refused';
         intent.outcome = 'pane_unavailable';
@@ -1112,7 +1124,14 @@ function createLeadTerminalController(deps = {}) {
         throw makeRefusal(intent.outcome);
       }
 
-      const sendRes = runTmux(['send-keys', '-t', name, keys]);
+      try { manual?.beforeWrite(); }
+      catch (error) {
+        intent.status = 'refused';
+        intent.outcome = error.code || 'typing_stale';
+        await persistSessions();
+        throw error;
+      }
+      const sendRes = sendKey();
       if (!sendRes.ok) throw Object.assign(new Error('tmux keys failed'), { status: 409 });
 
       intent.status = 'sent';
@@ -1161,7 +1180,8 @@ function createLeadTerminalController(deps = {}) {
 
     // 7. Normal terminal editing / navigation outside owned draft
     if (archiveFenced(session.thread_id)) throw makeRefusal('thread_archiving');
-    const sendRes = runTmux(['send-keys', '-t', name, keys]);
+    manual?.beforeWrite();
+    const sendRes = sendKey();
     if (!sendRes.ok) throw Object.assign(new Error('tmux keys failed'), { status: 409 });
     return { relayNeeded: relayState.needed, result: { ok: true, compacting: Boolean(session.compacting) } };
   }

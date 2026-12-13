@@ -18,6 +18,7 @@ const { windowsTarget, rewriteUrl } = require('./lib/win-mark');
 const { missingPrograms } = require('./lib/project-programs');
 const { projectIdentity, readKeyStore, launchKeys, keyReferences, usableReason } = require('./lib/project-keys');
 const leadInput = require('./lib/lead-input');
+const { createTerminalTyping } = require('./lib/terminal-typing');
 const {
   createLeadTerminalController,
   getPublicMetadata: getTerminalPublicMetadata,
@@ -612,6 +613,14 @@ class MachineService {
     this.screens = new ScreenManager(this);
     this.win = new WinBridge(this, options.win || {});
     this.traceLogger = options.traceLogger || createAsyncTraceLogger();
+    this.typing = createTerminalTyping(this, {
+      transferForManualLocked: leadInput.transferForManualLocked && (session => leadInput.transferForManualLocked(this, session)),
+      capturePane: (session, target) => {
+        const args = ['capture-pane', '-p', ...(connectors.manifest(session.cli)?.joinPaneLines ? ['-J'] : []), '-t', target];
+        const result = this.tmux(args);
+        return result.ok ? scrubOutput(result.stdout) : null;
+      },
+    });
     this.leadTerminal = createLeadTerminalController({
       getSession: name => this.sessions[name] || null,
       getSessions: () => Object.values(this.sessions),
@@ -6476,7 +6485,7 @@ class MachineService {
           }
           const session = this.managed(name);
           if (!isSessionEnrolled(session)) {
-            return send(response, 200, { pane: this.pane(name, true, history) });
+            return send(response, 200, { pane: this.pane(name, true, history), typing: this.typing.paneMetadata(session, url.searchParams.get('typing_view'), url.searchParams.get('typing_generation')) });
           }
           let relayNeeded = false;
           const payload = await this.withSessionLock(name, () => this.withHookLock(name, async () => {
@@ -6503,7 +6512,7 @@ class MachineService {
             else if (scrollback && meta.permission_prompt?.scope === 'model_picker') {
               meta.permission_prompt.action_line = meta.permission_prompt.action_row + scrollback;
             }
-            return { pane, ...meta };
+            return { pane, ...meta, typing: this.typing.paneMetadata(current, url.searchParams.get('typing_view'), url.searchParams.get('typing_generation')) };
           }));
           if (relayNeeded) this.leadTerminal.scheduleRelay(name);
           return send(response, 200, payload);
@@ -6523,6 +6532,10 @@ class MachineService {
         }
         if (request.method === 'POST' && pathBits[3] === 'submit' && pathBits.length === 4) { const input = await bodyOf(request); const result = await this.submit(name, String(input.text || ''), { submitId: input.submit_id, midTurn: input.mid_turn === true, restartContext: input.restart_context === true }); return send(response, 200, result); }
         if (request.method === 'GET' && pathBits[3] === 'submit' && pathBits.length === 5) return send(response, 200, await this.getSubmissionStatus(name, decodeURIComponent(pathBits[4])));
+        if (request.method === 'POST' && pathBits[3] === 'typing' && pathBits.length === 4) {
+          try { return send(response, 200, await this.typing.execute(name, await bodyOf(request))); }
+          catch (error) { return send(response, error.status || 500, { error: error.message || String(error), ...(error.code ? { code: error.code } : {}), ...(error.typing ? { typing: error.typing } : {}), ...(error.refused ? { refused: true } : {}), ...(error.no_effect ? { no_effect: true } : {}), ...(error.reason ? { reason: error.reason } : {}), ...(error.guidance ? { guidance: error.guidance } : {}) }); }
+        }
         if (request.method === 'POST' && pathBits[3] === 'keys') {
           const input = await bodyOf(request);
           const payload = typeof input === 'string'
