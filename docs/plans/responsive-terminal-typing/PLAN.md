@@ -171,7 +171,7 @@ flowchart TD
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | tricky — Machine manual Typing ownership, wire and direct/scoped writes | machine/lib/{terminal-typing,lead-terminal}.js and manual sections of machine/service.js, machine/test/lead-terminal.test.js, API and router | GPT Heavy / gpt-6.2-sol | wc-398f904b2bc2-worker-8 | Machine lead-terminal and isolated ownership/transport checks | in_progress |
+| T1 | tricky — Machine manual Typing ownership, wire and direct/scoped writes | machine/lib/{terminal-typing,lead-terminal}.js and manual sections of machine/service.js, machine/test/lead-terminal.test.js, API and router | GPT Heavy / gpt-6.2-sol | wc-398f904b2bc2-worker-8 | Machine lead-terminal and isolated ownership/transport checks | done |
 | T2 | tricky — Hub Typing admission and queue accounting | viewer/app/, viewer/AGENTS.md, viewer/test/app-hub.test.js and viewer/test/app-compaction.test.js | GPT Standard / gpt-6.1-terra (xhigh) | wc-398f904b2bc2-worker-6 | Approved hub suite, supports integrated Check Once Built #2 | in_progress |
 | T3 | tricky — Ordered browser batches, visible echo and terminal guidance | viewer/pages/ and terminal browser fixtures | GPT Standard / gpt-6.1-terra (xhigh) | wc-398f904b2bc2-worker-7 | Approved browser suite and before/after timings | in_progress |
 | T4 | Guide entries and source references | docs/guide/ | Standard (resolved at dispatch) | — | Verify guide links and source pointers against integrated code | pending |
@@ -179,6 +179,15 @@ flowchart TD
 | T6 | tricky — Legacy chat and compaction through the Typing fence, with Pi composer evidence | machine/service.js legacy and compaction, machine/test/{service,session-compaction,pi}.test.js, connectors/ | Standard (resolved at dispatch) | — | Approved machine service, compaction and Pi suite and check #1 cleanup | pending |
 
 ## Log
+
+- 2026-12-12 — T1 accepted (band: self): `4f9fb5ea8` fixed the escaped semicolon and pins the batch to one physical tmux pane. Independent rerun passed 37 tests, including the exact-byte isolated tmux fixture. Empty visual evidence was checkpointed.
+- 2026-12-12 — Choice: T1, pane identity: bind the server PID, window ID and pane ID on acquire, and retire ownership when a later request sees a different active pane.
+- 2026-12-12 — Choice: T1, pane status: probe physical identity only when the requesting view and generation identify the current owner.
+- 2026-12-12 — Choice: T1, payload: match the hub's key vocabulary and URL-safe identifier validation.
+- 2026-12-12 — Choice: T1, literal transport: append an empty argv word after literal Enter or C-m so the existing idle backstop records only named submission keys.
+- 2026-12-12 — Choice: T1, generation rotation: keep the existing lease and clear the incomplete-write hold after rotation. A scoped no-effect refusal consumes the sequence without requiring rotation.
+- 2026-12-12 — Choice: T1, labeled actions: capture and write to the pinned pane, and settle a pending intent when the last write check declines it.
+- 2026-12-12 — Choice: T1, verification: assert raw bytes in two fixture panes under an isolated tmux socket, with a temp PATH shim selecting that socket for the normal machine write boundary.
 
 - 2026-12-12 — T1 attempt 2 at `5d4612c0a` passed the isolated machine lead-terminal suite (36 tests) on independent rerun. A real isolated tmux argv check then showed its trailing-semicolon escape adds a visible backslash. The draft also re-runs tmux list-sessions for each sub-write. Returned to a narrower Heavy attempt with the corrected escaping and one liveness lookup per batch as acceptance requirements.
 
