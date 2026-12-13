@@ -4458,7 +4458,9 @@
 
   function renderCard(card, { inPinned = false, owner = '', popupFor = null } = {}) {
     const box = el('div', 'card card-' + card.kind);
-    box.id = 'card-' + card.id; box.dataset.card = card.id; box.dataset.kind = card.kind;
+    // The app resolves links to mockup previews through their gallery or group, so only standalone cards own fragment IDs.
+    if (!owner && !popupFor) box.id = 'card-' + card.id;
+    box.dataset.card = card.id; box.dataset.kind = card.kind;
     const off = card.answered || card.retracted_at || thread().archived || frozen();
     if (card.answered) box.classList.add('is-answered');
     if (card.retracted_at) box.classList.add('is-retracted');

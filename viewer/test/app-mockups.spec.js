@@ -1344,6 +1344,7 @@ async function realFull(page, made) {
   });
 }
 test.describe('full fallback targets on the real server', () => {
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
   test('a legacy card reused by a later reply keeps its legacy home', async ({ page }) => {
     const made = await seed(); const { b1: legacy, a2 } = await storeRealReply(made, 3);
     // A later revision brings the legacy screen back as a changed member of a reply.
@@ -1354,9 +1355,29 @@ test.describe('full fallback targets on the real server', () => {
       t.gallery.replies.push({ id: 'rep3', version_id: 'v3', result_id: 'r3', accepted_at: at, seq: 2, kind: 'revision', caption: 'Brought it back.', reply_to: null, notes: {} });
     });
     await realFull(page, made);
-    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}#card-${legacy.id}`);
-    await expect(page.locator('[data-key="gallery"]')).toBeAttached();
-    await expect(page.locator('.gallery-heading')).toBeFocused();
+    // Firefox resolves a native fragment again at document load. Keep load pending until app navigation has focused the gallery.
+    let finishLoad;
+    const held = new Promise((resolve) => { finishLoad = resolve; });
+    await page.route('**/focus-probe-resource', async (route) => {
+      await held;
+      await route.fulfill({ contentType: 'image/png', body: png });
+    });
+    await page.route((url) => url.pathname.endsWith('/app/thread') && url.searchParams.get('id') === made.id, async (route) => {
+      const response = await route.fetch();
+      const text = await response.text();
+      await route.fulfill({ response, body: text.replace('<header id="app-nav"', '<img src="/focus-probe-resource" hidden><header id="app-nav"') });
+    });
+    const heading = page.locator('.gallery-heading');
+    try {
+      await page.goto(`${ctx.server.url}/app/thread?id=${made.id}#card-${legacy.id}`, { waitUntil: 'domcontentloaded' });
+      await expect(heading).toBeFocused();
+      expect(await page.evaluate(() => document.readyState)).toBe('interactive');
+    } finally {
+      finishLoad();
+    }
+    await page.waitForLoadState('load');
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(heading).toBeFocused();
     await expect(page.locator('.mo-dialog')).toHaveCount(0);
     void a2;
   });
