@@ -103,8 +103,8 @@ function create(deps) {
         chain.settled = true; chain.result = 'no-effect'; chain.ack_pending = true;
         releaseGate(target, chain);
       } else await showAlert(thread, target, chain, 'blocked');
-    } else if (value.state === 'unavailable' || value.state === 'stopped') {
-      await showAlert(thread, target, chain, value.state);
+    } else if (['unavailable', 'stopped', 'retired'].includes(value.state)) {
+      await showAlert(thread, target, chain, value.state === 'stopped' ? 'stopped' : 'unavailable');
     } else if (value.state === 'absent' && target.live === false) await showAlert(thread, target, chain, 'stopped');
   }
   async function settle(thread, target, value, { status = false, event = false } = {}) {
@@ -188,19 +188,39 @@ function create(deps) {
       return response;
     } catch { await failure(thread, target); return null; }
   }
-  async function acknowledge(thread, target) {
-    const chain = get(target); if (!chain?.ack_pending) return false;
+  async function sendAck(thread, target, identity) {
     try {
-      const response = await call(thread, target, 'ack', { version: 1, session_instance: chain.session_instance, chain_id: chain.chain_id });
-      if (!response || response.version !== 1 || response.session_instance !== chain.session_instance || response.chain_id !== chain.chain_id || response.acknowledged !== true) return false;
-      if (chain.result === 'no-effect') {
-        const entry = target.queue?.find(item => item.id === chain.entry.id && item.submit_id === chain.chain_id);
-        if (entry) delete entry.submit_id;
-      }
-      delete target._message_start;
-      await persist(thread); return true;
+      const response = await call(thread, target, 'ack', { version: 1, ...identity });
+      return response?.version === 1 && response.session_instance === identity.session_instance
+        && response.chain_id === identity.chain_id && response.acknowledged === true;
     } catch { return false; }
   }
-  return { get, ownsGate, releaseGate, reserve, settle, failure, consumeDismissal, bind, prepareSubmit, replay, lookup, acknowledge };
+  async function acknowledge(thread, target) {
+    const chain = get(target);
+    if (!chain?.ack_pending) return false;
+    const identity = { session_instance: chain.session_instance, chain_id: chain.chain_id };
+    const accepted = await sendAck(thread, target, identity);
+    if (chain.result === 'no-effect') {
+      if (!accepted) return false;
+      const entry = target.queue?.find(item => item.id === chain.entry.id && item.submit_id === chain.chain_id);
+      if (entry) delete entry.submit_id;
+    } else if (!accepted) {
+      (target._message_start_acks ||= []).push(identity);
+    }
+    delete target._message_start;
+    await persist(thread);
+    return accepted;
+  }
+  async function retryAcks(thread, target) {
+    const pending = target._message_start_acks;
+    if (!pending?.length) return;
+    const keep = [];
+    for (const identity of pending) if (!await sendAck(thread, target, identity)) keep.push(identity);
+    if (keep.length === pending.length) return;
+    if (keep.length) target._message_start_acks = keep;
+    else delete target._message_start_acks;
+    await persist(thread);
+  }
+  return { get, ownsGate, releaseGate, reserve, settle, failure, consumeDismissal, bind, prepareSubmit, replay, lookup, acknowledge, retryAcks };
 }
 module.exports = { create, WINDOW_MS };
