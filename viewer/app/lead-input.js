@@ -832,6 +832,12 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
     const entry = queue[i];
     if (!entry.submit_id || entry.source === 'consultation') continue;
     const rec = entry._lead_input;
+    // The machine explicitly declined before writing. Keep this exact reservation for
+    // the next queue wake instead of finalizing an absent receipt as unsent.
+    if (rec?.state === 'no_effect' && rec.typing_refusal === true) {
+      if (!target.live) { clearEntryReservation(entry, { preservePriority: Boolean(entry.send_now_priority) }); changed = true; }
+      continue;
+    }
     if (isPermanentNoEffect(rec)) {
       unresolved = true;
       break;

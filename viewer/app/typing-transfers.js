@@ -1,5 +1,35 @@
 'use strict';
 
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const marked = new WeakMap();
+function markerPath(hub, id, name) {
+  const key = crypto.createHash('sha256').update(JSON.stringify([id, name])).digest('hex');
+  return path.join(hub.stateDir, 'typing-admissions', key);
+}
+// This independent local fence survives a hub restart without waiting for the
+// thread lock. Archive admission and this write share the short admission lane.
+async function markAdmission(hub, id, name) {
+  let map = marked.get(hub);
+  if (!map) marked.set(hub, map = new Map());
+  const file = markerPath(hub, id, name);
+  if (map.has(file)) return map.get(file);
+  const write = (async () => {
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    const handle = await fs.open(file, 'a');
+    try { await handle.sync(); } finally { await handle.close(); }
+    const directory = await fs.open(path.dirname(file), 'r');
+    try { await directory.sync(); } finally { await directory.close(); }
+  })();
+  map.set(file, write);
+  try { await write; } catch (error) { map.delete(file); throw error; }
+}
+async function hasAdmission(hub, id, name) {
+  try { await fs.access(markerPath(hub, id, name)); return true; }
+  catch (error) { return error.code !== 'ENOENT'; }
+}
+
 const pending = new WeakMap();
 function begin(hub, id, name) {
   let map = pending.get(hub);
@@ -66,7 +96,7 @@ async function reconcileOnce(hub, threadId, name) {
   const before = await hub.threadSnapshot(threadId);
   const target = before.sessions?.find(item => item.name === name);
   if (!target) return;
-  const attempts = (target.queue || []).filter(entry => entry.submit_id).map(entry => ({
+  const attempts = (target.queue || []).filter(entry => entry.submit_id && !entry._lead_input?.typing_refusal).map(entry => ({
     id: entry.id, submit: entry.submit_id, protocol: entry._lead_input?.protocol,
     machine: entry._lead_input?.machine ?? before.machine, session: entry._lead_input?.session ?? entry._managed_retry?.session ?? name,
     instance: entry._lead_input?.session_instance ?? target.session_instance ?? null,
@@ -100,4 +130,4 @@ async function reconcileOnce(hub, threadId, name) {
   }
   require('./sessions.js').wakeOrdinary(hub, threadId, name).catch(() => {});
 }
-module.exports = { hold, rows, matches, reconcile, begin, active, protect };
+module.exports = { hold, rows, matches, reconcile, begin, active, protect, markAdmission, hasAdmission };

@@ -692,7 +692,7 @@ async function reconcileQueue(hub, id) {
   await hub.updateThread(id, (t) => {
     for (const entryId of transferred) {
       const entry = (t._archived_queue || []).find(item => item.id === entryId);
-      if (entry) entry.terminal_transferred = true;
+      if (entry && !entry.terminal_transferred) { entry.terminal_transferred = true; entry.v = (entry.v || 0) + 1; }
     }
     for (const [entryId, state] of settled) {
       const entry = (t._archived_queue || []).find((item) => item.id === entryId);

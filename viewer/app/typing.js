@@ -65,19 +65,28 @@ async function dispatch(hub, name, body) {
       if (['batch', 'action'].includes(body.op)) finishTransfer = transfers.begin(hub, thread.id, name);
       return send();
     }, {
-      beforeDispatch: fresh => allowed(hub, fresh, name, body, machine),
+      beforeDispatch: async fresh => {
+        if (!allowed(hub, fresh, name, body, machine)) return false;
+        if (['batch', 'action'].includes(body.op)) {
+          await transfers.markAdmission(hub, thread.id, name);
+          fresh = await hub.threadSnapshot(thread.id);
+        }
+        return allowed(hub, fresh, name, body, machine);
+      },
     });
     if (!started.promise) throw appError(409, 'session is unavailable or has changed');
     try {
       return await started.promise;
     } finally {
-      if (finishTransfer || body.op === 'release') {
+      if (finishTransfer) {
         deferred = true;
         transfers.reconcile(hub, thread.id, name).catch(() => {}).finally(() => {
           finishTransfer?.();
           releaseSlot();
           require('./sessions.js').wakeOrdinary(hub, thread.id, name).catch(() => {});
         });
+      } else if (body.op === 'release') {
+        require('./sessions.js').wakeOrdinary(hub, thread.id, name).catch(() => {});
       }
     }
   } finally { if (!deferred) releaseSlot(); }
