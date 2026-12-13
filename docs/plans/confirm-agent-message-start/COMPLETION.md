@@ -1,0 +1,100 @@
+---
+slug: confirm-agent-message-start
+date: 2026-12-13
+implemented-by: gpt-6.1-terra standard and gpt-6.2-sol sub-lead integration
+verified-by: []
+---
+
+# Completion Report — Confirm agents start on delivered messages
+
+Approved input `627994e92c79da0efa9fa33df21684247eae0bb7` and approval card `548eb1a3-69bb-49ac-aa42-605888f0e2db`. The implementation concerns ordinary queued non-lead delivery and uses the merged idle backstop alongside the new start watch.
+
+## Spec coverage
+
+| Spec item | Origin | Implemented at | Validated by |
+|-----------|--------|----------------|--------------|
+| S1 ordinary eligibility and ownership | this run, building on the existing idle tracker | `viewer/app/sessions.js:2229`, `viewer/app/delivery-checks.js:30`, `machine/service.js:3691` | Existing idle, durable delivery, Send now and lead-input checks |
+| S2 version boundary, immutable attempt and retirement | this run | `viewer/app/message-start.js:30`, `machine/service.js:3568`, `machine/service.js:3668`, `machine/lib/message-start.js:145`, `machine/lib/message-start.js:183` | Machine real HTTP route fixtures, hub mixed-version fixtures and Check Once Built 1 |
+| S3 proof, non-working clock and composer safety | this run | `machine/lib/message-start.js:61`, `machine/lib/message-start.js:152`, `connectors/message-start-evidence.js:38` | Machine core and adapter fixtures covering replay, clock, exact text, prompts, provider queues and old boundaries |
+| S4 settlement, retries, holds and alert workflow | this run | `viewer/app/message-start.js:110`, `viewer/app/message-start.js:139`, `viewer/app/sessions.js:2112`, `viewer/app/sessions.js:2193`, `viewer/app/sessions.js:2904` | Hub core and integration cases and actual browser needs dismissal |
+| S5 public projections, docs and validation | this run | `viewer/app/sessions.js:299`, `machine/API.md`, `docs/guide/threads.md:98`, `test-support/test-map.json:35` | Public queue/session fixture, machine read-only routes, approved commands and selected comparison/upload checks |
+| S6 engineering pilot | this run | Report-only evaluation saved with this plan | See Engineering pilot below |
+
+## Deviations from plan
+
+The connector evidence readers cap complete transcript scans at 16 MiB. An oversized or damaged source yields an unavailable boundary or scan, so unsupported evidence never authorizes a retry. Initial delivery with an unusable boundary follows the approved guarded unverified path. The browser check uses the existing needs card with the new copy and linked agent.
+
+## Routers
+
+The machine and viewer routers document the durable watch owners. The connector contract and router describe the optional paired bounded evidence methods. The affected thread guide and index document dismissal and stopped-agent handling.
+
+## Validation evidence
+
+### Check Once Built
+
+**Row 1 passed.** The sub-lead ran an isolated loopback machine fixture with a real guarded Claude submit and a deterministic local transcript, the actual approved-base hub source at `627994e92c79da0efa9fa33df21684247eae0bb7`, and the integrated hub at `dafe3c786bf94cc35de9246efde519991f17af31`. After the first accepted submit, the queue was already empty and one sent item was recorded. The machine spooled the start proof. The downgraded HTTP event route returned generic 202 and persisted delivery ID `76ccd26d-6cd6-4c42-bb4c-df5047296865` and the original `retain_queue` gate. The machine removed the spool file on receipt. On the same hub state, the re-upgraded process made a read-only status lookup despite the recorded ID and empty queue, settled the stored proof and released the gate. Repeating the old verdict left one sent item, one Enter, the same turn records and no needs alert. The service could not redeliver an event while the new hub ran, proving the status path did the settlement.
+
+```text
+Downgraded hub retained gate with empty queue and recorded delivery ID 76ccd26d-6cd6-4c42-bb4c-df5047296865
+Re-upgraded hub reconciled durable proof, settled once, released gate, and sent no duplicate key.
+```
+
+### Approved commands
+
+```bash
+bash machine/test/run.sh machine/test/message-start.test.js machine/test/idle-backstop.test.js machine/test/lead-input.test.js machine/test/connectors-contract.test.js machine/test/name-guard.test.js machine/test/hook-timing-lookup.test.js
+```
+
+58 passed and the existing name guard failed in the two Gemini provider-order lines in `viewer/pages/settings.js:2801` and `:2803`. The same named test and exact two errors reproduce at comparison commit `a9281d383c12ca4551baeaab617b7f914c51031a`.
+
+```bash
+npm --prefix viewer test -- test/app-message-start.test.js test/app-idle-backstop.test.js test/app-durable-delivery-admission.test.js
+```
+
+52 passed.
+
+```bash
+npm --prefix viewer run test:browser -- test/app-send-now.spec.js
+```
+
+12 Chromium checks passed.
+
+```bash
+bash machine/test/run.sh machine/test/comparison-exact-entrypoint.test.js machine/test/comparison-fallback.test.js machine/test/comparison-launch.test.js machine/test/comparison-runtime.test.js machine/test/comparison-worker-cleanup.test.js machine/test/upload-source-integration.test.js
+```
+
+26 passed.
+
+```bash
+npm --prefix viewer test -- test/app-comparison-fallback.test.js test/app-comparison-launch-integration.test.js test/app-comparison-publication-integration.test.js test/app-comparison-verifier-delivery.test.js
+```
+
+42 passed.
+
+Additional targeted checks passed for the machine core, connector evidence, hub core, and needs interaction. The independent browser rerun of `npm --prefix viewer run test:browser -- test/app-message-start.spec.js` passed. It verified the alert text, agent terminal link and user dismissal persisted for read-only reconciliation. The isolated evidence is a fixture execution with terminal doubles and real connector readers.
+
+### Full run and later checks
+
+Pending independent verification and full run.
+
+## Known gaps / residual risks
+
+The plan's Accepted Risks table remains in force. While downgraded, the old hub preserves the hold for an unresolved watched send until the upgrade is restored. Live provider behavior was not exercised against signed-in production sessions.
+
+## Engineering pilot
+
+The probe was the saved 90-second non-working window for automatic retry. Initial delivery and each user-dismissal attempt kept 60 seconds. The isolated base was `1931bd21346de3b62f12e505f999266fb105418e`. The fresh ordinary worker received the follow-up and boundaries only, discovered from source in a history-free export, and committed [reports/T4.md](reports/T4.md). I compared its branch against the pilot base and found exactly that report. The feature branch retains the approved 60-second window.
+
+| Check | Final score | Concrete evidence |
+|-------|-------------|-------------------|
+| Find it | Pass | The preserved note predates the patch and names `viewer/app/message-start.js` plus the focused caller tests. It records the router and source searches, the single `window_ms` assignment and the machine's separate sampled clock, with no reported access to the plan or live checkout. |
+| Change it | Pass | Diff against a separately exported base changes one production line, at attempt payload creation in the dedicated hub owner, and three scratch test files. Only automatic attempts receive 90,000 ms. Initial/user timing, transport deadline, key guard, shared queue wiring and the machine's idle clock are untouched by the isolated patch. |
+| Check it | Pass | Both executions of the three changed-behavior fixture files passed all 25 tests. They covered the 60/90/60 payloads, non-working expiry with a working interval excluded, one positive proof and no expiry verdict at the longer boundary, an unsafe retry that blocked with no keys, and single hub settlement. Both executions of the existing idle-backstop and durable lead-delivery files passed all 66 checks, including Send now. |
+
+The first preservation run encountered fixture Git revision probes in a history-free export. A scratch-only shim reported the known export SHA for those probes, and the worker and sub-lead each reran the preservation tests successfully with that shim. The changed-behavior check also succeeded without the shim. Evidence combines machine fake-clock and hub settlement fixtures, rather than a single end-to-end timed terminal run.
+
+Compared with the saved direct-extension estimate, the actual follow-up changed only the extracted attempt owner. It did not require editing the general session delivery path or either machine timer. The trial added one fresh worker, the export and revision shim, three scratch test edits and one sub-lead rerun. The original estimate remains an estimate and was not independently built or timed.
+
+## Remediation rounds
+
+None yet.
