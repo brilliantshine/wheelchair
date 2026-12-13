@@ -210,8 +210,8 @@ Give an automatic retry 90 seconds of non-working time to show a start before ra
 | T5 | Connector-specific bounded watch evidence (tricky) | connectors, machine/test/message-start-evidence.test.js | Standard, gpt-6.1-terra high | wc-879b5ca6f20a-worker-6 | Connector evidence, contract and lead regressions | done |
 | T6 | Machine service wiring from integrated T1 + T5 (tricky) | machine/service.js, machine/lib/message-start.js | Standard, gpt-6.1-terra high | wc-879b5ca6f20a-worker-9 | Syntax, machine core, connector evidence and idle regressions | done |
 | T7 | Hub delivery wiring and projections after T2 (tricky) | viewer/app, viewer/test/app-message-start-core.test.js, viewer/AGENTS.md | sub-lead integration | wc-879b5ca6f20a-sub-lead-2 | Existing ordinary delivery, lead, Send now and comparison regressions | done |
-| T8 | Hub integration coverage after T6 + T7 (tricky) | viewer/test/app-message-start.test.js, viewer/test/app-message-start.spec.js | sub-lead with UI retry | — | S5 hub commands, new needs interaction and existing override | pending |
-| T9 | Machine route fixtures and API/router after T6 (tricky) | machine/test/message-start.test.js, machine/AGENTS.md, machine/API.md | Standard, gpt-6.1-terra | wc-879b5ca6f20a-worker-11 | All approved S5 machine checks | in_progress |
+| T8 | Hub integration coverage after T6 + T7 (tricky) | viewer/test/app-message-start.test.js, viewer/test/app-message-start.spec.js | sub-lead and Standard, gpt-6.1-terra high | wc-879b5ca6f20a-worker-13 | S5 hub commands, new needs interaction and existing override | in_progress |
+| T9 | Machine route fixtures and API/router after T6 (tricky) | machine/test/message-start.test.js, machine/AGENTS.md, machine/API.md | Standard, gpt-6.1-terra | wc-879b5ca6f20a-worker-11 | All approved S5 machine checks | done |
 
 ## Log
 
@@ -240,3 +240,6 @@ Give an automatic retry 90 seconds of non-working time to show a start before ra
 - 2026-12-13 — T3 accepted (band: self): `f5f2a7a3e9e97b4a5bfcb41a3d08395167c228dc` passed the picker and whitespace checks and added accurate user guide coverage. The sub-lead will remap any further shifted citation lines on the integrated tip.
 - 2026-12-13 — Choice: T3, test map: explicitly include the new owner and integration fixtures alongside existing comparison and upload selections.
 - 2026-12-13. T8 and T9 partial fixtures were recovered from `c34a1de0f` and `49fcffd8e`. Continuing route assertions on a genuinely empty Claude composer. Reassigning the existing needs surface to a fresh narrow UI lane while the sub-lead takes additional hub and machine checks.
+- 2026-12-13 — T9 accepted (band: self): reproduced the fixture's false refusal on the literal Claude draft “Try anything,” then seeded an empty composer and reran. Route/recovery/spool and existing machine tests passed except the independently reproduced name-guard baseline. The selected comparison/upload group passed 26 checks.
+- 2026-12-13 — Choice: T9, machine route fixtures: run a loopback service with an isolated Claude transcript, simulated terminal and HTTP receipt, keeping the observed verdict through generic receipt and status independently of acknowledgement.
+- 2026-12-13. T8 continued with integrated fixtures for proof recovery after old delivery receipt, privacy, held retry, deduplicated sender/stopped notices, rollback and saved dismissals, and pre-upgrade legacy IDs. Five hub fixture tests passed. Narrow fresh UI lane dispatched for the existing needs interaction.
