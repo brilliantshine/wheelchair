@@ -1,6 +1,6 @@
 ---
 slug: responsive-terminal-typing
-status: ready-for-review
+status: approved
 created: 2026-12-12
 ---
 
@@ -22,16 +22,14 @@ created: 2026-12-12
 | 4 | Keep the terminal layout and controls. Use short status text in the existing guidance area and reuse the existing chat delivery status and actions. Skip mockups for this limited visual change. | The change is in how keys and drafts are handled. | defaulted |
 | 5 | Scope this to managed agent terminals. | Both session entry points use the shared terminal. Account sign-in has a separate lifecycle and uses different endpoints. | defaulted |
 | 6 | Measure request, tmux, and echo lag separately on an isolated fixture. | The map identifies serial work per key and polling delay. The reported five seconds per character has not been measured. | defaulted |
-
 | 7 | Bind manual typing to one view. Drop unsent keys on a failed batch or a change in ownership. | Enter must never follow input whose delivery is uncertain or come from another tab. | review-round-1 |
 | 8 | Pause every unattended writer at the pane, including compaction cleanup, and resume chat only where it cannot submit a manual draft. | The app must leave the terminal under the user’s control. | review-round-1 |
 | 9 | Keep the original chat entry available for review after takeover and reconcile its old delivery before any retry. | An earlier Enter may have delivered it even if the app response was lost. | review-round-1 |
-
 | 10 | Release an inactive view after two minutes. Reuse Retry delivery and Take back for held messages. | An open panel should not stall chat indefinitely, and an uncertain message needs a way to leave the queue without sending it. | review-round-2 |
-
 | 11 | Keep Retry delivery for attempts with actionable evidence. Use Take back for an uncertain terminal transfer. | The app cannot infer a fresh send is safe from a legacy running status or a matching line of text alone. | review-round-3 |
-
 | 12 | Split recovery actions for uncertain chat into a follow-up. | Collin picked Split it off on card `d7aaae86-b4df-4fcd-a5e8-6c780ab781d0`. Keep responsive Typing, ownership, queue safety and retained text here. | user |
+
+| 13 | Supersede the recovery-action portions of decisions 9–11 with decision 12. | The follow-up owns retry, Take back and new late-evidence matching. The two-minute Typing expiry still applies. | review-round-4 |
 
 ## Spec
 
@@ -49,7 +47,7 @@ created: 2026-12-12
 - Keep auth, thread membership, managed target binding, exact session instance and pane generation, ready and ended checks, archive and handoff fences, initialization and succession gates. Keep the legacy request contract and protections for existing callers and account sign-in. Direct manual admission must not be reachable by accidentally treating an old request as a manual batch.
 - Only one view has manual control of a pane. Explicitly turning on Typing in a second view takes control once the machine grants it and retires the prior view’s keys. Refresh, poll, heartbeat and batch requests cannot take control. Losing ownership returns the old view to View only and drops its pending keys. Close, exit, expiry, reconnection, or a replacement pane invalidates the old identity and cannot release a newer view’s hold. Condense acquisition and the first send if needed to meet the first-key target. Expire after two minutes without an admitted manual key or labeled terminal action. Passive polls, rendering, and connection keepalives never extend that interval. Explain the idle timeout in the existing Typing guidance. When ownership expires, reflect it on the next status refresh or at the next key response, whichever occurs first. Return to View only and show “Typing timed out. Turn it on to send keys.” Discard the first rejected key and any buffered input without replay. The timeout and fences survive restart or recover by invalidating the older authority before accepting new input. Unconfirmed acquisition must not leave the user guessing whether it is safe to keep typing.
 - At the existing machine input boundary, starting manual control pauses all unattended writes into this pane. Cover chat sends and retries, compaction submit/retry and Escape or Ctrl-U cleanup. An admitted atomic mutation can finish first. Release the mutation lock before potentially slow post-write receipt verification, observation or compaction waits. Those operations can keep updating valid bookkeeping and cannot write keys while manual control is active. Show in the existing terminal guidance that Typing pauses queued chat and that leaving Typing starts resumption when the terminal can safely accept chat. Reuse the existing chat status area for a pause or a delivery that needs review.
-- Leave the visible terminal text under the user’s control. Before the first manual mutation, durably fence exact automated attempts whose text was pasted or whose delivery is uncertain, so they cannot paste or press Enter again. Keep already confirmed deliveries confirmed. Retain the original text and an honest “may already be sent” status for affected entries in chat. Keep that held text outside automatic dispatch so other waiting messages can still resume in their original order. Never retire an affected entry as unsent solely because the pane is empty, stopped or replaced, the app never pressed Enter, or a legacy submission record is missing. A raw key, a generic legacy `running` status and matching text without unique evidence cannot confirm delivery. Preserve the old entry, exact attempt binding and available evidence across Stop, archive, replacement and reconnect. This work leaves recovery actions and new late-evidence matching to the agreed follow-up.
+- Leave the visible terminal text under the user’s control. Before the first manual mutation, durably fence exact automated attempts whose text was pasted or whose delivery is uncertain, so they cannot paste or press Enter again. Keep already confirmed deliveries confirmed. Retain the original text and an honest “may already be sent” status for affected entries in chat. Keep that held text outside automatic dispatch so other waiting messages can still resume in their original order. Never retire an affected entry as unsent solely because the pane is empty, stopped or replaced, the app never pressed Enter, or a legacy submission record is missing. A raw key, a generic legacy `running` status and matching text without unique evidence cannot confirm delivery. Preserve the old entry, exact attempt binding and available evidence across Stop, archive, replacement and reconnect. Held entries have no Send now, Retry delivery or Take back control. Reject stale requests for those actions before changing priority or writing to the pane. The follow-up owns recovery actions and new late-evidence matching.
 - On release or expiry, wake the existing queue pump. At the machine input boundary, check that the intended target is ready, safely accepts chat, and cannot include a leftover manual draft. Require a positively empty composer for paths that paste and press Enter, including legacy paths after manual control. For Pi/OpenRouter, identify the live editor boundaries in the current pane and verify its editable region is present, focused and empty using fixtures of a ready empty pane, typed single- and multi-line drafts, and unknown or incomplete layouts. Footer readiness alone is insufficient. If a draft or unknown input state remains, keep the waiting messages queued and expose the reason. Recheck using the existing idle and queue retry work until positive safe evidence allows normal ordered delivery. Never inject a clear or submission key to make the terminal ready.
 - Preserve provider bookkeeping for active turns, receipt-owned submissions, prompt cleanup and interrupts. Keep direct terminal input distinct from tracked app submission. Preserve normal chat when nobody has taken over the pane. Cover enrolled Claude, Codex, Antigravity and Kimi leads through their common boundary and relevant fixtures, plus legacy non-enrolled leads and workers. Use the same contract for local and remote managed sessions.
 
@@ -61,6 +59,20 @@ created: 2026-12-12
 - Run all focused commands emitted by `node test-support/pick-tests.js --base <comparison-commit>` for the changed files, omitting whole suites covered by the full run. The additive hub route and machine service mappings include the comparison fallback, launch, publication, verifier delivery, runtime, cleanup and upload source fixtures.
 - Update the affected terminal and chat delivery guide entries and their index descriptions in `docs/guide/`, with current source pointers. Update the viewer and machine API contracts and directory routers where behavior or ownership changes.
 
+### Typing and chat delivery
+
+```mermaid
+flowchart TD
+  Typing[Turn on Typing and press a key] --> Pause[Pause automatic writes to this session]
+  Pause --> Affected{Could typing affect a message already in the terminal?}
+  Affected -->|Yes| Hold[Keep the original in chat with its delivery status]
+  Affected -->|No| Send[Send keys to the live terminal in order]
+  Hold --> Send
+  Send --> Ready{Can the terminal safely accept chat after Typing ends?}
+  Ready -->|Yes| Resume[Resume waiting chat in order]
+  Ready -->|No| Wait[Keep messages queued and show why]
+```
+
 ## Accepted Risks
 
 | Risk | Why accepted | Round |
@@ -71,6 +83,7 @@ created: 2026-12-12
 | # | What to check | Round |
 |---|---------------|-------|
 | 1 | Hold post-write provider receipt verification open after app paste or Enter. The manual batch reaches the same tmux pane after the atomic write releases and before receipt verification finishes. No retry or cleanup key reaches the pane while manual control is active. | 1 |
+| 2 | Hold verification for an enrolled receipt open. Clear the transferred draft manually and let later queued chat with identical text deliver. The later entry delivers in order, and the original keeps its text and uncertainty status. | 4 |
 
 ## Review Rounds
 
@@ -138,12 +151,16 @@ created: 2026-12-12
 
 **Lanes:** Claude / Opus 5.5 (intent), GPT / GPT-6.2 Sol (mechanics). Cross-family: yes.
 
-**Input:** `c2702fd1e280f556fae1dd0e0a065b8316eed19b`. **State:** reserved.
+**Input:** `c2702fd1e280f556fae1dd0e0a065b8316eed19b`. **Outcome:** clean.
 
 **Changed since Round 3:** Carry the approved recovery split, retain affected chat outside automatic dispatch, clarify expiry and generation renewal, and add focused Pi validation.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | minor | Held messages can retain existing recovery buttons. | upheld | Hide Send now, Retry delivery and Take back for held entries. |
+| Intent | minor | The older decision entries still mention recovery actions. | upheld | Record the parts superseded by the approved split in decision 13. |
+| Mechanics | minor | Check that late matching text cannot settle the original receipt. | check-once-built | Added the delayed verification and later identical input case. |
+| Mechanics | minor | A stale Send now request can change the retained entry’s queue priority. | upheld | Refuse stale requests before queue changes or input. |
 
 ## Prior Work
 
@@ -167,3 +184,4 @@ created: 2026-12-12
   - Commits: none
   - Group: Threads & app UI
 - Stub handoff complete. Card `8e61b5fc-085d-461a-a660-e12ca5005917` opened the dependent thread `844981eb7e2b`.
+- Ready check: the app and machine respond on hearth and were started together from the canonical checkout at `bf1eb3150`. Claude and Codex reviewer sessions ran on hearth. Codex preflight passed.
