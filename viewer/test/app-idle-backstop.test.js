@@ -131,7 +131,7 @@ test('idle event drains only the head of a 163-message queue and a duplicate del
   const delivery_id = randomUUID(); const extra = { delivery_id, idle_since: new Date(Date.now() + 1000).toISOString() };
   const first = await event(f.c, f.t.id, worker.name, 'idle', extra);
   assert.equal(first.status, 202);
-  await until(() => f.submits(worker).length === 1);
+  await until(async () => f.submits(worker).length === 1 && (await f.sess(worker)).queue.length === 162);
   assert.equal((await f.sess(worker)).queue.length, 162); assert.equal((await f.sess(worker)).turn_end_reason, 'idle');
   const again = await event(f.c, f.t.id, worker.name, 'idle', extra);
   assert.equal(again.status, 200); assert.equal(again.body.duplicate, true);
@@ -143,7 +143,10 @@ test('idle reads a reviewer transcript, the lead receives the report, and a late
   const reviewer = await f.start(f.lead, 'reviewer', 'idle-rev');
   f.c.machine.sessions.get(reviewer.name).transcript = reportTranscript('VERDICT: PASS');
   assert.equal((await f.idle(reviewer)).status, 202);
-  await until(() => f.submits(f.lead).some(x => x.includes(`[wc:from ${reviewer.name}] result: VERDICT: PASS`)));
+  await until(async () => {
+    const pasted = f.submits(f.lead).some(x => x.includes(`[wc:from ${reviewer.name}] result: VERDICT: PASS`));
+    return pasted && (await f.sess(f.lead)).queue.length === 0;
+  });
   let state = await f.sess(reviewer); const endedAt = state.turn_ended_at; assert.equal(state.finished, true); assert.equal(state.turn_ended, true);
   assert.equal((await f.results()).length, 1);
   await f.change(t => { const r = t.sessions.find(s => s.name === reviewer.name); r.queue = entries(1); t.queues[reviewer.name] = r.queue; });
@@ -209,7 +212,7 @@ test('blocked without a queue does nothing; with a queue it posts one card, hold
   cards = await f.prompts(); assert.equal(cards.length, 2); assert.equal(f.submits(worker).length, 0); assert.equal((await f.sess(worker)).queue.length, 2);
   await f.change(t => { t.sessions.find(s => s.name === worker.name).turn_ended = false; });
   await f.idle(worker, 'idle');
-  await until(() => f.submits(worker).length === 1);
+  await until(async () => f.submits(worker).length === 1 && (await f.sess(worker)).queue.length === 1);
   assert.equal((await f.sess(worker)).prompt_hold, undefined); assert.equal((await f.sess(worker)).queue.length, 1);
 }));
 
@@ -229,11 +232,11 @@ test('a finished designer reopens and receives feedback only when it carries reo
   const designer = await f.start(f.lead, 'designer', 'idle-design');
   await f.change(t => { const d = t.sessions.find(s => s.name === designer.name); d.finished = true; d.turn_ended = false; d.queue = [{ id: randomUUID(), text: `[wc:from ${f.lead.name}] change the header`, source: 'session', reopen_designer: true, at: new Date().toISOString() }]; t.queues[designer.name] = d.queue; });
   assert.equal((await f.idle(designer)).status, 202);
-  await until(() => f.submits(designer).some(x => x.includes('change the header')));
+  await until(async () => f.submits(designer).some(x => x.includes('change the header')) && !(await f.sess(designer)).queue.length);
   assert.equal((await f.sess(designer)).finished, false);
   await f.change(t => { const d = t.sessions.find(s => s.name === designer.name); d.finished = true; d.turn_ended = false; d.queue = [{ id: randomUUID(), text: `[wc:from ${f.lead.name}] stale note`, source: 'session', reopen_designer: false, at: new Date().toISOString() }]; t.queues[designer.name] = d.queue; });
   assert.equal((await f.idle(designer)).status, 202);
-  await until(() => f.submits(designer).some(x => x.includes('stale note')));
+  await until(async () => f.submits(designer).some(x => x.includes('stale note')) && !(await f.sess(designer)).queue.length);
   assert.equal((await f.sess(designer)).finished, true);
 }));
 
@@ -242,7 +245,8 @@ test('enrolled receipt and unsettled completion preserve the lead turn and appro
   f.target.queue = [{ text: 'pending', submit_id: randomUUID(), _lead_input: { protocol: 'enrolled', state: 'pending' } }];
   await f.send('idle'); assert.equal(f.ends, 0); assert.equal(f.thread.cards.length, 0);
   await f.send('idle-blocked', { reason: 'prompt' }); assert.equal(f.thread.cards.length, 1);
-  assert.match(f.thread.cards[0].body, /answer it\. A message to it may not have gone through; if its messages don't resume, restart the lead\./);
+  assert.match(f.thread.cards[0].body, /answer it\. Wheelchair is still checking whether the lead received an earlier message, so messages stay held until that settles\./);
+  assert.doesNotMatch(f.thread.cards[0].body, /restart/);
   f.target.queue = []; f.target.active_completion_hold = { turn_id: 'x' }; await f.send('idle');
   assert.equal(f.ends, 0); assert.equal(f.target.prompt_hold, undefined);
 });
@@ -266,3 +270,46 @@ test('a current turn-failed clears the idle marker; a stale-pane one leaves it',
   await event(f.c, f.t.id, worker.name, 'turn-failed', { delivery_id: randomUUID(), pane_generation: 5 });
   assert.equal((await f.sess(worker)).turn_end_reason, undefined);
 }));
+
+test('picker verdict names Back and never opens a permission hold', async () => {
+  const f = fixture(); f.target.queue.push({ text: 'hello' });
+  await f.send('idle-blocked', { reason: 'model_picker' });
+  assert.equal(f.target.prompt_hold.reason, 'model_picker'); assert.match(f.thread.cards[0].body, /model picker.*Back/);
+  assert.notEqual(f.target.permission_open, true);
+  const leadInput = require('../app/lead-input.js');
+  for (const type of ['prompt', 'prompt-cleared']) {
+    const out = leadInput.applyPromptEvent({}, f.thread, f.target, { type, notification_type: 'permission_prompt', scope: 'model_picker', prompt_id: 'p', epoch: 1 }, { addCard() { throw new Error('card'); } });
+    assert.equal(out.ignored, true); assert.equal(out.scope, 'model_picker');
+  }
+  assert.equal(f.thread.cards.length, 1);
+  assert.match(f.thread.cards[0].body, /resume within about 5 minutes/);
+});
+
+test('picker waiting notice names Back and the receipt check when an enrolled receipt is unresolved', async () => {
+  const f = fixture(); f.target.role = 'lead';
+  f.target.queue.push({ text: 'x', submit_id: 's', _lead_input: { protocol: 'enrolled', state: 'submitted' } });
+  await f.send('idle-blocked', { reason: 'model_picker' });
+  const body = f.thread.cards[0].body;
+  assert.match(body, /model picker.*choose Back/); assert.match(body, /still checking whether the lead received/);
+  assert.doesNotMatch(body, /restart|resume within about 5 minutes|permission/i);
+});
+
+test('unresolved enrolled receipt: draft card inspects only, ordinary draft keeps clear-or-send advice', async () => {
+  const f = fixture(); f.target.role = 'lead';
+  f.target.queue.push({ text: 'x', submit_id: 's', _lead_input: { protocol: 'enrolled', state: 'submitted' } });
+  await f.send('idle-blocked', { reason: 'draft' });
+  const body = f.thread.cards[0].body;
+  assert.match(body, /still checking whether the lead received/); assert.match(body, /inspect/);
+  assert.doesNotMatch(body, /clear or send/); assert.doesNotMatch(body, /restart the lead/);
+  const g = fixture(); g.target.role = 'lead'; g.target.queue.push({ text: 'y' });
+  await g.send('idle-blocked', { reason: 'draft' });
+  assert.match(g.thread.cards[0].body, /clear or send it/); assert.match(g.thread.cards[0].body, /resume within about 5 minutes/);
+  const cardId = g.thread.cards[0].id;
+  Object.assign(g.target.queue[0], { submit_id: 's', _lead_input: { protocol: 'enrolled', state: 'submitted' } });
+  await g.send('idle-blocked', { reason: 'draft' });
+  assert.equal(g.thread.cards.length, 1);
+  assert.equal(g.thread.cards[0].id, cardId);
+  assert.equal(g.target.prompt_hold.card, cardId);
+  assert.match(g.thread.cards[0].body, /inspect.*still checking whether the lead received/);
+  assert.doesNotMatch(g.thread.cards[0].body, /clear or send|restart the lead/);
+});

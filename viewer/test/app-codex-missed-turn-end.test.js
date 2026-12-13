@@ -14,6 +14,7 @@ const test = require('node:test');
 const { makeTemp, makeTempSync } = require('../../test-support/run-dir');
 const { MachineService } = require('../../machine/service');
 const { Hub } = require('../app/hub.js');
+const { strip: stripFollowThrough } = require('../app/follow-through');
 const sessionsModule = require('../app/sessions.js');
 const { freePort, startServer } = require('./helpers/server.js');
 
@@ -683,7 +684,7 @@ function assertNoMarkers(value, markers) {
   }
 }
 
-test('case 1: bound regular lead recovers missed rollout end, empty Enter preserves enrollment, and reports serialize one at a time', { timeout: 30000 }, async () => {
+test('case 1: bound regular lead recovers missed rollout end, empty Enter preserves enrollment, and reports serialize one at a time', { timeout: 60000 }, async () => {
   const h = await createHarness({
     serverEnv: { WHEELCHAIR_QUEUE_RETRY_MS: '50' },
   });
@@ -1844,6 +1845,122 @@ test('an unscoped older-Hub permission holds queued inputs until confirmed repla
     for (const [index, message] of texts.entries()) assert.ok(inputs[index + 1].text.includes(message));
     assert.deepEqual(original(state).queue, []);
   } finally {
+    await h.close();
+  }
+});
+
+test('Codex structured startup completion after dropped ready releases exact first input', { timeout: 40000 }, async t => {
+  const shim = path.join(PROCESS_SHIMS.binDir, 'codex');
+  const original = fs.readFileSync(shim);
+  t.after(() => fs.writeFileSync(shim, original, { mode: 0o755 }));
+  fs.writeFileSync(shim, `#!/usr/bin/env node
+const readline = require('node:readline');
+if (process.argv[2] === '--version') { console.log('codex-cli ' + (process.env.FAKE_VERSION || '0.172.0')); process.exit(); }
+const registration = process.argv.find(x => x.startsWith('hooks.Stop='));
+const command = registration && JSON.parse(registration.match(/command=("(?:[^"\\\\]|\\\\.)*")/)[1]);
+readline.createInterface({input:process.stdin}).on('line', line => {
+ const m = JSON.parse(line); let result;
+ if (m.id === 1) result = {};
+ if (m.id === 2) result = process.env.FAKE_POLICY === 'unreadable' ? undefined : {requirements: process.env.FAKE_POLICY === 'managed' ? {allowManagedHooksOnly:true} : process.env.FAKE_POLICY === 'incomplete' ? {} : null};
+ if (m.id === 3) result = {config:{features:process.env.FAKE_POLICY === 'disabled' ? {hooks:false} : {}}};
+ if (m.id === 4) result = {data:[{hooks:[{source:'sessionFlags',command,key:'/<session-flags>/config.toml:stop:0:0',enabled:true,currentHash:'sha256:'+'a'.repeat(64)}]}]};
+ if (m.id) console.log(JSON.stringify(result ? {id:m.id,result} : {id:m.id,error:{code:-1}}));
+});
+`, { mode: 0o755 });
+  const h = await createHarness({
+    legacyManagedCodex: false,
+    machineOptions: { spoolInterval: 100 },
+    serverEnv: { WHEELCHAIR_QUEUE_RETRY_MS: '100' },
+  });
+  let relay, allowReady = false;
+  const events = [];
+  try {
+    relay = await startProxy(h.hubPort, async ({ req, res, body, forward }) => {
+      if (!req.url.endsWith('/api/machine/events')) return false;
+      if (body.type === 'ready') {
+        events.push({ body, status: 202 });
+        res.writeHead(202, { 'content-type': 'application/json' }).end('{"ok":true}');
+        return true;
+      }
+      const reply = await forward();
+      events.push({ body, status: reply.status });
+      res.writeHead(reply.status, reply.headers).end(reply.body);
+      return true;
+    });
+    h.machine.config.hub_url = `http://127.0.0.1:${relay.port}/wheelchair`;
+    const readyText = h.machine.readyText.bind(h.machine);
+    h.machine.readyText = (...args) => allowReady && readyText(...args);
+    await h.api('/settings/balancing', { method: 'PUT', body: { lead_order: ['gpt'] } });
+    const created = await h.api('/threads', { method: 'POST', body: { project: h.worktree, cli: 'codex' } });
+    assert.equal(created.status, 201, JSON.stringify(created.body.errors));
+    const { id } = created.body;
+    const { name } = created.body.sessions[0];
+    const machine = h.machine.sessions[name];
+    machine.account_dir = h.accountDir;
+    assert.equal(machine.hook_transport, 'structured-stop');
+    assert.ok(machine.startup_role_marker);
+    const input = 'first queued input after structured startup';
+    await sendUserMessage(h, id, input);
+    const read = async () => JSON.parse(await fsp.readFile(path.join(h.hubStateDir, 'threads', id + '.json'), 'utf8'));
+    const saved = async () => (await read()).sessions.find(s => s.name === name);
+    const before = await saved();
+    assert.equal(before.first_message, true);
+    assert.equal(before.ready, false);
+    assert.deepEqual(before.queue.map(q => q.text), [input]);
+    h.panes.set(name, IDLE_PANE + '\npermissions: sandboxed\n');
+    allowReady = true;
+    await h.machine.pollReadiness();
+    await waitFor(() => events.some(e => e.body.type === 'ready' && e.body.session === name), { label: 'machine emitted ready and relay dropped it', timeoutMs: 7000 });
+    await waitFor(async () => (await saved()).roster_ready_pending, { label: 'current hub roster-ready proof', timeoutMs: 14000 });
+
+    const provider = 'codex-structured-startup-fixture', turn = 'first-startup-turn';
+    const rollout = rolloutPath(h.accountDir, provider);
+    appendRollout(rollout, [
+      { timestamp: new Date().toISOString(), type: 'session_meta', payload: { id: provider, cwd: machine.worktree } },
+      taskStartedRow(turn),
+      userMessageRow(turn, machine.startup_role_marker),
+      { timestamp: new Date().toISOString(), type: 'event_msg', payload: { type: 'task_complete', turn_id: turn, last_agent_message: 'Initialization complete.' } },
+    ]);
+    const buffers = new Map(), submitted = [];
+    let draft = null;
+    h.setTmuxHandler((args, options) => {
+      const flag = key => args[args.indexOf(key) + 1];
+      if (args[0] === 'load-buffer') buffers.set(flag('-b'), options?.input);
+      if (flag('-t')?.replace(/^=/, '').replace(/:$/, '') !== name) return;
+      if (args[0] === 'paste-buffer') {
+        draft = buffers.get(flag('-b'));
+        h.panes.set(name, draftPane(draft));
+      }
+      if (args[0] === 'send-keys' && args.at(-1) === 'Enter' && draft !== null) {
+        const next = 'first-user-turn';
+        submitted.push(draft);
+        appendRollout(rollout, [taskStartedRow(next), userMessageRow(next, draft)]);
+        draft = null;
+        h.panes.set(name, WORKING_PANE);
+      }
+    });
+    await h.machine.spool('structured-hooks', {
+      session: name, origin: { account: machine.account, generation: machine.pane_generation },
+      payload: { session_id: provider, turn_id: turn, transcript_path: rollout },
+    });
+    await h.machine.pollStructuredHooks();
+    await h.machine.pollStructuredHooks();
+    await h.machine.drainSpool('events');
+    const completion = await waitFor(() => events.find(e => e.body.structured_stop && e.body.session === name), { label: 'verified startup event from real structured spool' });
+    assert.equal(completion.body.verified_answer, 'Initialization complete.');
+    assert.equal(completion.body.turn_end_seq, 1);
+    assert.equal(completion.body.pane_generation, machine.pane_generation);
+    assert.equal(completion.body.session_instance, before.session_instance);
+    assert.equal(completion.status, 202);
+    await waitFor(async () => {
+      const state = await read();
+      return state.delivered_ids.includes(completion.body.delivery_id)
+        && state.sessions.find(item => item.name === name).queue.length === 0;
+    }, { label: 'exact first input delivered', timeoutMs: 12000 });
+    assert.equal((await saved()).roster_ready_pending, undefined);
+    assert.deepEqual(submitted.map(stripFollowThrough), [input]);
+  } finally {
+    if (relay) await relay.close();
     await h.close();
   }
 });

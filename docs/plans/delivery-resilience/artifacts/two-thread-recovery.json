@@ -1,0 +1,195 @@
+{
+  "schema": 1,
+  "title": "How a stalled delivery stays within its own thread",
+  "source": "plan-proposal",
+  "source_detail": "docs/plans/delivery-resilience/PLAN.md",
+  "explanation": "[Thread B](#moving-thread) can receive its first message while [Thread A](#stalled-thread) keeps its place for retry. The sketch leaves out the worker-launch checks.",
+  "groups": [
+    {
+      "id": "moving-thread",
+      "label": null,
+      "note": null,
+      "visible": false,
+      "nodes": [
+        "compare-b",
+        "deliver-b",
+        "queue-b",
+        "record-b"
+      ]
+    },
+    {
+      "id": "stalled-thread",
+      "label": null,
+      "note": null,
+      "visible": false,
+      "nodes": [
+        "queue-a",
+        "resume-a",
+        "try-a",
+        "wait-a"
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "id": "compare-b",
+      "label": "If the notice is missed, check the machine’s current lead",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 140
+    },
+    {
+      "id": "deliver-b",
+      "label": "Thread B receives its first message",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 280
+    },
+    {
+      "id": "queue-a",
+      "label": "Thread A saves its queued work",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 720,
+      "y": 0
+    },
+    {
+      "id": "queue-b",
+      "label": "Thread B saves its queued work",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 0
+    },
+    {
+      "id": "record-b",
+      "label": "The app records B’s ready notice and acknowledges it",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 140
+    },
+    {
+      "id": "resume-a",
+      "label": "When delivery recovers, confirm A’s first item and continue in order",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 720,
+      "y": 420
+    },
+    {
+      "id": "try-a",
+      "label": "Thread A’s delivery times out",
+      "kind": "decision",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 720,
+      "y": 140
+    },
+    {
+      "id": "wait-a",
+      "label": "Keep A’s first item at the front for retry",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 720,
+      "y": 280
+    }
+  ],
+  "edges": [
+    {
+      "id": "compare-b->deliver-b",
+      "from": "compare-b",
+      "to": "deliver-b",
+      "label": "same lead is ready",
+      "kind": "data",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "queue-a->try-a",
+      "from": "queue-a",
+      "to": "try-a",
+      "label": null,
+      "kind": "data",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "queue-b->compare-b",
+      "from": "queue-b",
+      "to": "compare-b",
+      "label": "notice missing",
+      "kind": "data",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "queue-b->record-b",
+      "from": "queue-b",
+      "to": "record-b",
+      "label": "notice arrives",
+      "kind": "data",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "record-b->deliver-b",
+      "from": "record-b",
+      "to": "deliver-b",
+      "label": null,
+      "kind": "data",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "try-a->wait-a",
+      "from": "try-a",
+      "to": "wait-a",
+      "label": null,
+      "kind": "data",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "wait-a->resume-a",
+      "from": "wait-a",
+      "to": "resume-a",
+      "label": null,
+      "kind": "data",
+      "value": null,
+      "inferred": false,
+      "note": null
+    }
+  ]
+}

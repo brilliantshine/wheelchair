@@ -538,8 +538,14 @@ test('Codex adapter route acceptance with simulated rollout UserMessage and rest
     // 1. Submit via Codex route; rollout UserMessage not written yet -> pending, persists receipt.text
     const origTmux = env.instance.tmux;
     env.instance.tmux = (args, opts) => {
-      if (args[0] === 'paste-buffer') composerState = { focused: true, empty: false, pasteIndicator: true, draft: 'codex prompt' };
-      if (args[0] === 'send-keys' && args.includes('Enter')) composerState = { focused: true, empty: true };
+      if (args[0] === 'paste-buffer') {
+        composerState = { focused: true, empty: false, pasteIndicator: true, draft: 'codex prompt' };
+        env.setPane('› codex prompt\n');
+      }
+      if (args[0] === 'send-keys' && args.includes('Enter')) {
+        composerState = { focused: true, empty: true };
+        env.setPane('› Ask Codex to do anything\n');
+      }
       return origTmux(args, opts);
     };
     const sub = await api(env, 'POST', '/v1/lead-input/wc-t-codex/submit', {
@@ -598,6 +604,7 @@ test('Codex adapter route acceptance with simulated rollout UserMessage and rest
     env.instance.persistSessions = async () => {
       if (s.lead_input.receipts['r-modal-enter']?.enter_attempted) {
         composerState = { focused: false, empty: false, pasteIndicator: true };
+        env.setPane('Unrecognized terminal surface\n');
       }
       return origPersist();
     };
@@ -611,11 +618,14 @@ test('Codex adapter route acceptance with simulated rollout UserMessage and rest
     assert.equal(env.tmuxCalls.filter(c => c.args[0] === 'send-keys' && c.args.includes('Enter')).length, 0);
     delete s.lead_input.receipts['r-modal-enter'];
 
-    // 4. Tmux Enter definite failure without positive no-effect evidence (composer empty) keeps pending
+    // 4. A failed tmux Enter stays pending even while the draft is visible.
     composerState = { focused: true, empty: true };
+    env.setPane('› Ask Codex to do anything\n');
     env.instance.tmux = (args, opts) => {
-      if (args[0] === 'paste-buffer') composerState = { focused: true, empty: false, pasteIndicator: true, draft: 'uncertain enter' };
-      if (args[0] === 'send-keys' && args.includes('Enter')) composerState = { focused: true, empty: true };
+      if (args[0] === 'paste-buffer') {
+        composerState = { focused: true, empty: false, pasteIndicator: true, draft: 'uncertain enter' };
+        env.setPane('› uncertain enter\n');
+      }
       return origTmux(args, opts);
     };
     env.setEnterFail(true);
@@ -625,6 +635,7 @@ test('Codex adapter route acceptance with simulated rollout UserMessage and rest
     });
     assert.equal(enterUncertain.body.disposition, 'pending');
     assert.equal(enterUncertain.body.reason, 'tmux_enter_uncertain');
+    assert.equal(s.lead_input.receipts['r-enter-uncertain'].enter_attempted, true);
   } finally {
     codex.leadInputComposer = origComposer;
     codex.leadInputBoundary = origBoundary;
@@ -1329,5 +1340,218 @@ test('confirmed Archive freezes input without sending buffers, stops under the s
     const done = await confirm('preserve'); assert.equal(done.status, 202); assert.equal(done.body.complete, false);
     assert.ok(env.instance.sessions['wc-t-lead'], 'the record with the receipts is kept for late evidence'); assert.equal(env.instance.sessions['wc-t-lead'].archived_pending, true);
     assert.equal(env.instance.sessions['wc-t-lead'].lead_input.receipts['r-acc'].turn_id, 'turn-9');
+  } finally { await env.close(); }
+});
+
+// Claude's transcript records a typed tab as four spaces. These fixtures use
+// synthetic text; the rows are what the connector reads at the receipt boundary.
+const TAB_TEXT = 'a\tb\nline';
+const SPACED_TEXT = 'a    b\nline';
+const TAB_SID = 'claude-tab';
+const tabHuman = (uuid, text, extra = {}) => ({ type: 'user', uuid, sessionId: TAB_SID, origin: { kind: 'human' }, message: { content: text }, ...extra });
+const tabQueued = (id, text, extra = {}) => ({ type: 'attachment', uuid: `att-${id}`, sessionId: TAB_SID, attachment: { type: 'queued_command', id, commandMode: 'prompt', prompt: text, origin: { kind: 'human' } }, ...extra });
+
+// Writes the rows, returns the receipt boundary (before row `fromRow`) and each row's byte offset.
+async function tabTranscript(root, name, rows, fromRow = 0) {
+  const file = path.join(root, `${name}.jsonl`);
+  await write(file, '');
+  const st = await fs.stat(file);
+  const lines = rows.map(row => `${JSON.stringify(row)}\n`);
+  await fs.writeFile(file, lines.join(''));
+  const offsets = [];
+  let at = 0;
+  for (const line of lines) { offsets.push(at); at += Buffer.byteLength(line); }
+  return { file, offsets, boundary: { kind: 'file', cli: 'claude', cli_session_id: TAB_SID, file, dev: st.dev, ino: st.ino, offset: offsets[fromRow] ?? at } };
+}
+
+// `claims(offsets)` lists transcript records other receipts already own.
+function tabEvidence(root) {
+  const claude = connectors.machine('claude');
+  return async (name, rows, { text = TAB_TEXT, claims = () => [], fromRow = 0, ...receiptExtra } = {}) => {
+    const t = await tabTranscript(root, name, rows, fromRow);
+    const receipts = Object.fromEntries(claims(t.offsets).map((transcript_record, i) => [`other-${i}`, { id: `other-${i}`, transcript_record }]));
+    const receipt = { id: `r-${name}`, intent: 'ordinary', text, boundary: t.boundary, ...receiptExtra };
+    const ev = await claude.leadInputEvidence({ cli_session_id: TAB_SID, status: 'running', lead_input: { receipts } }, receipt, readyClaude);
+    return { ev, offsets: t.offsets };
+  };
+}
+
+test('Claude receipt evidence accepts a tab expanded to four spaces and no other whitespace change', async () => {
+  const root = await makeTemp('lead-input-tab-match-');
+  const evidence = tabEvidence(root);
+  const crypto = require('node:crypto');
+  // Starting state differs from the result: the expected text holds a tab, the transcript row does not.
+  const spaced = await evidence('spaced', [tabHuman('h-spaced', SPACED_TEXT)]);
+  assert.equal(spaced.ev.disposition, 'accepted');
+  assert.equal(spaced.ev.transcript_record.uuid, 'h-spaced');
+  assert.equal(spaced.ev.transcript_record.offset, spaced.offsets[0]);
+  assert.equal((await evidence('exact', [tabHuman('h-exact', TAB_TEXT)])).ev.disposition, 'accepted');
+  const queuedPair = await evidence('queued-pair', [tabQueued('q1', SPACED_TEXT), tabHuman('h1', SPACED_TEXT, { queued_command_id: 'q1' })]);
+  assert.equal(queuedPair.ev.disposition, 'accepted');
+  assert.equal(queuedPair.ev.transcript_record.queued_offset, queuedPair.offsets[0]);
+  assert.equal(queuedPair.ev.transcript_record.uuid, 'h1');
+  const queuedOnly = await evidence('queued-only', [tabQueued('q1', SPACED_TEXT)]);
+  assert.equal(queuedOnly.ev.disposition, 'queued');
+  assert.equal(queuedOnly.ev.transcript_record.offset, queuedOnly.offsets[0]);
+  // Two expected tabs expand to eight spaces, and each tab expands in full.
+  assert.equal((await evidence('two-tabs', [tabHuman('h', 'a        b')], { text: 'a\t\tb' })).ev.disposition, 'accepted');
+  assert.equal((await evidence('two-tabs-four', [tabHuman('h', 'a    b')], { text: 'a\t\tb' })).ev.disposition, 'pending');
+  assert.equal((await evidence('half', [tabHuman('h', 'a    b\tc')], { text: 'a\tb\tc' })).ev.disposition, 'pending');
+  // Any other whitespace difference never matches.
+  for (const [name, text] of [
+    ['two', 'a  b\nline'], ['three', 'a   b\nline'], ['five', 'a     b\nline'], ['eight', 'a        b\nline'],
+    ['indent', 'a    b\n line'], ['trail', 'a    b \nline'], ['nbsp', 'a    b\nline'], ['tab-space', 'a\t b\nline'],
+  ]) assert.equal((await evidence(`ws-${name}`, [tabHuman(`h-${name}`, text)])).ev.disposition, 'pending', name);
+  // Expansion is one way: expected spaces never match a transcript tab.
+  assert.equal((await evidence('reverse', [tabHuman('h', TAB_TEXT)], { text: SPACED_TEXT })).ev.disposition, 'pending');
+  // Digest-only receipts keep their exact-digest behaviour.
+  const digest = { text: null, text_fingerprint: crypto.createHash('sha256').update(TAB_TEXT).digest('hex') };
+  assert.equal((await evidence('digest-spaced', [tabHuman('h', SPACED_TEXT)], digest)).ev.disposition, 'pending');
+  assert.equal((await evidence('digest-exact', [tabHuman('h', TAB_TEXT)], digest)).ev.disposition, 'accepted');
+  // Scope and provenance gates still apply to an expanded row.
+  for (const [name, extra] of [['session', { sessionId: 'other' }], ['meta', { isMeta: true }], ['synthetic', { isSynthetic: true }], ['origin', { origin: { kind: 'task-notification' } }]]) {
+    assert.equal((await evidence(`gate-${name}`, [tabHuman('h', SPACED_TEXT, extra)])).ev.disposition, 'pending', name);
+  }
+  assert.equal((await evidence('before', [tabHuman('h', SPACED_TEXT)], { fromRow: 1 })).ev.disposition, 'pending');
+  // A row another receipt already claimed is not evidence for this one.
+  assert.equal((await evidence('claimed-row', [tabHuman('h', SPACED_TEXT)], { claims: o => [{ type: 'user', offset: o[0] }] })).ev.disposition, 'pending');
+  // A discarded expanded attachment is still recognised, and only by the same exact-or-expanded text.
+  const discard = text => ({ type: 'attachment', attachment: { type: 'queued_command_discarded', queued_command_id: 'q1', prompt: text } });
+  assert.equal((await evidence('discard', [tabQueued('q1', SPACED_TEXT), discard(SPACED_TEXT)])).ev.reason, 'queued_discarded');
+  assert.equal((await evidence('discard-ws', [tabQueued('q1', SPACED_TEXT), discard('a  b\nline')])).ev.disposition, 'queued');
+  // The inline path from #364 settles an expanded attachment from the model request.
+  const reminder = `The user sent a new message while you were working:\n${SPACED_TEXT}\n\nAddress the message above as you continue this turn.`;
+  const inline = await evidence('inline', [
+    tabHuman('origin-turn', 'Original task'),
+    { type: 'attachment', uuid: 'att-inline', sessionId: TAB_SID, renderedRole: 'system', attachment: { type: 'queued_command', commandMode: 'prompt', origin: { kind: 'human' }, humanTurn: true, prompt: SPACED_TEXT }, rendered: [{ content: `<system-reminder>\n${reminder}\n</system-reminder>` }] },
+    { type: 'api-request-blob', sessionId: TAB_SID, message: { role: 'user', content: [{ type: 'text', text: reminder }] } },
+  ]);
+  assert.equal(inline.ev.disposition, 'accepted');
+  assert.equal(inline.ev.transcript_record.inline_request_offset, inline.offsets[2]);
+  assert.equal(inline.ev.turn_id, 'origin-turn');
+});
+
+test('Claude receipt evidence treats exact and expanded candidates as competing, across queue and human phases', async () => {
+  const root = await makeTemp('lead-input-tab-compete-');
+  const evidence = tabEvidence(root);
+  const queuedAt = (r, i) => { assert.equal(r.ev.disposition, 'queued'); assert.equal(r.ev.transcript_record.offset, r.offsets[i]); };
+  const settled = (r, uuid) => { assert.equal(r.ev.disposition, 'accepted'); assert.equal(r.ev.transcript_record.uuid, uuid); };
+  const pending = (r, label) => assert.equal(r.ev.disposition, 'pending', label);
+
+  // Concurrent unclaimed attachments: an expansion-only one never wins or hides an exact one, in either order.
+  pending(await evidence('qq-exp-first', [tabQueued('q1', SPACED_TEXT), tabQueued('q2', TAB_TEXT)]), 'expanded then exact');
+  pending(await evidence('qq-exact-first', [tabQueued('q1', TAB_TEXT), tabQueued('q2', SPACED_TEXT)]), 'exact then expanded');
+  // The exact attachment's own linked consumption does not make the expanded one go away.
+  pending(await evidence('qq-linked', [tabQueued('q1', SPACED_TEXT), tabQueued('q2', TAB_TEXT), tabHuman('h2', TAB_TEXT, { queued_command_id: 'q2' })]), 'later exact consumed');
+  pending(await evidence('qq-consumed-first', [tabQueued('q1', TAB_TEXT), tabHuman('h1', TAB_TEXT, { queued_command_id: 'q1' }), tabQueued('q2', SPACED_TEXT)]), 'earlier exact consumed');
+  // Exact-only attachments keep their first-unclaimed order.
+  queuedAt(await evidence('qq-exact', [tabQueued('q1', TAB_TEXT), tabQueued('q2', TAB_TEXT)]), 0);
+  pending(await evidence('qq-spaced', [tabQueued('q1', SPACED_TEXT), tabQueued('q2', SPACED_TEXT)]), 'two distinct expanded attachments');
+  queuedAt(await evidence('plain', [tabQueued('q1', 'plain'), tabQueued('q2', 'plain')], { text: 'plain' }), 0);
+
+  // A claimed attachment is not a candidate, whichever kind it is, so the other one proceeds.
+  const claimQueue = i => o => [{ type: 'queued_command', offset: o[i], queued_offset: o[i] }];
+  queuedAt(await evidence('claim-exact', [tabQueued('q1', TAB_TEXT), tabQueued('q2', SPACED_TEXT)], { claims: claimQueue(0) }), 1);
+  queuedAt(await evidence('claim-spaced', [tabQueued('q1', SPACED_TEXT), tabQueued('q2', TAB_TEXT)], { claims: claimQueue(0) }), 1);
+  queuedAt(await evidence('claim-later', [tabQueued('q1', TAB_TEXT), tabQueued('q2', SPACED_TEXT)], { claims: claimQueue(1) }), 0);
+  // A claim recorded as a consumed pair excludes the attachment and its human row together.
+  queuedAt(await evidence('claim-pair', [tabQueued('q1', TAB_TEXT), tabHuman('h1', TAB_TEXT, { queued_command_id: 'q1' }), tabQueued('q2', SPACED_TEXT)],
+    { claims: o => [{ type: 'user', offset: o[1], queued_offset: o[0] }] }), 2);
+
+  // Across phases: expansion can add a competing human row or attachment.
+  pending(await evidence('hq-exp-then-exact', [tabHuman('h1', SPACED_TEXT), tabQueued('q1', TAB_TEXT)]), 'expansion-only row before exact attachment');
+  pending(await evidence('hq-exact-then-exp', [tabHuman('h1', TAB_TEXT), tabQueued('q1', SPACED_TEXT)]), 'exact row before expanded attachment');
+  pending(await evidence('hh', [tabHuman('h1', SPACED_TEXT), tabHuman('h2', TAB_TEXT)]), 'expanded and exact human rows');
+  settled(await evidence('hq-exact', [tabHuman('h1', TAB_TEXT), tabQueued('q1', TAB_TEXT)]), 'h1');
+  pending(await evidence('hq-spaced', [tabHuman('h1', SPACED_TEXT), tabQueued('q1', SPACED_TEXT)]), 'distinct expanded human and attachment');
+  settled(await evidence('other-session-queue', [tabQueued('foreign', SPACED_TEXT, { sessionId: 'other' }), tabHuman('h1', TAB_TEXT)]), 'h1');
+  settled(await evidence('hq-claimed', [tabHuman('h1', SPACED_TEXT), tabQueued('q1', TAB_TEXT)], { claims: claimQueue(1) }), 'h1');
+  queuedAt(await evidence('hq-row-claimed', [tabHuman('h1', SPACED_TEXT), tabQueued('q1', TAB_TEXT)], { claims: o => [{ type: 'user', offset: o[0] }] }), 1);
+
+  // A follow-on consumption of an attachment is the same prompt, whatever kind its text is.
+  for (const [name, queueText, humanText] of [['ss', SPACED_TEXT, SPACED_TEXT], ['es', TAB_TEXT, SPACED_TEXT], ['se', SPACED_TEXT, TAB_TEXT]]) {
+    const linked = await evidence(`follow-${name}`, [tabQueued('q1', queueText), tabHuman('h1', humanText, { queued_command_id: 'q1' })]);
+    settled(linked, 'h1');
+    assert.equal(linked.ev.transcript_record.queued_offset, linked.offsets[0]);
+  }
+  settled(await evidence('follow-no-ids', [tabQueued('q1', SPACED_TEXT), tabHuman('h1', SPACED_TEXT)]), 'h1');
+  // Its unique positive link still outranks unlinked rows that match by text; without one the rows stay ambiguous.
+  settled(await evidence('link-wins', [tabQueued('q1', SPACED_TEXT), tabHuman('h-a', TAB_TEXT), tabHuman('h-b', SPACED_TEXT, { queued_command_id: 'q1' })]), 'h-b');
+  queuedAt(await evidence('link-none', [tabQueued('q1', SPACED_TEXT), tabHuman('h-a', TAB_TEXT), tabHuman('h-b', SPACED_TEXT)]), 0);
+  // A consumption linked to another attachment is not this attachment's consumption.
+  queuedAt(await evidence('other-link', [tabQueued('q1', TAB_TEXT), tabHuman('h-o', SPACED_TEXT, { queued_command_id: 'q-other' })]), 0);
+
+  // A linked same-run steer keeps its precedence over expanded and exact competitors.
+  const steer = { intent: 'send_now', intended_turn_id: 'turn-x' };
+  const linkedSteer = await evidence('steer', [tabHuman('p1', TAB_TEXT), tabHuman('p2', SPACED_TEXT, { steering: true })], steer);
+  settled(linkedSteer, 'p2');
+  assert.equal(linkedSteer.ev.turn_id, 'turn-x');
+  assert.equal(linkedSteer.ev.same_turn, true);
+  pending(await evidence('steer-ordinary', [tabHuman('p1', TAB_TEXT), tabHuman('p2', SPACED_TEXT, { steering: true })]), 'no link, two rows');
+  settled(await evidence('steer-over-queue', [tabHuman('p2', SPACED_TEXT, { steering: true }), tabQueued('q1', TAB_TEXT)], steer), 'p2');
+  pending(await evidence('unlinked-over-queue', [tabHuman('p2', SPACED_TEXT, { steering: true }), tabQueued('q1', TAB_TEXT)]), 'ordinary receipt has no link');
+});
+
+test('an enrolled Claude receipt left pending by a tab-expanded transcript settles on lookup without new pane input', async () => {
+  const root = await makeTemp('lead-input-tab-http-');
+  const acctDir = path.join(root, 'claude-acct');
+  const transcript = path.join(acctDir, 'projects', 'proj', `${TAB_SID}.jsonl`);
+  const append = (...rows) => fs.appendFile(transcript, rows.map(row => `${JSON.stringify(row)}\n`).join(''));
+  await write(transcript, `${JSON.stringify(tabHuman('origin-turn', 'Original task'))}\n`);
+  // The real Claude composer reads the placeholder in readyClaude as a draft, so this test uses an empty prompt.
+  const emptyClaude = 'auto mode on\n❯ \n';
+  const pastedClaude = '────────────────\n❯ [Pasted text #1 +1 lines]\n────────────────\nauto mode on\n';
+  const env = await setupService(root, { paneText: emptyClaude });
+  try {
+    seedLead(env, { cli_session_id: TAB_SID, account_dir: acctDir });
+    assert.equal((await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'e1' })).status, 200);
+    const realTmux = env.instance.tmux;
+    env.instance.tmux = (args, opts) => {
+      if (args[0] === 'paste-buffer') env.setPane(pastedClaude);
+      if (args[0] === 'send-keys' && args.includes('Enter')) env.setPane(emptyClaude);
+      return realTmux(args, opts);
+    };
+    const inputCalls = () => env.tmuxCalls.filter(call => ['load-buffer', 'paste-buffer'].includes(call.args[0]) || (call.args[0] === 'send-keys' && call.args.includes('Enter'))).length;
+    const submit = id => api(env, 'POST', '/v1/lead-input/wc-t-lead/submit', {
+      id, text: TAB_TEXT, kind: 'user', pane_generation: 1, session_instance: 'inst-1', account: 'default-claude', intent: 'ordinary',
+    });
+    const lookup = id => api(env, 'GET', `/v1/lead-input/wc-t-lead/receipts/${id}`);
+
+    // The one send leaves the receipt pending: the transcript has nothing for it yet.
+    const sent = await submit('r-tab');
+    assert.equal(sent.status, 200);
+    assert.equal(sent.body.disposition, 'pending', JSON.stringify(sent.body));
+    assert.equal(sent.body.reason, 'evidence_pending');
+    assert.equal(inputCalls(), 3);
+    assert.equal(env.instance.sessions['wc-t-lead'].lead_input.receipts['r-tab'].text, TAB_TEXT);
+    const callsAfterSend = env.tmuxCalls.length;
+
+    // Evidence that differs only in whitespace leaves it pending.
+    await append(tabHuman('h-wrong', 'a  b\nline'));
+    assert.equal((await lookup('r-tab')).body.disposition, 'pending');
+    // The four-space form of the sent text settles it through ordinary reconciliation.
+    await append(tabHuman('h-spaced', SPACED_TEXT));
+    const settled = await lookup('r-tab');
+    assert.equal(settled.status, 200);
+    assert.equal(settled.body.disposition, 'accepted');
+    assert.equal(settled.body.turn_id, 'h-spaced');
+    assert.equal(settled.body.transcript_record.uuid, 'h-spaced');
+    assert.equal(env.instance.sessions['wc-t-lead'].lead_input.receipts['r-tab'].disposition, 'accepted');
+    assert.equal((await lookup('r-tab')).body.disposition, 'accepted');
+    // Reconciliation sent nothing: no paste or Enter beyond the original send, and no tmux call at all.
+    assert.equal(inputCalls(), 3);
+    assert.equal(env.tmuxCalls.length, callsAfterSend);
+
+    // A second send of the same text whose evidence is an exact and an expanded attachment stays pending, still with no new input.
+    const second = await submit('r-tab-2');
+    assert.equal(second.body.disposition, 'pending');
+    const callsAfterSecond = env.tmuxCalls.length;
+    assert.equal(inputCalls(), 6);
+    await append(tabQueued('q1', SPACED_TEXT), tabQueued('q2', TAB_TEXT));
+    const competing = await lookup('r-tab-2');
+    assert.equal(competing.body.disposition, 'pending');
+    assert.equal(env.instance.sessions['wc-t-lead'].lead_input.receipts['r-tab-2'].transcript_record, null);
+    assert.equal(inputCalls(), 6);
+    assert.equal(env.tmuxCalls.length, callsAfterSecond);
   } finally { await env.close(); }
 });

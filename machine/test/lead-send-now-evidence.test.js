@@ -1028,3 +1028,197 @@ test('Antigravity leadInputTurn requires binding/coordinates, distinguishes same
     await env.close();
   }
 });
+
+const { createPickerHarness } = require('./helpers/lead-picker-fake');
+
+const sendNow = { intent: 'send_now', turn_id: 'turn-1' };
+
+test('Send now refuses a picker that appears during receipt persistence with no pane input', async () => {
+  for (const picker of ['PICKER', 'PARTIAL']) {
+    const root = await makeTemp('wc-send-now-pre-paste-');
+    const h = await createPickerHarness(root);
+    try {
+      await h.enroll();
+      h.onPersist(rec => rec.paste_possible && !rec.paste_succeeded, () => { h.pane = h[picker]; });
+      const res = await h.submit('r-sn-pre', 'steer', sendNow);
+      assert.equal(res.body.disposition, 'no_effect');
+      assert.ok(['prompt_open', 'modal_obscured'].includes(res.body.reason), res.body.reason);
+      assert.equal(h.pastes(), 0);
+      assert.equal(h.keys(), 0);
+      assert.equal(h.count(a => a[0] === 'delete-buffer'), 1);
+      assert.equal(h.session.lead_terminal?.owned_draft ?? null, null);
+    } finally {
+      await h.close();
+    }
+  }
+});
+
+test('Send now recaptures after the awaited turn check and never presses Enter on a picker, including the Enter-only retry', async () => {
+  const root = await makeTemp('wc-send-now-pre-enter-');
+  const h = await createPickerHarness(root);
+  try {
+    await h.enroll();
+    h.onTurn = () => {
+      const rec = h.session.lead_input.receipts['r-sn-enter'];
+      if (rec?.enter_attempted && h.flip) h.pane = h.PICKER;
+    };
+    h.flip = true;
+    const first = await h.submit('r-sn-enter', 'steer text', sendNow);
+    assert.equal(first.body.disposition, 'buffered');
+    assert.equal(first.body.reason, 'prompt_open_before_enter');
+    assert.equal(h.pastes(), 1);
+    assert.equal(h.enters(), 0);
+    const rec = h.session.lead_input.receipts['r-sn-enter'];
+    assert.equal(rec.enter_attempted, false);
+    assert.equal(h.session.lead_terminal.owned_draft.possible_enter, false);
+
+    // The Enter-only path obeys the same recapture after its own awaited turn check.
+    h.pane = '› steer text\n';
+    const retryBlocked = await h.submit('r-sn-enter', 'steer text', sendNow);
+    assert.equal(retryBlocked.body.disposition, 'buffered');
+    assert.equal(h.enters(), 0);
+    assert.equal(h.pastes(), 1);
+
+    // With no picker the same receipt finishes by pressing Enter once.
+    h.flip = false;
+    h.pane = '› steer text\n';
+    const delivered = await h.submit('r-sn-enter', 'steer text', sendNow);
+    assert.equal(delivered.body.disposition, 'pending');
+    assert.equal(h.enters(), 1);
+    assert.equal(h.pastes(), 1);
+  } finally {
+    await h.close();
+  }
+});
+
+test('Send now failed Enter with a still-visible draft stays pending and evidence-only until positive evidence', async () => {
+  const root = await makeTemp('wc-send-now-enter-fail-');
+  const h = await createPickerHarness(root);
+  try {
+    await h.enroll();
+    h.enterResult = 'fail';
+    const first = await h.submit('r-sn-fail', 'steer again', sendNow);
+    assert.equal(first.body.disposition, 'pending');
+    assert.equal(first.body.reason, 'tmux_enter_uncertain');
+    assert.equal(h.pane, '› steer again\n');
+    assert.equal(h.session.lead_terminal.owned_draft.possible_enter, true);
+
+    h.enterResult = 'ok';
+    const retry = await h.submit('r-sn-fail', 'steer again', sendNow);
+    assert.equal(retry.body.disposition, 'pending');
+    assert.equal(h.enters(), 1);
+    assert.equal(h.pastes(), 1);
+
+    h.evidence = { disposition: 'accepted', turn_id: 'turn-1', turn_state: 'active' };
+    const settled = await h.api('GET', `/v1/lead-input/${h.name}/receipts/r-sn-fail`);
+    assert.equal(settled.body.disposition, 'accepted');
+  } finally {
+    await h.close();
+  }
+});
+
+test('Send now refuses a stale pane instance or generation that appears during the awaited final turn check or the Enter write-ahead', async () => {
+  const flips = [
+    ['generation', s => { s.pane_generation = 2; }],
+    ['instance', s => { s.session_instance = 'inst-2'; }],
+  ];
+  for (const where of ['turn_check', 'write_ahead']) {
+    for (const [label, flip] of flips) {
+      const root = await makeTemp(`wc-send-now-stale-${where}-${label}-`);
+      const h = await createPickerHarness(root);
+      try {
+        await h.enroll();
+        const id = `r-sn-stale-${where}-${label}`;
+        if (where === 'turn_check') {
+          h.onTurn = () => { if (h.session.lead_input.receipts[id]?.enter_attempted) flip(h.session); };
+        } else {
+          h.onPersist(rec => rec.enter_attempted, () => flip(h.session));
+        }
+        const res = await h.submit(id, 'steer stale', sendNow);
+        assert.equal(res.body.disposition, 'buffered', `${where}/${label}`);
+        assert.equal(res.body.reason, 'stale_pane_identity_before_enter');
+        assert.equal(h.pastes(), 1, 'the paste happened before the change');
+        assert.equal(h.enters(), 0, 'no Enter');
+        assert.equal(h.keys(), 0, 'no key to any pane');
+        const rec = h.session.lead_input.receipts[id];
+        assert.equal(rec.enter_attempted, false);
+        assert.equal(h.session.lead_terminal.owned_draft.possible_enter, false);
+        // A retry still carrying the old identity is refused before any pane input.
+        h.onTurn = null;
+        const retry = await h.submit(id, 'steer stale', sendNow);
+        assert.equal(retry.status, 409);
+        assert.equal(h.keys(), 0);
+        assert.equal(h.pastes(), 1);
+      } finally {
+        await h.close();
+      }
+    }
+  }
+});
+
+test('Send now refuses an unrecognized surface or an emptied composer that replaces the earlier valid composer across the awaited turn check', async () => {
+  for (const [label, replacement, reason] of [
+    ['unrecognized', 'UNRECOGNIZED', 'focus_unconfirmed_before_enter'],
+    ['emptied', 'EMPTY', 'draft_unverified_before_enter'],
+  ]) {
+    const root = await makeTemp(`wc-send-now-composer-${label}-`);
+    const h = await createPickerHarness(root);
+    try {
+      await h.enroll();
+      h.onTurn = () => {
+        if (h.session.lead_input.receipts['r-sn-comp']?.enter_attempted) h.pane = h[replacement];
+      };
+      const res = await h.submit('r-sn-comp', 'steer composer', sendNow);
+      assert.equal(res.body.disposition, 'buffered', label);
+      assert.equal(res.body.reason, reason);
+      assert.equal(h.enters(), 0);
+      assert.equal(h.keys(), 0);
+      const rec = h.session.lead_input.receipts['r-sn-comp'];
+      assert.equal(rec.enter_attempted, false);
+      assert.equal(h.session.lead_terminal.owned_draft.possible_enter, false);
+    } finally {
+      await h.close();
+    }
+  }
+});
+
+test('Send now buffered retry refuses an altered draft after the awaited turn check and accepts the exact owned draft, with or without a draft digest', async () => {
+  for (const noDigest of [false, true]) {
+    for (const altered of [true, false]) {
+      const root = await makeTemp('wc-send-now-retry-draft-');
+      const h = await createPickerHarness(root);
+      try {
+        h.noDigest = noDigest;
+        await h.enroll();
+        // First attempt: a picker appears at the final check, leaving a buffered draft.
+        h.onTurn = () => {
+          if (h.session.lead_input.receipts['r-sn-retry']?.enter_attempted) h.pane = h.PICKER;
+        };
+        const first = await h.submit('r-sn-retry', 'steer exact', sendNow);
+        assert.equal(first.body.reason, 'prompt_open_before_enter');
+        assert.equal(h.enters(), 0);
+
+        // Retry: the draft is exact when the early checks run, then it changes
+        // (or not) while the turn check awaits.
+        h.pane = '› steer exact\n';
+        h.onTurn = () => {
+          if (h.session.lead_input.receipts['r-sn-retry']?.enter_attempted && altered) h.pane = '› steer exact plus typing\n';
+        };
+        const retry = await h.submit('r-sn-retry', 'steer exact', sendNow);
+        const label = `noDigest=${noDigest} altered=${altered}`;
+        if (altered) {
+          assert.equal(retry.body.disposition, 'buffered', label);
+          assert.equal(retry.body.reason, 'draft_unverified_before_enter', label);
+          assert.equal(h.enters(), 0, label);
+          assert.equal(h.session.lead_input.receipts['r-sn-retry'].enter_attempted, false, label);
+        } else {
+          assert.equal(retry.body.disposition, 'pending', label);
+          assert.equal(h.enters(), 1, label);
+        }
+        assert.equal(h.pastes(), 1, `${label}: the retry never repastes`);
+      } finally {
+        await h.close();
+      }
+    }
+  }
+});

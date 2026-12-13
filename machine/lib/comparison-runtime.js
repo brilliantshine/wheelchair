@@ -1,12 +1,19 @@
 'use strict';
 
 const path = require('node:path');
+const fs = require('node:fs/promises');
+const { execFile } = require('node:child_process');
+const { promisify } = require('node:util');
+const gitFile = promisify(execFile);
+const { planState } = require('./plan-revision');
+const { parseTasks } = require('./build-progress');
 const { isDeepStrictEqual: equal } = require('node:util');
 const { createComparisonJournal } = require('./comparison-custody');
 const { createComparisonService } = require('./comparison-service');
 const { normalizeActiveAgent, resolveReport, resolveCohort } = require('./comparison-authority');
 const { checkpointProof } = require('./comparison-worker-results');
 const { readCaptures } = require('./upload-scope');
+const { createVerifierRecoveryCustody } = require('./verifier-recovery-custody');
 
 const fail = () => { throw Object.assign(new Error('comparison request refused'), { status: 403 }); };
 const exact = (value, fields) => value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === fields.length && fields.every(k => typeof value[k] === 'string' && value[k].length > 0 && value[k].length <= 128 && !/[\x00-\x1f\x7f]/.test(value[k]));
@@ -33,7 +40,8 @@ function createComparisonRuntime(service, { requestJson, commandAsync, hubHeader
   };
   const selected = s => {
     const b = s.comparison_report;
-    const peers = sessions().filter(p => p.role === 'verifier' && p.thread_id === s.thread_id && p.started_by === s.started_by && p.started_by_instance === s.started_by_instance && equal(p.comparison_build, s.comparison_build) && p.comparison_report?.round_id === b.round_id);
+    const peers = sessions().filter(p => p.role === 'verifier' && !['refused', 'retired'].includes(p.verifier_replacement?.launch)
+      && p.thread_id === s.thread_id && p.started_by === s.started_by && p.started_by_instance === s.started_by_instance && equal(p.comparison_build, s.comparison_build) && p.comparison_report?.round_id === b.round_id);
     if (peers.some(p => p.comparison_report.pass !== b.pass || p.comparison_report.slot_count !== b.slot_count || !equal(p.comparison_report.revision, b.revision))) fail();
     const group = peers.filter(p => p.comparison_report.slot === b.slot);
     const roots = group.filter(p => p.comparison_report.replaces === undefined);
@@ -49,8 +57,18 @@ function createComparisonRuntime(service, { requestJson, commandAsync, hubHeader
     }
     if (seen.size !== group.length || current !== s) fail();
   };
+  function recoverySession(thread, binding) {
+    if (!binding || typeof binding !== 'object' || Array.isArray(binding) || Object.keys(binding).sort().join(',') !== 'approval_id,attempt_id,pass,reporter,revision,role,round_id,run_id,slot,started_by') fail();
+    const s = reporter({ thread_id: thread, session: binding.reporter, attempt_id: binding.attempt_id, local_run_id: binding.run_id });
+    const scope = scopeFor(s);
+    const expected = { run_id: scope.local_run_id, approval_id: scope.build.approval_id, role: 'verifier', reporter: scope.reporter, attempt_id: scope.attempt, started_by: scope.started_by, revision: scope.revision, round_id: scope.round_id, slot: scope.slot, pass: scope.pass };
+    if (!equal(expected, binding)) fail();
+    return s;
+  }
+  const custody = createVerifierRecoveryCustody(service, { validate: recoverySession });
   let adapter;
   const journal = createComparisonJournal({
+    now: () => (typeof service.orderTime === 'function' ? service.orderTime() : Date.now()),
     journalPath: path.join(service.stateDir, 'comparisons', 'journal.json'), uploadsDir: path.join(service.stateDir, 'uploads'),
     openSource: (scope, source) => adapter.open(scope, source),
     cleanup: { check: (...args) => service.comparisonCleanup().check(...args), remove: (...args) => service.comparisonCleanup().remove(...args) },
@@ -101,6 +119,13 @@ function createComparisonRuntime(service, { requestJson, commandAsync, hubHeader
   };
   return {
     journal, wake,
+    recoverySession,
+    recoveryCustodyReceipt: (thread, binding) => custody.receipt(thread, binding, recoverySession(thread, binding)),
+    pendingRecovery: thread => custody.pending(thread),
+    recovery: async body => {
+      if (!body || Object.keys(body).sort().join(',') !== 'action,binding,thread_id' || body.action !== 'preserve' || typeof body.thread_id !== 'string' || !body.thread_id) fail();
+      return custody.preserve(body.thread_id, body.binding);
+    },
     holdsAttempt: s => journal.holdsAttempt({ thread_id: s.thread_id, local_run_id: s.comparison_build?.run_id, reporter: s.name, attempt: s.attempt_id }),
     intake: async (s, body) => {
       const result = await service.withThreadLock(s.thread_id, () => adapter.intake(s, body));
@@ -125,13 +150,13 @@ function createComparisonRuntime(service, { requestJson, commandAsync, hubHeader
     publish: async (s, body) => { const result = await service.withThreadLock(s.thread_id, () => { if (service.closingThreads.has(s.thread_id) || service.archivingThreads.has(s.thread_id) || service.archivedThreads.has(s.thread_id)) fail(); return adapter.publish(s, body); }); wake(); return result; },
     checkpoint: body => { if (!exact(body, ['thread_id', 'local_run_id', 'checkpoint_id', 'result_id'])) fail(); return checkpointProof(journal, body); },
     verifierReport: async body => {
-      if (!body || Object.keys(body).sort().join(',') !== 'attempt_id,local_run_id,report_text,result_id,session,thread_id' || typeof body.report_text !== 'string' || Buffer.byteLength(body.report_text) > 128 * 1024 || !exact(Object.fromEntries(Object.entries(body).filter(([k]) => k !== 'report_text')), ['thread_id', 'local_run_id', 'session', 'attempt_id', 'result_id'])) fail();
+      if (!body || (body.history_only !== undefined && body.history_only !== true) || Object.keys(body).filter(k => k !== 'history_only').sort().join(',') !== 'attempt_id,local_run_id,report_text,result_id,session,thread_id' || typeof body.report_text !== 'string' || Buffer.byteLength(body.report_text) > 128 * 1024 || !exact(Object.fromEntries(Object.entries(body).filter(([k]) => k !== 'report_text' && k !== 'history_only')), ['thread_id', 'local_run_id', 'session', 'attempt_id', 'result_id'])) fail();
       const s = reporter(body); const scope = scopeFor(s); selected(s);
       const state = await journal.status();
-      if (state.abandoned_attempts.includes(JSON.stringify([scope.thread_id, scope.local_run_id, scope.reporter, scope.attempt]))) fail();
+      if (!body.history_only && state.abandoned_attempts.includes(JSON.stringify([scope.thread_id, scope.local_run_id, scope.reporter, scope.attempt]))) fail();
       if ((state.omissions || []).some(o => o && o.thread_id === scope.thread_id && o.local_run_id === scope.local_run_id && o.round_id === scope.round_id && o.slot === scope.slot)) fail();
-      const receipt = await journal.intakeVerifier({ scope, hiddenResultId: body.result_id, reportText: body.report_text });
-      if (receipt.disposition === 'abandoned') fail();
+      const receipt = await journal.intakeVerifier({ scope, hiddenResultId: body.result_id, reportText: body.report_text, historyOnly: body.history_only === true });
+      if (receipt.disposition === 'abandoned' && !body.history_only) fail();
       wake(); return { accepted: true, result_id: body.result_id };
     },
     abandon: async body => { if (!exact(body, ['thread_id', 'local_run_id', 'session', 'attempt_id', 'round_id'])) fail(); const s = reporter(body); const scope = scopeFor(s); if (scope.round_id !== body.round_id) fail(); const result = await journal.abandonAttempt({ scope }); wake(); return result; },
@@ -191,6 +216,59 @@ function createComparisonRuntime(service, { requestJson, commandAsync, hubHeader
         wake();
         return reply;
       });
+    },
+    repairTask: async body => {
+      const refuse = () => { throw Object.assign(new Error('repair task refused'), { status: 409 }); };
+      const unavailable = () => { throw Object.assign(new Error('repair evidence unavailable'), { status: 503 }); };
+      if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).sort().join(',') !== 'build,slug,starter,starter_attempt,task,thread_id' || !['thread_id', 'starter', 'starter_attempt', 'task'].every(k => typeof body[k] === 'string' && body[k].length > 0 && body[k].length <= 128 && !/[\x00-\x1f\x7f]/.test(body[k])) || typeof body.slug !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,79}$/.test(body.slug) || body.slug.includes('..')) refuse();
+      const checkStarter = () => {
+        const s = service.sessions[body.starter];
+        let a;
+        try { a = normalizeActiveAgent(s, sessions()); } catch { refuse(); }
+        if (a.thread_id !== body.thread_id || a.attempt !== body.starter_attempt || !equal(a.build, body.build)) refuse();
+        let live;
+        try { live = service.liveTmux(); } catch { unavailable(); }
+        if (!live) unavailable();
+        if (!live.has(s.name) || !service.comparisonPaneMatches(s)) refuse();
+        return s;
+      };
+      const s = checkStarter();
+      const root = s.primary_worktree || s.worktree;
+      if (typeof root !== 'string' || !path.isAbsolute(root) || (s.repos && !Object.values(s.repos).some(r => r.worktree === root))) refuse();
+      const file = `docs/plans/${body.slug}/PLAN.md`;
+      const deadline = Date.now() + 8000;
+      const git = async (...args) => {
+        const timeout = deadline - Date.now();
+        if (timeout <= 0) unavailable();
+        try { return (await gitFile('git', ['-C', root, ...args], { timeout, maxBuffer: 2 * 1024 * 1024 + 1024 })).stdout; }
+        catch { return unavailable(); }
+      };
+      let actualRoot;
+      try { actualRoot = await fs.realpath(root); } catch { unavailable(); }
+      let top;
+      try { top = await fs.realpath((await git('rev-parse', '--show-toplevel')).trim()); } catch { unavailable(); }
+      if (top !== actualRoot) unavailable();
+      const head = (await git('rev-parse', '--verify', 'HEAD^{commit}')).trim();
+      if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(head)) unavailable();
+      const entry = await git('ls-tree', '-z', head, '--', file);
+      const match = /^100(?:644|755) blob ([a-f0-9]{40,64})\t([^\0]+)\0$/.exec(entry);
+      if (!match || match[2] !== file) refuse();
+      const size = Number((await git('cat-file', '-s', match[1])).trim());
+      if (!Number.isSafeInteger(size) || size < 0 || size > 2 * 1024 * 1024) refuse();
+      const content = await git('cat-file', 'blob', match[1]);
+      const dirty = await git('status', '--porcelain', '--untracked-files=all', '--', file);
+      if (dirty) refuse();
+      const statuses = [...content.matchAll(/^status:[ \t]*([^\r\n]*)/gm)];
+      if (statuses.length !== 1 || statuses[0][1].trim() !== 'verifying') refuse();
+      const tasks = parseTasks(content);
+      const task = tasks?.find(t => t.id === body.task);
+      if (!task || !['pending', 'in_progress'].includes(task.status)) refuse();
+      const state = await planState(async (...args) => args[0] === 'show' ? content : git(...args), head, body.slug);
+      if (state.head !== head || !state.revision) refuse();
+      if ((await git('rev-parse', '--verify', 'HEAD^{commit}')).trim() !== head) unavailable();
+      if (await git('status', '--porcelain', '--untracked-files=all', '--', file)) refuse();
+      checkStarter();
+      return { head, revision: state.revision, status: 'verifying', task: body.task, task_status: task.status };
     },
     heads: async body => {
       if (!exact(body, ['thread_id', 'local_run_id', 'session', 'attempt_id'])) fail();

@@ -10,8 +10,9 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [How can I see what the thread’s helpers are doing?](threads.md#how-can-i-see-what-the-threads-helpers-are-doing)
 - [How do I try a thread in my own copy?](threads.md#how-do-i-try-a-thread-in-my-own-copy)
 - [What does Send now do?](threads.md#what-does-send-now-do) Covers active-turn delivery, queue holds, and what to do with an Antigravity browser-terminal draft.
+- [What does the queue delivery status mean?](threads.md#what-does-the-queue-delivery-status-mean) Covers starting, working, delayed delivery and Retry delivery.
 - [Can I take back a queued message?](threads.md#can-i-take-back-a-queued-message) Includes held messages, attachment draft recovery during a restart, settlement-gated Take back, and offline sent history.
-- [What if a quiet agent does not get my queued messages?](threads.md#what-if-a-quiet-agent-does-not-get-my-queued-messages) Covers the roughly 5-minute check, the stuck-on-screen card and how to clear it.
+- [What if a quiet agent does not get my queued messages?](threads.md#what-if-a-quiet-agent-does-not-get-my-queued-messages) Covers the roughly 5-minute check, the stuck-screen card, the Codex model picker and waiting for lead delivery evidence.
 - [How do I copy a code block from chat?](threads.md#how-do-i-copy-a-code-block-from-chat)
 - [How does the lead choose between a small fix and a planned feature?](threads.md#how-does-the-lead-choose-between-a-small-fix-and-a-planned-feature)
 - [What if the new lead cannot finish starting?](threads.md#what-if-the-new-lead-cannot-finish-starting)
@@ -40,6 +41,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [What do full quick and skip verification mean?](review-and-verification.md#what-do-full-quick-and-skip-verification-mean) Includes assigned and integrated build checks under Skip.
 - [Does a docs or prompt fix run the full test suite again?](review-and-verification.md#does-a-docs-or-prompt-fix-run-the-full-test-suite-again) Covers reusing a passing run and the checks before pushing.
 - [What happens when verification finds a gap?](review-and-verification.md#what-happens-when-verification-finds-a-gap)
+- [What happens if a verifier report is missing?](review-and-verification.md#what-happens-if-a-verifier-report-is-missing)
 - [What is Check it yourself?](review-and-verification.md#what-is-check-it-yourself)
 - [How do I skip post-verification?](review-and-verification.md#how-do-i-skip-post-verification) Includes skipping or withdrawing reopened post-verification.
 
@@ -64,10 +66,10 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [What happens at an account usage limit, including GPT lead recovery after a Luna fallback?](agents-and-models.md#what-happens-when-an-account-reaches-its-usage-limit) Includes deferred live switches while delivery settles.
 - [What happens when a lead account nears its limit?](agents-and-models.md#what-happens-when-a-lead-account-nears-its-limit)
 - [How are lead account handoffs shown?](agents-and-models.md#how-are-lead-account-handoffs-shown)
-- [How do observed usage, the weekly forecast and actual limits differ?](agents-and-models.md#how-do-observed-usage-the-weekly-forecast-and-actual-limits-differ)
+- [How do observed usage, the weekly forecast and actual limits differ?](agents-and-models.md#how-do-observed-usage-the-weekly-forecast-and-actual-limits-differ) Covers when a forecast can warn and when it can hold agents back.
 - [How are models chosen?](agents-and-models.md#how-are-models-chosen)
 - [Where can I see archived packages?](agents-and-models.md#where-can-i-see-archived-packages)
-- [Where can I see agents and their terminals?](agents-and-models.md#where-can-i-see-agents-and-their-terminals) Includes opening a terminal from a thread's ⋯ menu, and enrolled browser-terminal submission and draft guards.
+- [Where can I see agents and their terminals?](agents-and-models.md#where-can-i-see-agents-and-their-terminals) Includes opening a terminal from a thread's ⋯ menu, draft guards, and Back for the Codex model picker.
 - [Can I hide the Agents sidebars on desktop?](agents-and-models.md#can-i-hide-the-agents-sidebars-on-desktop)
 - [What are Internal agents on the Agents tree?](agents-and-models.md#what-are-internal-agents-on-the-agents-tree) Includes opening a stack and finding finished agents.
 
@@ -204,3 +206,4 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [How do I give agents a tool or an API key?](recipes.md#how-do-i-give-agents-a-tool-or-an-api-key)
 - [How do I use a different AI for some of the work?](recipes.md#how-do-i-use-a-different-ai-for-some-of-the-work)
 - [How do I let an agent run a command that needs root?](recipes.md#how-do-i-let-an-agent-run-a-command-that-needs-root)
+- [How do I try the engineering pilot on a feature?](recipes.md#how-do-i-try-the-engineering-pilot-on-a-feature) An invitation to one feature trial; wider use is a separate decision.

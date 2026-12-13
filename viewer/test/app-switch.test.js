@@ -266,7 +266,7 @@ test('forecast holds the immediate worker switch; the original session expiry st
   const now = Date.now(), hour = 3600000, at = ms => new Date(ms).toISOString();
   t.mock.timers.enable({ apis: ['Date'], now });
   const c = await fixture('claude');
-  await settings.update(c.hub, s => { s.lead_order = ['claude']; s.margin = 30; s.held_back.worker = true; });
+  await settings.update(c.hub, s => { s.lead_order = ['claude']; s.margin = 30; s.notify_below = 40; s.held_back.worker = true; });
   const reset = at(now + 10 * hour);
   for (const [ago, used] of [[9.1, 31], [7.6, 37], [6.1, 43], [4.6, 49], [3.1, 55], [1.6, 61], [0.1, 67]]) {
     await usage.recordProbe(c.hub, { account: 'default-claude', at: at(now - ago * hour), week: { used, resets_at: reset } }, { publishCurrent: false });
@@ -447,7 +447,10 @@ test('protected recovery switches to second account, blocks sendNow/compaction w
   // Deliver ready event twice + run retryQueues lookup; only one continuation is queued/sent.
   await c.hub.event({ thread_id: c.thread.id, session: 'agent', type: 'ready', switch_id: swId, pane_generation: 2, model: 'gpt-6.1-sol', effort: 'xhigh' });
   await c.hub.event({ thread_id: c.thread.id, session: 'agent', type: 'ready', switch_id: swId, pane_generation: 2, model: 'gpt-6.1-sol', effort: 'xhigh' });
-  await sessions.retryQueues(c.hub);
+  await waitFor(async () => {
+    await sessions.retryQueues(c.hub);
+    return c.submits.length && (await current(c)).active_submit_id;
+  });
 
   thread = await c.hub.thread(c.thread.id);
   assert.equal(thread.sessions[0].account, 'second');
@@ -484,12 +487,16 @@ test('a terminal receipt for the recovery continuation releases the next queued 
     thread_id: c.thread.id, session: 'agent', type: 'ready', switch_id,
     pane_generation: 2, model: 'gpt-6.1-sol', effort: 'high',
   });
+  await waitFor(async () => continuationIds.length > 0 && Boolean((await current(c)).delivery_error));
   assert.equal(continuationIds.length, 1);
   await sessions.retryQueues(c.hub);
   assert.deepEqual(continuationIds, [continuationIds[0], continuationIds[0]]);
   assert.equal((await current(c)).turn_ended, true);
   assert.equal((await current(c)).active_submit_id, undefined);
-  await sessions.retryQueues(c.hub);
+  await waitFor(async () => {
+    await sessions.retryQueues(c.hub);
+    return (await c.hub.thread(c.thread.id)).sent.some(entry => entry.text === 'next queued message');
+  });
   assert.deepEqual(c.submits.map(submission => submission.text), ['next queued message']);
   const done = await c.hub.thread(c.thread.id);
   assert.equal(done.sent.filter(entry => entry.submit_id === continuationIds[0]).length, 1);

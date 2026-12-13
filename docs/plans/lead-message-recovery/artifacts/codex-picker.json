@@ -1,0 +1,180 @@
+{
+  "schema": 1,
+  "title": "What happens when the Codex picker appears",
+  "source": "plan-proposal",
+  "source_detail": "docs/plans/lead-message-recovery/PLAN.md, Spec §3",
+  "explanation": "Follow the picker branch to see how the message waits while the user closes the picker. The plan covers Claude matching and delivery to other agents in its first two sections.",
+  "groups": [],
+  "nodes": [
+    {
+      "id": "back",
+      "label": "Close the picker with Back in Agents",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 78,
+      "y": 0
+    },
+    {
+      "id": "check",
+      "label": "Check the current pane before sending",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 143,
+      "y": 140
+    },
+    {
+      "id": "clear",
+      "label": "Send through the normal delivery checks",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 280
+    },
+    {
+      "id": "evidence",
+      "label": "Wait for delivery evidence",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 560
+    },
+    {
+      "id": "hold",
+      "label": "Keep the message queued",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 390,
+      "y": 280
+    },
+    {
+      "id": "queued",
+      "label": "A message is ready for the Codex lead",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 338,
+      "y": 0
+    },
+    {
+      "id": "submit",
+      "label": "Did Enter have a clear outcome?",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 420
+    },
+    {
+      "id": "usual",
+      "label": "Settle the receipt normally",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 560
+    }
+  ],
+  "edges": [
+    {
+      "id": "back-check",
+      "from": "back",
+      "to": "check",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "check-clear",
+      "from": "check",
+      "to": "clear",
+      "label": "Composer is ready",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "check-hold",
+      "from": "check",
+      "to": "hold",
+      "label": "Picker is visible",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "clear-submit",
+      "from": "clear",
+      "to": "submit",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "hold-back",
+      "from": "hold",
+      "to": "back",
+      "label": "User chooses Back",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "queued-check",
+      "from": "queued",
+      "to": "check",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "submit-evidence",
+      "from": "submit",
+      "to": "evidence",
+      "label": "Uncertain",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "submit-usual",
+      "from": "submit",
+      "to": "usual",
+      "label": "Confirmed",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    }
+  ]
+}

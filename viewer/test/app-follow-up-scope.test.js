@@ -35,8 +35,10 @@ async function fixture(fn) {
     f.deliver = async marker => {
       for (let i = 0; i < 120; i++) {
         const text = f.submits().find(x => x.includes(marker));
-        if (text) return { id: /\nid: (\S+)/.exec(text)[1], proof: /\nproof: (\S+)/.exec(text)[1], text };
-        if (i % 10 === 0) await event(c, id, lead, 'turn-ended');
+        if (text) {
+          const id = /\nid: (\S+)/.exec(text)[1];
+          if (follow.find(await f.read(), id)?.delivered_at) return { id, proof: /\nproof: (\S+)/.exec(text)[1], text };
+        } else if (i % 10 === 0) await event(c, id, lead, 'turn-ended');
         await delay(25);
       }
       return assert.fail(`delivery timeout: ${marker}`);

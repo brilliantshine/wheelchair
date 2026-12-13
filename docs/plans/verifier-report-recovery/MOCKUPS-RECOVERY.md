@@ -1,0 +1,19 @@
+# Mockups verifier report recovery
+
+This is for the owning Mockups build. It retains its worktree, captures, roster and existing authorization. Do not infer a cause: the saved investigation does not establish why the report was lost or connect it to the T2 launch timeout.
+
+## Saved evidence
+
+On December 12, 2026, the original verifier received resend inputs at 07:09:16 and 07:16:02 UTC and produced corresponding FAIL outputs at 07:10:06 and 07:16:47 UTC. Neither reached comparison intake. Its registry row lacked both `codex_thread_id` and `source_transcript`; the association of either resend with the original completion is unproven. The T2 launch ran 07:12:55–07:14:28 UTC and returned `wc: hub unavailable`; its failing hop is unknown. See the [parent incident note](../delivery-resilience/MOCKUPS-RECOVERY.md) and [saved investigation](../delivery-resilience/PLAN.md#log).
+
+## Current owner after handoff
+
+1. From the authorized active Mockups sub-lead, run `wc.js session list` and inspect private comparison build status. Match the historical machine, approved build, run, revision, round, slot and attempt to the saved roster; record its safe recovery and receipt status. Do not copy private report text, source paths or handles into public chat or diagnostics.
+2. Run `wc.js session verification-reconcile --verification-round <id> --verification-slot <n> --attempt <id>` for that exact attempt. Reconcile the original report or pending registration and confirm durable custody of existing captures, report evidence and bound sources, including captures without a journal entry, or a durable hold until custody is confirmed. Record evidence already missing and protect what remains. Missing or slow data alone does not authorize retirement.
+3. After custody, if the original verifier is still live, use the existing authorized `wc.js session stop` for that exact verifier. Confirm the matching machine-side stop for its launch and pane; a generic acknowledgment or hub stopped status is insufficient. Reconcile a lost reply against the saved confirmation. If listing fails, the pane remains live or launch state is unknown, keep recovery pending.
+4. Persist the original unresolved or pending registration as historical recovery work. Open a fresh round with the normal `verification-open` authorization and a fresh ID at the current checked revision; run the full eligible cohort and apply its normal roster, verification, coverage and publication gates. Keep the earlier round and attempts in history. Check status on resuming verification and again before sealing the fresh round.
+5. Once status shows the matching journal receipt, the active authorized owner can open the exact saved private result with `wc.js session verification-report --verification-round <id> --verification-slot <n> --attempt <id> --result <id>`. Pending registration has no report handle. The same report remains available across later owner handoffs, in its original round, without a session notification. It may inform the fresh check but cannot satisfy its cohort.
+
+## Original round owner
+
+If the current owner opened the unresolved unsealed round, reconcile the exact attempt and confirm custody and exact stop as above. Explicitly replace the current predecessor in its slot using the normal `--verification-replaces <prior-session>` and a fresh `--attempt`. An exact original report selected first wins. Check the exact launch receipt and roster; on an uncertain reply reconcile the same attempt, not a new launch. If uncertainty persists through the launch budget, run `wc.js session verification-settle --verification-round <id> --verification-slot <n> --attempt <id>` and wait for admission or durable retirement. An authoritative refusal releases the reservation for a fresh explicit attempt. Normal selected BLOCKED retry and verification gates remain in force.

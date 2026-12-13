@@ -123,6 +123,57 @@ function owningReceipt(session, excludeId = null) {
   return null;
 }
 
+// Terminal gate reasons that mean a modal or prompt owns the pane. They block
+// automated input even when a composer-like row is still visible.
+const OVERLAY_REASONS = new Set(['prompt_open', 'modal_obscured']);
+
+function draftDigest(text) {
+  return crypto.createHash('sha256').update(String(text || ''), 'utf8').digest('hex');
+}
+
+// The visible draft is exactly the owned text, read straight from the adapter's
+// terminal observation. Used only when the observation carries no draft digest.
+function observedDraftIsExact(session, adapter, pane, text) {
+  const evidence = typeof adapter?.observeTerminalState === 'function'
+    ? adapter.observeTerminalState(session, pane)
+    : null;
+  return Boolean(evidence?.focus === 'composer'
+    && evidence.composer?.found && evidence.composer?.focused
+    && typeof evidence.composer.draft_text === 'string'
+    && evidence.composer.draft_text === text);
+}
+
+// Synchronous live-pane recapture used at the final checkpoints. Nothing here
+// awaits: callers run it with no await between it and the pane command. It
+// refuses a stale pane instance, generation or account the same way before paste
+// and before Enter. For an adapter that opts into evidence-only Enter handling
+// the whole composer is rechecked, not only the modal reasons.
+function liveSubmitBlock(service, session, input, name, adapter, { enter = false, retry = false, defaultAcct = null } = {}) {
+  if (session.end_reason || session.status !== 'ready') return session.end_reason || 'session_not_ready';
+  if (session.compacting) return 'compacting';
+  if (session.prompt_open || session.lead_terminal?.active_prompt) return 'prompt_open';
+  if (session.active_switch || service.protectedReadiness?.has(session)) return 'switching';
+  if (input.session_instance !== session.session_instance
+      || input.pane_generation !== (session.pane_generation || 1)
+      || input.account !== (session.account || defaultAcct)) return 'stale_pane_identity';
+  const pane = safePane(service, name);
+  if (pane === null) return 'pane_unavailable';
+  if (!service.leadTerminal) return null;
+  if (!enter) {
+    const gate = service.leadTerminal.checkComposerForPasteLocked?.(session, pane, adapter);
+    return gate && !gate.ok ? (gate.reason || 'composer_not_empty') : null;
+  }
+  const gate = service.leadTerminal.checkComposerForEnterLocked?.(session, pane, adapter, retry
+    ? { expectedDraftDigest: draftDigest(input.text), allowPasteIndicator: false }
+    : { allowPasteIndicator: true });
+  if (!gate || gate.ok) return null;
+  const reason = gate.reason || 'draft_unverified';
+  if (OVERLAY_REASONS.has(reason)) return reason;
+  if (!adapter?.leadInputEnterEvidenceOnly) return null;
+  if (retry && reason === 'draft_unverified' && observedDraftIsExact(session, adapter, pane, input.text)) return null;
+  return reason;
+}
+
 function safePane(service, name) {
   try { return service.pane(name); } catch { return null; }
 }
@@ -606,9 +657,15 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
     if (isRetryBuffered) {
       if (service.leadTerminal?.checkComposerForEnterLocked) {
         const enterGate = service.leadTerminal.checkComposerForEnterLocked(session, pane, adapter, {
-          expectedDraftDigest: crypto.createHash('sha256').update(String(input.text || ''), 'utf8').digest('hex'),
+          expectedDraftDigest: draftDigest(input.text),
           allowPasteIndicator: false,
         });
+        if (!enterGate.ok && OVERLAY_REASONS.has(enterGate.reason)) {
+          existing.reason = enterGate.reason;
+          existing.updated_at = nowIso();
+          await service.persistSessions();
+          return formatReceipt(session, input.id, existing, defaultAcct);
+        }
         if (!enterGate.ok && (!composer || !composer.focused || typeof composer.draft !== 'string' || composer.draft !== input.text)) {
           existing.reason = enterGate.reason || (!composer?.focused ? 'focus_lost' : 'draft_unverified');
           existing.updated_at = nowIso();
@@ -775,7 +832,32 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
           return formatReceipt(session, input.id, rec, defaultAcct);
         }
         const buffer = `wc-${crypto.randomUUID()}`;
-        if (!service.tmux(['load-buffer', '-b', buffer, '-'], { input: input.text }).ok) {
+        const loaded = service.tmux(['load-buffer', '-b', buffer, '-'], { input: input.text }).ok;
+        // Final recapture: no await between these checks and paste-buffer. The pane
+        // is recaptured first and the Archive fence is read last, immediately
+        // before the paste. A loaded buffer is not pane input, so a refusal only
+        // discards it.
+        const finalPasteBlock = loaded
+          ? (liveSubmitBlock(service, session, input, name, adapter, { defaultAcct })
+            || (archiveInputClosed(service, session.thread_id) ? 'archive_before_paste' : null))
+          : null;
+        if (finalPasteBlock) {
+          service.tmux(['delete-buffer', '-b', buffer]);
+          rec.paste_possible = false;
+          if (finalPasteBlock === 'archive_before_paste') {
+            rec.disposition = 'unsent';
+            rec.permanent = true;
+          } else {
+            rec.disposition = 'no_effect';
+          }
+          rec.reason = finalPasteBlock;
+          delete rec.text;
+          rec.updated_at = nowIso();
+          await service.leadTerminal?.clearOwnedDraftLocked?.(session, input.id);
+          await service.persistSessions();
+          return formatReceipt(session, input.id, rec, defaultAcct);
+        }
+        if (!loaded) {
           rec.paste_possible = false;
           rec.disposition = 'no_effect';
           rec.reason = 'tmux_buffer_failed';
@@ -802,6 +884,16 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
         const postPastePane = safePane(service, name);
         const postPasteComposer = await getComposer(session, adapter, postPastePane, service);
         rec.paste_succeeded = true;
+        const postPasteGate = postPastePane !== null
+          ? service.leadTerminal?.checkComposerForEnterLocked?.(session, postPastePane, adapter, { allowPasteIndicator: true })
+          : null;
+        if (postPasteGate && !postPasteGate.ok && OVERLAY_REASONS.has(postPasteGate.reason)) {
+          rec.disposition = 'buffered';
+          rec.reason = `${postPasteGate.reason}_after_paste`;
+          rec.updated_at = nowIso();
+          await service.persistSessions();
+          return formatReceipt(session, input.id, rec, defaultAcct);
+        }
         if (!postPasteComposer || !postPasteComposer.focused || (postPasteComposer.empty && !postPasteComposer.pasteIndicator)) {
           rec.disposition = 'buffered';
           rec.reason = !postPasteComposer?.focused ? 'focus_lost_after_paste' : 'paste_unconfirmed';
@@ -923,10 +1015,34 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
         }
       }
 
+      // Final recapture of the live pane after every awaited check above. No await
+      // sits between it and the Enter keypress. Stale instance or generation, a
+      // picker, and (on an evidence-only adapter) any unconfirmed composer stop
+      // here with no keypress.
+      const finalEnterBlock = liveSubmitBlock(service, session, input, name, adapter, { enter: true, retry: isRetryBuffered, defaultAcct });
+      if (finalEnterBlock) return await bufferWithoutEnter(`${finalEnterBlock}_before_enter`);
+
       // Archive installs its fence synchronously. Keep this check and Enter in
       // the same turn, after all persistence and composer checks have finished.
       if (archiveInputClosed(service, session.thread_id)) return await bufferWithoutEnter('archive_before_enter');
-      if (!service.tmux(['send-keys', '-t', name, 'Enter']).ok) {
+      const evidenceOnlyEnter = Boolean(adapter?.leadInputEnterEvidenceOnly);
+      let enterOk;
+      try {
+        enterOk = service.tmux(['send-keys', '-t', name, 'Enter']).ok;
+      } catch (error) {
+        if (!evidenceOnlyEnter) throw error;
+        enterOk = false;
+      }
+      if (!enterOk && evidenceOnlyEnter) {
+        // The key may have reached the pane. Keep the write-ahead Enter intent and
+        // wait for provider evidence even if the draft is still visible.
+        rec.disposition = 'pending';
+        rec.reason = 'tmux_enter_uncertain';
+        rec.updated_at = nowIso();
+        await service.persistSessions();
+        return formatReceipt(session, input.id, rec, defaultAcct);
+      }
+      if (!enterOk) {
         const postFailPane = safePane(service, name);
         const postFailComposer = postFailPane !== null ? await getComposer(session, adapter, postFailPane, service) : null;
         const stillBuffered = Boolean(

@@ -257,6 +257,14 @@ function forecast(accounts, readingsById, now = Date.now()) {
 function belowMargin(f, margin, now = Date.now()) {
   return Boolean(f.first_refill && f.left !== null && f.left - f.pace * (Date.parse(f.first_refill) - millis(now)) / HOUR < margin / 100);
 }
+function belowCurrentThreshold(forecast, threshold) {
+  return forecast.left !== null && forecast.left < threshold / 100;
+}
+function reserveHold(forecast, settings, now) {
+  if (!forecast.first_refill) return null;
+  if (belowCurrentThreshold(forecast, settings.margin)) return 'current';
+  return belowCurrentThreshold(forecast, settings.notify_below) && belowMargin(forecast, settings.margin, now) ? 'forecast' : null;
+}
 async function store(hub) { return readJson(path.join(hub.state.dir, 'usage.json'), { readings: {}, seen: {} }); }
 async function change(hub, fn) {
   const file = path.join(hub.state.dir, 'usage.json');
@@ -650,9 +658,12 @@ async function recordSplitProbe(hub, { account, machine, generation, at, pools }
   });
   return recorded;
 }
-async function thirdPartyEligibility(hub, { account = PHYSICAL_ACCOUNT, machine, sign_in_generation, leave = 10, now = Date.now(), machines } = {}) {
+async function thirdPartyEligibility(hub, { account = PHYSICAL_ACCOUNT, machine, sign_in_generation, leave = 10, now = Date.now(), machines, ignorePending = false } = {}) {
   await reconcileAgyLegacy(hub);
   machine = await canonicalAgyMachine(hub, machine);
+  // A saved event whose attribution is pending fences its exact scope, whatever older readings say.
+  const pending = !ignorePending && require('./quota-pending.js').fence(hub, { machine, account, quota_pool: THIRD_PARTY_POOL, sign_in_generation });
+  if (pending) return { eligible: false, reason: pending.reason, reading: null, blocked_until: null, retry_at: pending.retry_at };
   const states = machines || (typeof hub.machines === 'function' ? await machineAccounts(hub, { fresh: true }) : null);
   if (states) {
     if (!states[machine]?.accounts?.[account] || states[machine]?.status?.split_quotas !== 1 || states[machine]?.status?.sign_in_generation !== sign_in_generation) {
@@ -742,11 +753,13 @@ async function leadReserveEligibility(hub, { selection_key, quota_pool, account 
   const poolF = await poolForecast(hub, { selection_key, quota_pool, account, machine: canonicalMachine, sign_in_generation: sign_in_generation ?? states?.[canonicalMachine]?.status?.sign_in_generation, now: nowMs, machines: states });
   const effMargin = margin ?? settings.margin;
   const effHeldBack = held_back ?? settings.held_back;
-  const below = belowMargin(poolF, effMargin, nowMs);
+  const hold = reserveHold(poolF, { margin: effMargin, notify_below: settings.notify_below }, nowMs);
+  const below = hold !== null;
   const held = Boolean(pool && role && !['lead', 'sub-lead'].includes(role) && effHeldBack?.[role] === true && below);
-  return { available: placement.eligible, eligible: placement.eligible && !held, held_back: held, below_margin: below, forecast: poolF, reason: held ? 'held back for leads' : placement.reason };
+  const reason = held && placement.eligible ? (hold === 'forecast' ? 'held back for leads by the weekly forecast' : 'held back for leads') : placement.reason;
+  return { available: placement.eligible, eligible: placement.eligible && !held, held_back: held, below_margin: below, forecast: poolF, reason };
 }
-async function recordPoolEvent(hub, reading) {
+async function recordPoolEvent(hub, reading, { machines } = {}) {
   if (!reading?.account || !Number.isFinite(Date.parse(reading.at))) {
     return { recorded: false, pool: null, conflict: false, refresh_requested: false, reason: 'invalid pool event' };
   }
@@ -768,8 +781,9 @@ async function recordPoolEvent(hub, reading) {
   const limited_until = hasLimit ? reading.limited_until : new Date(Date.parse(reading.at) + HOUR).toISOString();
   const retry_hold = hasLimit ? Boolean(reading.retry_hold) : true;
   if (pool === THIRD_PARTY_POOL) {
-    const states = typeof hub.machines === 'function' ? await machineAccounts(hub, { fresh: true }) : null;
-    if (!reading.sign_in_generation || !states || states[machine]?.status?.split_quotas !== 1 || states[machine]?.status?.sign_in_generation !== reading.sign_in_generation) {
+    if (!reading.sign_in_generation) return { recorded: false, pool, conflict: false, refresh_requested: true, reason: 'sign-in generation mismatch or unknown' };
+    const states = machines || (typeof hub.machines === 'function' ? await machineAccounts(hub, { fresh: true }) : null);
+    if (!states || states[machine]?.status?.split_quotas !== 1 || states[machine]?.status?.sign_in_generation !== reading.sign_in_generation) {
       return { recorded: false, pool, conflict: false, refresh_requested: true, reason: 'sign-in generation mismatch or unknown' };
     }
     const recorded = await change(hub, (data) => agyUsage.limit(data, { account: reading.account, machine, sign_in_generation: reading.sign_in_generation, at: reading.at, limited_until, retry_hold }));
@@ -805,12 +819,12 @@ async function adoptReportedPlan(hub, reading) {
 async function readings(hub) { return (await store(hub)).readings || {}; }
 async function lastChosen(hub) { return (await store(hub)).last_chosen || {}; }
 async function recordChosen(hub, provider, id) { return change(hub, (data) => { (data.last_chosen ||= {})[provider] = id; }); }
-async function machineAccounts(hub, { fresh = false } = {}) {
+async function machineAccounts(hub, { fresh = false, onlyMachine = null } = {}) {
   const previous = cache.get(hub);
-  if (!fresh && previous && Date.now() - previous.at < 15000) return previous.promise;
+  if (!onlyMachine && !fresh && previous && Date.now() - previous.at < 15000) return previous.promise;
   const promise = (async () => {
-    const machines = await hub.machines();
-    const entries = await Promise.all(Object.keys(machines).map(async (name) => {
+    const names = onlyMachine ? [onlyMachine] : Object.keys(await hub.machines());
+    const entries = await Promise.all(names.map(async (name) => {
       try {
         const status = await Promise.race([hub.call(name, '/v1/status', 'GET', undefined, 15000), new Promise((_, reject) => { const t = setTimeout(() => reject(new Error('timeout')), 15000); t.unref(); })]);
         const accounts = {};
@@ -859,7 +873,7 @@ async function machineAccounts(hub, { fresh = false } = {}) {
     }));
     return Object.fromEntries(entries);
   })();
-  cache.set(hub, { at: Date.now(), promise });
+  if (!onlyMachine) cache.set(hub, { at: Date.now(), promise });
   return promise;
 }
 // OpenRouter spend: asked of every known machine on each call and summed; nothing is kept.
@@ -919,7 +933,7 @@ async function summary(hub, includeMachines = true, now = Date.now()) {
   for (const [provider, info] of Object.entries(PROVIDERS)) {
     const accounts = settings.accounts.filter((a) => a.provider === provider).map((a) => ({ ...a, live_sessions: threads.reduce((n, t) => n + t.sessions.filter((s) => s.live && s.account === a.id).length, 0) }));
     const f = forecast(accounts, placement, now);
-    const below_notify = f.left !== null && f.left < settings.notify_below / 100;
+    const below_notify = belowCurrentThreshold(f, settings.notify_below);
     const ranked = rank(accounts, placement, machines, settings, localName, now, data.last_chosen);
     const manifest = connectors.byProvider(provider), cli = manifest.cli;
     providers[provider] = { ...(manifest.capabilities.spend && includeMachines ? { spend: await spend(hub) } : {}), label: manifest.usage?.splitQuotas ? 'Antigravity (Gemini)' : info.label, left: f.left, amber: f.amber, runs_out_at: f.runs_out_at, first_refill: f.first_refill, below_notify, all_paused: manifest.capabilities.spend ? accounts.every((a) => a.paused) : f.all_paused, accounts: ranked.map((a) => { const chosen = displayWeekly(data, a.id); const weekly = chosen ? (chosen.resets_at && Date.parse(chosen.resets_at) <= nowMs ? { used: 0, resets_at: null } : chosen) : null; return { ...a, machines: Object.fromEntries(Object.entries(machines).map(([name, m]) => [name, machinePresence(m, a.id, cli)])), reading: data.readings?.[a.id] || null, weekly }; }) };
@@ -959,7 +973,7 @@ async function summary(hub, includeMachines = true, now = Date.now()) {
         reading: active ? result.reading : null,
         weekly: active ? result.reading?.week || null : null,
         forecast: prediction,
-        below_notify: Boolean(prediction.left !== null && prediction.left < settings.notify_below / 100),
+        below_notify: belowCurrentThreshold(prediction, settings.notify_below),
         eligible: result.eligible,
         reason: result.reason,
         blocked_until: result.blocked_until ?? null,
@@ -983,4 +997,4 @@ function weekKey(now) {
 async function alert(hub, now = Date.now()) { const { providers, seen } = await summary(hub, false, now); return { dot: Object.entries(providers).some(([p, f]) => (f.amber || f.below_notify) && seen[p] !== weekKey(now)) }; }
 async function seen(hub, now = Date.now()) { const { providers } = await summary(hub, false, now); await change(hub, (data) => { for (const [p, f] of Object.entries(providers)) if (f.amber || f.below_notify) data.seen[p] = weekKey(now); }); return { ok: true }; }
 function clearCache(hub) { cache.delete(hub); }
-module.exports = { recordSplitProbe, thirdPartyEligibility, poolPlacement, poolForecast, leadReserveEligibility, recordPoolEvent, recordPoolLimit, reconcileAgyLegacy, clearCache, effective, hasRoom, forecast, belowMargin, record, recordProbe, recordRecoveryLimit, recoveryReading, recoveryPlacement, probeState, placementReadings, readings, lastChosen, recordChosen, machineAccounts, spend, rank, summary, alert, seen };
+module.exports = { canonicalAgyMachine, recordSplitProbe, thirdPartyEligibility, poolPlacement, poolForecast, leadReserveEligibility, recordPoolEvent, recordPoolLimit, reconcileAgyLegacy, clearCache, effective, hasRoom, forecast, belowMargin, reserveHold, record, recordProbe, recordRecoveryLimit, recoveryReading, recoveryPlacement, probeState, placementReadings, readings, lastChosen, recordChosen, machineAccounts, spend, rank, summary, alert, seen };

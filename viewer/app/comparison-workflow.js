@@ -36,7 +36,7 @@ function bind(thread, caller, session, body, input, { activeTask } = {}) {
     bindInput = { round_id: input.round_id, slot: input.slot, name: session.name, attempt_id: session.attempt_id, machine: thread.machine, revision: round.revision, ...(input.replaces !== undefined ? { replaces: input.replaces } : {}), ...(previous && (previous.status === 'blocked' || previous.outcome === 'blocked') ? { replaced_outcome: 'blocked' } : {}) };
     report = { round_id: round.id, slot: input.slot, pass: round.pass, revision: copy(round.revision), slot_count: round.slots.length, ...(input.replaces !== undefined ? { replaces: input.replaces } : {}) };
   } else if (session.role === 'worker') {
-    const task = thread.pinned?.progress?.tasks?.find(t => t.id === input.task && ['pending', 'in_progress'].includes(t.status));
+    const task = activeTask?.eligible ? { id: input.task } : thread.pinned?.progress?.tasks?.find(t => t.id === input.task && ['pending', 'in_progress'].includes(t.status));
     if (!task || !activeTask || input.task !== activeTask.task || !text(activeTask.acceptance_id) || activeTask.started_by !== caller.name || activeTask.local_run_id !== thread.local_run_id) fail('worker task is not active');
     report = { task: task.id, acceptance_id: activeTask.acceptance_id };
   } else fail('invalid comparison role');
@@ -72,6 +72,23 @@ function captureGrant(thread, replacement, predecessor, proof) {
   return { thread_id: thread.id, local_run_id: thread.local_run_id, predecessors };
 }
 
+// The round's exact starter, not a delivery queue, determines historical routing.
+function historical(thread, round) {
+  const starter = thread.sessions?.find(s => s.name === round.starter && s.attempt_id === round.starter_attempt);
+  const owner = thread.sessions?.findLast(s => s.role === 'sub-lead' && s.live && !s.planning && !s.post_verify_card && s.local_run_id === thread.local_run_id && equal(s.comparison_build, thread.comparison_build));
+  return !starter || starter !== owner || !equal(round.build, thread.comparison_build);
+}
+function classifyRegistration(thread, roundId, resultId) {
+  const round = thread.comparison_rounds?.find(r => r.id === roundId);
+  const item = round?._registrations?.find(p => p.result_id === resultId);
+  if (!item) fail('registration not found');
+  if (historical(thread, round)) {
+    item.historical = true;
+    if (item.state === 'pending') item.payload.history_only = true;
+  }
+  return copy(item);
+}
+
 // Selection and ordinary result notice must be saved independently of transport.
 function selectVerifier(thread, session, machine, selected) {
   if (!session.comparison_build || session.comparison_build.mode === 'standalone') return null;
@@ -81,8 +98,9 @@ function selectVerifier(thread, session, machine, selected) {
   const payload = { thread_id: thread.id, local_run_id: entry.binding.run_id, session: session.name, attempt_id: session.attempt_id, result_id: entry.id, report_text: selected.report_text };
   const pending = round._registrations ||= [];
   const old = pending.find(p => p.result_id === entry.id);
-  if (old) { if (old.machine !== machine || !equal(old.payload, payload)) fail('registration conflicts'); }
+  if (old) { const { history_only, ...original } = old.payload; if (old.machine !== machine || !equal(original, payload)) fail('registration conflicts'); }
   else pending.push({ result_id: entry.id, machine, payload, state: 'pending' });
+  classifyRegistration(thread, round.id, entry.id);
   return entry;
 }
 function registration(thread, roundId, resultId) {
@@ -93,7 +111,9 @@ function registration(thread, roundId, resultId) {
 function reconcile(thread, roundId, resultId, receipt) {
   const item = thread.comparison_rounds?.find(r => r.id === roundId)?._registrations?.find(p => p.result_id === resultId);
   if (!item || !receipt || receipt.accepted !== true || receipt.result_id !== resultId) fail('registration receipt mismatch');
+  classifyRegistration(thread, roundId, resultId);
   item.state = 'accepted';
+  item.receipt = copy(receipt);
   return copy(item);
 }
 // T22 invokes this only for the specific abandoned child; the callback handles
@@ -104,4 +124,4 @@ async function closeAttempt(thread, roundId, session, abandon) {
   if (!thread.sessions?.includes(session) || !child || session.role !== 'verifier' || session.local_run_id !== round.local_run_id || !equal(session.comparison_build, round.build)) fail('attempt not found');
   return abandon({ thread_id: thread.id, local_run_id: round.local_run_id, session: child.name, attempt_id: child.attempt_id, round_id: round.id });
 }
-module.exports = { open, bind, captureGrant, selectVerifier, registration, reconcile, closeAttempt };
+module.exports = { open, bind, captureGrant, historical, classifyRegistration, selectVerifier, registration, reconcile, closeAttempt };

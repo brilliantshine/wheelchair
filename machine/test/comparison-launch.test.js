@@ -104,7 +104,8 @@ case "$(basename "$0"):$1" in
       shift
     done
     if [ -f "$FAKE_TMUX_DIR/refuse-start" ]; then exit 1; fi
-    (set -C; printf '%s\\n' "$marker" > "$FAKE_TMUX_DIR/$name") ;;
+    (set -C; printf '%s\\n' "$marker" > "$FAKE_TMUX_DIR/$name")
+    case "$1" in *verifier-launch-gate.js*) bash -c "\${1%% && exec *}" ;; esac ;;
   tmux:show-environment) cat "$FAKE_TMUX_DIR/\${3#=}" ;;
   tmux:kill-session)
     target="\${3#=}"
@@ -513,6 +514,71 @@ test('checked worker HTTP result recovers a lost acknowledgement from its privat
   } finally { await env.close(); await closeHttpServer(hub); }
 });
 
+test('authenticated recovery stops the exact predecessor and retains replacement receipts across restart', async () => {
+  const root = await temp();
+  let env = await service(root);
+  try {
+    const repo = await comparisonRepo(root, env);
+    git(repo, 'remote', 'add', 'origin', repo);
+    const revision = git(repo, 'rev-parse', 'HEAD');
+    const build = { run_id: 'recovery-run', approval_id: 'approval', mode: 'comparison' };
+    const expected_version = env.instance.version;
+    const thread_id = 'recovery';
+    const starter = await start(env, { name: 'wc-recovery-sub-lead', role: 'sub-lead', thread_id, worktree: repo,
+      comparison_build: build, expected_version, attempt_id: 'starter' });
+    const original = { role: 'verifier', cli: 'claude', thread_id, token: 'verifier-token', name: 'wc-recovery-verifier',
+      attempt_id: 'original', started_by: starter.name, project_dir: repo, comparison_build: build, expected_version,
+      comparison_report: { round_id: 'round', pass: 1, slot: 1, slot_count: 1, revision } };
+    assert.equal((await postStart(env, original)).status, 201);
+    const binding = { role: 'verifier', reporter: original.name, run_id: build.run_id, approval_id: build.approval_id,
+      attempt_id: original.attempt_id, started_by: starter.name, round_id: 'round', pass: 1, slot: 1, revision };
+    const stop = () => api(env, 'DELETE', `/v1/sessions/${original.name}?recovery_stop=1`, { thread_id, binding }, hubHeader);
+    const recovery = action => api(env, 'POST', '/v1/comparisons/recovery', { thread_id, binding, action }, hubHeader);
+    assert.equal((await stop()).status, 202);
+    assert.equal((await recovery('preserve')).body.stop_required, true);
+    const pane = path.join(env.fake.tmux, original.name);
+    const marker = await fs.readFile(pane);
+    await fs.writeFile(pane, 'WHEELCHAIR_COMPARISON_INSTANCE=other');
+    assert.equal((await stop()).status, 202);
+    assert.equal(await fs.readFile(pane, 'utf8'), 'WHEELCHAIR_COMPARISON_INSTANCE=other');
+    await fs.writeFile(pane, marker);
+    const unknown = path.join(env.fake.tmux, 'unknown');
+    await fs.writeFile(unknown, '');
+    assert.equal((await stop()).status, 202);
+    await fs.unlink(unknown);
+    const stopped = await stop();
+    assert.deepEqual(stopped, { status: 200, body: { ok: true, state: 'stopped' } });
+    assert.deepEqual(await stop(), stopped);
+    assert.deepEqual((await recovery('stop-status')).body, { state: 'stopped' });
+
+    const candidate = (suffix, attempt_id) => ({ ...original, name: original.name + '-' + suffix, attempt_id,
+      comparison_report: { ...original.comparison_report, replaces: original.name }, recovery_replaces: { binding } });
+    const receipt = body => api(env, 'GET', `/v1/sessions/${body.name}/start-receipt?thread_id=${thread_id}&role=verifier&attempt_id=${body.attempt_id}`, undefined, hubHeader);
+    const refused = candidate('2', 'refused-attempt');
+    const prepare = env.instance.prepareLaunch.bind(env.instance);
+    env.instance.prepareLaunch = (input, ...args) => input.name === refused.name
+      ? Promise.reject(Object.assign(Error('fixture refused after preparation'), { status: 409 }))
+      : prepare(input, ...args);
+    assert.equal((await postStart(env, refused)).status, 409);
+    assert.equal((await receipt(refused)).body.state, 'refused');
+    const admitted = candidate('3', 'replacement-attempt');
+    const started = await postStart(env, admitted);
+    assert.equal(started.status, 201, JSON.stringify(started.body));
+    assert.equal(started.body.recovery_replaces, undefined);
+    const positive = await receipt(admitted);
+    assert.equal(positive.body.state, 'started');
+    assert.equal(positive.body.attempt_id, admitted.attempt_id);
+    assert.ok(positive.body.session_instance);
+    assert.equal(positive.body.pane_generation, 1);
+    await fs.unlink(path.join(env.fake.tmux, admitted.name));
+    await env.close();
+    env = await service(root);
+    assert.deepEqual(await receipt(admitted), positive);
+    assert.equal((await receipt(refused)).body.state, 'refused');
+    assert.deepEqual((await recovery('stop-status')).body, { state: 'stopped' });
+  } finally { await env.close(); }
+});
+
 test('a stopped planned verifier keeps its TMPDIR screenshot past cleanup grace before intake', async () => {
   const root = await temp();
   const env = await service(root, { tmpManagedGraceMs: 5 });
@@ -560,4 +626,128 @@ test('a stopped planned verifier keeps its TMPDIR screenshot past cleanup grace 
     await assert.rejects(fs.access(screenshot), { code: 'ENOENT' });
     await assert.rejects(fs.access(checkout), { code: 'ENOENT' });
   } finally { await env.close(); }
+});
+
+test('launch relay bounds a dribbling reply and carries one clamped deadline', async () => {
+  const root = await temp(); const env = await service(root); const calls = [];
+  const hub = http.createServer((req, res) => {
+    calls.push(req.headers['x-wheelchair-launch-deadline']);
+    req.resume(); req.on('end', () => {
+      if (calls.length === 1) { res.writeHead(503); res.end('{}'); return; }
+      res.writeHead(200); res.write('{');
+      const timer = setInterval(() => res.write(' '), 10);
+      res.on('close', () => clearInterval(timer));
+    });
+  });
+  await new Promise(resolve => hub.listen(0, '127.0.0.1', resolve));
+  try {
+    env.instance.config.hub_url = `http://127.0.0.1:${hub.address().port}`;
+    env.instance.retryWindow = 200; env.instance.retryDelay = 5;
+    const deadline = Date.now() + 120; const begin = Date.now();
+    await assert.rejects(env.instance.forwardSession({ name: 'wc-t-lead' }, { action: 'start', attempt_id: 'bounded' }, { deadline }), /hub unavailable/);
+    assert.ok(Date.now() - begin < 700);
+    assert.ok(calls.length >= 2); assert.ok(calls.every(value => Number(value) === deadline));
+  } finally { await env.close(); await closeHttpServer(hub); }
+});
+
+test('exact caller receipt and replay preserve one admitted launch', async () => {
+  const root = await temp(); const env = await service(root);
+  try {
+    const lead = await start(env);
+    const worktree = path.join(root, 'child'); await fs.mkdir(worktree);
+    const body = { name: 'wc-t-worker-1', role: 'worker', cli: 'claude', thread_id: 't', token: 'child-token', worktree, attempt_id: 'exact', started_by: lead.name };
+    const gate = createMockGate('lost reply');
+    const original = env.instance.prepareLaunch.bind(env.instance);
+    env.instance.prepareLaunch = async (...args) => { await gate.hold(); return original(...args); };
+    const controller = new AbortController();
+    const firstRequest = fetch(`${env.base}/v1/sessions`, { method: 'POST', headers: { 'content-type': 'application/json', ...hubHeader }, body: JSON.stringify(body), signal: controller.signal });
+    await gate.waitForReady(firstRequest);
+    controller.abort(); await assert.rejects(firstRequest);
+    gate.release();
+    while (env.instance.startingNames.size) await Promise.allSettled([...env.instance.startingNames.values()]);
+    const first = await postStart(env, body); assert.equal(first.status, 201);
+    const query = new URLSearchParams({ thread_id: 't', role: 'worker', attempt_id: 'exact', started_by: lead.name, started_by_instance: lead.session_instance });
+    const receipt = await api(env, 'GET', `/v1/sessions/${body.name}/start-receipt?${query}`, undefined, hubHeader);
+    assert.equal(receipt.status, 200); assert.equal(receipt.body.session_instance, first.body.session_instance);
+    query.set('started_by_instance', 'wrong');
+    assert.equal((await api(env, 'GET', `/v1/sessions/${body.name}/start-receipt?${query}`, undefined, hubHeader)).status, 409);
+    assert.equal((await postStart(env, body)).body.session_instance, first.body.session_instance);
+    assert.equal((await postStart(env, { ...body, started_by: 'wc-t-other' })).status, 409);
+    assert.equal(await countLaunches(env), 2);
+  } finally { await env.close(); }
+});
+
+test('partial launch request expires at its caller deadline', async () => {
+  const root = await temp(); const env = await service(root);
+  try {
+    await start(env);
+    const began = Date.now();
+    await new Promise((resolve, reject) => {
+      const req = http.request(`${env.base}/v1/agent/session`, { method: 'POST', headers: { 'x-wheelchair-session-token': 'alpha', 'x-wheelchair-launch-deadline': String(Date.now() + 100), 'content-type': 'application/json', 'content-length': 100 } });
+      const timer = setTimeout(() => { req.destroy(); reject(new Error('partial request did not expire')); }, 1500);
+      req.on('error', () => { clearTimeout(timer); resolve(); });
+      req.on('response', res => { res.resume(); res.on('end', () => { clearTimeout(timer); resolve(); }); });
+      req.write('{"action":"start"');
+    });
+    assert.ok(Date.now() - began < 1000);
+  } finally { await env.close(); }
+});
+
+test('verifier gate survives process and ledger restarts and fences delayed runners', async () => {
+  const { createVerifierReplacement } = require('../lib/verifier-replacement');
+  const { gatePath } = require('../lib/verifier-launch-gate');
+  const root = await temp(), file = path.join(root, 'sessions.json');
+  const binding = { run_id: 'run', approval_id: 'approval', role: 'verifier', reporter: 'wc-v', attempt_id: 'attempt', started_by: 'wc-s', revision: 'abc', round_id: 'round', slot: 1, pass: 1 };
+  const identity = { thread_id: 'thread', binding, instance: 'instance', pane: 'pane' };
+  let sessions = { 'wc-v': { name: 'wc-v', role: 'verifier', thread_id: 'thread', session_instance: 'instance', comparison_instance: 'pane', attempt_id: 'attempt', started_by: 'wc-s', comparison_build: { run_id: 'run', approval_id: 'approval' }, comparison_report: { revision: 'abc', round_id: 'round', slot: 1, pass: 1 } } };
+  const order = [];
+  const make = () => createVerifierReplacement({ sessions, stateDir: root, persistSessions: () => fs.writeFile(file, JSON.stringify(sessions)), withThreadLock: async (_, fn) => { order.push('thread'); return fn(); }, withSessionLock: async (_, fn) => { order.push('session'); return fn(); } });
+  const gateScript = path.resolve(__dirname, '../lib/verifier-launch-gate.js');
+  const marker = path.join(root, 'executed');
+  const run = gate => require('node:child_process').spawnSync('/bin/sh', ['-c', '"$1" "$2" "$3" && printf ran > "$4"', 'fixture', process.execPath, gateScript, gate, marker]);
+  let ledger = make();
+  await ledger.prepare(identity); await ledger.enter(identity);
+  sessions = JSON.parse(await fs.readFile(file)); ledger = make();
+  assert.equal(await ledger.receipt(identity), 'starting'); // No listing proves admission or non-admission.
+  const gate = gatePath(root, sessions['wc-v']);
+  assert.equal(await ledger.retire(identity), 'retired');
+  assert.notEqual(run(gate).status, 0);
+  await assert.rejects(fs.access(marker), { code: 'ENOENT' });
+  sessions = JSON.parse(await fs.readFile(file)); ledger = make();
+  assert.equal(await ledger.receipt(identity), 'retired');
+  await assert.rejects(ledger.enter(identity), /identity mismatch/);
+  await assert.rejects(ledger.receipt({ ...identity, pane: 'other' }), /identity mismatch/);
+  await assert.rejects(ledger.receipt({ ...identity, binding: { ...binding, slot: 2 } }), /identity mismatch/);
+  assert.ok(order.every((v, i) => v === (i % 2 ? 'session' : 'thread')));
+
+  // A different attempt enters in a child process, then the process exits. Its
+  // positive receipt survives both pane death and loss of the service's state.
+  sessions['wc-v'].attempt_id = binding.attempt_id = 'second';
+  delete sessions['wc-v'].verifier_replacement;
+  await ledger.prepare(identity); await ledger.enter(identity);
+  const admittedGate = gatePath(root, sessions['wc-v']);
+  assert.equal(run(admittedGate).status, 0);
+  assert.equal(await fs.readFile(marker, 'utf8'), 'ran');
+  sessions = JSON.parse(await fs.readFile(file)); ledger = make();
+  assert.equal(await ledger.receipt(identity), 'started');
+  assert.equal(await ledger.retire(identity), 'started');
+  assert.notEqual(run(admittedGate).status, 0); // A duplicate runner cannot enter.
+  assert.equal(await ledger.stopStatus(identity, { authorizedStop: true }), 'pending');
+  const proof = { authorizedStop: true, exactPaneLiveBeforeKill: true, listingAfterKill: 'ok', exactPaneLiveAfterKill: false, dispatchQuiesced: true };
+  for (const missing of Object.keys(proof)) {
+    const invalid = { ...proof }; delete invalid[missing];
+    assert.equal(await ledger.recordStop(identity, invalid), 'pending');
+  }
+  assert.equal(await ledger.recordStop(identity, proof), 'stopped');
+  sessions = JSON.parse(await fs.readFile(file)); ledger = make();
+  assert.equal(await ledger.stopStatus(identity), 'stopped');
+  assert.equal(await ledger.receipt(identity), 'started');
+
+  sessions['wc-v'].attempt_id = binding.attempt_id = 'third';
+  delete sessions['wc-v'].verifier_replacement;
+  await ledger.prepare(identity);
+  assert.equal(await ledger.refuse(identity), 'refused');
+  assert.notEqual(run(gatePath(root, sessions['wc-v'])).status, 0);
+  sessions = JSON.parse(await fs.readFile(file)); ledger = make();
+  assert.equal(await ledger.receipt(identity), 'refused');
 });

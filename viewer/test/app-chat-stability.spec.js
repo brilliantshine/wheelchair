@@ -1276,3 +1276,36 @@ test('an off-page comparison keeps its selected media and focus across a report 
   expect(await iframe.evaluate((node, original) => node === original, initialFrame)).toBe(true);
   expect(Math.abs((await group.evaluate((node) => node.getBoundingClientRect().top)) - before)).toBeLessThanOrEqual(3);
 });
+
+test('delivery retry stays in flight once and refreshes after a no-op', async ({ page }) => {
+  const made = await ctx.make({ cli: 'claude' });
+  await ctx.patch(made.id, t => {
+    Object.assign(t.sessions[0], { ready: true, turn_ended: false, queue: [{ text: 'Pending delivery', source: 'user', at: '2026-01-01T00:00:05.000Z' }] });
+    t.queues = { [t.sessions[0].name]: t.sessions[0].queue };
+  });
+  let delivery = { state: 'delayed', retry_token: 'current-token' };
+  await page.route(latestChat(made.id), async route => {
+    const { response, json } = await fetchUnconditionalChat(route);
+    json.thread.sessions.find(s => s.role === 'lead' && s.live).delivery = delivery;
+    await fulfillChatJson(route, response, json);
+  });
+  let release, started;
+  const gate = new Promise(r => { release = r; });
+  const begun = new Promise(r => { started = r; });
+  let calls = 0;
+  await page.route(`**/api/threads/${made.id}/retry-delivery`, async route => {
+    calls++; started(); await gate;
+    delivery = { state: 'working' };
+    await route.fulfill({ json: { ok: true } });
+  });
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  const button = page.locator('#queued-note button');
+  await button.click(); await begun;
+  await expect(button).toBeDisabled();
+  await expect(button).toHaveText('Retrying…');
+  release();
+  await expect(page.locator('#queued-note')).toContainText('lead working');
+  await expect(page.locator('#queued-note button')).toHaveCount(0);
+  expect(calls).toBe(1);
+  await expect(page.locator('.bubble.pending').filter({ hasText: 'Pending delivery' })).toBeVisible();
+});

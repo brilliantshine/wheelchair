@@ -29,7 +29,8 @@ function normalizeActiveAgent(session, sessions) {
 }
 
 function reporterSessions(agent, sessions, kind) {
-  return sessions.filter(s => s.thread_id === agent.thread_id && s.role === kind && s.started_by === agent.session && equal(s.comparison_build, agent.build));
+  return sessions.filter(s => s.thread_id === agent.thread_id && s.role === kind && s.started_by === agent.session
+    && equal(s.comparison_build, agent.build) && !['refused', 'retired'].includes(s.verifier_replacement?.launch));
 }
 function matchReport(agent, session, report, requireBinding = true, allowAbandoned = false) {
   const s = report.scope, binding = session.comparison_report;

@@ -37,6 +37,7 @@ const validPool = (pool) => (selectionKeyForPool(pool) ? pool : null);
 // A start of a split-quota connector that names its pool. Only these may change an uncertain
 // dispatch, and only through retire-if-unadmitted; every other start is repeated exactly.
 const splitStart = (body) => Boolean(connectors.manifest(body?.cli)?.usage?.splitQuotas && validPool(body.quota_pool));
+const quotaPending = require('./quota-pending.js');
 const splitProvider = (provider) => Boolean(connectors.byProvider(provider)?.usage?.splitQuotas);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 let defaultTraceLogger = null;
@@ -314,9 +315,11 @@ function publicQueues(queues) {
 }
 
 function publicSession(session) {
-  const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, dispatch_attempt_id, retired_dispatches, internal_agents, internal_agent_pending, sign_in_request, recovery, last_switch, completed_switch_ids, active_submit_id, reconciled_submit_ids, source_effort, pending_submit_reconcile, managed_turn_generation, managed_turn_guard, handled_managed_generations, local_run_id, restart_hold, retain_queue, restart_attempt, launch_confirmed, awaiting_turn_end_seq, awaiting_restart_context_start_seq, restart_context_min_turn_end_seq, applied_turn_end_seq, applied_turn_end_seqs, applied_restart_submit_id, _lead_input_enrollment, active_completion_hold, legacy_completion_hold, active_turns, deferred_switch, _prompt_guard, _early_prompt_clears, _retired_prompt_ids, _highest_prompt_epoch, _legacy_prompt_clear_acked, _legacy_prompt_guard, _legacy_untracked_prompt_card, _permission_stop_requested, _early_legacy_prompt_clears, _retired_legacy_prompt_ids, _applied_prompt_delivery_ids, _superseded_prompt_delivery_ids, session_instance, limit_observed_at, brief_ref, brief_title, applied_structured_submit_ids, structured_model_reassessment, managed_turn_retry_generation, follow_check_at, turn_visibility, private_spans, planning: _assignment, inheriting, ...value } = session;
+  const { token, brief, pending_initial, pending_start, recovery_start, unanswered_start: unanswered, dispatch_attempt_id, retired_dispatches, internal_agents, internal_agent_pending, sign_in_request, recovery, last_switch, completed_switch_ids, active_submit_id, reconciled_submit_ids, source_effort, pending_submit_reconcile, managed_turn_generation, managed_turn_guard, handled_managed_generations, local_run_id, restart_hold, retain_queue, restart_attempt, launch_confirmed, awaiting_turn_end_seq, awaiting_restart_context_start_seq, restart_context_min_turn_end_seq, applied_turn_end_seq, applied_turn_end_seqs, applied_restart_submit_id, _lead_input_enrollment, active_completion_hold, legacy_completion_hold, active_turns, deferred_switch, _prompt_guard, _early_prompt_clears, _retired_prompt_ids, _highest_prompt_epoch, _legacy_prompt_clear_acked, _legacy_prompt_guard, _legacy_untracked_prompt_card, _permission_stop_requested, _early_legacy_prompt_clears, _retired_legacy_prompt_ids, _applied_prompt_delivery_ids, _superseded_prompt_delivery_ids, session_instance, roster_ready_pending, roster_startup_completion, limit_observed_at, brief_ref, brief_title, applied_structured_submit_ids, structured_model_reassessment, managed_turn_retry_generation, follow_check_at, turn_visibility, private_spans, planning: _assignment, inheriting, ...value } = session;
   if (value.init_gate) value.init_gate = { state: value.init_gate.state };
   for (const key of ['_comparison_build', 'comparison_build', 'comparison_report', 'comparison_launch', 'comparison_instance', 'capture_grant', 'comparison_capture_grant', 'comparison_capture_sources', '_comparison_plan', 'expected_version']) delete value[key];
+  delete value._launch_binding;
+  delete value._launch_failure;
   if (value.steps) value.steps = publicSteps(value.steps);
   if (value.queue) value.queue = value.queue.filter(isPublicEntry).map(publicQueueEntry);
   if (sign_in_request?.active) value.waiting_for_sign_in = true;
@@ -365,13 +368,25 @@ function checkEffort(settings, role, cli, effort) {
 // name joins that start (machine/service.js start), so the session is recorded once, not
 // marked failed while it runs and then started a second time by a retried request.
 const START_TIMEOUT_MS = 60_000;
+async function assertLaunchQuota(hub, machine, body) {
+  if (!splitStart(body)) return;
+  const scope = {
+    machine: await usage.canonicalAgyMachine(hub, machine), account: body.account?.id,
+    quota_pool: body.quota_pool, sign_in_generation: body.sign_in_generation,
+  };
+  const pending = quotaPending.fence(hub, scope);
+  if (pending) throw appError(503, pending.reason);
+}
+
 async function startOnMachine(hub, machine, body) {
   let started;
   await require('./archive-confirmed.js').refuse(hub, body?.thread_id, 'the start');
+  await assertLaunchQuota(hub, machine, body);
   try {
     started = await hub.call(machine, '/v1/sessions', 'POST', body, START_TIMEOUT_MS);
   } catch (error) {
     if (error.status) throw error;
+    await assertLaunchQuota(hub, machine, body);
     started = await hub.call(machine, '/v1/sessions', 'POST', body, START_TIMEOUT_MS);
   }
   if (started && typeof started === 'object' && Object.hasOwn(started, 'pending_initial')) {
@@ -627,10 +642,30 @@ async function resumeUnanswered(hub, thread, session) {
         await hub.save(thread);
         started = await provisionBuild(hub, thread, body);
       } else throw appError(receipt.status === 409 ? 409 : 503, UNANSWERED);
+    } else if (session._launch_binding) {
+      const body = pending.body;
+      const proof = await hub.client.startReceipt(thread.machine, {
+        ...body, started_by_instance: session._launch_binding.caller_instance,
+      });
+      if (proof.status === 200) {
+        const found = proof.body;
+        if (found?.thread_id !== body.thread_id || found.role !== body.role || found.name !== body.name
+          || found.attempt_id !== dispatchAttempt(body) || found.started_by !== body.started_by
+          || (session._launch_binding.caller_instance && found.started_by_instance !== session._launch_binding.caller_instance)) {
+          throw appError(409, 'start receipt identity mismatch');
+        }
+        if (found.state !== 'started' || found.session?.name !== body.name || found.session.role !== body.role
+          || found.session.thread_id !== body.thread_id) throw appError(503, UNANSWERED);
+        started = found.session;
+      } else if (proof.status === 404 && proof.body?.error === 'start receipt not found') {
+        const status = await hub.call(thread.machine, '/v1/status', 'GET');
+        if (status.comparison_launch !== 1 || await outOfDate(hub, status)) throw appError(503, UNANSWERED);
+        started = await startOnMachine(hub, thread.machine, body);
+      } else throw appError(503, UNANSWERED);
     } else started = await startOnMachine(hub, thread.machine, pending.body);
   } catch (error) {
     session.error = error.message;
-    if (error.status && !build) delete session.unanswered_start;
+    if (error.status && !build && !session._launch_binding) delete session.unanswered_start;
     await hub.save(thread);
     throw error.status ? error : appError(503, UNANSWERED);
   }
@@ -653,7 +688,7 @@ async function adoptUnanswered(hub, thread, session, pending, started) {
   });
   if (thread.project_lead) session.consultation_supported = started.project_lead_consultation === true;
   delete session.project_tools;
-  if (build && started.status === 'stopped') {
+  if ((build || session._launch_binding) && ['stopped', 'ended'].includes(started.status)) {
     session.live = false;
     session.ended_at = started.stopped_at || new Date().toISOString();
   } else {
@@ -820,6 +855,7 @@ function checkedBuildStart(body, started) {
 
 async function provisionBuild(hub, thread, body) {
   await require('./archive-confirmed.js').refuse(hub, thread.id, 'the start');
+  await assertLaunchQuota(hub, thread.machine, body);
   return checkedBuildStart(body, await hub.call(thread.machine, '/v1/sessions', 'POST', body, START_TIMEOUT_MS));
 }
 
@@ -830,14 +866,37 @@ function comparisonPlan(input) {
   };
 }
 
-function bindComparisonChild(thread, session, input, body) {
+async function assertWorkerTask(hub, thread, input, binding) {
+  if (input.role !== 'worker' || binding?.mode !== 'comparison') return;
+  const starter = thread.sessions.find(s => s.name === input.started_by);
+  const progress = thread.pinned?.progress;
+  const stage = progress?.stage || 'build';
+  assertBuildStarter(thread, input.started_by, binding);
+  if (!isDeepStrictEqual(thread.comparison_build, binding) || !starter?.attempt_id || starter.local_run_id !== thread.local_run_id || !thread.machine) throw appError(409, 'invalid comparison build');
+  if (stage === 'build') {
+    if (!progress?.tasks?.some(t => t.id === input.task && ['pending', 'in_progress'].includes(t.status))) throw appError(409, 'worker task is not active');
+  } else if (stage === 'verify') {
+    let answer;
+    try {
+      answer = await hub.call(thread.machine, '/v1/comparison/repair-task', 'POST', { thread_id: thread.id, starter: starter.name, starter_attempt: starter.attempt_id, build: binding, slug: thread.slug, task: input.task }, 10000);
+    } catch (error) {
+      if (error.status === 409) throw appError(409, error.message || 'worker task is not active');
+      throw appError(503, 'repair task evidence is temporarily unavailable');
+    }
+    if (!answer || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(answer.head || '') || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(answer.revision || '') || answer.status !== 'verifying' || answer.task !== input.task || !['pending', 'in_progress'].includes(answer.task_status)) throw appError(503, 'invalid repair task evidence');
+  } else throw appError(409, 'worker task is not active');
+  assertBuildStarter(thread, input.started_by, binding);
+  if (!isDeepStrictEqual(thread.comparison_build, binding) || thread.pinned?.progress !== progress || (thread.pinned?.progress?.stage || 'build') !== stage || thread.machine !== (starter.machine || thread.machine)) throw appError(409, 'comparison build changed');
+}
+
+function bindComparisonChild(thread, session, input, body, workerEligible = false) {
   if (!isBuildChild(session.role) || session.comparison_build?.mode !== 'comparison') return;
   const caller = thread.sessions.find(s => s.name === session.started_by);
   const plan = comparisonPlan(input);
   if (session._comparison_plan && !isDeepStrictEqual(session._comparison_plan, plan)) throw appError(409, 'comparison start conflicts');
   const acceptance = session.comparison_report?.acceptance_id || crypto.randomUUID();
   comparisonWorkflow.bind(thread, caller, session, body, plan, {
-    activeTask: session.role === 'worker' ? { task: plan.task, acceptance_id: acceptance, started_by: caller?.name, local_run_id: thread.local_run_id } : undefined,
+    activeTask: session.role === 'worker' ? { task: plan.task, acceptance_id: acceptance, started_by: caller?.name, local_run_id: thread.local_run_id, eligible: workerEligible } : undefined,
   });
   session._comparison_plan = plan;
 }
@@ -891,31 +950,50 @@ async function startSession(hub, thread, input) {
   const binding = reserved?.comparison_build || input.comparison_build || priorBuild || (approval
     ? (legacyStarted ? standaloneBuild(thread.local_run_id, input.build_press) : approval._comparison_build || standaloneBuild(thread.local_run_id, input.build_press))
     : legacyStarted ? standaloneBuild(thread.local_run_id, null) : null);
-  if (binding && (binding.run_id !== thread.local_run_id || !['standalone', 'comparison'].includes(binding.mode))) throw appError(409, 'stale build binding');
-  if (binding && isBuildChild(role)) {
-    try { assertBuildStarter(thread, input.started_by, binding); }
-    catch (error) {
-      if (reserved) {
-        Object.assign(reserved, { live: false, status: 'stopped', ended_at: new Date().toISOString(), error: error.message });
-        delete reserved.pending_start; delete reserved.waiting_until; delete reserved.waiting_reason; delete reserved.waiting_provider;
-        await hub.save(thread);
-      }
-      throw error;
+  // Retired split dispatches are owned by the interrupted-start recovery path, including
+  // any subsequent placement waits. Their original report binding remains authoritative.
+  const retiredDispatch = Boolean(reserved?.retired_dispatches?.length);
+  const undispatchedWorker = role === 'worker' && reserved && !reserved.unanswered_start && !retiredDispatch
+    && (binding?.mode === 'comparison' || input.comparison_build?.mode === 'comparison' || reserved.comparison_report);
+  const refuseWorkerWait = async (error) => {
+    if (undispatchedWorker && error.status === 409) {
+      Object.assign(reserved, { live: false, status: 'stopped', ended_at: new Date().toISOString(), error: error.message, _launch_failure: { status: 409, message: error.message } });
+      delete reserved.pending_start; clearWait(reserved); await hub.save(thread);
     }
+  };
+  try {
+    if (binding && (binding.run_id !== thread.local_run_id || !['standalone', 'comparison'].includes(binding.mode))) throw appError(409, 'stale build binding');
+    if (binding && isBuildChild(role)) assertBuildStarter(thread, input.started_by, binding);
+  } catch (error) {
+    if (undispatchedWorker) await refuseWorkerWait(error);
+    else if (reserved && binding && isBuildChild(role) && binding.run_id === thread.local_run_id && ['standalone', 'comparison'].includes(binding.mode)) {
+      Object.assign(reserved, { live: false, status: 'stopped', ended_at: new Date().toISOString(), error: error.message });
+      delete reserved.pending_start; delete reserved.waiting_until; delete reserved.waiting_reason; delete reserved.waiting_provider;
+      await hub.save(thread);
+    }
+    throw error;
   }
   if (role === 'sub-lead' && binding) {
     if (priorBuild && !isDeepStrictEqual(priorBuild, binding)) throw appError(409, 'build binding conflicts');
     thread.comparison_build = structuredClone(binding);
     await hub.save(thread);
   }
+  const checkWorker = async () => {
+    if (retiredDispatch) return false;
+    try { await assertWorkerTask(hub, thread, input, binding); return true; }
+    catch (error) { await refuseWorkerWait(error); throw error; }
+  };
   const placement = await preparePlacement(hub, thread, role, input);
+  if (placement.wait && input._recovery) throw appError(503, 'replacement placement is pending');
   if (placement.wait) {
+    const workerEligible = await checkWorker();
     const { selection } = placement;
     const waiting = input._waiting || {
       name: input.name || newSessionName(thread, role), role, started_by: input.started_by || null,
       token: crypto.randomBytes(32).toString('hex'), attempt_id: input.attempt_id || null,
       queue: [], ready: false, live: true, created_at: new Date().toISOString(),
     };
+    if (input._launch_binding) waiting._launch_binding = input._launch_binding;
     waiting.local_run_id ||= thread.local_run_id;
     if (binding) waiting.comparison_build = binding;
     if (input.post_verify) waiting.post_verify_card = input.post_verify;
@@ -927,7 +1005,7 @@ async function startSession(hub, thread, input) {
     setWaitDetail(waiting, selection.wait);
     if (!input._waiting) thread.sessions.push(waiting);
     try {
-      bindComparisonChild(thread, waiting, input, { thread_id: thread.id, role, name: waiting.name, attempt_id: waiting.attempt_id, started_by: waiting.started_by });
+      bindComparisonChild(thread, waiting, input, { thread_id: thread.id, role, name: waiting.name, attempt_id: waiting.attempt_id, started_by: waiting.started_by }, workerEligible);
     } catch (error) { if (!input._waiting) thread.sessions.splice(thread.sessions.indexOf(waiting), 1); throw error; }
     if (role === 'lead') await require('./signin-requests.js').reconcileSelection(hub, thread, waiting, selection);
     if (role === 'lead' && !thread.lead_name) await hub.saveWithLeadName(thread);
@@ -962,6 +1040,7 @@ async function startSession(hub, thread, input) {
       throw error;
     }
   }
+  const workerEligible = await checkWorker();
   const token = input._waiting?.token || crypto.randomBytes(32).toString('hex');
   const session = input._waiting || {
     name: input.name || newSessionName(thread, role),
@@ -979,6 +1058,7 @@ async function startSession(hub, thread, input) {
     template_id: layers.template?.id || null,
     ...(role === 'lead' ? { style_version: settings.style_version } : {}),
   };
+  if (input._launch_binding) session._launch_binding = input._launch_binding;
   session.local_run_id ||= thread.local_run_id;
   if (input.post_verify) session.post_verify_card = input.post_verify;
   if (input.round !== undefined && session.round === undefined) session.round = input.round;
@@ -1001,8 +1081,18 @@ async function startSession(hub, thread, input) {
       startBody.attempt_id = session.attempt_id;
     }
     session.comparison_build = binding;
-    try { bindComparisonChild(thread, session, input, startBody); }
-    catch (error) { if (!input._waiting) thread.sessions.splice(thread.sessions.indexOf(session), 1); throw error; }
+    try {
+      if (input._recovery) {
+        const recovery = input._recovery;
+        const round = thread.comparison_rounds.find(r => r.id === recovery.binding.round_id);
+        const child = { name: session.name, attempt_id: session.attempt_id, started_by: session.started_by, machine: thread.machine, revision: structuredClone(round.revision), replaces: recovery.binding.reporter };
+        session.comparison_report = { round_id: round.id, slot: recovery.binding.slot, pass: round.pass, revision: structuredClone(round.revision), slot_count: round.slots.length, replaces: recovery.binding.reporter };
+        session._comparison_plan = comparisonPlan(input);
+        startBody.comparison_report = structuredClone(session.comparison_report);
+        startBody.recovery_replaces = { binding: structuredClone(recovery.binding) };
+        require('./comparison-replacement.js').reserve(thread, thread.sessions.find(s => s.name === session.started_by), { binding: recovery.binding, child, request: input._recovery.request, custody: recovery.custody, stop: recovery.stop });
+      } else bindComparisonChild(thread, session, input, startBody, workerEligible);
+    } catch (error) { if (!input._waiting) thread.sessions.splice(thread.sessions.indexOf(session), 1); throw error; }
     if (role === 'sub-lead' && !session.comparison_capture_grant) {
       const predecessor = [...thread.sessions].reverse().find(s => s !== session && s.role === 'sub-lead' && !s.live && s.status === 'stopped' && !planning.is(s) && !s.post_verify_card && s.local_run_id === thread.local_run_id && (!s.machine || s.machine === thread.machine) && (isDeepStrictEqual(s.comparison_build, binding) || (!s.comparison_build && binding.mode === 'standalone')) && s.worktree && s.worktree === thread.worktree && (s.attempt_id || binding.mode === 'standalone'));
       if (predecessor) {
@@ -1025,12 +1115,30 @@ async function startSession(hub, thread, input) {
     const { _waiting, ...request } = input;
     session.unanswered_start = { ...session.unanswered_start, body: startBody, machine: thread.machine, input: request, first_message: firstMessage };
   }
+  if (session._launch_binding && !session.unanswered_start) {
+    session.unanswered_start = { body: startBody, first_message: firstMessage };
+  }
   if (role === 'lead' && !thread.lead_name) await hub.saveWithLeadName(thread);
   else await hub.save(thread);
 
+  if (input._recovery) return { thread_id: thread.id, machine: thread.machine, name: session.name, attempt_id: session.attempt_id, body: structuredClone(startBody), binding: structuredClone(input._recovery.binding) };
+
+  // The writes above awaited: a pending quota saved meanwhile for this exact scope still fences the start.
+  const lateFence = split && quotaPending.fence(hub, { machine: await usage.canonicalAgyMachine(hub, thread.machine), account: selection.account.id, quota_pool: selection.quota_pool, sign_in_generation: selection.sign_in_generation });
+  if (lateFence) {
+    holdSplitStart(session, lateFence.reason, { provider: selection.provider, quota_pool: selection.quota_pool, retry_at: lateFence.retry_at, blocked_until: null });
+    await hub.save(thread);
+    return heldSplitStart(session);
+  }
+  const startObservedAt = Date.now();
+  const { diagnostic: launchDiagnostic } = require('./launch-admission.js');
   try {
     started = binding ? await provisionBuild(hub, thread, startBody) : await startOnMachine(hub, thread.machine, startBody);
+    if (session._launch_binding) launchDiagnostic('hub-machine-start', session.attempt_id, startObservedAt, 'success');
   } catch (error) {
+    if (session._launch_binding) {
+      launchDiagnostic('hub-machine-start', session.attempt_id, startObservedAt, !error.status || error.status >= 500 ? 'absent-receipt' : 'terminal-refusal', true);
+    }
     if (split && (!error.status || error.status >= 500 || error.status === 409)) {
       // Still open: the waiting retry repeats it, or retires it after a refusal or a change.
       const reason = error.body?.error || error.message;
@@ -1042,11 +1150,12 @@ async function startSession(hub, thread, input) {
     // Leave no session claiming to be "starting" forever: record why it never started.
     Object.assign(session, { status: 'failed', live: false, ended_at: new Date().toISOString(), error: error.message });
     refreshProjectTools(thread);
-    if (!error.status) {
+    if (!error.status || (session._launch_binding && error.status >= 500)) {
       session.unanswered_start ||= { body: startBody, build_press: input.build_press, first_message: firstMessage };
       await hub.save(thread);
       throw appError(503, UNANSWERED);
     }
+    if (session._launch_binding) session._launch_failure = { status: error.status, message: error.message };
     delete session.unanswered_start;
     await hub.save(thread);
     throw error;
@@ -1089,7 +1198,7 @@ async function deliverReport(hub, thread, target, payload) {
   if (!['reviewer', 'verifier', 'researcher'].includes(target.role) || !target.started_by || target.finished) return;
   const chat = require('./chat.js');
   let text = payload.structured_stop ? String(payload.verified_answer || '').trim() : connectors.manifest(target.cli)?.report?.useHookText !== false ? String(payload['last-assistant-message'] || payload.payload?.last_assistant_message || '').trim() : '';
-  if (!text && !payload.structured_stop) {
+  if (!text && !payload.structured_stop && !require('./report-lookup.js').eligible(target, payload)) {
     const now = hub.reportNow || Date.now;
     const sleep = hub.reportSleep || (ms => new Promise(resolve => setTimeout(resolve, ms)));
     const deadline = now() + 4000;
@@ -1113,9 +1222,20 @@ async function deliverReport(hub, thread, target, payload) {
   let comparisonResult;
   if (planned) {
     try {
+      require('./comparison-replacement.js').guardSelection(thread, require('./comparison-results.js').binding(thread, target));
       comparisonResult = require('./comparison-workflow.js').selectVerifier(thread, target, thread.machine, { event_id: payload.delivery_id || target.name, report_text: text });
       if (/^VERDICT: BLOCKED\s*$/m.test(text)) target.outcome = 'blocked';
-    } catch { /* A stale or invalid binding must not block the ordinary report. */ }
+    } catch (error) {
+      if (payload._matched_report) throw error;
+      return;
+    }
+    const workflow = require('./comparison-workflow.js');
+    if (comparisonResult && workflow.registration(thread, comparisonResult.binding.round_id, comparisonResult.id).historical) {
+      target.finished = true;
+      target.owes_reply = false;
+      quiet.reset(thread, target);
+      return { historical: true };
+    }
   }
   const commit = text.match(/^COMMIT:\s*([0-9a-f]{7,40})/m)?.[1];
   const card = addCard(
@@ -1142,6 +1262,24 @@ async function deliverReport(hub, thread, target, payload) {
     false,
     { save: false, deliver: false, ...(planned ? { onEnqueued: message => { message.private_comparison_report = true; } } : {}) },
   );
+}
+
+// Settlement is deliberately separate from admission: the caller supplies the saved
+// original identity, never a newly arrived completion or a transcript fallback.
+async function settleMatchedReport(hub, thread, work, text) {
+  const target = thread.sessions.find(s => s.name === work.session && s.attempt_id === work.binding.attempt_id);
+  if (!target || target.finished) return false;
+  try {
+    const current = require('./comparison-results.js').binding(thread, target);
+    if (!isDeepStrictEqual(current, work.binding)) return false;
+    const result = await deliverReport(hub, thread, target, { delivery_id: work.event_id, 'last-assistant-message': text, _matched_report: true });
+    if (result && !work.completion && !result.historical) {
+      endTurn(target, new Date().toISOString());
+      target.turn_ended = true;
+      work.completion = true;
+    }
+    return Boolean(result);
+  } catch { return false; }
 }
 
 // A session that has just become ready, with no first message of its own, has had no turn
@@ -1355,7 +1493,7 @@ function canDeliver(hub, thread, target, midTurn = false, ignoreLimit = false, r
     !require('./handoff.js').frozen(hub, thread)
     && !thread._archive_input_hold
     && (revalidatingSuccession || !succession.blocksDelivery(thread, target))
-    && !leadInput.hasUnresolvedOtherLead(thread, target.name)
+    && (target.role !== 'lead' || !leadInput.hasUnresolvedOtherLead(thread, target.name))
     && !foreignUnresolvedHead
     && target.live
     && target.ready
@@ -1435,12 +1573,27 @@ async function recoverManagedTurn(hub, thread, target) {
   if (!completion || !isValidGeneration(completion.delivery_id) || !Number.isInteger(completion.turn_end_seq)) return false;
   if (completion.type !== 'turn-ended' || completion.session !== target.name || completion.generation !== gen) return false;
   if (!target.live || !target.ready || target.turn_ended !== false || target.managed_turn_generation !== gen) return false;
+  require('./delivery-status.js').captureCompletionProof(hub, thread, target, { seam: 'managed', completion });
   await event(hub, { ...completion, thread_id: thread.id }, new Date().toISOString(), { recovered: true, deliver: false, thread });
   return true;
 }
 
-async function deliverEnrolled(hub, thread, target, next, { midTurn = false, admissionStatus = null } = {}) {
+// Ordinary enrolled submits made outside the thread lock. `inflight` holds the one job per thread
+// between its saved reservation and its settlement, so another wake cannot send the same entry twice;
+// `wakes` coalesces repeated wakes of a thread into one running pass.
+const splitStates = new WeakMap();
+const MAX_ORDINARY_WAKES = 32;
+function splitState(hub) {
+  let state = splitStates.get(hub);
+  if (!state) { state = { inflight: new Map(), wakes: new Map() }; splitStates.set(hub, state); }
+  return state;
+}
+
+async function deliverEnrolled(hub, thread, target, next, { midTurn = false, admissionStatus = null, split = null } = {}) {
   const initializing = next.source === 'initialize';
+  const pending = splitState(hub).inflight.get(thread.id);
+  if (!initializing && !midTurn && !(next.send_now_priority && !target.turn_ended)
+      && pending && (split || pending.name === target.name)) return false;
   // Check effective account limit for this lead before releasing delivery.
   if (target.account) {
     const readings = await usage.readings(hub);
@@ -1563,9 +1716,31 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
     ...(isEnterOnlyRetry ? { [leadInput.ENTER_ONLY_FLAG]: true } : {}),
   };
 
+  const route = `/v1/lead-input/${encodeURIComponent(target.name)}/submit`;
+  // Ordinary queue wakes hand the machine call to the caller, which makes it after the thread lock is
+  // released and settles the outcome under a fresh read (runSplitJob).
+  if (split && !initializing && !sendNowMode && !midTurn) {
+    const job = {
+      threadId: thread.id,
+      machine: thread.machine,
+      name: target.name,
+      route,
+      body,
+      fence: {
+        entry_id: next.id,
+        state: next._lead_input.state,
+        session_instance: target.session_instance ?? null,
+        pane_generation: target.pane_generation ?? null,
+        restart_attempt: target.restart_attempt ?? null,
+      },
+    };
+    splitState(hub).inflight.set(thread.id, job);
+    split.jobs.push(job);
+    return false;
+  }
+
   let res;
   try {
-    const route = `/v1/lead-input/${encodeURIComponent(target.name)}/submit`;
     if (initializing) {
       const archive = require('./archive-confirmed.js');
       const send = await hub.prepareCall(thread.machine, route, 'POST', body, 10_000);
@@ -1580,6 +1755,15 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
     } else res = await hub.call(thread.machine, route, 'POST', body, 10_000);
   } catch (error) {
     if (initializing && await require('./archive-confirmed.js').closedNow(hub, thread.id)) return false;
+    return applyEnrolledResult(hub, thread, target, next, { initializing, sendNowMode, error });
+  }
+  return applyEnrolledResult(hub, thread, target, next, { initializing, sendNowMode, res });
+}
+
+// The outcome of one enrolled submit: a thrown error or the machine reply. It mutates the thread it
+// is given, so a split caller passes a fresh read taken under the lock.
+async function applyEnrolledResult(hub, thread, target, next, { initializing, sendNowMode, res = null, error = null }) {
+  if (error) {
     if (error.status === 409 && error.message?.includes('session is compacting')) {
       target.compacting = true;
       target.compacting_since = new Date().toISOString();
@@ -1697,6 +1881,142 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
   return false;
 }
 
+// The saved reservation must still be exactly the one the job sent: same thread machine, session
+// instance and pane, the same head entry and submit ID, and the same receipt state. Anything else
+// (an archive, a restart, a hold, a new head) leaves the entry for its own reconciliation.
+function splitFence(hub, fresh, job) {
+  if (!fresh || fresh.archived || fresh._archive_input_hold || fresh.machine !== job.machine
+      || require('./archive-confirmed.js').closed(fresh) || require('./handoff.js').frozen(hub, fresh)) return null;
+  const target = fresh.sessions.find(item => item.name === job.name);
+  if (!target || !target.live || target.restart_hold
+      || (target.session_instance ?? null) !== job.fence.session_instance
+      || (target.pane_generation ?? null) !== job.fence.pane_generation
+      || (target.restart_attempt ?? null) !== job.fence.restart_attempt
+      || (target.role === 'lead' && currentLiveLead(fresh)?.name !== target.name) || succession.blocksDelivery(fresh, target)) return null;
+  const next = target.queue?.[0];
+  const submitId = job.legacy ? job.fence.submit_id : job.body.id;
+  if (!next || next.id !== job.fence.entry_id || next.submit_id !== submitId) return null;
+  if (job.legacy) {
+    if (next._lead_input?.protocol !== job.fence.protocol || next._lead_input?.state !== job.fence.state
+        || (next._lead_input && next._lead_input.id !== submitId)) return null;
+    const guard = target.managed_turn_guard;
+    const sentGuard = job.legacy.request.guard;
+    if (job.legacy.request.managedEligible
+        && (guard?.generation !== sentGuard?.generation || guard?.delivery_id !== sentGuard?.delivery_id)) return null;
+  } else if (next._lead_input?.id !== submitId || next._lead_input.protocol !== 'enrolled'
+      || next._lead_input.state !== job.fence.state) return null;
+  return { target, next };
+}
+
+// Make one collected ordinary submit with no thread lock held, then settle it under a fresh
+// coordinated read. A pending or ambiguous outcome keeps the saved submit ID for the next retry.
+async function runSplitJob(hub, job) {
+  const state = splitState(hub);
+  let outcome;
+  if (job.legacy) outcome = await performLegacySubmit(hub, job.legacy.request);
+  else {
+    try { outcome = { res: await hub.call(job.machine, job.route, 'POST', job.body, 10_000) }; }
+    catch (error) { outcome = { error }; }
+  }
+  let more = false;
+  try {
+    await hub.withCoordinatedThread(job.threadId, async () => {
+      try {
+        if (hub.closed) return;
+        const fresh = await hub.thread(job.threadId);
+        const found = splitFence(hub, fresh, job);
+        if (!found) return;
+        const applied = job.legacy
+          ? await applyLegacyResult(hub, fresh, found.target, found.next, job.legacy.details, outcome, { split: true })
+          : await applyEnrolledResult(hub, fresh, found.target, found.next, { initializing: false, sendNowMode: false, ...outcome });
+        more = Boolean(applied && found.target.queue?.length);
+      } finally { if (state.inflight.get(job.threadId) === job) state.inflight.delete(job.threadId); }
+    });
+  } finally { if (state.inflight.get(job.threadId) === job) state.inflight.delete(job.threadId); }
+  if (more && !hub.closed) setImmediate(() => { if (!hub.closed) wakeOrdinary(hub, job.threadId, job.name).catch(() => {}); });
+}
+
+// Deliver to a thread's sessions on a fresh read, keeping the machine call of an ordinary
+// submit outside the lock. Repeated wakes join the running pass, which goes round again once.
+function wakeOrdinary(hub, threadId, name) {
+  const state = splitState(hub);
+  const running = state.wakes.get(threadId);
+  // A wake that joins a running pass returns at once: the pass picks its name up on the next round,
+  // and the joiner's caller must not wait on another delivery's machine call.
+  if (running) {
+    running.names.add(name);
+    running.again = true;
+    return Promise.resolve();
+  }
+  if (state.wakes.size >= MAX_ORDINARY_WAKES) return Promise.resolve();
+  const record = { names: new Set([name]), again: false, promise: null };
+  state.wakes.set(threadId, record);
+  record.promise = (async () => {
+    try {
+      while (!hub.closed) {
+        record.again = false;
+        const names = [...record.names];
+        record.names.clear();
+        const split = { jobs: [] };
+        try {
+          // The plain thread lock, taken at once, as the event and message wakes always took it.
+          await hub.withThread(threadId, async () => {
+            const current = await hub.thread(threadId);
+            if (current.archived) return;
+            for (const wanted of names) {
+              const recipient = current.sessions.find(item => item.name === wanted);
+              if (recipient) await deliver(hub, current, recipient, { split });
+            }
+          });
+        } catch { /* the periodic retry reaches it again */ }
+        for (const job of split.jobs) await runSplitJob(hub, job).catch(() => {});
+        if (!record.again) break;
+      }
+    } finally { if (state.wakes.get(threadId) === record) state.wakes.delete(threadId); }
+  })();
+  return record.promise;
+}
+
+function retryHeadIdentity(thread, target, entry) {
+  return [
+    thread.machine, target.session_instance ?? null, target.pane_generation ?? null,
+    target.restart_attempt ?? null, entry.submit_id ?? null,
+  ];
+}
+
+// Retry only the requested head, sharing normal admission and split transport with queue wakes.
+async function retryOrdinaryHead(hub, threadId, name, entryId, identity) {
+  const split = { jobs: [] };
+  await hub.withCoordinatedThread(threadId, async () => {
+    const thread = await hub.thread(threadId);
+    const target = currentLiveLead(thread);
+    const entry = target?.queue?.[0];
+    if (target?.name !== name || entry?.id !== entryId || thread.archived
+        || !isDeepStrictEqual(retryHeadIdentity(thread, target, entry), identity)) return;
+    await deliver(hub, thread, target, { coordinated: true, split, expectedEntry: entryId });
+  });
+  for (const job of split.jobs) await runSplitJob(hub, job);
+}
+
+async function retryRosterReadiness(hub, threadId, token, name, entryId) {
+  const before = await readSnapshotForWork(hub, threadId);
+  if (!before || before.archived) return;
+  const observedAt = Date.now();
+  const listed = await hub.call(before.machine, '/v1/sessions', 'GET', undefined, 5000).catch(() => []);
+  if (!Array.isArray(listed)) return;
+  const remote = listed.find(item => item.name === name);
+  const repaired = await hub.withCoordinatedThread(threadId, async () => {
+    const thread = await hub.thread(threadId);
+    if (thread.machine !== before.machine || thread.archived) return null;
+    const action = require('./delivery-status.js').resolveRetry(hub, thread, token);
+    if (!action.eligible || action.kind !== 'ready' || action.target.name !== name || action.entry.id !== entryId) return null;
+    if (!recoverRosterReady(hub, thread, action.target, remote, observedAt)) return null;
+    await hub.save(thread);
+    return retryHeadIdentity(thread, action.target, action.entry);
+  });
+  if (repaired) await retryOrdinaryHead(hub, threadId, name, entryId, repaired);
+}
+
 async function deliverInitialization(hub, thread, target) {
   const gate = target.init_gate;
   if (gate?.state !== 'pending' || !gate.deadline_at || gate.stop_decision || thread.archived || thread._archive_input_hold
@@ -1760,7 +2080,7 @@ async function hasSuccessionWork(hub, thread, predecessor) {
     && canDeliver(hub, thread, predecessor, false, Boolean(succession.ownedLimit(thread, predecessor)), true);
 }
 
-async function deliver(hub, thread, target, { midTurn = false, successionOnly = false, skipSuccession = false, coordinated = false } = {}) {
+async function deliver(hub, thread, target, { midTurn = false, successionOnly = false, skipSuccession = false, coordinated = false, split = null, expectedEntry = null } = {}) {
   if (succession.blocksDelivery(thread, target) || target.queue?.[0]?.source === 'initialize') return false;
   const checkSuccession = !midTurn && !skipSuccession;
   const ignoreLimit = checkSuccession && Boolean(succession.ownedLimit(thread, target));
@@ -1774,20 +2094,30 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
   const protectedLead = leadRecovery.isProtectedLead(target);
   await filterDeliveryHead(hub, thread, target, midTurn);
   const next = target.queue[0];
+  if (expectedEntry && next?.id !== expectedEntry) return false;
   if (checkSuccession) {
     const queueDeliverable = next?.source !== 'consultation' && !(target.init_gate && next?.restart_context)
       && canDeliver(hub, thread, target, false, ignoreLimit);
     const reserved = await succession.tryReserve(hub, thread, target, { queueDeliverable, coordinated });
     if (reserved === 'coordinate') {
-      setImmediate(() => hub.withCoordinatedThread(thread.id, async () => {
-        const fresh = await hub.thread(thread.id);
-        const lead = currentLiveLead(fresh);
-        if (lead?.name === target.name) await deliver(hub, fresh, lead, { coordinated: true, successionOnly });
-      }).catch(() => {}));
+      setImmediate(() => {
+        const queued = split && { jobs: [] };
+        hub.withCoordinatedThread(thread.id, async () => {
+          const fresh = await hub.thread(thread.id);
+          const lead = currentLiveLead(fresh);
+          if (lead?.name === target.name) {
+            await deliver(hub, fresh, lead, { coordinated: true, successionOnly, split: queued, expectedEntry });
+          }
+        }).catch(() => {}).then(async () => {
+          for (const job of queued?.jobs || []) await runSplitJob(hub, job).catch(() => {});
+        });
+      });
     }
     if (reserved) return false;
   }
   if (successionOnly || !canDeliver(hub, thread, target, midTurn)) return false;
+  const pending = splitState(hub).inflight.get(thread.id);
+  if (!midTurn && next.source !== 'consultation' && pending && (split || pending.name === target.name)) return false;
   // Newer input may start a turn only after the inheritance has been seen to end.
   if (target.inheriting && !midTurn) planning.adopt(hub, thread);
   if (next.restart_context && !next.submit_id && !next._lead_input) {
@@ -1799,7 +2129,7 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
     if (!enrollable) return false;
     const enrollment = await leadInput.ensureEnrollment(hub, thread, target, { isCompacting });
     if (enrollment.mode !== 'enrolled') return false;
-    return deliverEnrolled(hub, thread, target, next, { midTurn, admissionStatus: enrollment.status || null });
+    return deliverEnrolled(hub, thread, target, next, { midTurn, admissionStatus: enrollment.status || null, split });
   }
   if (enrollable && next._lead_input?.protocol === 'legacy' && midTurn) {
     return false;
@@ -1816,7 +2146,7 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
       }
       pinLegacy = !next._lead_input;
     } else if (enrollment.mode === 'enrolled') {
-      return deliverEnrolled(hub, thread, target, next, { midTurn, admissionStatus: enrollment.status || null });
+      return deliverEnrolled(hub, thread, target, next, { midTurn, admissionStatus: enrollment.status || null, split });
     }
   }
   const existingLegacyPin = next._lead_input?.protocol === 'legacy' ? next._lead_input : null;
@@ -1892,58 +2222,84 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
     existingLegacyPin.dispatched_at = now;
     legacyTransitionToDispatch = true;
   }
-  if ((marked && next.source !== 'consultation') || pinLegacy || legacyTransitionToDispatch || backfilledLegacyPin || (!hadSubmitId && (protectedLead || (!special(thread) && target.role === 'lead') || next.restart_context) && next.source !== 'consultation')) await hub.save(thread);
-  let submitResult;
-  let alreadyHandled = false;
+  const splitOrdinary = split && !midTurn && !next.send_now_priority && !next.restart_context
+    && next.source !== 'consultation' && (target.role !== 'lead' || currentLiveLead(thread)?.name === target.name);
+  if ((splitOrdinary && !hadSubmitId) || (marked && next.source !== 'consultation') || pinLegacy || legacyTransitionToDispatch || backfilledLegacyPin || (!hadSubmitId && (protectedLead || (!special(thread) && target.role === 'lead') || next.restart_context) && next.source !== 'consultation')) await hub.save(thread);
+  const guard = managedEligible && target.managed_turn_guard
+    ? { generation: target.managed_turn_guard.generation, delivery_id: target.managed_turn_guard.delivery_id }
+    : undefined;
+  const details = {
+    submitted, deliveredStyleVersion, hadSubmitId, hadAmbiguous, managedEligible,
+    protectedLead, midTurn, marked, followRecord, show, submittedAt,
+  };
+  const request = {
+    id: next.submit_id, name: target.name, machine: thread.machine,
+    text: submitted, guard, midTurn,
+    managedEligible, managedAmbiguous: retryState?.managed_ambiguous,
+    restartContext: next.restart_context,
+  };
+  if (splitOrdinary) {
+    const job = {
+      threadId: thread.id, machine: thread.machine, name: target.name, legacy: { request, details },
+      fence: {
+        submit_id: next.submit_id, entry_id: next.id,
+        session_instance: target.session_instance ?? null, pane_generation: target.pane_generation ?? null,
+        restart_attempt: target.restart_attempt ?? null, protocol: next._lead_input?.protocol,
+        state: next._lead_input?.state,
+      },
+    };
+    splitState(hub).inflight.set(thread.id, job);
+    split.jobs.push(job);
+    return false;
+  }
+  let outcome;
+  if (next.source === 'consultation') {
+    const payload = { text: submitted, submit_id: next.submit_id, ...(midTurn ? { mid_turn: true } : {}) };
+    try {
+      const result = await require('./consultation.js').submit(hub, thread, target, next, payload);
+      if (result === null) {
+        target.queue.shift(); thread.queues[target.name] = target.queue;
+        await hub.save(thread);
+        return deliver(hub, thread, target, { midTurn });
+      }
+      outcome = { submitResult: result };
+    } catch (error) { outcome = { error }; }
+  } else outcome = await performLegacySubmit(hub, request);
+  return applyLegacyResult(hub, thread, target, next, details, outcome, { split: false });
+}
+
+async function performLegacySubmit(hub, request) {
+  const { name, machine, text, id, guard, midTurn, managedEligible, managedAmbiguous, restartContext } = request;
+  const stem = encodeURIComponent(name);
   let usedLegacyFallback = false;
   try {
-    if (next.source === 'consultation') {
-      const payload = { text: submitted, submit_id: next.submit_id, ...(midTurn ? { mid_turn: true } : {}) };
-      const result = await require('./consultation.js').submit(hub, thread, target, next, payload);
-      if (result === null) { target.queue.shift(); thread.queues[target.name] = target.queue; await hub.save(thread); return deliver(hub, thread, target, { midTurn }); }
-      submitResult = result;
-      if (midTurn && Number.isInteger(result?.turn_end_seq)) target.min_turn_end_seq = Math.max(target.min_turn_end_seq || 0, result.turn_end_seq);
-    } else if (managedEligible) {
-      const guard = target.managed_turn_guard
-        ? { generation: target.managed_turn_guard.generation, delivery_id: target.managed_turn_guard.delivery_id }
-        : undefined;
-      const payload = { text: submitted, submit_id: next.submit_id, ...(guard ? { guard } : {}) };
-      let result;
+    if (managedEligible) {
       try {
-        result = await hub.call(thread.machine, `/v1/managed-turns/${encodeURIComponent(target.name)}/submit`, 'POST', payload, 10_000);
+        const submitResult = await hub.call(machine, `/v1/managed-turns/${stem}/submit`, 'POST', { text, submit_id: id, ...(guard ? { guard } : {}) }, 10_000);
+        return { submitResult };
       } catch (error) {
-        const canFallback = !guard && !retryState?.managed_ambiguous && (
+        const canFallback = !guard && !managedAmbiguous && (
           (error.status === 404 && error.message === 'not found')
           || (error.status === 501 && error.message === 'managed turns unsupported')
         );
         if (!canFallback) throw error;
         usedLegacyFallback = true;
-        result = await hub.call(thread.machine, `/v1/sessions/${encodeURIComponent(target.name)}/submit`, 'POST', { text: submitted, submit_id: next.submit_id }, 10_000);
       }
-      submitResult = result;
-      if (result?.hook_transport === 'structured-stop') target.hook_transport = result.hook_transport;
-      if (target.hook_transport === 'structured-stop' && retryState?.ambiguous && isValidGeneration(result?.generation)) target.managed_turn_retry_generation = result.generation;
-      delete next._managed_retry;
-      delete target.managed_turn_guard;
-      if (!usedLegacyFallback && Number.isInteger(result?.turn_end_seq)) {
-        target.min_turn_end_seq = Math.max(target.min_turn_end_seq || 0, result.turn_end_seq);
-      }
-      if (!usedLegacyFallback && isValidGeneration(result?.generation)) {
-        if (Array.isArray(target.handled_managed_generations) && target.handled_managed_generations.includes(result.generation)) {
-          alreadyHandled = true;
-        } else if (target.hook_transport === 'structured-stop' || !['done', 'aborted'].includes(result.submission?.state)) {
-          target.managed_turn_generation = result.generation;
-        }
-      } else {
-        delete target.managed_turn_generation;
-      }
-    } else {
-      const payload = { text: submitted, submit_id: next.submit_id, ...(next.restart_context ? { restart_context: true } : {}), ...(midTurn ? { mid_turn: true } : {}) };
-      const result = await hub.call(thread.machine, `/v1/sessions/${encodeURIComponent(target.name)}/submit`, 'POST', payload, 10_000);
-      submitResult = result;
-      if (midTurn && Number.isInteger(result?.turn_end_seq)) target.min_turn_end_seq = Math.max(target.min_turn_end_seq || 0, result.turn_end_seq);
     }
-  } catch (error) {
+    const payload = {
+      text, submit_id: id, ...(restartContext ? { restart_context: true } : {}), ...(midTurn ? { mid_turn: true } : {}),
+    };
+    const submitResult = await hub.call(machine, `/v1/sessions/${stem}/submit`, 'POST', payload, 10_000);
+    return { submitResult, usedLegacyFallback };
+  } catch (error) { return { error, usedLegacyFallback }; }
+}
+
+async function applyLegacyResult(hub, thread, target, next, details, outcome, { split }) {
+  const { submitted, deliveredStyleVersion, hadSubmitId, hadAmbiguous, managedEligible,
+    protectedLead, midTurn, marked, followRecord, show, submittedAt } = details;
+  const { submitResult, error, usedLegacyFallback = false } = outcome;
+  let alreadyHandled = false;
+  if (error) {
     const initialRefusedConn = !error.status && (error.code === 'ECONNREFUSED' || error.cause?.code === 'ECONNREFUSED');
     if (error.status === 409 && error.message?.includes('session is compacting')) {
       if (!hadSubmitId && !hadAmbiguous) leadInput.clearEntryReservation(next, { preservePriority: true });
@@ -2025,6 +2381,27 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
     target.delivery_error = { text: error.message || String(error), at: new Date().toISOString() };
     await hub.save(thread);
     return false;
+  }
+  if (managedEligible) {
+    const result = submitResult;
+    if (result?.hook_transport === 'structured-stop') target.hook_transport = result.hook_transport;
+    if (target.hook_transport === 'structured-stop' && next._managed_retry?.ambiguous && isValidGeneration(result?.generation)) target.managed_turn_retry_generation = result.generation;
+    delete next._managed_retry;
+    delete target.managed_turn_guard;
+    if (!usedLegacyFallback && Number.isInteger(result?.turn_end_seq)) {
+      target.min_turn_end_seq = Math.max(target.min_turn_end_seq || 0, result.turn_end_seq);
+    }
+    if (!usedLegacyFallback && isValidGeneration(result?.generation)) {
+      if (Array.isArray(target.handled_managed_generations) && target.handled_managed_generations.includes(result.generation)) {
+        alreadyHandled = true;
+      } else if (target.hook_transport === 'structured-stop' || !['done', 'aborted'].includes(result.submission?.state)) {
+        target.managed_turn_generation = result.generation;
+      }
+    } else {
+      delete target.managed_turn_generation;
+    }
+  } else if (midTurn && Number.isInteger(submitResult?.turn_end_seq)) {
+    target.min_turn_end_seq = Math.max(target.min_turn_end_seq || 0, submitResult.turn_end_seq);
   }
   target.queue.shift();
   const receipt = protectedLead && next.source !== 'consultation' ? submitResult?.submission : null;
@@ -2127,7 +2504,7 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
   if (trimmed.length) thread.sent_spilled = true;
   await hub.appendSent(thread, trimmed);
   await hub.save(thread);
-  if (alreadyHandled && canDeliver(hub, thread, target, midTurn)) {
+  if (!split && alreadyHandled && canDeliver(hub, thread, target, midTurn)) {
     await deliver(hub, thread, target, { midTurn });
   }
   return true;
@@ -2317,8 +2694,28 @@ async function requestCompact(hub, threadId, name, turnEndedAt, machine) {
     if (!accepted) await deliver(hub, thread, target);
   });
 }
-async function event(hub, payload, receivedAt = new Date().toISOString(), { recovered = false, deliver: shouldDeliver = true, thread: loadedThread = null, skipDefer = false, skipFollowBoundary = false, receiptResult = false, receiptSubmitId = null } = {}) {
+// The machine submits the initial prompt itself, before the hub owns any submit ID.
+function hasUntrackedStartupTurn(target) {
+  return target.first_message === true && target.turn_ended !== true && Boolean(target.turn_started_at)
+    && !target.active_submit_id && !target.active_completion_hold && !target.legacy_completion_hold
+    && !target.managed_turn_generation && !Object.keys(target.active_turns || {}).length
+    && (target.turns || []).length <= 1 && !(target.turns || []).some(turn => turn.ended_at);
+}
+
+function matchesStartupCompletion(target, payload) {
+  return payload.type === 'turn-ended' && payload.turn_end_seq === 1 && hasUntrackedStartupTurn(target)
+    && typeof target.session_instance === 'string' && payload.session_instance === target.session_instance
+    && Number.isInteger(target.pane_generation) && payload.pane_generation === target.pane_generation;
+}
+
+async function event(hub, payload, receivedAt = new Date().toISOString(), { recovered = false, deliver: shouldDeliver = true, deferDelivery = false, thread: loadedThread = null, skipDefer = false, skipFollowBoundary = false, receiptResult = false, receiptSubmitId = null, skipRecoveryStage = false, authenticateMachine = null } = {}) {
   const thread = loadedThread || await hub.thread(payload.thread_id);
+  const requiresRecoveryAuthority = authenticateMachine && (payload.report_lookup !== undefined || payload.type === 'verifier-report-unresolved'
+    || thread.comparison_rounds?.some(round => round.slots?.some(slot => slot._recovery?.state === 'pending' && slot._recovery.child.name === payload.session)));
+  if (requiresRecoveryAuthority) {
+    const machine = await authenticateMachine();
+    if (!machine || machine !== thread.machine) throw appError(403, 'comparison machine authority required');
+  }
   thread.delivered_ids ||= [];
   if (payload.delivery_id && thread.delivered_ids.includes(payload.delivery_id)) {
     const isPromptEvent = (payload.type === 'prompt' && payload.notification_type === 'permission_prompt')
@@ -2333,6 +2730,33 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     return { ok: true, duplicate: true };
   }
   const target = session(thread, payload.session);
+  if (!skipRecoveryStage && target.comparison_report) {
+    const slot = thread.comparison_rounds?.find(r => r.id === target.comparison_report.round_id)?.slots?.find(s => s.slot === target.comparison_report.slot);
+    const entry = [slot?._recovery, ...(slot?._recovery_history || [])].find(r => r?.child.name === target.name && r.child.attempt_id === target.attempt_id);
+    if (entry && entry.state !== 'started') {
+      if (entry.state === 'pending' && (payload.type === 'turn-ended' || payload.type === 'verifier-report-unresolved')) {
+        const binding = require('./comparison-results.js').binding(thread, target);
+        if (payload.type === 'verifier-report-unresolved' && (!isDeepStrictEqual(payload.binding, binding) || !payload.report_lookup?.event_id || payload.delivery_id === payload.report_lookup.event_id)) return { ok: true, ignored: 'invalid recovery event' };
+        if (payload.type === 'turn-ended' && payload.report_lookup && payload.report_lookup.event_id !== payload.delivery_id) return { ok: true, ignored: 'invalid recovery event' };
+        const other = entry.completion || entry.unresolved;
+        if (other?.session_instance && payload.session_instance && other.session_instance !== payload.session_instance) return { ok: true, ignored: 'invalid recovery instance' };
+        require('./comparison-replacement.js').stage(thread, { binding, machine: thread.machine, kind: payload.type === 'turn-ended' ? 'completion' : 'unresolved', event: payload });
+        await hub.save(thread);
+      }
+      return { ok: true, ignored: 'recovery launch not admitted' };
+    }
+  }
+  if (payload.type === 'verifier-report-unresolved') {
+    if (!require('./report-lookup.js').eligible(target, payload)) return { ok: true, ignored: 'ineligible' };
+    try { require('./report-lookup.js').admit(thread, target, payload, true); } catch { return { ok: true, ignored: 'invalid' }; }
+    if (payload.delivery_id) thread.delivered_ids = [...thread.delivered_ids, payload.delivery_id].slice(-500);
+    await hub.save(thread);
+    return { ok: true };
+  }
+  const reservedReport = (thread._report_lookup_work || []).find(x => x.session === target.name && x.binding.attempt_id === target.attempt_id);
+  if (reservedReport && ['turn-ended', 'turn_ended', 'turn ended'].includes(payload.type)
+      && require('./report-lookup.js').eligible(target, payload)
+      && payload.delivery_id !== reservedReport.event_id) return { ok: true, ignored: 'reserved report identity' };
   // After a confirmed Archive a late callback is evidence only: terminal turn/step/context evidence is
   // kept, but no ready event, delivery or follow-up work comes of it.
   if (require('./archive-confirmed.js').closed(thread)) {
@@ -2351,7 +2775,7 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
         pane_generation: payload.pane_generation, delivery_id: payload.delivery_id, end_reason: 'idle',
         ...(Number.isInteger(payload.context_tokens) ? { context_tokens: payload.context_tokens } : {}),
         ...(target.active_submit_id ? { submission: { id: target.active_submit_id, state: 'done' } } : {}),
-      }, receivedAt, { thread, deliver: shouldDeliver }),
+      }, receivedAt, { thread, deliver: shouldDeliver, deferDelivery }),
     });
   }
   if (await succession.candidateEvent(hub, thread, target, payload)
@@ -2380,6 +2804,22 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   const lateIdleEnd = turnEnded && !idleBackstopEnd && target.turn_end_reason === 'idle' && (!target.turn_started_at || Date.parse(target.turn_started_at) <= Date.parse(target.idle_ended_at));
   const hasContextTokens = Number.isInteger(payload.context_tokens);
   const isTurnHook = ['turn-ended', 'turn_ended', 'turn ended', 'turn-failed', 'limit-hit'].includes(type);
+  const staleStartupLaunch = target.first_message === true && (target.status === 'starting' || target.roster_ready_pending)
+    && typeof target.session_instance === 'string' && typeof payload.session_instance === 'string'
+    && payload.session_instance !== target.session_instance;
+  // The bridge and its spool can report one completion in either order. Only the
+  // first sequence can witness the initial turn before readiness is observed.
+  const laterStartupSequence = target.role === 'lead' && !target.ready && target.status === 'starting'
+    && turnEnded && Number.isInteger(payload.turn_end_seq) && payload.turn_end_seq > 1
+    && typeof target.session_instance === 'string' && payload.session_instance === target.session_instance
+    && hasUntrackedStartupTurn(target);
+  if (isTurnHook && (staleStartupLaunch || laterStartupSequence)) {
+    if (payload.delivery_id) {
+      thread.delivered_ids = [...thread.delivered_ids, payload.delivery_id].slice(-500);
+      await hub.save(thread);
+    }
+    return { ok: true };
+  }
   const matchesTrackedTurn = leadInput.matchesTrackedTurn(target, payload);
   const matchesHoldTurn = Boolean(
     (target.active_completion_hold
@@ -2391,6 +2831,15 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     target.active_submit_id
     && payload.submission?.id === target.active_submit_id,
   );
+  const startupCompletion = target.live && !endedRestartIdentity && !thread.archived && matchesStartupCompletion(target, payload);
+  // Readiness alone is not completion. A roster-recovered turn needs either an
+  // exact tracked input or the machine's first completion for the initial prompt.
+  if (isTurnHook && target.roster_ready_pending
+      && (target.session_instance !== target.roster_ready_pending.session_instance
+          || payload.pane_generation !== target.roster_ready_pending.pane_generation
+          || !(startupCompletion || matchesHoldTurn || matchesActiveSubmission
+            || (structured && isValidGeneration(target.managed_turn_generation)
+              && payload.generation === target.managed_turn_generation)))) return { ok: true };
   if (
     isTurnHook
     && !skipDefer
@@ -2493,6 +2942,19 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   const staleTurnEnd = endedActiveSubmission ? false : staleTurnEndRaw;
   const mismatchedReadingAccount = Boolean((payload.reading?.account || (structured && payload.account)) && target.account && (payload.reading?.account || payload.account) !== target.account);
   const effectiveStaleTurnEnd = staleTurnEnd || delayedOlderTurn || (structured && (payload.owns_turn === false || stalePaneEvent || mismatchedReadingAccount || (isValidGeneration(payload.generation) && isValidGeneration(target.managed_turn_generation) && payload.generation !== target.managed_turn_generation))) || (leadRecovery.isProtectedLead(target) && stalePaneEvent);
+  let reportWork;
+  const existingReportWork = (thread._report_lookup_work || []).some(x => x.session === target.name && x.binding.attempt_id === target.attempt_id);
+  const lookupRequested = payload.report_lookup !== undefined || existingReportWork || !(payload['last-assistant-message'] || payload.payload?.last_assistant_message);
+  if (turnEnded && !effectiveStaleTurnEnd && !stalePaneEvent && !lateIdleEnd && !payload.interrupted && lookupRequested && require('./report-lookup.js').eligible(target, payload)) {
+    try { reportWork = require('./report-lookup.js').admit(thread, target, payload); } catch { return { ok: true, ignored: 'invalid report identity' }; }
+    if (!reportWork) return { ok: true, ignored: 'reserved report identity' };
+  }
+  if (isTurnHook && !effectiveStaleTurnEnd && !lateIdleEnd) {
+    delete target.roster_ready_pending;
+    if (startupCompletion && !target.ready) {
+      target.roster_startup_completion = { session_instance: target.session_instance, pane_generation: target.pane_generation };
+    }
+  }
   const resumeGuard = structured && (recovered || payload.guarded === true)
     && isValidGeneration(payload.generation) && isValidGeneration(payload.delivery_id);
   if (structured && !effectiveStaleTurnEnd) target.hook_transport = 'structured-stop';
@@ -2539,8 +3001,16 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   const limit = structured ? payload.reading?.limited_until : type === 'limit-hit' ? payload.limited_until : payload.reading?.limited_until;
   const limitEnded = structured ? Boolean(limit) : type === 'limit-hit' || Boolean(limit);
   if (splitTarget && limitEnded && !staleOrMismatchedLimit && !effectiveStaleTurnEnd) {
+    // A third-party pool needs a fresh inventory to attribute. Save the exact tuple with this
+    // event's delivery id and let the background drain attribute it; the saved entry fences
+    // launches for its scope from the same write that acknowledges the event.
+    const pending = quotaPending.build(thread, target, {
+      deliveryId: payload.delivery_id, payload, observedAt: leadInput.eventObservedAt(payload) || receivedAt, limit, trustedModel,
+      canonicalMachine: await usage.canonicalAgyMachine(hub, thread.machine),
+    });
+    if (pending) quotaPending.save(thread, pending);
     // The bound identity names the pool; usage scopes the requested probe to this target.
-    const result = await usage.recordPoolEvent(hub, {
+    const result = pending ? null : await usage.recordPoolEvent(hub, {
       account: target.account, machine: thread.machine,
       ...(validPool(target.quota_pool) ? { quota_pool: target.quota_pool } : {}),
       ...(target.model ? { model: target.model } : {}),
@@ -2639,6 +3109,10 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     }
   }
   if (type === 'ready' && !endedRestartIdentity) {
+    // A normal ready event resumes the usual event path for this pane.
+    delete target.roster_startup_completion;
+    if (target.roster_ready_pending && payload.pane_generation === target.roster_ready_pending.pane_generation
+        && target.session_instance === target.roster_ready_pending.session_instance) delete target.roster_ready_pending;
     const releaseCompletedLimit = Boolean(target.switching && target.limit_resume === false);
     if (releaseCompletedLimit) {
       delete target.limited_until;
@@ -2706,7 +3180,8 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     }
     if (structured || !stalePaneEvent) {
       const reportTarget = payload.interrupted || (!lateIdleEnd && !structured && (limitEnded || Date.parse(target.limited_until) > Date.now())) ? null : await deliverReport(hub, thread, target, payload);
-      if (reportTarget) deliveryTargets.add(reportTarget.name);
+      if (reportWork && reportTarget) { reportWork.state = 'settled'; delete reportWork.reason; delete reportWork.observed_unresolved; }
+      if (reportTarget?.name) deliveryTargets.add(reportTarget.name);
     }
     if (!effectiveStaleTurnEnd && !lateIdleEnd && !payload.interrupted) quiet.arm(hub, target);
   }
@@ -2858,12 +3333,20 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     if (freshTarget?.recovery && !freshTarget.restart_hold) await leadRecovery.tick(hub, freshThread, freshTarget, { applyProjectTools, enqueue, deliver });
   }).catch(() => {}));
   if (!effectiveStaleTurnEnd && !lateIdleEnd) deliveryTargets.add(target.name);
-  if (shouldDeliver) for (const name of deliveryTargets) await deliver(hub, thread, session(thread, name));
+  if (shouldDeliver && deferDelivery) {
+    for (const name of deliveryTargets) setImmediate(() => {
+      if (hub.closed) return;
+      wakeOrdinary(hub, thread.id, name).catch(() => {});
+    });
+  } else if (shouldDeliver) for (const name of deliveryTargets) await deliver(hub, thread, session(thread, name));
   if (promptResult.handled) {
     return {
       ok: true,
       applied: Boolean(promptResult.applied),
       ...(promptResult.staged ? { staged: true } : {}),
+      ...(promptResult.staged && payload.legacy_prompt_id && payload.delivery_id
+        ? { legacy_prompt_id: payload.legacy_prompt_id, delivery_id: payload.delivery_id }
+        : {}),
       ...(promptResult.superseded ? { superseded: true } : {}),
       ...(promptResult.duplicate ? { duplicate: true } : {}),
       ...(promptResult.ignored ? { ignored: true } : {}),
@@ -2887,6 +3370,7 @@ async function verificationOpen(hub, threadId, payload) {
   return hub.withThread(threadId, async () => {
     const thread = await hub.thread(threadId), caller = session(thread, payload.calling_session);
     if (thread.machine !== prepared.machine || thread.local_run_id !== prepared.run || caller.name !== prepared.caller.name || caller.attempt_id !== prepared.caller.attempt_id || caller.token !== prepared.caller.token || caller.created_at !== prepared.caller.created_at || !isDeepStrictEqual(thread.comparison_build, prepared.build)) throw appError(409, 'verification starter changed');
+    if (!prepared.existing) require('./comparison-recovery.js').prepareFresh(thread, caller);
     const result = await comparisonWorkflow.open(thread, caller, payload, { slotLimit: prepared.slotLimit, resolveRevision: async () => response?.revision });
     await hub.save(thread);
     return result;
@@ -3004,7 +3488,136 @@ async function verificationOmit(hub, threadId, payload) {
   });
 }
 
-async function sessionRequest(hub, payload) {
+// A recovery is recognized only from saved exact unresolved work, never a caller claim.
+function recoveryForStart(thread, caller, payload) {
+  if (payload.action !== 'start' || payload.role !== 'verifier' || !payload.verification_replaces) return null;
+  const round = thread.comparison_rounds?.find(r => r.id === payload.verification_round);
+  const slot = round?.slots?.find(s => s.slot === payload.verification_slot);
+  const reservation = slot?._recovery;
+  if (reservation?.state === 'pending') {
+    if (reservation.child.attempt_id !== payload.attempt_id || reservation.binding.reporter !== payload.verification_replaces || reservation.child.started_by !== caller.name) throw appError(409, 'recovery launch pending');
+    return reservation.binding;
+  }
+  const previous = slot?.children?.at(-1);
+  const original = thread.sessions.find(s => s.name === previous?.name && s.attempt_id === previous?.attempt_id);
+  if (!original || original.name !== payload.verification_replaces || original.outcome === 'blocked' || original.status === 'blocked') return null;
+  const binding = require('./comparison-results.js').binding(thread, original);
+  const unresolved = (thread._report_lookup_work || []).some(w => isDeepStrictEqual(w.binding, binding) && w.state === 'unresolved')
+    || slot._report_recovery?.some(w => isDeepStrictEqual(w.binding, binding) && w.reconcile?.state === 'unresolved');
+  return unresolved ? binding : null;
+}
+
+async function prepareRecovery(hub, payload) {
+  const thread = await hub.threadBySession(payload.calling_session);
+  const caller = session(thread, payload.calling_session);
+  const binding = recoveryForStart(thread, caller, payload);
+  if (!binding) throw appError(409, 'unresolved replacement no longer available');
+  const { slot } = require('./comparison-replacement.js').context(thread, caller, binding);
+  const existing = slot._recovery;
+  if (existing?.state === 'pending') {
+    if (existing.digest !== require('./launch-admission.js').requestDigest(payload)) throw appError(409, 'recovery reservation conflicts');
+    const child = thread.sessions.find(s => s.name === existing.child.name && s.attempt_id === existing.child.attempt_id);
+    if (!child?.unanswered_start?.body) throw appError(503, 'replacement launch receipt pending');
+    return { thread_id: thread.id, machine: thread.machine, name: child.name, attempt_id: child.attempt_id, body: structuredClone(child.unanswered_start.body), binding: structuredClone(binding) };
+  }
+  const identity = { thread_id: thread.id, binding };
+  const custodyReply = await hub.call(thread.machine, '/v1/comparisons/recovery', 'POST', { action: 'preserve', ...identity });
+  if (custodyReply?.state !== 'preserved' || typeof custodyReply.stop_required !== 'boolean') throw appError(503, 'replacement custody pending');
+  let stop;
+  if (custodyReply.stop_required) {
+    const proof = await hub.call(thread.machine, '/v1/comparisons/recovery', 'POST', { action: 'stop-status', ...identity });
+    if (proof?.state !== 'stopped') throw appError(409, 'replacement requires exact stop confirmation');
+    stop = { state: 'stopped', ...identity };
+  }
+  return sessionRequest(hub, payload, { recovery: { binding, request: payload, custody: { state: 'preserved', ...identity, stop_required: custodyReply.stop_required === true }, stop } });
+}
+
+function exactRecoveryReceipt(prepared, receipt) {
+  return receipt && receipt.thread_id === prepared.thread_id && receipt.role === 'verifier' && receipt.name === prepared.name && receipt.attempt_id === prepared.attempt_id && ['started', 'refused', 'retired'].includes(receipt.state);
+}
+async function dispatchRecovery(hub, prepared) {
+  let reply;
+  try { reply = await hub.call(prepared.machine, '/v1/sessions', 'POST', prepared.body, START_TIMEOUT_MS); } catch { /* Generic HTTP errors are not receipts. */ }
+  if (exactRecoveryReceipt(prepared, reply)) return reply;
+  try {
+    const found = await hub.client.startReceipt(prepared.machine, prepared.body);
+    if (found.status === 200 && exactRecoveryReceipt(prepared, found.body)) return found.body;
+  } catch { /* Leave the reservation pending. */ }
+  throw appError(503, 'replacement launch receipt pending');
+}
+async function applyStagedRecovery(hub, thread, child, entry) {
+  const matches = event => event && child.session_instance && Number.isInteger(child.pane_generation)
+    && event.session_instance === child.session_instance && event.pane_generation === child.pane_generation;
+  const completion = matches(entry.completion) ? entry.completion : null;
+  const unresolved = matches(entry.unresolved) && (!completion || entry.unresolved.report_lookup?.event_id === completion.delivery_id) ? entry.unresolved : null;
+  for (const staged of [unresolved, completion]) {
+    if (staged) await event(hub, staged, new Date().toISOString(), { thread, deferDelivery: true, skipRecoveryStage: true });
+  }
+}
+async function settleRecovery(hub, prepared, receipt) {
+  const thread = await hub.thread(prepared.thread_id);
+  const slot = thread.comparison_rounds?.find(r => r.id === prepared.binding.round_id)?.slots?.find(s => s.slot === prepared.binding.slot);
+  const reservation = slot?._recovery;
+  const caller = thread.sessions.find(s => s.name === reservation?.child.started_by);
+  if (!reservation || !exactRecoveryReceipt(prepared, receipt)) throw appError(409, 'recovery receipt mismatch');
+  const wasPending = reservation.state === 'pending';
+  const entry = require('./comparison-replacement.js').settle(thread, caller, { binding: prepared.binding, child: reservation.child, receipt });
+  const child = thread.sessions.find(s => s.name === prepared.name && s.attempt_id === prepared.attempt_id);
+  if (wasPending) {
+    if (receipt.state === 'started') {
+      child.launch_confirmed = true; child.live = true; child.status = 'starting';
+      if (typeof receipt.session_instance === 'string' && Number.isSafeInteger(receipt.pane_generation)) {
+        child.session_instance = receipt.session_instance;
+        child.pane_generation = receipt.pane_generation;
+      }
+      child.first_message = child.unanswered_start?.first_message === true;
+      if (child.first_message && !child.turn_started_at) { child.turn_started_at = new Date().toISOString(); beginTurn(child, child.turn_started_at); }
+    } else { child.live = false; child.status = receipt.state; }
+    delete child.unanswered_start;
+  }
+  await hub.save(thread);
+  if (entry.state === 'started') await applyStagedRecovery(hub, thread, child, entry);
+  return { session: publicSession(child) };
+}
+async function replayRecoveryStarts(hub) {
+  for (const snapshot of await hub.allThreads()) {
+    if (!(snapshot.comparison_rounds || []).some(r => r.slots?.some(s => s._recovery?.state === 'started' && (s._recovery.completion || s._recovery.unresolved)))) continue;
+    await hub.withCoordinatedThread(snapshot.id, async () => {
+      const thread = await hub.thread(snapshot.id);
+      for (const round of thread.comparison_rounds || []) for (const slot of round.slots || []) {
+        const entry = slot._recovery;
+        const child = thread.sessions.find(s => s.name === entry?.child.name && s.attempt_id === entry.child.attempt_id);
+        if (entry?.state !== 'started' || !entry.receipt || !child) continue;
+        await applyStagedRecovery(hub, thread, child, entry);
+      }
+    }).catch(() => {});
+  }
+}
+async function verificationSettle(hub, threadId, payload) {
+  const prepared = await hub.withThread(threadId, async () => {
+    const thread = await hub.thread(threadId), caller = session(thread, payload.calling_session);
+    const round = thread.comparison_rounds?.find(r => r.id === payload.verification_round);
+    const entry = round?.slots?.find(s => s.slot === payload.verification_slot)?._recovery;
+    if (!entry || entry.child.started_by !== caller.name || !caller.live || entry.child.attempt_id !== payload.attempt_id) throw appError(409, 'recovery reservation not found');
+    const child = thread.sessions.find(s => s.name === entry.child.name && s.attempt_id === entry.child.attempt_id);
+    return { thread_id: thread.id, machine: thread.machine, name: entry.child.name, attempt_id: entry.child.attempt_id, binding: entry.binding, receipt: entry.receipt, reserved_at: entry.reserved_at, body: child.unanswered_start?.body || { thread_id: thread.id, role: 'verifier', name: entry.child.name, attempt_id: entry.child.attempt_id } };
+  });
+  let receipt = prepared.receipt;
+  try { if (!receipt) { const found = await hub.client.startReceipt(prepared.machine, prepared.body); if (found.status === 200 && exactRecoveryReceipt(prepared, found.body)) receipt = found.body; } } catch { /* pending */ }
+  if (!receipt && Date.now() >= prepared.reserved_at + require('./launch-admission.js').BUDGET_MS) {
+    try {
+      const proof = await hub.call(prepared.machine, '/v1/sessions/retire-if-unadmitted', 'POST', {
+        name: prepared.name, thread_id: threadId, attempt_id: dispatchAttempt(prepared.body), verifier_attempt_id: prepared.attempt_id,
+        recovery_replaces: { binding: prepared.binding },
+      }, 10_000);
+      if (exactRecoveryReceipt(prepared, proof)) receipt = proof;
+    } catch { /* Retain the reservation until there is an exact receipt. */ }
+  }
+  if (!receipt) throw appError(503, 'replacement launch receipt pending');
+  return hub.withThread(threadId, () => settleRecovery(hub, prepared, receipt));
+}
+
+async function sessionRequest(hub, payload, options = {}) {
   const thread = await hub.threadBySession(payload.calling_session);
   if (thread.project_lead) throw appError(403, "a project lead can't do that");
   const caller = session(thread, payload.calling_session);
@@ -3035,7 +3648,12 @@ async function sessionRequest(hub, payload) {
     const post_verify = pv ? { id: pv.id, state: pv.state, head: pv.head, commits: pv.commits } : null;
     const comparison_mode = caller.role === 'sub-lead' && caller.live && !planning.is(caller)
       ? (caller.local_run_id === thread.local_run_id && caller.comparison_build?.mode === 'comparison' ? 'comparison' : 'standalone') : undefined;
-    return { post_verify, sessions: listed, review_families: await reviewFamilies(hub, thread), verification: settingsStore.effectiveVerification(thread, config), pr_ci_wait, ...(comparison_mode ? { comparison_mode } : {}) };
+    let verification_recovery;
+    if (comparison_mode === 'comparison') {
+      try { verification_recovery = require('./comparison-recovery.js').list(thread, caller); }
+      catch { /* A stale or ambiguous build owner cannot read recovery status. */ }
+    }
+    return { post_verify, sessions: listed, review_families: await reviewFamilies(hub, thread), verification: settingsStore.effectiveVerification(thread, config), pr_ci_wait, ...(comparison_mode ? { comparison_mode } : {}), ...(verification_recovery?.length ? { verification_recovery } : {}) };
   }
   if (payload.action === 'stop') return stopSession(hub, thread, caller, payload.name);
   if (payload.action === 'start' && payload.post_verify !== undefined && (payload.role !== 'verifier' || caller.role !== 'lead')) throw appError(422, 'post_verify is only allowed for a lead-started verifier');
@@ -3054,7 +3672,12 @@ async function sessionRequest(hub, payload) {
   }
   // The provider is chosen at start; a GPT worker refuses max there (startSession).
   if (payload.effort !== undefined && !['low', 'medium', 'high', 'xhigh', 'max'].includes(payload.effort)) throw appError(400, 'effort must be one of low, medium, high, xhigh, max');
-  if (!payload.attempt_id) throw appError(400, 'attempt_id is required');
+  if (typeof payload.attempt_id !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(payload.attempt_id)) throw appError(400, 'a valid attempt_id is required');
+  if (payload.role === 'verifier' && payload.verification_round && !options.recovery) require('./comparison-replacement.js').guardLaunch(thread, payload.verification_round, payload.verification_slot);
+  const launchBinding = {
+    request: require('./launch-admission.js').requestDigest(payload),
+    caller_instance: caller.session_instance || null,
+  };
   const sameAttempt = (item) => item.started_by === caller.name && item.attempt_id === payload.attempt_id;
   const finishStart = async (result) => {
     if (caller.quiet_card) { quiet.reset(thread, caller); await hub.save(thread); }
@@ -3063,11 +3686,16 @@ async function sessionRequest(hub, payload) {
   if (thread.sessions.some((item) => sameAttempt(item) && planning.is(item))) throw appError(409, 'that attempt id already names a planning assignment');
   const unanswered = thread.sessions.find((item) => sameAttempt(item) && item.unanswered_start);
   const duplicate = thread.sessions.find((item) => sameAttempt(item) && item.live);
-  const prior = unanswered || duplicate;
+  const prior = unanswered || duplicate || thread.sessions.find(sameAttempt);
+  if (prior?._launch_binding && !isDeepStrictEqual(prior._launch_binding, launchBinding)) throw appError(409, 'that attempt id binds a different launch request');
   if (prior?._comparison_plan && (prior.role !== payload.role || !isDeepStrictEqual(prior._comparison_plan, comparisonPlan(payload)))) throw appError(409, 'comparison start conflicts');
-  if (duplicate && !unanswered) return finishStart({ session: publicSession(duplicate), duplicate: true });
+  if (prior?._launch_failure) throw appError(prior._launch_failure.status, prior._launch_failure.message);
+  if (!unanswered && prior?._launch_binding && (prior.launch_confirmed || prior.status === 'waiting')) return finishStart({ session: publicSession(prior), duplicate: true });
   if (unanswered && unanswered.role !== payload.role) throw appError(409, 'that attempt id names a different role');
   if (unanswered) return finishStart({ session: publicSession(await resumeUnanswered(hub, thread, unanswered)), duplicate: true });
+  // A legacy ended record does not prove the original request.  Never turn an
+  // attempt whose outcome cannot be bound back to that request into a new start.
+  if (thread.sessions.some(sameAttempt)) throw appError(409, 'that attempt id has an ambiguous historical launch');
   if (payload.role === 'sub-lead' && thread.sessions.some(item => item.role === 'sub-lead' && hasUnansweredBuild(item))) {
     throw appError(409, 'a previous build launch is still unanswered');
   }
@@ -3086,6 +3714,8 @@ async function sessionRequest(hub, payload) {
     ...(payload.cli === PHYSICAL_CLI || (payload.quota_pool !== undefined && payload.cli !== undefined) ? { cli: payload.cli } : {}),
     started_by: caller.name,
     attempt_id: payload.attempt_id,
+    _launch_binding: launchBinding,
+    ...(options.recovery ? { _recovery: options.recovery } : {}),
     ...(payload.round !== undefined ? { round: Number(payload.round) } : {}),
     ...(payload.task !== undefined ? { task: payload.task } : {}),
     ...(payload.replaces !== undefined ? { replaces: payload.replaces } : {}),
@@ -3104,16 +3734,26 @@ async function sessionRequest(hub, payload) {
     ...(['mapper', 'designer', 'reviewer', 'sub-lead', 'researcher'].includes(payload.role) ? { worktree: thread.worktree, branch: thread.branch } : {}),
     base: payload.role === 'worker' ? thread.branch : undefined,
     verify_ref: payload.role === 'verifier' ? thread.branch : undefined,
-    ...(payload.role === 'worker' && payload.replaces ? await replacedWorker(hub, thread, payload.replaces) : {}),
+    ...(payload.role === 'worker' && payload.replaces ? await replacedWorker(hub, thread, payload.replaces, caller, payload.task) : {}),
   });
+  if (options.recovery) return started;
   return finishStart({ session: publicSession(started), ...(started.note ? { note: started.note } : {}) });
 }
 
 // A replacement worker shares the old worker's worktree, so the old one must really be gone: the
 // hub's own record can say "ended" while its tmux session still runs. Unknown counts as running.
-async function replacedWorker(hub, thread, name) {
+async function replacedWorker(hub, thread, name, caller, task) {
   const replaced = session(thread, name);
   if (replaced.role !== 'worker' || replaced.live) throw appError(400, 'replacement must be a dead worker in this thread');
+  if (caller.comparison_build?.mode === 'comparison') {
+    const starter = thread.sessions.find(item => item.name === replaced.started_by);
+    if (replaced.local_run_id !== thread.local_run_id || !isDeepStrictEqual(replaced.comparison_build, caller.comparison_build)
+      || replaced.comparison_report?.task !== task || (replaced.machine !== undefined && replaced.machine !== thread.machine)
+      || !starter || starter.role !== 'sub-lead' || planning.is(starter) || starter.local_run_id !== thread.local_run_id
+      || !isDeepStrictEqual(starter.comparison_build, caller.comparison_build) || (starter.machine !== undefined && starter.machine !== thread.machine)) {
+      throw appError(409, 'replacement does not own this task and build');
+    }
+  }
   let listed;
   try {
     listed = await hub.call(thread.machine, '/v1/sessions', 'GET');
@@ -3144,6 +3784,26 @@ async function stopSession(hub, thread, caller, name) {
     caller.role === 'lead' && target.started_by && target.role !== 'lead'
   );
   if (!canStop) throw appError(403, 'only the starter may stop this session');
+  if (caller.role === 'sub-lead' && caller.comparison_build?.mode === 'comparison' && target.role === 'verifier' && target.comparison_report) {
+    const recovery = require('./comparison-recovery.js');
+    const binding = require('./comparison-results.js').binding(thread, target);
+    const slot = thread.comparison_rounds?.find(item => item.id === binding.round_id)?.slots.find(item => item.slot === binding.slot);
+    const relevant = slot?._report_recovery?.some(item => isDeepStrictEqual(item.binding, binding))
+      || (thread._report_lookup_work || []).some(item => isDeepStrictEqual(item.binding, binding) && item.state !== 'settled');
+    if (relevant) {
+      const saved = recovery.status(thread, caller, binding);
+      if (saved.state !== 'found') {
+        if (saved.custody?.state !== 'preserved') throw appError(409, 'Confirm recovery custody before stopping this verifier.');
+        const route = `/v1/sessions/${encodeURIComponent(target.name)}?recovery_stop=1`;
+        const receipt = await hub.call(thread.machine, route, 'DELETE', { thread_id: thread.id, binding });
+        if (receipt?.state !== 'stopped') return { pending: true, state: 'unknown' };
+        const current = recovery.begin(thread, caller, binding, 'stop-status');
+        recovery.apply(thread, caller, binding, 'stop-status', current.token, receipt);
+        await hub.save(thread);
+        return finishManagedStop(hub, thread, target, receipt);
+      }
+    }
+  }
   return stopManagedSession(hub, thread, target);
 }
 
@@ -3281,6 +3941,7 @@ function needsQueueRetry(thread) {
   if (!thread || !Array.isArray(thread.sessions)) return false;
   if (succession.needsReconcile(thread) || succession.needsGatedReconcile(null, thread)) return true;
   if (thread.archived) return false;
+  if (require('./report-lookup.js').needsWork(thread)) return true;
   if (thread._deferred_completions?.length || planning.needsWork(thread)) return true;
   if ((thread.comparison_rounds || []).some(round => (round._registrations || []).some(item => item.state === 'pending'))) return true;
   if ((thread.comparison_rounds || []).some(round => round.slots?.some(slot => slot.omission?.state === 'pending'))) return true;
@@ -3337,57 +3998,114 @@ async function readSnapshotForWork(hub, id) {
   }
 }
 
+function recoverRosterReady(hub, thread, target, remote, observedAt) {
+  // The saved launch and pane must match the fresh, positive machine observation.
+  // A roster cannot complete an initial or active turn; only the no-prompt launch
+  // has no turn whose completion must be observed.
+  const freshIdle = target.first_message === false && target.turn_ended === undefined && !target.turn_started_at
+    && !target.active_submit_id && !target.active_completion_hold && !target.legacy_completion_hold
+    && !target.managed_turn_generation && !Object.keys(target.active_turns || {}).length
+    && !(target.turns || []).some(turn => !turn.ended_at);
+  // An active launch can become ready, but remains held for its normal completion.
+  const awaitingCompletion = typeof target.first_message === 'boolean' && target.turn_ended !== true && !freshIdle;
+  const completedStartup = target.first_message === true && target.turn_ended === true
+    && target.roster_startup_completion?.session_instance === target.session_instance
+    && target.roster_startup_completion?.pane_generation === target.pane_generation;
+  if (!target.ready && target.live && target.status === 'starting'
+      && (freshIdle || awaitingCompletion || completedStartup)
+      && (target.role !== 'lead' || currentLiveLead(thread)?.name === target.name)
+      && !target.switching && !target.restart_hold && !target.superseded_at
+      && !target.succession_candidate && !succession.ownsStartup(thread, target)
+      && !succession.blocksDelivery(thread, target) && !succession.gateClosed(target)
+      && !require('./live-restart.js').isEndedRestartIdentity(thread, target.name)
+      && !require('./handoff.js').frozen(hub, thread) && !thread._archive_input_hold
+      && !require('./archive-confirmed.js').closed(thread)
+      && remote?.managed === true && remote.running === true && remote.status === 'ready'
+      && remote.thread_id === thread.id && remote.name === target.name
+      && typeof target.session_instance === 'string' && target.session_instance.length > 0
+      && remote.session_instance === target.session_instance
+      && Number.isInteger(target.pane_generation) && remote.pane_generation === target.pane_generation
+      && Date.now() - observedAt <= 10_000) {
+    target.ready = true;
+    target.status = 'ready';
+    if (freshIdle) markIdleIfFresh(target);
+    else if (awaitingCompletion) target.roster_ready_pending = { session_instance: target.session_instance, pane_generation: target.pane_generation };
+    delete target.roster_startup_completion;
+    return true;
+  }
+  return false;
+}
+
+// Polls overlap, but each machine request and thread application has its own slot.
+// A locked thread is skipped instead of consuming a slot while waiting for its lock.
+const rosterWork = new WeakMap();
+const MAX_ROSTER_SLOTS = 32;
 async function pollDead(hub) {
-  // A thread whose automatic recovery is starting a lead holds its lock for the whole (possibly
-  // slow) start. The sweep leaves it for the next one rather than queue behind it and hold up
-  // every later thread.
-  const recovering = (id) => hub._recoveries?.has(id);
+  let state = rosterWork.get(hub);
+  if (!state) { state = { machines: new Map(), threads: new Map(), threadCursor: 0, reconcile: null }; rosterWork.set(hub, state); }
+  const recovering = id => hub._recoveries?.has(id);
   const useIndex = hub.threadWork && hub.initialized !== false;
-  const cancelIds = useIndex
-    ? await hub.threadWork.candidateIds(hub, 'post_verify_cancel')
-    : (await hub.allThreads()).map((t) => t.id);
-  for (const id of cancelIds) {
-    if (recovering(id)) continue;
-    const thread = await readSnapshotForWork(hub, id).catch(() => null);
-    if (!thread) continue;
-    for (const cardId of new Set((thread.sessions || []).filter(s => s.post_verify_cancel_pending).map(s => s.post_verify_card))) await cancelPostVerifySessions(hub, thread.id, cardId).catch(() => {});
-  }
-  const activeIds = useIndex
-    ? await hub.threadWork.candidateIds(hub, 'non_archived')
-    : (await hub.allThreads()).filter((t) => !t.archived).map((t) => t.id);
-  const byMachine = new Map();
-  for (const id of activeIds) {
-    const thread = await readSnapshotForWork(hub, id).catch(() => null);
-    if (!thread || thread.archived) continue;
-    if (!byMachine.has(thread.machine)) byMachine.set(thread.machine, []);
-    byMachine.get(thread.machine).push(thread);
-  }
-  for (const [machine, threads] of byMachine) {
-    let listed;
-    try {
-      listed = await hub.call(machine, '/v1/sessions', 'GET');
-    } catch {
-      continue;
+  const all = useIndex ? null : await hub.allThreads();
+  const cancelIds = useIndex ? await hub.threadWork.candidateIds(hub, 'post_verify_cancel') : all.filter(t => t.sessions?.some(s => s.post_verify_cancel_pending)).map(t => t.id);
+  const activeIds = useIndex ? await hub.threadWork.candidateIds(hub, 'non_archived') : all.filter(t => !t.archived).map(t => t.id);
+  const admit = (id, work) => {
+    if (state.threads.has(id) || state.threads.size >= MAX_ROSTER_SLOTS || recovering(id) || hub.isThreadLocked?.(id)) return null;
+    const promise = Promise.resolve().then(() => hub.isThreadLocked?.(id) ? undefined : work()).catch(() => {}).finally(() => state.threads.delete(id));
+    state.threads.set(id, promise);
+    return promise;
+  };
+  const cancellations = cancelIds.map(id => admit(id, async () => {
+    const thread = await readSnapshotForWork(hub, id);
+    if (!thread || hub.isThreadLocked?.(id)) return;
+    for (const cardId of new Set((thread.sessions || []).filter(s => s.post_verify_cancel_pending).map(s => s.post_verify_card))) await cancelPostVerifySessions(hub, id, cardId).catch(() => {});
+  })).filter(Boolean);
+  const getRoster = machine => {
+    if (state.machines.has(machine)) return state.machines.get(machine);
+    if (state.machines.size >= MAX_ROSTER_SLOTS) return null;
+    const observedAt = Date.now();
+    const request = Promise.resolve().then(() => hub.call(machine, '/v1/sessions', 'GET'))
+      .then(listed => ({ listed, observedAt }))
+      .finally(() => state.machines.delete(machine));
+    state.machines.set(machine, request);
+    return request;
+  };
+  const offset = activeIds.length ? state.threadCursor % activeIds.length : 0;
+  state.threadCursor = activeIds.length ? (offset + MAX_ROSTER_SLOTS) % activeIds.length : 0;
+  const jobs = activeIds.slice(offset).concat(activeIds.slice(0, offset)).map(id => admit(id, async () => {
+    const snapshot = await readSnapshotForWork(hub, id);
+    if (!snapshot || snapshot.archived || hub.isThreadLocked?.(id)) return;
+    const machine = snapshot.machine;
+    const request = getRoster(machine);
+    if (!request) return;
+    const { listed, observedAt } = await request;
+    const snapshotLead = currentLiveLead(snapshot);
+    if (snapshotLead && !snapshotLead.ready) {
+      require('./delivery-status.js').captureReadiness(hub, snapshot, snapshotLead, listed.find(item => item.name === snapshotLead.name), observedAt);
     }
+    if (hub.isThreadLocked?.(id)) return;
     const early = liveNames(listed);
     const missing = (thread, live) => thread.sessions.filter((item) => (
       item.live && item.status !== 'waiting' && !hasUnansweredBuild(item) && !planning.unsettled(item) && !item.restart_hold && !item.succession_candidate && !item.superseded_at && !succession.ownsStartup(thread, item) && !live.has(item.name)
     ));
-    for (const listedThread of threads) {
-      if (recovering(listedThread.id)) continue;
-      await hub.withThread(listedThread.id, async () => {
-        const thread = await readThreadForWork(hub, listedThread.id);
-        if (!thread || thread.archived) return;
+    await hub.withThread(id, async () => {
+        const thread = await readThreadForWork(hub, id);
+        if (!thread || thread.archived || thread.machine !== machine) return;
         let changed = false;
+        let wakeDelivery = false;
         for (const target of thread.sessions) {
           if (target.succession_candidate || succession.ownsStartup(thread, target) || hasUnansweredBuild(target)) continue;
           const remote = listed.find((item) => item.name === target.name);
           if (target.live && early.has(target.name) && !target.launch_confirmed) { target.launch_confirmed = true; changed = true; }
           for (const key of ['cli_session_id', 'codex_thread_id', 'agy_conversation_id']) if (remote?.[key] && remote[key] !== target[key]) { target[key] = remote[key]; changed = true; }
           if (remote?.recovered === true && target.live && target.internal_agents?.length && require('./internal-agents.js').markRecovered(target)) changed = true;
+          if (recoverRosterReady(hub, thread, target, remote, observedAt)) {
+            changed = true;
+            wakeDelivery ||= target.turn_ended === true;
+          }
         }
         if (!missing(thread, early).length) {
           if (changed) await hub.save(thread);
+          if (wakeDelivery) setImmediate(() => { if (!hub.closed) hub.retryQueues().catch(() => {}); });
           return;
         }
         // The early listing was taken before this thread's lock, and the wait for the lock can
@@ -3399,6 +4117,7 @@ async function pollDead(hub) {
           fresh = liveNames(confirming);
         } catch {
           if (changed) await hub.save(thread);
+          if (wakeDelivery) setImmediate(() => { if (!hub.closed) hub.retryQueues().catch(() => {}); });
           return;
         }
         const recover = [];
@@ -3430,12 +4149,15 @@ async function pollDead(hub) {
           if (!promotedExit || !await succession.recordPromotedExit(hub, thread, target)) await notifyEnded(hub, thread, target);
         }
         if (changed) await hub.save(thread);
+        if (wakeDelivery) setImmediate(() => { if (!hub.closed) hub.retryQueues().catch(() => {}); });
         // Detached from this sweep: the start may be slow and runs under its own lock turn.
         if (recover.length) projectLead.scheduleRecovery(hub, thread.id);
-      });
-    }
+    });
+  })).filter(Boolean);
+  if (!state.reconcile) {
+    state.reconcile = require('./live-restart.js').reconcilePending(hub).catch(() => {}).finally(() => { state.reconcile = null; });
   }
-  await require('./live-restart.js').reconcilePending(hub);
+  await Promise.allSettled([...cancellations, ...jobs, state.reconcile]);
 }
 
 const awaitingWaitingReceipt = target => Boolean(hasUnansweredBuild(target) && target.unanswered_start.from_waiting);
@@ -3580,7 +4302,7 @@ function migrateSettledEndedLeadQueues(hub, thread) {
   return migrated;
 }
 
-async function reconcileLeadThread(hub, thread) {
+async function reconcileLeadThread(hub, thread, { pendingOrdinary } = {}) {
   const liveRestart = require('./live-restart.js');
   let changed = false;
   const applyCompletion = async (h, t, target, completion, receiptSubmitId = null) => {
@@ -3593,6 +4315,9 @@ async function reconcileLeadThread(hub, thread) {
 
   for (const target of thread.sessions || []) {
     if (target.role !== 'lead') continue;
+    // The live ordinary dispatch still owns this reservation. A compatibility receipt
+    // can show the paste before the submit reply delivers its managed turn generation.
+    if (target.name === pendingOrdinary?.name) continue;
     const queue = target.queue?.length ? target.queue : (thread.queues?.[target.name] || []);
     const inheritedPermissionHold = leadInput.hasInheritedPermissionHold(thread, target)
       && !liveRestart.isEndedRestartIdentity(thread, target.name);
@@ -3665,6 +4390,7 @@ async function reconcileLeadThread(hub, thread) {
 
   for (const target of thread.sessions || []) {
     if (target.role !== 'lead' || !target.deferred_switch) continue;
+    if (target.name === pendingOrdinary?.name) continue;
     if (succession.blocksDelivery(thread, target) || succession.ownedLimit(thread, target)) continue;
     if (await leadInput.evaluateDeferredSwitch(hub, thread, target, { trySwitch: tryDeferredAutoSwitch })) {
       changed = true;
@@ -3723,7 +4449,8 @@ async function closeComparisonAttempts(hub, id, snapshot) {
       if (!pending) return;
       (pending.round._closed_children ||= []).push(reporter.name);
       for (const registration of pending.round._registrations || []) {
-        if (registration.state === 'pending' && registration.payload.session === reporter.name && registration.payload.attempt_id === reporter.attempt_id) registration.state = 'abandoned';
+        if (registration.state !== 'pending' || registration.payload.session !== reporter.name || registration.payload.attempt_id !== reporter.attempt_id) continue;
+        if (!workflow.classifyRegistration(current, pending.round.id, registration.result_id).historical) registration.state = 'abandoned';
       }
       await hub.save(current);
     });
@@ -3738,20 +4465,33 @@ async function retryVerifierRegistrations(hub, id, snapshot) {
     return slot2?.omission ? (slot2.children || []).map(child => `${round.id}\0${child.name}\0${child.attempt_id}`) : [];
   }));
   const candidates = (snapshot?.comparison_rounds || []).flatMap(round =>
-    (round._registrations || []).filter(item => item.state === 'pending' && !closing.has(item.payload.session)
+    (round._registrations || []).filter(item => item.state === 'pending' && (item.historical || require('./comparison-workflow.js').historical(snapshot, round) || !closing.has(item.payload.session))
       && !omitted.has(`${round.id}\0${item.payload.session}\0${item.payload.attempt_id}`))
       .map(item => ({ round: round.id, item: structuredClone(item) })));
   for (const { round, item } of candidates) {
+    const workflow = require('./comparison-workflow.js');
+    const dispatched = await hub.withCoordinatedThread(id, async () => {
+      const thread = await readThreadForWork(hub, id);
+      if (!thread || thread.machine !== item.machine) return null;
+      let current;
+      try { current = workflow.registration(thread, round, item.result_id); } catch { return null; }
+      if (!isDeepStrictEqual(current, item) || current.state !== 'pending') return null;
+      const classified = workflow.classifyRegistration(thread, round, item.result_id);
+      if (!isDeepStrictEqual(current, classified)) await hub.save(thread);
+      return classified;
+    });
+    if (!dispatched) continue;
     let receipt;
-    try { receipt = await hub.call(item.machine, '/v1/comparisons/verifier-report', 'POST', item.payload); }
+    try { receipt = await hub.call(dispatched.machine, '/v1/comparisons/verifier-report', 'POST', dispatched.payload); }
     catch { continue; }
     await hub.withCoordinatedThread(id, async () => {
       const thread = await readThreadForWork(hub, id);
       if (!thread) return;
-      const workflow = require('./comparison-workflow.js');
       let current;
       try { current = workflow.registration(thread, round, item.result_id); } catch { return; }
-      if (!isDeepStrictEqual(current, item) || thread.machine !== item.machine) return;
+      if (!isDeepStrictEqual(current, dispatched) || thread.machine !== dispatched.machine) return;
+      const classified = workflow.classifyRegistration(thread, round, item.result_id);
+      if (!isDeepStrictEqual(current, classified)) { await hub.save(thread); return; }
       try { workflow.reconcile(thread, round, item.result_id, receipt); } catch { return; }
       await hub.save(thread);
     });
@@ -3804,53 +4544,80 @@ async function retryComparisonOmissions(hub, id, snapshot) {
 
 // Retry only queues that could have accepted a message now. Each thread gets its existing
 // lock, and one bad machine must not stop the timer from reaching another thread.
+const queueRetrySlots = new WeakMap();
+const MAX_QUEUE_RETRY_SLOTS = 32;
 async function retryQueues(hub) {
   const candidateIds = hub.threadWork && hub.initialized !== false
     ? await hub.threadWork.candidateIds(hub, 'queue_retry')
     : (await hub.allThreads()).filter(needsQueueRetry).map((thread) => thread.id);
-  await Promise.all(candidateIds.map(async (id) => {
-    try {
-      const snapshot = await readSnapshotForWork(hub, id);
-      if (snapshot) await Promise.all([
-        retryVerifierRegistrations(hub, id, snapshot),
-        closeComparisonAttempts(hub, id, snapshot),
-        retryComparisonOmissions(hub, id, snapshot),
-      ]);
-      if (snapshot && succession.needsReconcile(snapshot)) await succession.reconcile(hub, id, snapshot._succession.attempt_id);
-      if (snapshot && succession.needsGatedReconcile(hub, snapshot)) await succession.reconcileGated(hub, id);
-      await hub.withCoordinatedThread(id, async () => {
-        const thread = await readThreadForWork(hub, id);
-        if (!thread || thread.archived) return;
-        await reconcileLeadThread(hub, thread);
-        const lead = thread.sessions.find(target => target.name === thread.active_lead);
-        if (lead?.init_gate?.state === 'recovering' && !lead.init_gate.notice_id) await hub.save(thread);
-        for (const target of thread.sessions) {
-          if (target.init_gate?.state === 'pending') await deliverInitialization(hub, thread, target);
-          if (target.restart_hold || succession.blocksDelivery(thread, target)) continue;
-          if (target.live && target.recovery) {
-            await leadRecovery.tick(hub, thread, target, { applyProjectTools, enqueue, deliver });
-          } else if (target.live && target.pending_submit_reconcile) {
-            const subReconcile = await leadRecovery.reconcileQueuedSubmits(hub, thread, target);
-            if (!subReconcile.unresolved) {
-              delete target.pending_submit_reconcile;
-              await hub.save(thread);
-            } else if (subReconcile.changed) {
-              await hub.save(thread);
-            }
-          }
-          const previous = thread._succession;
-          const ownedReset = target.limited_until && previous?.predecessor === target.name
-            && previous.limit_owned?.limited_until === target.limited_until;
-          if (ownedReset || target.managed_turn_guard || target.limit_resume !== undefined) await settleExpiredLimit(hub, thread, target, { deliver: false });
-          if (canRecover(hub, thread, target)) await recoverManagedTurn(hub, thread, target);
-          if (canDeliver(hub, thread, target, false, Boolean(succession.ownedLimit(thread, target)))) {
-            await deliver(hub, thread, target, { coordinated: true });
-          }
+  let state = queueRetrySlots.get(hub);
+  if (!state) { state = { slots: new Map(), cursor: 0 }; queueRetrySlots.set(hub, state); }
+  const { slots } = state;
+  const offset = candidateIds.length ? state.cursor % candidateIds.length : 0;
+  const ordered = candidateIds.slice(offset).concat(candidateIds.slice(0, offset));
+  state.cursor = candidateIds.length ? (offset + MAX_QUEUE_RETRY_SLOTS) % candidateIds.length : 0;
+  await Promise.all(ordered.map((id) => {
+    if (slots.has(id)) return null;
+    if (slots.size >= MAX_QUEUE_RETRY_SLOTS || hub.isThreadLocked?.(id)) return null;
+    const work = (async () => {
+      try {
+        const snapshot = await readSnapshotForWork(hub, id);
+        if (snapshot) await Promise.all([
+          require('./report-lookup.js').retry(hub, id, snapshot, settleMatchedReport),
+          retryVerifierRegistrations(hub, id, snapshot),
+          closeComparisonAttempts(hub, id, snapshot),
+          retryComparisonOmissions(hub, id, snapshot),
+        ]);
+        const lead = snapshot && currentLiveLead(snapshot);
+        if (lead?.ready && lead.turn_ended === false && lead.queue?.length) {
+          await require('./delivery-status.js').probeCompletionProof(hub, snapshot, lead);
         }
-      });
-    } catch {
-      // The next interval retries this queue; timer failures never escape the hub.
-    }
+        if (snapshot && succession.needsReconcile(snapshot)) await succession.reconcile(hub, id, snapshot._succession.attempt_id);
+        if (snapshot && succession.needsGatedReconcile(hub, snapshot)) await succession.reconcileGated(hub, id);
+        const split = { jobs: [] };
+        try {
+          await hub.withCoordinatedThread(id, async () => {
+            const thread = await readThreadForWork(hub, id);
+            if (!thread || thread.archived) return;
+            const pendingOrdinary = splitState(hub).inflight.get(id);
+            await reconcileLeadThread(hub, thread, { pendingOrdinary });
+            const lead = thread.sessions.find(target => target.name === thread.active_lead);
+            if (lead?.init_gate?.state === 'recovering' && !lead.init_gate.notice_id) await hub.save(thread);
+            for (const target of thread.sessions) {
+              if (target.init_gate?.state === 'pending') await deliverInitialization(hub, thread, target);
+              if (target.name === pendingOrdinary?.name) continue;
+              if (target.restart_hold || succession.blocksDelivery(thread, target)) continue;
+              if (target.live && target.recovery) {
+                await leadRecovery.tick(hub, thread, target, { applyProjectTools, enqueue, deliver });
+              } else if (target.live && target.pending_submit_reconcile) {
+                const subReconcile = await leadRecovery.reconcileQueuedSubmits(hub, thread, target);
+                if (!subReconcile.unresolved) {
+                  delete target.pending_submit_reconcile;
+                  await hub.save(thread);
+                } else if (subReconcile.changed) {
+                  await hub.save(thread);
+                }
+              }
+              const previous = thread._succession;
+              const ownedReset = target.limited_until && previous?.predecessor === target.name
+                && previous.limit_owned?.limited_until === target.limited_until;
+              if (ownedReset || target.managed_turn_guard || target.limit_resume !== undefined) await settleExpiredLimit(hub, thread, target, { deliver: false });
+              if (canRecover(hub, thread, target)) await recoverManagedTurn(hub, thread, target);
+              if (canDeliver(hub, thread, target, false, Boolean(succession.ownedLimit(thread, target)))) {
+                await deliver(hub, thread, target, { coordinated: true, split });
+              }
+            }
+          });
+        } finally {
+          // The machine call runs only after the thread lock is released.
+          for (const job of split.jobs) await runSplitJob(hub, job).catch(() => {});
+        }
+      } catch {
+        // The next interval retries this queue; timer failures never escape the hub.
+      }
+    })().finally(() => slots.delete(id));
+    slots.set(id, work);
+    return work;
   }));
 }
 
@@ -3864,6 +4631,10 @@ module.exports = {
   SESSION_ROLES,
   deliver,
   deliverInitialization,
+  retryOrdinaryHead,
+  retryRosterReadiness,
+  retryHeadIdentity,
+  wakeOrdinary,
   canDeliver,
   hasSuccessionWork,
   enqueue,
@@ -3875,6 +4646,7 @@ module.exports = {
   reconcileLeadThread,
   reconcileStartup,
   retryQueues,
+  settleMatchedReport, recoveryForStart, prepareRecovery, dispatchRecovery, settleRecovery, verificationSettle, replayRecoveryStarts,
   retryWaiting,
   applyProjectTools,
   refreshProjectTools,

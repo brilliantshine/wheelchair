@@ -159,3 +159,27 @@ test('ordinary board CLI retries group reads but never placement', async () => {
     assert.notEqual((await run(['place'])).code, 0); assert.notEqual((await run(['place', ' '])).code, 0);
   } finally { await new Promise(resolve => server.close(resolve)); }
 });
+
+test('session launch shares one deadline across retry and a partial response', async () => {
+  // Compile the real module with a short budget; the CLI has no test-only setting.
+  const Module = require('node:module');
+  const fixture = new Module(cli, module); fixture.filename = cli; fixture.paths = module.paths;
+  fixture._compile(fs.readFileSync(cli, 'utf8').replace('const RETRY_MS = 90_000;', 'const RETRY_MS = 1_500;') + '\nmodule.exports.postSessionWithRetry = postSessionWithRetry;\n', cli);
+  const deadlines = [];
+  const server = http.createServer((req, res) => {
+    deadlines.push(req.headers['x-wheelchair-launch-deadline']);
+    req.resume();
+    if (deadlines.length === 1) { res.statusCode = 503; res.end(); }
+    else { res.writeHead(200); res.write('{'); }
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const started = Date.now();
+  try {
+    await assert.rejects(fixture.exports.postSessionWithRetry(`http://127.0.0.1:${server.address().port}/session`, 'test', { action: 'start' }, true), /hub unavailable/);
+    assert.equal(deadlines.length, 2);
+    assert.equal(deadlines[0], deadlines[1]);
+    assert.ok(Number(deadlines[0]) >= started + 1_500);
+    assert.ok(Date.now() - started < 4_000);
+    await new Promise(resolve => server.close(resolve));
+  } finally { server.closeAllConnections(); server.close(); }
+});

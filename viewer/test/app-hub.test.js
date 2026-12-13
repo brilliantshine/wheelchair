@@ -10,9 +10,13 @@ const test = require('node:test');
 const { validate } = require('../app/card.js');
 const { Hub } = require('../app/hub.js');
 const { GREEK } = require('../app/names.js');
-const { api, card, close, event, machinePost, setup, thread } = require('./helpers/app.js');
+const { api, card, close, event, machinePost, setup, thread, waitForHubEffect } = require('./helpers/app.js');
 const { startMachine, withoutAppTrailer } = require('./helpers/app-machine.js');
 const { ROOT, startServer } = require('./helpers/server.js');
+
+function waitForSubmitted(context, name, count = 1) {
+  return waitForHubEffect(() => context.machine.sessions.get(name)?.submits?.length >= count, `${count} machine submits for ${name}`);
+}
 
 async function withContext(work, options = {}) {
   const context = await setup(options);
@@ -445,6 +449,7 @@ test('routes a session message to the named target queue', async () => {
     });
     assert.equal(result.status, 202);
     await event(context, made.id, lead.name, 'turn-ended');
+    await waitForSubmitted(context, lead.name);
     assert.match(context.machine.sessions.get(lead.name).submits[0], /^\[wc:from /);
   });
 });
@@ -465,6 +470,7 @@ test('marks a result task finished and relays it to its starter', async () => {
       await fs.readFile(path.join(context.state, 'threads', `${made.id}.json`), 'utf8'),
     );
     assert.equal(stored.sessions.find((session) => session.name === sublead.name).finished, true);
+    await waitForSubmitted(context, lead.name);
     assert.match(context.machine.sessions.get(lead.name).submits[0], /Build complete/);
   });
 });
@@ -479,6 +485,7 @@ test('holds a queued message until both readiness and a turn end', async () => {
     await event(context, made.id, made.sessions[0].name, 'turn-ended');
     assert.equal(context.machine.sessions.get(made.sessions[0].name).submits, undefined);
     await event(context, made.id, made.sessions[0].name, 'ready');
+    await waitForSubmitted(context, made.sessions[0].name);
     assert.deepEqual(context.machine.sessions.get(made.sessions[0].name).submits, [
       'Hello from the user.',
     ]);
@@ -540,6 +547,7 @@ test('a turn ending after a permission prompt clears the hold and the card', asy
     await event(context, made.id, lead.name, 'prompt', { notification_type: 'permission_prompt' });
     await api(context, `/threads/${made.id}/messages`, { method: 'POST', body: { text: 'After the prompt.' } });
     await event(context, made.id, lead.name, 'turn-ended');
+    await waitForSubmitted(context, lead.name);
     assert.deepEqual(context.machine.sessions.get(lead.name).submits, ['After the prompt.']);
     const chat = await api(context, `/threads/${made.id}/chat`);
     assert.equal(chat.body.cards.find((item) => item.title === 'Permission needed').answered, true);
@@ -554,6 +562,7 @@ test('closes a permission need and resumes the queue', async () => {
     await event(context, made.id, lead.name, 'turn-ended');
     await event(context, made.id, lead.name, 'permission-cleared');
     await event(context, made.id, lead.name, 'turn-ended');
+    await waitForSubmitted(context, lead.name);
     assert.deepEqual(context.machine.sessions.get(lead.name).submits, ['Resume this message.']);
   });
 });
@@ -745,6 +754,7 @@ test('puts restart context ahead of transferred queued messages', async () => {
       await hub.pollDead();
       const restarted = await api(context, `/threads/${made.id}/restart`, { method: 'POST', body: {} });
       await event(context, made.id, restarted.body.name, 'turn-ended');
+      await waitForSubmitted(context, restarted.body.name);
       const submits = context.machine.sessions.get(restarted.body.name).submits;
       assert.match(submits[0], /^\[wc:context restart]/);
     } finally { await hub.close(); }
@@ -762,6 +772,7 @@ test('reports a dead worker to its starter', async () => {
     try {
       await hub.pollDead();
       await event(context, made.id, lead.name, 'turn-ended');
+      await waitForSubmitted(context, lead.name);
       assert.match(context.machine.sessions.get(lead.name).submits[0], /session .* ended/);
     } finally { await hub.close(); }
   });
@@ -799,6 +810,7 @@ test('creates an unstarted stub and opens it after a role turn ends', async () =
     const stubLead = opened.body.sessions[0];
     assert.equal(context.machine.sessions.get(stubLead.name).submits, undefined);
     await event(context, stubId, stubLead.name, 'turn-ended');
+    await waitForSubmitted(context, stubLead.name);
     assert.deepEqual(context.machine.sessions.get(stubLead.name).submits, [
       '[wc:context stub] Start with this context.',
     ]);
@@ -937,6 +949,7 @@ test('queues a card press as a lead message', async () => {
     const stored = await (new Hub({ stateDir: context.state })).thread(made.id);
     assert.equal(stored.pinned.offer, undefined, 'a pressed offer leaves the pin');
     await event(context, made.id, lead.name, 'turn-ended');
+    await waitForSubmitted(context, lead.name);
     assert.match(context.machine.sessions.get(lead.name).submits[0], /^\[card /);
   });
 });
@@ -1392,14 +1405,21 @@ test('a failed event submit records its delivery id and leaves its queue for a l
     context.machine.submitOk = false;
     const first = await event(context, made.id, lead.name, 'turn-ended', { delivery_id: 'event-retry' });
     assert.equal(first.status, 202);
-    let stored = await (new Hub({ stateDir: context.state })).thread(made.id);
+    const reader = new Hub({ stateDir: context.state });
+    let stored = await waitForHubEffect(async () => {
+      const current = await reader.thread(made.id);
+      return current.sessions.find((session) => session.name === lead.name).delivery_error && current;
+    }, 'the failed event submit');
     assert.equal(stored.delivered_ids?.includes('event-retry'), true);
     assert.equal(stored.sessions.find((session) => session.name === lead.name).queue.length, 1);
     context.machine.submitOk = true;
     const retry = await event(context, made.id, lead.name, 'turn-ended');
     assert.equal(retry.status, 202);
+    stored = await waitForHubEffect(async () => {
+      const current = await reader.thread(made.id);
+      return current.sessions.find((session) => session.name === lead.name).queue.length === 0 && current;
+    }, 'durable event submit settlement');
     assert.deepEqual(context.machine.sessions.get(lead.name).submits, ['Deliver on retry.']);
-    stored = await (new Hub({ stateDir: context.state })).thread(made.id);
     assert.deepEqual(stored.delivered_ids.filter((id) => id === 'event-retry'), ['event-retry']);
     assert.equal(stored.sessions.find((session) => session.name === lead.name).queue.length, 0);
   });
@@ -1512,7 +1532,11 @@ test('a verifier report survives a failed submit and the queue timer retries it'
       'last-assistant-message': 'COMMIT: abc1234\nVERDICT: PASS',
     });
     assert.equal(report.status, 202);
-    let stored = await (new Hub({ stateDir: context.state })).thread(made.id);
+    const reader = new Hub({ stateDir: context.state });
+    let stored = await waitForHubEffect(async () => {
+      const current = await reader.thread(made.id);
+      return current.sessions.find(session => session.name === lead.name).delivery_error && current;
+    }, 'the failed report submit');
     assert.equal(stored.sessions.find((session) => session.name === verifier.name).finished, true);
     assert.equal(stored.sessions.find((session) => session.name === lead.name).queue.length, 1);
     assert.match(stored.sessions.find((session) => session.name === lead.name).delivery_error.text, /temporarily unavailable/);
@@ -1746,6 +1770,7 @@ test('stub commits persist and reach the opened lead context', async () => {
     const opened = await api(context, `/threads/${child.id}/open`, { method: 'POST', body: {} });
     const lead = opened.body.sessions[0];
     await event(context, child.id, lead.name, 'turn-ended');
+    await waitForSubmitted(context, lead.name);
     assert.match(context.machine.sessions.get(lead.name).submits[0], /commits to cherry-pick: 1234567/);
   });
 });
@@ -2284,6 +2309,7 @@ test('send now hands a queued message to the lead mid-turn', async () => {
     const again = await api(context, `/threads/${made.id}/send-now`, { method: 'POST', body: { at: second.at } });
     assert.equal(again.status, 404);
     await event(context, made.id, lead.name, 'turn-ended');
+    await waitForSubmitted(context, lead.name, 3);
     assert.deepEqual(context.machine.sessions.get(lead.name).submits, ['Start.', 'Second.', 'First.']);
   });
 });
@@ -2552,6 +2578,7 @@ test('researcher lifecycle, shared workspace and transcript report', async () =>
     const stored = await (new Hub({ stateDir: context.state })).thread(made.id);
     const result = stored.cards.find(x => x.kind === 'result' && x.session === a.body.session.name);
     assert.equal(result.task, 'researcher'); assert.equal(result.outcome, 'done'); assert.equal(result.summary, 'Research findings.');
+    await waitForSubmitted(context, lead.name);
     assert.equal(context.machine.sessions.get(lead.name).submits.at(-1), `[wc:from ${a.body.session.name}] result: Research findings.`);
     assert.equal((await machinePost(context, '/machine/session', { calling_session: lead.name, action: 'stop', name: a.body.session.name })).status, 200);
   });
@@ -2738,6 +2765,7 @@ test('mid-turn submit carries its flag and normal delivery omits it', async () =
     assert.equal(await hub.sendNow(made.id, 'first'), true);
     assert.equal(calls[0][3].intent, 'send_now');
     await hub.event({ thread_id: made.id, session: lead.name, type: 'turn-ended', turn_end_seq: 8 });
+    await waitForHubEffect(() => calls.length >= 2, 'ordinary submit after turn end');
     assert.equal(calls.length, 2);
     assert.equal(calls[1][3].intent, 'ordinary');
   });
@@ -2761,11 +2789,19 @@ test('stale turn end preserves updates and holds queued work until a newer end',
     assert.equal((await require('../app/usage.js').readings(hub))[lead.account].five_hour, 12);
     assert.deepEqual(target.queue.map(x => x.text), ['Later.']); assert.equal(calls.length, 1);
     await hub.event({ thread_id: made.id, session: lead.name, type: 'turn-ended', turn_end_seq: 8 });
+    await waitForHubEffect(async () => {
+      const current = await hub.thread(made.id);
+      return calls.length >= 2 && !current.sessions[0].queue.length;
+    }, 'ordinary submit settlement after turn end');
     assert.equal(calls.length, 2); assert.equal(withoutAppTrailer(calls[1][3].text), 'Later.');
     // Report-producing sessions still route their report on a stale completion.
-    stored = await hub.thread(made.id);
-    const reviewer = { ...stored.sessions[0], name: 'reviewer-stale', role: 'reviewer', started_by: lead.name, min_turn_end_seq: 7, turn_ended: false, queue: [], finished: false };
-    stored.sessions.push(reviewer); await hub.save(stored);
+    const reviewer = await hub.withThread(made.id, async () => {
+      const current = await hub.thread(made.id);
+      const added = { ...current.sessions[0], name: 'reviewer-stale', role: 'reviewer', started_by: lead.name, min_turn_end_seq: 7, turn_ended: false, queue: [], finished: false };
+      current.sessions.push(added);
+      await hub.save(current);
+      return added;
+    });
     await hub.event({ thread_id: made.id, session: reviewer.name, type: 'turn-ended', turn_end_seq: 7, 'last-assistant-message': 'Review complete.' });
     stored = await hub.thread(made.id);
     assert.equal(stored.sessions.find(x => x.name === reviewer.name).turn_ended, false);
@@ -2989,6 +3025,7 @@ test('applied trace emits metadata-only record on stderr after durable save and 
     assert.equal(res.status, 202);
     assert.equal(res.body.ok, true);
 
+    await waitForSubmitted(context, lead.name);
     assert.ok(context.machine.sessions.get(lead.name).submits.includes('Next workflow input'));
 
     const records = await waitForAppliedLines(() => stderr, 1);
@@ -3069,6 +3106,7 @@ test('applied trace persists turn end and delivery before next submit even when 
         },
       });
       assert.deepEqual(result, { ok: true });
+      await waitForHubEffect(() => persistedAtSubmit, 'the next submit reads the saved receipt');
       assert.equal(calls.length, 1);
       assert.equal(withoutAppTrailer(calls[0][3].text), 'Queued after end.');
       assert.ok(persistedAtSubmit, 'submit must see persisted thread');
@@ -4226,12 +4264,12 @@ test('scheduled queue, quiet, private-secret, and poll timers enforce non-overla
 
     queueTick();
     await slowQueueStarted;
-    assert.ok(hub.queueRetryPromise);
+    assert.equal(hub.queueRetryRuns.size, 1);
     queueTick();
     await new Promise((r) => setTimeout(r, 20));
     assert.equal(queueSubmits, 1);
     releaseSlowQueue();
-    await hub.queueRetryPromise;
+    await Promise.all(hub.queueRetryRuns);
 
     secretTick();
     await slowSecretStarted;
@@ -4244,12 +4282,12 @@ test('scheduled queue, quiet, private-secret, and poll timers enforce non-overla
 
     pollTick();
     await slowPollStarted;
-    assert.ok(hub.pollPromise);
+    assert.equal(hub.pollRuns.size, 1);
     pollTick();
     await new Promise((r) => setTimeout(r, 20));
     assert.equal(pollCalls, 1);
     releaseSlowPoll();
-    await hub.pollPromise;
+    await Promise.all(hub.pollRuns);
 
     await hub.close();
 
@@ -5458,12 +5496,18 @@ test('a guarded builder launched from the account wait recovers its lost receipt
     assert.deepEqual(reservation.comparison_build, { run_id: reservation.local_run_id, approval_id: approval, mode: 'comparison' });
     f.context.machine.dropNextStart = 1;
     await room.back();
-    const unanswered = await f.record(name);
+    const unanswered = await waitForHubEffect(async () => {
+      const current = await f.record(name);
+      return current.unanswered_start && current;
+    }, 'the saved unanswered launch');
     assert.equal(unanswered.unanswered_start.body.name, name);
     assert.equal(unanswered.unanswered_start.body.attempt_id, 'build-wait-lost');
     assert.deepEqual(unanswered.unanswered_start.body.comparison_build, reservation.comparison_build);
     await room.back(3000);
-    const recovered = await f.record(name);
+    const recovered = await waitForHubEffect(async () => {
+      const current = await f.record(name);
+      return current.status === 'ready' && current;
+    }, 'the adopted launch receipt');
     assert.equal(recovered.status, 'ready');
     assert.equal(recovered.unanswered_start, undefined);
     assert.equal(f.machine.calls.filter(call => call.method === 'POST' && call.path === '/v1/sessions'
@@ -5562,7 +5606,7 @@ test('a result received during inherited input waits for its last turn, not for 
     const id = (await f.result(name)).body.id;
     assert.deepEqual(await waiting(f, next), ['newer'], 'pending while the inherited turn runs');
     await f.end(next);
-    await f.until(() => f.submits(next).length === 3, 'newer message');
+    await f.until(async () => f.submits(next).length === 3 && (await waiting(f, next)).length === 1, 'newer message settlement');
     assert.equal(f.submits(next)[2], 'newer');
     assert.deepEqual(await waiting(f, next), ['notice'], 'released at the last inherited boundary');
     assert.doesNotMatch(await f.public(), /"inherit(ed|ing)":/);

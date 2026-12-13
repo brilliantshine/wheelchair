@@ -79,10 +79,13 @@ const privateSecret = require('./lib/private-secret');
 const { openUploadSource } = require('./lib/upload-source');
 const { prepareWorkerResult, bindWorkerResult, workerRelay } = require('./lib/comparison-worker-results');
 const { readCaptures } = require('./lib/upload-scope');
+const { createVerifierReplacement } = require('./lib/verifier-replacement');
+const { gatePath: verifierGatePath, readGate: readVerifierGate } = require('./lib/verifier-launch-gate');
 
 const ROOT = path.resolve(__dirname, '..');
 const updateGit = require('./update-runner');
 const DEFAULT_STATE = path.join(os.homedir(), '.local', 'state', 'wheelchair');
+const { VerifierReportLookup, verifierReportBinding, sameLaunch, syncReportDirectory, writeReportFile } = require('./lib/verifier-report-lookup');
 const HUB_HEADER = 'x-wheelchair-machine-secret';
 const TOKEN_HEADER = 'x-wheelchair-session-token';
 const UPLOAD_LIMIT = 25 * 1024 * 1024;
@@ -286,7 +289,7 @@ async function readJson(file, fallback) {
 }
 function publicSession(record) {
   const copy = { ...record };
-  for (const key of ['kimi_session_id', 'source_transcript', 'transcript_source', 'kimi_log_id', 'kimi_offset', 'kimi_last_turn', 'kimi_missing_since', 'internal_agent_files', 'managed_turn', 'accepted_submits', 'protected_submit', 'protected_submits', 'source_effort', 'previous_pane', 'pane_baseline', 'pane_started_ms', 'structured_stops', 'structured_completions', 'startup_role_marker', 'lead_input', 'comparison_build', 'comparison_report', 'comparison_launch', 'comparison_instance', 'comparison_omission', 'comparison_capture_grant', 'comparison_capture_sources', 'comparison_source_exit_ms', 'started_by_instance', 'dispatch_attempt_id', ...PRIVATE_TERMINAL_FIELDS]) delete copy[key];
+  for (const key of ['kimi_session_id', 'source_transcript', 'transcript_source', 'kimi_log_id', 'kimi_offset', 'kimi_last_turn', 'kimi_missing_since', 'internal_agent_files', 'managed_turn', 'accepted_submits', 'protected_submit', 'protected_submits', 'source_effort', 'previous_pane', 'pane_baseline', 'pane_started_ms', 'structured_stops', 'structured_completions', 'startup_role_marker', 'lead_input', 'comparison_build', 'comparison_report', 'comparison_launch', 'comparison_instance', 'comparison_omission', 'comparison_capture_grant', 'comparison_capture_sources', 'comparison_source_exit_ms', 'verifier_replacement', 'recovery_replaces', 'comparison_recovery_stop', 'started_by_instance', 'dispatch_attempt_id', ...PRIVATE_TERMINAL_FIELDS]) delete copy[key];
   if (record.comparison_launch) { delete copy.token; delete copy.attempt_id; }
   return copy;
 }
@@ -476,18 +479,21 @@ function bodyOf(request) {
       catch { reject(Object.assign(new Error('invalid JSON'), { status: 400 })); }
     });
     request.on('error', reject);
+    request.on('aborted', () => reject(new Error('request aborted')));
   });
 }
 function send(response, status, data) {
   response.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
   response.end(json(data));
 }
-function requestJson(urlText, method, headers, payload, timeout = 5000, raw = false) {
+function requestJson(urlText, method, headers, payload, timeout = 5000, raw = false, wallClock = false, signal = undefined) {
   return new Promise((resolve, reject) => {
     const url = new URL(urlText);
     const transport = url.protocol === 'https:' ? https : http;
     const data = payload === undefined ? '' : raw ? payload : json(payload);
-    const request = transport.request(url, { method, timeout, headers: { ...headers, 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } }, response => {
+    let deadline, responseStarted = false;
+    const request = transport.request(url, { method, timeout, signal, headers: { ...headers, 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } }, response => {
+      responseStarted = true;
       let answer = '';
       response.on('data', chunk => { answer += chunk; });
       let ended = false;
@@ -498,6 +504,10 @@ function requestJson(urlText, method, headers, payload, timeout = 5000, raw = fa
     });
     request.on('timeout', () => request.destroy(new Error('timeout')));
     request.on('error', reject);
+    if (wallClock) {
+      deadline = setTimeout(() => request.destroy(new Error(responseStarted ? 'response timeout' : 'timeout')), timeout);
+      request.on('close', () => clearTimeout(deadline));
+    }
     request.end(data);
   });
 }
@@ -594,6 +604,7 @@ class MachineService {
     this.uploadRequests = new Map();
     this.options = options;
     this.comparison = require('./lib/comparison-runtime').createComparisonRuntime(this, { requestJson, commandAsync, hubHeader: HUB_HEADER });
+    this.verifierReports = new VerifierReportLookup(this, { adapterFor: cli => adapters[cli] });
     this.sudo = new SudoRequests(this, atomicWrite, readJson, requestJson);
     this.writers = new WriterLedger({ file: path.join(this.stateDir, 'writer-ledger.json'), atomicWrite, readJson, scan: options.writerScan || createScanner().scan, log: error => this.log(error) });
     this.archiveConfirmed = new ArchiveConfirmed(this, { atomicWrite, readJson });
@@ -1061,22 +1072,22 @@ class MachineService {
       if (observedExit) await this.persistSessions();
       this.tmpCleanup.sweep({ liveTmux: live, startingNames: new Set(this.startingNames.keys()), holdManaged: (key, directory) => {
         return comparisonSources.some(source => this.tmpCleanup.sessionDirKey(source.name) === key
-          && this.tmpCleanup.sessionDir(source.name) === directory && (this.sessions[source.name] !== source || releasable.get(source.name) !== source.session_instance));
+          && this.tmpCleanup.sessionDir(source.name) === directory && (this.sessions[source.name] !== source || this.comparison.pendingRecovery(source.thread_id) || releasable.get(source.name) !== source.session_instance));
       } });
       for (const source of comparisonSources) {
         if (source.role !== 'verifier' || !source.created_worktree || source.worktree_removed || releasable.get(source.name) !== source.session_instance) continue;
-        await this.withSessionLock(source.name, async () => {
+        await this.withThreadLock(source.thread_id, () => this.withSessionLock(source.name, async () => {
           const active = this.liveTmux();
           if (!active || active.has(source.name) || this.startingNames.has(source.name) || this.sessions[source.name] !== source || await this.comparisonSourceHeld(source)) return;
           if (await this.removeVerifierCheckout(source)) { source.worktree_removed = true; await this.persistSessions(); }
-        });
+        }));
       }
     }
     catch (error) { this.log(error); }
     finally { this.tmpSweeping = false; }
   }
   async comparisonSourceHeld(session) {
-    if (!this.comparison?.journal) return true;
+    if (!this.comparison?.journal || this.comparison.pendingRecovery(session.thread_id)) return true;
     const scope = { thread_id: session.thread_id, local_run_id: session.comparison_build.run_id, reporter: session.name, attempt: session.attempt_id };
     const disposition = await this.comparison.journal.sourceDisposition(scope);
     if (disposition !== 'unregistered') return disposition === 'held';
@@ -1629,7 +1640,7 @@ class MachineService {
 
   // Only authenticated hub requests can supply these bindings. Keep their data private.
   comparisonInput(input) {
-    const guarded = ['expected_version', 'comparison_build', 'comparison_report', 'dispatch_attempt_id'].some(key => Object.hasOwn(input, key));
+    const guarded = ['expected_version', 'comparison_build', 'comparison_report', 'dispatch_attempt_id', 'recovery_replaces'].some(key => Object.hasOwn(input, key));
     if (!guarded) return null;
     const id = value => typeof value === 'string' && /^[A-Za-z0-9._-]{1,128}$/.test(value);
     const build = input.comparison_build;
@@ -1655,8 +1666,16 @@ class MachineService {
         || (report.replaces !== undefined && !id(report.replaces)) || Object.keys(report).some(key => !['round_id', 'slot', 'pass', 'revision', 'slot_count', 'replaces'].includes(key))
         || input.worktree || input.from_remote_branch) die('invalid planned verification binding');
     }
+    const recovery = input.recovery_replaces;
+    if (recovery !== undefined && (input.role !== 'verifier' || build.mode !== 'comparison' || !recovery?.binding
+      || Object.keys(recovery).length !== 1 || recovery.binding.reporter !== report?.replaces
+      || recovery.binding.started_by !== input.started_by || recovery.binding.run_id !== build.run_id
+      || recovery.binding.approval_id !== build.approval_id || recovery.binding.round_id !== report.round_id
+      || recovery.binding.slot !== report.slot || recovery.binding.pass !== report.pass
+      || !isDeepStrictEqual(recovery.binding.revision, report.revision))) die('invalid recovery replacement binding');
     threadName(input.thread_id);
-    return { comparison_build: structuredClone(build), ...(input.comparison_report !== undefined ? { comparison_report: structuredClone(input.comparison_report) } : {}) };
+    return { comparison_build: structuredClone(build), ...(input.comparison_report !== undefined ? { comparison_report: structuredClone(input.comparison_report) } : {}),
+      ...(recovery ? { recovery_replaces: structuredClone(recovery) } : {}) };
   }
   checkPlannedVerifier(input) {
     if (input.role !== 'verifier' || input.comparison_build?.mode !== 'comparison') return;
@@ -1666,12 +1685,22 @@ class MachineService {
       || !isDeepStrictEqual(starter.comparison_build, input.comparison_build)) die('invalid comparison verification starter');
     const current = input.comparison_report;
     const children = [...Object.values(this.sessions), ...this.startingMeta.values()].filter(s => s.role === 'verifier' && s.name !== input.name && s.thread_id === input.thread_id
+      && !['retired', 'refused'].includes(s.verifier_replacement?.launch)
       && s.started_by === starter.name && s.started_by_instance === starter.session_instance && s.comparison_report?.round_id === current.round_id);
     if (children.some(s => s.comparison_report.pass !== current.pass || s.comparison_report.slot_count !== current.slot_count
       || !isDeepStrictEqual(s.comparison_report.revision, current.revision))) die('comparison verification round conflicts');
     if (children.some(s => s.comparison_omission?.round_id === current.round_id && s.comparison_omission?.slot === current.slot)) die('comparison verification slot is omitted');
     const slot = children.filter(s => s.comparison_report.slot === current.slot);
     const predecessor = slot.find(s => s.name === current.replaces);
+    if (input.recovery_replaces) {
+      const binding = input.recovery_replaces.binding;
+      const original = this.comparison.recoverySession(input.thread_id, binding);
+      const live = this.liveTmux();
+      const custody = this.comparison.recoveryCustodyReceipt(input.thread_id, binding);
+      if (original !== predecessor || !custody || !live || live.has(original.name) || this.startingNames.has(original.name)
+        || original.comparison_launch !== 'started'
+        || (custody.stop_required && !this.recoveryStopConfirmed(original, binding))) die('verifier custody or stop confirmation is pending');
+    }
     if ((!current.replaces && slot.length) || (current.replaces && (!predecessor || predecessor.status !== 'stopped'
       || slot.some(s => s.comparison_report.replaces === current.replaces)))) die('invalid comparison verification replacement');
   }
@@ -1731,33 +1760,91 @@ class MachineService {
     session.comparison_launch = 'started';
     if (session.repos && session.role === 'worker' && !session.created_worktree) this.transferWorkerWorktree(session);
   }
+  verifierLaunchIdentity(record) {
+    const binding = verifierReportBinding(record);
+    return { thread_id: record.thread_id, binding, instance: record.session_instance, pane: record.comparison_instance };
+  }
+  verifierReplacement() {
+    return this.verifierReplacementLedger ||= createVerifierReplacement({
+      sessions: this.sessions, stateDir: this.stateDir,
+      persistSessions: () => this.persistSessions(), withThreadLock: (...args) => this.withThreadLock(...args),
+      withSessionLock: (...args) => this.withSessionLock(...args),
+    });
+  }
   comparisonLaunchState(record, live = this.liveTmux()) {
+    if (record.recovery_replaces && record.comparison_instance) {
+      const state = readVerifierGate(verifierGatePath(this.stateDir, record));
+      if (state === 'admitted') return 'started';
+      if (state === 'retired') return record.verifier_replacement?.launch === 'refused' ? 'refused' : 'retired';
+      return record.comparison_launch === 'prepared' && live && !live.has(record.name) ? 'absent' : 'starting';
+    }
     if (record.comparison_launch === 'starting' && live?.has(record.name) && this.comparisonPaneMatches(record)) return 'started';
     if (record.comparison_launch === 'prepared' && live && !live.has(record.name)) return 'absent';
     // A dispatched command may still reach tmux after the service restarts, or its pane may
     // already have exited. Even a successful empty tmux listing cannot prove it never started.
     return 'starting';
   }
-  comparisonReceipt(name, threadId, role, attemptId, token) {
+  comparisonReceipt(name, threadId, role, attemptId, token, caller, callerInstance) {
     safeName(name, 'session name');
     if (!name.startsWith('wc-') || name.startsWith('wc-login-')) die('invalid session name');
     threadName(threadId);
     if (typeof role !== 'string' || !/^[a-z-]{1,40}$/.test(role) || typeof attemptId !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(attemptId)) die('invalid receipt identity');
     const pending = this.startingMeta.get(name);
-    const record = pending || this.sessions[name];
-    if (!record) throw Object.assign(new Error('start receipt not found'), { status: 404 });
-    const matches = COMPARISON_ROLES.has(role) && !planning.isPlanning(record) && record.thread_id === threadId && record.role === role && (record.attempt_id
+    const record = this.sessions[name]?.recovery_replaces ? this.sessions[name] : pending || this.sessions[name];
+    if (!record) {
+      const terminal = this.retiredRestarts.get(this.retireKey(name, threadId, attemptId));
+      if (role === 'verifier' && terminal?.recovery_retired) {
+        return { state: 'retired', thread_id: threadId, role, name, attempt_id: terminal.attempt_id };
+      }
+      if (role === 'verifier' && terminal?.recovery_refused && terminal.started_by === caller
+        && terminal.token_hash === crypto.createHash('sha256').update(token || '').digest('hex')) {
+        return { state: 'refused', thread_id: threadId, role, name, attempt_id: terminal.attempt_id };
+      }
+      throw Object.assign(new Error('start receipt not found'), { status: 404 });
+    }
+    const hasCallerProof = Boolean(caller && typeof token === 'string' && token && record.token === token);
+    const matches = (COMPARISON_ROLES.has(role) || hasCallerProof) && !planning.isPlanning(record) && record.thread_id === threadId && record.role === role && (record.attempt_id
       ? (record.dispatch_attempt_id || record.attempt_id) === attemptId
       : typeof token === 'string' && !!token && !!record.token && token === record.token);
-    if (!matches) throw Object.assign(new Error('start receipt identity mismatch or incompatible legacy receipt'), { status: 409 });
+    if (!matches || (caller && record.started_by !== caller) || (callerInstance && record.started_by_instance !== callerInstance)) throw Object.assign(new Error('start receipt identity mismatch or incompatible legacy receipt'), { status: 409 });
     if (record.comparison_launch === 'cancelled' || this.cancelledStarts.has(name)) throw Object.assign(new Error('session start was cancelled'), { status: 409 });
+    if (record.recovery_replaces) return this.recoveryLaunchReceipt(record, this.comparisonLaunchState(record));
     const state = pending ? 'starting' : ['prepared', 'starting'].includes(record.comparison_launch)
       ? this.comparisonLaunchState(record) : 'started';
     if (state === 'absent') throw Object.assign(new Error('start receipt not found'), { status: 404 });
     const result = { state, thread_id: threadId, role, name, attempt_id: attemptId };
+    if (caller) { result.started_by = record.started_by; if (record.started_by_instance) result.started_by_instance = record.started_by_instance; if (record.session_instance) result.session_instance = record.session_instance; }
     if (record.comparison_build) result.comparison_build = structuredClone(record.comparison_build);
     if (state === 'started') { result.session = publicSession(record); delete result.session.token; }
     return result;
+  }
+
+  recoveryLaunchReceipt(record, state) {
+    return { state, thread_id: record.thread_id, role: 'verifier', name: record.name, attempt_id: record.attempt_id,
+      ...(state === 'started' ? { session_instance: record.session_instance, pane_generation: record.pane_generation } : {}) };
+  }
+
+  async recordRecoveryRefusal(input, error) {
+    if (!input?.recovery_replaces || !Number.isInteger(error.status) || error.status < 400 || error.status >= 500) return;
+    let launch;
+    try { launch = this.comparisonInput(input); } catch { return; }
+    if (!launch?.recovery_replaces) return;
+    const current = this.sessions[input.name];
+    if (current) {
+      if (current.thread_id === input.thread_id && current.attempt_id === input.attempt_id && current.token === input.token
+        && isDeepStrictEqual(current.recovery_replaces, input.recovery_replaces) && current.comparison_launch === 'prepared'
+        && current.verifier_replacement?.launch === 'prepared') {
+        await this.verifierReplacement().refuse(this.verifierLaunchIdentity(current));
+      }
+      return;
+    }
+    if (this.startingNames.has(input.name)) return;
+    const attempt = input.dispatch_attempt_id || input.attempt_id;
+    const key = this.retireKey(input.name, input.thread_id, attempt);
+    if (!this.retiredRestarts.has(key)) this.retiredRestarts.set(key, { name: input.name, thread_id: input.thread_id, restart_attempt: attempt,
+      retired_at: new Date().toISOString(), recovery_refused: true, attempt_id: input.attempt_id, started_by: input.started_by,
+      token_hash: crypto.createHash('sha256').update(input.token).digest('hex') });
+    await this.ensureRetiredPersisted(key);
   }
 
   async modelCatalog(cli, dir) {
@@ -1808,6 +1895,30 @@ class MachineService {
     if ((current && !matches(current)) || (pending && !matches(pending))) throw Object.assign(new Error('session identity mismatch'), { status: 409 });
     const done = requestUrl ? this.enterCleanup(requestUrl, threadId, { required: true }) : null;
     try {
+      if (input.recovery_replaces !== undefined) {
+        if (!current && !pending) {
+          const binding = input.recovery_replaces?.binding;
+          this.comparison.recoverySession(threadId, binding);
+          if (!/^[A-Za-z0-9._-]{1,128}$/.test(input.verifier_attempt_id || '')) die('verifier attempt identity required');
+          const key = this.retireKey(name, threadId, attempt);
+          const prior = this.retiredRestarts.get(key);
+          if (prior && (!prior.recovery_retired || prior.attempt_id !== input.verifier_attempt_id
+            || !isDeepStrictEqual(prior.recovery_binding, binding))) {
+            throw Object.assign(new Error('recovery retirement identity mismatch'), { status: 409 });
+          }
+          if (!prior) this.retiredRestarts.set(key, { name, thread_id: threadId, restart_attempt: attempt,
+            retired_at: new Date().toISOString(), recovery_retired: true, attempt_id: input.verifier_attempt_id,
+            recovery_binding: structuredClone(binding) });
+          await this.ensureRetiredPersisted(key);
+          return { state: 'retired', thread_id: threadId, role: 'verifier', name, attempt_id: input.verifier_attempt_id };
+        }
+        if (!current?.recovery_replaces || !isDeepStrictEqual(current.recovery_replaces, input.recovery_replaces)) {
+          throw Object.assign(new Error('recovery retirement identity mismatch'), { status: 409 });
+        }
+        const state = await this.verifierReplacement().retire(this.verifierLaunchIdentity(current));
+        if (state === 'retired' && this.comparisonPaneMatches(current)) this.tmux(['kill-session', '-t', `=${name}`]);
+        return this.recoveryLaunchReceipt(current, state);
+      }
       return await this.finishUnadmittedRetirement(name, threadId, attempt, pending, matches);
     } finally { done?.(); }
   }
@@ -1869,6 +1980,7 @@ class MachineService {
     const sameKind = item => (!drafting && !planning.isPlanning(item)) || planning.sameStart(item, input);
     const sameAdmission = item => {
       if (!item || (!guard && !item.attempt_id && !item.restart_attempt)) return true;
+      if (guard && input.started_by && (item.name !== name || item.thread_id !== input.thread_id || item.role !== input.role || item.started_by !== input.started_by || (item.restart_attempt || item.dispatch_attempt_id || item.attempt_id || null) !== guard || item.token !== input.token || (item.started_by_instance && item.started_by_instance !== this.sessions[input.started_by]?.session_instance))) return false;
       if (!adapters[input.cli]?.splitQuotas && !adapters[item.cli]?.splitQuotas) return true;
       return item.thread_id === input.thread_id && (item.restart_attempt || item.dispatch_attempt_id || item.attempt_id || null) === guard && item.role === input.role && item.cli === input.cli &&
         (item.account || defaultAccount(item.cli)) === (input.account?.id || defaultAccount(input.cli)) &&
@@ -1886,7 +1998,8 @@ class MachineService {
       if (!comparison || !item || item.thread_id !== input.thread_id || item.role !== input.role
         || item.attempt_id !== input.attempt_id || item.dispatch_attempt_id !== input.dispatch_attempt_id || item.token !== input.token
         || !isDeepStrictEqual(item.comparison_build, comparison.comparison_build)
-        || !isDeepStrictEqual(item.comparison_report, comparison.comparison_report)) throw Object.assign(new Error('comparison launch identity mismatch'), { status: 409 });
+        || !isDeepStrictEqual(item.comparison_report, comparison.comparison_report)
+        || !isDeepStrictEqual(item.recovery_replaces, comparison.recovery_replaces)) throw Object.assign(new Error('comparison launch identity mismatch'), { status: 409 });
     };
     let prepared = null;
     if (this.sessions[name] && (!this.startingNames.has(name) || !comparison)) {
@@ -2011,7 +2124,9 @@ class MachineService {
       ...(input.dispatch_attempt_id ? { dispatch_attempt_id: input.dispatch_attempt_id } : {}),
       worktree, created_worktree: createdWorktree, attempt_id: input.attempt_id || null, started_by: input.started_by || null,
       ...(input.started_by && this.sessions[input.started_by]?.thread_id === input.thread_id && this.sessions[input.started_by]?.session_instance ? { started_by_instance: this.sessions[input.started_by].session_instance } : {}),
-      ...(input.comparison_build ? { comparison_build: structuredClone(input.comparison_build), ...(input.comparison_report !== undefined ? { comparison_report: structuredClone(input.comparison_report) } : {}), comparison_launch: 'prepared', comparison_instance: crypto.randomUUID() } : {}),
+      ...(input.comparison_build ? { comparison_build: structuredClone(input.comparison_build), ...(input.comparison_report !== undefined ? { comparison_report: structuredClone(input.comparison_report) } : {}), comparison_launch: 'prepared', comparison_instance: prepared?.comparison_instance || crypto.randomUUID() } : {}),
+      ...(input.recovery_replaces ? { recovery_replaces: structuredClone(input.recovery_replaces),
+        ...(prepared?.verifier_replacement ? { verifier_replacement: structuredClone(prepared.verifier_replacement) } : {}) } : {}),
       ...(restartAttempt ? { restart_attempt: restartAttempt } : {}),
       ...(input.idle_start === true ? { idle_start: true } : {}),
       ...(planning.isPlanning(input) ? { purpose: input.purpose, input_commit: input.input_commit, input_members: input.input_members || {} } : {}),
@@ -2026,15 +2141,16 @@ class MachineService {
     this.startingToolPins.add(session);
     try {
     const guarded = Boolean(session.comparison_launch);
+    const recovery = session.recovery_replaces ? this.verifierLaunchIdentity(session) : null;
     // systemd-run scope prevents service restarts killing tmux; installer sets KillMode=process too.
     // Both asynchronous, like the git above: a slow systemd-run must not hold up the service.
     const checkCancelledOrRetired = (kill = false) => {
       if (this.archiveFenced(input.thread_id)) {
-        if (kill) this.tmux(['kill-session', '-t', `=${name}`]);
+        if (kill && (!recovery || this.comparisonPaneMatches(session))) this.tmux(['kill-session', '-t', `=${name}`]);
         throw Object.assign(new Error('thread is archiving'), { status: 409 });
       }
       if (this.isRetiredStart(name, input.thread_id, guard) || this.successionAttempts?.get(`${input.thread_id}\0${restartAttempt}`)?.aborted) {
-        if (kill) this.tmux(['kill-session', '-t', `=${name}`]);
+        if (kill && (!recovery || this.comparisonPaneMatches(session))) this.tmux(['kill-session', '-t', `=${name}`]);
         throw Object.assign(new Error('replacement start was retired'), { status: 409 });
       }
       if (this.cancelledStarts.has(name) || session.comparison_launch === 'cancelled'
@@ -2046,16 +2162,21 @@ class MachineService {
     await this.admitSplit(input, dir, input.cli);
     checkCancelledOrRetired();
     if (guarded) { this.sessions[name] = session; await this.persistSessions(); }
-    const prepared = await this.prepareLaunch(input, session, adapter, worktree, promptPath, rolePrompt, false);
-    windowsTools = prepared.windowsTools;
+    if (recovery) await this.verifierReplacement().prepare(recovery);
+    const launch = await this.prepareLaunch(input, session, adapter, worktree, promptPath, rolePrompt, false);
+    windowsTools = launch.windowsTools;
+    const commandText = recovery
+      ? [process.execPath, path.join(__dirname, 'lib', 'verifier-launch-gate.js'), verifierGatePath(this.stateDir, session)].map(shellQuote).join(' ') + ` && exec ${launch.commandText}`
+      : launch.commandText;
     const tmuxArgs = ['new-session', '-d', '-s', name, '-x', '200', '-y', '50', '-c', worktree,
-      ...(guarded ? ['-e', `${COMPARISON_TMUX_INSTANCE}=${session.comparison_instance}`] : []), prepared.commandText];
+      ...(guarded ? ['-e', `${COMPARISON_TMUX_INSTANCE}=${session.comparison_instance}`] : []), commandText];
     checkCancelledOrRetired();
     if (guarded) {
       const live = this.liveTmux();
       if (!live || live.has(name)) throw Object.assign(new Error('comparison launch target is occupied or unknown'), { status: 409 });
       // A restart may reuse a prepared record. Once dispatch is recorded, absence alone is
       // ambiguous because the launch command can outlive the machine service.
+      if (recovery) await this.verifierReplacement().enter(recovery);
       session.comparison_launch = 'starting';
       await this.persistSessions();
     }
@@ -2082,6 +2203,7 @@ class MachineService {
       if (guarded) throw Object.assign(new Error('comparison launch outcome is uncertain'), { status: 409 });
       die(result.stderr.trim() || 'tmux session failed to start');
     }
+    if (recovery && this.comparisonLaunchState(session) !== 'started') throw Object.assign(new Error('verifier admission receipt pending'), { status: 503 });
     if (input.project_lead === true) session.project_lead_consultation = true;
     this.sessions[name] = session;
     if (guarded) this.confirmComparisonLaunch(session);
@@ -2762,7 +2884,7 @@ class MachineService {
       this.internalAgentPolling = false;
     }
   }
-  async readSteps(session, { spoolOnly = false, flush = false, deferPersist = false } = {}) {
+  async readSteps(session, { spoolOnly = false, flush = false, deferPersist = false, sourceEnd = null } = {}) {
     const previous = this.stepReads.get(session.name) || Promise.resolve();
     const reading = previous.catch(() => {}).then(async () => {
       if (!adapters[session.cli].stepsReady(session)) return;
@@ -2774,9 +2896,10 @@ class MachineService {
         handle = await fsp.open(file, 'r');
       } catch (error) { if (error.code === 'ENOENT') return; throw error; }
       try {
-        const size = (await handle.stat()).size;
+        const fileSize = (await handle.stat()).size;
+        const size = sourceEnd === null ? fileSize : Math.min(fileSize, sourceEnd);
         let start = session.steps_offset || 0;
-        if (size < start) { start = 0; session.steps_offset = 0; session.steps_state = {}; }
+        if (fileSize < start) { start = 0; session.steps_offset = 0; session.steps_state = {}; }
         while (start < size) {
           const length = Math.min(size - start, this.codexStepChunkSize);
           const data = Buffer.alloc(length);
@@ -3215,6 +3338,8 @@ class MachineService {
       const event = { type: 'prompt-cleared', session: current.name, thread_id: current.thread_id };
       if (li?.legacy_prompt_id) {
         event.legacy_prompt_id = li.legacy_prompt_id;
+        if (li.legacy_prompt_generation != null) event.pane_generation = li.legacy_prompt_generation;
+        delete li.legacy_prompt_generation;
         if (li.legacy_prompt_observed_at) event.observed_at = li.legacy_prompt_observed_at;
         event.delivery_id = crypto.randomUUID();
         event.prepared = true;
@@ -3291,11 +3416,14 @@ class MachineService {
       const spooledMatch = /^(\d{13,15})-/.exec(file);
       const spooledAt = spooledMatch ? Number(spooledMatch[1]) : null;
       try {
-        const result = await this.hook(payload.session, payload, { spooled: true, receivedAt, receiptSource: 'raw-spool', deliveryId, spooledAt, lockHeld: true });
+        const result = await this.hook(payload.session, payload, { spooled: true, receivedAt, receiptSource: 'raw-spool', deliveryId, spooledAt, rawFile: file, lockHeld: true });
         if (result.deferred) continue;
-        if (result.ignored) await this.rejectSpool('events', file, 'event ignored by the live hook handler');
+        if (result.consumed) await fsp.rm(path.join(dir, file), { force: true });
+        else if (result.ignored) await this.rejectSpool('events', file, 'event ignored by the live hook handler');
         else await atomicWrite(path.join(dir, file), `${json({ ...result.event, delivery_id: deliveryId })}\n`);
-      } catch (error) { await this.rejectSpool('events', file, error.message || String(error)); }
+      } catch (error) {
+        if (!error.retryVerifierReport) await this.rejectSpool('events', file, error.message || String(error));
+      }
     }
   }
   async prepareOfflineHooks() {
@@ -3308,11 +3436,14 @@ class MachineService {
       const spooledMatch = /^(\d{13,15})-/.exec(file);
       const spooledAt = spooledMatch ? Number(spooledMatch[1]) : null;
       try {
-        const result = await this.hook(payload.session, payload, { spooled: true, receivedAt, receiptSource: 'raw-spool', deliveryId, spooledAt });
+        const result = await this.hook(payload.session, payload, { spooled: true, receivedAt, receiptSource: 'raw-spool', deliveryId, spooledAt, rawFile: file });
         if (result.deferred) continue;
-        if (result.ignored) await this.rejectSpool('events', file, 'event ignored by the live hook handler');
+        if (result.consumed) await fsp.rm(path.join(dir, file), { force: true });
+        else if (result.ignored) await this.rejectSpool('events', file, 'event ignored by the live hook handler');
         else await atomicWrite(path.join(dir, file), `${json({ ...result.event, delivery_id: deliveryId })}\n`);
-      } catch (error) { await this.rejectSpool('events', file, error.message || String(error)); }
+      } catch (error) {
+        if (!error.retryVerifierReport) await this.rejectSpool('events', file, error.message || String(error));
+      }
     }
   }
   async recoverCompactions() {
@@ -3761,6 +3892,36 @@ class MachineService {
     try { return await run(); } finally { done?.(); }
   }
 
+  recoveryStopConfirmed(session, binding) {
+    const saved = session.comparison_recovery_stop;
+    return Boolean(saved && saved.instance === session.session_instance && saved.pane === session.comparison_instance
+      && saved.pane_generation === session.pane_generation && isDeepStrictEqual(saved.binding, binding));
+  }
+  async stopForVerifierRecovery(name, input) {
+    const { thread_id: threadId, binding } = input || {};
+    if (!binding || binding.reporter !== name) die('invalid recovery stop identity');
+    return this.withThreadLock(threadId, () => this.withSessionLock(name, async () => {
+      const session = this.comparison.recoverySession(threadId, binding);
+      if (!this.comparison.recoveryCustodyReceipt(threadId, binding)) return { state: 'pending', pending: true };
+      if (this.recoveryStopConfirmed(session, binding)) return { ok: true, state: 'stopped' };
+      const live = this.liveTmux();
+      if (!live || this.startingNames.has(name) || !session.comparison_instance || session.comparison_launch !== 'started') return { state: 'pending', pending: true };
+      if (live.has(name)) {
+        if (!this.comparisonPaneMatches(session)) return { state: 'pending', pending: true };
+        this.tmux(['kill-session', '-t', `=${name}`]);
+      }
+      const fresh = this.liveTmux();
+      if (!fresh || fresh.has(name) || this.sessions[name] !== session || this.startingNames.has(name)) return { state: 'pending', pending: true };
+      await this.finalizeConfirmedStop(session);
+      session.comparison_recovery_stop = { binding: structuredClone(binding), instance: session.session_instance,
+        pane: session.comparison_instance, pane_generation: session.pane_generation };
+      try { await this.persistSessions(); }
+      catch (error) { delete session.comparison_recovery_stop; throw error; }
+      if (session.created_worktree) await this.retireVerifierCheckout(session);
+      return { ok: true, state: 'stopped' };
+    }));
+  }
+
   async stop(name) {
     if (this.startingMeta.get(name)?.comparison_launch && this.sessions[name]?.comparison_launch !== 'started') {
       this.cancelledStarts.add(name);
@@ -4110,6 +4271,7 @@ class MachineService {
     await this.commands.beginArchive(threadId);
     for (const request of this.uploadRequests.get(threadId) || []) request.destroy();
     try { return await this.withThreadLock(threadId, async () => {
+    if (this.comparison.pendingRecovery(threadId)) throw Object.assign(new Error('verifier recovery custody pending'), { status: 409 });
     this.archivingThreads.add(threadId);
     try {
     await this.persistArchiveMarkers();
@@ -4337,10 +4499,11 @@ class MachineService {
     if (!session.source_transcript && !session.end_reason) { if (adapters[session.cli]?.bindTranscript) await this.bindTranscript(session); else session.source_transcript = await adapters[session.cli]?.findTranscript(session, session.account_dir); }
     return this.copyTranscript(session, session.source_transcript, async () => await this.readTranscript(session.transcript_path, offset, known, tail) || { offset: 0, data: '', ...(tail ? { start: 0 } : {}) });
   }
-  async spool(kind, payload) {
+  async spool(kind, payload, { durable = false } = {}) {
     const dir = path.join(this.stateDir, 'spool', kind);
     const deliveryId = payload.delivery_id || crypto.randomUUID();
     let timestamp = Date.now(), order = '';
+    if (kind === 'cards') timestamp = this.orderTime();
     if (kind === 'events') {
       // The ID is random. Use a separate sort key for locally prepared events in the same millisecond.
       timestamp = Math.max(timestamp, this.eventSpoolTime ?? 0);
@@ -4349,11 +4512,16 @@ class MachineService {
       order = `${String(this.eventSpoolOrder).padStart(8, '0')}-`;
     }
     const name = `${String(timestamp).padStart(15, '0')}-${order}${deliveryId}.json`;
-    await mkdir(dir);
     const file = path.join(dir, name);
     const stored = { ...payload, delivery_id: deliveryId };
-    await atomicWrite(file, `${json(stored)}\n`);
+    await (durable ? writeReportFile : atomicWrite)(file, `${json(stored)}\n`);
     return { file, payload: stored };
+  }
+  // One strictly increasing clock stamps ordinary card files and journaled worker results, so a
+  // same-thread card and result compare by their stored times.
+  orderTime() {
+    this.cardSpoolTime = Math.max(Date.now(), (this.cardSpoolTime ?? 0) + 1);
+    return this.cardSpoolTime;
   }
   deliveryId(file) {
     const match = /-([0-9a-f-]{36})\.json$/i.exec(file);
@@ -4363,26 +4531,114 @@ class MachineService {
     const from = path.join(this.stateDir, 'spool', kind, file);
     const toDir = path.join(this.stateDir, 'spool', 'rejected', kind);
     await mkdir(toDir);
-    await fsp.rename(from, path.join(toDir, file));
+    try { await fsp.rename(from, path.join(toDir, file)); }
+    catch (error) { if (error.code === 'ENOENT') return; throw error; }
     this.log(`rejected ${kind} spool ${file}: ${reason}`);
   }
+  spoolOwner(kind, payload) {
+    // Raw hook files have not yet been authenticated; resolve their session.
+    return (kind === 'events' && payload.prepared !== true
+      ? this.sessions[payload.session]?.thread_id
+      : payload.thread_id || this.sessions[payload.session]?.thread_id) || null;
+  }
+  spoolActive(kind) {
+    this.activeSpoolThreads ||= new Map();
+    if (!this.activeSpoolThreads.has(kind)) this.activeSpoolThreads.set(kind, new Set());
+    return this.activeSpoolThreads.get(kind);
+  }
   async drainSpool(kind) {
-    if (kind === 'cards' && this.comparison?.journal && this.config.hub_url) {
-      this.retryComparisonWorkerResults().catch(() => this.log('comparison worker result retry failed'));
-    }
-    if (this.startingUp) return;
-    if (this.drains.has(kind)) return this.drains.get(kind);
-    const running = this.drainSpoolNow(kind).finally(() => this.drains.delete(kind));
-    this.drains.set(kind, running);
-    return running;
+    this.spoolPasses ||= new Map();
+    if (!this.spoolPasses.has(kind)) this.spoolPasses.set(kind, new Set());
+    const passes = this.spoolPasses.get(kind), earlier = [...passes];
+    const pass = this.runSpoolPass(kind, earlier);
+    passes.add(pass);
+    try { return await pass; } finally { passes.delete(pass); }
   }
-  async retryComparisonWorkerResults() {
+  // Journaled worker results already in the private journal and not yet bound to a hub receipt.
+  async pendingWorkerReports() {
+    if (!this.comparison?.journal) return [];
     const { reports } = await this.comparison.journal.status();
-    for (const report of reports) {
-      if (report.kind === 'worker' && !report.result_id && !report.abandoned) await this.relayComparisonWorkerResult(workerRelay(report));
+    return reports.filter(report => report.kind === 'worker' && !report.result_id && !report.abandoned);
+  }
+  // The earliest unsent item for each thread across the ordinary card files and the journal. Order
+  // is the stored time (file name or journal created_at), then journal before card, then identity.
+  async spoolHeads(kind, dir, skipped = new Set()) {
+    const files = (await fsp.readdir(dir).catch(() => [])).filter(f => f.endsWith('.json')).sort();
+    const heads = new Map();
+    for (const file of files) {
+      if (skipped.has(file)) continue;
+      const payload = await readJson(path.join(dir, file), null);
+      if (!payload) continue;
+      const owner = this.spoolOwner(kind, payload);
+      if (!heads.has(owner)) heads.set(owner, { file, key: [Number(/^(\d{1,15})-/.exec(file)?.[1] ?? 0), 1, this.deliveryId(file)] });
+    }
+    if (kind === 'cards') {
+      const seen = new Set();
+      for (const report of await this.pendingWorkerReports()) {
+        const owner = report.scope?.thread_id || null;
+        if (seen.has(owner)) continue;
+        seen.add(owner);
+        const key = [Number(report.created_at) || 0, 0, String(report.delivery_id)];
+        const current = heads.get(owner);
+        const earlier = !current || key[0] < current.key[0] || (key[0] === current.key[0] && key[1] < current.key[1]);
+        if (earlier) heads.set(owner, { report, key });
+      }
+    }
+    return heads;
+  }
+  async runSpoolPass(kind, earlier) {
+    if (this.startingUp || !this.config.hub_url) return;
+    const dir = path.join(this.stateDir, 'spool', kind);
+    if (kind === 'events') {
+      if (!this.legacySpoolRecovery) {
+        this.legacySpoolRecovery = (async () => {
+          const existing = [...await fsp.readdir(dir).catch(() => []), ...await fsp.readdir(path.join(this.stateDir, 'spool', 'staged-clears')).catch(() => [])];
+          for (const session of Object.values(this.sessions)) {
+            for (const event of [...(session.lead_input?.legacy_clears || [])]) {
+              if (event?.delivery_id && !existing.some(file => file.endsWith(`-${event.delivery_id}.json`))) await this.spool('events', event);
+            }
+          }
+        })().finally(() => { this.legacySpoolRecovery = null; });
+      }
+      await this.legacySpoolRecovery;
+    }
+    const active = this.spoolActive(kind), paused = new Set(), skipped = new Set();
+    let starts = 0;
+    const worker = async () => {
+      while (starts < 32) {
+        const heads = await this.spoolHeads(kind, dir, skipped);
+        // Rotate through eligible threads by name so a thread with a long queue cannot keep the slot.
+        const eligible = [...heads].filter(([owner]) => !paused.has(owner) && !active.has(owner)).sort(([a], [b]) => String(a ?? '').localeCompare(String(b ?? '')));
+        if (!eligible.length || starts >= 32 || active.size >= 2) return;
+        this.spoolCursor ||= new Map();
+        const cursor = this.spoolCursor.get(kind);
+        const [owner, head] = (cursor === undefined ? eligible[0] : eligible.find(([name]) => String(name ?? '').localeCompare(String(cursor ?? '')) > 0)) || eligible[0];
+        this.spoolCursor.set(kind, owner);
+        active.add(owner);
+        starts++;
+        try {
+          if (head.report) {
+            const result = await this.relayComparisonWorkerResult(workerRelay(head.report), { reserved: true });
+            // A refusal abandons the report, so the next one for the thread may go. Anything else waits.
+            if (result.body?.spooled || result.status < 200 || (result.status >= 300 && ![400, 403, 409, 422].includes(result.status))) paused.add(owner);
+          } else if (await fsp.stat(path.join(dir, head.file)).then(() => true, () => false)) {
+            // Another pass may have removed its snapshot before this reservation.
+            const outcome = await this.drainSpoolNow(kind, head.file);
+            if (outcome === 'skip') skipped.add(head.file);
+            else if (await fsp.stat(path.join(dir, head.file)).then(() => true, () => false)) paused.add(owner);
+          }
+        } finally { active.delete(owner); }
+      }
+    };
+    await Promise.all([worker(), worker()]);
+    if (!starts && earlier.length) {
+      await Promise.allSettled(earlier);
+      await Promise.all([worker(), worker()]);
     }
   }
-  relayComparisonWorkerResult(payload) {
+  // Retry every journaled worker result: the shared card pass sends them with the ordinary cards.
+  async retryComparisonWorkerResults() { return this.drainSpool('cards'); }
+  relayComparisonWorkerResult(payload, { reserved = false } = {}) {
     const inflight = this.comparisonWorkerRelays ||= new Map();
     const id = payload.delivery_id;
     const existing = inflight.get(id);
@@ -4390,8 +4646,17 @@ class MachineService {
     const relay = (async () => {
       const pending = { status: 202, body: { ok: true, spooled: true, id } };
       if (!this.config.hub_url) return pending;
+      const active = this.spoolActive('cards');
+      const owner = payload.thread_id || null;
+      if (!reserved) {
+        if (active.has(owner)) return pending;
+        active.add(owner);
+      }
       try {
-        const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/cards`, 'POST', { [HUB_HEADER]: await this.secret() }, payload);
+        // Only the thread's earliest durable item goes: an older card or result sends first.
+        const head = (await this.spoolHeads('cards', path.join(this.stateDir, 'spool', 'cards'))).get(owner);
+        if (!head?.report || head.report.delivery_id !== id) return pending;
+        const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/cards`, 'POST', { [HUB_HEADER]: await this.secret() }, payload, 5000, false, true);
         const body = JSON.parse(response.body || '{}');
         if (response.status >= 200 && response.status < 300) {
           const receipt = { delivery_id: id, worker_key: payload.comparison_result.key };
@@ -4403,48 +4668,51 @@ class MachineService {
           return { status: response.status, body: { error: 'comparison worker result refused' } };
         }
       } catch { /* The exact report and relay identity are already durable. */ }
+      finally {
+        if (!reserved) {
+          active.delete(owner);
+          this.drainSpool('cards').catch(error => this.log(error));
+        }
+      }
       return pending;
     })().finally(() => inflight.delete(id));
     inflight.set(id, relay);
     return relay;
   }
-  async drainSpoolNow(kind) {
+  async drainSpoolNow(kind, onlyFile = null) {
     if (!this.config.hub_url) return;
     const dir = path.join(this.stateDir, 'spool', kind);
-    if (kind === 'events') {
-      const existing = await fsp.readdir(dir).catch(() => []);
-      for (const session of Object.values(this.sessions)) {
-        for (const event of [...(session.lead_input?.legacy_clears || [])]) {
-          if (!event?.delivery_id) continue;
-          if (!existing.some(file => file.endsWith(`-${event.delivery_id}.json`))) await this.spool('events', event);
-        }
-      }
-    }
-    const files = (await fsp.readdir(dir).catch(() => [])).filter(f => f.endsWith('.json')).sort();
+    const files = (await fsp.readdir(dir).catch(() => [])).filter(f => f.endsWith('.json') && (!onlyFile || f === onlyFile)).sort();
     const pausedThreads = new Set();
     for (const file of files) {
       const receivedAt = nowIso();
       let payload = await readJson(path.join(dir, file), null); if (!payload) continue;
-      const threadId = kind === 'events' && (payload.prepared === true
-        ? payload.thread_id
-        : this.sessions[payload.session]?.thread_id);
+      const threadId = this.spoolOwner(kind, payload);
       if (pausedThreads.has(threadId)) continue;
-      payload.delivery_id ||= this.deliveryId(file);
+      if (!payload.delivery_id) {
+        payload.delivery_id = this.deliveryId(file);
+        if (kind !== 'events' || payload.prepared === true) await atomicWrite(path.join(dir, file), `${json(payload)}\n`);
+      }
       if (kind === 'events' && payload.prepared !== true) {
         const spooledMatch = /^(\d{13,15})-/.exec(file);
         const spooledAt = spooledMatch ? Number(spooledMatch[1]) : null;
         try {
-          const prepared = await this.hook(payload.session, payload, { spooled: true, receivedAt, receiptSource: 'raw-spool', deliveryId: payload.delivery_id, spooledAt });
-          if (prepared.deferred) continue;
+          const prepared = await this.hook(payload.session, payload, { spooled: true, receivedAt, receiptSource: 'raw-spool', deliveryId: payload.delivery_id, spooledAt, rawFile: file });
+          if (prepared.deferred) return 'skip';
+          if (prepared.consumed) { await fsp.rm(path.join(dir, file), { force: true }); continue; }
           if (prepared.ignored) { await this.rejectSpool(kind, file, 'event ignored by the live hook handler'); continue; }
           payload = { ...prepared.event, delivery_id: payload.delivery_id };
-        } catch (error) { await this.rejectSpool(kind, file, error.message || String(error)); continue; }
+        } catch (error) {
+          if (error.retryVerifierReport) return 'skip';
+          await this.rejectSpool(kind, file, error.message || String(error));
+          continue;
+        }
         await atomicWrite(path.join(dir, file), `${json(payload)}\n`);
       }
       try {
         const { prepared: ignoredPrepared, ...eventBody } = payload;
-        const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/${kind}`, 'POST', { [HUB_HEADER]: await this.secret() }, kind === 'events' ? eventBody : payload);
-        const trackedClear = kind === 'events' && payload.type === 'prompt-cleared' && Boolean(payload.legacy_prompt_id);
+        const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/${kind === 'staged-clears' ? 'events' : kind}`, 'POST', { [HUB_HEADER]: await this.secret() }, (kind === 'events' || kind === 'staged-clears') ? eventBody : payload, 5000, false, true);
+        const trackedClear = (kind === 'events' || kind === 'staged-clears') && payload.type === 'prompt-cleared' && Boolean(payload.legacy_prompt_id);
         if (response.status >= 200 && response.status < 300) {
           if (trackedClear) {
             let answer = null;
@@ -4454,7 +4722,13 @@ class MachineService {
               (answer.legacy_prompt_id === undefined || answer.legacy_prompt_id === payload.legacy_prompt_id) &&
               (answer.delivery_id === undefined || answer.delivery_id === payload.delivery_id)
             );
-            if (!idMatches || answer.staged === true || (answer.applied !== true && answer.superseded !== true)) continue;
+            if (idMatches && answer.delivery_id === payload.delivery_id && answer.staged === true && kind === 'events') {
+              const stagedDir = path.join(this.stateDir, 'spool', 'staged-clears');
+              await mkdir(stagedDir);
+              await fsp.rename(path.join(dir, file), path.join(stagedDir, file));
+              continue;
+            }
+            if (!idMatches || answer.staged === true || (answer.applied !== true && answer.superseded !== true)) return 'skip';
             await this.withSessionLock(payload.session, () => this.withHookLock(payload.session, async () => {
               const sess = this.sessions[payload.session];
               const li = sess?.lead_input;
@@ -4467,6 +4741,7 @@ class MachineService {
             }));
           }
           if (kind === 'cards') await this.sudo.accepted(payload);
+          if (kind === 'events' && payload.type === 'verifier-report-unresolved') await this.verifierReports.acknowledge(payload);
           if (kind === 'events' && payload.structured_stop === true) await acknowledgeStructuredCompletion(this, payload);
           await fsp.unlink(path.join(dir, file));
           if (kind === 'events' && payload.type === 'prompt-cleared' && !payload.legacy_prompt_id) {
@@ -4475,7 +4750,7 @@ class MachineService {
           continue;
         }
         if (response.status >= 400 && response.status < 500) {
-          if (trackedClear) continue;
+          if (trackedClear) return 'skip';
           let reason = `hub refused (${response.status})`;
           try { reason = JSON.parse(response.body || '{}').error || reason; } catch { /* keep status */ }
           if (kind === 'cards') await this.sudo.dropped(payload);
@@ -4486,11 +4761,223 @@ class MachineService {
         // The original file and delivery id are retained for the next drain.
       }
       // A slow hub operation for one thread must not hold up another thread's ready event.
-      if (!threadId) break;
       pausedThreads.add(threadId);
     }
   }
-  async hook(session, event, { spooled = false, receivedAt = null, receiptSource = null, deliveryId = null, spooledAt = null, lockHeld = false, connectorCursor = null, stoppedReconcile = false, stableIdleTurnId = null } = {}) {
+  verifierReportCandidate(current, adapter, event, { rawFile, deliveryId, stagedAt, receivedAt }) {
+    if (event.type !== 'turn-ended' || event.structured_stop || event.prepared === true
+        || !current.session_instance || event.session_instance !== current.session_instance
+        || event.origin?.account !== current.account || event.origin?.generation !== (current.pane_generation || 1)
+        || isTurnSuppressed(current, event)) return null;
+    const evidence = event.source_evidence;
+    if (evidence && (evidence.session !== current.name || evidence.session_instance !== current.session_instance
+        || evidence.provider !== current.cli || evidence.account !== current.account
+        || evidence.pane_generation !== (current.pane_generation || 1))) return null;
+    const observedAt = Date.parse(evidence?.observed_at || event.observed_at || event.hook_timing?.bridge_started_at || receivedAt);
+    const paneStartedAt = current.pane_started_ms ?? Date.parse(current.relaunched_at || current.created_at);
+    if (!Number.isFinite(observedAt) || (Number.isFinite(paneStartedAt) && observedAt < paneStartedAt)
+        || (Number.isFinite(stagedAt) && observedAt > stagedAt + 1000)) return null;
+    const paneId = /^%\d+$/.test(evidence?.pane_id) ? evidence.pane_id : null;
+    if (paneId) {
+      const pane = this.tmux(['display-message', '-p', '-t', `=${current.name}`, '#{pane_id}']);
+      if (pane.ok && pane.stdout.trim() && pane.stdout.trim() !== paneId) return null;
+    }
+    const source = adapter.originalTurnObservation(current, event);
+    if (!source || (deliveryId && !/^[a-zA-Z0-9._-]{1,128}$/.test(deliveryId))) return null;
+    return {
+      rawFile, eventId: deliveryId, observedAt, stagedAt, paneId,
+      sourceId: typeof event.source_id === 'string' ? event.source_id.slice(0, 256) : null,
+      source: { ...source, observedAt, paneStartedAt: Number.isFinite(paneStartedAt) ? paneStartedAt : null },
+    };
+  }
+
+  async verifierReportRawStops(current, adapter, incoming = null) {
+    const dir = path.join(this.stateDir, 'spool', 'events');
+    const files = await fsp.readdir(dir).catch(error => { if (error.code === 'ENOENT') return []; throw error; });
+    const rows = [];
+    for (const filename of files) {
+      const match = /^(\d{13,15})-.*?([a-f0-9-]{36})\.json$/i.exec(filename);
+      if (!match) continue;
+      const payload = filename === incoming?.rawFile ? incoming.event : await readJson(path.join(dir, filename), null)
+        .catch(error => { if (error instanceof SyntaxError) return null; throw error; });
+      if (payload?.session !== current.name || payload.prepared === true) continue;
+      const stagedAt = Number(match[1]);
+      const candidate = this.verifierReportCandidate(current, adapter, payload, {
+        rawFile: filename, deliveryId: payload.delivery_id || match[2], stagedAt,
+        receivedAt: new Date(stagedAt).toISOString(),
+      });
+      if (!candidate) continue;
+      const stat = await fsp.stat(path.join(dir, filename), { bigint: true }).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
+      if (stat) rows.push({ ...candidate, rawTime: stat.mtimeNs });
+    }
+    rows.sort((a, b) => a.stagedAt - b.stagedAt
+      || (a.rawTime < b.rawTime ? -1 : a.rawTime > b.rawTime ? 1 : a.rawFile.localeCompare(b.rawFile)));
+    return rows;
+  }
+
+  // Notify normally stages a raw row before its live POST. Match that receipt so the
+  // direct request and offline replay share the filename's delivery ID.
+  async stageRawEvent(current, event, candidate, rows) {
+    const staged = candidate.sourceId && rows.find(row => row.sourceId === candidate.sourceId
+      && row.source.turnId === candidate.source.turnId && row.source.sessionId === candidate.source.sessionId);
+    if (staged) {
+      // The bridge fsyncs the file before renaming. Persist its directory entry before acknowledgment.
+      await syncReportDirectory(path.join(this.stateDir, 'spool', 'events'));
+      return;
+    }
+    const { delivery_id: ignoredId, ...payload } = event;
+    await this.spool('events', {
+      ...payload, prepared: false, session: current.name, observed_at: new Date(candidate.observedAt).toISOString(),
+    }, { durable: true });
+  }
+
+  async admitVerifierReportStop(current, adapter, binding, event, receipt) {
+    const raw = receipt.receiptSource === 'raw-spool';
+    if (!raw && receipt.receiptSource !== 'direct') return { ignored: true };
+    if (this.archiveInputClosed(current.thread_id)) return raw ? { deferred: true } : { ignored: true };
+    const paused = current.status === 'stopped' || current.end_reason || current.archived_pending || current.compacting || current.status === 'switching';
+    if (paused && !raw) return { ignored: true };
+    if (raw && !receipt.rawFile) return { ignored: true };
+    const release = this.archiveConfirmed.enterAdmission(current.thread_id);
+    try {
+      let record = await this.verifierReports.reserve(current, binding, null);
+      const original = record || await this.verifierReports.find(current.thread_id, binding);
+      if (original && !sameLaunch(original, current)) {
+        if (!raw || original.raw_file !== receipt.rawFile || original.event_id !== receipt.deliveryId
+            || event.session_instance !== original.launch.instance || event.origin?.generation !== original.launch.generation
+            || event.origin?.account !== original.launch.account || (event.source_id || null) !== original.source_id) return { ignored: true };
+        // A later pane may not promote this Stop against its own state. Keep
+        // the earlier reservation until its proof or unresolved notice relays.
+        return await this.settlePausedVerifierStop(original);
+      }
+      if (record && !sameLaunch(record, current)) return { ignored: true };
+      const originalRaw = raw && record?.event_id === receipt.deliveryId && record.raw_file === receipt.rawFile;
+      if (paused && !originalRaw) return { ignored: true };
+      const candidate = this.verifierReportCandidate(current, adapter, event, {
+        ...receipt, stagedAt: receipt.spooledAt ?? Date.now(),
+        receivedAt: raw && receipt.spooledAt !== null ? new Date(receipt.spooledAt).toISOString() : receipt.receivedAt,
+      });
+      const source = record?.source;
+      const changed = originalRaw && candidate && source && (record.launch.pane_id !== candidate.paneId
+        || record.source_id !== candidate.sourceId || record.observed_at !== candidate.observedAt
+        || source.sessionId !== candidate.source.sessionId || source.turnId !== candidate.source.turnId
+        || source.cwd !== candidate.source.cwd || source.accountDir !== candidate.source.accountDir
+        || source.baseline !== candidate.source.baseline);
+      if (!candidate || changed) {
+        if (originalRaw && record.phase === 'reserved') {
+          record.phase = 'invalid';
+          await this.verifierReports.save(record);
+        }
+        return { ignored: true };
+      }
+      if (paused) return await this.settlePausedVerifierStop(record);
+      if (record?.phase === 'invalid') {
+        // A previous pass may have died between the durable invalidation and raw rejection.
+        await this.rejectSpool('events', record.raw_file, 'original verifier Stop failed source verification');
+      }
+      if (!raw) {
+        if (!record || ['reserved', 'exhausting', 'invalid'].includes(record.phase)) {
+          const previous = await this.verifierReportRawStops(current, adapter);
+          if (this.archiveInputClosed(current.thread_id)) return { ignored: true };
+          await this.stageRawEvent(current, event, candidate, previous);
+          if (!record || record.phase === 'invalid') {
+            const rows = await this.verifierReportRawStops(current, adapter);
+            if (this.archiveInputClosed(current.thread_id)) return { ignored: true };
+            await this.verifierReports.reserve(current, binding, rows[0]);
+          }
+        }
+        // A matching bridge may still own its staged file while a relay is in flight.
+        return { deferred: true, drainEvents: true };
+      }
+      if (!record || record.phase === 'invalid') {
+        const rows = await this.verifierReportRawStops(current, adapter, { event, rawFile: receipt.rawFile });
+        if (this.archiveInputClosed(current.thread_id)) return { deferred: true };
+        record = await this.verifierReports.reserve(current, binding, rows[0]);
+      }
+      if (!record || !sameLaunch(record, current) || this.archiveInputClosed(current.thread_id)) return { deferred: true };
+      if (record.event_id !== receipt.deliveryId || record.raw_file !== receipt.rawFile) {
+        return ['reserved', 'exhausting'].includes(record.phase) ? { deferred: true } : { ignored: true };
+      }
+      if (record.phase === 'unresolved' || record.phase === 'expired') return { consumed: true };
+      if (record.phase === 'invalid') return { ignored: true };
+      if (record.phase === 'reserved') {
+        if (current.prompt_open) return { deferred: true };
+        const result = await this.verifierReports.probe(record);
+        if (this.archiveInputClosed(current.thread_id)) return { deferred: true };
+        if (result.state === 'unresolved') {
+          record.phase = 'invalid';
+          await this.verifierReports.save(record);
+          return { ignored: true };
+        }
+        if (result.proof) {
+          const turnSeq = (current.turn_end_seq || 0) + 1;
+          // Keep ordinary usage and model evidence at the original terminal offset.
+          const view = { ...current, codex_thread_id: record.source.sessionId, source_transcript: record.source.file, protected_submit: null };
+          const facts = await adapter.onTurnEnded(view, event, { sourceEnd: result.proof.end });
+          if (this.archiveInputClosed(current.thread_id)) return { deferred: true };
+          const reading = facts.reading && { ...facts.reading, account: current.account };
+          if (reading) {
+            if (reading.reached) reading.limited_until = limitedUntil(reading);
+            delete reading.reached;
+          }
+          const modelEvidence = facts.model_evidence && {
+            ...facts.model_evidence, account: current.account, generation: record.launch.generation,
+            ...(isSafeEffort(current.effort) ? { launch_effort: current.effort } : {}),
+          };
+          record.usage_offset = view.usage_offset;
+          record.completion = {
+            type: 'turn-ended', thread_id: record.thread_id, session: record.session, prepared: true,
+            session_instance: record.launch.instance, pane_generation: record.launch.generation, turn_end_seq: turnSeq,
+            turn_id: record.source.turnId, delivery_id: record.event_id, report_lookup: { event_id: record.event_id }, binding: record.binding,
+            ...(reading ? { reading } : {}), ...(modelEvidence ? { model_evidence: modelEvidence } : {}),
+          };
+          record.phase = 'completed';
+          await this.verifierReports.save(record);
+        } else {
+          if (this.verifierReports.now() < record.retry_until) return { deferred: true };
+          await this.verifierReports.prepareExhaustion(record, result.reason);
+        }
+      }
+      if (record.phase === 'exhausting') {
+        return await this.settlePausedVerifierStop(record);
+      }
+      if (this.archiveInputClosed(current.thread_id)) return { deferred: true };
+      current.codex_thread_id = record.source.sessionId;
+      current.source_transcript = record.source.file;
+      current.turn_end_seq = Math.max(current.turn_end_seq || 0, record.completion.turn_end_seq);
+      current.forwarded_turn_end_seq = Math.max(current.forwarded_turn_end_seq || 0, record.completion.turn_end_seq);
+      current.turn_active = false;
+      if (Number.isSafeInteger(record.usage_offset)) current.usage_offset = Math.max(current.usage_offset || 0, record.usage_offset);
+      if (record.completion.reading) current.last_reading = record.completion.reading;
+      const effort = record.completion.model_evidence?.source_effort;
+      if (isSafeEffort(effort)) current.source_effort = effort;
+      this.idleSince?.delete(current.name);
+      await this.readSteps(current, { spoolOnly: true, flush: true, deferPersist: true, sourceEnd: record.proof.end });
+      current.steps_state = { open: {}, yielded: null };
+      await this.persistSessions();
+      return { ok: true, event: record.completion };
+    } catch (error) {
+      error.retryVerifierReport = true;
+      throw error;
+    } finally { release(); }
+  }
+
+  async settlePausedVerifierStop(record) {
+    if (this.archiveInputClosed(record.thread_id)) return { deferred: true };
+    if (record.phase === 'invalid') return { ignored: true };
+    if (record.phase === 'completed') return { ok: true, event: record.completion };
+    if (record.phase === 'reserved') {
+      if (this.verifierReports.now() < record.retry_until) return { deferred: true };
+      await this.verifierReports.prepareExhaustion(record, 'Original verifier could not complete source recovery.');
+    }
+    if (record.phase === 'exhausting') {
+      const dir = path.join(this.stateDir, 'spool', 'events');
+      await this.verifierReports.finishExhaustion(record, (file, notice) => writeReportFile(path.join(dir, file), `${json({ ...notice, prepared: true })}\n`));
+    }
+    return { consumed: true };
+  }
+
+  async hook(session, event, { spooled = false, receivedAt = null, receiptSource = null, deliveryId = null, spooledAt = null, rawFile = null, lockHeld = false, connectorCursor = null, stoppedReconcile = false, stableIdleTurnId = null } = {}) {
     const current = this.managed(session);
     const adapter = adapters[current.cli];
     const rawOrigin = event?.origin;
@@ -4524,7 +5011,24 @@ class MachineService {
     const runHook = async () => {
       const current = this.managed(session);
       const adapter = adapters[current.cli];
-      if (['turn-ended', 'turn-failed', 'limit-hit'].includes(event.type) && isTurnSuppressed(current, event)) {
+      const rawBridge = spooled && receiptSource === 'raw-spool';
+      const hasLaunchStamp = typeof event.session_instance === 'string';
+      const matchesLaunch = hasLaunchStamp && event.session_instance === current.session_instance;
+      const verifiedBridgeLaunch = matchesLaunch && (rawBridge || receiptSource === 'direct');
+      const currentGeneration = current.pane_generation || 1;
+      const matchesCurrentPane = stampedOrigin?.account === (current.account || defaultAccount(current.cli))
+        && stampedOrigin?.generation === currentGeneration;
+      const verifiedRawLaunch = rawBridge && matchesLaunch && matchesCurrentPane;
+      const isTerminalHook = ['turn-ended', 'turn-failed', 'limit-hit'].includes(event.type);
+      const verifierBinding = event.type === 'turn-ended' && current.hook_transport !== 'structured-stop'
+        && adapter?.originalTurnObservation && adapter.readOriginalTurn && verifierReportBinding(current);
+      if (verifierBinding) {
+        return this.admitVerifierReportStop(current, adapter, verifierBinding, event, {
+          receivedAt, receiptSource, deliveryId, spooledAt, rawFile,
+        });
+      }
+      if (rawBridge && hasLaunchStamp && !matchesLaunch) return { ignored: true };
+      if (isTerminalHook && isTurnSuppressed(current, event)) {
         return { ignored: true };
       }
       const publish = async forwarded => {
@@ -4590,6 +5094,10 @@ class MachineService {
       if (current.role === 'lead' && typeof adapter?.onTurnEnded === 'function' && event.type === 'turn-ended' && stampedOrigin && current.previous_pane && stampedOrigin.account === current.previous_pane.account && stampedOrigin.generation === current.previous_pane.generation) {
         return forwardSourcePaneTurn(current.previous_pane);
       }
+      // An invalid current or future origin cannot advance the completion sequence.
+      // Historical pane evidence still follows the existing report path.
+      if (verifiedBridgeLaunch && isTerminalHook && stampedOrigin && stampedOrigin.generation >= currentGeneration
+        && !matchesCurrentPane) return { ignored: true };
       if (event.type === 'internal_agent') {
         const payload = adapter.internalAgentHook?.(event.payload);
         if (!payload) return { ignored: true };
@@ -4617,7 +5125,6 @@ class MachineService {
         const obs = await this.leadTerminal.onUnscopedPromptNotificationLocked(current, null, adapter);
         return { ignored: true, relayTerminal: Boolean(obs?.relayNeeded) };
       }
-      const isTerminalHook = ['turn-ended', 'turn-failed', 'limit-hit'].includes(event.type);
       const sourceId = typeof event.source_id === 'string' && event.source_id ? event.source_id : null;
       if (enrolled && isTerminalHook && sourceId) {
         if (current.lead_input.retired_candidates?.[sourceId]) return { ignored: true };
@@ -4787,8 +5294,12 @@ class MachineService {
       }
       if (event.type === 'limit-hit' && !enrolled) event = { ...event, limited_until: limitedUntil(current.last_reading) };
       if (event.type === 'prompt' && event.notification_type !== 'permission_prompt') return { ignored: true };
-      const { session: ignoredSession, thread_id: ignoredThread, delivery_id: ignoredDelivery, hook_timing: ignoredHookTiming, origin: ignoredOrigin, legacy_prompt_id: ignoredLegacyPromptId, ...rest } = event;
-      const forwarded = { ...rest, session, thread_id: current.thread_id, prepared: true, ...(hookTiming ? { hook_timing: hookTiming } : {}), ...(turnEndSeq !== null ? { turn_end_seq: turnEndSeq } : {}), ...(eventGeneration !== null ? { pane_generation: eventGeneration } : {}), ...(matchedGeneration ? { generation: matchedGeneration } : {}), ...(liPrep?.extra || {}) };
+      const { session: ignoredSession, thread_id: ignoredThread, delivery_id: ignoredDelivery, hook_timing: ignoredHookTiming, origin: ignoredOrigin, legacy_prompt_id: ignoredLegacyPromptId, session_instance: ignoredInstance, ...rest } = event;
+      // An offline bridge preserves the launch only when it proved the original pane.
+      // Prepared event replays retain their original identity.
+      const completionLaunch = (!spooled || verifiedRawLaunch) && event.type === 'turn-ended' && current.session_instance
+        && eventGeneration === current.pane_generation ? { session_instance: current.session_instance } : {};
+      const forwarded = { ...rest, ...completionLaunch, session, thread_id: current.thread_id, prepared: true, ...(hookTiming ? { hook_timing: hookTiming } : {}), ...(turnEndSeq !== null ? { turn_end_seq: turnEndSeq } : {}), ...(eventGeneration !== null ? { pane_generation: eventGeneration } : {}), ...(matchedGeneration ? { generation: matchedGeneration } : {}), ...(liPrep?.extra || {}) };
       let relayTerminal = false;
       let cursorCommitted = false;
       if (liPrep?.commitPrepared) {
@@ -4818,8 +5329,9 @@ class MachineService {
             }
           },
         });
-        if (current.lead_terminal?.active_prompt) {
-          const activePrompt = current.lead_terminal.active_prompt;
+        // A permission prompt that a model picker covers is a second tracked prompt with its own hold.
+        for (const activePrompt of [current.lead_terminal?.active_prompt, current.lead_terminal?.held_prompt]) {
+          if (!activePrompt) continue;
           const clearRes = await this.leadTerminal.clearPromptIfOwnedLocked(current, {
             prompt_id: activePrompt.id,
             pane_generation: forwarded.pane_generation ?? activePrompt.pane_generation,
@@ -4835,6 +5347,7 @@ class MachineService {
         if (!enrolled && !current.prompt_open && leadInput.isLeadInputEligible(current, this.manifestFor(current.cli), adapter)) {
           const li = leadInput.ensureLeadInputState(current);
           li.legacy_prompt_id = crypto.randomUUID();
+          li.legacy_prompt_generation = forwarded.pane_generation ?? null;
           const previous = Date.parse(li.legacy_prompt_observed_at || '');
           li.legacy_prompt_observed_at = new Date(Math.max(Date.now(), Number.isFinite(previous) ? previous + 1 : 0)).toISOString();
         }
@@ -4864,7 +5377,7 @@ class MachineService {
       await this.spool('events', outcome.emit);
       setImmediate(() => this.drainSpool('events').catch(error => this.log(error)));
     }
-    if (outcome.drainEvents || outcome.emit) return { ok: true, ...(outcome.cursorCommitted ? { cursorCommitted: true } : {}) };
+    if (outcome.drainEvents || outcome.emit) return { ok: true, ...(outcome.deferred ? { deferred: true } : {}), ...(outcome.cursorCommitted ? { cursorCommitted: true } : {}) };
     return outcome;
   }
   comparisonCleanup() {
@@ -4988,24 +5501,53 @@ class MachineService {
     }
     return { ok: result.ok, status: result.status, stdout: result.stdout, stderr: result.stderr };
   }
-  async forwardSession(agent, input) {
+  launchDiagnostic(hop, action, attempt, started, outcome, force = false) {
+    const elapsed = Date.now() - started;
+    if (!force && elapsed < 1000) return;
+    const safeAttempt = typeof attempt === 'string' && /^[A-Za-z0-9._-]{1,128}$/.test(attempt) ? attempt : '-';
+    this.log(`launch hop=${hop} action=${action} attempt=${safeAttempt} elapsed_ms=${elapsed} outcome=${outcome}`);
+  }
+  async forwardSession(agent, input, { deadline, signal } = {}) {
     if (!this.config.hub_url) throw Object.assign(new Error('hub unavailable'), { status: 503 });
-    const until = Date.now() + this.retryWindow;
+    const launch = input?.action === 'start';
+    const started = Date.now();
+    const until = launch ? Math.min(started + this.retryWindow, Number.isSafeInteger(deadline) ? deadline : Infinity) : started + this.retryWindow;
+    const headers = { [HUB_HEADER]: await this.secret(), ...(launch ? { 'x-wheelchair-launch-deadline': String(until) } : {}) };
+    let diagnostics = 0;
+    const problem = (time, outcome) => { if (diagnostics++ < 8) this.launchDiagnostic('machine-forward', 'start', input.attempt_id, time, outcome, true); };
     while (true) {
+      const attemptStarted = Date.now();
+      if (launch && (signal?.aborted || attemptStarted >= until)) {
+        this.launchDiagnostic('machine-forward', 'start', input.attempt_id, started, signal?.aborted ? 'disconnected' : 'deadline', true);
+        throw Object.assign(new Error('hub unavailable'), { status: 503 });
+      }
+      const attemptTimeout = launch ? Math.min(5000, until - attemptStarted) : 5000;
       try {
-        const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/session`, 'POST', { [HUB_HEADER]: await this.secret() }, { ...input, calling_session: agent.name });
-        if (response.status >= 200 && response.status < 300) return JSON.parse(response.body || '{}');
-        // The hub answered and refused: retrying repeats the refusal and, for a start, records
-        // another failed session each time. Hand the agent the hub's own reason instead.
-        // Only an unreachable or overloaded hub (502-504, or no answer) is worth retrying.
+        const response = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/session`, 'POST', headers, { ...input, calling_session: agent.name }, attemptTimeout, false, launch, launch ? signal : undefined);
+        if (response.status >= 200 && response.status < 300) {
+          if (launch) this.launchDiagnostic('machine-forward', 'start', input.attempt_id, attemptStarted, 'success');
+          return JSON.parse(response.body || '{}');
+        }
         if (response.status < 502 || response.status > 504) {
+          if (launch) this.launchDiagnostic('machine-forward', 'start', input.attempt_id, attemptStarted, 'terminal-refusal', true);
           let reason = 'hub refused the request';
           try { const body = JSON.parse(response.body || '{}'); reason = (typeof body.detail === 'string' && body.detail ? body.detail : body.error) || reason; } catch { /* keep the generic reason */ }
           throw Object.assign(new Error(reason), { status: response.status, refused: true });
         }
-      } catch (error) { if (error.refused) throw error; /* otherwise retry */ }
-      if (Date.now() >= until) throw Object.assign(new Error('hub unavailable'), { status: 503 });
-      await new Promise(resolve => setTimeout(resolve, this.retryDelay));
+        if (launch) problem(attemptStarted, 'retryable-response');
+      } catch (error) {
+        if (error.refused) throw error;
+        if (launch) problem(attemptStarted, signal?.aborted ? 'disconnected' : error.message === 'response timeout' ? 'dribble-timeout' : error.message === 'timeout' ? 'timeout' : 'transport-failure');
+      }
+      if (Date.now() >= until || (launch && signal?.aborted)) throw Object.assign(new Error('hub unavailable'), { status: 503 });
+      if (launch) {
+        await new Promise(resolve => {
+          const timer = setTimeout(done, Math.min(this.retryDelay, Math.max(0, until - Date.now())));
+          function done() { clearTimeout(timer); signal?.removeEventListener('abort', done); resolve(); }
+          signal?.addEventListener('abort', done, { once: true });
+          if (signal?.aborted) done();
+        });
+      } else await new Promise(resolve => setTimeout(resolve, this.retryDelay));
     }
   }
   loginRecord(account) {
@@ -5844,10 +6386,26 @@ class MachineService {
       }
       if (request.method === 'POST' && url.pathname === '/v1/planning-input') { await this.authorize(request, 'hub'); return send(response, 200, await planning.admit(await bodyOf(request), this.sessions, commandAsync)); }
       if (request.method === 'POST' && url.pathname === '/v1/sessions/retire-if-unadmitted') { await this.authorize(request, 'hub'); return send(response, 200, await this.retireIfUnadmitted(await bodyOf(request), { requestUrl: url })); }
-      if (request.method === 'POST' && url.pathname === '/v1/sessions') { await this.authorize(request, 'hub'); return send(response, 201, await this.start(await bodyOf(request))); }
+      if (request.method === 'POST' && url.pathname === '/v1/sessions') {
+        await this.authorize(request, 'hub');
+        const started = Date.now();
+        let input;
+        try {
+          input = await bodyOf(request);
+          this.launchDiagnostic('machine-start-entry', 'start', input.attempt_id, started, 'received');
+          const result = await this.start(input);
+          this.launchDiagnostic('machine-start', 'start', input.attempt_id, started, 'success');
+          if (response.destroyed) return;
+          return send(response, 201, result);
+        } catch (error) {
+          await this.recordRecoveryRefusal(input, error);
+          this.launchDiagnostic('machine-start', 'start', input?.attempt_id, started, error.status && error.status < 500 ? 'terminal-refusal' : 'failure', true);
+          throw error;
+        }
+      }
       if (request.method === 'GET' && pathBits[0] === 'v1' && pathBits[1] === 'sessions' && pathBits.length === 4 && pathBits[3] === 'start-receipt') {
         await this.authorize(request, 'hub');
-        return send(response, 200, this.comparisonReceipt(decodeURIComponent(pathBits[2]), url.searchParams.get('thread_id'), url.searchParams.get('role'), url.searchParams.get('attempt_id'), request.headers['x-wheelchair-start-token']));
+        return send(response, 200, this.comparisonReceipt(decodeURIComponent(pathBits[2]), url.searchParams.get('thread_id'), url.searchParams.get('role'), url.searchParams.get('attempt_id'), request.headers['x-wheelchair-start-token'], url.searchParams.get('started_by'), url.searchParams.get('started_by_instance')));
       }
       if (request.method === 'GET' && url.pathname === '/v1/sessions') { await this.authorize(request, 'hub'); await this.reconcilePiExits(); return send(response, 200, this.sessionList()); }
       if (request.method === 'POST' && url.pathname === '/v1/uploads') {
@@ -5891,6 +6449,10 @@ class MachineService {
       if (request.method === 'POST' && url.pathname === '/v1/archive') { await this.authorize(request, 'hub'); const input = await bodyOf(request); return send(response, 200, await this.archive(input.thread_id, input.keep, input.aside_turn_ids, input.cancel_attempts)); }
       if (pathBits[0] === 'v1' && pathBits[1] === 'sessions' && pathBits[2]) {
         const name = decodeURIComponent(pathBits[2]); await this.authorize(request, 'hub');
+        if (request.method === 'DELETE' && pathBits.length === 3 && url.searchParams.get('recovery_stop') === '1') {
+          const result = await this.stopForVerifierRecovery(name, await bodyOf(request));
+          return send(response, result.pending ? 202 : 200, result);
+        }
         if (request.method === 'DELETE' && pathBits.length === 3) {
           const draft = [this.sessions[name], this.startingMeta.get(name)].find(planning.isPlanning);
           const attempt = url.searchParams.get('attempt_id') ?? draft?.attempt_id;
@@ -5921,9 +6483,26 @@ class MachineService {
             const current = this.managed(name);
             const pane = this.pane(name, true, history);
             const plainPane = stripAnsi(pane);
-            const obs = await this.leadTerminal.observePaneLocked(current, plainPane, adapters[current.cli]);
+            const adapter = adapters[current.cli];
+            let screen = plainPane;
+            let scrollback = 0;
+            // Picker authorization uses the live screen coordinates. A history
+            // frame can display Back only when that screen is its exact suffix.
+            if (history && (current.lead_terminal?.active_prompt?.scope === 'model_picker'
+              || adapter?.observeTerminalState?.(current, plainPane)?.overlay === 'model_picker')) {
+              try { screen = stripAnsi(this.pane(name, true)); } catch { screen = ''; }
+              const prefix = screen && plainPane.endsWith(screen) ? plainPane.slice(0, -screen.length) : null;
+              scrollback = prefix === null || (prefix && !prefix.endsWith('\n'))
+                ? null
+                : prefix.split('\n').length - 1;
+            }
+            const obs = await this.leadTerminal.observePaneLocked(current, screen, adapter);
             relayNeeded = Boolean(obs?.relayNeeded);
             const meta = getTerminalPublicMetadata(current);
+            if (scrollback === null) meta.permission_prompt = null;
+            else if (scrollback && meta.permission_prompt?.scope === 'model_picker') {
+              meta.permission_prompt.action_line = meta.permission_prompt.action_row + scrollback;
+            }
             return { pane, ...meta };
           }));
           if (relayNeeded) this.leadTerminal.scheduleRelay(name);
@@ -5995,6 +6574,26 @@ class MachineService {
         await this.authorize(request, 'hub');
         const result = await privateSecret.handleHubAction(privateSecret.defaultSocketPath(this.privateSecretSocket), await bodyOf(request));
         return send(response, result.status, result.body);
+      }
+      if (request.method === 'POST' && url.pathname === '/v1/comparison/repair-task') {
+        await this.authorize(request, 'hub');
+        return send(response, 200, await this.comparison.repairTask(await bodyOf(request)));
+      }
+      if (request.method === 'POST' && url.pathname === '/v1/report-lookup') {
+        await this.authorize(request, 'hub');
+        return send(response, 200, await this.verifierReports.lookup(await bodyOf(request)));
+      }
+      if (request.method === 'POST' && url.pathname === '/v1/comparisons/recovery') {
+        await this.authorize(request, 'hub');
+        const input = await bodyOf(request);
+        if (input?.action === 'preserve') return send(response, 200, await this.comparison.recovery(input));
+        const { thread_id: owner, binding } = input || {};
+        const session = this.comparison.recoverySession(owner, binding);
+        if (input.action === 'stop-status') {
+          return send(response, 200, { state: this.recoveryStopConfirmed(session, binding) ? 'stopped' : 'pending' });
+        }
+        if (input.action !== 'reconcile') die('invalid comparison recovery action');
+        return send(response, 200, await this.verifierReports.reconcile(owner, binding));
       }
       if (request.method === 'POST' && ['/v1/comparisons/checkpoint', '/v1/comparisons/verifier-report', '/v1/comparisons/heads', '/v1/comparisons/abandon', '/v1/comparisons/omit'].includes(url.pathname)) {
         await this.authorize(request, 'hub');
@@ -6091,10 +6690,22 @@ class MachineService {
           privateSecret.validateCardPayload(input);
         }
         input.delivery_id ||= relay.delivery_id;
-        // Cards keep their order: anything still spooled from a hub outage goes first.
-        const waiting = (await fsp.readdir(path.join(this.stateDir, 'spool', 'cards')).catch(() => [])).filter(f => f.endsWith('.json'));
-        if (waiting.length && this.config.hub_url) await this.drainSpool('cards');
-        const behind = (await fsp.readdir(path.join(this.stateDir, 'spool', 'cards')).catch(() => [])).some(f => f.endsWith('.json'));
+        const synchronous = ['done', 'package_done', 'lesson', 'permit', 'post_verify', 'resolve', 'disposition'].includes(input.kind);
+        const activeCards = this.spoolActive('cards');
+        const owner = agent.thread_id || null;
+        if (activeCards.has(owner) && !synchronous) {
+          const queued = await this.spool('cards', { ...input, session: agent.name, thread_id: agent.thread_id });
+          this.drainSpool('cards').catch(error => this.log(error));
+          return send(response, 202, { ok: true, spooled: true, id: queued.payload.delivery_id });
+        }
+        const busy = activeCards.has(owner);
+        if (!busy) activeCards.add(owner);
+        try {
+        const cardDir = path.join(this.stateDir, 'spool', 'cards');
+        const files = (await fsp.readdir(cardDir).catch(() => [])).filter(f => f.endsWith('.json'));
+        const cards = await Promise.all(files.map(file => readJson(path.join(cardDir, file), null)));
+        const behind = busy || cards.some(card => card && this.spoolOwner('cards', card) === owner)
+          || (await this.pendingWorkerReports()).some(report => (report.scope?.thread_id || null) === owner);
         if (['done', 'package_done', 'lesson', 'permit', 'post_verify', 'resolve', 'disposition'].includes(input.kind)) {
           const unavailable = { error: ({
             done: 'the app is unreachable; the done card was not recorded; try again in a minute',
@@ -6126,6 +6737,12 @@ class MachineService {
           return send(response, relay.status, body);
         } catch {
           return send(response, 202, { ok: true, spooled: true, id: queued.payload.delivery_id });
+        }
+        } finally {
+          if (!busy) {
+            activeCards.delete(owner);
+            this.drainSpool('cards').catch(error => this.log(error));
+          }
         }
         } finally { this.pendingCardRelays.delete(relayKey); }
       }
@@ -6192,10 +6809,22 @@ class MachineService {
         return response.end(relay.body);
       }
       if (request.method === 'POST' && url.pathname === '/v1/agent/session') {
+        const ingressDeadline = Date.now() + this.retryWindow;
         const agent = await this.authorize(request, 'agent');
-        const input = await bodyOf(request);
+        const rawDeadline = request.headers['x-wheelchair-launch-deadline'];
+        const deadline = Math.min(ingressDeadline, typeof rawDeadline === 'string' && /^\d{1,16}$/.test(rawDeadline) ? Number(rawDeadline) : Infinity);
+        const bodyTimer = rawDeadline === undefined ? null : setTimeout(() => request.destroy(), Math.max(0, deadline - Date.now()));
+        let input;
+        try { input = await bodyOf(request); } finally { if (bodyTimer) clearTimeout(bodyTimer); }
         if (planning.isPlanning(agent) && input?.action !== 'list') throw Object.assign(new Error("a planning drafter can't start or stop sessions"), { status: 403 });
-        return send(response, 200, await this.forwardSession(agent, input));
+        const controller = new AbortController();
+        const closed = () => { if (!response.writableEnded) controller.abort(); };
+        response.on('close', closed);
+        try {
+          const result = await this.forwardSession(agent, input, { deadline, signal: controller.signal });
+          if (response.destroyed) return;
+          return send(response, 200, result);
+        } finally { response.off('close', closed); }
       }
       throw Object.assign(new Error('not found'), { status: 404 });
     } catch (error) {
@@ -6221,10 +6850,13 @@ class MachineService {
     this.config.port = this.server.address().port;
     // Spec "Machine service on the hub": spools are retried until the hub acknowledges them.
     this.comparison.wake();
-    this.comparisonTimer = setInterval(() => this.comparison.wake(), this.spoolInterval);
+    this.comparisonTimer = setInterval(() => {
+      this.comparison.wake();
+      this.verifierReports.tick().catch(() => this.log('verifier report source retry failed'));
+    }, this.spoolInterval);
     this.comparisonTimer.unref();
     this.server.once('close', () => clearInterval(this.comparisonTimer));
-    this.spoolTimer = setInterval(() => { for (const kind of ['events', 'cards']) this.drainSpool(kind).catch(error => this.log(error)); }, this.spoolInterval);
+    this.spoolTimer = setInterval(() => { for (const kind of ['events', 'cards', 'staged-clears']) this.drainSpool(kind).catch(error => this.log(error)); }, this.spoolInterval);
     this.spoolTimer.unref();
     this.structuredHookTimer = setInterval(() => {
       this.pollStructuredHooks().then(() => this.drainSpool('events')).catch(() => this.log('structured hook intake failed'));

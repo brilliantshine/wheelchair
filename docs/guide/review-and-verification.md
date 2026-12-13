@@ -16,7 +16,7 @@ Source: `viewer/pages/settings.js:1254`, `protocol/app/lead.md:531-534`, `protoc
 
 For quick to be recorded as passed, a passing result must name the checked commit, the done version, the commit reported as finished, may differ only in plan documents, and no surviving gap may have been pushed as it is. Otherwise the done card, the box reporting finished work, explains the limitation. Quick and skip normally omit Check it yourself and are left for you to merge.
 
-Source: `protocol/app/lead.md:247-261`, `protocol/app/lead.md:263-269`, `protocol/app/verifier.md:6`, `protocol/app/verifier.md:111`, `protocol/app/sub-lead.md:89-95`, `protocol/app/sub-lead.md:292-320`, `protocol/app/lead.md:1008-1011`, `viewer/app/auto-merge.js:32`
+Source: `protocol/app/lead.md:247-261`, `protocol/app/lead.md:263-269`, `protocol/app/verifier.md:6`, `protocol/app/verifier.md:111`, `protocol/app/sub-lead.md:89-95`, `protocol/app/sub-lead.md:293-321`, `protocol/app/lead.md:1008-1011`, `viewer/app/auto-merge.js:32`
 
 ### Does a docs or prompt fix run the full test suite again?
 
@@ -30,9 +30,17 @@ Source: `AGENTS.md:85`, `AGENTS.md:93`, `test-support/pick-tests.js:33-47`, `pro
 
 ### What happens when verification finds a gap?
 
-The build team fixes gaps and checks again, recording repair attempts in the plan. A gap surviving two fix attempts comes to you for a decision. In lighter plan modes suitable hardening can be deferred, but failed required validation and items you pulled back must be fixed; the done card identifies work pushed as it is.
+The build team records repair tasks in the plan before starting workers, fixes gaps and checks again, recording repair attempts in the plan. Verify progress stays visible while repairs run. A gap surviving two fix attempts comes to you for a decision. In lighter plan modes suitable hardening can be deferred, but failed required validation and items you pulled back must be fixed; the done card identifies work pushed as it is.
 
-Source: `protocol/app/sub-lead.md:413-421`, `protocol/app/sub-lead.md:440-455`, `protocol/app/lead.md:868-885`, `protocol/app/lead.md:990`
+Source: `protocol/app/sub-lead.md:180-190`, `protocol/app/sub-lead.md:414-422`, `protocol/app/sub-lead.md:441-459`, `protocol/app/lead.md:868-885`, `protocol/app/lead.md:990`
+
+### What happens if a verifier report is missing?
+
+The build owner checks the private comparison status and reconciles the exact verifier attempt. The original round owner can replace an unresolved check in its slot after its evidence is protected and any live verifier is confirmed stopped. After a build owner handoff, the current owner protects the earlier evidence and runs the eligible checks in a fresh round at the current revision. Normal verification and coverage gates still apply.
+
+A recovered historical report remains private in its original round. After its matching receipt, the current authorized owner can open it from build status, including after another handoff. It can inform the new check but cannot count as a result for the fresh round; no historical session notification is sent.
+
+Source: `protocol/app/sub-lead.md:491-526`
 
 ### What is Check it yourself?
 

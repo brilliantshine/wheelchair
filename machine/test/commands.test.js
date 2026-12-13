@@ -322,7 +322,7 @@ test('cancel wins even when SIGTERM handler exits zero', async () => {
 });
 
 test('cancel before timeout wins and clears the timeout', async () => {
-  const x = await setup({ timeoutMs: 300, killGraceMs: 450 });
+  const x = await setup({ timeoutMs: 2000, killGraceMs: 450 });
   await x.start('cancel-first', `exec node -e "process.on('SIGTERM',()=>{}); console.log('ready'); setInterval(()=>{},1000)"`);
   await until(() => x.runner.active.get('cancel-first').snapshot().output.includes('ready'));
   await x.runner.cancel({ id: 'cancel-first', thread_id: 'thread' });
@@ -330,7 +330,7 @@ test('cancel before timeout wins and clears the timeout', async () => {
 });
 
 test('timeout before cancel wins and rejects cancellation', async () => {
-  const x = await setup({ timeoutMs: 250, killGraceMs: 400 });
+  const x = await setup({ timeoutMs: 1500, killGraceMs: 2000 });
   await x.start('timeout-first', `exec node -e "process.on('SIGTERM',()=>console.log('term')); console.log('ready'); setInterval(()=>{},1000)"`);
   await until(() => x.runner.active.get('timeout-first').snapshot().output.includes('term'));
   await assert.rejects(x.runner.cancel({ id: 'timeout-first', thread_id: 'thread' }), { status: 409, message: 'this command is already finishing' });

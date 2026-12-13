@@ -114,6 +114,8 @@ class MachineClient {
     const machine = await this.state.machine(machineName);
     const secret = await this.secret(machine);
     const query = new URLSearchParams({ thread_id: identity.thread_id, role: identity.role, attempt_id: identity.dispatch_attempt_id || identity.attempt_id });
+    if (identity.started_by) query.set('started_by', identity.started_by);
+    if (identity.started_by_instance) query.set('started_by_instance', identity.started_by_instance);
     return requestJson(this.url(machine, `/v1/sessions/${encodeURIComponent(identity.name)}/start-receipt?${query}`), 'GET',
       { 'x-wheelchair-machine-secret': secret, ...(identity.token ? { 'x-wheelchair-start-token': identity.token } : {}) },
       undefined, 5000, true);

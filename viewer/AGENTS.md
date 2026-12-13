@@ -23,6 +23,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/machine-client.js` | The authenticated client for machine-service routes, including JSON status and body pass-through. |
 | `app/comparison-media.js`, `app/comparison-results.js`, `app/comparison-rounds.js`, `app/comparison-delivery.js`, `app/chat-comparisons.js` | Exact mockup bindings and published media, private result identity, planned verifier roster, atomic admission and receipts, and allowlisted chat projection. |
 | `app/comparison-workflow.js`, `app/comparison-fallback.js`, `app/comparison-publication.js` | Bind and retire planned verification attempts, record provider fallback, register selected reports, and authorize machine checkpoint proof and pair checks. |
+| `app/report-lookup.js`, `app/comparison-recovery.js`, `app/comparison-replacement.js` | Durable private report lookup, exact historical status and read access, and recovery launch reservation and settlement. |
 | `test/app-comparison-{delivery,fallback,launch,launch-integration,publication-integration,results,rounds,verifier-delivery,workflow,workflow-integration}.test.js`, `test/app-comparisons.test.js`, `test/card-comparisons.test.js` | Focused comparison admission, launch, identity, roster, media and CLI fixtures. |
 | `app/completion-merges.js` | Completion snapshots and attribution of merge evidence. |
 | `app/polling.js` | Pure compact thread projections for read-only polling routes; ordered history is reduced to public output and derived facts. |
@@ -36,7 +37,10 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/peer-log.js` | Peer message limits, log retention and held-queue cleanup. |
 | `app/peers.js` | Same-machine peer and linked-thread discovery and lead summaries. |
 | `app/delivery-checks.js` | Hub idle verdicts, stuck-screen cards and prompt holds. |
+| `app/delivery-status.js`, `app/retry-delivery.js` | Private delivery evidence, queue status projection and the authenticated retry handler. |
+| `app/quota-pending.js` | Durable pending quota evidence, exact launch holds and background attribution. |
 | `app/sessions.js`, `wc.js` | Session policy, queues, lifecycle events, and the agent-side CLI (including `wc.js git`, the git writes, and `wc.js screen`, the invisible-screen commands). |
+| `app/launch-admission.js` | Coalesces authorized launch attempts, bounds receipt waits, and records launch timing by hop. |
 | `app/planning.js`, `app/planning-contract.js` | Background planning assignments (a sub-lead with `purpose: planning`): admission and slot, placement and launch outside the thread lock and their reconciliation, stop, supersede, archive and exact retirement, the private result, lead notices and adoption after a lead is replaced. The contract file holds the result limits and notice marker shared with `card.js` and the public projections. |
 | `app/follow-through.js`, `app/follow-through-consent.js` | Confirmed lead requests, bounded follow-through after accepted turn end, and linked consent, disposition and restart policy. |
 | `app/follow-through-publication.js` | Trusted follow-through transcript attribution, private input visibility and public projection filters. |

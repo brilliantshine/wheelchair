@@ -490,3 +490,44 @@ test('tracker repeats every five minutes and an input restarts the window', asyn
   t.input(s.name, 2 * FIVE + 1); assert.equal(await t.sample(s, codex, idle, 3 * FIVE), null);
   assert.equal((await t.sample(s, codex, idle, 3 * FIVE + 2)).idleSince, 2 * FIVE + 1);
 });
+
+// The rate-limit model picker (synthetic pane from the rust-v0.172.0 snapshot) is its own blocker.
+const pickerFull = fsSync.readFileSync(path.join(__dirname, 'fixtures/codex-picker/selected-1.txt'), 'utf8');
+const pickerPartial = pickerFull.replace(/\n  enter select · esc back\n$/, '\n');
+test('Codex model picker blocks idle with the model_picker reason, full, partial or on any selected row', async () => {
+  for (const name of ['selected-1.txt', 'selected-2.txt', 'selected-3.txt', 'wrapped.txt']) {
+    const pane = fsSync.readFileSync(path.join(__dirname, 'fixtures/codex-picker', name), 'utf8');
+    const t = new ActivityTracker({ sampleMs: 1, idleMs: FIVE }); const s = session();
+    await t.sample(s, codex, pane, 0); const first = await t.sample(s, codex, pane, FIVE);
+    assert.equal(first.reason, 'model_picker', name); t.commit(first);
+    assert.equal((await t.sample(s, codex, pane, 2 * FIVE)).reason, 'model_picker', name);
+  }
+  const t = new ActivityTracker({ sampleMs: 1, idleMs: FIVE }); const s = session();
+  await t.sample(s, codex, pickerPartial, 0);
+  assert.equal((await t.sample(s, codex, pickerPartial, FIVE)).reason, 'model_picker');
+  // The same words behind a live composer are an ordinary idle or draft verdict, not a picker.
+  const idleBelow = pickerFull + '\n' + idle;
+  const u = new ActivityTracker({ sampleMs: 1, idleMs: FIVE });
+  await u.sample(s, codex, idleBelow, 0);
+  assert.equal((await u.sample(s, codex, idleBelow, FIVE)).reason, null);
+  const draftBelow = pickerFull + '\n› my draft\n';
+  const v = new ActivityTracker({ sampleMs: 1, idleMs: FIVE });
+  await v.sample(s, codex, draftBelow, 0);
+  assert.equal((await v.sample(s, codex, draftBelow, FIVE)).reason, 'draft');
+});
+
+test('through the service the picker spools idle-blocked model_picker, sends no key and no prompt hook', async () => {
+  await withClock(async setClock => {
+    const e = await makeService();
+    const s = e.add({ name: 'wc-t-picker' }, pickerFull);
+    const hooks = []; const realHook = e.service.hook.bind(e.service);
+    e.service.hook = async (name, event, ...rest) => { hooks.push(event); return realHook(name, event, ...rest); };
+    setClock(0); await e.service.sampleActivity(s);
+    setClock(FIVE); await e.service.sampleActivity(s);
+    const mine = (await spooled(e.root)).filter(x => x.session === 'wc-t-picker');
+    assert.equal(mine.length, 1);
+    assert.equal(mine[0].type, 'idle-blocked'); assert.equal(mine[0].reason, 'model_picker');
+    assert.equal(e.calls.filter(c => c[0] === 'send-keys').length, 0);
+    assert.equal(hooks.filter(h => h.type === 'prompt').length, 0);
+  });
+});
