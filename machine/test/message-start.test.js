@@ -122,3 +122,20 @@ test('manual typing pauses watched writes and a takeover requires a user retry',
     assert.equal(enters(h), 2);
   } finally { await h.close(); }
 });
+
+test('a pending legacy write keeps its ID and pauses new watched keys', async () => {
+  const h = await fixture();
+  try {
+    h.session.legacy_submit_attempts = [{ id: 'attempt-1', state: 'pending' }];
+    assert.equal((await h.api('POST', `${prefix}/submit`, input)).status, 409);
+    assert.equal((await h.api('GET', status(false))).body.state, 'absent');
+    h.session.legacy_submit_attempts = [];
+    h.service.legacySubmitClaims = new Map([[h.session.name, { session: h.session }]]);
+    assert.equal((await h.api('POST', `${prefix}/submit`, input)).status, 503);
+    assert.equal((await h.api('GET', status(false))).body.state, 'absent');
+    assert.equal(enters(h), 0);
+    h.service.legacySubmitClaims.clear();
+    assert.equal((await h.api('POST', `${prefix}/submit`, input)).body.state, 'watching');
+    assert.equal(enters(h), 1);
+  } finally { await h.close(); }
+});

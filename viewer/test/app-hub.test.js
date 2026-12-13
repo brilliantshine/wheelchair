@@ -5955,6 +5955,7 @@ test('legacy worker retries a typing refusal using the same reservation', async 
   await hub.save({ id, machine: 'hub', sessions: [worker], queues: { [name]: worker.queue }, cards: [], pinned: {}, sent: [] });
   const calls = [];
   hub.call = async (_machine, route, method, body) => {
+    if (method === 'GET' && route.endsWith('/message-start/v1/capability')) throw Object.assign(new Error('not found'), { status: 404 });
     assert.equal(method, 'POST'); assert.ok(route.endsWith('/submit'));
     calls.push(body);
     if (calls.length === 1) throw Object.assign(new Error('manual draft remains'), { status: 409, code: 'typing_draft' });
@@ -5983,7 +5984,11 @@ test('manual transfer reconciliation does not reserve a later queue entry', asyn
     session_instance: 'instance', pane_generation: 1, queue: [{ id: 'later', source: 'user', text: 'later', at: '2026-01-01T00:00:00Z' }] };
   await hub.save({ id, machine: 'hub', sessions: [worker], queues: { [name]: worker.queue }, cards: [], pinned: {}, sent: [] });
   let calls = 0;
-  hub.call = async () => { calls++; return { ok: true }; };
+  hub.call = async (_machine, route, method) => {
+    if (method === 'GET' && route.endsWith('/message-start/v1/capability')) throw Object.assign(new Error('not found'), { status: 404 });
+    calls++;
+    return { ok: true };
+  };
   const finish = transfers.begin(hub, id, name);
   try {
     await sessions.wakeOrdinary(hub, id, name);

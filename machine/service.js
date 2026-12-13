@@ -3768,9 +3768,15 @@ class MachineService {
         const session = this.sessions[name], adapter = adapters[session?.cli];
         if (!session || session.session_instance !== input.session_instance || !adapter?.messageStartBoundary || !adapter?.messageStartEvidence || !adapter?.observeTerminalState) throw Object.assign(new Error('message start unavailable'), { status: 409 });
         if (session.role === 'lead') throw Object.assign(new Error('message start unavailable'), { status: 409 });
-        if (session.accepted_submits?.[input.attempt_id] || this.acceptedSubmits?.get(name)?.has(input.attempt_id) || session.managed_turn?.submit_id === input.attempt_id) throw Object.assign(new Error('legacy identity reserved'), { status: 409 });
-        if (this.typing.isActive(session) && !await controller.hasId(input.session_instance, input.attempt_id)) {
+        if (legacyAttempt(session, input.attempt_id) || session.accepted_submits?.[input.attempt_id]
+            || this.acceptedSubmits?.get(name)?.has(input.attempt_id) || session.managed_turn?.submit_id === input.attempt_id
+            || session.restart_submit?.submit_id === input.attempt_id) {
+          throw Object.assign(new Error('legacy identity reserved'), { status: 409 });
+        }
+        const legacyVerifying = this.legacySubmitClaims?.has(name);
+        if ((legacyVerifying || this.typing.isActive(session)) && !await controller.hasId(input.session_instance, input.attempt_id)) {
           this.typing.assertUnattended(session);
+          throw Object.assign(new Error('submission is being verified'), { status: 503 });
         }
         try { return await controller.submit(input); } catch (error) { error.status ||= 409; throw error; }
       }
@@ -3891,15 +3897,15 @@ class MachineService {
     }
   }
   async submit(name, text, { allowStarting = false, submitId = null, midTurn = false, restartContext = false } = {}) {
-    return this.withMessageStartLock(name, () => this.runSubmit(name, text, {
+    return this.runSubmit(name, text, {
       allowStarting, submitId, midTurn, restartContext,
       prepareLocked: session => session.managed_turn && this.withHookLock(name, async () => {
         if (invalidateManagedTurn(session, midTurn ? 'send_now' : 'legacy_submit')) await this.persistSessions();
       }),
-    }));
+    });
   }
   async managedSubmit(name, input) {
-    return this.withMessageStartLock(name, () => managedSubmit(this, name, input, { adapters }));
+    return managedSubmit(this, name, input, { adapters });
   }
   async managedRecover(name, input) {
     return managedRecover(this, name, input, { adapters, defaultAccount, limitedUntil });
