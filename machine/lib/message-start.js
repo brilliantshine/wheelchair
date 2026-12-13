@@ -99,7 +99,10 @@ function createMessageStart(deps) {
     }
     if (reason) return refuse('blocked', reason);
     let boundary;
-    try { boundary = await deps.boundary(session, pane); } catch { boundary = null; }
+    try {
+      a.scope = deps.scope ? copy(await deps.scope(session, pane)) : null;
+      boundary = await deps.boundary(session, pane, copy(a.scope));
+    } catch { boundary = null; }
     if (!boundary && kind !== 'initial') return refuse('unavailable', 'boundary_unavailable');
     a.boundary = boundary || null;
     await save(session, data);

@@ -122,3 +122,14 @@ test('evidence binds absent transcript and saved positive proof wins later unava
   assert.equal((await c.submit(req('b', 'automatic'))).state, 'started');
   assert.deepEqual(f.keys, ['paste','enter']);
 });
+
+test('the original connector scope is retained for evidence after pane replacement', async () => {
+  const f = fixture(); let scope = { name:'original', pane_generation:1 };
+  f.deps.scope = async () => scope;
+  const c = createMessageStart(f.deps); await c.submit(req());
+  scope = { name:'successor', pane_generation:2 }; f.screen.pane_generation = 2;
+  let scanned;
+  f.evidence(a => { scanned = a.scope; return {disposition:'unavailable'}; });
+  await c.status({session_instance:'s', chain_id:'a', attempt_id:'a', scan:true});
+  assert.deepEqual(scanned, {name:'original', pane_generation:1});
+});
