@@ -145,7 +145,7 @@ flowchart TD
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | tricky: Implement approved Mockups dialog, source identity, viewport and comment interactions, regression coverage and guide | Viewer thread/picture/diagram pages, focused browser specs, viewer router and guide source references | Standard · Claude Sonnet 5.5 · xhigh | wc-4d7c0ee02ff3-worker-2 | Spec browser command with standalone picture and screenshot coverage. Check Once Built 1–3 for task acceptance and integrated verification. | done |
-| T2 | tricky: Gate popup actions on the availability of the exact original URL | mockup-popup.js and app-picture-zoom.spec.js | Standard · Claude Sonnet 5.5 · medium | wc-4d7c0ee02ff3-worker-3 | Browser picture-zoom and screenshot specs in both browsers | in_progress |
+| T2 | tricky: Gate popup actions on the availability of the exact original URL | mockup-popup.js and app-picture-zoom.spec.js | Standard · Claude Sonnet 5.5 · medium | wc-4d7c0ee02ff3-worker-3 | Browser picture-zoom and screenshot specs in both browsers | done |
 | T3 | tricky: Match both approved layouts and repair narrow and landscape controls and Files handoff | thread.js, thread.css, diagram.js, app-mockups.spec.js and affected guide citations | Standard · Claude Sonnet 5.5 · medium | wc-4d7c0ee02ff3-worker-4 | app-mockups.spec.js plus approved captures and reported probes | in_progress |
 
 ## Log
@@ -185,3 +185,6 @@ Ready check, 2026-12-11. The hub and machine returned session state, no planning
 - 2026-12-11 — Resumed after the roster recovered. The same two remediation launch IDs were reused. A subsequent roster read and a serialized retry again returned hub unavailable. No remediation attempt was charged and no Full run was started.
 
 - 2026-12-12 — After deployment of the repair admission and verifier recovery changes, accepted launch receipts for T2 and T3 matched their roster entries and separate worktrees. The original verifier's exact round and attempt reconciled with custody preserved and no missing sources, followed by an exact confirmed stop. The original completion remains unresolved in that historical round. Full verification stays open for the repaired head.
+- 2026-12-12 — Choice: T2, route availability: the popup probes with GET and cancels the body, checking the open original at most every 15 seconds. An unknown answer preserves the previous route state and a confirmed success clears a route outage.
+- 2026-12-12 — Choice: T2, placed canvas hint: the approved wording is shared by desktop and phone placed states.
+- 2026-12-12 — T2 accepted (band: self): merged `3baed9628d7d970ee89ffd310ed2c442e780c11d`. Independent picture-zoom and screenshot specs passed with 97 passes and one existing skip. The worker's exact result was accepted and empty evidence intake was confirmed. The checkout is retained for the comparison checkpoint.
