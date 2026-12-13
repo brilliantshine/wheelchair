@@ -1668,3 +1668,89 @@ test('manual transfer waits for enrolled write but not its held verification, an
     await env.close();
   }
 });
+
+test('receipt turn and structured Stop observations release locks and discard retired attempts', async () => {
+  const root = await makeTemp('lead-input-staged-observation-');
+  const env = await setupService(root);
+  const adapter = connectors.machine('claude');
+  const old = { turn: adapter.leadInputTurn, verify: adapter.verifyStructuredStop };
+  const leadInput = require('../lib/lead-input');
+  const opts = { adapters: { claude: adapter }, defaultAccount: () => 'default-claude' };
+  const wait = promise => Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error('observation deadline')), 3000))]);
+  try {
+    const session = seedLead(env, { hook_transport: 'structured-stop', codex_thread_id: 'thread-1' });
+    await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'staged' });
+    const base = { id: 'r', kind: 'user', disposition: 'accepted', attempt_id: 'attempt-1',
+      session_instance: 'inst-1', pane_generation: 1, account: 'default-claude',
+      turn_id: 'turn-1', turn_state: 'active', boundary: { thread_id: 'thread-1' },
+      transcript_record: { file: 'transcript', dev: 1, ino: 2, offset: 10 } };
+    session.lead_input.receipts.r = { ...base };
+    let entered, release;
+    let held = new Promise(resolve => { entered = resolve; });
+    let resume = new Promise(resolve => { release = resolve; });
+    adapter.leadInputTurn = async () => { entered(); await resume; return { turn_id: 'turn-1', turn_state: 'ended' }; };
+    const lookup = leadInput.getLeadInputReceipt(env.instance, session.name, 'r', opts);
+    await wait(held);
+    await wait(env.instance.withSessionLock(session.name, () => env.instance.withHookLock(session.name, async () => {
+      session.lead_input.receipts.r = { ...base, attempt_id: 'attempt-2' };
+    })));
+    release();
+    await wait(lookup);
+    assert.equal(session.lead_input.receipts.r.turn_state, 'active');
+    assert.equal(session.lead_input.receipts.r.attempt_id, 'attempt-2');
+
+    session.lead_input.receipts.r.turn_state = 'ended';
+    held = new Promise(resolve => { entered = resolve; });
+    resume = new Promise(resolve => { release = resolve; });
+    adapter.verifyStructuredStop = async () => { entered(); await resume; return { status: 'pending', cursor: 'late-cursor' }; };
+    const lookupStop = leadInput.getLeadInputReceipt(env.instance, session.name, 'r', opts);
+    await wait(held);
+    await wait(env.instance.withSessionLock(session.name, () => env.instance.withHookLock(session.name, async () => {
+      session.lead_input.receipts.r = { ...base, attempt_id: 'attempt-3', turn_state: 'ended' };
+    })));
+    release();
+    await wait(lookupStop);
+    assert.equal(session.lead_input.receipts.r.attempt_id, 'attempt-3');
+    assert.equal(session.lead_input.receipts.r.structured_recovery_cursor, undefined);
+    adapter.verifyStructuredStop = async () => ({ status: 'pending', cursor: 'current-cursor' });
+    await leadInput.getLeadInputReceipt(env.instance, session.name, 'r', opts);
+    assert.equal(session.lead_input.receipts.r.structured_recovery_cursor, 'current-cursor');
+  } finally {
+    adapter.leadInputTurn = old.turn;
+    adapter.verifyStructuredStop = old.verify;
+    await env.close();
+  }
+});
+
+test('pre-observed unbound initialize receipt settles through the service Stop hook', async () => {
+  const root = await makeTemp('lead-input-initialize-hook-');
+  const env = await setupService(root);
+  const adapter = connectors.machine('claude');
+  const old = { evidence: adapter.leadInputEvidence, completion: adapter.leadInputCompletion, turn: adapter.leadInputTurn };
+  const leadInput = require('../lib/lead-input');
+  try {
+    const session = seedLead(env);
+    await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'initialize' });
+    session.lead_input.receipts.init = { id: 'init', kind: 'initialize', disposition: 'pending',
+      attempt_id: 'init-attempt', session_instance: 'inst-1', pane_generation: 1,
+      account: 'default-claude', boundary: { was_unbound: true }, text: 'initialize' };
+    adapter.leadInputEvidence = async (_session, receipt) => {
+      receipt.boundary = { ...receipt.boundary, unbound: false, file: 'bound-transcript' };
+      return { disposition: 'accepted', turn_id: 'init-turn', turn_state: 'active' };
+    };
+    adapter.leadInputTurn = async () => ({ turn_id: 'init-turn', turn_state: 'active' });
+    adapter.leadInputCompletion = async () => ({ disposition: 'terminal', turn_id: 'init-turn' });
+    await leadInput.prepareReceiptEvidenceForHook(env.instance, session.name, { adapters: { claude: adapter }, defaultAccount: () => 'default-claude' });
+    await env.instance.hook(session.name, { type: 'limit-hit', source_id: 'init-stop', turn_id: 'init-turn' });
+    assert.equal(session.lead_input.receipts.init.disposition, 'accepted');
+    assert.equal(session.lead_input.receipts.init.boundary.file, 'bound-transcript');
+    assert.equal(session.lead_input.receipts.init.turn_state, 'ended');
+    assert.equal(session.lead_input.receipts.init.completion.receipt_turn_id, 'init-turn');
+    assert.ok(session.lead_input.prepared_completions['init-stop']);
+  } finally {
+    adapter.leadInputEvidence = old.evidence;
+    adapter.leadInputCompletion = old.completion;
+    adapter.leadInputTurn = old.turn;
+    await env.close();
+  }
+});

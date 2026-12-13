@@ -287,7 +287,7 @@ function markLegacyClearAcknowledged(session) {
   li.legacy_clear_ack_required = false;
 }
 
-async function reconcileReceiptLocked(service, session, rec, adapter, defaultAcct, { revisit = true, evidence = null, applyingEvidence = false } = {}) {
+async function reconcileReceiptLocked(service, session, rec, adapter, defaultAcct, { revisit = true, evidence = null, turnEvidence = null, structuredEvidence = null, structuredObserved = false, applyingEvidence = false } = {}) {
   if (!rec || rec.terminal_transferred || (!applyingEvidence && service.leadInputVerifying?.has(rec))) return false;
   const li = ensureLeadInputState(session);
   let changed = false;
@@ -346,12 +346,7 @@ async function reconcileReceiptLocked(service, session, rec, adapter, defaultAcc
   const inline = Number.isInteger(inlineOffset);
   if (rec.disposition === 'accepted' && rec.turn_state !== 'ended') {
     if (typeof adapter?.leadInputTurn === 'function' && (pane !== null || inline)) {
-      const state = buildAdapterState(li, { turn_id: rec.turn_id });
-      if (inline) {
-        state.inline_request_offset = inlineOffset;
-        state.boundary = rec.boundary;
-      }
-      const turn = await adapter.leadInputTurn(session, pane, state);
+      const turn = turnEvidence;
       if (turn && turn.turn_id === rec.turn_id && turn.turn_state === 'ended') {
         rec.turn_state = 'ended';
         delete rec.text;
@@ -380,17 +375,13 @@ async function reconcileReceiptLocked(service, session, rec, adapter, defaultAcc
       delete rec.text;
       if (li.active_turn_id === rec.turn_id) li.active_turn_id = null;
       changed = true;
-    } else if (rec.turn_state === 'ended' && !rec.no_completion_due && rec.account === (session.account || defaultAcct)
+    } else if (structuredObserved && rec.turn_state === 'ended' && !rec.no_completion_due && rec.account === (session.account || defaultAcct)
         && rec.pane_generation === (session.pane_generation || 1) && rec.session_instance === session.session_instance
         && rec.boundary?.thread_id && rec.boundary.thread_id === session.codex_thread_id
         && rec.transcript_record?.file && adapter?.verifyStructuredStop && service.prepareStructuredCompletion
         && !Object.values(session.structured_stops || {}).some(item => item.observation?.turn_id === rec.turn_id)
         && !(await hasRawStructuredStop(service, session))) {
-      const evidence = await adapter.verifyStructuredStop(session, {
-        session_id: rec.boundary.thread_id,
-        turn_id: rec.turn_id,
-        transcript_path: rec.transcript_record.file,
-      }, rec.structured_recovery_cursor);
+      const evidence = structuredEvidence;
       if (evidence?.status === 'pending') {
         rec.structured_recovery_cursor = evidence.cursor;
         changed = true;
@@ -522,33 +513,69 @@ async function enrollLeadInput(service, name, input, { adapters, defaultAccount 
 // Snapshot and reserve the exact receipt under the mutation locks; provider reads
 // never own those locks. A transfer, replacement, or new attempt fences the result.
 async function readReceiptEvidence(service, name, id, adapters, defaultAccount) {
-  const staged = await service.withSessionLock(name, () => service.withHookLock(name, async () => {
-    const session = service.managed(name);
-    const rec = session.lead_input?.receipts?.[id];
-    const adapter = adapters[session.cli];
-    if (!rec || rec.terminal_transferred || !['pending', 'buffered', 'queued'].includes(rec.disposition) ||
-        typeof adapter?.leadInputEvidence !== 'function' || service.leadInputVerifying?.has(rec)) return null;
-    service.leadInputVerifying ||= new Set();
-    service.leadInputVerifying.add(rec);
-    return { session, rec, adapter, sessionSnapshot: structuredClone(session), receiptSnapshot: structuredClone(rec),
-      pane: safePane(service, name), attemptId: rec.attempt_id, instance: session.session_instance,
-      generation: session.pane_generation || 1, account: session.account, defaultAcct: defaultAccount(session.cli) };
-  }));
-  if (!staged) return;
-  const { session, rec, adapter, sessionSnapshot, receiptSnapshot, pane, attemptId, instance, generation, account, defaultAcct } = staged;
-  try {
-    const evidence = await adapter.leadInputEvidence(sessionSnapshot, receiptSnapshot, pane);
-    await service.withSessionLock(name, () => service.withHookLock(name, async () => {
-      const current = service.managed(name);
-      if (current !== session || current.session_instance !== instance || (current.pane_generation || 1) !== generation ||
-          current.account !== account || current.lead_input?.receipts?.[id] !== rec || rec.attempt_id !== attemptId ||
-          rec.terminal_transferred || JSON.stringify(rec) !== JSON.stringify(receiptSnapshot)) return;
-      const changed = await reconcileReceiptLocked(service, current, rec, adapter, defaultAcct, { evidence, applyingEvidence: true });
-      if (changed) await service.persistSessions();
+  // Each phase is independently fenced. Acceptance can reveal a turn, and an
+  // ended turn can reveal a structured Stop, so observe them in that order.
+  for (const phase of ['evidence', 'turnEvidence', 'structuredEvidence']) {
+    const staged = await service.withSessionLock(name, () => service.withHookLock(name, async () => {
+      const session = service.managed(name);
+      const rec = session.lead_input?.receipts?.[id];
+      const adapter = adapters[session.cli];
+      if (!rec || rec.terminal_transferred || service.leadInputVerifying?.has(rec)) return null;
+      const pane = safePane(service, name);
+      const inline = Number.isInteger(rec.transcript_record?.inline_request_offset);
+      if (phase === 'evidence' && (!['pending', 'buffered', 'queued'].includes(rec.disposition) || typeof adapter?.leadInputEvidence !== 'function')) return null;
+      if (phase === 'turnEvidence' && (rec.disposition !== 'accepted' || rec.turn_state === 'ended' || typeof adapter?.leadInputTurn !== 'function' || (pane === null && !inline))) return null;
+      if (phase === 'structuredEvidence' && (rec.disposition !== 'accepted' || rec.turn_state !== 'ended' || rec.completion || rec.no_completion_due || session.hook_transport !== 'structured-stop' || rec.account !== (session.account || defaultAccount(session.cli)) || rec.pane_generation !== (session.pane_generation || 1) || rec.session_instance !== session.session_instance || !rec.boundary?.thread_id || rec.boundary.thread_id !== session.codex_thread_id || !rec.transcript_record?.file || !adapter?.verifyStructuredStop || !service.prepareStructuredCompletion || Object.values(session.structured_stops || {}).some(item => item.observation?.turn_id === rec.turn_id) || await hasRawStructuredStop(service, session))) return null;
+      service.leadInputVerifying ||= new Set();
+      service.leadInputVerifying.add(rec);
+      return { session, rec, adapter, pane, sessionSnapshot: structuredClone(session), receiptSnapshot: structuredClone(rec), instance: session.session_instance, generation: session.pane_generation || 1, account: session.account, defaultAcct: defaultAccount(session.cli) };
     }));
-  } finally {
-    service.leadInputVerifying.delete(rec);
+    if (!staged) continue;
+    const { session, rec, adapter, pane, sessionSnapshot, receiptSnapshot, instance, generation, account, defaultAcct } = staged;
+    try {
+      let observed;
+      const observedReceipt = structuredClone(receiptSnapshot);
+      if (phase === 'evidence') observed = await adapter.leadInputEvidence(sessionSnapshot, observedReceipt, pane);
+      if (phase === 'turnEvidence') {
+        const state = buildAdapterState(sessionSnapshot.lead_input, { turn_id: receiptSnapshot.turn_id });
+        if (Number.isInteger(receiptSnapshot.transcript_record?.inline_request_offset)) {
+          state.inline_request_offset = receiptSnapshot.transcript_record.inline_request_offset;
+          state.boundary = receiptSnapshot.boundary;
+        }
+        observed = await adapter.leadInputTurn(sessionSnapshot, pane, state);
+      }
+      if (phase === 'structuredEvidence') observed = await adapter.verifyStructuredStop(sessionSnapshot, {
+        session_id: receiptSnapshot.boundary.thread_id, turn_id: receiptSnapshot.turn_id,
+        transcript_path: receiptSnapshot.transcript_record.file,
+      }, receiptSnapshot.structured_recovery_cursor);
+      await service.withSessionLock(name, () => service.withHookLock(name, async () => {
+        const current = service.managed(name);
+        if (current !== session || current.session_instance !== instance || (current.pane_generation || 1) !== generation || current.account !== account || current.lead_input?.receipts?.[id] !== rec || rec.terminal_transferred || JSON.stringify(rec) !== JSON.stringify(receiptSnapshot)) return;
+        for (const key of ['source_transcript', 'codex_thread_id', 'kimi_session_id', 'kimi_log_id', 'agy_conversation_id']) {
+          if (JSON.stringify(current[key]) !== JSON.stringify(sessionSnapshot[key])) return;
+        }
+        let changed = false;
+        if (phase === 'evidence' && JSON.stringify(observedReceipt.boundary) !== JSON.stringify(receiptSnapshot.boundary)) {
+          rec.boundary = observedReceipt.boundary;
+          changed = true;
+        }
+        changed = await reconcileReceiptLocked(service, current, rec, adapter, defaultAcct, { [phase]: observed, structuredObserved: phase === 'structuredEvidence', applyingEvidence: true }) || changed;
+        if (changed) await service.persistSessions();
+      }));
+    } finally {
+      service.leadInputVerifying.delete(rec);
+    }
   }
+}
+
+// Call before the hook caller acquires either mutation lock. The hook itself
+// still decides whether this exact initialization is eligible for completion.
+async function prepareReceiptEvidenceForHook(service, name, { adapters, defaultAccount }) {
+  const ids = await service.withSessionLock(name, () => service.withHookLock(name, async () => {
+    const session = service.managed(name);
+    return Object.values(session.lead_input?.receipts || {}).filter(r => r && !r.terminal_transferred && r.kind === 'initialize' && r.boundary?.was_unbound && ['pending', 'buffered', 'queued'].includes(r.disposition)).map(r => r.id);
+  }));
+  await Promise.all(ids.map(id => readReceiptEvidence(service, name, id, adapters, defaultAccount)));
 }
 
 async function submitLeadInput(service, name, input, { adapters, defaultAccount }) {
@@ -1149,12 +1176,13 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
   const { session, rec, adapter, defaultAcct, priorManagedTurn } = result.verify;
   const sessionSnapshot = structuredClone(session);
   const receiptSnapshot = structuredClone(rec);
+  const observedReceipt = structuredClone(receiptSnapshot);
   const attemptId = rec.attempt_id;
   let ev = null;
   try {
     const deadline = Date.now() + (service.submitVerifyTimeoutMs ?? 1000);
     do {
-      ev = await adapter.leadInputEvidence(sessionSnapshot, receiptSnapshot, safePane(service, name));
+      ev = await adapter.leadInputEvidence(sessionSnapshot, observedReceipt, safePane(service, name));
       if (ev && ['accepted', 'queued', 'unsent'].includes(ev.disposition)) break;
       if (Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, Math.min(service.submitVerifyPollMs ?? 100, Math.max(0, deadline - Date.now()))));
     } while (Date.now() < deadline);
@@ -1166,6 +1194,10 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
           rec.attempt_id !== attemptId || rec.terminal_transferred || JSON.stringify(rec) !== JSON.stringify(receiptSnapshot)) {
         return formatReceipt(current, input.id, currentRec, defaultAcct);
       }
+      for (const key of ['source_transcript', 'codex_thread_id', 'kimi_session_id', 'kimi_log_id', 'agy_conversation_id']) {
+        if (JSON.stringify(current[key]) !== JSON.stringify(sessionSnapshot[key])) return formatReceipt(current, input.id, rec, defaultAcct);
+      }
+      if (JSON.stringify(observedReceipt.boundary) !== JSON.stringify(receiptSnapshot.boundary)) rec.boundary = observedReceipt.boundary;
       const li = ensureLeadInputState(current);
       const nowIso = () => new Date().toISOString();
         if (ev?.disposition === 'accepted') {
@@ -1522,10 +1554,10 @@ async function prepareCompletionForHook(service, session, event, adapter, { rece
   let matchedReceipts = [];
   if (compTurnId !== null && compTurnId !== undefined) {
     matchedReceipts = Object.values(li.receipts || {}).filter(
-      r => r && r.turn_id !== null && r.turn_id !== undefined && String(r.turn_id) === String(compTurnId)
+      r => r && !r.terminal_transferred && r.turn_id !== null && r.turn_id !== undefined && String(r.turn_id) === String(compTurnId)
     );
   } else if (!comp?.predecessor && comp?.disposition !== 'ambiguous' && comp?.disposition !== 'unattributed') {
-    const activeReceipts = Object.values(li.receipts || {}).filter(r => r && r.disposition === 'accepted' && r.turn_state !== 'ended');
+    const activeReceipts = Object.values(li.receipts || {}).filter(r => r && !r.terminal_transferred && r.disposition === 'accepted' && r.turn_state !== 'ended');
     if (activeReceipts.length === 1) matchedReceipts = [activeReceipts[0]];
   }
   const matchedReceipt = matchedReceipts[0] || null;
@@ -1808,6 +1840,7 @@ module.exports = {
   finalizeLeadInputReceipt,
   submitConsultation,
   prepareCompletionForHook,
+  prepareReceiptEvidenceForHook,
   revisitPendingCandidates,
   hasApplicablePendingCandidate,
   preparedGenuineCompletion,
