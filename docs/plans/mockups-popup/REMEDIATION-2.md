@@ -16,3 +16,5 @@ GAP: repo law CONTRIBUTING.md:43 — The picture guide retains stale viewport re
 - T5 owns the remaining desktop version badge and phone composer geometry and typography, including the two exact visual states.
 
 The original comparison roster and its evidence remain historical. Verification 2's fresh receipt and evidence are kept with its own round. Continue Full verification at the repaired commit after both tasks have passed acceptance.
+
+The verifier saved its FAIL report and captures, but the authorized exact reconciliation reported no recorded completion. Custody was preserved with zero missing sources. The same reconciliation confirmed the exact stop. A same-slot recovery start then returned the replacement verifier's name and attempt, which match the roster. The roster omits the replacement's checkout fields, and its isolated Git checkout is pinned to `e7e7648ac67d32b0c6f32aca1ee891728e0e6aea`. It will supply the current round's result while T4 and T5 repair the checked findings. The original report and captures are retained separately.
