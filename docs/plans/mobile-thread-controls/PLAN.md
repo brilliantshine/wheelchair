@@ -78,12 +78,17 @@ Avoid leaving a hidden duplicate in the tab order. Across the mobile/desktop bre
 ### Round 1 — 2026-12-13
 **Lanes:** Claude / claude-opus-5-5 (intent); GPT / gpt-6.2-sol (mechanics); cross-family: yes.
 
-**Input:** `00ffbd8e69b7`. **State:** reserved.
+**Input:** `00ffbd8e69b7`. **Outcome:** unclean.
 
 **Changed since a previous round:** n/a (initial whole-Spec review).
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | Major | Assistant/project lead threads have no actions menu (`thread.js:1255`). | upheld | Use a header Search icon on threads without an actions menu. |
+| Intent | Minor | The mockup circles are drawn at 40 px. | upheld | Keep the drawn circles and expand the hit area. |
+| Mechanics | Major | Escape could close Search from behind an open overlay (`thread.js:102–105,1691–1714`). | upheld | Scope Search Escape to its own focused controls without a foreground overlay. |
+| Mechanics | Minor | The special-thread header hides the menu trigger (`thread.js:1255`). | upheld | Same gap as the intent finding. The header Search icon preserves a direct opener and close-focus target. |
+| Mechanics | Minor | The existing Needs you link stays visible at zero (`nav.js:162–185`). | upheld | Keep the muted zero link and place the bubble to its right. |
 
 ## Prior Work
 
