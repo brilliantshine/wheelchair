@@ -6,6 +6,7 @@ const { containsCredential } = require('../pages/credential-guard.js');
 const { deliveredAt } = require('./chat-sent.js');
 const { view, selectionFor, isMockupCard } = require('./gallery.js');
 const mockups = require('./chat-mockups.js');
+const { splitAttached } = require('../pages/attachment-body.js');
 const KINDS = new Set(['offer', 'idea', 'deferred', 'question', 'reach', 'approval', 'progress', 'needs', 'merged', 'done', 'package_done', 'check', 'post_verify', 'artifact', 'diagram', 'image', 'file', 'stub', 'sudo', 'command', 'lesson', 'permit', 'private_secret']);
 const hash = (value) => createHash('sha256').update(value).digest('base64url');
 const cursor = (key) => Buffer.from(key).toString('base64url');
@@ -33,22 +34,12 @@ function since(time, cutoff) {
   const t = Date.parse(time), c = Date.parse(cutoff);
   return !Number.isFinite(t) || !Number.isFinite(c) || t >= c;
 }
-function textWithoutAttachments(text) {
-  const lines = String(text || '').split('\n');
-  let found = false;
-  while (lines.length) {
-    if (/^\[attached: (.+)\]$/.test(lines.at(-1))) { found = true; lines.pop(); }
-    else if (found && !lines.at(-1).trim()) lines.pop();
-    else break;
-  }
-  return { text: lines.join('\n').trim(), files: found };
-}
 const itemDetails = new WeakMap();
 function inspectItem(item) {
   const saved = itemDetails.get(item);
   if (saved) return saved;
   const key = item.id ? `item:${item.type}:${item.id}` : item.queue_id ? `queue:${item.queue_id}` : `item:${hash(JSON.stringify([item.type, item.at, item.text, item.title, item.by]))}`;
-  const parts = item.type === 'human' && !item.card ? textWithoutAttachments(item.text) : null;
+  const parts = item.type === 'human' && !item.card ? splitAttached(item.text) : null;
   const detail = {
     key,
     visible: ['assistant', 'tool', 'peer', 'context'].includes(item.type) || (item.type === 'human' && (item.card || parts.text || parts.files)),
@@ -169,6 +160,23 @@ function projectChat(result, query, { revisionIndex, sequence = 0 } = {}) {
   addCards();
   const approvalCard = new Map(cards.concat(importedApprovals).flatMap((card) => { const a = mockups.approvalOf(card); return a ? [[mockups.approvalKey(a), card.id]] : []; }));
   const revision = revisionIndex ? revisionIndex.revision(result.thread.id, JSON.stringify(result.thread.imported || null), rows, sequence, [legacy && gallery ? legacyProof(gallery, new Set(legacy.map((c) => c.id))) : gallery, galleryWarning]) : hash(JSON.stringify([cutoff, rows, gallery, galleryWarning]));
+  if (query.mode === 'search') {
+    const eligible = new Set(itemRows);
+    const candidates = [];
+    for (const row of rows) {
+      if (!eligible.has(row)) continue;
+      const json = require('./chat-cache.js').serializeChatJson(row.item);
+      const item = json === undefined ? null : JSON.parse(json);
+      if (!item || !['human', 'assistant'].includes(item.type) || typeof item.text !== 'string') continue;
+      const body = item.type === 'human' && !item.card ? splitAttached(item.text).text : item.text;
+      if (containsCredential(body)) continue;
+      const text = item.type === 'assistant' ? require('../pages/md.js').text(body) : body;
+      if (containsCredential(text)) continue;
+      const author = item.type === 'human' ? 'You' : result.thread.assistant ? 'Assistant' : result.thread.project_lead ? result.thread.title : result.thread.lead_name || 'Lead';
+      candidates.push({ key: row.key, author, at: item.at, text });
+    }
+    return { revision, import_identity: JSON.stringify(result.thread.imported || null), ...require('./chat-search.js').search(candidates, query.value) };
+  }
   let start = Math.max(0, rows.length - 50), end = rows.length;
   let comparisonTarget;
   let comparisonEntry;
