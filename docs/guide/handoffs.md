@@ -17,7 +17,7 @@ already started, Archive keeps the checkout until handoff ownership settles. The
 thread shows the retained checkout while recovery is pending. A verified export stays
 available through Download after Archive.
 
-Source: `viewer/app/handoff.js:157`, `viewer/app/handoff.js:166`, `viewer/app/handoff.js:113`, `viewer/app/handoff.js:127`, `viewer/app/handoff.js:128`, `viewer/app/handoff.js:421-433`, `viewer/app/handoff.js:147-151`, `viewer/app/handoff-ops.js:131-140`, `viewer/app/handoff-ops.js:185`, `viewer/app/chat.js:498`, `viewer/app/handoff-ops.js:148-149`, `viewer/pages/thread.js:1212-1215`, `viewer/app/handoff-groups.js:97`, `viewer/app/handoff-groups.js:110-118`, `viewer/app/handoff.js:399`, `viewer/app/handoff-ops.js:349`, `viewer/app/handoff.js:551`
+Source: `viewer/app/handoff.js:157`, `viewer/app/handoff.js:166`, `viewer/app/handoff.js:113`, `viewer/app/handoff.js:127`, `viewer/app/handoff.js:128`, `viewer/app/handoff.js:421-433`, `viewer/app/handoff.js:147-151`, `viewer/app/handoff-ops.js:131-140`, `viewer/app/handoff-ops.js:185`, `viewer/app/chat.js:498`, `viewer/app/handoff-ops.js:148-149`, `viewer/pages/thread.js:1215-1218`, `viewer/app/handoff-groups.js:97`, `viewer/app/handoff-groups.js:110-118`, `viewer/app/handoff.js:399`, `viewer/app/handoff-ops.js:349`, `viewer/app/handoff.js:551`
 
 ### How do I import a handoff?
 
@@ -44,7 +44,7 @@ file again or press **Undo hand-off** to continue. If you archived the original,
 waits for earlier stops and any cleanup that shares the checkout or other resources
 needed to reopen it.
 
-Source: `viewer/app/handoff.js:190`, `viewer/app/handoff.js:193`, `viewer/app/handoff.js:554`, `viewer/app/handoff-ops.js:125`, `viewer/pages/thread.js:1209`, `viewer/app/handoff-ops.js:382`
+Source: `viewer/app/handoff.js:190`, `viewer/app/handoff.js:193`, `viewer/app/handoff.js:554`, `viewer/app/handoff-ops.js:125`, `viewer/pages/thread.js:1212`, `viewer/app/handoff-ops.js:382`
 
 ### What is the claim commit?
 

@@ -1045,26 +1045,31 @@ body.mockups-open { overflow: clip; }
 .mo { position: fixed; inset: 0; z-index: 41; }
 .mo-scrim { position: fixed; inset: 0; background: #000c; overscroll-behavior: contain; }
 html[data-theme-mode="light"] .mo-scrim { background: #0006; }
-.mo-dialog { position: fixed; z-index: 1; inset: 24px; display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--panel-3); color: var(--ink); border: 1px solid var(--line-2); border-radius: 14px; box-shadow: 0 10px 40px #000a; overflow: hidden; }
+.mo-dialog { --mo-gap: 24px; position: fixed; z-index: 1; inset: var(--mo-gap); display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--panel-3); color: var(--ink); border: 1px solid var(--line-2); border-radius: 14px; box-shadow: 0 10px 40px #000a; overflow: hidden; }
 html[data-theme-mode="light"] .mo-dialog { box-shadow: 0 10px 40px #0004; }
 .mo-head { flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
 .mo-titles { flex: 1 1 auto; min-width: 0; }
 .mo-title { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; }
 .mo-head button, .mo-tool button, .mo-files-view .btn { min-height: 44px; min-width: 44px; }
 .mo-head .primary { font-weight: 600; }
+/* The popup's primary buttons use the app's primary-entry colours: deep blue with white text in the default light theme, the accent elsewhere. */
+.mo-dialog button.primary, .mo-dialog .btn.primary { background: var(--private-entry-primary-bg, var(--accent)); border-color: var(--private-entry-primary-bg, var(--accent)); color: var(--private-entry-primary-ink, var(--accent-ink)); }
+.mo-dialog button.primary:hover:not(:disabled), .mo-dialog .btn.primary:hover:not(:disabled) { background: var(--private-entry-primary-hover, var(--accent-hover)); border-color: var(--private-entry-primary-hover, var(--accent-hover)); color: var(--private-entry-primary-hover-ink, var(--accent-hover-ink)); }
 .mo-close { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .mo-close > span:first-child { font-size: 17px; line-height: 1; }
 .mo-warning { margin: 0; padding: 8px 16px; background: var(--warn-bg); border-bottom: 1px solid var(--warn-line); color: var(--warn); font-size: 13px; }
 .mo-warning[hidden], .mo-history[hidden], .mo-files-view[hidden], .mo-tool [hidden] { display: none; }
 /* The way back, said with the dialog to assistive technology only. */
 .mo-hint { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.mo-tool { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--panel); min-width: 0; }
+.mo-tool { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--panel); min-width: 0; }
 .mo-grow { flex: 1; min-width: 0; }
-.mo-name { font-weight: 600; font-size: 14px; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.mo-name { flex: 0 1 auto; font-weight: 600; font-size: 14px; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .mo-info { font-size: 12px; margin-right: 6px; white-space: nowrap; }
 .mo-picker { display: none; }
 .mo-zoom { display: flex; flex: none; }
-.mo-spot-host { display: flex; flex: none; }
+.mo-spot-host { display: flex; flex: none; margin-left: auto; }
+/* Below a wide window the size line gives way, so Comment on a spot keeps its place in the toolbar; what still does not fit wraps to a second row. */
+@media (max-width: 1099px) { .mo-info { display: none; } }
 .mo-spot-host .spot-btn { min-height: 44px; padding: 0 14px; font-size: inherit; }
 .mo-spot-host .spot-btn::before { content: '✎\00a0'; }
 .mo-spot-host .spot-btn[hidden] { display: none; }
@@ -1086,6 +1091,12 @@ html[data-theme-mode="light"] .mo-dialog { box-shadow: 0 10px 40px #0004; }
 .mo-rail .mg-list-head { display: block; margin: 0 0 6px; }
 .mo-body .mgroup .mo-rail .mg-list { flex: none; grid-column: auto; max-height: none; min-height: 0; height: auto; overflow: hidden; background: var(--panel); }
 .mo-rail .mg-item[aria-current="true"] { background: var(--human); }
+/* One line per screen: the number and the name side by side, the version badge at the end, a long name cut with an ellipsis. */
+.mo-rail .mg-item { height: 44px; padding-block: 0; }
+.mo-rail .mg-label { flex: 1 1 auto; flex-wrap: nowrap; overflow: hidden; }
+.mo-rail .mg-num { flex: none; }
+.mo-rail .mg-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
+.mo-rail .mg-label > .mg-chip { flex: none; }
 .mo-keys { margin: 12px 0 0; padding: 0; font-size: 12px; }
 .mo-history { flex: none; max-height: 40%; overflow-y: auto; padding: 4px 16px 8px; border-bottom: 1px solid var(--line); }
 .mo-history-row { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--line); }
@@ -1137,13 +1148,17 @@ html[data-theme-mode="light"] .mo-dialog { box-shadow: 0 10px 40px #0004; }
 .mo-body .mg-stage > .spot-box { flex: none; position: static; bottom: auto; margin: 0; padding: 10px 12px; gap: 8px; border-top: 1px solid var(--line); background: var(--panel); }
 .mo-body .mg-stage > .spot-box .spot-hint { display: none; }
 .mo-body .mg-stage > .spot-box .spot-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.mo-body .mg-stage > .spot-box .spot-title { flex: none; font-size: 13px; font-weight: 600; }
+.mo-body .mg-stage > .spot-box .spot-title { flex: none; font-size: 13px; font-weight: 600; white-space: nowrap; }
 .mo-body .mg-stage > .spot-box .spot-status { min-width: 0; margin: 0; font-size: 12px; text-align: right; }
 .mo-body .mg-stage > .spot-box .spot-text { height: 64px; min-height: 64px; resize: none; background: var(--panel-3); }
 .mo-body .mg-stage > .spot-box .actions .btn { min-height: 44px; min-width: 44px; }
 .mo-body .mg-stage > .spot-box .actions .primary { margin-left: auto; }
+/* A visual viewport that is smaller than the layout viewport (an on-screen keyboard) or scrolled inside it: the dialog sits on what can be seen,
+   whatever the layout width, and what no longer fits scrolls inside the canvas column. */
+.mo-dialog.follows-visual { inset: auto; left: calc(var(--mo-vl, 0px) + var(--mo-gap)); width: calc(var(--mo-vw, 100vw) - 2 * var(--mo-gap)); top: calc(var(--mo-vt, 0px) + var(--mo-gap)); height: calc(var(--mo-vh, 100dvh) - 2 * var(--mo-gap)); }
+.mo-dialog.short { --mo-gap: 8px; }
 @media (max-width: 599px) {
-  .mo-dialog { inset: auto; left: calc(var(--mo-vl, 0px) + 8px); width: calc(var(--mo-vw, 100vw) - 16px); top: calc(var(--mo-vt, 0px) + 8px); height: calc(var(--mo-vh, 100dvh) - 16px); border-radius: 12px; }
+  .mo-dialog { --mo-gap: 8px; inset: auto; left: calc(var(--mo-vl, 0px) + 8px); width: calc(var(--mo-vw, 100vw) - 16px); top: calc(var(--mo-vt, 0px) + 8px); height: calc(var(--mo-vh, 100dvh) - 16px); border-radius: 12px; }
   .mo-head { padding: 8px 12px; gap: 6px; }
   .mo-head button { padding: 0 10px; }
   .mo-history-toggle { font-size: 0; }
@@ -1151,8 +1166,8 @@ html[data-theme-mode="light"] .mo-dialog { box-shadow: 0 10px 40px #0004; }
   .mo-history-toggle[aria-expanded="true"]::after { content: 'Hide'; }
   .mo-close .mo-close-text { display: none; }
   .mo-close { padding: 0; }
-  /* The selected screen's title and version: up to two lines, so a long name is not cut to a stub. */
-  .mo-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; line-height: 1.3; text-wrap: balance; }
+  /* The selected screen's short name and version on one line; the full name is in the picker, the tooltip and the dialog's name. */
+  .mo-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.3; }
   .mo-tool { padding: 6px 10px; gap: 6px; }
   .mo-prev, .mo-next, .mo-name, .mo-info, .mo-grow { display: none; }
   .mo-picker:not([hidden]) { display: inline-flex; flex: 1 1 0; min-width: 0; justify-content: space-between; gap: 6px; padding: 0 10px; }
@@ -1181,6 +1196,9 @@ html[data-theme-mode="light"] .mo-dialog { box-shadow: 0 10px 40px #0004; }
 .mo-dialog.short .mo-body .mg-stage > .spot-box { padding: 6px 10px; gap: 4px; }
 .mo-dialog.short .mo-body .mg-stage > .spot-box .spot-text { height: 40px; min-height: 40px; }
 .mo-dialog.short .picture-viewport { min-height: 48px; }
+.mo-dialog.short .mo-head { padding-block: 4px; }
+.mo-dialog.short .mo-head .mg-eyebrow { display: none; }
+.mo-dialog.short .mo-tool { padding-block: 4px; }
 
 
 /* ---- helper agents strip: the first thing inside the composer ---- */

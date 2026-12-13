@@ -554,6 +554,8 @@
     clearEdgeReveal();
     if (!listCollapsed) window.dispatchEvent(new Event('resize'));
   });
+  // Shows or hides the desktop Files column without touching what the reader saved; the toggle below saves.
+  let applySideCollapsed = () => {};
   {
     const btn = $('side-collapse');
     const apply = (shut) => {
@@ -561,6 +563,7 @@
       btn.setAttribute('aria-expanded', String(!shut));
       btn.title = (shut ? 'Show ' : 'Hide ') + 'the files panel'; btn.setAttribute('aria-label', btn.title);
     };
+    applySideCollapsed = apply;
     let shut = false; try { shut = localStorage.getItem('wheelchair.sideCollapsed') === '1'; } catch (e) { /* stays open */ }
     apply(shut);
     btn.addEventListener('click', () => {
@@ -3584,6 +3587,11 @@
         b.append(label);
         const extra = opts.rowChip && opts.rowChip(r.id);
         if (extra) b.append(extra);
+        // A badge that shows less than it means says the rest in the row's name and tooltip.
+        if (extra && extra.dataset.full) {
+          const said = [String(i + 1), r.name, ...r.chips].join(' ') + ', ' + extra.dataset.full;
+          b.title = said; b.setAttribute('aria-label', said);
+        }
         li.append(b); list.append(li);
       });
       if (focused) list.querySelector('.mg-item[data-member="' + CSS.escape(focused) + '"]')?.focus({ preventScroll: true });
@@ -4155,7 +4163,15 @@
     const filesView = el('div', 'mo-files-view'); filesView.hidden = true;
     const htmlLink = el('a', 'btn small mo-dl-html', 'Download HTML');
     const pngBtn = button('Download PNG', 'btn small mo-dl-png', () => downloadPng());
-    const threadFiles = button('Open thread files', 'btn small mo-thread-files', () => { closeMockups({ focus: false }); if (!wideScreen.matches) setPanel(true); else filesEl.querySelector('a, button')?.focus(); });
+    const threadFiles = button('Open thread files', 'btn small mo-thread-files', () => {
+      closeMockups({ focus: false });
+      if (!wideScreen.matches) { setPanel(true); return; }
+      // The desktop Files column comes back if it was collapsed (the saved choice stays), and focus lands on a Files control that can be used.
+      if (shellEl.classList.contains('side-collapsed')) applySideCollapsed(false);
+      const target = [...filesEl.querySelectorAll('a[href], button:not(:disabled)')].find((n) => n.getClientRects().length) || $('side-collapse');
+      if (target && target.getClientRects().length) target.focus({ preventScroll: true });
+      else if (!focusHead('menu-toggle')) { headEl.tabIndex = -1; headEl.focus({ preventScroll: true }); }
+    });
     const filesNote = el('p', 'mo-files-note dim'); filesNote.setAttribute('role', 'alert'); filesNote.hidden = true;
     const filesRow = el('div', 'mo-files-actions'); filesRow.append(htmlLink, pngBtn, threadFiles);
     filesView.append(filesRow, filesNote);
@@ -4194,6 +4210,9 @@
       dialog.style.setProperty('--mo-vl', visual.offsetLeft + 'px');
       dialog.style.setProperty('--mo-vw', visual.width + 'px');
       dialog.classList.toggle('short', visual.height < 560);
+      // Whatever the layout width, a visual viewport that is smaller than the layout viewport or scrolled inside it (a keyboard, a pinch) moves
+      // the dialog onto what can be seen.
+      dialog.classList.toggle('follows-visual', visual.height < window.innerHeight - 1 || visual.width < window.innerWidth - 1 || visual.offsetTop > 0.5 || visual.offsetLeft > 0.5);
     };
     if (visual) { visual.addEventListener('resize', fitVisual); visual.addEventListener('scroll', fitVisual); fitVisual(); }
     // On a phone the head names the selected screen and its version; wider, it names the set.
@@ -4255,6 +4274,14 @@
     restorePlace({ near: false, seen: o.place.seen });
     if (how.focus === false) return;
     // The phone's Files sheet comes back with focus on the entry that opened the popup, else its Close; an empty list cannot reopen.
+    if (o.files && o.files.sheet && wideScreen.matches) {
+      // The window grew to a desktop while the popup was open: the sheet is not shown at this width, so it stays closed and focus goes
+      // to the same entry in the desktop Files column when it is visible, else to the thread header.
+      const entry = filesEntry(o.files.href);
+      if (entry && entry.getClientRects().length) entry.focus({ preventScroll: true });
+      else if (!focusHead('menu-toggle')) { headEl.tabIndex = -1; headEl.focus({ preventScroll: true }); }
+      return;
+    }
     if (o.files && o.files.sheet) {
       setPanel(true);
       if (!filesSheet.hidden) {
@@ -4298,7 +4325,13 @@
     o.pickerBtn.replaceChildren(el('span', 'mo-picker-label', (i + 1) + '/' + ids.length + ' ' + name), el('span', 'mo-caret', '▾'));
     const v = set && sel && vid !== 'earlier' ? sourceVersion(sel, data.gallery.versions.findIndex((x) => x.id === vid)) : null;
     o.infoEl.textContent = [v ? 'Version ' + v : '', card && card.width > 0 ? card.width + ' × ' + card.height : ''].filter(Boolean).join(' · ');
-    o.title.textContent = o.phone.matches && name ? name + (v ? ' · Version\u00a0' + v : '') : o.setTitle; // the version number stays with its word
+    // A phone's head is one line: the screen's short name (up to its first comma) and its version. The full name stays in the picker, the
+    // tooltip and the dialog's accessible name.
+    const short = o.phone.matches && name ? name.split(/,\s+/)[0] : '';
+    const version = v ? ' · Version\u00a0' + v : ''; // the version number stays with its word
+    o.title.textContent = short ? short + version : o.setTitle;
+    if (short) { o.title.title = name + version.replace('\u00a0', ' '); o.title.setAttribute('aria-label', o.title.title); }
+    else { o.title.removeAttribute('title'); o.title.removeAttribute('aria-label'); }
     const many = ids.length > 1;
     o.prevBtn.hidden = o.nextBtn.hidden = o.pickerBtn.hidden = !many;
     o.prevBtn.disabled = i <= 0; o.nextBtn.disabled = i >= ids.length - 1;
@@ -4340,13 +4373,17 @@
     // A member of the viewed set: its source version and, with known provenance, whether it changed.
     const rowChip = (id) => {
       if (o.fixed || !set || vid === 'earlier') return null;
+      // The rail's badge shows only the version; whether the screen changed stays in the row's accessible name and tooltip.
       const delta = labelled ? null : changedOf(set);
       if (!delta) {
         const n = sourceVersion(id, i);
         return n ? chip('V' + n, 'mut') : null;
       }
       const changed = delta.includes(id), n = sourceVersion(id, i) || (changed ? i + 1 : null);
-      return chip((n ? 'V' + n + ' · ' : '') + (changed ? 'changed' : 'unchanged'), changed ? 'ok' : 'mut');
+      const full = (n ? 'V' + n + ' · ' : '') + (changed ? 'changed' : 'unchanged');
+      const badge = chip(n ? 'V' + n : full, changed ? 'ok' : 'mut');
+      badge.dataset.full = full;
+      return badge;
     };
     o.rowChip = rowChip;
     const groupOcc = 'overlay';
@@ -4364,7 +4401,7 @@
       o.body.replaceChildren(o.group.node);
       // The list and the keys sit in the rail beside the canvas.
       const main = o.group.node.querySelector('.mg-main');
-      const keys = el('p', 'mo-keys dim', 'Esc closes. Arrow keys pan, + and − zoom, 0 fits, 1 is actual size.');
+      const keys = el('p', 'mo-keys dim', 'Esc closes. Arrow keys pan, + and − zoom, 0 fits.');
       const rail = el('aside', 'mo-rail'); rail.setAttribute('aria-label', 'Screens panel');
       rail.append(main.querySelector('.mg-list-head'), main.querySelector('.mg-list'), keys);
       main.append(rail);

@@ -28,8 +28,8 @@ async function seedImage(made) {
 }
 async function shot(page, name) { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, name + '.png') }); }
 // The two approved popup mockups each draw a sample screen inside their canvas. These are those screens, so captures show real content.
-const SAMPLE_DESKTOP = '<body style="margin:0">' + "<div style=\"width:1200px;height:680px;background:#fbf4e8;color:#2b2118;font:15px/1.4 Georgia,serif;position:relative;overflow:hidden\">\n<div style=\"height:64px;background:#2f5d50;color:#fbf4e8;display:flex;align-items:center;padding:0 32px;gap:28px;font:600 16px system-ui\"><span style=\"font-size:20px\">▲ Trailhead</span><span>Routes</span><span style=\"opacity:.7\">Gear</span><span style=\"opacity:.7\">Journal</span><span style=\"margin-left:auto;background:#e9a23b;color:#2b2118;padding:8px 16px;border-radius:20px\">Plan a hike</span></div>\n<div style=\"display:grid;grid-template-columns:1.2fr 1fr;gap:32px;padding:36px 32px\"><div><div style=\"font:700 13px system-ui;color:#2f5d50;letter-spacing:.1em\">THIS WEEKEND</div><h1 style=\"font-size:46px;line-height:1.1;margin:10px 0 14px\">Cedar Ridge Loop</h1><p style=\"font-size:18px;max-width:520px\">Eight miles through old-growth cedar with a long, open ridge at the turnaround. Dry trail, light wind.</p><div style=\"display:flex;gap:12px;margin-top:22px;font:600 14px system-ui\"><span style=\"background:#e4efe9;padding:8px 14px;border-radius:8px\">8.2 mi</span><span style=\"background:#e4efe9;padding:8px 14px;border-radius:8px\">1,450 ft</span><span style=\"background:#e4efe9;padding:8px 14px;border-radius:8px\">4 h</span></div></div>\n<div style=\"height:260px;border-radius:16px;background:linear-gradient(160deg,#9cc5b3,#2f5d50);position:relative\"><svg viewBox=\"0 0 400 260\" width=\"100%\" height=\"100%\"><path d=\"M0 200 L90 110 L150 160 L240 60 L330 150 L400 100 V260 H0Z\" fill=\"#fbf4e8\" opacity=\".85\"/><path d=\"M30 230 C120 190 200 210 370 120\" stroke=\"#e9a23b\" stroke-width=\"5\" fill=\"none\" stroke-dasharray=\"2 9\" stroke-linecap=\"round\"/></svg></div></div>\n<div style=\"display:flex;gap:20px;padding:0 32px\"><div style=\"flex:1;background:#fff;border:1px solid #e6d9c2;border-radius:12px;padding:18px;font:14px system-ui\"><b style=\"font-size:16px\">Trail conditions</b><div style=\"color:#6b5b47;margin-top:6px\">Dry · last report 2 h ago</div></div><div style=\"flex:1;background:#fff;border:1px solid #e6d9c2;border-radius:12px;padding:18px;font:14px system-ui\"><b style=\"font-size:16px\">Parking</b><div style=\"color:#6b5b47;margin-top:6px\">Lot B open · 12 spots left</div></div><div style=\"flex:1;background:#fff;border:1px solid #e6d9c2;border-radius:12px;padding:18px;font:14px system-ui\"><b style=\"font-size:16px\">Sunset</b><div style=\"color:#6b5b47;margin-top:6px\">5:42 pm · bring a headlamp</div></div></div></div>" + '</body>';
-const SAMPLE_PHONE = '<body style="margin:0">' + "<div style=\"width:560px;height:900px;background:#1d1636;color:#f1ecff;font:15px/1.4 system-ui;position:relative;overflow:hidden;padding:28px\">\n<div style=\"display:flex;justify-content:space-between;font-weight:700;font-size:18px\"><span>◐ Lumen</span><span style=\"opacity:.7\">Menu</span></div>\n<div style=\"margin-top:40px;font-size:13px;letter-spacing:.1em;color:#b9a7ff;font-weight:700\">TONIGHT</div><h1 style=\"font-size:40px;line-height:1.1;margin:8px 0 12px\">Wind down in ten minutes</h1><p style=\"color:#cfc4f5;font-size:17px\">A short breathing session, then soft rain until you drift off.</p>\n<div style=\"margin-top:26px;background:#7c5cff;border-radius:16px;padding:20px;display:flex;align-items:center;justify-content:space-between;font-weight:700;font-size:18px\"><span>Start session</span><span style=\"background:#fff;color:#4b2fd1;padding:6px 14px;border-radius:20px;font-size:14px\">10 min</span></div>\n<div style=\"margin-top:14px;background:#2a2150;border-radius:14px;padding:18px\"><b>Soft rain</b><div style=\"color:#b9acea;margin-top:4px;font-size:14px\">Ambient · 45 min</div></div><div style=\"margin-top:14px;background:#2a2150;border-radius:14px;padding:18px\"><b>Body scan</b><div style=\"color:#b9acea;margin-top:4px;font-size:14px\">Guided · 12 min</div></div><div style=\"margin-top:14px;background:#2a2150;border-radius:14px;padding:18px\"><b>Night forest</b><div style=\"color:#b9acea;margin-top:4px;font-size:14px\">Ambient · 60 min</div></div><div style=\"margin-top:14px;background:#2a2150;border-radius:14px;padding:18px\"><b>Slow breathing</b><div style=\"color:#b9acea;margin-top:4px;font-size:14px\">Guided · 8 min</div></div><div style=\"margin-top:14px;background:#2a2150;border-radius:14px;padding:18px\"><b>Sleep story</b><div style=\"color:#b9acea;margin-top:4px;font-size:14px\">Narrated · 30 min</div></div></div>" + '</body>';
+const SAMPLE_DESKTOP = '<style>*{box-sizing:border-box}</style><body style="margin:0;font:14px/1.45 Inter,system-ui,sans-serif">' + "<div style=\"width:1200px;height:680px;background:#fbf4e8;color:#2b2118;font:15px/1.4 Georgia,serif;position:relative;overflow:hidden\">\n<div style=\"height:64px;background:#2f5d50;color:#fbf4e8;display:flex;align-items:center;padding:0 32px;gap:28px;font:600 16px system-ui\"><span style=\"font-size:20px\">▲ Trailhead</span><span>Routes</span><span style=\"opacity:.7\">Gear</span><span style=\"opacity:.7\">Journal</span><span style=\"margin-left:auto;background:#e9a23b;color:#2b2118;padding:8px 16px;border-radius:20px\">Plan a hike</span></div>\n<div style=\"display:grid;grid-template-columns:1.2fr 1fr;gap:32px;padding:36px 32px\"><div><div style=\"font:700 13px system-ui;color:#2f5d50;letter-spacing:.1em\">THIS WEEKEND</div><h1 style=\"font-size:46px;line-height:1.1;margin:10px 0 14px\">Cedar Ridge Loop</h1><p style=\"font-size:18px;max-width:520px\">Eight miles through old-growth cedar with a long, open ridge at the turnaround. Dry trail, light wind.</p><div style=\"display:flex;gap:12px;margin-top:22px;font:600 14px system-ui\"><span style=\"background:#e4efe9;padding:8px 14px;border-radius:8px\">8.2 mi</span><span style=\"background:#e4efe9;padding:8px 14px;border-radius:8px\">1,450 ft</span><span style=\"background:#e4efe9;padding:8px 14px;border-radius:8px\">4 h</span></div></div>\n<div style=\"height:260px;border-radius:16px;background:linear-gradient(160deg,#9cc5b3,#2f5d50);position:relative\"><svg viewBox=\"0 0 400 260\" width=\"100%\" height=\"100%\"><path d=\"M0 200 L90 110 L150 160 L240 60 L330 150 L400 100 V260 H0Z\" fill=\"#fbf4e8\" opacity=\".85\"/><path d=\"M30 230 C120 190 200 210 370 120\" stroke=\"#e9a23b\" stroke-width=\"5\" fill=\"none\" stroke-dasharray=\"2 9\" stroke-linecap=\"round\"/></svg></div></div>\n<div style=\"display:flex;gap:20px;padding:0 32px\"><div style=\"flex:1;background:#fff;border:1px solid #e6d9c2;border-radius:12px;padding:18px;font:14px system-ui\"><b style=\"font-size:16px\">Trail conditions</b><div style=\"color:#6b5b47;margin-top:6px\">Dry · last report 2 h ago</div></div><div style=\"flex:1;background:#fff;border:1px solid #e6d9c2;border-radius:12px;padding:18px;font:14px system-ui\"><b style=\"font-size:16px\">Parking</b><div style=\"color:#6b5b47;margin-top:6px\">Lot B open · 12 spots left</div></div><div style=\"flex:1;background:#fff;border:1px solid #e6d9c2;border-radius:12px;padding:18px;font:14px system-ui\"><b style=\"font-size:16px\">Sunset</b><div style=\"color:#6b5b47;margin-top:6px\">5:42 pm · bring a headlamp</div></div></div></div>" + '</body>';
+const SAMPLE_PHONE = '<style>*{box-sizing:border-box}</style><body style="margin:0;font:14px/1.45 Inter,system-ui,sans-serif">' + "<div style=\"width:560px;height:900px;background:#1d1636;color:#f1ecff;font:15px/1.4 system-ui;position:relative;overflow:hidden;padding:28px\">\n<div style=\"display:flex;justify-content:space-between;font-weight:700;font-size:18px\"><span>◐ Lumen</span><span style=\"opacity:.7\">Menu</span></div>\n<div style=\"margin-top:40px;font-size:13px;letter-spacing:.1em;color:#b9a7ff;font-weight:700\">TONIGHT</div><h1 style=\"font-size:40px;line-height:1.1;margin:8px 0 12px\">Wind down in ten minutes</h1><p style=\"color:#cfc4f5;font-size:17px\">A short breathing session, then soft rain until you drift off.</p>\n<div style=\"margin-top:26px;background:#7c5cff;border-radius:16px;padding:20px;display:flex;align-items:center;justify-content:space-between;font-weight:700;font-size:18px\"><span>Start session</span><span style=\"background:#fff;color:#4b2fd1;padding:6px 14px;border-radius:20px;font-size:14px\">10 min</span></div>\n<div style=\"margin-top:14px;background:#2a2150;border-radius:14px;padding:18px\"><b>Soft rain</b><div style=\"color:#b9acea;margin-top:4px;font-size:14px\">Ambient · 45 min</div></div><div style=\"margin-top:14px;background:#2a2150;border-radius:14px;padding:18px\"><b>Body scan</b><div style=\"color:#b9acea;margin-top:4px;font-size:14px\">Guided · 12 min</div></div><div style=\"margin-top:14px;background:#2a2150;border-radius:14px;padding:18px\"><b>Night forest</b><div style=\"color:#b9acea;margin-top:4px;font-size:14px\">Ambient · 60 min</div></div><div style=\"margin-top:14px;background:#2a2150;border-radius:14px;padding:18px\"><b>Slow breathing</b><div style=\"color:#b9acea;margin-top:4px;font-size:14px\">Guided · 8 min</div></div><div style=\"margin-top:14px;background:#2a2150;border-radius:14px;padding:18px\"><b>Sleep story</b><div style=\"color:#b9acea;margin-top:4px;font-size:14px\">Narrated · 30 min</div></div></div>" + '</body>';
 
 for (const [label, width] of [['phone', 390], ['laptop', 1280]]) {
   test.describe(label, () => {
@@ -688,8 +688,9 @@ for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900
       await expect(o.locator('.mo-title')).toHaveText(label === 'phone' ? 'Today · phone · Version 2' : '2 screens · latest Version 2');
       const rows = o.locator('.mg-item');
       await expect(rows).toHaveCount(2);
-      await expect(rows.nth(0)).toHaveText('1TodayPhoneV2 · changed');
-      await expect(rows.nth(1)).toHaveText('2TodayDesktopV1 · unchanged');
+      // The badge shows the version only; whether the screen changed is in the row's accessible name and tooltip.
+      await expect(rows.nth(0)).toHaveText('1TodayPhoneV2'); await expect(rows.nth(0)).toHaveAttribute('aria-label', '1 Today Phone, V2 · changed'); await expect(rows.nth(0)).toHaveAttribute('title', '1 Today Phone, V2 · changed');
+      await expect(rows.nth(1)).toHaveText('2TodayDesktopV1'); await expect(rows.nth(1)).toHaveAttribute('aria-label', '2 Today Desktop, V1 · unchanged');
       await expect(rows.nth(0)).toHaveAttribute('aria-current', 'true');
       // The popup itself has no Open full size: the original is already what it shows.
       await expect(o.getByRole('link', { name: 'Open full size' })).toHaveCount(0);
@@ -1292,7 +1293,7 @@ for (const [label, width, height] of [['phone', 390, 844], ['desktop', 1440, 900
       const opener = page.getByRole('button', { name: '▣ Mockups' });
       const at = await opener.boundingBox(); await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
       const o = page.locator('.mo-dialog'); await expect(o).toBeVisible();
-      await expect(o.locator('.mg-item').first()).toContainText('V2 · changed');
+      await expect(o.locator('.mg-item').first()).toHaveText(/V2$/); await expect(o.locator('.mg-item').first()).toHaveAttribute('aria-label', /V2 · changed$/);
       await o.getByRole('button', { name: 'Version history' }).click();
       await o.locator('.mo-history-item').filter({ hasText: 'Version 1' }).click();
       await ctx.timedTranscript(made.id, [...first, ['assistant', 'Fresh assistant reply while the overlay is open.', new Date(Date.now() + 60_000).toISOString()]]);
@@ -1331,8 +1332,8 @@ test.describe('overlay provenance and history returns', () => {
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
     await page.getByRole('button', { name: '▣ Mockups' }).click();
     const o = page.locator('.mo-dialog');
-    await expect(o.locator(`.mg-item[data-member="${b1.id}"]`)).toContainText('V1 · changed');
-    await expect(o.locator(`.mg-item[data-member="${a2.id}"]`)).toContainText('V2 · unchanged');
+    await expect(o.locator(`.mg-item[data-member="${b1.id}"]`)).toHaveText(/V1$/); await expect(o.locator(`.mg-item[data-member="${b1.id}"]`)).toHaveAttribute('aria-label', /V1 · changed$/);
+    await expect(o.locator(`.mg-item[data-member="${a2.id}"]`)).toHaveText(/V2$/); await expect(o.locator(`.mg-item[data-member="${a2.id}"]`)).toHaveAttribute('aria-label', /V2 · unchanged$/);
   });
 });
 
@@ -1941,12 +1942,21 @@ test.describe('Mockups popup, desktop', () => {
     // The rail: a heading, a compact list of three 44px rows, and the keys right under it; no other paragraph.
     const list = await boxOf(o.locator('.mo-rail .mg-list')), keys = await boxOf(o.locator('.mo-keys')), listHead = await boxOf(o.locator('.mo-rail .mg-list-head'));
     const rows = await o.locator('.mo-rail .mg-item').evaluateAll((nodes) => nodes.map((n) => n.getBoundingClientRect().height));
-    expect(rows).toHaveLength(3); for (const h of rows) { expect(h).toBeGreaterThanOrEqual(43.9); expect(h).toBeLessThanOrEqual(70); }
+    expect(rows).toHaveLength(3); for (const h of rows) near(h, 44, 0.5); // the approved 44px rows, selected or not
+    // Each row reads on one line (number, then name) and its badge shows the version only; what changed stays in the name and tooltip.
+    const lines = await o.locator('.mo-rail .mg-item').evaluateAll((items) => items.map((n) => {
+      const num = n.querySelector('.mg-num').getBoundingClientRect(), name = n.querySelector('.mg-name').getBoundingClientRect(), chip = n.querySelector('.mg-chip');
+      return { sameLine: Math.abs((num.top + num.bottom) / 2 - (name.top + name.bottom) / 2) < 3 && num.right <= name.left + 1, chip: chip && chip.textContent, label: n.getAttribute('aria-label'), title: n.title };
+    }));
+    expect(lines.map((l) => l.sameLine)).toEqual([true, true, true]);
+    expect(lines.map((l) => l.chip)).toEqual(['V2', 'V2', 'V1']);
+    expect(lines.map((l) => l.label)).toEqual(['1 Route overview, V2 · changed', '2 Route overview, wide, V2 · changed', '3 Gear checklist, V1 · unchanged']);
+    expect(lines.map((l) => l.title)).toEqual(lines.map((l) => l.label));
     expect(list.height).toBeLessThan(rows.reduce((a, h) => a + h, 0) + 8); // no stretching beyond its rows
     near(list.top - listHead.bottom, 6, 3); near(keys.top - list.bottom, 12, 3);
     expect(rail.bottom - keys.bottom).toBeGreaterThan(300); // the rest of the rail is empty, as approved
     await expect(o.locator('.mo-rail p:visible')).toHaveCount(1);
-    await expect(o.locator('.mo-keys')).toHaveText('Esc closes. Arrow keys pan, + and − zoom, 0 fits, 1 is actual size.');
+    await expect(o.locator('.mo-keys')).toHaveText('Esc closes. Arrow keys pan, + and − zoom, 0 fits.');
     // Fit and 100%: Fit is the one marked while the view is fitted.
     const s = await popupState(page);
     expect(s.k).toBeLessThan(1);
@@ -2198,8 +2208,14 @@ test.describe('Mockups popup, phone', () => {
     const dialog = await boxOf(o);
     near(dialog.left, 8, 1); near(dialog.top, 8, 1); near(390 - dialog.right, 8, 1); near(844 - dialog.bottom, 8, 1);
     // The head names the selected screen and its version on one readable line.
-    const title = o.locator('.mo-title'); await expect(title).toHaveText('Home, tonight · Version 2');
+    const title = o.locator('.mo-title'); await expect(title).toHaveText('Home · Version 2');
     expect(await title.evaluate((n) => n.scrollHeight <= n.clientHeight + 1 && n.scrollWidth <= n.clientWidth + 1)).toBe(true); // shown whole, not cut off
+    near((await boxOf(o.locator('.mo-head'))).height, 61, 1); // the approved header band: one line of title under the eyebrow
+    await expect(o).toHaveAccessibleName('Home, tonight · Version 2'); // the full name stays in the dialog's name, the tooltip and the picker
+    await expect(title).toHaveAttribute('title', 'Home, tonight · Version 2');
+    // Close and Send comment use the approved deep blue with white text in the default light theme.
+    const closeLook = await o.getByRole('button', { name: 'Close', exact: true }).evaluate((n) => ({ bg: getComputedStyle(n).backgroundColor, ink: getComputedStyle(n).color }));
+    expect(closeLook.ink).toBe('rgb(255, 255, 255)'); { const [r, g, b] = closeLook.bg.match(/\d+/g).map(Number); expect(b).toBeGreaterThan(r + 80); expect(b).toBeLessThan(200); expect(g).toBeLessThan(140); }
     await expect(o.locator('.mo-head .mg-eyebrow')).toHaveText('Current mockups');
     await expect(o.getByRole('button', { name: 'Choose a screen' })).toContainText('2/3 Home, tonight');
     for (const name of ['Version history', 'Files', 'Close']) { const b = await o.getByRole('button', { name, exact: name === 'Close' }).boundingBox(); expect(b.width).toBeGreaterThanOrEqual(43.9); expect(b.height).toBeGreaterThanOrEqual(43.9); }
@@ -2214,7 +2230,16 @@ test.describe('Mockups popup, phone', () => {
     // With the composer open its own Cancel is the way out: the toolbar carries no second one.
     await expect(o.locator('.mo-spot-host .spot-btn')).toBeHidden(); await expect(o.getByRole('button', { name: /Cancel spot comment|Comment on a spot/ })).toHaveCount(0);
     const c = await popupVp(page).boundingBox();
-    const at = { x: c.x + c.width * 0.62, y: c.y + c.height * 0.4 };
+    // The approved capture: the 560 x 900 sample at 100%, its corner 96px left of and 60px above the canvas (plus the frame's 1px border),
+    // with the pin's point on the Start session button at (392, 324) of the sample.
+    const here = await popupState(page);
+    await finger(popupVp(page), 'pointerdown', 1, c.x + 200, c.y + 200);
+    for (let i = 1; i <= 4; i++) await finger(popupVp(page), 'pointermove', 1, c.x + 200 + (-97 - here.x) * i / 4, c.y + 200 + (-61 - here.y) * i / 4);
+    await finger(popupVp(page), 'pointerup', 1, c.x + 200 - 97 - here.x, c.y + 200 - 61 - here.y);
+    await popupSettled(page);
+    const crop = await popupState(page); near(crop.x, -97, 1); near(crop.y, -61, 1);
+    const frameBox = await o.locator('iframe').boundingBox();
+    const at = { x: frameBox.x + 1 + 392, y: frameBox.y + 1 + 324 };
     const want = await originalAt(page, at);
     await page.touchscreen.tap(at.x, at.y);
     await expect(o.locator('.spot-pin')).toBeVisible();
@@ -2222,10 +2247,19 @@ test.describe('Mockups popup, phone', () => {
     await popupSettled(page);
     const tip = async () => { const b = await o.locator('.spot-pin').boundingBox(); return originalAt(page, { x: b.x + b.width / 2, y: b.y + b.height }); };
     const placed = await tip(); near(placed.x, want.x, 2); near(placed.y, want.y, 2); // the pin's point is the marked pixel
+    await page.mouse.move(2, 2); // the pointer rests outside the dialog, so no control shows a hover tint
+    // Typing and placing settled the canvas; put the approved crop back (a pan with the pin placed keeps the pin on its pixel).
+    const now = await popupState(page);
+    await drag(page, { x: c.x + 200, y: c.y + 200 }, -97 - now.x, -61 - now.y); await popupSettled(page);
+    const framed = await popupState(page); near(framed.x, -97, 1); near(framed.y, -61, 1);
+    await shot(page, 'popup-phone-light-zoom-draft'); // the approved state: before the pan check below moves the crop
     // The composer: heading and status on one row, a 64px text area, then Move pin, Cancel and Send comment.
     const heading = await boxOf(o.locator('.spot-title')), status = await boxOf(o.locator('.spot-status'));
     near(heading.top, status.top, 4); expect(status.left).toBeGreaterThan(heading.right);
-    await expect(o.locator('.spot-title')).toHaveText('Comment on a spot'); await expect(o.locator('.spot-status')).toContainText('Pin placed');
+    await expect(o.locator('.spot-title')).toHaveText('Comment on a spot'); await expect(o.locator('.spot-status')).toHaveText('Pin placed · stays put as you pan');
+    expect(status.height).toBeLessThan(20); // one line at 390px
+    const sendLook = await o.getByRole('button', { name: 'Send comment', exact: true }).evaluate((n) => ({ bg: getComputedStyle(n).backgroundColor, ink: getComputedStyle(n).color }));
+    expect(sendLook.ink).toBe('rgb(255, 255, 255)'); expect(sendLook.bg).toBe(closeLook.bg);
     const text = await boxOf(o.locator('.spot-text')), canvas = await boxOf(popupVp(page));
     near(text.height, 64, 2); expect(canvas.bottom).toBeLessThanOrEqual(heading.top); expect(canvas.height).toBeGreaterThan(300);
     const row = {}; for (const name of ['Move pin', 'Cancel', 'Send comment']) { const b = await o.getByRole('button', { name, exact: true }).boundingBox(); row[name] = b; expect(b.height).toBeGreaterThanOrEqual(43.9); expect(b.y + b.height).toBeLessThanOrEqual(844 - 8 + 0.5); }
@@ -2240,8 +2274,7 @@ test.describe('Mockups popup, phone', () => {
     const panned = await tip(); near(panned.x, want.x, 3); near(panned.y, want.y, 3);
     const look = await page.evaluate(() => { const probe = document.createElement('div'); probe.style.background = 'var(--figure)'; document.body.append(probe); const f = getComputedStyle(probe).backgroundColor; probe.remove(); return { f, canvas: getComputedStyle(document.querySelector('.mo-dialog .picture-viewport')).backgroundColor, scrim: getComputedStyle(document.querySelector('.mo-scrim')).backgroundColor }; });
     expect(look.canvas).toBe(look.f); expect(look.scrim).toBe('rgba(0, 0, 0, 0.4)');
-    await page.mouse.move(2, 2); // the pointer rests outside the dialog, so no control shows a hover tint
-    await shot(page, 'popup-phone-light-zoom-draft');
+
   });
 
   // A 320px phone keeps every essential control inside the dialog with no sideways overflow.
@@ -2654,5 +2687,131 @@ test.describe('Mockups popup, Files, versions and integrated checks', () => {
     await expect(page.locator('#aside-panel')).toBeVisible();
     await expect(draft).toHaveValue('An unsent aside question');
     expect(await page.locator('.shell').evaluate((n) => n.inert)).toBe(false);
+  });
+});
+
+// Remediation 1: narrow and short windows, and the thread's Files after the popup, at the sizes the approved layouts do not cover.
+test.describe('Mockups popup, narrow windows, short visual viewports and Files focus', () => {
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+  const SIZES = [['Home, tonight', 560, 900], ['Home', 390, 844], ['Settings', 390, 1200]];
+  const inside = (b, d, name) => {
+    expect(b.x, name).toBeGreaterThanOrEqual(d.left - 0.5); expect(b.x + b.width, name).toBeLessThanOrEqual(d.right + 0.5);
+    expect(b.y, name).toBeGreaterThanOrEqual(d.top - 0.5); expect(b.y + b.height, name).toBeLessThanOrEqual(d.bottom + 0.5);
+  };
+
+  // Gap 3: resizing an open desktop popup down to 600px (and across the 599/600 boundary) never clips Comment on a spot.
+  test('resizing the open popup to 600px and across the phone boundary keeps Comment on a spot visible and usable', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await popupWorld(page, { sizes: SIZES });
+    const o = page.locator('.mo-dialog');
+    for (const width of [1100, 900, 700, 600, 599, 598, 600, 640, 1000, 600]) {
+      await page.setViewportSize({ width, height: 900 }); await popupSettled(page);
+      const button = o.getByRole('button', { name: 'Comment on a spot' });
+      await expect(button, `${width}px`).toBeVisible();
+      inside(await button.boundingBox(), await boxOf(o), `Comment on a spot at ${width}px`);
+      for (const name of ['Version history', 'Files', 'Zoom in', 'Fit to view']) inside(await o.getByRole('button', { name }).boundingBox(), await boxOf(o), `${name} at ${width}px`);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), `${width}px`).toBeLessThanOrEqual(width);
+      // The button works where it stands: it opens the composer, whose own Cancel closes it again.
+      await button.click(); await popupSettled(page);
+      await expect(o.locator('.spot-box'), `${width}px`).toBeVisible();
+      await o.locator('.spot-box').getByRole('button', { name: 'Cancel', exact: true }).click();
+      await expect(o.locator('.spot-box')).toBeHidden();
+    }
+  });
+
+  // Gap 4: a landscape phone (wide layout viewport) whose visual viewport the keyboard has shrunk to y=85–290.
+  test.describe('landscape', () => {
+    test.use({ viewport: { width: 844, height: 390 }, hasTouch: true });
+    test('the dialog follows a smaller, offset visual viewport and the focused composer, Send and Cancel can be reached in it', async ({ page }) => {
+      await page.addInitScript(() => {
+        const target = new EventTarget();
+        window.__vv = { height: window.innerHeight, width: window.innerWidth, offsetTop: 0, offsetLeft: 0, scale: 1 };
+        for (const key of ['height', 'width', 'offsetTop', 'offsetLeft', 'scale']) Object.defineProperty(target, key, { get: () => window.__vv[key] });
+        Object.defineProperty(target, 'pageTop', { get: () => window.__vv.offsetTop }); Object.defineProperty(target, 'pageLeft', { get: () => 0 });
+        Object.defineProperty(window, 'visualViewport', { configurable: true, value: target });
+      });
+      await popupWorld(page, { sizes: SIZES });
+      const o = page.locator('.mo-dialog');
+      await o.getByRole('button', { name: 'Comment on a spot' }).click(); await popupSettled(page);
+      const c = await popupVp(page).boundingBox();
+      await page.touchscreen.tap(c.x + c.width * 0.5, c.y + c.height * 0.5);
+      await o.locator('.spot-text').focus(); await page.keyboard.type('Landscape with the keyboard up');
+      const layout = await page.evaluate(() => [window.innerWidth, window.innerHeight]);
+      expect(layout).toEqual([844, 390]); // wide enough for the desktop arrangement
+      for (const [height, offsetTop] of [[205, 85], [205, 0], [260, 130]]) {
+        await page.evaluate((v) => { window.__vv.height = v.height; window.__vv.offsetTop = v.offsetTop; window.visualViewport.dispatchEvent(new Event('resize')); window.visualViewport.dispatchEvent(new Event('scroll')); }, { height, offsetTop });
+        await popupSettled(page);
+        expect(await page.evaluate(() => [window.innerWidth, window.innerHeight])).toEqual(layout); // the layout viewport stays put
+        const top = offsetTop, bottom = offsetTop + height;
+        const d = await boxOf(o);
+        expect(d.top, `${height}@${offsetTop} dialog top`).toBeGreaterThanOrEqual(top - 0.5); expect(d.bottom, `${height}@${offsetTop} dialog bottom`).toBeLessThanOrEqual(bottom + 0.5);
+        await o.locator('.spot-text').focus(); await expect(o.locator('.spot-text')).toBeFocused();
+        for (const [name, node] of [['text', o.locator('.spot-text')], ['Send comment', o.getByRole('button', { name: 'Send comment', exact: true })], ['Cancel', o.getByRole('button', { name: 'Cancel', exact: true })]]) {
+          await node.scrollIntoViewIfNeeded();
+          const b = await node.boundingBox();
+          expect(b.y, `${height}@${offsetTop} ${name} top`).toBeGreaterThanOrEqual(top - 0.5); expect(b.y + b.height, `${height}@${offsetTop} ${name} bottom`).toBeLessThanOrEqual(bottom + 0.5);
+          inside(b, await boxOf(o), `${name} in the dialog`);
+        }
+        expect(await o.getByRole('button', { name: 'Send comment', exact: true }).isEnabled()).toBe(true);
+      }
+      // The keyboard goes away: the dialog returns to its own 24px insets.
+      await page.evaluate(() => { window.__vv.height = window.innerHeight; window.__vv.offsetTop = 0; window.visualViewport.dispatchEvent(new Event('resize')); });
+      await popupSettled(page);
+      const back = await boxOf(o); near(back.top, 8, 1.5); near(390 - back.bottom, 8, 1.5);
+    });
+  });
+
+  // Gap 5: Open thread files on a desktop whose Files column was collapsed.
+  test('Open thread files shows the collapsed desktop Files column and focuses a Files control that works', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.addInitScript(() => { try { localStorage.setItem('wheelchair.sideCollapsed', '1'); } catch (e) { /* none */ } });
+    await popupWorld(page, { sizes: SIZES });
+    const o = page.locator('.mo-dialog');
+    expect(await page.locator('.shell').evaluate((n) => n.classList.contains('side-collapsed'))).toBe(true);
+    await expect(page.locator('#files')).toBeHidden();
+    await o.locator('.mo-files').click();
+    await o.getByRole('button', { name: 'Open thread files' }).click();
+    await expect(o).toHaveCount(0);
+    expect(await page.locator('.shell').evaluate((n) => n.classList.contains('side-collapsed'))).toBe(false);
+    await expect(page.locator('#files')).toBeVisible(); await expect(page.locator('#side-collapse')).toHaveAttribute('aria-expanded', 'true');
+    const focus = await page.evaluate(() => { const a = document.activeElement; const r = a.getBoundingClientRect(); return { inFiles: !!a.closest('#files'), usable: r.width > 0 && r.height > 0 && !a.disabled && !a.closest('[inert]'), tag: a.tagName }; });
+    expect(focus).toMatchObject({ inFiles: true, usable: true });
+    expect(await page.locator('.shell').evaluate((n) => n.inert)).toBe(false);
+    await page.keyboard.press('Tab'); // the page answers the keyboard: focus moves on from the Files control
+    expect(await page.evaluate(() => document.activeElement !== document.body)).toBe(true);
+    // The existing toggle works on its first click after the handoff: Hide closes the open column, and only that click saves the choice.
+    // (an edge tab that shows on hover, so it is pressed with the keyboard)
+    await page.locator('#side-collapse').focus(); await page.keyboard.press('Enter');
+    expect(await page.locator('.shell').evaluate((n) => n.classList.contains('side-collapsed'))).toBe(true);
+    await expect(page.locator('#side-collapse')).toHaveAttribute('aria-expanded', 'false');
+    await page.keyboard.press('Enter');
+    expect(await page.locator('.shell').evaluate((n) => n.classList.contains('side-collapsed'))).toBe(false);
+  });
+
+  // Gap 6: open from the phone Files sheet, grow the window to a desktop, then close.
+  test.describe('phone Files, then a desktop', () => {
+    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+    for (const collapsed of [false, true]) {
+      test(`closing after the window grew to a desktop never reopens the hidden sheet and focuses a visible control${collapsed ? ' (Files column collapsed)' : ''}`, async ({ page }) => {
+        if (collapsed) await page.addInitScript(() => { try { localStorage.setItem('wheelchair.sideCollapsed', '1'); } catch (e) { /* none */ } });
+        await popupWorld(page, { open: false, sizes: SIZES });
+        const o = page.locator('.mo-dialog'); const sheet = page.locator('#files-sheet');
+        await page.getByRole('button', { name: 'Files', exact: true }).click(); await expect(sheet).toBeVisible();
+        const href = await sheet.getByRole('link', { name: 'Settings', exact: true }).getAttribute('href');
+        await sheet.getByRole('link', { name: 'Settings', exact: true }).click();
+        await expect(o).toBeVisible(); await expect(sheet).toBeHidden();
+        await page.setViewportSize({ width: 1280, height: 900 }); await popupSettled(page);
+        await expect(o).toBeVisible();
+        await page.getByRole('button', { name: 'Close', exact: true }).click();
+        await expect(o).toHaveCount(0);
+        // The sheet is not shown at this width, so it must stay closed and nothing behind it may stay inert.
+        expect(await page.evaluate(() => ({ hidden: document.getElementById('files-sheet').hidden, inert: [...document.querySelectorAll('#app-nav, .shell, .wc-asst-float')].some((n) => n.inert), cls: document.body.classList.contains('files-sheet-open') })))
+          .toEqual({ hidden: true, inert: false, cls: false });
+        const where = await page.evaluate((h) => { const a = document.activeElement; const r = a.getBoundingClientRect(); return { visible: r.width > 0 && r.height > 0, entry: a.closest('#files') ? a.getAttribute('href') : null, inHead: !!a.closest('#head'), body: a === document.body }; }, href);
+        expect(where.body).toBe(false); expect(where.visible).toBe(true);
+        if (collapsed) expect(where.inHead).toBe(true); // the named fallback: the thread header
+        else expect(where.entry).toBe(href); // the same entry in the desktop Files column
+      });
+    }
   });
 });
