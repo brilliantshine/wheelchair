@@ -294,11 +294,13 @@ async function routeTerminal(page, name, { frame, onKeys }) {
 
 test('model picker shows scoped Back that sends only Escape with the exact picker identity', async ({ page }) => {
   const keyPayloads = [];
+  let releaseBack;
+  const backGate = new Promise(resolve => { releaseBack = resolve; });
   const history = Array.from({ length: 40 }, (_, row) => `Earlier terminal output ${row + 1}\n`);
   const picker = pickerPrompt({ action_line: history.length + 1 });
   await routeTerminal(page, 'wc-pick-lead', {
     frame: () => ({ text: history.join('') + PICKER_PANE, permission_prompt: picker }),
-    onKeys: (body) => { keyPayloads.push(body); return { json: { ok: true, no_turn_change: true } }; },
+    onKeys: async (body) => { keyPayloads.push(body); if (keyPayloads.length === 1) await backGate; return { json: { ok: true, no_turn_change: true } }; },
   });
 
   await openPage(page, context, '/app/terminal?login=wc-pick-lead&machine=hub');
@@ -323,7 +325,9 @@ test('model picker shows scoped Back that sends only Escape with the exact picke
   // Typed Enter or Tab never reaches the picker; only Escape can.
   await page.evaluate(() => { window.termView._onDataForTest('\r'); window.termView._onDataForTest('\t'); window.termView._onDataForTest('y'); });
   await expect(page.locator('.tv-guidance')).toContainText('only accepts Back');
+  releaseBack();
   await page.waitForTimeout(200);
+  await expect(page.locator('.tv-guidance')).toContainText('only accepts Back');
   expect(keyPayloads.length).toBe(1);
 
   // A typed Escape takes the same scoped path as the button.
@@ -432,7 +436,8 @@ test('managed burst is ordered and echoes actual output after a delayed response
 });
 
 test('uncertain send discards queued Enter and rotates before accepting more input', async ({ page }) => {
-  const calls = []; let owner = null; let releaseFailure;
+  const calls = []; let owner = null; let releaseFailure, releaseRotation;
+  const rotationGate = new Promise(resolve => { releaseRotation = resolve; });
   const failed = new Promise(resolve => { releaseFailure = resolve; });
   const state = () => ({ session_instance: 'instance', pane_generation: 1, epoch: 'boot', revision: 1, state: owner ? 'owned' : 'idle' });
   await page.route('**/api/sessions/wc-fail-lead/pane*', route => route.fulfill({ json: { pane: 'ready', typing: state() } }));
@@ -442,7 +447,7 @@ test('uncertain send discards queued Enter and rotates before accepting more inp
     if (body.op === 'batch' && calls.filter(c => c.op === 'batch').length === 1) {
       await failed; await route.abort('failed'); return;
     }
-    if (body.op === 'rotate') owner = body.next_generation;
+    if (body.op === 'rotate') { await rotationGate; owner = body.next_generation; }
     await route.fulfill({ json: { ok: true, typing: state() } });
   });
   await openPage(page, context, '/app/terminal?name=wc-fail-lead');
@@ -455,6 +460,10 @@ test('uncertain send discards queued Enter and rotates before accepting more inp
   releaseFailure();
   await expect.poll(() => calls.some(c => c.op === 'rotate')).toBe(true);
   await expect(page.locator('.tv-guidance')).toContainText('may have reached');
+  await page.evaluate(() => window.termView._onDataForTest('discard during rotation\r'));
+  releaseRotation();
+  await expect.poll(() => owner).toBe(calls.find(c => c.op === 'rotate').next_generation);
+  await page.waitForTimeout(100);
   await page.evaluate(() => window.termView._onDataForTest('z'));
   await expect.poll(() => calls.filter(c => c.op === 'batch').length).toBe(2);
   const batches = calls.filter(c => c.op === 'batch');
@@ -548,4 +557,158 @@ test('managed picker accepts direct keys and scopes the labeled Back action', as
   expect(calls.find(c => c.op === 'action')).toMatchObject({ keys: 'Escape', permission_prompt: { id: 'picker-1', action: 'cancel', epoch: 4 } });
   await expect(page.locator('.tv-guidance')).toContainText('The picker changed');
   expect(calls.filter(c => c.op === 'batch')).toHaveLength(1);
+});
+
+test('canceled acquire releases only its exact generation after a newer view takes control', async ({ page }) => {
+  let owner = null, revision = 0, releaseFirst; const calls = [];
+  const firstGate = new Promise(resolve => { releaseFirst = resolve; });
+  const state = (view, generation) => ({ session_instance: 'instance', pane_generation: 1, epoch: 'boot', revision, state: !owner ? 'idle' : owner.view === view && owner.generation === generation ? 'owned' : 'busy' });
+  await page.context().route('**/api/sessions/wc-cancel-lead/pane*', route => {
+    const url = new URL(route.request().url());
+    return route.fulfill({ json: { pane: 'ready', typing: state(url.searchParams.get('typing_view'), url.searchParams.get('typing_generation')) } });
+  });
+  await page.context().route('**/api/sessions/wc-cancel-lead/typing', async route => {
+    const body = route.request().postDataJSON(); calls.push(body);
+    if (body.op === 'acquire') {
+      owner = body; revision++;
+      const accepted = state(body.view, body.generation);
+      if (calls.filter(c => c.op === 'acquire').length === 1) await firstGate;
+      return route.fulfill({ json: { ok: true, typing: accepted } });
+    }
+    if (body.op === 'release' && owner?.view === body.view && owner?.generation === body.generation) { owner = null; revision++; }
+    return route.fulfill({ json: { ok: true, typing: state(body.view, body.generation) } });
+  });
+  const second = await page.context().newPage();
+  try {
+    await openPage(page, context, '/app/terminal?name=wc-cancel-lead');
+    await expect(page.locator('.xterm-rows')).toContainText('ready');
+    await page.getByRole('button', { name: 'View only' }).click();
+    await expect.poll(() => calls.filter(c => c.op === 'acquire').length).toBe(1);
+    await page.getByRole('button', { name: 'View only' }).click();
+    await openPage(second, context, '/app/terminal?name=wc-cancel-lead');
+    await expect(second.locator('.xterm-rows')).toContainText('ready');
+    await second.getByRole('button', { name: 'View only' }).click();
+    await expect(second.getByRole('button', { name: 'Typing', exact: true })).toBeVisible();
+    const newer = owner;
+    releaseFirst();
+    await expect.poll(() => calls.filter(c => c.op === 'release').length).toBe(1);
+    expect(calls.find(c => c.op === 'release').generation).toBe(calls.find(c => c.op === 'acquire').generation);
+    expect(owner.generation).toBe(newer.generation);
+    await page.evaluate(() => window.termView._onDataForTest('lost\r'));
+    await second.evaluate(() => window.termView._onDataForTest('x'));
+    await expect.poll(() => calls.filter(c => c.op === 'batch').length).toBe(1);
+    expect(calls.find(c => c.op === 'batch').entries).toEqual([{ text: 'x' }]);
+  } finally {
+    releaseFirst(); await second.close();
+    await page.context().unroute('**/api/sessions/wc-cancel-lead/pane*');
+    await page.context().unroute('**/api/sessions/wc-cancel-lead/typing');
+  }
+});
+
+test('expired typing drops the rejected key and requires explicit reacquisition', async ({ page }) => {
+  let owner = null, expired = false, revision = 0; const calls = [];
+  const state = () => ({ session_instance: 'instance', pane_generation: 1, epoch: 'boot', revision, state: expired ? 'expired' : owner ? 'owned' : 'idle' });
+  await page.route('**/api/sessions/wc-expire-lead/pane*', route => route.fulfill({ json: { pane: 'ready', typing: state() } }));
+  await page.route('**/api/sessions/wc-expire-lead/typing', async route => {
+    const body = route.request().postDataJSON(); calls.push(body);
+    if (body.op === 'acquire') { owner = body.generation; expired = false; revision++; }
+    if (body.op === 'batch' && expired) return route.fulfill({ status: 409, json: { error: 'expired', code: 'typing_expired', typing: state() } });
+    return route.fulfill({ json: { ok: true, typing: state() } });
+  });
+  await openPage(page, context, '/app/terminal?name=wc-expire-lead');
+  await expect(page.locator('.xterm-rows')).toContainText('ready');
+  await page.getByRole('button', { name: 'View only' }).click();
+  await expect(page.getByRole('button', { name: 'Typing', exact: true })).toBeVisible();
+  expired = true;
+  await page.evaluate(() => window.termView._onDataForTest('x\r'));
+  await expect(page.getByRole('button', { name: 'View only' })).toBeVisible();
+  await expect(page.locator('.tv-guidance')).toContainText('Typing timed out. Turn it on to send keys.');
+  await page.getByRole('button', { name: 'View only' }).click();
+  await expect(page.getByRole('button', { name: 'Typing', exact: true })).toBeVisible();
+  await page.evaluate(() => window.termView._onDataForTest('z'));
+  await expect.poll(() => calls.filter(c => c.op === 'batch').length).toBe(2);
+  expect(calls.filter(c => c.op === 'batch')[1].entries).toEqual([{ text: 'z' }]);
+});
+
+test('retarget drops buffered Enter and a late old response cannot affect the new target', async ({ page }) => {
+  const calls = []; let releaseOld; const gate = new Promise(resolve => { releaseOld = resolve; });
+  const owners = new Map();
+  const state = name => ({ session_instance: name, pane_generation: 1, epoch: 'boot', revision: 1, state: owners.has(name) ? 'owned' : 'idle' });
+  await page.route('**/api/sessions/wc-retarget-*/pane*', route => {
+    const name = new URL(route.request().url()).pathname.split('/').at(-2);
+    return route.fulfill({ json: { pane: name, typing: state(name) } });
+  });
+  await page.route('**/api/sessions/wc-retarget-*/typing', async route => {
+    const name = new URL(route.request().url()).pathname.split('/').at(-2);
+    const body = route.request().postDataJSON(); calls.push({ name, ...body });
+    if (body.op === 'acquire') owners.set(name, body.generation);
+    if (body.op === 'release' && owners.get(name) === body.generation) owners.delete(name);
+    if (body.op === 'batch' && name === 'wc-retarget-old') await gate;
+    await route.fulfill({ json: { ok: true, typing: state(name) } });
+  });
+  await openPage(page, context, '/app/terminal?name=wc-retarget-old');
+  await expect(page.locator('.xterm-rows')).toContainText('wc-retarget-old');
+  await page.getByRole('button', { name: 'View only' }).click();
+  await expect(page.getByRole('button', { name: 'Typing', exact: true })).toBeVisible();
+  await page.evaluate(() => window.termView._onDataForTest('a'));
+  await expect.poll(() => calls.some(c => c.name === 'wc-retarget-old' && c.op === 'batch')).toBe(true);
+  await page.evaluate(() => { window.termView._onDataForTest('pending\r'); window.termView.retarget({ base: '/wheelchair/api/sessions/wc-retarget-new', label: 'new' }); });
+  await expect(page.locator('.xterm-rows')).toContainText('wc-retarget-new');
+  await page.getByRole('button', { name: 'View only' }).click();
+  await expect(page.getByRole('button', { name: 'Typing', exact: true })).toBeVisible();
+  releaseOld();
+  await page.evaluate(() => window.termView._onDataForTest('z'));
+  await expect.poll(() => calls.filter(c => c.op === 'batch').length).toBe(2);
+  expect(calls.filter(c => c.op === 'batch').map(c => [c.name, c.entries])).toEqual([['wc-retarget-old', [{ text: 'a' }]], ['wc-retarget-new', [{ text: 'z' }]]]);
+  expect(owners.has('wc-retarget-new')).toBe(true);
+});
+
+test('connection loss retires typing and does not replay buffered Enter after reconnect', async ({ page }) => {
+  let owner = null, failPane = false, releaseBatch; const gate = new Promise(resolve => { releaseBatch = resolve; }); const calls = [];
+  const state = () => ({ session_instance: 'instance', pane_generation: 1, epoch: 'boot', revision: 1, state: owner ? 'owned' : 'idle' });
+  await page.route('**/api/sessions/wc-reconnect-lead/pane*', route => failPane ? route.abort('failed') : route.fulfill({ json: { pane: 'ready', typing: state() } }));
+  await page.route('**/api/sessions/wc-reconnect-lead/typing', async route => {
+    const body = route.request().postDataJSON(); calls.push(body);
+    if (body.op === 'acquire') owner = body.generation;
+    if (body.op === 'release' && owner === body.generation) owner = null;
+    if (body.op === 'batch' && calls.filter(c => c.op === 'batch').length === 1) await gate;
+    await route.fulfill({ json: { ok: true, typing: state() } });
+  });
+  await openPage(page, context, '/app/terminal?name=wc-reconnect-lead');
+  await expect(page.locator('.xterm-rows')).toContainText('ready');
+  await page.getByRole('button', { name: 'View only' }).click();
+  await expect(page.getByRole('button', { name: 'Typing', exact: true })).toBeVisible();
+  await page.evaluate(() => window.termView._onDataForTest('a'));
+  await expect.poll(() => calls.filter(c => c.op === 'batch').length).toBe(1);
+  await page.evaluate(() => window.termView._onDataForTest('pending\r'));
+  failPane = true;
+  await expect(page.getByRole('button', { name: 'View only' })).toBeVisible();
+  await expect(page.locator('.tv-guidance')).toContainText('Connection lost');
+  failPane = false; releaseBatch();
+  await expect(page.locator('#term-status')).toHaveText('live');
+  await page.getByRole('button', { name: 'View only' }).click();
+  await expect(page.getByRole('button', { name: 'Typing', exact: true })).toBeVisible();
+  await page.evaluate(() => window.termView._onDataForTest('z'));
+  await expect.poll(() => calls.filter(c => c.op === 'batch').length).toBe(2);
+  expect(calls.filter(c => c.op === 'batch').map(c => c.entries)).toEqual([[{ text: 'a' }], [{ text: 'z' }]]);
+});
+
+test('managed mixed input preserves literals and names control bytes in order', async ({ page, browserName }) => {
+  let owner = false; const entries = [];
+  const state = () => ({ session_instance: 'instance', pane_generation: 1, epoch: 'boot', revision: 1, state: owner ? 'owned' : 'idle' });
+  await page.route('**/api/sessions/wc-mixed-lead/pane*', route => route.fulfill({ json: { pane: 'ready', typing: state() } }));
+  await page.route('**/api/sessions/wc-mixed-lead/typing', async route => {
+    const body = route.request().postDataJSON();
+    if (body.op === 'acquire') owner = true;
+    if (body.op === 'batch') entries.push(...body.entries);
+    await route.fulfill({ json: { ok: true, typing: state() } });
+  });
+  await openPage(page, context, '/app/terminal?name=wc-mixed-lead');
+  await expect(page.locator('.xterm-rows')).toContainText('ready');
+  await page.getByRole('button', { name: 'View only' }).click();
+  await expect(page.getByRole('button', { name: 'Typing', exact: true })).toBeVisible();
+  if (browserName === 'chromium' && process.env.WC_T3_SCREENSHOT) await page.screenshot({ path: process.env.WC_T3_SCREENSHOT });
+  await page.evaluate(() => window.termView._onDataForTest('-é;\\🙂\x00\x1c\x1d\x1e\x1f\x7f\r'));
+  await expect.poll(() => entries.length).toBe(8);
+  expect(entries).toEqual([{ text: '-é;\\🙂' }, { key: 'C-@' }, { key: 'C-\\' }, { key: 'C-]' }, { key: 'C-^' }, { key: 'C-_' }, { key: 'BSpace' }, { key: 'Enter' }]);
 });

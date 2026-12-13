@@ -72,7 +72,8 @@
     }
     function clearPending() { pending = []; clearTimeout(timer); timer = null; }
     function loseOwner(message) {
-      const old = owner; owner = null; clearPending(); if (old) operation(common('release', old)).catch(() => {}); setTyping(false); keyGuidance = message; updateGuidance(); options.onStatus(message, false);
+      const old = owner; owner = null; identity = null; clearPending(); if (old) operation(common('release', old)).catch(() => {}); setTyping(false); keyGuidance = message; updateGuidance(); options.onStatus(message, false);
+      if (active) { if (polling) refreshPending = true; else poll(); }
     }
     function requestEcho() {
       if (!active) return;
@@ -137,7 +138,7 @@
     let writeSeq = 0;
     let lastLines = null;
     let displayedFrame = { permission_prompt: null, interrupt: null, owned_draft: null, writeSeq: 0 };
-    let keyGuidance = '';
+    let keyGuidance = '', guidanceRevision = 0;
     const SAFE_NAV_KEYS = new Set([
       'Left', 'Right', 'Up', 'Down',
       'Home', 'End',
@@ -282,6 +283,7 @@
       }
     }
     function sendKey(key) {
+      const sentGuidanceRevision = ++guidanceRevision;
       if (managed) { enqueue({ key }); return; }
       const queuedGeneration = generation;
       const base = options.base;
@@ -336,7 +338,7 @@
             }
             throw new Error(errBody.error || `keys ${response.status}`);
           }
-          if (keyGuidance && queuedGeneration === generation) {
+          if (keyGuidance && guidanceRevision === sentGuidanceRevision && queuedGeneration === generation) {
             keyGuidance = '';
             updateGuidance();
           }
@@ -358,11 +360,14 @@
         const code = char.codePointAt(0);
         if (SEQUENCES[char]) enqueue({ key: SEQUENCES[char] });
         else if (code >= 1 && code <= 26) enqueue({ key: `C-${String.fromCharCode(code + 96)}` });
+        else if (code === 0) enqueue({ key: 'C-@' });
+        else if (code >= 28 && code <= 31) enqueue({ key: `C-${String.fromCharCode(code + 64)}` });
         else if (code >= 32 && code !== 127) enqueue({ text: char });
       }
     }
     const onSwitch = () => { if (!managed) setTyping(!enabled); else if (enabled || acquiring) { acquiring = false; release(); setTyping(false); } else acquire(); };
     const onBack = () => {
+      guidanceRevision++;
       if (!enabled) { keyGuidance = 'Turn on Typing, then choose Back to close the model picker.'; updateGuidance(); return; }
       if (managed) {
         const prompt = displayedFrame.permission_prompt;
