@@ -23,7 +23,6 @@ None.
 | 1 | Use thorough planning. | Compare and check the mobile redesign in one pass. | user |
 | 2 | Confirm the mobile redesign scope and compare both Search placements. | Make Search accessible and keep controls clear of the conversation. | user |
 | 3 | Put Search this thread in the existing thread actions menu on mobile. | Collin chose the menu layout after comparing both placements. | user |
-
 | 4 | Approve the three menu-layout mockups in question `4c584188-efb9-4877-a377-6cceec7d077d`, group `ga-767b1a1a-11ce-4026-a3df-b9fff25b88ad`. | These screens show the chosen layout at both widths and Search in the open menu. | user |
 | 5 | Keep a direct Search icon where no thread actions menu exists, preserve the muted zero count, and scope Search Escape to the Search panel. Use the approved launcher artwork within a 44-pixel hit area. | Preserve existing access on special threads and avoid losing the current search when dismissing another surface. | review-round-1 |
 
@@ -90,6 +89,15 @@ Avoid leaving a hidden duplicate in the tab order. Across the mobile/desktop bre
 | Mechanics | Major | Escape could close Search from behind an open overlay (`thread.js:102–105,1691–1714`). | upheld | Scope Search Escape to its own focused controls without a foreground overlay. |
 | Mechanics | Minor | The special-thread header hides the menu trigger (`thread.js:1255`). | upheld | Same gap as the intent finding. The header Search icon preserves a direct opener and close-focus target. |
 | Mechanics | Minor | The existing Needs you link stays visible at zero (`nav.js:162–185`). | upheld | Keep the muted zero link and place the bubble to its right. |
+
+### Round 2 — 2026-12-13
+
+**Input:** `700129117`. **State:** reserved.
+
+**Changed since Round 1 (`00ffbd8e6`):** Search has a header icon where an actions menu does not exist. Search Escape applies only to the focused Search panel and yields to foreground surfaces. The plan preserves the muted zero count and defines separate launcher artwork and hit area.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 
 ## Prior Work
 
