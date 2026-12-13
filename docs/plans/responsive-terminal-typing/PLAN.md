@@ -171,12 +171,16 @@ flowchart TD
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | tricky — Machine Typing ownership, atomic writes, receipt fencing and safe composer | machine/ and connectors/ | GPT Standard / gpt-6.1-terra | wc-398f904b2bc2-worker | Approved machine suite, Check Once Built #1 | in_progress |
+| T1 | tricky — Machine manual Typing ownership, wire and direct/scoped writes | machine/lib/{terminal-typing,lead-terminal}.js and manual sections of machine/service.js, machine test/lead-terminal, API and router | GPT Standard retry (effort escalation) | — | Machine lead-terminal and isolated ownership/transport checks | pending |
 | T2 | tricky — Hub Typing admission and queue accounting | viewer/app/, viewer/AGENTS.md, viewer/test/app-hub.test.js and viewer/test/app-compaction.test.js | GPT Standard / gpt-6.1-terra | wc-398f904b2bc2-worker-2 | Approved hub suite, supports integrated Check Once Built #2 | in_progress |
 | T3 | tricky — Ordered browser batches, visible echo and terminal guidance | viewer/pages/ and terminal browser fixtures | GPT Standard / gpt-6.1-terra | wc-398f904b2bc2-worker-3 | Approved browser suite and before/after timings | in_progress |
 | T4 | Guide entries and source references | docs/guide/ | Standard (resolved at dispatch) | — | Verify guide links and source pointers against integrated code | pending |
+| T5 | tricky — Enrolled receipt atomic write and transfer fence | machine/lib/lead-input.js and machine/test/lead-input.test.js | Standard (resolved at dispatch) | — | Machine lead-input and receipt contention checks #1–2 | pending |
+| T6 | tricky — Legacy chat and compaction through the Typing fence, with Pi composer evidence | machine/service.js legacy and compaction, machine/test/{service,session-compaction,pi}.test.js, connectors/ | Standard (resolved at dispatch) | — | Approved machine service, compaction and Pi suite and check #1 cleanup | pending |
 
 ## Log
+
+- 2026-12-12 — T1's first Standard attempt stopped after baseline validation and reported no implementation. Reassigned the same task ID with a narrower manual ownership brief. Split enrolled receipt changes into T5 and legacy/compaction/Pi changes into T6. T6 follows T1's shared service file. Check Once Built #1 remains sub-lead-owned for the integrated result, supported by T5's enrolled-write and T6's cleanup fixtures. #2 stays sub-lead-owned on the integrated build.
 
 - 2026-12-12 — Decomposed the approved revision into machine, hub, browser and guide lanes. Check Once Built #1 is task-owned by T1. #2 is owned by the sub-lead on the integrated build, with T1 and T2 supplying evidence at their respective boundaries.
 
