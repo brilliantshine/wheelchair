@@ -129,7 +129,7 @@ Yes. For a long piece of planning, such as comparing options or writing a first 
 
 If you change direction, the lead records it and sets aside a draft written for the old direction, asking for a new one if needed. A restarted lead picks up from the recorded decisions and handles your waiting messages before using a returned draft. A new sub-lead starts the build after you press **Start building** for the saved plan. If the plan changes before that sub-lead starts, the lead needs a fresh approval.
 
-Source: `protocol/app/lead.md:416-421`, `protocol/app/lead.md:447-435`, `protocol/app/lead.md:452-446`, `protocol/app/lead.md:476-473`, `protocol/app/lead.md:807-791`, `protocol/app/lead.md:867-850`, `protocol/app/lead.md:1634-1624`
+Source: `protocol/app/lead.md:416-421`, `protocol/app/lead.md:447-448`, `protocol/app/lead.md:452-459`, `protocol/app/lead.md:476-491`, `protocol/app/lead.md:807-809`, `protocol/app/lead.md:867-868`, `protocol/app/lead.md:1634-1642`
 
 ### How do I find my way around the app?
 
