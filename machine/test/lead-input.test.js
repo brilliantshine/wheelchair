@@ -41,6 +41,7 @@ async function setupService(root, { paneText = readyClaude, serviceOptions = {} 
     submitVerifyPollMs: 5,
     ...serviceOptions,
   });
+  instance.typing = { assertUnattended() {}, hasTakenOver() { return false; }, isActive() { return false; } };
   let currentPane = paneText;
   const tmuxCalls = [];
   let liveSet = new Set(['wc-t-lead']);
@@ -1554,4 +1555,116 @@ test('an enrolled Claude receipt left pending by a tab-expanded transcript settl
     assert.equal(inputCalls(), 6);
     assert.equal(env.tmuxCalls.length, callsAfterSecond);
   } finally { await env.close(); }
+});
+
+test('manual transfer waits for enrolled write but not its held verification, and fences later matching evidence', async () => {
+  const root = await makeTemp('lead-input-transfer-');
+  const env = await setupService(root, { serviceOptions: { submitVerifyTimeoutMs: 5000 } });
+  const adapter = connectors.machine('claude');
+  const old = { composer: adapter.leadInputComposer, boundary: adapter.leadInputBoundary, evidence: adapter.leadInputEvidence, turn: adapter.leadInputTurn };
+  const leadInput = require('../lib/lead-input');
+  let composer = { focused: true, empty: true };
+  let manualActive = false;
+  let takenOver = false;
+  let unblockWrite, unblockEvidence, enteredWrite, enteredEvidence;
+  const writeEntered = new Promise(resolve => { enteredWrite = resolve; });
+  const writeRelease = new Promise(resolve => { unblockWrite = resolve; });
+  const evidenceEntered = new Promise(resolve => { enteredEvidence = resolve; });
+  const evidenceRelease = new Promise(resolve => { unblockEvidence = resolve; });
+  const start = Date.now();
+  const events = [];
+  let holdWrite = false;
+  const persist = env.instance.persistSessions.bind(env.instance);
+  env.instance.persistSessions = async () => {
+    if (holdWrite) { holdWrite = false; events.push(['write-held', Date.now() - start]); enteredWrite(); await writeRelease; }
+    return persist();
+  };
+  env.instance.typing = {
+    isActive: () => manualActive,
+    hasTakenOver: () => takenOver,
+    assertUnattended() { if (manualActive) throw Object.assign(new Error('typing active'), { status: 409, code: 'typing_paused' }); },
+  };
+  adapter.leadInputComposer = () => composer;
+  adapter.leadInputBoundary = () => ({ file: 'log', offset: 0 });
+  adapter.leadInputTurn = () => ({ turn_id: null, turn_state: 'ended' });
+  adapter.leadInputEvidence = async (_session, rec) => {
+    if (rec.id === 'old') { events.push(['verification-held', Date.now() - start]); enteredEvidence(); await evidenceRelease; }
+    return { disposition: 'accepted', turn_id: `turn-${rec.id}`, turn_state: 'active' };
+  };
+  const tmux = env.instance.tmux;
+  env.instance.tmux = (args, opts) => {
+    if (args[0] === 'paste-buffer') { composer = { focused: true, empty: false, pasteIndicator: true, draft: 'same' }; holdWrite = true; }
+    if (args[0] === 'send-keys' && args.includes('Enter')) composer = { focused: true, empty: true };
+    return tmux(args, opts);
+  };
+  const payload = id => ({ id, text: 'same', kind: 'user', pane_generation: 1, session_instance: 'inst-1', account: 'default-claude', intent: 'ordinary' });
+  try {
+    const session = seedLead(env);
+    await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'transfer' });
+    const typing = env.instance.typing;
+    env.instance.typing = undefined;
+    await assert.rejects(leadInput.submitLeadInput(env.instance, session.name, payload('unavailable'),
+      { adapters: { claude: adapter }, defaultAccount: () => 'default-claude' }), { code: 'typing_paused' });
+    env.instance.typing = typing;
+    const first = api(env, 'POST', '/v1/lead-input/wc-t-lead/submit', payload('old'));
+    await writeEntered;
+    let manualDone = false;
+    const manual = env.instance.withSessionLock(session.name, () => env.instance.withHookLock(session.name, async () => {
+      manualActive = true;
+      takenOver = true;
+      await leadInput.transferForManualLocked(env.instance, session);
+      env.instance.tmux(['send-keys', '-t', session.name, 'x']);
+      manualDone = true;
+      events.push(['manual-key', Date.now() - start]);
+    }));
+    await new Promise(resolve => setTimeout(resolve, 30));
+    assert.equal(manualDone, false);
+    unblockWrite();
+    await Promise.all([manual, evidenceEntered]);
+    assert.equal(env.tmuxCalls.filter(c => c.args.includes('Enter')).length, 1);
+    const before = env.tmuxCalls.length;
+    await api(env, 'POST', '/v1/lead-input/wc-t-lead/submit', payload('old'));
+    assert.equal(env.tmuxCalls.length, before);
+    const opts = { adapters: { claude: adapter }, defaultAccount: () => 'default-claude' };
+    await assert.rejects(leadInput.submitLeadInput(env.instance, session.name, payload('paused'), opts), { code: 'typing_paused' });
+    manualActive = false;
+    composer = { focused: true, empty: false, draft: 'manual text' };
+    await assert.rejects(leadInput.submitLeadInput(env.instance, session.name, payload('draft'), opts), { code: 'typing_draft' });
+    assert.equal(env.tmuxCalls.length, before);
+    composer = { focused: true, empty: true };
+    const later = await api(env, 'POST', '/v1/lead-input/wc-t-lead/submit', payload('later'));
+    assert.equal(later.body.disposition, 'accepted');
+    events.push(['later-accepted', Date.now() - start]);
+    unblockEvidence();
+    const original = await first;
+    assert.equal(original.body.terminal_transferred, true);
+    assert.notEqual(original.body.disposition, 'accepted');
+    assert.equal(session.lead_input.receipts.old.text, 'same');
+    const fetched = await api(env, 'GET', '/v1/lead-input/wc-t-lead/receipts/old');
+    assert.equal(fetched.body.terminal_transferred, true);
+    await api(env, 'POST', '/v1/lead-input/wc-t-lead/receipts/old/finalize', {});
+    await leadInput.finalizeOnStop(env.instance, session);
+    assert.equal(session.lead_input.receipts.old.text, 'same');
+
+    let releaseRead, readEntered;
+    const readHeld = new Promise(resolve => { readEntered = resolve; });
+    const readRelease = new Promise(resolve => { releaseRead = resolve; });
+    session.lead_input.receipts.lookup = { ...session.lead_input.receipts.old, id: 'lookup', terminal_transferred: false, attempt_id: 'lookup-attempt' };
+    adapter.leadInputEvidence = async () => { readEntered(); await readRelease; return { disposition: 'accepted', turn_id: 'late', turn_state: 'active' }; };
+    const read = api(env, 'GET', '/v1/lead-input/wc-t-lead/receipts/lookup');
+    await readHeld;
+    await env.instance.withSessionLock(session.name, () => env.instance.withHookLock(session.name, async () => {
+      await leadInput.transferForManualLocked(env.instance, session);
+      events.push(['manual-during-lookup', Date.now() - start]);
+    }));
+    releaseRead();
+    const readResult = await read;
+    assert.equal(readResult.body.terminal_transferred, true);
+    assert.notEqual(readResult.body.disposition, 'accepted');
+    console.log(`transfer evidence target ${session.name}: ${JSON.stringify(events)}`);
+  } finally {
+    unblockWrite(); unblockEvidence();
+    adapter.leadInputComposer = old.composer; adapter.leadInputBoundary = old.boundary; adapter.leadInputEvidence = old.evidence; adapter.leadInputTurn = old.turn;
+    await env.close();
+  }
 });
