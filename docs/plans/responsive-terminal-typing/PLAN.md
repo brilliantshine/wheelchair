@@ -176,11 +176,13 @@ flowchart TD
 | T3 | tricky — Ordered browser batches, visible echo and terminal guidance | viewer/pages/ and terminal browser fixtures | GPT Heavy / gpt-6.2-sol | wc-398f904b2bc2-worker-10 | Approved browser suite and before/after timings | in_progress |
 | T4 | Guide entries and source references | docs/guide/ | GPT Standard / gpt-6.1-terra | wc-398f904b2bc2-worker-18 | Verify guide links and source pointers against integrated code | in_progress |
 | T5 | tricky — Enrolled receipt atomic write and transfer fence | machine/lib/lead-input.js, enrolled completion hook section of machine/service.js, and machine/test/lead-input.test.js | GPT Heavy / gpt-6.2-sol | wc-398f904b2bc2-worker-13 | Machine lead-input and receipt contention checks #1–2 | done |
-| T6 | tricky — Legacy and managed-turn submission atomicity and exact transfer | Legacy submit and recovery sections of machine/service.js, machine/lib/managed-turns.js, machine/test/service.test.js, machine contracts | GPT Standard / gpt-6.1-terra (xhigh) | wc-398f904b2bc2-worker-14 | Machine service, legacy transfer and typed hold checks | in_progress |
+| T6 | tricky — Legacy and managed-turn submission atomicity and exact transfer | Legacy submit and recovery sections of machine/service.js, machine/lib/managed-turns.js, machine/test/service.test.js, machine contracts | GPT Heavy retry (tier escalation) | — | Machine service, legacy transfer and typed hold checks | pending |
 | T7 | tricky — Compaction writes, retry, and cleanup obey terminal control | Compaction sections of machine/service.js and machine/test/session-compaction.test.js | GPT Standard / gpt-6.1-terra (xhigh) | wc-398f904b2bc2-worker-17 | Machine compaction and Check Once Built #1 cleanup | done |
 | T8 | Positive Pi editor evidence after manual typing | Pi machine adapter, connector contract and machine/test/pi.test.js | GPT Standard / gpt-6.1-terra | wc-398f904b2bc2-worker-16 | Pi editor fixture gate | in_progress |
 
 ## Log
+
+- 2026-12-12 — T6 attempt 2 at `1e66f3a46` verified the legacy raw-key guard in an owned pane. Ordinary and managed-turn legacy submits still needed exact pre-write reservations, split observation, and resumption checks. Escalated the focused legacy writer task with the integrated T5 and T7 patterns available.
 
 - 2026-12-12 — T7 accepted (band: self): `105e3b604` passed all 15 compaction tests on independent rerun and timed actual Typing admission before verification release. Empty visual evidence was checkpointed. The integrated compatibility check then passed all 16 tests. It added cleanup for pre-upgrade records only on panes with no takeover marker.
 - 2026-12-12 — Choice: T7, durable ownership: stamp each owner's first manual mutation with a UUID and persist the exact takeover, session instance and pane generation on each compaction.
