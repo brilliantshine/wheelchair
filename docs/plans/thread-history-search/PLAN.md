@@ -142,7 +142,7 @@ Add an optional case-sensitive search control, off by default. With the control 
 
 ### Round 3 — 2026-12-12
 
-**Lanes:** intent and mechanics pending dispatch.
+**Lanes:** Claude claude-opus-5-5 (intent); GPT gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Input:** `9cee00fcdad2ff182cad29451a54c93db776eda9`. **State:** reserved.
 
