@@ -5615,3 +5615,264 @@ test('a result received during inherited input waits for its last turn, not for 
     assert.match(f.submits(next)[3], new RegExp(id));
   });
 });
+
+test('typing batch admission bounds text, entries and identity', () => {
+  const { validate } = require('../app/typing.js');
+  const batch = { op: 'batch', session_instance: 'instance', pane_generation: 1, epoch: 'boot', view: 'view', generation: 'generation', revision: 0, seq: 1, entries: [{ text: '-;\\🙂' }, { key: 'Enter' }] };
+  assert.doesNotThrow(() => validate(batch));
+  for (const bad of [
+    { entries: [{ text: 'a\nb' }] }, { entries: [{ text: 'x'.repeat(4097) }] },
+    { entries: Array.from({ length: 65 }, () => ({ key: 'Enter' })) },
+    { entries: [{ key: ';' }] }, { seq: 0 }, { view: '../bad' },
+  ]) assert.throws(() => validate({ ...batch, ...bad }), { status: 400 });
+});
+
+test('typing dispatch starts without waiting for the thread lock and rechecks membership', async () => {
+  const { dispatch } = require('../app/typing.js');
+  const body = { op: 'batch', session_instance: 'instance', pane_generation: 1, epoch: 'boot', view: 'view', generation: 'gen', revision: 1, seq: 1, entries: [{ key: 'Enter' }] };
+  const record = { id: 'id', machine: 'hub', sessions: [{ name: 'wc-test-lead', role: 'lead', live: true, ready: true, session_instance: 'instance', pane_generation: 1 }] };
+  let reached = false;
+  const hub = {
+    threadBySession: async () => structuredClone(record),
+    threadSnapshot: async () => structuredClone(record),
+    withThread: () => { throw new Error('thread lock taken'); },
+    client: { preparePassThrough: async () => () => { reached = true; return Promise.resolve({ status: 200, body: { ok: true } }); } },
+  };
+  const start = performance.now();
+  assert.equal((await dispatch(hub, 'wc-test-lead', body)).status, 200);
+  assert.ok(reached);
+  assert.ok(performance.now() - start < 1000);
+  record.sessions[0].pane_generation = 2;
+  await assert.rejects(dispatch(hub, 'wc-test-lead', body), { status: 409 });
+});
+
+test('typing rechecks lifecycle after machine credentials are prepared', async () => {
+  const { dispatch } = require('../app/typing.js');
+  const body = { op: 'status', session_instance: 'instance', pane_generation: 1, epoch: 'boot', view: 'view', generation: 'gen', revision: 1 };
+  for (const mutate of [r => { r.archived = true; }, r => { r.handed_off = true; }, r => { r.sessions[0].live = false; }, r => { r.sessions[0].session_instance = 'replacement'; }]) {
+    const record = { id: 'id', machine: 'hub', sessions: [{ name: 'wc-test-lead', role: 'lead', live: true, ready: true, session_instance: 'instance', pane_generation: 1 }] };
+    let sent = false;
+    const hub = { threadBySession: async () => structuredClone(record), threadSnapshot: async () => structuredClone(record),
+      client: { preparePassThrough: async () => { mutate(record); return () => { sent = true; return Promise.resolve({ status: 200, body: {} }); }; } } };
+    await assert.rejects(dispatch(hub, 'wc-test-lead', body), { status: 409 });
+    assert.equal(sent, false);
+  }
+});
+
+test('exact transferred receipt preserves the original outside dispatch and refuses stale actions', async () => {
+  const transfers = require('../app/typing-transfers.js');
+  const sessions = require('../app/sessions.js');
+  const leadInput = require('../app/lead-input.js');
+  const first = { id: 'first', at: '2026-01-01T00:00:00Z', text: 'same', source: 'user', submit_id: 'submit-first', _lead_input: { id: 'submit-first', protocol: 'enrolled', state: 'possible_dispatch', session_instance: 'instance', pane_generation: 1 } };
+  const second = { id: 'second', at: '2026-01-01T00:00:01Z', text: 'same', source: 'user' };
+  const lead = { name: 'wc-test-lead', role: 'lead', live: true, ready: true, session_instance: 'instance', pane_generation: 1, queue: [first, second] };
+  const thread = { id: 'test', machine: 'hub', sessions: [lead], queues: { [lead.name]: lead.queue } };
+  const hub = { call: async () => ({ id: 'submit-first', disposition: 'accepted', terminal_transferred: true }) };
+  const result = await leadInput.reconcileSessionReceipts(hub, thread, lead);
+  assert.equal(result.changed, true);
+  assert.deepEqual(lead.queue.map(item => item.id), ['second']);
+  assert.equal(thread._typing_transferred[0].entry._lead_input.id, 'submit-first');
+  assert.deepEqual(transfers.rows(thread, lead.name), [{ id: 'first', at: first.at, text: 'same', source: 'user', terminal_transferred: true }]);
+  await assert.rejects(sessions.takeBack(hub, thread, { id: 'first' }), { status: 409 });
+  await assert.rejects(sessions.sendNow(hub, thread, first.at), { status: 409 });
+  assert.equal(second.send_now_priority, undefined);
+});
+
+test('legacy running state cannot settle an exact transferred submission', async () => {
+  const recovery = require('../app/lead-recovery.js');
+  const entry = { id: 'old', source: 'user', text: 'same', submit_id: 'submit-old', _lead_input: { id: 'submit-old', protocol: 'legacy' } };
+  const target = { name: 'wc-test-lead', role: 'lead', queue: [entry] };
+  const thread = { machine: 'hub', sessions: [target], queues: { [target.name]: target.queue } };
+  const hub = { call: async () => ({ submission: { id: 'submit-old', state: 'running', terminal_transferred: true } }) };
+  assert.deepEqual(await recovery.reconcileLegacySubmit(hub, thread, target, entry), { changed: true, unresolved: false });
+  assert.equal(target.queue.length, 0);
+  assert.equal(thread._typing_transferred[0].entry.text, 'same');
+  assert.equal(thread.sent, undefined);
+});
+
+test('a stale thread save cannot revive a transferred attempt or expose its receipt', () => {
+  const transfers = require('../app/typing-transfers.js');
+  const { serializeChatJson } = require('../app/chat-cache.js');
+  const entry = { id: 'old', submit_id: 'private-submit', text: 'retained', source: 'user', _lead_input: { id: 'private-submit' } };
+  const previous = { _typing_transferred: [{ session: 'lead', entry }] };
+  const stale = { sessions: [{ name: 'lead', queue: [structuredClone(entry)] }], queues: { lead: [structuredClone(entry)] } };
+  transfers.protect(previous, stale);
+  assert.equal(stale.sessions[0].queue.length, 0);
+  assert.equal(stale.queues.lead.length, 0);
+  assert.equal(stale._typing_transferred[0].entry.text, 'retained');
+  assert.doesNotMatch(serializeChatJson(stale), /private-submit|_typing_transferred/);
+});
+
+test('first typing batch reaches the machine while an unrelated hub thread lock is held', async () => {
+  const { dispatch } = require('../app/typing.js');
+  const hub = new Hub({ stateDir: await makeTemp('typing-contention-'), codeVersion: '' });
+  await hub.state.init();
+  const name = 'wc-fixture-lead', id = 'typing-fixture';
+  await hub.save({ id, machine: 'hub', cards: [], pinned: {}, sent: [], queues: {}, sessions: [
+    { name, role: 'lead', live: true, ready: true, session_instance: 'instance', pane_generation: 1, queue: [] },
+  ] });
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  let locked;
+  const entered = new Promise(resolve => { locked = resolve; });
+  const work = hub.withThread(id, async () => { locked(); await held; });
+  await entered;
+  let reachedAt;
+  hub.client.preparePassThrough = async () => () => { reachedAt = performance.now(); return Promise.resolve({ status: 200, body: { ok: true } }); };
+  const started = performance.now();
+  try {
+    const result = await Promise.race([
+      dispatch(hub, name, { op: 'batch', session_instance: 'instance', pane_generation: 1, epoch: 'boot', view: 'view', generation: 'gen', revision: 0, seq: 1, entries: [{ key: 'Enter' }] }),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('typing waited for lock')), 1000)),
+    ]);
+    assert.equal(result.status, 200);
+    assert.ok(reachedAt >= started && reachedAt - started < 1000);
+  } finally { release(); await work; hub.closed = true; }
+});
+
+test('archive retains an admitted manual transfer and ignores later delivery evidence', async () => {
+  const archive = require('../app/archive-confirmed.js');
+  const transfers = require('../app/typing-transfers.js');
+  const hub = new Hub({ stateDir: await makeTemp('typing-archive-'), codeVersion: '' });
+  await hub.state.init(); hub.archiveAutoSchedule = false;
+  const entry = { id: 'entry', at: '2026-01-01T00:00:00Z', source: 'user', text: 'original', submit_id: 'submit', _lead_input: { id: 'submit', protocol: 'enrolled', state: 'possible_dispatch', session: 'wc-archive-lead', session_instance: 'instance', pane_generation: 1, machine: 'hub' } };
+  const target = { name: 'wc-archive-lead', role: 'lead', live: true, ready: true, session_instance: 'instance', pane_generation: 1, queue: [entry] };
+  const thread = { id: 'archive-test', machine: 'hub', sessions: [target], queues: { [target.name]: target.queue }, cards: [], pinned: {}, sent: [] };
+  await hub.save(thread);
+  const finish = transfers.begin(hub, thread.id, target.name);
+  try {
+    await archive.confirm(hub, thread.id, { confirmation_id: 'confirmation-1', incarnation: archive.incarnationOf(thread) });
+    const saved = await hub.thread(thread.id);
+    assert.equal(saved._typing_transferred[0].entry.text, 'original');
+    assert.equal(saved._typing_transferred[0].entry._lead_input.session_instance, 'instance');
+    assert.equal(archive.lateEvidence(saved, { type: 'turn-ended', session: target.name, submission: { id: 'submit', state: 'done' } }), false);
+    assert.equal(saved._archived_queue.length, 0);
+  } finally { finish(); hub.closed = true; }
+});
+
+test('a transferred in-flight receipt frees the slot for later identical chat', async () => {
+  const sessions = require('../app/sessions.js');
+  const { dispatch } = require('../app/typing.js');
+  const hub = new Hub({ stateDir: await makeTemp('typing-receipt-order-'), codeVersion: '' });
+  await hub.state.init();
+  const name = 'wc-order-lead', id = 'order-fixture';
+  const lead = { name, role: 'lead', cli: 'codex', provider: 'gpt', account: 'default-gpt', live: true, ready: true, turn_ended: true, session_instance: 'instance', pane_generation: 1,
+    _lead_input_enrollment: { id: 'enrollment', session: name, state: 'committed', protocol: 1 },
+    queue: [{ id: 'old', source: 'user', text: 'identical', at: '2026-01-01T00:00:00Z' }, { id: 'later', source: 'user', text: 'identical', at: '2026-01-01T00:00:01Z' }] };
+  await hub.save({ id, machine: 'hub', active_lead: name, sessions: [lead], queues: { [name]: lead.queue }, cards: [], pinned: {}, sent: [] });
+  let releaseVerification;
+  const verification = new Promise(resolve => { releaseVerification = resolve; });
+  const receipts = new Map(), writes = [];
+  let draft = false, owned = false;
+  hub.call = async (_machine, route, method, body) => {
+    if (method === 'GET' && route.includes('/receipts/')) return receipts.get(decodeURIComponent(route.split('/').pop()));
+    if (method === 'GET' && route.startsWith('/v1/lead-input/')) return { protocol: 1, enrolled: true, session_instance: 'instance', pane_generation: 1, account: lead.account, idle_boundary: 'idle' };
+    if (method === 'POST' && route.endsWith('/submit')) {
+      if (owned || draft) { const error = new Error('typing pauses delivery'); error.status = 409; error.code = owned ? 'typing_paused' : 'typing_draft'; throw error; }
+      writes.push({ id: body.id, text: body.text });
+      const receipt = { id: body.id, disposition: 'accepted', turn_id: `turn-${body.id}`, turn_state: 'ended' };
+      receipts.set(body.id, receipt);
+      if (writes.length === 1) { draft = true; await verification; }
+      return structuredClone(receipt);
+    }
+    throw new Error(`unexpected machine route ${method} ${route}`);
+  };
+  hub.client.preparePassThrough = async (_machine, _route, _method, body) => async () => {
+    if (body.op === 'batch') { owned = true; receipts.get(writes[0].id).terminal_transferred = true; draft = false; }
+    if (body.op === 'release') owned = false;
+    return { status: 200, body: { ok: true } };
+  };
+  const oldWake = sessions.wakeOrdinary(hub, id, name);
+  const identity = { session_instance: 'instance', pane_generation: 1, epoch: 'boot', view: 'view', generation: 'gen', revision: 1 };
+  const started = performance.now();
+  try {
+    await waitForHubEffect(() => writes.length === 1, 'first receipt verification held');
+    await dispatch(hub, name, { ...identity, op: 'batch', seq: 1, entries: [{ key: 'C-u' }] });
+    await waitForHubEffect(async () => (await hub.thread(id))._typing_transferred?.length === 1, 'transferred receipt retained');
+    await dispatch(hub, name, { ...identity, op: 'release' });
+    await waitForHubEffect(() => writes.length === 2, 'later identical input reaches machine');
+    assert.deepEqual(writes.map(item => withoutAppTrailer(item.text)), ['identical', 'identical']);
+    assert.notEqual(writes[0].id, writes[1].id);
+    assert.ok(performance.now() - started < 10000);
+    releaseVerification();
+    await oldWake;
+    const saved = await hub.thread(id);
+    assert.equal(saved._typing_transferred[0].entry.text, 'identical');
+    assert.equal(saved._typing_transferred[0].entry.submit_id, writes[0].id);
+    assert.equal(saved.sessions[0].queue.length, 0);
+    assert.equal(writes.length, 2);
+  } finally { releaseVerification(); await oldWake.catch(() => {}); hub.closed = true; }
+});
+
+test('live hub keeps transferred receipt uncertain while later identical chat is delivered', async () => {
+  const http = require('node:http');
+  const dir = await makeTemp('typing-live-hub-');
+  const receipts = new Map(), writes = [];
+  let draft = false, owned = false, releaseVerification;
+  const verification = new Promise(resolve => { releaseVerification = resolve; });
+  const secret = 'typing-fixture-secret';
+  const machine = http.createServer(async (req, res) => {
+    const answer = (status, body) => { if (!res.destroyed) { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); } };
+    if (req.headers['x-wheelchair-machine-secret'] !== secret) return answer(401, { error: 'unauthorized' });
+    const chunks = []; for await (const chunk of req) chunks.push(chunk);
+    const input = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : {};
+    const url = new URL(req.url, 'http://fixture');
+    if (req.method === 'GET' && url.pathname.includes('/receipts/')) return answer(200, receipts.get(decodeURIComponent(url.pathname.split('/').pop())) || { disposition: 'absent' });
+    if (req.method === 'GET' && url.pathname.startsWith('/v1/lead-input/')) return answer(200, { protocol: 1, enrolled: true, session_instance: 'instance', pane_generation: 1, account: 'default-gpt', idle_boundary: 'idle' });
+    if (req.method === 'POST' && url.pathname.endsWith('/typing')) {
+      if (input.op === 'batch') { owned = true; receipts.get(writes[0].id).terminal_transferred = true; draft = false; }
+      if (input.op === 'release') owned = false;
+      return answer(200, { ok: true, typing: { session_instance: 'instance', pane_generation: 1, epoch: 'boot', revision: 1, state: owned ? 'owned' : 'idle' } });
+    }
+    if (req.method === 'POST' && url.pathname.endsWith('/submit')) {
+      if (owned || draft) return answer(409, { error: 'typing holds delivery', code: owned ? 'typing_paused' : 'typing_draft' });
+      writes.push({ id: input.id, text: input.text });
+      const receipt = { id: input.id, disposition: 'accepted', turn_id: `turn-${input.id}`, turn_state: 'ended' };
+      receipts.set(input.id, receipt);
+      if (writes.length === 1) { draft = true; await verification; }
+      return answer(200, receipt);
+    }
+    if (url.pathname === '/v1/sessions') return answer(200, [{ name: 'wc-aaaaaaaaaaaa-lead', thread_id: 'aaaaaaaaaaaa', managed: true, running: true, status: 'ready', session_instance: 'instance', pane_generation: 1 }]);
+    if (url.pathname === '/v1/status') return answer(200, { accounts: [] });
+    return answer(404, { error: 'not found' });
+  });
+  await new Promise(resolve => machine.listen(0, '127.0.0.1', resolve));
+  const name = 'wc-aaaaaaaaaaaa-lead', id = 'aaaaaaaaaaaa';
+  await fs.writeFile(path.join(dir, 'machines.json'), JSON.stringify({ hub: { name: 'hub', address: '127.0.0.1', port: machine.address().port, secret } }));
+  const seed = new Hub({ stateDir: dir, codeVersion: '' }); await seed.state.init();
+  await seed.state.saveSettings({ assistant: 'on', agy_order_split: true });
+  const lead = { name, role: 'lead', cli: 'codex', provider: 'gpt', account: 'default-gpt', live: true, ready: true, turn_ended: true, session_instance: 'instance', pane_generation: 1, queue: [], _lead_input_enrollment: { id: 'enrollment', session: name, state: 'committed', protocol: 1 } };
+  await seed.save({ id, machine: 'hub', assistant: true, active_lead: name, sessions: [lead], queues: { [name]: [] }, cards: [], pinned: {}, sent: [] });
+  let server;
+  const started = performance.now();
+  try {
+    server = await startServer({ stateDir: dir });
+    const context = { server };
+    const first = api(context, `/threads/${id}/messages`, { method: 'POST', body: { text: 'identical' } });
+    await waitForHubEffect(() => writes.length === 1, 'live hub first submission');
+    const second = await api(context, `/threads/${id}/messages`, { method: 'POST', body: { text: 'identical' } });
+    assert.equal(second.status, 202);
+    const identity = { session_instance: 'instance', pane_generation: 1, epoch: 'boot', view: 'view', generation: 'gen', revision: 1 };
+    assert.equal((await api(context, `/sessions/${name}/typing`, { method: 'POST', body: { ...identity, op: 'batch', seq: 1, entries: [{ key: 'C-u' }] } })).status, 200);
+    const file = path.join(dir, 'threads', `${id}.json`);
+    await waitForHubEffect(async () => JSON.parse(await fs.readFile(file, 'utf8'))._typing_transferred?.length === 1, 'live hub transfer persisted');
+    assert.equal((await api(context, `/sessions/${name}/typing`, { method: 'POST', body: { ...identity, op: 'release' } })).status, 200);
+    await waitForHubEffect(() => writes.length === 2, 'live hub later identical submission');
+    assert.notEqual(writes[0].id, writes[1].id);
+    await waitForHubEffect(async () => {
+      const state = JSON.parse(await fs.readFile(file, 'utf8'));
+      return state.sent?.some(item => item.submit_id === writes[1].id) && !state.sessions[0].queue.length;
+    }, 'live hub later receipt settled');
+    releaseVerification();
+    assert.equal((await first).status, 202);
+    const saved = JSON.parse(await fs.readFile(file, 'utf8'));
+    assert.equal(saved._typing_transferred[0].entry.text, 'identical');
+    assert.equal(saved._typing_transferred[0].entry.submit_id, writes[0].id);
+    assert.deepEqual(writes.map(item => withoutAppTrailer(item.text)), ['identical', 'identical']);
+    assert.ok(performance.now() - started < 15000);
+  } finally {
+    releaseVerification();
+    if (server) await server.stop();
+    await new Promise(resolve => machine.close(resolve));
+  }
+});

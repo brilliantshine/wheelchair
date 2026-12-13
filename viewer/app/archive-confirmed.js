@@ -224,7 +224,8 @@ function moveQueues(thread) {
         v: 1,
         session: session?.name || null,
         ...(entry.submit_id ? { submit_id: entry.submit_id } : {}),
-        ...(entry._lead_input ? { receipt: { state: entry._lead_input.state, protocol: entry._lead_input.protocol || null } } : {}),
+        ...(entry._lead_input ? { receipt: structuredClone(entry._lead_input) } : {}),
+        ...(entry._managed_retry ? { managed_retry: structuredClone(entry._managed_retry) } : {}),
       });
     }
     list.length = 0;
@@ -313,6 +314,13 @@ async function confirm(hub, id, body) {
       }
       if (thread.archived) throw appError(409, 'this thread is already archived');
       const op = newOperation(hub, thread, confirmationId);
+      // A manual mutation already admitted at the machine may have taken custody before
+      // its receipt can be read. Preserve every exact outstanding attempt through Archive.
+      const transfers = require('./typing-transfers.js');
+      for (const target of thread.sessions || []) {
+        if (!transfers.active(hub, id, target.name)) continue;
+        for (const entry of [...(target.queue || [])]) if (entry.submit_id) transfers.hold(thread, target, entry);
+      }
       op.cancel_attempts.push(...require('./live-restart.js').retireForArchive(thread).attempts);
       moveQueues(thread);
       thread.archived = true;
@@ -640,8 +648,9 @@ function lateEvidence(thread, payload) {
   if (!closed(thread) || !payload || typeof payload !== 'object') return false;
   const submitId = payload.submission?.id || payload.submit_id;
   if (typeof submitId !== 'string' || !submitId) return false;
+  if ((thread._typing_transferred || []).some(item => item.entry?.submit_id === submitId)) return false;
   const entry = (thread._archived_queue || []).find((item) => item.submit_id === submitId && (!payload.session || !item.session || item.session === payload.session));
-  if (!entry) return false;
+  if (!entry || entry.terminal_transferred) return false;
   const substate = payload.submission?.state;
   const state = payload.type === 'turn-ended' || ['done', 'accepted', 'delivered'].includes(substate) ? 'delivered'
     : ['no_effect', 'rejected'].includes(substate) ? 'unsent' : null;
@@ -669,17 +678,22 @@ async function provenUnsent(hub, id, entryId) {
 async function reconcileQueue(hub, id) {
   const thread = await hub.thread(id);
   const leadInput = require('./lead-input.js');
-  const settled = [];
+  const settled = [], transferred = [];
   for (const entry of thread._archived_queue || []) {
     if (entry.state !== 'uncertain' || !entry.submit_id || !entry.session) continue;
     let lookup;
     try { lookup = await leadInput.queryReceipt(hub, thread, { name: entry.session }, entry.submit_id); } catch { continue; }
+    if (lookup?.terminal_transferred === true && lookup.id === entry.submit_id) { transferred.push(entry.id); continue; }
     const disp = lookup?.disposition;
     const state = disp === 'accepted' ? 'delivered' : (disp === 'absent' || (disp === 'no_effect' && lookup.permanent === true)) ? 'unsent' : null;
     if (state) settled.push([entry.id, state]);
   }
-  if (!settled.length) return;
+  if (!settled.length && !transferred.length) return;
   await hub.updateThread(id, (t) => {
+    for (const entryId of transferred) {
+      const entry = (t._archived_queue || []).find(item => item.id === entryId);
+      if (entry) entry.terminal_transferred = true;
+    }
     for (const [entryId, state] of settled) {
       const entry = (t._archived_queue || []).find((item) => item.id === entryId);
       if (entry) settleEntry(entry, state);

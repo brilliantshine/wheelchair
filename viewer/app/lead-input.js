@@ -822,6 +822,7 @@ function clearEntryReservation(entry, { preservePriority = false } = {}) {
 }
 
 async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
+  if (require('./typing-transfers.js').active(hub, thread.id, target?.name)) return { changed: false, unresolved: true };
   if (!target || target.role !== 'lead') return { changed: false, unresolved: false };
   const queue = sessionQueue(thread, target);
   let changed = false;
@@ -882,6 +883,10 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
       break;
     }
 
+    if (lookup?.terminal_transferred === true && lookup.id === entry.submit_id) {
+      if (require('./typing-transfers.js').hold(thread, target, entry)) { changed = true; i--; }
+      continue;
+    }
     const disp = lookup?.disposition;
     const initializing = entry.source === 'initialize' && entry.submit_id === target.init_gate?.submit_id;
     if (disp === 'accepted') {
