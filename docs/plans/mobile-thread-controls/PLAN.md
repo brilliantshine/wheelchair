@@ -91,6 +91,7 @@ Avoid leaving a hidden duplicate in the tab order. Across the mobile/desktop bre
 | Mechanics | Minor | The existing Needs you link stays visible at zero (`nav.js:162–185`). | upheld | Keep the muted zero link and place the bubble to its right. |
 
 ### Round 2 — 2026-12-13
+**Lanes:** Claude / claude-opus-5-5 (intent); GPT / gpt-6.2-sol (mechanics); cross-family: yes.
 
 **Input:** `700129117`. **State:** reserved.
 
