@@ -2,7 +2,10 @@
 slug: thread-history-search
 date: 2026-12-12
 implemented-by: Standard GPT gpt-6.1-terra (server and browser)
-verified-by: []
+verified-by:
+  - round: 1
+    lane: Gemini gemini-4-neon
+    checks: Standard GPT gpt-6.1-terra server and browser implementation
 ---
 
 # Completion Report — Search inside a thread
@@ -12,7 +15,7 @@ verified-by: []
 | Spec item | Origin | Implementation | Validation |
 |---|---|---|---|
 | Phone and desktop opener, stable panel, labeled form, keyboard/focus, and search states | this run | `viewer/pages/thread.html:64`, `viewer/pages/thread.js:102`, `viewer/pages/thread.js:108` | Search browser spec in Chromium and Firefox, exact viewport capture pairs |
-| Published user and lead texts across the import window, including visible answers | this run | `viewer/app/compact.js:77`, `viewer/app/compact.js:163` | `viewer/test/chat-search.test.js:28` and imported gallery case `viewer/test/app-chat.test.js:2592` |
+| Published user and lead texts across the import window, including visible answers | this run | `viewer/app/compact.js:74`, `viewer/app/compact.js:163` | `viewer/test/chat-search.test.js:28` and imported gallery case `viewer/test/app-chat.test.js:2592` |
 | Trimmed literal input, Unicode simple folding, original-case excerpts, order, cap, overflow and distinct row identities | this run | `viewer/app/routes.js:1308`, `viewer/app/chat-search.js:4`, `viewer/app/chat-search.js:12`, `viewer/app/chat-search.js:24` | `viewer/test/chat-search.test.js:6`, `viewer/test/chat-search.test.js:18`, `viewer/test/chat-search.test.js:79`, `viewer/test/app-chat.test.js:2849` |
 | Shared display text for attachments and Markdown, publication before extraction, independent credential scans, and text-node excerpts | this run | `viewer/pages/attachment-body.js:3`, `viewer/pages/md.js:352`, `viewer/app/compact.js:169`, `viewer/pages/thread.js:126` | `viewer/test/chat-search.test.js:28`, `viewer/test/chat-search.test.js:55`, `viewer/test/chat-search.test.js:62`, existing Markdown suite |
 | Exact target, off-window jump, revision and import guards, search retry and cancellation | this run | `viewer/pages/thread.js:119`, `viewer/pages/thread.js:134`, `viewer/pages/thread.js:315` | Real endpoint duplicate, delayed-window, stale, import and selected-bubble tests in `viewer/test/app-thread-search.spec.js` |
@@ -70,10 +73,12 @@ npm --prefix viewer run test:browser -- test/app-thread-search.spec.js
 exit 0, 24 passed
 
 npm --prefix viewer run test:browser -- test/app-chat-stability.spec.js test/app-handoff.spec.js test/app-thread-header-menu.spec.js test/app-thread-search.spec.js
-Playwright reported 313 passed. The outer shell exited 143. Clean checkout recheck pending.
+Starter: Playwright reported 313 passed. The outer tool shell exited 143.
+Independent verifier: exit 0, 313 passed.
 
 npm --prefix viewer run test:browser -- test/app-mockups.spec.js test/app-screenshot-view.spec.js test/app-spot-comment.spec.js
-Playwright reported 313 passed and 1 skipped. The outer shell exited 143. Clean checkout recheck pending.
+Starter: Playwright reported 313 passed and 1 skipped. The outer tool shell exited 143.
+Independent verifier: exit 0, 313 passed, 1 skipped.
 ```
 
 Final path selection from `node test-support/pick-tests.js --base bf1eb3150e30618012ea6a2d364c184764c3229b` selects all nine suites. The full run covers those whole-suite selections.
@@ -91,12 +96,39 @@ Both failures report the same `gemini` provider-name comparisons in the unchange
 
 ### Full run and later checks
 
-Pending independent verification. Full run by the starter afterward.
+Independent verification on `7c7ab8e0f4300bf12a394308c9aa8347a58b91c0` returned PASS. It confirmed both Check Once Built rows, both mockups, and no text extraction or matching on ordinary polling. It repeated all named Node and browser commands, including the machine name-guard baseline comparison.
+
+The starter's supplemental combined browser run reported 625 passed, 1 skipped and one timeout in the Chromium historical jump-to-latest test. That exact test subsequently passed five isolated repetitions on each revision. The independent verifier's named browser commands both exited 0.
+
+Full-run summary:
+
+```text
+commit 7c7ab8e0f4300bf12a394308c9aa8347a58b91c0
+suite viewer-browser exit 1 seconds 1600
+suite viewer-node exit 1 seconds 645
+suite machine exit 1 seconds 807
+suite test-support exit 0 seconds 78
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 18
+suite install exit 0 seconds 88
+suite sudo-helper exit 0 seconds 10
+suite secret-helper exit 0 seconds 34
+```
+
+The run meets repo-law coverage because every failing check was reproduced on the comparison commit.
+
+Comparison commit `bf1eb3150e30618012ea6a2d364c184764c3229b`, tested in an isolated scratch clone:
+
+- **Viewer Node.** `viewer/test/app-follow-through-consent.test.js`, “R14 completed thread requires the exact follow-up decision before mutation”, reported `timed out waiting for condition` in `f.receipt` from line 727 on both revisions. The baseline reproduced on the fourth isolated repetition under concurrent full-run load. The entire baseline file and earlier isolated repetitions passed.
+- **Viewer browser.** The four `lead waiting line` cases in `viewer/test/app-accounts.spec.js:749–776` expected a digit directly after “about”. When the simulated refill crossed local midnight, both revisions rendered a weekday before the time and failed the same text assertions. The separate baseline reproductions matched those four cases in Chromium and Firefox.
+- **Machine.** `machine/test/name-guard.test.js`, “tool names do not dispatch outside connectors”, failed on the same unchanged `gemini` comparisons at `viewer/pages/settings.js:2801` and `viewer/pages/settings.js:2803` on both revisions.
+
+Focused checks on later commits: none required by the reuse query for the completion-report change.
 
 ## Known gaps and residual risks
 
 - The approved rare risk remains for a previously cached page when its revision index entry is evicted. Search offers a retry.
-- The machine enrolled the worker's visual checkpoint and marked the two image sources unavailable. The starter inspected both captures manually. Verifier captures are tracked separately.
+- The worker's initial comparison checkpoint could not copy its two image sources. The starter inspected the captures locally. The verifier supplied a second pair at the approved sizes, and both images were published.
 
 ## Engineering pilot
 
@@ -110,7 +142,7 @@ The fixed exercise used one mixed-case fixture with an older result and an optio
 
 The first Node and browser executions stopped in fixture setup because an archive has no Git metadata. The worker supplied the base revision through a scratch-local shim for the fixture's Git query. I inspected that shim and repeated the successful commands against the patched absolute path without changing the source. The rerun reported `# pass 100`, `# fail 0` and `26 passed (30.8s)`. I retained the discovery, original and recovered run logs and complete code diff through the assessment. The regular build excludes the probe.
 
-The initial estimate placed matching and excerpt policy inside `compact.js`. The built design keeps that policy in `chat-search.js` and receives keyed public text from the compact projection. The scratch change demonstrated the boundary: the matcher owned the case choice, and the compact change only forwarded that choice. A direct implementation in the compact module remained a credible estimate. This exercise demonstrates the policy boundary and does not measure a speed or effort difference against the estimate.
+The initial estimate placed matching and excerpt policy inside `compact.js`. The built design keeps that policy in `chat-search.js` and receives keyed public text from the compact projection. The scratch change demonstrated the boundary: the matcher owned the case choice, and the compact change only forwarded that choice. A direct implementation in the compact module remained a credible estimate. This exercise demonstrates the policy boundary and measures only the built path.
 
 Trial effort was 3 minutes 38 seconds from worker dispatch to its report commit, including export, fixture setup recovery and initial checks. Starter review and reruns took about two more minutes. The final executions of the starter's Node and browser commands took 5.7 and 30.8 seconds respectively and ran concurrently.
 
