@@ -18,7 +18,11 @@
   // The exact original route's status: 'gone' for a 404 or 410, 'ok' for a success, 'unknown' for anything else (a 503, a network error).
   // An unknown answer never changes what is known: a first mount draws the frame as before, and an original already known to be gone
   // stays unavailable until a real success.
-  async function probe(screen) {
+  // needHtml: the caller will draw the body (a ghost coming back); otherwise a screen that offers `check` validates the same route and drops the body.
+  async function probe(screen, needHtml) {
+    if (screen.load && screen.check && !needHtml) {
+      try { const r = await screen.check(); if (r.body) r.body.cancel().catch(() => {}); return { res: r.status === 404 || r.status === 410 ? 'gone' : r.ok ? 'ok' : 'unknown' }; } catch { return { res: 'unknown' }; }
+    }
     if (screen.load) {
       // A comparison original is drawn from its exact authorized fetch; the check is that same fetch, and its body is only read on success.
       try { const r = await screen.load(); return { res: r.status === 404 || r.status === 410 ? 'gone' : r.ok ? 'ok' : 'unknown', html: r.html }; } catch { return { res: 'unknown' }; }
@@ -196,7 +200,7 @@
       m.checking = true;
       clearTimeout(timer); timer = null;
       const src = m.screen.src;
-      probe(m.screen).then(({ res, html }) => {
+      probe(m.screen, m.ghost).then(({ res, html }) => {
         m.checking = false;
         if (destroyed || mounted !== m) return;
         m.checkedAt = Date.now();
@@ -230,7 +234,7 @@
       const same = (x) => x && x.id === screen.id && x.sig === screen.sig;
       if (mounted && same(mounted.screen) && !(mounted.ghost && !gone && !mounted.routeGone)) {
         const m = mounted; m.screen = screen; m.dataGone = gone;
-        m.setUnavailable(gone || m.routeGone); recheck(m); if (!timer) schedule(m); opts.onChange(); return;
+        m.setUnavailable(gone || m.routeGone); recheck(m); if (!timer && !m.checking) schedule(m); opts.onChange(); return;
       }
       if (!mounted && !gone && (same(pending) || same(failure))) return;
       pending = null; failure = null;

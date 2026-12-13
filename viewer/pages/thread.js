@@ -4054,7 +4054,9 @@
     const x = card.popup;
     if (x && x.kind === 'comparison') {
       const url = T + '/comparison/' + encodeURIComponent(x.group) + '/' + encodeURIComponent(x.entry);
-      return { ...base, draftKey: 'popup|' + card.id + '|' + x.file, load: () => window.WCDiagram.comparisonHtml(url + '/mockup'), htmlHref: url + '/download', pngSrc: url + '/mockup' };
+      return { ...base, draftKey: 'popup|' + card.id + '|' + x.file, load: () => window.WCDiagram.comparisonHtml(url + '/mockup'),
+        // The same authorized route and headers as `load`, for re-checking a frame already drawn: the caller drops the body.
+        check: () => fetch(url + '/mockup', { cache: 'no-store', headers: { 'x-wheelchair-inline': '1' } }), htmlHref: url + '/download', pngSrc: url + '/mockup' };
     }
     if (x && x.kind === 'image') {
       const src = window.WCDiagram.source({ format: 'mockup', id: null, plan: card.plan, artifact: card.artifact, graph: card.graph }, ctx);
