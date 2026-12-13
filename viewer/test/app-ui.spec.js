@@ -528,6 +528,7 @@ test.describe('thread page layout', () => {
       expect(await page.locator('#head').evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
 
       const inColumn = async (locator) => {
+        await expect(locator).toBeVisible();
         const box = await locator.boundingBox();
         expect(box.x).toBeGreaterThanOrEqual(column.x);
         expect(box.x + box.width).toBeLessThanOrEqual(right);

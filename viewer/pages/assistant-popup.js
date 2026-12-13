@@ -64,7 +64,8 @@
   const button = el('button', 'wc-asst-float', '');
   button.type = 'button';
   const buttonText = el('span', 'wc-asst-label');
-  button.append(buttonText);
+  const icon = el('span', 'wc-asst-icon', '✦'); icon.setAttribute('aria-hidden', 'true');
+  button.append(icon, buttonText);
   const dot = el('span', 'wc-asst-unread'); dot.hidden = true; button.append(dot);
 
   // ---- the panel ----
@@ -99,31 +100,19 @@
   const send = el('button', 'wc-asst-send', '➜'); send.type = 'submit'; send.disabled = true; send.setAttribute('aria-label', 'Send');
   box.append(input, send); form.append(box);
   panel.append(head, switcher, stopped, chat, errorEl, waitEl, noteEl, form);
-  document.body.append(button, shade, panel);
-
-  const composer = document.getElementById('composer');
-  const jump = document.getElementById('jump-bottom');
-  function positionButton() {
-    if (composer && window.innerWidth < 900) {
-      const target = jump && !jump.hidden && jump.getClientRects().length ? jump : composer;
-      button.style.bottom = Math.max(92, window.innerHeight - target.getBoundingClientRect().top + 12) + 'px';
-    } else button.style.removeProperty('bottom');
+  document.body.append(shade, panel);
+  const mobile = window.matchMedia('(width < 900px)');
+  function mountButton() {
+    const parent = mobile.matches ? document.getElementById('app-nav') : document.body;
+    if (button.parentNode === parent) return;
+    const restoreFocus = document.activeElement === button && !isOpen;
+    parent.append(button);
+    if (restoreFocus) button.focus({ preventScroll: true });
   }
-  let positionFrame = 0;
-  function schedulePosition() {
-    if (!positionFrame) positionFrame = requestAnimationFrame(() => { positionFrame = 0; positionButton(); });
-  }
-  window.addEventListener('resize', schedulePosition);
-  window.addEventListener('scroll', schedulePosition, true);
-  const composerObserver = composer && window.ResizeObserver ? new ResizeObserver(schedulePosition) : null;
-  if (composerObserver) composerObserver.observe(composer);
-  const chatContainer = document.getElementById('chat');
-  const chatObserver = chatContainer ? new MutationObserver(schedulePosition) : null;
-  if (chatObserver) chatObserver.observe(chatContainer, { childList: true, subtree: true, characterData: true });
-  if (jump) new MutationObserver(schedulePosition).observe(jump, { attributes: true, attributeFilter: ['hidden', 'class'] });
-  schedulePosition();
+  mobile.addEventListener('change', mountButton);
 
   let isOpen = false, poller = null, sig = '';
+  mountButton();
   // The error shows only while its conversation does; it is kept for switching back.
   function showError(c, m) {
     c.error = m || '';
@@ -756,13 +745,9 @@
     if (poller) poller.stop();
     button.remove(); shade.remove(); panel.remove();
     document.removeEventListener('keydown', onKeydown);
-    window.removeEventListener('resize', schedulePosition);
+    mobile.removeEventListener('change', mountButton);
     document.removeEventListener('visibilitychange', markNotices);
     window.removeEventListener('resize', markNotices);
-    window.removeEventListener('scroll', schedulePosition, true);
-    if (composerObserver) composerObserver.disconnect();
-    if (chatObserver) chatObserver.disconnect();
-    if (positionFrame) cancelAnimationFrame(positionFrame);
     isOpen = false;
     window.WCPopup = null;
   }
