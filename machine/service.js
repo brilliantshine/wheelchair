@@ -1024,6 +1024,7 @@ class MachineService {
     await this.prepareOfflineHooks();
     for (const s of Object.values(this.sessions)) {
       if (s?.lead_input && Object.keys(s.lead_input.pending_candidates || {}).length > 0) {
+        await leadInput.refreshPendingInitializeReceipt(this, s.name, { adapters, defaultAccount }).catch(error => this.log(error));
         await this.withSessionLock(s.name, () => this.withHookLock(s.name, () => leadInput.revisitPendingCandidates(this, s))).catch(error => this.log(error));
       }
     }
@@ -3097,6 +3098,7 @@ class MachineService {
           await this.reconcileEnrolledInterrupt(s.name);
         }
         if (Object.keys(s.lead_input?.pending_candidates || {}).length > 0) {
+          await leadInput.refreshPendingInitializeReceipt(this, s.name, { adapters, defaultAccount });
           await this.withSessionLock(s.name, () => this.withHookLock(s.name, async () => {
             const cur = this.sessions[s.name];
             if (!cur?.lead_input) return;
@@ -5017,9 +5019,10 @@ class MachineService {
         });
       } catch { /* diagnostics must never disrupt hook handling */ }
     }
-    const runHook = async () => {
+    const runHook = async (initializeObservation = null) => {
       const current = this.managed(session);
       const adapter = adapters[current.cli];
+      if (initializeObservation && !leadInput.initializeBindingMatches(current, initializeObservation.stage)) return { deferred: true };
       const rawBridge = spooled && receiptSource === 'raw-spool';
       const hasLaunchStamp = typeof event.session_instance === 'string';
       const matchesLaunch = hasLaunchStamp && event.session_instance === current.session_instance;
@@ -5174,7 +5177,12 @@ class MachineService {
         return { ignored: true };
       }
       const liPrep = enrolled && isTerminalHook
-        ? await leadInput.prepareCompletionForHook(this, current, turnEndedResult ? { ...event, ...(turnEndedResult.reading ? { reading: turnEndedResult.reading } : {}) } : event, adapter, { receivedAt, deliveryId, limitedUntil, defaultAccount, stableIdleTurnId })
+        ? await leadInput.prepareCompletionForHook(this, current,
+          turnEndedResult?.reading ? { ...event, reading: turnEndedResult.reading } : event, adapter, {
+            receivedAt, deliveryId, limitedUntil, defaultAccount, stableIdleTurnId, initializeObservation,
+            canStageInitialize: !lockHeld && !stoppedReconcile && !initializeObservation,
+            stoppedReconcile: lockHeld || stoppedReconcile,
+          })
         : null;
       if (liPrep?.ignored) {
         current.usage_offset = priorUsageOffset;
@@ -5182,6 +5190,10 @@ class MachineService {
       }
       if (liPrep?.deferred) {
         current.usage_offset = priorUsageOffset;
+        if (liPrep.initializeStage) {
+          if (!event.source_id) event = { ...event, source_id: liPrep.sourceId };
+          return { initializeStage: liPrep.initializeStage };
+        }
         return { deferred: true };
       }
       if (liPrep?.replay) {
@@ -5373,7 +5385,14 @@ class MachineService {
       if (cursorCommitted) pub.cursorCommitted = true;
       return pub;
     };
-    const outcome = lockHeld ? await runHook() : await this.withHookLock(session, runHook);
+    const withHook = observation => this.withHookLock(session, () => runHook(observation));
+    let outcome = lockHeld ? await runHook() : await withHook();
+    if (outcome.initializeStage) {
+      // The validated hook has bound its provider and saved the candidate.
+      // Read the bound receipt without holding either terminal mutation lock.
+      const observation = await leadInput.observeInitializeReceipt(outcome.initializeStage);
+      outcome = await this.withSessionLock(session, () => withHook(observation));
+    }
     if (outcome.relayTerminal) this.leadTerminal.scheduleRelay(session);
     if (outcome.drainEvents && !lockHeld) {
       if (outcome.waitDrain) await this.drainSpool('events');
