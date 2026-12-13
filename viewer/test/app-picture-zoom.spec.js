@@ -5,7 +5,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const { test, expect } = require('@playwright/test');
-const { startWorld, signIn } = require('./helpers/app-threads-world');
+const { startWorld, signIn, isChatPoll } = require('./helpers/app-threads-world');
 
 let ctx;
 test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
@@ -758,5 +758,468 @@ test.describe('spot pinch takeover', () => {
     await finger(layer, 'pointermove', 2, second.x+60, second.y);
     await finger(layer, 'pointerup', 2, second.x+60, second.y); await finger(viewport(page), 'pointerup', 1, first.x, first.y);
     expect((await state(page)).k).toBeGreaterThan(before.k); await expect(page.locator('.spot-pin')).toBeHidden(); await expect(page.locator('.spot-rect')).toBeHidden();
+  });
+});
+
+// ============================================================================================
+// Mockups popup: the exact original route (T2 remediation 1).
+// ============================================================================================
+async function seedGallery() {
+  const made = await ctx.make({ cli: 'claude' });
+  const worktree = path.join(ctx.state, 'worktree');
+  const dir = path.join(worktree, 'docs/plans/dark/graphs');
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, 'screen1.html'), '<body style="margin:0"><h1 id="screen">Screen 1</h1></body>');
+  await ctx.patch(made.id, (t) => { t.worktree = worktree; t.slug = 'dark'; });
+  const card = await ctx.post(made.id, { kind: 'diagram', plan: 'dark', graph: 'screen1', title: 'Screen 1', format: 'mockup', width: 390, height: 260 });
+  await ctx.patch(made.id, (t) => {
+    t.gallery = { versions: [{ id: 'v1', label: null, origin: 'publication', result_id: 'r1', created_at: new Date().toISOString(), members: [card.id] }], current: 'v1', publications: {}, recoveries: {}, warning: null };
+  });
+  return { made, card };
+}
+
+test.describe('mockups popup: unavailable original', () => {
+  test.use({ viewport: DESKTOP });
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+  // The popup rechecks its exact route on its own timer (15 s). Under a fake clock, advance it until that route's fetch is actually
+  // answered and return the status, so every step waits on a real probe response instead of a guessed poll time.
+  const ORIGIN = /\/mockups\/[^/]+\/html$/;
+  async function nextProbe(page) {
+    for (let i = 0; i < 20; i++) {
+      const seen = page.waitForResponse((r) => ORIGIN.test(new URL(r.url()).pathname) && r.request().resourceType() === 'fetch', { timeout: 1500 }).catch(() => null);
+      await page.clock.runFor(16000);
+      const r = await seen;
+      if (r) { await page.evaluate(() => 0); return r.status(); } // the round trip lets the popup finish handling that answer
+    }
+    throw new Error('the popup never probed its exact route');
+  }
+  async function openDraft(page, made) {
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await page.locator('.gallery').getByRole('link', { name: 'Open full size' }).click();
+    const o = page.locator('.mo-dialog');
+    await expect(page.frameLocator('.mo-dialog iframe').locator('#screen')).toHaveText('Screen 1');
+    await o.getByRole('button', { name: 'Comment on a spot' }).click();
+    await o.getByRole('button', { name: 'Place pin at center' }).click();
+    await o.locator('.spot-text').fill('Keep me');
+    return o;
+  }
+  test('an open original that goes 404 stays unavailable through a 503 and returns only on a 200', async ({ page }) => {
+    const { made } = await seedGallery();
+    let status = 200;
+    await page.clock.install();
+    await page.route(ORIGIN, async (route) => { if (status === 200) await route.continue(); else await route.fulfill({ status, body: 'x' }); });
+    const o = await openDraft(page, made);
+    status = 404; expect(await nextProbe(page)).toBe(404);
+    await expect(o.locator('.mp-veil')).toBeVisible();
+    await expect(o.locator('.spot-box').getByRole('button', { name: 'Send' })).toBeDisabled();
+    status = 503; expect(await nextProbe(page)).toBe(503); expect(await nextProbe(page)).toBe(503);
+    await expect(o.locator('.mp-veil')).toBeVisible();
+    await expect(o.locator('.mo-name')).toHaveText('Screen 1');
+    await expect(o.locator('.spot-text')).toHaveValue('Keep me');
+    await expect(o.locator('.spot-box').getByRole('button', { name: 'Send' })).toBeDisabled();
+    status = 200; expect(await nextProbe(page)).toBe(200);
+    await expect(o.locator('.mp-veil')).toBeHidden();
+    await expect(page.frameLocator('.mo-dialog iframe').locator('#screen')).toHaveText('Screen 1');
+    await expect(o.locator('.spot-text')).toHaveValue('Keep me');
+    await expect(o.locator('.spot-box').getByRole('button', { name: 'Send' })).toBeEnabled();
+  });
+  test('real 304 chat polls do not stop the exact route recheck; the 404 shows the veil with the draft kept and no new chat render', async ({ page }) => {
+    test.setTimeout(90000); // real time: the popup's recheck interval is 15 s and the polls are the page's own
+    const { made } = await seedGallery();
+    let gone = false;
+    const chat = [];
+    page.on('response', (r) => { if (isChatPoll(new URL(r.url()), made.id)) chat.push(r.status()); });
+    await page.route(ORIGIN, async (route) => { if (gone) await route.fulfill({ status: 404, body: 'gone' }); else await route.continue(); });
+    const o = await openDraft(page, made);
+    // Let the thread settle until its polls are unchanged (304), so no render can come from a changed chat.
+    await expect.poll(() => chat.length >= 3 && chat.slice(-3).every((c) => c === 304), { timeout: 30000 }).toBe(true);
+    await page.evaluate(() => { window.__chatMutations = 0; new MutationObserver((l) => { window.__chatMutations += l.filter((m) => !(m.target.nodeType === 1 ? m.target : m.target.parentElement)?.closest('.gallery')).length; }).observe(document.getElementById('chat'), { subtree: true, childList: true, attributes: true, characterData: true }); });
+    const from = chat.length; gone = true;
+    const probe = await page.waitForResponse((r) => ORIGIN.test(new URL(r.url()).pathname) && r.request().resourceType() === 'fetch', { timeout: 30000 });
+    expect(probe.status()).toBe(404);
+    await expect(o.locator('.mp-veil')).toBeVisible();
+    expect(chat.length - from).toBeGreaterThan(0);
+    expect(chat.slice(from).every((c) => c === 304)).toBe(true);
+    await expect(o.locator('.mp-veil')).toBeVisible();
+    await expect(o.locator('.mo-name')).toHaveText('Screen 1');
+    await expect(o.locator('.spot-text')).toHaveValue('Keep me');
+    await expect(o.locator('.spot-box').getByRole('button', { name: 'Send' })).toBeDisabled();
+    await expect(o.getByRole('button', { name: 'Move pin' })).toBeDisabled();
+    await expect(o.locator('.spot-box').getByRole('button', { name: 'Cancel', exact: true })).toBeEnabled();
+    await o.getByRole('button', { name: 'Files' }).click();
+    await expect(o.locator('.mo-dl-html')).toHaveAttribute('aria-disabled', 'true');
+    await expect(o.locator('.mo-dl-png')).toBeDisabled();
+    expect(await page.evaluate(() => window.__chatMutations)).toBe(0);
+  });
+  test('a 404 on the exact original keeps the name and draft and disables Send, Move pin, HTML and PNG; a normal original stays usable', async ({ page }) => {
+    const { made, card } = await seedGallery();
+    let htmlHits = 0; let gone = false; let failing = 0;
+    await page.route(/\/mockups\/[^/]+\/html$/, async (route) => { htmlHits += 1; if (gone) await route.fulfill({ status: failing || 404, body: 'gone' }); else await route.continue(); });
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    const open = () => page.locator('.gallery').getByRole('link', { name: 'Open full size' }).click();
+    const o = page.locator('.mo-dialog');
+    await open();
+    await expect(page.frameLocator('.mo-dialog iframe').locator('#screen')).toHaveText('Screen 1');
+    expect(await o.locator('iframe').getAttribute('sandbox')).toBe('');
+    await expect(o.locator('.mo-name')).toHaveText('Screen 1');
+    // A draft, then close.
+    await o.getByRole('button', { name: 'Comment on a spot' }).click();
+    await o.getByRole('button', { name: 'Place pin at center' }).click();
+    await o.locator('.spot-text').fill('Keep me');
+    await page.keyboard.press('Escape'); await expect(o).toHaveCount(0);
+    // The original is gone while its card stays listed.
+    gone = true;
+    await open();
+    await expect(o.locator('.mp-veil')).toBeVisible();
+    await expect(o.locator('.mo-name')).toHaveText('Screen 1');
+    await expect(o.locator('.spot-text')).toHaveValue('Keep me');
+    await expect(o.locator('.spot-box').getByRole('button', { name: 'Send' })).toBeDisabled();
+    await expect(o.getByRole('button', { name: 'Move pin' })).toBeDisabled();
+    await o.getByRole('button', { name: 'Files' }).click();
+    await expect(o.locator('.mo-dl-html')).toHaveAttribute('aria-disabled', 'true');
+    await expect(o.locator('.mo-dl-png')).toBeDisabled();
+    // Unchanged polls inside the trust window fetch nothing more.
+    const hits = htmlHits; await page.waitForTimeout(2500);
+    expect(htmlHits).toBe(hits);
+    // A 503 on reopening cannot revive an original already confirmed gone.
+    await page.keyboard.press('Escape'); await expect(o).toHaveCount(0);
+    failing = 503;
+    await open();
+    await expect(o.locator('.mp-veil')).toBeVisible();
+    await expect(o.locator('.spot-text')).toHaveValue('Keep me');
+    await expect(o.locator('.spot-box').getByRole('button', { name: 'Send' })).toBeDisabled();
+    await expect(o.getByRole('button', { name: 'Move pin' })).toBeDisabled();
+    await o.getByRole('button', { name: 'Files' }).click();
+    await expect(o.locator('.mo-dl-html')).toHaveAttribute('aria-disabled', 'true');
+    await expect(o.locator('.mo-dl-png')).toBeDisabled();
+    // It comes back: only a confirmed success draws it again.
+    await page.keyboard.press('Escape'); await expect(o).toHaveCount(0);
+    gone = false;
+    await open();
+    await expect(page.frameLocator('.mo-dialog iframe').locator('#screen')).toHaveText('Screen 1');
+    await expect(o.locator('.mp-veil')).toBeHidden();
+    await expect(o.locator('.spot-text')).toHaveValue('Keep me');
+    await expect(o.locator('.spot-box').getByRole('button', { name: 'Send' })).toBeEnabled();
+  });
+});
+
+test.describe('mockups popup: comparison draft after the exact route is gone', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+  test('a draft on a bound comparison original reopens read-only, tied to the screen and unavailable, after a 404', async ({ page }) => {
+    const { made } = await seed();
+    const dir = path.join(ctx.machine.uploadsDir, made.id); await fs.mkdir(dir, { recursive: true });
+    const file = path.join(dir, '1-shot.png'); await fs.writeFile(file, solid(10, 10));
+    const card = await ctx.post(made.id, { kind: 'image', path: file, title: 'Home screen', mockup: { graph: 'home', width: 390, height: 844 } });
+    const size = { width: 390, height: 844 };
+    const comparison = { id: 'group', byline: 'Verifier · build check', summary: 'Matches.', entries: [{ id: 'e0', name: 'Today', status: 'matches', gap_count: 0, note: '',
+      built: { card, ...size, availability: 'available' }, mockup: { member: 'same', file: 'docs/plans/historical/artifacts/thread-v3.html', ...size, availability: 'available' } }] };
+    await page.route((url) => isChatPoll(url, made.id), async (route) => {
+      const headers = { ...route.request().headers() }; delete headers['if-none-match'];
+      const response = await route.fetch({ headers }); const json = await response.json();
+      json.page.rows = json.page.rows.filter((row) => row.card_id !== card.id).concat([{ key: 'comparison:group', comparison, at: new Date().toISOString() }]);
+      json.page.revision = `${json.page.revision}:${JSON.stringify(comparison)}`;
+      const out = { ...response.headers() }; delete out.etag; delete out['content-length']; delete out['content-encoding'];
+      await route.fulfill({ status: response.status(), headers: out, json });
+    });
+    let status = 200;
+    await page.route('**/comparison/group/*/mockup', (route) => status === 200
+      ? route.fulfill({ contentType: 'text/html', body: '<body style="margin:0;background:white"><h1 id="proof">Exact mockup</h1></body>' })
+      : route.fulfill({ status }));
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    const group = page.locator('[data-key="comparison:group"]');
+    const open = () => group.getByRole('link', { name: 'Open full size — Mockup' }).click();
+    const o = page.locator('.mo-dialog');
+    await open();
+    await expect(page.frameLocator('.mo-dialog iframe').locator('#proof')).toBeVisible();
+    await o.getByRole('button', { name: 'Comment on a spot' }).click();
+    await o.getByRole('button', { name: 'Place pin at center' }).click();
+    await o.locator('.spot-text').fill('Comparison draft');
+    await page.keyboard.press('Escape'); await expect(o).toHaveCount(0);
+    status = 404;
+    await open();
+    await expect(o.locator('.mp-veil')).toBeVisible();
+    await expect(o.locator('.mo-title')).toHaveText('Today');
+    await expect(o.locator('.spot-text')).toHaveValue('Comparison draft'); await expect(o.locator('.spot-text')).toHaveAttribute('readonly', '');
+    await expect(o.locator('.spot-pin')).toBeVisible();
+    await expect(o.getByRole('button', { name: 'Send comment' })).toBeDisabled();
+    await expect(o.getByRole('button', { name: 'Move pin' })).toBeDisabled();
+    await expect(o.locator('.spot-box').getByRole('button', { name: 'Cancel', exact: true })).toBeEnabled();
+    await o.locator('.mo-files').click();
+    await expect(o.locator('.mo-dl-html')).toHaveAttribute('aria-disabled', 'true');
+    await expect(o.locator('.mo-dl-png')).toBeDisabled();
+  });
+});
+
+// ---- Mockups popup, remediation 2 (T6): a retracted legacy original, a bound comparison that goes 404, Space-drag while placing ----
+async function seedLegacyPair() {
+  const made = await ctx.make({ cli: 'claude' });
+  const worktree = path.join(ctx.state, 'worktree');
+  const dir = path.join(worktree, 'docs/plans/dark/graphs');
+  await fs.mkdir(dir, { recursive: true });
+  const cards = [];
+  for (const [i, title] of ['Screen 1', 'Screen 2'].entries()) {
+    await fs.writeFile(path.join(dir, `screen${i + 1}.html`), `<body style="margin:0"><h1 id="screen" style="margin:0">${title}</h1></body>`);
+  }
+  await ctx.patch(made.id, (t) => { t.worktree = worktree; t.slug = 'dark'; });
+  for (const [i, title] of ['Screen 1', 'Screen 2'].entries()) cards.push(await ctx.post(made.id, { kind: 'diagram', plan: 'dark', graph: `screen${i + 1}`, title, format: 'mockup', width: 390, height: 260 }));
+  return { made, cards };
+}
+
+test.describe('mockups popup: a retracted legacy original', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+  test('a zoomed Earlier-mockups original retracted by a real poll stays selected and unavailable with its pin and draft; its neighbor is only chosen by the reader', async ({ page }) => {
+    test.setTimeout(90000);
+    const { made, cards } = await seedLegacyPair();
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await page.locator('.gallery').getByRole('link', { name: 'Open full size' }).click();
+    const o = page.locator('.mo-dialog');
+    await expect(o.locator('.mg-eyebrow').first()).toHaveText('Earlier mockups');
+    await expect(o.locator('.mg-item')).toHaveCount(2);
+    await expect(page.frameLocator('.mo-dialog iframe').locator('#screen')).toHaveText('Screen 1');
+    await o.getByRole('button', { name: 'Zoom in' }).click(); await o.getByRole('button', { name: 'Zoom in' }).click(); await settled(page);
+    await o.getByRole('button', { name: 'Comment on a spot' }).click(); await settled(page);
+    await o.getByRole('button', { name: 'Place pin at center' }).click();
+    await o.locator('.spot-text').fill('Keep me');
+    const before = { state: await state(page), pin: await o.locator('.spot-pin').boundingBox() };
+    expect(before.state.k).toBeGreaterThan(1);
+    await ctx.patch(made.id, (t) => { t.cards.find((card) => card.id === cards[0].id).retracted_at = new Date().toISOString(); });
+    await expect(o.locator('.mp-veil')).toBeVisible({ timeout: 30000 });
+    await expect(o.locator('.mg-item[aria-current="true"]')).toHaveCount(1);
+    await expect(o.locator('.mg-item[aria-current="true"]')).toHaveText(/Screen 1|Unavailable screen/);
+    await expect(o.locator('.mg-item')).toHaveCount(2); // the retracted original keeps its place beside its neighbor
+    await expect(page.frameLocator('.mo-dialog iframe').locator('#screen')).toHaveText('Screen 1'); // never the neighbor under this draft
+    await expect(o.locator('.spot-text')).toHaveValue('Keep me');
+    expect(await state(page)).toEqual(before.state); expect(await o.locator('.spot-pin').boundingBox()).toEqual(before.pin);
+    await expect(o.getByRole('button', { name: 'Send comment' })).toBeDisabled();
+    await expect(o.getByRole('button', { name: 'Move pin' })).toBeDisabled();
+    await o.locator('.mo-files').click();
+    await expect(o.locator('.mo-dl-png')).toBeDisabled(); await expect(o.locator('.mo-dl-html')).toHaveAttribute('aria-disabled', 'true');
+    // The reader's own choice still works: the neighbor opens at its own fit, without the draft.
+    await o.locator('.mg-item').filter({ hasText: 'Screen 2' }).click();
+    await expect(page.frameLocator('.mo-dialog iframe').locator('#screen')).toHaveText('Screen 2');
+    await expect(o.locator('.mp-veil')).toBeHidden();
+    await expect(o.locator('.spot-text')).toBeHidden();
+    await expect(o.locator('.mg-item')).toHaveCount(1); // with no draft left to keep, the retracted original leaves the list
+    await o.getByRole('button', { name: 'Version history' }).click();
+    await expect(o.locator('.mo-history-item[data-version="earlier"]')).toHaveCount(1);
+  });
+});
+
+test.describe('mockups popup: a bound comparison original that goes 404', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+  test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+  const EXACT = /\/comparison\/group\/[^/]+\/mockup$/;
+  async function comparisonWorld(page) {
+    const { made } = await seed();
+    const dir = path.join(ctx.machine.uploadsDir, made.id); await fs.mkdir(dir, { recursive: true });
+    const file = path.join(dir, '1-shot.png'); await fs.writeFile(file, solid(10, 10));
+    const card = await ctx.post(made.id, { kind: 'image', path: file, title: 'Home screen', mockup: { graph: 'home', width: 390, height: 844 } });
+    const size = { width: 390, height: 844 };
+    const world = { made, availability: 'available', status: 200, hold: null, fresh: false, inflight: 0, chat: [], exact: [] };
+    const comparison = () => ({ id: 'group', byline: 'Verifier · build check', summary: 'Matches.', entries: [{ id: 'e0', name: 'Today', status: 'matches', gap_count: 0, note: '',
+      built: { card, ...size, availability: 'available' }, mockup: { member: 'same', file: 'docs/plans/historical/artifacts/thread-v3.html', ...size, availability: world.availability } }] });
+    // The page's own conditional polls are kept: an unchanged poll answers 304 and the thread does not render.
+    await page.route((url) => url.pathname.endsWith(`/api/threads/${made.id}/chat`), async (route) => {
+      const poll = isChatPoll(new URL(route.request().url()), made.id);
+      const headers = { ...route.request().headers() }; if (world.fresh) delete headers['if-none-match'];
+      const response = await route.fetch({ headers });
+      if (poll) world.chat.push(response.status());
+      if (response.status() === 304) { await route.fulfill({ response }); return; }
+      const json = await response.json(); const c = comparison();
+      if (!json.page) { await route.fulfill({ response, json }); return; }
+      json.page.rows = json.page.rows.filter((row) => row.card_id !== card.id).concat([{ key: 'comparison:group', comparison: c, at: '2026-01-01T00:00:00.000Z' }]);
+      json.page.revision = `${json.page.revision}:${JSON.stringify(c)}`;
+      const out = { ...response.headers() }; delete out['content-length']; delete out['content-encoding'];
+      await route.fulfill({ status: 200, headers: out, json });
+    });
+    await page.route('**/comparison/group/*/mockup', async (route) => {
+      world.exact.push(world.status); world.inflight += 1;
+      if (world.hold) { const h = world.hold; world.hold = null; h.started(); await h.release; }
+      if (world.status === 200) await route.fulfill({ contentType: 'text/html', body: '<body style="margin:0;background:white"><h1 id="proof">Exact mockup</h1></body>' });
+      else await route.fulfill({ status: world.status });
+      world.inflight -= 1;
+    });
+    return world;
+  }
+  async function openDraft(page, world) {
+    await page.goto(`${ctx.server.url}/app/thread?id=${world.made.id}`);
+    const group = page.locator('[data-key="comparison:group"]');
+    await group.getByRole('link', { name: 'Open full size — Mockup' }).click();
+    const o = page.locator('.mo-dialog');
+    await expect(page.frameLocator('.mo-dialog iframe').locator('#proof')).toBeVisible();
+    await o.getByRole('button', { name: 'Comment on a spot' }).click(); await settled(page);
+    await o.getByRole('button', { name: 'Place pin at center' }).click();
+    await o.locator('.spot-text').fill('Comparison draft');
+    return { o, group };
+  }
+  // Under the fake clock, advance the popup's bounded 15 s check until its exact fetch is answered; returns that answer's status.
+  async function nextExact(page, world) {
+    const expectedStatus = world.status;
+    for (let i = 0; i < 20; i++) {
+      const seen = page.waitForResponse((r) => EXACT.test(new URL(r.url()).pathname) && r.request().resourceType() === 'fetch' && r.status() === expectedStatus, { timeout: 1500 }).catch(() => null);
+      await page.clock.runFor(16000);
+      const r = await seen;
+      if (r) { await page.evaluate(() => 0); return r.status(); }
+    }
+    throw new Error('the popup never re-fetched its exact comparison source');
+  }
+  test('with only 304 chat polls, the popup finds the 404 itself within its check interval, keeps the draft and view, and recovers only on a confirmed 200', async ({ page }) => {
+    const world = await comparisonWorld(page);
+    await page.clock.install();
+    const { o } = await openDraft(page, world);
+    await page.clock.runFor(1000); await page.clock.runFor(1000);
+    await o.getByRole('button', { name: 'Zoom in' }).click(); await settled(page);
+    await page.locator('.mo-dialog iframe').evaluate((el) => { el.dataset.mark = 'same'; });
+    const before = await state(page); const pin = await o.locator('.spot-pin').boundingBox();
+    // Settle until the thread's own polls are unchanged (304), then break the exact source: only the popup's timer can notice.
+    for (let i = 0; i < 6 && world.chat.slice(-2).some((c) => c !== 304) || world.chat.length < 2; i++) await page.clock.runFor(16000);
+    expect(world.chat.slice(-2).every((c) => c === 304)).toBe(true);
+    await expect.poll(() => world.inflight).toBe(0); // no earlier check is still on its way
+    const from = world.chat.length; world.status = 404;
+    expect(await nextExact(page, world)).toBe(404);
+    expect(world.chat.length).toBeGreaterThan(from); expect(world.chat.slice(from).every((c) => c === 304)).toBe(true);
+    await expect(o.locator('.mp-veil')).toBeVisible();
+    await expect(o.locator('.spot-text')).toHaveValue('Comparison draft');
+    await expect(o.getByRole('button', { name: 'Send comment' })).toBeDisabled();
+    await expect(o.getByRole('button', { name: 'Move pin' })).toBeDisabled();
+    expect(await state(page)).toEqual(before); expect(await o.locator('.spot-pin').boundingBox()).toEqual(pin);
+    await o.locator('.mo-files').click();
+    await expect(o.locator('.mo-dl-html')).toHaveAttribute('aria-disabled', 'true'); await expect(o.locator('.mo-dl-png')).toBeDisabled();
+    await o.locator('.mo-files').click(); await settled(page);
+    // An unknown answer (503) leaves it unavailable; only a success draws it usable again, in the same frame.
+    world.status = 503; expect(await nextExact(page, world)).toBe(503);
+    await expect(o.locator('.mp-veil')).toBeVisible(); await expect(o.getByRole('button', { name: 'Send comment' })).toBeDisabled();
+    world.status = 200; expect(await nextExact(page, world)).toBe(200);
+    await expect(o.locator('.mp-veil')).toBeHidden();
+    await expect(o.getByRole('button', { name: 'Send comment' })).toBeEnabled();
+    await expect(o.locator('.spot-text')).toHaveValue('Comparison draft');
+    expect(await page.locator('.mo-dialog iframe').evaluate((el) => el.dataset.mark)).toBe('same'); // the displayed frame was never replaced
+    expect((await state(page)).k).toBe(before.k);
+  });
+  test('a draft confirmed gone by a 404 stays read-only when reopened during a 503, and recovers only on a 200', async ({ page }) => {
+    const world = await comparisonWorld(page);
+    const { o, group } = await openDraft(page, world);
+    const link = group.getByRole('link', { name: 'Open full size — Mockup' });
+    const reopened = async (status) => {
+      world.status = status; const n = world.exact.length;
+      await link.click(); await expect.poll(() => world.exact.length, { timeout: 5000 }).toBeGreaterThan(n);
+      expect(world.exact[world.exact.length - 1]).toBe(status);
+    };
+    const readOnly = async () => {
+      await expect(o.locator('.mp-veil')).toBeVisible();
+      await expect(o.locator('.mo-title')).toHaveText('Today');
+      await expect(o.locator('.spot-text')).toHaveValue('Comparison draft'); await expect(o.locator('.spot-text')).toHaveAttribute('readonly', '');
+      await expect(o.locator('.spot-pin')).toBeVisible();
+      await expect(o.getByRole('button', { name: 'Send comment' })).toBeDisabled();
+      await expect(o.getByRole('button', { name: 'Move pin' })).toBeDisabled();
+      await expect(o.locator('.spot-box').getByRole('button', { name: 'Cancel', exact: true })).toBeEnabled();
+      await expect(o.getByRole('button', { name: 'Retry' })).toHaveCount(0);
+      await o.locator('.mo-files').click();
+      await expect(o.locator('.mo-dl-html')).toHaveAttribute('aria-disabled', 'true'); await expect(o.locator('.mo-dl-png')).toBeDisabled();
+      await o.locator('.mo-files').click();
+    };
+    await page.keyboard.press('Escape'); await expect(o).toHaveCount(0);
+    await reopened(404); await readOnly();
+    await page.keyboard.press('Escape'); await expect(o).toHaveCount(0);
+    await reopened(503); await readOnly();
+    await page.keyboard.press('Escape'); await expect(o).toHaveCount(0);
+    await reopened(200);
+    await expect(page.frameLocator('.mo-dialog iframe').locator('#proof')).toBeVisible();
+    await expect(o.locator('.mp-veil')).toBeHidden();
+    await expect(o.locator('.spot-text')).toHaveValue('Comparison draft');
+    await expect(o.getByRole('button', { name: 'Send comment' })).toBeEnabled();
+  });
+  test('a probe sent before the thread says the original is gone cannot revive it when it returns a 200', async ({ page }) => {
+    const world = await comparisonWorld(page);
+    await page.clock.install();
+    const { o, group } = await openDraft(page, world);
+    await page.keyboard.press('Escape'); await expect(o).toHaveCount(0);
+    world.status = 404;
+    await group.getByRole('link', { name: 'Open full size — Mockup' }).click(); // a fresh 404 reopen: the draft on an unavailable frame
+    await expect(o.locator('.mp-veil')).toBeVisible();
+    await expect(o.locator('.spot-text')).toHaveValue('Comparison draft');
+    // The next check is sent and held; meanwhile the thread's data says the original is gone; then the held request answers 200.
+    let started; const startedP = new Promise((r) => { started = r; }); let release; const released = new Promise((r) => { release = r; });
+    world.hold = { started, release: released }; world.status = 200;
+    for (let i = 0; i < 20 && world.hold; i++) await page.clock.runFor(16000);
+    await startedP;
+    world.availability = 'unavailable'; world.fresh = true;
+    // The thread's own poll carries the change; it has been applied once the chat row stops offering the original.
+    const link = group.getByRole('link', { name: 'Open full size — Mockup' });
+    for (let i = 0; i < 20 && await link.count() > 0; i++) { await page.clock.runFor(16000); await page.waitForTimeout(200); }
+    await expect(link).toHaveCount(0);
+    await expect(o.locator('.mp-veil')).toBeVisible();
+    release(); await page.evaluate(() => 0); await page.clock.runFor(100); await page.evaluate(() => 0);
+    await expect(o.locator('.mp-veil')).toBeVisible();
+    await expect(o.locator('.mo-dialog iframe, iframe')).toHaveCount(0); // still the empty ghost, no source drawn
+    await expect(o.getByRole('button', { name: 'Send comment' })).toBeDisabled();
+    await expect(o.locator('.spot-text')).toHaveValue('Comparison draft');
+  });
+});
+
+test.describe('mockups popup: Space-drag while placing', () => {
+  test.use({ viewport: DESKTOP });
+  async function placing(page) {
+    const { made } = await seedGallery();
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await page.locator('.gallery').getByRole('link', { name: 'Open full size' }).click();
+    const o = page.locator('.mo-dialog');
+    await expect(page.frameLocator('.mo-dialog iframe').locator('#screen')).toHaveText('Screen 1');
+    await o.getByRole('button', { name: 'Zoom in' }).click(); await settled(page);
+    await o.getByRole('button', { name: 'Comment on a spot' }).click(); await settled(page);
+    await expect(o.getByRole('button', { name: 'Place pin at center' })).toBeFocused(); // focus stays off the canvas
+    return o;
+  }
+  test('holding Space on the focused Place pin at center and dragging pans the canvas and marks nothing; releasing Space does not place the pin', async ({ page }) => {
+    const o = await placing(page);
+    const before = await state(page); const at = await centre(page);
+    await page.keyboard.down('Space');
+    await mouseDrag(page, at, 60, 40);
+    await page.keyboard.up('Space');
+    const after = await state(page);
+    expect(after.x).not.toBe(before.x); expect(after.y).not.toBe(before.y);
+    await expect(o.locator('.spot-pin')).toBeHidden(); await expect(o.locator('.spot-rect')).toBeHidden();
+    await expect(o.locator('.spot-box')).toContainText('Click, tap or drag on the mockup');
+    await expect(o.getByRole('button', { name: 'Place pin at center' })).toBeVisible(); // the Space that dragged did not press it
+    // The gesture state is cleared: the next plain drag marks an area.
+    const c2 = await centre(page); await mouseDrag(page, c2, 40, 30);
+    await expect(o.locator('.spot-rect')).toBeVisible();
+  });
+  test('a plain Space on the focused Place pin at center still presses it; Enter does too, and typing a space in the comment is untouched', async ({ page }) => {
+    const o = await placing(page);
+    await page.keyboard.press('Space');
+    await expect(o.locator('.spot-pin')).toBeVisible();
+    await o.locator('.spot-text').fill('');
+    await o.locator('.spot-text').pressSequentially('a b');
+    await expect(o.locator('.spot-text')).toHaveValue('a b');
+    await o.getByRole('button', { name: 'Move pin' }).press('Enter');
+    await expect(o.getByRole('button', { name: 'Place pin at center' })).toBeVisible();
+    await o.getByRole('button', { name: 'Place pin at center' }).press('Enter');
+    await expect(o.locator('.spot-pin')).toBeVisible();
+  });
+  test('Space held and then focus leaving the dialog clears the gesture', async ({ page }) => {
+    const o = await placing(page);
+    await page.keyboard.down('Space');
+    await o.getByRole('button', { name: 'Cancel', exact: true }).focus(); // focus stays inside: still held
+    await o.getByRole('button', { name: 'Cancel', exact: true }).evaluate((el) => el.blur());
+    await page.keyboard.up('Space');
+    const at = await centre(page); await mouseDrag(page, at, 40, 30);
+    await expect(o.locator('.spot-rect')).toBeVisible(); // a fresh drag marks again: no stuck Space
+  });
+});
+
+test.describe('mockups popup: placed phone hint', () => {
+  test.use({ viewport: PHONE, hasTouch: true });
+  test('the hint after a pin is placed reads exactly Drag to pan · pinch to zoom', async ({ page }) => {
+    const { made } = await seedGallery();
+    await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+    await page.locator('.gallery').getByRole('link', { name: 'Open full size' }).click();
+    const o = page.locator('.mo-dialog');
+    await expect(page.frameLocator('.mo-dialog iframe').locator('#screen')).toBeVisible();
+    await o.getByRole('button', { name: 'Comment on a spot' }).click();
+    await o.getByRole('button', { name: 'Place pin at center' }).click();
+    await expect(o.locator('.spot-pin')).toBeVisible();
+    await expect(o.locator('.mp-hint')).toHaveText('Drag to pan · pinch to zoom');
   });
 });

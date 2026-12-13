@@ -1039,32 +1039,73 @@ textarea.has-cred-warn::placeholder { color: var(--ink-2); opacity: 1; }
 }
 #chat > .return-mark, .return-mark { position: relative; outline: 2px dashed var(--accent-vis); outline-offset: 4px; }
 .return-mark::after { content: 'You were here'; position: absolute; right: 0; bottom: -18px; z-index: 1; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--accent-line); background: var(--bg); color: var(--accent-hi); font-size: 11px; }
-/* The overlay: a modal panel over the thread; on a phone, a sheet from the bottom. */
+/* The Mockups popup: a centred modal over the thread with the original mockup in a zoomable canvas, its screens in a rail beside it
+   and the spot-comment composer under the canvas. Colours come from the app theme; only the mockup keeps its own. */
 html:has(body.mockups-open) { overflow: hidden; }
 body.mockups-open { overflow: clip; }
 .mo { position: fixed; inset: 0; z-index: 41; }
 .mo-scrim { position: fixed; inset: 0; background: #000c; overscroll-behavior: contain; }
-.mo-dialog { position: fixed; z-index: 1; inset: 84px 60px 30px 210px; display: flex; flex-direction: column; min-height: 0; background: var(--panel-3); border: 1px solid var(--line-2); border-radius: 14px; box-shadow: 0 10px 40px #000a; overflow: hidden; }
-.mo-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
-.mo-titles { flex: 1 1 200px; min-width: 0; }
-.mo-title { margin: 0; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
-.mo-head button { min-height: 44px; min-width: 44px; }
+html[data-theme-mode="light"] .mo-scrim { background: #0006; }
+.mo-dialog { --mo-gap: 24px; position: fixed; z-index: 1; inset: var(--mo-gap); display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--panel-3); color: var(--ink); border: 1px solid var(--line-2); border-radius: 14px; box-shadow: 0 10px 40px #000a; overflow: hidden; }
+html[data-theme-mode="light"] .mo-dialog { box-shadow: 0 10px 40px #0004; }
+.mo-head { flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+.mo-titles { flex: 1 1 auto; min-width: 0; }
+.mo-title { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; }
+.mo-head button, .mo-tool button, .mo-files-view .btn { min-height: 44px; min-width: 44px; }
 .mo-head .primary { font-weight: 600; }
+/* The popup's primary buttons use the app's primary-entry colours: deep blue with white text in the default light theme, the accent elsewhere. */
+.mo-dialog button.primary, .mo-dialog .btn.primary { background: var(--private-entry-primary-bg, var(--accent)); border-color: var(--private-entry-primary-bg, var(--accent)); color: var(--private-entry-primary-ink, var(--accent-ink)); }
+.mo-dialog button.primary:hover:not(:disabled), .mo-dialog .btn.primary:hover:not(:disabled) { background: var(--private-entry-primary-hover, var(--accent-hover)); border-color: var(--private-entry-primary-hover, var(--accent-hover)); color: var(--private-entry-primary-hover-ink, var(--accent-hover-ink)); }
+/* The approved default light popup draws Close and Send comment in #1f6fb8 with white text; configured themes keep their own accent. */
+html[data-theme-mode="light"][data-theme-preset="default"] .mo-dialog button.primary:not(:hover), html[data-theme-mode="light"][data-theme-preset="default"] .mo-dialog .btn.primary:not(:hover),
+html[data-theme-mode="light"][data-theme-preset="default"] .mo-dialog button.primary:disabled, html[data-theme-mode="light"][data-theme-preset="default"] .mo-dialog .btn.primary:disabled { background: #1f6fb8; border-color: #1f6fb8; color: #fff; }
+.mo-close { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.mo-close > span:first-child { font-size: 17px; line-height: 1; }
 .mo-warning { margin: 0; padding: 8px 16px; background: var(--warn-bg); border-bottom: 1px solid var(--warn-line); color: var(--warn); font-size: 13px; }
-.mo-warning[hidden], .mo-history[hidden], .mo-hint[hidden] { display: none; }
-.mo-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 18px; }
-.mo-body > .mgroup { border: 0; background: none; border-radius: 0; overflow: visible; }
-.mo-body .mg-top, .mo-body .mg-note { display: none; }
-.mo-body .mgroup .mg-main { padding: 0; grid-template-columns: minmax(0, 1fr) minmax(240px, 360px); grid-template-areas: 'stage listhead' 'stage list' 'stage actions' 'stage hint' 'stage spot'; grid-template-rows: auto auto auto auto 1fr; align-items: start; }
-.mo-body .mgroup .mg-list-head { grid-area: listhead; }
-
-.mo-body .mgroup .mg-stage { grid-area: stage; --stage-h: min(376px, calc(100vh - 330px)); }
-.mo-body .mgroup .mg-list { grid-area: list; max-height: min(420px, calc(100vh - 380px)); height: auto; }
-.mo-body .mgroup .mg-actions { grid-area: actions; }
-.mo-body .mgroup .mg-spot { grid-area: spot; }
-.mo-body .mgroup:not(.multi) .mg-main { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'stage' 'actions' 'hint' 'spot'; grid-template-rows: auto; }
-.mo-fullsize { display: none; }
-.mo-hint { grid-area: hint; margin: 0; padding: 0; font-size: 12px; }
+.mo-warning[hidden], .mo-history[hidden], .mo-files-view[hidden], .mo-tool [hidden] { display: none; }
+/* The way back, said with the dialog to assistive technology only. */
+.mo-hint { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.mo-tool { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--panel); min-width: 0; }
+.mo-grow { flex: 1; min-width: 0; }
+.mo-name { flex: 0 1 auto; font-weight: 600; font-size: 14px; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.mo-info { font-size: 12px; margin-right: 6px; white-space: nowrap; }
+.mo-picker { display: none; }
+/* The approved default dark popup marks the current zoom with the accent text alone: no fill and no inset outline. */
+html[data-theme-mode="dark"][data-theme-preset="default"] .mo-zoom .picture-zoom-controls button.on, html[data-theme-mode="dark"][data-theme-preset="default"] .mo-zoom .picture-zoom-controls button.on:hover:not(:disabled) { background: transparent; box-shadow: none; }
+.mo-zoom { display: flex; flex: none; }
+.mo-spot-host { display: flex; flex: none; margin-left: auto; }
+/* Below a wide window the size line gives way, so Comment on a spot keeps its place in the toolbar; what still does not fit wraps to a second row. */
+@media (max-width: 1099px) { .mo-info { display: none; } }
+.mo-spot-host .spot-btn { min-height: 44px; padding: 0 14px; font-size: inherit; }
+.mo-spot-host .spot-btn::before { content: '✎\00a0'; }
+.mo-spot-host .spot-btn[hidden] { display: none; }
+.mo-files-view { flex: none; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.mo-files-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.mo-files-actions .btn { display: inline-flex; align-items: center; justify-content: center; }
+.mo-dl-html.disabled { opacity: .5; pointer-events: none; }
+.mo-files-note { margin: 8px 0 0; font-size: 13px; }
+.mo-files-note[hidden] { display: none; }
+.mo-body { position: relative; flex: 1 1 auto; min-height: 0; display: flex; overflow: hidden; }
+.mo-body > .mgroup { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; border: 0; background: none; border-radius: 0; overflow: visible; }
+.mo-body .mg-top, .mo-body .mg-note, .mo-body .mg-actions, .mo-body .mg-spot, .mo-body .mg-list-hint { display: none; }
+.mo-body .mgroup .mg-main { flex: 1 1 auto; min-width: 0; min-height: 0; padding: 0; gap: 0; display: grid; grid-template-columns: minmax(0, 1fr) 260px; grid-template-rows: minmax(0, 1fr); grid-template-areas: 'stage rail'; }
+.mo-dialog.single .mg-main { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'stage'; }
+.mo-body .mgroup .mg-stage { grid-area: stage; grid-column: auto; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; min-width: 0; min-height: 0; max-height: none; padding: 0; border: 0; border-radius: 0; background: none; overflow-x: hidden; overflow-y: auto; }
+/* The rail: the screens in a compact list of 44px rows, the keys right under it. */
+.mo-rail { grid-area: rail; display: flex; flex-direction: column; align-items: stretch; gap: 0; min-height: 0; padding: 12px; overflow-y: auto; overscroll-behavior: contain; border-left: 1px solid var(--line); background: var(--panel-3); }
+.mo-dialog.single .mo-rail { display: none; }
+.mo-rail .mg-list-head { display: block; margin: 0 0 6px; }
+.mo-body .mgroup .mo-rail .mg-list { flex: none; grid-column: auto; max-height: none; min-height: 0; height: auto; overflow: hidden; background: var(--panel); }
+.mo-rail .mg-item[aria-current="true"] { background: var(--human); }
+/* One line per screen: the number and the name side by side, the version badge at the end, a long name cut with an ellipsis. */
+.mo-rail .mg-item { height: 44px; padding-block: 0; }
+.mo-rail .mg-label { flex: 1 1 auto; flex-wrap: nowrap; overflow: hidden; }
+.mo-rail .mg-num { flex: none; }
+.mo-rail .mg-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
+.mo-rail .mg-label > .mg-chip { flex: none; }
+/* The approved rail gives every version badge, the unchanged one included, the green treatment; the row's name still says whether it changed. */
+.mo-rail .mg-item > .mg-chip:not(.mg-sel-chip) { border-color: var(--good-line); background: var(--good-soft); color: var(--good-text); }
+.mo-keys { margin: 12px 0 0; padding: 0; font-size: 12px; }
 .mo-history { flex: none; max-height: 40%; overflow-y: auto; padding: 4px 16px 8px; border-bottom: 1px solid var(--line); }
 .mo-history-row { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--line); }
 .mo-history-row:first-child { border-top: 0; }
@@ -1073,28 +1114,106 @@ body.mockups-open { overflow: clip; }
 .mo-history-item small { color: var(--dim); font-size: 11px; }
 .mo-tag { color: var(--accent-vis); font-size: 12px; }
 .mo button:focus-visible, .mo a:focus-visible { outline: 2px solid var(--accent-vis); outline-offset: 2px; }
-@media (min-width: 600px) { .mo-body .mgroup.multi .mg-list-head { display: block; } }
-@media (max-width: 899px) { .mo-dialog { inset: 40px 24px 24px 24px; } }
+/* The canvas: the shared picture viewport (picture-viewport.js) with the popup's own surface and overlays. */
+.mo .picture-viewport { position: relative; flex: 1 1 0; min-height: 72px; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; background: var(--figure); }
+.mo .picture-viewport:focus-visible { outline: 2px solid var(--accent-vis); outline-offset: -2px; }
+.mo .picture-viewport.is-panning, .mo .picture-viewport.is-panning .spot-layer { cursor: grabbing; }
+.mo .picture-stage { position: absolute; top: 0; left: 0; width: max-content; transform-origin: 0 0; will-change: transform; }
+.mo .picture-mockup-wrap { position: relative; display: block; width: max-content; flex: none; }
+.mo .picture-viewport .picture-mockup { display: block; box-sizing: content-box; flex: none; border: 1px solid var(--line-2); background: #fff; pointer-events: none; box-shadow: 0 6px 28px rgb(0 0 0 / .45); }
+.mo .picture-viewport .picture-mockup.mp-ghost { background: repeating-linear-gradient(135deg, #f1f3f5 0 12px, #e6e9ec 12px 24px); }
+.mo .picture-viewport .spot-layer { touch-action: none; cursor: inherit; outline: 0; }
+.mo .mp-placing .spot-layer { cursor: crosshair; outline: 2px dashed var(--accent-vis); outline-offset: -2px; }
+.mo .picture-hint { position: absolute; left: 12px; bottom: 10px; z-index: 3; max-width: calc(100% - 24px); font-size: 12px; color: var(--dim); background: color-mix(in srgb, var(--panel) 85%, transparent); border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; pointer-events: none; }
+.picture-zoom-controls { display: flex; align-items: center; overflow: hidden; border: 1px solid var(--line-2); border-radius: 8px; background: var(--panel); }
+.picture-zoom-controls button { min-width: 44px; min-height: 44px; padding: 0 10px; border: 0; border-radius: 0; background: transparent; color: var(--ink-2); font-size: 17px; white-space: nowrap; }
+.picture-zoom-controls button + button { border-left: 1px solid var(--line); }
+.picture-zoom-controls button:hover:not(:disabled) { background: var(--panel-2); color: var(--ink); }
+.picture-zoom-controls button:focus-visible { outline-offset: -2px; }
+.picture-zoom-controls button:disabled { opacity: .45; cursor: default; }
+.picture-zoom-controls [data-action="zoom-reset"] { min-width: 64px; font-size: 12px; }
+.picture-zoom-controls [data-action="zoom-fit"], .picture-zoom-controls [data-action="zoom-actual"] { font-size: 12px; }
+/* Fit and 100% say which one the view is at. */
+.picture-zoom-controls button.on { background: var(--accent-soft); color: var(--accent-hi); box-shadow: inset 0 0 0 1px var(--accent-line); }
+.picture-zoom-controls button.on:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent-hi); }
+.mp-center { position: absolute; left: 50%; top: 50%; z-index: 4; width: 30px; height: 30px; margin: -15px 0 0 -15px; border: 2px solid var(--accent-vis); border-radius: 50%; background: color-mix(in srgb, var(--accent-vis) 14%, transparent); pointer-events: none; box-shadow: 0 0 0 1px #fff8; }
+.mp-center::before, .mp-center::after { content: ''; position: absolute; background: var(--accent-vis); }
+.mp-center::before { left: 50%; top: -8px; bottom: -8px; width: 2px; margin-left: -1px; }
+.mp-center::after { top: 50%; left: -8px; right: -8px; height: 2px; margin-top: -1px; }
+.mp-center.off { opacity: .4; border-style: dashed; }
+.mp-center[hidden], .mp-veil[hidden] { display: none; }
+.mp-veil { position: absolute; inset: 0; z-index: 6; display: flex; align-items: center; justify-content: center; padding: 16px; text-align: center; font-size: 14px; color: var(--ink); background: color-mix(in srgb, var(--figure) 82%, transparent); cursor: default; }
+.mp-message { flex: 1 1 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px 16px; text-align: center; background: var(--figure); color: var(--ink-2); font-size: 14px; }
+.mp-message p { margin: 0; max-width: 46ch; }
+/* The pin: the app's accent teardrop with a white centre, drawn 26px wide whatever the zoom. The box stands on the marked pixel (its bottom
+   centre is the teardrop's point) and is scaled back by the zoom about that point, so the point never moves. */
+.mo .spot-pin { width: 26px; height: 32px; border: 0; border-radius: 0; background: none; box-shadow: none; transform-origin: 50% 100%; transform: translate(-50%, -100%) scale(var(--spot-inv-scale, 1)); }
+.mo .spot-pin::before, .mo .spot-pin::after { content: ''; position: absolute; box-sizing: border-box; }
+.mo .spot-pin::before { left: 0; top: .6px; width: 26px; height: 26px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: var(--accent-vis); border: 2px solid #fff; box-shadow: 0 2px 6px #0007; }
+.mo .spot-pin::after { left: 8px; top: 8.6px; width: 10px; height: 10px; border-radius: 50%; background: #fff; }
+.mo .spot-rect { border-color: var(--accent-vis); background: color-mix(in srgb, var(--accent-vis) 16%, transparent); }
+/* The composer sits under the canvas, never over it. */
+.mo-body .mg-stage > .spot-box { flex: none; position: static; bottom: auto; margin: 0; padding: 10px 12px; gap: 8px; border-top: 1px solid var(--line); background: var(--panel); }
+.mo-body .mg-stage > .spot-box .spot-hint { display: none; }
+.mo-body .mg-stage > .spot-box .spot-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.mo-body .mg-stage > .spot-box .spot-title { flex: none; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.mo-body .mg-stage > .spot-box .spot-status { min-width: 0; margin: 0; font-size: 12px; text-align: right; }
+.mo-body .mg-stage > .spot-box .spot-text { height: 64px; min-height: 64px; resize: none; background: var(--panel-3); }
+.mo-body .mg-stage > .spot-box .actions .btn { min-height: 44px; min-width: 44px; }
+.mo-body .mg-stage > .spot-box .actions .primary { margin-left: auto; }
+/* A visual viewport that is smaller than the layout viewport (an on-screen keyboard) or scrolled inside it: the dialog sits on what can be seen,
+   whatever the layout width, and what no longer fits scrolls inside the canvas column. */
+.mo-dialog.follows-visual { inset: auto; left: calc(var(--mo-vl, 0px) + var(--mo-gap)); width: calc(var(--mo-vw, 100vw) - 2 * var(--mo-gap)); top: calc(var(--mo-vt, 0px) + var(--mo-gap)); height: calc(var(--mo-vh, 100dvh) - 2 * var(--mo-gap)); }
+.mo-dialog.short { --mo-gap: 8px; }
 @media (max-width: 599px) {
-  .mo-dialog { inset: 112px 0 0 0; border-radius: 14px 14px 0 0; display: grid; grid-template-columns: max-content max-content minmax(0, 1fr) max-content; grid-template-rows: auto auto auto minmax(0, 1fr) auto;
-    grid-template-areas: 'titles titles titles close' 'warning warning warning warning' 'history history history history' 'body body body body' 'fullsize toggle . files'; }
-  /* The sheet's grip: a quiet bar centred above the header. */
-  .mo-dialog::before { content: ''; position: absolute; top: 9px; left: 50%; width: 40px; height: 4px; margin-left: -20px; border-radius: 2px; background: var(--line-2); opacity: .8; pointer-events: none; }
-  .mo-head { display: contents; }
-  .mo-titles { grid-area: titles; box-sizing: border-box; min-height: 93px; padding: 26px 0 17px 12px; }
-  .mo-close { grid-area: close; align-self: start; margin: 31px 12px 0 8px; }
-  .mo-warning { grid-area: warning; }
-  .mo-history { grid-area: history; }
-  .mo-body { grid-area: body; padding: 12px; border-top: 1px solid var(--line); }
-  /* Open full size sits in the footer beside Version history; the copy in the body is for wider screens. */
-  .mo-fullsize:not([hidden]) { grid-area: fullsize; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-height: 44px; min-width: 44px; margin: 10px 8px 9px 12px; padding: 0 10px; font-size: 14px; }
-  .mo-history-toggle { grid-area: toggle; margin: 10px 0 9px; padding-inline: 10px; justify-self: start; }
-  .mo-files { grid-area: files; margin: 10px 12px 9px 0; justify-self: end; }
-  .mo-body .mg-actions a.btn { display: none; }
-  .mo-body .mgroup .mg-main, .mo-body .mgroup:not(.multi) .mg-main { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'stage' 'list' 'actions' 'hint' 'spot'; grid-template-rows: auto; }
-  .mo-body .mgroup .mg-stage { --stage-h: min(226px, calc(100vh - 460px)); }
-  .mo-body .mgroup .mg-list { max-height: 200px; }
+  .mo-dialog { --mo-gap: 8px; inset: auto; left: calc(var(--mo-vl, 0px) + 8px); width: calc(var(--mo-vw, 100vw) - 16px); top: calc(var(--mo-vt, 0px) + 8px); height: calc(var(--mo-vh, 100dvh) - 16px); border-radius: 12px; }
+  .mo-head { padding: 8px 12px; gap: 6px; }
+  .mo-head button { padding: 0 10px; }
+  .mo-history-toggle { font-size: 0; }
+  .mo-history-toggle::after { content: 'History'; font-size: 14px; }
+  .mo-history-toggle[aria-expanded="true"]::after { content: 'Hide'; }
+  .mo-close .mo-close-text { display: none; }
+  .mo-close { padding: 0; }
+  /* The selected screen's short name and version on one line; the full name is in the picker, the tooltip and the dialog's name. */
+  .mo-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.3; }
+  .mo-tool { padding: 6px 10px; gap: 6px; }
+  .mo-prev, .mo-next, .mo-name, .mo-info, .mo-grow { display: none; }
+  .mo-picker:not([hidden]) { display: inline-flex; flex: 1 1 0; min-width: 0; justify-content: space-between; gap: 6px; padding: 0 10px; }
+  .mo-picker-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mo-zoom .picture-zoom-controls button { min-width: 40px; padding: 0 6px; }
+  .mo-zoom .picture-zoom-controls [data-action="zoom-actual"] { display: none; }
+  .mo-zoom .picture-zoom-controls [data-action="zoom-reset"] { min-width: 48px; }
+  .mo-zoom .picture-zoom-controls [data-action="zoom-fit"] { padding: 0 8px; }
+  .mo-spot-host .spot-btn { padding: 0; min-width: 44px; font-size: 0; }
+  .mo-spot-host .spot-btn::before { content: '✎'; font-size: 18px; }
+  .mo-body .mgroup .mg-main { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'stage'; }
+  .mo-rail { display: none; }
+  .mo-dialog.picker-open .mo-rail { display: flex; position: absolute; z-index: 7; top: 0; left: 8px; right: 8px; max-height: 70%; border: 1px solid var(--line-2); border-radius: 10px; box-shadow: 0 10px 30px #0008; }
+  .mo-body .mg-stage > .spot-box { padding: 10px 12px; gap: 8px; }
+  .mo-body .mg-stage > .spot-box .spot-status { font-size: 12px; }
+  .mo-body .mg-stage > .spot-box .actions { gap: 8px; }
+  .mo-body .mg-stage > .spot-box .actions .btn { flex: 1 1 0; min-width: 0; }
+  .mo-body .mg-stage > .spot-box .actions .primary { flex: 1.4 1 0; margin-left: 0; }
+  .mo-body .mg-stage > .spot-box .spot-error { flex: 1 0 100%; }
+  /* An empty error row takes no room; a real message still shows. */
+  .mo-body .mg-stage > .spot-box .spot-error:empty { display: none; }
+  .mo-body .mg-stage > .spot-box .actions .btn { font-size: 14px; line-height: 1.25; white-space: normal; }
 }
+/* From 360px up, the popup's Send comment takes wider inline padding so the 14px label wraps to the approved two lines at 390px, with "comment" whole; below that the label is wider than its button's text area anyway. */
+@media (min-width: 360px) and (max-width: 599px) {
+  .mo-body .mg-stage > .spot-box .actions .primary { padding: 3px 24px; } /* the two lines fit inside the 44px hit height */
+}
+/* A short visible area (a landscape phone, or the keyboard up on a small one): the composer trims itself so the canvas and every action stay reachable. */
+@media (max-height: 560px) {
+  .mo-body .mg-stage > .spot-box { padding: 6px 10px; gap: 4px; }
+  .mo-body .mg-stage > .spot-box .spot-text { height: 40px; min-height: 40px; }
+}
+.mo-dialog.short .mo-body .mg-stage > .spot-box { padding: 6px 10px; gap: 4px; }
+.mo-dialog.short .mo-body .mg-stage > .spot-box .spot-text { height: 40px; min-height: 40px; }
+.mo-dialog.short .picture-viewport { min-height: 48px; }
+.mo-dialog.short .mo-head { padding-block: 4px; }
+.mo-dialog.short .mo-head .mg-eyebrow { display: none; }
+.mo-dialog.short .mo-tool { padding-block: 4px; }
 
 
 /* ---- helper agents strip: the first thing inside the composer ---- */

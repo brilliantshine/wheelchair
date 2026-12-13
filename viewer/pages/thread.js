@@ -554,6 +554,8 @@
     clearEdgeReveal();
     if (!listCollapsed) window.dispatchEvent(new Event('resize'));
   });
+  // Shows or hides the desktop Files column without touching what the reader saved; the toggle below saves.
+  let applySideCollapsed = () => {};
   {
     const btn = $('side-collapse');
     const apply = (shut) => {
@@ -561,6 +563,7 @@
       btn.setAttribute('aria-expanded', String(!shut));
       btn.title = (shut ? 'Show ' : 'Hide ') + 'the files panel'; btn.setAttribute('aria-label', btn.title);
     };
+    applySideCollapsed = apply;
     let shut = false; try { shut = localStorage.getItem('wheelchair.sideCollapsed') === '1'; } catch (e) { /* stays open */ }
     apply(shut);
     btn.addEventListener('click', () => {
@@ -1487,7 +1490,7 @@
   function pictureList() {
     const byFile = new Map();
     for (const c of data.cards) if (isArtifact(c)) { byFile.delete(window.WCDiagram.fileKey(c)); byFile.set(window.WCDiagram.fileKey(c), c); }
-    const out = [...byFile.values()].map((c) => ({ title: c.title || window.WCDiagram.artifactName(c), href: pictureHref(c) }));
+    const out = [...byFile.values()].map((c) => ({ title: c.title || window.WCDiagram.artifactName(c), href: pictureHref(c), mockup: c.format === 'mockup' ? c.id : '' }));
     for (const a of data.asides || []) {
       for (const g of a.graphs || []) {
         out.push({ title: asideTitle(a), href: '/wheelchair/app/picture?thread=' + encodeURIComponent(id) + '&aside=' + encodeURIComponent(a.id) + '&entry=' + g.entry });
@@ -1545,7 +1548,11 @@
       }
       if (pictures.length) {
         list.appendChild(el('span', 'file dim', 'artifacts/ \u00b7 ' + pictures.length + (pictures.length === 1 ? ' artifact' : ' artifacts')));
-        for (const p of pictures) { const a = el('a', 'file graph', p.title); a.href = p.href; list.appendChild(a); }
+        for (const p of pictures) {
+          const a = el('a', 'file graph', p.title); a.href = p.href; list.appendChild(a);
+          // A mockup entry opens in the popup. The phone sheet hides while it is open and comes back, with focus here, on close.
+          if (p.mockup) a.addEventListener('click', (ev) => popupClick(ev, a, () => ({ card: p.mockup, files: { key: p.href } })));
+        }
       }
       sec.appendChild(list); into.appendChild(sec);
     }
@@ -1620,8 +1627,13 @@
   // The Mockups overlay: Escape closes it and Tab stays inside it, unless an aside or the assistant is on top.
   document.addEventListener('keydown', (ev) => {
     if (!overlay || !filesSheet.hidden) return;
-    if (document.querySelector('.wc-asst-panel:not([hidden]), #aside-panel:not([hidden])')) return;
-    if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); closeMockups(); return; }
+    // The popup is modal over an open desktop aside; only the assistant panel can still be above it.
+    if (document.querySelector('.wc-asst-panel:not([hidden])')) return;
+    if (ev.key === 'Escape') {
+      ev.preventDefault(); ev.stopPropagation();
+      if (overlay.dialog.classList.contains('picker-open')) { overlay.dialog.classList.remove('picker-open'); overlay.pickerBtn.setAttribute('aria-expanded', 'false'); overlay.pickerBtn.focus(); return; }
+      closeMockups(); return;
+    }
     if (ev.key !== 'Tab') return;
     const items = [...overlay.dialog.querySelectorAll('a[href], button:not(:disabled), textarea:not(:disabled), [tabindex="0"]')].filter((n) => n.getClientRects().length && !n.closest('[hidden]'));
     if (!items.length) return;
@@ -3439,7 +3451,8 @@
       const preview = box.querySelector('.gallery-preview');
       const actions = box.querySelector('.gallery-actions');
       const focusedAction = actions.contains(document.activeElement) ? (document.activeElement.matches('.spot-btn') ? '.spot-btn' : 'a.btn') : null;
-      const rendered = renderCard(card);
+      // Open full size opens the popup on this version's order and this screen, and closing returns to this row's own link.
+      const rendered = renderCard(card, { popupFor: () => ({ version: gallerySelection.version, member: card.id, reopen: () => chatEl.querySelector('[data-key="gallery"] .gallery-actions a.btn') }) });
       preview.replaceChildren(rendered);
       const bar = rendered.querySelector('.diagram-bar');
       actions.replaceChildren(...[bar?.querySelector('a.btn'), bar?.querySelector('.spot-btn')].filter(Boolean));
@@ -3553,8 +3566,12 @@
     }
     list.addEventListener('scroll', paintHint, { passive: true });
     if (typeof ResizeObserver === 'function') new ResizeObserver(paintHint).observe(list);
+    // A screen that goes missing or comes back changes its row's name, so the list repaints when availability changes.
+    const availOf = () => ids.map((x) => (memberOf(x) ? '1' : '0')).join('');
+    let availSig = '';
     function paintList() {
       const focused = list.contains(document.activeElement) ? document.activeElement.dataset.member : null;
+      availSig = availOf();
       rows = screenRows(ids);
       list.textContent = '';
       list.hidden = ids.length < 2;
@@ -3570,6 +3587,11 @@
         b.append(label);
         const extra = opts.rowChip && opts.rowChip(r.id);
         if (extra) b.append(extra);
+        // A badge that shows less than it means says the rest in the row's name and tooltip.
+        if (extra && extra.dataset.full) {
+          const said = [String(i + 1), r.name, ...r.chips].join(' ') + ', ' + extra.dataset.full;
+          b.title = said; b.setAttribute('aria-label', said);
+        }
         li.append(b); list.append(li);
       });
       if (focused) list.querySelector('.mg-item[data-member="' + CSS.escape(focused) + '"]')?.focus({ preventScroll: true });
@@ -3589,7 +3611,10 @@
       const n = opts.note && id ? opts.note(id) : null;
       noteEl.replaceChildren(...[n].filter(Boolean)); noteEl.hidden = !n;
       const sig = id && JSON.stringify([id, card]);
-      if (sig !== mountedSig) {
+      if (sig !== mountedSig && opts.mountStage) {
+        mountedSig = sig;
+        opts.mountStage(id, id ? card : null, stage);
+      } else if (sig !== mountedSig) {
         mountedSig = sig;
         const focusedAction = actions.contains(document.activeElement) ? (document.activeElement.matches('.spot-btn') ? '.spot-btn' : 'a.btn') : null;
         spotHost.replaceChildren();
@@ -3607,6 +3632,10 @@
           const mb = rendered.querySelector('.mockup-box');
           if (mb && card.width > 0 && card.height > 0) { mb.style.setProperty('--mw', card.width + 'px'); mb.style.setProperty('--ar', String(card.width / card.height)); }
           actions.replaceChildren(...[link, spot].filter(Boolean));
+          // Open full size opens the popup on this screen; a modified click or a new tab still reaches the picture page.
+          const target = opts.popupFor ? () => opts.popupFor(id) : null;
+          if (link && target) link.addEventListener('click', (ev) => popupClick(ev, link, target));
+          if (opts.actions === false) { actions.hidden = !(link && target && target()); if (spot) spot.hidden = true; }
           // The comment box opens under the actions, not inside the light preview stage.
           spotHost.replaceChildren(...[rendered.querySelector('.spot-box')].filter(Boolean));
           bar?.remove();
@@ -3635,7 +3664,7 @@
       update(next) {
         const changed = next.join('\n') !== ids.join('\n');
         ids = [...next];
-        if (changed) paintList();
+        if (changed || availOf() !== availSig) paintList();
         paintSelection(false);
         scrollToItem(list.querySelector('.mg-item[aria-current="true"]'));
       },
@@ -3758,6 +3787,12 @@
         const link = el('a', 'btn small', 'Open ' + label);
         link.href = picture(entry, side);
         link.setAttribute('aria-label', 'Open full size — ' + label);
+        // The popup keeps this descriptor to itself; it is not a card of the thread, so nothing else can find it.
+        if (!built) link.addEventListener('click', (ev) => popupClick(ev, link, () => {
+          const x = 'comparison:' + group.id + ':' + entry.id;
+          return { card: x, descriptor: { id: x, format: 'mockup', title: entry.name, plan: file.plan, artifact: file.artifact, graph: file.graph, width, height, popup: { kind: 'comparison', group: group.id, entry: entry.id, file: info.file } },
+            reopen: () => box.isConnected ? box.querySelector('.comparison-half:last-child a.btn') : chatEl.querySelector('[data-group="' + CSS.escape(occ) + '"] .comparison-half:last-child a.btn') };
+        }));
         actions.append(link);
         if (built) {
           const img = el('img', 'comparison-image');
@@ -3929,6 +3964,7 @@
     }
     const group = buildGroup({
       occ: 'reply:' + reply.id, kind: 'reply', ids, back: 'row-' + key, label: 'Updated mockups',
+      popupFor: (id) => ({ version: reply.version_id, member: id, row: key, reopen: () => chatEl.querySelector('[data-group="reply:' + CSS.escape(reply.id) + '"] .mg-actions a.btn') }),
       head: (id, i) => ({ eyebrow: replyEyebrow(reply, ids.length), title: ids.length > 1 ? (screenRows(ids)[i]?.name || '') : (memberOf(id)?.title || 'Unavailable screen'),
         chip: ids.length > 1 ? (i + 1) + ' of ' + ids.length : replyScope(reply) }),
       note: (id) => {
@@ -3977,6 +4013,13 @@
     const approval = card.mockup_approval, ids = approval.members || [];
     const group = buildGroup({
       occ: 'approval:' + card.id + (inPinned ? ':pin' : ''), kind: 'approval', ids, actions: false, label: 'Approve mockups',
+      // Open full size stays inside the question's frozen, ordered set; a withdrawn or replaced question keeps its plain preview.
+      popupFor: (id) => {
+        const status = approvalStatus(card);
+        if (status === 'Withdrawn' || status === 'Replaced' || !memberOf(id)) return null;
+        return { fixed: { ids: [...ids], eyebrow: 'Approve mockups', title: 'Selected set · ' + ids.length + (ids.length === 1 ? ' screen' : ' screens') }, member: id,
+          reopen: () => chatEl.querySelector('[data-group="approval:' + CSS.escape(card.id) + (inPinned ? ':pin' : '') + '"] .mg-actions a.btn') };
+      },
       head: () => ({ eyebrow: 'Approve mockups', title: 'Selected set · ' + ids.length + (ids.length === 1 ? ' screen' : ' screens'),
         chip: approvalStatus(card) }),
       rowChip: (id) => { const t = approvalLabel(approval, id); return t ? chip(t, 'mut') : null; },
@@ -3984,7 +4027,7 @@
     return group.node;
   }
 
-  // ---- the Mockups overlay: the full current set over the thread ----
+  // ---- the Mockups popup: the original of the picked screen, with the screens beside it ----
   let overlay = null;
   function overlayVersions() {
     const g = data?.gallery; if (!g) return [];
@@ -3992,39 +4035,163 @@
     if (g.earlier) sets.push({ ...g.earlier, id: 'earlier' });
     return sets;
   }
-  const overlaySet = (vid) => vid === 'earlier' ? data.gallery.earlier : data.gallery.versions.find((v) => v.id === vid);
+  const overlaySet = (vid) => !data?.gallery ? undefined : vid === 'earlier' ? data.gallery.earlier : data.gallery.versions.find((v) => v.id === vid);
+  const overlayVersion = (g) => g.current && overlaySet(g.current) ? g.current : g.versions.at(-1)?.id || 'earlier';
   function overlayDefault(want = {}) {
     const g = data.gallery;
-    const version = want.version && overlaySet(want.version) ? want.version : (g.current && overlaySet(g.current) ? g.current : g.versions.at(-1)?.id || 'earlier');
+    const version = want.version && overlaySet(want.version) ? want.version : overlayVersion(g);
     const set = overlaySet(version);
     return { version, member: want.member && set?.members.includes(want.member) ? want.member : set?.members[0] || null };
   }
+  // The screen the popup's viewer draws for one mockup card: where its original comes from and how it is exported.
+  // A comparison's Mockup half and an image card's embedded mockup are not cards of the gallery; the popup holds their descriptor
+  // (`popup`) for as long as it is open, and the routes follow it.
+  function popupScreen(card) {
+    const ctx = { id, archived: thread().archived, worktree: planRoot(thread()) };
+    const file = window.WCDiagram.artifactName(card);
+    const spec = { plan: card.plan, artifact: card.artifact, graph: card.graph, width: card.width, height: card.height, title: card.title || file };
+    const base = { id: card.id, card, spec, fileName: file, draftKey: 'popup|' + card.id + '|' + file, sig: JSON.stringify([card.id, card.plan, file, card.width, card.height, card.title]) };
+    const x = card.popup;
+    if (x && x.kind === 'comparison') {
+      const url = T + '/comparison/' + encodeURIComponent(x.group) + '/' + encodeURIComponent(x.entry);
+      return { ...base, draftKey: 'popup|' + card.id + '|' + x.file, load: () => window.WCDiagram.comparisonHtml(url + '/mockup'),
+        // The same authorized route and headers as `load`, for re-checking a frame already drawn: the caller drops the body.
+        check: () => fetch(url + '/mockup', { cache: 'no-store', headers: { 'x-wheelchair-inline': '1' } }), htmlHref: url + '/download', pngSrc: url + '/mockup' };
+    }
+    if (x && x.kind === 'image') {
+      const src = window.WCDiagram.source({ format: 'mockup', id: null, plan: card.plan, artifact: card.artifact, graph: card.graph }, ctx);
+      return { ...base, src, htmlHref: src + '&download=1', pngSrc: src };
+    }
+    const src = window.WCDiagram.source({ format: 'mockup', id: card.id, plan: card.plan, artifact: card.artifact, graph: card.graph }, ctx);
+    return { ...base, src, htmlHref: T + '/mockups/' + encodeURIComponent(card.id) + '/download', pngSrc: src };
+  }
+  // The originals that have an unsent draft, kept (as the card they were drawn from) so the draft can still be shown if the original goes
+  // away. An entry lives exactly as long as its draft and is only ever read to draw that draft; it never makes an original "available".
+  const draftScreens = new Map();
+  // A card the thread still holds although it was retracted.
+  const heldCard = (cardId) => (data?.cards || []).find((c) => c.id === cardId && isArtifact(c) && c.format === 'mockup') || null;
+  // Whether the exact original a descriptor names is gone from the thread's current data. A row or card that is merely off the loaded page
+  // says nothing about its file, so only a loaded row that no longer names the same file, size or reachable media counts as gone.
+  function popupGone(d) {
+    const x = d.popup;
+    if (x.kind === 'comparison') {
+      const group = data && (data._timelineCards || fallbackTimeline(data)).find((c) => c.kind === 'comparison' && c.comparison?.id === x.group);
+      if (!group) return false;
+      const m = group.comparison.entries.find((e) => e.id === x.entry)?.mockup;
+      return !m || m.file !== x.file || m.width !== d.width || m.height !== d.height || m.availability === 'unavailable';
+    }
+    if (x.kind === 'image') {
+      const c = (data?.cards || []).find((k) => k.id === x.card);
+      if (!c) return false;
+      return !!c.retracted_at || !c.mockup || c.mockup.artifact !== d.artifact || c.mockup.graph !== d.graph || c.mockup.width !== d.width || c.mockup.height !== d.height;
+    }
+    return false;
+  }
+  // The original one screen of the popup shows, and whether it can still be reached. A live card refreshes the popup's own snapshot; a
+  // snapshot with no live card is the same original, now unavailable, with its draft. No other original ever stands in for it.
+  function popupResolve(o, cardId) {
+    if (!cardId) return { card: null, gone: true };
+    const kept = o.screens.get(cardId);
+    if (kept && kept.popup) return { card: kept, gone: popupGone(kept) };
+    const live = memberOf(cardId);
+    if (live) { o.screens.set(cardId, live); return { card: live, gone: false }; }
+    const old = kept || draftScreens.get(cardId) || heldCard(cardId);
+    if (old) o.screens.set(cardId, old);
+    return { card: old || null, gone: true };
+  }
+  // A plain click on an Open full size link opens the popup; a modified click or a middle click keeps the picture page.
+  function popupClick(ev, link, target) {
+    if (ev.defaultPrevented || ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+    const want = typeof target === 'function' ? target() : target;
+    if (!want) return;
+    ev.preventDefault(); ev.stopPropagation();
+    openMockups({ ...want, opener: link });
+  }
+  const popupOpenerKey = (n) => n && n.getAttribute && n.getAttribute('href') || '';
+  // Where focus goes back to on the thread's Files list (the desktop column or the phone sheet) for an entry that opened the popup.
+  function filesEntry(href) {
+    const area = wideScreen.matches ? filesEl : filesPanel;
+    return [...area.querySelectorAll('a')].find((n) => popupOpenerKey(n) === href) || null;
+  }
   function openMockups(opts = {}) {
-    if (!data?.gallery) return;
-    if (overlay) { overlay.state = overlayDefault(opts); updateOverlay(); return; }
-    if (!asidePanel.hidden || document.body.classList.contains('aside-open') || !filesSheet.hidden) return;
+    const g = data?.gallery;
+    let fixed = opts.fixed || null;
+    const member = opts.member ? (g?.aliases?.[opts.member] || opts.member) : null;
+    if (!fixed && opts.card) fixed = { ids: [opts.card], eyebrow: 'Mockup' };
+    // An opener that names one original gets exactly that original: in its version's order when that version is known and holds it,
+    // alone otherwise (a version that aged out, or a set that no longer lists it). Never another screen of some other set.
+    if (!fixed && member) {
+      const set = g && overlaySet(opts.version || overlayVersion(g));
+      if (!set || !set.members.includes(member)) fixed = { ids: [member], eyebrow: 'Mockup' };
+    }
+    if (!fixed && !g) return;
+    const pick = () => fixed ? { version: null, member: (member && fixed.ids.includes(member) ? member : opts.member && fixed.ids.includes(opts.member) ? opts.member : fixed.ids[0]) || null } : overlayDefault({ ...opts, member });
+    if (overlay) {
+      overlay.fixed = fixed; overlay.state = pick(); overlay.known = null;
+      if (opts.descriptor && opts.card) overlay.screens.set(opts.card, opts.descriptor);
+      updateOverlay(); return;
+    }
+    // A phone's aside covers the page; on a wide screen it stays mounted, inert, behind the popup. The phone Files sheet is hidden
+    // while the popup is open and comes back when it closes.
+    if ((!asidePanel.hidden || document.body.classList.contains('aside-open')) && !wideScreen.matches) return;
+    let sheet = null;
+    if (!filesSheet.hidden) {
+      if (!opts.files) return;
+      sheet = { key: opts.files.key };
+      filesSheet.hidden = true; document.body.classList.remove('files-sheet-open'); filesToggle.setAttribute('aria-expanded', 'false');
+      for (const n of behindSheet()) if (n) n.inert = false;
+    }
     const place = chatPlace(true);
     const opener = opts.opener || (document.activeElement !== document.body ? document.activeElement : null);
     const wrap = el('div', 'mo');
     const scrim = el('div', 'mo-scrim'); scrim.addEventListener('click', closeMockups);
-    const dialog = el('div', 'mo-dialog'); dialog.setAttribute('role', 'dialog'); dialog.setAttribute('aria-modal', 'true'); dialog.setAttribute('aria-labelledby', 'mo-title');
+    const dialog = el('div', 'mo-dialog'); dialog.setAttribute('role', 'dialog'); dialog.setAttribute('aria-modal', 'true'); dialog.setAttribute('aria-labelledby', 'mo-title'); dialog.setAttribute('aria-describedby', 'mo-hint');
     const head = el('div', 'mo-head');
     const titles = el('div', 'mo-titles');
     const eyebrow = el('div', 'mg-eyebrow', 'Current mockups'); eyebrow.id = 'mo-eyebrow';
     const title = el('h2', 'mo-title'); title.id = 'mo-title'; title.tabIndex = -1;
     titles.append(eyebrow, title);
-    const historyBtn = button('Version history', 'mo-history-toggle', () => { overlay.history = !overlay.history; updateOverlay(); });
+    const historyBtn = button('Version history', 'mo-history-toggle', () => { overlay.history = !overlay.history; if (overlay.history) overlay.filesOpen = false; updateOverlay(); });
     historyBtn.setAttribute('aria-expanded', 'false');
-    const filesBtn = button('Files', 'mo-files', () => { closeMockups({ focus: false }); if (!wideScreen.matches) setPanel(true); else filesEl.querySelector('a, button')?.focus(); });
-    const close = button('✕ Back to chat', 'mo-close primary', () => closeMockups());
-    // On a phone this link stands in the footer beside Version history; it mirrors the one in the body.
-    const fullBtn = el('a', 'btn mo-fullsize', 'Open full size'); fullBtn.hidden = true;
-    head.append(titles, fullBtn, historyBtn, filesBtn, close);
+    const filesBtn = button('Files', 'mo-files', () => { overlay.filesOpen = !overlay.filesOpen; if (overlay.filesOpen) overlay.history = false; updateOverlay(); });
+    filesBtn.setAttribute('aria-expanded', 'false');
+    const close = button('', 'mo-close primary', () => closeMockups());
+    close.append(el('span', '', '×'), document.createTextNode(' '), el('span', 'mo-close-text', 'Close'));
+    close.setAttribute('aria-label', 'Close');
+    head.append(titles, historyBtn, filesBtn, close);
     const warning = el('p', 'mo-warning'); warning.hidden = true;
     const historyPanel = el('div', 'mo-history'); historyPanel.hidden = true;
+    // The Files view: this original's downloads, and the way on to the thread's own files.
+    const filesView = el('div', 'mo-files-view'); filesView.hidden = true;
+    const htmlLink = el('a', 'btn small mo-dl-html', 'Download HTML');
+    const pngBtn = button('Download PNG', 'btn small mo-dl-png', () => downloadPng());
+    const threadFiles = button('Open thread files', 'btn small mo-thread-files', () => {
+      closeMockups({ focus: false });
+      if (!wideScreen.matches) { setPanel(true); return; }
+      // The desktop Files column comes back if it was collapsed (the saved choice stays), and focus lands on a Files control that can be used.
+      if (shellEl.classList.contains('side-collapsed')) applySideCollapsed(false);
+      const target = [...filesEl.querySelectorAll('a[href], button:not(:disabled)')].find((n) => n.getClientRects().length) || $('side-collapse');
+      if (target && target.getClientRects().length) target.focus({ preventScroll: true });
+      else if (!focusHead('menu-toggle')) { headEl.tabIndex = -1; headEl.focus({ preventScroll: true }); }
+    });
+    const filesNote = el('p', 'mo-files-note dim'); filesNote.setAttribute('role', 'alert'); filesNote.hidden = true;
+    const filesRow = el('div', 'mo-files-actions'); filesRow.append(htmlLink, pngBtn, threadFiles);
+    filesView.append(filesRow, filesNote);
+    // The toolbar: previous and next, the screen's name, its size, zoom, and the spot-comment button; a phone swaps the arrows for a picker.
+    const tool = el('div', 'mo-tool');
+    const prevBtn = button('‹ Prev', 'mo-prev', () => stepScreen(-1));
+    const nameEl = el('span', 'mo-name');
+    const nextBtn = button('Next ›', 'mo-next', () => stepScreen(1));
+    const pickerBtn = button('', 'mo-picker', () => { dialog.classList.toggle('picker-open'); pickerBtn.setAttribute('aria-expanded', String(dialog.classList.contains('picker-open'))); });
+    pickerBtn.setAttribute('aria-expanded', 'false'); pickerBtn.setAttribute('aria-label', 'Choose a screen');
+    const infoEl = el('span', 'mo-info dim');
+    const zoomEl = el('div', 'mo-zoom'); zoomEl.hidden = true;
+    const spotHostEl = el('div', 'mo-spot-host');
+    tool.append(prevBtn, nameEl, nextBtn, pickerBtn, el('span', 'mo-grow'), infoEl, zoomEl, spotHostEl);
     const body = el('div', 'mo-body');
-    const hint = el('p', 'mo-hint dim'); hint.hidden = true;
-    dialog.append(head, warning, historyPanel, body, hint);
+    // The way back is said to assistive technology with the dialog, and not as a paragraph among the screens.
+    const hint = el('p', 'mo-hint'); hint.id = 'mo-hint';
+    dialog.append(head, warning, historyPanel, filesView, tool, body, hint);
     wrap.append(scrim, dialog);
     document.body.append(wrap);
     // The chat row nearest the middle of the screen is the one the return marker names.
@@ -4032,72 +4199,234 @@
     const rowsSeen = place.seen.map(([key]) => chatEl.querySelector('[data-key="' + CSS.escape(key) + '"]')).filter(Boolean);
     const marked = rowsSeen.find((n) => { const r = n.getBoundingClientRect(); return r.top <= mid && r.bottom >= mid; }) || rowsSeen[0] || null;
     if (marked) marked.classList.add('return-mark');
-    hint.textContent = 'Closing returns you to the spot marked “You were here”.'; hint.hidden = !marked;
+    hint.textContent = marked ? 'Closing returns you to the spot marked “You were here”.' : 'Closing returns you to the chat.';
     const inertBefore = behindSheet().filter(Boolean).map((n) => [n, n.inert]);
     for (const [n] of inertBefore) n.inert = true;
     document.body.classList.add('mockups-open');
-    overlay = { wrap, dialog, title, eyebrow, historyBtn, fullBtn, historyPanel, warning, body, hint, state: overlayDefault(opts), history: false, group: null, groupKey: null,
-      place, opener, openerRow: opts.row || null, marked, inertBefore, markedKey: marked?.dataset.key || null };
+    // A phone's soft keyboard shrinks and scrolls only the visual viewport: the dialog follows it, so the composer stays in view.
+    const visual = window.visualViewport;
+    const fitVisual = () => {
+      if (!visual) return;
+      dialog.style.setProperty('--mo-vh', visual.height + 'px');
+      dialog.style.setProperty('--mo-vt', visual.offsetTop + 'px');
+      dialog.style.setProperty('--mo-vl', visual.offsetLeft + 'px');
+      dialog.style.setProperty('--mo-vw', visual.width + 'px');
+      dialog.classList.toggle('short', visual.height < 560);
+      // Whatever the layout width, a visual viewport that is smaller than the layout viewport or scrolled inside it (a keyboard, a pinch) moves
+      // the dialog onto what can be seen.
+      dialog.classList.toggle('follows-visual', visual.height < window.innerHeight - 1 || visual.width < window.innerWidth - 1 || visual.offsetTop > 0.5 || visual.offsetLeft > 0.5);
+    };
+    if (visual) { visual.addEventListener('resize', fitVisual); visual.addEventListener('scroll', fitVisual); fitVisual(); }
+    // On a phone the head names the selected screen and its version; wider, it names the set.
+    const phone = window.matchMedia('(max-width: 599px)');
+    const onPhone = () => { if (overlay && overlay.dialog === dialog) updateOverlay(); };
+    phone.addEventListener('change', onPhone);
+    overlay = { wrap, dialog, title, eyebrow, historyBtn, filesBtn, historyPanel, filesView, htmlLink, pngBtn, filesNote, tool, prevBtn, nextBtn, nameEl, pickerBtn, infoEl, zoomEl, spotHostEl,
+      warning, body, hint, state: null, fixed, known: null, screens: new Map(), png: new Map(), history: false, filesOpen: false, group: null, groupKey: null, viewer: null, stage: null,
+      place, opener, openerRow: opts.row || null, reopen: opts.reopen || null, files: opts.files ? { href: opts.files.key, sheet } : null, marked, inertBefore,
+      markedKey: marked?.dataset.key || null, visual, fitVisual, phone, onPhone };
+    if (opts.descriptor && opts.card) overlay.screens.set(opts.card, opts.descriptor);
+    overlay.state = pick();
     updateOverlay();
     title.focus({ preventScroll: true });
+  }
+  function stepScreen(delta) {
+    const o = overlay; if (!o || !o.group) return;
+    const at = o.ids.indexOf(o.group.selected()), next = o.ids[at + delta];
+    if (next) o.group.pick(next, { announce: true });
+  }
+  // A PNG's progress and failure belong to the original it was asked for, so another screen never shows or inherits them.
+  async function downloadPng() {
+    const o = overlay; const a = o?.viewer?.actions();
+    if (!o || !a || !a.available || a.id !== o.state.member) return;
+    const mine = o.png.get(a.id) || { busy: false, failed: false };
+    if (mine.busy) return;
+    o.png.set(a.id, mine);
+    mine.busy = true; mine.failed = false; paintFilesView();
+    try { await a.png(); } catch { mine.failed = true; }
+    mine.busy = false;
+    if (overlay === o) paintFilesView();
+  }
+  function paintFilesView() {
+    const o = overlay; if (!o) return;
+    o.filesBtn.setAttribute('aria-expanded', String(o.filesOpen));
+    o.filesView.hidden = !o.filesOpen;
+    const sel = o.state?.member;
+    const a = o.viewer?.actions();
+    const live = !!(a && a.id === sel && a.available);
+    if (live) { o.htmlLink.href = a.htmlHref; o.htmlLink.setAttribute('download', (a.name || 'mockup') + '.html'); o.htmlLink.removeAttribute('aria-disabled'); }
+    else { o.htmlLink.removeAttribute('href'); o.htmlLink.removeAttribute('download'); o.htmlLink.setAttribute('aria-disabled', 'true'); }
+    o.htmlLink.classList.toggle('disabled', !live);
+    const mine = (sel && o.png.get(sel)) || { busy: false, failed: false };
+    o.pngBtn.disabled = !live || mine.busy;
+    o.pngBtn.setAttribute('aria-busy', String(mine.busy));
+    o.filesNote.textContent = window.WCMockupPopup.PNG_FAILED;
+    o.filesNote.hidden = !(o.filesOpen && mine.failed);
   }
   function closeMockups(how = {}) {
     if (!overlay) return;
     const o = overlay; overlay = null;
+    o.viewer?.destroy();
+    if (o.visual) { o.visual.removeEventListener('resize', o.fitVisual); o.visual.removeEventListener('scroll', o.fitVisual); }
+    o.phone.removeEventListener('change', o.onPhone);
     o.wrap.remove();
     for (const [n, was] of o.inertBefore) n.inert = was;
     document.body.classList.remove('mockups-open');
     chatEl.querySelectorAll('.return-mark').forEach((n) => n.classList.remove('return-mark'));
     restorePlace({ near: false, seen: o.place.seen });
     if (how.focus === false) return;
-    const opener = o.opener && o.opener.isConnected ? o.opener
-      : (o.openerRow && chatEl.querySelector('[data-key="' + CSS.escape(o.openerRow) + '"] .mg-open-version')) || null;
+    // The phone's Files sheet comes back with focus on the entry that opened the popup, else its Close; an empty list cannot reopen.
+    if (o.files && o.files.sheet && wideScreen.matches) {
+      // The window grew to a desktop while the popup was open: the sheet is not shown at this width, so it stays closed and focus goes
+      // to the same entry in the desktop Files column when it is visible, else to the thread header.
+      const entry = filesEntry(o.files.href);
+      if (entry && entry.getClientRects().length) entry.focus({ preventScroll: true });
+      else if (!focusHead('menu-toggle')) { headEl.tabIndex = -1; headEl.focus({ preventScroll: true }); }
+      return;
+    }
+    if (o.files && o.files.sheet) {
+      setPanel(true);
+      if (!filesSheet.hidden) {
+        const entry = filesEntry(o.files.href);
+        if (entry) entry.focus({ preventScroll: true }); else filesClose.focus({ preventScroll: true });
+      } else if (!focusHead('menu-toggle')) { headEl.tabIndex = -1; headEl.focus({ preventScroll: true }); }
+      return;
+    }
+    const opener = o.opener && o.opener.isConnected && o.opener.getClientRects().length ? o.opener
+      : (o.files && filesEntry(o.files.href)) || (o.reopen && o.reopen())
+      || (o.openerRow && chatEl.querySelector('[data-key="' + CSS.escape(o.openerRow) + '"] .mg-open-version')) || null;
     if (opener && opener.getClientRects().length) opener.focus({ preventScroll: true });
     else if (!focusHead('gallery')) headEl.focus({ preventScroll: true });
+  }
+  // The viewer for the selected screen: resolved fresh on every call, so a poll can only change availability, never the identity.
+  function showSelected(o, cardId) {
+    if (overlay !== o || !o.stage) return;
+    if (!o.viewer) o.viewer = window.WCMockupPopup.create({ canvasHost: o.stage, zoomEl: o.zoomEl, spotHostEl: o.spotHostEl, canSend: canSendNow, hasDraft: (screen) => draftScreens.has(screen.id),
+      send: async (text) => {
+        const why = cantSendWhy();
+        if (why) throw new Error(why);
+        await sendAsUser(text);
+        sigs.chat = null; render();
+        poll();
+      },
+      onDraft: (screen, active) => { if (active) draftScreens.set(screen.id, screen.card); else draftScreens.delete(screen.id); },
+      onChange: () => paintFilesView() });
+    if (!cardId) { o.viewer.empty('There are no screens to show.'); return; }
+    const r = popupResolve(o, cardId);
+    // An original that is gone is drawn only to keep what the reader was doing: a viewer already on it, or an unsent draft of it.
+    // Otherwise there is nothing to draw, and the popup says so while keeping the screen identified.
+    if (!r.card || (r.gone && !draftScreens.has(cardId) && !o.viewer.mounts(cardId))) o.viewer.markUnavailable(cardId);
+    else o.viewer.show(popupScreen(r.card), { gone: r.gone });
+  }
+  function paintTool(o, ids, sel, i, set, vid) {
+    const r = sel ? popupResolve(o, sel) : { card: null };
+    const card = r.card;
+    const row = screenRows(ids)[i];
+    const name = (card && card.title) || row?.name || '';
+    o.nameEl.textContent = name;
+    o.pickerBtn.replaceChildren(el('span', 'mo-picker-label', (i + 1) + '/' + ids.length + ' ' + name), el('span', 'mo-caret', '▾'));
+    const v = set && sel && vid !== 'earlier' ? sourceVersion(sel, data.gallery.versions.findIndex((x) => x.id === vid)) : null;
+    o.infoEl.textContent = [v ? 'Version ' + v : '', card && card.width > 0 ? card.width + ' × ' + card.height : ''].filter(Boolean).join(' · ');
+    // A phone's head is one line: the screen's short name (up to its first comma) and its version. The full name stays in the picker, the
+    // tooltip and the dialog's accessible name.
+    const short = o.phone.matches && name ? name.split(/,\s+/)[0] : '';
+    const version = v ? ' · Version\u00a0' + v : ''; // the version number stays with its word
+    o.title.textContent = short ? short + version : o.setTitle;
+    if (short) { o.title.title = name + version.replace('\u00a0', ' '); o.title.setAttribute('aria-label', o.title.title); }
+    else { o.title.removeAttribute('title'); o.title.removeAttribute('aria-label'); }
+    const many = ids.length > 1;
+    o.prevBtn.hidden = o.nextBtn.hidden = o.pickerBtn.hidden = !many;
+    o.prevBtn.disabled = i <= 0; o.nextBtn.disabled = i >= ids.length - 1;
+    o.dialog.classList.toggle('single', !many);
+    if (!many) { o.dialog.classList.remove('picker-open'); o.pickerBtn.setAttribute('aria-expanded', 'false'); }
   }
   function updateOverlay() {
     const o = overlay; if (!o) return;
     const g = data?.gallery;
-    if (!g) { closeMockups(); return; }
-    if (!overlaySet(o.state.version)) o.state = overlayDefault();
-    const set = overlaySet(o.state.version);
-    const vid = o.state.version, isCurrent = vid === g.current, i = g.versions.findIndex((v) => v.id === vid);
-    const labelled = LABELLED_SETS.has(setLabel(set));
-    o.eyebrow.textContent = vid === 'earlier' ? 'Earlier mockups' : isCurrent ? 'Current mockups' : 'Earlier version';
-    const count = set.members.length + (set.members.length === 1 ? ' screen' : ' screens');
-    o.title.textContent = vid === 'earlier' ? count : count + ' · ' + (isCurrent ? (labelled ? setLabel(set) : 'latest ' + versionName(set)) : versionName(set));
-    o.warning.hidden = !data.gallery_warning; o.warning.textContent = data.gallery_warning?.text || '';
-    o.historyBtn.setAttribute('aria-expanded', String(o.history));
-    o.historyBtn.textContent = o.history ? 'Hide history' : 'Version history';
+    let ids, vid = null, set = null, i = -1, labelled = false;
+    if (o.fixed) {
+      ids = o.fixed.ids;
+      o.eyebrow.textContent = o.fixed.eyebrow || 'Mockup';
+      const only = ids.length === 1 ? popupResolve(o, ids[0]).card : null;
+      o.setTitle = o.fixed.title || (ids.length === 1 ? (only?.title || 'Unavailable screen') : ids.length + ' screens');
+      o.warning.hidden = true;
+      o.historyBtn.hidden = true; o.history = false;
+    } else {
+      set = overlaySet(o.state.version) || null;
+      if (set) {
+        vid = o.state.version; const isCurrent = vid === g.current; i = g.versions.findIndex((v) => v.id === vid);
+        labelled = LABELLED_SETS.has(setLabel(set));
+        const count = set.members.length + (set.members.length === 1 ? ' screen' : ' screens');
+        o.known = { ids: [...set.members], eyebrow: vid === 'earlier' ? 'Earlier mockups' : isCurrent ? 'Current mockups' : 'Earlier version',
+          title: vid === 'earlier' ? count : count + ' · ' + (isCurrent ? (labelled ? setLabel(set) : 'latest ' + versionName(set)) : versionName(set)) };
+      } else if (!o.known) o.known = { ids: o.state.member ? [o.state.member] : [], eyebrow: 'Mockup', title: '' };
+      // When the version, or the whole gallery, has gone from the thread's data the popup keeps the screens and heading it last showed
+      // and the original it has selected, which then stands as unavailable if its card is gone too.
+      // The original the reader has selected and is working on (drawn, or holding an unsent draft) stays in its place when a poll drops it from
+      // its set (a retracted original of "Earlier mockups"): it stands as unavailable, and its neighbor is never selected for it.
+      const sel = o.state.member;
+      if (set && sel && !o.known.ids.includes(sel) && o.keptSet && o.keptSet.vid === vid && o.keptSet.ids.includes(sel) && (draftScreens.has(sel) || o.viewer?.mounts(sel))) {
+        const at = o.keptSet.ids.indexOf(sel);
+        const live = o.known.ids.filter((x) => x !== sel);
+        live.splice(Math.min(at, live.length), 0, sel);
+        o.known.ids = live;
+      }
+      o.keptSet = set ? { vid, ids: [...o.known.ids] } : o.keptSet;
+      ids = o.known.ids;
+      o.eyebrow.textContent = o.known.eyebrow; o.setTitle = o.known.title;
+      o.warning.hidden = !(g && data.gallery_warning); o.warning.textContent = (g && data.gallery_warning?.text) || '';
+      if (!g) o.history = false;
+      o.historyBtn.hidden = !g;
+      o.historyBtn.setAttribute('aria-expanded', String(o.history));
+      o.historyBtn.textContent = o.history ? 'Hide history' : 'Version history';
+      o.historyBtn.setAttribute('aria-label', o.history ? 'Hide history' : 'Version history');
+    }
+    o.ids = ids;
     // A member of the viewed set: its source version and, with known provenance, whether it changed.
     const rowChip = (id) => {
-      if (vid === 'earlier') return null;
+      if (o.fixed || !set || vid === 'earlier') return null;
+      // The rail's badge shows only the version; whether the screen changed stays in the row's accessible name and tooltip.
       const delta = labelled ? null : changedOf(set);
       if (!delta) {
         const n = sourceVersion(id, i);
         return n ? chip('V' + n, 'mut') : null;
       }
       const changed = delta.includes(id), n = sourceVersion(id, i) || (changed ? i + 1 : null);
-      return chip((n ? 'V' + n + ' · ' : '') + (changed ? 'changed' : 'unchanged'), changed ? 'ok' : 'mut');
+      const full = (n ? 'V' + n + ' · ' : '') + (changed ? 'changed' : 'unchanged');
+      const badge = chip(n ? 'V' + n : full, changed ? 'ok' : 'mut');
+      badge.dataset.full = full;
+      return badge;
     };
     o.rowChip = rowChip;
     const groupOcc = 'overlay';
     if (o.state.member) groupPicks.set(groupOcc, o.state.member);
-    const sig = JSON.stringify([vid, set.members, changedOf(set), setLabel(set), g.versions.length]);
+    const sig = JSON.stringify(o.fixed ? ['fixed', ids] : set ? [vid, set.members, changedOf(set), setLabel(set), g.versions.length] : ['kept', ids]);
     if (!o.group) {
-      o.group = buildGroup({ occ: groupOcc, kind: 'overlay', ids: set.members, label: 'Current mockups', back: 'mockups', backVersion: () => overlay?.state.version || '',
-        head: () => ({ eyebrow: '', title: '' }), rowChip: (id) => o.rowChip(id), onPick: (id) => { o.state.member = id; },
-        onFullSize: (link) => { o.fullBtn.hidden = !link; if (link) o.fullBtn.href = link.href; } });
+      o.group = buildGroup({ occ: groupOcc, kind: 'overlay', ids, label: o.fixed ? (o.fixed.eyebrow || 'Mockup') : 'Current mockups',
+        head: () => ({ eyebrow: '', title: '' }), rowChip: (id) => o.rowChip(id),
+        onPick: (id) => {
+          o.state.member = id;
+          if (o.dialog.classList.contains('picker-open')) { o.dialog.classList.remove('picker-open'); o.pickerBtn.setAttribute('aria-expanded', 'false'); o.pickerBtn.focus({ preventScroll: true }); }
+          updateOverlay();
+        },
+        mountStage: (sel, card, stage) => { if (overlay !== o) return; o.stage = stage; showSelected(o, sel); } });
       o.body.replaceChildren(o.group.node);
-      // The return hint sits with the list and actions, not at the foot of the dialog.
-      o.group.node.querySelector('.mg-main').append(o.hint);
-    } else if (o.sig !== sig) { o.group.update(set.members); o.group.refresh(); }
-    else o.group.update(set.members);
+      // The list and the keys sit in the rail beside the canvas.
+      const main = o.group.node.querySelector('.mg-main');
+      const keys = el('p', 'mo-keys dim', 'Esc closes. Arrow keys pan, + and − zoom, 0 fits.');
+      const rail = el('aside', 'mo-rail'); rail.setAttribute('aria-label', 'Screens panel');
+      rail.append(main.querySelector('.mg-list-head'), main.querySelector('.mg-list'), keys);
+      main.append(rail);
+    } else if (o.sig !== sig) { o.group.update(ids); o.group.refresh(); }
+    else o.group.update(ids);
     o.sig = sig;
     o.state.member = o.group.selected();
+    showSelected(o, o.state.member);
+    paintTool(o, ids, o.state.member, Math.max(0, ids.indexOf(o.state.member)), set, vid);
+    paintFilesView();
     // History: every saved version, "Earlier mockups" and the way back to the latest.
-    o.historyPanel.hidden = !o.history;
-    if (o.history) {
+    o.historyPanel.hidden = !o.history || !!o.fixed || !g;
+    if (o.history && !o.fixed && g) {
       const hsig = JSON.stringify([g.versions, g.earlier, g.current, vid]);
       if (o.historyPanel.dataset.sig !== hsig) {
         o.historyPanel.dataset.sig = hsig;
@@ -4127,9 +4456,11 @@
     }
   }
 
-  function renderCard(card, { inPinned = false, owner = '' } = {}) {
+  function renderCard(card, { inPinned = false, owner = '', popupFor = null } = {}) {
     const box = el('div', 'card card-' + card.kind);
-    box.id = 'card-' + card.id; box.dataset.card = card.id; box.dataset.kind = card.kind;
+    // The app resolves links to mockup previews through their gallery or group, so only standalone cards own fragment IDs.
+    if (!owner && !popupFor) box.id = 'card-' + card.id;
+    box.dataset.card = card.id; box.dataset.kind = card.kind;
     const off = card.answered || card.retracted_at || thread().archived || frozen();
     if (card.answered) box.classList.add('is-answered');
     if (card.retracted_at) box.classList.add('is-retracted');
@@ -4567,6 +4898,8 @@
         const bar = el('div', 'diagram-bar');
         bar.appendChild(el('h3', '', card.title));
         const link = el('a', 'btn small', 'Open full size'); link.href = pictureHref(card); bar.appendChild(link);
+        // A gallery row passes its own opener (version and row); any other plain mockup card opens as that one screen.
+        if (card.format === 'mockup' && (popupFor || !owner)) link.addEventListener('click', (ev) => popupClick(ev, link, popupFor || (() => ({ card: card.id }))));
         box.appendChild(bar);
         // An archived thread's worktree is gone: the graph page draws the committed JSON the hub reads from the branch, read-only.
         if (thread().archived) {
@@ -4606,6 +4939,11 @@
         else {
           window.WCDiagram.mockup({ plan: thread().slug, artifact: card.mockup.artifact, graph: card.mockup.graph, width: card.mockup.width, height: card.mockup.height, title: 'Mockup: ' + card.title }, mock, { id: id, archived: thread().archived, worktree: planRoot(thread()) });
           const l = el('a', 'btn small', 'Open full size'); l.href = pictureHref(card);
+          l.addEventListener('click', (ev) => popupClick(ev, l, () => {
+            const x = 'image:' + card.id;
+            return { card: x, descriptor: { id: x, format: 'mockup', title: card.title, plan: thread().slug, artifact: card.mockup.artifact, graph: card.mockup.graph, width: card.mockup.width, height: card.mockup.height, popup: { kind: 'image', card: card.id } },
+              reopen: () => chatEl.querySelector('[data-card="' + CSS.escape(card.id) + '"] .image-half:last-child a.btn') };
+          }));
           const m = mock.querySelector('.mockup-box');
           if (m) { const row = el('div', 'mockup-links'); row.append(l, spotButton(m, card, thread().slug, card.mockup, card.mockup.width, card.mockup.height, card.title)); mock.appendChild(row); }
           else mock.appendChild(l);

@@ -30,3 +30,5 @@ The guide mentions feedback on a spot and opening pictures, but the inspected gu
 ## What I did not look at
 
 Live browser behavior, other guide directories beyond the text search, all graph editing and export behavior, server message validation beyond this route, and other test suites. No application tests were run for this documentation-only map.
+
+> Recheck at `5f5ef6a524c7c559560e5d37ced7a71830df3384`: `picture.js`, `picture-viewport.js` and `diagram.js` changed after the commit above and their line numbers have shifted; the gesture, pan-suppression and spot claims were re-read and still hold. Current line numbers and the Mockups overlay are in [mockups overlay](mockups-overlay.md).

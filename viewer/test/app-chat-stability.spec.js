@@ -162,7 +162,7 @@ test('an entry hidden behind the composer is not the scroll anchor', async ({ pa
   // The first mockup's bottom 4px above the composer, so the row after it starts behind the composer
   // and the first mockup is the only entry between the top bars and the composer.
   const setup = await page.evaluate((id) => {
-    const card = document.getElementById('card-' + id).closest('.gallery');
+    const card = document.querySelector('.gallery-preview [data-card="' + CSS.escape(id) + '"]').closest('.gallery');
     const composerTop = () => document.getElementById('composer').getBoundingClientRect().top;
     window.scrollTo(0, window.scrollY + card.getBoundingClientRect().bottom - (composerTop() - 4));
     const covered = document.getElementById('head').getBoundingClientRect().bottom;

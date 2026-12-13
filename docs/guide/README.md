@@ -18,7 +18,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [What if the new lead cannot finish starting?](threads.md#what-if-the-new-lead-cannot-finish-starting)
 - [What happens when a feature goes into planning?](threads.md#what-happens-when-a-feature-goes-into-planning)
 - [Can I keep talking while the plan is being drafted?](threads.md#can-i-keep-talking-while-the-plan-is-being-drafted) Covers corrections, restarts, and why building still waits for you.
-- [How do I find my way around the app?](threads.md#how-do-i-find-my-way-around-the-app) Find Group in the thread header's ⋯ menu and Files in the header on a phone.
+- [How do I find my way around the app?](threads.md#how-do-i-find-my-way-around-the-app) Find Group in the thread header’s ⋯ menu, open Files on a phone, and open mockups from Files.
 - [How do I show priority groups, see where working threads and stubs appear, collapse projects, search, or sort the thread list?](threads.md#how-do-i-collapse-projects-search-or-sort-the-thread-list)
 - [Does the thread list remember collapsed packages?](threads.md#does-the-thread-list-remember-collapsed-packages)
 - [Can I resize the sidebars on desktop?](threads.md#can-i-resize-the-sidebars-on-desktop)
@@ -157,7 +157,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [How do I compare a built screen with its mockup?](asides-diagrams-mockups.md#how-do-i-compare-a-built-screen-with-its-mockup)
 - [Where can I find pictures?](asides-diagrams-mockups.md#where-can-i-find-pictures)
 - [Can I see a screen before it is built?](asides-diagrams-mockups.md#can-i-see-a-screen-before-it-is-built)
-- [How do I get back to the mockups?](asides-diagrams-mockups.md#how-do-i-get-back-to-the-mockups)
+- [How do I get back to the mockups?](asides-diagrams-mockups.md#how-do-i-get-back-to-the-mockups) Covers the Mockups popup: Open full size, zoom and pan, spot comments, Files downloads.
 - [How do I see what a mockup update changed?](asides-diagrams-mockups.md#how-do-i-see-what-a-mockup-update-changed) Covers designer replies, the full current set, version history and mockup approval.
 
 ## Commands you run
