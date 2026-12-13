@@ -2779,6 +2779,13 @@ test.describe('Mockups popup, narrow windows, short visual viewports and Files f
     expect(await page.locator('.shell').evaluate((n) => n.inert)).toBe(false);
     await page.keyboard.press('Tab'); // the page answers the keyboard: focus moves on from the Files control
     expect(await page.evaluate(() => document.activeElement !== document.body)).toBe(true);
+    // The existing toggle works on its first click after the handoff: Hide closes the open column, and only that click saves the choice.
+    // (an edge tab that shows on hover, so it is pressed with the keyboard)
+    await page.locator('#side-collapse').focus(); await page.keyboard.press('Enter');
+    expect(await page.locator('.shell').evaluate((n) => n.classList.contains('side-collapsed'))).toBe(true);
+    await expect(page.locator('#side-collapse')).toHaveAttribute('aria-expanded', 'false');
+    await page.keyboard.press('Enter');
+    expect(await page.locator('.shell').evaluate((n) => n.classList.contains('side-collapsed'))).toBe(false);
   });
 
   // Gap 6: open from the phone Files sheet, grow the window to a desktop, then close.
