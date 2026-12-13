@@ -6223,6 +6223,9 @@ test('real durable journal: B gets a bound receipt while A is stalled, and A rep
 test('staged clear keeps its exact identity and generation, holds for an unrelated or missing open, and ends once after a lost reply and restart', async () => {
   const root = await temp(); const calls = []; const opened = new Set(); const applied = new Set(); let lose = false;
   const hub = http.createServer((request, response) => {
+    if (request.method !== 'POST' || request.url !== '/api/machine/events') {
+      response.writeHead(404); response.end(); return;
+    }
     let body = ''; request.on('data', chunk => { body += chunk; });
     request.on('end', () => {
       const event = JSON.parse(body); calls.push(event);
@@ -6238,6 +6241,13 @@ test('staged clear keeps its exact identity and generation, holds for an unrelat
     });
   });
   await new Promise(resolve => hub.listen(0, '127.0.0.1', resolve));
+  const unrelated = await new Promise((resolve, reject) => {
+    const request = http.request({ host: '127.0.0.1', port: hub.address().port, method: 'GET', path: '/unrelated' }, response => {
+      response.resume(); response.on('end', () => resolve(response.statusCode));
+    });
+    request.on('error', reject); request.end();
+  });
+  assert.equal(unrelated, 404);
   const config = { hub_url: `http://127.0.0.1:${hub.address().port}` };
   const staged = e => path.join(e.state, 'spool', 'staged-clears');
   let env = await service(root, { config });
