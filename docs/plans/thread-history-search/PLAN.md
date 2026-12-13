@@ -178,7 +178,8 @@ Add an optional case-sensitive search control, off by default. With the control 
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|---|---|---|---|---|---|
-| T1 | tricky — Build and document in-thread history search | Viewer chat read and compact publication, shared Markdown, thread search UI and row jump, focused viewer tests, viewer router and thread guide | Standard · GPT gpt-6.1-terra | wc-abdea5204873-worker | Spec Node/browser commands and Check Once Built 1 and 2 | in_progress |
+| T1 | tricky — Build authenticated thread search and validate the server contract | viewer/app/{routes,hub,compact,chat-cache,chat-search}.js, shared Markdown and attachment reader helpers, Node tests, API.md | Standard | | Spec Node commands and server cases | pending |
+| T3 | tricky — Build the phone and desktop search panel and result navigation | viewer/pages/thread.{js,html,css}, search browser spec and Firefox list, viewer router and thread guide | Standard | | Spec browser commands, comparison captures and Check Once Built 1 and 2 | pending |
 | T2 | Evaluate the case-sensitive follow-up and report findings | docs/plans/thread-history-search/reports/T2.md only | Standard | | Source-only discovery, isolated trial and starter rerun | pending |
 
 ## Log
@@ -186,3 +187,5 @@ Add an optional case-sensitive search control, off by default. With the control 
 - Approval readiness: both local services are active from the canonical checkout, the hub and machine answered the session query, and Codex preflight passed. The app rechecks readiness at build acceptance.
 
 - 2026-12-12 — Started fresh on the approved plan 5d35a8364 (approval 5965c6d6-63f8-4f29-84f6-74fb7539b296). T1 owns both Check Once Built rows and the integrated build will rerun both. T2 follows T1 acceptance and integration.
+
+- 2026-12-12 — T1 attempt 1 returned blocked at d310442d9 with only its incomplete report. Split the remaining work into disjoint server and page tasks, with a fixed response contract. T3 owns both Check Once Built rows.
