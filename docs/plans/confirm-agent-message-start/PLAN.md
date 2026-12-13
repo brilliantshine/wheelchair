@@ -1,6 +1,6 @@
 ---
 slug: confirm-agent-message-start
-status: ready-for-review
+status: approved
 created: 2026-12-13
 ---
 
@@ -32,6 +32,26 @@ Empty. Items from the baseline are resolved in S2–S5.
 | 9 | Keep ordinary delivery paused on an older hub while a watched send is unresolved | Use the existing queue gate as a compatibility fence and reject an attempt ID on the legacy route if it belongs to a watch. | review-round-2 |
 
 ## Spec
+
+```mermaid
+flowchart TD
+  First["Check the input box before sending"]
+  First -->|Unsafe before any key| Wait["Keep the message queued and show the stuck-screen card"]
+  Wait -->|Screen clears and delivery is allowed| First
+  First -->|Safe| Send["Send and check the agent's log"]
+  Send -->|Start confirmed| Done["Mark the message picked up"]
+  Send -->|Proven unstarted| Safe{"Can Wheelchair safely try again?"}
+  Send -->|Delivery cannot be confirmed safely| Alert["Keep the message and alert the user and sender"]
+  Safe -->|Yes| Retry["Try once more and check the log"]
+  Safe -->|No| Alert
+  Retry -->|Start confirmed| Done
+  Retry -->|Still unresolved| Alert
+  Alert -->|Late confirmation| Done
+  Alert -->|User dismisses| Recheck["Check earlier log evidence and the current input box"]
+  Recheck -->|Earlier start confirmed| Done
+  Recheck -->|Safe to retry| Retry
+  Recheck -->|Still unsafe| Alert
+```
 
 ### S1. Scope and ownership
 
@@ -184,3 +204,5 @@ Give an automatic retry 90 seconds of non-working time to show a start before ra
 |---|-----------|--------------------|------|------------|------------|--------|
 
 ## Log
+
+- 2026-12-13. Ready check: hub session listing and machine health responded, fresh Claude and Codex review sessions passed the version gate, and Codex preflight passed. No planning assignment remains live. The app runs the live check again on Start building.
