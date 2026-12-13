@@ -37,7 +37,7 @@
   },
   {
     "glob": "viewer/app/message-start.js",
-    "tests": ["viewer/test/app-message-start-core.test.js", "viewer/test/app-message-start.test.js", "viewer/test/app-idle-backstop.test.js", "viewer/test/app-durable-delivery-admission.test.js", "viewer/test/app-send-now.spec.js"]
+    "tests": ["viewer/test/app-message-start-core.test.js", "viewer/test/app-message-start.test.js", "viewer/test/app-message-start.spec.js", "viewer/test/app-idle-backstop.test.js", "viewer/test/app-durable-delivery-admission.test.js", "viewer/test/app-send-now.spec.js"]
   },
   {
     "glob": "machine/service.js",
@@ -47,7 +47,7 @@
   {
     "glob": "viewer/app/{sessions,delivery-checks}.js",
     "additive": true,
-    "tests": ["viewer/test/app-message-start-core.test.js", "viewer/test/app-message-start.test.js", "viewer/test/app-idle-backstop.test.js", "viewer/test/app-durable-delivery-admission.test.js", "viewer/test/app-send-now.spec.js"]
+    "tests": ["viewer/test/app-message-start-core.test.js", "viewer/test/app-message-start.test.js", "viewer/test/app-message-start.spec.js", "viewer/test/app-idle-backstop.test.js", "viewer/test/app-durable-delivery-admission.test.js", "viewer/test/app-send-now.spec.js"]
   },
   { "glob": "machine/lib/activity.js", "tests": ["machine/test/idle-backstop.test.js"] },
   { "glob": "machine/test/idle-backstop.test.js", "tests": ["machine/test/idle-backstop.test.js"] },
