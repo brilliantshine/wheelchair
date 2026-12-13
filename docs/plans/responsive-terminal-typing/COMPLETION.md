@@ -164,3 +164,28 @@ Every failure reproduced on the comparison commit `a9281d383c12ca4551baeaab617b7
 - Permission prompt clearance, `machine/test/service.test.js:1158`. The same test's clear count was 0 instead of 1 on 2 of 60 parallel comparison repetitions. The assertion is at line 859 on the comparison commit.
 
 The merge was the commit tested. The subsequent completion report update selected no additional focused checks in the full-run reuse query.
+
+## Queued status and Take back correction
+
+The first in-app walkthrough found that a message refused before any terminal write appeared as “may already be sent” and lacked Take back. The fix keeps the private delivery reservation and suppresses its public uncertainty marker when the service confirmed no write. The ordinary message remains eligible for Take back, and genuinely uncertain entries keep their protections.
+
+Independent verification passed on `8d31b35d7791fa2a5a7c10bc40d229f270fa95d0`. It checked both browser engines, the real hub/machine integration, and the focused test picker commands. The browser suite passed all 50 checks and the focused viewer Node run passed all 1,430. The focused machine run reproduced the existing name guard failure on the comparison commit.
+
+Full run summary for the correction:
+
+```text
+commit 8d31b35d7791fa2a5a7c10bc40d229f270fa95d0
+suite viewer-browser exit 1 seconds 1487
+suite viewer-node exit 0 seconds 468
+suite machine exit 1 seconds 838
+suite test-support exit 0 seconds 84
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 18
+suite install exit 0 seconds 86
+suite sudo-helper exit 0 seconds 9
+suite secret-helper exit 0 seconds 33
+```
+
+The three failures matched comparison commit `a9281d383c12ca4551baeaab617b7f914c51031a`. Chromium's mockup gallery link hit the same 30-second `page.waitForURL` timeout at `viewer/test/app-mockups.spec.js:2563` on 4 of 12 comparison repetitions. The Chromium background save test reported the same expected true, received false assertion for background image identity at `viewer/test/background-network.spec.js:233` on 4 of 30 comparison repetitions. The connector name guard failed on the same two Gemini settings lines at `machine/test/name-guard.test.js:143`.
+
+The subsequent completion report update selected no additional focused checks in the full-run reuse query.
