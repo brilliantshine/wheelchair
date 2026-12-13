@@ -133,6 +133,18 @@ created: 2026-12-12
 | Mechanics | major | A later identical send can be matched to the older attempt. | upheld | Require exclusive linkage and prevent ambiguous evidence from settling either attempt. |
 | Mechanics | major | A reload after Take back can lose the text before restoration. | upheld | Persist an idempotent authenticated recovery result atomically with removing the queue entry. |
 
+
+### Round 4 — 2026-12-12
+
+**Lanes:** intent and mechanics. Provider placement pending.
+
+**Input:** `c2702fd1e280f556fae1dd0e0a065b8316eed19b`. **State:** reserved.
+
+**Changed since Round 3:** Carry the approved recovery split, retain affected chat outside automatic dispatch, clarify expiry and generation renewal, and add focused Pi validation.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
