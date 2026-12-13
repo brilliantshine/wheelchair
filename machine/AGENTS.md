@@ -76,6 +76,7 @@ agents own neither tmux nor the machine secret.
 | `lib/limits.js` | Pure exhausted-window reset calculation. |
 | `lib/activity.js` | Process-local pane, transcript and input activity tracker for periodic idle verdicts. |
 | `test/idle-backstop.test.js` | Idle backstop activity and event spool fixtures. |
+| `lib/message-start.js`, `test/message-start.test.js` | Durable ordinary-message watch, verdict and acknowledgement state; authenticated service route and transport integration coverage. |
 | `lib/managed-turns.js` | Managed-turn submission, recovery preparation, guard checks, hook correlation and suppression, and metadata-only diagnostics. |
 | `lib/lead-input.js` | Durable lead-input enrollment, receipt persistence and finalization, safe paste/Enter and buffered draft retry, private consultation admission, stop/loss settlement, and atomic completion preparation/replay. |
 | `lib/lead-terminal.js` | Guarded terminal controller for enrolled lead sessions: prompt epoch observation and durable open/clear replay, scoped permission-response and runtime-interrupt validation, owned-draft and Claude recall protection, and compaction approval gating. |
