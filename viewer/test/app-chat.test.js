@@ -761,6 +761,14 @@ test('conditionalChat reuses strong ETag and 304 before assembly/decoration on l
   assert.equal(found.result.revision, JSON.parse(page.bodyBytes).page.revision);
   assert.equal(cache.entries.size, entries);
   assert.equal((await conditionalChat(hub, 'large-t', { cache, compact, ifNoneMatch: page.etag, decorate })).status, 304);
+  const assistantThread = deepFreeze({ ...thread, id: 'assistant-t', assistant: true });
+  const assistantHub = { ...hub, threadSnapshot: async () => assistantThread };
+  const noticeIndex = { isReady: () => true, version: 1, revision: () => 'notice-1' };
+  const assistantPage = await conditionalChat(assistantHub, 'assistant-t', { cache, compact, noticeIndex });
+  const assistantSearch = await conditionalChat(assistantHub, 'assistant-t', { cache, compact: { ...compact, mode: 'search', value: 'prompt' }, noticeIndex });
+  assert.equal(assistantSearch.result.revision, JSON.parse(assistantPage.bodyBytes).page.revision);
+  assert.equal((await conditionalChat(assistantHub, 'assistant-t', { cache, compact, noticeIndex, ifNoneMatch: assistantPage.etag })).status, 304);
+
 });
 
 test('conditionalChat invalidates on live, late-ended, and local-fallback transcript changes and starting_fresh expiry', async () => {
