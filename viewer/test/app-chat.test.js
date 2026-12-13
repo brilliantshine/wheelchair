@@ -2596,6 +2596,8 @@ test('reply projection 9: a carried historical target becomes one row, deduped, 
   assert.equal(all.filter((r) => r.key.startsWith('history:')).length, 1);
   assert.equal(first.page.rows.some((r) => r.key === 'history:carried-1'), false, 'the target is off-page');
   assert.equal(project(f, 'row=history:carried-1').page.rows.some((r) => r.key === 'history:carried-1'), true);
+  const searchHistory = require('../app/compact.js').projectChat(f, { mode: 'search', value: 'make it taller' });
+  assert.deepEqual(searchHistory.hits, [], 'gallery-only carried history is not eligible for search');
   // The full fallback carries the same reply rows and the same historical row.
   const deps = { thread: { ...f.thread, sessions: [], queues: {}, sent: [], pinned: {}, asides: [], taken_back: [] }, sessionParsed: [items], items, settings: { tool_steps: 'show' }, notices: null, parent: null, isSpecial: true, planStatus: null, board: undefined, documents: [] };
   const { result } = assembleChatFromDeps({ now: () => 0 }, deps, { now: 0, frozen: false });
