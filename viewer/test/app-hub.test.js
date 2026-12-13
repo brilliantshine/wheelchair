@@ -4226,6 +4226,7 @@ test('scheduled queue, quiet, private-secret, and poll timers enforce non-overla
       return { ok: true, instance: 'i2', state: 'pending', code: '1234' };
     };
     hub.call = async (machine, route, method) => {
+      if (method === 'GET' && /^\/v1\/sessions\/[^/]+\/message-start\/v1\/capability$/.test(route)) throw Object.assign(new Error('not found'), { status: 404 });
       if (machine === 'missing-machine') {
         const err = new Error('unknown machine');
         err.status = 404;
