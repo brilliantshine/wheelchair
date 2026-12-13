@@ -140,6 +140,17 @@ Add an optional case-sensitive search control, off by default. With the control 
 | Mechanics | minor | Rare path: an evicted revision index entry can leave cached pages on the previous revision. | accepted-risk | The bounded index must evict this thread while the tab’s cached page remains valid. Use the normal stale-result recovery and record the case under Accepted Risks. |
 | Mechanics | minor | The guide could imply that visible card answers are excluded. | upheld | Explicitly list them as searchable messages. |
 
+### Round 3 — 2026-12-12
+
+**Lanes:** intent and mechanics pending dispatch.
+
+**Input:** `9cee00fcdad2ff182cad29451a54c93db776eda9`. **State:** reserved.
+
+**Changed since Round 2:** skip a message when either published or rendered text contains a recognized credential, test overlapping detections, and clarify visible card answers and credential exclusions in the guide. See `git diff 03be93f63 9cee00fcdad2ff182cad29451a54c93db776eda9 -- docs/plans/thread-history-search/PLAN.md`.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|---|---|---|---|---|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
