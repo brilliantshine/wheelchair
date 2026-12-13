@@ -56,29 +56,31 @@ function create(deps) {
     return v && v.type === 'message-start-verdict' && id(v.delivery_id) && validEnvelope(chain, v, false)
       && ['started', 'unstarted', 'blocked', 'unavailable', 'unverified', 'stopped'].includes(v.state);
   }
-  function delivered(thread, target, chain, a, evidence) {
-    if (!chain.first_delivered) { firstDelivery(thread, target, chain.entry, a.payload, evidence); chain.first_delivered = true; }
+  async function delivered(thread, target, chain, a, evidence) {
+    if (chain.first_delivered) return;
+    await firstDelivery(thread, target, chain.entry, a.payload, evidence);
+    chain.first_delivered = true;
   }
-  function showAlert(thread, target, chain, reason) {
+  async function showAlert(thread, target, chain, reason) {
     const stopped = reason === 'stopped';
     if (!chain.alert || (stopped && chain.alert.reason !== 'stopped')) {
       const previous = chain.alert;
-      const cardId = alert(thread, target, chain, reason, previous) || previous?.card_id;
+      const cardId = await alert(thread, target, chain, reason, previous) || previous?.card_id;
       chain.alert = { card_id: cardId, reason, notified: true };
     }
   }
-  function finish(thread, target, chain, a, evidence) {
+  async function finish(thread, target, chain, a, evidence) {
     if (chain.settled) return;
-    delivered(thread, target, chain, a, evidence);
-    if (evidence.state === 'started') beginTurn(thread, target, chain, a, evidence);
+    await delivered(thread, target, chain, a, evidence);
+    if (TERMINAL.has(evidence.state)) beginTurn(thread, target, chain, a, evidence);
     chain.settled = true; chain.result = evidence.state; chain.ack_pending = true;
     chain.authorization = null;
     if (chain.alert) resolveAlert(thread, target, chain, chain.alert);
     releaseGate(target, chain);
   }
-  function apply(thread, target, chain, value) {
+  async function apply(thread, target, chain, value) {
     const a = chain.attempts[value.attempt_id];
-    if (TERMINAL.has(value.state)) { a.state = value.state; finish(thread, target, chain, a, value); return; }
+    if (TERMINAL.has(value.state)) { a.state = value.state; await finish(thread, target, chain, a, value); return; }
     if (chain.settled || value.attempt_id !== chain.current) return;
     a.state = value.state;
     // A dismissal authorizes one attempt, including a replay of a positively absent ID.
@@ -87,20 +89,23 @@ function create(deps) {
         && ['unstarted', 'blocked', 'unavailable', 'stopped'].includes(value.state)) {
       chain.authorization = null;
     }
-    if (value.state === 'watching') delivered(thread, target, chain, a, value);
+    if (value.state === 'watching' && value.no_keys !== true) {
+      await delivered(thread, target, chain, a, value);
+      deps.provisional?.(thread, target, chain, a, value);
+    }
     if (value.state === 'unstarted') {
-      delivered(thread, target, chain, a, value);
+      await delivered(thread, target, chain, a, value);
       releaseBusy(thread, target, chain, a);
-      if (a.payload.kind !== 'initial' || chain.automatic_used) showAlert(thread, target, chain, 'unstarted');
+      if (a.payload.kind !== 'initial' || chain.automatic_used) await showAlert(thread, target, chain, 'unstarted');
     } else if (value.state === 'blocked') {
       if (a.payload.kind === 'initial' && !chain.first_delivered && value.no_keys === true) {
         blockedInitial(thread, target, chain, a, value);
         chain.settled = true; chain.result = 'no-effect'; chain.ack_pending = true;
         releaseGate(target, chain);
-      } else showAlert(thread, target, chain, 'blocked');
+      } else await showAlert(thread, target, chain, 'blocked');
     } else if (value.state === 'unavailable' || value.state === 'stopped') {
-      showAlert(thread, target, chain, value.state);
-    } else if (value.state === 'absent' && target.live === false) showAlert(thread, target, chain, 'stopped');
+      await showAlert(thread, target, chain, value.state);
+    } else if (value.state === 'absent' && target.live === false) await showAlert(thread, target, chain, 'stopped');
   }
   async function settle(thread, target, value, { status = false, event = false } = {}) {
     const chain = get(target);
@@ -109,23 +114,26 @@ function create(deps) {
     if (!event && value.attempt_id !== chain.current) return false;
     const verdicts = [...(value.verdicts || []), ...(event ? [value] : [])];
     // Proof is always applied before negative or duplicate transport events.
-    for (const v of verdicts.filter(v => TERMINAL.has(v.state))) apply(thread, target, chain, v);
-    if (!event && TERMINAL.has(value.state)) apply(thread, target, chain, value);
+    for (const v of verdicts.filter(v => TERMINAL.has(v.state))) await apply(thread, target, chain, v);
+    if (!event && TERMINAL.has(value.state)) await apply(thread, target, chain, value);
     for (const v of verdicts.filter(v => !TERMINAL.has(v.state))) {
       if (!chain.seen_negative.includes(v.delivery_id)) {
         chain.seen_negative.push(v.delivery_id);
-        apply(thread, target, chain, v);
+        await apply(thread, target, chain, v);
       }
     }
-    if (!event && !TERMINAL.has(value.state)) apply(thread, target, chain, value);
-    if (status) delete chain.lookup_failed_at;
+    if (!event && !TERMINAL.has(value.state)) await apply(thread, target, chain, value);
+    if (status) {
+      delete chain.lookup_failed_at;
+      if (target.live === false && !chain.settled) await showAlert(thread, target, chain, 'stopped');
+    }
     await persist(thread);
     return true;
   }
   async function failure(thread, target) {
     const chain = get(target); if (!chain || chain.settled) return false;
     chain.lookup_failed_at ??= now();
-    if (now() - chain.lookup_failed_at >= WINDOW_MS) showAlert(thread, target, chain, target.live === false ? 'stopped' : 'unavailable');
+    if (now() - chain.lookup_failed_at >= WINDOW_MS) await showAlert(thread, target, chain, target.live === false ? 'stopped' : 'unavailable');
     await persist(thread); return true;
   }
   async function consumeDismissal(thread, target, card) {
@@ -152,16 +160,22 @@ function create(deps) {
     else { auth.attempt_id = nextId; chain.alert = null; }
     await persist(thread); return next;
   }
-  async function replay(thread, target) {
+  async function prepareSubmit(thread, target) {
     const chain = get(target); if (!chain || chain.settled || target.live === false) return null;
     const a = current(chain);
     if (a.state !== 'reserved' && a.state !== 'absent') return null;
     if (a.state === 'absent' && chain.alert && chain.authorization?.attempt_id !== chain.current) return null;
     if (!ownsGate(target, chain) || !await admit(thread, target, chain, a)) return null;
     a.state = 'dispatching';
+    a.dispatched_at = new Date(now()).toISOString();
     await persist(thread);
+    return a.payload;
+  }
+  async function replay(thread, target) {
+    const payload = await prepareSubmit(thread, target);
+    if (!payload) return null;
     try {
-      const response = await call(thread, target, 'submit', a.payload);
+      const response = await call(thread, target, 'submit', payload);
       if (!await settle(thread, target, response)) await failure(thread, target);
       return response;
     } catch { await failure(thread, target); return null; }
@@ -187,6 +201,6 @@ function create(deps) {
       await persist(thread); return true;
     } catch { return false; }
   }
-  return { get, ownsGate, releaseGate, reserve, settle, failure, consumeDismissal, bind, replay, lookup, acknowledge };
+  return { get, ownsGate, releaseGate, reserve, settle, failure, consumeDismissal, bind, prepareSubmit, replay, lookup, acknowledge };
 }
 module.exports = { create, WINDOW_MS };
