@@ -122,6 +122,25 @@ Same case and error as the machine suite: tool names do not dispatch outside con
 
 Focused checks on later commits: none.
 
+### PR #375 merge verification
+
+After merging main at `fc532eff358d02fdf8fa0a01b0646f2e673f2a4a`, independent verification passed 174 viewer tests, 276 machine Spec tests and 20 comparison custody tests on `39c53282f9da0162d4f337f88136f7ffeca205be`. It checked both authenticated routes, the combined HTTP fixture, the Mockups resume instructions and the shifted guide citations.
+
+```text
+commit 39c53282f9da0162d4f337f88136f7ffeca205be
+suite viewer-browser exit 0 seconds 1372
+suite viewer-node exit 0 seconds 461
+suite machine exit 1 seconds 738
+suite test-support exit 0 seconds 79
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 18
+suite install exit 0 seconds 76
+suite sudo-helper exit 0 seconds 9
+suite secret-helper exit 0 seconds 34
+```
+
+The sole machine failure was `machine/test/name-guard.test.js` (tool names do not dispatch outside connectors). Running that test from a clean export of the comparison commit produced the same assertion and the same two `viewer/pages/settings.js` lines, 2801 and 2803. The full-run log directory contains the comparison output and `baseline.txt`.
+
 ## Known gaps / residual risks
 
 The approved dependent follow-up owns saved interrupted dispatch recovery. The separate missing-verifier-report recovery remains with its own thread.
