@@ -1902,6 +1902,10 @@ test('manual typing route fences ownership, transports literal batches, and pres
     assert.equal(service.typing.isActive(session), true);
     assert.throws(() => service.typing.assertUnattended(session), { code: 'typing_paused' });
     const active = { ...common, revision: acquired.body.typing.revision };
+    const delayed = { ...active, view: 'view-delayed', generation: 'candidate' };
+    assert.equal((await post({ ...delayed, op: 'release', cancel: true })).status, 200);
+    assert.equal((await post({ ...delayed, op: 'acquire' })).body.code, 'typing_stale');
+    assert.equal(service.typing.metadata(session, active.view, active.generation).state, 'owned');
     const batch = await post({ ...active, op: 'batch', seq: 1, entries: [{ text: '-hello' }, { text: ';' }, { key: 'Enter' }, { text: '世界\\;' }, { key: 'Escape' }, { key: 'C-[' }, { key: 'F12' }, { key: 'M-a' }] });
     assert.equal(batch.status, 200);
     assert.equal(probes, 2, 'one pane lookup for acquisition and one for the whole batch');
@@ -1926,6 +1930,10 @@ test('manual typing route fences ownership, transports literal batches, and pres
     time += LEASE_MS;
     assert.equal((await get('/pane?typing_view=view-b&typing_generation=gen-b')).typing.state, 'expired');
     assert.equal((await post({ ...b, op: 'batch', seq: 1, entries: [{ key: 'Enter' }] })).body.code, 'typing_expired');
+    const lostAck = { ...b, generation: 'no-ack', revision: (await get('/pane')).typing.revision };
+    assert.equal((await post({ ...lostAck, op: 'acquire' })).status, 200);
+    assert.equal((await post({ ...lostAck, op: 'release', cancel: true })).body.typing.state, 'idle');
+    assert.equal((await post({ ...lostAck, op: 'batch', seq: 1, entries: [{ key: 'Enter' }] })).body.code, 'typing_not_owner');
     const replacement = createTerminalTyping(service, { randomUUID: () => 'boot-b', transferForManualLocked: async () => {} });
     assert.equal(replacement.hasTakenOver(session), true);
     assert.equal(replacement.hasTakenOver({ ...session, pane_generation: 4 }), false);
