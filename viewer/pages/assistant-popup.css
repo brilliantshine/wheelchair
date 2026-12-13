@@ -14,7 +14,8 @@
   html:has(.wc-asst-float:not([hidden])) .agents-main { padding-bottom: calc(84px + var(--agents-terminal-height, 0px)); }
 }
 /* The personal assistant's closed button keeps a 129px floor; the project lead's button sizes to its name. */
-.wc-asst-float[data-kind="assistant"] { min-width: 129px; }
+@media (min-width: 900px) { .wc-asst-float[data-kind="assistant"] { min-width: 129px; } }
+.wc-asst-icon { display: none; }
 .wc-asst-float:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: var(--accent-hover-ink); }
 .wc-asst-unread { position: absolute; right: 2px; top: 1px; width: 12px; height: 12px; border-radius: 50%;
   background: var(--warn); border: 2px solid var(--bg); }
@@ -66,10 +67,12 @@
 .wc-asst-input { flex: 1; min-height: 36px; max-height: 120px; resize: none; border: 0; background: transparent; font-size: 13px; }
 .wc-asst-send { background: var(--accent); color: var(--accent-ink); border: 0; font-weight: 700; }
 .wc-asst-send:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: var(--accent-hover-ink); }
-@media (max-width: 899px) {
-  .wc-asst-float { right: 16px; bottom: 92px; height: 46px; line-height: 20px; }
-  /* Room for the 46px button and 12px on either side of it. */
-  html:has(.wc-asst-float) .shell.on-thread #chat { padding-bottom: 70px; }
+@media (width < 900px) {
+  .wc-asst-float { position: relative; inset: auto; z-index: auto; flex: none; width: 44px; height: 44px; min-height: 44px; padding: 2px; border: 0; background: transparent; }
+  .wc-asst-float:hover { background: transparent; }
+  .wc-asst-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); font-size: 23px; }
+  .wc-asst-float:hover .wc-asst-icon { background: var(--accent-hover); color: var(--accent-hover-ink); }
+  .wc-asst-float .wc-asst-label { display: none; }
   .wc-asst-shade { display: block; position: fixed; inset: 0; z-index: 45; background: #0008; }
   .wc-asst-panel { inset: 12px 8px 8px; width: auto; height: auto; max-height: none; }
 }

@@ -521,19 +521,141 @@ test.describe('assistant pop-up', () => {
     });
   });
 
-  test.describe('closed button width', () => {
-    for (const [name, viewport] of [['phone', { width: 390, height: 844 }], ['desktop', { width: 1280, height: 800 }]]) {
-      test(`is about 129px wide on the ${name}`, async ({ page }) => {
-        await page.setViewportSize(viewport);
+  test.describe('launcher placement', () => {
+    for (const width of [320, 390, 1280]) {
+      test(`fits navigation at ${width}px`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 844 });
         await turnOn(page);
+        await page.route('**/api/agents', route => route.fulfill({ json: { leads: [{ session: { live: true, children: [{ live: true }, { live: true }] } }] } }));
         await page.goto(`${ctx.server.url}/app/threads`);
-        const box = await page.locator('.wc-asst-float').boundingBox();
-        expect(Math.abs(box.width - 129)).toBeLessThanOrEqual(3);
-        expect(await page.locator('.wc-asst-float').evaluate((el) => getComputedStyle(el).minWidth)).toBe('129px');
-        if (viewport.width < 900) expect(box.x + box.width).toBe(viewport.width - 16);
-        else expect(box.x + box.width).toBe(viewport.width - 24);
+        await expect(page.locator('#app-nav .count')).toHaveText('3');
+        const button = page.locator('.wc-asst-float');
+        await expect(button).toBeVisible();
+        const box = await button.boundingBox();
+        if (width < 900) {
+          const nav = await page.locator('#app-nav').boundingBox();
+          const needs = await page.locator('.needs-count').boundingBox();
+          expect(box.width).toBeGreaterThanOrEqual(44);
+          expect(box.height).toBeGreaterThanOrEqual(44);
+          expect(box.x).toBeGreaterThanOrEqual(needs.x + needs.width);
+          expect(box.y + box.height).toBeLessThanOrEqual(nav.y + nav.height);
+          expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+          await expect(page.locator('#app-nav')).toHaveClass(width === 320 ? /nav-wrapped/ : /^(?!.*nav-wrapped)/);
+          const links = page.locator('#app-nav .seg a');
+          for (let i = 0; i < await links.count(); i++) {
+            const link = links.nth(i);
+            const rect = await link.boundingBox();
+            expect(rect.x).toBeGreaterThanOrEqual(0);
+            expect(rect.x + rect.width).toBeLessThanOrEqual(width);
+            expect(await link.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+            await link.focus(); await expect(link).toBeFocused();
+            if (width === 320) expect(rect.y).toBeGreaterThanOrEqual(box.y + box.height);
+            else expect(Math.abs(rect.y - box.y)).toBeLessThan(5);
+          }
+          await page.locator('.needs-count').focus(); await expect(page.locator('.needs-count')).toBeFocused();
+          await button.focus(); await expect(button).toBeFocused();
+        } else {
+          expect(Math.abs(box.width - 129)).toBeLessThanOrEqual(3);
+          expect(box.x + box.width).toBe(width - 24);
+        }
       });
     }
+    test('late availability and changing counts update the sticky offset', async ({ page }) => {
+      await page.setViewportSize({ width: 320, height: 844 });
+      await page.clock.install();
+      let count = 0;
+      await page.route('**/api/agents', route => route.fulfill({ json: { leads: [{ session: { live: true, children: [{ live: true }, { live: true }] } }] } }));
+      await page.route('**/api/features', route => route.fulfill({ json: { needs: Array(count).fill({}) } }));
+      const made = await ctx.make({ cli: 'claude' });
+      await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+      await expect(page.locator('.needs-count')).toHaveAttribute('aria-label', 'Needs you: 0');
+      await expect(page.locator('.needs-count .n')).toHaveText('0');
+      await expect(page.locator('#app-nav .count')).toHaveText('3');
+      await expect(page.locator('.wc-asst-float')).toHaveCount(0);
+      await page.locator('.needs-count').evaluate(el => el.addEventListener('click', e => { e.preventDefault(); el.dataset.hit = 'yes'; }));
+      await page.locator('.needs-count').click();
+      await expect(page.locator('.needs-count')).toHaveAttribute('data-hit', 'yes');
+      const oldHeight = await page.locator('#app-nav').evaluate(el => el.getBoundingClientRect().height);
+      await turnOn(page);
+      await page.clock.fastForward(30000);
+      await expect(page.locator('.wc-asst-float')).toBeVisible();
+      expect(await page.locator('#app-nav').evaluate(el => el.getBoundingClientRect().height)).toBeGreaterThan(oldHeight);
+      count = 12;
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await expect(page.locator('.needs-count')).toHaveAttribute('aria-label', 'Needs you: 12');
+      await expect.poll(() => page.evaluate(() => {
+        const nav = document.querySelector('#app-nav').getBoundingClientRect();
+        return Math.abs(parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--nav-h')) - nav.height);
+      })).toBeLessThan(1);
+      const geometry = await page.evaluate(() => {
+        const nav = document.querySelector('#app-nav').getBoundingClientRect();
+        const header = document.querySelector('.thread-head').getBoundingClientRect();
+        return { navBottom: nav.bottom, headerTop: header.top, width: document.documentElement.scrollWidth };
+      });
+      expect(geometry.headerTop).toBeGreaterThanOrEqual(geometry.navBottom - 1);
+      expect(geometry.width).toBe(320);
+      for (const width of [390, 320]) {
+        await page.setViewportSize({ width, height: 844 });
+        for (const control of await page.locator('#app-nav .seg a, .needs-count, .wc-asst-float').all()) {
+          await expect(control).toBeVisible();
+          const rect = await control.boundingBox();
+          expect(rect.x).toBeGreaterThanOrEqual(0);
+          expect(rect.x + rect.width).toBeLessThanOrEqual(width);
+          expect(await control.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+        }
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      }
+    });
+    test('conversation links and latest jump remain reachable above the composer', async ({ page }) => {
+      await page.setViewportSize({ width: 320, height: 844 });
+      await turnOn(page);
+      const made = await ctx.make({ cli: 'claude' });
+      await ctx.timedTranscript(made.id, [
+        ...Array.from({ length: 35 }, (_, i) => ['human', 'Conversation ' + i, new Date(Date.UTC(2026, 0, 2, 0, i)).toISOString()]),
+        ['assistant', 'Visit [example](https://example.com) for details', '2026-01-02T01:00:00.000Z'],
+      ]);
+      await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+      await expect(page.locator('#chat')).toContainText('Conversation 34');
+      await page.evaluate(() => window.scrollTo(0, 0));
+      const link = page.locator('#chat a[href="https://example.com"]');
+      await link.scrollIntoViewIfNeeded();
+      await expect(link).toBeVisible();
+      expect(await link.evaluate(el => { const r = el.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el; })).toBe(true);
+      const jump = page.locator('#jump-bottom');
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await expect(jump).toBeVisible();
+      await jump.click();
+      await expect.poll(() => page.evaluate(() => document.body.scrollHeight - innerHeight - scrollY)).toBeLessThan(5);
+      await expect(page.locator('#composer')).toBeVisible();
+    });
+    test('keeps an open conversation across the breakpoint and returns focus', async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await turnOn(page);
+      await page.evaluate(async () => { await fetch('/wheelchair/api/settings/preferences', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project_leads: 'on' }) }); });
+      await projectPage(page);
+      const launcher = page.locator('.wc-asst-float');
+      await expect(launcher).toBeVisible();
+      await launcher.focus();
+      await page.setViewportSize({ width: 1000, height: 844 });
+      await expect(launcher).toBeFocused();
+      expect(await launcher.evaluate(el => el.parentElement === document.body)).toBe(true);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect(launcher).toBeFocused();
+      await launcher.click();
+      await expect(page.locator('.wc-asst-input')).toBeFocused();
+      const choices = page.locator('.lead-switch').getByRole('button');
+      await expect(choices).toHaveCount(2);
+      await expect(choices.first()).toHaveAttribute('aria-pressed', 'true');
+      await choices.last().click();
+      await expect(choices.last()).toHaveAttribute('aria-pressed', 'true');
+      await page.setViewportSize({ width: 1000, height: 844 });
+      await expect(page.locator('.wc-asst-panel')).toBeVisible();
+      await expect(choices.last()).toHaveAttribute('aria-pressed', 'true');
+      await page.setViewportSize({ width: 320, height: 844 });
+      await page.locator('.wc-asst-close').click();
+      await expect(page.locator('.wc-asst-float')).toBeFocused();
+      await expect(page.locator('.wc-asst-float')).toHaveCount(1);
+    });
   });
 
   test.describe('phone', () => {
