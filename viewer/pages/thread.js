@@ -4360,6 +4360,16 @@
       } else if (!o.known) o.known = { ids: o.state.member ? [o.state.member] : [], eyebrow: 'Mockup', title: '' };
       // When the version, or the whole gallery, has gone from the thread's data the popup keeps the screens and heading it last showed
       // and the original it has selected, which then stands as unavailable if its card is gone too.
+      // The original the reader has selected and is working on (drawn, or holding an unsent draft) stays in its place when a poll drops it from
+      // its set (a retracted original of "Earlier mockups"): it stands as unavailable, and its neighbor is never selected for it.
+      const sel = o.state.member;
+      if (set && sel && !o.known.ids.includes(sel) && o.keptSet && o.keptSet.vid === vid && o.keptSet.ids.includes(sel) && (draftScreens.has(sel) || o.viewer?.mounts(sel))) {
+        const at = o.keptSet.ids.indexOf(sel);
+        const live = o.known.ids.filter((x) => x !== sel);
+        live.splice(Math.min(at, live.length), 0, sel);
+        o.known.ids = live;
+      }
+      o.keptSet = set ? { vid, ids: [...o.known.ids] } : o.keptSet;
       ids = o.known.ids;
       o.eyebrow.textContent = o.known.eyebrow; o.setTitle = o.known.title;
       o.warning.hidden = !(g && data.gallery_warning); o.warning.textContent = (g && data.gallery_warning?.text) || '';

@@ -13,11 +13,19 @@
   const isCoarse = () => window.matchMedia('(pointer: coarse)').matches || window.innerWidth <= 600;
   // How long an exact source route's status is trusted while the popup stays on it; unchanged polls inside this window fetch nothing.
   const RECHECK_MS = 15000;
-  const hasRoute = (screen) => !screen.load && !!screen.src;
+  // A screen with an exact source to re-check: its own route, or (a bound comparison original) the exact fetch that drew it.
+  const hasSource = (screen) => !!(screen.load || screen.src);
   // The exact original route's status: 'gone' for a 404 or 410, 'ok' for a success, 'unknown' for anything else (a 503, a network error).
   // An unknown answer never changes what is known: a first mount draws the frame as before, and an original already known to be gone
   // stays unavailable until a real success.
   async function probe(screen) {
+    if (screen.load) {
+      // A comparison original is drawn from its exact authorized fetch; the check is that same fetch, and its body is only read on success.
+      try { const r = await screen.load(); return { res: r.status === 404 || r.status === 410 ? 'gone' : r.ok ? 'ok' : 'unknown', html: r.html }; } catch { return { res: 'unknown' }; }
+    }
+    return { res: await probeRoute(screen) };
+  }
+  async function probeRoute(screen) {
     try {
       const r = await fetch(screen.src, { cache: 'no-store', credentials: 'same-origin' });
       if (r.body) r.body.cancel().catch(() => {});
@@ -180,23 +188,24 @@
     // The popup's own timer drives this, so it keeps running when the thread's polls answer 304 and never call show().
     function schedule(m) {
       clearTimeout(timer); timer = null;
-      if (destroyed || mounted !== m || !hasRoute(m.screen) || m.dataGone) return;
+      if (destroyed || mounted !== m || !hasSource(m.screen) || m.dataGone) return;
       timer = setTimeout(() => { timer = null; if (!destroyed && mounted === m) recheck(m, true); }, Math.max(0, RECHECK_MS - (Date.now() - m.checkedAt)));
     }
     function recheck(m, force) {
-      if (!hasRoute(m.screen) || m.checking || m.dataGone || (!force && Date.now() - m.checkedAt < RECHECK_MS)) return;
+      if (!hasSource(m.screen) || m.checking || m.dataGone || (!force && Date.now() - m.checkedAt < RECHECK_MS)) return;
       m.checking = true;
       clearTimeout(timer); timer = null;
       const src = m.screen.src;
-      probe(m.screen).then((res) => {
+      probe(m.screen).then(({ res, html }) => {
         m.checking = false;
         if (destroyed || mounted !== m) return;
         m.checkedAt = Date.now();
-        if (res === 'gone') goneRoutes.add(src); else if (res === 'ok') goneRoutes.delete(src);
+        if (src) { if (res === 'gone') goneRoutes.add(src); else if (res === 'ok') goneRoutes.delete(src); }
         if (res === 'gone' && !m.routeGone) { m.routeGone = true; m.setUnavailable(true); }
         else if (res === 'ok' && m.routeGone) {
           m.routeGone = false;
-          if (m.ghost) { token += 1; build(m.screen, {}); return; }
+          // A gone original is drawn again only from a confirmed success on the exact source, and never when the thread's own data says it is gone.
+          if (m.ghost && !m.dataGone) { token += 1; build(m.screen, m.screen.load ? { html } : {}); return; }
           m.setUnavailable(m.dataGone);
         }
         schedule(m);
@@ -206,7 +215,7 @@
     async function mountRoute(screen, mine) {
       pending = { id: screen.id, sig: screen.sig };
       message('Loading mockup…');
-      const res = await probe(screen);
+      const { res } = await probe(screen);
       if (destroyed || mine !== token) return;
       pending = null;
       if (res === 'gone') goneRoutes.add(screen.src); else if (res === 'ok') goneRoutes.delete(screen.src);
@@ -221,13 +230,13 @@
       const same = (x) => x && x.id === screen.id && x.sig === screen.sig;
       if (mounted && same(mounted.screen) && !(mounted.ghost && !gone && !mounted.routeGone)) {
         const m = mounted; m.screen = screen; m.dataGone = gone;
-        m.setUnavailable(gone || m.routeGone); recheck(m); opts.onChange(); return;
+        m.setUnavailable(gone || m.routeGone); recheck(m); if (!timer) schedule(m); opts.onChange(); return;
       }
       if (!mounted && !gone && (same(pending) || same(failure))) return;
       pending = null; failure = null;
       const mine = ++token;
       if (gone) { build(screen, { ghost: true }); return; }
-      if (!screen.load) { if (hasRoute(screen)) mountRoute(screen, mine); else build(screen, {}); return; }
+      if (!screen.load) { if (hasSource(screen)) mountRoute(screen, mine); else build(screen, {}); return; }
       load(screen, mine);
     }
 
