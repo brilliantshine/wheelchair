@@ -1,6 +1,6 @@
 ---
 slug: engineering-design-guidance
-status: implementing
+status: verifying
 created: 2026-12-13
 ---
 
