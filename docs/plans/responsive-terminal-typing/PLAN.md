@@ -177,10 +177,12 @@ flowchart TD
 | T4 | Guide entries and source references | docs/guide/ | Standard (resolved at dispatch) | — | Verify guide links and source pointers against integrated code | pending |
 | T5 | tricky — Enrolled receipt atomic write and transfer fence | machine/lib/lead-input.js, enrolled completion hook section of machine/service.js, and machine/test/lead-input.test.js | GPT Heavy / gpt-6.2-sol | wc-398f904b2bc2-worker-13 | Machine lead-input and receipt contention checks #1–2 | done |
 | T6 | tricky — Legacy and managed-turn submission atomicity and exact transfer | Legacy submit and recovery sections of machine/service.js, machine/lib/managed-turns.js, machine/test/service.test.js, machine contracts | GPT Standard / gpt-6.1-terra (xhigh) | wc-398f904b2bc2-worker-14 | Machine service, legacy transfer and typed hold checks | in_progress |
-| T7 | tricky — Compaction writes, retry, and cleanup obey terminal control | Compaction sections of machine/service.js and machine/test/session-compaction.test.js | GPT Standard / gpt-6.1-terra | wc-398f904b2bc2-worker-15 | Machine compaction and Check Once Built #1 cleanup | in_progress |
+| T7 | tricky — Compaction writes, retry, and cleanup obey terminal control | Compaction sections of machine/service.js and machine/test/session-compaction.test.js | GPT Standard retry (effort escalation) | — | Machine compaction and Check Once Built #1 cleanup | pending |
 | T8 | Positive Pi editor evidence after manual typing | Pi machine adapter, connector contract and machine/test/pi.test.js | GPT Standard / gpt-6.1-terra | wc-398f904b2bc2-worker-16 | Pi editor fixture gate | in_progress |
 
 ## Log
+
+- 2026-12-12 — T7 draft `ea29f00c3` separated compaction write and observation waits, but the contention fixture used an ownership double and did not independently hold the post-write verifier. Retry requires the real controller, an explicit verification hold and exact compaction cleanup after earlier manual takeover.
 
 - 2026-12-12 — T2 accepted (band: self): `243ef0bdc`. Independent unchanged-snapshot hub and compaction gate passed all 235 tests. Verified scoped admission under held unrelated thread work, exact custody across restart and Archive, and same-ID retry after proven pause refusal. Empty visual evidence was checkpointed.
 - 2026-12-12 — Choice: T2, durable admission: persist exact at-risk attempts through the existing atomic thread-state queue and retain those records across stale saves.
