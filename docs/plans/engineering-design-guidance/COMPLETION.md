@@ -2,7 +2,10 @@
 slug: engineering-design-guidance
 date: 2026-12-13
 implemented-by: "Standard (gpt-6.1-terra)"
-verified-by: []
+verified-by:
+  - round: 1
+    lane: gemini-4-neon
+    checks: Standard (gpt-6.1-terra)
 ---
 
 # Completion Report — Compare designs when ownership is in question
@@ -77,11 +80,31 @@ exit 0
 
 ### Full run and later checks
 
-Pending independent verification.
+Independent verification passed on `97f1f39163904f542a16ce09dcadd942976bc4b2`, including 78 protocol checks, 255 targeted machine checks, all four scenario walkthroughs and Markdown and source checks. The full run tested that revision.
+
+```text
+commit 97f1f39163904f542a16ce09dcadd942976bc4b2
+suite viewer-browser exit 1 seconds 1414
+suite viewer-node exit 0 seconds 456
+suite machine exit 1 seconds 766
+suite test-support exit 0 seconds 82
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 19
+suite install exit 0 seconds 76
+suite sudo-helper exit 0 seconds 9
+suite secret-helper exit 0 seconds 34
+```
+
+Both nonzero suites had one failed assertion each. Each reproduced on comparison commit `7dcea8804446fd83ff06e317b233f5013e7722f8`.
+
+- Machine, `machine/test/name-guard.test.js:143`, “tool names do not dispatch outside connectors”. `bash machine/test/run.sh machine/test/name-guard.test.js` exited 1 at the comparison commit with the same `ERR_ASSERTION` and the same two provider-order lines at `viewer/pages/settings.js:2801` and `:2803`.
+- Firefox, `viewer/test/app-project-board.spec.js:397`, “keyboard visibility save restores focus only when focus is lost”. Both runs reached `:402:77` and timed out after 5,000 ms waiting for “Show Backlog in threads list” to disable after the second Space. The first 12 isolated baseline repeats passed. The matching failure reproduced with `npm --prefix viewer run test:browser -- app-project-board.spec.js --project=firefox --grep 'keyboard visibility save restores focus only when focus is lost' --workers=6 --repeat-each=48 --max-failures=1`. The candidate browser suite had 3,372 passes and 57 skips.
+
+Focused checks on later commits are unnecessary for this record-only update. The full run covers the verified revision, with the recorded comparison evidence.
 
 ## Known gaps / residual risks
 
-None found in integrated validation.
+No feature gaps found. The two full-run failures reproduced at the comparison commit as recorded above.
 
 ## Remediation rounds
 
