@@ -11,7 +11,7 @@ function createMessageStart(deps) {
   const verdicts = chain => Object.values(chain.attempts).flatMap(a => a.verdicts || []);
   const reply = (session, chainId, attemptId, state, reason, chain) => ({
     version: 1, session_instance: session, chain_id: chainId, attempt_id: attemptId,
-    state, ...(reason ? { reason } : {}), ...(chain ? { verdicts: copy(verdicts(chain)) } : {})
+    state, ...(reason ? { reason } : {}), ...(chain ? { verdicts: copy(verdicts(chain)), ...(chain.attempts[attemptId]?.no_keys ? { no_keys: true } : {}) } : {})
   });
   async function emit(session, data, chain, attempt, state, reason, metadata = {}) {
     if (attempt.state === 'started' && state !== 'started') return;
@@ -22,18 +22,22 @@ function createMessageStart(deps) {
       chain_id: chain.id, attempt_id: attempt.id, state, ...(reason ? { reason } : {}),
       ...(attempt.pane_generation !== undefined ? { pane_generation: attempt.pane_generation } : {}),
       ...(metadata.turn_end_seq !== undefined ? { turn_end_seq: metadata.turn_end_seq } : {}),
+      ...(typeof metadata.turn_id === 'string' ? { turn_id: metadata.turn_id } : {}),
+      ...(typeof metadata.turn_state === 'string' ? { turn_state: metadata.turn_state } : {}),
+      ...(attempt.no_keys ? { no_keys: true } : {}),
       delivery_id: deps.id ? deps.id() : randomUUID() };
     (attempt.verdicts ||= []).push(event);
     await save(session, data);
     try { await deps.spool(session, copy(event)); } catch { /* durable verdict is replayed later */ }
   }
   async function scan(session, data, chain) {
-    let unsafe = false, queued = false, started = null;
+    let unsafe = false, queued = false, started = Object.values(chain.attempts).find(a => a.state === 'started') || null;
     // Scan all boundaries before deciding: positive proof wins over unavailable evidence.
     for (const a of Object.values(chain.attempts)) {
       if (!a.may_enter || !a.boundary) continue;
       let evidence;
       try { evidence = await deps.evidence(session, copy(a)); } catch { evidence = null; }
+      if (evidence?.boundary) { a.boundary = copy(evidence.boundary); await save(session, data); }
       if (evidence?.disposition === 'started') {
         await emit(session, data, chain, a, 'started', undefined, evidence);
         started = a;
@@ -70,14 +74,22 @@ function createMessageStart(deps) {
     }
     if (!chain && (kind !== 'initial' || chainId !== id)) throw new Error('unknown chain');
     if (chain && kind === 'initial') throw new Error('initial already exists');
-    if (chain?.stopped) return reply(session, chainId, id, 'stopped', 'session_stopped', chain);
-    if (chain) {
+    chain ||= data.chains[chainId] = { id: chainId, attempts: {} };
+    const a = chain.attempts[id] = { id, payload, pane_generation: pane, boundary: null,
+      state: 'watching', may_enter: false, no_keys: true, elapsed: 0, last_sample: null, verdicts: [] };
+    await save(session, data); // Reserve every identity, including no-key refusals.
+    const refuse = async (state, reason) => {
+      await emit(session, data, chain, a, state, reason);
+      return reply(session, chainId, id, a.state, a.reason, chain);
+    };
+    if (chain.stopped) return refuse('stopped', 'session_stopped');
+    if (kind !== 'initial') {
       const proof = await scan(session, data, chain);
-      if (proof.started) return reply(session, chainId, id, 'started', 'earlier_attempt_started', chain);
+      if (proof.started) { await refuse('blocked', 'earlier_attempt_started'); return reply(session, chainId, id, 'started', 'earlier_attempt_started', chain); }
       if (proof.unsafe || proof.queued || Object.values(chain.attempts).some(a => a.may_enter && !a.boundary))
-        return reply(session, chainId, id, 'unavailable', proof.queued ? 'provider_queued' : 'evidence_unavailable', chain);
+        return refuse('unavailable', proof.queued ? 'provider_queued' : 'evidence_unavailable');
       if (Object.values(chain.attempts).some(a => a.may_enter && a.state !== 'unstarted'))
-        return reply(session, chainId, id, 'unavailable', 'attempt_pending', chain);
+        return refuse('unavailable', 'attempt_pending');
     }
     let reason = await guard(session, pane, text, 'paste', false);
     let standalone = false;
@@ -85,17 +97,17 @@ function createMessageStart(deps) {
       reason = await guard(session, pane, text, 'enter', false);
       standalone = !reason;
     }
-    if (reason) return reply(session, chainId, id, 'blocked', reason, chain);
+    if (reason) return refuse('blocked', reason);
     let boundary;
     try { boundary = await deps.boundary(session, pane); } catch { boundary = null; }
-    if (!boundary && kind !== 'initial') return reply(session, chainId, id, 'unavailable', 'boundary_unavailable', chain);
-    chain ||= data.chains[chainId] = { id: chainId, attempts: {} };
-    const a = chain.attempts[id] = { id, payload, pane_generation: pane, boundary: boundary || null,
-      state: 'watching', may_enter: false, elapsed: 0, last_sample: null, verdicts: [] };
-    await save(session, data); // durable pre-paste intent
+    if (!boundary && kind !== 'initial') return refuse('unavailable', 'boundary_unavailable');
+    a.boundary = boundary || null;
+    await save(session, data);
     reason = await guard(session, pane, text, standalone ? 'enter' : 'paste', false);
     if (reason) { await emit(session, data, chain, a, 'blocked', reason); return reply(session, chainId, id, a.state, reason, chain); }
     if (!standalone) {
+      a.no_keys = false;
+      await save(session, data); // Paste may take effect even if the call fails.
       try { await deps.paste(session, pane, text); } catch {
         await emit(session, data, chain, a, 'blocked', 'paste_uncertain');
         return reply(session, chainId, id, a.state, a.reason, chain);
@@ -106,6 +118,10 @@ function createMessageStart(deps) {
     if (reason) { await emit(session, data, chain, a, 'blocked', reason); return reply(session, chainId, id, a.state, reason, chain); }
     a.may_enter = true;
     await save(session, data); // durable pre-Enter intent; crash is ambiguous
+    reason = await guard(session, pane, text, 'enter', !standalone);
+    if (reason) { a.may_enter = false; return refuse('blocked', reason); }
+    a.no_keys = false;
+    await save(session, data);
     try { await deps.enter(session, pane); } catch {
       await emit(session, data, chain, a, 'unavailable', 'enter_uncertain');
       return reply(session, chainId, id, a.state, a.reason, chain);
