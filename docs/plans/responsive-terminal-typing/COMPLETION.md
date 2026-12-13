@@ -6,6 +6,9 @@ verified-by:
   - round: 1
     lane: Gemini 4 Neon
     checks: GPT implementation lanes
+  - round: 2
+    lane: Gemini 4 Neon
+    checks: Integrated GPT implementation and fixture remediation
 ---
 
 # Completion Report — Make terminal typing responsive
@@ -88,9 +91,43 @@ Gemini 4 Neon passed round 1 on `73b4877a4409a4f8a69bf2b24724981b1406bbb2` again
 
 Its ready single key, with the next poll held, reached the machine at 17 ms and echoed at 82 ms in Chromium. Firefox measured 21 ms and 42 ms. The held hub thread lock fixture measured 0.87 ms with zero admission writes and 2.00 ms with one durable admission write.
 
+### Independent verification after fixture remediation
+
+Gemini 4 Neon passed round 2 on `cd199e670bb9f444691af540fd340d059b48be97`. The comparison commit was `bf1eb3150e30618012ea6a2d364c184764c3229b` and picker base was `73b4877a4409a4f8a69bf2b24724981b1406bbb2`. The repeat passed 214 browser cases (30 skipped), 235 hub, 378 machine, 1 real hub and machine integration, 46 additive viewer and 26 additive machine tests. The supplied retry commands passed 17 Codex and planning cases on clean rerun, all 13 Pi cases, and 99 theme and board cases (one skipped). The unrelated name guard failed identically on the comparison commit. The first Codex retry under concurrent suite load timed out in case 6. It passed the clean rerun in 14.4 seconds.
+
+Both Check Once Built rows passed on this commit. In row 1 the enrolled fixture held the atomic write at +5 ms, began the provider hold at +40 ms and recorded the manual batch in the same fixture pane at +44 ms. The integrated compaction fixture released its write lock and began holding verification at +32 ms, delivered the manual batch at +33 ms and released verification at +44 ms, with no retry or cleanup key. In row 2 the old verifier held at +305 ms, the manual clear reached the exact fixture pane at +347 ms, the later identical entry got its own receipt at +369 ms and the old verifier returned at +379 ms. The original text and uncertain state remained, and the third entry stayed queued.
+
+| Browser | First machine arrival | Enter arrival | Requests | Visible echo |
+| --- | ---: | ---: | ---: | ---: |
+| Chromium | 16 ms | 224 ms | 2 | 380 ms |
+| Firefox | 21 ms | 228 ms | 2 | 389 ms |
+
+For a ready single key with the next poll held, arrival and visible echo were 16 ms and 84 ms in Chromium and 21 ms and 40 ms in Firefox. The hub fixture held the unrelated thread lock and measured 0.61 ms with zero admission writes and 5.19 ms with one durable admission write.
+
 ### Full run and later checks
 
-The first full run found fixture failures. See `REMEDIATION-1.md` for the tested commit, suite summary and comparison checks. Final coverage is pending remediation and re-verification.
+Independent verification passed on `cd199e670bb9f444691af540fd340d059b48be97`. Full-run summary:
+
+```text
+commit cd199e670bb9f444691af540fd340d059b48be97
+suite viewer-browser exit 1 seconds 1407
+suite viewer-node exit 1 seconds 478
+suite machine exit 1 seconds 775
+suite test-support exit 0 seconds 82
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 18
+suite install exit 0 seconds 87
+suite sudo-helper exit 0 seconds 10
+suite secret-helper exit 0 seconds 34
+```
+
+The full machine suite's `tool names do not dispatch outside connectors` failure also occurs at comparison commit `bf1eb3150e30618012ea6a2d364c184764c3229b`. Running `bash machine/test/run.sh machine/test/name-guard.test.js machine/test/pi-turns.test.js` there produced the same deep-equality error at `machine/test/name-guard.test.js:143`, naming the same two pre-existing Gemini comparisons at `viewer/pages/settings.js:2801` and `:2803`. Both source files are unchanged in this build.
+
+The second full run's Codex case 7 (“inferred usage limit holds queue across restart, pre-sweep retry sends Continue once without switch, genuine limit still switches”) failed during viewer startup with `server exited before ready (1): Refused to use a port held by a process it cannot identify.` in `viewer/test/helpers/server.js:80`. The candidate passed the same test with a free port. To compare the actual occupied-port condition, a scratch Node preload gave the fixture one already-bound ephemeral loopback port on the first `freePort()` call for its explicit initial viewer port, delegating subsequent allocations unchanged. The native test, server and assertion output remained unchanged. On both `bf1eb3150e30618012ea6a2d364c184764c3229b` and `cd199e670bb9f444691af540fd340d059b48be97`, that same case and loader exited 1 with the same startup refusal at the same helper. The viewer's explicit-port startup path is unchanged.
+
+The second full run's Firefox case `dense succession children do not overlap or obstruct connectors` failed at `viewer/test/app-views.spec.js:399:20` with `locator.scrollIntoViewIfNeeded: Element is not attached to the DOM` while waiting for the card to stabilize in the connector-crossing loop. The candidate passed this case on a focused rerun. On clean comparison commit `bf1eb3150e30618012ea6a2d364c184764c3229b`, the same unchanged test logic passed 60 unpaced repetitions. With a scratch Playwright config extending the repo config to pace existing browser actions at 105 ms, it failed one of eight Firefox repetitions, with the identical detach error and the same loop and action at comparison line 373. The test body and Agents renderer were unchanged during the comparison.
+
+Focused checks on later commits: None.
 
 ## Remediation rounds
 
