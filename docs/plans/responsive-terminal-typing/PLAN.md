@@ -176,7 +176,7 @@ flowchart TD
 | T3 | tricky — Ordered browser batches, visible echo and terminal guidance | viewer/pages/ and terminal browser fixtures | GPT Standard / gpt-6.1-terra (xhigh) | wc-398f904b2bc2-worker-7 | Approved browser suite and before/after timings | in_progress |
 | T4 | Guide entries and source references | docs/guide/ | Standard (resolved at dispatch) | — | Verify guide links and source pointers against integrated code | pending |
 | T5 | tricky — Enrolled receipt atomic write and transfer fence | machine/lib/lead-input.js and machine/test/lead-input.test.js | GPT Standard / gpt-6.1-terra | wc-398f904b2bc2-worker-5 | Machine lead-input and receipt contention checks #1–2 | in_progress |
-| T6 | tricky — Legacy chat and compaction through the Typing fence, with Pi composer evidence | machine/service.js legacy and compaction, machine/test/{service,session-compaction,pi}.test.js, connectors/ | Standard (resolved at dispatch) | — | Approved machine service, compaction and Pi suite and check #1 cleanup | pending |
+| T6 | tricky — Legacy chat and compaction through the Typing fence, with Pi composer evidence | machine/service.js legacy and compaction, machine/test/{service,session-compaction,pi}.test.js, connectors/ | GPT Standard / gpt-6.1-terra | wc-398f904b2bc2-worker-9 | Approved machine service, compaction and Pi suite and check #1 cleanup | in_progress |
 
 ## Log
 
