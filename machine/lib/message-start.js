@@ -1,6 +1,7 @@
 'use strict';
 
 const { randomUUID } = require('crypto');
+const messageStartNow = () => Number(process.hrtime.bigint() / 1000000n);
 
 // The caller serializes all operations for a saved session identity.
 function createMessageStart(deps) {
@@ -28,6 +29,7 @@ function createMessageStart(deps) {
       delivery_id: deps.id ? deps.id() : randomUUID() };
     (attempt.verdicts ||= []).push(event);
     await save(session, data);
+    if (state === 'started' || state === 'unverified') await deps.started?.(session, copy(attempt), copy(event));
     try { await deps.spool(session, copy(event)); } catch { /* durable verdict is replayed later */ }
   }
   async function scan(session, data, chain) {
@@ -37,7 +39,7 @@ function createMessageStart(deps) {
       if (!a.may_enter || !a.boundary) continue;
       let evidence;
       try { evidence = await deps.evidence(session, copy(a)); } catch { evidence = null; }
-      if (evidence?.boundary) { a.boundary = copy(evidence.boundary); await save(session, data); }
+      if (evidence?.boundary && JSON.stringify(evidence.boundary) !== JSON.stringify(a.boundary)) { a.boundary = copy(evidence.boundary); await save(session, data); }
       if (evidence?.disposition === 'started') {
         await emit(session, data, chain, a, 'started', undefined, evidence);
         started = a;
@@ -190,4 +192,4 @@ function createMessageStart(deps) {
   async function recover(session) { const data = await load(session); for (const chain of Object.values(data.chains)) { for (const a of Object.values(chain.attempts)) { a.last_sample = null; a.last_nonworking = false; if (a.state === 'watching' && !a.may_enter) await emit(session, data, chain, a, 'blocked', 'interrupted_before_enter'); } await replay(session, chain); } await save(session, data); }
   return { submit, status, ack, sample, stop, hasId, recover };
 }
-module.exports = { createMessageStart };
+module.exports = { createMessageStart, messageStartNow };
