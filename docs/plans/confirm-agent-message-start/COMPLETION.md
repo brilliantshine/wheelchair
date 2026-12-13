@@ -158,3 +158,22 @@ The full run at that revision found two legacy Typing handoff tests blocked whil
 The repair at `253992d6f4553cde26ec400de9f52096e5ecb187` preserved the pilot's one-line policy change. The same trial and the preservation checks passed all 98 tests in a clean, history-free export of that revision, including the new check for an unresolved legacy write. The original worker's discovery and the isolated trial patch remain the basis of the three scores. The production retry duration stays at 60 seconds.
 
 Independent functional verification of the repair passed both legacy Typing handoff tests, both corrected viewer fixtures, all 251 machine service tests and all 365 selected viewer tests. The remaining check identified two guide source citations shifted by the service edit. Those citations now point directly to claim creation and the repository validation code. All other guide citations into that service were checked against the previously verified lines.
+
+### Full run after PR integration
+
+Independent verification passed on `5e52fe1ea0424441270a6343a7d6f79aa2f94eb4` after the guide repair. The final full run tested that exact revision.
+
+```text
+commit 5e52fe1ea0424441270a6343a7d6f79aa2f94eb4
+suite viewer-browser exit 0 seconds 1737
+suite viewer-node exit 0 seconds 551
+suite machine exit 1 seconds 774
+suite test-support exit 0 seconds 83
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 21
+suite install exit 0 seconds 88
+suite sudo-helper exit 0 seconds 9
+suite secret-helper exit 0 seconds 36
+```
+
+The machine suite's only failure was the existing name-guard assertion at `machine/test/name-guard.test.js:143`. The verifier reproduced the same test and the same two provider-order lines at `viewer/pages/settings.js:2801` and `:2803` on comparison commit `de56c9383ffe0622a55fdc77984d890fd603fc5d`. All other suites passed. This coverage record is the only change after the full run.
