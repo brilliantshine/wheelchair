@@ -4,7 +4,8 @@
 // desktop width. Server and fake machine services come from helpers/app-views-setup.js.
 const { test, expect } = require('@playwright/test');
 const { buildAgents } = require('../app/agents.js');
-const { closeViews, openPage, setupViews } = require('./helpers/app-views-setup.js');
+const { terminalMachine } = require('./helpers/app-terminal-machine.js');
+const { closeViews, openPage, setupTerminal, setupViews } = require('./helpers/app-views-setup.js');
 
 async function mockManagedTyping(page, name, pane = 'fake pane') {
   const calls = []; let owner = null, revision = 0;
@@ -203,8 +204,16 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       await box.scrollIntoViewIfNeeded();
       const held = await box.boundingBox(); await page.mouse.move(held.x + 20, held.y + 20); await page.mouse.down(); await page.waitForTimeout(5500); await page.mouse.up(); await expect(page).toHaveURL(/agent=lead-a/);
       await expect(zoom).toHaveText('100%');
-      await page.getByRole('button', { name: 'Open terminal' }).click(); await tree.evaluate(n => n.scrollTop=n.scrollHeight);
-      const bounds = await page.evaluate(() => ({ terminal: document.querySelector('#agents-terminal').getBoundingClientRect().top, bottom: Math.max(...[...document.querySelectorAll('.agents-box')].map(n => n.getBoundingClientRect().bottom)) })); expect(bounds.bottom).toBeLessThanOrEqual(bounds.terminal+1);
+      await page.getByRole('button', { name: 'Open terminal' }).click();
+      await expect(page.locator('#agents-terminal')).toBeVisible();
+      // Dock height reaches the tree through a resize observer. Scroll and measure
+      // together after layout so the check cannot use the undocked scroll limit.
+      await expect.poll(() => tree.evaluate(node => {
+        node.scrollTop = node.scrollHeight;
+        const terminal = document.querySelector('#agents-terminal').getBoundingClientRect().top;
+        const bottom = Math.max(...Array.from(node.querySelectorAll('.agents-box'), box => box.getBoundingClientRect().bottom));
+        return bottom - terminal;
+      })).toBeLessThanOrEqual(1);
       await page.locator('.agents-entry', { hasText: 'b' }).click(); await expect(zoom).toHaveText('100%');
     });
 
@@ -1271,10 +1280,18 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
     test('view only blocks input and typing discards mouse and unsent paste', async ({ page }) => {
       const name = context.seed.made['build-one'].sessions[0].name;
       const calls = await mockManagedTyping(page, name);
+      const writes = [];
+      page.on('request', request => {
+        if (request.method() === 'POST' && /\/(keys|typing)$/.test(request.url())) writes.push(request);
+      });
+      const pane = page.waitForRequest(request => new URL(request.url()).pathname.endsWith(`/${name}/pane`));
       await openPage(page, context, `/app/terminal?name=${name}`);
       await expect(page.locator('.xterm-rows')).toContainText('fake pane');
-      await page.evaluate(() => window.termView._onDataForTest('ignored'));
-      expect(calls).toHaveLength(0);
+      expect(new URL((await pane).url()).searchParams.get('history')).toBe('2000');
+      await page.locator('.xterm').click();
+      await page.keyboard.type('ignored');
+      await page.mouse.wheel(0, -500);
+      expect(writes).toHaveLength(0);
       await page.getByRole('button', { name: 'View only' }).click();
       await expect(page.getByRole('button', { name: 'Typing', exact: true })).toBeVisible();
       await page.evaluate(() => window.termView._onDataForTest('\x1b[<0;10;20M'));
@@ -1282,10 +1299,18 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
       expect(calls.filter(c => c.op === 'batch')).toHaveLength(0);
       await page.evaluate(() => window.termView._onDataForTest('x'.repeat(200)));
       await expect.poll(() => calls.filter(c => c.op === 'batch').length).toBe(1);
-      await page.getByRole('button', { name: 'Typing', exact: true }).click();
+      await page.evaluate(() => {
+        window.termView._onDataForTest('unsent\r');
+        window.termView.switchEl.click();
+      });
       await expect.poll(() => calls.some(c => c.op === 'release')).toBe(true);
       await page.reload();
       await expect(page.getByRole('button', { name: 'View only' })).toHaveAttribute('aria-pressed', 'false');
+      const before = writes.length;
+      await page.locator('.xterm').click();
+      await page.keyboard.type('ignored after reload');
+      expect(writes).toHaveLength(before);
+      expect(calls.filter(c => c.op === 'batch').map(c => c.entries)).toEqual([[{ text: 'x'.repeat(200) }]]);
     });
 
     test('the terminal sends literal text and named keys in order', async ({ page }) => {
@@ -1330,6 +1355,35 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
     });
   });
 }
+
+test('Agents dock and full screen keep one Typing owner through the real hub', async ({ page }) => {
+  const machine = terminalMachine();
+  const fixture = await setupTerminal({
+    cwd: process.env.WC_TYPING_SOURCE,
+    version: process.env.WC_TYPING_SOURCE_COMMIT,
+    terminal: machine.terminal,
+  });
+  try {
+    await openPage(page, fixture, `/app/agents?lead=${fixture.id}&agent=${fixture.name}`);
+    await page.getByRole('button', { name: 'Open terminal' }).click();
+    const terminal = page.locator('#agents-terminal');
+    await expect(terminal.locator('.xterm-rows')).toContainText('fixture ready');
+    await terminal.getByRole('button', { name: 'View only' }).click();
+    await expect(terminal.getByRole('button', { name: 'Typing', exact: true })).toBeVisible();
+    await page.keyboard.insertText('dock');
+    await expect(terminal.locator('.xterm-rows')).toContainText('dock');
+    await terminal.getByRole('button', { name: 'Full screen', exact: true }).click();
+    await expect(terminal.getByRole('button', { name: 'Typing', exact: true })).toBeVisible();
+    await terminal.locator('.xterm-helper-textarea').focus();
+    await page.keyboard.insertText(' full');
+    await expect(terminal.locator('.xterm-rows')).toContainText('dock full');
+    expect(machine.calls.map(call => call.op)).toEqual(['acquire', 'batch', 'batch']);
+    await terminal.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect.poll(() => machine.owner).toBeNull();
+    expect(machine.calls.at(-1)).toMatchObject({ op: 'release', generation: machine.calls[0].generation });
+    expect(machine.calls.at(-1)).not.toHaveProperty('cancel');
+  } finally { await fixture.stop(); }
+});
 
 test('old Features URLs redirect to Projects preserving the query', async ({ page, request }) => {
   const unauthenticated = await request.get(`${context.server.url}/app/features`, { maxRedirects: 0 });
