@@ -58,10 +58,10 @@ Source: `protocol/app/lead.md:1469`, `protocol/app/cards-lead.md:393`, `protocol
 
 ### How do I try the engineering pilot on a feature?
 
-When a planned feature has a meaningful choice about ownership or module boundaries, the lead can ask for a comparison of credible designs and record the choice in the plan. An ordinary fix with a clear owner follows its usual path.
+When a planned feature has a meaningful choice about ownership or module boundaries, the lead can [ask for a comparison of credible designs](../../protocol/app/lead.md#handing-long-planning-work-to-a-sub-lead) and record the choice in the plan. An ordinary fix with a clear owner follows its usual path.
 
 For stronger evidence, ask: “Use the engineering pilot for this feature and save the result with the plan.” The optional [playbook](../../protocol/app/engineering-pilot.md) applies to one planned feature with a real design choice and a plausible small follow-up. Before asking for advice, the lead saves an initial estimate and that fixed follow-up. After the build, a fresh agent tries the follow-up in an isolated scratch copy; the result goes into the feature's `COMPLETION.md` and the thread.
 
 The [thread history search pilot](../plans/thread-history-search/COMPLETION.md#engineering-pilot) and [message start confirmation pilot](../plans/confirm-agent-message-start/COMPLETION.md#engineering-pilot) each passed find it, change it and check it. Only the implemented designs were exercised; the initial designs were estimates, and neither pilot established time savings.
 
-Source: `protocol/app/lead.md:423`, `protocol/app/engineering-pilot.md:3`, `protocol/app/engineering-pilot.md:7`, `protocol/app/engineering-pilot.md:13`, `protocol/app/engineering-pilot.md:42`, `protocol/app/engineering-pilot.md:70`, `docs/plans/thread-history-search/COMPLETION.md:133`, `docs/plans/confirm-agent-message-start/COMPLETION.md:124`
+Source: `protocol/app/lead.md:423-434`, `protocol/app/lead.md:477-481`, `protocol/app/engineering-pilot.md:3`, `protocol/app/engineering-pilot.md:7`, `protocol/app/engineering-pilot.md:13`, `protocol/app/engineering-pilot.md:42`, `protocol/app/engineering-pilot.md:70`, `docs/plans/thread-history-search/COMPLETION.md:139-145`, `docs/plans/confirm-agent-message-start/COMPLETION.md:130-136`
