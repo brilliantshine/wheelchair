@@ -124,6 +124,32 @@ async function scriptedFixture(t, { sender = false } = {}) {
 const watchedSubmits = f => f.calls.filter(item => item.route.endsWith('/v1/submit')).map(item => item.body);
 const failedCards = thread => thread.cards.filter(item => item.reason === 'message_start_failed');
 
+test('a completed start after a draft mismatch closes the warning and advances the queue once', async t => {
+  const f = await scriptedFixture(t);
+  const blocked = { reason: 'draft_mismatch', no_keys: false };
+  f.submit = body => f.result(body, 'blocked', blocked);
+  f.status = identity => f.result(identity, 'blocked', blocked);
+  await f.enqueue('held request');
+  await f.enqueue('next request');
+  await f.tick();
+  const [initial] = watchedSubmits(f);
+  const held = await f.read();
+  assert.deepEqual(held.sessions[0].queue.map(entry => entry.text), ['held request', 'next request']);
+  assert.equal(failedCards(held)[0].answered, false);
+
+  f.submit = body => f.result(body, 'watching');
+  f.status = identity => f.result(identity, 'watching');
+  const verdict = f.proof(initial, 'started', 'late-proof', { turn_state: 'ended', turn_id: 'later-turn' });
+  await f.hub.event(verdict, 'hub');
+  await f.hub.event(verdict, 'hub');
+  await f.tick();
+
+  const settled = await f.read();
+  assert.equal(failedCards(settled)[0].resolved_note, 'Start confirmed');
+  assert.equal(settled.sent.filter(entry => entry.text === 'held request').length, 1);
+  assert.deepEqual(watchedSubmits(f).map(body => body.text), ['held request', 'next request']);
+});
+
 test('empty queue status applies proof after an old transport receipt and hides private watch fields', async t => {
   const f = await scriptedFixture(t, { sender: true });
   await f.enqueue();

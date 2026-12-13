@@ -3688,6 +3688,12 @@ class MachineService {
         const stamp = current(instance)?.typing_takeover?.stamp;
         return !stamp || attempts.every(attempt => attempt.no_keys || attempt.scope?.typing_stamp === stamp);
       },
+      canRecoverDraft: (instance, generation) => {
+        let s;
+        try { s = exact(instance, generation); } catch { return false; }
+        return s.status === 'ready' && !s.end_reason && !s.archived_pending &&
+          !s.active_switch && !this.archiveInputClosed(s.thread_id);
+      },
       evidence: async (instance, attempt) => {
         const adapter = adapters[attempt.scope?.cli];
         if (!adapter?.messageStartEvidence) return { disposition: 'unavailable' };
