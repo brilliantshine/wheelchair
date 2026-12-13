@@ -27,6 +27,7 @@ Empty. Items from the baseline are resolved in S2–S5.
 | 4 | Use the historical coverage limit for Pi, older machines and initial submits without a usable log boundary | Preserve first delivery for those paths. A capable adapter still guards its keys, and losing evidence after an attempt never grants a resend. | defaulted |
 | 5 | Extract one narrow start-check owner on the hub and one on the machine | Keep the attempt policy separate from general queue behavior, and the elapsed-time and evidence logic separate from the idle timer. Keep the connector-specific reading in the connectors. | adopted |
 | 6 | Use the existing needs-card surface | It already supports a session reference and dismissal. Only the message, hold and dismissal consequence change. Skip a mockup for this copy-only change in the existing card. | defaulted |
+| 7 | Check the screen before the initial watched send as well as retries | The inherited S0 rule covers every watched key. On supported paths, an agent with stray text in its input box now waits on the existing stuck-screen hold. | review-round-1 |
 
 ## Spec
 
@@ -111,6 +112,8 @@ Give an automatic retry 90 seconds of non-working time to show a start before ra
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | The initial screen check changes first delivery as well as retry | upheld | Decision 7 records the effect of the inherited S0 rule. S3 and S4 already specify it. |
+| intent | minor | Add a way to discard an undelivered message | declined | S4 implements the approved retry and dismissal path. Discard would add a separate user action and disposition for retained work. |
 
 ## Prior Work
 
