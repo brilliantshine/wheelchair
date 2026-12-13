@@ -6,6 +6,9 @@ verified-by:
   - round: 1
     lane: Gemini gemini-4-neon
     checks: Standard and Heavy GPT implementation
+  - round: 2
+    lane: Gemini gemini-4-neon
+    checks: Standard and Heavy GPT implementation and the direct guide citation correction
 ---
 
 # Completion Report — Let repair workers start during Full verification
@@ -85,7 +88,39 @@ exit 0
 
 ### Full run and later checks
 
-Pending a passing independent check of the corrected revision.
+The repository Full run covers the same commit as the independent verifier.
+
+```text
+commit dca3f67edd431dc2cf5ae16a9f4e8579bcaffc2d
+suite viewer-browser exit 0 seconds 1371
+suite viewer-node exit 0 seconds 468
+suite machine exit 1 seconds 740
+suite test-support exit 0 seconds 78
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 18
+suite install exit 0 seconds 82
+suite sudo-helper exit 0 seconds 9
+suite secret-helper exit 0 seconds 35
+```
+
+The machine suite hit one existing failure in `machine/test/name-guard.test.js`. The same test at the comparison commit reported the identical assertion and offending lines. This meets the repository rule for Full-run coverage.
+
+```text
+comparison commit 817b2a06172ddcd3dc5cc12c97fcacbe142345cd
+bash machine/test/run.sh machine/test/name-guard.test.js
+exit 1
+Same case and error as the machine suite: tool names do not dispatch outside connectors
+    Expected values to be strictly deep-equal:
+    + actual - expected
+
+    + [
+    +   "viewer/pages/settings.js:2801: if (thirdPartyIndex !== -1 && providers.some(([p]) => p === 'gemini')) {",
+    +   "viewer/pages/settings.js:2803: const geminiIndex = providers.findIndex(([p]) => p === 'gemini');"
+    + ]
+    - []
+```
+
+Focused checks on later commits: none.
 
 ## Known gaps / residual risks
 
@@ -98,3 +133,7 @@ The approved dependent follow-up owns saved interrupted dispatch recovery. The s
 Gemini 4 Neon independently checked `880885bec3697b66437abafff5308bc32a664c3e` against comparison and picker base `817b2a06172ddcd3dc5cc12c97fcacbe142345cd`. The viewer Spec checks passed 158 tests and the machine Spec checks passed 270 tests. The sole gap was the required guide reference remap in [REMEDIATION-1.md](REMEDIATION-1.md). The verifier report was enrolled in comparison cohort `43bd2704-e8b7-485e-937a-d0e45195ab47`.
 
 The deployed hub refused the T5 remediation worker with the same admission error this build fixes. The lead authorized the sub-lead to correct only the citations directly. The remap checked 39 references and updated 19 in five guide files. The guide diff passed `git diff --check` and matched the isolated scratch copy. [Remediation evidence](REMEDIATION-1.md).
+
+### Round 2
+
+Gemini 4 Neon returned PASS on `dca3f67edd431dc2cf5ae16a9f4e8579bcaffc2d`. Its comparison base was `817b2a06172ddcd3dc5cc12c97fcacbe142345cd` and its picker base was `880885bec3697b66437abafff5308bc32a664c3e`. The Spec viewer and machine commands passed 158 and 270 tests, respectively. The verifier confirmed the 19 citation remaps and found no remaining shifted references from changed source files. There were no gaps or accepted rare paths. The report was enrolled in comparison cohort `79806c49-936b-4e66-a197-7be58a6e6e64`.
