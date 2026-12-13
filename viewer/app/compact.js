@@ -163,19 +163,19 @@ function projectChat(result, query, { revisionIndex, sequence = 0 } = {}) {
   if (query.mode === 'search') {
     const eligible = new Set(itemRows);
     function* candidates() {
-    for (let i = rows.length - 1; i >= 0; i--) {
-      const row = rows[i];
-      if (!eligible.has(row)) continue;
-      const json = require('./chat-cache.js').serializeChatJson(row.item);
-      const item = json === undefined ? null : JSON.parse(json);
-      if (!item || !['human', 'assistant'].includes(item.type) || typeof item.text !== 'string') continue;
-      const body = item.type === 'human' && !item.card ? splitAttached(item.text).text : item.text;
-      if (containsCredential(item.text)) continue;
-      const text = item.type === 'assistant' ? require('../pages/md.js').text(body) : body;
-      if (containsCredential(text)) continue;
-      const author = item.type === 'human' ? 'You' : result.thread.assistant ? 'Assistant' : result.thread.project_lead ? result.thread.title : result.thread.lead_name || 'Lead';
-      yield { key: row.key, author, at: item.at, text };
-    }
+      for (let i = rows.length - 1; i >= 0; i--) {
+        const row = rows[i];
+        if (!eligible.has(row)) continue;
+        const json = require('./chat-cache.js').serializeChatJson(row.item);
+        const item = json === undefined ? null : JSON.parse(json);
+        if (!item || !['human', 'assistant'].includes(item.type) || typeof item.text !== 'string') continue;
+        const body = item.type === 'human' && !item.card ? splitAttached(item.text).text : item.text;
+        if (containsCredential(item.text)) continue;
+        const text = item.type === 'assistant' ? require('../pages/md.js').text(body) : body;
+        if (containsCredential(text)) continue;
+        const author = item.type === 'human' ? 'You' : result.thread.assistant ? 'Assistant' : result.thread.project_lead ? result.thread.title : result.thread.lead_name || 'Lead';
+        yield { key: row.key, author, at: item.at, text };
+      }
     }
     return { revision, import_identity: JSON.stringify(result.thread.imported || null), ...require('./chat-search.js').search(candidates(), query.value) };
   }
