@@ -81,6 +81,7 @@ test('stopped instance lookup is read-only and a successor generation receives n
     assert.equal(await fs.readFile(h.service.messageStartFile('instance-1'), 'utf8'), before);
     h.service.sessions[h.session.name] = { ...h.session, session_instance: 'instance-2', pane_generation: 2 };
     assert.equal((await h.api('POST', `${prefix}/submit`, { ...input, chain_id: 'attempt-2', attempt_id: 'attempt-2' })).status, 409);
+    assert.equal((await h.api('POST', '/v1/sessions/wc-t-worker/submit', { text: 'hello', submit_id: 'attempt-1' })).status, 409);
     assert.equal(enters(h), 1);
   } finally { await h.close(); }
 });
