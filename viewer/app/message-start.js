@@ -63,7 +63,9 @@ function create(deps) {
   }
   async function showAlert(thread, target, chain, reason) {
     const stopped = reason === 'stopped';
-    if (!chain.alert || (stopped && chain.alert.reason !== 'stopped')) {
+    if (!chain.alert || (stopped && chain.alert.reason !== 'stopped')
+        || (reason === 'unavailable' && chain.authorization && !chain.authorization.attempt_id
+          && chain.consumed_cards.includes(chain.alert.card_id))) {
       const previous = chain.alert;
       const cardId = await alert(thread, target, chain, reason, previous) || previous?.card_id;
       chain.alert = { card_id: cardId, reason, notified: true };
@@ -148,7 +150,11 @@ function create(deps) {
     const chain = get(target); if (!chain || chain.settled || target.live === false) return null;
     const a = current(chain), auth = chain.authorization;
     if (auth?.attempt_id) return chain.attempts[auth.attempt_id];
-    if (a.state === 'absent' && auth) { auth.attempt_id = chain.current; chain.alert = null; await persist(thread); return a; }
+    if (a.state === 'absent' && auth) {
+      auth.attempt_id = chain.current;
+      if (chain.alert) resolveAlert(thread, target, chain, chain.alert);
+      chain.alert = null; await persist(thread); return a;
+    }
     if (a.state !== 'unstarted' && !(a.state === 'blocked' && auth)) return null;
     let kind;
     if (auth) kind = 'user';
@@ -157,7 +163,11 @@ function create(deps) {
     const nextId = uuid();
     const next = attempt(chain, kind, nextId, paneGeneration);
     if (kind === 'automatic') chain.automatic_used = true;
-    else { auth.attempt_id = nextId; chain.alert = null; }
+    else {
+      auth.attempt_id = nextId;
+      if (chain.alert) resolveAlert(thread, target, chain, chain.alert);
+      chain.alert = null;
+    }
     await persist(thread); return next;
   }
   async function prepareSubmit(thread, target) {
