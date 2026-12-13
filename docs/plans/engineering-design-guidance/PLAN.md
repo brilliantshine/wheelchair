@@ -1,6 +1,6 @@
 ---
 slug: engineering-design-guidance
-status: planning
+status: ready-for-review
 created: 2026-12-13
 ---
 
@@ -44,7 +44,7 @@ Update the recipe in `docs/guide/recipes.md` and its entry in `docs/guide/README
 ### Validation
 
 - For S1–S2, run `npm --prefix viewer test -- test/protocol-rules.test.js`.
-- For S1–S3, read the finished diff from the comparison commit using `git diff --check "$(git merge-base HEAD origin/main)" HEAD` and `git diff "$(git merge-base HEAD origin/main)" HEAD -- protocol/app docs/guide`. Walk through an ordinary fix with an established owner, a planned feature with two credible owners, and a feature opted into the scratch exercise. Check that only the second case needs the ordinary comparison because of its design choice, and that the exercise is opt-in even when the comparison is useful. It must remain available for a qualifying feature with a real design choice and realistic follow-up. Confirm the Decision Log and Spec tell a reviewer what to assess and a verifier what to find in the diff. Check the guide links, headings and updated source references against their targets, and read the two completion sections to verify the results and time-savings wording. Record evidence for each walkthrough in COMPLETION.md.
+- For S1–S3, read the finished diff from the comparison commit using `git diff --check "$(git merge-base HEAD origin/main)" HEAD` and `git diff "$(git merge-base HEAD origin/main)" HEAD -- protocol/app docs/guide`. Walk through an ordinary fix with an established owner, a planned feature with two credible owners, and a feature opted into the scratch exercise. Check that the ordinary fix needs no assignment, the consequential ownership choice gets a design comparison without requiring a trial, and the opted-in feature follows the playbook. It must remain available for a qualifying feature with a real design choice and realistic follow-up. Confirm the Decision Log and Spec tell a reviewer what to assess and a verifier what to find in the diff. Check the guide links, headings and updated source references against their targets, and read the two completion sections to verify the results and time-savings wording. Record evidence for each walkthrough in COMPLETION.md.
 
 ## Accepted Risks
 
