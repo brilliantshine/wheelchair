@@ -98,6 +98,7 @@ Give an automatic retry 90 seconds of non-working time to show a start before ra
 
 | Risk | Why accepted | Round |
 |------|--------------|-------|
+| A hub downgraded during an unresolved watched send keeps that agent’s ordinary queue paused without the new alert until the hub is upgraded again. | The older hub honors the existing hold and lacks the watch protocol. Keeping the hold prevents an ambiguous send from being repeated. | review-round-3 |
 
 ## Check Once Built
 
@@ -154,6 +155,8 @@ Give an automatic retry 90 seconds of non-working time to show a start before ra
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | Downgrade during an unresolved watch can leave ordinary delivery paused without the new alert | accepted-risk | The older hub honors the hold. The updated hub reconciles it when restored. |
+
 
 ## Prior Work
 
