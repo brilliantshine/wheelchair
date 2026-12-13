@@ -125,3 +125,17 @@ Verification 2 and its same-slot recovery checked `e7e7648ac67d32b0c6f32aca1ee89
 T4 was accepted at `a8220d054fde11fafe2102d87b4f13522613023a` after 101 independent passes and one existing skip. T5 was accepted at `24f26c67c8275327ecc227852b61bc36de92a037` after 224 independent passes. T6 was accepted at `8e22f26c019ab9c62c41959eab3f3449370d63a0` after 113 independent passes, one existing skip and six Check Once Built executions. T7 was accepted at `2a8334506f7c991114bcc769c1055a1c9d2d1630` after the worker's exact 224-test pass and the independent layout rerun. The earlier independent run on identical product files passed 222 cases and failed the obsolete Fit-fill assertion in both browsers. Its corrected layout assertions passed all four executions.
 
 The integrated product at `b3c45d19eaf05c257e41bc3704afbe4511bd7cc1` passed all 40 targeted cases in Chromium and Firefox, covering both approved layouts, Check Once Built 1–3, narrow and landscape controls, Files focus, earlier and comparison retraction, exact-source recovery and Space-drag.
+
+### Verification 3
+
+The independent verifier checked `2a3b31f2779f0bb75c2f37548d46779ecb435869` and reported FAIL. The six-spec run returned 485 passed, two skipped and one Firefox focus failure. All three Check Once Built scenarios passed in both browsers. The machine tool-name guard produced the same error at the comparison commit.
+
+| Finding | Observed on the checked commit |
+|---|---|
+| Approved desktop dark layout | At 1440 × 900, Close is 92 px wide against 82 px in the approved render. The extra gap beside × shifts History and Files left. |
+| Approved phone light layout | At 390 × 844, Send comment is 146 px wide against 130 px in the approved render, and the pin is 5 px higher in the same crop. |
+| Exact comparison draft on reopen | In both browsers, a comparison draft shown read-only after a 404 disappears when reopened during a 503. The popup shows Retry in its place. |
+| Focused Firefox validation | The legacy-card deep link rendered the gallery heading but left it unfocused for the 5-second assertion. The three isolated candidate retries passed. The comparison commit passed 12 isolated retries and all 78 tests in its Firefox Mockups spec. |
+| Guide wording | The picture entry still describes a separate page and wheel zoom for Open full size on a mockup. Current Mockups openers use the popup and its wheel pans. |
+
+The two approved layout gaps remain after two remediation attempts. The build is awaiting the lead's decision under the surviving-gap rule. The full runner has yet to start.
