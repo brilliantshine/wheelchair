@@ -114,8 +114,12 @@ Update the recipe in `docs/guide/recipes.md` and its entry in `docs/guide/README
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
-| T1 | Implement S1–S3 documentation and preserve guide references (tricky) | Approved protocol and guide documents, affected guide source pointers, reports/T1.md | Standard, gpt-6.1-terra | wc-9486a37a72bd-worker | Approved focused tests, Markdown and source checks | in_progress |
+| T1 | Implement S1–S3 documentation and preserve guide references (tricky) | Approved protocol and guide documents, affected guide source pointers, reports/T1.md | Standard, gpt-6.1-terra | wc-9486a37a72bd-worker | Approved focused tests, Markdown and source checks | done |
 
 ## Log
 
 - Approval readiness: the hub and machine answered, no planning assignment is live, and Codex login and preflight passed. Claude reported a signed-in session. The app rechecks machine version and account readiness when Start building is pressed.
+
+- 2026-12-13 — Choice: T1, pilot playbook: kept the caution about adopting permanent workflow changes from one trial and updated the examples that ordinary guidance now covers.
+- 2026-12-13 — Choice: T1, guide: kept the existing pilot recipe heading and anchor.
+- 2026-12-13 — T1 accepted (band: self): reviewed all role and guide edits; 78 protocol and 255 machine checks passed on rerun. The Markdown preview and citation mapping passed. During integration, linked the ordinary rule directly from the recipe, cited the actual pilot result rows and trimmed blank diff context markers in the task report for a clean integrated diff.
