@@ -139,3 +139,5 @@ The independent verifier checked `2a3b31f2779f0bb75c2f37548d46779ecb435869` and 
 | Guide wording | The picture entry still describes a separate page and wheel zoom for Open full size on a mockup. Current Mockups openers use the popup and its wheel pans. |
 
 The two approved layout gaps remain after two remediation attempts. The build is awaiting the lead's decision under the surviving-gap rule. The full runner has yet to start.
+
+The supported exact reconciliation recorded unresolved completion with preserved custody and zero missing sources. The verifier remains live. The completed report and all four built and reference captures are preserved in scratch pending the exact receipt.
