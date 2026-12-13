@@ -1935,6 +1935,10 @@ test.describe('Mockups popup, desktop', () => {
     // Fit leaves the approved breathing margin: the 1200 x 680 original at 78%, about 97px in from each side of the canvas.
     const fitted = await popupState(page);
     near(fitted.k, 0.78, 0.01); expect(await o.locator('.mo-zoom [data-action="zoom-reset"]').innerText()).toBe('78%');
+    // The approved Fit is marked on by its accent text alone: pressed, no fill and no inset outline, as the rendered reference draws it.
+    const fit = o.getByRole('button', { name: 'Fit to view' });
+    await expect(fit).toHaveAttribute('aria-pressed', 'true');
+    expect(await fit.evaluate((n) => { const k = getComputedStyle(n); return [k.backgroundColor, k.boxShadow, k.color]; })).toEqual(['rgba(0, 0, 0, 0)', 'none', 'rgb(169, 205, 240)']);
     const shown = await boxOf(o.locator('.picture-mockup-wrap'));
     near(shown.left - canvas.left, 97, 4); near(canvas.right - shown.right, 97, 4); near(shown.right - shown.left, 936, 8);
     // The popup's inset is its own: the standalone picture page keeps its 16px fit padding (the picture specs cover it).
@@ -1969,7 +1973,7 @@ test.describe('Mockups popup, desktop', () => {
     await expect(o.getByRole('button', { name: 'Actual size' })).toHaveAttribute('aria-pressed', 'false');
     const on = await o.getByRole('button', { name: 'Fit to view' }).evaluate((n) => ({ bg: getComputedStyle(n).backgroundColor, ink: getComputedStyle(n).color }));
     const off = await o.getByRole('button', { name: 'Actual size' }).evaluate((n) => ({ bg: getComputedStyle(n).backgroundColor, ink: getComputedStyle(n).color }));
-    expect(on.bg).not.toBe(off.bg); expect(on.ink).not.toBe(off.ink);
+    expect(on.ink).not.toBe(off.ink); // the default dark popup marks the current zoom by its accent text alone, as the rendered reference does
     await o.getByRole('button', { name: 'Actual size' }).click();
     await expect(o.getByRole('button', { name: 'Actual size' })).toHaveAttribute('aria-pressed', 'true'); await expect(o.getByRole('button', { name: 'Fit to view' })).toHaveAttribute('aria-pressed', 'false');
     await o.getByRole('button', { name: 'Fit to view' }).click();
@@ -2219,7 +2223,7 @@ test.describe('Mockups popup, phone', () => {
     await expect(title).toHaveAttribute('title', 'Home, tonight · Version 2');
     // Close and Send comment use the approved deep blue with white text in the default light theme.
     const closeLook = await o.getByRole('button', { name: 'Close', exact: true }).evaluate((n) => ({ bg: getComputedStyle(n).backgroundColor, ink: getComputedStyle(n).color }));
-    expect(closeLook.ink).toBe('rgb(255, 255, 255)'); { const [r, g, b] = closeLook.bg.match(/\d+/g).map(Number); expect(b).toBeGreaterThan(r + 80); expect(b).toBeLessThan(200); expect(g).toBeLessThan(140); }
+    expect(closeLook).toEqual({ bg: 'rgb(31, 111, 184)', ink: 'rgb(255, 255, 255)' }); { const [r, g, b] = closeLook.bg.match(/\d+/g).map(Number); expect(b).toBeGreaterThan(r + 80); expect(b).toBeLessThan(200); expect(g).toBeLessThan(140); }
     await expect(o.locator('.mo-head .mg-eyebrow')).toHaveText('Current mockups');
     await expect(o.getByRole('button', { name: 'Choose a screen' })).toContainText('2/3 Home, tonight');
     for (const name of ['Version history', 'Files', 'Close']) { const b = await o.getByRole('button', { name, exact: name === 'Close' }).boundingBox(); expect(b.width).toBeGreaterThanOrEqual(43.9); expect(b.height).toBeGreaterThanOrEqual(43.9); }
@@ -2269,14 +2273,26 @@ test.describe('Mockups popup, phone', () => {
     // At 390px the label's rendered text takes exactly two nonempty lines (a DOM Range over the existing text), with "comment" whole on the second.
     const lines = await o.getByRole('button', { name: 'Send comment', exact: true }).evaluate((n) => {
       const r = document.createRange(); r.selectNodeContents(n);
-      const tops = []; for (const k of r.getClientRects()) if (k.width > 0 && k.height > 0 && !tops.some((t) => Math.abs(t - k.top) < 2)) tops.push(k.top);
-      const words = []; const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT); let t; while ((t = w.nextNode())) { for (const m of t.data.matchAll(/\S+/g)) { const q = document.createRange(); q.setStart(t, m.index); q.setEnd(t, m.index + m[0].length); words.push({ word: m[0], lines: new Set([...q.getClientRects()].filter((k) => k.width > 0).map((k) => Math.round(k.top))).size }); } }
+      const tops = [];
+      for (const k of r.getClientRects()) {
+        if (k.width > 0 && k.height > 0 && !tops.some((t) => Math.abs(t - k.top) < 2)) tops.push(k.top);
+      }
+      const words = [];
+      const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT);
+      let t;
+      while ((t = w.nextNode())) {
+        for (const m of t.data.matchAll(/\S+/g)) {
+          const q = document.createRange(); q.setStart(t, m.index); q.setEnd(t, m.index + m[0].length);
+          const rects = [...q.getClientRects()].filter((k) => k.width > 0);
+          words.push({ word: m[0], lines: new Set(rects.map((k) => Math.round(k.top))).size });
+        }
+      }
       return { count: tops.length, words };
     });
     expect(lines.count).toBe(2); expect(lines.words).toEqual([{ word: 'Send', lines: 1 }, { word: 'comment', lines: 1 }]);
     near(sendBox.bottom, 844 - 8 - 1 - 10, 1); // only the composer's 10px padding and the dialog's border sit under the actions
     const sendLook = await o.getByRole('button', { name: 'Send comment', exact: true }).evaluate((n) => ({ bg: getComputedStyle(n).backgroundColor, ink: getComputedStyle(n).color }));
-    expect(sendLook.ink).toBe('rgb(255, 255, 255)'); expect(sendLook.bg).toBe(closeLook.bg);
+    expect(sendLook).toEqual({ bg: 'rgb(31, 111, 184)', ink: 'rgb(255, 255, 255)' }); expect(sendLook.bg).toBe(closeLook.bg);
     const text = await boxOf(o.locator('.spot-text')), canvas = await boxOf(popupVp(page));
     near(text.height, 64, 2); expect(canvas.bottom).toBeLessThanOrEqual(heading.top); expect(canvas.height).toBeGreaterThan(300);
     const row = {}; for (const name of ['Move pin', 'Cancel', 'Send comment']) { const b = await o.getByRole('button', { name, exact: true }).boundingBox(); row[name] = b; expect(b.height).toBeGreaterThanOrEqual(43.9); expect(b.y + b.height).toBeLessThanOrEqual(844 - 8 + 0.5); }
