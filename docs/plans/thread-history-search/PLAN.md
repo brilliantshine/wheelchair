@@ -10,9 +10,7 @@ created: 2026-12-12
 
 ## Open Questions
 
-### Q1 — Agree the mockups
-
-Review the phone and desktop search views as one set before approving the Spec.
+None.
 
 ## Watch List
 
@@ -27,6 +25,12 @@ Review the phone and desktop search views as one set before approving the Spec.
 | 2 | Run the engineering pilot and save its result with this plan. | Collin requested a trial for this feature. | user |
 | 3 | Search published user and lead message bodies with a literal phrase and show the newest matches first. | This is the message search shown in the earlier mockups and gives each result one exact message to open. | defaulted |
 | 4 | Reuse the compact chat timeline and row jump and give matching and excerpts one server module. | This keeps the fixed case-sensitive exercise out of paging and row identity, with a named owner the worker can discover. | adopted |
+| 5 | Approve the phone and desktop search mockups in the order recorded below. | Collin approved the exact pair shown on the mockup card. | user |
+
+Decision 5 agreement evidence. Question `8bd10056-8f74-40f6-9315-b005b2288859`, group `ga-0a11d885-a2bf-4f6a-a38f-02ad5182591a`. Ordered files:
+
+1. `8cd98bda-c210-4ed6-8335-a6d096df1f0e` — `docs/plans/thread-history-search/artifacts/mockup-phone-search.html`, Phone · search results, 390 × 844.
+2. `3d670e51-840d-4c05-a43b-e9796fd9ea20` — `docs/plans/thread-history-search/artifacts/mockup-desktop-search.html`, Desktop · search results, 1440 × 900.
 
 ## Spec
 
