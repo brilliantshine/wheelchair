@@ -6241,17 +6241,12 @@ test('staged clear keeps its exact identity and generation, holds for an unrelat
     });
   });
   await new Promise(resolve => hub.listen(0, '127.0.0.1', resolve));
-  const unrelated = await new Promise((resolve, reject) => {
-    const request = http.request({ host: '127.0.0.1', port: hub.address().port, method: 'GET', path: '/unrelated' }, response => {
-      response.resume(); response.on('end', () => resolve(response.statusCode));
-    });
-    request.on('error', reject); request.end();
-  });
-  assert.equal(unrelated, 404);
   const config = { hub_url: `http://127.0.0.1:${hub.address().port}` };
   const staged = e => path.join(e.state, 'spool', 'staged-clears');
   let env = await service(root, { config });
   try {
+    const unrelated = await fetch(`${config.hub_url}/unrelated`, { signal: AbortSignal.timeout(5000) });
+    assert.equal(unrelated.status, 404);
     const clear = await env.instance.spool('events', { type: 'prompt-cleared', legacy_prompt_id: 'p1', pane_generation: 7, session: 'wc-t-lead', thread_id: 't', prepared: true });
     const clears = () => calls.filter(event => event.type === 'prompt-cleared');
     await env.instance.spool('events', { type: 'ready', session: 'wc-t-lead', thread_id: 't', prepared: true });
