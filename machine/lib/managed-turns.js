@@ -95,7 +95,7 @@ function scanOptions(service, session = null) {
   };
 }
 
-async function managedSubmit(service, name, input, { adapters, runSubmitLocked }) {
+async function managedSubmit(service, name, input, { adapters }) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
     throw Object.assign(new Error('invalid submit body'), { status: 400 });
   }
@@ -112,171 +112,115 @@ async function managedSubmit(service, name, input, { adapters, runSubmitLocked }
       throw Object.assign(new Error('invalid guard'), { status: 400 });
     }
   }
-  return service.withSessionLock(name, async () => {
-    const prep = await service.withHookLock(name, async () => {
-      const session = service.managed(name);
-      service.assertSuccessionInput?.(session);
-      if (session.lead_input?.enrolled) {
-        throw Object.assign(new Error('session is enrolled in lead-input'), { status: 409 });
+  const validateLocked = (session, adapter) => {
+    const eligible = isManagedEligible(session, adapter);
+    const guardedResume = session.hook_transport === 'structured-stop' && input.guard
+      && (input.text === 'Continue.' || input.text.startsWith('Continue.\n\n[wc:style]\n'))
+      && typeof adapter?.structuredStopGuard === 'function';
+    if (!eligible && !guardedResume) {
+      throw Object.assign(new Error('managed turns unsupported'), { status: 501 });
+    }
+  };
+  const prepareLocked = (session, adapter) => service.withHookLock(name, async () => {
+    const eligible = isManagedEligible(session, adapter);
+    const key = await service.getManagedTurnKey();
+    if (input.guard) {
+      const mt = session.managed_turn;
+      if (!mt || mt.invalidated || mt.genuine_ended || !mt.prepared ||
+          mt.prepared_durable === false ||
+          mt.prepared.generation !== input.guard.generation ||
+          mt.prepared.delivery_id !== input.guard.delivery_id) {
+        logManagedDiag(service, 'guard_superseded', session, { generation: input.guard.generation, reason: 'mismatch' });
+        throw Object.assign(new Error('managed turn guard superseded'), { status: 409 });
       }
-      if (service.closingThreads?.has(session.thread_id) || service.archivingThreads?.has(session.thread_id) || service.archivedThreads?.has(session.thread_id)) {
-        throw Object.assign(new Error('thread is archiving'), { status: 409 });
-      }
-      const adapter = adapters[session.cli];
-      const eligible = isManagedEligible(session, adapter);
-      const guardedResume = session.hook_transport === 'structured-stop' && input.guard
-        && (input.text === 'Continue.' || input.text.startsWith('Continue.\n\n[wc:style]\n'))
-        && typeof adapter?.structuredStopGuard === 'function';
-      if (!eligible && !guardedResume) {
-        throw Object.assign(new Error('managed turns unsupported'), { status: 501 });
-      }
-      if (service.sessions[name] !== session) throw Object.assign(new Error('session is not ready'), { status: 409 });
-      if (session.end_reason) throw Object.assign(new Error(session.end_reason), { status: 409 });
-      if (session.status !== 'ready') throw Object.assign(new Error('session is not ready'), { status: 409 });
-      if (session.compacting) throw Object.assign(new Error('session is compacting'), { status: 409 });
-
-      service.acceptedSubmits ||= new Map();
-      const persisted = Object.hasOwn(session.accepted_submits || {}, input.submit_id)
-        ? session.accepted_submits[input.submit_id] : null;
-      if (persisted && !persisted.accepted) await service.getSubmissionStatus(name, input.submit_id);
-      const saved = persisted?.accepted ? persisted : service.acceptedSubmits.get(name)?.get(input.submit_id);
-      if (saved) {
-        return {
-          duplicate: {
-            ok: true,
-            duplicate: true,
-            ...(session.hook_transport === 'structured-stop' ? { hook_transport: session.hook_transport } : {}),
-            ...(Number.isInteger(saved.turnEndSeq) ? { turn_end_seq: saved.turnEndSeq } : {}),
-            ...(saved.generation ? { generation: saved.generation } : {}),
-            ...(persisted?.accepted ? { submission: { id: input.submit_id, state: persisted.state } } : {}),
-          },
-        };
-      }
-
-      const key = await service.getManagedTurnKey();
-      if (input.guard) {
-        const mt = session.managed_turn;
-        if (!mt || mt.invalidated || mt.genuine_ended || !mt.prepared ||
-            mt.prepared_durable === false ||
-            mt.prepared.generation !== input.guard.generation ||
-            mt.prepared.delivery_id !== input.guard.delivery_id) {
-          logManagedDiag(service, 'guard_superseded', session, { generation: input.guard.generation, reason: 'mismatch' });
-          throw Object.assign(new Error('managed turn guard superseded'), { status: 409 });
-        }
-        const pane = safePane(service, name);
-        const check = adapter.managedTurnPreSubmitCheck(session, pane, mt, key, scanOptions(service));
-        if (check.status === 'superseded') {
-          invalidateManagedTurn(session, check.reason);
-          await service.persistSessions();
-          logManagedDiag(service, 'guard_superseded', session, { generation: input.guard.generation, reason: check.reason });
-          throw Object.assign(new Error('managed turn guard superseded'), { status: 409 });
-        }
-        if (check.status !== 'ok') {
-          logManagedDiag(service, 'guard_blocked', session, { generation: input.guard.generation, reason: check.reason });
-          throw Object.assign(new Error('managed turn guard temporarily blocked'), { status: 409 });
-        }
-        if (!eligible) return { generation: null, guardedResume: true };
-      }
-
       const pane = safePane(service, name);
-      const baseline = pane !== null ? adapter.managedTurnBaseline(session, pane, input.text, key) : null;
-      if (!baseline) {
-        if (input.guard) {
-          logManagedDiag(service, 'guard_blocked', session, { generation: input.guard.generation, reason: 'baseline_unavailable' });
-          throw Object.assign(new Error('managed turn guard temporarily blocked'), { status: 409 });
-        }
-        if (invalidateManagedTurn(session, 'missing_baseline')) await service.persistSessions();
-        return { generation: null };
+      const check = adapter.managedTurnPreSubmitCheck(session, pane, mt, key, scanOptions(service));
+      if (check.status === 'superseded') {
+        invalidateManagedTurn(session, check.reason);
+        await service.persistSessions();
+        logManagedDiag(service, 'guard_superseded', session, { generation: input.guard.generation, reason: check.reason });
+        throw Object.assign(new Error('managed turn guard superseded'), { status: 409 });
       }
-
-      const generation = crypto.randomUUID();
-      const priorTurn = session.managed_turn;
-      const suppressed = priorTurn?.suppressed_turn_ids ? [...priorTurn.suppressed_turn_ids] : [];
-      session.managed_turn = {
-        generation,
-        submit_id: input.submit_id,
-        text_digest: baseline.text_digest,
-        in_flight: true,
-        genuine_ended: false,
-        invalidated: false,
-        reason: 'enrolled',
-        scan: {
-          file: baseline.file,
-          dev: baseline.dev,
-          ino: baseline.ino,
-          boundary_offset: baseline.boundary_offset,
-          scan_offset: baseline.boundary_offset,
-          scanned_in_line: 0,
-          status: 'scanning',
-          reason: 'init',
-          active_turn_id: null,
-          first_candidate_turn_id: null,
-          candidate_turn_id: null,
-          last_started_turn_id: null,
-          last_ended_turn_id: null,
-          matched_turn_id: null,
-          matched_start: false,
-          matched_user: false,
-          matched_end: false,
-          matched_aborted: false,
-          matched_reading: null,
-          superseded: false,
-        },
-        prepared: null,
-        suppressed_turn_ids: suppressed,
-      };
-      return { generation, priorTurn };
-    });
-
-    if (prep.duplicate) return prep.duplicate;
-    if (!prep.generation) {
-      const result = await runSubmitLocked(name, input.text, { allowStarting: false, submitId: input.submit_id, midTurn: false, includeTurnEndSeq: true, guardedResume: prep.guardedResume });
-      if (prep.guardedResume) {
-        await service.withHookLock(name, async () => {
-          const session = service.sessions[name];
-          if (session?.managed_turn?.generation === input.guard.generation) {
-            invalidateManagedTurn(session, 'guarded_resume');
-            await service.persistSessions();
-          }
-        });
+      if (check.status !== 'ok') {
+        logManagedDiag(service, 'guard_blocked', session, { generation: input.guard.generation, reason: check.reason });
+        throw Object.assign(new Error('managed turn guard temporarily blocked'), { status: 409 });
       }
-      return service.sessions[name]?.hook_transport === 'structured-stop' ? { ...result, hook_transport: 'structured-stop' } : result;
+      if (!eligible) return { generation: null, guardedResume: true };
     }
 
-    const generation = prep.generation;
-    let result;
-    try {
-      result = await runSubmitLocked(name, input.text, {
-        allowStarting: false,
-        submitId: input.submit_id,
-        midTurn: false,
-        includeTurnEndSeq: true,
-        managedGeneration: generation,
-      });
-    } catch (error) {
-      await service.withHookLock(name, async () => {
-        const session = service.sessions[name];
-        if (session?.managed_turn?.generation === generation) {
-          session.managed_turn.in_flight = false;
-          session.managed_turn.invalidated = true;
-          session.managed_turn.reason = 'submit_failed';
+    const pane = safePane(service, name);
+    const baseline = pane !== null ? adapter.managedTurnBaseline(session, pane, input.text, key) : null;
+    if (!baseline) {
+      if (input.guard) {
+        logManagedDiag(service, 'guard_blocked', session, { generation: input.guard.generation, reason: 'baseline_unavailable' });
+        throw Object.assign(new Error('managed turn guard temporarily blocked'), { status: 409 });
+      }
+      if (invalidateManagedTurn(session, 'missing_baseline')) await service.persistSessions();
+      return { generation: null };
+    }
+
+    const generation = crypto.randomUUID();
+    const priorTurn = session.managed_turn;
+    const suppressed = priorTurn?.suppressed_turn_ids ? [...priorTurn.suppressed_turn_ids] : [];
+    session.managed_turn = {
+      generation,
+      submit_id: input.submit_id,
+      text_digest: baseline.text_digest,
+      in_flight: true,
+      genuine_ended: false,
+      invalidated: false,
+      reason: 'enrolled',
+      scan: {
+        file: baseline.file,
+        dev: baseline.dev,
+        ino: baseline.ino,
+        boundary_offset: baseline.boundary_offset,
+        scan_offset: baseline.boundary_offset,
+        scanned_in_line: 0,
+        status: 'scanning',
+        reason: 'init',
+        active_turn_id: null,
+        first_candidate_turn_id: null,
+        candidate_turn_id: null,
+        last_started_turn_id: null,
+        last_ended_turn_id: null,
+        matched_turn_id: null,
+        matched_start: false,
+        matched_user: false,
+        matched_end: false,
+        matched_aborted: false,
+        matched_reading: null,
+        superseded: false,
+      },
+      prepared: null,
+      suppressed_turn_ids: suppressed,
+    };
+    return { generation, priorTurn };
+  });
+
+  const finishLocked = (session, prep, result, error) => service.withHookLock(name, async () => {
+    if (!prep || result?.submission?.terminal_transferred) return result;
+    const generation = prep.generation ?? (prep.guardedResume ? input.guard.generation : null);
+    if (generation && session.managed_turn?.generation === generation) {
+      if (error) {
+        if (prep.generation) {
+          if (error.code === 'typing_draft') session.managed_turn = prep.priorTurn;
+          else invalidateManagedTurn(session, 'submit_failed');
           await service.persistSessions().catch(() => {});
         }
-      });
-      throw error;
-    }
-
-    await service.withHookLock(name, async () => {
-      const session = service.sessions[name];
-      if (session?.managed_turn?.generation === generation) {
-        if (result.duplicate) session.managed_turn = prep.priorTurn;
+      } else {
+        if (prep.guardedResume) invalidateManagedTurn(session, 'guarded_resume');
         else session.managed_turn.in_flight = false;
         await service.persistSessions();
       }
-    });
-    const response = result.duplicate ? result : { ...result, generation };
-    return service.sessions[name]?.hook_transport === 'structured-stop' ? { ...response, hook_transport: 'structured-stop' } : response;
+    }
+    return prep.generation && result ? { ...result, generation } : result;
   });
+  const session = service.managed(name);
+  const result = await service.runSubmit(name, input.text, {
+    submitId: input.submit_id, includeTurnEndSeq: true, validateLocked, prepareLocked, finishLocked,
+  });
+  return session.hook_transport === 'structured-stop' ? { ...result, hook_transport: 'structured-stop' } : result;
 }
 
 async function managedRecover(service, name, input, { adapters, defaultAccount, limitedUntil }) {
@@ -286,7 +230,7 @@ async function managedRecover(service, name, input, { adapters, defaultAccount, 
   return service.withSessionLock(name, () => service.withHookLock(name, async () => {
     const session = service.managed(name);
     const adapter = adapters[session.cli];
-    if (!isManagedEligible(session, adapter)) return { completion: null };
+    if (!isManagedEligible(session, adapter) || service.submitting?.has(name)) return { completion: null };
     const mt = session.managed_turn;
     if (!mt || mt.generation !== input.generation || mt.invalidated || mt.genuine_ended) {
       return { completion: null };
