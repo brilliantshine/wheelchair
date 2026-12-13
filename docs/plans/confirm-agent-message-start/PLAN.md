@@ -214,6 +214,7 @@ Give an automatic retry 90 seconds of non-working time to show a start before ra
 | T9 | Machine route fixtures and API/router after T6 (tricky) | machine/test/message-start.test.js, machine/AGENTS.md, machine/API.md | Standard, gpt-6.1-terra | wc-879b5ca6f20a-worker-11 | All approved S5 machine checks | done |
 | T10 | Reopen a dismissed alert while evidence stays unavailable (tricky) | viewer/app/message-start.js, viewer/test/app-message-start-core.test.js | Standard, gpt-6.1-terra | wc-879b5ca6f20a-worker-15 | Core, hub integration and needs browser checks | done |
 | T11 | Advertise older-machine capability explicitly in seven regression fixtures (tricky) | viewer/test/app-{codex-stop,compaction,hub,kimi-hub,lead-succession-routing,restart-routing,switch}.test.js | Standard, gpt-6.1-terra | wc-879b5ca6f20a-worker-16 | Seven failing picker files and focused hub watch fixtures | done |
+| T12 | Preserve legacy idle polling and stop outside watched sessions (tricky) | machine/service.js | Standard, builder provider GPT | — | Antigravity, Kimi, Pi, watch transport and idle fixtures | pending |
 
 ## Log
 
@@ -258,3 +259,5 @@ Give an automatic retry 90 seconds of non-working time to show a start before ra
 - 2026-12-13. Verification 2 on `7913e2131e515093929ebbb51e797b9835203a2a` confirmed the original alert fix and Check Once Built row 1. Newly focused picker coverage found a separate must-fix regression group in seven legacy-machine fixture files. See REMEDIATION-2.md.
 - 2026-12-13 — T11 accepted (band: self): `ba8d658101bb043ca374122d366d0a6fbf73738f` gives the seven legacy test doubles a definite unsupported versioned route. All 311 legacy fixture checks and all 16 focused hub watch checks passed independently. The runtime still withholds both watched and legacy submit for malformed capability and unresolved transport.
 - 2026-12-13 — Choice: T11, seven test stubs: match the full GET route before existing mock handlers, preserving each scenario's original legacy submit behavior and assertions.
+
+- 2026-12-13. Verification 3 passed at `e3fc457fb6ce063df7330330738ac4d50b3f710d`. Its full run exposed unnecessary machine watch work on unwatched idle and stop paths, plus two isolated UI timing failures to re-run. See REMEDIATION-3.md for the exact failed commit, commands and errors.
