@@ -1,0 +1,82 @@
+---
+slug: responsive-terminal-typing
+date: 2026-12-13
+implemented-by: GPT Heavy (gpt-6.2-sol) and GPT Standard (gpt-6.1-terra), with sub-lead integration
+verified-by: []
+---
+
+# Completion Report — Make terminal typing responsive
+
+Integrated implementation under test `5edff9026eb79a5911ddf4f78855f676b9d3c6b7`. The active verification level at the end of implementation was **full**.
+
+## Spec coverage
+
+| Spec item | Origin | Implemented at | Validated by |
+| --- | --- | --- | --- |
+| One managed Typing path, with the View only and account sign-in paths preserved | this run | `viewer/pages/term-view.js:65`, `viewer/pages/terminal.js:39`, `viewer/pages/agents.js:90` | Two terminal entry points, View only and account fixtures in the approved browser gate. |
+| Short coalescing window, ordered bounded batches and legacy single-key compatibility | this run | `viewer/pages/term-view.js:201`, `viewer/pages/term-view.js:277`, `viewer/app/routes.js:1547` | Mixed ordered text and key fixtures, 20-character burst plus Enter, and existing legacy proxy tests. |
+| Validated payload, short hub admission, exact lifecycle and literal pane writes | this run | `viewer/app/typing.js:44`, `machine/lib/terminal-typing.js:12`, `machine/lib/terminal-typing.js:161` | Held-thread-lock fixture and isolated tmux exact-byte and split-switch checks. |
+| Actual echo, one in-flight refresh, generated-input failure fencing and reconnect | this run | `viewer/pages/term-view.js:190`, `viewer/pages/term-view.js:224`, `viewer/pages/term-view.js:713` | Delayed echo and held poll, failed Enter, rotate, reconnect and retarget browser fixtures. |
+| Separate first arrival, burst completion and visible echo measurements | this run | `viewer/test/app-terminal-controls.spec.js:421`, `viewer/test/app-terminal-controls.spec.js:551` | Before/after fixture table and separate hub and machine contention below. |
+| Direct input at prompts and warnings, with exact scoped labeled actions | this run | `viewer/pages/term-view.js:555`, `machine/lib/lead-terminal.js:951` | Direct keyboard and on-screen key fixtures and stale scoped Back/permission tests. |
+| Auth, membership and managed lifecycle fences, including preserved legacy and sign-in routes | this run | `viewer/app/typing.js:35`, `machine/lib/terminal-typing.js:47`, `machine/service.js:745` | Hub origin/identity/lifecycle tests and machine no-effect stale-input checks. |
+| One Typing owner, inactivity timeout, exact cancellation and generation retirement | this run | `machine/lib/terminal-typing.js:5`, `machine/lib/terminal-typing.js:118`, `viewer/pages/term-view.js:135` | Two views, stale generation, lost response, timeout/expiry and restart fixtures. |
+| Unattended chat and compaction stay out of manual control and release their atomic write before verification | this run | `machine/lib/lead-input.js:515`, `machine/service.js:3719`, `machine/service.js:3536` | Check Once Built row 1 and focused legacy, enrolled and compaction suites. |
+| Exact uncertain attempt custody, stale actions and later identical input | this run | `viewer/app/typing-transfers.js:94`, `machine/lib/lead-input.js:1845`, `viewer/test/app-terminal-typing-integration.test.js:16` | Check Once Built row 2, held and restart Archive regression, and thread queue projection checks. |
+| Safe queue resumption requires positive live composer evidence, including Pi | this run | `machine/service.js:3614`, `connectors/pi/machine.js:167`, `viewer/app/typing.js:90` | Pi empty, typed, multiline, unknown and supported footer fixtures plus held-draft release cases. |
+| Provider bookkeeping and direct terminal input stay distinct from tracked submissions | this run | `machine/lib/lead-input.js:584`, `machine/lib/managed-turns.js:98`, `machine/lib/terminal-typing.js:174` | Enrolled common boundary, real Codex first Stop and Kimi wire fixtures, and normal legacy and managed turn tests. |
+| Guides, routers and machine/viewer API contracts | this run | `docs/guide/agents-and-models.md:72`, `docs/guide/threads.md:62`, `viewer/app/API.md:58`, `machine/API.md:37` | Guide and index links, checked source ranges, and current API route tests. |
+
+## Deviations from plan
+
+None. The app uses the existing terminal controls and guidance. The approved recovery follow-up owns Take back, held-message retry and new late-evidence matching.
+
+## Routers
+
+The machine router names the manual control module and isolated tmux regression. The viewer router names hub typing and custody. The connector registry and guide document Pi editor evidence and its capture contract.
+
+## Check Once Built
+
+| Row | Observable result | Evidence |
+| --- | --- | --- |
+| 1 | A manual batch waited for admitted paste/Enter, reached the same fixture pane during the old provider verification hold, and no automated retry, Escape or Ctrl-U interleaved. | Integrated enrolled fixture: write held at +7 ms, provider verification held at +39 ms, manual key to `wc-t-lead` at +40 ms, receipt accepted at +50 ms. Integrated compaction fixture: write lock released and post-write verification held at +32 ms, the manual batch reached `=wc-test:@1.%2` at +33 ms, verification released at +45 ms, and the trace contained no extra mutation through +76 ms. |
+| 2 | Manual Ctrl-U cleared the transferred draft. The next identical entry reached the same fixture pane with its own receipt before the old verifier returned. A third entry stayed queued behind it, and the original still had its text and uncertainty afterward. | Real hub and MachineService HTTP fixture: old receipt held at +508 ms, manual clear at +642 ms, successor accepted at +691 ms, and old verifier returned matching evidence at +700 ms. The old entry retained its text and transfer status, with exactly two pastes and two Enter events overall. |
+
+## Fixture latency
+
+The browser and real hub sent input to an isolated HTTP machine double. The fixture held the first key reply for 200 ms while it submitted the remainder of a 20-character burst and Enter. It measured first and final machine arrival separately from visible xterm echo. The delay was artificial and the reported production five-second latency remains unmeasured.
+
+| Browser | Measurement | First machine arrival | Enter arrival | Requests | Visible echo |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Chromium | Approved source | 14 ms | 329 ms | 21 | 1,170 ms |
+| Firefox | Approved source | 12 ms | 319 ms | 21 | 1,183 ms |
+| Chromium | Sub-lead integrated browser acceptance snapshot | 24 ms | 240 ms | 2 | 402 ms |
+| Firefox | Sub-lead integrated browser acceptance snapshot | 25 ms | 267 ms | 2 | 402 ms |
+
+With future background captures held, a single Chromium key arrived in 37 ms and echoed in 115 ms. Firefox recorded 31 ms arrival and 104 ms echo. These observations include the browser and hub scheduler. The browser starts draining after a 10 ms coalescing window. Both after runs verified exact order, and the hub test separately holds an unrelated thread lock while first-key dispatch reaches the machine. It measured 1.58 ms when no admission record was needed and 8.60 ms when the at-risk attempt required a durable admission write.
+
+## Known gaps / residual risks
+
+The production report remains unmeasured. Timing varies with the isolated fixture's browser and scheduler load. Retained input recovery, including Take back, retry of the held input and matching new late evidence, belongs to the approved dependent follow-up.
+
+
+## Validation evidence
+
+The worker reports in this plan directory carry scoped command output. Integrated evidence:
+
+| Command or isolated check | Result |
+| --- | --- |
+| `bash machine/test/run.sh machine/test/service.test.js machine/test/lead-terminal.test.js machine/test/lead-input.test.js machine/test/session-compaction.test.js machine/test/pi.test.js` | 378 passed, 0 failures. |
+| `npm --prefix viewer test -- test/app-hub.test.js test/app-compaction.test.js` | 235 passed, 0 failures on the accepted hub snapshot. |
+| `npm --prefix viewer run test:browser -- test/app-terminal-controls.spec.js test/app-views.spec.js` | 214 passed, 30 skipped, 0 failures on the accepted browser snapshot with the accepted hub implementation. |
+| `npm --prefix viewer test -- test/app-terminal-typing-integration.test.js` | 1 passed, 0 failures on the integrated service and hub. |
+| `npm --prefix viewer test -- test/app-comparison-fallback.test.js test/app-comparison-launch-integration.test.js test/app-comparison-publication-integration.test.js test/app-comparison-verifier-delivery.test.js test/app-uploads-archive.test.js` | 46 passed, 0 failures after the shared tmux fixture began returning physical pane metadata. |
+| `bash machine/test/run.sh machine/test/comparison-exact-entrypoint.test.js machine/test/comparison-fallback.test.js machine/test/comparison-launch.test.js machine/test/comparison-runtime.test.js machine/test/comparison-worker-cleanup.test.js machine/test/upload-source-integration.test.js` | 26 passed, 0 failures. |
+| Isolated tmux exact-byte test | Literal switches, a literal semicolon and adjacent special keys retained byte and key order on the target pane. |
+
+### Full run and later checks
+
+Pending independent verification and full-run result.
+
+## Remediation rounds
+
