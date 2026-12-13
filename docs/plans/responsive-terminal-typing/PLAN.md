@@ -118,12 +118,18 @@ created: 2026-12-12
 
 **Lanes:** Claude / Opus 5.5 (intent), GPT / GPT-6.2 Sol (mechanics). Cross-family: yes.
 
-**Input:** `21f34ceeb11544bea1746eedca9bdab62dabd151`. **State:** reserved.
+**Input:** `21f34ceeb11544bea1746eedca9bdab62dabd151`. **Outcome:** unclean.
 
 **Changed since Round 2:** Failed input generation retirement, inactivity expiry, exact late evidence after Stop, enrolled and legacy retry, Take back, and a positive composer check and recheck for resumed chat.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | minor | Retry offers little on entries known only to be uncertain. | upheld | Keep Retry for actionable delivery evidence. Give uncertain transferred entries Take back. |
+| Intent | minor | Typing expiry can appear to swallow input. | upheld | Show an explicit expiry status and discard expired input without replay. |
+| Intent | minor | Failure recovery could retake a pane from another view. | upheld | Rotate the input generation only for the current owner. Reacquisition needs explicit Typing. |
+| Mechanics | major | Legacy running status is not proof of delivery. | upheld | Require independent exact evidence. Preserve unresolved entries for review. |
+| Mechanics | major | A later identical send can be matched to the older attempt. | upheld | Require exclusive linkage and prevent ambiguous evidence from settling either attempt. |
+| Mechanics | major | A reload after Take back can lose the text before restoration. | upheld | Persist an idempotent authenticated recovery result atomically with removing the queue entry. |
 
 ## Prior Work
 
