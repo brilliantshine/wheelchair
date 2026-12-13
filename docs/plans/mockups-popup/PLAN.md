@@ -146,7 +146,7 @@ flowchart TD
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | tricky: Implement approved Mockups dialog, source identity, viewport and comment interactions, regression coverage and guide | Viewer thread/picture/diagram pages, focused browser specs, viewer router and guide source references | Standard · Claude Sonnet 5.5 · xhigh | wc-4d7c0ee02ff3-worker-2 | Spec browser command with standalone picture and screenshot coverage. Check Once Built 1–3 for task acceptance and integrated verification. | done |
 | T2 | tricky: Gate popup actions on the availability of the exact original URL | mockup-popup.js and app-picture-zoom.spec.js | Standard · Claude Sonnet 5.5 · medium | wc-4d7c0ee02ff3-worker-3 | Browser picture-zoom and screenshot specs in both browsers | done |
-| T3 | tricky: Match both approved layouts and repair narrow and landscape controls and Files handoff | thread.js, thread.css, diagram.js, app-mockups.spec.js and affected guide citations | Standard · Claude Sonnet 5.5 · medium | wc-4d7c0ee02ff3-worker-4 | app-mockups.spec.js plus approved captures and reported probes | in_progress |
+| T3 | tricky: Match both approved layouts and repair narrow and landscape controls and Files handoff | thread.js, thread.css, diagram.js, app-mockups.spec.js and affected guide citations | Standard · Claude Sonnet 5.5 · medium | wc-4d7c0ee02ff3-worker-4 | app-mockups.spec.js plus approved captures and reported probes | done |
 
 ## Log
 
@@ -188,3 +188,10 @@ Ready check, 2026-12-11. The hub and machine returned session state, no planning
 - 2026-12-12 — Choice: T2, route availability: the popup probes with GET and cancels the body, checking the open original at most every 15 seconds. An unknown answer preserves the previous route state and a confirmed success clears a route outage.
 - 2026-12-12 — Choice: T2, placed canvas hint: the approved wording is shared by desktop and phone placed states.
 - 2026-12-12 — T2 accepted (band: self): merged `3baed9628d7d970ee89ffd310ed2c442e780c11d`. Independent picture-zoom and screenshot specs passed with 97 passes and one existing skip. The worker's exact result was accepted and empty evidence intake was confirmed. The checkout is retained for the comparison checkpoint.
+- 2026-12-12 — Choice: T3, phone heading: use the screen name up to the first comma for the one-line heading and keep the full name in the picker, tooltip and dialog name.
+- 2026-12-12 — Choice: T3, button theme: reuse the light theme's deep-blue and white primary colors and the configured accent in other themes.
+- 2026-12-12 — Choice: T3, viewport controls: wrap the toolbar and hide the size line below 1100px. Fit an offset or shrunken visual viewport, including pinch zoom, and use compact spacing under 560px visual height.
+- 2026-12-12 — Choice: T3, Files focus: temporarily open the desktop Files column without saving a new preference. Closing after the phone-to-desktop resize focuses the visible entry or thread header.
+- 2026-12-12 — Choice: T3, placed composer: use the shorter placement status at every popup width, for both pins and areas.
+- 2026-12-12 — Choice: T3, fixture visuals and citations: use the sample's border-box dimensions and reference font. Remap the three changed source files' guide citations from the worker's exact fork base.
+- 2026-12-12 — T3 accepted (band: self): merged `f7878810b318578eb259dea71b775f9794413902`. Independent Mockups browser tests passed 224 cases on identical product files. The final Files-toggle assertion passed separately in both browsers. The exact result was accepted. The comparison service marked both worker screenshot entries unavailable, so the source captures and worker checkout are retained and the fresh verifier will capture both layouts at the repaired head.
