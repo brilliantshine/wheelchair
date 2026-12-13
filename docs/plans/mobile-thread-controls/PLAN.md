@@ -131,7 +131,7 @@ flowchart TD
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | Mobile launcher and responsive shared app bar (tricky) | nav.js, app.css, assistant-popup.{js,css}, app-assistant-popup.spec.js, app-ui.spec.js, report T1 | Standard / gpt-6.1-terra (high) | wc-beeda0c195b9-worker-3 | Assistant popup and app UI browser specs | done |
 | T2 | Mobile Search, foreground surfaces, and thread jumps (tricky) | thread.{html,js,css}, app-thread-search.spec.js, app-thread-header-menu.spec.js, app-threads.spec.js, report T2 | Standard / gpt-6.1-terra (high) | wc-beeda0c195b9-worker-5 | Thread Search, header menu, threads, and Mockups browser specs | done |
-| T3 | Mobile guide, source references, and viewer router (tricky) | docs/guide source references, three named guide files, viewer/AGENTS.md, report T3 | Standard / gpt-6.1-terra | wc-beeda0c195b9-worker-4 | Check guide links and each affected source reference | in_progress |
+| T3 | Mobile guide, source references, and viewer router (tricky) | docs/guide source references, three named guide files, viewer/AGENTS.md, report T3 | Standard / gpt-6.1-terra | wc-beeda0c195b9-worker-4 | Check guide links and each affected source reference | done |
 
 ## Log
 
@@ -147,3 +147,5 @@ flowchart TD
 - 2026-12-13 — Choice: T2, thread.js: share the magnifying-glass markup and route a changed compact-row revision through the existing retry feedback.
 - 2026-12-13 — Choice: T2, browser tests: hold real compact responses with current and mismatched revisions, observe focus options on close, and use a replaced header heading as the poll redraw signal.
 - 2026-12-13 — T2 accepted (band: self): verified the reviewed source matches commit e732d6d69 and reran it with T1. The Search, menu and threads suites completed with 488 passing, and Mockups reported 224 passing before the shell wrapper was interrupted. The worker’s exact commands both exited 0. A clean-wrapper Mockups rerun is underway before verification. The worker capture is retained while its private comparison cohort notice is pending.
+- 2026-12-13 — Choice: T3, guide index: add a pointer to the selected-conversation unread dot alongside the mobile Search and launcher entries.
+- 2026-12-13 — T3 accepted (band: self): reran the source map and guide-anchor checks against integrated revision 09f134e8d. All 196 unchanged endpoints and all three guide anchors passed. Manually verified the revised Search and launcher source references. The report has no screen evidence.
