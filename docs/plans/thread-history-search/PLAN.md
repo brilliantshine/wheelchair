@@ -96,6 +96,7 @@ Add an optional case-sensitive search control, off by default. With the control 
 
 | Risk | Why accepted | Round |
 |---|---|---|
+| A cached chat page can temporarily use an older revision after its thread is evicted from the revision index. | Requires enough other compact reads to evict this thread while its cached page stays valid. The stale-result path preserves the current view and offers a retry. | review-round-2 |
 
 ## Check Once Built
 
@@ -150,6 +151,7 @@ Add an optional case-sensitive search control, off by default. With the control 
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |---|---|---|---|---|
+| Intent | minor | The rare revision-eviction case was missing from Accepted Risks. | upheld | Recorded under Accepted Risks. |
 
 ## Prior Work
 
