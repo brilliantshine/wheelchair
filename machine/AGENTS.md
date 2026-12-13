@@ -78,7 +78,7 @@ agents own neither tmux nor the machine secret.
 | `test/idle-backstop.test.js` | Idle backstop activity and event spool fixtures. |
 | `lib/managed-turns.js` | Managed-turn submission, recovery preparation, guard checks, hook correlation and suppression, and metadata-only diagnostics. |
 | `lib/lead-input.js` | Durable lead-input enrollment, receipt persistence and finalization, safe paste/Enter and buffered draft retry, private consultation admission, stop/loss settlement, and atomic completion preparation/replay. |
-| `lib/terminal-typing.js` | Manual terminal ownership, per-pane generation and expiry fencing, bounded literal/key batches, and scoped action dispatch under the shared mutation locks. |
+| `lib/terminal-typing.js` | Manual terminal ownership, per-pane generation and expiry fencing, pinned tmux pane targeting, bounded literal/key batches, and scoped action dispatch under the shared mutation locks. The focused lead-terminal tests exercise literal bytes on a detached, unique tmux socket. |
 | `lib/lead-terminal.js` | Guarded terminal controller for enrolled lead sessions: prompt epoch observation and durable open/clear replay, scoped permission-response and runtime-interrupt validation, owned-draft and Claude recall protection, and compaction approval gating. |
 | `lib/structured-turns.js` | Private structured Stop intake, deferred provider verification, durable completion preparation, and receipt acknowledgement. |
 | `lib/planning.js` | Planning drafts: input admission for `POST /v1/planning-input`, start identity, the drafter's agent-route limit, and the disposable checkout's durable record (`<stateDir>/planning/`) and removal. `test/planning-sub-lead.test.js` runs the real service over HTTP against real git. |

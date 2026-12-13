@@ -613,7 +613,14 @@ class MachineService {
     this.screens = new ScreenManager(this);
     this.win = new WinBridge(this, options.win || {});
     this.traceLogger = options.traceLogger || createAsyncTraceLogger();
-    this.typing = createTerminalTyping(this, { transferForManualLocked: session => leadInput.transferForManualLocked(this, session) });
+    this.typing = createTerminalTyping(this, {
+      transferForManualLocked: leadInput.transferForManualLocked && (session => leadInput.transferForManualLocked(this, session)),
+      capturePane: (session, target) => {
+        const args = ['capture-pane', '-p', ...(connectors.manifest(session.cli)?.joinPaneLines ? ['-J'] : []), '-t', target];
+        const result = this.tmux(args);
+        return result.ok ? scrubOutput(result.stdout) : null;
+      },
+    });
     this.leadTerminal = createLeadTerminalController({
       getSession: name => this.sessions[name] || null,
       getSessions: () => Object.values(this.sessions),
@@ -6478,7 +6485,7 @@ class MachineService {
           }
           const session = this.managed(name);
           if (!isSessionEnrolled(session)) {
-            return send(response, 200, { pane: this.pane(name, true, history), typing: this.typing.metadata(session, url.searchParams.get('typing_view'), url.searchParams.get('typing_generation')) });
+            return send(response, 200, { pane: this.pane(name, true, history), typing: this.typing.paneMetadata(session, url.searchParams.get('typing_view'), url.searchParams.get('typing_generation')) });
           }
           let relayNeeded = false;
           const payload = await this.withSessionLock(name, () => this.withHookLock(name, async () => {
@@ -6505,7 +6512,7 @@ class MachineService {
             else if (scrollback && meta.permission_prompt?.scope === 'model_picker') {
               meta.permission_prompt.action_line = meta.permission_prompt.action_row + scrollback;
             }
-            return { pane, ...meta, typing: this.typing.metadata(current, url.searchParams.get('typing_view'), url.searchParams.get('typing_generation')) };
+            return { pane, ...meta, typing: this.typing.paneMetadata(current, url.searchParams.get('typing_view'), url.searchParams.get('typing_generation')) };
           }));
           if (relayNeeded) this.leadTerminal.scheduleRelay(name);
           return send(response, 200, payload);
