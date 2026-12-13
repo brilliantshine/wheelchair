@@ -408,6 +408,52 @@ for (const managed of [false, true]) {
   });
 }
 
+test('compaction refuses an idle pane while legacy submit verification is held', async () => {
+  const root = await temp();
+  const pane = await fs.readFile(path.join(__dirname, 'fixtures/agy/idle.txt'), 'utf8');
+  const env = await service(root, { pane, serviceOptions: { pasteSettleMs: 0, submitVerifyTimeoutMs: 0, submitMaxRetries: 0 } });
+  const adapter = require('../../connectors/agy/machine');
+  const originalCheck = adapter.submitCheck;
+  const verifier = createMockGate('post-write legacy verifier');
+  const name = 'wc-compaction-legacy-worker', url = `/v1/sessions/${name}`;
+  let submission;
+  try {
+    const transcript = path.join(root, 'agy-transcript.jsonl');
+    await fs.writeFile(transcript, '');
+    const session = env.instance.sessions[name] = {
+      name, role: 'worker', cli: 'agy', thread_id: 'compaction-legacy', status: 'ready',
+      session_instance: 'compaction-legacy-pane', pane_generation: 1, turn_active: false, source_transcript: transcript,
+    };
+    assert.equal(adapter.compactReady(session, pane), true);
+    adapter.submitCheck = () => verifier.hold();
+    const paneWrites = async () => (await log(env)).split('\n').filter(line => /^tmux (load-buffer|paste-buffer|send-keys) /.test(line));
+    await withEnv({ FAKE_SESSIONS: name }, async () => {
+      submission = api(env, 'POST', `${url}/submit`, { text: 'Original input', submit_id: 'legacy' }, hubHeader);
+      await verifier.waitForReady(submission);
+      assert.equal(session.turn_active, false);
+      const originalWrites = await paneWrites();
+      assert.equal(originalWrites.length, 3);
+      assert.equal(originalWrites.at(-1), `tmux send-keys -t =${name}:@1.%2 Enter`);
+
+      const compaction = await fetch(`${env.base}${url}/compact`, { method: 'POST', headers: hubHeader, signal: AbortSignal.timeout(5000) });
+      const result = await compaction.json();
+      assert.equal(compaction.status, 409, JSON.stringify(result));
+      assert.deepEqual(result, { error: 'session is not ready for compaction' });
+      assert.equal(session.compacting, undefined);
+      assert.deepEqual(await paneWrites(), originalWrites);
+
+      verifier.release('accepted');
+      assert.equal((await submission).status, 200);
+    });
+  } finally {
+    verifier.release('accepted');
+    await Promise.allSettled([submission]);
+    adapter.submitCheck = originalCheck;
+    env.instance.stopCompactionWatcher(name);
+    await env.close();
+  }
+});
+
 test('legacy submit uses the Pi live composer seam after manual Typing', async () => {
   const env = await service(await temp(), { serviceOptions: { pasteSettleMs: 0 } });
   const adapter = require('../../connectors/pi/machine');
@@ -4965,7 +5011,11 @@ test('a delayed Codex hook completes the sent receipt when Archive refuses the p
     const url = `/v1/sessions/${target.name}/submit`;
     const send = submitId => api(env, 'POST', url, { text: message, submit_id: submitId }, hubHeader);
     const read = submitId => api(env, 'GET', `${url}/${submitId}`, undefined, hubHeader);
-    const enters = async () => (await log(env)).split('\n').filter(line => line === `tmux send-keys -t ${target.name} Enter`).length;
+    const enters = async () => (await log(env)).split('\n').filter(line => {
+      const [tool, command, flag, pane, key, ...rest] = line.split(' ');
+      return tool === 'tmux' && command === 'send-keys' && flag === '-t' && key === 'Enter' && rest.length === 0
+        && (pane === target.name || pane.startsWith(`=${target.name}:`));
+    }).length;
     const initialEnters = await enters();
     assert.equal((await send('first')).status, 200);
     assert.equal(await enters(), initialEnters + 1);
@@ -4998,14 +5048,20 @@ test('a delayed Codex hook completes the sent receipt when Archive refuses the p
     };
     callback = api(env, 'POST', '/v1/agent/hooks', { type: 'turn-ended', 'thread-id': threadId }, { 'x-wheelchair-session-token': 'alpha' });
     await waitingHook.waitForReady(callback);
-    assert.equal((await read('second')).body.submission?.state, 'pending');
+    assert.deepEqual(await read('second'), { status: 200, body: { submission: { id: 'second', state: 'pending' } } });
+    assert.equal(await enters(), initialEnters + 1);
     prepared.release();
     assert.equal((await submit).status, 409);
     assert.ok([200, 202].includes((await callback).status));
     const completions = hub.calls.filter(call => call.path.endsWith('/events')).map(call => JSON.parse(call.body).submission).filter(Boolean);
     assert.deepEqual(completions, [{ id: 'first', state: 'done' }]);
     assert.equal(lead.accepted_submits.first.state, 'done');
-    assert.equal((await read('second')).status, 404);
+    const second = { id: 'second', state: 'pending', session_instance: lead.session_instance, pane_generation: lead.pane_generation };
+    assert.deepEqual(await read('second'), { status: 200, body: { submission: second } });
+    assert.equal(lead.protected_submits.second, undefined);
+    const sessions = JSON.parse(await fs.readFile(env.instance.sessionsPath, 'utf8'));
+    const draft = sessions[target.name].legacy_submit_attempts.find(attempt => attempt.id === 'second');
+    assert.deepEqual({ id: draft.id, state: draft.state, session_instance: draft.session_instance, pane_generation: draft.pane_generation, text: draft.text }, { ...second, text: message });
     assert.equal(await enters(), initialEnters + 1);
   } finally {
     prepared.release(); waitingHook.release(); drainingStop.release();

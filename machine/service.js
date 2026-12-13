@@ -3543,7 +3543,7 @@ class MachineService {
       const live = this.liveTmux();
       if (session.compacting) throw Object.assign(new Error('session is compacting'), { status: 409 });
       if (leadInput.hasUnsettledLeadInput(session)) throw Object.assign(new Error('lead input or turn completion is unsettled'), { status: 409 });
-      if (this.sessions[name] !== session || (session.session_instance ?? null) !== instance || (session.pane_generation || 1) !== generation || !live || !live.has(name) || session.status !== 'ready' || session.end_reason || session.turn_active || !connectors.manifest(session.cli)?.capabilities.runtimeCompact)
+      if (this.sessions[name] !== session || (session.session_instance ?? null) !== instance || (session.pane_generation || 1) !== generation || !live || !live.has(name) || session.status !== 'ready' || session.end_reason || session.turn_active || this.submitting.has(name) || !connectors.manifest(session.cli)?.capabilities.runtimeCompact)
         throw Object.assign(new Error('session is not ready for compaction'), { status: 409 });
     };
     check();
@@ -3565,7 +3565,7 @@ class MachineService {
     const writable = () => {
       try { this.assertSuccessionInput(session); } catch { return false; }
       return active() && !this.archiveInputClosed(session.thread_id) && Boolean(this.liveTmux()?.has(name)) &&
-        !leadInput.hasUnsettledLeadInput(session) && !this.typing.isActive(session) && JSON.stringify(session.typing_takeover ?? null) === takeover;
+        !this.submitting.has(name) && !leadInput.hasUnsettledLeadInput(session) && !this.typing.isActive(session) && JSON.stringify(session.typing_takeover ?? null) === takeover;
     };
     let verdict = 'dropped';
     try {
