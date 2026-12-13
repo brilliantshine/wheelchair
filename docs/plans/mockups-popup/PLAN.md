@@ -146,7 +146,7 @@ flowchart TD
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | tricky: Implement approved Mockups dialog, source identity, viewport and comment interactions, regression coverage and guide | Viewer thread/picture/diagram pages, focused browser specs, viewer router and guide source references | Standard · Claude Sonnet 5.5 · xhigh | wc-4d7c0ee02ff3-worker-2 | Spec browser command with standalone picture and screenshot coverage. Check Once Built 1–3 for task acceptance and integrated verification. | done |
 | T2 | tricky: Gate popup actions on the availability of the exact original URL | mockup-popup.js and app-picture-zoom.spec.js | Standard · Claude Sonnet 5.5 · medium | wc-4d7c0ee02ff3-worker-3 | Browser picture-zoom and screenshot specs in both browsers | in_progress |
-| T3 | tricky: Match both approved layouts and repair narrow and landscape controls and Files handoff | thread.js, thread.css, diagram.js, app-mockups.spec.js and affected guide citations | Standard | — | app-mockups.spec.js plus approved captures and reported probes | pending |
+| T3 | tricky: Match both approved layouts and repair narrow and landscape controls and Files handoff | thread.js, thread.css, diagram.js, app-mockups.spec.js and affected guide citations | Standard · Claude Sonnet 5.5 · medium | wc-4d7c0ee02ff3-worker-4 | app-mockups.spec.js plus approved captures and reported probes | in_progress |
 
 ## Log
 
@@ -183,3 +183,5 @@ Ready check, 2026-12-11. The hub and machine returned session state, no planning
 - 2026-12-11 — Independent verification 1 passed Check Once Built rows 1–3 in both browsers and found seven gaps on `51a5465c1363c5bd5b75611bcc59e405848e1d81`. Remediation is recorded in REMEDIATION-1.md. T2 and T3 remain pending after repeated hub-unavailable session starts. The Full verification gate remains open.
 
 - 2026-12-11 — Resumed after the roster recovered. The same two remediation launch IDs were reused. A subsequent roster read and a serialized retry again returned hub unavailable. No remediation attempt was charged and no Full run was started.
+
+- 2026-12-12 — After deployment of the repair admission and verifier recovery changes, accepted launch receipts for T2 and T3 matched their roster entries and separate worktrees. The original verifier's exact round and attempt reconciled with custody preserved and no missing sources, followed by an exact confirmed stop. The original completion remains unresolved in that historical round. Full verification stays open for the repaired head.
