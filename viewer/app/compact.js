@@ -42,7 +42,7 @@ function inspectItem(item) {
   const parts = item.type === 'human' && !item.card ? splitAttached(item.text) : null;
   const detail = {
     key,
-    visible: ['assistant', 'tool', 'peer', 'context'].includes(item.type) || (item.type === 'human' && (item.card || parts.text || parts.files)),
+    visible: ['assistant', 'tool', 'peer', 'context'].includes(item.type) || (item.type === 'human' && (item.card || parts.text || parts.files.length)),
     exposed: Boolean(parts?.text && containsCredential(parts.text)),
   };
   if (Object.isFrozen(item)) itemDetails.set(item, detail);

@@ -75,3 +75,15 @@ test('both original views are credential guarded, including formatting overlap, 
   assert.match(result.hits[0].excerpt.after, /clean/);
   assert.doesNotMatch(JSON.stringify(result), /sk-proj|AbCdEf/);
 });
+
+test('search stops consuming candidates once overflow is proven', () => {
+  let visited = 0;
+  function* candidates() {
+    for (let i = 0; i < 100; i++) {
+      visited++;
+      yield { key: String(i), author: 'You', at: '', text: 'needle' };
+    }
+  }
+  assert.equal(search(candidates(), 'needle').has_more, true);
+  assert.equal(visited, 31);
+});

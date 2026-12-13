@@ -2042,6 +2042,17 @@ test('compact projection pages visible rows in renderer order and preserves meta
   assert.ok(after.page.rows.every((r) => !r.item || Date.parse(r.item.at) >= Date.parse(at(30))));
 });
 
+test('compact projection omits empty human messages but retains attachment-only rows', () => {
+  const { projectChat } = require('../app/compact.js');
+  const items = [
+    { type: 'human', text: '  ', at: '2026-01-01T00:00:01Z' },
+    { type: 'human', text: '[attached: /tmp/file]', at: '2026-01-01T00:00:02Z' },
+  ];
+  const data = { thread: { id: 'empty-human', cards: [], sessions: [] }, items, cards: [], pinned: [], asides: [], taken_back: [], documents: [], queued: 0 };
+  const result = projectChat(data, { mode: 'latest', pending: [], pendingAt: [] });
+  assert.deepEqual(result.page.rows.map((row) => row.item.text), ['[attached: /tmp/file]']);
+});
+
 test('compact revision index rejects stale request publication', () => {
   const { RevisionIndex } = require('../app/compact.js');
   const index = new RevisionIndex();
