@@ -176,9 +176,13 @@ flowchart TD
 | T3 | tricky — Ordered browser batches, visible echo and terminal guidance | viewer/pages/ and terminal browser fixtures | GPT Heavy / gpt-6.2-sol | wc-398f904b2bc2-worker-10 | Approved browser suite and before/after timings | in_progress |
 | T4 | Guide entries and source references | docs/guide/ | Standard (resolved at dispatch) | — | Verify guide links and source pointers against integrated code | pending |
 | T5 | tricky — Enrolled receipt atomic write and transfer fence | machine/lib/lead-input.js, enrolled completion hook section of machine/service.js, and machine/test/lead-input.test.js | GPT Heavy / gpt-6.2-sol | wc-398f904b2bc2-worker-13 | Machine lead-input and receipt contention checks #1–2 | in_progress |
-| T6 | tricky — Legacy chat and compaction through the Typing fence, with Pi composer evidence | machine/service.js legacy and compaction, machine/test/{service,session-compaction,pi}.test.js, connectors/ | GPT Standard / gpt-6.1-terra | wc-398f904b2bc2-worker-9 | Approved machine service, compaction and Pi suite and check #1 cleanup | in_progress |
+| T6 | tricky — Legacy and managed-turn submission atomicity and exact transfer | Legacy submit and recovery sections of machine/service.js, machine/lib/managed-turns.js, machine/test/service.test.js, machine contracts | GPT Standard retry (effort escalation) | — | Machine service, legacy transfer and typed hold checks | pending |
+| T7 | tricky — Compaction writes, retry, and cleanup obey terminal control | Compaction sections of machine/service.js and machine/test/session-compaction.test.js | Standard (resolved at dispatch) | — | Machine compaction and Check Once Built #1 cleanup | pending |
+| T8 | Positive Pi editor evidence after manual typing | Pi machine adapter, connector contract and machine/test/pi.test.js | Standard (resolved at dispatch) | — | Pi editor fixture gate | pending |
 
 ## Log
+
+- 2026-12-12 — T6's first attempt through `af7256e10` verified the typed HTTP error projection and documented isolated tmux, with legacy write atomicity, compaction and Pi still open. Narrowed T6 to legacy writers and split compaction into T7 and Pi editor evidence into T8. T7 supports Check Once Built #1 alongside the enrolled writer fixture and the sub-lead's integrated run.
 
 - 2026-12-12 — T5 attempt 2 at `ddd661d21` passed 21 machine tests and moved slow receipt turn and structured Stop observation outside the mutation locks. Its experimental pre-observation still runs before a genuine first Codex hook binds the transcript. Returned for an exact initialization hook fix and real-provider fixture. The enclosed service hook region is separate from T6's legacy submit and compaction work.
 
