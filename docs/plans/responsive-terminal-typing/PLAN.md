@@ -172,13 +172,15 @@ flowchart TD
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | tricky — Machine manual Typing ownership, wire and direct/scoped writes | machine/lib/{terminal-typing,lead-terminal}.js and manual sections of machine/service.js, machine/test/lead-terminal.test.js, API and router | GPT Heavy / gpt-6.2-sol | wc-398f904b2bc2-worker-8 | Machine lead-terminal and isolated ownership/transport checks | done |
-| T2 | tricky — Hub Typing admission and queue accounting | viewer/app/, viewer/AGENTS.md, viewer/test/app-hub.test.js and viewer/test/app-compaction.test.js | GPT Standard / gpt-6.1-terra (xhigh) | wc-398f904b2bc2-worker-6 | Approved hub suite, supports integrated Check Once Built #2 | in_progress |
+| T2 | tricky — Hub Typing admission and queue accounting | viewer/app/, viewer/AGENTS.md, viewer/test/app-hub.test.js and viewer/test/app-compaction.test.js | GPT Heavy retry (tier escalation) | — | Approved hub suite, supports integrated Check Once Built #2 | pending |
 | T3 | tricky — Ordered browser batches, visible echo and terminal guidance | viewer/pages/ and terminal browser fixtures | GPT Heavy / gpt-6.2-sol | wc-398f904b2bc2-worker-10 | Approved browser suite and before/after timings | in_progress |
 | T4 | Guide entries and source references | docs/guide/ | Standard (resolved at dispatch) | — | Verify guide links and source pointers against integrated code | pending |
 | T5 | tricky — Enrolled receipt atomic write and transfer fence | machine/lib/lead-input.js and machine/test/lead-input.test.js | GPT Standard retry (effort escalation) | — | Machine lead-input and receipt contention checks #1–2 | pending |
 | T6 | tricky — Legacy chat and compaction through the Typing fence, with Pi composer evidence | machine/service.js legacy and compaction, machine/test/{service,session-compaction,pi}.test.js, connectors/ | GPT Standard / gpt-6.1-terra | wc-398f904b2bc2-worker-9 | Approved machine service, compaction and Pi suite and check #1 cleanup | in_progress |
 
 ## Log
+
+- 2026-12-12 — T2 draft `26e0e34eb` fixed the live held-receipt regression in a targeted run and added restart custody. Its two combined suite runs loaded changing code, and its durable marker was session-wide. Returned for exact attempt-scoped custody and one fixed-snapshot combined gate.
 
 - 2026-12-12 — T5 draft through `7081cc3b4` passed the machine lead-input gate and the atomic/held-verifier scenario. The staged path still needs compatible initialize-Stop reconciliation and removal of slow structured receipt verification from the mutation locks. The retry owns enrolled staging and will give the sub-lead the exact service hook seam. T6 owns HTTP projection of the stable pause and draft codes.
 
