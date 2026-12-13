@@ -175,10 +175,12 @@ flowchart TD
 | T2 | tricky — Hub Typing admission and queue accounting | viewer/app/, viewer/AGENTS.md, viewer/test/app-hub.test.js and viewer/test/app-compaction.test.js | GPT Heavy / gpt-6.2-sol | wc-398f904b2bc2-worker-12 | Approved hub suite, supports integrated Check Once Built #2 | in_progress |
 | T3 | tricky — Ordered browser batches, visible echo and terminal guidance | viewer/pages/ and terminal browser fixtures | GPT Heavy / gpt-6.2-sol | wc-398f904b2bc2-worker-10 | Approved browser suite and before/after timings | in_progress |
 | T4 | Guide entries and source references | docs/guide/ | Standard (resolved at dispatch) | — | Verify guide links and source pointers against integrated code | pending |
-| T5 | tricky — Enrolled receipt atomic write and transfer fence | machine/lib/lead-input.js and machine/test/lead-input.test.js | GPT Standard / gpt-6.1-terra (xhigh) | wc-398f904b2bc2-worker-11 | Machine lead-input and receipt contention checks #1–2 | in_progress |
+| T5 | tricky — Enrolled receipt atomic write and transfer fence | machine/lib/lead-input.js, enrolled completion hook section of machine/service.js, and machine/test/lead-input.test.js | GPT Heavy retry (tier escalation) | — | Machine lead-input and receipt contention checks #1–2 | pending |
 | T6 | tricky — Legacy chat and compaction through the Typing fence, with Pi composer evidence | machine/service.js legacy and compaction, machine/test/{service,session-compaction,pi}.test.js, connectors/ | GPT Standard / gpt-6.1-terra | wc-398f904b2bc2-worker-9 | Approved machine service, compaction and Pi suite and check #1 cleanup | in_progress |
 
 ## Log
+
+- 2026-12-12 — T5 attempt 2 at `ddd661d21` passed 21 machine tests and moved slow receipt turn and structured Stop observation outside the mutation locks. Its experimental pre-observation still runs before a genuine first Codex hook binds the transcript. Returned for an exact initialization hook fix and real-provider fixture. The enclosed service hook region is separate from T6's legacy submit and compaction work.
 
 - 2026-12-12 — T2 draft `26e0e34eb` fixed the live held-receipt regression in a targeted run and added restart custody. Its two combined suite runs loaded changing code, and its durable marker was session-wide. Returned for exact attempt-scoped custody and one fixed-snapshot combined gate.
 
