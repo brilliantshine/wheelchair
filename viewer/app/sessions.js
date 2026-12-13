@@ -1490,7 +1490,7 @@ function canDeliver(hub, thread, target, midTurn = false, ignoreLimit = false, r
     || target.permission_open
     || target.needs_open
     || target.restart_hold
-    || (target.retain_queue && !ignoreRetainQueue)
+    || (target.retain_queue && !ignoreRetainQueue && !(midTurn && target._message_start_gate === target._message_start?.chain_id && target._message_start_gate))
     || blockedByCompletionHold
     || Number.isInteger(target.awaiting_turn_end_seq)
     || (!ignoreLimit && target.limited_until && Date.parse(target.limited_until) > Date.now()),
@@ -2138,9 +2138,9 @@ function watchPolicy(hub) {
       }
     },
     releaseBusy: (_thread, target, _chain, attempt) => releaseWatchBusy(target, attempt),
-    beginTurn(_thread, target, _chain, attempt, evidence) {
+    beginTurn(_thread, target, chain, attempt, evidence) {
       releaseWatchBusy(target, attempt);
-      if (!target.live || attempt.payload.pane_generation !== target.pane_generation
+      if (!target.live || target.session_instance !== chain.session_instance || attempt.payload.pane_generation !== target.pane_generation
         || evidence.turn_state === 'ended'
         || (target.turn_ended_at && target.turn_ended_at >= attempt.dispatched_at)
         || (!target.turn_ended && target.turn_started_at && target.turn_started_at >= attempt.dispatched_at)) return;
