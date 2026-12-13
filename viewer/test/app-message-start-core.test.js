@@ -113,6 +113,7 @@ test('a dismissal is spent by a terminal retry and another unsafe result reopens
   await f.api.consumeDismissal(f.thread, f.target, { id: 'card-1', answered: true, resolved_by: 'user', resolved_note: 'Dismissed' });
   await f.api.settle(f.thread, f.target, f.envelope('absent'), { status: true });
   await f.api.bind(f.thread, f.target, 'pane');
+  assert.equal((await f.api.prepareSubmit(f.thread, f.target)).attempt_id, 'id-1');
   await f.api.settle(f.thread, f.target, f.envelope('blocked'));
   assert.equal(c.authorization, null);
   assert.deepEqual(f.counts.alerts, ['unavailable', 'blocked']);
@@ -121,6 +122,7 @@ test('a dismissal is spent by a terminal retry and another unsafe result reopens
   const next = await f.api.bind(f.thread, f.target, 'pane');
   assert.equal(next.payload.kind, 'user');
   assert.notEqual(next.payload.attempt_id, 'id-1');
+  assert.equal((await f.api.prepareSubmit(f.thread, f.target)).attempt_id, next.payload.attempt_id);
   await f.api.settle(f.thread, f.target, f.envelope('unstarted', next.payload.attempt_id));
   assert.equal(c.authorization, null);
   assert.deepEqual(f.counts.alerts, ['unavailable', 'blocked', 'unstarted']);
@@ -183,5 +185,10 @@ test('lookup deadline reopens once and a valid retry resolves the replacement', 
   assert.equal(await f.api.bind(f.thread, f.target, 'pane'), null);
   f.setReply(f.envelope('absent')); await f.api.lookup(f.thread, f.target);
   assert.equal((await f.api.bind(f.thread, f.target, 'pane')).payload.attempt_id, 'id-1');
+  f.target.independent_hold = true;
+  assert.equal(await f.api.prepareSubmit(f.thread, f.target), null);
+  assert.equal(c.alert.card_id, 'card-2');
+  f.target.independent_hold = false;
+  assert.equal((await f.api.prepareSubmit(f.thread, f.target)).attempt_id, 'id-1');
   assert.equal(f.counts.resolved, 1); assert.deepEqual(f.counts.resolvedCards, ['card-2']); assert.equal(f.counts.notices, 1); assert.equal(c.alert, null);
 });
