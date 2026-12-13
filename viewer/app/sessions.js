@@ -866,14 +866,37 @@ function comparisonPlan(input) {
   };
 }
 
-function bindComparisonChild(thread, session, input, body) {
+async function assertWorkerTask(hub, thread, input, binding) {
+  if (input.role !== 'worker' || binding?.mode !== 'comparison') return;
+  const starter = thread.sessions.find(s => s.name === input.started_by);
+  const progress = thread.pinned?.progress;
+  const stage = progress?.stage || 'build';
+  assertBuildStarter(thread, input.started_by, binding);
+  if (!isDeepStrictEqual(thread.comparison_build, binding) || !starter?.attempt_id || starter.local_run_id !== thread.local_run_id || !thread.machine) throw appError(409, 'invalid comparison build');
+  if (stage === 'build') {
+    if (!progress?.tasks?.some(t => t.id === input.task && ['pending', 'in_progress'].includes(t.status))) throw appError(409, 'worker task is not active');
+  } else if (stage === 'verify') {
+    let answer;
+    try {
+      answer = await hub.call(thread.machine, '/v1/comparison/repair-task', 'POST', { thread_id: thread.id, starter: starter.name, starter_attempt: starter.attempt_id, build: binding, slug: thread.slug, task: input.task }, 10000);
+    } catch (error) {
+      if (error.status === 409) throw appError(409, error.message || 'worker task is not active');
+      throw appError(503, 'repair task evidence is temporarily unavailable');
+    }
+    if (!answer || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(answer.head || '') || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(answer.revision || '') || answer.status !== 'verifying' || answer.task !== input.task || !['pending', 'in_progress'].includes(answer.task_status)) throw appError(503, 'invalid repair task evidence');
+  } else throw appError(409, 'worker task is not active');
+  assertBuildStarter(thread, input.started_by, binding);
+  if (!isDeepStrictEqual(thread.comparison_build, binding) || thread.pinned?.progress !== progress || (thread.pinned?.progress?.stage || 'build') !== stage || thread.machine !== (starter.machine || thread.machine)) throw appError(409, 'comparison build changed');
+}
+
+function bindComparisonChild(thread, session, input, body, workerEligible = false) {
   if (!isBuildChild(session.role) || session.comparison_build?.mode !== 'comparison') return;
   const caller = thread.sessions.find(s => s.name === session.started_by);
   const plan = comparisonPlan(input);
   if (session._comparison_plan && !isDeepStrictEqual(session._comparison_plan, plan)) throw appError(409, 'comparison start conflicts');
   const acceptance = session.comparison_report?.acceptance_id || crypto.randomUUID();
   comparisonWorkflow.bind(thread, caller, session, body, plan, {
-    activeTask: session.role === 'worker' ? { task: plan.task, acceptance_id: acceptance, started_by: caller?.name, local_run_id: thread.local_run_id } : undefined,
+    activeTask: session.role === 'worker' ? { task: plan.task, acceptance_id: acceptance, started_by: caller?.name, local_run_id: thread.local_run_id, eligible: workerEligible } : undefined,
   });
   session._comparison_plan = plan;
 }
@@ -927,26 +950,43 @@ async function startSession(hub, thread, input) {
   const binding = reserved?.comparison_build || input.comparison_build || priorBuild || (approval
     ? (legacyStarted ? standaloneBuild(thread.local_run_id, input.build_press) : approval._comparison_build || standaloneBuild(thread.local_run_id, input.build_press))
     : legacyStarted ? standaloneBuild(thread.local_run_id, null) : null);
-  if (binding && (binding.run_id !== thread.local_run_id || !['standalone', 'comparison'].includes(binding.mode))) throw appError(409, 'stale build binding');
-  if (binding && isBuildChild(role)) {
-    try { assertBuildStarter(thread, input.started_by, binding); }
-    catch (error) {
-      if (reserved) {
-        Object.assign(reserved, { live: false, status: 'stopped', ended_at: new Date().toISOString(), error: error.message });
-        delete reserved.pending_start; delete reserved.waiting_until; delete reserved.waiting_reason; delete reserved.waiting_provider;
-        await hub.save(thread);
-      }
-      throw error;
+  // Retired split dispatches are owned by the interrupted-start recovery path, including
+  // any subsequent placement waits. Their original report binding remains authoritative.
+  const retiredDispatch = Boolean(reserved?.retired_dispatches?.length);
+  const undispatchedWorker = role === 'worker' && reserved && !reserved.unanswered_start && !retiredDispatch
+    && (binding?.mode === 'comparison' || input.comparison_build?.mode === 'comparison' || reserved.comparison_report);
+  const refuseWorkerWait = async (error) => {
+    if (undispatchedWorker && error.status === 409) {
+      Object.assign(reserved, { live: false, status: 'stopped', ended_at: new Date().toISOString(), error: error.message, _launch_failure: { status: 409, message: error.message } });
+      delete reserved.pending_start; clearWait(reserved); await hub.save(thread);
     }
+  };
+  try {
+    if (binding && (binding.run_id !== thread.local_run_id || !['standalone', 'comparison'].includes(binding.mode))) throw appError(409, 'stale build binding');
+    if (binding && isBuildChild(role)) assertBuildStarter(thread, input.started_by, binding);
+  } catch (error) {
+    if (undispatchedWorker) await refuseWorkerWait(error);
+    else if (reserved && binding && isBuildChild(role) && binding.run_id === thread.local_run_id && ['standalone', 'comparison'].includes(binding.mode)) {
+      Object.assign(reserved, { live: false, status: 'stopped', ended_at: new Date().toISOString(), error: error.message });
+      delete reserved.pending_start; delete reserved.waiting_until; delete reserved.waiting_reason; delete reserved.waiting_provider;
+      await hub.save(thread);
+    }
+    throw error;
   }
   if (role === 'sub-lead' && binding) {
     if (priorBuild && !isDeepStrictEqual(priorBuild, binding)) throw appError(409, 'build binding conflicts');
     thread.comparison_build = structuredClone(binding);
     await hub.save(thread);
   }
+  const checkWorker = async () => {
+    if (retiredDispatch) return false;
+    try { await assertWorkerTask(hub, thread, input, binding); return true; }
+    catch (error) { await refuseWorkerWait(error); throw error; }
+  };
   const placement = await preparePlacement(hub, thread, role, input);
   if (placement.wait && input._recovery) throw appError(503, 'replacement placement is pending');
   if (placement.wait) {
+    const workerEligible = await checkWorker();
     const { selection } = placement;
     const waiting = input._waiting || {
       name: input.name || newSessionName(thread, role), role, started_by: input.started_by || null,
@@ -965,7 +1005,7 @@ async function startSession(hub, thread, input) {
     setWaitDetail(waiting, selection.wait);
     if (!input._waiting) thread.sessions.push(waiting);
     try {
-      bindComparisonChild(thread, waiting, input, { thread_id: thread.id, role, name: waiting.name, attempt_id: waiting.attempt_id, started_by: waiting.started_by });
+      bindComparisonChild(thread, waiting, input, { thread_id: thread.id, role, name: waiting.name, attempt_id: waiting.attempt_id, started_by: waiting.started_by }, workerEligible);
     } catch (error) { if (!input._waiting) thread.sessions.splice(thread.sessions.indexOf(waiting), 1); throw error; }
     if (role === 'lead') await require('./signin-requests.js').reconcileSelection(hub, thread, waiting, selection);
     if (role === 'lead' && !thread.lead_name) await hub.saveWithLeadName(thread);
@@ -1000,6 +1040,7 @@ async function startSession(hub, thread, input) {
       throw error;
     }
   }
+  const workerEligible = await checkWorker();
   const token = input._waiting?.token || crypto.randomBytes(32).toString('hex');
   const session = input._waiting || {
     name: input.name || newSessionName(thread, role),
@@ -1050,7 +1091,7 @@ async function startSession(hub, thread, input) {
         startBody.comparison_report = structuredClone(session.comparison_report);
         startBody.recovery_replaces = { binding: structuredClone(recovery.binding) };
         require('./comparison-replacement.js').reserve(thread, thread.sessions.find(s => s.name === session.started_by), { binding: recovery.binding, child, request: input._recovery.request, custody: recovery.custody, stop: recovery.stop });
-      } else bindComparisonChild(thread, session, input, startBody);
+      } else bindComparisonChild(thread, session, input, startBody, workerEligible);
     } catch (error) { if (!input._waiting) thread.sessions.splice(thread.sessions.indexOf(session), 1); throw error; }
     if (role === 'sub-lead' && !session.comparison_capture_grant) {
       const predecessor = [...thread.sessions].reverse().find(s => s !== session && s.role === 'sub-lead' && !s.live && s.status === 'stopped' && !planning.is(s) && !s.post_verify_card && s.local_run_id === thread.local_run_id && (!s.machine || s.machine === thread.machine) && (isDeepStrictEqual(s.comparison_build, binding) || (!s.comparison_build && binding.mode === 'standalone')) && s.worktree && s.worktree === thread.worktree && (s.attempt_id || binding.mode === 'standalone'));
@@ -3693,7 +3734,7 @@ async function sessionRequest(hub, payload, options = {}) {
     ...(['mapper', 'designer', 'reviewer', 'sub-lead', 'researcher'].includes(payload.role) ? { worktree: thread.worktree, branch: thread.branch } : {}),
     base: payload.role === 'worker' ? thread.branch : undefined,
     verify_ref: payload.role === 'verifier' ? thread.branch : undefined,
-    ...(payload.role === 'worker' && payload.replaces ? await replacedWorker(hub, thread, payload.replaces) : {}),
+    ...(payload.role === 'worker' && payload.replaces ? await replacedWorker(hub, thread, payload.replaces, caller, payload.task) : {}),
   });
   if (options.recovery) return started;
   return finishStart({ session: publicSession(started), ...(started.note ? { note: started.note } : {}) });
@@ -3701,9 +3742,18 @@ async function sessionRequest(hub, payload, options = {}) {
 
 // A replacement worker shares the old worker's worktree, so the old one must really be gone: the
 // hub's own record can say "ended" while its tmux session still runs. Unknown counts as running.
-async function replacedWorker(hub, thread, name) {
+async function replacedWorker(hub, thread, name, caller, task) {
   const replaced = session(thread, name);
   if (replaced.role !== 'worker' || replaced.live) throw appError(400, 'replacement must be a dead worker in this thread');
+  if (caller.comparison_build?.mode === 'comparison') {
+    const starter = thread.sessions.find(item => item.name === replaced.started_by);
+    if (replaced.local_run_id !== thread.local_run_id || !isDeepStrictEqual(replaced.comparison_build, caller.comparison_build)
+      || replaced.comparison_report?.task !== task || (replaced.machine !== undefined && replaced.machine !== thread.machine)
+      || !starter || starter.role !== 'sub-lead' || planning.is(starter) || starter.local_run_id !== thread.local_run_id
+      || !isDeepStrictEqual(starter.comparison_build, caller.comparison_build) || (starter.machine !== undefined && starter.machine !== thread.machine)) {
+      throw appError(409, 'replacement does not own this task and build');
+    }
+  }
   let listed;
   try {
     listed = await hub.call(thread.machine, '/v1/sessions', 'GET');

@@ -189,7 +189,8 @@ Record each task's lane in the table: the tier plus the resolved model
   unchanged and acceptance re-posts it with `fixed` + 1.
 - For a build whose private `wc.js session list` reports `comparison_mode: comparison`,
   include `--task <id>` when starting or replacing a worker. Use the saved task ID from
-  build progress so the machine can bind the worker's report to that exact attempt.
+  build progress during Build, or the committed eligible Implementation Tasks row during
+  verification, so the machine can bind the worker's report to that exact attempt.
 - A worker that asks something the plan did not settle sends its question to the lead, not
   to you. If you hit something the plan does not settle, send the lead a `message` with `asks: true` too. If you pass on a question received from below, add `passes_on` with the id from its `[question <id>]` tag.
 - On a starter nudge about a quiet session, message the agent, or stop and replace it.
@@ -444,7 +445,10 @@ already run, not a whole-suite run; elsewhere run the full validation):
    `docs/plans/<slug>/REMEDIATION-N.md` (N is the verification attempt):
    the gap list verbatim, then one task per gap in the brief format. Route to the same
    provider that built the work, using `--provider <that provider>` from `session list`'s
-   `sessions`.
+   `sessions`. Add a `pending` Implementation Tasks row for each newly assigned
+   remediation task and commit PLAN.md before its first dispatch. Use the same ID in
+   the brief, committed row and `--task`; retain it on retry or replacement and commit
+   the eligible state as required by the task lifecycle.
    Attempt 1 sharpens the brief rather than reaching for a
    bigger model: a first failure is a brief defect more often than a model defect. Fix,
    re-run validation, add a "Remediation N" section to COMPLETION.md without erasing

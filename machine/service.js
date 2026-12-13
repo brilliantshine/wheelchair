@@ -6575,6 +6575,10 @@ class MachineService {
         const result = await privateSecret.handleHubAction(privateSecret.defaultSocketPath(this.privateSecretSocket), await bodyOf(request));
         return send(response, result.status, result.body);
       }
+      if (request.method === 'POST' && url.pathname === '/v1/comparison/repair-task') {
+        await this.authorize(request, 'hub');
+        return send(response, 200, await this.comparison.repairTask(await bodyOf(request)));
+      }
       if (request.method === 'POST' && url.pathname === '/v1/report-lookup') {
         await this.authorize(request, 'hub');
         return send(response, 200, await this.verifierReports.lookup(await bodyOf(request)));

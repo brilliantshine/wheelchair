@@ -36,7 +36,7 @@ function bind(thread, caller, session, body, input, { activeTask } = {}) {
     bindInput = { round_id: input.round_id, slot: input.slot, name: session.name, attempt_id: session.attempt_id, machine: thread.machine, revision: round.revision, ...(input.replaces !== undefined ? { replaces: input.replaces } : {}), ...(previous && (previous.status === 'blocked' || previous.outcome === 'blocked') ? { replaced_outcome: 'blocked' } : {}) };
     report = { round_id: round.id, slot: input.slot, pass: round.pass, revision: copy(round.revision), slot_count: round.slots.length, ...(input.replaces !== undefined ? { replaces: input.replaces } : {}) };
   } else if (session.role === 'worker') {
-    const task = thread.pinned?.progress?.tasks?.find(t => t.id === input.task && ['pending', 'in_progress'].includes(t.status));
+    const task = activeTask?.eligible ? { id: input.task } : thread.pinned?.progress?.tasks?.find(t => t.id === input.task && ['pending', 'in_progress'].includes(t.status));
     if (!task || !activeTask || input.task !== activeTask.task || !text(activeTask.acceptance_id) || activeTask.started_by !== caller.name || activeTask.local_run_id !== thread.local_run_id) fail('worker task is not active');
     report = { task: task.id, acceptance_id: activeTask.acceptance_id };
   } else fail('invalid comparison role');
