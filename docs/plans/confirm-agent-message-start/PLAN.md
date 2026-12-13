@@ -106,7 +106,7 @@ Give an automatic retry 90 seconds of non-working time to show a start before ra
 
 **Lanes:** intent (claude-opus-5-5), mechanics (gpt-6.2-sol), cross-family yes.
 
-**Input:** `0cf77d6b3dd5052b65d7b79edde5fee471e7948a`. **State:** reserved.
+**Input:** `0cf77d6b3dd5052b65d7b79edde5fee471e7948a`. **Outcome:** unclean (four major and two minor findings upheld).
 
 **Changed since:** n/a (initial whole-Spec review).
 
@@ -114,6 +114,12 @@ Give an automatic retry 90 seconds of non-working time to show a start before ra
 |------|----------|---------|--------------|------------|
 | intent | minor | The initial screen check changes first delivery as well as retry | upheld | Decision 7 records the effect of the inherited S0 rule. S3 and S4 already specify it. |
 | intent | minor | Add a way to discard an undelivered message | declined | S4 implements the approved retry and dismissal path. Discard would add a separate user action and disposition for retained work. |
+| mechanics | major | Replaying a reservation under a newly applied hold can create its first effect | upheld | Separate read-only status lookup from admitted dispatch. |
+| mechanics | major | Rollback or persistent machine failure can strand a reservation silently | upheld | Bound unresolved dispatch reconciliation and alert while retaining the reservation. |
+| mechanics | major | A negative verdict at the spool head can block later proof | upheld | Separate receipt of a spool event from authorization to retire the chain. |
+| mechanics | major | An agent that stops before consuming a queued message can leave the chain pending | upheld | Reconcile on stop or loss and alert if a final read-only scan cannot confirm the start. |
+| mechanics | minor | Focused comparison and upload-source tests are missing | upheld | List the focused commands selected by the test map. |
+
 
 ## Prior Work
 
