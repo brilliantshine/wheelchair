@@ -323,6 +323,7 @@ function publicSession(session) {
   delete value._launch_failure;
   delete value._message_start;
   delete value._message_start_busy;
+  delete value._message_start_acks;
   delete value._message_start_gate;
   if (value.steps) value.steps = publicSteps(value.steps);
   if (value.queue) value.queue = value.queue.filter(isPublicEntry).map(publicQueueEntry);
@@ -2192,6 +2193,7 @@ function releaseWatchBusy(target, attempt) {
 async function tickMessageStart(hub, thread, target) {
   const policy = watchPolicy(hub);
   const chain = policy.get(target);
+  await policy.retryAcks(thread, target);
   if (!chain) return;
   if (chain.ack_pending) { await policy.acknowledge(thread, target); return; }
   const card = chain.alert && thread.cards.find(item => item.id === chain.alert.card_id);
@@ -4141,7 +4143,7 @@ function needsQueueRetry(thread) {
   if (comparisonAttemptsToClose(thread).length) return true;
   return thread.sessions.some((target) => {
     if (!target) return false;
-    if (target._message_start) return true;
+    if (target._message_start || target._message_start_acks?.length) return true;
     if (target.init_gate?.state === 'pending' || (target.name === thread.active_lead && target.init_gate?.state === 'recovering' && !target.init_gate.notice_id)) return true;
     if (target.role === 'lead' && (
       leadInput.hasUnresolvedSessionReceipt(thread, target) || leadInput.hasUnsettledCompletionHold(thread, target)
@@ -4778,7 +4780,7 @@ async function retryQueues(hub) {
             const lead = thread.sessions.find(target => target.name === thread.active_lead);
             if (lead?.init_gate?.state === 'recovering' && !lead.init_gate.notice_id) await hub.save(thread);
             for (const target of thread.sessions) {
-              if (target._message_start) await tickMessageStart(hub, thread, target);
+              if (target._message_start || target._message_start_acks?.length) await tickMessageStart(hub, thread, target);
               if (target.init_gate?.state === 'pending') await deliverInitialization(hub, thread, target);
               if (target.name === pendingOrdinary?.name) continue;
               if (target.restart_hold || succession.blocksDelivery(thread, target)) continue;
