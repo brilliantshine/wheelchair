@@ -129,7 +129,7 @@ flowchart TD
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
-| T1 | Mobile launcher and responsive shared app bar (tricky) | nav.js, app.css, assistant-popup.{js,css}, app-assistant-popup.spec.js, app-ui.spec.js, report T1 | Standard / gpt-6.1-terra (high) | wc-beeda0c195b9-worker-3 | Assistant popup and app UI browser specs | in_progress |
+| T1 | Mobile launcher and responsive shared app bar (tricky) | nav.js, app.css, assistant-popup.{js,css}, app-assistant-popup.spec.js, app-ui.spec.js, report T1 | Standard / gpt-6.1-terra (high) | wc-beeda0c195b9-worker-3 | Assistant popup and app UI browser specs | done |
 | T2 | Mobile Search, foreground surfaces, and thread jumps (tricky) | thread.{html,js,css}, app-thread-search.spec.js, app-thread-header-menu.spec.js, app-threads.spec.js, report T2 | Standard / gpt-6.1-terra (high) | wc-beeda0c195b9-worker-5 | Thread Search, header menu, threads, and Mockups browser specs | in_progress |
 | T3 | Mobile guide, source references, and viewer router (tricky) | docs/guide source references, three named guide files, viewer/AGENTS.md, report T3 | Standard / gpt-6.1-terra | wc-beeda0c195b9-worker-4 | Check guide links and each affected source reference | in_progress |
 
@@ -138,3 +138,8 @@ flowchart TD
 - Ready check: hub and machine reachable, all planning sessions stopped, Codex and Claude installed and signed in, and Codex preflight passed. The approval rechecks machine compatibility and readiness when pressed.
 - 2026-12-13 — T1 attempt 1 stopped at the twice-failed browser gate. Its report at 2ccb04566 records a Firefox desktop geometry failure and a late-availability fixture that waited 15 seconds on a 30-second poll. The diff also nested the desktop button within the sticky nav stacking context. The second brief preserves the working mobile controls, fixes the clock and layout assertions, and retains the desktop mount. Escalation: Standard / high effort.
 - 2026-12-13 — T2 attempt 1 passed 486 Search, menu and thread tests before an Escape safeguard. The Mockups gate was interrupted after failures in existing desktop and legacy cases. Its committed report at 3485601bf identifies an unfinished stale-result race through the general navigation poll. The second brief requires a race-specific test, a final focused rerun and same-test baseline diagnosis for Mockups. Escalation: Standard / high effort.
+- 2026-12-13 — Choice: T1, nav.js: measure rendered links, gap, padding and brand margin, and observe count and hidden-state changes.
+- 2026-12-13 — Choice: T1, app.css: use a 34px logo and 40px segmented links, expanding the segment across the wrapped row.
+- 2026-12-13 — Choice: T1, assistant-popup.css: draw the 40px icon inside the 44px hit area, with the sheet using the same below-900px media range.
+- 2026-12-13 — Choice: T1, browser tests: route explicit nav counts, seed a link in an assistant reply, and wait for visible controls before geometry measurements.
+- 2026-12-13 — T1 accepted (band: self): worker runs ended without a summary. From committed 932ad001f I reran the exact Assistant popup and app UI command, which returned 148 passed across Chromium and Firefox in 5.8 minutes. The 320px and 390px captures confirm the layout. The blocked worker report had no eligible comparison receipt. Captures were retained, and paired integrated captures are part of verification.
