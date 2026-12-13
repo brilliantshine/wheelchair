@@ -7,7 +7,7 @@ const http = require('node:http');
 const { MachineService } = require('../service');
 const { makeTemp } = require('../../test-support/run-dir');
 
-async function fixture() {
+async function fixture({ cli = 'claude', emptyPane = 'auto mode on\n❯ \n', pastedPane = 'auto mode on\n❯ hello\n' } = {}) {
   const root = await makeTemp('message-start-route-');
   const state = path.join(root, 'state'), secret = path.join(root, 'secret');
   await fs.mkdir(state, { recursive: true });
@@ -17,14 +17,15 @@ async function fixture() {
   await fs.writeFile(transcript, JSON.stringify({ type: 'prior' }) + '\n');
   let clock = 0;
   const service = new MachineService({ stateDir: state, host: '127.0.0.1', port: 0, pasteSettleMs: 0, messageStartNow: () => clock, win: { procRoot: __dirname, etcRoot: __dirname, runRoot: __dirname } });
-  const session = { name: 'wc-t-worker', role: 'worker', cli: 'claude', account: 'default-claude', thread_id: 't', token: 'token', status: 'ready', pane_generation: 1, session_instance: 'instance-1', worktree: root, source_transcript: transcript, cli_session_id: 'session', created_at: new Date().toISOString() };
-  let pane = 'auto mode on\n❯ \n';
+  const session = { name: 'wc-t-worker', role: 'worker', cli, account: `default-${cli}`, thread_id: 't', token: 'token', status: 'ready', pane_generation: 1, session_instance: 'instance-1', worktree: root, source_transcript: transcript, cli_session_id: 'session', created_at: new Date().toISOString() };
+  if (cli === 'codex') session.codex_thread_id = 'session';
+  let pane = emptyPane;
   const calls = [];
   service.liveTmux = () => new Set([session.name]);
   service.pane = () => pane;
   service.tmux = (args, opts) => {
     calls.push({ args, input: opts?.input });
-    if (args[0] === 'paste-buffer') pane = 'auto mode on\n❯ hello\n';
+    if (args[0] === 'paste-buffer') pane = pastedPane;
     const stdout = args[0] === 'display-message' ? `${session.name}\t1234\t@1\t%1\t0\n` : '';
     return { ok: true, status: 0, stdout, stderr: '' };
   };
@@ -35,12 +36,38 @@ async function fixture() {
     const response = await fetch(base + route, { method, headers: { 'content-type': 'application/json', ...(auth ? { 'x-wheelchair-machine-secret': 'correct-secret' } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
     return { status: response.status, body: await response.json() };
   }
-  return { service, session, transcript, calls, api, setClock: value => { clock = value; }, close: async () => { service.server.closeAllConnections?.(); await new Promise(resolve => service.server.close(resolve)); } };
+  return { service, session, transcript, calls, api, setClock: value => { clock = value; }, setPane: value => { pane = value; }, close: async () => { service.server.closeAllConnections?.(); await new Promise(resolve => service.server.close(resolve)); } };
 }
 const prefix = '/v1/sessions/wc-t-worker/message-start/v1';
 const input = { version: 1, session_instance: 'instance-1', chain_id: 'attempt-1', attempt_id: 'attempt-1', pane_generation: 1, text: 'hello', kind: 'initial', window_ms: 60000 };
 const status = scan => `${prefix}/status?version=1&session_instance=instance-1&chain_id=attempt-1&attempt_id=attempt-1${scan ? '&scan=1' : ''}`;
 const enters = h => h.calls.filter(c => c.args[0] === 'send-keys' && c.args.includes('Enter')).length;
+
+test('Codex retries a retained matching draft above the status line without pasting again', async () => {
+  const footer = '  GPT-6.1 Terra medium · ~/.local/state/wheelchair/worktrees/example\n';
+  const pastedPane = `› hello\n\n${footer}`;
+  const h = await fixture({ cli: 'codex', emptyPane: `› Ask Codex to do anything\n\n${footer}`, pastedPane });
+  try {
+    assert.equal((await h.api('POST', `${prefix}/submit`, input)).body.state, 'watching');
+    assert.equal(enters(h), 1);
+    for (let time = 0; time <= 60_000; time += 10_000) {
+      h.setClock(time);
+      await h.service.messageStartController().sample('instance-1');
+    }
+    assert.equal((await h.api('GET', status(false))).body.state, 'unstarted');
+
+    h.setPane(`› hello\n\n${footer}  unrelated draft text\n\n${footer}`);
+    const blocked = await h.api('POST', `${prefix}/submit`, { ...input, attempt_id: 'attempt-2', kind: 'automatic' });
+    assert.equal(blocked.body.reason, 'draft_mismatch');
+    assert.equal(enters(h), 1);
+
+    h.setPane(pastedPane);
+    const retry = await h.api('POST', `${prefix}/submit`, { ...input, attempt_id: 'attempt-3', kind: 'user' });
+    assert.equal(retry.body.state, 'watching');
+    assert.equal(enters(h), 2);
+    assert.equal(h.calls.filter(c => c.args[0] === 'paste-buffer').length, 1);
+  } finally { await h.close(); }
+});
 
 test('authenticated watch opens matching evidence, survives transport receipts and retires idempotently', async () => {
   const h = await fixture();
