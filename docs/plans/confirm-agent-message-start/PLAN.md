@@ -101,6 +101,17 @@ Give an automatic retry 90 seconds of non-working time to show a start before ra
 
 ## Review Rounds
 
+### Round 1 — 2026-12-13
+
+**Lanes:** intent (Claude preferred), mechanics (distinct provider where available).
+
+**Input:** `0cf77d6b3dd5052b65d7b79edde5fee471e7948a`. **State:** reserved.
+
+**Changed since:** n/a (initial whole-Spec review).
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
