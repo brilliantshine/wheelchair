@@ -5,8 +5,11 @@
   // headings (as bold lines), **bold**, *italic*, `code`, fenced code blocks, [links](url),
   // bullet and numbered lists, and pipe tables. Anything else stays as literal text.
 
+  let textDocument = null;
+  const dom = () => textDocument || document;
+
   function el(tag, cls, text) {
-    const n = document.createElement(tag);
+    const n = dom().createElement(tag);
     if (cls) n.className = cls;
     if (text !== undefined) n.textContent = text;
     return n;
@@ -41,7 +44,7 @@
     const pattern = new RegExp(INLINE_SOURCE, 'g');
     let m;
     while ((m = pattern.exec(s))) {
-      if (m.index > last) parent.appendChild(document.createTextNode(s.slice(last, m.index)));
+      if (m.index > last) parent.appendChild(dom().createTextNode(s.slice(last, m.index)));
       last = m.index + m[0].length;
       if (m[1] !== undefined) {
         parent.appendChild(el('code', '', m[1]));
@@ -55,7 +58,7 @@
       } else {
         const href = safeHref(m[6]);
         if (href === null) {
-          parent.appendChild(document.createTextNode(m[5]));
+          parent.appendChild(dom().createTextNode(m[5]));
         } else {
           const a = el('a');
           a.href = href;
@@ -66,7 +69,7 @@
         }
       }
     }
-    if (last < s.length) parent.appendChild(document.createTextNode(s.slice(last)));
+    if (last < s.length) parent.appendChild(dom().createTextNode(s.slice(last)));
     return parent;
   }
 
@@ -74,7 +77,7 @@
   function lines(text, parent) {
     const parts = text.split('\n');
     parts.forEach((part, i) => {
-      if (i) parent.appendChild(document.createElement('br'));
+      if (i) parent.appendChild(dom().createElement('br'));
       inline(part, parent);
     });
     return parent;
@@ -165,7 +168,7 @@
     if (lang) code.dataset.lang = lang;
     pre.appendChild(code);
 
-    const clipboard = typeof navigator !== 'undefined' && navigator.clipboard;
+    const clipboard = !textDocument && typeof navigator !== 'undefined' && navigator.clipboard;
     if (typeof clipboard?.writeText === 'function') {
       const controls = el('span', 'md-code-controls');
       // Keep the button label out of the message text used to anchor asides.
@@ -344,7 +347,36 @@
     return parent;
   }
 
-  const api = { render, inline: (text, parent) => inline(text, parent, 0), safeHref };
+  // Reuse the rendering traversal with a minimal tree, so matching sees precisely the
+  // same inline interpretation and code bodies without link destinations or controls.
+  function text(raw) {
+    function node(tag, value) {
+      return {
+        tag, value: value || '', children: [], dataset: {},
+        set textContent(value) { this.value = String(value); this.children = []; },
+        appendChild(child) { this.children.push(child); return child; },
+      };
+    }
+    const tree = node('root');
+    const previous = textDocument;
+    textDocument = { createElement: (tag) => node(tag), createTextNode: (value) => node('#text', value) };
+    try { render(raw, tree); } finally { textDocument = previous; }
+    const blocks = new Set(['p', 'ul', 'ol', 'li', 'pre', 'table', 'thead', 'tbody', 'tr', 'div']);
+    function read(n) {
+      if (n.tag === 'br') return '\n';
+      if (!n.children.length) return n.value;
+      let result = '';
+      for (const child of n.children) {
+        const part = read(child);
+        if (result && part && (blocks.has(child.tag) || (n.tag === 'tr' && ['th', 'td'].includes(child.tag)))) result += n.tag === 'tr' ? '\t' : '\n';
+        result += part;
+      }
+      return result;
+    }
+    return read(tree);
+  }
+
+  const api = { render, text, inline: (text, parent) => inline(text, parent, 0), safeHref };
   if (typeof window !== 'undefined') window.WCMarkdown = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();
