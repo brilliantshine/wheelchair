@@ -71,6 +71,26 @@ test('recovery ends a dead pane and timeout waits for idle', async () => {
   e.session.compacting = {started_at:Date.now(),baseline_size:0,cancelling:false}; e.service.liveTmux = () => new Set();
   await e.service.recoverCompactions(); assert.equal(e.events.at(-1).error,'session ended during compaction');
 });
+test('manual ownership waits for compaction write but not verification or cleanup', async () => {
+  const e = await setup(); let manual = false;
+  e.service.pasteSettleMs = 150;
+  const originalTyping = e.service.typing;
+  e.service.typing = { ...originalTyping, isActive: () => manual, hasTakenOver: () => !!e.session.typing_takeover,
+    assertUnattended: () => { if (manual) throw Object.assign(new Error('terminal typing is active'), {status:409,code:'typing_paused'}); } };
+  e.service.submitVerifyTimeoutMs = 500; e.service.submitVerifyPollMs = 100; e.service.submitMaxRetries = 2;
+  e.service.compactTimeoutMs = 1; const start = Date.now(), order = [];
+  e.service.tmux = args => { e.calls.push(args); order.push(`${args.at(-1)}@${Date.now()-start}`); return {ok:true}; };
+  const compact = e.service.compact('wc-test'); await until(() => e.calls.some(x => x[0] === 'paste-buffer'));
+  const control = e.service.withSessionLock('wc-test', async () => { manual = true; e.session.typing_takeover = {}; order.push(`manual@${Date.now()-start}`); e.service.tmux(['send-keys','-t','wc-test','manual']); });
+  await sleep(30); assert.equal(manual, false); await control;
+  assert.equal(e.calls.filter(x => x.at(-1) === 'Enter').length, 1);
+  e.setPane(working); e.service.watchCompaction('wc-test');
+  await until(() => e.session.compacting?.cancelling);
+  await compact; await sleep(30);
+  assert.deepEqual(e.calls.filter(x => ['Enter','Escape','C-u'].includes(x.at(-1))).map(x => x.at(-1)), ['Enter']);
+  console.log(`compaction contention pane wc-test order ${order.join(' ')}; elapsed ${Date.now()-start}ms`);
+  e.service.stopCompactionWatcher('wc-test');
+});
 test('launch flags and redaction preserve the configured limit', () => {
   const context = {stateDir:'/tmp',promptPath:'/prompt'}, session = {name:'wc-test',cli_session_id:'id',permission_mode:'auto'};
   for (const cli of ['claude','codex']) {
