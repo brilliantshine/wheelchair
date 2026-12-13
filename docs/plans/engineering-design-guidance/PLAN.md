@@ -78,6 +78,17 @@ Update the recipe in `docs/guide/recipes.md` and its entry in `docs/guide/README
 | Mechanics | minor | The normal dispatch trigger could skip the opted-in trial baseline. | upheld | S1 routes opted-in leads to the playbook before dispatch. The walkthrough checks that order. |
 | Mechanics | minor | Validation omitted rendered guide output. | upheld | Added rendered inspection of the recipe and its navigation. |
 
+### Round 2 — 2026-12-13
+
+**Lanes:** intent and mechanics, cross-family requested.
+
+**Input:** `b9b1f057e0ed5f701981744a6b9518f9b9061bdd`. **State:** reserved.
+
+**Changed since Round 1:** S1 names the covered callers and routes opted-in leads to the pilot baseline before dispatch. S2 relies on normal plan review and asks for source evidence across all covered callers. Validation adds the missed-migration scenario, mapped machine tests, opted-in ordering and rendered guide inspection.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
