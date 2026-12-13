@@ -57,6 +57,7 @@ created: 2026-12-12
 
 | # | What to check | Round |
 |---|---------------|-------|
+| 1 | Hold post-write provider receipt verification open after app paste or Enter. The manual batch reaches the same tmux pane after the atomic write releases and before receipt verification finishes. No retry or cleanup key reaches the pane while manual control is active. | 1 |
 
 ## Review Rounds
 
@@ -64,12 +65,23 @@ created: 2026-12-12
 
 **Lanes:** Claude / Opus 5.5 (intent), GPT / GPT-6.2 Sol (mechanics). Cross-family: yes.
 
-**Input:** `bfa4b9c0b7f039d44decebc80a5d75a129b6b929`. **State:** reserved.
+**Input:** `bfa4b9c0b7f039d44decebc80a5d75a129b6b929`. **Outcome:** unclean.
 
 **Changed since Round 0:** n/a (initial whole-Spec review)
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | major | Recognized prompts still appear to intercept keyboard keys. | upheld | Specify direct keyboard input at recognized prompts and keep scoped actions for labeled controls. |
+| Intent | major | A batch can still get stuck behind the hub thread lock. | upheld | Move ordinary batch dispatch off the broad lock and test independent contention at both hops. |
+| Intent | minor | The compaction refusal is left implicit. | upheld | Remove the generic compaction refusal for manual keys. |
+| Intent | minor | The active pause and when it ends are invisible. | upheld | Show ownership and delivery state in existing terminal and chat guidance. |
+| Mechanics | major | A queued Enter can follow a timed-out partial batch. | upheld | Discard later unsent batches on error and require fresh input. |
+| Mechanics | major | Legacy resumption can send an unsubmitted manual draft. | upheld | Guard fresh dispatch on the actual input target after takeover. |
+| Mechanics | major | Retry lacks a safe transition from the transferred draft. | upheld | Reconcile and retire the old receipt before admitting any fresh retry. |
+| Mechanics | major | Compaction can continue writing keys after manual takeover. | upheld | Fence all unattended pane writes at the same ownership boundary. |
+| Mechanics | major | Two views can send keys to the same pane simultaneously. | upheld | Bind input to one view and retire old keys on explicit takeover. |
+| Mechanics | minor | Focused tests selected for hub and service changes are omitted. | upheld | Include the test picker’s focused commands. |
+| Mechanics | minor | Verify that an outstanding receipt read cannot hold up a manual key. | check-once-built | Added the held-verification case to Check Once Built. |
 
 ## Prior Work
 
