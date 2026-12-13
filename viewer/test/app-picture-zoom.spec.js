@@ -1096,6 +1096,39 @@ test.describe('mockups popup: a bound comparison original that goes 404', () => 
     expect(await page.locator('.mo-dialog iframe').evaluate((el) => el.dataset.mark)).toBe('same'); // the displayed frame was never replaced
     expect((await state(page)).k).toBe(before.k);
   });
+  test('a draft confirmed gone by a 404 stays read-only when reopened during a 503, and recovers only on a 200', async ({ page }) => {
+    const world = await comparisonWorld(page);
+    const { o, group } = await openDraft(page, world);
+    const link = group.getByRole('link', { name: 'Open full size — Mockup' });
+    const reopened = async (status) => {
+      world.status = status; const n = world.exact.length;
+      await link.click(); await expect.poll(() => world.exact.length, { timeout: 5000 }).toBeGreaterThan(n);
+      expect(world.exact[world.exact.length - 1]).toBe(status);
+    };
+    const readOnly = async () => {
+      await expect(o.locator('.mp-veil')).toBeVisible();
+      await expect(o.locator('.mo-title')).toHaveText('Today');
+      await expect(o.locator('.spot-text')).toHaveValue('Comparison draft'); await expect(o.locator('.spot-text')).toHaveAttribute('readonly', '');
+      await expect(o.locator('.spot-pin')).toBeVisible();
+      await expect(o.getByRole('button', { name: 'Send comment' })).toBeDisabled();
+      await expect(o.getByRole('button', { name: 'Move pin' })).toBeDisabled();
+      await expect(o.locator('.spot-box').getByRole('button', { name: 'Cancel', exact: true })).toBeEnabled();
+      await expect(o.getByRole('button', { name: 'Retry' })).toHaveCount(0);
+      await o.locator('.mo-files').click();
+      await expect(o.locator('.mo-dl-html')).toHaveAttribute('aria-disabled', 'true'); await expect(o.locator('.mo-dl-png')).toBeDisabled();
+      await o.locator('.mo-files').click();
+    };
+    await page.keyboard.press('Escape'); await expect(o).toHaveCount(0);
+    await reopened(404); await readOnly();
+    await page.keyboard.press('Escape'); await expect(o).toHaveCount(0);
+    await reopened(503); await readOnly();
+    await page.keyboard.press('Escape'); await expect(o).toHaveCount(0);
+    await reopened(200);
+    await expect(page.frameLocator('.mo-dialog iframe').locator('#proof')).toBeVisible();
+    await expect(o.locator('.mp-veil')).toBeHidden();
+    await expect(o.locator('.spot-text')).toHaveValue('Comparison draft');
+    await expect(o.getByRole('button', { name: 'Send comment' })).toBeEnabled();
+  });
   test('a probe sent before the thread says the original is gone cannot revive it when it returns a 200', async ({ page }) => {
     const world = await comparisonWorld(page);
     await page.clock.install();

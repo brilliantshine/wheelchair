@@ -39,6 +39,13 @@
   // Exact routes confirmed gone (404/410), kept across popups: only a confirmed success on the same route clears one, so a 503 on reopening
   // cannot revive an original already known to be gone. Nothing here is shared with any other route.
   const goneRoutes = new Set();
+  // A bound comparison original has no src: its exact identity is its draft key (card and file) plus its authorized route.
+  const goneKeys = new Set();
+  const goneKey = (screen) => (screen.load ? [screen.draftKey, screen.pngSrc].join('|') : null);
+  function noteGone(screen, res) {
+    const k = goneKey(screen); if (k === null) return;
+    if (res === 'gone') goneKeys.add(k); else if (res === 'ok') goneKeys.delete(k);
+  }
   const PNG_FAILED = 'This browser could not make a PNG of this mockup. Download HTML instead.';
 
   // opts: {canvasHost, zoomEl (the zoom controls go here), spotHostEl (where the Comment on a spot button goes), canSend() -> bool, send(text) -> Promise,
@@ -174,7 +181,9 @@
       try { response = await screen.load(); } catch { response = { status: 503, ok: false }; }
       if (destroyed || mine !== token) return; // a later screen, or a closed popup, owns the canvas now
       pending = null;
-      if (!response.ok && response.status === 404 && opts.hasDraft && opts.hasDraft(screen)) {
+      noteGone(screen, response.ok ? 'ok' : response.status === 404 || response.status === 410 ? 'gone' : 'unknown');
+      const knownGone = response.status === 404 || (!response.ok && response.status !== 404 && goneKeys.has(goneKey(screen)));
+      if (!response.ok && knownGone && opts.hasDraft && opts.hasDraft(screen)) {
         // An original that is gone but has an unsent draft: show the draft where it was placed, read-only, on an empty frame.
         build(screen, { ghost: true, routeGone: true });
         return;
@@ -204,6 +213,7 @@
         m.checking = false;
         if (destroyed || mounted !== m) return;
         m.checkedAt = Date.now();
+        noteGone(m.screen, res);
         if (src) { if (res === 'gone') goneRoutes.add(src); else if (res === 'ok') goneRoutes.delete(src); }
         if (res === 'gone' && !m.routeGone) { m.routeGone = true; m.setUnavailable(true); }
         else if (res === 'ok' && m.routeGone) {
