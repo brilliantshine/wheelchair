@@ -26,6 +26,7 @@ None.
 | 3 | Search published user and lead message bodies with a literal phrase and show the newest matches first. | This is the message search shown in the earlier mockups and gives each result one exact message to open. | defaulted |
 | 4 | Reuse the compact chat timeline and row jump and give matching and excerpts one server module. | This keeps the fixed case-sensitive exercise out of paging and row identity, with a named owner the worker can discover. | adopted |
 | 5 | Approve the phone and desktop search mockups in the order recorded below. | Collin approved the exact pair shown on the mockup card. | user |
+| 6 | Match displayed lead message text. | Raw Markdown matching is simpler, but it can miss phrases split by formatting and can match hidden link destinations. Share the renderer’s parsing rules for the displayed text. | review-round-1 |
 
 Decision 5 agreement evidence. Question `8bd10056-8f74-40f6-9315-b005b2288859`, group `ga-0a11d885-a2bf-4f6a-a38f-02ad5182591a`. Ordered files:
 
@@ -53,7 +54,7 @@ Decision 5 agreement evidence. Question `8bd10056-8f74-40f6-9315-b005b2288859`, 
 
 - Run `npm --prefix viewer test -- test/app-chat.test.js` and targeted Node tests for any new matcher or shared Markdown text path. Cover authentication, invalid combinations, publication and import exclusions, text parity including nested Markdown and visible code, credential exclusion, original offsets for Unicode text, order and cap, duplicate identities, and ordinary conditional chat responses after searches.
 - Run `npm --prefix viewer run test:browser -- test/app-chat-stability.spec.js test/app-handoff.spec.js test/app-thread-header-menu.spec.js` and any new search spec through the same wrapper. Use the isolated server helper. Cover narrow and desktop layouts, keyboard and focus, pending requests across import, same-text matches, stale jumps, and opening an off-window match without fetching intervening pages. Put any new spec that tests scrolling in `viewer/test/firefox-specs.js`.
-- Update `viewer/app/API.md`, the affected file ownership entries in `viewer/AGENTS.md`, and the thread guide and index. Follow the repo's focused and full verification rules for the chosen thread verification level.
+- Update `viewer/app/API.md`, the affected file ownership entries in `viewer/AGENTS.md`, and the thread guide and index. State that search covers user and lead messages, with cards and tool output outside the search. Follow the repo's focused and full verification rules for the chosen thread verification level.
 
 ### Report-only pilot task
 
@@ -110,6 +111,8 @@ Add an optional case-sensitive search control, off by default. With the control 
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |---|---|---|---|---|
+| Intent | minor | Readers could expect cards and tool rows to be searchable. | upheld | The guide must state which messages search covers. |
+| Intent | minor | No recorded comparison with matching raw Markdown. | upheld | Decision 6 records why displayed text is worth the shared parsing work. |
 
 ## Prior Work
 
