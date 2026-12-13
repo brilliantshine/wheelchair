@@ -6,7 +6,7 @@ A thread is a place to describe work and follow it through to a pull request, a 
 
 A thread has its own worktree, a separate checkout of the project, and branch, a separate line of changes. Choose a project and machine and describe your request. A project with several repositories has a checkout for each; see [multi-repo projects](multi-repo.md). When the project has board groups, choose a **Group** on the New thread screen: **Auto (let lead pick)** is the default, or choose a group or **Ungrouped**.
 
-Source: `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `machine/service.js:1491`, `viewer/pages/new.html:20`, `viewer/pages/new.html:22`, `viewer/pages/new.html:45`, `protocol/app/repo-law.md:3`
+Source: `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `machine/service.js:1498`, `viewer/pages/new.html:20`, `viewer/pages/new.html:22`, `viewer/pages/new.html:45`, `protocol/app/repo-law.md:3`
 
 
 ### Where do built screen comparisons appear?
@@ -63,7 +63,7 @@ While a Claude, Codex, or Antigravity lead is working, tap **Send now** to try s
 
 Wheelchair starts Antigravity sessions with `queuedMessages: 'send-immediately'`. To send a browser-terminal draft you wrote to an enrolled lead, copy it to chat, clear the terminal draft, and use **Send now** on the queued message. Leave the draft in place if Wheelchair is still checking an earlier delivery. The terminal shows this guidance if you press Enter on a draft. On an older machine or an unenrolled session, terminal input follows the legacy path. Sessions started before the Antigravity setting need a restart to pick it up.
 
-Source: `machine/test/lead-send-now-evidence.test.js:252-272`, `viewer/app/sessions.js:1403-1412`, `viewer/app/sessions.js:1465-1508`, `viewer/app/sessions.js:1611-1634`, `viewer/app/sessions.js:2568-2623`, `connectors/agy/machine.js:332`, `machine/lib/lead-terminal.js:1143-1154`, `viewer/pages/term-view.js:5-8`, `viewer/pages/term-view.js:102-109`
+Source: `machine/test/lead-send-now-evidence.test.js:252-272`, `viewer/app/sessions.js:1410-1419`, `viewer/app/sessions.js:1472-1513`, `viewer/app/sessions.js:1617-1640`, `viewer/app/sessions.js:2750-2805`, `connectors/agy/machine.js:332`, `machine/lib/lead-terminal.js:1143-1154`, `viewer/pages/term-view.js:5-8`, `viewer/pages/term-view.js:102-109`
 
 ### What does the queue delivery status mean?
 
@@ -79,7 +79,7 @@ If the message was already delivered, the app tells you. If delivery already sta
 
 While a live lead restart is in progress (including when no live lead is running yet), you can still write messages and upload attachments into the held queue. Card actions that require a live lead stay unavailable until one is running. If sending a message fails after attachments have uploaded, your thread draft keeps both the text and the uploaded attachment chips across a reload or retry.
 
-Source: `viewer/pages/thread.js:2540`, `viewer/app/sessions.js:2552`, `viewer/app/sessions.js:2557`, `viewer/pages/thread.js:2729`, `viewer/pages/thread.js:2732-2734`, `viewer/pages/thread.js:2739`, `viewer/pages/thread.js:2741`, `viewer/pages/thread.js:5861-5873`, `viewer/pages/thread.js:5948-5962`, `viewer/pages/assistant-popup.js:572`, `viewer/pages/assistant-popup.js:574`, `viewer/pages/thread.js:2764`, `viewer/pages/assistant-popup.js:609`, `viewer/pages/thread.js:2542`, `viewer/pages/assistant-popup.js:293`
+Source: `viewer/pages/thread.js:2540`, `viewer/app/sessions.js:2734`, `viewer/app/sessions.js:2739`, `viewer/pages/thread.js:2729`, `viewer/pages/thread.js:2732-2734`, `viewer/pages/thread.js:2739`, `viewer/pages/thread.js:2741`, `viewer/pages/thread.js:5861-5873`, `viewer/pages/thread.js:5948-5962`, `viewer/pages/assistant-popup.js:572`, `viewer/pages/assistant-popup.js:574`, `viewer/pages/thread.js:2764`, `viewer/pages/assistant-popup.js:609`, `viewer/pages/thread.js:2542`, `viewer/pages/assistant-popup.js:293`
 
 ### What if a quiet agent does not get my queued messages?
 
@@ -93,7 +93,17 @@ If the card says Wheelchair is still checking whether the lead received a messag
 
 For other holds, respond to a prompt or clear or send unfinished text that belongs to you. Closing the stuck-screen card leaves the hold in place. The next quiet check, within about 5 minutes, closes the card as **Cleared** if the screen has cleared, and messages resume when the other delivery checks pass. If the screen is still blocked, the card can return about every 5 minutes.
 
-Source: `machine/lib/activity.js:8`, `machine/lib/activity.js:46-54`, `machine/service.js:3111`, `machine/service.js:3143`, `viewer/app/sessions.js:2770-2771`, `viewer/app/delivery-checks.js:14-31`, `viewer/app/delivery-checks.js:35-38`, `viewer/app/delivery-checks.js:40-42`, `viewer/app/sessions.js:1437-1438`, `viewer/app/sessions.js:1479`, `viewer/app/sessions.js:1496`, `viewer/pages/term-view.js:281-283`, `machine/lib/lead-input.js:1022-1043`
+Source: `machine/lib/activity.js:8`, `machine/lib/activity.js:46-54`, `machine/service.js:3120`, `machine/service.js:3152`, `viewer/app/sessions.js:2963-2964`, `viewer/app/delivery-checks.js:7-28`, `viewer/app/delivery-checks.js:39-42`, `viewer/app/delivery-checks.js:44-46`, `viewer/app/sessions.js:1444-1445`, `viewer/app/sessions.js:1485`, `viewer/app/sessions.js:1502`, `viewer/pages/term-view.js:281-283`, `machine/lib/lead-input.js:1022-1043`
+
+### What if an agent may have missed a message?
+
+For ordinary queued messages to non-lead agents, Wheelchair checks for evidence that the agent started the message. If it cannot confirm a start, it may try once automatically. If that does not settle delivery, or the screen is unsafe or the agent stops, a needs card can appear: **An agent may have missed a message**. Wheelchair retains the message and holds that agent’s ordinary queue while it checks. Avoid resending the message yourself.
+
+Open the named agent from **Agents** and inspect its screen. Clear a prompt or unrelated draft, then dismiss the card. Wheelchair checks for an earlier start and, if the agent is running and the screen is safe, can try again. If the agent has stopped, dismissal only permits a check for an earlier start; it does not send another message. A later confirmed start closes the card. Other delivery holds still apply.
+
+The existing **An agent is stuck on its screen** card can appear before any message is sent when the screen cannot accept it; follow its instructions and the [quiet-screen guidance](#what-if-a-quiet-agent-does-not-get-my-queued-messages). If a missed-message alert replaces it, follow the missed-message card instead.
+
+Source: `viewer/app/sessions.js:2111-2124`, `viewer/app/sessions.js:2154-2183`, `viewer/app/sessions.js:2198-2232`, `viewer/app/message-start.js:64-108`, `viewer/app/message-start.js:139-168`, `viewer/app/delivery-checks.js:7-28`, `machine/lib/message-start.js:87-102`
 
 ### How do I copy a code block from chat?
 
@@ -218,7 +228,7 @@ When a successful turn uses the last of the ordinary quota, waiting messages res
 
 Scanner recovery requires an enrolled turn with an existing session record. If a pre-upgrade lead is already stuck, let it exit cleanly and press **Restart lead** to move its waiting queue to a replacement.
 
-Source: `connectors/codex/machine.js:579`, `machine/lib/structured-turns.js:194`, `connectors/codex/stop-evidence.js:94`, `viewer/app/sessions.js:1510`, `viewer/app/sessions.js:1557`, `machine/lib/managed-turns.js:349`, `viewer/pages/thread.js:1985`
+Source: `connectors/codex/machine.js:579`, `machine/lib/structured-turns.js:194`, `connectors/codex/stop-evidence.js:94`, `viewer/app/sessions.js:1516`, `viewer/app/sessions.js:1563`, `machine/lib/managed-turns.js:349`, `viewer/pages/thread.js:1985`
 
 
 ### What if the new lead cannot finish starting?
