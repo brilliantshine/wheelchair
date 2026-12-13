@@ -1,0 +1,107 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { create } = require('../app/message-start');
+
+function fixture() {
+  let clock = 0, serial = 0;
+  const counts = { saved: 0, sent: 0, begun: 0, busy: 0, alerts: [], resolved: 0, calls: [] };
+  const thread = {};
+  const entry = { id: 'entry', text: 'hello', source: 'session', sender: 'sender' };
+  const target = { name: 'worker', live: true, queue: [entry] };
+  let reply;
+  const api = create({
+    now: () => clock, uuid: () => `id-${++serial}`,
+    save: async () => { counts.saved++; }, admit: async () => !target.independent_hold,
+    firstDelivery: (_t, s, original) => { counts.sent++; s.queue = s.queue.filter(e => e.id !== original.id); },
+    beginTurn: () => { counts.begun++; }, releaseBusy: () => { counts.busy++; }, blockedInitial: () => {},
+    alert: (_t, _s, _c, reason) => { counts.alerts.push(reason); return `card-${counts.alerts.length}`; },
+    resolveAlert: () => { counts.resolved++; },
+    call: async (_t, _s, action, body) => { counts.calls.push({ action, body: structuredClone(body) }); if (reply instanceof Error) throw reply; return reply; },
+  });
+  const reserve = () => api.reserve(thread, target, entry, { sessionInstance: 'instance', paneGeneration: 'pane', sender: { session: 'sender' } });
+  const envelope = (state, attempt = api.get(target).current) => ({ version: 1, session_instance: 'instance', chain_id: 'id-1', attempt_id: attempt, state });
+  const verdict = (state, attempt, delivery) => ({ ...envelope(state, attempt), type: 'message-start-verdict', delivery_id: delivery });
+  return { thread, target, entry, counts, api, reserve, envelope, verdict, setReply: r => { reply = r; }, advance: n => { clock += n; } };
+}
+
+test('reservation is durable, fenced and preserves the original entry and legacy identity', async () => {
+  const f = fixture(); const c = await f.reserve();
+  assert.equal(f.counts.saved, 1); assert.equal(f.entry.submit_id, c.chain_id);
+  assert.equal(c.entry.sender, 'sender'); assert.equal(f.target.queue[0], f.entry);
+  assert.equal(f.api.ownsGate(f.target, c), true);
+  f.target._message_start_gate = 'other';
+  assert.equal(f.api.releaseGate(f.target, c), false); assert.equal(f.target.retain_queue, true);
+});
+
+test('prior proof outranks a duplicate negative after an automatic retry and resolves once', async () => {
+  const f = fixture(); const c = await f.reserve();
+  await f.api.settle(f.thread, f.target, f.envelope('unstarted'));
+  const next = await f.api.bind(f.thread, f.target, 'pane2');
+  assert.equal(next.payload.kind, 'automatic'); assert.equal(f.counts.busy, 1);
+  await f.api.settle(f.thread, f.target, f.envelope('unstarted', next.payload.attempt_id));
+  assert.deepEqual(f.counts.alerts, ['unstarted']);
+  const negative = f.verdict('unstarted', next.payload.attempt_id, 'neg');
+  negative.verdicts = [f.verdict('started', 'id-1', 'proof')];
+  await f.api.settle(f.thread, f.target, negative, { event: true });
+  await f.api.settle(f.thread, f.target, negative, { event: true });
+  assert.equal(c.result, 'started'); assert.equal(f.counts.sent, 1); assert.equal(f.counts.begun, 1);
+  assert.equal(f.counts.resolved, 1); assert.equal(f.target.retain_queue, undefined);
+  assert.equal(c.ack_pending, true);
+});
+
+test('dispatch failure requires a positive absent status and fresh admission, including after alert', async () => {
+  const f = fixture(); const c = await f.reserve(); f.setReply(new Error('lost'));
+  await f.api.replay(f.thread, f.target); await f.api.replay(f.thread, f.target);
+  assert.equal(f.counts.calls.length, 1); assert.equal(c.lookup_failed_at, 0);
+  f.advance(60_000); await f.api.failure(f.thread, f.target); assert.deepEqual(f.counts.alerts, ['unavailable']);
+  f.setReply(f.envelope('absent')); await f.api.lookup(f.thread, f.target);
+  assert.equal(c.lookup_failed_at, undefined); await f.api.replay(f.thread, f.target);
+  assert.equal(f.counts.calls.length, 2);
+  assert.equal(await f.api.consumeDismissal(f.thread, f.target, { id: 'card-1', answered: true, resolved_by: 'user', resolved_note: 'Dismissed' }), true);
+  await f.api.bind(f.thread, f.target, 'pane'); f.target.independent_hold = true;
+  await f.api.replay(f.thread, f.target); assert.equal(f.counts.calls.length, 2);
+  f.target.independent_hold = false; f.setReply(f.envelope('watching')); await f.api.replay(f.thread, f.target);
+  assert.equal(f.counts.calls[2].body.attempt_id, 'id-1'); assert.equal(f.counts.sent, 1);
+});
+
+test('dismissal is bound once, wrong identities and malformed verdicts do not mutate state', async () => {
+  const f = fixture(); const c = await f.reserve();
+  assert.equal(await f.api.settle(f.thread, f.target, { ...f.envelope('started'), session_instance: 'other' }), false);
+  assert.equal(await f.api.settle(f.thread, f.target, { ...f.envelope('watching'), verdicts: [{ state: 'started' }] }, { status: true }), false);
+  await f.api.settle(f.thread, f.target, f.envelope('unavailable'));
+  const card = { id: 'card-1', answered: true, resolved_by: 'user', resolved_note: 'Dismissed' };
+  assert.equal(await f.api.consumeDismissal(f.thread, f.target, card), true);
+  assert.equal(await f.api.consumeDismissal(f.thread, f.target, card), false);
+  assert.equal(await f.api.bind(f.thread, f.target, 'pane'), null);
+  await f.api.settle(f.thread, f.target, f.envelope('unstarted'), { status: true });
+  const a = await f.api.bind(f.thread, f.target, 'pane');
+  assert.equal(a.payload.kind, 'user'); assert.equal((await f.api.bind(f.thread, f.target, 'pane')).payload.attempt_id, a.payload.attempt_id);
+  assert.equal(c.authorization.card_id, 'card-1'); assert.equal(f.counts.sent, 1);
+});
+
+test('stopped absent chains alert without dispatch and ACK work survives an empty queue', async () => {
+  const f = fixture(); const c = await f.reserve(); f.target.live = false;
+  f.setReply(f.envelope('absent')); await f.api.lookup(f.thread, f.target, { scan: true });
+  assert.deepEqual(f.counts.alerts, ['stopped']); assert.equal(f.counts.calls[0].body.scan, 1);
+  await f.api.consumeDismissal(f.thread, f.target, { id: 'card-1', answered: true, resolved_by: 'user', resolved_note: 'Dismissed' });
+  assert.equal(c.authorization, null); await f.api.replay(f.thread, f.target); assert.equal(f.counts.calls.length, 1);
+  await f.api.settle(f.thread, f.target, f.verdict('started', 'id-1', 'proof'), { event: true });
+  assert.equal(f.target.queue.length, 0);
+  f.setReply({ version: 1, session_instance: 'instance', chain_id: 'id-1', acknowledged: true });
+  assert.equal(await f.api.acknowledge(f.thread, f.target), true); assert.equal(f.api.get(f.target), null);
+});
+
+
+test('only an explicit pre-key initial refusal releases the reservation', async () => {
+  const f = fixture(); const c = await f.reserve();
+  await f.api.settle(f.thread, f.target, { ...f.envelope('blocked'), reason: 'paste_uncertain' });
+  assert.equal(c.settled, false); assert.equal(f.target.retain_queue, true);
+  assert.deepEqual(f.counts.alerts, ['blocked']);
+  const g = fixture(); const d = await g.reserve();
+  await g.api.settle(g.thread, g.target, { ...g.envelope('blocked'), no_keys: true });
+  assert.equal(d.result, 'no-effect'); assert.equal(g.target.queue[0], g.entry);
+  assert.equal(g.target.retain_queue, undefined);
+  g.setReply({ version: 1, session_instance: 'instance', chain_id: 'id-1', acknowledged: true });
+  await g.api.acknowledge(g.thread, g.target); assert.equal(g.entry.submit_id, undefined);
+});
