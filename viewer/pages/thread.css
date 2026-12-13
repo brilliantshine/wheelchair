@@ -1334,3 +1334,10 @@ html[data-theme-mode="dark"][data-theme-preset="default"] .mo-zoom .picture-zoom
 /* Keep the opener reachable at the bottom of long conversations. */
 
 #thread-search-results { max-height: min(50dvh, 480px); overflow-y: auto; overscroll-behavior: contain; }
+
+@media (width < 900px) {
+  #thread-search-open { display: none; }
+  .head-actions.menu-open:has(> .head-search-action) { width: min(224px, calc(100% - 24px)); }
+  .head-actions.menu-open > .head-search-action { display: flex; gap: 10px; align-items: center; background: var(--panel-3); border-radius: 6px; }
+  .head-search-direct { width: 40px; min-height: 44px; padding: 0; display: grid; place-items: center; }
+}
