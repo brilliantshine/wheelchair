@@ -1,6 +1,6 @@
 ---
 slug: responsive-terminal-typing
-status: approved
+status: implementing
 created: 2026-12-12
 ---
 
