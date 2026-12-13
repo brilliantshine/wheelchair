@@ -111,6 +111,8 @@ function createMessageStart(deps) {
     if (!standalone) {
       a.no_keys = false;
       await save(session, data); // Paste may take effect even if the call fails.
+      reason = await guard(session, pane, text, 'paste', false);
+      if (reason) { a.no_keys = true; return refuse('blocked', reason); }
       try { await deps.paste(session, pane, text); } catch {
         await emit(session, data, chain, a, 'blocked', 'paste_uncertain');
         return reply(session, chainId, id, a.state, a.reason, chain);
@@ -119,12 +121,12 @@ function createMessageStart(deps) {
     }
     reason = await guard(session, pane, text, 'enter', !standalone);
     if (reason) { await emit(session, data, chain, a, 'blocked', reason); return reply(session, chainId, id, a.state, reason, chain); }
+    const hadNoKeys = a.no_keys;
     a.may_enter = true;
+    a.no_keys = false;
     await save(session, data); // durable pre-Enter intent; crash is ambiguous
     reason = await guard(session, pane, text, 'enter', !standalone);
-    if (reason) { a.may_enter = false; return refuse('blocked', reason); }
-    a.no_keys = false;
-    await save(session, data);
+    if (reason) { a.may_enter = false; a.no_keys = hadNoKeys; return refuse('blocked', reason); }
     try { await deps.enter(session, pane); } catch {
       await emit(session, data, chain, a, 'unavailable', 'enter_uncertain');
       return reply(session, chainId, id, a.state, a.reason, chain);

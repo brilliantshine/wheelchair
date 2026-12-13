@@ -18,6 +18,7 @@ const { windowsTarget, rewriteUrl } = require('./lib/win-mark');
 const { missingPrograms } = require('./lib/project-programs');
 const { projectIdentity, readKeyStore, launchKeys, keyReferences, usableReason } = require('./lib/project-keys');
 const leadInput = require('./lib/lead-input');
+const { createMessageStart } = require('./lib/message-start');
 const {
   createLeadTerminalController,
   getPublicMetadata: getTerminalPublicMetadata,
@@ -997,6 +998,12 @@ class MachineService {
     await this.writers.load();
     await this.archiveConfirmed.load();
     for (const m of connectors.list().filter(m => m.capabilities.versionCheck)) this.checkVersion(m.cli);
+    await mkdir(path.join(this.stateDir, 'spool', 'events'));
+    for (const file of await fsp.readdir(path.join(this.stateDir, 'message-start')).catch(() => [])) {
+      if (!file.endsWith('.json')) continue;
+      const record = await readJson(path.join(this.stateDir, 'message-start', file), null);
+      if (record?.instance && record?.name) await this.withSessionLock(record.name, () => this.withHookLock(record.name, () => this.messageStartController().recover(record.instance)));
+    }
     await this.recoverFromTmux();
     await this.sweepPlanningCheckouts();
     await this.recoverProtectedSwitches();
@@ -3034,6 +3041,7 @@ class MachineService {
   // never shows the ready screen and would otherwise be reported stuck.
   async pollReadiness() {
     this.idleSince ||= new Map();
+    await this.sampleMessageStarts();
     const watched = Object.values(this.sessions);
     // A receipt can observe a finished transcript before the hub receives its completion.
     const mayNeedCompletion = s => s.turn_active || (isSessionEnrolled(s) &&
@@ -3534,10 +3542,117 @@ class MachineService {
       throw Object.assign(new Error('session did not accept compaction command'), { status: 503 });
     });
   }
-  async submit(name, text, { allowStarting = false, submitId = null, midTurn = false, restartContext = false } = {}) {
+  messageStartFile(instance) {
+    return path.join(this.stateDir, 'message-start', crypto.createHash('sha256').update(instance).digest('hex') + '.json');
+  }
+  async messageStartRecord(instance) {
+    return readJson(this.messageStartFile(instance), null);
+  }
+  messageStartController() {
+    if (this.messageStart) return this.messageStart;
+    const current = instance => Object.values(this.sessions).find(s => s.session_instance === instance);
+    const exact = (instance, generation) => {
+      const s = current(instance);
+      if (!s || (s.pane_generation || 1) !== generation || !this.liveTmux()?.has(s.name)) throw new Error('pane unavailable');
+      return s;
+    };
+    const pane = (instance, generation) => { const s = exact(instance, generation); return this.pane(s.name); };
+    this.messageStart = createMessageStart({
+      now: () => Number(process.hrtime.bigint() / 1000000n), cadenceMs: 2000,
+      load: async instance => (await this.messageStartRecord(instance))?.data || null,
+      save: async (instance, data) => {
+        const existing = await this.messageStartRecord(instance), s = current(instance);
+        if (!existing && !s) throw new Error('unknown session instance');
+        await writeReportFile(this.messageStartFile(instance), JSON.stringify({ instance, name: existing?.name || s.name, thread_id: existing?.thread_id || s.thread_id, data }));
+      },
+      scope: async (instance, generation) => { const s = exact(instance, generation); const scope = { ...s }; delete scope.token; return scope; },
+      boundary: async (instance, generation, scope) => adapters[scope.cli].messageStartBoundary(scope, pane(instance, generation)),
+      evidence: async (instance, attempt) => {
+        const adapter = adapters[attempt.scope?.cli];
+        if (!adapter?.messageStartEvidence) return { disposition: 'unavailable' };
+        let screen = ''; try { screen = pane(instance, attempt.pane_generation); } catch { /* original transcript remains authoritative */ }
+        return adapter.messageStartEvidence(attempt.scope, attempt.boundary, attempt.payload.text, screen);
+      },
+      observe: async (instance, generation) => {
+        const s = exact(instance, generation), screen = this.pane(s.name), adapter = adapters[s.cli];
+        const o = adapter.observeTerminalState(s, screen), c = o?.composer;
+        const eligible = s.status === 'ready' && !s.end_reason && !s.compacting && !s.prompt_open && !s.active_switch && !s.lead_terminal?.active_prompt && !s.lead_input?.enrolled && !this.archiveFenced(s.thread_id) && !this.closingThreads?.has(s.thread_id);
+        return { session_instance: instance, pane_generation: generation, eligible, readable: typeof screen === 'string' && !!screen.trim(), working: o?.run?.active === true, focused: o?.focus === 'composer' && c?.found === true && c?.focused === true, draft: c?.empty === true ? '' : c?.draft_text, collapsed: c?.paste_indicator === true };
+      },
+      paste: async (instance, generation, text) => {
+        const s = exact(instance, generation), buffer = `wc-${crypto.randomUUID()}`;
+        if (!this.tmux(['load-buffer', '-b', buffer, '-'], { input: text }).ok) throw new Error('load failed');
+        exact(instance, generation);
+        if (!this.tmux(['paste-buffer', '-p', '-d', '-b', buffer, '-t', `=${s.name}`]).ok) { this.tmux(['delete-buffer', '-b', buffer]); throw new Error('paste failed'); }
+      },
+      pasteDelay: () => new Promise(resolve => setTimeout(resolve, this.pasteSettleMs)),
+      enter: async (instance, generation) => { const s = exact(instance, generation); if (!this.tmux(['send-keys', '-t', `=${s.name}`, 'Enter']).ok) throw new Error('enter failed'); },
+      spool: async (instance, verdict) => {
+        const record = await this.messageStartRecord(instance);
+        if (!record) throw new Error('unknown session instance');
+        const dir = path.join(this.stateDir, 'spool', 'events');
+        if (!(await fsp.readdir(dir).catch(() => [])).some(f => f.endsWith(`-${verdict.delivery_id}.json`))) await this.spool('events', { ...verdict, session: record.name, thread_id: record.thread_id, prepared: true }, { durable: true });
+      },
+    });
+    return this.messageStart;
+  }
+  async messageStartKnown(name, instance) {
+    const s = this.sessions[name];
+    if (s?.session_instance === instance) return true;
+    return (await this.messageStartRecord(instance))?.name === name;
+  }
+  async withMessageStartLock(name, fn) {
+    this.messageStartLocks ||= new Map();
+    const prior = this.messageStartLocks.get(name) || Promise.resolve();
+    const next = prior.catch(() => {}).then(fn);
+    this.messageStartLocks.set(name, next);
+    try { return await next; } finally { if (this.messageStartLocks.get(name) === next) this.messageStartLocks.delete(name); }
+  }
+  async messageStartRoute(name, action, input) {
+    return this.withMessageStartLock(name, () => this.messageStartRouteLocked(name, action, input));
+  }
+  async messageStartRouteLocked(name, action, input) {
+    const s = this.sessions[name];
+    if (action === 'capability') {
+      if (!s) throw Object.assign(new Error('unknown session'), { status: 404, reason: 'unknown_session' });
+      const adapter = adapters[s.cli];
+      return { version: 1, supported: !!(adapter?.messageStartBoundary && adapter?.messageStartEvidence && adapter?.observeTerminalState), session_instance: s.session_instance, pane_generation: s.pane_generation || 1 };
+    }
+    const safeId = id => typeof id === 'string' && /^[A-Za-z0-9._-]{1,128}$/.test(id) && !['__proto__', 'constructor', 'prototype'].includes(id);
+    if (!input || input.version !== 1 || !safeId(input.chain_id) || (action !== 'ack' && !safeId(input.attempt_id)) || typeof input.session_instance !== 'string' || !input.session_instance || typeof input.chain_id !== 'string' || !input.chain_id || (action !== 'ack' && (typeof input.attempt_id !== 'string' || !input.attempt_id))) throw Object.assign(new Error('invalid request'), { status: 400 });
+    if (!await this.messageStartKnown(name, input.session_instance)) throw Object.assign(new Error('unknown session instance'), { status: 404, reason: 'unknown_session' });
+    return this.withSessionLock(name, () => this.withHookLock(name, async () => {
+      const controller = this.messageStartController();
+      if (action === 'submit') {
+        const session = this.sessions[name], adapter = adapters[session?.cli];
+        if (!session || session.session_instance !== input.session_instance || !adapter?.messageStartBoundary || !adapter?.messageStartEvidence || !adapter?.observeTerminalState) throw Object.assign(new Error('message start unavailable'), { status: 409 });
+        this.assertSuccessionInput(session);
+        if (session.accepted_submits?.[input.attempt_id] || this.acceptedSubmits?.get(name)?.has(input.attempt_id) || session.managed_turn?.submit_id === input.attempt_id) throw Object.assign(new Error('legacy identity reserved'), { status: 409 });
+        try { return await controller.submit(input); } catch (error) { error.status ||= 409; throw error; }
+      }
+      if (action === 'status') return controller.status(input);
+      return controller.ack(input);
+    }));
+  }
+  async sampleMessageStarts() {
+    const live = this.liveTmux();
+    for (const s of Object.values(this.sessions)) {
+      if (!s.session_instance || !await this.messageStartRecord(s.session_instance)) continue;
+      await this.withSessionLock(s.name, () => this.withHookLock(s.name, async () => {
+        if (this.sessions[s.name] !== s) return;
+        if (live && !live.has(s.name) && !s.active_switch) await this.messageStartController().stop(s.session_instance);
+        else await this.messageStartController().sample(s.session_instance);
+      }));
+    }
+  }
+  async submit(name, text, options = {}) {
+    return this.withMessageStartLock(name, () => this.submitFenced(name, text, options));
+  }
+  async submitFenced(name, text, { allowStarting = false, submitId = null, midTurn = false, restartContext = false } = {}) {
     this.managed(name);
     return this.withSessionLock(name, async () => {
       const session = this.managed(name);
+      if (submitId && await this.messageStartController().hasId(session.session_instance, submitId)) throw Object.assign(new Error('message start identity reserved'), { status: 409 });
       if (!allowStarting) this.assertSuccessionInput(session);
       if (!allowStarting && session.lead_input?.enrolled) {
         throw Object.assign(new Error('session is enrolled in lead-input'), { status: 409 });
@@ -3556,6 +3671,11 @@ class MachineService {
     });
   }
   async managedSubmit(name, input) {
+    return this.withMessageStartLock(name, () => this.managedSubmitFenced(name, input));
+  }
+  async managedSubmitFenced(name, input) {
+    const session = this.managed(name);
+    if (input?.submit_id && await this.withSessionLock(name, () => this.messageStartController().hasId(session.session_instance, input.submit_id))) throw Object.assign(new Error('message start identity reserved'), { status: 409 });
     return managedSubmit(this, name, input, {
       adapters,
       runSubmitLocked: (sessionName, text, opts) => this.runSubmit(sessionName, text, opts),
@@ -3908,6 +4028,7 @@ class MachineService {
       if (!live || this.startingNames.has(name) || !session.comparison_instance || session.comparison_launch !== 'started') return { state: 'pending', pending: true };
       if (live.has(name)) {
         if (!this.comparisonPaneMatches(session)) return { state: 'pending', pending: true };
+        await this.withHookLock(name, () => this.messageStartController().stop(session.session_instance));
         this.tmux(['kill-session', '-t', `=${name}`]);
       }
       const fresh = this.liveTmux();
@@ -3942,6 +4063,7 @@ class MachineService {
     this.managed(name);
     return this.withSessionLock(name, async () => {
       const pre = this.managed(name);
+      await this.withHookLock(name, () => this.messageStartController().stop(pre.session_instance));
       const adapter = adapters[pre.cli];
       const enrolled = isSessionEnrolled(pre);
       if (enrolled) {
@@ -4108,6 +4230,7 @@ class MachineService {
         }
         return { state: 'stopped', session: publicSession(current) };
       }
+      await this.withSessionLock(name, () => this.withHookLock(name, () => this.messageStartController().stop(current.session_instance)));
       this.tmux(['kill-session', '-t', `=${name}`]);
       const live = this.liveTmux();
       if (!live) return { state: 'unknown' };
@@ -6449,6 +6572,12 @@ class MachineService {
       if (request.method === 'POST' && url.pathname === '/v1/archive') { await this.authorize(request, 'hub'); const input = await bodyOf(request); return send(response, 200, await this.archive(input.thread_id, input.keep, input.aside_turn_ids, input.cancel_attempts)); }
       if (pathBits[0] === 'v1' && pathBits[1] === 'sessions' && pathBits[2]) {
         const name = decodeURIComponent(pathBits[2]); await this.authorize(request, 'hub');
+        if (pathBits[3] === 'message-start' && pathBits[4] === 'v1' && pathBits.length === 6) {
+          const action = pathBits[5];
+          if (request.method === 'GET' && action === 'capability') return send(response, 200, await this.messageStartRoute(name, action));
+          if (request.method === 'GET' && action === 'status') return send(response, 200, await this.messageStartRoute(name, action, { version: Number(url.searchParams.get('version')), session_instance: url.searchParams.get('session_instance'), chain_id: url.searchParams.get('chain_id'), attempt_id: url.searchParams.get('attempt_id'), scan: url.searchParams.get('scan') === '1' }));
+          if (request.method === 'POST' && ['submit', 'ack'].includes(action)) return send(response, 200, await this.messageStartRoute(name, action, await bodyOf(request)));
+        }
         if (request.method === 'DELETE' && pathBits.length === 3 && url.searchParams.get('recovery_stop') === '1') {
           const result = await this.stopForVerifierRecovery(name, await bodyOf(request));
           return send(response, result.pending ? 202 : 200, result);
