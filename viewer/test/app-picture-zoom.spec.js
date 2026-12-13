@@ -1055,8 +1055,9 @@ test.describe('mockups popup: a bound comparison original that goes 404', () => 
   }
   // Under the fake clock, advance the popup's bounded 15 s check until its exact fetch is answered; returns that answer's status.
   async function nextExact(page, world) {
+    const expectedStatus = world.status;
     for (let i = 0; i < 20; i++) {
-      const seen = page.waitForResponse((r) => EXACT.test(new URL(r.url()).pathname) && r.request().resourceType() === 'fetch', { timeout: 1500 }).catch(() => null);
+      const seen = page.waitForResponse((r) => EXACT.test(new URL(r.url()).pathname) && r.request().resourceType() === 'fetch' && r.status() === expectedStatus, { timeout: 1500 }).catch(() => null);
       await page.clock.runFor(16000);
       const r = await seen;
       if (r) { await page.evaluate(() => 0); return r.status(); }
