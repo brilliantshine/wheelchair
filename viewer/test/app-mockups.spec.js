@@ -2262,10 +2262,18 @@ test.describe('Mockups popup, phone', () => {
     near(heading.top, status.top, 4); expect(status.left).toBeGreaterThan(heading.right);
     await expect(o.locator('.spot-title')).toHaveText('Comment on a spot'); await expect(o.locator('.spot-status')).toHaveText('Pin placed · stays put as you pan');
     expect(status.height).toBeLessThan(20); // one line at 390px
-    // The empty error row takes no room (it showed 8px under the actions); Send comment is 14px as approved (it wraps to two lines when the font is wide enough to need it).
+    // The empty error row takes no room (it showed 8px under the actions); Send comment is 14px as approved and wraps to two lines at 390px.
     await expect(o.locator('.spot-error')).toHaveText(''); expect(await o.locator('.spot-error').evaluate((n) => getComputedStyle(n).display)).toBe('none');
     const sendBox = await boxOf(o.getByRole('button', { name: 'Send comment', exact: true }));
     expect(await o.getByRole('button', { name: 'Send comment', exact: true }).evaluate((n) => { const k = getComputedStyle(n); return k.fontSize; })).toBe('14px');
+    // At 390px the label's rendered text takes exactly two nonempty lines (a DOM Range over the existing text), with "comment" whole on the second.
+    const lines = await o.getByRole('button', { name: 'Send comment', exact: true }).evaluate((n) => {
+      const r = document.createRange(); r.selectNodeContents(n);
+      const tops = []; for (const k of r.getClientRects()) if (k.width > 0 && k.height > 0 && !tops.some((t) => Math.abs(t - k.top) < 2)) tops.push(k.top);
+      const words = []; const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT); let t; while ((t = w.nextNode())) { for (const m of t.data.matchAll(/\S+/g)) { const q = document.createRange(); q.setStart(t, m.index); q.setEnd(t, m.index + m[0].length); words.push({ word: m[0], lines: new Set([...q.getClientRects()].filter((k) => k.width > 0).map((k) => Math.round(k.top))).size }); } }
+      return { count: tops.length, words };
+    });
+    expect(lines.count).toBe(2); expect(lines.words).toEqual([{ word: 'Send', lines: 1 }, { word: 'comment', lines: 1 }]);
     near(sendBox.bottom, 844 - 8 - 1 - 10, 1); // only the composer's 10px padding and the dialog's border sit under the actions
     const sendLook = await o.getByRole('button', { name: 'Send comment', exact: true }).evaluate((n) => ({ bg: getComputedStyle(n).backgroundColor, ink: getComputedStyle(n).color }));
     expect(sendLook.ink).toBe('rgb(255, 255, 255)'); expect(sendLook.bg).toBe(closeLook.bg);

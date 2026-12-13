@@ -1193,6 +1193,10 @@ html[data-theme-mode="light"] .mo-dialog { box-shadow: 0 10px 40px #0004; }
   .mo-body .mg-stage > .spot-box .spot-error:empty { display: none; }
   .mo-body .mg-stage > .spot-box .actions .btn { font-size: 14px; line-height: 1.25; white-space: normal; }
 }
+/* From 360px up, the popup's Send comment takes wider inline padding so the 14px label wraps to the approved two lines at 390px, with "comment" whole; below that the label is wider than its button's text area anyway. */
+@media (min-width: 360px) and (max-width: 599px) {
+  .mo-body .mg-stage > .spot-box .actions .primary { padding: 3px 24px; } /* the two lines fit inside the 44px hit height */
+}
 /* A short visible area (a landscape phone, or the keyboard up on a small one): the composer trims itself so the canvas and every action stay reachable. */
 @media (max-height: 560px) {
   .mo-body .mg-stage > .spot-box { padding: 6px 10px; gap: 4px; }
