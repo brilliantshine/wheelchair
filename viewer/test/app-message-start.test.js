@@ -1,0 +1,233 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { makeTemp } = require('../../test-support/run-dir');
+const { Hub } = require('../app/hub');
+const { emptyThread } = require('../app/threads');
+const sessions = require('../app/sessions');
+
+async function fixture(t) {
+  const hub = new Hub({ stateDir: await makeTemp('message-start-integration-') });
+  await hub.init();
+  t.after(() => hub.close());
+  const thread = emptyThread({ machine: 'hub', project: '/tmp/project' });
+  const target = { name: `wc-${thread.id}-worker`, role: 'worker', cli: 'codex', provider: 'gpt',
+    live: true, ready: true, status: 'ready', turn_ended: true, first_message: true,
+    session_instance: 'instance-1', pane_generation: 1, queue: [] };
+  thread.sessions = [target]; thread.queues = { [target.name]: target.queue };
+  const calls = []; let release;
+  const response = new Promise(resolve => { release = resolve; });
+  hub.call = async (_machine, path, method, body) => {
+    calls.push({ path, method, body: body && structuredClone(body) });
+    if (path.endsWith('/capability')) return { version: 1, supported: true, session_instance: 'instance-1', pane_generation: 1 };
+    if (path.endsWith('/submit')) return response;
+    if (path.endsWith('/ack')) return { ...body, acknowledged: true };
+    throw new Error(`unexpected route ${path}`);
+  };
+  await sessions.enqueue(hub, thread, target.name, 'private payload', 'app', false, { deliver: false });
+  await sessions.deliver(hub, thread, target, { coordinated: true });
+  const deadline = Date.now() + 3000;
+  while (!calls.some(c => c.path.endsWith('/submit')) && Date.now() < deadline) await new Promise(r => setTimeout(r, 10));
+  assert.equal(calls.filter(c => c.path.endsWith('/submit')).length, 1);
+  return { hub, thread, target, calls, release };
+}
+
+test('authenticated positive event settles a reserved delivery before its late reply, once', async t => {
+  const f = await fixture(t);
+  const submit = f.calls.find(c => c.path.endsWith('/submit'));
+  assert.equal(submit.path, `/v1/sessions/${encodeURIComponent(f.target.name)}/message-start/v1/submit`);
+  assert.equal(submit.method, 'POST');
+  assert.equal(submit.body.kind, 'initial');
+  assert.equal(submit.body.chain_id, submit.body.attempt_id);
+  const saved = await f.hub.thread(f.thread.id);
+  assert.equal(saved.sessions[0].queue[0].submit_id, submit.body.attempt_id);
+  assert.equal(saved.sessions[0].retain_queue, true);
+  const typingTransfers = require('../app/typing-transfers.js');
+  assert.deepEqual(typingTransfers.attemptsFor(saved, f.target.name, {
+    session_instance: 'instance-1', pane_generation: 1,
+  }), []);
+  const verdict = { type: 'message-start-verdict', delivery_id: 'proof-1', session: f.target.name,
+    thread_id: f.thread.id, version: 1, session_instance: 'instance-1', chain_id: submit.body.chain_id,
+    attempt_id: submit.body.attempt_id, state: 'started' };
+  await f.hub.event(verdict, 'hub');
+  let settled = await f.hub.thread(f.thread.id);
+  assert.equal(settled.sessions[0].queue.length, 0);
+  assert.equal(settled.sessions[0].retain_queue, undefined);
+  assert.equal(f.calls.filter(c => c.path.endsWith('/ack')).length, 1);
+  f.release({ ...submit.body, state: 'watching' });
+  await new Promise(r => setTimeout(r, 50));
+  await f.hub.event(verdict, 'hub');
+  settled = await f.hub.thread(f.thread.id);
+  assert.equal(settled.sessions[0].queue.length, 0);
+  assert.equal(f.calls.filter(c => c.path.endsWith('/submit')).length, 1);
+  assert.equal(f.calls.filter(c => c.path.endsWith('/ack')).length, 1);
+});
+
+async function scriptedFixture(t, { sender = false } = {}) {
+  let now = Date.now();
+  const hub = new Hub({
+    stateDir: await makeTemp('message-start-scripted-'), now: () => now, queueRetryInterval: 600000,
+  });
+  await hub.init();
+  t.after(() => hub.close());
+  const thread = emptyThread({ machine: 'hub', project: '/tmp/project' });
+  const target = { name: `wc-${thread.id}-worker`, role: 'worker', cli: 'codex', provider: 'gpt',
+    live: true, ready: true, status: 'ready', turn_ended: true, session_instance: 'original', pane_generation: 1, queue: [] };
+  const author = { name: `wc-${thread.id}-sub-lead`, role: 'sub-lead', live: true, ready: true,
+    status: 'ready', turn_ended: false, session_instance: 'sender', queue: [] };
+  thread.sessions = sender ? [target, author] : [target];
+  thread.queues = { [target.name]: target.queue };
+  const calls = [];
+  const result = (identity, state, extra) => ({
+    version: 1, session_instance: identity.session_instance, chain_id: identity.chain_id,
+    attempt_id: identity.attempt_id, state, ...extra,
+  });
+  const f = {
+    hub, calls, target, author, thread, result, advance: ms => { now += ms; },
+    submit: body => result(body, 'watching'),
+    status: identity => result(identity, 'watching'),
+    async tick() {
+      await hub.retryQueues();
+      await Promise.all([...hub.queueRetryRuns]);
+    },
+    edit: operation => hub.withThread(thread.id, async () => {
+      const saved = await hub.thread(thread.id);
+      await operation(saved, saved.sessions[0]);
+      await hub.save(saved);
+    }),
+    read: () => hub.thread(thread.id),
+    async enqueue(text = 'original payload') {
+      await sessions.enqueue(hub, thread, target.name, text, sender ? 'session' : 'user', false, {
+        deliver: false, ...(sender ? { onEnqueued: entry => {
+          entry._message_sender = { name: author.name, session_instance: author.session_instance };
+        } } : {}),
+      });
+    },
+    proof(body, state, delivery_id = 'stable-proof', extra) {
+      return { ...result(body, state, extra), type: 'message-start-verdict', delivery_id,
+        session: target.name, thread_id: thread.id };
+    },
+  };
+  hub.call = async (_machine, route, method, body) => {
+    calls.push({ route, method, body: body && structuredClone(body) });
+    if (route.endsWith('/capability')) return { version: 1, supported: true, session_instance: 'original', pane_generation: 1 };
+    if (route.includes('/status?')) return f.status(Object.fromEntries(new URL(route, 'http://machine.test').searchParams));
+    if (route.endsWith('/v1/submit')) return f.submit(body);
+    if (route.endsWith('/v1/ack')) return { ...body, acknowledged: true };
+    if (route.endsWith('/submit')) return { ok: true };
+    throw new Error(`unexpected route ${route}`);
+  };
+  return f;
+}
+
+const watchedSubmits = f => f.calls.filter(item => item.route.endsWith('/v1/submit')).map(item => item.body);
+const failedCards = thread => thread.cards.filter(item => item.reason === 'message_start_failed');
+
+test('empty queue status applies proof after an old transport receipt and hides private watch fields', async t => {
+  const f = await scriptedFixture(t, { sender: true });
+  await f.enqueue();
+  await f.tick();
+  const [initial] = watchedSubmits(f);
+  const verdict = f.proof(initial, 'started');
+  await f.edit((thread, target) => {
+    assert.equal(target.queue.length, 0);
+    assert.ok(target.retain_queue);
+    assert.equal(sessions.publicSession(target)._message_start, undefined);
+    assert.equal(sessions.publicSession(target)._message_start_gate, undefined);
+    assert.equal(sessions.publicQueues({ target: [{ text: 'public', submit_id: 'hidden-id',
+      _message_start_submit: true, _message_sender: { name: 'hidden' } }] }).target[0].submit_id, undefined);
+    thread.delivered_ids = [verdict.delivery_id];
+  });
+  f.status = identity => f.result(identity, 'started', { verdicts: [verdict] });
+  await f.tick();
+  await f.hub.event(verdict, 'hub');
+  const settled = await f.read();
+  assert.equal(settled.sessions[0].retain_queue, undefined);
+  assert.deepEqual(settled.delivered_ids, [verdict.delivery_id]);
+  assert.equal(settled.sent.length, 1);
+  assert.equal(settled.sent[0].text, 'original payload');
+  assert.equal(settled.sent[0].submit_id, undefined);
+  assert.equal(watchedSubmits(f).length, 1);
+  assert.equal(f.calls.filter(item => item.route.endsWith('/v1/ack')).length, 1);
+});
+
+test('automatic retry respects independent holds and deduplicates failure and stopped notices', async t => {
+  const f = await scriptedFixture(t, { sender: true });
+  await f.enqueue();
+  await f.tick();
+  const [initial] = watchedSubmits(f);
+  await f.edit((_thread, target) => { target.permission_open = true; });
+  f.status = identity => f.result(identity, 'unstarted');
+  await f.hub.event(f.proof(initial, 'unstarted', 'negative-1'), 'hub');
+  await f.tick();
+  assert.equal(watchedSubmits(f).length, 1);
+  await f.edit((_thread, target) => { delete target.permission_open; });
+  f.submit = body => f.result(body, 'blocked', { no_keys: true, reason: 'screen_unsafe' });
+  await f.tick();
+  const [, retry] = watchedSubmits(f);
+  assert.equal(retry.kind, 'automatic');
+  assert.equal(retry.window_ms, 60000);
+  assert.notEqual(retry.attempt_id, initial.attempt_id);
+  f.status = identity => f.result(identity, 'blocked', { no_keys: true });
+  await f.hub.event(f.proof(retry, 'blocked', 'negative-2', { no_keys: true }), 'hub');
+  await f.tick();
+  let saved = await f.read();
+  assert.equal(failedCards(saved).length, 1);
+  assert.equal(saved.sessions[1].queue.length, 1);
+  assert.equal(saved.sessions[1].queue[0].source, 'app');
+  await f.edit((_thread, target) => { target.live = false; });
+  f.status = identity => f.result(identity, 'stopped');
+  await f.tick();
+  await f.tick();
+  saved = await f.read();
+  assert.equal(failedCards(saved).length, 1);
+  assert.match(failedCards(saved)[0].body, /stopped/);
+  assert.equal(saved.sessions[1].queue.length, 2);
+  assert.equal(watchedSubmits(f).length, 2);
+});
+
+test('lost reply and machine rollback keep the saved ID until a user-dismissed retry is admitted', async t => {
+  const f = await scriptedFixture(t);
+  f.submit = () => { throw new Error('lost reply'); };
+  f.status = () => { throw Object.assign(new Error('not found'), { status: 404 }); };
+  await f.enqueue();
+  await f.tick();
+  const [initial] = watchedSubmits(f);
+  f.advance(60001);
+  await f.tick();
+  const held = await f.read();
+  assert.equal(failedCards(held).length, 1);
+  assert.equal(held.sessions[0].queue[0].submit_id, initial.attempt_id);
+  assert.ok(held.sessions[0].retain_queue);
+  assert.equal(f.calls.filter(item => item.route.endsWith('/submit') && !item.route.endsWith('/v1/submit')).length, 0);
+  await f.edit((thread, target) => {
+    const [card] = failedCards(thread);
+    require('../app/cards').resolveCard(card, 'user', 'Dismissed');
+    target.permission_open = true;
+  });
+  await f.tick();
+  assert.equal((await f.read()).sessions[0]._message_start.authorization.attempt_id, null);
+  f.status = identity => f.result(identity, 'absent');
+  await f.tick();
+  assert.equal(watchedSubmits(f).length, 1);
+  await f.edit((_thread, target) => { delete target.permission_open; });
+  f.submit = body => f.result(body, 'watching');
+  await f.tick();
+  assert.equal(watchedSubmits(f).length, 2);
+  assert.equal(watchedSubmits(f)[1].attempt_id, initial.attempt_id);
+});
+
+test('a reservation from before upgrade keeps the legacy ID and saved payload', async t => {
+  const f = await scriptedFixture(t);
+  await f.enqueue();
+  await f.edit((_thread, target) => {
+    target.queue[0].submit_id = 'legacy-pinned-id';
+    target.queue[0]._managed_retry = { session: target.name, text: 'immutable legacy payload', ambiguous: true };
+  });
+  await f.tick();
+  assert.equal(watchedSubmits(f).length, 0);
+  const submitted = f.calls.filter(item => item.route.endsWith('/submit'));
+  assert.equal(submitted.length, 1);
+  assert.deepEqual(submitted[0].body, { text: 'immutable legacy payload', submit_id: 'legacy-pinned-id' });
+});

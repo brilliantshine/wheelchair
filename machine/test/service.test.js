@@ -6532,6 +6532,9 @@ test('real durable journal: B gets a bound receipt while A is stalled, and A rep
 test('staged clear keeps its exact identity and generation, holds for an unrelated or missing open, and ends once after a lost reply and restart', async () => {
   const root = await temp(); const calls = []; const opened = new Set(); const applied = new Set(); let lose = false;
   const hub = http.createServer((request, response) => {
+    if (request.method !== 'POST' || request.url !== '/api/machine/events') {
+      response.writeHead(404); response.end(); return;
+    }
     let body = ''; request.on('data', chunk => { body += chunk; });
     request.on('end', () => {
       const event = JSON.parse(body); calls.push(event);
@@ -6551,6 +6554,8 @@ test('staged clear keeps its exact identity and generation, holds for an unrelat
   const staged = e => path.join(e.state, 'spool', 'staged-clears');
   let env = await service(root, { config });
   try {
+    const unrelated = await fetch(`${config.hub_url}/unrelated`, { signal: AbortSignal.timeout(5000) });
+    assert.equal(unrelated.status, 404);
     const clear = await env.instance.spool('events', { type: 'prompt-cleared', legacy_prompt_id: 'p1', pane_generation: 7, session: 'wc-t-lead', thread_id: 't', prepared: true });
     const clears = () => calls.filter(event => event.type === 'prompt-cleared');
     await env.instance.spool('events', { type: 'ready', session: 'wc-t-lead', thread_id: 't', prepared: true });

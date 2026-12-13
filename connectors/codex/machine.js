@@ -955,3 +955,5 @@ module.exports = {
     usageFrom: source => module.exports.usageFrom(source),
   }),
 };
+
+Object.assign(module.exports, require('../message-start-evidence').createWatch(module.exports, (row, text) => matchesInput(extractUserTexts(row), text)));

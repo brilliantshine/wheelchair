@@ -1031,3 +1031,25 @@ module.exports = {
     return { turn_id: origTurnId, disposition: 'pending' };
   },
 };
+
+Object.assign(module.exports, require('../message-start-evidence').createWatch(module.exports, (row, text) => (isClaudeHumanUserRow(row) && normalizeClaudeText(claudeTextOf(row.message?.content)) === normalizeClaudeText(text)) || (isClaudeQueuedHumanRow(row) && normalizeClaudeText(claudeTextOf(row.attachment.prompt)) === normalizeClaudeText(text)), async (scope, boundary) => {
+  if (!scope || scope.cli_session_id !== boundary.cli_session_id || (scope.account || null) !== boundary.account || (scope.account_dir || null) !== boundary.account_dir || (scope.worktree || scope.primary_worktree || null) !== boundary.worktree) throw new Error('scope mismatch');
+  if (!/^[A-Za-z0-9_-]+$/.test(boundary.cli_session_id)) throw new Error('invalid session');
+  const root = path.join(boundary.account_dir || usual(), 'projects');
+  let entries;
+  try { entries = await fs.promises.readdir(root, { withFileTypes: true }); }
+  catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+  const found = [];
+  for (const entry of entries) {
+    if (entry.isSymbolicLink()) throw new Error('ambiguous project directory');
+    if (!entry.isDirectory()) continue;
+    const file = path.join(root, entry.name, `${boundary.cli_session_id}.jsonl`);
+    try {
+      const stat = await fs.promises.lstat(file);
+      if (!stat.isFile()) throw new Error('invalid transcript');
+      found.push(file);
+    } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  }
+  if (found.length > 1) throw new Error('ambiguous transcript');
+  return found[0] || null;
+}));

@@ -297,7 +297,12 @@ test('active lead alone can reopen an inherited finished designer', async () => 
   let saved = await hub.thread(thread.id); const designer = find(saved, 'designer');
   assert.deepEqual(designer.queue.map(q => q.reopen_designer), [false, false, true]);
   assert.equal(isEligibleDesignerFeedback(saved, find(saved, 'lead-2'), designer), true);
-  hub.call = async () => ({});
+  hub.call = async (_machine, path, method) => {
+    if (method === 'GET' && /^\/v1\/sessions\/[^/]+\/message-start\/v1\/capability$/.test(path)) {
+      throw Object.assign(new Error('not found'), { status: 404 });
+    }
+    return {};
+  };
   const deliver = require('../app/sessions.js').deliver;
   for (let i = 0; i < 3; i++) { saved = await hub.thread(thread.id); find(saved, 'designer').turn_ended = true; await deliver(hub, saved, find(saved, 'designer')); saved = await hub.thread(thread.id); assert.equal(find(saved, 'designer').finished, i !== 2); }
 });

@@ -18,6 +18,7 @@ const { windowsTarget, rewriteUrl } = require('./lib/win-mark');
 const { missingPrograms } = require('./lib/project-programs');
 const { projectIdentity, readKeyStore, launchKeys, keyReferences, usableReason } = require('./lib/project-keys');
 const leadInput = require('./lib/lead-input');
+const { createMessageStart, messageStartNow } = require('./lib/message-start');
 const { createTerminalTyping } = require('./lib/terminal-typing');
 const {
   createLeadTerminalController,
@@ -1027,6 +1028,15 @@ class MachineService {
     await this.writers.load();
     await this.archiveConfirmed.load();
     for (const m of connectors.list().filter(m => m.capabilities.versionCheck)) this.checkVersion(m.cli);
+    await mkdir(path.join(this.stateDir, 'spool', 'events'));
+    for (const file of await fsp.readdir(path.join(this.stateDir, 'message-start')).catch(() => [])) {
+      if (!file.endsWith('.json')) continue;
+      const record = await readJson(path.join(this.stateDir, 'message-start', file), null);
+      if (record?.instance && record?.name) {
+        this.indexMessageStart(record.name, record.instance);
+        await this.withSessionLock(record.name, () => this.withHookLock(record.name, () => this.messageStartController().recover(record.instance)));
+      }
+    }
     await this.recoverFromTmux();
     await this.sweepPlanningCheckouts();
     await this.recoverProtectedSwitches();
@@ -2837,6 +2847,7 @@ class MachineService {
     for (const state of [this.submitting, this.idleSince, this.activity, this.pendingPastes, this.readyChecks, this.acceptedSubmits, this.pendingConsultations]) state?.delete(name);
   }
   async stopFatal(session) {
+    if (this.hasMessageStart(session)) await this.messageStartController().stop(session.session_instance).catch(error => this.log(error.message));
     this.clearSubmitState(session.name);
     this.abortToolRuns(session.name);
     await this.removeMcpConfig(session.name);
@@ -3067,6 +3078,7 @@ class MachineService {
   // never shows the ready screen and would otherwise be reported stuck.
   async pollReadiness() {
     this.idleSince ||= new Map();
+    await this.sampleMessageStarts();
     const watched = Object.values(this.sessions);
     // A receipt can observe a finished transcript before the hub receives its completion.
     const mayNeedCompletion = s => s.turn_active || (isSessionEnrolled(s) &&
@@ -3601,6 +3613,194 @@ class MachineService {
     if (session.compacting === record) return { ok: true };
     throw Object.assign(new Error('session did not accept compaction command'), { status: 503 });
   }
+  messageStartFile(instance) {
+    return path.join(this.stateDir, 'message-start', crypto.createHash('sha256').update(instance).digest('hex') + '.json');
+  }
+  async messageStartRecord(instance) {
+    if (typeof instance !== 'string' || !instance) return null;
+    try {
+      const record = JSON.parse(await fsp.readFile(this.messageStartFile(instance), 'utf8'));
+      if (record?.instance !== instance || !record.data?.chains || !record.data?.retired) throw new Error('invalid watch ledger');
+      return record;
+    } catch (error) {
+      if (error.code === 'ENOENT') return null;
+      throw Object.assign(new Error('message start ledger unavailable'), { status: 503 });
+    }
+  }
+  indexMessageStart(name, instance) {
+    this.messageStartInstances ||= new Map();
+    if (!this.messageStartInstances.has(name)) this.messageStartInstances.set(name, new Set());
+    this.messageStartInstances.get(name).add(instance);
+  }
+  hasMessageStart(session) {
+    return !!session?.session_instance && !!this.messageStartInstances?.get(session.name)?.has(session.session_instance);
+  }
+  async isWatchedSubmitId(session, id) {
+    if (!id || session.role === 'lead') return false;
+    const instances = new Set([session.session_instance, ...(this.messageStartInstances?.get(session.name) || [])]);
+    for (const instance of instances) {
+      if (instance && await this.messageStartController().hasId(instance, id)) return true;
+    }
+    return false;
+  }
+  messageStartController() {
+    if (this.messageStart) return this.messageStart;
+    const current = instance => Object.values(this.sessions).find(s => s.session_instance === instance);
+    const exact = (instance, generation) => {
+      const s = current(instance);
+      if (!s || (s.pane_generation || 1) !== generation || !this.liveTmux()?.has(s.name)) throw new Error('pane unavailable');
+      return s;
+    };
+    const pane = (instance, generation, keys) => {
+      const s = exact(instance, generation);
+      if (!keys) return this.pane(s.name);
+      const target = writablePane(s, keys);
+      return this.pane(s.name, false, 0, target);
+    };
+    const writablePane = (s, keys) => {
+      this.typing.assertUnattended(s);
+      const physical = this.legacySubmitPane(s);
+      const takeover = s.typing_takeover?.stamp;
+      keys.physical ??= { ...physical, takeover };
+      if (physical.target !== keys.physical.target || physical.server !== keys.physical.server || takeover !== keys.physical.takeover) throw new Error('session pane changed during watched submission');
+      return physical.target;
+    };
+    this.messageStart = createMessageStart({
+      now: this.options.messageStartNow || messageStartNow, cadenceMs: this.options.messageStartSampleMs ?? 10000,
+      load: async instance => (await this.messageStartRecord(instance))?.data || null,
+      save: async (instance, data) => {
+        const existing = await this.messageStartRecord(instance), s = current(instance);
+        if (!existing && !s) throw new Error('unknown session instance');
+        const name = existing?.name || s.name;
+        await writeReportFile(this.messageStartFile(instance), JSON.stringify({ instance, name, thread_id: existing?.thread_id || s.thread_id, data }));
+        this.indexMessageStart(name, instance);
+      },
+      scope: async (instance, generation) => {
+        const s = exact(instance, generation);
+        const { cli, cli_session_id, source_transcript, codex_thread_id, agy_conversation_id, kimi_session_id,
+          kimi_log_id, account, account_dir, worktree, primary_worktree, pane_generation, turn_end_seq } = s;
+        return { cli, cli_session_id, source_transcript, codex_thread_id, agy_conversation_id, kimi_session_id,
+          kimi_log_id, account, account_dir, worktree, primary_worktree, pane_generation, turn_end_seq: turn_end_seq || 0,
+          typing_stamp: s.typing_takeover?.stamp };
+      },
+      boundary: async (instance, generation, scope, keys) => adapters[scope.cli].messageStartBoundary(scope, pane(instance, generation, keys)),
+      retryAllowed: (instance, attempts) => {
+        const stamp = current(instance)?.typing_takeover?.stamp;
+        return !stamp || attempts.every(attempt => attempt.no_keys || attempt.scope?.typing_stamp === stamp);
+      },
+      evidence: async (instance, attempt) => {
+        const adapter = adapters[attempt.scope?.cli];
+        if (!adapter?.messageStartEvidence) return { disposition: 'unavailable' };
+        let screen = ''; try { screen = pane(instance, attempt.pane_generation); } catch { /* original transcript remains authoritative */ }
+        const proof = await adapter.messageStartEvidence(attempt.scope, attempt.boundary, attempt.payload.text, screen);
+        const s = current(instance);
+        if (proof.disposition === 'started' && (s?.pane_generation || 1) === attempt.pane_generation
+            && (s?.turn_end_seq || 0) > attempt.scope.turn_end_seq && proof.turn_state === 'ended') {
+          proof.turn_end_seq = s.turn_end_seq;
+        }
+        return proof;
+      },
+      observe: async (instance, generation, keys) => {
+        const s = exact(instance, generation), screen = pane(instance, generation, keys), adapter = adapters[s.cli];
+        const o = adapter.observeTerminalState(s, screen), c = o?.composer;
+        let successionOpen = true;
+        try { this.assertSuccessionInput(s); } catch { successionOpen = false; }
+        const eligible = successionOpen && s.role !== 'lead' && s.status === 'ready' && !s.end_reason && !s.archived_pending && !s.compacting && !s.prompt_open && !s.active_switch && !s.lead_terminal?.active_prompt && !s.lead_input?.enrolled && !this.archiveInputClosed(s.thread_id);
+        return { session_instance: instance, pane_generation: generation, eligible, readable: typeof screen === 'string' && !!screen.trim(), working: o?.run?.active === true, focused: o?.focus === 'composer' && c?.found === true && c?.focused === true, draft: c?.empty === true ? '' : c?.draft_text, collapsed: c?.paste_indicator === true };
+      },
+      paste: async (instance, generation, text, keys) => {
+        const s = exact(instance, generation), target = writablePane(s, keys), buffer = `wc-${crypto.randomUUID()}`;
+        if (!this.tmux(['load-buffer', '-b', buffer, '-'], { input: text }).ok) throw new Error('load failed');
+        if (!this.tmux(['paste-buffer', '-p', '-d', '-b', buffer, '-t', target]).ok) { this.tmux(['delete-buffer', '-b', buffer]); throw new Error('paste failed'); }
+      },
+      pasteDelay: () => new Promise(resolve => setTimeout(resolve, this.pasteSettleMs)),
+      enter: async (instance, generation, keys) => {
+        const s = exact(instance, generation), target = writablePane(s, keys);
+        if (!this.tmux(['send-keys', '-t', target, 'Enter']).ok) throw new Error('enter failed');
+        this.activity.input(s.name);
+        this.idleSince?.delete(s.name);
+        if (s.idle_backstop) s.idle_backstop.submitted_since = true;
+      },
+      started: async (instance, attempt, verdict) => {
+        const s = current(instance);
+        if (!s || s.status !== 'ready' || s.end_reason || (s.pane_generation || 1) !== attempt.pane_generation
+          || verdict.turn_state === 'ended' || (s.turn_end_seq || 0) !== attempt.scope?.turn_end_seq) return;
+        s.turn_active = true;
+        await this.persistSessions();
+      },
+      spool: async (instance, verdict) => {
+        const record = await this.messageStartRecord(instance);
+        if (!record) throw new Error('unknown session instance');
+        const dir = path.join(this.stateDir, 'spool', 'events');
+        if (!(await fsp.readdir(dir).catch(() => [])).some(f => f.endsWith(`-${verdict.delivery_id}.json`))) await this.spool('events', { ...verdict, session: record.name, thread_id: record.thread_id, prepared: true }, { durable: true });
+      },
+    });
+    return this.messageStart;
+  }
+  async messageStartKnown(name, instance) {
+    const s = this.sessions[name];
+    if (s?.session_instance === instance) return true;
+    return (await this.messageStartRecord(instance))?.name === name;
+  }
+  async withMessageStartLock(name, fn) {
+    this.messageStartLocks ||= new Map();
+    const prior = this.messageStartLocks.get(name) || Promise.resolve();
+    const next = prior.catch(() => {}).then(fn);
+    this.messageStartLocks.set(name, next);
+    try { return await next; } finally { if (this.messageStartLocks.get(name) === next) this.messageStartLocks.delete(name); }
+  }
+  async messageStartRoute(name, action, input) {
+    return this.withMessageStartLock(name, () => this.messageStartRouteLocked(name, action, input));
+  }
+  async messageStartRouteLocked(name, action, input) {
+    const s = this.sessions[name];
+    if (action === 'capability') {
+      if (!s) throw Object.assign(new Error('unknown session'), { status: 404, reason: 'unknown_session' });
+      const adapter = adapters[s.cli];
+      return { version: 1, supported: !!(adapter?.messageStartBoundary && adapter?.messageStartEvidence && adapter?.observeTerminalState), session_instance: s.session_instance, pane_generation: s.pane_generation || 1 };
+    }
+    const safeId = id => typeof id === 'string' && /^[A-Za-z0-9._-]{1,128}$/.test(id) && !['__proto__', 'constructor', 'prototype'].includes(id);
+    if (!input || input.version !== 1 || !safeId(input.chain_id) || (action !== 'ack' && !safeId(input.attempt_id)) || typeof input.session_instance !== 'string' || !input.session_instance || typeof input.chain_id !== 'string' || !input.chain_id || (action !== 'ack' && (typeof input.attempt_id !== 'string' || !input.attempt_id))) throw Object.assign(new Error('invalid request'), { status: 400 });
+    if (!await this.messageStartKnown(name, input.session_instance)) throw Object.assign(new Error('unknown session instance'), { status: 404, reason: 'unknown_session' });
+    return this.withSessionLock(name, () => this.withHookLock(name, async () => {
+      const controller = this.messageStartController();
+      if (action === 'submit') {
+        const session = this.sessions[name], adapter = adapters[session?.cli];
+        if (!session || session.session_instance !== input.session_instance || !adapter?.messageStartBoundary || !adapter?.messageStartEvidence || !adapter?.observeTerminalState) throw Object.assign(new Error('message start unavailable'), { status: 409 });
+        if (session.role === 'lead') throw Object.assign(new Error('message start unavailable'), { status: 409 });
+        if (legacyAttempt(session, input.attempt_id) || session.accepted_submits?.[input.attempt_id]
+            || this.acceptedSubmits?.get(name)?.has(input.attempt_id) || session.managed_turn?.submit_id === input.attempt_id
+            || session.restart_submit?.submit_id === input.attempt_id) {
+          throw Object.assign(new Error('legacy identity reserved'), { status: 409 });
+        }
+        const legacyVerifying = this.legacySubmitClaims?.has(name);
+        if ((legacyVerifying || this.typing.isActive(session)) && !await controller.hasId(input.session_instance, input.attempt_id)) {
+          this.typing.assertUnattended(session);
+          throw Object.assign(new Error('submission is being verified'), { status: 503 });
+        }
+        try { return await controller.submit(input); } catch (error) { error.status ||= 409; throw error; }
+      }
+      if (action === 'status') return controller.status(input);
+      return controller.ack(input);
+    }));
+  }
+  async sampleMessageStarts() {
+    const now = (this.options?.messageStartNow || messageStartNow)();
+    if (this.messageStartSampledAt !== undefined && now - this.messageStartSampledAt < (this.options?.messageStartSampleMs ?? 10000)) return;
+    this.messageStartSampledAt = now;
+    let live, liveRead = false;
+    for (const s of Object.values(this.sessions)) {
+      if (!this.hasMessageStart(s)) continue;
+      const record = await this.messageStartRecord(s.session_instance).catch(error => { this.log(error.message); return null; });
+      if (!record || !Object.keys(record.data.chains).length) continue;
+      await this.withSessionLock(s.name, () => this.withHookLock(s.name, async () => {
+        if (this.sessions[s.name] !== s) return;
+        if (!liveRead) { live = this.liveTmux(); liveRead = true; }
+        if (live && !live.has(s.name) && !s.active_switch) await this.messageStartController().stop(s.session_instance);
+        else await this.messageStartController().sample(s.session_instance);
+      }));
+    }
+  }
   legacySubmitPane(session) {
     if (!session.session_instance) return { target: session.name, server: null };
     const result = this.tmux(['display-message', '-p', '-t', `=${session.name}:`,
@@ -3954,6 +4154,7 @@ class MachineService {
     }
     try {
       const first = await this.withSessionLock(name, async () => {
+        if (await this.isWatchedSubmitId(session, submitId)) throw Object.assign(new Error('message start identity reserved'), { status: 409 });
         const previous = legacyAttempt(session, submitId);
         if (previous?.state === 'terminal_transferred') return legacyTransferResult(previous);
         if (!previous && retained?.state === 'terminal_transferred') return legacyTransferResult(retained);
@@ -4223,6 +4424,7 @@ class MachineService {
       if (!live || this.startingNames.has(name) || !session.comparison_instance || session.comparison_launch !== 'started') return { state: 'pending', pending: true };
       if (live.has(name)) {
         if (!this.comparisonPaneMatches(session)) return { state: 'pending', pending: true };
+        if (this.hasMessageStart(session)) await this.withHookLock(name, () => this.messageStartController().stop(session.session_instance));
         this.tmux(['kill-session', '-t', `=${name}`]);
       }
       const fresh = this.liveTmux();
@@ -4258,6 +4460,7 @@ class MachineService {
     return this.withSessionLock(name, async () => {
       const pre = this.managed(name);
       if (pre !== saved) throw Object.assign(new Error('session changed before stop'), { status: 409 });
+      if (this.hasMessageStart(pre)) await this.withHookLock(name, () => this.messageStartController().stop(pre.session_instance));
       const adapter = adapters[pre.cli];
       const enrolled = isSessionEnrolled(pre);
       if (enrolled) {
@@ -4426,6 +4629,7 @@ class MachineService {
         }
         return { state: 'stopped', session: publicSession(current) };
       }
+      if (this.hasMessageStart(current)) await this.withSessionLock(name, () => this.withHookLock(name, () => this.messageStartController().stop(current.session_instance)));
       this.tmux(['kill-session', '-t', `=${name}`]);
       const live = this.liveTmux();
       if (!live) return { state: 'unknown' };
@@ -6784,6 +6988,12 @@ class MachineService {
       if (request.method === 'POST' && url.pathname === '/v1/archive') { await this.authorize(request, 'hub'); const input = await bodyOf(request); return send(response, 200, await this.archive(input.thread_id, input.keep, input.aside_turn_ids, input.cancel_attempts)); }
       if (pathBits[0] === 'v1' && pathBits[1] === 'sessions' && pathBits[2]) {
         const name = decodeURIComponent(pathBits[2]); await this.authorize(request, 'hub');
+        if (pathBits[3] === 'message-start' && pathBits[4] === 'v1' && pathBits.length === 6) {
+          const action = pathBits[5];
+          if (request.method === 'GET' && action === 'capability') return send(response, 200, await this.messageStartRoute(name, action));
+          if (request.method === 'GET' && action === 'status') return send(response, 200, await this.messageStartRoute(name, action, { version: Number(url.searchParams.get('version')), session_instance: url.searchParams.get('session_instance'), chain_id: url.searchParams.get('chain_id'), attempt_id: url.searchParams.get('attempt_id'), scan: url.searchParams.get('scan') === '1' }));
+          if (request.method === 'POST' && ['submit', 'ack'].includes(action)) return send(response, 200, await this.messageStartRoute(name, action, await bodyOf(request)));
+        }
         if (request.method === 'DELETE' && pathBits.length === 3 && url.searchParams.get('recovery_stop') === '1') {
           const result = await this.stopForVerifierRecovery(name, await bodyOf(request));
           return send(response, result.pending ? 202 : 200, result);

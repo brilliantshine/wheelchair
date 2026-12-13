@@ -18,6 +18,7 @@ async function fixture(provider = 'claude', extra = true) {
   const calls = [], submits = [];
   hub.machines = async () => ({ hub: { name: 'hub' } });
   hub.call = async (machine, path, method, body) => {
+    if (method === 'GET' && /^\/v1\/sessions\/[^/]+\/message-start\/v1\/capability$/.test(path)) throw Object.assign(new Error('not found'), { status: 404 });
     calls.push({ path, body });
     if (method === 'GET' && /^\/v1\/lead-input\/[^/]+$/.test(path)) {
       throw Object.assign(new Error('not found'), { status: 404 });

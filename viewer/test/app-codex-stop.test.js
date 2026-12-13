@@ -213,7 +213,13 @@ for (const sweepFirst of [false, true]) {
     const restarted = new Hub({ stateDir: hub.state.dir });
     await restarted.state.init();
     const sent = [];
-    restarted.call = async (machine, url, method, body) => { sent.push(body.text); return { ok: true }; };
+    restarted.call = async (machine, url, method, body) => {
+      if (method === 'GET' && /^\/v1\/sessions\/[^/]+\/message-start\/v1\/capability$/.test(url)) {
+        throw Object.assign(new Error('not found'), { status: 404 });
+      }
+      sent.push(body.text);
+      return { ok: true };
+    };
     if (sweepFirst) await sessions.releaseLimits(restarted);
     await sessions.retryQueues(restarted);
     await sessions.releaseLimits(restarted);

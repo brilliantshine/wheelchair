@@ -62,4 +62,4 @@ In a supported new build, comparison groups appear in chat when a task passes an
 
 A build already started before comparison support continues to share individual screenshots with its existing behavior, including after an upgrade or restart. Comparison delivery can arrive after task merge or verification triage.
 
-Source: `viewer/pages/thread.js:3738-3746`, `viewer/pages/thread.js:3747-3769`, `viewer/pages/thread.js:3782-3871`, `viewer/pages/thread.js:3911-3940`, `viewer/app/comparison-delivery.js:39-45`, `viewer/app/sessions.js:430-445`, `viewer/app/sessions.js:955-988`
+Source: `viewer/pages/thread.js:3738-3746`, `viewer/pages/thread.js:3747-3769`, `viewer/pages/thread.js:3782-3871`, `viewer/pages/thread.js:3911-3940`, `viewer/app/comparison-delivery.js:39-45`, `viewer/app/sessions.js:434-449`, `viewer/app/sessions.js:959-992`

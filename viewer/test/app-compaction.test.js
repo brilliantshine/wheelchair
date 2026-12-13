@@ -9,6 +9,7 @@ function fixture(call) {
   const target = { name: 'wc-test-lead', role: 'lead', provider: 'gemini', live: true, ready: true, turn_ended: false, queue: [] };
   const thread = { id: 'test', machine: 'machine', sessions: [target], cards: [], queues: {}, sent: [] };
   const wrappedCall = async (machine, path, method, body, timeout) => {
+    if (method === 'GET' && /^\/v1\/sessions\/[^/]+\/message-start\/v1\/capability$/.test(path)) throw Object.assign(new Error('not found'), { status: 404 });
     if (method === 'GET' && /^\/v1\/lead-input\/[^/]+$/.test(path)) {
       throw Object.assign(new Error('not found'), { status: 404 });
     }

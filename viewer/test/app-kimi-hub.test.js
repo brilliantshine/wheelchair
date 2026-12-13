@@ -69,7 +69,16 @@ test('turn watermark drops retries and interrupted turn releases permission with
   const lead = {name:'lead',role:'lead',live:true,ready:false,queue:[]};
   const thread = {id:'t',machine:'m',sessions:[target,lead],cards:[{id:'n'}],queues:{},delivered_ids:[]};
   const submitted = [];
-  const hub = {thread:async()=>thread,save:async()=>{},appendSent:async()=>{},call:async(_m, path, method, body)=>{ assert.match(path, /submit$/); submitted.push(body.text); },quietGraceMs:1};
+  const hub = {
+    thread: async () => thread, save: async () => {}, appendSent: async () => {}, quietGraceMs: 1,
+    call: async (_machine, path, method, body) => {
+      if (method === 'GET' && /^\/v1\/sessions\/[^/]+\/message-start\/v1\/capability$/.test(path)) {
+        throw Object.assign(new Error('not found'), { status: 404 });
+      }
+      assert.match(path, /submit$/);
+      submitted.push(body.text);
+    },
+  };
   await sessions.event(hub,{thread_id:'t',session:'worker',type:'turn-ended',turn_id:0,interrupted:true});
   assert.deepEqual(submitted,['next']);
   assert.equal(target.queue.length,0);

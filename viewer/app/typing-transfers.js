@@ -20,7 +20,7 @@ const keyOf = attempt => JSON.stringify([
 
 function atRisk(entry) {
   const input = entry._lead_input;
-  return Boolean(entry.id && entry.submit_id && entry.source !== 'consultation'
+  return Boolean(entry.id && entry.submit_id && !entry._message_start_submit && entry.source !== 'consultation'
     && !(entry.private_secret_notice && !input)
     && !['no_effect', 'unsent', 'accepted'].includes(input?.state)
     && input?.typing_refusal !== true);

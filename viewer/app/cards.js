@@ -769,6 +769,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
       const message = {
         text: `[wc:from ${session.name}] ${card.asks === true ? `[question ${card.id}] ` : ''}${card.text}`,
         source: 'session',
+        _message_sender: { name: session.name, session_instance: session.session_instance || null },
         at: new Date().toISOString(),
         ...(target.role === 'designer' ? { [DESIGNER_FEEDBACK_MARKER]: isEligibleDesignerFeedback(thread, session, target) } : {}),
       };
@@ -787,7 +788,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
         const buildResult = session.role === 'sub-lead' && target.role === 'lead' && card.task === 'build' && card.outcome === 'done'
           && (card.commit || card.commits);
         const comparisonNotice = comparisonReservation ? `\n\nComparison result ${card.id} in cohort ${comparisonReservation.entry.binding.acceptance_id}.` : '';
-        target.queue.push({ text: `[wc:from ${session.name}] result${buildResult ? ` [build-result-card ${card.id}]` : ''}${session.role === 'designer' && card.task === 'mockups' ? ` [result-card ${card.id}]` : ''}${card.commit ? ` (commit ${card.commit})` : ''}${card.commits ? ` (commits: ${Object.entries(card.commits).map(([alias, sha]) => `${alias}=${sha}`).join(', ')})` : ''}: ${card.summary}${comparisonNotice}`, source: 'result', at: new Date().toISOString(), ...(comparisonReservation ? { private_comparison_report: true } : {}) });
+        target.queue.push({ text: `[wc:from ${session.name}] result${buildResult ? ` [build-result-card ${card.id}]` : ''}${session.role === 'designer' && card.task === 'mockups' ? ` [result-card ${card.id}]` : ''}${card.commit ? ` (commit ${card.commit})` : ''}${card.commits ? ` (commits: ${Object.entries(card.commits).map(([alias, sha]) => `${alias}=${sha}`).join(', ')})` : ''}: ${card.summary}${comparisonNotice}`, source: 'result', _message_sender: { name: session.name, session_instance: session.session_instance || null }, at: new Date().toISOString(), ...(comparisonReservation ? { private_comparison_report: true } : {}) });
         thread.queues[target.name] = target.queue;
         targetName = target.name;
       }

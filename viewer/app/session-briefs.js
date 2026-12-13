@@ -288,7 +288,7 @@ async function appendSessionHistory(stateDir, threadId, lines) {
 }
 
 function trimmableSession(session, thread, now) {
-  if (!session || typeof session !== 'object' || session.live !== false || session.history_archived) return false;
+  if (!session || typeof session !== 'object' || session.live !== false || session.history_archived || session._message_start || session._message_start_acks?.length) return false;
   const ended = Date.parse(session.ended_at);
   return Number.isFinite(ended) && now - ended > SESSION_TRIM_DELAY_MS && !isRecoverable(session, thread);
 }

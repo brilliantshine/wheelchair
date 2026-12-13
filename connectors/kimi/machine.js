@@ -820,3 +820,5 @@ module.exports = {
     return { turn_id: eventTurnId, disposition: 'pending', reason: 'unconfirmed' };
   },
 };
+
+Object.assign(module.exports, require('../message-start-evidence').createWatch(module.exports, (row, text) => row?.type === 'turn.prompt' && row.origin?.kind === 'user' && (row.agentId === undefined || row.agentId === 'main') && normalizeKimiText(userPromptText(row.input)) === normalizeKimiText(text), undefined, rows => rows.some(r => r.row?.type === 'metadata' && compatibleWire(r.row))));

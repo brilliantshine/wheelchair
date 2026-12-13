@@ -920,3 +920,5 @@ module.exports = {
   },
   seed() {},
 };
+
+Object.assign(module.exports, require('../message-start-evidence').createWatch(module.exports, (row, text) => row?.type === 'USER_INPUT' && matchAgyReceiptText(row.content, { text })));
