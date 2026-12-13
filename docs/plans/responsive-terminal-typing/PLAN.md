@@ -180,10 +180,12 @@ flowchart TD
 | T7 | tricky — Compaction writes, retry, and cleanup obey terminal control | Compaction sections of machine/service.js and machine/test/session-compaction.test.js | GPT Standard / gpt-6.1-terra (xhigh) | wc-398f904b2bc2-worker-17 | Machine compaction and Check Once Built #1 cleanup | done |
 | T8 | Positive Pi editor evidence after manual typing | Pi machine adapter, connector contract and machine/test/pi.test.js | GPT Standard / gpt-6.1-terra (xhigh) | wc-398f904b2bc2-worker-20 | Pi editor fixture gate | done |
 | T9 | Keep exact pane identity in existing service integration fixtures | Codex missed-turn, S4 planning, and Pi turn tests | GPT Standard / gpt-6.1-terra | wc-398f904b2bc2-worker-24 | Full failing Node and machine files | in_progress |
-| T10 | Make the cursor theme fixture acquire managed Typing | `viewer/test/theme-rendering.spec.js` | GPT Standard / gpt-6.1-terra | wc-398f904b2bc2-worker-22 | Theme browser suite | in_progress |
+| T10 | Make the cursor theme fixture acquire managed Typing | `viewer/test/theme-rendering.spec.js` | GPT Standard / gpt-6.1-terra | wc-398f904b2bc2-worker-22 | Theme browser suite | done |
 | T11 | Investigate the Firefox keyboard focus fixture failure | `viewer/test/app-project-board.spec.js` | GPT Standard / gpt-6.1-terra | wc-398f904b2bc2-worker-23 | Project board browser suite and failing case | in_progress |
 
 ## Log
+
+- 2026-12-13 — T10 accepted (band: scout): `c6f2ede6a`. Independent theme run passed all 50 cases across Chromium and Firefox. No unbriefed choices.
 
 - 2026-12-13 — The first independent verifier passed `73b4877a4`. Its full run uncovered fixture compatibility gaps and a one-off board focus failure. Opened remediation tasks T9–T11. The existing machine name guard failure matches the comparison commit.
 
