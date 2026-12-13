@@ -130,7 +130,7 @@ flowchart TD
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | Mobile launcher and responsive shared app bar (tricky) | nav.js, app.css, assistant-popup.{js,css}, app-assistant-popup.spec.js, app-ui.spec.js, report T1 | Standard / gpt-6.1-terra (high) | wc-beeda0c195b9-worker-3 | Assistant popup and app UI browser specs | done |
-| T2 | Mobile Search, foreground surfaces, and thread jumps (tricky) | thread.{html,js,css}, app-thread-search.spec.js, app-thread-header-menu.spec.js, app-threads.spec.js, report T2 | Standard / gpt-6.1-terra (high) | wc-beeda0c195b9-worker-5 | Thread Search, header menu, threads, and Mockups browser specs | in_progress |
+| T2 | Mobile Search, foreground surfaces, and thread jumps (tricky) | thread.{html,js,css}, app-thread-search.spec.js, app-thread-header-menu.spec.js, app-threads.spec.js, report T2 | Standard / gpt-6.1-terra (high) | wc-beeda0c195b9-worker-5 | Thread Search, header menu, threads, and Mockups browser specs | done |
 | T3 | Mobile guide, source references, and viewer router (tricky) | docs/guide source references, three named guide files, viewer/AGENTS.md, report T3 | Standard / gpt-6.1-terra | wc-beeda0c195b9-worker-4 | Check guide links and each affected source reference | in_progress |
 
 ## Log
@@ -143,3 +143,7 @@ flowchart TD
 - 2026-12-13 — Choice: T1, assistant-popup.css: draw the 40px icon inside the 44px hit area, with the sheet using the same below-900px media range.
 - 2026-12-13 — Choice: T1, browser tests: route explicit nav counts, seed a link in an assistant reply, and wait for visible controls before geometry measurements.
 - 2026-12-13 — T1 accepted (band: self): worker runs ended without a summary. From committed 932ad001f I reran the exact Assistant popup and app UI command, which returned 148 passed across Chromium and Firefox in 5.8 minutes. The 320px and 390px captures confirm the layout. The blocked worker report had no eligible comparison receipt. Captures were retained, and paired integrated captures are part of verification.
+- 2026-12-13 — Choice: T2, thread.css: use a 224px menu width where Search is present, retaining the existing popover position and height bounds.
+- 2026-12-13 — Choice: T2, thread.js: share the magnifying-glass markup and route a changed compact-row revision through the existing retry feedback.
+- 2026-12-13 — Choice: T2, browser tests: hold real compact responses with current and mismatched revisions, observe focus options on close, and use a replaced header heading as the poll redraw signal.
+- 2026-12-13 — T2 accepted (band: self): verified the reviewed source matches commit e732d6d69 and reran it with T1. The Search, menu and threads suites completed with 488 passing, and Mockups reported 224 passing before the shell wrapper was interrupted. The worker’s exact commands both exited 0. A clean-wrapper Mockups rerun is underway before verification. The worker capture is retained while its private comparison cohort notice is pending.
