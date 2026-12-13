@@ -203,7 +203,7 @@ Give an automatic retry 90 seconds of non-working time to show a start before ra
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 
-| T1 | Machine watch, guarded keys and durable verdicts (tricky) | machine/service.js, machine/lib/message-start.js, machine/test/message-start.test.js, machine/API.md, machine/AGENTS.md, connectors | Standard, worker ladder | — | S5 machine watch and comparison/upload commands | pending |
+| T1 | Machine watch, guarded keys and durable verdicts (tricky) | machine/service.js, machine/lib/message-start.js, machine/test/message-start.test.js, machine/API.md, machine/AGENTS.md, connectors | Standard, gpt-6.1-terra | wc-879b5ca6f20a-worker | S5 machine watch and comparison/upload commands | in_progress |
 | T2 | Hub reservation, settlement and alerts (tricky) | viewer/app, viewer/AGENTS.md, viewer/test/app-message-start.test.js | Standard, worker ladder | — | S5 hub unit and comparison commands, Send now browser regression, needs surface | pending |
 | T3 | User guide and focused selection after T1 + T2 (tricky) | docs/guide, test-support/test-map.json | Standard, worker ladder | — | Focused picker and source reference review | pending |
 | T4 | Report-only S6 evaluation after normal implementation integration (T1–T3, plus row 1 acceptance) | reports/T4.md on branch, trial in history-free scratch | Standard, worker ladder | — | Playbook discovery, isolated trial checks and sub-lead inspection/rerun | pending |
