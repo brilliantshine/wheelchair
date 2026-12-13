@@ -75,3 +75,9 @@ For that attempt, the machine relay logged a timeout at 21:17:18.354438 UTC, the
 The running hub checks comparison worker eligibility against `thread.pinned.progress.tasks` in `viewer/app/comparison-workflow.js:39`. Verify progress excludes that field under `viewer/app/card.js:403`, and `viewer/app/cards.js:323` preserves Verify progress when build progress is posted. The committed task table shows T2 and T3 pending, but the supported Verify workflow supplies no task row to this admission check. T3 remains pending. Full verification, the original live verifier, the comparison round and the captures were preserved.
 
 The evidence is in `/tmp/mockups-popup-verification.o01WEi/T2-pr373-launch.log`, `T2-pr373-launch-diagnostics.log`, `T2-pr373-before-roster.log` and `T2-pr373-after-roster.log`.
+
+### Resumed after PRs #374 and #375
+
+On canonical deployment `0c4649ab1`, the exact replacement-owned T2 request returned an accepted receipt for `wc-4d7c0ee02ff3-worker-3` at 01:02:55 UTC on December 13. The Full roster and Git checkout both matched its attempt and branch. The subsequent T3 request returned an accepted receipt for `wc-4d7c0ee02ff3-worker-4` at 01:03:47 UTC, also matching the roster and its own checkout. The workers use their saved scopes, existing task IDs and Claude Standard lanes. The launch and roster logs are in `/tmp/mockups-popup-verification.o01WEi` with the prefix `resume-375-`.
+
+Verification 1 remains in history. The current owner's exact reconciliation found no original completion record. It confirmed preserved custody, zero missing sources and a required stop. After stopping the original verifier, the same round, slot and attempt reconciliation confirmed the exact stop. The original FAIL report and captures remain in scratch. The supported recovery responses are stored there with the prefix `resume-374-`. The fresh cohort will check the repaired commit.
