@@ -5,7 +5,7 @@ const { create } = require('../app/message-start');
 
 function fixture() {
   let clock = 0, serial = 0;
-  const counts = { saved: 0, sent: 0, begun: 0, busy: 0, alerts: [], resolved: 0, calls: [] };
+  const counts = { saved: 0, sent: 0, begun: 0, busy: 0, alerts: [], notices: 0, resolved: 0, resolvedCards: [], calls: [] };
   const thread = {};
   const entry = { id: 'entry', text: 'hello', source: 'session', sender: 'sender' };
   const target = { name: 'worker', live: true, queue: [entry] };
@@ -15,8 +15,8 @@ function fixture() {
     save: async () => { counts.saved++; }, admit: async () => !target.independent_hold,
     firstDelivery: (_t, s, original) => { counts.sent++; s.queue = s.queue.filter(e => e.id !== original.id); },
     beginTurn: () => { counts.begun++; }, releaseBusy: () => { counts.busy++; }, blockedInitial: () => {},
-    alert: (_t, _s, _c, reason) => { counts.alerts.push(reason); return `card-${counts.alerts.length}`; },
-    resolveAlert: () => { counts.resolved++; },
+    alert: (_t, _s, chain, reason) => { counts.alerts.push(reason); chain.notices ||= {}; if (!chain.notices.failed) { chain.notices.failed = true; counts.notices++; } return `card-${counts.alerts.length}`; },
+    resolveAlert: (_t, _s, _c, alert) => { counts.resolved++; counts.resolvedCards.push(alert.card_id); },
     call: async (_t, _s, action, body) => { counts.calls.push({ action, body: structuredClone(body) }); if (reply instanceof Error) throw reply; return reply; },
   });
   const reserve = () => api.reserve(thread, target, entry, { sessionInstance: 'instance', paneGeneration: 'pane', sender: { session: 'sender' } });
@@ -148,4 +148,40 @@ test('a lost settlement acknowledgement is retried without owning the ordinary q
   assert.equal(f.target._message_start_acks, undefined);
   assert.equal(f.counts.sent, 1);
   assert.deepEqual(f.counts.calls.map(item => item.action), ['ack', 'ack']);
+});
+
+
+test('unavailable recovery reopens once, preserves authorization and resolves on late proof', async () => {
+  const f = fixture(); const c = await f.reserve();
+  await f.api.settle(f.thread, f.target, f.envelope('unavailable'));
+  const card = { id: 'card-1', answered: true, resolved_by: 'user', resolved_note: 'Dismissed' };
+  await f.api.consumeDismissal(f.thread, f.target, card);
+  f.setReply(f.envelope('unavailable'));
+  await f.api.lookup(f.thread, f.target, { scan: true });
+  await f.api.lookup(f.thread, f.target, { scan: true });
+  assert.deepEqual(f.counts.alerts, ['unavailable', 'unavailable']);
+  assert.equal(c.alert.card_id, 'card-2'); assert.equal(f.counts.notices, 1);
+  assert.deepEqual(c.authorization, { card_id: 'card-1', attempt_id: null });
+  assert.equal(await f.api.consumeDismissal(f.thread, f.target, card), false);
+  assert.equal(await f.api.bind(f.thread, f.target, 'pane'), null);
+  assert.deepEqual(f.counts.calls.map(call => call.action), ['status', 'status']);
+  await f.api.settle(f.thread, f.target, f.verdict('started', 'id-1', 'late'), { event: true });
+  assert.equal(c.result, 'started'); assert.equal(c.authorization, null);
+  assert.equal(f.counts.resolved, 1); assert.deepEqual(f.counts.resolvedCards, ['card-2']); assert.equal(f.target.retain_queue, undefined);
+});
+
+test('lookup deadline reopens once and a valid retry resolves the replacement', async () => {
+  const f = fixture(); const c = await f.reserve();
+  await f.api.settle(f.thread, f.target, f.envelope('unavailable'));
+  await f.api.consumeDismissal(f.thread, f.target, { id: 'card-1', answered: true, resolved_by: 'user', resolved_note: 'Dismissed' });
+  f.setReply(new Error('offline'));
+  await f.api.lookup(f.thread, f.target); f.advance(59_999); await f.api.lookup(f.thread, f.target);
+  assert.deepEqual(f.counts.alerts, ['unavailable']);
+  f.advance(1); await f.api.lookup(f.thread, f.target); await f.api.lookup(f.thread, f.target);
+  assert.deepEqual(f.counts.alerts, ['unavailable', 'unavailable']);
+  assert.deepEqual(c.authorization, { card_id: 'card-1', attempt_id: null });
+  assert.equal(await f.api.bind(f.thread, f.target, 'pane'), null);
+  f.setReply(f.envelope('absent')); await f.api.lookup(f.thread, f.target);
+  assert.equal((await f.api.bind(f.thread, f.target, 'pane')).payload.attempt_id, 'id-1');
+  assert.equal(f.counts.resolved, 1); assert.deepEqual(f.counts.resolvedCards, ['card-2']); assert.equal(f.counts.notices, 1); assert.equal(c.alert, null);
 });
