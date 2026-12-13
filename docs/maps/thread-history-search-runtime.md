@@ -1,5 +1,8 @@
 # Map: thread history search seams
 
+> **Stale at `7dcea8804446fd83ff06e317b233f5013e7722f8`:** covered files changed. Compact chat search now exists; the old statement below that it is absent is historical. Current search UI and navigation seams were rechecked in [mobile-thread-controls/MAP.md](../plans/mobile-thread-controls/MAP.md); other claims below remain historical.
+
+
 Checked against: `bf1eb3150e30618012ea6a2d364c184764c3229b` (origin/main and worktree HEAD).
 Files covered: `viewer/server.js`, `viewer/app/{routes,hub,chat,chat-cache,chat-sent,chat-notices,compact}.js`, `connectors/hub-common.js`, `viewer/pages/{thread.js,thread.html,thread.css}`, `viewer/test/{app-chat.test.js,app-chat-stability.spec.js,app-handoff.spec.js,app-thread-header-menu.spec.js}`.
 
