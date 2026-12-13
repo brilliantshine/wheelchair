@@ -3688,9 +3688,10 @@ class MachineService {
         const stamp = current(instance)?.typing_takeover?.stamp;
         return !stamp || attempts.every(attempt => attempt.no_keys || attempt.scope?.typing_stamp === stamp);
       },
-      canRecoverDraft: (instance, generation) => {
+      canRecoverDraft: (instance, attempt) => {
+        if (adapters[attempt.scope?.cli]?.messageStartRecoverDraftMismatch !== true) return false;
         let s;
-        try { s = exact(instance, generation); } catch { return false; }
+        try { s = exact(instance, attempt.pane_generation); } catch { return false; }
         return s.status === 'ready' && !s.end_reason && !s.archived_pending &&
           !s.active_switch && !this.archiveInputClosed(s.thread_id);
       },

@@ -40,10 +40,9 @@ function createMessageStart(deps) {
     // Check each boundary until one proves a start. An earlier ambiguous read cannot rule it out.
     for (const a of attempts) {
       if (!a.boundary) continue;
-      // Codex can record the draft as a turn even when the watched Enter was blocked.
+      // The provider can record the draft as a turn even when the watched Enter was blocked.
       const recoverDraft = !a.may_enter && allowDraftRecovery && a.state === 'blocked' &&
-        a.reason === 'draft_mismatch' && a.scope?.cli === 'codex' &&
-        deps.canRecoverDraft(session, a.pane_generation);
+        a.reason === 'draft_mismatch' && deps.canRecoverDraft?.(session, a);
       if (!a.may_enter && !recoverDraft) continue;
       let evidence;
       try { evidence = await deps.evidence(session, copy(a)); } catch { evidence = null; }
