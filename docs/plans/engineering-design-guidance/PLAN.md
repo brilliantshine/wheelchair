@@ -48,7 +48,7 @@ Update the recipe in `docs/guide/recipes.md` and its entry in `docs/guide/README
 
 - For S1–S3, run `npm --prefix viewer test -- test/protocol-rules.test.js`.
 - For the S1–S2 role file changes, run `bash machine/test/run.sh machine/test/service.test.js machine/test/package.test.js machine/test/assistant.test.js`.
-- For S1–S3, read the finished diff from the comparison commit using `git diff --check "$(git merge-base HEAD origin/main)" HEAD` and `git diff "$(git merge-base HEAD origin/main)" HEAD -- protocol/app docs/guide`. Walk through an ordinary fix with an established owner, a planned feature with two credible owners, and a feature opted into the scratch exercise. Check that the ordinary fix needs no assignment, the consequential ownership choice gets a design comparison without requiring a trial, and the opted-in feature saves its initial estimate and fixed follow-up before dispatching for advice. Confirm that the scratch exercise remains available for a qualifying feature with a real design choice and realistic follow-up. Walk through a missed migration where the finished diff adds the new owner and updates one caller but an unchanged caller within the approved boundary still enforces its own copy. The verifier should find and report it from the source even if behavior checks pass. Confirm the Decision Log and Spec tell a reviewer what to assess and a verifier what to find in the diff. Render the guide index and recipe as Markdown and inspect the published headings, navigation and links, using the repository rendering path or GitHub-compatible Markdown preview. Check the relative links and updated source references against their targets, and read the two completion sections to verify the results and time-savings wording. Record evidence for each walkthrough in COMPLETION.md.
+- For S1–S3, read the finished diff from the comparison commit using `git diff --check "$(git merge-base HEAD origin/main)" HEAD` and `git diff "$(git merge-base HEAD origin/main)" HEAD -- protocol/app docs/guide`. Walk through an ordinary fix with an established owner, a planned feature with two credible owners, and a feature opted into the scratch exercise. Check that the ordinary fix needs no assignment, the consequential ownership choice gets a design comparison without requiring a trial, and the opted-in feature saves its initial estimate and fixed follow-up before dispatching for advice. Confirm that the scratch exercise remains available for a qualifying feature with a real design choice and realistic follow-up. Walk through a missed migration where the finished diff adds the new owner and updates one caller but an unchanged caller within the approved boundary still enforces its own copy. The verifier should find and report it from the source even if behavior checks pass. Confirm the Decision Log and Spec tell a reviewer what to assess and a verifier what to find in the diff. Render the edited protocol files, guide index and recipe as Markdown using the repository rendering path or GitHub-compatible Markdown preview. Inspect the rendered instructions, headings, navigation and links. Check the relative links and updated source references against their targets, and read the two completion sections to verify the results and time-savings wording. Record evidence for each walkthrough in COMPLETION.md.
 
 ## Accepted Risks
 
@@ -82,13 +82,15 @@ Update the recipe in `docs/guide/recipes.md` and its entry in `docs/guide/README
 
 **Lanes:** intent Claude Opus 5.5, mechanics GPT 6.2 Sol, cross-family yes.
 
-**Input:** `b9b1f057e0ed5f701981744a6b9518f9b9061bdd`. **State:** reserved.
+**Input:** `b9b1f057e0ed5f701981744a6b9518f9b9061bdd`. **Outcome:** clean.
 
 **Changed since Round 1:** S1 names the covered callers and routes opted-in leads to the pilot baseline before dispatch. S2 relies on normal plan review and asks for source evidence across all covered callers. Validation adds the missed-migration scenario, mapped machine tests, opted-in ordering and rendered guide inspection.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
 | Intent | minor | The walkthrough could make the optional exercise's availability check read as part of the missed-migration scenario. | upheld | Named the scratch exercise and placed its check next to the opted-in walkthrough. |
+
+| Mechanics | minor | Rendered validation omitted the protocol files. | upheld | Inspect the rendered protocol edits alongside the rendered guide. |
 
 ## Prior Work
 
