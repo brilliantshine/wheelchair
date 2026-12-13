@@ -1,6 +1,6 @@
 ---
 slug: mobile-thread-controls
-status: implementing
+status: verifying
 created: 2026-12-13
 ---
 
@@ -149,3 +149,4 @@ flowchart TD
 - 2026-12-13 — T2 accepted (band: self): verified the reviewed source matches commit e732d6d69 and reran it with T1. The Search, menu and threads suites completed with 488 passing, and Mockups reported 224 passing before the shell wrapper was interrupted. The worker’s exact commands both exited 0. A clean-wrapper Mockups rerun is underway before verification. The worker capture is retained while its private comparison cohort notice is pending.
 - 2026-12-13 — Choice: T3, guide index: add a pointer to the selected-conversation unread dot alongside the mobile Search and launcher entries.
 - 2026-12-13 — T3 accepted (band: self): reran the source map and guide-anchor checks against integrated revision 09f134e8d. All 196 unchanged endpoints and all three guide anchors passed. Manually verified the revised Search and launcher source references. The report has no screen evidence.
+- 2026-12-13 — Integrated Mockups rerun exited 0 with 224 passing. Both closed phone captures and the open menu match the approved placement. The focused name-guard test reports the same settings assertion on the feature and the comparison commit. Starting full verification.
