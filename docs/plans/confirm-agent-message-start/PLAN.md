@@ -204,7 +204,7 @@ Give an automatic retry 90 seconds of non-working time to show a start before ra
 |---|-----------|--------------------|------|------------|------------|--------|
 
 | T1 | Machine durable watch state and guarded keys (tricky) | machine/lib/message-start.js, machine/test/message-start-core.test.js | Standard, gpt-6.1-terra high | wc-879b5ca6f20a-worker-3 | Focused machine core fixtures | in_progress |
-| T2 | Hub durable chain, verdict and dismissal policy (tricky) | viewer/app/message-start.js, viewer/test/app-message-start-core.test.js | Standard, high effort retry | — | Focused hub core fixtures | pending |
+| T2 | Hub durable chain, verdict and dismissal policy (tricky) | viewer/app/message-start.js, viewer/test/app-message-start-core.test.js | Standard, gpt-6.1-terra high | wc-879b5ca6f20a-worker-4 | Focused hub core fixtures | in_progress |
 | T3 | User guide and focused selection after T1, T2 and T5–T8 (tricky) | docs/guide, test-support/test-map.json | Standard, worker ladder | — | Focused picker and source reference review | pending |
 | T4 | Report-only S6 evaluation after normal implementation integration (T1–T3, T5–T8, plus row 1 acceptance) | reports/T4.md on branch, trial in history-free scratch | Standard, worker ladder | — | Playbook discovery, isolated trial checks and sub-lead inspection/rerun | pending |
 | T5 | Connector-specific bounded watch evidence (tricky) | connectors, machine/test/message-start-evidence.test.js | Standard, worker ladder | — | Connector evidence, contract and lead regressions | pending |
