@@ -44,7 +44,7 @@ Keep the navigation on one row at 390 CSS pixels with the counts shown in the mo
 
 ### Mobile thread Search
 
-Below 900 CSS pixels, expose **Search this thread** as a clearly labeled action near the top of the existing thread header’s `…` menu where the current opener is available. On searchable threads without an actions menu, including Assistant and project lead threads, show an icon button labeled **Search this thread** in the header instead. Keep the correct opener available across header redraws. Selecting Search closes the actions menu if open, scrolls the existing search panel into view and focuses its input. Preserve the existing query, results, stale-result retry, result jump and cancellation behavior. The close button and Escape within the focused Search panel close Search and restore focus without scrolling. Restore focus to the current actions toggle for a menu launch, or the current header Search icon for a direct launch. A foreground Assistant sheet, Files, Mockups, aside or actions menu retains its existing Escape handling. Dismissing that surface leaves any background Search, input, results and pending requests intact. At desktop widths keep the existing opener and restore focus to it when closing Search.
+Below 900 CSS pixels, expose **Search this thread** as a clearly labeled action near the top of the existing thread header’s `…` menu where the current opener is available. On searchable threads without an actions menu, including Assistant and project lead threads, show an icon button labeled **Search this thread** in the header instead. Reuse the magnifying glass in the header comparison screen `artifacts/mockup-header-390.html` for that button. Keep the correct opener available across header redraws. Selecting Search closes the actions menu if open, scrolls the existing search panel into view and focuses its input. Preserve the existing query, results, stale-result retry, result jump and cancellation behavior. The close button and Escape within the focused Search panel close Search and restore focus without scrolling. Restore focus to the current actions toggle for a menu launch, or the current header Search icon for a direct launch. A foreground Assistant sheet, Files, Mockups, aside or actions menu retains its existing Escape handling. Dismissing that surface leaves the background Search input, results and request state intact. If a pending result jump finishes while a foreground surface is open, do not install a new chat view, scroll or move focus behind it. Leave the result available to select again after dismissing that surface and use the existing retry behavior if it has gone stale. At desktop widths keep the existing opener and restore focus to it when closing Search.
 
 Avoid leaving a hidden duplicate in the tab order. Across the mobile/desktop breakpoint, leave any open search and its current input or results intact and make focus return to the opener appropriate to the current layout. Keep latest-message and decision jumps near the composer and independently usable. Remove the mobile padding and position workarounds dedicated to the old floating launcher only where the relocated launcher makes them obsolete. Existing search and conversation endpoints and data stay as they are.
 
@@ -58,9 +58,10 @@ Avoid leaving a hidden duplicate in the tab order. Across the mobile/desktop bre
 
 ### Verification and guide
 
-- Update the behavior checks in the existing Assistant popup, thread search and thread header menu browser specs. Cover 320 and 390 pixels with Needs you visible, a zero-count case, no covered content or horizontal overflow, selected-conversation unread behavior, desktop and breakpoint transitions, Search keyboard focus after polling and close (including special threads), Escape with a foreground menu or sheet over Search, and reaching a result away from the current chat window. Keep touch, scroll and placement checks in the Firefox allowlist as applicable.
+- Update the behavior checks in the existing Assistant popup, thread search and thread header menu browser specs. Cover 320 and 390 pixels with Needs you visible, a zero-count case, no covered content or horizontal overflow, selected-conversation unread behavior, desktop and breakpoint transitions, Search keyboard focus after polling and close (including special threads), Escape with the menu open while focus remains in Search, and a result jump that finishes behind the Assistant sheet, and reaching a result away from the current chat window. Keep touch, scroll and placement checks in the Firefox allowlist as applicable.
 - Validate the mobile launcher and shared navigation with `npm --prefix viewer run test:browser -- app-assistant-popup.spec.js app-ui.spec.js`.
 - Validate mobile Search, menu behavior and the existing jumps with `npm --prefix viewer run test:browser -- app-thread-search.spec.js app-thread-header-menu.spec.js app-threads.spec.js`.
+- Check Mockups Escape and focus behavior with `npm --prefix viewer run test:browser -- app-mockups.spec.js`.
 - Update `docs/guide/threads.md`, `docs/guide/assistant-and-project-lead.md` and the guide index for the mobile paths. Keep their source references current and adjust the viewer router if ownership changes.
 
 ## Accepted Risks
@@ -93,12 +94,16 @@ Avoid leaving a hidden duplicate in the tab order. Across the mobile/desktop bre
 ### Round 2 — 2026-12-13
 **Lanes:** Claude / claude-opus-5-5 (intent); GPT / gpt-6.2-sol (mechanics); cross-family: yes.
 
-**Input:** `700129117`. **State:** reserved.
+**Input:** `700129117`. **Outcome:** clean.
 
 **Changed since Round 1 (`00ffbd8e6`):** Search has a header icon where an actions menu does not exist. Search Escape applies only to the focused Search panel and yields to foreground surfaces. The plan preserves the muted zero count and defines separate launcher artwork and hit area.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | Minor | Special-thread Search icon artwork is unspecified. | upheld | Reuse the magnifying glass from the comparison screen. |
+| Mechanics | Minor | A result jump can finish and steal focus behind the Assistant sheet (`thread.js:355,401`). | upheld | Keep the visible surface in control of focus and leave the result available for another tap. |
+| Mechanics | Minor | An Escape test with menu focus can miss Search's key handler. | upheld | Exercise the path with focus still in Search. |
+| Mechanics | Minor | Focused coverage omits the Mockups Escape check from the picker. | upheld | Add the focused Mockups spec. |
 
 ## Prior Work
 
