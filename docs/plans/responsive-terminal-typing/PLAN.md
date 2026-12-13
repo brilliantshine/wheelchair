@@ -176,16 +176,18 @@ flowchart TD
 | T3 | tricky — Ordered browser batches, visible echo and terminal guidance | viewer/pages/ and terminal browser fixtures | GPT Heavy / gpt-6.2-sol | wc-398f904b2bc2-worker-10 | Approved browser suite and before/after timings | done |
 | T4 | Guide entries and source references | docs/guide/ | GPT Standard / gpt-6.1-terra | wc-398f904b2bc2-worker-18 | Verify guide links and source pointers against integrated code | done |
 | T5 | tricky — Enrolled receipt atomic write and transfer fence | machine/lib/lead-input.js, enrolled completion hook section of machine/service.js, and machine/test/lead-input.test.js | GPT Heavy / gpt-6.2-sol | wc-398f904b2bc2-worker-13 | Machine lead-input and receipt contention checks #1–2 | done |
-| T6 | tricky — Legacy and managed-turn submission atomicity and exact transfer | Legacy submit and recovery sections of machine/service.js, machine/lib/managed-turns.js, machine/test/service.test.js, machine contracts | GPT Heavy / gpt-6.2-sol | wc-398f904b2bc2-worker-19 | Machine service, legacy transfer and typed hold checks | in_progress |
+| T6 | tricky — Legacy and managed-turn submission atomicity and exact transfer | Legacy submit and recovery sections of machine/service.js, machine/lib/managed-turns.js, machine/test/service.test.js, machine contracts | GPT Heavy retry (effort escalation) | — | Machine service, legacy transfer and typed hold checks | pending |
 | T7 | tricky — Compaction writes, retry, and cleanup obey terminal control | Compaction sections of machine/service.js and machine/test/session-compaction.test.js | GPT Standard / gpt-6.1-terra (xhigh) | wc-398f904b2bc2-worker-17 | Machine compaction and Check Once Built #1 cleanup | done |
 | T8 | Positive Pi editor evidence after manual typing | Pi machine adapter, connector contract and machine/test/pi.test.js | GPT Standard / gpt-6.1-terra (xhigh) | wc-398f904b2bc2-worker-20 | Pi editor fixture gate | done |
 
 ## Log
 
+- 2026-12-13 — T6 draft `fad641ae6` implements exact pinned legacy submissions and passed 249 of 250 service tests, including the new legacy and Pi-capture cases. The remaining test counts only unqualified Enter targets and expects a missing status where durable write intent now preserves a pending attempt. Returned for the fixed-snapshot gate and a direct compaction admission check while a legacy verifier is held.
+
 - 2026-12-13 — T8 accepted (band: scout): `9b1022db1` passed 44 Pi tests on independent rerun. The scout confirmed that installed Pi can omit auto-compaction and reasoning labels from valid footers. The sub-lead added three regressions, reproduced their failure and corrected the footer recognition. All 47 integrated Pi tests passed. Empty visual evidence was checkpointed.
 - 2026-12-13 — Choice: T8, editor evidence: require matching editor rules, exact viewport and in-editor cursor, and return the same unavailable result for drafts and unknown layouts.
 - 2026-12-13 — Choice: T8, fixtures: use actual offline observations for the primary layout and supply an explicit synthetic Home cursor for the archived viewport, which has no cursor metadata.
-- 2026-12-13 — Choice: T8, connector contract: register and type-check the optional compositor evidence hook.
+- 2026-12-13 — Choice: T8, connector contract: register and type-check the optional composer evidence hook.
 
 - 2026-12-13 — T8 had two idle turns after nudge without a commit or handoff. Replaced the session with the exact editor observations from an isolated offline Pi probe and the cursor context coordinated with T6. The probe did not submit any text or use an account.
 
