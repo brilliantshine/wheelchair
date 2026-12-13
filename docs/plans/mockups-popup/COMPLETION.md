@@ -108,3 +108,20 @@ T2 was accepted at `3baed9628d7d970ee89ffd310ed2c442e780c11d`. The independent p
 Integrated check at `fc991dd84d9fcc1097a001886ad2b0d5fd8daaa8` used the approved desktop and phone layout tests, the three Check Once Built scenarios and the narrow, landscape and Files focus tests. All 20 cases passed in Chromium and Firefox. Check Once Built 1, 2 and 3 each passed in both browsers on the integrated product files.
 
 The guide now gives the current unavailable-original behavior and says where to find provenance in the popup. The worker remapped the affected guide citations, and the sub-lead updated the popup module citations after integration.
+
+### Remediation 2
+
+Verification 2 and its same-slot recovery checked `e7e7648ac67d32b0c6f32aca1ee891728e0e6aea`. The original report was saved with its captures and exact stop. The recovery produced an accepted FAIL result, and its two capture entries were published. [REMEDIATION-2.md](REMEDIATION-2.md) records all of the findings addressed here.
+
+| Finding | Final repair | Evidence |
+|---|---|---|
+| An open original during unchanged polls | The popup owns a bounded exact-route timer. It recognizes 404 and keeps the confirmed unavailable state through a 503 on reopen. `viewer/pages/mockup-popup.js:22`, `viewer/pages/mockup-popup.js:193` | Live 304 polls, reopen and confirmed recovery cases in `viewer/test/app-picture-zoom.spec.js:806`, `:826`, `:854` |
+| Exact comparison draft continuity | The exact bound route is rechecked under unchanged polls. A displayed frame keeps its viewport and draft, and an unavailable reopen shows the draft read-only. A probe in flight cannot override thread retraction. `viewer/pages/thread.js:4057`, `viewer/pages/mockup-popup.js:177`, `viewer/pages/mockup-popup.js:198` | Comparison reopen, active 304/404/503/200 and held response tests in `viewer/test/app-picture-zoom.spec.js:909`, `:1066`, `:1099` |
+| Earlier mockups retraction | The selected legacy original stays in its slot in the same set with its draft when retracted. `viewer/pages/thread.js:4368` | Real retraction poll and deliberate neighbor selection in `viewer/test/app-picture-zoom.spec.js:971` |
+| Space-drag during placement | Space held on the focused placement button permits panning. A plain Space still activates the button. `viewer/pages/picture-viewport.js:262`, `:288` | Pan, activation, text entry and focus-loss cases in `viewer/test/app-picture-zoom.spec.js:1140`, `:1155`, `:1167` |
+| Desktop dark and phone light | The desktop version badges share the approved green and the selected zoom uses the approved accent text. The phone composer has no empty error gap, Send wraps to two 14 px lines and the default light primary fill is `#1f6fb8`. `viewer/pages/thread.css:1060`, `:1073`, `:1106`, `:1198`, `:1203` | Exact layout, color, typography and position tests in `viewer/test/app-mockups.spec.js:1919` and `:2208` |
+| Source references | The picture guide cites wheel zoom, pointer panning and Space handling at their actual locations. All guide references shifted by the final source diff were remapped. `docs/guide/asides-diagrams-mockups.md:35`, `:49` | Source diff and citation line review |
+
+T4 was accepted at `a8220d054fde11fafe2102d87b4f13522613023a` after 101 independent passes and one existing skip. T5 was accepted at `24f26c67c8275327ecc227852b61bc36de92a037` after 224 independent passes. T6 was accepted at `8e22f26c019ab9c62c41959eab3f3449370d63a0` after 113 independent passes, one existing skip and six Check Once Built executions. T7 was accepted at `2a8334506f7c991114bcc769c1055a1c9d2d1630` after the worker's exact 224-test pass and the independent layout rerun. The earlier independent run on identical product files passed 222 cases and failed the obsolete Fit-fill assertion in both browsers. Its corrected layout assertions passed all four executions.
+
+The integrated product at `b3c45d19eaf05c257e41bc3704afbe4511bd7cc1` passed all 40 targeted cases in Chromium and Firefox, covering both approved layouts, Check Once Built 1–3, narrow and landscape controls, Files focus, earlier and comparison retraction, exact-source recovery and Space-drag.
