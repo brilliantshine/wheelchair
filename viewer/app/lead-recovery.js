@@ -402,10 +402,17 @@ async function querySubmission(hub, thread, target, submitId) {
 }
 
 async function reconcileLegacySubmit(hub, thread, target, entry, { allowUnknownClear = false, allowUnpinnedPrivateNoticeUnknown = false } = {}) {
+  if (require('./typing-transfers.js').active(hub, thread.id, target?.name)) return { changed: false, unresolved: true };
   if (!entry?.submit_id || entry._lead_input?.protocol === 'enrolled') {
     return { changed: false, unresolved: false };
   }
-  const sub = await querySubmission(hub, thread, target, entry.submit_id);
+  const transfers = require('./typing-transfers.js');
+  const admission = transfers.admittedAttempt(thread, target, entry);
+  const sub = admission ? await transfers.queryAttempt(hub, admission) : await querySubmission(hub, thread, target, entry.submit_id);
+  if ((admission && transfers.needsHold(admission, sub)) || (sub?.terminal_transferred === true && sub.id === entry.submit_id)) {
+    const changed = transfers.hold(thread, target, entry);
+    return { changed, unresolved: false };
+  }
   if (!sub) {
     return { changed: false, unresolved: true };
   }
@@ -856,6 +863,7 @@ module.exports = {
   confirmDestinationFromEvidence,
   beginHold,
   handleDowngradeEvent,
+  querySubmission,
   reconcileLegacySubmit,
   reconcileQueuedSubmits,
   reconcileReady,

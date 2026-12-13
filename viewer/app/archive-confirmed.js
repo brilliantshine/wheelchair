@@ -209,13 +209,15 @@ function queuedUserEntries(thread) {
 // Moves queued input into private history and empties every delivery queue. Called inside the
 // commit; never feeds anything back.
 function moveQueues(thread) {
+  const transfers = require('./typing-transfers.js');
   const history = thread._archived_queue ||= [];
   const known = new Set(history.map((entry) => entry.id));
   for (const { list, session } of allQueues(thread)) {
     for (const entry of list) {
       if (!deliverable(entry) || known.has(entry.id)) continue;
       known.add(entry.id);
-      const receipted = Boolean(entry.submit_id && (!entry._lead_input || entry._lead_input.state !== 'queued'));
+      const admission = transfers.admittedAttempt(thread, session, entry);
+      const receipted = admission || Boolean(entry.submit_id && (!entry._lead_input || entry._lead_input.state !== 'queued') && entry._lead_input?.typing_refusal !== true);
       history.push({
         id: entry.id,
         text: entry.text,
@@ -224,7 +226,9 @@ function moveQueues(thread) {
         v: 1,
         session: session?.name || null,
         ...(entry.submit_id ? { submit_id: entry.submit_id } : {}),
-        ...(entry._lead_input ? { receipt: { state: entry._lead_input.state, protocol: entry._lead_input.protocol || null } } : {}),
+        ...(admission ? { _typing_admission: admission } : {}),
+        ...(entry._lead_input ? { receipt: structuredClone(entry._lead_input) } : {}),
+        ...(entry._managed_retry ? { managed_retry: structuredClone(entry._managed_retry) } : {}),
       });
     }
     list.length = 0;
@@ -313,6 +317,16 @@ async function confirm(hub, id, body) {
       }
       if (thread.archived) throw appError(409, 'this thread is already archived');
       const op = newOperation(hub, thread, confirmationId);
+      // A manual mutation already admitted at the machine may have taken custody before
+      // its receipt can be read. Preserve every exact outstanding attempt through Archive.
+      const transfers = require('./typing-transfers.js');
+      for (const target of thread.sessions || []) {
+        if (!transfers.active(hub, id, target.name)) continue;
+        const queue = target.queue?.length ? target.queue : thread.queues?.[target.name] || [];
+        for (const entry of [...queue]) {
+          if (transfers.admittedAttempt(thread, target, entry)) transfers.hold(thread, target, entry);
+        }
+      }
       op.cancel_attempts.push(...require('./live-restart.js').retireForArchive(thread).attempts);
       moveQueues(thread);
       thread.archived = true;
@@ -636,12 +650,22 @@ function dispatchRestartCleanup(hub, thread, { action, target, attempt }, option
 // Late callback evidence for an exactly admitted submission: it updates the private archived history
 // and never delivers or enqueues anything. Delivered is terminal; evidence of no effect only ever
 // turns an uncertain row into a proven unsent one.
-function lateEvidence(thread, payload) {
+function lateEvidence(thread, payload, typingReceipt = null) {
   if (!closed(thread) || !payload || typeof payload !== 'object') return false;
   const submitId = payload.submission?.id || payload.submit_id;
   if (typeof submitId !== 'string' || !submitId) return false;
+  if ((thread._typing_transferred || []).some(item => item.entry?.submit_id === submitId)) return false;
   const entry = (thread._archived_queue || []).find((item) => item.submit_id === submitId && (!payload.session || !item.session || item.session === payload.session));
-  if (!entry) return false;
+  if (!entry || entry.terminal_transferred) return false;
+  if (entry._typing_admission) {
+    const transfers = require('./typing-transfers.js');
+    if (transfers.exactReceipt(entry._typing_admission, typingReceipt) && typingReceipt.terminal_transferred === true) {
+      entry.terminal_transferred = true;
+      entry.v = (entry.v || 0) + 1;
+      return true;
+    }
+    if (transfers.needsHold(entry._typing_admission, typingReceipt)) return false;
+  }
   const substate = payload.submission?.state;
   const state = payload.type === 'turn-ended' || ['done', 'accepted', 'delivered'].includes(substate) ? 'delivered'
     : ['no_effect', 'rejected'].includes(substate) ? 'unsent' : null;
@@ -649,7 +673,7 @@ function lateEvidence(thread, payload) {
 }
 
 function settleEntry(entry, state) {
-  if (!state || entry.state === 'delivered' || entry.state === state) return false;
+  if (!state || entry.terminal_transferred || entry.state === 'delivered' || entry.state === state) return false;
   if (state === 'unsent' && entry.state !== 'uncertain') return false;
   entry.state = state;
   entry.v = (entry.v || 0) + 1;
@@ -660,7 +684,7 @@ function settleEntry(entry, state) {
 async function provenUnsent(hub, id, entryId) {
   await hub.updateThread(id, (thread) => {
     const entry = (thread._archived_queue || []).find((item) => item.id === entryId);
-    if (entry) settleEntry(entry, 'unsent');
+    if (entry && !entry._typing_admission) settleEntry(entry, 'unsent');
   }).catch(() => {});
 }
 
@@ -669,17 +693,30 @@ async function provenUnsent(hub, id, entryId) {
 async function reconcileQueue(hub, id) {
   const thread = await hub.thread(id);
   const leadInput = require('./lead-input.js');
-  const settled = [];
+  const transfers = require('./typing-transfers.js');
+  const settled = [], transferred = [];
   for (const entry of thread._archived_queue || []) {
-    if (entry.state !== 'uncertain' || !entry.submit_id || !entry.session) continue;
+    if (entry.state !== 'uncertain' || entry.terminal_transferred || !entry.submit_id || !entry.session) continue;
+    const admission = entry._typing_admission;
     let lookup;
-    try { lookup = await leadInput.queryReceipt(hub, thread, { name: entry.session }, entry.submit_id); } catch { continue; }
+    if (admission) {
+      lookup = await transfers.queryAttempt(hub, admission);
+      if (!transfers.exactReceipt(admission, lookup)) continue;
+    } else {
+      try { lookup = await leadInput.queryReceipt(hub, thread, { name: entry.session }, entry.submit_id); } catch { continue; }
+    }
+    if (lookup?.terminal_transferred === true && lookup.id === entry.submit_id) { transferred.push(entry.id); continue; }
+    if (admission && transfers.needsHold(admission, lookup)) continue;
     const disp = lookup?.disposition;
     const state = disp === 'accepted' ? 'delivered' : (disp === 'absent' || (disp === 'no_effect' && lookup.permanent === true)) ? 'unsent' : null;
     if (state) settled.push([entry.id, state]);
   }
-  if (!settled.length) return;
+  if (!settled.length && !transferred.length) return;
   await hub.updateThread(id, (t) => {
+    for (const entryId of transferred) {
+      const entry = (t._archived_queue || []).find(item => item.id === entryId);
+      if (entry && !entry.terminal_transferred) { entry.terminal_transferred = true; entry.v = (entry.v || 0) + 1; }
+    }
     for (const [entryId, state] of settled) {
       const entry = (t._archived_queue || []).find((item) => item.id === entryId);
       if (entry) settleEntry(entry, state);

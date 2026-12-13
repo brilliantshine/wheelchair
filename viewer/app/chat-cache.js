@@ -15,6 +15,9 @@ const PRIVATE_CHAT_KEYS = new Set([
   '_live_restart',
   '_live_restart_history',
   '_ended_restart_identities',
+  '_typing_transferred',
+  '_typing_admissions',
+  '_typing_admission',
   ...FOLLOW_THROUGH_KEYS,
   ...require('./chat-comparisons.js').PRIVATE_KEYS,
 ]);

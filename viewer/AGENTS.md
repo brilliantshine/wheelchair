@@ -45,6 +45,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/follow-through.js`, `app/follow-through-consent.js` | Confirmed lead requests, bounded follow-through after accepted turn end, and linked consent, disposition and restart policy. |
 | `app/follow-through-publication.js` | Trusted follow-through transcript attribution, private input visibility and public projection filters. |
 | `app/follow-up-children.js` | Durable child reservation, approved board placement, and publication checks for scoped follow-ups. |
+| `app/typing.js`, `app/typing-transfers.js` | Bounded manual typing admission, exact Archive fencing, and transferred-attempt custody; the machine owns pane arbitration and receipt identity. |
 | `app/lead-input.js` | Lead input enrollment, queue receipts, original-session reconciliation, and delivery holds used by Archive and Handoff. |
 | `app/lead-recovery.js` | Protected GPT lead downgrade detection, durable switch replay, submission boundary reconciliation, and recovery hold/card lifecycle. |
 | `app/signin-requests.js` | Waiting-lead sign-in request persistence, local/selection reconciliation, card text refresh and terminal cleanup. |
