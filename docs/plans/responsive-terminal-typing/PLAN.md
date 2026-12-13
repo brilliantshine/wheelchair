@@ -172,7 +172,7 @@ flowchart TD
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | tricky — Machine Typing ownership, atomic writes, receipt fencing and safe composer | machine/ and connectors/ | GPT Standard / gpt-6.1-terra | wc-398f904b2bc2-worker | Approved machine suite, Check Once Built #1 | in_progress |
-| T2 | tricky — Hub Typing admission and queue accounting | viewer/app/, viewer/AGENTS.md, viewer/test/app-hub.test.js and viewer/test/app-compaction.test.js | Standard (resolved at dispatch) | — | Approved hub suite, Check Once Built #2 | pending |
+| T2 | tricky — Hub Typing admission and queue accounting | viewer/app/, viewer/AGENTS.md, viewer/test/app-hub.test.js and viewer/test/app-compaction.test.js | GPT Standard / gpt-6.1-terra | wc-398f904b2bc2-worker-2 | Approved hub suite, supports integrated Check Once Built #2 | in_progress |
 | T3 | tricky — Ordered browser batches, visible echo and terminal guidance | viewer/pages/ and terminal browser fixtures | Standard (resolved at dispatch) | — | Approved browser suite and before/after timings | pending |
 | T4 | Guide entries and source references | docs/guide/ | Standard (resolved at dispatch) | — | Verify guide links and source pointers against integrated code | pending |
 
