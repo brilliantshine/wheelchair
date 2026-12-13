@@ -174,13 +174,17 @@ flowchart TD
 | T1 | tricky — Machine manual Typing ownership, wire and direct/scoped writes | machine/lib/{terminal-typing,lead-terminal}.js and manual sections of machine/service.js, machine/test/lead-terminal.test.js, API and router | GPT Heavy / gpt-6.2-sol | wc-398f904b2bc2-worker-8 | Machine lead-terminal and isolated ownership/transport checks | done |
 | T2 | tricky — Hub Typing admission and queue accounting | viewer/app/, viewer/AGENTS.md, viewer/test/app-hub.test.js and viewer/test/app-compaction.test.js | GPT Heavy / gpt-6.2-sol | wc-398f904b2bc2-worker-12 | Approved hub suite, supports integrated Check Once Built #2 | done |
 | T3 | tricky — Ordered browser batches, visible echo and terminal guidance | viewer/pages/ and terminal browser fixtures | GPT Heavy / gpt-6.2-sol | wc-398f904b2bc2-worker-10 | Approved browser suite and before/after timings | in_progress |
-| T4 | Guide entries and source references | docs/guide/ | GPT Standard / gpt-6.1-terra | wc-398f904b2bc2-worker-18 | Verify guide links and source pointers against integrated code | in_progress |
+| T4 | Guide entries and source references | docs/guide/ | GPT Standard / gpt-6.1-terra | wc-398f904b2bc2-worker-18 | Verify guide links and source pointers against integrated code | done |
 | T5 | tricky — Enrolled receipt atomic write and transfer fence | machine/lib/lead-input.js, enrolled completion hook section of machine/service.js, and machine/test/lead-input.test.js | GPT Heavy / gpt-6.2-sol | wc-398f904b2bc2-worker-13 | Machine lead-input and receipt contention checks #1–2 | done |
 | T6 | tricky — Legacy and managed-turn submission atomicity and exact transfer | Legacy submit and recovery sections of machine/service.js, machine/lib/managed-turns.js, machine/test/service.test.js, machine contracts | GPT Heavy / gpt-6.2-sol | wc-398f904b2bc2-worker-19 | Machine service, legacy transfer and typed hold checks | in_progress |
 | T7 | tricky — Compaction writes, retry, and cleanup obey terminal control | Compaction sections of machine/service.js and machine/test/session-compaction.test.js | GPT Standard / gpt-6.1-terra (xhigh) | wc-398f904b2bc2-worker-17 | Machine compaction and Check Once Built #1 cleanup | done |
 | T8 | Positive Pi editor evidence after manual typing | Pi machine adapter, connector contract and machine/test/pi.test.js | GPT Standard / gpt-6.1-terra | wc-398f904b2bc2-worker-16 | Pi editor fixture gate | in_progress |
 
 ## Log
+
+- 2026-12-13 — T4 accepted (band: scout): `2ec8a53cd`. Five guide headings and index anchors and 62 cited ranges passed independently against the worker's declared source revisions. Its browser references target T3's accepted-candidate source. The sub-lead will confirm all references on the integrated tip. Empty visual evidence was checkpointed.
+- 2026-12-13 — Choice: T4, chat guidance: retain the existing Antigravity queued-messages setting and restart note while removing obsolete draft-copy guidance.
+- 2026-12-13 — Choice: T4, terminal guidance: explain how failed input discards any pending Enter.
 
 - 2026-12-12 — T6 attempt 2 at `1e66f3a46` verified the legacy raw-key guard in an owned pane. Ordinary and managed-turn legacy submits still needed exact pre-write reservations, split observation, and resumption checks. Escalated the focused legacy writer task with the integrated T5 and T7 patterns available.
 
