@@ -189,3 +189,24 @@ T11 landed as `1a724301bbf4e87025c87449c2c89a64f2076723`. The comparison fixture
 The second exact pass 4 recovery returned the FAIL result on the frozen commit with the three historical findings recorded above. Both named captures were checkpointed and published under receipt `83319b33-b1be-4c87-b8b3-1a80e9e43a6c`. All earlier report and capture copies were preserved.
 
 On `84a71c870cceca9ed17c99c52983554a09e4afdb`, the sub-lead ran the exact six-spec validation in Chromium and Firefox using three workers. Exit 0, 488 passed and two existing skips. The separate independent pass and full runner results are recorded above.
+
+### PR merge verification
+
+The merge with main was independently verified on `770e1bb5b1b6121a3f3dfbf1e1e9a98fabfe3c71`. Its six focused browser specs passed 490 checks with two existing skips. Both approved screen sizes and all three Check Once Built cases were confirmed. The merge preserved main's guide and queue changes, and shifted guide citations were checked against the merged source.
+
+The full runner tested the same merge commit.
+
+```text
+commit 770e1bb5b1b6121a3f3dfbf1e1e9a98fabfe3c71
+suite viewer-browser exit 1 seconds 1338
+suite viewer-node exit 0 seconds 450
+suite machine exit 1 seconds 732
+suite test-support exit 0 seconds 79
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 18
+suite install exit 0 seconds 79
+suite sudo-helper exit 0 seconds 9
+suite secret-helper exit 0 seconds 34
+```
+
+All nonzero results reproduced on `0c4649ab100ffa668e70cbce121c4ccdfed85b1e`. The three account waiting-label cases in `app-accounts.spec.js` failed in Chromium and Firefox because the assertions expect a time beginning with a digit, and the next-day display begins with the weekday. The machine name guard reported the same two existing Gemini references on both commits. The other seven suites passed. The exact results and baseline notes are saved under `/tmp/wc-1000/c54a33a4d0a4/wc-mockups-pr376-full-retry.gLlWha`.
