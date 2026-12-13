@@ -149,6 +149,8 @@ flowchart TD
 | T3 | tricky: Match both approved layouts and repair narrow and landscape controls and Files handoff | thread.js, thread.css, diagram.js, app-mockups.spec.js and affected guide citations | Standard · Claude Sonnet 5.5 · medium | wc-4d7c0ee02ff3-worker-4 | app-mockups.spec.js plus approved captures and reported probes | done |
 | T4 | tricky: Preserve exact-source availability and drafts through 304 polls, reopen and comparison 404 | mockup-popup.js, thread.js, app-picture-zoom.spec.js and picture viewport guide citations | Standard · Claude Sonnet 5.5 · medium | wc-4d7c0ee02ff3-worker-5 | Picture zoom and screenshot specs in Chromium and Firefox, plus deterministic source state probes | done |
 | T5 | tricky: Match the version badge and phone composer to the approved layouts | thread.css and app-mockups.spec.js | Standard · Claude Sonnet 5.5 · high | wc-4d7c0ee02ff3-worker-7 | Mockups browser spec in Chromium and Firefox plus both approved layout captures | in_progress |
+| T6 | tricky: Preserve Earlier mockup and bound comparison drafts during retraction and restore Space-drag at default focus | mockup-popup.js, thread.js, picture-viewport.js and app-picture-zoom.spec.js | Standard | — | Picture-zoom and screenshot specs in both browsers and targeted Check Once Built 1–3 | pending |
+| T7 | tricky: Match the approved light primary blue and dark Fit control treatment | thread.css and app-mockups.spec.js | Standard | — | Mockups browser spec in both browsers and exact approved-layout captures | pending |
 
 ## Log
 
@@ -203,3 +205,4 @@ Ready check, 2026-12-11. The hub and machine returned session state, no planning
 - 2026-12-12 — Choice: T4, availability updates: use a timer owned by the active popup. Keep confirmed gone status by exact route for the life of the thread page. Resolve an existing draft through the popup's draft callback.
 - 2026-12-12 — Choice: T4, regression probes: exercise real conditional chat polls for 304 and synchronize the route state recovery test on exact responses. The test distinguishes expected gallery repaint from other chat mutation.
 - 2026-12-12 — T4 accepted (band: self): merged `a8220d054fde11fafe2102d87b4f13522613023a` after the independent picture zoom and screenshot specs passed 101 cases with one existing skip. The exact result and empty evidence intake were accepted.
+- 2026-12-12 — The verification 2 same-slot rerun found three more functional gaps on the same checked commit and refined the two layout findings. T6 covers the new functional cases. T7 follows T5 to cover the approved Fit and primary-color treatments. The remediated head has not had a fresh independent verdict.
