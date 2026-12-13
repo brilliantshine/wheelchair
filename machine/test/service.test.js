@@ -192,6 +192,27 @@ async function startedWorktree(env, root, threadId) {
   return { repo, session, worktree: session.worktree };
 }
 
+test('submission and compaction HTTP routes preserve typing holds only', async () => {
+  const env = await service(await temp());
+  const leadInput = require('../lib/lead-input');
+  const original = leadInput.submitLeadInput;
+  let code = 'typing_paused';
+  const fail = async () => { throw Object.assign(new Error('hold'), { status: 409, code }); };
+  try {
+    env.instance.submit = fail;
+    env.instance.managedSubmit = fail;
+    env.instance.compact = fail;
+    leadInput.submitLeadInput = fail;
+    for (const path of ['/v1/sessions/wc-t-lead/submit', '/v1/managed-turns/wc-t-lead/submit', '/v1/lead-input/wc-t-lead/submit', '/v1/sessions/wc-t-lead/compact']) {
+      for (code of ['typing_paused', 'typing_draft', 'OTHER']) {
+        const result = await api(env, 'POST', path, {}, hubHeader);
+        assert.equal(result.status, 409);
+        assert.deepEqual(result.body, { error: 'hold', ...(code === 'OTHER' ? {} : { code }) });
+      }
+    }
+  } finally { leadInput.submitLeadInput = original; await env.close(); }
+});
+
 test('hub route refuses a session token', async () => {
   const env = await service(await temp()); try { assert.equal((await api(env, 'GET', '/v1/sessions', undefined, { 'x-wheelchair-session-token': 'alpha' })).status, 401); } finally { await env.close(); }
 });

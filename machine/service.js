@@ -6899,6 +6899,7 @@ class MachineService {
           ...(error.reason ? { reason: error.reason } : {}),
           ...(error.guidance ? { guidance: error.guidance } : {}),
           ...(error.disposition ? { disposition: error.disposition } : {}),
+          ...(['typing_paused', 'typing_draft'].includes(error.code) ? { code: error.code } : {}),
           error: error.message || String(error),
         });
       }
