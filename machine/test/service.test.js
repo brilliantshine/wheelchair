@@ -213,6 +213,36 @@ test('submission and compaction HTTP routes preserve typing holds only', async (
   } finally { leadInput.submitLeadInput = original; await env.close(); }
 });
 
+test('legacy keys cannot bypass another view owning a lead or worker pane', async () => {
+  const { createTerminalTyping } = require('../lib/terminal-typing');
+  const instance = Object.create(MachineService.prototype);
+  instance.sessions = {};
+  instance.managed = name => instance.sessions[name];
+  instance.withSessionLock = async (_name, fn) => fn();
+  instance.withHookLock = async (_name, fn) => fn();
+  instance.archiveInputClosed = () => false;
+  instance.assertSuccessionInput = () => {};
+  const writes = [];
+  instance.tmux = args => {
+    if (args[0] === 'display-message') return { ok: true, stdout: `${args[3].slice(1, -1)}\t123\t@1\t%2\t0\n` };
+    writes.push(args); return { ok: true };
+  };
+  instance.pane = () => { throw new Error('unexpected pane observation'); };
+  instance.typing = createTerminalTyping(instance, { randomUUID: () => 'epoch' });
+  for (const role of ['lead', 'worker']) {
+    const name = `wc-typing-${role}`;
+    const session = instance.sessions[name] = { name, role, cli: 'pi', session_instance: `instance-${role}`, pane_generation: 1, status: 'ready', thread_id: 'typing' };
+    const meta = instance.typing.metadata(session);
+    const input = { op: 'acquire', session_instance: session.session_instance, pane_generation: 1, epoch: meta.epoch, revision: meta.revision, view: 'view', generation: 'generation' };
+    const acquired = await instance.typing.execute(name, input);
+    await assert.rejects(instance.rawKeys(name, 'x'), { status: 409, code: 'typing_paused' });
+    assert.equal(writes.length, 0);
+    await instance.typing.execute(name, { ...input, op: 'release', revision: acquired.typing.revision });
+    assert.deepEqual(await instance.rawKeys(name, 'x'), { ok: true, compacting: false });
+    assert.deepEqual(writes.pop(), ['send-keys', '-t', name, 'x']);
+  }
+});
+
 test('hub route refuses a session token', async () => {
   const env = await service(await temp()); try { assert.equal((await api(env, 'GET', '/v1/sessions', undefined, { 'x-wheelchair-session-token': 'alpha' })).status, 401); } finally { await env.close(); }
 });

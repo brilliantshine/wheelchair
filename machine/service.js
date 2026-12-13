@@ -3880,6 +3880,9 @@ class MachineService {
     try {
       return await this.withSessionLock(name, () => this.withHookLock(name, async () => {
         const current = this.managed(name);
+        // Legacy key requests have no view identity and must not bypass a
+        // different view's exclusive manual-typing ownership.
+        this.typing.assertUnattended(current);
         if (current.idle_start || ['Enter', 'C-m', 'KP_Enter', 'C-j'].includes(keys)) this.assertSuccessionInput(current);
         if (this.closingThreads?.has(current.thread_id) || this.archivingThreads?.has(current.thread_id) || this.archivedThreads?.has(current.thread_id)) {
           throw Object.assign(new Error('thread is archiving'), { status: 409 });
