@@ -99,10 +99,12 @@
   }
   const searchTools = searchOpen.parentElement, searchJumps = document.querySelector('.thread-jumps');
   searchJumps.prepend(searchOpen);
-  function closeSearch() { invalidateSearch(); searchResults.replaceChildren(); searchMessage(''); searchPanel.hidden = true; searchJumps.prepend(searchOpen); searchOpen.focus({ preventScroll: true }); }
-  searchOpen.addEventListener('click', () => { searchTools.append(searchOpen); searchPanel.hidden = false; searchPanel.scrollIntoView({ block: 'start' }); searchInput.focus({ preventScroll: true }); });
+  function searchForeground() { return menuOpen || !filesSheet.hidden || !asidePanel.hidden || !!overlay || !!document.querySelector('.wc-asst-panel:not([hidden]), .aside-list:not([hidden])'); }
+  function closeSearch() { invalidateSearch(); searchResults.replaceChildren(); searchMessage(''); searchPanel.hidden = true; searchJumps.prepend(searchOpen); if (wideScreen.matches) searchOpen.focus({ preventScroll: true }); else if (!focusHead('search-direct')) focusHead('menu-toggle'); }
+  function openSearch() { setMenuOpen(false); searchTools.append(searchOpen); searchPanel.hidden = false; searchPanel.scrollIntoView({ block: 'start' }); searchInput.focus({ preventScroll: true }); }
+  searchOpen.addEventListener('click', openSearch);
   $('thread-search-close').addEventListener('click', closeSearch);
-  searchPanel.addEventListener('keydown', (event) => { if (event.key === 'Escape') { event.preventDefault(); closeSearch(); } });
+  searchPanel.addEventListener('keydown', (event) => { if (event.key === 'Escape') { event.preventDefault(); if (!searchForeground()) closeSearch(); } });
   searchInput.addEventListener('input', () => { invalidateSearch(); searchResults.replaceChildren(); searchMessage(''); });
   $('thread-search-form').addEventListener('submit', (event) => { event.preventDefault(); void runSearch(); });
   async function runSearch() {
@@ -133,10 +135,11 @@
   }
   async function openSearchHit(hit, snapshot, generation) {
     const action = ++searchAction;
-    const current = () => action === searchAction && generation === searchGeneration && !searchPanel.hidden && searchSnapshot === snapshot;
-    searchMessage('Opening message…');
-    if (compactLatest?.page.revision !== snapshot.revision) await poll(true);
+    const active = () => action === searchAction && generation === searchGeneration && !searchPanel.hidden && searchSnapshot === snapshot;
+    const current = () => active() && !searchForeground();
+    const summary = () => searchMessage(`${snapshot.hits.length} result${snapshot.hits.length === 1 ? '' : 's'}${snapshot.has_more ? ' · More results available' : ''} · Select a result to open its message`);
     if (!current()) return;
+    searchMessage('Opening message…');
     if (compactView?.cutoff !== snapshot.import_identity || compactLatest?.page.revision !== snapshot.revision || compactView?.revision !== snapshot.revision) {
       searchMessage('The thread changed. Search again to open this message.', true); return;
     }
@@ -144,10 +147,12 @@
     if (sigs.chat !== null) sigs.chat = null;
     const selection = window.getSelection(); if (selection && selectingInChat()) selection.removeAllRanges();
     render({ keepPlace: true });
-    const node = await focusChatTarget('row', hit.key, false, { snapshot, current });
-    if (!current()) return;
-    if (!node) searchMessage('Could not open this result. Search again.', true);
-    else searchMessage(`${snapshot.hits.length} result${snapshot.hits.length === 1 ? '' : 's'}${snapshot.has_more ? ' · More results available' : ''} · Select a result to open its message`);
+    const search = { snapshot, current, stale: false };
+    const node = await focusChatTarget('row', hit.key, false, search);
+    if (!active()) return;
+    if (search.stale || compactView?.cutoff !== snapshot.import_identity || compactLatest?.page.revision !== snapshot.revision || compactView?.revision !== snapshot.revision) searchMessage('The thread changed. Search again to open this message.', true);
+    else if (!current() || node) summary();
+    else searchMessage('Could not open this result. Search again.', true);
   }
   function projectedNotices(view) {
     const dates = view.rows.map((row) => row.item?.at || view.bodies[row.card_id]?.at || '').filter(Boolean);
@@ -354,7 +359,8 @@
       try {
         for (let attempt = 0; attempt < 3; attempt++) {
           const out = await compactPage(mode, value);
-          if (token !== navigationToken || compactView?.cutoff !== cutoff || (search && !search.current())) return null;
+          if (search && (cutoffOf(out) !== cutoff || out.page.revision !== search.snapshot.revision || compactView?.revision !== search.snapshot.revision || compactLatest?.page.revision !== search.snapshot.revision)) search.stale = true;
+          if (token !== navigationToken || compactView?.cutoff !== cutoff || (search && (!search.current() || search.stale))) return null;
           if (cutoffOf(out) === cutoff && (!search || out.page.revision === search.snapshot.revision) && out.page.revision === compactLatest?.page.revision &&
               compactView.revision === compactLatest.page.revision) {
             supersedeView();
@@ -388,7 +394,7 @@
       const v = [...g.versions].reverse().find((x) => x.members.includes(member));
       if (v) { openMockups({ version: v.id, member, opener: null }); return overlay?.dialog || null; }
     }
-    if (!node || token !== navigationToken) return null;
+    if (!node || token !== navigationToken || (search && !search.current())) return null;
     if (comparisonEntry) {
       selectInGroup(node, comparisonEntry);
       const item = node.querySelector('.mg-item[aria-current="true"]');
@@ -1175,8 +1181,20 @@
     if (data.gallery) barControls.appendChild(galleryShortcut());
     headEl.appendChild(barControls);
 
+    const searchIcon = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>';
+    if (!wide && special(t)) {
+      const direct = headControl(button('', 'btn small head-search-direct', openSearch), 'search-direct');
+      direct.setAttribute('aria-label', 'Search this thread'); direct.title = 'Search this thread';
+      direct.innerHTML = searchIcon;
+      barControls.appendChild(direct);
+    }
     const line = el('div', 'head-actions' + (archiveAsk ? ' asking' : '') + (menuOpen ? ' menu-open' : '')); let verifyGroup;
     line.id = 'head-menu'; line.tabIndex = -1; line.dataset.headFocus = 'head-menu';
+    if (!wide && !special(t)) {
+      const action = headControl(button('Search this thread', 'small head-search-action', openSearch), 'search-action');
+      action.insertAdjacentHTML('afterbegin', searchIcon);
+      line.appendChild(action);
+    }
     if (!t.archived && !special(t) && t.board?.groups?.length) {
       const group = el('div', 'thread-group-control');
       const label = el('label', '', 'Group'); label.htmlFor = 'thread-group';
@@ -1711,7 +1729,7 @@
       if (document.querySelector('.wc-asst-panel:not([hidden]), #aside-panel:not([hidden])')) return;
       if (ev.key === 'Escape') { ev.stopPropagation(); setPanel(false); }
       else if (ev.key === 'Tab') trapTab(ev);
-    } else if (ev.key === 'Escape' && menuOpen) { setMenuOpen(false); focusHead('menu-toggle'); }
+    } else if (ev.key === 'Escape' && menuOpen) { ev.preventDefault(); setMenuOpen(false); focusHead('menu-toggle'); }
   });
 
   // ---- confirmed Archive: one request shared by the header and the merged card ----

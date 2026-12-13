@@ -269,8 +269,15 @@ test('overlays are exclusive and an open aside blocks Files', async ({ page }) =
   await page.evaluate(() => { document.querySelector('#aside-panel').hidden = false; document.querySelector('#files-toggle').click(); }); await expect(page.locator('#files-sheet')).toBeHidden();
 });
 
-for (const special of ['assistant', 'project_lead']) test(`${special} has no phone controls`, async ({ page }) => {
+for (const special of ['assistant', 'project_lead']) test(`${special} has a direct phone search control`, async ({ page }) => {
   const made = await seed(); await overrideThread(page, made.id, { [special]: true }); await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`); await expect(page.locator('#head h1')).toBeVisible(); await expect(toggle(page)).toHaveCount(0); await expect(page.locator('#files-toggle')).toBeHidden();
+  const opener = page.getByRole('button', { name: 'Search this thread' }); await expect(opener).toBeVisible(); await opener.click();
+  const input = page.locator('#thread-search-query'); await expect(input).toBeFocused();
+  await page.evaluate(() => { document.querySelector('#head h1').dataset.beforePoll = 'yes'; });
+  await redraw(ctx, made.id, 'Redrawn special thread');
+  await expect.poll(() => page.locator('#head h1').getAttribute('data-before-poll'), { timeout: 10000 }).toBeNull();
+  await expect(input).toBeFocused(); await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Search this thread' })).toBeFocused();
 });
 
 for (const special of ['assistant', 'project_lead']) test(`wide ${special} thread has no menu or actions`, async ({ page }) => {
