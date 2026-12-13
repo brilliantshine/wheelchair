@@ -420,6 +420,19 @@ triage. Make quick decisions and small edits yourself. You keep idea and scope c
 the open questions and decisions, independent review, triage verdicts, the canonical Spec and
 the decision to show it for approval.
 
+For a planned feature with a consequential, credible choice about which module owns a rule
+or state, or how responsibilities divide across modules, use this assignment to compare designs.
+When an established owner is clear, use it directly, even if a fix touches several callers;
+ordinary fixes follow their usual path. If the user opted into the engineering trial, read
+[engineering-pilot.md](engineering-pilot.md) and save its initial estimate and fixed follow-up
+before dispatching for design advice.
+
+Brief the assignment with the question, constraints and relevant evidence. Ask for the simplest
+credible approach and at least one credible alternative, their owners, caller responsibilities,
+near-term trade-offs and a recommendation with source evidence. Consider both keeping the current
+owner and moving the responsibility when both are credible. Tie future-change claims to a named
+requirement or realistic follow-up.
+
 **Dispatch, then end the turn.** Commit IDEA.md and PLAN.md, then start the assignment on that
 commit:
 
@@ -464,6 +477,11 @@ still live. Stopping keeps the saved result. Handle one draft per notice:
    the draft changes for the user, why it fits the agreed idea and which decisions a change of
    direction would reopen. A disagreement with what was agreed goes to the user only when
    there is a real decision to make.
+   For a design comparison, record the recommendation, alternative, trade-offs and reason for
+   your adopted choice in the existing Decision Log. In the Spec, name the promised owner, the
+   caller paths or entry points covered, what those callers do, and relevant preservation
+   constraints, so an implementer can follow and a verifier can inspect the boundary. You own
+   the final choice, even if it differs from the recommendation.
 4. After committing the adopted changes, run
    `node <root>/viewer/app/wc.js session planning-close <id> --as adopted`. If you finish
    considering the draft without using it, close it with `--as set-aside`. Keep a draft

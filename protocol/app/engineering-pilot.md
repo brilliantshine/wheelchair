@@ -1,6 +1,6 @@
 # Engineering pilot — an optional playbook for one feature trial
 
-Read by the lead of a thread, only when the user asks to try the engineering pilot on that feature. It adds no role, setting, stage or gate: everything below runs through the roles and rules you already have. `<root>` is the Wheelchair root named in your starting instructions; this file is `<root>/protocol/app/engineering-pilot.md`, also from another project's checkout. A result from one feature is evidence for a later, separate adoption decision, nothing more.
+Read by the lead of a thread, only when the user asks to try the engineering pilot on that feature. It adds no role, setting, stage or gate: everything below runs through the roles and rules you already have. `<root>` is the Wheelchair root named in your starting instructions; this file is `<root>/protocol/app/engineering-pilot.md`, also from another project's checkout. Ordinary design comparison is described in `lead.md`; it does not require this exercise. A result from one feature is evidence for a later, separate adoption decision, nothing more.
 
 ## When to run it
 
@@ -71,4 +71,4 @@ Add a short pilot result to the feature's `COMPLETION.md` and summarize it in th
 
 - **Success** is three passes plus a concrete improvement attributable to the advice.
 - An equally workable initial approach, a missing comparison or an incomplete trial is no positive evidence. A complete trial with a failed check says which property fell short.
-- Do not recommend a permanent role, setting or default from one feature. If the user wants wider use, the evidence can inform a separate decision on a durable brief, verification guidance or a named role.
+- Do not recommend a permanent role, setting or default from one feature. Further changes, such as a named role, need a separate decision.
