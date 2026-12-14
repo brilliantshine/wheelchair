@@ -944,7 +944,7 @@ class MachineService {
       const files = [];
       for (const name of input.files) {
         const opened = await this.openStoredUpload(id, name);
-        try { files.push({ file: name, path: opened.realPath }); } finally { await opened.handle.close(); }
+        try { files.push({ file: name, path: path.join(this.stateDir, 'uploads', id, name) }); } finally { await opened.handle.close(); }
       }
       if (this.archiveInputClosed(id)) throw Object.assign(new Error('thread is archiving'), { status: 409 });
       return { files };

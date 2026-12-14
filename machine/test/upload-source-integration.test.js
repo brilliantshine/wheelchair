@@ -203,8 +203,13 @@ test('legacy direct children bind only when saved lifetimes match the starter', 
   } finally { await env.close(); }
 });
 
-test('uploaded selections resolve and hand off atomically with durable ordered replay', async () => {
-  const root = await temp(); let env = await service(root);
+for (const symlinkState of [false, true]) test(`uploaded selections resolve and hand off atomically with durable ordered replay (symlink state: ${symlinkState})`, async () => {
+  const root = await temp();
+  if (symlinkState) {
+    await fs.mkdir(path.join(root, 'canonical-state'));
+    await fs.symlink(path.join(root, 'canonical-state'), path.join(root, 'state'), 'dir');
+  }
+  let env = await service(root);
   const upload = async (name, text) => {
     const r = await fetch(`${env.base}/v1/uploads?thread_id=source&vouched=1&name=${name}`, { method: 'POST', headers: hubHeader, body: text });
     assert.equal(r.status, 201); return path.basename((await r.json()).path);
@@ -215,6 +220,7 @@ test('uploaded selections resolve and hand off atomically with durable ordered r
     const resolve = files => api(env, 'POST', '/v1/uploads/resolve', { thread_id: 'source', files }, hubHeader);
     const selected = await resolve([b, a]); assert.equal(selected.status, 200);
     assert.deepEqual(selected.body.files.map(x => x.file), [b, a]);
+    assert.deepEqual(selected.body.files.map(x => x.path), [b, a].map(name => path.join(env.state, 'uploads', 'source', name)));
     assert.equal(await fs.readFile(selected.body.files[0].path, 'utf8'), 'bravo');
     if (codex) {
       const sandbox = spawnSync(codex, ['sandbox', '-c', 'sandbox_mode="workspace-write"', '-c', 'sandbox_workspace_write.network_access=true', '--', '/bin/cat', selected.body.files[0].path], { encoding: 'utf8' });
@@ -232,6 +238,7 @@ test('uploaded selections resolve and hand off atomically with durable ordered r
     const good = { ...payload, operation_id: 'f0f7ab57-bd5d-4d9b-9285-591f974f330c' };
     const first = await send(good); assert.equal(first.status, 200, JSON.stringify(first));
     assert.deepEqual(await Promise.all(first.body.files.map(x => fs.readFile(x.path, 'utf8'))), ['bravo', 'alpha']);
+    assert.deepEqual((await api(env, 'POST', '/v1/uploads/resolve', { thread_id: 'target', files: first.body.files.map(x => x.file) }, hubHeader)).body.files, first.body.files);
     assert.equal((await send({ ...good, message: 'different' })).status, 409);
     await env.close(); await fs.rm(path.join(env.state, 'uploads', 'source'), { recursive: true });
     env = await service(root);
