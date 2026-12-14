@@ -121,6 +121,7 @@ function hasUnsettledLeadInput(session, { excludeId = null } = {}) {
 
 function isFollowUpdateFenced(session, { excludeId = null } = {}) {
   if (!session) return false;
+  if (session.follow_update_recovery_stop) return true;
   for (const rec of Object.values(session.lead_input?.receipts || {})) {
     if (!rec || rec.kind !== 'follow_update' || rec.terminal_transferred || (excludeId && rec.id === excludeId)) continue;
     if (rec.disposition === 'pending' || rec.disposition === 'queued') return true;
@@ -678,6 +679,9 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
   const result = await service.withSessionLock(name, () => service.withHookLock(name, async () => {
     const session = service.managed(name);
     service.assertSuccessionInput?.(session);
+    if (session.follow_update_recovery_stop) {
+      throw Object.assign(new Error('session is fenced by follow update recovery'), { status: 409 });
+    }
     const adapter = adapters[session.cli];
     const manifest = service.manifestFor(session.cli);
     if (!isLeadInputEligible(session, manifest, adapter)) {
