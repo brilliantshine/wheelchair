@@ -366,6 +366,21 @@ function matchesReplacementIdentity(item, thread, op) {
   return true;
 }
 
+function replacementStopped(item) {
+  return item?.running === false || ['stopped', 'ended', 'failed'].includes(item?.status);
+}
+
+function requireLiveReplacement(item, thread, op) {
+  if (!matchesReplacementIdentity(item, thread, op)) {
+    throw taggedError('start', appError(409, `replacement session identity mismatch for ${op.replacement_name}`));
+  }
+  if (replacementStopped(item)) {
+    const error = taggedError('start', appError(409, 'replacement stopped before chat resumed; choose Resume chat to retry'));
+    error.stoppedReplacement = op.replacement_attempt;
+    throw error;
+  }
+}
+
 async function findExistingReplacement(hub, thread, op) {
   if (!op?.replacement_name || !isValidRestartAttempt(op.replacement_attempt)) return null;
   const listed = await listMachineSessions(hub, thread.machine);
@@ -380,9 +395,6 @@ async function findExistingReplacement(hub, thread, op) {
     if (item.running !== false && !['stopped', 'ended', 'failed'].includes(item.status)) {
       throw appError(409, `replacement session identity mismatch for ${op.replacement_name}`);
     }
-    return null;
-  }
-  if (item.running === false || item.status === 'stopped' || item.status === 'ended' || item.status === 'failed') {
     return null;
   }
   return item;
@@ -433,6 +445,9 @@ async function recordFailure(hub, threadId, opId, error) {
     if (thread._project_follow_recovery && (!opId || thread._project_follow_recovery.op_id === opId)) {
       thread._project_follow_recovery.last_error = error.message;
       thread._project_follow_recovery.last_error_phase = recordFailurePhase(error);
+      if (error.stoppedReplacement === thread._project_follow_recovery.replacement_attempt) {
+        thread._project_follow_recovery.replacement_stopped = error.stoppedReplacement;
+      }
       thread._project_follow_recovery.updated_at = now;
     }
     // Keep each queue on its source session until the confirmed handoff.
@@ -470,9 +485,7 @@ async function commitReplacement(hub, delivery, sessions, threads, liveRestart, 
     const thread = await hub.thread(threadId);
     const op = thread._project_follow_recovery;
     if (!op || op.op_id !== opId) throw appError(409, 'recovery operation is no longer pending');
-    if (!waitingOutcome && !matchesReplacementIdentity(started, thread, op)) {
-      throw appError(409, `replacement session identity mismatch for ${op.replacement_name}`);
-    }
+    if (!waitingOutcome) requireLiveReplacement(started, thread, op);
     const now = new Date().toISOString();
     thread.local_run_id ||= crypto.randomUUID();
 
@@ -688,7 +701,7 @@ async function runManualOperation(hub, threadId, { createIfMissing = false } = {
   if (!createIfMissing && init.hasLastError) {
     if (init.replacementName && isValidRestartAttempt(init.replacementAttempt)) {
       const existing = await findExistingReplacement(hub, init.threadSnapshot, init.opSnapshot).catch(() => null);
-      if (existing) {
+      if (existing && !replacementStopped(existing)) {
         let stopConfirmed = init.stopConfirmed;
         if (!stopConfirmed) {
           const binding = resolveStopBinding(init.threadSnapshot, init.opSnapshot);
@@ -861,8 +874,21 @@ async function runManualOperation(hub, threadId, { createIfMissing = false } = {
       const otherLive = thread.sessions.find((s) => s.role === 'lead' && s.live && s.name !== op.replacement_name);
       if (otherLive) throw appError(409, `another live lead (${otherLive.name}) already exists`);
 
+      if (createIfMissing && op.replacement_stopped === op.replacement_attempt && op.replacement_stopped) {
+        op.retired_replacement_names ||= [];
+        op.retired_replacement_names.push(op.replacement_name);
+        op.replacement_name = null;
+        op.replacement_attempt = null;
+        op.replacement_token = null;
+        op.replacement_body = null;
+        op.replacement_placement = null;
+        delete op.replacement_stopped;
+      }
       if (!op.replacement_name) {
-        op.replacement_name = sessions.newSessionName(thread, 'lead');
+        op.replacement_name = sessions.newSessionName({
+          ...thread,
+          sessions: [...thread.sessions, ...(op.retired_replacement_names || []).map((name) => ({ name }))],
+        }, 'lead');
       }
       if (!isValidRestartAttempt(op.replacement_attempt)) {
         op.replacement_attempt = crypto.randomUUID();
@@ -889,9 +915,7 @@ async function runManualOperation(hub, threadId, { createIfMissing = false } = {
         started = await sessions.startOnMachine(hub, launchPlan.thread.machine, launchPlan.op.replacement_body, { retryOnTransportError: false })
           .catch((error) => { throw taggedError('start', error); });
       }
-      if (!matchesReplacementIdentity(started, launchPlan.thread, launchPlan.op)) {
-        throw taggedError('start', appError(409, `replacement session identity mismatch for ${launchPlan.op.replacement_name}`));
-      }
+      requireLiveReplacement(started, launchPlan.thread, launchPlan.op);
     } else {
       const nonCandidateLeads = (launchPlan.thread.sessions || []).filter(
         (s) => s.role === 'lead' && !s.succession_candidate && !s.succession_failed,
@@ -951,9 +975,7 @@ async function runManualOperation(hub, threadId, { createIfMissing = false } = {
         });
         started = await sessions.startOnMachine(hub, launchPlan.thread.machine, startBody, { retryOnTransportError: false })
           .catch((error) => { throw taggedError('start', error); });
-        if (!matchesReplacementIdentity(started, launchPlan.thread, launchPlan.op)) {
-          throw taggedError('start', appError(409, `replacement session identity mismatch for ${launchPlan.op.replacement_name}`));
-        }
+        requireLiveReplacement(started, launchPlan.thread, launchPlan.op);
       }
     }
 
