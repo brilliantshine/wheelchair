@@ -931,10 +931,10 @@
   // A project lead with no live lead takes one too: sending it starts the lead.
   const heldQueueOpen = () => Boolean(thread().restart_can_queue);
   const leadReachable = () => liveLead() || !!thread().project_lead || heldQueueOpen();
-  function canSendNow() { return leadReachable() && !thread().archived && !frozen(); }
+  function canSendNow() { return leadReachable() && !thread().project_lead_retired && !thread().archived && !frozen(); }
   function cantSendWhy() {
     const t = thread();
-    return t.archived ? 'the thread is archived' : frozen() ? 'the thread is being handed off' : t.restart_pending && !liveLead() ? 'the lead is restarting' : !leadReachable() ? "the lead isn't running" : '';
+    return t.project_lead_retired ? 'the project was removed' : t.archived ? 'the thread is archived' : frozen() ? 'the thread is being handed off' : t.restart_pending && !liveLead() ? 'the lead is restarting' : !leadReachable() ? "the lead isn't running" : '';
   }
   // Mid-turn: a delivered message the lead has not finished answering.
   function leadWorking() { return leads().some((s) => s.live && s.ready && s.turn_ended === false); }
@@ -1179,6 +1179,14 @@
     const barControls = el('div', 'head-phone-controls');
     if (!wide && !special(t)) barControls.appendChild(filesToggle);
     if (data.gallery) barControls.appendChild(galleryShortcut());
+    if (t.project_lead && !t.project_lead_retired) barControls.appendChild(button('Memory', 'btn small memory-open', () => window.WCProjectMemory.open(id, projectName(t), t.machine)));
+    if (t.project_lead_retired) {
+      block.appendChild(el('div', 'meta', 'Project removed · This conversation is retired'));
+      const current = button('Open current conversation', 'btn small', async () => {
+        try { const r = await fetch(API + '/project-leads', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ machine: t.machine_key || t.machine, path: t.project }) }); const out = await r.json(); if (!r.ok) throw new Error(out.detail || out.error || 'Unable to open conversation'); location.assign('/wheelchair/app/thread?id=' + encodeURIComponent(out.thread)); } catch (e) { errorEl.hidden = false; errorEl.textContent = e.message; }
+      });
+      barControls.appendChild(current);
+    }
     headEl.appendChild(barControls);
 
     const searchIcon = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>';
@@ -5488,7 +5496,7 @@
 
   function headSignature() {
     const t = thread();
-    return JSON.stringify([t.status, t.package, t.assistant, t.project_lead, t.archived_by, t.title, t.lead_name, t.stub, t.archived, t.archive_status, t.archive_warnings, archiveBusy(), t.worktree, t.branch, t.slug, slug(), archiveAsk, exportAsk, t.export, t.handed_off, t.handoff_op, t.pr_url, t.cli, t.machine, t.sessions.map((x) => [x.name, x.live, x.model, x.role, x.created_at]), t.verification, t.project_verification, t.effective_verification, t.verification_locked, verifySaving, verifyError, t.board, groupSaving, groupError, t.multi_repo && [t.multi_repo.name, t.multi_repo.primary, t.multi_repo.repos.map((r) => r.alias)], packageSummariesLoaded, Boolean(data.gallery)]);
+    return JSON.stringify([t.status, t.package, t.assistant, t.project_lead, t.project_lead_retired, t.archived_by, t.title, t.lead_name, t.stub, t.archived, t.archive_status, t.archive_warnings, archiveBusy(), t.worktree, t.branch, t.slug, slug(), archiveAsk, exportAsk, t.export, t.handed_off, t.handoff_op, t.pr_url, t.cli, t.machine, t.sessions.map((x) => [x.name, x.live, x.model, x.role, x.created_at]), t.verification, t.project_verification, t.effective_verification, t.verification_locked, verifySaving, verifyError, t.board, groupSaving, groupError, t.multi_repo && [t.multi_repo.name, t.multi_repo.primary, t.multi_repo.repos.map((r) => r.alias)], packageSummariesLoaded, Boolean(data.gallery)]);
   }
 
   let noticeOpening = true;

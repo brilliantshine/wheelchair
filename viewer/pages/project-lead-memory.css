@@ -1,0 +1,40 @@
+/* The conversation remains usable beside memory on desktop. */
+@media (min-width: 900px) {
+  body.project-memory-open .shell.on-thread { display: block; }
+  body.project-memory-open .col-list, body.project-memory-open .col-edge { display: none !important; }
+  body.project-memory-open .col-main { width: calc(100% - 480px); }
+  body.project-memory-open .thread-head { width: calc(100% + 480px); }
+}
+.project-memory { position: fixed; z-index: 20; right: 0; top: calc(var(--nav-h) + var(--head-h, 76px)); bottom: 0; width: 480px; max-width: 100%; background: var(--panel-3); border-left: 1px solid var(--line); display: flex; flex-direction: column; color: var(--ink); }
+.memory-head { display: flex; justify-content: space-between; padding: 19px 22px 14px; border-bottom: 1px solid var(--line); }
+.memory-head h2, .memory-content h2 { margin: 0; font-size: 16px; }
+.memory-head p { margin: 4px 0 0; font-size: 12px; color: var(--ink-2); }
+.memory-close { background: none; border: 0; font-size: 22px; }
+.memory-content { padding: 18px 22px; overflow: auto; flex: 1; }
+.memory-intro { font-size: 13px; color: var(--ink-2); margin: 0 0 15px; }
+.memory-search, .memory-field { box-sizing: border-box; width: 100%; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); color: var(--ink); padding: 10px; }
+.memory-search { margin-bottom: 5px; }
+.memory-item { border: 1px solid var(--line); border-radius: 9px; background: var(--panel); padding: 13px 14px; margin: 9px 0; }
+.memory-item p { margin: 6px 0 8px; }
+.memory-top { display: flex; justify-content: space-between; align-items: center; }
+.memory-tag { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--accent-vis); font-weight: 650; }
+.memory-edit, .memory-back { min-height: 0; background: none; border: 0; padding: 0; color: var(--accent-vis); }
+.memory-back { display: block; margin-bottom: 16px; }
+.memory-source, .memory-hint { color: var(--ink-2); font-size: 12px; }
+.memory-content a { color: var(--accent-vis); text-decoration: none; }
+.memory-label { display: block; font-size: 13px; font-weight: 600; margin: 16px 0 6px; }
+.memory-edit-title { margin: 8px 0 !important; }
+.memory-field { min-height: 104px; line-height: 1.5; background: var(--bg); border-color: var(--accent-line); }
+.memory-evidence { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-top: 8px; font-size: 12px; line-height: 1.6; color: var(--ink-2); }
+.memory-evidence strong { color: var(--ink); }
+.memory-actions { display: flex; gap: 8px; margin-top: 20px; }
+.memory-notice { border: 1px solid var(--good-line); background: var(--good-bg); color: var(--good); border-radius: 8px; padding: 10px 12px; font-size: 12px; margin-bottom: 14px; }
+.memory-error, .memory-current { color: var(--bad-text); }
+@media (max-width: 899px) {
+  .project-memory { top: calc(var(--nav-h) + var(--head-h, 70px)); width: 100%; border: 0; }
+  .memory-head { padding: 15px 16px; }
+  .memory-content { padding: 14px 16px; }
+  .memory-item { padding: 11px 12px; margin: 8px 0; }
+  .memory-item p { margin: 4px 0 6px; }
+  .memory-actions button { flex: 1; }
+}

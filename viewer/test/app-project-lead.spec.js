@@ -602,3 +602,143 @@ test('a newer published start error replaces a tab\'s own older one on the threa
   await page.locator('.wc-asst-float').click();
   await expect(page.locator('.wc-asst-panel .wc-asst-stopped')).toContainText(published);
 });
+
+// Memory route doubles isolate the browser contract until the hub implementation lands.
+for (const [name, size] of SIZES) {
+  test(`project memory review, correction and repoll (${name})`, async ({ page }) => {
+    const ordinary = await make('/tmp/work/fieldnotes', 'Planning');
+    await settings({ project_leads: 'on' });
+    const id = await leadFor('/tmp/work/fieldnotes');
+    // Route double: the four approved sample entries, with stable source references.
+    await seed(id, ordinary.id, [['assistant', 'Fieldnotes should stay quick to use offline, especially when someone is in the field with a poor connection. I’ll keep the team’s preference for small, reviewable changes in mind as we plan.', '2026-12-13T00:00:00.000Z']], true);
+    await ctx.timedTranscript(id, [
+      ['human', 'What should we keep in mind as we plan the next release?', '2026-12-13T00:00:00.000Z'],
+      ['assistant', 'Fieldnotes should stay quick to use offline, especially when someone is in the field with a poor connection. I’ll keep the team’s preference for small, reviewable changes in mind as we plan.', '2026-12-13T00:00:01.000Z'],
+    ]);
+    let revision = 'r1', text = 'Keep changes small and reviewable; explain trade-offs before choosing.', gets = 0, patches = [], failSave = true;
+    const source = { label: 'Project Lead conversation · Nov 27', href: '/wheelchair/app/thread?id=' + id, excerpt: '“Let’s keep changes small enough to review easily, and talk through the trade-offs before we choose.”' };
+    const samples = [
+      { id: 'goal', category: 'Goal', text: 'Fieldnotes should be fast and usable offline, even on a poor connection.', revision: 'g1', source: { label: 'Project Lead conversation · Dec 8', href: '/wheelchair/app/thread?id=' + id } },
+      { id: 'decision', category: 'Decision', text: 'Store notes locally first; sync when a connection is available.', revision: 'd1', source: { label: 'Offline sync thread · Dec 5', href: '/wheelchair/app/thread?id=' + id } },
+      { id: 'preference', category: 'Preference', text: 'Use plain language in the interface and avoid technical jargon.', revision: 'p1', source: { label: 'Project Lead conversation · Nov 30', href: '/wheelchair/app/thread?id=' + id } },
+    ];
+    await page.route(`**/api/threads/${id}/memory**`, async route => {
+      if (route.request().method() === 'PATCH') {
+        const body = route.request().postDataJSON(); patches.push(body);
+        if (failSave) { failSave = false; return route.fulfill({ status: 500, json: { ok: false } }); }
+        if (body.revision !== revision) return route.fulfill({ status: 409, json: { ok: false } });
+        text = body.text; revision = 'r3';
+        return route.fulfill({ json: { ok: true, entry: { id: 'one', category: 'Working convention', text, revision, source, correction: {} } } });
+      }
+      gets++;
+      const query = new URL(route.request().url()).searchParams.get('query') || '';
+      return route.fulfill({ json: { ok: true, entries: [...samples, { id: 'one', category: 'Working convention', text, revision, source }].filter(entry => !query || entry.text.toLowerCase().includes(query.toLowerCase())), next_cursor: null } });
+    });
+    await page.setViewportSize(size);
+    await thread(page, ordinary.id);
+    if (name === 'desktop') { await page.locator('.wc-asst-float').click(); await page.locator('.wc-asst-panel').getByRole('link', { name: /Open thread/ }).click(); }
+    else await thread(page, id);
+    await page.getByRole('button', { name: 'Memory', exact: true }).click();
+    await expect(page.getByText('Keep changes small and reviewable; explain trade-offs before choosing.')).toBeVisible();
+    if (test.info().project.name === 'chromium') await page.screenshot({ path: `/tmp/wc-t3-${name}-review.png` });
+    const search = page.getByRole('searchbox', { name: 'Search memory' });
+    await search.fill('missing'); await expect(page.getByText('No matching memories.')).toBeVisible();
+    await search.fill(''); await expect(page.getByText('Keep changes small and reviewable; explain trade-offs before choosing.')).toBeVisible();
+    await page.getByRole('button', { name: 'Edit Working convention' }).click();
+    await page.locator('#memory-draft').fill('Keep changes small and reviewable. Discuss trade-offs with Collin before choosing an approach.');
+    if (test.info().project.name === 'chromium') await page.screenshot({ path: `/tmp/wc-t3-${name}-edit.png` });
+    await page.getByRole('button', { name: 'Save correction' }).click();
+    await expect(page.getByText('Could not save your correction. Try again.')).toBeVisible();
+    await expect(page.locator('#memory-draft')).toHaveValue('Keep changes small and reviewable. Discuss trade-offs with Collin before choosing an approach.');
+    revision = 'r2'; const before = gets; await expect.poll(() => gets, { timeout: 8000 }).toBeGreaterThan(before);
+    await expect(page.locator('#memory-draft')).toHaveValue('Keep changes small and reviewable. Discuss trade-offs with Collin before choosing an approach.');
+    await page.getByRole('button', { name: 'Save correction' }).click();
+    await expect(page.getByText(/changed since you started/)).toBeVisible();
+    expect(patches[1].revision).toBe('r1');
+    await page.getByRole('button', { name: 'Save correction' }).click();
+    await expect(page.getByText(/Correction saved/)).toBeVisible();
+    if (name === 'phone' && test.info().project.name === 'chromium') await page.screenshot({ path: '/tmp/wc-t3-phone-saved.png' });
+    const after = gets; await expect.poll(() => gets, { timeout: 8000 }).toBeGreaterThan(after);
+    await expect(page.getByText(/Correction saved/)).toBeVisible();
+    await page.keyboard.press('Escape'); await expect(page.getByRole('dialog', { name: 'Project memory' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Memory', exact: true })).toBeFocused();
+  });
+}
+
+test('Threads opens the current lead despite a later retired row; old link remains readable (route doubles)', async ({ page }) => {
+  const ordinary = await make('/tmp/work/fieldnotes', 'Planning');
+  await settings({ project_leads: 'on' });
+  const current = await leadFor('/tmp/work/fieldnotes');
+  await seed(current, ordinary.id, [['assistant', 'Retired history remains readable.', '2026-01-01T00:00:00.000Z']], false);
+  const old = 'retired-double';
+  await page.route('**/api/threads?view=list', async route => {
+    const response = await route.fetch(); const body = await response.json();
+    const row = body.threads.find(t => t.id === current);
+    body.threads.unshift({ ...row, id: old, project_lead_retired: true, updated_at: '2099-01-01T00:00:00Z' });
+    await route.fulfill({ response, json: body });
+  });
+  await page.route(`**/api/threads/${old}/chat**`, async route => {
+    const url = route.request().url().replace(old, current); const response = await route.fetch({ url, headers: { ...route.request().headers(), 'if-none-match': '' } });
+    const body = await response.json(); body.thread.id = old; body.thread.project_lead_retired = true;
+    await route.fulfill({ response, json: body });
+  });
+  await open(page, 'threads');
+  await expect(page.locator(`.lead-row[data-id="${current}"]`)).toBeVisible();
+  await page.locator('.lead-row a.title').click();
+  await page.waitForURL(new RegExp('id=' + current));
+  await thread(page, old);
+  await expect(page.getByLabel('Chat').getByText('Retired history remains readable.')).toBeVisible();
+  await expect(page.getByText(/Project removed/)).toBeVisible();
+  await expect(page.locator('#send')).toBeDisabled();
+  await page.getByRole('button', { name: 'Open current conversation' }).click();
+  await page.waitForURL(new RegExp('id=' + current));
+});
+
+test('memory route double preserves loaded pages and fences a save from a reopened panel', async ({ page }) => {
+  const ordinary = await make('/tmp/work/fieldnotes', 'Planning');
+  await settings({ project_leads: 'on' });
+  const id = await leadFor('/tmp/work/fieldnotes');
+  let gets = 0, patches = 0, release;
+  const pending = new Promise(resolve => { release = resolve; });
+  await page.route(`**/api/threads/${id}/memory**`, async route => {
+    if (route.request().method() === 'PATCH') {
+      patches++; await pending;
+      return route.fulfill({ json: { ok: true, entry: { id: 'a', category: 'Goal', text: 'Old save', revision: '2', source: {} } } }).catch(() => {});
+    }
+    gets++;
+    const second = new URL(route.request().url()).searchParams.has('cursor');
+    return route.fulfill({ json: { ok: true, entries: [{ id: second ? 'b' : 'a', category: second ? 'Decision' : 'Goal', text: second ? 'Second page' : 'First page', revision: '1', source: {} }], next_cursor: second ? null : 'next' } });
+  });
+  await thread(page, id);
+  await page.getByRole('button', { name: 'Memory', exact: true }).click();
+  await page.getByRole('button', { name: 'Load more' }).click();
+  await expect(page.getByText('Second page')).toBeVisible();
+  const before = gets; await expect.poll(() => gets, { timeout: 8000 }).toBeGreaterThan(before + 1);
+  await expect(page.getByText('Second page')).toBeVisible();
+  await page.getByRole('button', { name: 'Edit Goal' }).click();
+  await page.locator('#memory-draft').fill('Old save');
+  await page.getByRole('button', { name: 'Save correction' }).click();
+  await expect(page.getByRole('button', { name: 'Saving…' })).toBeDisabled();
+  expect(patches).toBe(1);
+  await page.getByRole('button', { name: 'Close project memory' }).click();
+  await page.getByRole('button', { name: 'Memory', exact: true }).click();
+  await expect(page.locator('#memory-draft')).toHaveValue('Old save');
+  release();
+  await expect(page.getByText('Correction saved')).toHaveCount(0);
+  await expect(page.locator('#memory-draft')).toHaveValue('Old save');
+});
+
+
+test('reviewing memory while stopped does not wake the lead (route double)', async ({ page }) => {
+  const ordinary = await make('/tmp/work/fieldnotes', 'Planning');
+  await settings({ project_leads: 'on' });
+  const id = await leadFor('/tmp/work/fieldnotes');
+  await seed(id, ordinary.id, [], false);
+  await page.route(`**/api/threads/${id}/memory**`, route => route.fulfill({ json: { ok: true, entries: [], next_cursor: null } }));
+  await thread(page, id);
+  const before = (await api(ctx, '/threads/' + id + '/chat')).body.thread.sessions.filter(session => session.live).length;
+  expect(before).toBe(0);
+  await page.getByRole('button', { name: 'Memory', exact: true }).click();
+  await expect(page.getByText('No project memory yet.')).toBeVisible();
+  expect((await api(ctx, '/threads/' + id + '/chat')).body.thread.sessions.filter(session => session.live).length).toBe(0);
+});
