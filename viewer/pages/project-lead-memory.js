@@ -5,6 +5,12 @@
   const drafts = new Map();
   const node = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   function action(text, cls, fn) { const b = node('button', cls, text); b.type = 'button'; b.onclick = fn; return b; }
+  function sourceLabel(source) {
+    if (!source?.label) return 'Source unavailable';
+    if (!source.at || !Number.isFinite(Date.parse(source.at))) return source.label;
+    const when = new Date(source.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    return source.label + ' · ' + when;
+  }
   function escape(e) { if (panel && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } }
   function close() {
     if (!panel) return;
@@ -17,7 +23,7 @@
   function source(entry, title) {
     const wrap = node('div'); wrap.append(node('div', 'memory-label', title));
     const box = node('div', 'memory-evidence'); const s = entry.source || {};
-    box.append(node('strong', '', s.label || 'Source unavailable'));
+    box.append(node('strong', '', sourceLabel(s)));
     if (s.excerpt) box.append(document.createElement('br'), document.createTextNode(s.excerpt));
     else if (Object.hasOwn(s, 'excerpt')) box.append(document.createElement('br'), document.createTextNode('Source text unavailable'));
     if (s.href) { const a = node('a', '', 'View conversation ↗'); a.href = s.href; box.append(document.createElement('br'), a); }
@@ -78,7 +84,7 @@
       item.append(node('div', 'memory-source', 'Corrected by you' + (saved ? ' · Just now' : '')));
       if (!saved) item.append(source(entry, 'Earlier source'));
     }
-    else { const s = node('div', 'memory-source', 'Source: ' + (entry.source?.label || 'Unavailable')); if (entry.source?.href) { const a = node('a', '', ' View source ↗'); a.href = entry.source.href; s.append(a); } item.append(s); }
+    else { const s = node('div', 'memory-source', 'Source: ' + sourceLabel(entry.source)); if (entry.source?.href) { const a = node('a', '', ' View source ↗'); a.href = entry.source.href; s.append(a); } item.append(s); }
     return item;
   }
   function render() {
