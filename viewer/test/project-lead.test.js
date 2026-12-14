@@ -3308,3 +3308,242 @@ test('all three structured sent writers store trusted raw_text and public render
   assert.equal(res.status, 200);
   assert.deepEqual(JSON.parse(res.body), attPayload);
 });
+
+test('end-to-end HTTP project-lead handoff through real machine and production routes preserves attribution, bytes after source removal, privacy, and replacement recovery', { timeout: 60000 }, async (t) => {
+  const c = await setupRealMachine();
+  t.after(() => c.close());
+  let handoffCopyCalls = 0;
+  const origHandoffUploads = c.instance.handoffUploads;
+  c.instance.handoffUploads = async function countedHandoffUploads(input) {
+    handoffCopyCalls += 1;
+    return origHandoffUploads.call(this, input);
+  };
+
+  const targetCreated = await thread(c, { project: c.project, cli: 'claude' });
+  const targetId = targetCreated.id;
+  assert.ok(targetId);
+  assert.equal((await preferences(c, { project_leads: 'on' })).status, 200);
+  const sourceCreated = await create(c, 'hub', c.project);
+  assert.equal(sourceCreated.status, 200, JSON.stringify(sourceCreated.body));
+  const sourceId = sourceCreated.body.thread;
+
+  const base = `${c.server.url}/api/threads/${sourceId}`;
+  const headers = { 'x-graph-token': c.server.token, origin: new URL(base).origin, 'content-type': 'application/octet-stream' };
+  const upRes = await fetch(`${base}/uploads?name=${encodeURIComponent('handoff-spec.txt')}`, {
+    method: 'POST',
+    headers,
+    body: 'hello handoff bytes',
+  });
+  assert.equal(upRes.status, 201);
+  const up = await upRes.json();
+
+  const sourceRawBody = '[wc:project-lead] Source context\n\n[attached: /fake/source-literal.txt]';
+  const accepted = await post(c, `/threads/${sourceId}/messages`, { text: sourceRawBody, attachment_refs: [up.ref] });
+  assert.equal(accepted.status, 202, JSON.stringify(accepted.body));
+
+  // Fake tmux does not advance the first real turn to sent; record the durable accepted receipt so lookup sees it.
+  let sourceLeadName;
+  await edit(c, sourceId, (rec) => {
+    const lead = rec.sessions.find(s => s.role === 'lead');
+    assert.ok(lead);
+    lead.live = true;
+    lead.status = 'running';
+    sourceLeadName = lead.name;
+    rec.sent = [{
+      to: lead.name,
+      source: 'user',
+      at: new Date().toISOString(),
+      queue_id: accepted.body.id,
+      submit_id: 'sub-e2e-source',
+      text: `${sourceRawBody}\n\n[attached: ${up.path}]`,
+      raw_text: sourceRawBody,
+      attachments: [up],
+    }];
+  });
+
+  // Keep target lead live and busy so handoff lands in target queue first.
+  let targetLeadName;
+  await edit(c, targetId, (rec) => {
+    const lead = rec.sessions.find(s => s.role === 'lead');
+    assert.ok(lead);
+    lead.live = true;
+    lead.ready = false;
+    lead.turn_ended = false;
+    targetLeadName = lead.name;
+  });
+
+  const lookupRes = await machinePost(c, '/machine/project-lead', {
+    action: 'attachments',
+    calling_session: sourceLeadName,
+  });
+  assert.equal(lookupRes.status, 200, JSON.stringify(lookupRes.body));
+  assert.equal(lookupRes.body.ok, true);
+  const msgEntry = lookupRes.body.messages.find(m => m.text === sourceRawBody);
+  assert.ok(msgEntry, JSON.stringify(lookupRes.body));
+  const foundRef = msgEntry.attachments[0].ref;
+  assert.equal(foundRef, up.ref);
+
+  const handoffBody = '[wc:project-lead] Target body\n\n[attached: /fake/target-literal.txt]';
+  const opKey = 'e2e-handoff-key-1';
+  const handoffRes = await machinePost(c, '/machine/project-lead', {
+    action: 'message',
+    calling_session: sourceLeadName,
+    thread: targetId,
+    text: handoffBody,
+    attachment_refs: [foundRef],
+    operation_key: opKey,
+  });
+  assert.equal(handoffRes.status, 200, JSON.stringify(handoffRes.body));
+  assert.equal(handoffRes.body.ok, true);
+  assert.equal(handoffRes.body.queued, true);
+  assert.equal(handoffRes.body.operation_key, opKey);
+
+  const uploadRootPattern = new RegExp(path.join(c.machineState, 'uploads').replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const targetChatQueued = await api(c, `/threads/${targetId}/chat`);
+  assert.equal(targetChatQueued.status, 200);
+  const targetQueue = targetChatQueued.body.thread.sessions.flatMap(s => s.queue || []);
+  assert.equal(targetQueue.length, 1);
+  assert.equal(targetQueue[0].text, handoffBody);
+  assert.equal(targetQueue[0].by, 'project-lead');
+  assert.equal(targetQueue[0].attachments.length, 1);
+  assert.equal(targetQueue[0].attachments[0].name, 'handoff-spec.txt');
+  const targetFile = targetQueue[0].attachments[0].file;
+  assert.match(targetFile, /^[0-9]+-/);
+
+  const sourceChat = await api(c, `/threads/${sourceId}/chat`);
+  const allThreads = await api(c, '/threads');
+  for (const res of [targetChatQueued, sourceChat, allThreads]) {
+    assert.equal(res.status, 200);
+    const serialized = JSON.stringify(res.body);
+    assert.doesNotMatch(serialized, uploadRootPattern);
+    assert.doesNotMatch(serialized, /project_lead_handoffs|project_lead_handoff_receipts|_project_lead_uploads|_take_back_recovery/);
+  }
+
+  // Remove source file and verify target stored file still serves exact bytes via remembered browser auth.
+  await fs.unlink(up.path);
+  const authRes = await fetch(`${c.server.url}/?token=${encodeURIComponent(c.server.token)}`, { redirect: 'manual' });
+  assert.equal(authRes.status, 303);
+  const setCookie = authRes.headers.get('set-cookie');
+  assert.ok(setCookie, 'expected set-cookie header');
+  const cookie = setCookie.split(';', 1)[0];
+  assert.ok(/^wheelchair_remember=[0-9a-f]{64}$/.test(cookie), 'expected remember cookie format');
+  const fileRes = await fetch(`${c.server.url}/api/threads/${targetId}/files/${encodeURIComponent(targetFile)}`, {
+    headers: { cookie },
+  });
+  assert.equal(fileRes.status, 200);
+  assert.equal(await fileRes.text(), 'hello handoff bytes');
+
+  const targetUploadsDir = path.join(c.machineState, 'uploads', targetId);
+  const targetUploadsBefore = (await fs.readdir(targetUploadsDir)).sort();
+  assert.deepEqual(targetUploadsBefore, [targetFile]);
+  const targetStatBefore = await fs.lstat(path.join(targetUploadsDir, targetFile));
+  assert.equal(targetStatBefore.isFile(), true);
+  assert.equal(targetStatBefore.isSymbolicLink(), false);
+  const handoffJournalsBefore = (await fs.readdir(path.join(c.machineState, 'upload-handoffs'))).sort();
+  assert.equal(handoffJournalsBefore.length, 1);
+  assert.equal(handoffCopyCalls, 1);
+
+  // Fake tmux does not drive the provider to advance queued turns to sent; seed target.sent (existing T5 tests cover actual accepted writer/restart reconciliation) and verify chat & compact projections.
+  await edit(c, targetId, (rec) => {
+    const lead = rec.sessions.find(s => s.role === 'lead');
+    const queuedEntry = lead.queue[0];
+    lead.queue = [];
+    if (rec.queues) rec.queues[lead.name] = [];
+    rec.sent = [{
+      to: targetLeadName,
+      source: 'user',
+      at: queuedEntry.at,
+      queue_id: queuedEntry.id,
+      submit_id: 'sub-e2e-target',
+      text: queuedEntry.text,
+      raw_text: queuedEntry.raw_text,
+      attribution: queuedEntry.attribution,
+      handoff_operation_id: queuedEntry.handoff_operation_id,
+      attachments: queuedEntry.attachments,
+    }];
+  });
+  for (const route of [`/threads/${targetId}/chat`, `/threads/${targetId}/chat?compact=1`]) {
+    const chatRes = await api(c, route);
+    assert.equal(chatRes.status, 200);
+    const rows = route.includes('compact=1')
+      ? chatRes.body.page.rows.map(r => r.item).filter(i => i?.type === 'human')
+      : chatRes.body.items.filter(i => i.type === 'human');
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].text, handoffBody);
+    assert.equal(rows[0].by, 'project-lead');
+    assert.deepEqual(rows[0].attachments, [{ file: targetFile, name: 'handoff-spec.txt' }]);
+    assert.doesNotMatch(JSON.stringify(chatRes.body), uploadRootPattern);
+    assert.doesNotMatch(JSON.stringify(chatRes.body), /project_lead_handoffs|project_lead_handoff_receipts|_project_lead_uploads|_take_back_recovery/);
+  }
+
+  // Replacement project lead discovers and replays the same operation_key without creating a second copy.
+  const replacementLeadName = `${sourceLeadName}-2`;
+  await edit(c, sourceId, (rec) => {
+    for (const s of rec.sessions) {
+      if (s.role === 'lead') {
+        s.live = false;
+        s.status = 'ended';
+        s.ended_at = new Date().toISOString();
+      }
+    }
+    rec.sessions.push({
+      name: replacementLeadName,
+      role: 'lead',
+      live: true,
+      ready: true,
+      status: 'running',
+      cli: 'claude',
+      provider: 'claude',
+      started_at: new Date().toISOString(),
+    });
+  });
+
+  const handoffsList = await machinePost(c, '/machine/project-lead', {
+    action: 'handoffs',
+    calling_session: replacementLeadName,
+  });
+  assert.equal(handoffsList.status, 200, JSON.stringify(handoffsList.body));
+  const opRecord = handoffsList.body.handoffs.find(h => h.operation_key === opKey);
+  assert.ok(opRecord, JSON.stringify(handoffsList.body));
+  assert.equal(opRecord.status, 'accepted');
+  assert.equal(opRecord.text, handoffBody);
+  assert.equal(opRecord.receipt?.message_id, handoffRes.body.message_id);
+
+  const replayRes = await machinePost(c, '/machine/project-lead', {
+    action: 'message',
+    calling_session: replacementLeadName,
+    thread: targetId,
+    text: handoffBody,
+    attachment_refs: [foundRef],
+    operation_key: opKey,
+  });
+  assert.equal(replayRes.status, 200, JSON.stringify(replayRes.body));
+  assert.equal(replayRes.body.ok, true);
+  assert.equal(replayRes.body.queued, true);
+  assert.equal(replayRes.body.operation_key, opKey);
+  assert.equal(replayRes.body.message_id, handoffRes.body.message_id);
+
+  assert.equal(handoffCopyCalls, 1);
+  const targetUploadsAfter = (await fs.readdir(targetUploadsDir)).sort();
+  assert.deepEqual(targetUploadsAfter, targetUploadsBefore);
+  const targetStatAfter = await fs.lstat(path.join(targetUploadsDir, targetFile));
+  assert.equal(targetStatAfter.isFile(), true);
+  assert.equal(targetStatAfter.isSymbolicLink(), false);
+  assert.equal(targetStatAfter.ino, targetStatBefore.ino);
+  assert.equal(await fs.readFile(path.join(targetUploadsDir, targetFile), 'utf8'), 'hello handoff bytes');
+  const handoffJournalsAfter = (await fs.readdir(path.join(c.machineState, 'upload-handoffs'))).sort();
+  assert.deepEqual(handoffJournalsAfter, handoffJournalsBefore);
+
+  const targetStoredAfter = JSON.parse(await fs.readFile(path.join(c.state, 'threads', `${targetId}.json`), 'utf8'));
+  assert.equal(targetStoredAfter.sessions.flatMap(s => s.queue || []).length, 0);
+  assert.equal((targetStoredAfter.sent || []).length, 1);
+  assert.equal(targetStoredAfter.sent[0].raw_text, handoffBody);
+  const targetChatAfter = await api(c, `/threads/${targetId}/chat`);
+  assert.equal(targetChatAfter.status, 200);
+  const humanAfter = targetChatAfter.body.items.filter(i => i.type === 'human');
+  assert.equal(humanAfter.length, 1);
+  assert.equal(humanAfter[0].text, handoffBody);
+  assert.equal(humanAfter[0].by, 'project-lead');
+  assert.doesNotMatch(JSON.stringify(targetChatAfter.body), uploadRootPattern);
+  assert.doesNotMatch(JSON.stringify(targetChatAfter.body), /project_lead_handoffs|project_lead_handoff_receipts|_project_lead_uploads|_take_back_recovery/);
+});

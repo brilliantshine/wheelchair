@@ -2923,16 +2923,17 @@
       && !['typing_paused', 'typing_draft'].includes(lead.delivery?.state)
       && !(lead.limited_until && Date.parse(lead.limited_until) > Date.now()) && !thread().archived;
     for (const p of shown) {
-      const shownText = pendingText(p.text);
+      const structuredBy = p.queued && typeof p.queued.by === 'string' && p.queued.by ? p.queued.by : null;
+      const shownText = structuredBy ? { text: p.text, by: structuredBy, card: false } : pendingText(p.text);
       const parts = Array.isArray(p.queued?.attachments) || Array.isArray(p.attachments) || thread().project_lead || shownText.by === 'project-lead'
         ? { text: shownText.text, files: p.queued?.attachments || p.attachments || [] } : splitAttached(shownText.text);
-      const pkey = uniq('pending:' + p.text);
+      const pkey = uniq('pending:' + (structuredBy ? structuredBy + ':' : '') + p.text);
       const at = p.queued && p.queued.at;
       const key = p.queued && (p.queued.id || at);
       const isCardQueue = Boolean(p.queued && p.queued.source === 'card');
       const transferred = Boolean(p.queued?.terminal_transferred);
-      const canTakeBack = Boolean(p.queued && !transferred && !isCardQueue && !thread().archived && !/^\[wc:(?:assistant|project-lead)\](?:\s|$)/.test(String(p.queued.text || '')));
-      entries.push({ key: pkey, sig: JSON.stringify([p.sent, Boolean(p.queued), p.queued && p.queued.source, transferred, at, canSendNow, at && sendingNow[at], Boolean(key && takingBack[key]), Boolean(p.queued && p.queued.submit_id), Boolean(p.queued && p.queued.fromLiveLead), canTakeBack]), make: () => {
+      const canTakeBack = Boolean(p.queued && !transferred && !isCardQueue && !thread().archived && !structuredBy && !/^\[wc:(?:assistant|project-lead)\](?:\s|$)/.test(String(p.queued.text || '')));
+      entries.push({ key: pkey, sig: JSON.stringify([p.sent, Boolean(p.queued), p.queued && p.queued.source, structuredBy, transferred, at, canSendNow, at && sendingNow[at], Boolean(key && takingBack[key]), Boolean(p.queued && p.queued.submit_id), Boolean(p.queued && p.queued.fromLiveLead), canTakeBack]), make: () => {
         const b = el('div', 'bubble human pending' + (shownText.card ? ' card' : ''), parts.text);
         const agent = agentName(shownText.by);
         if (agent) b.prepend(el('span', 'by-assistant', 'From your ' + agent));

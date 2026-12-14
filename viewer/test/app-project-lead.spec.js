@@ -1800,3 +1800,98 @@ test('bfcache pagehide and pageshow reopens draft controller cleanly in full cha
     return snap.text;
   }, id)).toBe('after bfcache popup');
 });
+
+test('receiving thread renders T5 structured handoff queued/sent attribution with exact literal body and URLs, and own project-lead literal [attached:] stays literal', async ({ page }) => {
+  const made = await make('/tmp/work/wheelchair', 'Receiving handoff thread');
+  const sentBody = '[wc:project-lead] delivered handoff\n\n[attached: /tmp/fake-sent.txt]';
+  const queuedBody = '[wc:project-lead] queued handoff\n\n[attached: /tmp/fake-queued.txt]';
+  const t1 = '2026-01-01T00:00:01.000Z';
+  const t2 = '2026-01-01T00:00:02.000Z';
+  await ctx.timedTranscript(made.id, [
+    ['assistant', 'Received handoff', t2],
+  ]);
+  await ctx.patch(made.id, (t) => {
+    const leadName = t.sessions[0].name;
+    t.sent = [{
+      to: leadName,
+      source: 'user',
+      at: t1,
+      queue_id: 'q-sent-handoff',
+      submit_id: 's-sent-handoff',
+      text: `[wc:project-lead] ${sentBody}\n\n[attached: /tmp/machine/123-sent.txt]`,
+      raw_text: sentBody,
+      attribution: 'project-lead',
+      handoff_operation_id: 'op-sent-1',
+      attachments: [{ ref: 'r-sent', file: '123-sent.txt', name: 'sent.txt', path: '/tmp/machine/123-sent.txt' }],
+    }];
+    const queue = [
+      {
+        id: 'q-pl-handoff',
+        source: 'user',
+        at: '2030-01-01T00:00:05.000Z',
+        text: `[wc:project-lead] ${queuedBody}\n\n[attached: /tmp/machine/456-queued.txt]`,
+        raw_text: queuedBody,
+        attribution: 'project-lead',
+        handoff_operation_id: 'op-queued-1',
+        attachments: [{ ref: 'r-queued', file: '456-queued.txt', name: 'queued.txt', path: '/tmp/machine/456-queued.txt' }],
+      },
+      { id: 'q-user', source: 'user', at: '2030-01-01T00:00:06.000Z', text: 'ordinary queued msg' },
+    ];
+    t.sessions[0].queue = queue;
+    t.queues = { [leadName]: queue };
+  });
+
+  const chatRes = await api(ctx, `/threads/${made.id}/chat`);
+  expect(chatRes.status).toBe(200);
+  const projectedQueued = chatRes.body.thread.sessions.flatMap((s) => s.queue || []).find((q) => q.id === 'q-pl-handoff');
+  expect(projectedQueued).toMatchObject({
+    id: 'q-pl-handoff',
+    text: queuedBody,
+    by: 'project-lead',
+    attachments: [{ file: '456-queued.txt', name: 'queued.txt' }],
+  });
+
+  await thread(page, made.id);
+  const queuedBubble = page.locator('#chat .bubble.human.pending', { hasText: 'queued handoff' });
+  await expect(queuedBubble.locator('.by-assistant')).toHaveText('From your project lead');
+  await expect(queuedBubble).toContainText(queuedBody);
+  await expect(queuedBubble.locator('.take-back')).toHaveCount(0);
+  const queuedRow = queuedBubble.locator('xpath=following-sibling::div[contains(@class,"sent-attachments")][1]');
+  await expect(queuedRow.locator('a.sent-file', { hasText: 'queued.txt' })).toHaveAttribute(
+    'href',
+    `/wheelchair/api/threads/${made.id}/files/456-queued.txt`,
+  );
+
+  const ordinaryQueued = page.locator('#chat .bubble.human.pending', { hasText: 'ordinary queued msg' });
+  await expect(ordinaryQueued.locator('.take-back')).toHaveCount(1);
+
+  const sentBubble = page.locator('#chat .bubble.human:not(.pending)', { hasText: 'delivered handoff' });
+  await expect(sentBubble.locator('.by-assistant')).toHaveText('From your project lead');
+  await expect(sentBubble).toContainText(sentBody);
+  const sentRow = sentBubble.locator('xpath=following-sibling::div[contains(@class,"sent-attachments")][1]');
+  await expect(sentRow.locator('a.sent-file', { hasText: 'sent.txt' })).toHaveAttribute(
+    'href',
+    `/wheelchair/api/threads/${made.id}/files/123-sent.txt`,
+  );
+  await expect(page.locator('#chat')).not.toContainText('/tmp/machine/');
+
+  // Own project-lead draft literal [attached:] text stays persisted queued literal without creating attachment links.
+  await settings({ project_leads: 'on' });
+  const plId = await leadFor('/tmp/work/wheelchair');
+  ctx.machine.startOk = false;
+  await thread(page, plId);
+  await expect(page.locator('#msg')).toBeEnabled();
+  const literalDraft = 'Own literal draft\n\n[attached: /tmp/not-uploaded.txt]';
+  const msgPosted = posted(page, plId);
+  await page.locator('#msg').fill(literalDraft);
+  await page.locator('#send').click();
+  await msgPosted;
+  await expect(page.locator('#msg')).toHaveValue('');
+  const plPending = page.locator('#chat .bubble.human.pending', { hasText: 'Own literal draft' });
+  await expect(plPending).toContainText('[attached: /tmp/not-uploaded.txt]');
+  await expect(page.locator('#chat a.sent-file')).toHaveCount(0);
+  await page.reload();
+  const plPendingReloaded = page.locator('#chat .bubble.human.pending', { hasText: 'Own literal draft' });
+  await expect(plPendingReloaded).toContainText('[attached: /tmp/not-uploaded.txt]');
+  await expect(page.locator('#chat a.sent-file')).toHaveCount(0);
+});
