@@ -47,7 +47,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 10 | Cut new Take back/Retry rules (old S6): receipts settle from transcript evidence after takeover or hold, then existing settlement-gated Take back and Retry apply | New rules contradicted existing receipt, typing-transfer and delivery-status design; settling from evidence meets folded thread 844981eb7e2b's aim more simply | review-round-1 |
 | 11 | Send now skips the idle conditions of `settled` (keeps empty, focused, no overlay) | Send now exists to deliver mid-turn; "Earlier fixes stay" | review-round-2 |
 | 12 | Antigravity non-lead early-Stop protection comes from `settled` alone, not a turn-end change | `onTurnEnded` has no pane or deferral; `settled` plus hub retry already prevents pasting into a busy pane | review-round-2 |
-| 13 | Supersedes Decision 6: Collin's first edit of an owned lead draft settles the receipt immediately as handed to him; the text becomes his draft; Take back recovers the original. No transcript matching for handed-off receipts | Matching "any later turn" could credit a Send now turn to the original message; three rounds of findings on this rule, so cut rather than patch | review-round-3 |
+| 13 | Supersedes Decision 6: Collin's first edit of an owned lead draft settles the receipt immediately as handed to him; the text becomes his draft; the original stays in chat as a sent message noted "handed to you in the terminal" (no Take back). No transcript matching for handed-off receipts | Matching "any later turn" could credit a Send now turn to the original message; three rounds of findings on this rule, so cut rather than patch | review-round-3 |
 
 ## Spec
 
@@ -78,7 +78,7 @@ Enter is allowed when `settled` held before the paste, `pasteLanded`, `continuit
 - Before paste, `settled` gates as in S2 (with the Send now exemption); unsettled defers the input without an alert and retries on the next tick or turn end.
 - Fresh paste uses `pasteLanded` instead of the single 50 ms read. This includes `submitConsultation` (project-lead consultations), whose retry also moves from exact `composer.draft === input.text` to S1 continuity and contradiction.
 - A buffered receipt (`session.lead_input.receipts`, `session.lead_terminal.owned_draft`) is continued with S1 continuity and contradiction instead of exact `draft === input.text`, including after a machine restart. (`pending_candidates`, which replays deferred turn-end hook events, is unchanged.)
-- Browser terminal on an owned draft (`lead-terminal.js` steps 5–6): Enter on an **unedited** owned draft is that receipt's Enter-only continuation (written ahead as a possible Enter, settled by transcript). The **first editing key** on an owned draft hands it to Collin (Decision 13): the receipt settles at once as `handed_to_user` (shown as "handed to you in the terminal"), the owned-draft record is cleared, `owned_draft_protected` no longer applies, and the queue moves on. From then on the box text is Collin's own draft: user-draft rules apply (never touched by Wheelchair), and his Enter is allowed for it (bypassing `browser_draft_submission_disabled` only for a draft handed off this way). The original text stays recoverable through the existing settlement-gated Take back. No transcript matching is done for a handed-off receipt. Non-owned drafts keep `browser_draft_submission_disabled`. Confirmed permission responses keep their current path.
+- Browser terminal on an owned draft (`lead-terminal.js` steps 5–6): Enter on an **unedited** owned draft is that receipt's Enter-only continuation (written ahead as a possible Enter, settled by transcript). The **first editing key** on an owned draft hands it to Collin (Decision 13): the receipt settles at once as `handed_to_user` (shown as "handed to you in the terminal"), the owned-draft record is cleared, `owned_draft_protected` no longer applies, and the queue moves on. From then on the box text is Collin's own draft: user-draft rules apply (never touched by Wheelchair), and his Enter is allowed for it (bypassing `browser_draft_submission_disabled` only for a draft handed off this way). The hub records the original message the way it records a delivered one (in `thread.sent`, so its chat bubble stays) with the tag `handed_to_user`, and the chat shows it with a small note "handed to you in the terminal"; its original text stays visible and copyable there. Take back is not offered for it. No transcript matching is done for a handed-off receipt. Non-owned drafts keep `browser_draft_submission_disabled`. Confirmed permission responses keep their current path.
 
 **S4 — Connectors.** All four connectors opt into transcript recovery of held attempts (`messageStartRecoverDraftMismatch`; Antigravity and Kimi added). Each connector's `observeTerminalState` reports `empty`, `focused`, `working`, `paste_indicator`, overlays and best-effort visible text. Antigravity: for leads, `leadInputCompletion` in `connectors/agy/machine.js` treats a Stop with continuation inactive as terminal only once the pane shows the idle footer and not working (`isIdleFooter && !isWorkingPane`), using its existing deferral. Non-leads need no turn-end change: an early Stop may mark the turn ended, but S1 `settled` then returns `not_ready` until the pane has been idle 1.5 s, and the hub retries on its next tick, so a message never lands in Antigravity's own queue. Missing-Stop fallback stays at the idle grace (20 s) unless the live check supports a shorter Antigravity-only grace on an `idle-finished` reading.
 
@@ -231,14 +231,17 @@ exit. Downgrades and declines cite evidence.
 
 ### Round 4 — 2026-12-14
 
-**Lanes:** intent (pending); mechanics (pending); cross-family: pending.
+**Lanes:** intent: claude / claude-opus-5-5; mechanics: gemini / gemini-4-neon; cross-family: yes.
 
-**Input:** `9e9b6cb49`. **State:** reserved.
+**Input:** `9e9b6cb49`. **Outcome:** unclean (1 counted, resolved in the Spec).
 
 **Changed since Round 3:** (diff `git diff 8b6e941d2 9e9b6cb49 -- docs/plans/manual-enter-delivery/PLAN.md`) S3 edited-draft hand-off replaced: first edit settles the receipt as handed to Collin, box text becomes his draft, Take back recovers the original, no transcript matching (Decision 13, superseding 6); S4 drops the `leadInputEvidence` change; S7 wording for enrolled-lead Send now and consultation.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | major | Take back cannot recover a settled, dequeued handed-off message | upheld | S3: original recorded in `thread.sent` with a "handed to you in the terminal" note; no Take back |
+| intent | minor | Draft card may ask about a draft Collin just took over | declined | The card is accurate: his draft is what holds the queue, and it tells him so; worst case one prompt |
+| mechanics | blocking | Same Take back contradiction | upheld | As above |
 
 ## Prior Work
 
