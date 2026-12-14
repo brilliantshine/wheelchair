@@ -68,6 +68,17 @@ Empty.
 
 ## Review Rounds
 
+### Round 1 — 2026-12-13
+
+**Lanes:** intent and mechanics, pending dispatch.
+
+**Input:** `b5dad0441`. **State:** reserved.
+
+**Changed since prior review:** n/a (initial whole-Spec review).
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
