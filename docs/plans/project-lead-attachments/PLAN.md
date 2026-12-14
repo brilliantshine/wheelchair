@@ -1,6 +1,6 @@
 ---
 slug: project-lead-attachments
-status: ready-for-review
+status: approved
 created: 2026-12-13
 ---
 
@@ -28,6 +28,18 @@ None.
 | D6 | Continue review after the round 3 check-in. | Collin pressed Keep going on card `990faddd-6740-4713-8d7c-7c9532e4dfbc`. | user |
 
 ## Spec
+
+```mermaid
+flowchart TD
+  Attach[Attach files in project-lead chat] --> Save[Save files with the message]
+  Save --> Read[Read the file to answer]
+  Save -->|after a restart| Find[Find the file again]
+  Find --> Read
+  Save -->|take back while queued| Draft[Return text and files to the draft]
+  Save -->|when you ask| Copy[Copy the files into the chosen thread]
+  Copy --> Receive[The receiving message links to the copies]
+  Receive -->|if delivery needs checking| Recover[Recover the handoff receipt after a restart]
+```
 
 ### Send files in project-lead chat
 
@@ -75,6 +87,7 @@ None.
 
 | # | What to check | Round |
 |---|---------------|-------|
+| C1 | Seed a valid pre-upgrade paused draft and open the popup before full chat. Full chat retains the saved safe edits and keeps Send disabled until Collin resolves the pause. | 5 |
 
 ## Review Rounds
 n### Round 1 — 2026-12-13
@@ -137,12 +150,13 @@ n### Round 1 — 2026-12-13
 
 **Lanes:** intent GPT / gpt-6.2-sol, mechanics Gemini / gemini-4-neon. Cross-family review.
 
-**Input:** `582b7a050`. **State:** reserved.
+**Input:** `582b7a050`. **Outcome:** clean.
 
 **Changed since Round 4:** legacy draft migration, visible payload check before Send, and focused browser coverage for both.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | minor | Open the popup first when an older saved draft is paused. | check-once-built | Verify full chat retains edits and keeps Send paused. |
 
 ## Prior Work
 
@@ -157,3 +171,5 @@ n### Round 1 — 2026-12-13
 ## Log
 
 - Review check-in, round 3: needs card 990faddd-6740-4713-8d7c-7c9532e4dfbc to decide whether to continue review or talk through shared-draft recovery.
+
+- Ready check: the hub and machine answered, no planning session was live or starting, and Codex login and preflight passed. The app rechecks service version and account readiness when Start building is pressed.
