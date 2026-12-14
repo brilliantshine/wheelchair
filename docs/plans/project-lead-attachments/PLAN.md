@@ -176,7 +176,7 @@ n### Round 1 — 2026-12-13
 | T7 | tricky: Connect shared draft and upload behavior in popup | Popup browser files and popup, cross-view and C1 scenario tests | Standard, Gemini gemini-4-hydrogen (high) | wc-e2825bec7f77-worker-19 | Spec browser command and C1 | done |
 | T8 | tricky: Expose the scoped action CLI and document files and handoff | Agent CLI, role, guide/index and app API | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-7 | Spec hub command | done |
 | T9 | tricky: Recover trusted source attachment references from durable and current lead input | New scoped history helper, tests and report | Standard, Gemini gemini-4-hydrogen (high) | wc-e2825bec7f77-worker-18 | Spec hub command and attachment history fixtures | done |
-| T10 | Refresh guide source references against the integrated build | User guide citations and report | Standard, Gemini gemini-4-hydrogen | wc-e2825bec7f77-worker-22 | Protocol rules and diff check | in_progress |
+| T10 | Refresh guide source references against the integrated build | User guide citations and report | Standard, Gemini gemini-4-hydrogen | wc-e2825bec7f77-worker-22 | Protocol rules and diff check | done |
 | T11 | Verify real project-lead handoff through normal routes and render trusted queued attribution | Full-chat queued attribution and integrated hub/browser fixtures | Standard, Gemini gemini-4-hydrogen (high) | wc-e2825bec7f77-worker-21 | Spec hub and browser commands | in_progress |
 
 ## Log
@@ -245,3 +245,6 @@ n### Round 1 — 2026-12-13
 - 2026-12-14 — Choice: T9, history: scoped newest-first text and identity cursor, prioritize durable raw_text including empty bodies, use authenticated modern and legacy acceptance evidence, and cap concurrent fallback resolution after missing or unsafe file errors.
 
 - 2026-12-14 — T11 first attempt returned blocked after two fixture failures. The targeted integration reached the real copied-file endpoint (which needs a remember cookie), and the browser reached the own-composer test (which used #input instead of #msg). Retry keeps the code and realistic HTTP/link assertions. T10 can check disjoint guide citations against the retained T11 runtime bytes.
+
+- 2026-12-14 — T10 accepted (band: scout): 78 protocol checks and diff check passed. Scout found only Source citation changes across 14 guides, with new direct attachment references. Checkpoint pla-t10-1-accept enrolled no media; T11 checkout has the exact thread.js the guide used, to confirm again at final integration.
+- 2026-12-14 — Choice: T10, citation remap: preserve accurate T8 protocol anchors and user-facing prose, and cite a single take-back range covering both branches.
