@@ -124,12 +124,14 @@ n### Round 1 — 2026-12-13
 
 **Lanes:** intent GPT / gpt-6.2-sol, mechanics Gemini / gemini-4-neon. Cross-family review.
 
-**Input:** `78b822ace`. **State:** reserved.
+**Input:** `78b822ace`. **Outcome:** unclean.
 
 **Changed since Round 3:** shared project-lead draft revisions and conflict handling, safe send clearing, stale-view and overlapping-send browser cases, and the existing take-back spec command.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | major | Initializing an empty snapshot can lose a legacy draft (`thread.js:29`, `assistant-popup.js:41`). | upheld | Migrate the existing draft during serialized initialization. |
+| Intent | major | A stale Send can submit files the user has since removed (`PLAN.md:38`). | upheld | Compare the displayed payload before upload or submission and refresh for a new Send press if it changed. |
 
 ## Prior Work
 
