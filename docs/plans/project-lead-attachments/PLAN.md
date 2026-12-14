@@ -106,6 +106,17 @@ n### Round 1 — 2026-12-13
 |------|----------|---------|--------------|------------|
 | Intent | major | Browser reload after an accepted take-back can lose the only draft association (`viewer/app/sessions.js:2811-2816`, both composers). | upheld | Persist and replay the committed take-back by message ID. |
 
+### Round 3 — 2026-12-13
+
+**Lanes:** intent and mechanics pending.
+
+**Input:** `5375ebc91`. **State:** reserved.
+
+**Changed since Round 2:** durable take-back payload and browser restoration across reload; targeted retry and acknowledgment checks.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
