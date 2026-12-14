@@ -419,4 +419,9 @@ test('agy leadInputCompletion defers Stop with continuationActive false while pa
   const completed = agy.leadInputCompletion(session, stopEv, { turn_id: 'agy:conv-idle:0' }, idle);
   assert.equal(completed.disposition, 'terminal');
   assert.equal(completed.turn_id, 'agy:conv-idle:0');
+  for (const unreadable of [null, '', '   \n']) {
+    const fallback = agy.leadInputCompletion(session, stopEv, { turn_id: 'agy:conv-idle:0' }, unreadable);
+    assert.equal(fallback.disposition, 'terminal');
+    assert.equal(fallback.turn_id, 'agy:conv-idle:0');
+  }
 });
