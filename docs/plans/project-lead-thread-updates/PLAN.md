@@ -107,6 +107,7 @@ D7 approval question `9e2aebe3-5a23-4f2d-bd08-9858125a0a01`, group `ga-c6460f19-
 
 | # | What to check | Round |
 |---|---------------|-------|
+| C1 | Send a user message while a follow update is restarting the project lead. The replacement processes the message once as an ordinary user turn after it is ready. An open decision stays answerable, and recovery adds no restart divider or unread indicator. | review-round-4 |
 
 ## Review Rounds
 
@@ -164,6 +165,7 @@ D7 approval question `9e2aebe3-5a23-4f2d-bd08-9858125a0a01`, group `ga-c6460f19-
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | minor | Exercise a user message that arrives during update-triggered restart against the preserved card and chat behavior (routes.js:1411, project-lead.test.js:897). | check-once-built | C1. |
 
 ## Prior Work
 
