@@ -169,7 +169,7 @@ n### Round 1 — 2026-12-13
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | tricky: Validate staged files and copy handoffs with machine custody and replay | `machine/` | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-4 | Spec machine command | in_progress |
 | T2 | tricky: Admit project-lead uploads and messages, persist trusted file associations and take-back payloads | Hub upload, message and take-back paths and tests | Standard, GPT gpt-6.1-terra (high) | wc-e2825bec7f77-worker-5 | Spec hub command | in_progress |
-| T3 | tricky: Serialize project-lead draft mutations and retain structured transcript rendering | Project-lead draft store and prior transcript changes | Standard, retry pending | wc-e2825bec7f77-worker-3 | Draft-store fixtures and Spec browser command | pending |
+| T3 | tricky: Serialize project-lead draft mutations and retain structured transcript rendering | Project-lead draft store and prior transcript changes | Standard, GPT gpt-6.1-terra (high) | wc-e2825bec7f77-worker-6 | Draft-store fixtures and Spec browser command | in_progress |
 | T4 | tricky: Admit and recover file handoffs in the existing project-lead action | Hub action policy, machine copy invocation, acceptance with receipt and tests | Standard, pending placement | — | Spec hub command | pending |
 | T5 | tricky: Carry accepted associations to lead delivery, public history and scoped lookup | Hub delivery, sent records, spill and transcript projection, tests | Standard, pending placement | — | Spec hub command | pending |
 | T6 | tricky: Connect shared draft and upload behavior in full chat | Full-chat browser files and full-chat scenario tests | Standard, pending placement | — | Spec browser command | pending |
