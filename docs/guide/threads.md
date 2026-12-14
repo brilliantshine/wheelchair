@@ -63,7 +63,7 @@ While a Claude, Codex, or Antigravity lead is working, tap **Send now** to try s
 
 Wheelchair starts Antigravity sessions with `queuedMessages: 'send-immediately'`; sessions started before that setting need a restart to pick it up. Terminal **Typing** sends keys directly to the live session and pauses queued chat. If taking control affects an in-progress delivery, the original text stays in chat as **may already be sent** for review, without **Send now**, **Retry delivery** or **Take back** for that entry. Other waiting messages can resume in order after Typing ends, once the terminal is ready and its composer is positively empty.
 
-Source: `machine/test/lead-send-now-evidence.test.js:252-272`, `viewer/app/sessions.js:1440-1449`, `viewer/app/sessions.js:1499-1542`, `viewer/app/sessions.js:1656-1679`, `viewer/app/sessions.js:2965-3026`, `connectors/agy/machine.js:382`, `viewer/pages/term-view.js:440-447`, `viewer/app/typing-transfers.js:92-107`, `viewer/pages/thread.js:2727-2740`, `machine/lib/lead-input.js:347-351`
+Source: `machine/test/lead-send-now-evidence.test.js:252-272`, `viewer/app/sessions.js:1440-1449`, `viewer/app/sessions.js:1499-1542`, `viewer/app/sessions.js:1656-1679`, `viewer/app/sessions.js:2965-3026`, `connectors/agy/machine.js:385`, `viewer/pages/term-view.js:440-447`, `viewer/app/typing-transfers.js:92-107`, `viewer/pages/thread.js:2727-2740`, `machine/lib/lead-input.js:347-351`
 
 ### What does the queue delivery status mean?
 
@@ -107,7 +107,7 @@ Open the named agent from **Agents** and inspect its screen. Clear a prompt or u
 
 The existing **An agent is stuck on its screen** card can appear before any message is sent when the screen cannot accept it; follow its instructions and the [quiet-screen guidance](#what-if-a-quiet-agent-does-not-get-my-queued-messages). If a missed-message alert replaces it, follow the missed-message card instead.
 
-Source: `machine/lib/own-paste.js:29-74`, `connectors/agy/machine.js:544`, `viewer/app/sessions.js:2224-2238`, `viewer/app/sessions.js:2269-2306`, `viewer/app/sessions.js:2322-2356`, `viewer/app/message-start.js:71-170`, `viewer/app/message-start.js:203-244`, `viewer/app/delivery-checks.js:145-164`, `machine/lib/message-start.js:262-300`
+Source: `machine/lib/own-paste.js:29-74`, `connectors/agy/machine.js:547`, `viewer/app/sessions.js:2224-2238`, `viewer/app/sessions.js:2269-2306`, `viewer/app/sessions.js:2322-2356`, `viewer/app/message-start.js:71-170`, `viewer/app/message-start.js:203-244`, `viewer/app/delivery-checks.js:145-164`, `machine/lib/message-start.js:262-300`
 
 ### How do I copy a code block from chat?
 
