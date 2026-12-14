@@ -120,12 +120,23 @@ function inspectCodexComposer(pane) {
   }
   const parts = [first, ...continuations.map(line => line.trimEnd())];
   while (parts.length > 1 && parts[parts.length - 1].trim() === '') parts.pop();
+  let scrolled = false;
+  if (parts.length > 1) {
+    if (/[ \t]+[↑↓]$/.test(parts[0])) {
+      parts[0] = parts[0].replace(/[ \t]+[↑↓]$/, '');
+      scrolled = true;
+    }
+    if (/[ \t]+[↑↓]$/.test(parts[parts.length - 1])) {
+      parts[parts.length - 1] = parts[parts.length - 1].replace(/[ \t]+[↑↓]$/, '');
+      scrolled = true;
+    }
+  }
   const raw = parts.join('\n').trim();
   if (!raw) return { focused: true, empty: true };
   if (/\[pasted(?:\s+content|\s+#\d+)?[^\]]*\]/i.test(raw)) {
     return { focused: true, empty: false, pasteIndicator: true };
   }
-  if (/…\s*$/.test(raw)) {
+  if (/…\s*$/.test(raw) || scrolled) {
     return { focused: true, empty: false, draft: raw, truncated: true };
   }
   // Word wraps indent the next row to the composer margin. This alternative
