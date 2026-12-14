@@ -174,7 +174,7 @@ n### Round 1 — 2026-12-13
 | T5 | tricky: Carry accepted associations to lead delivery, public history and scoped lookup | Hub delivery, sent records, spill and transcript projection, tests | Standard, pending placement | — | Spec hub command | pending |
 | T6 | tricky: Connect shared draft and upload behavior in full chat | Full-chat browser files and full-chat scenario tests | Standard, pending placement | — | Spec browser command | pending |
 | T7 | tricky: Connect shared draft and upload behavior in popup | Popup browser files and popup, cross-view and C1 scenario tests | Standard, pending placement | — | Spec browser command and C1 | pending |
-| T8 | tricky: Expose the scoped action CLI and document files and handoff | Agent CLI and action route, role, guide/index and app API | Standard, pending placement | — | Spec hub command | pending |
+| T8 | tricky: Expose the scoped action CLI and document files and handoff | Agent CLI, role, guide/index and app API | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-7 | Spec hub command | in_progress |
 
 ## Log
 
