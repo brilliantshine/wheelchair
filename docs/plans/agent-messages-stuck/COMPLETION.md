@@ -1,7 +1,7 @@
 ---
 slug: agent-messages-stuck
 date: 2026-12-13
-implemented-by: standard / gemini / gemini-4-hydrogen (T1–T3), sub-lead-2 / gemini / gemini-4-neon (T4), standard / gpt / gpt-6.1-terra (T5–T6)
+implemented-by: standard / gemini / gemini-4-hydrogen (T1–T3), sub-lead-2 / gemini / gemini-4-neon (T4), standard / gpt / gpt-6.1-terra (T5–T7), light / gpt / gpt-6-luna (T8)
 verified-by: []
 ---
 
@@ -103,7 +103,7 @@ Pending independent verification (step 4).
 ## Known gaps / residual risks
 
 - Production verdict history for the earlier lead-hold incident was unavailable (`unknown` per S1); synthetic reproduction and fix are covered end-to-end from machine sampler to hub settlement.
-- Existing `T1`, `T3`, `T5`, and `T6` worker worktree cleanup via `wc.js git worktree-remove` returned `comparison cleanup identity unavailable` after sub-lead handoff; all four workers are stopped and their exact branches (`wc-8ae18f967d08-w1`, `wc-8ae18f967d08-w3`, `wc-8ae18f967d08-w4`, `wc-8ae18f967d08-w5`) are merged and preserved.
+- Existing `T1`, `T3`, `T5`, `T6`, `T7`, and `T8` worker worktree cleanup via `wc.js git worktree-remove` returned `comparison cleanup identity unavailable` after sub-lead handoff; all six workers are stopped and their exact branches (`wc-8ae18f967d08-w1`, `wc-8ae18f967d08-w3`, `wc-8ae18f967d08-w4`, `wc-8ae18f967d08-w5`, `wc-8ae18f967d08-w6`, `wc-8ae18f967d08-w7`) are merged and preserved.
 
 ## Remediation rounds
 
@@ -141,4 +141,38 @@ exit 0
 Running 1 test using 1 worker
   ✓  1 [chromium] › test/app-message-start.spec.js:14:1 › failed ordinary delivery offers the agent terminal and hands dismissal to recovery (5.6s)
   1 passed (6.5s)
+```
+
+### Remediation 2 (2026-12-14)
+
+Verification attempt 2 on `2001c4a293b00f6239dd65e6745447debafe8316` returned `VERDICT: FAIL` from the GPT verifier with 3 gaps (`REMEDIATION-2.md`):
+
+1. **T7 (Check Once Built #1 attempt 2 & S2 attempt 1 — strict Codex footer anchoring and composer-interior preservation):** End-anchored `CODEX_DIVIDER_RE`, `CODEX_IDLE_FOOTER_RE`, and `isCodexFooterLine` (`connectors/codex/managed-turn.js:38-48`) so arbitrary user sentences starting with footer phrases (`? for shortcuts in the editor, see the documentation.`, `context: 80% of users`, etc.) are never matched as chrome. Updated `findCodexComposerRegion` (`connectors/codex/managed-turn.js:67-78`) so model-status layouts only trim trailing blank lines above `composerEnd` (never stripping authored warning rows, dividers, or footer-like lines inside the composer), and legacy layouts without model status strip only unambiguous trailing footer lines (`allowDivider: false`, never warnings or dividers). Preserved `hasCodexOverlay` clipped-confirmation detection (`connectors/codex/managed-turn.js:93-94`). Added 4 watched-route authorized-retry regression tests (`machine/test/message-start.test.js:357-395`).
+2. **T8 (repo law `CONTRIBUTING.md:43` — missed-message guide and index):** Updated `docs/guide/threads.md:102` and `docs/guide/README.md:17` to document that after a possible paste, if the earlier terminal pane or its log cannot be checked reliably (for example, because the pane was replaced), Wheelchair keeps delivery held to avoid a duplicate even when the replacement pane looks ready. Confirmed `Source:` line `docs/guide/threads.md:106` still accurately cites `machine/lib/message-start.js:90-111`, and verified all 57 `Source:` references touching changed files are in range (`git diff --check 125331f96..HEAD` clean).
+
+#### Integrated Remediation 2 validation (commit `d005c3c26`)
+
+```text
+$ bash machine/test/run.sh machine/test/message-start-core.test.js machine/test/message-start-evidence.test.js machine/test/message-start.test.js machine/test/connectors-contract.test.js machine/test/idle-backstop.test.js machine/test/codex-lead-recovery.test.js
+exit 0
+# tests 93
+# pass 93
+# fail 0
+```
+
+```text
+$ npm --prefix viewer test -- test/app-message-start-core.test.js test/app-message-start.test.js test/app-durable-delivery-admission.test.js test/app-idle-backstop.test.js
+exit 0
+# tests 66
+# pass 66
+# fail 0
+# duration_ms 56312.445793
+```
+
+```text
+$ npm --prefix viewer run test:browser -- test/app-message-start.spec.js
+exit 0
+Running 1 test using 1 worker
+  ✓  1 [chromium] › test/app-message-start.spec.js:14:1 › failed ordinary delivery offers the agent terminal and hands dismissal to recovery (6.2s)
+  1 passed (9.0s)
 ```
