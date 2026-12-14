@@ -227,8 +227,11 @@ iframe.diagram { display: block; width: 100%; height: 340px; border: 0; backgrou
 #composer .composer-box { width: 100%; max-width: 820px; margin: 0 auto; padding: 12px; border-radius: 12px;
   border: 1px solid var(--line-2); background: var(--panel); }
 #composer .composer-box:has(textarea:focus-visible) { outline: 2px solid var(--accent-vis); outline-offset: 1px; }
-#queued-note { font-size: 12px; margin-bottom: 6px; }
-#queued-note .retry-delivery { margin-left: 8px; }
+#queued-note { font-size: 12px; margin-bottom: 6px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+#queued-note[hidden] { display: none; }
+#queued-note .retry-delivery, #queued-note .resume-chat { margin-left: 8px; }
+.follow-update-note { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--warn); }
+.follow-update-note.has-queued::before { content: '·'; color: var(--dim); margin-right: 2px; }
 #composer .send-row { display: grid; grid-template-columns: 1fr auto; grid-template-areas: 'ta ta' 'hint btn'; gap: 8px; align-items: center; }
 #composer textarea { grid-area: ta; width: 100%; min-width: 0; resize: none; background: transparent; border: 0; padding: 0;
   outline: 0; font-size: 14px; min-height: 44px; }
@@ -429,7 +432,29 @@ iframe.diagram { display: block; width: 100%; height: 340px; border: 0; backgrou
 .aside-chip-wrap { position: relative; }
 .aside-chip { border-radius: 999px; }
 /* The list can extend across a sidebar or its resize handle. */
-.thread-head:has(.aside-list) { z-index: 16; }
+.thread-head:has(.aside-list), .thread-head:has(.follow-list:not([hidden])) { z-index: 16; }
+.follow-wrap { position: relative; flex: none; }
+.follow-toggle { display: inline-flex; align-items: center; gap: 8px; padding: 7px 10px; font-size: 13px;
+  background: var(--panel); border: 1px solid var(--line-2); border-radius: 7px; color: var(--ink); cursor: pointer; }
+.follow-caret { color: var(--ink-2); }
+.follow-list[hidden] { display: none; }
+.follow-list { position: absolute; right: 0; top: calc(100% + 8px); z-index: 20; width: min(370px, 90vw);
+  background: var(--panel); border: 1px solid var(--line-2); border-radius: 9px; box-shadow: 0 8px 30px #0008; overflow: hidden; }
+.follow-list-head { padding: 12px 14px; display: flex; align-items: center; justify-content: space-between;
+  border-bottom: 1px solid var(--line); font-weight: 600; color: var(--ink); }
+.follow-list-meta { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--dim); font-weight: 400; }
+.follow-refresh, .follow-close { border: 0; background: transparent; color: var(--dim); padding: 2px 5px; font-size: 15px; line-height: 1; cursor: pointer; }
+.follow-refresh:hover, .follow-close:hover { color: var(--ink); }
+.follow-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 13px 14px;
+  border-bottom: 1px solid var(--line); color: var(--ink); font-weight: 600; text-decoration: none; }
+.follow-row:last-child { border-bottom: 0; }
+.follow-row:hover { background: var(--panel-2); }
+.follow-arrow { color: var(--accent-text); font-size: 18px; line-height: 1; }
+.follow-list-empty, .follow-list-status, .follow-list-error { padding: 20px 14px; color: var(--ink-2); font-size: 13px; }
+.follow-list-empty strong { display: block; color: var(--ink); margin-bottom: 5px; }
+.follow-list-empty p { margin: 0; line-height: 1.5; }
+.follow-list-error { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--bad-text); }
+.follow-retry { flex-shrink: 0; padding: 4px 10px; font-size: 12px; border-radius: 7px; border: 1px solid var(--line-2); background: var(--bg); color: var(--ink); cursor: pointer; }
 .aside-list { position: absolute; right: 0; top: 100%; z-index: 20; width: min(340px, 90vw); padding: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px #0005; }
 .aside-list-item { width: 100%; height: auto; text-align: left; white-space: normal; margin: 2px 0; }
 body.aside-open .col-side { padding: 0; }

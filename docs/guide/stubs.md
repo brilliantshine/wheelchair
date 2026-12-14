@@ -30,13 +30,13 @@ If a usage limit interrupts a typed answer before the lead classifies it, the
 replacement can receive that answer privately. It handles any later stop or correction
 first. If the app cannot confirm the original delivery, the lead asks for a new decision.
 
-Source: `protocol/app/cards-lead.md:87-110`, `protocol/app/lead.md:70-100`, `viewer/app/API.md:131-153`, `viewer/pages/thread.js:2093`, `viewer/pages/assistant-popup.js:328`, `viewer/app/follow-through-consent.js:306`, `viewer/app/follow-through-consent.js:381-399`, `viewer/app/follow-through-consent.js:421-432`, `viewer/app/follow-through.js:283`
+Source: `protocol/app/cards-lead.md:87-110`, `protocol/app/lead.md:70-100`, `viewer/app/API.md:131-153`, `viewer/pages/thread.js:2245`, `viewer/pages/assistant-popup.js:513`, `viewer/app/follow-through-consent.js:306`, `viewer/app/follow-through-consent.js:381-399`, `viewer/app/follow-through-consent.js:421-432`, `viewer/app/follow-through.js:283`
 
 ### How do I start a thread about something left out?
 
 Press **Start a thread about it** on an item in the done card, the box reporting finished work. The press approves a stub for that item. Open the stub when you want to start. A follow-up needing its parent thread's unmerged work can wait for the parent, or you can choose to start it now.
 
-Source: `protocol/app/lead.md:916`, `protocol/app/lead.md:1504`, `viewer/app/threads.js:326`, `viewer/pages/thread.js:764`, `viewer/pages/thread.js:1970`
+Source: `protocol/app/lead.md:916`, `protocol/app/lead.md:1504`, `viewer/app/threads.js:326`, `viewer/pages/thread.js:764`, `viewer/pages/thread.js:2122`
 
 ### Can I save an idea without starting work?
 
@@ -46,13 +46,13 @@ With Project leads on and existing board groups, **Auto** asks the project lead 
 
 Unopened stubs saved in Backlog by default are hidden from the Threads list until opened or until you check Backlog on the Projects Board. Find and open them from that board.
 
-Source: `viewer/app/project-lead.js:288-312`, `viewer/app/project-lead.js:323-347`, `viewer/app/routes.js:1451-1485`, `protocol/app/project-lead.md:47`, `viewer/app/boards.js:15-17`, `viewer/app/boards.js:22-23`, `viewer/app/boards.js:96-99`, `viewer/pages/threads.js:231-233`, `viewer/pages/project-board.js:195-200`, `viewer/pages/project-board.js:213-214`, `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `protocol/app/lead.md:284`, `viewer/pages/new.js:969`, `viewer/pages/new.js:972`, `viewer/app/threads.js:93`, `viewer/app/threads.js:123`, `viewer/app/threads.js:136-138`, `viewer/app/threads.js:342`, `viewer/app/threads.js:343`
+Source: `viewer/app/project-lead.js:288-312`, `viewer/app/project-lead.js:323-347`, `viewer/app/routes.js:1451-1485`, `protocol/app/project-lead.md:48`, `viewer/app/boards.js:15-17`, `viewer/app/boards.js:22-23`, `viewer/app/boards.js:96-99`, `viewer/pages/threads.js:231-233`, `viewer/pages/project-board.js:195-200`, `viewer/pages/project-board.js:213-214`, `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `protocol/app/lead.md:284`, `viewer/pages/new.js:969`, `viewer/pages/new.js:972`, `viewer/app/threads.js:93`, `viewer/app/threads.js:123`, `viewer/app/threads.js:136-138`, `viewer/app/threads.js:342`, `viewer/app/threads.js:343`
 
 ## Can I edit a saved stub before starting it?
 
 Yes. On an unopened stub page, press **Edit** to change its title and text. Already-attached files stay untouched. Started, archived or handed-off threads and package parts cannot be edited this way.
 
-Source: `viewer/pages/thread.js:1849`, `viewer/pages/thread.js:1869-1870`, `viewer/pages/thread.js:1897`, `viewer/pages/thread.js:1983`, `viewer/app/threads.js:283-285`, `viewer/app/threads.js:301-306`
+Source: `viewer/pages/thread.js:2001`, `viewer/pages/thread.js:2021-2022`, `viewer/pages/thread.js:2049`, `viewer/pages/thread.js:2135`, `viewer/app/threads.js:283-285`, `viewer/app/threads.js:301-306`
 
 ### Does deferred work get a follow-up automatically?
 
