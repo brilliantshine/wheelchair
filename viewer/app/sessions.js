@@ -736,13 +736,16 @@ async function adoptUnanswered(hub, thread, session, pending, started) {
   return session;
 }
 
-function sessionProject(thread) {
+const HELPER_ELIGIBLE_PROVIDERS = new Set(['gpt', 'claude', 'openrouter']);
+const HELPER_PROVIDER_ERROR = 'project-chat researcher helpers require a provider with enforced read-only mode (codex, claude, or openrouter)';
+
+function sessionProject(thread, { helper = false } = {}) {
   if (thread.assistant) return { assistant: true };
   const primary = primaryRepo(thread);
   return {
     project: path.basename(primary.path), project_dir: primary.path,
     ...(isMultiRepoThread(thread) ? { multi_repo: { id: thread.multi_repo.id, primary: thread.multi_repo.primary, repos: thread.multi_repo.repos.map(({ alias, path }) => ({ alias, path })) } } : {}),
-    ...(thread.project_lead ? { project_lead: true } : {}),
+    ...(thread.project_lead && !helper ? { project_lead: true } : {}),
   };
 }
 
@@ -757,8 +760,19 @@ async function preparePlacement(hub, thread, role, input = {}, { saveOnError = t
     const local = await require('./signin-requests.js').reconcileLocal(hub, thread, input._waiting, input.tier);
     if (local.changed && saveOnError) await hub.save(thread);
   }
-  let selection = await balancer.choose(hub, thread, role, input.tier, input);
-  if (selection.wait) return { wait: selection.wait, selection };
+  const placementConstraints = thread.project_lead && role === 'researcher'
+    ? { ...input, providerFilter: (p) => HELPER_ELIGIBLE_PROVIDERS.has(p) }
+    : input;
+  let selection = await balancer.choose(hub, thread, role, input.tier, placementConstraints);
+  if (selection.wait) {
+    if (thread.project_lead && role === 'researcher' && (
+      selection.wait.reason === "No enabled provider in this role's provider ladder in Settings → Models"
+      || /Not used for /.test(selection.wait.reason || '')
+    )) {
+      throw appError(400, HELPER_PROVIDER_ERROR);
+    }
+    return { wait: selection.wait, selection };
+  }
   if (role === 'lead' && input._waiting?.sign_in_request?.active) {
     const reconciled = await require('./signin-requests.js').reconcileSelection(hub, thread, input._waiting, selection);
     if (reconciled.changed && saveOnError) await hub.save(thread);
@@ -774,7 +788,7 @@ async function preparePlacement(hub, thread, role, input = {}, { saveOnError = t
       const resolvedMachine = await hub.state.resolveMachine(configured, thread.machine);
       const machineName = Object.keys(configured).find((name) => configured[name] === resolvedMachine || configured[name].name === resolvedMachine?.name) || thread.machine;
       if (machineState[machineName]) machineState[machineName].accounts[selection.account.id] = false;
-      selection = await balancer.choose(hub, thread, role, input.tier, input);
+      selection = await balancer.choose(hub, thread, role, input.tier, placementConstraints);
       // Fallback selection can observe a newer machine snapshot. Only reconcile clearance here.
       if (role === 'lead' && input._waiting?.sign_in_request?.active) {
         const reconciled = await require('./signin-requests.js').reconcileSelection(hub, thread, input._waiting, selection, { offerRequest: false });
@@ -833,6 +847,7 @@ async function preparePlacement(hub, thread, role, input = {}, { saveOnError = t
 
 function buildStartBody(thread, session, placement, settings, input = {}) {
   const role = placement.role || session.role;
+  const isHelper = Boolean(thread.project_lead && role === 'researcher');
   const provider = placement.selection?.provider || placement.provider;
   const accountId = placement.selection?.account?.id || placement.account;
   const cli = placement.cli;
@@ -852,14 +867,16 @@ function buildStartBody(thread, session, placement, settings, input = {}) {
     attempt_id: session.dispatch_attempt_id || session.attempt_id,
     ...(session.restart_attempt ? { restart_attempt: session.restart_attempt } : {}),
     started_by: session.started_by,
-    ...sessionProject(thread),
-    ...(thread.project_lead
-      ? { prompt_role: 'project-lead', project_machine: thread.machine }
-      : {
-          ...(thread.assistant ? { prompt_role: 'assistant' } : { worktree: input.worktree }),
-          from_remote_branch: input.from_remote_branch,
-          branch: input.branch,
-        }),
+    ...sessionProject(thread, { helper: isHelper }),
+    ...(isHelper
+      ? { project_lead_helper: true, project_machine: thread.machine }
+      : thread.project_lead
+        ? { prompt_role: 'project-lead', project_machine: thread.machine }
+        : {
+            ...(thread.assistant ? { prompt_role: 'assistant' } : { worktree: input.worktree }),
+            from_remote_branch: input.from_remote_branch,
+            branch: input.branch,
+          }),
     brief: input.brief || '',
     model,
     ...((placement.selection?.quota_pool || placement.quota_pool) ? { quota_pool: placement.selection?.quota_pool || placement.quota_pool } : {}),
@@ -1285,11 +1302,15 @@ async function deliverReport(hub, thread, target, payload) {
       recipient = [...thread.sessions].reverse().find(session => session.role === 'sub-lead' && session.live && !planning.is(session))?.name || recipient;
     }
   }
+  const rawReport = `[wc:from ${target.name}] result: ${text}${comparisonResult ? `\n\nComparison result ${comparisonResult.id} in cohort ${comparisonResult.binding.round_id}.` : ''}`;
+  const deliveredReport = thread.project_lead
+    ? require('./follow-through-publication.js').appendTrailer(thread, rawReport, { show: 'replies', ref: require('./follow-through-publication.js').newToken() })
+    : rawReport;
   return enqueue(
     hub,
     thread,
     recipient,
-    `[wc:from ${target.name}] result: ${text}${comparisonResult ? `\n\nComparison result ${comparisonResult.id} in cohort ${comparisonResult.binding.round_id}.` : ''}`,
+    deliveredReport,
     'result',
     false,
     { save: false, deliver: false, onEnqueued: message => {
@@ -4072,8 +4093,29 @@ async function verificationSettle(hub, threadId, payload) {
 
 async function sessionRequest(hub, payload, options = {}) {
   const thread = await hub.threadBySession(payload.calling_session);
-  if (thread.project_lead) throw appError(403, "a project lead can't do that");
   const caller = session(thread, payload.calling_session);
+  if (thread.project_lead) {
+    if (!['start', 'list', 'stop'].includes(payload.action)) throw appError(403, "a project lead can't do that");
+    if (payload.action === 'list') return { sessions: thread.sessions.map(publicSession) };
+    const currentLead = require('./lead-recipient.js').currentLiveLead(thread);
+    if (caller.role !== 'lead' || caller.name !== currentLead?.name) {
+      throw appError(403, 'only the current live project lead may start or stop helpers');
+    }
+    await require('./project-lead.js').checkCurrent(hub, thread);
+    if (require('./project-follow-delivery.js').followTurnScope(thread, caller.name).fenced) {
+      throw appError(403, 'cannot start or stop helpers during a follow-update turn');
+    }
+    if (payload.action === 'stop') {
+      const target = session(thread, payload.name);
+      if (target.role !== 'researcher') throw appError(403, 'a project lead may only stop researcher helpers');
+      return stopSession(hub, thread, caller, payload.name);
+    }
+    if (payload.role !== 'researcher') throw appError(403, 'a project lead may only start researcher helpers');
+    const disallowed = ['purpose', 'input_commit', 'post_verify', 'round', 'effort', 'replaces'];
+    if (disallowed.some((k) => payload[k] !== undefined) || Object.keys(payload).some((k) => k.startsWith('verification_') && payload[k] !== undefined)) {
+      throw appError(400, 'a project lead researcher helper cannot set that option');
+    }
+  }
   if (['start', 'stop', 'planning-close', 'planning-supersede'].includes(payload.action) && require('./succession.js').gateClosed(caller)) throw appError(409, 'Lead initialization is still gated: finish the context-only turn first.');
   if (['start', 'stop'].includes(payload.action) && planning.is(caller)) throw appError(403, 'a planning assignment cannot start or stop sessions');
   if (payload.action === 'planning-result') return planning.lookup(thread, caller, payload.id);
@@ -4110,7 +4152,7 @@ async function sessionRequest(hub, payload, options = {}) {
   }
   if (payload.action === 'stop') return stopSession(hub, thread, caller, payload.name);
   if (payload.action === 'start' && payload.post_verify !== undefined && (payload.role !== 'verifier' || caller.role !== 'lead')) throw appError(422, 'post_verify is only allowed for a lead-started verifier');
-  if (payload.action === 'start' && special(thread)) throw appError(403, 'the assistant starts threads, not helpers');
+  if (payload.action === 'start' && special(thread) && !(thread.project_lead && payload.role === 'researcher')) throw appError(403, 'the assistant starts threads, not helpers');
   if (payload.action === 'start') require('./handoff.js').refuseFrozen(hub, thread);
   if (payload.action === 'start' && (payload.purpose !== undefined || payload.input_commit !== undefined)) {
     if (payload.purpose !== 'planning') throw appError(400, 'the only purpose is planning, which takes --input-commit');
@@ -4184,7 +4226,7 @@ async function sessionRequest(hub, payload, options = {}) {
     // Spec "Branches and checkouts": the mapper, designer, reviewers and the sub-lead run in the thread's
     // own worktree; a worker gets a branch cut from the thread's branch; a verifier checks the
     // thread's branch as it stands, commits not yet pushed included.
-    ...(['mapper', 'designer', 'reviewer', 'sub-lead', 'researcher'].includes(payload.role) ? { worktree: thread.worktree, branch: thread.branch } : {}),
+    ...(['mapper', 'designer', 'reviewer', 'sub-lead', 'researcher'].includes(payload.role) && !thread.project_lead ? { worktree: thread.worktree, branch: thread.branch } : {}),
     base: payload.role === 'worker' ? thread.branch : undefined,
     verify_ref: payload.role === 'verifier' ? thread.branch : undefined,
     ...(payload.role === 'worker' && payload.replaces ? await replacedWorker(hub, thread, payload.replaces, caller, payload.task) : {}),
