@@ -55,14 +55,14 @@ function createMessageStart(deps) {
     }
     return { unsafe, queued };
   }
-  async function guard(session, pane, text, mode, collapsedAllowed, keys) {
+  async function guard(session, pane, text, mode, freshPaste, keys) {
     let s;
     try { s = await deps.observe(session, pane, keys); } catch { return 'screen_unavailable'; }
     if (!s || s.session_instance !== session || s.pane_generation !== pane || !s.eligible ||
         s.working !== false || s.focused !== true || s.readable !== true) return 'screen_unsafe';
     if (mode === 'paste') return s.draft === '' ? null : 'draft_not_empty';
     if (typeof s.draft === 'string' && s.draft.trimEnd() === text.trimEnd()) return null;
-    if (collapsedAllowed && s.collapsed === true) return null;
+    if (freshPaste && (s.collapsed === true || s.wrappedPaste === text.trimEnd())) return null;
     return 'draft_mismatch';
   }
   async function submit(req) {

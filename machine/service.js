@@ -3713,7 +3713,7 @@ class MachineService {
         let successionOpen = true;
         try { this.assertSuccessionInput(s); } catch { successionOpen = false; }
         const eligible = successionOpen && s.role !== 'lead' && s.status === 'ready' && !s.end_reason && !s.archived_pending && !s.compacting && !s.prompt_open && !s.active_switch && !s.lead_terminal?.active_prompt && !s.lead_input?.enrolled && !this.archiveInputClosed(s.thread_id);
-        return { session_instance: instance, pane_generation: generation, eligible, readable: typeof screen === 'string' && !!screen.trim(), working: o?.run?.active === true, focused: o?.focus === 'composer' && c?.found === true && c?.focused === true, draft: c?.empty === true ? '' : c?.draft_text, collapsed: c?.paste_indicator === true };
+        return { session_instance: instance, pane_generation: generation, eligible, readable: typeof screen === 'string' && !!screen.trim(), working: o?.run?.active === true, focused: o?.focus === 'composer' && c?.found === true && c?.focused === true, draft: c?.empty === true ? '' : c?.draft_text, collapsed: c?.paste_indicator === true, wrappedPaste: c?.wrapped_paste_text };
       },
       paste: async (instance, generation, text, keys) => {
         const s = exact(instance, generation), target = writablePane(s, keys), buffer = `wc-${crypto.randomUUID()}`;

@@ -121,6 +121,41 @@ test('Codex retries a retained matching draft above the status line without past
   } finally { await h.close(); }
 });
 
+test('Codex submits a freshly pasted designer message wrapped above a warning', async () => {
+  const first = '[wc:from wc-t-lead] Please repost the finished mockups with artifact names without the extension.';
+  const second = 'Publication rejected the previous result. Keep the mockup files as they are.';
+  const footer = '  GPT-6.1 Terra medium · ~/.local/state/wheelchair/worktrees/example · Design review';
+  const warning = '                                              ⚠ 1 warning · f2 to view';
+  const h = await fixture({
+    cli: 'codex',
+    emptyPane: `› Ask Codex to do anything\n\n${footer}\n${warning}\n`,
+    pastedPane: `› ${first}\n  ${second}\n\n${footer}\n${warning}\n`
+  });
+  h.session.role = 'designer';
+  try {
+    const message = { ...input, text: `${first} ${second}` };
+    const send = async payload => (await h.api('POST', `${prefix}/submit`, payload)).body;
+    h.setPane(`› ${first}\n  ${second}\n\n${footer}\n${warning}\n`);
+    assert.equal((await send(message)).reason, 'draft_not_empty');
+    assert.equal(enters(h), 0);
+    h.setPane(`› Ask Codex to do anything\n\n${footer}\n${warning}\n`);
+    const mismatched = await send({ ...message, chain_id: 'other', attempt_id: 'other', text: `${first} Different text.` });
+    assert.equal(mismatched.reason, 'draft_mismatch');
+    assert.equal(enters(h), 0);
+    h.setPane(`› Ask Codex to do anything\n\n${footer}\n${warning}\n`);
+    const sent = await send({ ...message, chain_id: 'matching', attempt_id: 'matching' });
+    assert.equal(sent.state, 'watching');
+    assert.equal(enters(h), 1);
+    for (let time = 0; time <= 60_000; time += 10_000) {
+      h.setClock(time);
+      await h.service.messageStartController().sample('instance-1');
+    }
+    const retry = await send({ ...message, chain_id: 'matching', attempt_id: 'retry', kind: 'automatic' });
+    assert.equal(retry.reason, 'draft_mismatch');
+    assert.equal(enters(h), 1);
+  } finally { await h.close(); }
+});
+
 test('authenticated watch opens matching evidence, survives transport receipts and retires idempotently', async () => {
   const h = await fixture();
   let hub;
