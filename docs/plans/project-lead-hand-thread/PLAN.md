@@ -424,15 +424,21 @@ npm --prefix viewer run test:browser -- test/app-assistant-popup.spec.js
 
 ### Round 6 — 2026-12-14
 
-**Lanes:** pending (intent + mechanics, cross-family).
+**Lanes:** gemini / gemini-4-neon (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
-**Input:** `8282e07bcefb426d500aa1efb159f6ebb9d78349`. **State:** reserved.
+**Input:** `8282e07bcefb426d500aa1efb159f6ebb9d78349`. **Outcome:** unclean.
 
 **Changed since Round 5:**
 - §1.3: updated `recoverUnexpected` (`viewer/app/project-follow-recovery.js:1056`) to read `const latest = leads.at(-1)` before the pending check and accept `hasPendingFollowUpdates(thread, hub) || hasUnendedDelegatedTurn(latest, thread)`, and aligned `project-lead.js:323` (`followUpdateRecovery`) and the shared `latest.follow_update_recovery_attempted` guard.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | — | No findings. | clean | — |
+| mechanics | major | `followUpdateRecovery: true` suppresses `[wc:context restart]` (`threads.js:768`), leaving a replacement started for an empty-queue unended delegated turn idle. | upheld | Pending split offer (Round 6): split mid-turn empty-queue crash recovery into its own follow-up thread, or keep and replace with a `delegation_only` recovery fact delivered through the normal follow-update pipeline. |
+| mechanics | major | Delivering recovery via `[wc:context restart]` runs outside the delegated receipt/fence, allowing an unfenced mutation after a concurrent user Stop. | upheld | Pending split offer (Round 6): same as above. |
+| mechanics | minor | `applyConsumed` unconditionally stamped `state: 'active'` on an ended lead even when `evidence.turn_ended` is true. | upheld | Pending split offer (Round 6): same as above. |
+
+*(Pending review decision — Round 6 split offer: mid-turn empty-queue crash recovery for delegated turns drew upheld major findings in Rounds 4, 5, and 6 while the rest of the Spec was clean in Round 6; posting split `question` card with `review_stub`.)*
 |------|----------|---------|--------------|------------|
 
 ## Prior Work
