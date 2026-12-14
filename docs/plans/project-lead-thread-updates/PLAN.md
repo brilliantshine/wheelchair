@@ -255,7 +255,7 @@ flowchart TD
 | T1 | Capture, scope and retain followed-thread facts and reconcile intake (tricky) | viewer/app/project-follow.js, state.js, hub.js, project-lead-actions.js, viewer/test/app-project-follow.test.js | standard high gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-6 | Viewer follow storage and action tests | in_progress |
 | T2 | Prove enrolled and legacy input consumption and enforce machine-side authority (tricky) | machine/, connectors/ if needed, viewer/app/wc.js | standard high gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-7 | Spec machine command | in_progress |
 | T3 | Deliver through the hub queue and preserve user input through Resume chat (tricky) | viewer/app queue, delivery and visibility modules and hub queue regression tests | standard gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-4 | Spec viewer queue checks | in_progress |
-| T4 | Build Following and Resume chat on both surfaces and update guidance (tricky) | viewer/pages/, focused browser specs, protocol/app project-lead and cards, docs/guide/ | standard gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-2 | Spec browser command, protocol rules, C2 and the three approved mockups | in_progress |
+| T4 | Build Following and Resume chat on both surfaces and update guidance (tricky) | viewer/pages/, focused browser specs, protocol/app project-lead and cards, docs/guide/ | standard gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-2 | Spec browser command, protocol rules, C2 and the three approved mockups | pending |
 | T5 | Preserve saved inputs and recovery ownership through replacement (tricky) | viewer/app/project-follow-recovery.js, threads.js, routes.js, project-lead.js, API.md and viewer project-lead tests | standard high gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-8 | Spec viewer recovery checks, C1 and C3 | in_progress |
 
 ## Log
@@ -278,3 +278,5 @@ Build readiness checked after plan review. Hub and local machine service answere
 - 2026-12-13 — T2 acceptance found an enrolled route mismatch, missing response identity on a legacy POST, a legacy claim stranded by a pane error, and closure on an unrelated turn end. Retry through the existing submit paths at standard/high. The separate name-guard failure reproduced at comparison commit 16bca475165285b189c210b9c828c1637c15b5fe.
 
 - 2026-12-13 — T5 held for the intake and delivery interfaces before changing files. The replacement brief supplies the exact signatures and ownership boundary, plus the existing start-replay and stop-proof seams. Retry at standard/high.
+
+- 2026-12-13 — T4 acceptance reproduced the focused tests (119 browser and 79 protocol). Review found that opening the list tried to focus the disabled Refresh button, and switching away from the open popup could clear the list without invalidating its render signature. Retry at standard/high for focus, switch, and matching phone capture.
