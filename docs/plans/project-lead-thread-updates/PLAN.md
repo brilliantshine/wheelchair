@@ -10,9 +10,7 @@ created: 2026-12-13
 
 ## Open Questions
 
-### Q2. Agree the mockups
-
-Confirm how people see and open the followed threads on mobile and desktop.
+None.
 
 ## Watch List
 
@@ -29,6 +27,15 @@ Confirm how people see and open the followed threads on mobile and desktop.
 | D4 | On first follow, include still-open decisions and blockers, then deliver new qualifying events. | The project lead learns what needs attention immediately and avoids replaying closed history. | defaulted |
 | D5 | Let an update wake an idle lead and use one bounded recovery attempt after an unexpected end. Respect explicit stops, disabled settings and machine or account holds. | Updates should arrive without a new chat message. Deliberate stops and failed recovery have a durable place to hold pending work. | defaulted |
 | D6 | Keep project-lead chat quiet. | Followed updates reach the project lead in the background. Collin can ask for a recap when wanted. | user |
+| D7 | Approve the followed-thread mockups. | Use the approved phone and desktop screens for the list. | user |
+
+D7 approval question `9e2aebe3-5a23-4f2d-bd08-9858125a0a01`, group `ga-c6460f19-8384-478a-b6ae-b3c2581fc8f0`, version `gv-0c0962be-8635-4bf3-ae8f-093af34211b4`. Ordered files below.
+
+| ID | Path | Title | Width | Height |
+|---|---|---|---|---|
+| `8ddd26a0-fd74-41e2-8b18-bcad9bbd59d7` | `docs/plans/project-lead-thread-updates/artifacts/mockup-phone-chat.html` | Project lead chat — followed threads control | 390 | 844 |
+| `d8d733f1-fb19-4540-892d-6bd4de346177` | `docs/plans/project-lead-thread-updates/artifacts/mockup-phone-empty.html` | Project lead chat — empty followed list | 390 | 844 |
+| `9594be26-de3d-4f10-bd52-7c9ae96f512b` | `docs/plans/project-lead-thread-updates/artifacts/mockup-desktop-list.html` | Project lead conversation — followed threads | 1280 | 800 |
 
 ## Spec
 
