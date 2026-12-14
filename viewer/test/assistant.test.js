@@ -616,6 +616,7 @@ test('project lead dispatcher rejects settings actions', async () => {
   await hub.state.init();
   await require('../app/settings.js').update(hub, v => { v.project_leads = 'on'; });
   const source = { ...require('../app/threads.js').emptyThread({ machine: 'hub', project: '/tmp/project' }), project_lead: true, sessions: [{ name: 'lead', role: 'lead', live: true }] };
+  source.sessions[0].worktree = `/tmp/project-lead-${source.id}`;
   await hub.save(source);
   for (const action of ['settings', 'setting']) await assert.rejects(() => require('../app/project-lead-actions.js').dispatch(hub, { calling_session: 'lead', action }), e => e.status === 400);
 });
