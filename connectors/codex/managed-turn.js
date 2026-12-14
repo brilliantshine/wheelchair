@@ -67,24 +67,12 @@ function findCodexComposerRegion(pane) {
     const match = /^\s*›(?:\s+(.*))?$/.exec(lines[i]);
     if (!match) continue;
     let draftEnd = composerEnd;
-    for (let j = i + 1; j < composerEnd; j++) {
-      if (CODEX_DIVIDER_RE.test(lines[j])) {
-        // Treat a box-drawing divider as authored draft text when non-footer draft text follows it.
-        let hasMoreDraft = false;
-        for (let k = j + 1; k < composerEnd; k++) {
-          if (isCodexFooterLine(lines[k], { allowDivider: false })) break;
-          if (lines[k].trim() !== '' && !CODEX_DIVIDER_RE.test(lines[k])) {
-            hasMoreDraft = true;
-            break;
-          }
-        }
-        if (!hasMoreDraft) { draftEnd = j; break; }
-        continue;
-      }
-      if (isCodexFooterLine(lines[j], { allowDivider: false })) {
-        draftEnd = j;
-        break;
-      }
+    // Only a contiguous trailing block can be a footer; earlier lookalikes
+    // belong to the draft when more draft text follows them.
+    while (draftEnd > i + 1) {
+      const line = lines[draftEnd - 1];
+      if (line.trim() && !isCodexFooterLine(line) && !CODEX_WARNING_RE.test(line)) break;
+      draftEnd--;
     }
     const tailNonEmpty = lines.slice(draftEnd, composerEnd).filter(line => line.trim() !== '');
     const footerInDraftTail = draftEnd < composerEnd &&
@@ -105,6 +93,9 @@ function hasCodexOverlay(pane) {
   if (!region || !region.hasComposerFooter || /^\s*›\s*\d+\.\s/.test(region.lines[region.promptLine])) {
     return true;
   }
+  // A clipped confirmation drawn below an old footer is still an overlay.
+  if (region.lines.slice(region.promptLine + 1, region.composerEnd).some((line, index, rest) =>
+    isCodexFooterLine(line) && rest.slice(index + 1).some(next => /^\s*Press enter to confirm\b/i.test(next)))) return true;
   const outside = [
     ...region.lines.slice(0, region.promptLine),
     ...region.lines.slice(region.draftEnd),
