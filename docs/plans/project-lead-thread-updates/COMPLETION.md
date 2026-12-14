@@ -33,6 +33,12 @@ verified-by:
   - round: 5
     lane: Gemini 4 Neon
     checks: Exact discard and saved-input behavior, guide citations and visual comparisons
+  - round: 6
+    lane: GPT-6.2 Sol
+    checks: Guide citations, exact Spec commands, Check Once Built and visual comparisons
+  - round: 6
+    lane: Gemini 4 Neon
+    checks: Guide citations, exact Spec commands, Check Once Built and visual comparisons
 ---
 
 # Completion Report — Follow thread updates as they happen
@@ -186,3 +192,10 @@ On the integrated build, all 46 follow checks passed, including C1 and C3. C2 pa
 Both verifiers checked `2442c302f71808d1a626d73daee8651296d1f22c`. The viewer Spec passed 288 checks, the browser Spec passed 126, and the machine Spec passed 93 with the reproduced name-guard failure. The integrated viewer rerun also passed all 288. Both verifiers confirmed the Round 4 fixes with authenticated probes, verified C1, C2 and C3, and recaptured all three approved states. The visual evidence is published under `follow-updates-verification-5-checkpoint`, cohort `3c262fca-33a5-4186-ab2b-f0d4ff78872a`.
 
 The GPT verifier found shifted source citations in the guide. T19 corrected the recovery references and audited the guide across the original sources and the integrated build. All 1,298 source citations and 209 local links passed the integrated path, range and anchor check. The changes update citations only. The prior runtime and visual evidence still covers the same executable files and approved artifacts.
+
+
+### Round 6
+
+Both verifiers checked `e5177ce6a10bdc19788c65acec99d3278bd160f6`. They passed C1, C2 and C3, all 288 viewer and 126 browser Spec checks, and all machine Spec checks other than the confirmed name-guard failure. Both verifiers independently matched the approved layouts. The checkpoint is `follow-updates-verification-6-checkpoint`, cohort `b0cd1bd6-359c-4cb8-9473-9cb27c1c2398`.
+
+They agreed that two source citations still pointed to adjacent machine code. T20 cites the project path scan and Git check at `machine/service.js:6861-6877`, the GitHub origin lookup at `machine/lib/projects.js:414-415`, and claim commit creation and push at `machine/service.js:7020-7039`. The integrated check read the cited text and confirmed the relevant calls in each range. All 1,298 source references and 209 local guide links passed the path, line-range and anchor check.
