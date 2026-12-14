@@ -337,6 +337,7 @@ function claudeTurnEndedInRows(rows, { includeStopSummary = false } = {}) {
   return ended;
 }
 module.exports = {
+  messageStartRecoverDraftMismatch: true,
   tmpEnv(dir) { return dir ? { CLAUDE_CODE_TMPDIR: path.join(dir, 'claude-tmp') } : {}; },
   stylePreviewArgv: model => ['-p', '--model', model, '--permission-mode', 'dontAsk'],
   disableProjectServers(built, dropped) { if (dropped?.length) built.settings.disabledMcpjsonServers = [...(built.settings.disabledMcpjsonServers || []), ...dropped]; },

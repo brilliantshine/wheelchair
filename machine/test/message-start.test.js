@@ -394,6 +394,46 @@ test('T7 case 4: retained bare divider without model status remains draft', asyn
   await checkRetainedCodexRows(() => ['› hello\n───\n']);
 });
 
+test('Codex retained draft keeps an indented prompt glyph after a divider', async () => {
+  await checkRetainedCodexRows(footer => [`› hello\n  ───\n  › hello\n\n${footer}\n`]);
+});
+
+test('Codex does not paste over a blank first composer row with text below it', async () => {
+  const footer = '  GPT-6.1 Terra medium · ~/example';
+  const occupied = `› \n  an existing draft\n\n${footer}\n`;
+  const h = await fixture({ cli: 'codex', emptyPane: occupied });
+  try {
+    const { body } = await h.api('POST', `${prefix}/submit`, input);
+    assert.equal(body.reason, 'draft_not_empty');
+    assert.equal(enters(h), 0);
+    assert.equal(h.calls.filter(c => c.args[0] === 'paste-buffer').length, 0);
+    assert.equal(h.service.pane(), occupied);
+  } finally { await h.close(); }
+});
+
+test('Claude checks a possible manual start and withholds retry on a replacement pane', async () => {
+  for (const replaced of [false, true]) {
+    const h = await fixture({ pastedPane: 'auto mode on\n❯ a different rendering\n' });
+    try {
+      const submit = payload => h.api('POST', `${prefix}/submit`, payload);
+      assert.equal((await submit(input)).body.reason, 'draft_mismatch');
+      assert.equal(enters(h), 0);
+      await fs.appendFile(h.transcript, JSON.stringify({
+        type: 'user', origin: { kind: 'human' }, sessionId: 'session', uuid: 'manual-turn',
+        message: { role: 'user', content: 'hello' },
+      }) + '\n');
+      h.setPane('auto mode on\n❯ \n');
+      h.session.pane_generation = replaced ? 2 : 1;
+      const retry = await submit({
+        ...input, attempt_id: 'manual-retry', kind: 'user', pane_generation: h.session.pane_generation,
+      });
+      assert.equal(retry.body.reason, replaced ? 'evidence_unavailable' : 'earlier_attempt_started');
+      assert.equal(enters(h), 0);
+      assert.equal(h.calls.filter(c => c.args[0] === 'paste-buffer').length, 1);
+    } finally { await h.close(); }
+  }
+});
+
 test('Codex negative controls emit zero Enter keys', async () => {
   const footer = '  GPT-6.1 Terra medium · ~/.local/state/wheelchair/worktrees/example';
   const h = await fixture({

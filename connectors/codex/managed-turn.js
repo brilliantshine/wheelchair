@@ -62,7 +62,9 @@ function findCodexComposerRegion(pane) {
   const hasModelStatus = singleLineStatus || wrappedLineStatus;
   const composerEnd = singleLineStatus ? statusLine : (wrappedLineStatus ? statusLine - 1 : lines.length);
   for (let i = composerEnd - 1; i >= 0; i--) {
-    const match = /^\s*›(?:\s+(.*))?$/.exec(lines[i]);
+    // Draft continuation rows are indented to the text column, including any
+    // prompt glyph the user typed there.
+    const match = /^ {0,1}›(?:[ \t]+(.*))?$/.exec(lines[i]);
     if (!match) continue;
     let draftEnd = composerEnd;
     // Model-status layouts exclude their chrome at composerEnd. In legacy
@@ -106,13 +108,11 @@ function inspectCodexComposer(pane) {
   const region = findCodexComposerRegion(pane);
   if (!region) return { focused: false, empty: false };
   const { lines, promptLine: i, first, draftEnd, hasComposerFooter } = region;
+  const continuations = lines.slice(i + 1, draftEnd);
   if (first.trim() === '' || first.trim() === 'Ask Codex to do anything') {
-    return { focused: true, empty: true };
+    return { focused: true, empty: continuations.every(line => !line.trim()) };
   }
-  const parts = [first];
-  for (let j = i + 1; j < draftEnd; j++) {
-    parts.push(lines[j].trimEnd());
-  }
+  const parts = [first, ...continuations.map(line => line.trimEnd())];
   while (parts.length > 1 && parts[parts.length - 1].trim() === '') parts.pop();
   const raw = parts.join('\n').trim();
   if (!raw) return { focused: true, empty: true };
