@@ -438,9 +438,9 @@ iframe.diagram { display: block; width: 100%; height: 340px; border: 0; backgrou
   background: var(--panel); border: 1px solid var(--line-2); border-radius: 7px; color: var(--ink); cursor: pointer; }
 .follow-caret { color: var(--ink-2); }
 .follow-list[hidden] { display: none; }
-.follow-list { position: absolute; right: 0; top: calc(100% + 8px); z-index: 20; width: min(370px, 90vw);
+.follow-list { position: absolute; right: 0; top: calc(100% + 2px); z-index: 20; width: min(370px, 90vw);
   background: var(--panel); border: 1px solid var(--line-2); border-radius: 9px; box-shadow: 0 8px 30px #0008; overflow: hidden; }
-.follow-list-head { padding: 12px 14px; display: flex; align-items: center; justify-content: space-between;
+.follow-list-head { padding: 4px 14px; display: flex; align-items: center; justify-content: space-between;
   border-bottom: 1px solid var(--line); font-weight: 600; color: var(--ink); }
 .follow-list-meta { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--dim); font-weight: 400; }
 .follow-refresh, .follow-close { border: 0; background: transparent; color: var(--dim); padding: 2px 5px; font-size: 15px; line-height: 1; cursor: pointer; }
@@ -449,7 +449,7 @@ iframe.diagram { display: block; width: 100%; height: 340px; border: 0; backgrou
   border-bottom: 1px solid var(--line); color: var(--ink); font-weight: 600; text-decoration: none; }
 .follow-row:last-child { border-bottom: 0; }
 .follow-row:hover { background: var(--panel-2); }
-.follow-arrow { color: var(--accent-text); font-size: 18px; line-height: 1; }
+.follow-arrow { color: var(--accent-text); font-size: 18px; line-height: 1.45; }
 .follow-list-empty, .follow-list-status, .follow-list-error { padding: 20px 14px; color: var(--ink-2); font-size: 13px; }
 .follow-list-empty strong { display: block; color: var(--ink); margin-bottom: 5px; }
 .follow-list-empty p { margin: 0; line-height: 1.5; }
