@@ -123,6 +123,17 @@ D7 approval question `9e2aebe3-5a23-4f2d-bd08-9858125a0a01`, group `ga-c6460f19-
 | Mechanics | major | Normal automatic restart would expose a chat entry and close decisions (threads.js:688–703). | declined | Duplicates the upheld intent finding about update-only recovery. |
 | Mechanics | minor | The focused browser command omits the full-thread project-lead spec (app-project-lead.spec.js:3–5). | upheld | Run both browser specs. |
 
+### Round 2 — 2026-12-13
+
+**Lanes:** intent and mechanics pending launch.
+
+**Input:** `e162856d41b195f04cbc5cbdd3c9360173ab721f`. **State:** reserved.
+
+**Changed since Round 1:** Silent recovery and decision preservation, durable recap reads, explicit legacy delivery and status, separation of Send now and update turns, and focused test coverage.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
