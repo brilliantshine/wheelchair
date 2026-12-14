@@ -272,7 +272,7 @@ flowchart TD
 | T18 | Bind Claude discard rows to the exact session (tricky) | connectors/claude/machine.js and connector tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-27 | Exact machine Spec and connector session binding | done |
 | T19 | Update shifted guide source citations (tricky) | docs/guide source references | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-28 | Compare cited source contents with the pre-change revisions and audit links | done |
 | T20 | Bind the remaining machine guide citations to their exact source (tricky) | docs/guide/handoffs.md and projects-and-tools.md | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-29 | Semantic machine citation audit and whole-guide link check | done |
-| T21 | Keep follow reconciliation on the indexed hot path (tricky) | viewer/app/project-follow.js, thread-work.js, hub.js and router | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-30 | Viewer archive read regressions, follow integration and startup replay | in_progress |
+| T21 | Keep follow reconciliation on the indexed hot path (tricky) | viewer/app/project-follow.js, thread-work.js, hub.js and router | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-30 | Viewer archive read regressions, follow integration and startup replay | done |
 
 ## Log
 
@@ -398,3 +398,7 @@ Build readiness checked after plan review. Hub and local machine service answere
 - 2026-12-14 — Choice: T19, `projects-and-tools.md`: cite the session-list problems construction instead of the previously cited adjacent closing brace.
 
 - 2026-12-14 — T20 accepted (band: self): Verified the literal guide ranges contain the project folder scan and Git check, and the claim commit and push. The integrated edit removes the stale writer-admission citation.
+
+- 2026-12-14 — T21 accepted (band: self): Independently reran all 52 polling and hot-path checks, both isolated hub failures, and all 46 follow checks. Startup, source, settings and compaction work stay within the initialized index and exact followed sources.
+- 2026-12-14 — Choice: T21, `viewer/test/app-scan-hot-paths.test.js`: added two focused regression cases covering index reads and pre-init scheduling.
+- 2026-12-14 — Choice: T21, `viewer/app/project-follow.js`: filter retired memberships before fetching the exact source, including when a destination remains indexed for other work.

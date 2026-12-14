@@ -567,7 +567,7 @@ test('18. listLeads, reachTarget, commandOutcome and project-switch status read 
   assert.deepEqual(titles, [null, 'Beta', null]);
 });
 
-test('follow reconciliation uses indexed destinations and only reads live sources', async (t) => {
+test('follow reconciliation uses indexed destinations and only reads followed sources', async (t) => {
   const follow = require('../app/project-follow');
   const { hub, rec } = await buildFixture(t, { edit(threads, project) {
     threads['follow-dest'] = baseThread('follow-dest', project, {
