@@ -53,11 +53,13 @@ function inspectCodexComposer(pane) {
   }
   const lines = pane.split(/\r?\n/);
   const lastLine = lines.findLastIndex(line => line.trim() !== '');
-  // Codex can show only the model and working directory in its status line.
-  // Match it at the bottom after the blank separator so a similar draft line stays in the draft.
-  const hasModelStatus = lastLine > 0 && lines[lastLine - 1].trim() === '' &&
-    /^ {2}GPT-[\w.-]+(?: [\w.-]+)* · (?:~\/|\/)\S.*$/.test(lines[lastLine]);
-  const composerEnd = hasModelStatus ? lastLine : lines.length;
+  // Codex can draw its warning shortcut on a separate row below the status line.
+  // Require the status line and its blank separator before excluding either row.
+  const statusLine = /^\s*⚠\uFE0F?\s+\d+ warnings? · f2 to view\s*$/.test(lines[lastLine])
+    ? lastLine - 1 : lastLine;
+  const hasModelStatus = statusLine > 0 && lines[statusLine - 1].trim() === '' &&
+    /^ {2}GPT-[\w.-]+(?: [\w.-]+)* · (?:~\/|\/)\S.*$/.test(lines[statusLine]);
+  const composerEnd = hasModelStatus ? statusLine : lines.length;
   for (let i = composerEnd - 1; i >= 0; i--) {
     const match = /^\s*›(?:\s+(.*))?$/.exec(lines[i]);
     if (!match) continue;
@@ -79,7 +81,12 @@ function inspectCodexComposer(pane) {
     if (/…\s*$/.test(raw)) {
       return { focused: true, empty: false };
     }
-    return { focused: true, empty: false, draft: raw };
+    // Word wraps indent the next row to the composer margin. This alternative
+    // is only for verifying a fresh paste of one line, never a retained draft.
+    const wrappedPaste = hasModelStatus && parts.length > 1 &&
+      parts.slice(1).every(line => /^ {2}\S/.test(line))
+      ? parts.map(line => line.trimStart()).join(' ') : undefined;
+    return { focused: true, empty: false, draft: raw, ...(wrappedPaste !== undefined ? { wrappedPaste } : {}) };
   }
   return { focused: false, empty: false };
 }
@@ -531,6 +538,7 @@ function observeCodexTerminalState(session, pane) {
         focused: true,
         empty: comp.empty,
         ...(comp.draft !== undefined ? { draft_text: comp.draft } : {}),
+        ...(comp.wrappedPaste !== undefined ? { wrapped_paste_text: comp.wrappedPaste } : {}),
         ...(comp.pasteIndicator ? { paste_indicator: true } : {}),
         idle_footer: idleFooter,
       },
