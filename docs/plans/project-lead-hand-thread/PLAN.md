@@ -50,11 +50,12 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 ### 1. Thread Delegation State & Lifecycle (`viewer/app/project-delegation.js`)
 
 #### 1.1 Owner, data shape & write protection
-- **Promised owner:** `viewer/app/project-delegation.js` owns the delegation schema, target-finish milestones, budget/limit state, and lifecycle API (`delegate`, `stop`, `stopFromUi`, `list`, `isActive`, `onFollowRetired`, `publicForTarget`).
+- **Promised owner:** `viewer/app/project-delegation.js` owns the delegation schema, target-finish milestones & satisfaction checks, budget/limit helpers, completion notice emission, and lifecycle API (`delegate`, `stop`, `stopFromUi`, `list`, `isActive`, `isDelegationActive`, `onFollowRetired`, `publicForTarget`, `cacheKeyForTarget`).
 - **Storage:** Stored on the project-lead thread at `dest._project_delegations[sourceId]`:
 
 ```js
 {
+  delegation_id: "<uuid>",         // fresh UUID per activation; preserved on in-place target edit
   thread_id: "<sourceId>",
   status: "active" | "completed" | "stopped" | "retired",
   target_finish: "plan_ready" | "plan_approved" | "pr_built" | "merged_done" | "custom",
@@ -68,32 +69,53 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
   ended_at: null,
   end_reason: null,                // user_stop|lead_stop|finish_reached|unfollow|archived|handed_off|deleted|project_changed
   budget_reset_at: "<ISO>",        // resets PAIR_LIMIT window on activation
-  limit_paused_at: null,           // set when 20 msg/hr cap hit
+  limit_paused_at: null,           // projection of active peer_pauses pause; cleared on reply/re-delegation
 }
 ```
 
-- **Write & privacy protection:** Add `_project_delegations` to `protectDestinationState` (`viewer/app/project-follow.js:176`, guarded by `ALLOW_FOLLOW_WRITE`), `PRIVATE_KEYS` in `viewer/app/project-follow.js:10-15`, and `PRIVATE_KEYS` in `viewer/app/follow-through-publication.js:13`. All writes to `_project_delegations` run through the same destination-thread lock domain and `ALLOW_FOLLOW_WRITE` guard as `_project_follows`.
+- **Write & privacy protection:** Add `_project_delegations` and `_project_lead_notices` to `protectDestinationState` (`viewer/app/project-follow.js:176`, guarded by `ALLOW_FOLLOW_WRITE`), `PRIVATE_KEYS` in `viewer/app/project-follow.js:10-15`, and `PRIVATE_KEYS` in `viewer/app/follow-through-publication.js:13`. All writes to `_project_delegations` run through the same destination-thread lock domain and `ALLOW_FOLLOW_WRITE` guard as `_project_follows`.
 - **Default labels:** `plan_ready` → `"Plan ready for review"`, `plan_approved` → `"Approved plan"`, `pr_built` → `"Built PR"`, `merged_done` → `"Merged / done"`. `custom` requires a non-empty `target_finish_label` (400 otherwise). Reject unknown `target_finish` values (400).
 - **Activation policy:** Starts directly from project-lead chat with no confirmation card when the target finish is clear; if vague, the project lead asks a clarifying question first (D3).
 
-#### 1.2 Lifecycle & restart recovery
-- **Activate (`delegate`):**
+#### 1.2 Target-finish contract & satisfaction rules
+Each `target_finish` has an exact satisfaction predicate (`isFinishSatisfied(source, planStatus, target_finish)`) and wakeup evidence:
+- **`plan_ready`:** Satisfied when `source` has an open `approval` card (`kind === 'approval' && !replaced && !retracted_at && !answered`), or `planStatus === 'approved'` (`resolveThreadStatus` key `'ready'`), or the thread has already progressed past planning (`plan_approved`, `implementing`, `verifying`, `done`, `merged`). Wakes on open `approval` card (standard `decision` fact) or planning questions/offers/blockers. The project lead stops at the approval gate without pressing `Start building`.
+- **`plan_approved`:** Satisfied when `source` has an answered `approval` card with `answered_action === 'start-building'` (`!replaced && !retracted_at`), or `planStatus === 'implementing'`, or build/verify/done/merged has started. Wakes on the new `delegation_only` `plan_approved` completion fact (§2.1) or right after the lead presses `Start building`.
+- **`pr_built`:** Satisfied when `source` has a `done` card or is `merged` / `package_finished`. Wakes on `done` / `merged` / `package_finished`.
+- **`merged_done`:** Satisfied when `source` is `merged` or `package_finished`. Wakes on `done` (to check PR/checks and escalate merge if needed) and finishes on `merged` / `package_finished`.
+- **`custom`:** Never auto-satisfied by predicate; driven by decision/blocker/completion facts until the project lead judges `target_finish_label` met and calls `stop-delegation --reason finish_reached`.
+
+#### 1.3 Lifecycle, lock order & restart recovery
+- **Activate (`delegate`) — single coordinated transaction:**
+  To avoid re-entering `hub.withThread(destId)` or exposing an intermediate follow commit before the delegation exists, `projectFollow` exports a lock-ordered transaction helper (`withFollowAndSourceLock(hub, destId, sourceId, fn)` acquiring `withSourceGate(hub, sourceId)` → `hub.withThread(destId)` → `hub.withThread(sourceId)` — matching `project-follow.js:662-664`). Inside that single lock scope, **before** scheduling delivery:
   1. Enforce same-project via `projectPolicy.target(sourceId)` and require an opened, non-special, non-archived, non-handed-off target thread. For an unopened stub, refuse with `409` instructing the caller to run `open-stub` first (preserving `project-follow.js`'s unopened-stub invariant, D8).
-  2. Auto-ensure an active follow subscription via `projectFollow.follow(hub, destId, sourceId)` and bind `follow_generation` to `_project_follows[sourceId].generation`.
-  3. Upsert `dest._project_delegations[sourceId]` with `status: "active"`, `budget_reset_at: nowIso`, `limit_paused_at: null`, `ended_at: null`, `end_reason: null`. Re-calling on an already active delegation updates `target_finish`, `target_finish_label`, `boundary_note`, `updated_at`, and `budget_reset_at` in place.
-  4. Enqueue any currently open `delegation_only` baseline facts (open `offer` or broken `check`, §2.1) into `dest._project_follow_pending` and schedule delivery immediately.
+  2. Ensure `_project_follows[sourceId]` is `active` in place: if absent, create it with a new `generation` and `observed_through_seq`; if `status === 'paused'`, reactivate `status = 'active'` and clear stale pause state; if already `active`, keep its `generation`.
+  3. Upsert `dest._project_delegations[sourceId]`:
+     - If not currently `active`: assign a **new** `delegation_id` (UUID), `status: "active"`, `follow_generation: follow.generation`, `activated_at: nowIso`, `updated_at: nowIso`, `ended_at: null`, `end_reason: null`, `budget_reset_at: nowIso`, `limit_paused_at: null`.
+     - If already `active`: preserve `delegation_id` and `activated_at`, update `target_finish`, `target_finish_label`, `boundary_note`, `updated_at: nowIso`, `budget_reset_at: nowIso`, `limit_paused_at: null`.
+     - Clear any prior `dest.peer_pauses?.[sourceId]` so an earlier plain-assistant cap cannot defeat activation (§2.3).
+  4. Evaluate `already_satisfied = isFinishSatisfied(source, planStatus, target_finish)`.
+     - Collect all currently open actionable baseline facts for `source` (open `question`, `needs`, `approval`, `reach`, `permit`, `command`, `sudo`, `offer`, broken `check`, `private_secret`, and lead blockers) using a delegation-scoped pending key (`${sourceId}:${follow.generation}:del:${delegation_id}:${fact.key}`) stamped with `delegation_id` and `delegation_only: true` so cards previously consumed on a plain follow are still delivered for the newly activated delegation.
+     - If `already_satisfied` is true and no open decision/blocker is pending, return `already_satisfied: true` in the response (and when `origin === 'schedule'`, enqueue a `delegation_only: true` `finish_already_met` fact so the lead wakes and reports completion).
+  5. Save `dest` once under `ALLOW_FOLLOW_WRITE = true`, release locks, then call `projectFollowDelivery.schedule(hub, destId)`.
 - **Stop (`stop-delegation` / UI Stop):**
-  - Sets `status: "stopped"` (or `"completed"` when `reason === "finish_reached"`), `ended_at: nowIso`, `end_reason` (`"user_stop"`, `"lead_stop"`, or `"finish_reached"`). Idempotent (`already_stopped: true` if not active).
+  - Runs under `hub.withThread(destId)` (serializing against all delegated target mutations, §2.2).
+  - Sets `status: "stopped"` (or `"completed"` when `reason === "finish_reached"`), `ended_at: nowIso`, `end_reason` (`"user_stop"`, `"lead_stop"`, or `"finish_reached"`), `limit_paused_at: null`. Idempotent (`already_stopped: true` if not active).
+  - **Pending cleanup for `delegation_only` facts:** For every entry in `dest._project_follow_pending` for `sourceId` with `delegation_only === true` (or matching the ended `delegation_id`): delete immediately if `status === 'pending'`; if `status === 'reserved'` or `'uncertain'`, set `cancelled_by_stop: true` so `settleAttemptInPlace` deletes it on `unsent` instead of returning it to `pending` and never re-delivers it as a plain follow. Ordinary follow facts remain active.
+  - **Visible finish summary (atomic with Stop):** When `reason === "finish_reached"` and a non-empty `summary` is supplied (via `--summary` or `--summary-file`), append a persisted entry `{ id, ts: nowIso, kind: "delegation_finished", thread_id: sourceId, thread_title, target_finish_label, summary }` to `dest._project_lead_notices` inside the same `withThread(destId)` save — eliminating any ordering race between Stop revoking turn authority and posting a visible summary in project-lead chat (§5).
   - Keeps `_project_follows[sourceId]` active unless unfollowed separately (D3).
   - Takes effect immediately for any in-flight follow-update turn (§2.2).
-- **Coupled retirement:** `viewer/app/project-follow.js` calls `projectDelegation.onFollowRetired(dest, sourceId, reason, nowIso)` inside `unfollow` (`:854`) and `reconcileSource` (`:1344,1362`) so unfollow, archive, handoff, delete, or project-change automatically retire any active delegation (`status: "retired"`, `end_reason: reason`).
-- **Finish reached:** When `done`, `merged`, or `package_finished` is delivered for a delegated thread, the delegation stays active for that final turn so the project lead can verify, summarize, and call `stop-delegation <id> --reason finish_reached`.
-- **Restart recovery:** Persisted on disk in the project-lead thread; existing `project-follow.js:1481` (`reconcileAll`) and `project-lead.js:303-361` (`recover`) restore pending updates and restart dead project leads automatically.
+- **Coupled retirement:** `viewer/app/project-follow.js` calls `projectDelegation.onFollowRetired(dest, sourceId, reason, nowIso)` inside `unfollow` (`:854`) and `reconcileSource` (`:1344,1362`) under `withThread(destId)` so unfollow, archive, handoff, delete, or project-change automatically retire any active delegation (`status: "retired"`, `end_reason: reason`) and run the same `delegation_only` pending cleanup above.
+- **Finish reached:** When `plan_approved`, `done`, `merged`, or `package_finished` is delivered for a delegated thread, the delegation stays active for that final turn so the project lead can inspect the thread and call `stop-delegation <id> --reason finish_reached --summary "<text>"`.
+- **Crash & restart recovery:**
+  - Persisted on disk in `dest._project_delegations`.
+  - In `viewer/app/project-lead.js:303-340` (`recover()`): allow automatic recovery not only for an unattempted `source === 'user'` message, but also when `hasPendingDelegatedFollowUpdates(thread)` is true (at least one `pending` follow-update belongs to an active delegation) and the ended lead session has not yet had a `delegation_recovery_attempted` restart (at most one automatic restart per ended session to prevent crash loops). Pass `{ followUpdateRecovery: true }` to `threads.restartLead`.
+  - On unexpected restart of a project lead with active delegations, include active delegations in `[wc:context restart]` and instruct the lead to inspect each delegated thread (`wc.js project-lead thread <id>`) before acting so an interrupted turn never repeats an already-accepted action.
 
-#### 1.3 CLI & Hub actions (distinct from `e2825bec7f77`'s `handoffs`)
+#### 1.4 CLI & Hub actions (distinct from `e2825bec7f77`'s `handoffs`)
 In `viewer/app/wc.js` (`assistantRequest`, `projectLead = true`) and `viewer/app/project-lead-actions.js`:
-- `wc.js project-lead delegate <thread> --finish <plan_ready|plan_approved|pr_built|merged_done|custom> [--finish-label <text>] [--boundary <text>]` → `{ ok: true, delegation, follow }`
-- `wc.js project-lead stop-delegation <thread> [--reason <lead_stop|finish_reached>]` → `{ ok: true, already_stopped, delegation }`
+- `wc.js project-lead delegate <thread> --finish <plan_ready|plan_approved|pr_built|merged_done|custom> [--finish-label <text>] [--boundary <text>]` → `{ ok: true, already_satisfied, delegation, follow }`
+- `wc.js project-lead stop-delegation <thread> [--reason <lead_stop|finish_reached>] [--summary <text> | --summary-file <path>]` → `{ ok: true, already_stopped, delegation }`
 - `wc.js project-lead delegations` (read-only) → `{ ok: true, delegations: [...] }`
 
 ---
@@ -104,36 +126,55 @@ In `viewer/app/wc.js` (`assistantRequest`, `projectLead = true`) and `viewer/app
 In `viewer/app/project-follow.js`:
 - **Open `offer` cards:** In `deriveSourceFacts` (`:303-336`) and `collectOpenBaselineFacts` (`:440-525`), emit for open `offer` cards (`!replaced && !answered && !retracted_at`): `key: "offer:" + id`, `category: "decision"`, `card_id: id`, `card_kind: "offer"`, `label: "Offer ready (plan or keep talking)"`, `delegation_only: true`.
 - **Broken `check` cards:** Emit for open `check` cards with `steps.some(s => s.agent === 'broken')` on the current completion (`sameCheckCompletion`, `threads.js:1276-1278`): `key: "check:" + id`, `category: "decision"`, `card_id: id`, `card_kind: "check"`, `label: "Check found broken steps"`, `delegation_only: true`.
+- **Open `private_secret` cards (D2):** Emit for open `private_secret` cards (`card.kind === 'private_secret' && !card.answered && !card.replaced && !card.retracted_at`, `private-secrets.js:91-111`): `key: "private_secret:" + id`, `category: "decision"`, `card_id: id`, `card_kind: "private_secret"`, `label: "Private credential needed (requires you)"`, `delegation_only: true`. Expose NO `code`, `tool_id`, `why`, `operation_id`, or private entry fields in the fact.
+- **Plan approved (`plan_approved`):** Emit for an `approval` card answered with `start-building` (`card.kind === 'approval' && card.answered && card.answered_action === 'start-building' && !card.replaced && !card.retracted_at`): `key: "plan_approved:" + id`, `category: "completion"`, `kind: "plan_approved"`, `card_id: id`, `label: "Plan approved and building started"`, `delegation_only: true`.
 - **`post_verify`:** Intentionally **not** emitted while `state === "running"` (normal progress, not a stall).
-- **Non-delegated preservation & deduplication:** `reconcileSource` (`:1386`) and `collectOpenBaselineFacts` skip `delegation_only: true` facts unless `dest._project_delegations?.[sourceId]?.status === 'active'`. `journal.episodes` deduplicates; `computeFactOpenState` (`:573-602`) handles open `offer` and broken `check` state.
+- **Non-delegated preservation, deduplication & pending lifecycle:** `reconcileSource` (`:1386`) and `collectOpenBaselineFacts` skip `delegation_only: true` facts unless `dest._project_delegations?.[sourceId]?.status === 'active'`, and copy `delegation_only: true` + `delegation_id` onto the pending record. `reserveNextPendingInPlace` prunes any `delegation_only` pending record whose `delegation_id` is no longer active. `computeFactOpenState` (`:573-602`) handles open `offer`, broken `check`, and open `private_secret` state.
 
-#### 2.2 Scoped turn fence enforcement (W3)
-1. **`viewer/app/project-follow-delivery.js`:**
-   - `reserveForDelivery` (`:446-481`): check `projectDelegation.isActive(thread, fact.source_thread_id)`. Never mix delegated and non-delegated facts in one submission. Set `next.follow_update_delegated` (boolean) and `next.delegated_thread_ids` (array of source thread IDs).
-   - `formatUpdateText` (`:128-140`): preserve exact existing informational header for non-delegated turns; for delegated turns, emit a header naming the active delegation, `target_finish_label`, `boundary_note` (if any), and the scoped action/escalation rules.
-   - Pass `follow_update_delegated` on the machine submit payload; `applyConsumed` (`:503-527`) persists `delegated_thread_ids` on `target._follow_update_turn`.
-   - Export `followTurnScope(thread, sessionName)`:
+#### 2.2 Scoped turn fence, receipt contract & protocol negotiation (W3)
+1. **Protocol negotiation (`follow_update_protocol = 2`):**
+   - Bump machine `/v1/status` (`machine/service.js:6788`) and newly started `project-lead` sessions (`machine/service.js:2251`) to `follow_update_protocol: 2`.
+   - Plain (non-delegated) follow updates continue to accept `follow_update_protocol >= 1`.
+   - **Delegated** follow updates require BOTH `target.follow_update_protocol >= 2` AND machine `follow_update_protocol >= 2`; if an already-running project lead is still on v1 (loaded with the old prompt), pause delegated delivery with `incompatible_role` / `upgrade_required` until restarted.
+2. **End-to-end receipt contract across BOTH submit paths (`viewer/app/project-follow-delivery.js`, `viewer/app/sessions.js:1714-1778,2509-2621`, `machine/lib/lead-input.js:154-168,790-1042`, `machine/service.js:4090-4211`):**
+   - `reserveForDelivery` (`project-follow-delivery.js:446-481`): check `projectDelegation.isActive(thread, fact.source_thread_id)` (and verify `fact.delegation_id` if present). Never mix delegated and non-delegated facts in one submission. Persist `follow_update_delegated: boolean` and `delegated_targets: [{ thread_id, delegation_id }]` on `next._lead_input` **before** posting to the machine.
+   - `formatUpdateText` (`:128-140`): preserve exact existing informational header for non-delegated turns; for delegated turns, emit a header naming the active delegation, `target_finish_label`, `boundary_note` (if any), and the scoped action/escalation rules (reminding the lead that plain reply text is hidden and finish summaries use `stop-delegation --reason finish_reached --summary`).
+   - **Enrolled submit (`/v1/lead-input/:name/submit`):** Include `follow_update_delegated: true` on the POST body when delegated. Machine stores `follow_update_delegated: Boolean(input.follow_update_delegated)` on `li.receipts[input.id]`, preserves it on enter-only retries of the same `id`, and refuses a conflicting flag for an existing `id` (`409`).
+   - **Legacy submit (`/v1/sessions/:name/submit`):** Include `follow_update_delegated: true` on the POST body when delegated. Machine stores `follow_update_delegated: Boolean(input.follow_update_delegated)` on `session.follow_updates[submitId]`, preserves it on duplicate submits of the same `submitId`, and refuses a conflicting flag (`409`).
+   - **Machine `followUpdateFenceMode(session)` (`machine/lib/lead-input.js`):**
+     - Returns `{ mode: "none", submit_id: null }` when no active/unsettled follow-update receipt exists and `follow_update_recovery_stop` is unset.
+     - Returns `{ mode: "read-only", submit_id }` if `follow_update_recovery_stop` is set, OR if any active/unsettled receipt has `follow_update_delegated !== true`, OR if more than one active receipt exists.
+     - If the sole active receipt has `follow_update_delegated === true`:
+       - If already proven consumed (`accepted && hasFollowInputProof(rec) && rec.turn_state !== 'ended'` on enrolled; `state === 'consumed' && !rec.turn_ended` on legacy) → `{ mode: "delegated", submit_id }`.
+       - If still `pending` / `uncertain` (the agent began acting before the machine's poll loop observed the transcript record): perform one synchronous evidence check (`leadInputEvidence` / `checkFollowUpdateEvidence`) to settle to `consumed` if the prompt is already in the transcript; if still uncertain, return `{ mode: "read-only", submit_id }`. Uncertain receipts NEVER gain write authority.
+   - **Machine route handling (`machine/service.js:7754,7798,7953`):**
+     - `/v1/agent/project-lead` (`:7953`): `"read-only"` allows only `['threads', 'thread', 'board', 'follows', 'follow-history', 'delegations', 'memory']` (403 for all state-changing actions); `"delegated"` attaches `follow_update_submit_id: fence.submit_id` and relays synchronously to hub.
+     - `/v1/agent/cards` (`:7798`): `"read-only"` keeps the 403 block; `"delegated"` permits ONLY `question | needs | resolve | retract`, attaches `follow_update_submit_id: fence.submit_id`, and relays **synchronously** to hub (`503` if hub unreachable; never spooled offline).
+     - `/v1/agent/session` (`:7754`): when `fence.mode !== 'none'` (BOTH `"read-only"` AND `"delegated"`), allow only `list` and block `start | stop` with `403 'cannot start or stop helpers during a follow-update turn'` (preventing async researcher results from escaping the delegated turn fence).
+   - **Hub `followTurnScope(thread, sessionName, submitId)` (`viewer/app/project-follow-delivery.js`):**
+     - `applyConsumed` (`:503-527`) persists `delegated_targets: [{ thread_id, delegation_id }]` and `submit_id` on `target._follow_update_turn`.
      - Outside a follow-update turn: `{ fenced: false }`.
-     - During an uncertain, detached, ended, or non-delegated follow-update turn, or when `turn.delegated_thread_ids ∩ active(_project_delegations)` is empty: `{ fenced: true, mode: "read-only", allowedTargets: new Set() }`.
-     - Otherwise: `{ fenced: true, mode: "delegated", allowedTargets }` where `allowedTargets` is the live intersection `turn.delegated_thread_ids ∩ active(_project_delegations)` — so Collin tapping **Stop** revokes write authority immediately even mid-turn.
-2. **`machine/lib/lead-input.js:154-168` & `machine/service.js:7754,7798,7953`:**
-   - Add `followUpdateFenceMode(session)` → `"none" | "read-only" | "delegated"` (returns `"read-only"` if `follow_update_recovery_stop` is set or any active/unsettled `follow_update` receipt has `follow_update_delegated !== true`).
-   - `/v1/agent/project-lead` (`:7953`): `"read-only"` keeps the existing 403 block on state-changing actions (adding `delegations` to the read-only allowlist); `"delegated"` relays synchronously to hub for hub-authoritative scope enforcement.
-   - `/v1/agent/cards` (`:7798`): `"read-only"` keeps the existing 403 block; `"delegated"` permits ONLY `question | needs | resolve | retract` and relays **synchronously** to hub (503 if hub unreachable; never spooled offline).
-   - `/v1/agent/session` (`:7754`): `"read-only"` blocks `start | stop` (403); `"delegated"` relays to hub.
-3. **`viewer/app/project-lead-actions.js:184` & `viewer/app/cards.js:309`:**
-   - `READ_ONLY_ACTIONS = { threads, thread, follows, follow-history, delegations, board }` (always allowed).
+     - During a follow-update turn: resolve `delegated_targets` from `target._follow_update_turn` (if active and not ended, matching `submitId` when provided) **OR** — for the brief interval before `applyConsumed` settles — from the live `reserved` (never `uncertain` or `detached`) head `next._lead_input` matching `submitId` with `kind === 'follow_update' && follow_update_delegated === true`.
+     - Compute `allowedTargets` as the live intersection of `delegated_targets` against `thread._project_delegations` requiring **both** `d.status === 'active'` **and** `d.delegation_id === entry.delegation_id` (so Stop + re-delegate on the same thread never restores an old turn's authority).
+     - If uncertain, detached, ended, non-delegated, or `allowedTargets` is empty → `{ fenced: true, mode: "read-only", allowedTargets: new Set() }`.
+     - Otherwise → `{ fenced: true, mode: "delegated", allowedTargets }`.
+3. **Hub enforcement & lock boundary (`viewer/app/project-lead-actions.js:56-59,173-187`, `viewer/app/project-lead-memory.js:268-278`, `viewer/app/cards.js:309`):**
+   - `READ_ONLY_ACTIONS = { threads, thread, follows, follow-history, delegations, board, memory }` (always allowed on both machine and hub — update `project-lead-memory.js:272-275` so read-only `action: 'memory'` runs before the follow-update write fence, while `memory-save`/`memory-correct` stay blocked).
    - `DELEGATED_TURN_TARGET_ACTIONS = { message, press, dismiss, restart, live-restart, retry-delivery, open-stub, edit-stub, verification, stop-delegation }` (plus targetless `refresh`).
+   - **Shared authorization lock boundary:** For every delegated-turn target mutation, acquire `hub.withThread(destId)` → verify `followTurnScope(dest, callingSession, submitId)` and `scope.allowedTargets.has(targetId)` → acquire `hub.withThread(targetId)` (the codebase's existing `dest -> source` lock order) → execute the target mutation. Because `stop` / `stopFromUi` / `onFollowRetired` also acquire `hub.withThread(destId)`, Stop and delegated mutations are strictly serialized: no queued mutation waiting on a lock can take effect after Stop returns.
    - When `scope.fenced`: if `scope.mode !== 'delegated'`, throw `403 'follow update turns are read-only'`; if `scope.mode === 'delegated'`, allow only `refresh` or `DELEGATED_TURN_TARGET_ACTIONS` where `scope.allowedTargets.has(input.thread)` — otherwise throw `403 'follow update turns may only act on the delegated thread'`.
-   - Preservation: non-delegated followed threads, arbitrary other threads, `start`, `save-idea`, `archive`, `board-group`, `board-move`, `follow`, `unfollow`, `delegate`, `memory-save`, `memory-correct`, `file`/`image` cards, and the 5 security cards remain blocked during delegated follow-update turns.
+   - Preservation: non-delegated followed threads, arbitrary other threads, `start`, `save-idea`, `archive`, `board-group`, `board-move`, `follow`, `unfollow`, `delegate`, `memory-save`, `memory-correct`, `session start`/`stop`, `file`/`image` cards, and the 5 security cards remain blocked during delegated follow-update turns.
    - In `viewer/app/cards.js:309`: `"read-only"` throws `409 'a follow-update turn may not post cards'`; `"delegated"` permits only `question | needs | resolve | retract` (`409` for `file | image`).
 
 #### 2.3 `PAIR_LIMIT` for delegated threads (W4)
-In `viewer/app/assistant-actions.js:126-129`:
-- Keep `PAIR_LIMIT = 20` messages/thread/hour as a runaway-loop ceiling.
-- When `source` has an active delegation for `target.id`, compute `since = Math.max(Date.parse(source.user_at) || 0, Date.parse(delegation.budget_reset_at) || 0, Date.parse(delegation.activated_at) || 0)`.
-- When the 20-message limit is hit: record `delegation.limit_paused_at = nowIso` (under `ALLOW_FOLLOW_WRITE`), save `source`, and throw `422 'message limit reached: 20 messages within an hour; escalate to the user in project chat to continue or stop delegation'`.
-- The project lead posts a `needs` card in project-lead chat (allowed during delegated turns) so Collin sees the pause immediately; Collin's reply in project-lead chat advances `source.user_at` and resets the window.
+In `viewer/app/assistant-actions.js:124-140`:
+- Keep `PAIR_LIMIT = 20` messages/thread/hour as a runaway-loop ceiling, using **`source.peer_pauses[target.id]`** as the **single authoritative pause latch** (`delegation.limit_paused_at` is only a read-only mirror for status/UI).
+- When `source` has an active delegation for `target.id`:
+  - `resetAt = Math.max(Date.parse(source.user_at) || 0, Date.parse(delegation.budget_reset_at) || 0, Date.parse(delegation.activated_at) || 0)`.
+  - Rolling count window: `since = Math.max(resetAt, Date.now() - PAIR_WINDOW_MS)`.
+  - Pause latch check: `isPaused = (Date.parse(source.peer_pauses?.[target.id]) || 0) > resetAt` (comparing against `resetAt` — not `Date.now() - PAIR_WINDOW_MS` — so a delegated pause does not silently expire before Collin replies or re-delegates).
+- When `count >= PAIR_LIMIT || isPaused`: set `source.peer_pauses[target.id] = nowIso`, mirror `delegation.limit_paused_at = nowIso` under `ALLOW_FOLLOW_WRITE`, save `source`, and throw `422 'message limit reached: 20 messages within an hour; escalate to the user in project chat to continue or stop delegation'`.
+- **Clearing:** Collin's reply in project-lead chat advances `source.user_at > pausedAt` (and clears `delegation.limit_paused_at = null`); activating or re-delegating clears `delete source.peer_pauses[target.id]` and `delegation.limit_paused_at = null` (§1.3); Stop clears `delegation.limit_paused_at = null`.
 
 ---
 
@@ -145,14 +186,14 @@ All target-bearing actions enforce `policy.target(input.thread)` (same project) 
 |---|---|---|
 | `press <t> <c> --action start-thread --value <row>` | `viewer/app/threads.js:1343`: allow `by === 'assistant'` when `attribution === 'project-lead'` (still blocking personal assistant if `attribution !== 'project-lead'`). | Preserves `[wc:project-lead]` & `answered_by: 'project-lead'`. |
 | `press <t> <c> --action stop-and-restart` | `viewer/app/threads.js:1173`: allow when `attribution === 'project-lead'`. | Calls `succession.pressRecovery(hub, thread, card)`. |
-| `dismiss <t> <c>` | New action in `wc.js` & `project-lead-actions.js`. Require `card.kind === 'needs' && card.system` (`403` otherwise); call `hub.dismiss(t, c)` (`threads.js:1412-1424`). | Preserves `initialization_recovery` and `blockingNeeds` refusals. |
-| `open-stub <t> [--start-now]` | New action in `wc.js` & `project-lead-actions.js`. Refuse `target.package_of` (`409`, matching `routes.js:1547`); call `hub.openStub(t, { start_now })` (`threads.js:342`). | Returns `{ ok: true, waiting, thread, url }`. |
+| `dismiss <t> <c>` | New action in `wc.js` & `project-lead-actions.js`. Require `card.kind === 'needs' && card.system` (`403` otherwise); extend `threads.dismiss(hub, t, c, { by: 'project-lead' })` (`threads.js:1412-1424`) so `by === 'project-lead'` records `answered_by: 'project-lead'` / `resolved_by: 'project-lead'` and does **not** advance `target.user_at`. | Preserves `initialization_recovery` and `blockingNeeds` refusals; avoids misattribution or resetting target's message budget. |
+| `open-stub <t> [--start-now]` | New action in `wc.js` (parse `--start-now` explicitly as a boolean flag in `flags()`, `wc.js:48-56`) & `project-lead-actions.js`. Refuse `target.package_of` (`409`, matching `routes.js:1547`); call `hub.openStub(t, { start_now })` (`threads.js:342`). Normalize both return shapes (`{ waiting: true, thread }` and raw `thread`) and whitelist safe public fields (`id`, `title`, `status`, `waiting_on_parent`, `url`). | Never leaks private/internal thread fields. |
 | `edit-stub <t> --title <t> --text-file <f> [--expected-title <t>] [--expected-text-file <f>]` | New action in `wc.js` & `project-lead-actions.js`. Calls `hub.updateStub(t, ...)` (`threads.js:297`); `409` on conflict. | Preserves credential guard & unopened-stub checks. |
 | `start --message-file <f> [--title <t>] [--verification <full\|quick\|skip>] [--group <g\|none>]` | Extend `wc.js:215-219` & `assistant-actions.js:111-120` to pass `verification` & `group` to `hub.createThread` (`threads.js:92,112-120,138`). | Validated by `settings.VERIFICATION_LEVELS` & `boards.resolveGroup`. |
 | `save-idea ... [--verification <full\|quick\|skip>]` | Extend `wc.js:238-241` & `project-lead-actions.js:242-255` to pass `verification`. | Validated by `settings.VERIFICATION_LEVELS`. |
 | `verification <t> --level <full\|quick\|skip\|default>` | Extract `PUT /threads/:id/verification` (`routes.js:1231-1253`) into `threads.setVerification(hub, id, level)` and share with both route and project-lead action (`default` → `null`). | `422` while `verifying` or a verifier is live. |
 | `live-restart <t> [--expected-lead <name>] [--attempt <id>]` | New action in `wc.js` & `project-lead-actions.js`. Resolve live lead if `expected_lead` omitted (`409` if none), default UUID `attempt_id`, call `hub.liveRestartLead` (`routes.js:1584-1585`). | Refuses archived/frozen threads. |
-| `retry-delivery <t> [--token <tok>]` | New action in `wc.js` & `project-lead-actions.js`. Resolve `retry_token` via `delivery-status.js:publicDelivery` if omitted (`409` if none), call `retryDelivery` (`routes.js:1495-1503`). | Idempotent retry only. |
+| `retry-delivery <t> [--token <tok>]` | New action in `wc.js` & `project-lead-actions.js`. Resolve `retry_token` from `publicDelivery(...).delivery?.retry_token` (`delivery-status.js:332-340`) if omitted (`409` if none), call `retryDelivery` with both callbacks `{ recoverReady: sessions.retryRosterReadiness, submitHead: sessions.retryOrdinaryHead }` (`routes.js:1495-1503`). | Idempotent retry only. |
 
 **Preserved Collin-only 403 blocks (D2, D4):**
 - `viewer/app/project-lead-actions.js:271`: block `sudo`, `command`, `private_secret`, `reach`, `permit` with `403 'that needs you'` (explicitly adding `private_secret` alongside `threads.js:1194,1200,1218`).
@@ -162,56 +203,79 @@ All target-bearing actions enforce `policy.target(input.thread)` (same project) 
 
 ### 4. Read-Only Researcher Helpers in Project Chat (D5)
 
-1. **`machine/service.js:7754`:** Allow `/v1/agent/session` for `agent.project_lead`. For `agent.project_lead_helper`, allow ONLY `/v1/agent/hooks` (`403` on all other `/v1/agent/*` routes).
+1. **`machine/service.js:7754`:** Allow `/v1/agent/session` for `agent.project_lead` (blocking `start` and `stop` with `403` whenever `followUpdateFenceMode(session).mode !== 'none'`, §2.2). For `agent.project_lead_helper`, allow ONLY `/v1/agent/hooks` (`403` on all other `/v1/agent/*` routes).
 2. **`viewer/app/sessions.js:4059-4180`:** Replace the blanket `403` at `:4061` with a project-lead branch:
    - Actions allowed: `start`, `list`, `stop` only (all others return `403 "a project lead can't do that"`).
-   - `start`: require `caller.role === 'lead'` (live current project lead via `projectLead.checkCurrent`) and `payload.role === 'researcher'` — any other role (`worker`, `mapper`, `designer`, `reviewer`, `verifier`, `sub-lead`, `lead`) returns `403 'a project lead may only start researcher helpers'`. Reject `purpose`, `input_commit`, `post_verify`, `round`, `effort`, `replaces`, `verification_*`. Block during a `"read-only"` follow-update turn. Bypass `:4099` (`special(thread)`) only for `thread.project_lead && role === 'researcher'`. Omit `worktree`/`branch` at `:4173`.
+   - For both `start` and `stop`: require `caller.role === 'lead'`, verify `caller.name === currentLiveLead(thread)?.name` AND `projectLead.checkCurrent`, and reject if `followTurnScope(thread, caller.name).fenced` is true (`403 'cannot start or stop helpers during a follow-update turn'`).
+   - `start`: require `payload.role === 'researcher'` — any other role (`worker`, `mapper`, `designer`, `reviewer`, `verifier`, `sub-lead`, `lead`) returns `403 'a project lead may only start researcher helpers'`. Reject `purpose`, `input_commit`, `post_verify`, `round`, `effort`, `replaces`, `verification_*`. Bypass `:4099` (`special(thread)`) only for `thread.project_lead && role === 'researcher'`. Omit `worktree`/`branch` at `:4173`.
    - `stop`: require `target.role === 'researcher'` when `thread.project_lead`.
    - `list`: return `{ sessions: thread.sessions.map(publicSession) }`.
-3. **Launch & sandbox (`viewer/app/sessions.js:842-875`, `machine/service.js:1445-1465,1998-2002,2163,2175-2178`):**
-   - `buildStartBody` sends `project_lead_helper: true`, `project_machine: thread.machine`, `codex_mode: 'sandboxed'`, no `prompt_role` (loads standard `researcher.md`), no `shared_tools`, no `worktree`/`branch`/`default_branch`. Uses the configured researcher tier/provider via `pickPlacement`.
-   - `machine/service.js` validates `project_lead_helper === true` (`role === 'researcher'`, starter is the project lead on the same `thread_id`, no worktree/branch); `createWorktree` resolves the read-only `project_lead_folder` (`folder`/`multiFolder`, creating the read-only clone if missing) and returns `{ worktree: folder, branch: null, defaultBranch: null }`; `startIn` sets `codex_mode: 'sandboxed'`, `branch: null`, `default_branch: null`, `project_lead_helper: true`.
-4. **Delivery & cleanup:** `deliverReport` (`sessions.js:1230-1300`) delivers the researcher's transcript `result` to `resolveLeadRecipient` (surviving project-lead restarts). Stopping/disabling a project-lead thread stops any live `researcher` helpers alongside its lead. `wc.js session <start|list|stop>` works unchanged.
+3. **Launch, enforced read-only sandbox & borrowed checkout (`viewer/app/sessions.js:739-747,842-875`, `machine/service.js:1445-1465,1998-2002,2119,2163-2178,2613-2628`, `connectors/*/machine.js`):**
+   - **Launch body (`sessionProject` / `buildStart`):** When `thread.project_lead && role === 'researcher'`, do **not** set `project_lead: true` or `prompt_role: 'project-lead'`. Send `project_lead_helper: true`, `project_machine: thread.machine`, `project_dir` (single-repo) or `repos` (multi-repo, matching `project_lead`), `codex_mode: 'sandboxed'`, and omit `worktree`, `branch`, `from_remote_branch`, `default_branch`, and `shared_tools`.
+   - **Enforced read-only across providers:**
+     - `codex` (`connectors/codex/machine.js:577`): already enforces `['-s', 'read-only', '-a', 'never']` for `researcher` + `codex_mode: 'sandboxed'`.
+     - `claude` (`connectors/claude/machine.js:384`): for `session.project_lead_helper`, enforce `--disallowedTools Edit,Write,NotebookEdit,Bash --setting-sources user --strict-mcp-config` so only read-only tools (`Read`, `Glob`, `Grep`, `WebFetch`, `WebSearch`) can run.
+     - `pi` / OpenRouter (`connectors/pi/machine.js:221`): for `session.project_lead_helper`, enforce `--tools read,grep,find,ls --no-approve`.
+     - `kimi` (`connectors/kimi/machine.js`) & `agy` / Gemini (`connectors/agy/machine.js`): neither CLI exposes an enforced read-only mode; reject `project_lead_helper` placement/launch on `kimi` or `agy` with `400 'project-chat researcher helpers require a provider with enforced read-only mode (codex, claude, or openrouter)'` (and filter `pickPlacement` to eligible read-only providers when choosing for `project_lead_helper`).
+   - **No project tools:** Extend `machine/service.js:2613-2616` to `TOOL_ROLES.has(input.role) && !session.assistant && !session.project_lead && !session.project_lead_helper` so helpers never load project MCP/script tools.
+   - **Borrowed checkout ownership:** In `machine/service.js:1448`, add an explicit `input.project_lead_helper === true` branch calling `projectLead().run` / `runMulti` (single- or multi-repo) and returning `{ worktree: folder, branch: null, defaultBranch: null, created_worktree: false }` (with no `session.repos`). Update `:2119,2167` so `created_worktree` is always `false` when `input.project_lead_helper === true`, ensuring stop/teardown/archive never remove `project_lead_folder`.
+4. **Visible reply delivery & cleanup (`viewer/app/sessions.js:1272-1299`, `viewer/app/follow-through.js:142-148`, `connectors/hub-common.js:270-276`):**
+   - When `deliverReport` enqueues `[wc:from ${target.name}] result: ...` on a `thread.project_lead` thread, attach a `[wc:follow-through]` publication trailer and record `thread.follow_publication[followHash(trailer)] = 'replies'` (without enabling full follow-through consent/disposition bookkeeping on `project_lead`), and in `followThrough.delivered` (`:146`) keep `turn_visibility` public (not `'private'`) when `thread.project_lead && entry.source === 'result'`. `renderTurn` (`connectors/hub-common.js:270-276`) then hides the internal `[wc:from ...]` input prompt while **showing the project lead's reply to Collin** in project-lead chat (both full page and popup).
+   - Stopping/disabling a project-lead thread stops any live `researcher` helpers alongside its lead. `wc.js session <start|list|stop>` works unchanged.
 
 ---
 
-### 5. UI Surfaces & HTTP API
+### 5. UI Surfaces, Cache Validation & HTTP API
 
-- **`GET /threads/:id/project-lead-follows` (`viewer/app/routes.js:1570-1579`):** Add `delegation: null | { status: "active", target_finish, target_finish_label, boundary_note, activated_at, origin }` to each follow row.
-- **`GET /threads/:id/chat` (`viewer/app/chat.js:538`):** Attach `thread.project_lead_delegation: null | { project_lead_thread_id, status: "active", target_finish, target_finish_label, boundary_note, activated_at, origin }` for ordinary threads.
+- **`GET /threads/:id/project-lead-follows` (`viewer/app/routes.js:1570-1579`):** Add `delegation: null | { delegation_id, status: "active", target_finish, target_finish_label, boundary_note, activated_at, origin }` to each follow row.
+- **`GET /threads/:id/chat` (`viewer/app/chat.js:538`):**
+  - Attach `thread.project_lead_delegation: null | { project_lead_thread_id, delegation_id, status: "active", target_finish, target_finish_label, boundary_note, activated_at, origin }` for ordinary threads.
+  - Project `dest._project_lead_notices` (such as atomic `delegation_finished` summaries from §1.3) into project-lead chat items alongside `_assistant_notices` (`chat.js:381,449`, `thread.js:2672`), rendering cleanly in both full-page project-lead chat and the popup.
+  - **Cache validation (`viewer/app/chat-cache.js:307-350,410-445`):** Include `projectDelegation.cacheKeyForTarget(hub, thread)` in `validateCachedEntry` and `isDynamicProofCurrent` for ordinary threads so delegation activation, edit, Stop, or retirement immediately invalidates `/chat` caching and never serves a stale `304`.
 - **`POST /threads/:id/project-lead-delegation/stop` (new in `viewer/app/routes.js`):** On a project-lead thread, stops `body.thread`; on an ordinary thread, locates its project's active project lead and stops `:id`. Idempotent (`end_reason: "user_stop"`), returns `200 { ok: true, already_stopped, delegation }`.
 - **Frontend (`viewer/pages/thread.js:1126-1266`, `viewer/pages/assistant-popup.js:189-290`, `viewer/pages/thread.css`, `viewer/pages/assistant-popup.css`):**
   - Follow the 4 agreed mockups in `### Mockups` above:
-    - `Followed threads` dropdown (full page + popup): show active handoff badge, `target_finish_label` (and `boundary_note` if present), and one-tap **Stop** button calling `POST .../project-lead-delegation/stop`.
-    - Target thread header/banner: when `project_lead_delegation?.status === 'active'`, render the active handoff banner with the agreed finish, link to project-lead chat, and one-tap **Stop** button.
+    - `Followed threads` dropdown (full page + popup): show active handoff badge, `target_finish_label` (and `boundary_note` if present), and one-tap **Stop** button calling `POST .../project-lead-delegation/stop`. After Stop succeeds, immediately re-fetch `GET /threads/:id/project-lead-follows` and re-render; also refresh when opening the dropdown and on chat poll/focus so mutations from another surface stay in sync.
+    - Target thread header/banner: when `project_lead_delegation?.status === 'active'`, render the active handoff banner with the agreed finish and one-tap **Stop** button, rendering `.delegation-lead` itself as a subtle `<a class="delegation-lead">` link to the project-lead thread (styled identically to the agreed D7 mockup text, underline on hover). After Stop succeeds, clear the banner state and trigger a `/chat` refresh.
   - Preserve `From your project lead` / `by your project lead` attribution (`thread.js:2355,3465`, `assistant-popup.js:437,608`) and avoid edits to composer Send/take-back rendering to minimize overlap with `e2825bec7f77` (D6).
 
 ---
 
-### 6. Protocol & Guide Updates
+### 6. Protocol, Router & Guide Updates
 
 - **`protocol/app/project-lead.md`:**
-  - Delegating a thread: activate immediately via `delegate` when Collin's target finish is clear (ask a clarifying question if vague; call `open-stub` first for unopened stubs).
-  - Delegated `[wc:follow-update <id>]` turns: distinguish from read-only plain follows; act ONLY on the delegated thread within the agreed finish and boundary; escalate outside-scope decisions, the five security cards (`sudo`, `command`, `private_secret`, `reach`, `permit`), and 20-msg/hr `PAIR_LIMIT` pauses via `question`/`needs` cards in project-lead chat.
-  - Finish reached: call `stop-delegation <id> --reason finish_reached` and summarize cleanly in project-lead chat.
+  - Reconcile existing prohibitions (`:16-19`, `:23-28`, `:76-81`, `:151-153`): explicitly carve out active thread delegations (acting within the agreed finish and boundary), read-only `researcher` helpers from project chat (forbidden during follow-update turns), and read-only `memory` lookup during delegated follow-update turns.
+  - Delegating a thread: activate immediately via `delegate` when Collin's target finish is clear (ask a clarifying question if vague; call `open-stub` first for unopened stubs; if `already_satisfied: true`, report immediately instead of waiting).
+  - Delegated `[wc:follow-update <id>]` turns: distinguish from read-only plain follows; act ONLY on the delegated thread within the agreed finish and boundary; remember plain reply text is hidden during follow-update turns, so put escalation context inside `question`/`needs` cards (for outside-scope decisions, the five security cards `sudo`/`command`/`private_secret`/`reach`/`permit`, and 20-msg/hr `PAIR_LIMIT` pauses).
+  - Finish reached: call `stop-delegation <id> --reason finish_reached --summary "<concise summary>"` so Collin sees the completion summary in project-lead chat atomically with Stop.
   - Document all new routine actions (`delegate`, `stop-delegation`, `delegations`, `dismiss`, `open-stub`, `edit-stub`, `verification`, `live-restart`, `retry-delivery`, updated `start`/`save-idea` flags, and `press` for `done` `start-thread` and system `needs` `stop-and-restart`).
-  - Document read-only `researcher` helpers via `wc.js session start --role researcher ...` / `list` / `stop` (stop once report arrives; coding always stays in threads).
+  - Document read-only `researcher` helpers from project chat with the full required flags (`wc.js session start --role researcher --tier top --brief-file <path> --attempt <id> --title "<title>"`, `list`, `stop`; stop once report arrives; coding always stays in threads).
+- **Maintained routers & API docs:**
+  - Update `viewer/AGENTS.md` to document `viewer/app/project-delegation.js`.
+  - Update `viewer/app/API.md` to document `POST /threads/:id/project-lead-delegation/stop` and the extended `project-lead-follows` / `chat` delegation fields.
 - **`docs/guide/`:** Update the project-lead user guide page(s) and `docs/guide/README.md` to explain handing a thread to the project lead, stopping a handoff, and project-chat researcher helpers.
 
 ---
 
-### 7. Targeted Validation Commands
+### 7. Test Deliverables & Targeted Validation Commands
+
+- **New / extended tests:**
+  - New `viewer/test/app-project-delegation.test.js` covering: activation transaction (new follow, existing active/paused follow, unopened stub 409, `already_satisfied`), `delegation_id` binding & Stop+re-delegate isolation, Stop/mutation lock serialization, `delegation_only` facts (`offer`, broken `check`, `private_secret` generic label, `plan_approved`) & Stop cleanup of pending/reserved/uncertain records, `followTurnScope` across enrolled/legacy receipts + uncertain read-only + mid-turn Stop, `PAIR_LIMIT` single latch (`peer_pauses`) + reply/re-delegation reset, crash recovery (`project-lead.js:recover`), atomic finish summary notice, `chat-cache.js` invalidation on delegation change, all D4 action-parity wrappers (`dismiss` attribution/no `user_at`, `open-stub` normalization/whitelist & `--start-now`, `retry-delivery` nested token & callbacks, `edit-stub`, `verification`, `live-restart`, `start`/`save-idea` flags, `press` `start-thread`/`stop-and-restart`, `private_secret` 403), and project-chat `researcher` helper start/stop/read-only provider gating/visible reply delivery/follow-update block.
+  - Extend `machine/test/run.sh` for `follow_update_protocol: 2`, enrolled + legacy `follow_update_delegated` receipts, uncertain read-only fence, `/v1/agent/session` follow-update block, `project_lead_helper` borrowed checkout (`created_worktree: false`), no-project-tools gate, and per-provider read-only flags (`codex`, `claude`, `pi` vs `kimi`/`agy` refusal).
+  - Extend `viewer/test/app-project-lead.spec.js` and `viewer/test/app-assistant-popup.spec.js` for the `Followed threads` active handoff badge/Stop button, target-thread banner + `.delegation-lead` link + Stop button, and finish notice rendering.
+
+- **Targeted validation commands (paths relative to `viewer/` for viewer wrappers, plus focused repo-law checks):**
 
 ```bash
-npm --prefix viewer test -- viewer/test/app-project-follow.test.js
-npm --prefix viewer test -- viewer/test/app-project-follow-delivery.test.js
-npm --prefix viewer test -- viewer/test/app-project-follow-recovery.test.js
-npm --prefix viewer test -- viewer/test/project-lead.test.js
-npm --prefix viewer test -- viewer/test/assistant.test.js
-npm --prefix viewer test -- viewer/test/app-project-delegation.test.js
+npm --prefix viewer test -- test/app-project-delegation.test.js
+npm --prefix viewer test -- test/app-project-follow.test.js
+npm --prefix viewer test -- test/app-project-follow-delivery.test.js
+npm --prefix viewer test -- test/app-project-follow-recovery.test.js
+npm --prefix viewer test -- test/project-lead.test.js
+npm --prefix viewer test -- test/assistant.test.js
 bash machine/test/run.sh
-npm --prefix viewer run test:browser -- viewer/test/app-project-lead.spec.js
-npm --prefix viewer run test:browser -- viewer/test/app-assistant-popup.spec.js
+npm --prefix viewer run test:browser -- test/app-project-lead.spec.js
+npm --prefix viewer run test:browser -- test/app-assistant-popup.spec.js
 ```
 
 ## Accepted Risks
@@ -228,14 +292,37 @@ npm --prefix viewer run test:browser -- viewer/test/app-assistant-popup.spec.js
 
 ### Round 1 — 2026-12-14
 
-**Lanes:** pending (intent + mechanics, cross-family).
+**Lanes:** gemini / gemini-4-neon (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
-**Input:** `43bc4058a58d24e38c4a007b4922ed37eea31f21`. **State:** reserved.
+**Input:** `43bc4058a58d24e38c4a007b4922ed37eea31f21`. **Outcome:** unclean.
 
 **Changed since Round 0:** n/a (initial whole-Spec review)
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| mechanics | blocking | Delegated authority receipt contract missing across enrolled and legacy submit paths, retry identity, uncertain receipts, and pre-`applyConsumed` window. | upheld | Defined end-to-end receipt contract in §2.2 for both enrolled and legacy paths, synchronous evidence check on active receipt, uncertain kept read-only, and `follow_update_submit_id` handoff to `followTurnScope`. |
+| mechanics | blocking | Stop needs `delegation_id` and shared authorization lock boundary with target writes. | upheld | Added UUID `delegation_id` per activation (§1.1), bound `followTurnScope` to `(thread_id, delegation_id)`, and serialized delegated mutations with Stop via `withThread(destId)` → `withThread(targetId)` (§2.2). |
+| mechanics | blocking | Activation lacks lock order and commit boundary (`follow()` re-enters destination lock or commits before delegation). | upheld | Specified single coordinated `withFollowAndSourceLock` transaction in §1.3 committing follow (including paused reactivation), delegation, and baseline facts before scheduling. |
+| mechanics | blocking | Finish contract omits `plan_ready`/`plan_approved` milestones, already-satisfied targets, and already-waiting threads on handover. | upheld | Defined exact satisfaction predicates and wakeups for all 5 finishes in §1.2, added `delegation_only` `plan_approved` fact (§2.1), and specified delegation-scoped baseline replay + `already_satisfied` on activation (§1.3). |
+| mechanics | blocking | Researcher launch does not enforce read-only across all providers or extend no-project-tools gate to helpers. | upheld | Defined per-provider read-only enforcement (`codex`, `claude`, `pi`), explicit refusal for `kimi`/`agy` without read-only flags, and extended `machine/service.js:2613` no-project-tools gate to `project_lead_helper` (§4). |
+| mechanics | blocking | Targeted validation commands use wrong `viewer/test/...` paths and omit `app-project-delegation.test.js` deliverable. | upheld | Fixed wrapper paths to `test/...` and specified concrete test deliverables for viewer Node, machine, and Playwright suites in §7. |
+| mechanics | major | Crashed project lead leaves pending delegated work queued (`recover()` requires unattempted user message). | upheld | Extended `project-lead.js:recover()` in §1.3 to restart once per ended session for pending delegated follow-updates and instruct inspection on restart. |
+| mechanics | major | `delegation_only` facts lack lifecycle after Stop/retirement (could leak into plain follow). | upheld | Preserved `delegation_only` + `delegation_id` on pending records, pruned pending and marked reserved/uncertain `cancelled_by_stop` on Stop/retirement (§1.3, §2.1). |
+| mechanics | major | `private_secret` requests cannot trigger promised escalation (overlaps intent #3). | upheld | Added `delegation_only` `private_secret` fact with generic label and no private fields in §2.1. |
+| mechanics | major | Finish summary has no user-visible delivery path and races with Stop revoking card authority (overlaps intent #1). | upheld | Added atomic `--summary` / `--summary-file` on `stop-delegation --reason finish_reached` writing a persisted visible notice to `_project_lead_notices` (§1.3, §5). |
+| mechanics | major | Target thread `/chat` cache can return stale `304` after delegation change; dropdown refresh unspecified. | upheld | Added `projectDelegation.cacheKeyForTarget` to `chat-cache.js` validation & dynamic proof, plus explicit post-Stop/open/poll refreshes in §5. |
+| mechanics | major | Competing `PAIR_LIMIT` pause records (`peer_pauses` vs `limit_paused_at`) and silent expiration. | upheld | Made `source.peer_pauses[targetId]` the single authoritative latch compared against `resetAt` (not rolling hour), cleared on reply/activation (§2.3). |
+| mechanics | major | Helper starts/stops lack hub-side authority bound to current live lead and delegated turn (overlaps intent #4). | upheld | Blocked `session start`/`stop` during ALL follow-update turns on both machine and hub, and bound helper mutations to current live lead (§2.2, §4). |
+| mechanics | major | Helper launch body must distinguish `project_lead_helper` from `project_lead: true` and mark checkout borrowed. | upheld | Specified single/multi-repo `project_lead_helper: true` body without `project_lead: true`, and explicit `created_worktree: false` branch in `machine/service.js` (§4). |
+| mechanics | major | Action-parity wrapper gaps (`retry-delivery` nested token/callbacks, `open-stub` normalization/whitelist, `dismiss` attribution/`user_at`). | upheld | Specified exact `retry-delivery`, `open-stub`, and `dismiss` (`by: 'project-lead'`, no `user_at` bump) contracts in §3. |
+| mechanics | major | Project-lead role text contradicts delegation/helpers/`memory`, and runtime upgrade needs protocol negotiation beyond v1. | upheld | Reconciled `protocol/app/project-lead.md` rules, allowed read-only `memory` during follow-update turns, and bumped delegated follow-update negotiation to `follow_update_protocol: 2` (§2.2, §6). |
+| mechanics | minor | Parse `--start-now` explicitly as boolean; include `--brief-file`/`--attempt` in researcher docs. | upheld | Added boolean `--start-now` parsing in §3 and full researcher start flags in §6. |
+| intent | blocking | Delegated follow-update turns are hidden by `renderTurn`, dropping `finish_reached` summary and escalation prose (overlaps mechanics #10). | upheld | Resolved via atomic `--summary` visible notice on `stop-delegation --reason finish_reached` and card-body escalation guidance (§1.3, §5, §6). |
+| intent | blocking | Project-chat `researcher` helper reports (`deliverReport`) are hidden by `renderTurn` (`result` card unrendered, `follow-through.js:35` excludes `project_lead`). | upheld | Resolved in §4 item 4 by attaching `follow_publication[hash] = 'replies'` and keeping `turn_visibility` public for `project_lead` `source === 'result'` turns so `renderTurn` shows the lead's reply while hiding `[wc:from ...]`. |
+| intent | blocking | `private_secret` omitted from `collectNeeds`/`deriveSourceFacts`/§2.1 (overlaps mechanics #9). | upheld | Added `delegation_only` `private_secret` fact with generic label in §2.1. |
+| intent | major | Allowing `session start --role researcher` during delegated follow-update turns creates an async fence escape when `[wc:from ...]` wakes unfenced (overlaps mechanics #13). | upheld | Blocked `session start`/`stop` during ALL follow-update turns on both machine and hub (§2.2, §4). |
+| intent | minor | Missing updates to maintained router `viewer/AGENTS.md` and `viewer/app/API.md`. | upheld | Added `viewer/AGENTS.md` and `viewer/app/API.md` deliverables in §6. |
+| intent | minor | Clarify `.delegation-lead` link vs plain text in target-thread banner against agreed D7 mockups. | upheld | Clarified in §5 that `.delegation-lead` itself renders as a subtle link styled identically to the agreed D7 mockup text. |
 
 ## Prior Work
 
@@ -251,3 +338,4 @@ npm --prefix viewer run test:browser -- viewer/test/app-assistant-popup.spec.js
 
 - 2026-12-14: Created `PLAN.md` after mapping (`0b29a12eb`) and `IDEA.md` confirmation (`9a6d83ad9`).
 - 2026-12-14: Adopted planning sub-lead design comparison and Spec draft (`b00db2c5-2077-428d-90dc-120e27c99997`), settled Watch List items W1–W4, set `status: ready-for-review`.
+- 2026-12-14: Triaged Round 1 (`unclean`, 23 findings upheld across intent + mechanics) and revised Spec §§1–7 to resolve every finding.
