@@ -48,7 +48,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 11 | Send now skips the idle conditions of `settled` (keeps empty, focused, no overlay) | Send now exists to deliver mid-turn; "Earlier fixes stay" | review-round-2 |
 | 12 | Antigravity non-lead early-Stop protection comes from `settled` alone, not a turn-end change | `onTurnEnded` has no pane or deferral; `settled` plus hub retry already prevents pasting into a busy pane | review-round-2 |
 | 13 | Supersedes Decision 6: Collin's first edit of an owned lead draft settles the receipt immediately as handed to him; the text becomes his draft; the original stays in chat from a display-only list, noted "handed to you in the terminal" (no Take back; not recorded as sent). No transcript matching for handed-off receipts | Matching "any later turn" could credit a Send now turn to the original message; three rounds of findings on this rule, so cut rather than patch | review-round-3 |
-| 14 | Split off: editing a lead's pending owned draft in the browser terminal (Decisions 6 and 13 no longer apply here). Edits stay refused as today; plain Enter on an unedited owned draft is still a continuation. Moved to a new thread "Let me edit a lead's pending message in the terminal" | Drew upheld blocking/major findings in rounds 3-5 while the rest settled; routine delivery does not need it. Card 54cc2224 (split offer, Split it off) | user |
+| 14 | Split off: editing a lead's pending owned draft in the browser terminal (Decisions 6 and 13 no longer apply here). Edits stay refused as today; plain Enter on an unedited owned draft is still a continuation. Moved to a new thread "Let me edit a lead's pending message in the terminal" (stub card ee5ff5c4) | Drew upheld blocking/major findings in rounds 3-5 while the rest settled; routine delivery does not need it. Card 54cc2224 (split offer, Split it off) | user |
 
 ## Spec
 
@@ -261,7 +261,7 @@ exit. Downgrades and declines cite evidence.
 
 **Lanes:** intent: claude / claude-opus-5-5; mechanics: gemini / gemini-4-neon; cross-family: yes.
 
-**Input:** `2346a2ccd`. **State:** reserved.
+**Input:** `2346a2ccd`. **Outcome:** clean (2 minor counted, both resolved by the split, Decision 14).
 
 **Changed since Round 5:** (diff `git diff a0dcf4f36 2346a2ccd -- docs/plans/manual-enter-delivery/PLAN.md`) S3: a handed-off message is removed from the queue like Take back and kept only in a display-only `thread.handed_to_user` list read by the chat projection; not recorded in `thread.sent`; Decision 13 wording.
 
@@ -301,7 +301,7 @@ Session id = the `thread_id` of a `codex exec` lane, so remediation can resume i
 
 ## Log
 
-- 2026-12-14: Pending review decision (round 5 triage): split offer for the edited-owned-lead-draft hand-off (S3 browser-terminal bullet, Decisions 6/13), which drew upheld blocking/major findings in rounds 3, 4 and 5 while nothing else did in round 5. Card receipt: bd9b0e59-a18f-4755-88a9-0e0b1ef68a45 (answered with a question, no decision); reissued as 54cc2224-7fe3-41c5-9f74-1f153a54c4df. Answered: Split it off (Decision 14). Stub handoff outstanding: title "Let me edit a lead's pending message in the terminal", summary and details as on card 54cc2224's saved child, depends_on_parent true, group Agents & workflow. Stub card: pending.
+- 2026-12-14: Pending review decision (round 5 triage): split offer for the edited-owned-lead-draft hand-off (S3 browser-terminal bullet, Decisions 6/13), which drew upheld blocking/major findings in rounds 3, 4 and 5 while nothing else did in round 5. Card receipt: bd9b0e59-a18f-4755-88a9-0e0b1ef68a45 (answered with a question, no decision); reissued as 54cc2224-7fe3-41c5-9f74-1f153a54c4df. Answered: Split it off (Decision 14). Stub handoff outstanding: title "Let me edit a lead's pending message in the terminal", summary and details as on card 54cc2224's saved child, depends_on_parent true, group Agents & workflow. Stub card: ee5ff5c4-8d60-495a-8270-bd0c38e24e7a. Handoff complete.
 
 Free-form running notes: deviations discovered mid-implementation, scope events,
 anything a future session needs that fits nowhere above.
