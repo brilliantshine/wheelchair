@@ -354,6 +354,46 @@ test('Check Once Built #1: Codex retained draft with authored box-drawing divide
   } finally { await h.close(); }
 });
 
+async function checkRetainedCodexRows(panes) {
+  const footer = '  GPT-6.1 Terra medium · ~/.local/state/wheelchair/worktrees/example';
+  const h = await fixture({ cli: 'codex', emptyPane: `› Ask Codex to do anything\n\n${footer}\n`, pastedPane: `› hello\n\n${footer}\n` });
+  try {
+    const send = async payload => (await h.api('POST', `${prefix}/submit`, payload)).body;
+    assert.equal((await send(input)).state, 'watching');
+    for (let time = 0; time <= 60_000; time += 10_000) {
+      h.setClock(time);
+      await h.service.messageStartController().sample('instance-1');
+    }
+    h.calls.length = 0;
+    for (const [index, pane] of panes(footer).entries()) {
+      h.setPane(pane);
+      const retry = await send({ ...input, attempt_id: `authored-retry-${index}`, kind: 'user' });
+      assert.equal(retry.state, 'blocked');
+      assert.equal(retry.reason, 'draft_mismatch');
+      assert.equal(h.calls.filter(c => c.args[0] === 'paste-buffer').length, 0);
+      assert.equal(enters(h), 0);
+      assert.equal(h.service.pane(), pane);
+    }
+  } finally { await h.close(); }
+}
+
+test('T7 case 1: retained divider and footer-like sentence remain draft with and without status', async () => {
+  await checkRetainedCodexRows(footer => ['', `\n\n${footer}`].map(suffix =>
+    `› hello\n───\n? for shortcuts in the editor, see the documentation.${suffix}\n`));
+});
+
+test('T7 case 2: retained warning above model status remains draft', async () => {
+  await checkRetainedCodexRows(footer => [`› hello\n⚠ 1 warning · f2 to view\n\n${footer}\n`]);
+});
+
+test('T7 case 3: retained context row above model status remains draft', async () => {
+  await checkRetainedCodexRows(footer => [`› hello\ncontext: 80%\n\n${footer}\n`]);
+});
+
+test('T7 case 4: retained bare divider without model status remains draft', async () => {
+  await checkRetainedCodexRows(() => ['› hello\n───\n']);
+});
+
 test('Codex negative controls emit zero Enter keys', async () => {
   const footer = '  GPT-6.1 Terra medium · ~/.local/state/wheelchair/worktrees/example';
   const h = await fixture({

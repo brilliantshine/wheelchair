@@ -35,18 +35,16 @@ function codexComposer(pane) {
 
 const CODEX_MODAL_RE = /Do you trust the contents|Choose your color scheme|Terms of Service|Select a model/i;
 const CODEX_PROMPT_OVERLAY_RE = /Requesting permission|Press enter to confirm|\[y\/N\]|\(y\/n\)/i;
-const CODEX_DIVIDER_RE = /^\s*[─━═]{3,}/;
+const CODEX_DIVIDER_RE = /^\s*[─━═]{3,}\s*$/;
 const CODEX_WARNING_RE = /^\s*⚠\uFE0F?\s+\d+ warnings? · f2 to view\s*$/;
 const CODEX_MODEL_STATUS_RE = /^ {2}GPT-[\w.-]+(?: [\w.-]+)* · (?:~\/|\/)\S.*$/;
-const CODEX_IDLE_FOOTER_RE = /^\s*(?:\?\s+for\s+shortcuts\b|\d+%\s+context\s+left\b|context:\s*\d+%)/i;
+const CODEX_IDLE_FOOTER_RE = /^\s*(?:\?\s+for\s+shortcuts(?:\s+\d+%\s+context\s+left)?|\d+%\s+context\s+left|context:\s*\d+%(?:\s*\([^)]+\))?)\s*$/i;
 
 function isCodexFooterLine(line, { allowDivider = true } = {}) {
-  return /^\s*[•●⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]\s*(?:Working|Thinking|Running)\b/i.test(line) ||
-    /^\s*\?\s+for\s+shortcuts\b/i.test(line) ||
-    /^\s*\d+%\s+context\s+left\b/i.test(line) ||
-    /^\s*context:\s*\d+%/i.test(line) ||
+  return /^\s*[•●⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]\s*(?:Working|Thinking|Running)(?:\.{0,3}|\s*\([^)]*\))?\s*$/i.test(line) ||
+    CODEX_IDLE_FOOTER_RE.test(line) ||
     (allowDivider && CODEX_DIVIDER_RE.test(line)) ||
-    /^\s*esc\s+to\s+(?:interrupt|cancel)\b/i.test(line);
+    /^\s*esc\s+to\s+(?:interrupt|cancel)\s*$/i.test(line);
 }
 
 function findCodexComposerRegion(pane) {
@@ -67,18 +65,16 @@ function findCodexComposerRegion(pane) {
     const match = /^\s*›(?:\s+(.*))?$/.exec(lines[i]);
     if (!match) continue;
     let draftEnd = composerEnd;
-    // Only a contiguous trailing block can be a footer; earlier lookalikes
-    // belong to the draft when more draft text follows them.
+    // Model-status layouts exclude their chrome at composerEnd. In legacy
+    // layouts, only unambiguous trailing footer lines can be excluded.
     while (draftEnd > i + 1) {
       const line = lines[draftEnd - 1];
-      if (line.trim() && !isCodexFooterLine(line) && !CODEX_WARNING_RE.test(line)) break;
+      if (line.trim() && (hasModelStatus || !isCodexFooterLine(line, { allowDivider: false }))) break;
       draftEnd--;
     }
-    const tailNonEmpty = lines.slice(draftEnd, composerEnd).filter(line => line.trim() !== '');
-    const footerInDraftTail = draftEnd < composerEnd &&
-      CODEX_IDLE_FOOTER_RE.test(lines[draftEnd]) &&
-      tailNonEmpty.every(line => isCodexFooterLine(line) || CODEX_WARNING_RE.test(line));
-    const hasComposerFooter = (hasModelStatus && tailNonEmpty.every(line => isCodexFooterLine(line))) || footerInDraftTail;
+    const footerInDraftTail = !hasModelStatus &&
+      lines.slice(draftEnd, composerEnd).some(line => CODEX_IDLE_FOOTER_RE.test(line));
+    const hasComposerFooter = hasModelStatus || footerInDraftTail;
     return { lines, promptLine: i, first: (match[1] || '').trimEnd(), draftEnd, composerEnd, hasModelStatus, hasComposerFooter };
   }
   return null;
