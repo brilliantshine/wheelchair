@@ -208,6 +208,9 @@ D7 approval question `9e2aebe3-5a23-4f2d-bd08-9858125a0a01`, group `ga-c6460f19-
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | major | Losing recovery ownership between stopping and committing replacement can route chat into the incompatible ordinary restart (routes.js:1405–1410; threads.js:456–461,688–692). | Pending | |
+| Intent | minor | Show and exercise Resume chat with zero queued user inputs (thread.js:5585–5590). | Pending | |
+| Intent | minor | Make the focused machine test describe the approved manual trigger (PLAN.md:84,101–102). | Pending | |
 
 ## Prior Work
 
