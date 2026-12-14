@@ -1,6 +1,6 @@
 ---
 slug: project-lead-attachments
-status: implementing
+status: verifying
 created: 2026-12-13
 ---
 
