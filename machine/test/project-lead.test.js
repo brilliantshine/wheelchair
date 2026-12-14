@@ -159,6 +159,7 @@ test('new project lead conversation gets a fresh read-only copy and memory looku
     assert.equal(await fs.readFile(path.join(second.body.worktree, 'file'), 'utf8'), 'first');
     const prompt = await fs.readFile(path.join(env.state, 'prompts', `${second.body.name}.md`), 'utf8');
     assert.match(prompt, /read-only copy of the project/);
+    assert.match(prompt, /Your conversation ID is new\./);
     assert.match(prompt, /Before answering every substantive project question or carrying out substantive project work,\s+call `memory`/);
   } finally { await env.close(); }
 });
@@ -248,6 +249,32 @@ test('start rejects unborn project and forbidden fields and root path', async ()
 test('project lead relay and agent fence use the authenticated session', async () => {
   const root = await temp(); const hub = await hubServer(); const env = await service(root, { realGit: true, config: { hub_url: hub.url } });
   try { const repo = await localRepo(root, 'main'); const result = await api(env, 'POST', '/v1/sessions', leadBody(repo), hubHeader); assert.equal(result.status, 201); const headers = { 'x-wheelchair-session-token': 'abc-token' }; const relay = await api(env, 'POST', '/v1/agent/project-lead', { action: 'threads', calling_session: 'forged' }, headers); assert.equal(relay.status, 200); const call = hub.calls.find(c => c.path === '/api/machine/project-lead'); assert.equal(JSON.parse(call.body).calling_session, result.body.name);
+    const agent = env.instance.sessions[result.body.name];
+    agent.status = 'ready'; agent.turn_active = true; agent.session_instance = 'instance'; agent.pane_generation = 1;
+    env.instance.legacySubmitPane = () => ({ target: 'pane', server: 'server' });
+    const binding = { session_instance: 'instance', pane_generation: 1 };
+    agent.lead_input = { enrolled: true, active_turn_id: 'turn', receipts: { submit: { id: 'submit', disposition: 'accepted', turn_state: 'active', turn_id: 'turn', ...binding } } };
+    const correction = async () => { await api(env, 'POST', '/v1/agent/project-lead', { action: 'memory-correct', _memory_turn: { submit_id: 'forged' } }, headers); return JSON.parse(hub.calls.at(-1).body)._memory_turn; };
+    assert.equal((await correction()).submit_id, 'submit');
+    agent.lead_input.active_turn_id = 'later'; assert.equal(await correction(), undefined);
+    agent.lead_input.enrolled = false;
+    agent.memory_active_submit = { submit_id: 'legacy', turn_end_seq: 0, forwarded_turn_end_seq: 0, ...binding, physical: { target: 'pane', server: 'server' }, takeover: 'null' };
+    const legacyProof = await correction();
+    assert.equal(legacyProof.submit_id, 'legacy');
+    const { correctionProof } = require('../../viewer/app/project-memory-proof.js');
+    const lead = { name: agent.name, status: 'ready', live: true, turn_ended: false, ...binding, legacy_completion_hold: { submit_id: 'legacy', pane_generation: 1, prior_seq: 0 } };
+    const thread = { sent: [{ to: agent.name, source: 'user', text: 'Correction: blue', queue_id: 'queue', submit_id: 'legacy' }] };
+    assert.equal((await correctionProof({}, thread, lead, 'blue', legacyProof)).submit_id, 'legacy');
+    await assert.rejects(correctionProof({}, thread, { ...lead, turn_ended: true }, 'blue', legacyProof));
+    await assert.rejects(correctionProof({}, thread, { ...lead, legacy_completion_hold: { ...lead.legacy_completion_hold, submit_id: 'other' } }, 'blue', legacyProof));
+    env.instance.acceptedSubmits = new Map([[agent.name, new Map([['legacy', { turnEndSeq: 0 }]])]]);
+    assert.equal((await env.instance.submit(agent.name, 'retry', { submitId: 'legacy' })).duplicate, true);
+    assert.equal((await correction()).submit_id, 'legacy');
+    await assert.rejects(env.instance.submit(agent.name, 'invalid', { restartContext: true }));
+    assert.equal((await correction()).submit_id, 'legacy');
+    agent.turn_end_seq = 1; assert.equal(await correction(), undefined);
+    agent.turn_end_seq = 0; agent.typing_takeover = { stamp: 'manual' }; assert.equal(await correction(), undefined);
+    delete agent.typing_takeover; agent.memory_active_submit.physical.target = 'old-pane'; assert.equal(await correction(), undefined);
     const reply = await api(env, 'POST', '/v1/agent/project-lead', { action: 'consult-reply', request_id: 'request', text: 'private', calling_session: 'forged' }, headers);
     assert.equal(reply.status, 200);
     assert.equal(JSON.parse(hub.calls.at(-1).body).calling_session, result.body.name);
