@@ -11,11 +11,16 @@ const WATCHDOG_DEFAULTS = {
 };
 const PROVIDER_QUEUED_BOUND_MS = 10 * 60 * 1000;
 
-function lastTranscriptActivityMs(target) {
-  const candidates = [target.turn_started_at, target.context?.at, target.created_at];
+function lastTranscriptActivityMs(target, nowMs = Date.now()) {
+  if ((target.steps || []).some(step => step?.started_at && !step.ended_at)) return nowMs;
+  const candidates = [target.turn_started_at, target.turn_ended_at, target.context?.at, target.created_at];
   for (const step of target.steps || []) {
     if (step?.ended_at) candidates.push(step.ended_at);
     if (step?.started_at) candidates.push(step.started_at);
+  }
+  for (const turn of target.turns || []) {
+    if (turn?.ended_at) candidates.push(turn.ended_at);
+    if (turn?.started_at) candidates.push(turn.started_at);
   }
   let latest = null;
   for (const raw of candidates) {
@@ -31,7 +36,10 @@ function hasLegitimateWatchdogHold(hub, thread, target, head, nowMs, isCompactin
   const compacting = typeof isCompacting === 'function'
     ? isCompacting(target)
     : Boolean(target.compacting || (target.compact_hold_until && Date.parse(target.compact_hold_until) > nowMs));
-  if (compacting || target.switching || target.recovery) return true;
+  if (compacting || target.switching || target.recovery || target.restart_hold) return true;
+  if (target.pending_submit_reconcile || Number.isInteger(target.awaiting_turn_end_seq)) return true;
+  if (succession.blocksDelivery(thread, target)) return true;
+  if (require('./live-restart.js').isPending(thread)) return true;
   if (require('./handoff.js').frozen(hub, thread) || thread._archive_input_hold) return true;
   const followDelivery = require('./project-follow-delivery.js');
   const followBlocked = head?.source === 'follow_update'
@@ -50,58 +58,73 @@ function hasLegitimateWatchdogHold(hub, thread, target, head, nowMs, isCompactin
   return false;
 }
 
-function blockingCanDeliverReason(thread, target, head) {
-  if (target.retain_queue) return 'retain_queue';
-  if (target.restart_hold) return 'restart_hold';
-  if (target.pending_submit_reconcile) return 'pending_submit_reconcile';
-  if (Number.isInteger(target.awaiting_turn_end_seq)) return 'awaiting_turn_end_seq';
-  if (target.managed_turn_guard?.superseded) return 'managed_turn_guard.superseded';
-  if (leadInput.hasUnsettledCompletionHold(thread, target)) return 'completion_hold';
-  if (target.role === 'lead' && leadInput.hasUnresolvedOtherLead(thread, target.name)) return 'unresolved_other_lead';
-  if (succession.blocksDelivery(thread, target)) return 'succession';
-  if (head?._lead_input?.state === 'queued') return 'lead_input.queued';
-  if (leadInput.isPermanentNoEffect(head?._lead_input)) return 'lead_input.no_effect';
-  if (head?._lead_input?.session && head._lead_input.session !== target.name && leadInput.hasUnresolvedEntryReceipt(head)) return 'foreign_unresolved_head';
-  if (!target.ready) return 'not_ready';
-  return 'canDeliver_false';
-}
-
 function checkQueueWatchdog(hub, thread, target, opts = {}) {
   const nowMs = opts.now ?? hub.now?.() ?? Date.now();
   const thresholds = { ...WATCHDOG_DEFAULTS, ...(hub.watchdogThresholds || {}), ...(opts.thresholds || {}) };
   const head = target.queue?.[0] || null;
   let open = (thread.cards || []).find(c => c.kind === 'needs' && c.reason === 'queue_stalled' && c.session === target.name && !c.answered);
   let changed = false;
+  const clearStall = () => {
+    if (target._watchdog_stalled) {
+      delete target._watchdog_stalled;
+      changed = true;
+    }
+  };
   if (open && (!head || (open.head_id && head.id !== open.head_id))) {
     resolveCard(open, 'app', 'Queue head resolved');
     open = null;
     changed = true;
   }
-  if (!head || open) return changed;
-  const headAtMs = head.at ? Date.parse(head.at) : NaN;
-  if (!Number.isFinite(headAtMs)) return changed;
-  if (hasLegitimateWatchdogHold(hub, thread, target, head, nowMs, opts.isCompacting)) return changed;
-  if (opts.canDeliver === true) return changed;
+  if (!head || open) {
+    clearStall();
+    return changed;
+  }
+  if (hasLegitimateWatchdogHold(hub, thread, target, head, nowMs, opts.isCompacting) || opts.canDeliver === true) {
+    clearStall();
+    return changed;
+  }
 
-  const waitedMs = nowMs - headAtMs;
-  let body = null;
+  let kind = null;
   if (!target.live) {
-    if (target.role === 'lead') return changed;
-    if (waitedMs >= thresholds.endedMs) {
-      body = `${target.name} ended with ${target.queue.length} message(s) waiting in its queue.`;
+    if (target.role === 'lead') {
+      clearStall();
+      return changed;
     }
+    kind = 'ended';
   } else if (target.ready && target.turn_ended) {
-    if (waitedMs >= thresholds.idleMs) {
-      const reason = blockingCanDeliverReason(thread, target, head);
-      body = `${target.name} is idle with ${target.queue.length} message(s) waiting, but delivery is blocked by ${reason}.`;
-    }
+    kind = 'idle';
   } else if (!target.turn_ended) {
-    if (waitedMs >= thresholds.busyMs) {
-      const lastActivity = lastTranscriptActivityMs(target);
-      const activitySince = lastActivity ?? headAtMs;
-      if (nowMs - activitySince >= thresholds.busyMs) {
-        body = `${target.name} has been busy for over 30 minutes with no transcript activity and ${target.queue.length} message(s) waiting.`;
-      }
+    kind = 'busy';
+  } else {
+    clearStall();
+    return changed;
+  }
+
+  let body = null;
+  if (kind === 'busy') {
+    const lastActivity = lastTranscriptActivityMs(target, nowMs);
+    const activitySince = lastActivity ?? nowMs;
+    if (!target._watchdog_stalled || target._watchdog_stalled.case !== 'busy'
+        || target._watchdog_stalled.head_id !== head.id || target._watchdog_stalled.since !== activitySince) {
+      target._watchdog_stalled = { case: 'busy', head_id: head.id, since: activitySince };
+      changed = true;
+    }
+    if (nowMs - activitySince >= thresholds.busyMs) {
+      body = `${target.name} has been busy for over 30 minutes with no transcript activity and ${target.queue.length} message(s) waiting.`;
+    }
+  } else {
+    if (!target._watchdog_stalled || target._watchdog_stalled.case !== kind || target._watchdog_stalled.head_id !== head.id) {
+      target._watchdog_stalled = { case: kind, head_id: head.id, since: nowMs };
+      changed = true;
+    }
+    const stalledMs = nowMs - target._watchdog_stalled.since;
+    if (kind === 'ended' && stalledMs >= thresholds.endedMs) {
+      body = `${target.name} ended with ${target.queue.length} message(s) waiting in its queue.`;
+    } else if (kind === 'idle' && stalledMs >= thresholds.idleMs) {
+      const reason = opts.blockReason
+        || require('./sessions.js').deliveryBlockReason(hub, thread, target, false, Boolean(succession.ownedLimit(thread, target)), false, { head })
+        || 'canDeliver_false';
+      body = `${target.name} is idle with ${target.queue.length} message(s) waiting, but delivery is blocked by ${reason}.`;
     }
   }
   if (!body) return changed;
