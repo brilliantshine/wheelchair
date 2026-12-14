@@ -27,6 +27,12 @@ verified-by:
   - round: 4
     lane: Gemini gemini-4-neon
     checks: Standard GPT and Gemini implementation with GPT T17 remediation
+  - round: 5
+    lane: GPT gpt-6.2-sol
+    checks: Standard GPT and Gemini implementation with GPT T18 remediation
+  - round: 5
+    lane: Gemini gemini-4-neon
+    checks: Standard GPT and Gemini implementation with GPT T18 remediation
 ---
 
 # Completion Report — Attach files in project-lead chat
@@ -261,3 +267,7 @@ C1 and the exact delivered body regression passed on integrated revision `8f783e
 
   2 passed (4.1s)
 ```
+
+### Attempt 5 · Independent checks passed, two full-run failures remain
+
+Both verifiers passed C1 and the Spec commands on `288b4e858912ba86fd3a00949447e098195921f0` with 62 browser, 200 hub and 31 machine tests. Their focused rechecks passed, including exact sent text in the popup. The subsequent full run failed on popup focus and disconnect recovery assertions. [Remediation 5](REMEDIATION-5.md) records the exact nine-suite summary, comparison failure evidence and both briefs.
