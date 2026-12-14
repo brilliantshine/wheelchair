@@ -1617,6 +1617,9 @@ test('stopped exact start replay holds recovery and retries only on explicit Res
       assert.equal(wire.starts.length, starts);
       hideReplacement = false;
       replayStopped = false;
+      await assert.rejects(recovery.resume(hub, thread.id), /cannot confirm the replacement stopped/);
+      assert.equal(wire.starts.length, starts);
+      machine.sessions.get(oldOp.replacement_name).running = false;
       const result = await recovery.resume(hub, thread.id);
       assert.equal(result.resumed, true);
       assert.notEqual(result.session.name, oldOp.replacement_name);

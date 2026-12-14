@@ -2023,12 +2023,24 @@ test('enrolled follow_update on /submit enforces authority fence, normalizes rec
     rec.turn_state = 'ended';
     const adapter = connectors.machine('claude');
     const originalEvidence = adapter.leadInputEvidence;
+    const originalAssertUnattended = env.instance.typing.assertUnattended;
     let unproven;
     try {
       adapter.leadInputEvidence = async () => ({ disposition: 'accepted', turn_state: 'ended' });
       unproven = await api(env, 'GET', `/v1/lead-input/${session.name}/receipts/${submitId}`);
+      env.instance.typing.assertUnattended = () => {
+        throw Object.assign(new Error('test typing hold'), { status: 409 });
+      };
+      const heldStop = await api(env, 'DELETE', `/v1/sessions/${session.name}/follow-update-recovery`, {
+        operation_id: 'resume-enrolled-1', thread_id: session.thread_id, submit_id: submitId,
+        session_instance: session.session_instance, pane_generation: session.pane_generation, protocol: 'enrolled',
+      });
+      assert.equal(heldStop.status, 409);
+      assert.equal(heldStop.body.error, 'test typing hold');
+      assert.equal(session.follow_update_recovery_stop, undefined);
     } finally {
       adapter.leadInputEvidence = originalEvidence;
+      env.instance.typing.assertUnattended = originalAssertUnattended;
     }
     assert.equal(unproven.body.disposition, 'accepted');
     assert.deepEqual(unproven.body.follow_update, { state: 'uncertain', turn_ended: false });

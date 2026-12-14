@@ -1601,7 +1601,7 @@ test('legacy consumed update ignores newer unrelated generic turn-ended, closes 
 test('retired buffered attempts never retry, and only exact evidence settles them', async (t) => {
   t.mock.method(followDelivery, 'schedule', () => {});
   const { hub } = await setupHub(t);
-  for (const result of ['draft', 'unsent', 'consumed', 'missing', 'mismatch', 'refused', 'typing']) {
+  for (const result of ['draft', 'unsent', 'consumed', 'missing', 'mismatch', 'refused', 'typing', 'paused', 'paused-unsent']) {
     const thread = await makeProjectLeadThread(hub);
     const name = thread.sessions[0].name;
     let submits = 0;
@@ -1619,6 +1619,7 @@ test('retired buffered attempts never retry, and only exact evidence settles the
       if (route.includes('/receipts/')) {
         if (result === 'missing') throw new Error('missing receipt');
         const id = decodeURIComponent(route.split('/').at(-1));
+        if (result === 'paused-unsent') return receipt(id, 'unsent', 'no_effect');
         return receipt(id, result === 'consumed' ? 'accepted' : 'buffered', result === 'consumed' ? 'consumed' : 'no_effect');
       }
       return {};
@@ -1631,9 +1632,10 @@ test('retired buffered attempts never retry, and only exact evidence settles the
       await saveFixture(hub, current);
       await sessions.deliver(hub, current, lead);
     });
-    await projectFollow.unfollow(hub, thread.id, 'src-1');
+    if (!result.startsWith('paused')) await projectFollow.unfollow(hub, thread.id, 'src-1');
     await hub.withCoordinatedThread(thread.id, async () => {
       const current = await hub.thread(thread.id);
+      if (result.startsWith('paused')) current._project_follows['src-1'].status = 'paused';
       if (result === 'typing') {
         current.sessions[0].queue[0]._lead_input.state = 'no_effect';
         current.sessions[0].queue[0]._lead_input.typing_refusal = true;
@@ -1645,7 +1647,11 @@ test('retired buffered attempts never retry, and only exact evidence settles the
     const outcome = await followDelivery.reconcileAttempt(hub, thread.id);
     const current = await hub.thread(thread.id);
     assert.equal(submits, 1, result);
-    if (['unsent', 'consumed', 'typing'].includes(result)) {
+    if (result === 'paused-unsent') {
+      assert.equal(outcome.resolved, true);
+      assert.equal(current.sessions[0].queue.length, 0);
+      assert.equal(Object.values(current._project_follow_pending)[0]?.status, 'pending');
+    } else if (['unsent', 'consumed', 'typing'].includes(result)) {
       assert.equal(outcome.resolved, true, result);
       assert.equal(current.sessions[0].queue.length, 0, result);
       assert.equal(Object.keys(current._project_follow_pending).length, 0, result);

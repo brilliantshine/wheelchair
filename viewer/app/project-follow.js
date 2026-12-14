@@ -1221,7 +1221,7 @@ function settleAttemptInPlace(dest, attemptId, { outcome, now = Date.now() } = {
       }
       delete dest._project_follow_pending[key];
     } else if (outcome === 'unsent') {
-      if (followEntry && followEntry.generation === entry.generation && followEntry.status === 'active') {
+      if (followEntry && followEntry.generation === entry.generation && ['active', 'paused'].includes(followEntry.status)) {
         entry.status = 'pending';
         delete entry.attempt_id;
         delete entry.session_name;

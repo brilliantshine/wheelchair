@@ -4989,10 +4989,11 @@ class MachineService {
     const enrolled = binding.protocol === 'enrolled';
     const receipt = enrolled ? session.lead_input?.receipts?.[binding.submit_id] : session.follow_updates?.[binding.submit_id];
     if (!prior && receipt?.session_instance === binding.session_instance && receipt.pane_generation === binding.pane_generation) {
-      const consumed = enrolled ? receipt.kind === 'follow_update' && receipt.disposition === 'accepted' : receipt.state === 'consumed';
-      const unsent = enrolled ? receipt.kind === 'follow_update' && ['no_effect', 'unsent'].includes(receipt.disposition) : receipt.state === 'no_effect';
-      if (consumed || unsent) {
-        return { ...binding, state: 'settled', outcome: consumed ? 'consumed' : 'no_effect' };
+      const outcome = enrolled
+        ? (receipt.kind === 'follow_update' ? leadInput.formatFollowUpdate(receipt).state : 'uncertain')
+        : receipt.state;
+      if (outcome === 'consumed' || outcome === 'no_effect') {
+        return { ...binding, state: 'settled', outcome };
       }
     }
     this.typing.assertUnattended(session);

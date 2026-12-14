@@ -445,7 +445,7 @@ async function recordFailure(hub, threadId, opId, error) {
     if (thread._project_follow_recovery && (!opId || thread._project_follow_recovery.op_id === opId)) {
       thread._project_follow_recovery.last_error = error.message;
       thread._project_follow_recovery.last_error_phase = recordFailurePhase(error);
-      if (error.stoppedReplacement === thread._project_follow_recovery.replacement_attempt) {
+      if (error.stoppedReplacement && error.stoppedReplacement === thread._project_follow_recovery.replacement_attempt) {
         thread._project_follow_recovery.replacement_stopped = error.stoppedReplacement;
       }
       thread._project_follow_recovery.updated_at = now;
@@ -875,6 +875,10 @@ async function runManualOperation(hub, threadId, { createIfMissing = false } = {
       if (otherLive) throw appError(409, `another live lead (${otherLive.name}) already exists`);
 
       if (createIfMissing && op.replacement_stopped === op.replacement_attempt && op.replacement_stopped) {
+        const stopped = await findExistingReplacement(hub, thread, op);
+        if (stopped?.running !== false) {
+          throw taggedError('start', appError(409, 'cannot confirm the replacement stopped; choose Resume chat to retry'));
+        }
         op.retired_replacement_names ||= [];
         op.retired_replacement_names.push(op.replacement_name);
         op.replacement_name = null;

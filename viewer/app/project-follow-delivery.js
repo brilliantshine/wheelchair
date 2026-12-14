@@ -342,18 +342,21 @@ function blocksSendNow(thread, _lead) {
   return Boolean(status(null, thread)?.blocks_send_now);
 }
 
-function retiredAttempt(thread, entry) {
+function attemptMembershipHold(thread, entry) {
   const facts = entry?.follow_update_facts;
-  if (!entry?.submit_id || !Array.isArray(facts) || !facts.length) return false;
-  return facts.some((fact) => {
+  if (!entry?.submit_id || !Array.isArray(facts) || !facts.length) return null;
+  let paused = false;
+  for (const fact of facts) {
     const membership = thread._project_follows?.[fact.source_thread_id];
-    return !membership || membership.status !== 'active' || membership.generation !== fact.generation;
-  });
+    if (!membership || membership.generation !== fact.generation || !['active', 'paused'].includes(membership.status)) return 'retired';
+    if (membership.status === 'paused') paused = true;
+  }
+  return paused ? 'paused' : null;
 }
 
 function blocksDelivery(hub, thread, target, head) {
   if (!isFollowUpdateEntry(head)) return false;
-  if (retiredAttempt(thread, head)) return true;
+  if (attemptMembershipHold(thread, head)) return true;
   if (!thread?.project_lead || thread.archived || thread.handed_off || thread.handoff_op || thread.stop_pending) return true;
   if (isRecoveryActive(hub, thread)) return true;
   if (hasTransferredInputs(hub, thread, target)) return true;
@@ -684,7 +687,8 @@ async function queryEntryStatus(hub, thread, target, entry) {
 async function reconcileEntry(hub, thread, target, entry) {
   if (!entry?.submit_id || !isFollowUpdateEntry(entry)) return { changed: false, unresolved: false, outcome: 'none' };
   const rec = entry._lead_input;
-  if (rec?.state === 'no_effect' && rec.typing_refusal === true) {
+  const retired = attemptMembershipHold(thread, entry) === 'retired';
+  if (rec?.state === 'no_effect' && (rec.typing_refusal === true || (retired && rec.permanent_refusal === true))) {
     clearNoEffect(hub, thread, target, entry);
     return { changed: true, unresolved: false, outcome: 'no_effect' };
   }
@@ -695,7 +699,7 @@ async function reconcileEntry(hub, thread, target, entry) {
   try {
     lookup = await queryEntryStatus(hub, thread, target, entry);
   } catch (error) {
-    if (!retiredAttempt(thread, entry) && rec?.protocol !== 'legacy' && rec?.state === 'buffered' && target?.live) {
+    if (!retired && rec?.protocol !== 'legacy' && rec?.state === 'buffered' && target?.live) {
       return { changed: false, unresolved: true, outcome: 'buffered' };
     }
     const changed = markUncertain(hub, thread, target, entry, error?.message || 'follow update receipt lookup failed');
@@ -706,7 +710,7 @@ async function reconcileEntry(hub, thread, target, entry) {
     applyConsumed(hub, thread, target, entry, evidence);
     return { changed: true, unresolved: false, outcome: 'consumed', turn_ended: evidence.turn_ended };
   }
-  if (retiredAttempt(thread, entry) && rec?.protocol !== 'legacy'
+  if (retired && rec?.protocol !== 'legacy'
       && lookup?.disposition === 'buffered' && evidence?.state === 'no_effect') {
     // Finalization fences this exact receipt; it does not erase an occupied composer.
     // Keep the entry pinned while the machine still owns that draft.

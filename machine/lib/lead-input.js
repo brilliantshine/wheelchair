@@ -1964,6 +1964,7 @@ module.exports = {
   isLeadInputEligible,
   isEnrolled,
   hasUnsettledLeadInput,
+  formatFollowUpdate,
   isFollowUpdateFenced,
   markLegacyPromptObserved,
   markLegacyPromptCleared,
