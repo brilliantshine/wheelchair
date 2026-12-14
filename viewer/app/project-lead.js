@@ -182,8 +182,19 @@ async function status(hub, query) {
 
 async function message(hub, thread, text) {
   let queuedMessage;
-  const { lead, first } = await settings.withProjectDispatch(hub, thread.machine, thread.project, async () => {
+  const { lead, first, held } = await settings.withProjectDispatch(hub, thread.machine, thread.project, async () => {
     await guard(hub, thread, { save: false });
+    const followRecovery = require('./project-follow-recovery.js');
+    if (followRecovery.hasPendingRecovery(thread) || followRecovery.hasUncertainFollowUpdate(thread)) {
+      const target = followRecovery.heldQueueTarget(thread)
+        || thread.sessions.findLast(item => item.role === 'lead');
+      if (!target) throw appError(409, 'no lead session available to queue message');
+      await hub.enqueue(thread, target.name, text, 'user', false, {
+        deliver: false,
+        onEnqueued: item => { queuedMessage = item; },
+      });
+      return { held: true };
+    }
     delete thread.stop_pending;
     let lead = thread.sessions.findLast(item => item.role === 'lead');
     const first = !lead;
@@ -195,6 +206,7 @@ async function message(hub, thread, text) {
     await hub.enqueue(thread, lead.name, text, 'user', false, { deliver: false, onEnqueued: item => { queuedMessage = item; } });
     return { lead, first };
   });
+  if (held) return { queued: true, id: queuedMessage.id, at: queuedMessage.at };
   try {
     if (first) {
       const started = await require('./sessions.js').startSession(hub, thread, { role: 'lead', brief: '', tier: 'top', _waiting: lead });
@@ -234,8 +246,10 @@ async function waitingStart(hub, threadId, name, error) {
   const target = thread.project_lead && thread.sessions.find((item) => item.name === name);
   if (!target) return;
   const automatic = target.recovery_start === true;
+  const wakeFollowRecovery = Boolean(!error && target.status !== 'waiting' && target.follow_update_recovery_waiting === true);
   if (!error && target.status === 'waiting') return;
   delete target.recovery_start;
+  delete target.follow_update_recovery_waiting;
   if (automatic && error && target.live && target.status === 'waiting') {
     // An automatic recovery refused before the machine call has spent its attempt.
     Object.assign(target, { status: 'failed', live: false, ended_at: new Date().toISOString(), error: error.message });
@@ -243,6 +257,16 @@ async function waitingStart(hub, threadId, name, error) {
   }
   await hub.save(thread);
   await recordStart(hub, threadId, error, { publish: automatic });
+  if (wakeFollowRecovery) {
+    setImmediate(() => {
+      if (hub.closed) return;
+      require('./sessions.js').wakeOrdinary(hub, threadId, name).catch(() => {});
+      const delivery = hub.followDelivery || (() => {
+        try { return require('./project-follow-delivery.js'); } catch { return null; }
+      })();
+      delivery?.schedule?.(hub, threadId);
+    });
+  }
 }
 
 // Keep movable messages visible on the latest ended lead after a failed start.
@@ -277,9 +301,15 @@ function scheduleRecovery(hub, threadId) {
 }
 
 async function recover(hub, threadId) {
-  return hub.withThread(threadId, async () => {
+  let wakeLead = null;
+  let scheduleFollow = false;
+  const outcome = await hub.withThread(threadId, async () => {
     const thread = await hub.thread(threadId);
     if (!thread.project_lead || thread.archived || thread.stop_pending) return { started: false, reason: 'not-eligible' };
+    const followRecovery = require('./project-follow-recovery.js');
+    if (followRecovery.hasPendingRecovery(thread) || followRecovery.hasUncertainFollowUpdate(thread) || hub._followRecoveries?.has(threadId)) {
+      return { started: false, reason: 'recovery-or-uncertain' };
+    }
     try { await guard(hub, thread); } catch { return { started: false, reason: 'not-eligible' }; }
     const leads = thread.sessions.filter((item) => item.role === 'lead');
     // A live lead includes one still waiting for a slot: its start is pending, not failed.
@@ -290,14 +320,23 @@ async function recover(hub, threadId) {
     // Record the attempt before the machine call, so a crash or failure never repeats it.
     for (const item of fresh) item.recovery_attempted = true;
     await hub.save(thread);
+    const followUpdateRecovery = followRecovery.hasPendingFollowUpdates(thread, hub);
     try {
-      const lead = await require('./threads.js').restartLead(hub, threadId);
+      const lead = await require('./threads.js').restartLead(hub, threadId, undefined, followUpdateRecovery ? { followUpdateRecovery: true } : {});
       if (lead.status === 'waiting') {
         // Waiting for a slot is pending; the retry that finally starts it settles this attempt.
         const current = await hub.thread(threadId);
         const waiting = current.sessions.find((item) => item.name === lead.name);
-        if (waiting) { waiting.recovery_start = true; await hub.save(current); }
+        if (waiting) {
+          waiting.recovery_start = true;
+          if (followUpdateRecovery) waiting.follow_update_recovery_waiting = true;
+          await hub.save(current);
+        }
         return { started: false, reason: 'waiting' };
+      }
+      if (followUpdateRecovery) {
+        wakeLead = lead.name;
+        scheduleFollow = true;
       }
     } catch (error) {
       const failed = await hub.thread(threadId);
@@ -309,6 +348,16 @@ async function recover(hub, threadId) {
     await recordStart(hub, threadId, null);
     return { started: true };
   });
+  if (wakeLead) {
+    await require('./sessions.js').wakeOrdinary(hub, threadId, wakeLead).catch(() => {});
+  }
+  if (scheduleFollow) {
+    const delivery = hub.followDelivery || (() => {
+      try { return require('./project-follow-delivery.js'); } catch { return null; }
+    })();
+    delivery?.schedule?.(hub, threadId);
+  }
+  return outcome;
 }
 
 function hasPendingUserDecision(thread) {
@@ -321,7 +370,13 @@ function scheduleAutoGroup(hub, stubThread) {
   hub._pendingAutoGroups.add(work);
 }
 
-async function whenIdle(hub) { await Promise.allSettled([...(hub._pendingAutoGroups || []), ...[...(hub._recoveries?.values() || [])].map((state) => state.done)]); }
+async function whenIdle(hub) {
+  await Promise.allSettled([
+    ...(hub._pendingAutoGroups || []),
+    ...[...(hub._recoveries?.values() || [])].map((state) => state.done),
+    require('./project-follow-recovery.js').whenIdle(hub),
+  ]);
+}
 
 async function requestAutoGroup(hub, stubThread) {
   const threads = require('./threads.js');
@@ -461,4 +516,4 @@ async function inboundRefusal(hub) {
   return `a project lead takes messages only from ${(await settings.load(hub)).user_name || 'the user'}`;
 }
 
-module.exports = { currentGeneration, checkCurrent, generationFor, recordStart, waitingStart, recover, scheduleRecovery, hasPendingUserDecision, requestAutoGroup, scheduleAutoGroup, whenIdle, deleted, stop, isOn, machineKey, identity, projects, find, ensure, status, change, message, machineSeen, guard, eligibility, discoverExisting, inboundRefusal };
+module.exports = { currentGeneration, checkCurrent, generationFor, recordStart, waitingStart, consolidateQueues, recover, scheduleRecovery, hasPendingUserDecision, requestAutoGroup, scheduleAutoGroup, whenIdle, deleted, stop, isOn, machineKey, identity, projects, find, ensure, status, change, message, machineSeen, guard, eligibility, discoverExisting, inboundRefusal };

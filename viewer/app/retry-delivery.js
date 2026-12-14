@@ -43,7 +43,11 @@ async function retry(hub, threadId, token, { recoverReady, submitHead }) {
   if (candidate?.ready) await recoverReady(threadId, token, candidate.name, candidate.entryId);
   else if (candidate) await submitHead(threadId, candidate.name, candidate.entryId, candidate.identity);
   const current = publicDelivery(hub, await hub.thread(threadId));
-  return { ok: true, delivery: current?.delivery || null };
+  return {
+    ok: true,
+    delivery: current?.delivery || null,
+    ...(current?.follow_update ? { delivery_status: { follow_update: current.follow_update } } : {}),
+  };
 }
 
 module.exports = { retryDelivery };

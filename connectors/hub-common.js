@@ -8,6 +8,7 @@ const { createHash } = require('node:crypto');
 // replies (an input sent into a private turn), `private` hides the whole turn. Record ids and receipt proofs are tokens that never appear in chat.
 const FOLLOW_MARKER = '\n\n[wc:follow-through]\n';
 const FOLLOW_PROMPT = '[wc:context follow-through]';
+const FOLLOW_UPDATE_PREFIX = '[wc:follow-update ';
 const FOLLOW_TOKEN = /wcft-[0-9a-f]{32}/g;
 const FOLLOW_CALL = /wcft-[0-9a-f]{32}|\bproof\\*["']?\s*:\s*\\*["']?[0-9a-f]{32}\b|card\.js\\*["']?\s+disposition\b|\[build-result-card [0-9a-f-]{36}\]/;
 
@@ -25,6 +26,28 @@ function splitFollowTrailer(text) {
 
 function followHash(trailer) {
   return createHash('sha256').update(trailer).digest('hex');
+}
+
+function normalizeFollowUpdateText(text) {
+  return unwrap(stripStyleTrailer(String(text || '').replace(/\r\n?/g, '\n')));
+}
+
+function followUpdateHash(text) {
+  return createHash('sha256').update(normalizeFollowUpdateText(text)).digest('hex');
+}
+
+function isTrustedFollowUpdateTurn(humanText, thread) {
+  if (typeof humanText !== 'string' || !humanText.startsWith(FOLLOW_UPDATE_PREFIX)) return false;
+  const lineEnd = humanText.indexOf('\n');
+  const firstLine = lineEnd < 0 ? humanText : humanText.slice(0, lineEnd);
+  if (!firstLine.endsWith(']')) return false;
+  const submitId = firstLine.slice(FOLLOW_UPDATE_PREFIX.length, -1);
+  if (!submitId) return false;
+  const pubs = thread?._follow_update_publications;
+  const expected = pubs && Object.hasOwn(pubs, submitId) && typeof pubs[submitId] === 'string' ? pubs[submitId] : null;
+  const matched = Boolean(expected && followUpdateHash(humanText) === expected);
+  thread?.collectFollowUpdate?.(submitId, matched ? expected : null);
+  return matched;
 }
 
 // Saved text delivered as data inside a trailer. One line of JSON in which, inside every string,
@@ -243,7 +266,8 @@ function renderTurn(turn, thread) {
   const published = publication(turn.human, thread);
   let humanText = stripStyleTrailer(published.text);
   if (humanText.startsWith('[wc:init]\n')) humanText = humanText.slice('[wc:init]\n'.length);
-  const hidden = published.show === 'private' || (published.show !== 'replies'
+  const trustedFollowUpdate = published.show !== 'replies' && isTrustedFollowUpdateTurn(humanText, thread);
+  const hidden = published.show === 'private' || trustedFollowUpdate || (published.show !== 'replies'
     && (humanText.startsWith('[wc:role]') || humanText.startsWith('[wc:from ') || humanText.startsWith(FOLLOW_PROMPT)));
   // `after` is the turn this input landed in the middle of: its output cannot be told apart.
   turn.repliesHidden = hidden || published.show === 'input' || Boolean(turn.after?.repliesHidden);
@@ -303,4 +327,4 @@ function renderTurn(turn, thread) {
 
 
 
-module.exports = { FOLLOW_MARKER, FOLLOW_PROMPT, PRIVATE_PLANNING_RESULT, splitFollowTrailer, followHash, encodeFollowData, redactTokens, isFollowThroughTool: privateCall, textOf, unwrap, stripStyleTrailer, cardBubble, transcriptRows, itemAt, resetAt, currentAt, toolDetail, resultText, foldResults, renderTurn, snapshotTurn, makeTool, consultationTool, consultationCall, memoryTool, memoryCall, transcriptRowRecords, stripPrivateChatFields, matchTranscriptRecord };
+module.exports = { FOLLOW_MARKER, FOLLOW_PROMPT, FOLLOW_UPDATE_PREFIX, PRIVATE_PLANNING_RESULT, splitFollowTrailer, followHash, normalizeFollowUpdateText, followUpdateHash, isTrustedFollowUpdateTurn, encodeFollowData, redactTokens, isFollowThroughTool: privateCall, textOf, unwrap, stripStyleTrailer, cardBubble, transcriptRows, itemAt, resetAt, currentAt, toolDetail, resultText, foldResults, renderTurn, snapshotTurn, makeTool, consultationTool, consultationCall, memoryTool, memoryCall, transcriptRowRecords, stripPrivateChatFields, matchTranscriptRecord };

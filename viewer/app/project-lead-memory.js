@@ -269,6 +269,9 @@ async function agent(hub, id, input, machine) {
   const owner = await hub.state.thread(id);
   return withMemoryLock(hub, owner, async () => {
     const { thread, lead } = await admittedAgent(hub, id, input.calling_session, machine ?? null);
+    if (require('./project-follow.js').isBoundUpdateSession(thread, input.calling_session)) {
+      throw appError(403, 'follow update turns are read-only');
+    }
     if (input.action === 'memory') return listing(hub, thread, input.query, input.cursor);
     if (!isMemoryAction(input.action)) throw appError(400, 'unsupported memory action');
     return mutate(hub, thread, input.action === 'memory-save' ? 'save' : 'correct', input.payload, lead, input._memory_turn);

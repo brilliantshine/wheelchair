@@ -518,6 +518,7 @@ class State {
         retainEndedChildren(thread);
         require('./signin-requests.js').cleanupTerminal(thread);
         require('./assistant-notices.js').derive(previous, thread, settings?.assistant === 'on', this.now());
+        require('./project-follow.js').deriveSourceFacts(previous, thread, this.now());
         await sessionBriefs.compactThreadSessions(this.dir, thread);
         await sessionBriefs.compactRecord(this.dir, thread, { now: this.now() });
         thread.updated_at = new Date().toISOString();
@@ -552,6 +553,7 @@ class State {
         retainEndedChildren(thread);
         require('./signin-requests.js').cleanupTerminal(thread);
         require('./assistant-notices.js').derive(previous, thread, settings?.assistant === 'on', this.now());
+        require('./project-follow.js').deriveSourceFacts(previous, thread, this.now());
         await sessionBriefs.compactThreadSessions(this.dir, thread);
         await sessionBriefs.compactRecord(this.dir, thread, { now: this.now() });
         thread.updated_at = new Date().toISOString();

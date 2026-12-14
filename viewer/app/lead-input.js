@@ -594,6 +594,9 @@ async function settleAcceptedEntry(hub, thread, target, entry, {
   at = new Date().toISOString(),
 } = {}) {
   const submitId = entry.submit_id;
+  if (['user', 'card'].includes(entry.source)) {
+    require('./project-follow-delivery.js').clearTurnAuthority(target);
+  }
   if (entry.source === 'initialize' && submitId === target.init_gate?.submit_id && turnId != null) {
     target.init_gate.turn_id = turnId;
   }
@@ -715,6 +718,7 @@ function clearCompletionHold(target, { turnId = null, submitId = null } = {}) {
   let cleared = false;
   if (target?.active_turns && typeof target.active_turns === 'object') {
     for (const [k, rec] of Object.entries(target.active_turns)) {
+      if (rec.kind === 'follow_update' && rec.submit_id && submitId !== rec.submit_id) continue;
       const idMatch = !submitId || !rec.submit_id || rec.submit_id === submitId;
       const turnMatch = !turnId || !rec.turn_id || rec.turn_id === turnId;
       if (idMatch && turnMatch) {
@@ -728,9 +732,10 @@ function clearCompletionHold(target, { turnId = null, submitId = null } = {}) {
   }
   const hold = target?.active_completion_hold;
   if (hold) {
+    const blockedFollowClear = hold.kind === 'follow_update' && hold.submit_id && submitId !== hold.submit_id;
     const idMatch = !submitId || !hold.submit_id || hold.submit_id === submitId;
     const turnMatch = !turnId || !hold.turn_id || hold.turn_id === turnId;
-    if (idMatch && turnMatch) {
+    if (!blockedFollowClear && idMatch && turnMatch) {
       const remaining = target.active_turns ? Object.values(target.active_turns) : [];
       if (remaining.length) {
         target.active_completion_hold = remaining[remaining.length - 1];
@@ -831,6 +836,16 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
   for (let i = 0; i < queue.length; i++) {
     const entry = queue[i];
     if (!entry.submit_id || entry.source === 'consultation') continue;
+    if (entry.source === 'follow_update') {
+      const res = await require('./project-follow-delivery.js').reconcileEntry(hub, thread, target, entry);
+      if (res.changed) changed = true;
+      if (queue[i] !== entry) i--;
+      if (res.unresolved) {
+        unresolved = true;
+        break;
+      }
+      continue;
+    }
     const rec = entry._lead_input;
     // The machine explicitly declined before writing. Keep this exact reservation for
     // the next queue wake instead of finalizing an absent receipt as unsent.
@@ -1037,6 +1052,12 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
     break;
   }
 
+  for (const detached of [...(target._follow_update_detached || [])]) {
+    if (!detached?.submit_id) continue;
+    const res = await require('./project-follow-delivery.js').reconcileEntry(hub, thread, target, detached);
+    if (res.changed) changed = true;
+  }
+
   if (changed) {
     thread.queues ||= {};
     thread.queues[target.name] = target.queue;
@@ -1055,6 +1076,7 @@ async function reconcileCompletionHold(hub, thread, target, helpers = {}) {
   if (!holds.length) return false;
   let changed = false;
   for (const hold of holds) {
+    if (hold.kind === 'follow_update') continue;
     if (!hold.submit_id) {
       if (target.live === false && target.turn_ended === true) {
         if (clearCompletionHold(target, { turnId: hold.turn_id || null, submitId: null })) changed = true;

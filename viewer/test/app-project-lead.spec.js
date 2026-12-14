@@ -6,7 +6,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { test, expect } = require('@playwright/test');
-const { startWorld, signIn } = require('./helpers/app-threads-world');
+const { startWorld, signIn, fetchUnconditionalChat, fulfillChatJson } = require('./helpers/app-threads-world');
 const { api, card } = require('./helpers/app');
 
 const SIZES = [['phone', { width: 390, height: 844 }], ['desktop', { width: 1280, height: 800 }]];
@@ -607,6 +607,151 @@ test('a newer published start error replaces a tab\'s own older one on the threa
   await page.reload();
   await page.locator('.wc-asst-float').click();
   await expect(page.locator('.wc-asst-panel .wc-asst-stopped')).toContainText(published);
+});
+
+test('full project-lead thread Following list: error/retry, loaded empty, current title/link, refresh, focus/overlay, and reload', async ({ page }) => {
+  const t1 = await make('/tmp/work/wheelchair', 'Prepare the 1.4 release');
+  await settings({ project_leads: 'on' });
+  const leadId = await leadFor('/tmp/work/wheelchair');
+  let mode = 'error';
+  await page.route(`**/api/threads/${leadId}/project-lead-follows`, async (route) => {
+    if (mode === 'error') {
+      await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'follows load failed' }) });
+    } else if (mode === 'empty') {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ follows: [] }) });
+    } else {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ follows: [{ id: t1.id, title: 'Prepare the 1.4 release' }] }) });
+    }
+  });
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await thread(page, leadId);
+  const toggle = page.locator('.follow-toggle');
+  await expect(toggle).toBeVisible();
+  await toggle.click();
+  await expect(page.locator('.follow-list-error')).toContainText('Could not load followed threads');
+
+  mode = 'empty';
+  await page.locator('.follow-list').getByRole('button', { name: 'Retry' }).click();
+  await expect(page.locator('.follow-list-empty')).toContainText('No followed threads yet');
+  await expect(toggle).toContainText('0');
+
+  mode = 'populated';
+  await page.locator('.follow-list').getByRole('button', { name: 'Refresh followed threads' }).click();
+  await expect(toggle).toContainText('1');
+  const row = page.locator('.follow-row');
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText('Prepare the 1.4 release');
+  await expect(row).toHaveAttribute('href', `/wheelchair/app/thread?id=${t1.id}`);
+
+  // Escape closes the overlay and returns focus to the toggle button.
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.follow-list')).toBeHidden();
+  await expect(toggle).toBeFocused();
+
+  // Reloading fetches the list again without starting a session.
+  await page.reload();
+  await expect(toggle).toContainText('1');
+  const leadData = JSON.parse(await fs.readFile(path.join(ctx.state, 'threads', `${leadId}.json`), 'utf8'));
+  expect(leadData.sessions).toHaveLength(0);
+});
+
+test('C2: full project-lead thread Resume chat works with zero queued items and clears non-chat status after success', async ({ page }) => {
+  await make('/tmp/work/wheelchair', 'Usage page');
+  await settings({ project_leads: 'on' });
+  const leadId = await leadFor('/tmp/work/wheelchair');
+  let resumed = false;
+  let resumeBody = null;
+
+  await page.route(`**/api/threads/${leadId}/project-lead-follows`, async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ follows: [] }) });
+  });
+  await page.route(`**/api/threads/${leadId}/chat*`, async (route) => {
+    const { response, json: data } = await fetchUnconditionalChat(route);
+    data.thread.sessions = [{ name: 'test-project-lead', role: 'lead', live: resumed, status: resumed ? 'ready' : 'ended' }];
+    data.delivery_status = resumed ? {} : {
+      follow_update: {
+        state: 'uncertain',
+        text: 'Follow update delivery could not be confirmed.',
+        resume_chat: true,
+        blocks_send_now: true,
+      },
+    };
+    await fulfillChatJson(route, response, data);
+  });
+  await page.route(`**/api/threads/${leadId}/project-lead-resume-chat`, async (route) => {
+    resumeBody = route.request().postData();
+    resumed = true;
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) });
+  });
+
+  await thread(page, leadId);
+  const note = page.locator('#queued-note');
+  await expect(note).toBeVisible();
+  await expect(note).toContainText('Follow update delivery could not be confirmed.');
+  await expect(page.locator('#chat .pending')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Restart lead', exact: true })).toHaveCount(0);
+  await expect(page.locator('#msg')).toBeEnabled();
+
+  await note.getByRole('button', { name: 'Resume chat' }).click();
+  await expect.poll(() => resumed).toBe(true);
+  expect(resumeBody).toBe('{}');
+  await expect(note).toBeHidden();
+});
+
+test('full project-lead thread Following list keeps focus inside overlay across open, async load, and refresh on desktop', async ({ page }) => {
+  const t1 = await make('/tmp/work/wheelchair', 'Prepare the 1.4 release');
+  const t2 = await make('/tmp/work/wheelchair', 'Fix sign-in on mobile');
+  await settings({ project_leads: 'on' });
+  const leadId = await leadFor('/tmp/work/wheelchair');
+
+  let pendingFulfill = null;
+  let calls = 0;
+  await page.route(`**/api/threads/${leadId}/project-lead-follows`, async (route) => {
+    calls++;
+    const callNum = calls;
+    await new Promise((resolve) => { pendingFulfill = resolve; });
+    const follows = callNum === 1
+      ? [{ id: t1.id, title: 'Prepare the 1.4 release' }]
+      : [{ id: t1.id, title: 'Prepare the 1.4 release' }, { id: t2.id, title: 'Fix sign-in on mobile' }];
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ follows }) });
+  });
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await thread(page, leadId);
+  const toggle = page.locator('.follow-toggle');
+  await expect(toggle).toBeVisible();
+  await expect.poll(() => Boolean(pendingFulfill)).toBe(true);
+
+  // Open while initial load is in flight (Refresh is disabled): focus lands on Close inside overlay.
+  await toggle.click();
+  const list = page.locator('.follow-list');
+  const refreshBtn = list.getByRole('button', { name: 'Refresh followed threads' });
+  const closeBtn = list.getByRole('button', { name: 'Close followed threads' });
+  await expect(list).toBeVisible();
+  await expect(refreshBtn).toBeDisabled();
+  await expect(closeBtn).toBeFocused();
+
+  // Completing async load rebuilds list without dropping focus.
+  pendingFulfill();
+  pendingFulfill = null;
+  await expect(list.locator('.follow-row')).toHaveCount(1);
+  await expect(refreshBtn).toBeEnabled();
+  await expect(closeBtn).toBeFocused();
+
+  // Refresh while focused on Refresh moves focus to Close while Refresh is disabled, and preserves focus after async reload.
+  await refreshBtn.click();
+  await expect.poll(() => Boolean(pendingFulfill)).toBe(true);
+  await expect(refreshBtn).toBeDisabled();
+  await expect(closeBtn).toBeFocused();
+  pendingFulfill();
+  pendingFulfill = null;
+  await expect(list.locator('.follow-row')).toHaveCount(2);
+  await expect(closeBtn).toBeFocused();
+
+  await page.keyboard.press('Escape');
+  await expect(list).toBeHidden();
+  await expect(toggle).toBeFocused();
 });
 
 // Memory route doubles isolate the browser contract until the hub implementation lands.

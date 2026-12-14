@@ -173,7 +173,53 @@ async function projectPolicy(hub, source) {
 async function runAction(hub, input, source) {
   const policy = await projectPolicy(hub, source);
   const { allowed, clean } = policy;
-  if (!['threads', 'thread', 'start', 'message', 'press', 'restart', 'archive', 'refresh', 'board', 'board-group', 'board-move', 'save-idea'].includes(input.action)) throw appError(400, 'unsupported project lead action');
+  const READ_ONLY_ACTIONS = new Set(['threads', 'thread', 'follows', 'follow-history', 'board']);
+  if (!['threads', 'thread', 'start', 'message', 'press', 'restart', 'archive', 'refresh', 'board', 'board-group', 'board-move', 'save-idea', 'follow', 'unfollow', 'follows', 'follow-history'].includes(input.action)) throw appError(400, 'unsupported project lead action');
+  if (!READ_ONLY_ACTIONS.has(input.action)) {
+    const projectFollow = require('./project-follow.js');
+    const current = await hub.threadSnapshot(source.id);
+    if (!current?.project_lead || current.sessions.filter((session) => session.role === 'lead' && session.live).at(-1)?.name !== input.calling_session) {
+      throw appError(403, 'only a project lead may do that');
+    }
+    if (projectFollow.isBoundUpdateSession(current, input.calling_session)) {
+      throw appError(403, 'follow update turns are read-only');
+    }
+  }
+  if (['follow', 'unfollow', 'follows', 'follow-history'].includes(input.action)) {
+    const projectFollow = require('./project-follow.js');
+    if (input.action === 'follows') {
+      const listed = await projectFollow.list(hub, source);
+      const follows = await Promise.all(listed.follows.map(async (f) => ({ ...f, title: (await clean(f.title)) ?? '[redacted]' })));
+      return {
+        ok: true,
+        follows,
+        ...(listed.delivery_paused ? { delivery_paused: true, paused_reason: listed.paused_reason } : {}),
+      };
+    }
+    if (input.action === 'follow-history') {
+      if (input.thread !== undefined) {
+        if (typeof input.thread !== 'string' || !input.thread.trim()) throw appError(400, 'thread is required');
+        await policy.target(input.thread);
+      }
+      const hist = await projectFollow.followHistory(hub, source, { thread: input.thread });
+      const follows = await Promise.all(hist.follows.map(async (entry) => ({
+        ...entry,
+        title: (await clean(entry.title)) ?? '[redacted]',
+        facts: await Promise.all(entry.facts.map(async (f) => ({ ...f, label: (await clean(f.label)) ?? '[redacted]' }))),
+      })));
+      return { ok: true, follows };
+    }
+    if (!input.thread || typeof input.thread !== 'string') throw appError(400, 'thread is required');
+    await policy.target(input.thread);
+    const opOptions = {
+      operation_id: input.operation_id ?? input.operation,
+      expected_generation: input.expected_generation ?? input.generation,
+    };
+    if (input.action === 'follow') {
+      return projectFollow.follow(hub, source.id, input.thread, opOptions);
+    }
+    return projectFollow.unfollow(hub, source.id, input.thread, opOptions);
+  }
   if (['board', 'board-group', 'board-move', 'save-idea'].includes(input.action)) {
     const boards = require('./boards.js');
     const scope = { machine: source.machine, project: source.project };

@@ -928,7 +928,7 @@
   function frozen() { return !!(thread().handed_off || thread().handoff_op); }
   function liveLead() { return leads().some((s) => s.live); }
   // The composer's own test for whether a message can go: the Send button and the spot-comment buttons share it.
-  // A project lead with no live lead takes one too: sending it starts the lead.
+  // A project lead can accept a message while its session is stopped or recovering.
   const heldQueueOpen = () => Boolean(thread().restart_can_queue);
   const leadReachable = () => liveLead() || !!thread().project_lead || heldQueueOpen();
   function canSendNow() { return leadReachable() && !thread().project_lead_retired && !thread().archived && !frozen(); }
@@ -1117,11 +1117,160 @@
     return box;
   }
 
+  function followUpdateOf() {
+    return (data && data.delivery_status && data.delivery_status.follow_update)
+      || (data && data.thread && data.thread.delivery_status && data.thread.delivery_status.follow_update)
+      || null;
+  }
+
+  let follows = [], followsLoaded = false, followsLoading = false, followsError = '', followsOpen = false, followsLoadedThread = null, followListSig = '';
+  const followWrap = el('div', 'follow-wrap');
+  const followBtn = el('button', 'follow-toggle'); followBtn.type = 'button';
+  followBtn.setAttribute('aria-expanded', 'false'); followBtn.setAttribute('aria-controls', 'thread-follow-list');
+  const followList = el('div', 'follow-list'); followList.id = 'thread-follow-list'; followList.hidden = true;
+  followWrap.append(followBtn, followList);
+
+  async function loadFollows() {
+    if (!id || followsLoading) return;
+    const targetId = id;
+    followsLoading = true;
+    followsError = '';
+    renderFollowControls();
+    try {
+      const res = await fetch(T + '/project-lead-follows');
+      const out = await res.json().catch(() => ({}));
+      if (id !== targetId) return;
+      if (!res.ok) throw new Error(out.detail || out.error || 'http ' + res.status);
+      follows = Array.isArray(out.follows) ? out.follows : [];
+      followsLoaded = true;
+      followsError = '';
+    } catch (e) {
+      if (id !== targetId) return;
+      followsError = e.message;
+    } finally {
+      followsLoading = false;
+      renderFollowControls();
+    }
+  }
+  function closeFollows(restoreFocus) {
+    if (!followsOpen) return;
+    followsOpen = false;
+    renderFollowControls();
+    if (restoreFocus && followBtn.isConnected) followBtn.focus();
+  }
+  function captureFollowFocus(active) {
+    if (!active || !followWrap.contains(active)) return null;
+    if (active === followBtn) return { kind: 'toggle' };
+    if (active.classList.contains('follow-close')) return { kind: 'close' };
+    if (active.classList.contains('follow-refresh')) return { kind: 'refresh' };
+    if (active.classList.contains('follow-retry')) return { kind: 'retry' };
+    if (active.classList.contains('follow-row')) return { kind: 'row', href: active.getAttribute('href') };
+    return { kind: 'any' };
+  }
+  function restoreFollowFocus(hint) {
+    if (!hint || !followWrap.isConnected) return;
+    if (hint.kind === 'toggle') {
+      if (!followBtn.disabled) followBtn.focus();
+      return;
+    }
+    if (!followsOpen || followList.hidden) return;
+    const closeBtn = followList.querySelector('.follow-close');
+    const refreshBtn = followList.querySelector('.follow-refresh');
+    const retryBtn = followList.querySelector('.follow-retry');
+    let target = null;
+    if (hint.kind === 'close') target = closeBtn;
+    else if (hint.kind === 'refresh') target = refreshBtn && !refreshBtn.disabled ? refreshBtn : closeBtn;
+    else if (hint.kind === 'retry') target = retryBtn && !retryBtn.disabled ? retryBtn : (followList.querySelector('a[href], button:not(:disabled)') || closeBtn);
+    else if (hint.kind === 'row') {
+      const rows = Array.from(followList.querySelectorAll('.follow-row'));
+      target = rows.find((r) => r.getAttribute('href') === hint.href) || rows[0] || closeBtn;
+    } else {
+      target = followList.querySelector('button:not(:disabled), a[href]') || closeBtn;
+    }
+    if (target && !target.disabled) target.focus();
+  }
+  function renderFollowControls(externalFocusHint) {
+    followBtn.textContent = '';
+    followBtn.append(document.createTextNode('Followed threads'));
+    if (followsLoaded) followBtn.append(el('span', 'follow-count', String(follows.length)));
+    followBtn.append(el('span', 'follow-caret', followsOpen ? '▴' : '▾'));
+    followBtn.setAttribute('aria-expanded', String(followsOpen));
+    followList.hidden = !followsOpen;
+    if (!followsOpen) {
+      followList.textContent = '';
+      followListSig = '';
+      return;
+    }
+    const nextSig = JSON.stringify([id, followsLoaded, followsLoading, followsError, follows]);
+    if (followListSig === nextSig) return;
+    const focusHint = externalFocusHint !== undefined ? externalFocusHint : captureFollowFocus(document.activeElement);
+    followListSig = nextSig;
+    followList.textContent = '';
+    const listHead = el('div', 'follow-list-head');
+    listHead.append(el('span', '', 'Followed threads'));
+    const metaBox = el('span', 'follow-list-meta');
+    if (followsLoaded) metaBox.append(el('span', '', follows.length + (follows.length === 1 ? ' thread' : ' threads')));
+    const refreshBtn = el('button', 'follow-refresh', '↻');
+    refreshBtn.type = 'button'; refreshBtn.disabled = followsLoading;
+    refreshBtn.setAttribute('aria-label', 'Refresh followed threads'); refreshBtn.title = 'Refresh followed threads';
+    refreshBtn.addEventListener('click', loadFollows);
+    const closeBtn = el('button', 'follow-close', '×');
+    closeBtn.type = 'button'; closeBtn.setAttribute('aria-label', 'Close followed threads');
+    closeBtn.addEventListener('click', () => closeFollows(true));
+    metaBox.append(refreshBtn, closeBtn);
+    listHead.append(metaBox);
+    followList.append(listHead);
+    if (followsLoading && !followsLoaded) {
+      followList.append(el('div', 'follow-list-status', 'Loading followed threads…'));
+    } else if (followsError) {
+      const errBox = el('div', 'follow-list-error');
+      errBox.setAttribute('role', 'alert');
+      errBox.append(el('span', '', 'Could not load followed threads: ' + followsError));
+      const retryBtn = el('button', 'follow-retry', 'Retry');
+      retryBtn.type = 'button'; retryBtn.addEventListener('click', loadFollows);
+      errBox.append(retryBtn);
+      followList.append(errBox);
+    } else if (followsLoaded && follows.length === 0) {
+      const empty = el('div', 'follow-list-empty');
+      empty.append(el('strong', '', 'No followed threads yet'), el('p', '', 'Ask the project lead to follow a thread in this project. It will appear here.'));
+      followList.append(empty);
+    } else if (followsLoaded) {
+      for (const item of follows) {
+        const row = el('a', 'follow-row');
+        row.href = '/wheelchair/app/thread?id=' + encodeURIComponent(item.id);
+        row.append(el('span', '', item.title || item.id), el('span', 'follow-arrow', '›'));
+        followList.append(row);
+      }
+    }
+    if (focusHint && followWrap.isConnected) restoreFollowFocus(focusHint);
+  }
+  followBtn.addEventListener('click', () => {
+    if (followsOpen) closeFollows(false);
+    else {
+      followsOpen = true;
+      followListSig = '';
+      renderFollowControls();
+      loadFollows();
+      const firstTarget = followList.querySelector('button:not([disabled]), a[href]');
+      if (firstTarget) firstTarget.focus();
+    }
+  });
+  document.addEventListener('click', (ev) => {
+    if (!followsOpen) return;
+    const path = ev.composedPath ? ev.composedPath() : [];
+    if (path.includes(followWrap) || followWrap.contains(ev.target)) return;
+    closeFollows(false);
+  });
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape' && followsOpen && followWrap.isConnected && !followList.hidden) { ev.preventDefault(); closeFollows(true); }
+  });
+
   function renderHead() {
     const t = thread();
     const lead = leadSession();
     const active = document.activeElement;
     const focusKey = active && headEl.contains(active) ? active.dataset.headFocus : '';
+    const followFocus = captureFollowFocus(active);
     headDirty = false; sigs.head = headSignature();
     // Wide screens: a one-line title over one line of chips and details. Special threads keep theirs.
     const wide = wideScreen.matches;
@@ -1281,6 +1430,12 @@
     }
     if (!special(t) && line.querySelector('a, button, select')) barControls.appendChild(menuToggle(t));
     headEl.appendChild(line);
+    if (t.project_lead) {
+      renderFollowControls(followFocus);
+      headEl.appendChild(followWrap);
+      if (followFocus) restoreFollowFocus(followFocus);
+      if (followsLoadedThread !== id) { followsLoadedThread = id; loadFollows(); }
+    }
     if (asideChip) headEl.appendChild(asideChip);
     // Back to the same control; in the open menu, a replaced one (Export to Confirm) leaves focus on the menu.
     if (focusKey && !focusHead(focusKey) && menuOpen) { if (!focusHead('head-menu')) focusHead('menu-toggle'); } if (menuOpen && menuScrollTop) line.scrollTop = menuScrollTop;
@@ -2005,12 +2160,15 @@
   }
   function renderDead() {
     const t = thread();
+    const followUpdate = followUpdateOf();
+    const followRecovery = followUpdate?.resume_chat || followUpdate?.state === 'recovering';
     if (liveLead()) startError = '';
     // The hub keeps the latest published start failure on the thread, so it shows again after a
     // reload and wins over this tab's own older one; a failure never published stays local.
     const shownError = (t.lead_start_error && t.lead_start_error.message) || startError || '';
     // A project lead that was never started has not stopped; one that failed to start has.
-    const dead = !t.archived && !frozen() && !t.restart_pending && (leads().length > 0 || t.imported || t.assistant || shownError) && !liveLead();
+    const dead = !t.archived && !frozen() && !t.restart_pending && !followRecovery
+      && (leads().length > 0 || t.imported || t.assistant || shownError) && !liveLead();
     deadEl.hidden = !dead;
     if (!dead) return;
     deadEl.textContent = '';
@@ -2554,8 +2712,9 @@
     });
     const shown = [...delivered.map((p) => ({ text: p.text, queued: null, sent: p.sent })), ...waiting.map((q) => ({ text: q.text, queued: q }))];
     entries.push(...archivedQueueEntries(uniq));
+    const followUpdate = followUpdateOf();
     const retired = thread().project_lead_retired === true;
-    const canSendNow = !retired && !thread().restart_pending && !thread().restart_send_now_blocked && lead && lead.live && lead.ready && !lead.permission_open && !lead.needs_open
+    const canSendNow = !retired && !thread().restart_pending && !thread().restart_send_now_blocked && !followUpdate?.blocks_send_now && lead && lead.live && lead.ready && !lead.permission_open && !lead.needs_open
       && !['typing_paused', 'typing_draft'].includes(lead.delivery?.state)
       && !(lead.limited_until && Date.parse(lead.limited_until) > Date.now()) && !thread().archived;
     for (const p of shown) {
@@ -5599,8 +5758,10 @@
     if (!data) return;
     const t = thread();
     const queuedTotal = Math.max(data.queued, pending.filter((p) => !p.sent).length);
-    queuedNote.hidden = queuedTotal === 0 || Boolean(t.archived);
-    renderDeliveryNote(t, queuedTotal);
+    const followUpdate = followUpdateOf();
+    const hasFollowStatus = Boolean(!t.archived && followUpdate && (followUpdate.text || followUpdate.resume_chat));
+    queuedNote.hidden = (queuedTotal === 0 && !hasFollowStatus) || Boolean(t.archived);
+    renderDeliveryNote(t, queuedTotal, followUpdate);
   }
   function refreshLocalDisplays() {
     if (!data) return;
@@ -5654,7 +5815,8 @@
       sync('stub', [t.stub, t.sessions.length, t.archived, frozen(), Boolean(t.package_of), t.depends_on_parent, t.ready, Boolean(t.saving_files), t.title, t.context, t.parent_pr_url, Boolean(stubRecovery)], renderStub);
     }
     sync('wait', [waitingLine(), accountNames], renderWait);
-    sync('dead', [t.sessions.map((s) => [s.name, s.live]), t.archived, t.handed_off, t.handoff_op, Boolean(t.restart_pending), t.imported, startError, t.lead_start_error && t.lead_start_error.message], renderDead);
+    const followUpdate = followUpdateOf();
+    sync('dead', [t.sessions.map((s) => [s.name, s.live]), t.archived, t.handed_off, t.handoff_op, Boolean(t.restart_pending), t.imported, startError, t.lead_start_error && t.lead_start_error.message, followUpdate?.resume_chat, followUpdate?.state], renderDead);
     sync('pinned', [data.pinned, data.cards.map((c) => [c.answered, c.answered_value, c.answered_by, c.retracted_at]), ideaOpen, deferredOpen, progressOpen, pinsFolded, cardErrors, t.handed_off, t.handoff_op, t.imported], renderPinned);
     const nearBottom = place.near;
     let changed = false;
@@ -5667,7 +5829,7 @@
       prunePrivateSecretForms();
       schedulePrivateEntryExpiry();
       const chatContent = data._rows ? [timelineVersion, sourceNoticeVersion] : data.items;
-      const chatSig = JSON.stringify([chatContent, pending, leads().map((s) => [s.name, s.queue]), takingBack, leadNow && [leadNow.queue, leadNow.ready, leadNow.permission_open, leadNow.needs_open, leadNow.limited_until, leadNow.delivery?.state], sendingNow, slug(), t.archived, t.archive_status, t.archive_warnings, t.archived_queue, t.project_lead_retired, t.retired_cancelled, archiveBusy(), t.handed_off, t.handoff_op, Boolean(t.restart_pending), Boolean(t.restart_send_now_blocked), t.imported, t.kept_files, t.archive_available_files, t.archive_retained_worktree, data.cards, gallerySignature(), data.cards.filter((c) => c.kind === 'post_verify').map((c) => [c.state, c.answered, c.retracted_at, Boolean(pressing[c.id])]), data.cards.filter((c) => c.kind === 'private_secret').map((c) => [c.id, isEligiblePrivateRequest(c)]), data.pinned.map((c) => c.id), pinsFolded, ideaOpen, deferredOpen, chatProgressOpen, cardErrors, declining, commandAsk, commandSending, Object.entries(privateSecretForms).map(([id, f]) => [id, f.mode, f.error, f.openedRaw]), privateEntryStorageRev, privateEntryExpiryTick, data.cards.filter((c) => c.prs).map((c) => [...mergedRepos(c)]), t.pr_states, groupNamesRead, data.comparison_rows, data.comparison_card_ids]);
+      const chatSig = JSON.stringify([chatContent, pending, leads().map((s) => [s.name, s.queue]), takingBack, leadNow && [leadNow.queue, leadNow.ready, leadNow.permission_open, leadNow.needs_open, leadNow.limited_until, leadNow.delivery?.state], sendingNow, slug(), t.archived, t.archive_status, t.archive_warnings, t.archived_queue, t.project_lead_retired, t.retired_cancelled, archiveBusy(), t.handed_off, t.handoff_op, Boolean(t.restart_pending), Boolean(t.restart_send_now_blocked), Boolean(followUpdateOf()?.blocks_send_now), t.imported, t.kept_files, t.archive_available_files, t.archive_retained_worktree, data.cards, gallerySignature(), data.cards.filter((c) => c.kind === 'post_verify').map((c) => [c.state, c.answered, c.retracted_at, Boolean(pressing[c.id])]), data.cards.filter((c) => c.kind === 'private_secret').map((c) => [c.id, isEligiblePrivateRequest(c)]), data.pinned.map((c) => c.id), pinsFolded, ideaOpen, deferredOpen, chatProgressOpen, cardErrors, declining, commandAsk, commandSending, Object.entries(privateSecretForms).map(([id, f]) => [id, f.mode, f.error, f.openedRaw]), privateEntryStorageRev, privateEntryExpiryTick, data.cards.filter((c) => c.prs).map((c) => [...mergedRepos(c)]), t.pr_states, groupNamesRead, data.comparison_rows, data.comparison_card_ids]);
       // An import moving the cutoff (or a hand-off starting) must not wait for the selection:
       // what came before the import has to leave the chat at once.
       const cutoff = JSON.stringify([t.imported && t.imported.at, Boolean(t.handed_off)]);
@@ -6259,7 +6421,7 @@
   poll();
   loadAccountNames();
   window.wcPoller(tick, POLL_MS);
-  let deliveryRetrying = false, queuedNoteSig = '';
+  let deliveryRetrying = false, resumingChat = false, queuedNoteSig = '';
   async function retryDelivery(token) {
     if (deliveryRetrying) return;
     deliveryRetrying = true; syncQueuedNote();
@@ -6267,14 +6429,30 @@
     catch (e) { showError('Could not retry delivery: ' + e.message); }
     finally { await poll(true); deliveryRetrying = false; syncQueuedNote(); }
   }
-  function renderDeliveryNote(t, queuedTotal) {
+  async function resumeChat() {
+    if (resumingChat) return;
+    resumingChat = true; syncQueuedNote();
+    try { await post(T + '/project-lead-resume-chat', {}); showError(''); }
+    catch (e) { showError('Could not resume chat: ' + e.message); }
+    finally { await poll(true); resumingChat = false; syncQueuedNote(); }
+  }
+  function renderDeliveryNote(t, queuedTotal, followUpdate) {
     const delivery = leadSession()?.delivery;
     const status = { starting: 'lead starting', working: 'lead working', delayed: 'delivery delayed', typing_paused: 'paused while Typing is on', typing_draft: 'waiting for the terminal draft to be cleared' }[delivery?.state];
-    const message = queuedTotal + (status ? ' queued: ' + status : t.restart_pending ? ' queued: waiting for the restarted lead' : t.project_lead && !liveLead() ? ' queued: waiting for the lead to start' : ' queued: waiting for the lead to finish its turn');
-    const token = status && !['typing_paused', 'typing_draft'].includes(delivery?.state) && delivery?.retry_token;
-    const signature = JSON.stringify([message, token, deliveryRetrying]);
+    const message = queuedTotal > 0 ? queuedTotal + (status ? ' queued: ' + status : t.restart_pending ? ' queued: waiting for the restarted lead' : t.project_lead && !liveLead() ? ' queued: waiting for the lead to start' : ' queued: waiting for the lead to finish its turn') : '';
+    const token = queuedTotal > 0 && status && !['typing_paused', 'typing_draft'].includes(delivery?.state) && delivery?.retry_token;
+    const followText = followUpdate && (followUpdate.text || '');
+    const showResume = Boolean(followUpdate && followUpdate.resume_chat);
+    const signature = JSON.stringify([message, token, deliveryRetrying, followText, showResume, resumingChat]);
     if (signature === queuedNoteSig) return;
-    queuedNoteSig = signature; queuedNote.textContent = message;
+    queuedNoteSig = signature; queuedNote.textContent = '';
+    if (message) queuedNote.appendChild(document.createTextNode(message));
     if (token) queuedNote.appendChild(button(deliveryRetrying ? 'Retrying…' : 'Retry delivery', 'retry-delivery', () => retryDelivery(token), deliveryRetrying));
+    if (followText || showResume) {
+      const span = el('span', 'follow-update-note' + (message ? ' has-queued' : ''));
+      if (followText) span.appendChild(document.createTextNode(followText));
+      if (showResume) span.appendChild(button(resumingChat ? 'Resuming…' : 'Resume chat', 'resume-chat', resumeChat, resumingChat));
+      queuedNote.appendChild(span);
+    }
   }
 })();

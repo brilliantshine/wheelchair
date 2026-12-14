@@ -2515,6 +2515,40 @@ test('settings: actual Settings Off response while stop is pending confirms stop
   assert.equal((await agents()).stop_checks.some((status) => status.name === 'Project lead for permission-only'), false);
 });
 
+test('regression: normal restart retracts open cards and ordinary silent auto-group stays intact alongside followUpdateRecovery', async (t) => {
+  const c = await setup();
+  t.after(() => close(c));
+  await seed(c);
+  const id = await enableAndCreate(c);
+
+  const hub = new Hub({ stateDir: c.state });
+  t.after(() => hub.close());
+
+  await edit(c, id, (record) => {
+    record.sessions = [{ name: `wc-${id}-lead`, role: 'lead', cli: 'codex', provider: 'gpt', live: false, status: 'ended', queue: [] }];
+    record.cards.push({ id: 'q-normal', kind: 'question', title: 'Normal card', options: [{ id: 'a', label: 'A' }], answered: false });
+    record.cards.push({ id: 'n-normal', kind: 'needs', title: 'Normal needs', answered: false });
+  });
+
+  // 1. Ordinary silent:true wake still sets silent_wake and keeps open cards (no user messages).
+  const silentLead = await hub.withThread(id, () => require('../app/threads.js').restartLead(hub, id, undefined, { silent: true }));
+  assert.equal(silentLead.silent_wake, true);
+  let record = await hub.thread(id);
+  assert.equal(record.cards.find((cardItem) => cardItem.id === 'q-normal').retracted_at, undefined);
+
+  // 2. Ordinary manual restart still retracts open cards and enqueues restart context.
+  await edit(c, id, (th) => {
+    for (const s of th.sessions) { s.live = false; s.status = 'stopped'; delete s.silent_wake; }
+  });
+  await hub.restartLead(id);
+  record = await hub.thread(id);
+  assert.ok(record.cards.find((cardItem) => cardItem.id === 'q-normal').retracted_at);
+  assert.ok(record.cards.find((cardItem) => cardItem.id === 'n-normal').retracted_at);
+  assert.equal(record.sessions.at(-1).silent_wake, undefined);
+  const manualEntries = [...(record.sessions.at(-1).queue || []), ...(record.sent || [])];
+  assert.equal(manualEntries.some((m) => m.restart_context === true || (m.source === 'context' && /\[wc:context restart\]/.test(m.text || ''))), true);
+});
+
 test('deterministic machine project-lead route rejects a caller without its current copy', async t => {
   const c = await setup(); t.after(() => close(c));
   await preferences(c, { project_leads: 'on' });

@@ -1169,6 +1169,7 @@ async function listThreads(hub, lean = true, options = {}) {
       delete thread._live_restart;
       delete thread._live_restart_history;
       delete thread._ended_restart_identities;
+      delete thread._project_follow_recovery;
       delete thread._proposal;
       delete thread.local_run_id;
       delete thread.private_secret_admissions;
@@ -1401,6 +1402,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
       return sendConditionalChat(response, chatResponse);
     }
     const result = await hub.chat(id);
+    if (result?.thread) delete result.thread._project_follow_recovery;
     if (result.thread.stub) {
       const parts = threadsModule.stubParts(result.thread);
       result.thread.stub_text = parts.text;
@@ -1462,6 +1464,9 @@ async function handleThreads(hub, request, response, url, bits, body) {
       if (thread.project_lead) await require('./project-lead.js').guard(hub, thread);
       else if (!thread.assistant) await settings.projectAdmission(hub, thread.machine, thread.project);
       let lead = require('./lead-recipient.js').currentLiveLead(thread);
+      const followRecovery = require('./project-follow-recovery.js');
+      const recoveryHold = Boolean(thread.project_lead && (followRecovery.hasPendingRecovery(thread) || followRecovery.hasUncertainFollowUpdate(thread)));
+      if (recoveryHold) return projectLead.message(hub, thread, messageText);
       if (!lead && !thread.project_lead && await require('./live-restart.js').canAcceptHeldInput(hub, thread)) {
         lead = require('./live-restart.js').heldQueueTarget(thread);
       }
@@ -1548,6 +1553,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
       delete copy._live_restart;
       delete copy._live_restart_history;
       delete copy._ended_restart_identities;
+      delete copy._project_follow_recovery;
       delete copy.local_run_id;
       delete copy.private_secret_admissions;
       delete copy.private_secret_admissions_by_delivery;
@@ -1561,6 +1567,19 @@ async function handleThreads(hub, request, response, url, bits, body) {
   if (request.method === 'POST' && bits.length === 3 && bits[2] === 'undo-handoff') return send(response, 200, await hub.undoHandoff(id));
   if (request.method === 'POST' && bits.length === 3 && bits[2] === 'retry-handoff') return send(response, 200, await hub.runHandoffOperation(id));
   if (request.method === 'POST' && bits.length === 3 && bits[2] === 'cancel-handoff') return send(response, 200, await hub.cancelHandoff(id));
+  if (request.method === 'GET' && bits.length === 3 && bits[2] === 'project-lead-follows') {
+    const thread = await hub.thread(id);
+    if (!thread.project_lead) throw appError(404, 'thread is not a project lead');
+    await require('./project-lead.js').guard(hub, thread);
+    const projectFollow = hub.followList ? { list: hub.followList } : require('./project-follow.js');
+    const listed = await projectFollow.list(hub, thread);
+    return send(response, 200, {
+      follows: (listed?.follows || []).map((row) => ({ id: row.thread_id, title: row.title })),
+    });
+  }
+  if (request.method === 'POST' && bits.length === 3 && bits[2] === 'project-lead-resume-chat') {
+    return send(response, 200, await require('./project-follow-recovery.js').resume(hub, id));
+  }
   if (request.method === 'POST' && bits[2] === 'restart') {
     if (body && (Object.hasOwn(body, 'expected_lead') || Object.hasOwn(body, 'attempt_id'))) {
       return send(response, 200, await hub.liveRestartLead(id, body));
