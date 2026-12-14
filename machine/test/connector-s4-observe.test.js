@@ -146,3 +146,26 @@ test('S4 observeTerminalState: Codex scrolled narrow composer strips right-margi
   assert.equal(obs.composer.draft_text.includes('↑'), false);
   assert.equal(ownPaste.contradicts(obs.composer.draft_text, payload), false);
 });
+
+test('S4 observeTerminalState: Antigravity scrolled narrow composer strips "↑ N more lines" so own-paste does not contradict', () => {
+  const agy = connectors.machine('agy');
+  const ownPaste = require('../lib/own-paste');
+  const payload = '[wc:from wc-sub-lead] Line 1 DELIV-C-222F88F5\nLine 2 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nLine 3\nReply with DELIV-C-222F88F5.';
+  const pane = [
+    '──────────────────────────────',
+    '> ↑ 3 more lines',
+    '  Line 2',
+    '  xxxxxxxxxxxxxxxxxxxxxxxxxxx',
+    '  xxxxxxxxxxxxxxxxxxxxxxxxxxx',
+    '  xxxxxxxxxxxxxxxxxxxxxxxxxx',
+    '  Line 3',
+    '  Reply with DELIV-C-222F88F5.',
+    '──────────────────────────────',
+    'auto · Gemini 4 Hydrogen · low',
+  ].join('\n');
+  const obs = agy.observeTerminalState({}, pane);
+  assert.equal(obs.focus, 'composer');
+  assert.equal(obs.composer.empty, false);
+  assert.equal(obs.composer.draft_text.includes('more lines'), false);
+  assert.equal(ownPaste.contradicts(obs.composer.draft_text, payload), false);
+});
