@@ -129,7 +129,9 @@ test('clicking an unstarted project lead row makes its record and opens its thre
   await expect(page.locator('#msg')).toHaveAccessibleName('Message the project lead');
   await expect(page.locator('#msg')).toHaveAttribute('placeholder', 'Message the project lead');
   await expect(page.locator('#msg')).toBeEnabled();
-  for (const hidden of ['#attach', '.col-side', '#copy', '#dead', '#composer .hint']) await expect(page.locator(hidden)).toBeHidden();
+  await expect(page.locator('#attach')).toBeVisible();
+  await expect(page.locator('#attach')).toBeEnabled();
+  for (const hidden of ['.col-side', '#copy', '#dead', '#composer .hint']) await expect(page.locator(hidden)).toBeHidden();
   await expect(page.locator('.lead-row.current')).toHaveCount(1);
   expect(ctx.machine.sessions.size).toBe(started);
 });
@@ -632,4 +634,206 @@ test('structured project-lead transcript files and literal trailers survive relo
   await page.reload();
   await page.locator('.wc-asst-float').click();
   await expect(page.locator('.wc-asst-convo a.wc-asst-file', { hasText: 'real.txt' })).toHaveCount(1);
+});
+
+test('full project-lead chat sends file-only and text+files on live and not-started leads, preserving order and removal', async ({ page }) => {
+  const usage = await make('/tmp/work/wheelchair', 'Usage page');
+  await settings({ project_leads: 'on' });
+  const id = await leadFor('/tmp/work/wheelchair');
+
+  let uploadSeq = 0;
+  const uploadedPayloads = [];
+  const sentMessages = [];
+  await page.route(`**/api/threads/${id}/uploads*`, async (route) => {
+    uploadSeq++;
+    const reqUrl = new URL(route.request().url());
+    const name = reqUrl.searchParams.get('name') || `file-${uploadSeq}.txt`;
+    const file = `${100 + uploadSeq}-${name}`;
+    const ref = `ref-${uploadSeq}`;
+    uploadedPayloads.push({ name, ref, file });
+    await route.fulfill({ status: 200, json: { path: `/uploads/${file}`, ref, file, name } });
+  });
+  await page.route(`**/api/threads/${id}/messages`, async (route) => {
+    const body = route.request().postDataJSON();
+    sentMessages.push(body);
+    await route.fulfill({ status: 200, json: { ok: true, id: `msg-${sentMessages.length}`, at: new Date().toISOString() } });
+  });
+
+  // Not-started project lead: file-only send with ordering and removal.
+  await thread(page, id);
+  await expect(page.locator('#attach')).toBeVisible();
+  await page.locator('#attachment-input').setInputFiles([
+    { name: 'a.txt', mimeType: 'text/plain', buffer: Buffer.from('A') },
+    { name: 'b.txt', mimeType: 'text/plain', buffer: Buffer.from('B') },
+    { name: 'c.txt', mimeType: 'text/plain', buffer: Buffer.from('C') },
+  ]);
+  await expect(page.locator('.attachment-chip')).toHaveCount(3);
+  await expect(page.locator('.attachment-chip')).toHaveText([/a\.txt/, /b\.txt/, /c\.txt/]);
+  await page.getByRole('button', { name: 'Remove b.txt' }).click();
+  await expect(page.locator('.attachment-chip')).toHaveCount(2);
+  await expect(page.locator('.attachment-chip')).toHaveText([/a\.txt/, /c\.txt/]);
+
+  await page.locator('#send').click();
+  await expect.poll(() => sentMessages.length).toBe(1);
+  expect(sentMessages[0]).toEqual({ text: '', attachment_refs: ['ref-1', 'ref-2'] });
+  await expect(page.locator('.attachment-chip')).toHaveCount(0);
+
+  // Live project lead: text + file and transcript reload.
+  await seed(id, usage.id, []);
+  await page.route(`**/api/threads/${id}/chat*`, async (route) => {
+    const headers = { ...route.request().headers() }; delete headers['if-none-match'];
+    const response = await route.fetch({ headers });
+    const body = await response.json();
+    const item = { type: 'human', at: '2026-01-04T00:00:00.000Z', text: 'check this', attachments: [{ file: '103-d.txt', name: 'd.txt' }] };
+    if (body.page) body.page.rows.push({ key: 'fixture:live', item });
+    else body.items.push(item);
+    await route.fulfill({ response, json: body, headers: { 'content-type': 'application/json' } });
+  });
+  await page.reload();
+  await page.locator('#msg').fill('check this');
+  await page.locator('#attachment-input').setInputFiles({ name: 'd.txt', mimeType: 'text/plain', buffer: Buffer.from('D') });
+  await expect(page.locator('.attachment-chip')).toHaveCount(1);
+  await page.locator('#send').click();
+  await expect.poll(() => sentMessages.length).toBe(2);
+  expect(sentMessages[1]).toEqual({ text: 'check this', attachment_refs: ['ref-3'] });
+  await expect(page.locator('#msg')).toHaveValue('');
+  await expect(page.locator('#chat a.sent-file', { hasText: 'd.txt' })).toHaveCount(1);
+  await page.reload();
+  await expect(page.locator('#chat a.sent-file', { hasText: 'd.txt' })).toHaveCount(1);
+});
+
+test('full project-lead chat preserves staged refs on upload and submission retry', async ({ page }) => {
+  await make('/tmp/work/wheelchair', 'Usage page');
+  await settings({ project_leads: 'on' });
+  const id = await leadFor('/tmp/work/wheelchair');
+
+  const uploads = [];
+  let failSecondUpload = true;
+  let failFirstMessage = true;
+  const sentMessages = [];
+  await page.route(`**/api/threads/${id}/uploads*`, async (route) => {
+    const name = new URL(route.request().url()).searchParams.get('name');
+    uploads.push(name);
+    if (name === 'second.txt' && failSecondUpload) {
+      failSecondUpload = false;
+      await route.fulfill({ status: 500, json: { error: 'upload failed' } });
+      return;
+    }
+    const idx = uploads.length;
+    await route.fulfill({ status: 200, json: { path: `/uploads/${idx}-${name}`, ref: `ref-${name}`, file: `${idx}-${name}`, name } });
+  });
+  await page.route(`**/api/threads/${id}/messages`, async (route) => {
+    const body = route.request().postDataJSON();
+    if (failFirstMessage) {
+      failFirstMessage = false;
+      await route.fulfill({ status: 500, json: { error: 'queue failed' } });
+      return;
+    }
+    sentMessages.push(body);
+    await route.fulfill({ status: 200, json: { ok: true, id: 'msg-retry', at: new Date().toISOString() } });
+  });
+
+  await thread(page, id);
+  await page.locator('#msg').fill('retry me');
+  await page.locator('#attachment-input').setInputFiles([
+    { name: 'first.txt', mimeType: 'text/plain', buffer: Buffer.from('1') },
+    { name: 'second.txt', mimeType: 'text/plain', buffer: Buffer.from('2') },
+  ]);
+  await page.locator('#send').click();
+  await expect(page.locator('#error')).toContainText('Upload failed:');
+  await expect(page.locator('#msg')).toHaveValue('retry me');
+  await expect(page.locator('.attachment-chip')).toHaveCount(2);
+
+  // Retry: first.txt is already staged as ref, only second.txt uploads, then /messages fails.
+  await page.locator('#send').click();
+  await expect(page.locator('#error')).toContainText('Message not sent:');
+  await expect(page.locator('#msg')).toHaveValue('retry me');
+  await expect(page.locator('.attachment-chip')).toHaveCount(2);
+
+  // Second retry: neither file re-uploads, /messages succeeds.
+  await page.locator('#send').click();
+  await expect.poll(() => sentMessages.length).toBe(1);
+  expect(uploads).toEqual(['first.txt', 'second.txt', 'second.txt']);
+  expect(sentMessages[0]).toEqual({ text: 'retry me', attachment_refs: ['ref-first.txt', 'ref-second.txt'] });
+  await expect(page.locator('#msg')).toHaveValue('');
+  await expect(page.locator('.attachment-chip')).toHaveCount(0);
+});
+
+test('full project-lead chat file-only take-back recovers lost response and resends without re-upload', async ({ page }) => {
+  const usage = await make('/tmp/work/wheelchair', 'Usage page');
+  await settings({ project_leads: 'on' });
+  const id = await leadFor('/tmp/work/wheelchair');
+  await seed(id, usage.id, []);
+  const queuedItem = { id: 'q-file-1', text: '', source: 'user', at: '2026-01-05T00:00:00.000Z', attachments: [{ ref: 'ref-spec', file: '123-spec.txt', name: 'spec.txt' }] };
+  await ctx.patch(id, (t) => {
+    t.sessions[0].queue = [queuedItem];
+    t.queues = { [t.sessions[0].name]: [queuedItem] };
+  });
+
+  let dropFirstTakeBack = true;
+  const takeBackCalls = [];
+  let uploadCalls = 0;
+  const sentMessages = [];
+  await page.route(`**/api/threads/${id}/uploads*`, async (route) => {
+    uploadCalls++;
+    await route.fulfill({ status: 200, json: { path: '/uploads/999-unexpected.txt', ref: 'unexpected', file: '999-unexpected.txt', name: 'unexpected.txt' } });
+  });
+  await page.route(`**/api/threads/${id}/take-back`, async (route) => {
+    const body = route.request().postDataJSON();
+    takeBackCalls.push(body);
+    if (!body.ack && dropFirstTakeBack) {
+      dropFirstTakeBack = false;
+      await route.abort();
+      return;
+    }
+    if (body.ack) {
+      await route.fulfill({ status: 200, json: { ok: true } });
+      return;
+    }
+    await ctx.patch(id, (t) => {
+      t.sessions[0].queue = [];
+      t.queues = { [t.sessions[0].name]: [] };
+      t.taken_back = [{ id: queuedItem.id, at: queuedItem.at, taken_back_at: new Date().toISOString() }];
+    });
+    await route.fulfill({ status: 200, json: { taken_back: true, text: '', attachments: [{ ref: 'ref-spec', file: '123-spec.txt', name: 'spec.txt' }] } });
+  });
+  await page.route(`**/api/threads/${id}/messages`, async (route) => {
+    sentMessages.push(route.request().postDataJSON());
+    await route.fulfill({ status: 200, json: { ok: true, id: 'msg-resent', at: new Date().toISOString() } });
+  });
+
+  await thread(page, id);
+  await expect(page.locator('#chat .pending .take-back')).toBeVisible();
+  await page.locator('#chat .pending .take-back').click();
+  await expect(page.locator('#take-back-note')).toContainText(/checking/i);
+
+  // Reload recovers the pending take-back, restores the chip, and ACKs.
+  await page.reload();
+  await expect(page.locator('.attachment-chip')).toHaveCount(1);
+  await expect(page.locator('.attachment-chip')).toContainText('spec.txt');
+  await expect.poll(() => takeBackCalls.some((c) => c.id === 'q-file-1' && c.ack === true)).toBe(true);
+
+  // Resend file-only without re-uploading.
+  await page.locator('#send').click();
+  await expect.poll(() => sentMessages.length).toBe(1);
+  expect(sentMessages[0]).toEqual({ text: '', attachment_refs: ['ref-spec'] });
+  expect(uploadCalls).toBe(0);
+});
+
+test('full project-lead chat migrates legacy draft on full-first load without premature overwrite', async ({ page }) => {
+  await make('/tmp/work/wheelchair', 'Usage page');
+  await settings({ project_leads: 'on' });
+  const id = await leadFor('/tmp/work/wheelchair');
+  await open(page, 'threads');
+  await page.evaluate((tid) => {
+    localStorage.setItem('wc-draft:thread:' + tid, 'legacy project lead draft');
+  }, id);
+  await thread(page, id);
+  await expect(page.locator('#msg')).toBeEnabled();
+  await expect(page.locator('#msg')).toHaveValue('legacy project lead draft');
+  await page.evaluate((tid) => {
+    localStorage.removeItem('wc-draft:thread:' + tid);
+  }, id);
+  await page.reload();
+  await expect(page.locator('#msg')).toHaveValue('legacy project lead draft');
 });

@@ -110,3 +110,42 @@ test('merges disjoint edits and notifies another tab after committed writes', as
   await other.evaluate(() => store.close());
   await other.close();
 });
+
+test('finishSend checks textVersion across round-trip edits and allows metadata-only sends', async ({ page }) => {
+  const out = await page.evaluate(async () => {
+    const a = WCProjectLeadDraft.open('ver'), b = WCProjectLeadDraft.open('ver');
+    await a.edit('', 'hello');
+    await a.pending('meta-1');
+    const capture = await a.startSend('hello', []);
+    await b.edit('hello', 'intermediate');
+    await b.edit('intermediate', 'hello');
+    const afterRoundTrip = await a.finishSend(capture);
+    await a.pending('meta-2');
+    const identCapture = await a.startSend('hello', []);
+    await a.abandon('meta-1');
+    const afterClean = await a.finishSend(identCapture);
+    await a.close(); await b.close();
+    return { captureAccepted: capture.accepted, afterRoundTrip, identAccepted: identCapture.accepted, afterClean };
+  });
+  expect(out.captureAccepted).toBe(true);
+  expect(out.afterRoundTrip.text).toBe('hello');
+  expect(out.identAccepted).toBe(true);
+  expect(out.afterClean.text).toBe('');
+});
+
+test('stale credential edit preserves latest safe text and scrubbed pause without raw secret', async ({ page }) => {
+  const out = await page.evaluate(async () => {
+    const a = WCProjectLeadDraft.open('cred'), b = WCProjectLeadDraft.open('cred');
+    await a.read(); await b.read();
+    await a.edit('', 'newer safe');
+    const secret = 'sk-proj-' + 'AbCdEf1234567890AbCdEf123456';
+    const paused = await b.edit('', 'stale note ' + secret);
+    const blocked = await a.startSend('newer safe', []);
+    await a.close(); await b.close();
+    return { paused, blocked, secret };
+  });
+  expect(out.paused.text).toBe('newer safe');
+  expect(out.paused.paused).toEqual({ base: 'stale note [credential removed]', live: 'newer safe' });
+  expect(JSON.stringify(out.paused)).not.toContain(out.secret);
+  expect(out.blocked.accepted).toBe(false);
+});
