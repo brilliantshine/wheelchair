@@ -3622,3 +3622,37 @@ test('receipt-bound file turns interpret reserved prefixes literally on both cha
     }
   }
 });
+
+test('Codex receipt publishes wrapper-shaped file turns and excludes adjacent internal wrappers on both routes', async (t) => {
+  const { deliveryText, sentMetadata } = require('../app/project-lead-attachments.js');
+  const ctx = await setup();
+  t.after(() => close(ctx));
+  const ordinary = await thread(ctx);
+  await preferences(ctx, { project_leads: 'on' });
+  const id = (await create(ctx, 'hub', ordinary.project)).body.thread;
+  const statePath = path.join(ctx.state, 'threads', id + '.json');
+  const initial = JSON.parse(await fs.readFile(statePath, 'utf8'));
+  const name = `wc-${id}-lead`, at = '2026-01-05T00:00:00.000Z';
+  for (const [i, prefix] of ['# AGENTS.md', '<environment_context>'].entries()) {
+    const source = { source: 'user', text: `${prefix}\nfile question`, attachments: [{ file: '1-sample.txt', name: 'sample.txt', ref: 'ref', path: '/private/sample.txt' }] };
+    const submitted = deliveryText(source.text, source.attachments);
+    const line = row => JSON.stringify(row) + '\n';
+    const msg = text => ({ type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] } });
+    const start = [ { type: 'event_msg', payload: { type: 'task_started', turn_id: 'file' } }, { type: 'turn_context', payload: { turn_id: 'file' } }, msg(`${prefix}\ninternal wrapper`), msg(submitted), { type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'actual reply' }] } } ].map(line).join('');
+    const evidence = line({ type: 'event_msg', payload: { type: 'item_completed', turn_id: 'file', item: { type: 'UserMessage', content: [{ type: 'input_text', text: submitted }] } } });
+    const transcript = path.join(ctx.state, `codex-wrapper-${i}.jsonl`);
+    await fs.writeFile(transcript, start);
+    const state = structuredClone(initial);
+    state.sessions = [{ name, role: 'lead', live: false, cli: 'codex', status: 'ended', queue: [], transcript_path: transcript }];
+    state.sent = [{ to: name, text: submitted, source: 'user', submit_id: `wrapper-${i}`, at, transcript_record: { turn_id: 'file', offset: Buffer.byteLength(start) }, ...sentMetadata(source) }];
+    await fs.writeFile(statePath, JSON.stringify(state));
+    for (const suffix of ['/chat', '/chat?compact=1']) await api(ctx, `/threads/${id}${suffix}`);
+    await fs.appendFile(transcript, evidence);
+    for (const suffix of ['/chat', '/chat?compact=1', '/chat', '/chat?compact=1']) {
+      const response = await api(ctx, `/threads/${id}${suffix}`);
+      assert.equal(response.status, 200);
+      const items = response.body.items || response.body.page.rows.map(row => row.item).filter(Boolean);
+      assert.deepEqual(items.map(row => [row.type, row.text, row.attachments || null]), [['human', source.text, [{ file: '1-sample.txt', name: 'sample.txt' }]], ['assistant', 'actual reply', null]]);
+    }
+  }
+});
