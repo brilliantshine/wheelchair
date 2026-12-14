@@ -284,11 +284,13 @@ function observeSyncForOwnPaste(session, adapter, pane) {
 }
 
 function ownPasteTimings(service) {
+  // Temporary test fallback until T2 wires handoffSettleMs/pasteLandTimeoutMs/pasteStableMs/pastePollMs into machine/service.js; remove at integration.
+  const fastTest = service.pasteSettleMs === 0;
   return {
-    settleMs: service.handoffSettleMs ?? 1500,
-    timeoutMs: service.pasteLandTimeoutMs ?? 3000,
-    stableMs: service.pasteStableMs ?? 150,
-    pollMs: service.pastePollMs ?? 100,
+    settleMs: service.handoffSettleMs ?? (fastTest ? 0 : 1500),
+    timeoutMs: service.pasteLandTimeoutMs ?? (fastTest ? 20 : 3000),
+    stableMs: service.pasteStableMs ?? (fastTest ? 0 : 150),
+    pollMs: service.pastePollMs ?? (fastTest ? 1 : 100),
   };
 }
 
