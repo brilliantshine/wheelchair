@@ -45,10 +45,10 @@ async function setupService(root, { paneText = IDLE_CLAUDE, serviceOptions = {} 
     submitVerifyPollMs: 5,
     ...serviceOptions,
   });
-  instance.pasteLandTimeoutMs = serviceOptions.pasteLandTimeoutMs;
-  instance.pasteStableMs = serviceOptions.pasteStableMs;
-  instance.pastePollMs = serviceOptions.pastePollMs;
-  instance.handoffSettleMs = serviceOptions.handoffSettleMs;
+  instance.pasteLandTimeoutMs = serviceOptions.pasteLandTimeoutMs ?? 20;
+  instance.pasteStableMs = serviceOptions.pasteStableMs ?? 0;
+  instance.pastePollMs = serviceOptions.pastePollMs ?? 1;
+  instance.handoffSettleMs = serviceOptions.handoffSettleMs ?? 0;
   let typingActive = false;
   let typingStamp = null;
   instance.typing = {
@@ -506,14 +506,14 @@ test('S3-9: takeover lease live after paste holds as held_takeover with no keys;
     assert.equal(heldRetry.body.reason, 'held_takeover');
     assert.equal(env.enters(), 0);
 
-    // Lease ends with paste unsent -> surfaces "held because the terminal was taken over"
+    // Lease ends with paste unsent -> surfaces takeover_ended
     env.setTypingActive(false);
     const stuck = await api(env, 'POST', '/v1/lead-input/wc-t-lead/submit', {
       id: 'r-takeover', text: 'takeover msg', kind: 'user',
       pane_generation: 1, session_instance: 'inst-1', account: 'default-claude', intent: 'ordinary',
     });
     assert.equal(stuck.body.disposition, 'buffered');
-    assert.equal(stuck.body.reason, 'held because the terminal was taken over');
+    assert.equal(stuck.body.reason, 'takeover_ended');
     assert.equal(env.enters(), 0);
 
     // Collin's own Enter starts a turn -> transcript lookup settles once
@@ -583,6 +583,8 @@ test('S3-10: browser Enter on unedited owned draft continues with write-ahead; e
   });
   sessions['wc-1-lead'].lead_input.receipts['rcpt-1'].paste_record = pasteRec;
   await ctrl.setOwnedDraft('wc-1-lead', { receipt_id: 'rcpt-1', draft_text: 'hello\nworld', paste_record: pasteRec });
+  assert.equal(sessions['wc-1-lead'].lead_terminal.owned_draft.draft_text, undefined);
+  assert.ok(sessions['wc-1-lead'].lead_terminal.owned_draft.draft_digest);
 
   // Editing key on owned draft -> owned_draft_protected
   await assert.rejects(
@@ -609,4 +611,84 @@ test('S3-10: browser Enter on unedited owned draft continues with write-ahead; e
     () => ctrl.handleKey('wc-1-lead', { keys: 'Enter' }),
     err => err.status === 409 && err.reason === 'browser_draft_submission_disabled'
   );
+});
+
+test('S3-12: liveSubmitBlock final Enter recheck blocks on contradiction even when leadInputEnterEvidenceOnly is false', async () => {
+  const root = await makeTemp('lead-s3-12-');
+  const env = await setupService(root);
+  const adapter = connectors.machine('claude');
+  const origEvidenceOnly = adapter.leadInputEnterEvidenceOnly;
+  const origObserve = adapter.observeTerminalState;
+  let observeCalls = 0;
+  const restore = patchAdapter(adapter, {
+    boundary: () => ({ file: 'log.jsonl', offset: 10 }),
+    evidence: () => ({ disposition: 'pending' }),
+    turn: () => ({ turn_id: null, turn_state: 'ended' }),
+  });
+  adapter.leadInputEnterEvidenceOnly = false;
+  adapter.observeTerminalState = (_session, pane) => {
+    observeCalls++;
+    const base = origObserve(_session, pane);
+    // Flip to contradicting text on the final liveSubmitBlock synchronous recheck (after preEnterObs passed).
+    if (observeCalls >= 6 && base?.composer && !base.composer.empty) {
+      return { ...base, composer: { ...base.composer, draft_text: 'foreign unrelated text' } };
+    }
+    return base;
+  };
+  try {
+    seedLead(env);
+    await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'e1' });
+    env.setOnPaste(() => env.setPane('auto mode on\n❯ intended payload\n'));
+    const res = await api(env, 'POST', '/v1/lead-input/wc-t-lead/submit', {
+      id: 'r-contradict-non-ev', text: 'intended payload', kind: 'user',
+      pane_generation: 1, session_instance: 'inst-1', account: 'default-claude', intent: 'ordinary',
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.disposition, 'buffered');
+    assert.equal(res.body.reason, 'draft_unverified_before_enter');
+    assert.equal(env.enters(), 0);
+  } finally {
+    adapter.leadInputEnterEvidenceOnly = origEvidenceOnly;
+    adapter.observeTerminalState = origObserve;
+    restore();
+    await env.close();
+  }
+});
+
+test('S3-13: submitConsultation paste that has not landed yet records pendingConsultations and retries Enter-only', async () => {
+  const root = await makeTemp('lead-s3-13-');
+  const env = await setupService(root);
+  const adapter = connectors.machine('claude');
+  const restore = patchAdapter(adapter, {
+    boundary: () => ({ file: 'log.jsonl', offset: 10 }),
+    evidence: () => ({ disposition: 'pending' }),
+    turn: () => ({ turn_id: null, turn_state: 'ended' }),
+  });
+  try {
+    seedLead(env);
+    await api(env, 'POST', '/v1/lead-input/wc-t-lead/enroll', { enrollment_id: 'e1' });
+    const deadline = Date.now() + 10000;
+    // Paste fires, but echo has not landed in the box before pasteLandTimeoutMs expires.
+    const first = await api(env, 'POST', '/v1/lead-input/wc-t-lead/consultation', {
+      request_id: 'c-slow', text: 'slow consult', deadline, pane_generation: 1, session_instance: 'inst-1',
+    });
+    assert.equal(first.status, 409);
+    assert.equal(env.pastes(), 1);
+    assert.equal(env.enters(), 0);
+    const pending = env.instance.pendingConsultations.get('wc-t-lead');
+    assert.equal(pending?.request_id, 'c-slow');
+    assert.ok(pending?.paste_record);
+
+    // Same-request retry within deadline once box holds the paste -> Enter-only continuation (no second paste).
+    env.setPane('auto mode on\n❯ slow consult\n');
+    const retry = await api(env, 'POST', '/v1/lead-input/wc-t-lead/consultation', {
+      request_id: 'c-slow', text: 'slow consult', deadline, pane_generation: 1, session_instance: 'inst-1',
+    });
+    assert.equal(retry.status, 200);
+    assert.equal(env.pastes(), 1);
+    assert.equal(env.enters(), 1);
+  } finally {
+    restore();
+    await env.close();
+  }
 });
