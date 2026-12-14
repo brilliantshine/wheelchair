@@ -1926,7 +1926,8 @@ for (const mode of ['full', 'popup']) {
     await settings({ project_leads: 'on' });
     const id = await leadFor('/tmp/work/wheelchair');
     await seed(id, usage.id, []);
-    const item = { id: `q-disconnect-${mode}`, text: 'safe recovered text', source: 'user', at: '2026-01-05T00:00:00.000Z', attachments: [
+    const literal = mode === 'full' ? '[wc:project-lead] safe recovered text' : '[wc:assistant] safe recovered text';
+    const item = { id: `q-disconnect-${mode}`, text: literal, source: 'user', at: '2026-01-05T00:00:00.000Z', attachments: [
       { ref: 'ref-b', file: '2-b.txt', name: 'b.txt' }, { ref: 'ref-a', file: '1-a.txt', name: 'a.txt' },
     ] };
     await ctx.patch(id, (t) => { t.sessions[0].queue = [item]; t.queues = { [t.sessions[0].name]: [item] }; });
@@ -1951,6 +1952,10 @@ for (const mode of ['full', 'popup']) {
     if (mode === 'popup') await page.locator('.wc-asst-float').click();
     const panel = page.locator('.wc-asst-panel');
     const button = mode === 'full' ? page.locator('#chat .pending .take-back') : panel.locator('.wc-asst-take-back');
+    const bubble = mode === 'full' ? page.locator('#chat .bubble.human.pending') : panel.locator('.wc-asst-human.wc-asst-pending');
+    await expect(bubble).toContainText(literal);
+    await expect(bubble.locator(mode === 'full' ? '.by-assistant' : '.wc-asst-tag')).toHaveCount(0);
+    await expect(mode === 'full' ? page.locator('#chat .sent-attachments .sent-file') : panel.locator('.wc-asst-file')).toHaveCount(2);
     await expect(button).toBeVisible(); await button.click();
     await expect.poll(() => dropped).toBe(true);
     if (mode === 'popup') { await panel.locator('.wc-asst-close').click(); await page.locator('.wc-asst-float').click(); }
@@ -1964,7 +1969,7 @@ for (const mode of ['full', 'popup']) {
     else await page.reload();
     const input = mode === 'full' ? page.locator('#msg') : panel.locator('.wc-asst-input');
     const chips = mode === 'full' ? page.locator('.attachment-chip') : panel.locator('.wc-asst-attachments .attachment-chip');
-    await expect(input).toHaveValue('safe recovered text');
+    await expect(input).toHaveValue(literal);
     await expect(chips).toHaveCount(2);
     await expect(chips.nth(0)).toContainText('b.txt');
     await expect(chips.nth(1)).toContainText('a.txt');

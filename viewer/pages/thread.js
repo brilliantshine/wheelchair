@@ -2550,7 +2550,7 @@
   }
 
   function pendingText(text) {
-    const by = text.startsWith('[wc:project-lead] ') ? 'project-lead' : text.startsWith('[wc:assistant] ') ? 'assistant' : null;
+    const by = thread().project_lead ? null : text.startsWith('[wc:project-lead] ') ? 'project-lead' : text.startsWith('[wc:assistant] ') ? 'assistant' : null;
     const prefix = by === 'project-lead' ? '[wc:project-lead] ' : by === 'assistant' ? '[wc:assistant] ' : '';
     const plain = by ? text.slice(prefix.length) : text;
     const match = by && /^\[card [^\]]+\] (.*)$/s.exec(plain);
@@ -2925,7 +2925,7 @@
       && !(lead.limited_until && Date.parse(lead.limited_until) > Date.now()) && !thread().archived;
     for (const p of shown) {
       const structuredBy = p.queued && typeof p.queued.by === 'string' && p.queued.by ? p.queued.by : null;
-      const shownText = structuredBy ? { text: p.text, by: structuredBy, card: false } : pendingText(p.text);
+      const shownText = structuredBy || Array.isArray(p.queued?.attachments) || Array.isArray(p.attachments) ? { text: p.text, by: structuredBy, card: false } : pendingText(p.text);
       const parts = Array.isArray(p.queued?.attachments) || Array.isArray(p.attachments) || thread().project_lead || shownText.by === 'project-lead'
         ? { text: shownText.text, files: p.queued?.attachments || p.attachments || [] } : splitAttached(shownText.text);
       const pkey = uniq('pending:' + (structuredBy ? structuredBy + ':' : '') + p.text);
@@ -2933,7 +2933,7 @@
       const key = p.queued && (p.queued.id || at);
       const isCardQueue = Boolean(p.queued && p.queued.source === 'card');
       const transferred = Boolean(p.queued?.terminal_transferred);
-      const canTakeBack = Boolean(p.queued && !transferred && !isCardQueue && !thread().archived && !structuredBy && !/^\[wc:(?:assistant|project-lead)\](?:\s|$)/.test(String(p.queued.text || '')));
+      const canTakeBack = Boolean(p.queued && !transferred && !isCardQueue && !thread().archived && !structuredBy && p.queued.source === 'user' && (thread().project_lead || Array.isArray(p.queued.attachments) || !/^\[wc:(?:assistant|project-lead)\](?:\s|$)/.test(String(p.queued.text || ''))) );
       entries.push({ key: pkey, sig: JSON.stringify([p.sent, Boolean(p.queued), p.queued && p.queued.source, structuredBy, transferred, at, canSendNow, at && sendingNow[at], Boolean(key && takingBack[key]), Boolean(p.queued && p.queued.submit_id), Boolean(p.queued && p.queued.fromLiveLead), canTakeBack]), make: () => {
         const b = el('div', 'bubble human pending' + (shownText.card ? ' card' : ''), parts.text);
         const agent = agentName(shownText.by);

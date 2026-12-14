@@ -641,12 +641,12 @@
     }
     for (const q of waiting) {
       const rawWaiting = typeof q.original_text === 'string' ? q.original_text : q.text;
-      const fromProjectLead = /^\[wc:project-lead\](?:\s|$)/.test(String(rawWaiting || ''));
-      const bubble = el('div', 'wc-asst-human wc-asst-pending', fromProjectLead ? String(rawWaiting).replace(/^\[wc:project-lead\]\s*/, '') : rawWaiting);
+      const structured = c.kind === 'lead' || Array.isArray(q.attachments) || !!q.by; const fromProjectLead = q.by === 'project-lead' || (!structured && /^\[wc:project-lead\](?:\s|$)/.test(String(rawWaiting || '')));
+      const bubble = el('div', 'wc-asst-human wc-asst-pending', fromProjectLead && !structured ? String(rawWaiting).replace(/^\[wc:project-lead\]\s*/, '') : rawWaiting);
       if (fromProjectLead) bubble.prepend(el('span', 'wc-asst-tag', 'From your project lead'));
       if (q.terminal_transferred) bubble.append(el('span', 'wc-asst-queued-tag', 'may already be sent'));
       else bubble.append(el('span', 'wc-asst-queued-tag', 'queued'));
-      if (!q.terminal_transferred && !d.thread.archived && !/^\[wc:(?:assistant|project-lead)\](?:\s|$)/.test(String(q.text || ''))) {
+      if (!q.terminal_transferred && !d.thread.archived && q.source === 'user' && !q.by && (structured || !/^\[wc:(?:assistant|project-lead)\](?:\s|$)/.test(String(q.text || '')))) {
         if (q.submit_id) bubble.append(el('span', 'wc-asst-queued-tag', 'may already be sent'));
         else {
           const key = q.id || q.at;

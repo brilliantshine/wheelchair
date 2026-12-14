@@ -2770,13 +2770,13 @@ async function recordDelivery(hub, thread, target, next, {
   await hub.appendSent(thread, trimmed);
 }
 
-function isTakeBackableUserEntry(entry) {
+function isTakeBackableUserEntry(entry, thread) {
   return Boolean(
     entry
     && entry.source === 'user'
     && !entry.attribution
     && !entry.handoff_operation_id
-    && !/^\[wc:(?:assistant|project-lead)\](?:\s|$)/.test(String(entry.text || '')),
+    && (thread.project_lead || Array.isArray(entry.attachments) || typeof entry.raw_text === 'string' || !/^\[wc:(?:assistant|project-lead)\](?:\s|$)/.test(String(entry.text || ''))),
   );
 }
 
@@ -2808,7 +2808,7 @@ async function takeBack(hub, thread, { id, at, ack }) {
   const leads = [...thread.sessions].reverse().filter(s => s.role === 'lead');
   for (const lead of [...leads.filter(s => s.live), ...leads.filter(s => !s.live)]) {
     if (require('./typing-transfers.js').active(hub, thread.id, lead.name)) throw appError(409, 'terminal input is being reconciled');
-    const index = (lead.queue || []).findIndex(item => isTakeBackableUserEntry(item) && (msgId ? item.id === msgId : item.at === msgAt));
+    const index = (lead.queue || []).findIndex(item => isTakeBackableUserEntry(item, thread) && (msgId ? item.id === msgId : item.at === msgAt));
     if (index < 0) continue;
     const candidate = lead.queue[index];
     if (candidate.submit_id && !refusedBeforeTypingWrite(candidate)) {
