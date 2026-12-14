@@ -10,6 +10,12 @@ const { startWorld, signIn } = require('./helpers/app-threads-world');
 const { api, card } = require('./helpers/app');
 
 const SIZES = [['phone', { width: 390, height: 844 }], ['desktop', { width: 1280, height: 800 }]];
+const captureDir = process.env.WHEELCHAIR_PROJECT_MEMORY_CAPTURES;
+
+async function captureMemory(page, state) {
+  if (!captureDir || test.info().project.name !== 'chromium') return;
+  await page.screenshot({ path: path.join(captureDir, `project-memory-${state}.png`) });
+}
 
 let ctx;
 test.beforeAll(async () => { ctx = await startWorld({ allowReset: true }); });
@@ -640,13 +646,13 @@ for (const [name, size] of SIZES) {
     else await thread(page, id);
     await page.getByRole('button', { name: 'Memory', exact: true }).click();
     await expect(page.getByText('Keep changes small and reviewable; explain trade-offs before choosing.')).toBeVisible();
-    if (test.info().project.name === 'chromium') await page.screenshot({ path: `/tmp/wc-t3-${name}-review.png` });
+    await captureMemory(page, `${name}-review`);
     const search = page.getByRole('searchbox', { name: 'Search memory' });
     await search.fill('missing'); await expect(page.getByText('No matching memories.')).toBeVisible();
     await search.fill(''); await expect(page.getByText('Keep changes small and reviewable; explain trade-offs before choosing.')).toBeVisible();
     await page.getByRole('button', { name: 'Edit Working convention' }).click();
     await page.locator('#memory-draft').fill('Keep changes small and reviewable. Discuss trade-offs with Collin before choosing an approach.');
-    if (test.info().project.name === 'chromium') await page.screenshot({ path: `/tmp/wc-t3-${name}-edit.png` });
+    await captureMemory(page, `${name}-edit`);
     await page.getByRole('button', { name: 'Save correction' }).click();
     await expect(page.getByText('Could not save your correction. Try again.')).toBeVisible();
     await expect(page.locator('#memory-draft')).toHaveValue('Keep changes small and reviewable. Discuss trade-offs with Collin before choosing an approach.');
@@ -657,7 +663,7 @@ for (const [name, size] of SIZES) {
     expect(patches[1].revision).toBe('r1');
     await page.getByRole('button', { name: 'Save correction' }).click();
     await expect(page.getByText(/Correction saved/)).toBeVisible();
-    if (name === 'phone' && test.info().project.name === 'chromium') await page.screenshot({ path: '/tmp/wc-t3-phone-saved.png' });
+    if (name === 'phone') await captureMemory(page, 'phone-saved');
     const after = gets; await expect.poll(() => gets, { timeout: 8000 }).toBeGreaterThan(after);
     await expect(page.getByText(/Correction saved/)).toBeVisible();
     await page.keyboard.press('Escape'); await expect(page.getByRole('dialog', { name: 'Project memory' })).toHaveCount(0);
