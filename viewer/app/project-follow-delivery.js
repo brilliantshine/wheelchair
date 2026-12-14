@@ -366,15 +366,23 @@ function blocksDelivery(hub, thread, target, head) {
   if (hasActiveFollowTurn(target)) return true;
   const state = entryState(head, target);
   if (state === 'uncertain') return true;
+  const rec = head._lead_input;
+  // Only an exact enrolled buffered receipt owns an existing draft. Later queue
+  // entries must wait for that reservation; an unreserved update cannot pass them.
+  const isLiveBuffered = Boolean(head.submit_id && rec?.protocol === 'enrolled'
+    && rec.state === 'buffered' && rec.id === head.submit_id
+    && rec.session === target.name && typeof rec.session_instance === 'string' && rec.session_instance
+    && rec.session_instance === target.session_instance && Number.isInteger(rec.pane_generation)
+    && rec.pane_generation === target.pane_generation && typeof rec.account === 'string' && rec.account
+    && rec.account === target.account
+    && sessionQueue(thread, target)[0] === head);
   if (head.submit_id) {
-    const rec = head._lead_input;
-    const isLiveBuffered = Boolean(rec?.protocol !== 'legacy' && rec?.state === 'buffered' && target.live);
     const isTypingRefusal = Boolean(rec?.state === 'no_effect' && rec?.typing_refusal === true);
     if (!isLiveBuffered && !isTypingRefusal) return true;
   }
   const otherBlocking = findEntries(thread).some(({ session, entry, detached }) => !detached && entry !== head && ['uncertain', 'reserved'].includes(entryState(entry, session)));
   if (otherBlocking) return true;
-  if (sessionQueue(thread, target).some((e) => !isFollowUpdateEntry(e))) return true;
+  if (!isLiveBuffered && sessionQueue(thread, target).some((e) => !isFollowUpdateEntry(e))) return true;
   return false;
 }
 
