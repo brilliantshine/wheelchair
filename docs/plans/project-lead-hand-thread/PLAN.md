@@ -386,7 +386,7 @@ npm --prefix viewer run test:browser -- test/app-assistant-popup.spec.js
 | mechanics | major | Recovery predicate checked `!ended_at`, whereas hub completion marks `state: 'ended'`. | upheld | Switched recovery predicate to `endedSession._follow_update_turn?.state !== 'ended'` (`project-follow-delivery.js:803`, `sessions.js:3752`) (§1.3). |
 | mechanics | major | Rebuilt `/chat` cache proof sampled `delegationKey` after `onDueWork` instead of from the rendered response snapshot. | upheld | Captured `delegationKey` from the rendered response snapshot before `onDueWork` (`chat-cache.js:465`) and compared against fresh state in `isDynamicProofCurrent` and `freshAfterDueWork` (§5). |
 
-**Pending review decision:** Soft check-in `needs` card after 3 unclean rounds (Round 3) — awaiting Collin's choice ("Keep going" or "Talk about it"). Card ID: *(pending)*.
+**Pending review decision:** Soft check-in `needs` card after 3 unclean rounds (Round 3) — awaiting Collin's choice ("Keep going" or "Talk about it"). Card ID: `317ed387-ff0d-49c5-a451-d93564a5d9a4`.
 
 ## Prior Work
 
