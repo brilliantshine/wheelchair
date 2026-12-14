@@ -25,6 +25,7 @@ None.
 | D3 | Extend the existing project-lead message action for a file handoff. | A handoff has the same destination and attribution as an existing message, plus files owned by the receiving thread. | defaulted |
 | D4 | Give replacement leads on-demand lookup of prior attachments with message context. | A lead can recover a file from an earlier turn without replaying the conversation or loading file bytes into a startup prompt. | defaulted |
 | D5 | Keep existing target admission for handoff. | A file can accompany a message to an active thread in the same project. The lead can report when a thread needs to be opened, without gaining thread-start privileges. | defaulted |
+| D6 | Continue review after the round 3 check-in. | Collin pressed Keep going on card `990faddd-6740-4713-8d7c-7c9532e4dfbc`. | user |
 
 ## Spec
 
