@@ -85,6 +85,9 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/package-completion.js` | Current merge evidence and reopened work for owned package members. |
 | `app/packages.js` | Package roadmap, member actions, and durable finish reconciliation after Archive and handoff ownership settle. |
 | `app/project-lead-actions.js` | Project lead action authorization, project-scoped reads and writes. |
+| `app/project-lead-handoffs.js` | Durable project-lead file handoff operations, machine copy dispatch, pair-limit reservations, and target queue/receipt recovery. |
+| `app/project-lead-attachment-history.js` | Paginated project-lead sent-attachment history lookup and trusted reference resolution across current and spilled turns. |
+| `test/project-lead-handoffs.test.js`, `test/project-lead-attachment-history.test.js` | Focused project-lead handoff transaction, reservation, and attachment-history lookup fixtures. |
 | `app/assistant-actions.js` | Personal assistant action authorization, reads and writes. |
 | `app/chat.js`, `threads.js`, `views.js` | Transcript tail proof and chat assembly, thread lifecycle, and view data. |
 | `app/chat-cache.js` | Conditional `/chat` response variants and cache, dependency proof validation, and public JSON privacy filtering (`serializeChatJson`); search bypasses response caching. |
