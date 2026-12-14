@@ -1573,9 +1573,68 @@ async function handleThreads(hub, request, response, url, bits, body) {
     await require('./project-lead.js').guard(hub, thread);
     const projectFollow = hub.followList ? { list: hub.followList } : require('./project-follow.js');
     const listed = await projectFollow.list(hub, thread);
+    const projectDelegation = require('./project-delegation.js');
     return send(response, 200, {
-      follows: (listed?.follows || []).map((row) => ({ id: row.thread_id, title: row.title })),
+      follows: (listed?.follows || []).map((row) => {
+        const active = projectDelegation.activeDelegation(thread, row.thread_id);
+        return {
+          id: row.thread_id,
+          title: row.title,
+          delegation: active ? {
+            delegation_id: active.delegation_id,
+            status: 'active',
+            target_finish: active.target_finish,
+            target_finish_label: active.target_finish_label,
+            boundary_note: active.boundary_note ?? null,
+            activated_at: active.activated_at,
+            origin: active.origin,
+          } : null,
+        };
+      }),
     });
+  }
+  if (request.method === 'POST' && bits.length === 4 && bits[2] === 'project-lead-delegation' && bits[3] === 'stop') {
+    const thread = await hub.thread(id);
+    const projectDelegation = require('./project-delegation.js');
+    if (thread.project_lead) {
+      await projectLead.guard(hub, thread);
+      const targetId = typeof body?.thread === 'string' ? body.thread.trim() : '';
+      if (!targetId) throw appError(400, 'thread is required');
+      const existingDelegation = thread._project_delegations?.[targetId] || null;
+      const targetSnap = await hub.threadSnapshot(targetId).catch(() => null);
+      if (!targetSnap && !existingDelegation) throw appError(404, 'thread not found');
+      if (targetSnap && !existingDelegation) {
+        const registry = await hub.machines().catch(() => null);
+        const destKey = registry ? await projectLead.identity(hub, registry, thread.machine, thread.project) : null;
+        const targetKey = registry ? await projectLead.identity(hub, registry, targetSnap.machine, targetSnap.project) : null;
+        const sameProject = destKey && targetKey
+          ? destKey === targetKey
+          : (thread.machine === targetSnap.machine && thread.project === targetSnap.project);
+        if (!sameProject) throw appError(403, 'that thread is in another project');
+      }
+      return send(response, 200, await projectDelegation.stopFromUi(hub, id, targetId));
+    }
+    if (thread.assistant) throw appError(404, 'thread cannot be delegated');
+    const active = await projectDelegation.publicForTarget(hub, id);
+    if (active) {
+      return send(response, 200, await projectDelegation.stopFromUi(hub, active.project_lead_thread_id, id));
+    }
+    const threads = await hub.allThreads();
+    const registry = await hub.machines().catch(() => null);
+    const targetKey = registry ? await projectLead.identity(hub, registry, thread.machine, thread.project) : null;
+    for (const candidate of threads) {
+      if (!candidate.project_lead || candidate.archived || candidate.handed_off) continue;
+      if (targetKey) {
+        const plKey = await projectLead.identity(hub, registry, candidate.machine, candidate.project);
+        if (plKey !== targetKey) continue;
+      } else if (candidate.machine !== thread.machine || candidate.project !== thread.project) {
+        continue;
+      }
+      if (candidate._project_delegations?.[id]) {
+        return send(response, 200, await projectDelegation.stopFromUi(hub, candidate.id, id));
+      }
+    }
+    return send(response, 200, { ok: true, already_stopped: true, delegation: null });
   }
   if (request.method === 'POST' && bits.length === 3 && bits[2] === 'project-lead-resume-chat') {
     return send(response, 200, await require('./project-follow-recovery.js').resume(hub, id));
