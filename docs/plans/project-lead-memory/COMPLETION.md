@@ -74,4 +74,6 @@ Both requested live replacement paths ran on the isolated Pi/OpenRouter lane. Br
 
 ## Remediation rounds
 
-Round 1 addressed existing CLI output order, project-lead fixture admission, legacy Threads summary selection, and ordinary split dispatch. A separate gallery fixture timed out waiting for the new tab to finish loading. See [REMEDIATION-1.md](REMEDIATION-1.md) for the cases and retry files.
+Round 1 addressed existing CLI output order, project-lead fixture admission, legacy Threads summary selection, and ordinary split dispatch. The gallery fixture now checks the exact direct picture URL at navigation commit. See [REMEDIATION-1.md](REMEDIATION-1.md) and reports R1 through R5 for the original failures and focused repair checks.
+
+The integrated repairs at `45965d9dbb6530c5ad839d6111d4737d12212a08` passed each C1–C5 probe again. This includes actual Pi memory lookups before replying with Orchid Beacon after normal replacement and Juniper Lantern after silent replacement. Both live paths used the same ordinary first question. The isolated run removed its private tmux server and state and reported no leftover processes. The repaired API, lifecycle, removal, memory, correction-proof, known-paths and CLI Node tests reported 153 passed. The legacy and cached Threads selections and C4 passed in Chromium and Firefox.
