@@ -253,7 +253,7 @@ flowchart TD
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | Capture, scope and retain followed-thread facts and reconcile intake (tricky) | viewer/app/project-follow.js, state.js, hub.js, project-lead-actions.js, viewer/test/app-project-follow.test.js | standard high gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-6 | Viewer follow storage and action tests | done |
-| T2 | Prove enrolled and legacy input consumption and enforce machine-side authority (tricky) | machine/, connectors/ if needed, viewer/app/wc.js | standard high gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-7 | Spec machine command | in_progress |
+| T2 | Prove enrolled and legacy input consumption and enforce machine-side authority (tricky) | machine/, connectors/ if needed, viewer/app/wc.js | standard high gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-7 | Spec machine command | done |
 | T3 | Deliver through the hub queue and preserve user input through Resume chat (tricky) | viewer/app queue, delivery and visibility modules, connector chat projection and hub queue tests | standard high gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-10 | Spec viewer queue checks | pending |
 | T4 | Build Following and Resume chat on both surfaces and update guidance (tricky) | viewer/pages/, focused browser specs, protocol/app project-lead and cards, docs/guide/ | standard high gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-9 | Spec browser command, protocol rules, C2 and the three approved mockups | done |
 | T5 | Preserve saved inputs and recovery ownership through replacement (tricky) | viewer/app/project-follow-recovery.js, threads.js, routes.js, project-lead.js, API.md and viewer project-lead tests | standard high gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-8 | Spec viewer recovery checks, C1 and C3 | in_progress |
@@ -303,3 +303,7 @@ Build readiness checked after plan review. Hub and local machine service answere
 - 2026-12-13 — Choice: T4, mockup comparison: Preserved the project-specific title and avatar and existing desktop sidebar and navigation. Compared the feature controls and content at the agreed sizes.
 
 - 2026-12-13 — T3 corrected exact receipt identity and transcript privacy and passed 73 independent checks. Review found raw source titles in the prompt, a lost receipt lookup that could keep a persisted reservation out of Resume chat, and a generic legacy end that could release the private turn. Retry the narrow fixes at standard/xhigh.
+
+- 2026-12-13 — T2 accepted (band: self): reran the machine Spec command at 6a262a3b9. It passed 90 checks, with the same name-guard test and error already present at 16bca475165285b189c210b9c828c1637c15b5fe. Confirmed existing enrolled and legacy entry points, exact response identity, matchable Pi transcript completion, and relay authority.
+- 2026-12-13 — Choice: T2, legacy attempt retention: Preserve bound transcript proof in private follow-update custody, including short-lived payload until the attempt can settle.
+- 2026-12-13 — Choice: T2, operation identity: Generate a stable operation UUID for a single follow/unfollow request and use the canonical generation field.
