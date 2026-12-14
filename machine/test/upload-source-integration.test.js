@@ -210,7 +210,8 @@ test('uploaded selections resolve and hand off atomically with durable ordered r
     assert.equal(r.status, 201); return path.basename((await r.json()).path);
   };
   try {
-    const a = await upload('a.txt', 'alpha'), b = await upload('b.txt', 'bravo');
+    const a = await upload('notes.part', 'alpha'), b = await upload('b.txt', 'bravo');
+    assert.ok(a.endsWith('notes.part'));
     const resolve = files => api(env, 'POST', '/v1/uploads/resolve', { thread_id: 'source', files }, hubHeader);
     const selected = await resolve([b, a]); assert.equal(selected.status, 200);
     assert.deepEqual(selected.body.files.map(x => x.file), [b, a]);
@@ -254,10 +255,24 @@ test('an interrupted publication resumes without duplicate files and an archive 
     };
     try { assert.equal((await api(env, 'POST', '/v1/uploads/handoff', payload, hubHeader)).status, 500); } finally { fs.rename = rename; }
     assert.equal(injected, true);
+    const names = files.map((file, i) => `0-wc-handoff-${payload.operation_id}-${i}-${file.replace(/^\d+-/, '')}`);
+    const get = (thread, name) => fetch(`${env.base}/v1/uploads/${thread}/${name}`, { headers: hubHeader });
+    const resolveTarget = selected => api(env, 'POST', '/v1/uploads/resolve', { thread_id: 'target', files: selected }, hubHeader);
+    assert.equal((await get('target', names[0])).status, 404);
+    assert.equal((await resolveTarget([names[0]])).status, 404);
+    assert.equal((await resolveTarget(names)).status, 404);
     await env.close(); env = await service(root);
     const replay = await api(env, 'POST', '/v1/uploads/handoff', payload, hubHeader);
     assert.equal(replay.status, 200, JSON.stringify(replay));
     assert.deepEqual(await Promise.all(replay.body.files.map(x => fs.readFile(x.path, 'utf8'))), files.map(x => x.replace(/^\d+-/, '')));
+    assert.deepEqual(replay.body.files.map(x => x.file), names);
+    assert.deepEqual((await resolveTarget(names)).body.files.map(x => x.file), names);
+    assert.deepEqual(await Promise.all(names.map(async name => { const response = await get('target', name); assert.equal(response.status, 200); return response.text(); })), ['one.txt', 'two.txt']);
+    assert.equal((await get('source', names[0])).status, 404);
+    await fs.mkdir(path.join(env.state, 'kept', 'target'), { recursive: true });
+    await fs.rename(replay.body.files[0].path, path.join(env.state, 'kept', 'target', names[0]));
+    assert.equal(await (await get('target', names[0])).text(), 'one.txt');
+    await fs.rename(path.join(env.state, 'kept', 'target', names[0]), replay.body.files[0].path);
     assert.deepEqual((await fs.readdir(path.join(env.state, 'uploads', 'target'))).filter(name => !name.startsWith('.handoff-')).sort(), replay.body.files.map(x => x.file).sort());
     const original = env.instance.openStoredUpload.bind(env.instance);
     env.instance.openStoredUpload = async (...args) => { const result = await original(...args); env.instance.archivedThreads.add('target'); return result; };

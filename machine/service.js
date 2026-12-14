@@ -870,11 +870,12 @@ class MachineService {
     for (;;) {
       const target = path.join(dir, `${n}-${uploadName(name)}`);
       try {
-        // Reserve both the final name and its temporary name against existing files.
-        const file = await fsp.open(`${target}.part`, 'wx', 0o600);
-        try { await fsp.access(target); await file.close(); await fsp.unlink(`${target}.part`); n++; continue; }
-        catch (error) { if (error.code !== 'ENOENT') { await file.close(); await fsp.unlink(`${target}.part`); throw error; } }
-        return { target, file };
+        // Temporary names are outside the public stored-basename namespace.
+        const temporary = path.join(dir, `.upload-${crypto.randomUUID()}.part`);
+        const file = await fsp.open(temporary, 'wx', 0o600);
+        try { await fsp.access(target); await file.close(); await fsp.unlink(temporary); n++; continue; }
+        catch (error) { if (error.code !== 'ENOENT') { await file.close(); await fsp.unlink(temporary); throw error; } }
+        return { target, temporary, file };
       } catch (error) { if (error.code !== 'EEXIST') throw error; n++; }
     }
   }
@@ -890,7 +891,7 @@ class MachineService {
       return await this.withThreadLock(id, async () => {
         const lead = Object.values(this.sessions).some(s => s.thread_id === id && s.role === 'lead' && !s.archived_pending && s.status !== 'stopped');
         if (this.closingThreads.has(id) || this.archivedThreads.has(id) || !(vouched || lead)) throw Object.assign(new Error('thread is not writable'), { status: 409 });
-        const { target, file } = await this.reserveUpload(id, name);
+        const { target, temporary, file } = await this.reserveUpload(id, name);
         try {
           let size = 0;
           for await (const chunk of request.iterator({ destroyOnReturn: false })) {
@@ -901,11 +902,11 @@ class MachineService {
           }
           if (this.closingThreads.has(id)) throw Object.assign(new Error('thread is closing'), { status: 409 });
           await file.close();
-          await fsp.rename(`${target}.part`, target);
+          await fsp.rename(temporary, target);
           return target;
         } catch (error) {
           await file.close().catch(() => {});
-          await fsp.unlink(`${target}.part`).catch(() => {});
+          await fsp.unlink(temporary).catch(() => {});
           if (this.closingThreads.has(id)) throw Object.assign(new Error('thread is closing'), { status: 409 });
           throw error;
         }
@@ -916,9 +917,16 @@ class MachineService {
     }
   }
   validateUploadSelection(files) {
-    if (!Array.isArray(files) || files.length < 1 || files.length > 100 || files.some(name => !storedName(name) || name.length > 255 || name.endsWith('.part'))) die('invalid upload selection');
+    if (!Array.isArray(files) || files.length < 1 || files.length > 100 || files.some(name => !storedName(name) || name.length > 255)) die('invalid upload selection');
+  }
+  async requireCompletedHandoff(id, name) {
+    if (!name.startsWith('0-wc-handoff-')) return;
+    const match = /^0-wc-handoff-([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})-/.exec(name);
+    const record = match && await readJson(path.join(this.stateDir, 'upload-handoffs', match[1], 'record.json'), null);
+    if (!record?.complete || record.request?.target_thread_id !== id || !Array.isArray(record.files) || !record.files.some(item => item.file === name && item.path === path.join(this.stateDir, 'uploads', id, name))) throw Object.assign(new Error('not found'), { status: 404 });
   }
   async openStoredUpload(id, name) {
+    await this.requireCompletedHandoff(id, name);
     const dir = path.join(this.stateDir, 'uploads', id), source = path.join(dir, name);
     let st;
     try { st = await fsp.lstat(source); } catch (error) {
@@ -998,10 +1006,11 @@ class MachineService {
               if (!st.isFile() || st.isSymbolicLink() || st.size > UPLOAD_LIMIT || crypto.createHash('sha256').update(await fsp.readFile(item.path)).digest('hex') !== item.hash) throw Object.assign(new Error('handoff destination collision'), { status: 409 });
             } catch (error) {
               if (error.code !== 'ENOENT') throw error;
-              const part = `${item.path}.part`;
-              await fsp.unlink(part).catch(e => { if (e.code !== 'ENOENT') throw e; });
-              await fsp.copyFile(stage, part, fs.constants.COPYFILE_EXCL);
-              await fsp.rename(part, item.path);
+              const part = path.join(staging, `publish-${crypto.randomUUID()}`);
+              try {
+                await fsp.copyFile(stage, part, fs.constants.COPYFILE_EXCL);
+                await fsp.rename(part, item.path);
+              } finally { await fsp.unlink(part).catch(e => { if (e.code !== 'ENOENT') throw e; }); }
             }
           }
           check();
@@ -1058,16 +1067,16 @@ class MachineService {
       if (!before.isFile()) throw Object.assign(new Error(label + ' is not a regular file'), { status: 422 });
       if (before.size > UPLOAD_LIMIT) throw Object.assign(new Error(label + ' exceeds 25 MB'), { status: 422 });
       const opened = await this.openCardSource(current, input.path, image);
-      let target, file;
+      let target, temporary, file;
       try {
         if (this.options.afterUploadOpen) await this.options.afterUploadOpen();
-        ({ target, file } = await this.reserveUpload(agent.thread_id, path.basename(input.path)));
+        ({ target, temporary, file } = await this.reserveUpload(agent.thread_id, path.basename(input.path)));
         await pipeline(opened.handle.createReadStream({ autoClose: false }), file.createWriteStream());
         if (this.archiveFenced(agent.thread_id)) throw Object.assign(new Error('thread is archiving'), { status: 409 });
-        await fsp.rename(target + '.part', target);
+        await fsp.rename(temporary, target);
       } catch (error) {
         if (file) await file.close().catch(() => {});
-        if (target) await fsp.unlink(target + '.part').catch(() => {});
+        if (temporary) await fsp.unlink(temporary).catch(() => {});
         throw error;
       } finally { await opened.handle.close().catch(() => {}); }
       if (image) return { ...input, path: target };
@@ -7064,6 +7073,7 @@ class MachineService {
         await this.authorize(request, 'hub');
         const id = threadName(decodeURIComponent(pathBits[2])); const name = decodeURIComponent(pathBits[3]);
         if (!/^[0-9]+-[A-Za-z0-9._-]+$/.test(name)) die('invalid file name');
+        await this.requireCompletedHandoff(id, name);
         let file;
         for (const dir of ['uploads', 'kept']) {
           try { file = await fsp.open(path.join(this.stateDir, dir, id, name), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW); break; }
