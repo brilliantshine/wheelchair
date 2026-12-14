@@ -162,7 +162,11 @@ async function dispatch(hub, input) {
   if (!['threads', 'thread', 'start', 'message', 'press', 'restart', 'archive', 'refresh', 'board', 'board-group', 'board-move', 'save-idea', 'follow', 'unfollow', 'follows', 'follow-history'].includes(input.action)) throw appError(400, 'unsupported project lead action');
   if (!READ_ONLY_ACTIONS.has(input.action)) {
     const projectFollow = require('./project-follow.js');
-    if (projectFollow.isBoundUpdateSession(source, input.calling_session)) {
+    const current = await hub.threadSnapshot(source.id);
+    if (!current?.project_lead || current.sessions.filter((session) => session.role === 'lead' && session.live).at(-1)?.name !== input.calling_session) {
+      throw appError(403, 'only a project lead may do that');
+    }
+    if (projectFollow.isBoundUpdateSession(current, input.calling_session)) {
       throw appError(403, 'follow update turns are read-only');
     }
   }
