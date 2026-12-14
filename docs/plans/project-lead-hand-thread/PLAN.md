@@ -15,14 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q1: How should a thread handoff start, how is the agreed finish set, and how do you take control back?
-- **Context:** Today a project lead can follow a thread's updates, but follow-update turns are strictly read-only (`403 'follow update turns are read-only'`). Handing a thread to the project lead needs a durable delegation record (also reusable by part 3's scheduler) naming the target finish and boundaries, plus clear visibility and a way to stop it.
-- **Options:**
-  1. Ask in project chat and start immediately when the finish is clear (ask a quick clarifying question if vague); auto-follow the thread; show active handoff status + one-tap Stop button in both project chat and the thread.
-  2. Ask in project chat, always confirm via a card before delegation activates; same active status + Stop button.
-  3. Support both project chat and a dedicated "Hand to project lead" control directly on the thread page.
-- **Recommendation:** Option 1 — lowest friction when you already asked in chat, while keeping clear visibility and one-tap Stop in both project chat and the thread.
-
 ### Q2: Which currently missing or blocked thread actions should the project lead be able to take on your behalf?
 - **Context:** `MAP.md` Section 3 found routine thread actions that currently fail or are missing for the project lead (`done` follow-up `start-thread`, system `needs` `dismiss`/`stop-and-restart`, opening/editing unopened stubs, setting verification level, `liveRestartLead`/`retry-delivery`, confirmed `archive`, and `start` options like `verification`/`group`). Security-boundary cards (`sudo`, `command`, `private_secret`, `reach`, `permit`) stay Collin-only per `IDEA.md`.
 - **Options:**
@@ -37,6 +29,11 @@ Log and is deleted from here.
   1. Allow read-only `researcher` helpers from project chat (running against the project lead's read-only folder on the lighter researcher provider) for heavy cross-repo/doc/web research without clogging project chat.
   2. Keep no dedicated session helpers in project chat — rely on the built-in `scout` for quick lookups and hand heavier research or coding to threads.
 - **Recommendation:** Option 2 (or Option 1 if Collin frequently asks the project lead for broad research) — keep project chat simple and lean unless he actually hits scout limits in project chat.
+
+### Agree the mockups
+- **Context:** Designer started to mock up the active handoff indicator, target finish label, and one-tap Stop button in both the project-lead `Followed threads` dropdown (full page + popup) and the target thread header/banner (mobile + desktop).
+- **Options:** Approve the proposed mockup set or request revisions.
+- **Recommendation:** Review once the designer publishes its set.
 
 ### Q4: Overlap with e2825bec7f77 (Attach files in project-lead chat): shares project-lead runtime and UI files (`project-lead-actions.js`, `wc.js`, `protocol/app/project-lead.md`, `thread.js`, `assistant-popup.js`)
 - **Context:** `e2825bec7f77` is part 5 of the same package, currently in Full verification (no PR yet). Its lead confirmed:
@@ -53,7 +50,7 @@ time as they appear, and emptied before Stage 1 exits.
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
 |---|---------|-------------------------|-----------------|---------|
-| W1 | 2026-12-14 | Whether visible handoff UI (active handoff indicator + Stop control in project chat and/or target thread) needs a designer mockup once Q1 settles the surfaces. | no | open |
+| W1 | 2026-12-14 | Whether visible handoff UI (active handoff indicator + Stop control in project chat and/or target thread) needs a designer mockup once Q1 settles the surfaces. | yes | Promoted to Open Question "Agree the mockups" and designer started |
 | W2 | 2026-12-14 | `deriveSourceFacts` (`viewer/app/project-follow.js`) currently does not emit facts for `offer`, `check`, or `post_verify` cards; delegated threads need `offer` and broken `check` facts so the project lead wakes up when a thread asks to plan or hits a broken check. | no | open |
 | W3 | 2026-12-14 | Follow-update read-only fence (`project-follow-delivery.js`, `machine/service.js:7953`, `project-lead-actions.js:184`, `cards.js:309`) must be scoped so a delegated follow-update turn can act on that delegated thread and escalate in project-lead chat, while non-delegated followed threads remain read-only. | no | open |
 | W4 | 2026-12-14 | `PAIR_LIMIT` (20 messages/thread/hour on `wc.js project-lead message`) and how delegated threads handle loop protection vs escalating to Collin when a thread gets chatty. | no | open |
@@ -66,10 +63,18 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 |---|----------|-----------|--------|
 | D1 | Planning mode: `thorough`. | Collin chose Thorough so permission boundaries, live-update actions, and restart recovery are designed up front. | user |
 | D2 | Keep security/trust-boundary cards (`sudo`, `command`, `private_secret`, `reach`, `permit`) Collin-only (403 for project lead) and escalate them to Collin in project-lead chat when a delegated thread hits one. | Required by `IDEA.md` Constraints: safety-critical actions requiring Collin's direct approval cannot be silently bypassed. | defaulted |
+| D3 | Start handoffs directly from project-lead chat (no separate confirmation card when the target finish is clear; ask a clarifying question if vague). Auto-follow the thread, show an active handoff indicator with target finish and one-tap Stop button in both project chat and the target thread, and keep the delegation record reusable by part 3's scheduler. | Chosen by Collin (`6e8c82ba`): lowest friction when he already asked in chat, while keeping clear visibility and instant revocation on both surfaces. | user |
 
 ## Spec
 
-*(In progress — will be written as Open Questions settle.)*
+*(In progress — growing as decisions land.)*
+
+### 1. Thread Delegation Model
+- Collin asks the project lead in project-lead chat to take a thread through to an agreed finish (e.g., ready plan, approved plan, built PR, or merged/done, plus any user-stated boundaries). If the target finish is clear, the project lead activates delegation immediately via `wc.js project-lead delegate`; if vague, it asks a clarifying question first.
+- Activating delegation automatically ensures an active follow subscription (`_project_follows[sourceId]`) on the target thread. Stopping delegation leaves the user able to stop independently (and optionally unfollow), while unfollowing a delegated thread or archiving it ends/retires the delegation cleanly.
+- The delegation record is stored durably on the project-lead thread (parallel to `_project_follows[sourceId]` and protected from stale overwrites) and is structured so part 3's scheduler can reuse the same delegation contract.
+- Both the project-lead `Followed threads` dropdown (full page and popup) and the target thread page show active delegation state, the agreed finish, and a one-tap **Stop** control so Collin can take back control immediately.
+- Security/trust-boundary cards (`sudo`, `command`, `private_secret`, `reach`, `permit`) remain Collin-only (403 for project lead) and are escalated to Collin in project-lead chat when encountered on a delegated thread.
 
 ## Accepted Risks
 
