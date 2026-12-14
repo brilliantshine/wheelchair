@@ -1484,7 +1484,7 @@ async function reconcileAll(hub, { startup = false } = {}) {
     for (const [sourceId, followEntry] of Object.entries(t._project_follows || {})) {
       if (['active', 'paused'].includes(followEntry.status)) followedSourceIds.add(sourceId);
     }
-    if (Object.keys(t._project_follow_pending || {}).length > 0) {
+    if (needsFollowDelivery(t)) {
       deliveryTargets.add(t.id);
     }
   }
@@ -1525,10 +1525,17 @@ function scheduleReconcile(hub, sourceId) {
   if (typeof timer.unref === 'function') timer.unref();
 }
 
+function needsFollowDelivery(thread) {
+  return Boolean(thread._project_follow_recovery
+    || Object.keys(thread._project_follow_pending || {}).length
+    || thread.sessions?.some((session) =>
+      session._follow_update_turn?.state === 'active' || session._follow_update_detached?.length));
+}
+
 function afterThreadWrite(hub, thread, meta = {}) {
   if (!hub || hub.closed || !thread?.id) return;
   if (thread.project_lead) {
-    if (Object.keys(thread._project_follow_pending || {}).length > 0) {
+    if (needsFollowDelivery(thread)) {
       const timer = setImmediate(() => {
         if (!hub.closed) scheduleDelivery(hub, thread.id);
       });
