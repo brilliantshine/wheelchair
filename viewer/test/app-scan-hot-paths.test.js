@@ -566,3 +566,33 @@ test('18. listLeads, reachTarget, commandOutcome and project-switch status read 
   }
   assert.deepEqual(titles, [null, 'Beta', null]);
 });
+
+test('follow reconciliation uses indexed destinations and only reads live sources', async (t) => {
+  const follow = require('../app/project-follow');
+  const { hub, rec } = await buildFixture(t, { edit(threads, project) {
+    threads['follow-dest'] = baseThread('follow-dest', project, {
+      project_lead: true,
+      _project_follows: { 'arch-00': { status: 'retired' }, 'arch-01': { status: 'paused', observed_through_seq: 0 } },
+    });
+  } });
+  await follow.reconcileSource(hub, 'arch-00');
+  assertNarrow(rec, ['follow-dest'], 'retired source');
+  assert.equal(rec.opened.has('arch-00'), false);
+  rec.reset();
+  await follow.reconcileAll(hub, { startup: true });
+  assertNarrow(rec, ['follow-dest', 'arch-01'], 'startup follow reconciliation');
+  assert.equal(rec.opened.has('arch-01'), true);
+});
+
+test('pre-init writes do not schedule background follow sweeps', async (t) => {
+  const follow = require('../app/project-follow');
+  const { hub, rec } = await buildFixture(t);
+  hub.initialized = false;
+  follow.afterThreadWrite(hub, { id: 'arch-00' });
+  hub.state.afterSettingsWrite({});
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(rec.scans, 0);
+  assert.equal(hub._projectFollowScheduled?.size || 0, 0);
+  hub.initialized = true;
+});

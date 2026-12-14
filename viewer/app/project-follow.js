@@ -1316,12 +1316,13 @@ async function settleAttempt(hub, destinationId, attemptId, { outcome, now = hub
  */
 async function reconcileSource(hub, sourceId, { allThreadsSnapshot } = {}) {
   if (!hub || hub.closed || !sourceId) return;
-  const threads = allThreadsSnapshot || await hub.allThreads();
-  const source = await hub.threadSnapshot(sourceId).catch(() => null);
+  const threads = allThreadsSnapshot || await require('./thread-work.js').snapshotsFor(hub, 'project_follow_reconcile');
   const destinations = threads.filter(
-    (t) => t.project_lead && !t.archived && !t.handed_off && t._project_follows?.[sourceId],
+    (t) => t.project_lead && !t.archived && !t.handed_off
+      && ['active', 'paused'].includes(t._project_follows?.[sourceId]?.status),
   );
   if (!destinations.length) return;
+  const source = await hub.threadSnapshot(sourceId).catch(() => null);
 
   const [settingsValue, registry] = await Promise.all([require('./settings.js').load(hub), hub.machines()]);
   const now = hub.now();
@@ -1438,7 +1439,7 @@ async function compactSourceFacts(hub, sourceId) {
     if (hub.closed) return false;
     let threads;
     try {
-      threads = await hub.allThreads();
+      threads = await require('./thread-work.js').snapshotsFor(hub, 'project_follow_reconcile');
     } catch {
       return false;
     }
@@ -1479,7 +1480,7 @@ async function compactSourceFacts(hub, sourceId) {
  */
 async function reconcileAll(hub, { startup = false } = {}) {
   if (!hub || hub.closed) return;
-  const threads = await hub.allThreads();
+  const threads = await require('./thread-work.js').snapshotsFor(hub, 'project_follow_reconcile');
   const followedSourceIds = new Set();
   const deliveryTargets = new Set();
 
@@ -1504,7 +1505,7 @@ async function reconcileAll(hub, { startup = false } = {}) {
   if (!startup) {
     for (const sourceId of followedSourceIds) {
       if (hub.closed) return;
-      const src = threads.find((t) => t.id === sourceId);
+      const src = await hub.threadSnapshot(sourceId).catch(() => null);
       if ((src?._project_follow_journal?.facts?.length || 0) > COMPACT_THRESHOLD) {
         await compactSourceFacts(hub, sourceId).catch(() => {});
       }
@@ -1513,7 +1514,8 @@ async function reconcileAll(hub, { startup = false } = {}) {
 }
 
 function scheduleReconcile(hub, sourceId) {
-  if (!hub || hub.closed || !sourceId) return;
+  // Startup reconciles persisted source facts after the work index is seeded.
+  if (!hub || hub.closed || hub.initialized === false || !sourceId) return;
   hub._projectFollowOps ||= new Set();
   hub._projectFollowScheduled ||= new Set();
   if (hub._projectFollowScheduled.has(sourceId)) return;
@@ -1534,6 +1536,13 @@ function needsFollowDelivery(thread) {
     || Object.keys(thread._project_follow_pending || {}).length
     || thread.sessions?.some((session) =>
       session._follow_update_turn?.state === 'active' || session._follow_update_detached?.length));
+}
+
+function needsFollowReconcile(thread) {
+  return Boolean(thread.project_lead && !thread.archived && !thread.handed_off
+    && (needsFollowDelivery(thread) || Object.values(thread._project_follows || {}).some(
+      (follow) => ['active', 'paused'].includes(follow.status),
+    )));
 }
 
 function afterThreadWrite(hub, thread, meta = {}) {
@@ -1570,6 +1579,7 @@ module.exports = {
   PRIVATE_KEYS,
   HISTORY_LIMIT,
   authorizeFollowWrite,
+  needsFollowReconcile,
   deriveSourceFacts,
   eligibility,
   computeFactOpenState,

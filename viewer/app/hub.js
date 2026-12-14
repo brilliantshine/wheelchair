@@ -56,7 +56,7 @@ class Hub {
     this.reconcilePromises = new Set();
     this.state.afterSettingsWrite = value => {
       require('./consultation.js').settingsChanged(this, value);
-      setImmediate(() => { if (!this.closed) require('./project-follow.js').reconcileAll(this).catch(() => {}); }).unref?.();
+      if (this.initialized) setImmediate(() => { if (!this.closed) require('./project-follow.js').reconcileAll(this).catch(() => {}); }).unref?.();
     };
     this.state.afterThreadWrite = (thread, meta) => {
       this.threadWork.apply(thread);
