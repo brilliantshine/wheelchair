@@ -1,6 +1,6 @@
 ---
 slug: project-lead-attachments
-status: planning
+status: ready-for-review
 created: 2026-12-13
 ---
 

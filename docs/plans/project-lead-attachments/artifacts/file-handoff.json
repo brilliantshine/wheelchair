@@ -1,0 +1,138 @@
+{
+  "schema": 1,
+  "title": "How a file reaches the project lead and a thread",
+  "source": "plan-proposal",
+  "source_detail": "Project-lead attachments plan",
+  "explanation": "The file stays with the original message, so the project lead can find it after a restart. Follow the handoff to see where the thread gets its own copy, with upload retries left out.",
+  "groups": [],
+  "nodes": [
+    {
+      "id": "attach",
+      "label": "Attach files in project-lead chat",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 0
+    },
+    {
+      "id": "copy",
+      "label": "Copy the requested file into the chosen thread",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 280
+    },
+    {
+      "id": "message",
+      "label": "Save files with the message",
+      "kind": "store",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 140
+    },
+    {
+      "id": "restart",
+      "label": "Find the file again after a restart",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 280
+    },
+    {
+      "id": "thread",
+      "label": "A message links to the copy in that thread",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 26,
+      "y": 420
+    },
+    {
+      "id": "use",
+      "label": "Read the file to answer",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 416,
+      "y": 420
+    }
+  ],
+  "edges": [
+    {
+      "id": "attach-message",
+      "from": "attach",
+      "to": "message",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "copy-thread",
+      "from": "copy",
+      "to": "thread",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "message-copy",
+      "from": "message",
+      "to": "copy",
+      "label": "when you ask",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "message-restart",
+      "from": "message",
+      "to": "restart",
+      "label": "after restart",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "message-use",
+      "from": "message",
+      "to": "use",
+      "label": "during delivery",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "restart-use",
+      "from": "restart",
+      "to": "use",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    }
+  ]
+}
