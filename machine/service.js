@@ -291,6 +291,7 @@ async function readJson(file, fallback) {
 }
 function publicSession(record) {
   const copy = { ...record };
+  delete copy.follow_update_recovery_stop;
   for (const key of ['kimi_session_id', 'source_transcript', 'transcript_source', 'kimi_log_id', 'kimi_offset', 'kimi_last_turn', 'kimi_missing_since', 'internal_agent_files', 'managed_turn', 'accepted_submits', 'legacy_submit_attempts', 'protected_submit', 'protected_submits', 'follow_updates', 'source_effort', 'previous_pane', 'pane_baseline', 'pane_started_ms', 'structured_stops', 'structured_completions', 'startup_role_marker', 'lead_input', 'comparison_build', 'comparison_report', 'comparison_launch', 'comparison_instance', 'comparison_omission', 'comparison_capture_grant', 'comparison_capture_sources', 'comparison_source_exit_ms', 'verifier_replacement', 'recovery_replaces', 'comparison_recovery_stop', 'started_by_instance', 'dispatch_attempt_id', ...PRIVATE_TERMINAL_FIELDS]) delete copy[key];
   if (record.comparison_launch) { delete copy.token; delete copy.attempt_id; }
   return copy;
@@ -4938,7 +4939,68 @@ class MachineService {
     }));
   }
 
-  async stop(name) {
+  async stopFollowUpdate(name, input, requestUrl) {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) die('invalid follow update recovery stop');
+    const { operation_id, session_instance, pane_generation, submit_id, protocol } = input;
+    if (![operation_id, session_instance, submit_id].every(value => typeof value === 'string' && /^[A-Za-z0-9._:-]{1,128}$/.test(value))
+      || !Number.isInteger(pane_generation) || pane_generation < 1 || !['enrolled', 'legacy'].includes(protocol)) {
+      die('invalid follow update recovery identity');
+    }
+    const binding = { operation_id, thread_id: threadName(input.thread_id), session_instance, pane_generation, submit_id, protocol };
+    const target = this.managed(name);
+    this.assertFollowUpdateStopTarget(target, binding);
+    return this.withCleanupAdmission(requestUrl, target.thread_id, async () => {
+      if (target.status === 'stopped' && isDeepStrictEqual(target.follow_update_recovery_stop, binding)
+        && this.liveTmux()?.has(name) === false) {
+        return { state: 'stopped', operation_id, session_instance };
+      }
+      // Refresh provider evidence before serializing the stop decision with submissions and hooks.
+      if (!target.follow_update_recovery_stop) {
+        if (protocol === 'enrolled') {
+          await leadInput.getLeadInputReceipt(this, name, submit_id, { adapters, defaultAccount });
+        } else {
+          await this.getSubmissionStatus(name, submit_id, { followUpdate: true });
+        }
+      }
+      const result = await this.stop(name, binding);
+      return result || { state: 'stopped', operation_id, session_instance };
+    }, { required: true });
+  }
+  assertFollowUpdateStopTarget(session, binding) {
+    if (session.role !== 'lead' || !session.project_lead || session.follow_update_protocol !== 1
+      || session.thread_id !== binding.thread_id || session.session_instance !== binding.session_instance
+      || (session.pane_generation || 1) !== binding.pane_generation) {
+      throw Object.assign(new Error('follow update recovery target changed'), { status: 409 });
+    }
+  }
+  async admitFollowUpdateStop(session, binding) {
+    this.assertFollowUpdateStopTarget(session, binding);
+    const prior = session.follow_update_recovery_stop;
+    if (prior && !isDeepStrictEqual(prior, binding)) {
+      throw Object.assign(new Error('follow update recovery already owns this session'), { status: 409 });
+    }
+
+    const enrolled = binding.protocol === 'enrolled';
+    const receipt = enrolled ? session.lead_input?.receipts?.[binding.submit_id] : session.follow_updates?.[binding.submit_id];
+    if (!prior && receipt?.session_instance === binding.session_instance && receipt.pane_generation === binding.pane_generation) {
+      const consumed = enrolled ? receipt.kind === 'follow_update' && receipt.disposition === 'accepted' : receipt.state === 'consumed';
+      const unsent = enrolled ? receipt.kind === 'follow_update' && ['no_effect', 'unsent'].includes(receipt.disposition) : receipt.state === 'no_effect';
+      if (consumed || unsent) {
+        return { ...binding, state: 'settled', outcome: consumed ? 'consumed' : 'no_effect' };
+      }
+    }
+    this.typing.assertUnattended(session);
+    if (session.active_switch || session.prompt_open || session.lead_terminal?.active_prompt
+      || leadInput.hasUnsettledLeadInput(session, { excludeId: binding.submit_id })) {
+      throw Object.assign(new Error('the project lead is holding other input'), { status: 409 });
+    }
+    if (!prior) {
+      session.follow_update_recovery_stop = binding;
+      await this.persistSessions();
+    }
+    return null;
+  }
+  async stop(name, followUpdateRecovery = null) {
     if (this.startingMeta.get(name)?.comparison_launch && this.sessions[name]?.comparison_launch !== 'started') {
       this.cancelledStarts.add(name);
       return { pending: true, state: 'starting' };
@@ -4959,10 +5021,14 @@ class MachineService {
     return this.withSessionLock(name, async () => {
       const pre = this.managed(name);
       if (pre !== saved) throw Object.assign(new Error('session changed before stop'), { status: 409 });
+      if (followUpdateRecovery) {
+        const settled = await this.withHookLock(name, () => this.admitFollowUpdateStop(pre, followUpdateRecovery));
+        if (settled) return settled;
+      }
       if (this.hasMessageStart(pre)) await this.withHookLock(name, () => this.messageStartController().stop(pre.session_instance));
       const adapter = adapters[pre.cli];
       const enrolled = isSessionEnrolled(pre);
-      if (enrolled) {
+      if (enrolled || followUpdateRecovery) {
         this.tmux(['kill-session', '-t', `=${name}`]);
         const live = this.liveTmux();
         if (!live || live.has(name)) {
@@ -7498,6 +7564,10 @@ class MachineService {
         }
         if (request.method === 'DELETE' && pathBits.length === 3 && url.searchParams.get('recovery_stop') === '1') {
           const result = await this.stopForVerifierRecovery(name, await bodyOf(request));
+          return send(response, result.pending ? 202 : 200, result);
+        }
+        if (request.method === 'DELETE' && pathBits.length === 3 && url.searchParams.get('follow_update_recovery') === '1') {
+          const result = await this.stopFollowUpdate(name, await bodyOf(request), url);
           return send(response, result.pending ? 202 : 200, result);
         }
         if (request.method === 'DELETE' && pathBits.length === 3) {
