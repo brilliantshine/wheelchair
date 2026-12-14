@@ -24,6 +24,45 @@ async function dispatch(hub, input) {
   }, include: (t) => !assistantHelpers.special(t) });
 }
 
+function pairLimitState(source, targetId, { reservedCount = 0, now = Date.now() } = {}) {
+  const { PAIR_LIMIT, PAIR_WINDOW_MS } = require('./peer-log.js');
+  const since = Date.parse(source?.user_at) || 0;
+  const cutoff = now - PAIR_WINDOW_MS;
+  const count = (source?.peer_log || []).filter((entry) =>
+    entry.direction === 'sent'
+    && entry.thread === targetId
+    && Date.parse(entry.at) > since
+    && Date.parse(entry.at) > cutoff
+  ).length;
+  const paused = Date.parse(source?.peer_pauses?.[targetId]) > since;
+  return {
+    since,
+    cutoff,
+    count,
+    paused,
+    committedLimited: count >= PAIR_LIMIT || paused,
+    reservedLimited: count + reservedCount >= PAIR_LIMIT,
+  };
+}
+
+async function enforcePairLimit(hub, source, targetId, { reservedCount = 0, keepPending = false, now = Date.now() } = {}) {
+  const state = pairLimitState(source, targetId, { reservedCount, now });
+  if (state.committedLimited) {
+    source.peer_pauses ||= {};
+    if (!state.paused) source.peer_pauses[targetId] = new Date(now).toISOString();
+    await hub.save(source);
+    throw Object.assign(appError(422, 'message limit reached: 20 messages within an hour'), keepPending ? { keepPending: true } : {});
+  }
+  if (state.reservedLimited) {
+    throw Object.assign(appError(422, 'message limit reached: 20 messages within an hour'), keepPending ? { keepPending: true } : {});
+  }
+  return state;
+}
+
+function recordPeerMessage(source, targetId, sessionName, text, at = new Date().toISOString()) {
+  require('./peer-log.js').append(source, { at, thread: targetId, direction: 'sent', session: sessionName, text });
+}
+
 async function run(hub, input, policy) {
   const assistant = policy.source;
   const attribution = policy.attribution || 'assistant';
@@ -123,10 +162,10 @@ async function run(hub, input, policy) {
   if (!input.thread || typeof input.thread !== 'string') throw appError(400, 'thread is required');
   if (action === 'message') return hub.withThread(assistant.id, async () => {
     const source = await hub.thread(assistant.id);
-    const { PAIR_LIMIT, PAIR_WINDOW_MS, append } = require('./peer-log.js');
-    const since = Date.parse(source.user_at) || 0;
-    const count = (source.peer_log || []).filter((entry) => entry.direction === 'sent' && entry.thread === input.thread && Date.parse(entry.at) > since && Date.parse(entry.at) > Date.now() - PAIR_WINDOW_MS).length;
-    if (count >= PAIR_LIMIT || Date.parse(source.peer_pauses?.[input.thread]) > since) { source.peer_pauses ||= {}; if (!(Date.parse(source.peer_pauses[input.thread]) > since)) source.peer_pauses[input.thread] = new Date().toISOString(); await hub.save(source); throw appError(422, 'message limit reached: 20 messages within an hour'); }
+    const reservedCount = attribution === 'project-lead' && !source.assistant
+      ? require('./project-lead-handoffs.js').countPendingReservations(source, input.thread)
+      : 0;
+    await enforcePairLimit(hub, source, input.thread, { reservedCount });
     if (typeof input.text !== 'string' || !input.text.trim()) throw appError(400, 'text is required');
     await hub.withThread(input.thread, async () => {
       const target = await hub.thread(input.thread);
@@ -135,7 +174,7 @@ async function run(hub, input, policy) {
       const targetLead = target.sessions.filter((s) => s.role === 'lead' && s.live).at(-1);
       if (!targetLead) throw appError(409, 'that thread has no live lead; restart it first');
       await hub.enqueue(target, targetLead.name, `${marker} ${input.text}`, 'user');
-      append(source, { at: new Date().toISOString(), thread: target.id, direction: 'sent', session: targetLead.name, text: input.text });
+      recordPeerMessage(source, target.id, targetLead.name, input.text);
       await hub.save(source);
     });
     return { ok: true, queued: true };
@@ -212,4 +251,4 @@ async function changeSetting(hub, input) {
   const [method, path, body = p => p] = routeTable[target];
   return { ok: true, result: (await routes.invokeSettings(hub, method, path(payload), body(payload))).body };
 }
-module.exports = { dispatch, run };
+module.exports = { dispatch, run, pairLimitState, enforcePairLimit, recordPeerMessage };
