@@ -256,7 +256,7 @@ flowchart TD
 | T2 | Prove enrolled and legacy input consumption and enforce machine-side authority (tricky) | machine/, connectors/ if needed, viewer/app/wc.js | standard high gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-7 | Spec machine command | done |
 | T3 | Deliver through the hub queue and preserve user input through Resume chat (tricky) | viewer/app queue, delivery and visibility modules, connector chat projection and hub queue tests | standard xhigh gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-11 | Spec viewer queue checks | in_progress |
 | T4 | Build Following and Resume chat on both surfaces and update guidance (tricky) | viewer/pages/, focused browser specs, protocol/app project-lead and cards, docs/guide/ | standard high gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-9 | Spec browser command, protocol rules, C2 and the three approved mockups | done |
-| T5 | Preserve saved inputs and recovery ownership through replacement (tricky) | viewer/app/project-follow-recovery.js, threads.js, routes.js, project-lead.js, API.md and viewer project-lead tests | standard high gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-8 | Spec viewer recovery checks, C1 and C3 | in_progress |
+| T5 | Preserve saved inputs and recovery ownership through replacement (tricky) | viewer/app/project-follow-recovery.js, threads.js, routes.js, project-lead.js, API.md and viewer project-lead tests | standard high gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-8 | Spec viewer recovery checks, C1 and C3 | pending |
 
 ## Log
 
@@ -307,3 +307,5 @@ Build readiness checked after plan review. Hub and local machine service answere
 - 2026-12-13 — T2 accepted (band: self): reran the machine Spec command at 6a262a3b9. It passed 90 checks, with the same name-guard test and error already present at 16bca475165285b189c210b9c828c1637c15b5fe. Confirmed existing enrolled and legacy entry points, exact response identity, matchable Pi transcript completion, and relay authority.
 - 2026-12-13 — Choice: T2, legacy attempt retention: Preserve bound transcript proof in private follow-update custody, including short-lived payload until the attempt can settle.
 - 2026-12-13 — Choice: T2, operation identity: Generate a stable operation UUID for a single follow/unfollow request and use the canonical generation field.
+
+- 2026-12-13 — T5 review found that the fake machine accepted a numeric replacement attempt that the production service rejects, and a persisted stop intent could outlive a hub restart before any machine request. Added an exact machine recovery stop with a durable admission boundary and a focused test. Retry T5 at standard/xhigh on a fresh branch with the previous code and the settled machine contract.
