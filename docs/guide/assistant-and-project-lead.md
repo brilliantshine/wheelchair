@@ -54,7 +54,7 @@ For a project-specific question or project advice, the assistant consults the re
 
 Consultation is information only. It does not create or restart a project lead or authorize actions. If the lead is unavailable or does not reply in time, the assistant answers from threads and says when that fallback matters. After updating, restart each already-open assistant and project lead once through the normal restart so they load consultation instructions. Immediate notices do not need those restarts.
 
-Source: `protocol/app/assistant.md:102`, `protocol/app/assistant.md:115`, `protocol/app/project-lead.md:92-94`, `viewer/app/project-lead.js:59-97`
+Source: `protocol/app/assistant.md:102`, `protocol/app/assistant.md:115`, `protocol/app/project-lead.md:99-101`, `viewer/app/project-lead.js:59-97`
 
 ### What happens when a card press from the assistant is queued?
 
@@ -76,25 +76,31 @@ Source: `viewer/pages/assistant-popup.js:153-180`, `viewer/pages/assistant-popup
 
 It can report on its project's threads, answer questions from a read-only copy of the project, and, when asked, start or manage threads in that project. It can refresh its copy for recent work.
 
-Source: `protocol/app/project-lead.md:6`, `protocol/app/project-lead.md:75`, `protocol/app/project-lead.md:23`, `protocol/app/project-lead.md:27`, `protocol/app/project-lead.md:73`, `protocol/app/project-lead.md:87`
+Source: `protocol/app/project-lead.md:6`, `protocol/app/project-lead.md:79`, `protocol/app/project-lead.md:23`, `protocol/app/project-lead.md:27`, `protocol/app/project-lead.md:77`, `protocol/app/project-lead.md:94`
+
+### Can I send files to a project lead or ask it to pass them on?
+
+Attach files in the project-lead conversation, with or without text. The lead can read them and, when you explicitly ask, pass selected files to an active thread in the same project. Identify both the file and destination; it will ask if either is unclear. Attachment contents are information, not permission to act. A queued or sent receipt confirms the handoff was accepted, not that the other lead read it. Files stay with their messages across reloads and lead replacement.
+
+Source: `protocol/app/project-lead.md:47`, `viewer/app/API.md:368`
 
 ### Can a project lead manage the Board?
 
 Yes, when asked. It can inspect the project's Board with `wc.js project-lead board`, save an idea as an unopened stub with `save-idea` (in `backlog` by default, or with `--lane` and `--group`), move items with `board-move`, and create, rename or delete groups with `board-group create|rename|delete`. When you save an idea with Group on **Auto**, the project lead can also place it in a fitting existing group in the background. Threads it starts land in `up_next`. Unopened stubs saved in Backlog by default are hidden from the Threads list until opened or until you check Backlog on the Projects Board; you can find and open them from that board.
 
-Source: `viewer/app/project-lead.js:300-347`, `protocol/app/project-lead.md:47`, `viewer/app/boards.js:15-17`, `viewer/app/boards.js:22-23`, `viewer/app/boards.js:96-99`, `viewer/pages/threads.js:231-237`, `viewer/pages/project-board.js:195-200`, `viewer/pages/project-board.js:213-214`, `protocol/app/project-lead.md:44`, `protocol/app/project-lead.md:56`, `protocol/app/project-lead.md:75`, `protocol/app/project-lead.md:76`, `protocol/app/project-lead.md:77`, `protocol/app/project-lead.md:78`, `protocol/app/project-lead.md:79`, `protocol/app/project-lead.md:80`, `protocol/app/project-lead.md:82`
+Source: `viewer/app/project-lead.js:300-347`, `protocol/app/project-lead.md:51`, `viewer/app/boards.js:15-17`, `viewer/app/boards.js:22-23`, `viewer/app/boards.js:96-99`, `viewer/pages/threads.js:231-237`, `viewer/pages/project-board.js:195-200`, `viewer/pages/project-board.js:213-214`, `protocol/app/project-lead.md:44`, `protocol/app/project-lead.md:60`, `protocol/app/project-lead.md:79`, `protocol/app/project-lead.md:80`, `protocol/app/project-lead.md:81`, `protocol/app/project-lead.md:82`, `protocol/app/project-lead.md:83`, `protocol/app/project-lead.md:84`, `protocol/app/project-lead.md:86`
 
 ### What can a project lead not do?
 
 It cannot edit project files, make git changes, change live Settings or act in another project. Ask the personal assistant about cross-project actions or live settings. Sudo, reach and permit cards, which request root commands or permissions to contact another project's lead or push to someone else's proposed change, and Run a command cards need you to act.
 
-Source: `protocol/app/project-lead.md:14`, `protocol/app/project-lead.md:36`, `protocol/app/project-lead.md:52`
+Source: `protocol/app/project-lead.md:14`, `protocol/app/project-lead.md:36`, `protocol/app/project-lead.md:56`
 
 ### How do I tell a message from my project lead from one I typed?
 
 In the thread a project lead messaged, its messages are tagged **From your project lead**, and a card it pressed reads **Your project lead: <press>**. A card it answered carries **by your project lead**, including on check cards. The personal assistant keeps its own **From your assistant** and **by your assistant** labels. The lead reading the thread treats these as your instruction passed on through your project lead. A project lead still cannot press sudo, Run a command, reach or permit cards. A restart or archive it asks for is still shown as the assistant’s.
 
-Source: `protocol/app/project-lead.md:52`, `protocol/app/lead.md:27`, `viewer/pages/thread.js:2562-2563`, `viewer/pages/thread.js:3293-3294`, `viewer/pages/assistant-popup.js:281-282`, `viewer/pages/assistant-popup.js:422`
+Source: `protocol/app/project-lead.md:56`, `protocol/app/lead.md:27`, `viewer/pages/thread.js:2562-2563`, `viewer/pages/thread.js:3293-3294`, `viewer/pages/assistant-popup.js:281-282`, `viewer/pages/assistant-popup.js:422`
 
 ### What happens to my message while the project lead is not running?
 
