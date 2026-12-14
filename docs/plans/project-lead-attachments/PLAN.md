@@ -182,7 +182,7 @@ n### Round 1 — 2026-12-13
 | T13 | tricky: Keep take-back IDs through temporary scope refusal | Recovery route and both browser recovery paths, targeted tests | Standard, GPT gpt-6.1-terra (high) | wc-e2825bec7f77-worker-28 | Spec hub and browser commands | done |
 | T14 | tricky: Refuse stale draft conflict or credential resolution | Shared draft store, both browser resolution paths, tests and shifted guide citations | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-29 | Spec browser and store tests | done |
 | T15 | Wait for usable file pickers in shared draft browser fixtures | Project-lead browser fixture only | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-26 | Spec browser and repeated test | done |
-| T16 | tricky: Preserve consistent stored upload paths under a symlinked machine state directory | Machine stored upload admission and real hub/machine integration regression | Standard, GPT | — | Spec machine and hub commands | pending |
+| T16 | tricky: Preserve consistent stored upload paths under a symlinked machine state directory | Machine stored upload admission and real hub/machine integration regression | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-30 | Spec machine and hub commands | in_progress |
 
 ## Log
 
