@@ -143,7 +143,7 @@ function delivered(hub, thread, target, entry, result, { midTurn = false, ended 
   delete target.follow_check_at;
   if (target.role !== 'lead') return;
   // What the turn was given decides who may see a later account-limit continuation of it.
-  const hidden = entry.private ?? (['session', 'result', 'app', 'consultation'].includes(entry.source) || visibilityOf(entry) === 'private');
+  const hidden = entry.private ?? ((thread.project_lead && entry.source === 'result') ? false : (['session', 'result', 'app', 'consultation'].includes(entry.source) || visibilityOf(entry) === 'private'));
   if (hidden || show === 'input') target.turn_visibility = 'private';
   else if (!midTurn) target.turn_visibility = 'public';
   // Other input preempts a continuation still waiting to go; the next end looks again.
