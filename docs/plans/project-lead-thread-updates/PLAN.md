@@ -254,7 +254,7 @@ flowchart TD
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | Capture, scope and retain followed-thread facts and reconcile intake (tricky) | viewer/app/project-follow.js, state.js, hub.js, project-lead-actions.js, viewer/test/app-project-follow.test.js | standard high gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-6 | Viewer follow storage and action tests | in_progress |
 | T2 | Prove enrolled and legacy input consumption and enforce machine-side authority (tricky) | machine/, connectors/ if needed, viewer/app/wc.js | standard high gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-7 | Spec machine command | in_progress |
-| T3 | Deliver through the hub queue and preserve user input through Resume chat (tricky) | viewer/app queue, delivery and visibility modules and hub queue regression tests | standard gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-4 | Spec viewer queue checks | in_progress |
+| T3 | Deliver through the hub queue and preserve user input through Resume chat (tricky) | viewer/app queue, delivery and visibility modules, connector chat projection and hub queue tests | standard gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-4 | Spec viewer queue checks | pending |
 | T4 | Build Following and Resume chat on both surfaces and update guidance (tricky) | viewer/pages/, focused browser specs, protocol/app project-lead and cards, docs/guide/ | standard high gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-9 | Spec browser command, protocol rules, C2 and the three approved mockups | in_progress |
 | T5 | Preserve saved inputs and recovery ownership through replacement (tricky) | viewer/app/project-follow-recovery.js, threads.js, routes.js, project-lead.js, API.md and viewer project-lead tests | standard high gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-8 | Spec viewer recovery checks, C1 and C3 | in_progress |
 
@@ -280,3 +280,5 @@ Build readiness checked after plan review. Hub and local machine service answere
 - 2026-12-13 — T5 held for the intake and delivery interfaces before changing files. The replacement brief supplies the exact signatures and ownership boundary, plus the existing start-replay and stop-proof seams. Retry at standard/high.
 
 - 2026-12-13 — T4 acceptance reproduced the focused tests (119 browser and 79 protocol). Review found that opening the list tried to focus the disabled Refresh button, and switching away from the open popup could clear the list without invalidating its render signature. Retry at standard/high for focus, switch, and matching phone capture.
+
+- 2026-12-13 — T3 waited on interfaces with work in the checkout. Review also found receipt acceptance without exact identity and raw connector chat that could show the private turn. The replacement brief settles the contracts and exercises both gaps. Retry at standard/high.
