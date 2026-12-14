@@ -301,7 +301,16 @@ function createMessageStart(deps) {
     let mode = 'paste';
     let enterOnlyRecord = null;
     if (kind !== 'initial') {
-      const obs1 = await observeNormalized(session, pane, keys);
+      let obs1 = await observeNormalized(session, pane, keys);
+      if (!obs1.error && obs1.norm.overlay && typeof deps.dismissOverlay === 'function') {
+        try {
+          if (await deps.dismissOverlay(session, pane, keys)) {
+            obs1 = await observeNormalized(session, pane, keys);
+          }
+        } catch (error) {
+          if (error?.code === 'typing_paused') return refuse('blocked', 'held_takeover');
+        }
+      }
       if (obs1.error) return refuse('blocked', obs1.error);
       if (!obs1.norm.readable || obs1.norm.overlay || !obs1.norm.focused) {
         return refuse('blocked', 'not_ready');
@@ -325,6 +334,13 @@ function createMessageStart(deps) {
     }
 
     if (mode === 'paste') {
+      if (typeof deps.dismissOverlay === 'function') {
+        try {
+          await deps.dismissOverlay(session, pane, keys);
+        } catch (error) {
+          if (error?.code === 'typing_paused') return refuse('blocked', 'held_takeover');
+        }
+      }
       const settled = await guard(session, pane, text, 'settled', { keys });
       if (!settled.ok) return refuse('blocked', settled.reason);
     }
