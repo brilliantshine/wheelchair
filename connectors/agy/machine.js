@@ -866,12 +866,13 @@ module.exports = {
         ...(evSrc?.limited_until ? { limited_until: evSrc.limited_until } : {}),
       };
     }
-    const extracted = typeof pane === 'string' ? extractInputBox(pane) : null;
+    const hasReadablePane = typeof pane === 'string' && pane.trim().length > 0;
+    const extracted = hasReadablePane ? extractInputBox(pane) : null;
     const hasDraft = Boolean(extracted && !isEmptyOrPlaceholder(extracted.box));
-    const paneIdle = typeof pane === 'string' && isIdleFooter(pane, extracted) && !isWorkingPane(pane, extracted);
+    const paneIdle = hasReadablePane && isIdleFooter(pane, extracted) && !isWorkingPane(pane, extracted);
     const idleProvesEnd = paneIdle && !hasIntermediateToolCall && !(hasDraft && !hasTerminalPlannerInTurn);
     const stableAcceptedIdle = event?.implicit === true && origTurnId && String(state?.stable_idle_turn_id) === String(origTurnId) && Object.values(state?.receipts || {}).some(r => r?.disposition === 'accepted' && String(r.turn_id) === String(origTurnId) && !r.completion && !r.no_completion_due);
-    if (event?.type === 'turn-ended' && ((event.payload?.continuationActive === false && paneIdle) || event.synthetic === true || hasSuccessor || idleProvesEnd || stableAcceptedIdle)) {
+    if (event?.type === 'turn-ended' && ((event.payload?.continuationActive === false && (!hasReadablePane || paneIdle)) || event.synthetic === true || hasSuccessor || idleProvesEnd || stableAcceptedIdle)) {
       return {
         turn_id: origTurnId,
         disposition: 'terminal',
@@ -883,7 +884,7 @@ module.exports = {
     return {
       turn_id: origTurnId,
       disposition: 'pending',
-      ...(event?.type === 'turn-ended' && event.payload?.continuationActive === false && !paneIdle ? { reason: 'pane_not_idle' } : {}),
+      ...(event?.type === 'turn-ended' && event.payload?.continuationActive === false && hasReadablePane && !paneIdle ? { reason: 'pane_not_idle' } : {}),
     };
   },
   loginCommand() { return ['agy']; },
