@@ -184,6 +184,7 @@ n### Round 1 — 2026-12-13
 | T15 | Wait for usable file pickers in shared draft browser fixtures | Project-lead browser fixture only | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-26 | Spec browser and repeated test | done |
 | T16 | tricky: Preserve consistent stored upload paths under a symlinked machine state directory | Machine stored upload admission and real hub/machine integration regression | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-30 | Spec machine and hub commands | done |
 | T17 | tricky: Preserve user-authored literal prefixes and queued take-back with attachments | Hub take-back, both composer queue paths and targeted regressions | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-32 | Spec hub and browser commands, C1 | done |
+| T18 | tricky: Preserve exact delivered file-message body in the popup | Popup human bubble rendering and focused browser regression | Standard, Gemini | — | Spec browser command and exact sent body check | pending |
 
 ## Log
 
@@ -294,3 +295,5 @@ n### Round 1 — 2026-12-13
 - 2026-12-14 — T17 accepted (band: self) on 26f2d49dd, the follow-up revision on the worker branch. Re-ran all 200 hub and 61 browser tests on that exact revision. The comparison checkpoint pla-t17-2-accept refers to the original worker result on d4df53b03 and records its unavailable capture. The follow-up assertion also preserves the legacy card case.
 - 2026-12-14 — Choice: T17, queue interpretation: distinguish trusted user and attributed entries using project-lead or structured context, preserving legacy card attribution and the predicate’s one-argument behavior.
 - 2026-12-14 — Choice: T17, regression: extend both disconnect browser cases and the real hub restart test to exercise literal prefixes with exact recovery attachments, and add a legacy attributed card case.
+
+- 2026-12-14 — Independent verification attempt 4 on 8cc2c31e7 passed C1 and the T17 recheck. One verifier reproduced popup trimming in a delivered file message, contrary to the exact-body Spec. T18 is a new must-fix display gap. Route to the original Gemini popup builder provider.
