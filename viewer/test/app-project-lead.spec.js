@@ -678,15 +678,50 @@ test('full project-lead chat sends file-only and text+files on live and not-star
   expect(sentMessages[0]).toEqual({ text: '', attachment_refs: ['ref-1', 'ref-2'] });
   await expect(page.locator('.attachment-chip')).toHaveCount(0);
 
+  // Same un-reloaded chat: send text+files after file-only no-op flush, preserving exact whitespace.
+  await page.locator('#msg').fill('  follow up in same chat  ');
+  await page.locator('#attachment-input').setInputFiles({ name: 'same.txt', mimeType: 'text/plain', buffer: Buffer.from('S') });
+  await expect(page.locator('.attachment-chip')).toHaveCount(1);
+  await page.locator('#send').click();
+  await expect.poll(() => sentMessages.length).toBe(2);
+  expect(sentMessages[1]).toEqual({ text: '  follow up in same chat  ', attachment_refs: ['ref-3'] });
+  await expect(page.locator('#msg')).toHaveValue('');
+  await expect(page.locator('.attachment-chip')).toHaveCount(0);
+
+  // Separately verify edited draft after a no-op flush persists across reload.
+  await page.locator('#attachment-input').setInputFiles({ name: 'noop.txt', mimeType: 'text/plain', buffer: Buffer.from('N') });
+  await expect(page.locator('.attachment-chip')).toHaveCount(1);
+  await page.locator('#send').click();
+  await expect.poll(() => sentMessages.length).toBe(3);
+  expect(sentMessages[2]).toEqual({ text: '', attachment_refs: ['ref-4'] });
+  await page.locator('#msg').fill('persisted after no-op flush');
+  await expect.poll(async () => page.evaluate(async (tid) => {
+    const store = WCProjectLeadDraft.open(tid);
+    const snap = await store.read();
+    await store.close();
+    return snap.text;
+  }, id)).toBe('persisted after no-op flush');
+  await page.reload();
+  await expect(page.locator('#msg')).toHaveValue('persisted after no-op flush');
+  await page.locator('#msg').fill('');
+  await expect.poll(async () => page.evaluate(async (tid) => {
+    const store = WCProjectLeadDraft.open(tid);
+    const snap = await store.read();
+    await store.close();
+    return snap.text;
+  }, id)).toBe('');
+
   // Live project lead: text + file and transcript reload.
   await seed(id, usage.id, []);
   await page.route(`**/api/threads/${id}/chat*`, async (route) => {
     const headers = { ...route.request().headers() }; delete headers['if-none-match'];
     const response = await route.fetch({ headers });
     const body = await response.json();
-    const item = { type: 'human', at: '2026-01-04T00:00:00.000Z', text: 'check this', attachments: [{ file: '103-d.txt', name: 'd.txt' }] };
-    if (body.page) body.page.rows.push({ key: 'fixture:live', item });
-    else body.items.push(item);
+    if (sentMessages.length >= 4) {
+      const item = { type: 'human', queue_id: 'msg-4', at: '2026-01-04T00:00:00.000Z', text: 'check this', attachments: [{ file: '105-d.txt', name: 'd.txt' }] };
+      if (body.page) body.page.rows.push({ key: 'fixture:live', item });
+      else body.items.push(item);
+    }
     await route.fulfill({ response, json: body, headers: { 'content-type': 'application/json' } });
   });
   await page.reload();
@@ -694,8 +729,8 @@ test('full project-lead chat sends file-only and text+files on live and not-star
   await page.locator('#attachment-input').setInputFiles({ name: 'd.txt', mimeType: 'text/plain', buffer: Buffer.from('D') });
   await expect(page.locator('.attachment-chip')).toHaveCount(1);
   await page.locator('#send').click();
-  await expect.poll(() => sentMessages.length).toBe(2);
-  expect(sentMessages[1]).toEqual({ text: 'check this', attachment_refs: ['ref-3'] });
+  await expect.poll(() => sentMessages.length).toBe(4);
+  expect(sentMessages[3]).toEqual({ text: 'check this', attachment_refs: ['ref-5'] });
   await expect(page.locator('#msg')).toHaveValue('');
   await expect(page.locator('#chat a.sent-file', { hasText: 'd.txt' })).toHaveCount(1);
   await page.reload();
@@ -836,4 +871,201 @@ test('full project-lead chat migrates legacy draft on full-first load without pr
   }, id);
   await page.reload();
   await expect(page.locator('#msg')).toHaveValue('legacy project lead draft');
+});
+
+test('full project-lead chat preserves exact whitespace in messages and reconciles equivalent transcript receipt', async ({ page }) => {
+  const usage = await make('/tmp/work/wheelchair', 'Usage page');
+  await settings({ project_leads: 'on' });
+  const id = await leadFor('/tmp/work/wheelchair');
+  await seed(id, usage.id, []);
+
+  let deliveredToTranscript = false;
+  const sentMessages = [];
+  await page.route(`**/api/threads/${id}/uploads*`, async (route) => {
+    const name = new URL(route.request().url()).searchParams.get('name') || 'note.txt';
+    await route.fulfill({ status: 200, json: { path: `/uploads/101-${name}`, ref: 'ref-ws-1', file: `101-${name}`, name } });
+  });
+  await page.route(`**/api/threads/${id}/messages`, async (route) => {
+    sentMessages.push(route.request().postDataJSON());
+    deliveredToTranscript = true;
+    await route.fulfill({ status: 200, json: { ok: true, at: '2026-01-06T00:00:00.000Z' } });
+  });
+  await page.route(`**/api/threads/${id}/chat*`, async (route) => {
+    const headers = { ...route.request().headers() }; delete headers['if-none-match'];
+    const response = await route.fetch({ headers });
+    const body = await response.json();
+    if (deliveredToTranscript) {
+      const item = { type: 'human', at: '2026-01-06T00:00:01.000Z', text: 'exact edge spaces', attachments: [{ file: '101-note.txt', name: 'note.txt' }] };
+      if (body.page) body.page.rows.push({ key: 'fixture:ws', item });
+      else body.items.push(item);
+    }
+    await route.fulfill({ response, json: body, headers: { 'content-type': 'application/json' } });
+  });
+
+  await thread(page, id);
+  await page.locator('#msg').fill('   ');
+  await page.locator('#send').click();
+  expect(sentMessages).toHaveLength(0);
+
+  await page.locator('#msg').fill('  exact edge spaces  ');
+  await page.locator('#attachment-input').setInputFiles({ name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('ws') });
+  await expect(page.locator('.attachment-chip')).toHaveCount(1);
+  await page.locator('#send').click();
+  await expect.poll(() => sentMessages.length).toBe(1);
+  expect(sentMessages[0]).toEqual({ text: '  exact edge spaces  ', attachment_refs: ['ref-ws-1'] });
+
+  // Equivalent trimmed transcript item reconciles the pending bubble cleanly without duplication.
+  await expect(page.locator('#chat .bubble.human.pending')).toHaveCount(0);
+  await expect(page.locator('#chat .bubble.human', { hasText: 'exact edge spaces' })).toHaveCount(1);
+});
+
+test('full project-lead chat leaves file retryable when 2xx upload response lacks ref, file, or name', async ({ page }) => {
+  await make('/tmp/work/wheelchair', 'Usage page');
+  await settings({ project_leads: 'on' });
+  const id = await leadFor('/tmp/work/wheelchair');
+
+  let attempt = 0;
+  const sentMessages = [];
+  await page.route(`**/api/threads/${id}/uploads*`, async (route) => {
+    attempt++;
+    const name = new URL(route.request().url()).searchParams.get('name') || 'incomplete.txt';
+    if (attempt === 1) {
+      await route.fulfill({ status: 200, json: { path: `/uploads/1-${name}`, ref: 'ref-only' } });
+      return;
+    }
+    await route.fulfill({ status: 200, json: { path: `/uploads/2-${name}`, ref: 'ref-complete', file: `2-${name}`, name } });
+  });
+  await page.route(`**/api/threads/${id}/messages`, async (route) => {
+    sentMessages.push(route.request().postDataJSON());
+    await route.fulfill({ status: 200, json: { ok: true, id: 'msg-complete', at: new Date().toISOString() } });
+  });
+
+  await thread(page, id);
+  await page.locator('#msg').fill('retry incomplete');
+  await page.locator('#attachment-input').setInputFiles({ name: 'incomplete.txt', mimeType: 'text/plain', buffer: Buffer.from('inc') });
+  await page.locator('#send').click();
+  await expect(page.locator('#error')).toContainText('Upload failed:');
+  await expect(page.locator('.attachment-chip .attachment-status.failed')).toHaveText('Failed');
+  expect(sentMessages).toHaveLength(0);
+
+  await page.locator('#send').click();
+  await expect.poll(() => sentMessages.length).toBe(1);
+  expect(attempt).toBe(2);
+  expect(sentMessages[0]).toEqual({ text: 'retry incomplete', attachment_refs: ['ref-complete'] });
+});
+
+test('full project-lead chat refreshes when Send flush changes payload and keeps dirty edits across metadata signals', async ({ page }) => {
+  await make('/tmp/work/wheelchair', 'Usage page');
+  await settings({ project_leads: 'on' });
+  const id = await leadFor('/tmp/work/wheelchair');
+
+  const sentMessages = [];
+  await page.route(`**/api/threads/${id}/messages`, async (route) => {
+    sentMessages.push(route.request().postDataJSON());
+    await route.fulfill({ status: 200, json: { ok: true, id: 'msg-flush-check', at: new Date().toISOString() } });
+  });
+
+  await thread(page, id);
+  await page.locator('#msg').fill('base');
+  await expect.poll(async () => page.evaluate(async (tid) => {
+    const store = WCProjectLeadDraft.open(tid);
+    const snap = await store.read();
+    await store.close();
+    return snap.text;
+  }, id)).toBe('base');
+
+  // Metadata-only subscriber callback must not clobber an un-flushed dirty edit.
+  await page.evaluate(async (tid) => {
+    const msg = document.getElementById('msg');
+    msg.value = 'dirty base';
+    const other = WCProjectLeadDraft.open(tid);
+    await other.pending('meta-only-id');
+    await other.close();
+  }, id);
+  await expect(page.locator('#msg')).toHaveValue('dirty base');
+  await page.locator('#msg').fill('base');
+  await expect.poll(async () => page.evaluate(async (tid) => {
+    const store = WCProjectLeadDraft.open(tid);
+    const snap = await store.read();
+    await store.close();
+    return snap.text;
+  }, id)).toBe('base');
+
+  // Concurrent edit in another view merges during Send's flush: must refresh and require another press.
+  await page.evaluate(async (tid) => {
+    const other = WCProjectLeadDraft.open(tid);
+    await other.edit('base', 'base!');
+    await other.close();
+    document.getElementById('msg').value = 'my base';
+    document.getElementById('composer').requestSubmit();
+  }, id);
+
+  await expect(page.locator('#take-back-note')).toContainText(/Draft changed/i);
+  await expect(page.locator('#msg')).toHaveValue('my base!');
+  expect(sentMessages).toHaveLength(0);
+
+  await page.locator('#send').click();
+  await expect.poll(() => sentMessages.length).toBe(1);
+  expect(sentMessages[0]).toEqual({ text: 'my base!' });
+});
+
+test('full project-lead chat keeps entry removed in another view during upload in admitted send capture', async ({ page }) => {
+  await make('/tmp/work/wheelchair', 'Usage page');
+  await settings({ project_leads: 'on' });
+  const id = await leadFor('/tmp/work/wheelchair');
+
+  let releaseFirst;
+  let markFirstStarted;
+  const firstUploadStarted = new Promise((resolve) => { markFirstStarted = resolve; });
+  const firstUploadGate = new Promise((resolve) => { releaseFirst = resolve; });
+  const sentMessages = [];
+
+  await page.route(`**/api/threads/${id}/uploads*`, async (route) => {
+    const name = new URL(route.request().url()).searchParams.get('name');
+    if (name === 'first.txt') {
+      markFirstStarted();
+      await firstUploadGate;
+    }
+    await route.fulfill({ status: 200, json: { path: `/uploads/1-${name}`, ref: `ref-${name}`, file: `1-${name}`, name } });
+  });
+  await page.route(`**/api/threads/${id}/messages`, async (route) => {
+    sentMessages.push(route.request().postDataJSON());
+    await route.fulfill({ status: 200, json: { ok: true, id: 'msg-removed-in-flight', at: new Date().toISOString() } });
+  });
+
+  await thread(page, id);
+  await page.locator('#attachment-input').setInputFiles([
+    { name: 'first.txt', mimeType: 'text/plain', buffer: Buffer.from('1') },
+    { name: 'second.txt', mimeType: 'text/plain', buffer: Buffer.from('2') },
+  ]);
+  await expect(page.locator('.attachment-chip')).toHaveCount(2);
+
+  await page.locator('#send').click();
+  await firstUploadStarted;
+
+  // Remove first.txt and add third.txt from another handle while first.txt upload is in flight.
+  await page.evaluate(async (tid) => {
+    const other = WCProjectLeadDraft.open(tid);
+    const snap = await other.read();
+    const first = snap.entries.find((e) => e.file && e.file.name === 'first.txt');
+    if (!first) throw new Error('expected first.txt in draft');
+    await other.remove(first.id);
+    await other.add({ id: 'third-id', file: new File(['3'], 'third.txt', { type: 'text/plain' }) });
+    await other.close();
+  }, id);
+
+  await expect.poll(async () => page.evaluate(async (tid) => {
+    const store = WCProjectLeadDraft.open(tid);
+    const snap = await store.read();
+    await store.close();
+    return snap.entries.map((e) => e.file && e.file.name);
+  }, id)).toEqual(['second.txt', 'third.txt']);
+
+  releaseFirst();
+  await expect.poll(() => sentMessages.length).toBe(1);
+  expect(sentMessages[0]).toEqual({ text: '', attachment_refs: ['ref-first.txt', 'ref-second.txt'] });
+
+  // Removed entry stays out of draft; newer third.txt remains in draft.
+  await expect(page.locator('.attachment-chip')).toHaveCount(1);
+  await expect(page.locator('.attachment-chip')).toHaveText([/third\.txt/]);
 });

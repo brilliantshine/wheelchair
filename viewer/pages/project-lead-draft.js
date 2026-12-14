@@ -166,29 +166,69 @@
       startSend(text, ids) {
         return transact(s => {
           const accepted = !s.paused && !s.conflicts.length && !guard.containsCredential(text) && s.text === text && equalIds(s.entries, ids);
-          return { result: accepted ? { accepted: true, revision: s.revision, textVersion: s.textVersion || 0, text: s.text, entries: clone(s.entries) } : { accepted: false } };
+          return {
+            result: accepted
+              ? {
+                  accepted: true,
+                  revision: s.revision,
+                  textVersion: s.textVersion || 0,
+                  text: s.text,
+                  entries: s.entries.map(e => ({ ...clone(e), clearId: e.id, clearVersion: e.version })),
+                }
+              : { accepted: false },
+          };
         }).then(x => ({ ...x.result, snapshot: x.snapshot }));
       },
-      /** Replace an uploaded File only if the captured entry is still present and unchanged.
-       * Returns an updated capture for finishSend; a removed entry is never reinserted. */
+      /** Always add the successful verified staged reference to the accepted in-flight capture
+       * for that entry, while updating persisted state only on identity/version match.
+       * Keep separate clear identity/version so a newer version is preserved unless it was our update. */
       replaceUploaded(capture, id, ref) {
         return transact(s => {
-          const old = capture.entries.find(e => e.id === id), entry = s.entries.find(e => e.id === id);
+          const old = capture.entries.find(e => e.id === id);
           const updated = clone(capture);
-          if (!old || !entry || entry.version !== old.version) return { result: updated };
-          delete entry.file; entry.ref = ref; entry.version++;
-          updated.entries = updated.entries.map(e => e.id === id ? clone(entry) : e);
-          return { changed: true, result: updated };
+          if (!old) return { result: updated };
+          const clearId = old.clearId === undefined ? old.id : old.clearId;
+          const clearVersion = old.clearVersion === undefined ? old.version : old.clearVersion;
+          const entry = clearVersion != null ? s.entries.find(e => e.id === clearId && e.version === clearVersion) : null;
+          let changed = false;
+          let nextClearVersion = null;
+          if (entry) {
+            delete entry.file;
+            entry.ref = clone(ref);
+            entry.version++;
+            nextClearVersion = entry.version;
+            changed = true;
+          }
+          updated.entries = updated.entries.map(e => {
+            if (e.id !== id) return e;
+            const next = { ...e, ref: clone(ref) };
+            delete next.file;
+            if (entry) {
+              next.version = entry.version;
+              next.clearId = entry.id;
+              next.clearVersion = nextClearVersion;
+            } else {
+              next.clearVersion = null;
+            }
+            return next;
+          });
+          return { changed, result: updated };
         }).then(x => ({ capture: x.result, snapshot: x.snapshot }));
       },
       /** Clear only captured text and entries still unchanged, retaining recovery metadata. */
       finishSend(capture) {
         return transact(s => {
+          let changed = false;
           if ((s.textVersion || 0) === (capture.textVersion || 0) && s.text === capture.text && !s.conflicts.length && !s.paused) {
-            if (s.text !== '') { s.text = ''; s.textVersion = (s.textVersion || 0) + 1; }
+            if (s.text !== '') { s.text = ''; s.textVersion = (s.textVersion || 0) + 1; changed = true; }
           }
-          s.entries = s.entries.filter(e => !capture.entries.some(c => c.id === e.id && c.version === e.version));
-          return { changed: true };
+          const nextEntries = s.entries.filter(e => !capture.entries.some(c => {
+            const clearId = c.clearId === undefined ? c.id : c.clearId;
+            const clearVersion = c.clearVersion === undefined ? c.version : c.clearVersion;
+            return clearVersion != null && clearId === e.id && clearVersion === e.version;
+          }));
+          if (nextEntries.length !== s.entries.length) { s.entries = nextEntries; changed = true; }
+          return { changed };
         }).then(x => x.snapshot);
       },
       /** Persist a take-back ID before requesting it from the server. */
