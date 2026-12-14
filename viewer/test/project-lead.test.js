@@ -802,6 +802,7 @@ test('auto-group guards decisions and sends only the stub identifier to a live l
 
 test('delivery drops blocked auto-group work and keeps the following user message', async () => {
   const hub = new Hub({ stateDir: await makeDir('auto-group-deliver-') }); await hub.state.init();
+  await settings.update(hub, value => { value.project_leads = 'on'; });
   const lead = { name: 'lead', role: 'lead', live: true, ready: true, turn_ended: true, queue: [{ text: 'auto', source: 'app', auto_group: true }, { text: 'hello', source: 'user' }] };
   const record = { ...emptyThread({ machine: 'hub', project }), project_lead: true, sessions: [lead], queues: { lead: lead.queue }, cards: [{ kind: 'question' }] };
   const submitted = []; hub.call = async (machine, route, method, body) => { submitted.push(body.text); return {}; };
@@ -812,6 +813,7 @@ test('delivery drops blocked auto-group work and keeps the following user messag
 
 test('send now submits a queued restart divider before the resumed user message', async () => {
   const hub = new Hub({ stateDir: await makeDir('auto-group-send-now-') }); await hub.state.init();
+  await settings.update(hub, value => { value.project_leads = 'on'; });
   const lead = { name: 'lead', role: 'lead', live: true, ready: true, queue: [{ text: '[wc:context restart] state', source: 'context' }, { text: 'hello', source: 'user', at: 'now' }] };
   const record = { ...emptyThread({ machine: 'hub', project }), project_lead: true, sessions: [lead], queues: { lead: lead.queue } };
   const submitted = []; hub.call = async (machine, route, method, body) => { submitted.push(body.text); return {}; };

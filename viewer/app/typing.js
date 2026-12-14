@@ -49,6 +49,7 @@ async function dispatch(hub, name, body) {
     if (error.status === 404) throw appError(403, 'session is read-only');
     throw error;
   }
+  if (thread.project_lead) await require('./project-lead.js').checkCurrent(hub, thread);
   if (!allowed(hub, thread, name, body, thread.machine)) throw appError(409, 'session is unavailable or has changed');
   const count = active.get(hub) || 0;
   if (count >= 128) throw appError(503, 'typing admission is busy');
@@ -63,11 +64,12 @@ async function dispatch(hub, name, body) {
     const transfers = require('./typing-transfers.js');
     const mutation = body.op === 'batch' || body.op === 'action';
     let attempts = [], finishTransfer;
-    const started = await archive.dispatchPrepared(hub, thread.id, () => {
+    const admit = () => archive.dispatchPrepared(hub, thread.id, () => {
       if (mutation) finishTransfer = transfers.begin(hub, thread.id, name);
       return send();
     }, {
       beforeDispatch: async fresh => {
+        if (fresh.project_lead) { try { await require('./project-lead.js').checkCurrent(hub, fresh); } catch { return false; } }
         if (!allowed(hub, fresh, name, body, machine)) return false;
         if (mutation) {
           attempts = transfers.attemptsFor(fresh, name, body);
@@ -76,6 +78,7 @@ async function dispatch(hub, name, body) {
         return allowed(hub, fresh, name, body, machine);
       },
     });
+    const started = thread.project_lead ? await require('./settings.js').withProjectDispatch(hub, machine, thread.project, admit) : await admit();
     if (!started.promise) throw appError(409, 'session is unavailable or has changed');
     try {
       return await started.promise;
