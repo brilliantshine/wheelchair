@@ -24,7 +24,7 @@ async function dispatch(hub, input) {
   }, include: (t) => !assistantHelpers.special(t) });
 }
 
-async function enforcePairLimit(hub, source, targetId) {
+async function enforcePairLimit(hub, source, targetId, { reservedCount = 0 } = {}) {
   const { PAIR_LIMIT, PAIR_WINDOW_MS } = require('./peer-log.js');
   const since = Date.parse(source.user_at) || 0;
   const count = (source.peer_log || []).filter((entry) => entry.direction === 'sent' && entry.thread === targetId && Date.parse(entry.at) > since && Date.parse(entry.at) > Date.now() - PAIR_WINDOW_MS).length;
@@ -34,19 +34,13 @@ async function enforcePairLimit(hub, source, targetId) {
     await hub.save(source);
     throw appError(422, 'message limit reached: 20 messages within an hour');
   }
+  if (count + reservedCount >= PAIR_LIMIT) {
+    throw appError(422, 'message limit reached: 20 messages within an hour');
+  }
 }
 
-function recordPeerMessage(source, targetId, sessionName, text) {
-  require('./peer-log.js').append(source, { at: new Date().toISOString(), thread: targetId, direction: 'sent', session: sessionName, text });
-}
-
-function requireActiveTargetLead(hub, target) {
-  if (!target) throw appError(404, 'thread not found');
-  require('./handoff.js').refuseFrozen(hub, target);
-  if (target.archived || require('./archive-confirmed.js').closed(target)) throw appError(409, 'this thread is archived');
-  const targetLead = require('./lead-recipient.js').currentLiveLead(target);
-  if (!targetLead || ['waiting', 'pending'].includes(targetLead.status)) throw appError(409, 'that thread has no live lead; restart it first');
-  return targetLead;
+function recordPeerMessage(source, targetId, sessionName, text, at = new Date().toISOString()) {
+  require('./peer-log.js').append(source, { at, thread: targetId, direction: 'sent', session: sessionName, text });
 }
 
 async function run(hub, input, policy) {
@@ -152,7 +146,10 @@ async function run(hub, input, policy) {
     if (typeof input.text !== 'string' || !input.text.trim()) throw appError(400, 'text is required');
     await hub.withThread(input.thread, async () => {
       const target = await hub.thread(input.thread);
-      const targetLead = requireActiveTargetLead(hub, target);
+      require('./handoff.js').refuseFrozen(hub, target);
+      if (target.archived) throw appError(409, 'this thread is archived');
+      const targetLead = target.sessions.filter((s) => s.role === 'lead' && s.live).at(-1);
+      if (!targetLead) throw appError(409, 'that thread has no live lead; restart it first');
       await hub.enqueue(target, targetLead.name, `${marker} ${input.text}`, 'user');
       recordPeerMessage(source, target.id, targetLead.name, input.text);
       await hub.save(source);
@@ -231,4 +228,4 @@ async function changeSetting(hub, input) {
   const [method, path, body = p => p] = routeTable[target];
   return { ok: true, result: (await routes.invokeSettings(hub, method, path(payload), body(payload))).body };
 }
-module.exports = { dispatch, run, enforcePairLimit, recordPeerMessage, requireActiveTargetLead };
+module.exports = { dispatch, run, enforcePairLimit, recordPeerMessage };

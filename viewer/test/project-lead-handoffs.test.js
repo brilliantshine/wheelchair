@@ -2,14 +2,19 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { makeTempSync } = require('../../test-support/run-dir.js');
 const { appError } = require('../app/state.js');
+const { Hub } = require('../app/hub.js');
+const settings = require('../app/settings.js');
 const { dispatch } = require('../app/project-lead-actions.js');
+const { dispatch: assistantDispatch } = require('../app/assistant-actions.js');
 const { PAIR_LIMIT } = require('../app/peer-log.js');
 const { emptyThread } = require('../app/threads.js');
 const sessions = require('../app/sessions.js');
 
 function createTestHub({
   projectLeadsOn = 'on',
+  assistantOn = 'on',
   machines = { hub: { name: 'local-host', address: '127.0.0.1', port: 7374, secret: 's' } },
   onCall,
 } = {}) {
@@ -20,15 +25,18 @@ function createTestHub({
   const delivered = [];
   const settingsData = {
     project_leads: projectLeadsOn,
+    assistant: assistantOn,
     saved_dirs: [],
     multi_repo_projects: [],
     disconnected_projects: [],
   };
 
+  const stateDir = makeTempSync('pl-handoffs-');
   const hub = {
     closed: false,
     removingProjects: new Set(),
     state: {
+      dir: stateDir,
       async settings() { return structuredClone(settingsData); },
       async machines() { return structuredClone(machines); },
       async resolveMachine(registry, name) {
@@ -166,8 +174,8 @@ test('pending-before-copy, no mutex held during machine copy, ordered receipt an
     onCall: async ({ suffix, body, heldLocks }) => {
       calls.push({ suffix, body, heldLocks: [...heldLocks] });
       assert.equal(heldLocks.has('pl-1'), false, 'source mutex must not be held during machine call');
-      assert.equal(heldLocks.has('ord-1'), false, 'target mutex must not be held during machine call');
       if (suffix === '/v1/uploads/handoff') {
+        assert.equal(heldLocks.has('ord-1'), false, 'target mutex must not be held during longer machine copy');
         const src = hub.threads.get('pl-1');
         sourcePendingAtCopy = structuredClone(src.project_lead_handoffs);
         assert.equal(body.source_thread_id, 'pl-1');
@@ -182,6 +190,7 @@ test('pending-before-copy, no mutex held during machine copy, ordered receipt an
         };
       }
       if (suffix === '/v1/uploads/resolve') {
+        assert.equal(heldLocks.has('ord-1'), true, 'destination verification runs under target lock before queue save');
         assert.equal(body.thread_id, 'ord-1');
         return {
           files: body.files.map(file => ({ file, path: `/state/uploads/ord-1/${file}` })),
@@ -230,10 +239,11 @@ test('pending-before-copy, no mutex held during machine copy, ordered receipt an
   assert.equal(res.files[1].ref, 'ref-b');
   assert.equal(res.files[1].name, 'b.txt');
 
-  // Pending operation was persisted BEFORE machine copy.
+  // Pending operation was persisted BEFORE machine copy and does not pollute peer_log while pending.
   assert.equal(sourcePendingAtCopy.length, 1);
   assert.equal(sourcePendingAtCopy[0].status, 'pending');
   assert.equal(sourcePendingAtCopy[0].operation_id, res.operation_id);
+  assert.equal(hub.threads.get('pl-1').peer_log.length, 1);
 
   // Target was saved ONCE with both queue admission and journal receipt.
   const targetSaves = hub.saveLog.filter(entry => entry.id === 'ord-1');
@@ -283,8 +293,9 @@ test('replay returns existing receipt without copying, queueing, charging, or re
   assert.equal(machineCalls, 2);
   assert.equal(hub.threads.get('pl-1').peer_log.length, 1);
 
-  // Archive target AFTER acceptance: replay must still succeed without touching target permissions!
+  // Archive and reopen target AFTER acceptance: replay must still succeed without touching target permissions!
   hub.threads.get('ord-1').archived = true;
+  hub.threads.get('ord-1')._archive_incarnation = 'reopened-after-accept';
   hub.threads.get('ord-1').sessions[0].live = false;
 
   const replay = await dispatch(hub, {
@@ -354,7 +365,8 @@ test('response loss and replacement lead recovers both pending and accepted oper
   pl.sessions.push({ name: 'wc-pl-1-lead-2', role: 'lead', live: true, status: 'idle', created_at: '2026-12-14T00:01:00.000Z', queue: [] });
   pl.active_lead = 'wc-pl-1-lead-2';
 
-  // Replacement lead inspects handoff history and sees pending operation.
+  // Replacement lead inspects handoff history and sees pending operation with full request info and zero peer_log entry.
+  assert.equal((hub.threads.get('pl-1').peer_log || []).length, 0);
   const listedPending = await dispatch(hub, {
     calling_session: 'wc-pl-1-lead-2',
     action: 'handoffs',
@@ -363,6 +375,10 @@ test('response loss and replacement lead recovers both pending and accepted oper
   assert.equal(listedPending.handoffs.length, 1);
   assert.equal(listedPending.handoffs[0].status, 'pending');
   assert.equal(listedPending.handoffs[0].operation_key, 'op-recover');
+  assert.equal(listedPending.handoffs[0].thread, 'ord-1');
+  assert.equal(listedPending.handoffs[0].text, 'Recoverable');
+  assert.deepEqual(listedPending.handoffs[0].attachment_refs, ['ref-1']);
+  assert.ok(listedPending.handoffs[0].created_at);
 
   // Now allow target save, but simulate failure when updating source to accepted (target accepted, source still pending).
   failOnTargetSave = false;
@@ -374,6 +390,7 @@ test('response loss and replacement lead recovers both pending and accepted oper
     return origSave(record);
   };
 
+  const wakes = [];
   await assert.rejects(() => dispatch(hub, {
     calling_session: 'wc-pl-1-lead-2',
     action: 'message',
@@ -381,11 +398,68 @@ test('response loss and replacement lead recovers both pending and accepted oper
     text: 'Recoverable',
     operation_key: 'op-recover',
     attachment_refs: ['ref-1'],
-  }, 'hub', { attachmentHistory: history, wake: async () => {} }), /simulated response loss/);
+  }, 'hub', {
+    attachmentHistory: history,
+    wake: async (h, threadId, sessionName) => { wakes.push({ threadId, sessionName }); },
+  }), /simulated response loss/);
 
-  // Target now has the journal receipt and queue item, while source still says pending!
+  // Wake must have fired immediately after durable target save despite lost source update!
+  assert.deepEqual(wakes, [{ threadId: 'ord-1', sessionName: 'wc-ord-1-lead-1' }]);
+
+  // Target now has the journal receipt and queue item, while source still says pending and peer_log is still empty!
   assert.equal(hub.threads.get('pl-1').project_lead_handoffs[0].status, 'pending');
+  assert.equal((hub.threads.get('pl-1').peer_log || []).length, 0);
   assert.equal(hub.threads.get('ord-1').queues['wc-ord-1-lead-1'].length, 1);
+  const expectedReceiptId = Object.keys(hub.threads.get('ord-1').project_lead_handoff_receipts)[0];
+  const expectedMessageId = hub.threads.get('ord-1').project_lead_handoff_receipts[expectedReceiptId].message_id;
+
+  // Replacement lead discovers accepted status and receipt DIRECTLY in listHandoffs BEFORE explicit replay,
+  // performing zero machine calls, zero queue additions, and zero rate charges.
+  let machineCallsDuringRead = 0;
+  const origCall = hub.call.bind(hub);
+  hub.call = async (...args) => { machineCallsDuringRead++; return origCall(...args); };
+
+  const discoveredInHistory = await dispatch(hub, {
+    calling_session: 'wc-pl-1-lead-2',
+    action: 'handoffs',
+  }, 'hub');
+  assert.equal(machineCallsDuringRead, 0);
+  assert.equal(discoveredInHistory.ok, true);
+  assert.equal(discoveredInHistory.handoffs.length, 1);
+  assert.equal(discoveredInHistory.handoffs[0].status, 'accepted');
+  assert.equal(discoveredInHistory.handoffs[0].operation_key, 'op-recover');
+  assert.equal(discoveredInHistory.handoffs[0].thread, 'ord-1');
+  assert.equal(discoveredInHistory.handoffs[0].text, 'Recoverable');
+  assert.deepEqual(discoveredInHistory.handoffs[0].attachment_refs, ['ref-1']);
+  assert.equal(discoveredInHistory.handoffs[0].receipt.message_id, expectedMessageId);
+  assert.equal(discoveredInHistory.handoffs[0].receipt.operation_id, expectedReceiptId);
+  assert.equal(hub.threads.get('ord-1').queues['wc-ord-1-lead-1'].length, 1);
+  assert.equal((hub.threads.get('pl-1').peer_log || []).length, 0, 'listHandoffs read does not charge rate limit');
+
+  // Mismatched target receipt (wrong source_thread or operation_key) must NOT falsely join a pending op.
+  const mismatchOp = {
+    operation_key: 'op-mismatch',
+    operation_id: '11111111-1111-4111-8111-111111111111',
+    thread: 'ord-1',
+    text: 'Mismatch',
+    attachment_refs: ['ref-1'],
+    created_at: '2026-12-14T00:02:00.000Z',
+    status: 'pending',
+  };
+  hub.threads.get('pl-1').project_lead_handoffs.push(mismatchOp);
+  hub.threads.get('ord-1').project_lead_handoff_receipts[mismatchOp.operation_id] = {
+    operation_id: mismatchOp.operation_id,
+    source_thread: 'other-source',
+    operation_key: 'op-mismatch',
+    message_id: 'msg-wrong-src',
+    session: 'wc-ord-1-lead-1',
+    at: '2026-12-14T00:02:00.000Z',
+    files: [],
+  };
+  const withMismatch = await dispatch(hub, { calling_session: 'wc-pl-1-lead-2', action: 'handoffs' }, 'hub');
+  assert.equal(withMismatch.handoffs.find(h => h.operation_key === 'op-mismatch').status, 'pending');
+  hub.threads.get('pl-1').project_lead_handoffs.pop();
+  delete hub.threads.get('ord-1').project_lead_handoff_receipts[mismatchOp.operation_id];
 
   // Replacement lead retries again: must recover from target journal WITHOUT copying or queueing again!
   failSourceAccept = false;
@@ -406,6 +480,18 @@ test('response loss and replacement lead recovers both pending and accepted oper
   assert.equal(recovered.queued, true);
   assert.equal(hub.threads.get('ord-1').queues['wc-ord-1-lead-1'].length, 1);
   assert.equal(hub.threads.get('pl-1').peer_log.length, 1, 'pair limit charged only once');
+
+  // Repeating replay again still keeps peer_log at 1 and queue at 1.
+  const secondReplay = await dispatch(hub, {
+    calling_session: 'wc-pl-1-lead-2',
+    action: 'message',
+    thread: 'ord-1',
+    text: 'Recoverable',
+    operation_key: 'op-recover',
+    attachment_refs: ['ref-1'],
+  }, 'hub', { attachmentHistory: history, wake: async () => {} });
+  assert.deepEqual(secondReplay, recovered);
+  assert.equal(hub.threads.get('pl-1').peer_log.length, 1);
 
   const listedAccepted = await dispatch(hub, {
     calling_session: 'wc-pl-1-lead-2',
@@ -542,11 +628,13 @@ test('source/target machine, project, liveness, active-lead, and fence refusals'
     calling_session: 'wc-pl-1-lead-1', action: 'message', thread: 'ord-other-mach', text: 'no', operation_key: 'k2', attachment_refs: ['ref-1'],
   }, 'hub', { attachmentHistory: history }), e => e.status === 403);
 
-  // Target resolve failure (e.g. archived/missing copy) prevents queueing.
+  // Target resolve failure (e.g. archived/missing copy) prevents queueing and does not pollute peer_log.
   await assert.rejects(() => dispatch(hub, {
     calling_session: 'wc-pl-1-lead-1', action: 'message', thread: 'ord-1', text: 'no', operation_key: 'k3', attachment_refs: ['ref-1'],
   }, 'hub', { attachmentHistory: history }), e => e.status === 409);
   assert.equal((hub.threads.get('ord-1').queues['wc-ord-1-lead-1'] || []).length, 0);
+  assert.equal((hub.threads.get('pl-1').peer_log || []).length, 0);
+  assert.equal(hub.threads.get('pl-1').project_lead_handoffs.find(h => h.operation_key === 'k3').status, 'failed');
 
   // Source fence (handed_off) refuses handoffs.
   hub.threads.get('pl-1').handed_off = { at: '2026-12-14T00:00:00.000Z' };
@@ -605,4 +693,343 @@ test('handoffs pagination with valid and unknown cursors, plus attachments curso
   const textRes = await dispatch(hub, { calling_session: 'wc-pl-1-lead-1', action: 'message', thread: 'ord-1', text: 'hello text only' }, 'hub');
   assert.deepEqual(textRes, { ok: true, queued: true });
   assert.equal(hub.threads.get('ord-1').queues['wc-ord-1-lead-1'][0].text, '[wc:project-lead] hello text only');
+});
+
+test('concurrent rate reservations enforce pair limit without pending or failed peer_log pollution', async () => {
+  let releaseCopy;
+  let copyEntered;
+  const copyGate = new Promise(resolve => { releaseCopy = resolve; });
+  const copyStarted = new Promise(resolve => { copyEntered = resolve; });
+
+  const hub = createTestHub({
+    onCall: async ({ suffix, body }) => {
+      if (suffix === '/v1/uploads/handoff') {
+        copyEntered();
+        await copyGate;
+        return { files: [{ file: '0-wc-handoff-conc.txt', path: '/state/uploads/ord-1/0-wc-handoff-conc.txt' }] };
+      }
+      if (suffix === '/v1/uploads/resolve') {
+        return { files: body.files.map(file => ({ file, path: `/state/uploads/ord-1/${file}` })) };
+      }
+      throw new Error('unexpected');
+    },
+  });
+
+  seedProjectLead(hub);
+  seedOrdinary(hub);
+  const history = makeFakeHistory([
+    { id: 'm1', text: 'hi', attachments: [{ ref: 'ref-1', file: '1-f.txt', name: 'f.txt', path: '/state/uploads/pl-1/1-f.txt' }] },
+  ]);
+
+  for (let i = 0; i < PAIR_LIMIT - 1; i++) {
+    await dispatch(hub, { calling_session: 'wc-pl-1-lead-1', action: 'message', thread: 'ord-1', text: `text ${i}` });
+  }
+  assert.equal(hub.threads.get('pl-1').peer_log.length, PAIR_LIMIT - 1);
+
+  const firstHandoff = dispatch(hub, {
+    calling_session: 'wc-pl-1-lead-1',
+    action: 'message',
+    thread: 'ord-1',
+    text: 'slot 20',
+    operation_key: 'op-slot-20',
+    attachment_refs: ['ref-1'],
+  }, 'hub', { attachmentHistory: history, wake: async () => {} });
+
+  await copyStarted;
+  // While pending, peer_log still has only 19 entries, yet the 21st concurrent request is blocked by the reservation.
+  assert.equal(hub.threads.get('pl-1').peer_log.length, PAIR_LIMIT - 1);
+  await assert.rejects(() => dispatch(hub, {
+    calling_session: 'wc-pl-1-lead-1',
+    action: 'message',
+    thread: 'ord-1',
+    text: 'slot 21',
+    operation_key: 'op-slot-21',
+    attachment_refs: ['ref-1'],
+  }, 'hub', { attachmentHistory: history }), e => e.status === 422);
+
+  releaseCopy();
+  const accepted = await firstHandoff;
+  assert.equal(accepted.ok, true);
+  assert.equal(hub.threads.get('pl-1').peer_log.length, PAIR_LIMIT);
+
+  // Subsequent text-only message sees the settled count of 20 and is refused.
+  await assert.rejects(() => dispatch(hub, {
+    calling_session: 'wc-pl-1-lead-1',
+    action: 'message',
+    thread: 'ord-1',
+    text: 'text over limit',
+  }), e => e.status === 422);
+});
+
+test('final admission rechecks destination archive/reopen incarnation, custody loss, target scope, and source rights', async () => {
+  // 1. Target archive + reopen between machine copy and final acceptance must fail (409) without queueing or charging peer_log.
+  {
+    let afterCopy;
+    const hub = createTestHub({
+      onCall: async ({ suffix, body }) => {
+        if (suffix === '/v1/uploads/handoff') {
+          if (afterCopy) afterCopy(hub);
+          return { files: [{ file: '0-wc-handoff-reopen.txt', path: '/state/uploads/ord-1/0-wc-handoff-reopen.txt' }] };
+        }
+        if (suffix === '/v1/uploads/resolve') {
+          return { files: body.files.map(file => ({ file, path: `/state/uploads/ord-1/${file}` })) };
+        }
+        throw new Error('unexpected');
+      },
+    });
+    seedProjectLead(hub);
+    seedOrdinary(hub);
+    const history = makeFakeHistory([
+      { id: 'm1', text: 'hi', attachments: [{ ref: 'ref-1', file: '1-f.txt', name: 'f.txt', path: '/state/uploads/pl-1/1-f.txt' }] },
+    ]);
+    afterCopy = (h) => {
+      const ord = h.threads.get('ord-1');
+      ord._archive_incarnation = 'reopened-incarnation-2';
+    };
+    await assert.rejects(() => dispatch(hub, {
+      calling_session: 'wc-pl-1-lead-1',
+      action: 'message',
+      thread: 'ord-1',
+      text: 'race reopen',
+      operation_key: 'op-reopen-race',
+      attachment_refs: ['ref-1'],
+    }, 'hub', { attachmentHistory: history }), e => e.status === 409 && /reopened/i.test(e.message));
+    assert.equal((hub.threads.get('ord-1').queues['wc-ord-1-lead-1'] || []).length, 0);
+    assert.equal((hub.threads.get('pl-1').peer_log || []).length, 0);
+    assert.equal(hub.threads.get('pl-1').project_lead_handoffs[0].status, 'failed');
+  }
+
+  // 2. Destination custody loss (files deleted after machine copy before final admission) fails under target lock without queueing.
+  {
+    const hub = createTestHub({
+      onCall: async ({ suffix, heldLocks }) => {
+        if (suffix === '/v1/uploads/handoff') {
+          return { files: [{ file: '0-wc-handoff-lost.txt', path: '/state/uploads/ord-1/0-wc-handoff-lost.txt' }] };
+        }
+        if (suffix === '/v1/uploads/resolve') {
+          assert.equal(heldLocks.has('ord-1'), true);
+          throw appError(404, 'missing upload');
+        }
+        throw new Error('unexpected');
+      },
+    });
+    seedProjectLead(hub);
+    seedOrdinary(hub);
+    const history = makeFakeHistory([
+      { id: 'm1', text: 'hi', attachments: [{ ref: 'ref-1', file: '1-f.txt', name: 'f.txt', path: '/state/uploads/pl-1/1-f.txt' }] },
+    ]);
+    await assert.rejects(() => dispatch(hub, {
+      calling_session: 'wc-pl-1-lead-1',
+      action: 'message',
+      thread: 'ord-1',
+      text: 'custody lost',
+      operation_key: 'op-custody-lost',
+      attachment_refs: ['ref-1'],
+    }, 'hub', { attachmentHistory: history }), e => e.status === 404);
+    assert.equal((hub.threads.get('ord-1').queues['wc-ord-1-lead-1'] || []).length, 0);
+    assert.equal((hub.threads.get('pl-1').peer_log || []).length, 0);
+    assert.equal(hub.threads.get('pl-1').project_lead_handoffs[0].status, 'failed');
+  }
+
+  // 3. Target scope changed between initial pending save (500) and retry / final admission: must NOT use stale allowed snapshot.
+  {
+    let failCopy = true;
+    const hub = createTestHub({
+      onCall: async () => {
+        if (failCopy) throw appError(502, 'transient machine error');
+        throw new Error('should not copy out-of-scope target');
+      },
+    });
+    seedProjectLead(hub);
+    seedOrdinary(hub);
+    const history = makeFakeHistory([
+      { id: 'm1', text: 'hi', attachments: [{ ref: 'ref-1', file: '1-f.txt', name: 'f.txt', path: '/state/uploads/pl-1/1-f.txt' }] },
+    ]);
+    await assert.rejects(() => dispatch(hub, {
+      calling_session: 'wc-pl-1-lead-1',
+      action: 'message',
+      thread: 'ord-1',
+      text: 'scope change',
+      operation_key: 'op-scope-change',
+      attachment_refs: ['ref-1'],
+    }, 'hub', { attachmentHistory: history }), e => e.status === 502);
+
+    failCopy = false;
+    hub.threads.get('ord-1').project = '/tmp/project-other';
+    await assert.rejects(() => dispatch(hub, {
+      calling_session: 'wc-pl-1-lead-1',
+      action: 'message',
+      thread: 'ord-1',
+      text: 'scope change',
+      operation_key: 'op-scope-change',
+      attachment_refs: ['ref-1'],
+    }, 'hub', { attachmentHistory: history }), e => e.status === 403);
+    assert.equal((hub.threads.get('ord-1').queues['wc-ord-1-lead-1'] || []).length, 0);
+    assert.equal((hub.threads.get('pl-1').peer_log || []).length, 0);
+  }
+
+  // 4. Source rights lost (calling session replaced mid-copy) blocks final admission and keeps op pending for replacement.
+  {
+    let replaceMidCopy = true;
+    const hub = createTestHub({
+      onCall: async ({ suffix, body }) => {
+        if (suffix === '/v1/uploads/handoff') {
+          if (replaceMidCopy) {
+            const pl = hub.threads.get('pl-1');
+            pl.sessions[0].live = false;
+            pl.sessions.push({ name: 'wc-pl-1-lead-2', role: 'lead', live: true, status: 'idle', created_at: '2026-12-14T00:02:00.000Z', queue: [] });
+            pl.active_lead = 'wc-pl-1-lead-2';
+          }
+          return { files: [{ file: '0-wc-handoff-replaced.txt', path: '/state/uploads/ord-1/0-wc-handoff-replaced.txt' }] };
+        }
+        if (suffix === '/v1/uploads/resolve') {
+          return { files: body.files.map(file => ({ file, path: `/state/uploads/ord-1/${file}` })) };
+        }
+        throw new Error('unexpected');
+      },
+    });
+    seedProjectLead(hub);
+    seedOrdinary(hub);
+    const history = makeFakeHistory([
+      { id: 'm1', text: 'hi', attachments: [{ ref: 'ref-1', file: '1-f.txt', name: 'f.txt', path: '/state/uploads/pl-1/1-f.txt' }] },
+    ]);
+    await assert.rejects(() => dispatch(hub, {
+      calling_session: 'wc-pl-1-lead-1',
+      action: 'message',
+      thread: 'ord-1',
+      text: 'replaced mid copy',
+      operation_key: 'op-replaced-mid',
+      attachment_refs: ['ref-1'],
+    }, 'hub', { attachmentHistory: history }), e => e.status === 403);
+    assert.equal((hub.threads.get('ord-1').queues['wc-ord-1-lead-1'] || []).length, 0);
+    assert.equal(hub.threads.get('pl-1').project_lead_handoffs[0].status, 'pending');
+
+    // Replacement lead can now complete the pending handoff.
+    replaceMidCopy = false;
+    const completed = await dispatch(hub, {
+      calling_session: 'wc-pl-1-lead-2',
+      action: 'message',
+      thread: 'ord-1',
+      text: 'replaced mid copy',
+      operation_key: 'op-replaced-mid',
+      attachment_refs: ['ref-1'],
+    }, 'hub', { attachmentHistory: history, wake: async () => {} });
+    assert.equal(completed.ok, true);
+    assert.equal(hub.threads.get('ord-1').queues['wc-ord-1-lead-1'].length, 1);
+  }
+});
+
+test('legacy assistant and project-lead text-only callers preserve exact comparison-branch behavior', async () => {
+  // 1. Assistant message preserves legacy live-lead selection (accepts waiting/pending, ignores active_lead mismatch, ignores _archive_operation when archived=false).
+  {
+    const hub = new Hub({ stateDir: makeTempSync('pl-handoffs-legacy-asst-') });
+    await hub.state.init();
+    await settings.update(hub, (value) => { value.assistant = 'on'; });
+    hub.deliver = async () => true;
+    await hub.save({
+      ...emptyThread({ machine: 'hub', project: null }),
+      id: 'assistant-1',
+      assistant: true,
+      sessions: [{ name: 'wc-assistant-lead', role: 'lead', live: true, status: 'waiting', queue: [] }],
+    });
+    await hub.save({
+      ...emptyThread({ machine: 'hub', project: '/tmp/project-a' }),
+      id: 'ord-waiting',
+      title: 'ordinary thread',
+      active_lead: 'ended-lead',
+      sessions: [
+        { name: 'ended-lead', role: 'lead', live: false, status: 'ended', queue: [] },
+        { name: 'waiting-lead', role: 'lead', live: true, status: 'waiting', queue: [] },
+      ],
+    });
+    await hub.save({
+      ...emptyThread({ machine: 'hub', project: '/tmp/project-a' }),
+      id: 'ord-closed-flag',
+      title: 'ordinary closing thread',
+      archived: false,
+      _archive_operation: { operation_id: 'op-arch', incarnation: 'i1', rev: 1, complete: false },
+      sessions: [
+        { name: 'closing-lead', role: 'lead', live: true, status: 'idle', queue: [] },
+      ],
+    });
+    const res = await assistantDispatch(hub, {
+      calling_session: 'wc-assistant-lead',
+      action: 'message',
+      thread: 'ord-waiting',
+      text: 'legacy assistant hello',
+    });
+    assert.deepEqual(res, { ok: true, queued: true });
+    const savedTarget = await hub.thread('ord-waiting');
+    assert.equal(savedTarget.queues['waiting-lead'][0].text, '[wc:assistant] legacy assistant hello');
+
+    // Legacy assistant message does not reject on _archive_operation alone when archived=false.
+    const closedRes = await assistantDispatch(hub, {
+      calling_session: 'wc-assistant-lead',
+      action: 'message',
+      thread: 'ord-closed-flag',
+      text: 'legacy assistant while closing',
+    });
+    assert.deepEqual(closedRes, { ok: true, queued: true });
+  }
+
+  // 2. Project-lead legacy actions (threads, thread, text-only message) succeed under conditions that block extended actions.
+  {
+    const hub = new Hub({ stateDir: makeTempSync('pl-handoffs-legacy-pl-') });
+    await hub.state.init();
+    await settings.update(hub, (value) => { value.project_leads = 'on'; });
+    hub.machines = async () => ({
+      hub: { name: 'local-host', address: '127.0.0.1', port: 7374, secret: 's' },
+      remote: { name: 'remote-host', address: '10.0.0.2', port: 7374, secret: 's' },
+    });
+    hub.deliver = async () => true;
+    await hub.save({
+      ...emptyThread({ machine: 'hub', project: '/tmp/project-a' }),
+      id: 'pl-1',
+      project_lead: true,
+      title: 'project-a lead',
+      active_lead: 'old-lead',
+      stop_pending: true,
+      handed_off: { at: '2026-12-14T00:00:00.000Z' },
+      sessions: [
+        { name: 'old-lead', role: 'lead', live: false, status: 'ended', queue: [] },
+        { name: 'wc-pl-1-lead-waiting', role: 'lead', live: true, status: 'waiting', queue: [] },
+      ],
+    });
+    await hub.save({
+      ...emptyThread({ machine: 'hub', project: '/tmp/project-a' }),
+      id: 'ord-1',
+      title: 'ordinary thread',
+      active_lead: 'ord-old',
+      sessions: [
+        { name: 'ord-old', role: 'lead', live: false, status: 'ended', queue: [] },
+        { name: 'ord-pending-lead', role: 'lead', live: true, status: 'pending', queue: [] },
+      ],
+    });
+    hub.chat = async () => ({ items: [] });
+
+    // Legacy calls succeed even with status=waiting, active_lead mismatch, stop_pending, handed_off, wrong/omitted machine, and target status=pending!
+    const listRes = await dispatch(hub, { calling_session: 'wc-pl-1-lead-waiting', action: 'threads' }, 'remote');
+    assert.equal(listRes.threads.length, 1);
+
+    const detailRes = await dispatch(hub, { calling_session: 'wc-pl-1-lead-waiting', action: 'thread', thread: 'ord-1' });
+    assert.equal(detailRes.id, 'ord-1');
+
+    const msgRes = await dispatch(hub, { calling_session: 'wc-pl-1-lead-waiting', action: 'message', thread: 'ord-1', text: 'legacy pl msg' }, 'remote');
+    assert.deepEqual(msgRes, { ok: true, queued: true });
+    assert.equal((await hub.thread('ord-1')).queues['ord-pending-lead'][0].text, '[wc:project-lead] legacy pl msg');
+
+    // Extended actions MUST reject those exact conditions!
+    await assert.rejects(() => dispatch(hub, { calling_session: 'wc-pl-1-lead-waiting', action: 'handoffs' }, 'hub'), e => e.status === 403);
+    await assert.rejects(() => dispatch(hub, { calling_session: 'wc-pl-1-lead-waiting', action: 'attachments' }, 'hub'), e => e.status === 403);
+
+    // Even with an active idle source lead, stop_pending or disconnected still blocks extended actions while legacy text-only succeeds.
+    const pl = await hub.thread('pl-1');
+    pl.active_lead = 'wc-pl-1-lead-waiting';
+    pl.sessions[1].status = 'idle';
+    delete pl.handed_off;
+    await hub.save(pl);
+    await assert.rejects(() => dispatch(hub, { calling_session: 'wc-pl-1-lead-waiting', action: 'handoffs' }, 'hub'), e => e.status === 409);
+    const legacyWhileStopping = await dispatch(hub, { calling_session: 'wc-pl-1-lead-waiting', action: 'threads' }, 'hub');
+    assert.equal(legacyWhileStopping.threads.length, 1);
+  }
 });

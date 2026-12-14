@@ -46,35 +46,82 @@ function githubPrKeys(text) {
   return keys;
 }
 
-async function authenticateSource(hub, input, machine, { requireMachine = false } = {}) {
-  const threads = await hub.allThreads();
+async function authenticateExtendedSource(hub, threads, input, machine) {
   const source = threads.find((thread) => {
     if (!thread.project_lead || thread.assistant) return false;
     const lead = currentLiveLead(thread);
     return Boolean(lead && !['waiting', 'pending'].includes(lead.status) && lead.name === input.calling_session);
   });
   if (source && await projectLead.deleted(hub, source.project)) throw appError(422, 'this multi-repo project was deleted');
-  if (!await projectLead.isOn(hub)) throw appError(403, 'project leads are off');
-  if (!source) throw appError(403, 'only a project lead may do that');
+  if (!await projectLead.isOn(hub)) throw Object.assign(appError(403, 'project leads are off'), { keepPending: true });
+  if (!source) throw Object.assign(appError(403, 'only a project lead may do that'), { keepPending: true });
   const registry = await hub.machines();
   const canonical = await settings.canonicalMachine(hub, source.machine, registry);
-  if (requireMachine || machine !== undefined) {
-    if (!machine || typeof machine !== 'string') throw appError(403, 'machine identity required');
-    if (canonical !== machine) throw appError(403, 'session machine does not match');
-  }
+  if (!machine || typeof machine !== 'string') throw appError(403, 'machine identity required');
+  if (canonical !== machine) throw appError(403, 'session machine does not match');
   require('./handoff.js').refuseFrozen(hub, source);
-  if (source.archived || require('./archive-confirmed.js').closed(source)) throw appError(409, 'this thread is archived');
-  if (source.stop_pending) throw appError(409, 'project lead is stopping');
+  const archiveConfirmed = require('./archive-confirmed.js');
+  if (source.archived || archiveConfirmed.closed(source) || await archiveConfirmed.closedNow(hub, source.id)) {
+    throw appError(409, 'this thread is archived');
+  }
+  if (source.stop_pending) throw Object.assign(appError(409, 'project lead is stopping'), { keepPending: true });
   const settingsValue = await settings.load(hub);
   if (hub.removingProjects?.has(settings.projectKey(canonical, source.project))) throw appError(409, 'This project is being removed');
   if (settings.isDisconnected(settingsValue, canonical, source.project)) throw appError(409, 'this project is disconnected');
-  return { threads, source, registry };
+  return { source, registry, canonical };
 }
 
 async function dispatch(hub, input, machine, deps = {}) {
+  const threads = await hub.allThreads();
   const isHandoffMessage = input.action === 'message' && (input.operation_key !== undefined || input.attachment_refs !== undefined);
-  const requireMachine = isHandoffMessage || ['attachments', 'handoffs'].includes(input.action);
-  const { threads, source, registry } = await authenticateSource(hub, input, machine, { requireMachine });
+  const isExtendedAction = isHandoffMessage || ['attachments', 'handoffs'].includes(input.action);
+  if (isExtendedAction) {
+    const { source, registry } = await authenticateExtendedSource(hub, threads, input, machine);
+    const attachmentHistory = () => deps.attachmentHistory || require('./project-lead-attachment-history.js');
+    if (input.action === 'attachments') {
+      if (input.cursor !== undefined && input.cursor !== null && (typeof input.cursor !== 'string' || !input.cursor)) throw appError(400, 'invalid cursor');
+      const result = await attachmentHistory().listAttachmentMessages(hub, source, input.cursor);
+      return { ok: true, ...result };
+    }
+    if (input.action === 'handoffs') {
+      if (input.cursor !== undefined && input.cursor !== null && (typeof input.cursor !== 'string' || !input.cursor)) throw appError(400, 'invalid cursor');
+      const result = await require('./project-lead-handoffs.js').listHandoffs(hub, source, input.cursor, deps);
+      return { ok: true, ...result };
+    }
+    const key = await projectLead.identity(hub, registry, source.machine, source.project);
+    return require('./project-lead-handoffs.js').sendHandoff(hub, {
+      source,
+      targetId: input.thread,
+      text: input.text,
+      operationKey: input.operation_key,
+      attachmentRefs: input.attachment_refs,
+      attribution: 'project-lead',
+      resolveSentAttachmentRefs: attachmentHistory().resolveSentAttachmentRefs,
+      revalidateAuth: async (overrideSource) => {
+        const freshThreads = await hub.allThreads();
+        const merged = overrideSource
+          ? freshThreads.map(t => (t.id === overrideSource.id ? overrideSource : t))
+          : freshThreads;
+        const auth = await authenticateExtendedSource(hub, merged, input, machine);
+        const freshKey = await projectLead.identity(hub, auth.registry, auth.source.machine, auth.source.project);
+        if (!freshKey || freshKey !== key) throw appError(403, 'project scope changed');
+        return { source: auth.source, registry: auth.registry, key: freshKey };
+      },
+      checkTargetScope: async (targetThread, auth) => {
+        if (!targetThread) throw appError(404, 'thread not found');
+        if (special(targetThread)) throw appError(403, 'that thread is in another project; ask your assistant');
+        const targetKey = await projectLead.identity(hub, auth.registry, targetThread.machine, targetThread.project);
+        if (!targetKey || targetKey !== auth.key) throw appError(403, 'that thread is in another project; ask your assistant');
+      },
+      wake: deps.wake,
+    });
+  }
+  const source = threads.find((thread) => thread.project_lead &&
+    thread.sessions.filter((s) => s.role === 'lead' && s.live).at(-1)?.name === input.calling_session);
+  if (source && await projectLead.deleted(hub, source.project)) throw appError(422, 'this multi-repo project was deleted');
+  if (!await projectLead.isOn(hub)) throw appError(403, 'project leads are off');
+  if (!source) throw appError(403, 'only a project lead may do that');
+  const registry = await hub.machines();
   const key = await projectLead.identity(hub, registry, source.machine, source.project);
   const allowed = new Set();
   for (const thread of threads) {
@@ -181,36 +228,7 @@ async function dispatch(hub, input, machine, deps = {}) {
     start: { project: source.project, machine: source.machine },
 
   };
-  if (!['threads', 'thread', 'start', 'message', 'attachments', 'handoffs', 'press', 'restart', 'archive', 'refresh', 'board', 'board-group', 'board-move', 'save-idea'].includes(input.action)) throw appError(400, 'unsupported project lead action');
-  const attachmentHistory = () => deps.attachmentHistory || require('./project-lead-attachment-history.js');
-  if (input.action === 'attachments') {
-    if (input.cursor !== undefined && input.cursor !== null && (typeof input.cursor !== 'string' || !input.cursor)) throw appError(400, 'invalid cursor');
-    const result = await attachmentHistory().listAttachmentMessages(hub, source, input.cursor);
-    return { ok: true, ...result };
-  }
-  if (input.action === 'handoffs') {
-    if (input.cursor !== undefined && input.cursor !== null && (typeof input.cursor !== 'string' || !input.cursor)) throw appError(400, 'invalid cursor');
-    const result = await require('./project-lead-handoffs.js').listHandoffs(hub, source, input.cursor, deps);
-    return { ok: true, ...result };
-  }
-  if (isHandoffMessage) {
-    return require('./project-lead-handoffs.js').sendHandoff(hub, {
-      source,
-      targetId: input.thread,
-      text: input.text,
-      operationKey: input.operation_key,
-      attachmentRefs: input.attachment_refs,
-      policy,
-      resolveSentAttachmentRefs: attachmentHistory().resolveSentAttachmentRefs,
-      revalidateAuth: async () => {
-        const auth = await authenticateSource(hub, input, machine, { requireMachine: true });
-        const freshKey = await projectLead.identity(hub, auth.registry, auth.source.machine, auth.source.project);
-        if (!freshKey || freshKey !== key) throw appError(403, 'project scope changed');
-        return auth.source;
-      },
-      wake: deps.wake,
-    });
-  }
+  if (!['threads', 'thread', 'start', 'message', 'press', 'restart', 'archive', 'refresh', 'board', 'board-group', 'board-move', 'save-idea'].includes(input.action)) throw appError(400, 'unsupported project lead action');
   if (['board', 'board-group', 'board-move', 'save-idea'].includes(input.action)) {
     const boards = require('./boards.js');
     const scope = { machine: source.machine, project: source.project };
