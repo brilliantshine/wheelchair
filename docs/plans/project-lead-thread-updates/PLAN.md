@@ -1,6 +1,6 @@
 ---
 slug: project-lead-thread-updates
-status: verifying
+status: done
 created: 2026-12-13
 ---
 
