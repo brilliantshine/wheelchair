@@ -27,6 +27,12 @@ verified-by:
   - round: 4
     lane: Gemini 4 Neon
     checks: First-scan discard, exact machine proof, queue and authority
+  - round: 5
+    lane: GPT-6.2 Sol
+    checks: Exact discard and saved-input behavior, guide citations and visual comparisons
+  - round: 5
+    lane: Gemini 4 Neon
+    checks: Exact discard and saved-input behavior, guide citations and visual comparisons
 ---
 
 # Completion Report — Follow thread updates as they happen
@@ -42,15 +48,15 @@ verified-by:
 | Add chat-authorized commands, idempotent membership replies and replay binding | this run | viewer/app/project-follow.js:604, :620, :653, :798, viewer/app/project-lead-actions.js:161 | Replay, generation and action authority tests |
 | Resolve canonical project identities and exclude ineligible threads | this run | viewer/app/project-follow.js:384, :401, :1138, :1326 | Project-group, assistant-off and scope fixtures |
 | Use one committed source snapshot for the baseline and a fresh generation on re-follow | this run | viewer/app/project-follow.js:435, :653 | Open baseline, interleaved source writes and earlier completion tests |
-| Retire or pause subscriptions and reconcile outstanding attempts from the old generation | this run | viewer/app/project-follow.js:531, :798, :1326, viewer/app/project-follow-delivery.js:687 | Unfollow, handoff, deletion and rescope fixtures |
+| Retire or pause subscriptions and reconcile outstanding attempts from the old generation | this run | viewer/app/project-follow.js:531, :798, :1326, viewer/app/project-follow-delivery.js:695 | Unfollow, handoff, deletion and rescope fixtures |
 | Capture actionable decisions, blocker episodes and completion milestones | this run | viewer/app/project-follow.js:79, :185, :227, :245 | Source transition and imported history fixtures |
 | Give facts durable identities and sequence, with recurring episode handling | this run | viewer/app/project-follow.js:107, :158, :245 | Overlapping blockers, reopen, ordering and assistant-off tests |
 | Use fixed labels and mark decisions and blockers that cleared in the meantime | this run | viewer/app/project-follow.js:69, :573, :1118, viewer/app/project-follow-delivery.js:128 | Label, pending fact and open-state fixtures |
 | Write journal with both hub writes, reconcile after commit and compact with durable cursor proof | this run | viewer/app/state.js:501, :539, viewer/app/project-follow.js:1444, :1489, :1548 | Stale write, startup, compaction and integrated scheduling tests |
 | Atomically intake facts and cursor and deduplicate on recovery | this run | viewer/app/project-follow.js:1118, :1326 | Reconciliation and pending order fixtures |
-| Reserve behind queued user work, enforce idle holds, match positive evidence and reconcile lost replies | this run | viewer/app/sessions.js:2149, :2383, viewer/app/project-follow-delivery.js:438, :475, :677 | Exact receipt, durable queue and machine integration tests |
-| Wake a live idle lead, bound automatic recovery on unexpected exit, and preserve original user entries and decisions | this run | viewer/app/project-follow-delivery.js:854, viewer/app/project-follow-recovery.js:1028, viewer/app/threads.js:530 | C1, ordinary and waiting-slot handoff checks |
-| Keep informational provenance private, fence authority and pause incompatible sessions | this run | viewer/app/project-follow-delivery.js:214, :394, :428, viewer/app/follow-through-publication.js:13, connectors/hub-common.js:39, machine/lib/lead-input.js:122 | Private reply, publication digest, incompatible machine and authority tests |
+| Reserve behind queued user work, enforce idle holds, match positive evidence and reconcile lost replies | this run | viewer/app/sessions.js:2149, :2383, viewer/app/project-follow-delivery.js:446, :483, :588, :695 | Exact receipt, durable queue and machine integration tests |
+| Wake a live idle lead, bound automatic recovery on unexpected exit, and preserve original user entries and decisions | this run | viewer/app/project-follow-delivery.js:872, viewer/app/project-follow-recovery.js:1028, viewer/app/threads.js:530 | C1, ordinary and waiting-slot handoff checks |
+| Keep informational provenance private, fence authority and pause incompatible sessions | this run | viewer/app/project-follow-delivery.js:214, :395, :436, viewer/app/follow-through-publication.js:13, connectors/hub-common.js:39, machine/lib/lead-input.js:122 | Private reply, publication digest, incompatible machine and authority tests |
 | Hold Send now and resume ordinary user input only after the private turn settles | this run | viewer/app/project-follow-delivery.js:341, :345, viewer/app/sessions.js:3622, :3686 | Browser Send now and turn attribution fixtures |
 | Bind enrolled and legacy submits and persist positive consumption evidence | this run | machine/lib/lead-input.js:671, machine/service.js:353, machine/service.js:3995, :4074 | Enrolled and legacy exact receipt, Pi transcript, replay and restart tests |
 | Offer explicit Resume chat on both surfaces, durably own stop and exact replacement, and keep queued chat and card answers in order | this run | viewer/pages/assistant-popup.js:159, viewer/pages/thread.js:6422, machine/service.js:4941, viewer/app/project-follow-recovery.js:257, :479, :618, viewer/app/routes.js:1520 | C2, C3, stop-admission race and saved-input tests |
@@ -173,3 +179,10 @@ Both verifiers checked `d1a2718a2dae580079278d91636b9ce319b49963`. The Gemini ve
 | Another Claude session's discard could settle the receipt | Apply the connector's main-session filter to private discard rows for first-scan and saved-queue evidence. | All 15 connector tests passed and the authenticated wrong-session receipt remained uncertain. |
 
 On the integrated build, all 46 follow checks passed, including C1 and C3. C2 passed in all three Chromium and Firefox cases. All nine authenticated machine probe scenarios passed. The exact machine command passed 93 tests with only the reproduced name-guard failure.
+
+
+### Round 5
+
+Both verifiers checked `2442c302f71808d1a626d73daee8651296d1f22c`. The viewer Spec passed 288 checks, the browser Spec passed 126, and the machine Spec passed 93 with the reproduced name-guard failure. The integrated viewer rerun also passed all 288. Both verifiers confirmed the Round 4 fixes with authenticated probes, verified C1, C2 and C3, and recaptured all three approved states. The visual evidence is published under `follow-updates-verification-5-checkpoint`, cohort `3c262fca-33a5-4186-ab2b-f0d4ff78872a`.
+
+The GPT verifier found shifted source citations in the guide. T19 corrected the recovery references and audited the guide across the original sources and the integrated build. All 1,298 source citations and 209 local links passed the integrated path, range and anchor check. The changes update citations only. The prior runtime and visual evidence still covers the same executable files and approved artifacts.
