@@ -427,8 +427,6 @@ test('startup reconciliation from disk and lazy delivery schedule invocation out
   await hub1.updateThread(src.id, (doc) => {
     doc.cards.push({ id: 'q-crash', kind: 'question', question: 'After restart?', created_at: '2026-12-13T01:00:00.000Z' });
   });
-  // Simulate crash before destination intake by clearing observed_through_seq/pending on destination?
-  // Instead, simply close hub1 and start hub2 on the same stateDir.
   const stateDir = hub1.stateDir;
   await hub1.close();
 
@@ -455,6 +453,21 @@ test('startup reconciliation from disk and lazy delivery schedule invocation out
   const listed = await projectFollow.list(hub2, leadId);
   assert.equal(listed.pending.length, 1);
   assert.equal(listed.pending[0].card_id, 'q-crash');
+  assert.ok(calls.some((call) => call.threadId === leadId && call.locked === false));
+
+  // Late evidence can clear the private fact after the recovery operation owns the stop.
+  await hub2.updateThread(leadId, (doc) => {
+    doc._project_follow_pending = {};
+    doc._project_follow_recovery = { op_id: 'saved-recovery', stop_dispatched: true };
+    projectFollow.authorizeFollowWrite(doc);
+  });
+  await hub2.close();
+  calls.length = 0;
+
+  const hub3 = new Hub({ stateDir });
+  await hub3.init();
+  t.after(() => hub3.close());
+  assert.equal((await projectFollow.list(hub3, leadId)).pending.length, 0);
   assert.ok(calls.some((call) => call.threadId === leadId && call.locked === false));
 });
 
