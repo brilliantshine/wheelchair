@@ -63,7 +63,7 @@ While a Claude, Codex, or Antigravity lead is working, tap **Send now** to try s
 
 Wheelchair starts Antigravity sessions with `queuedMessages: 'send-immediately'`; sessions started before that setting need a restart to pick it up. Terminal **Typing** sends keys directly to the live session and pauses queued chat. If taking control affects an in-progress delivery, the original text stays in chat as **may already be sent** for review, without **Send now**, **Retry delivery** or **Take back** for that entry. Other waiting messages can resume in order after Typing ends, once the terminal is ready and its composer is positively empty.
 
-Source: `machine/test/lead-send-now-evidence.test.js:252-272`, `viewer/app/sessions.js:1428-1437`, `viewer/app/sessions.js:1483-1526`, `viewer/app/sessions.js:1635-1658`, `viewer/app/sessions.js:2856-2914`, `connectors/agy/machine.js:332`, `viewer/pages/term-view.js:440-447`, `viewer/app/typing-transfers.js:92-107`, `viewer/pages/thread.js:2568-2581`, `machine/lib/lead-input.js:186-190`
+Source: `machine/test/lead-send-now-evidence.test.js:252-272`, `viewer/app/sessions.js:1428-1437`, `viewer/app/sessions.js:1483-1526`, `viewer/app/sessions.js:1635-1658`, `viewer/app/sessions.js:2862-2920`, `connectors/agy/machine.js:332`, `viewer/pages/term-view.js:440-447`, `viewer/app/typing-transfers.js:92-107`, `viewer/pages/thread.js:2568-2581`, `machine/lib/lead-input.js:186-190`
 
 ### What does the queue delivery status mean?
 
@@ -79,7 +79,7 @@ If the message was already delivered, the app tells you. If delivery already sta
 
 While a live lead restart is in progress (including when no live lead is running yet), you can still write messages and upload attachments into the held queue. Card actions that require a live lead stay unavailable until one is running. If sending a message fails after attachments have uploaded, your thread draft keeps both the text and the uploaded attachment chips across a reload or retry.
 
-Source: `viewer/pages/thread.js:2568-2581`, `viewer/app/sessions.js:2840`, `viewer/app/sessions.js:2845`, `viewer/pages/thread.js:2762`, `viewer/pages/thread.js:2765-2767`, `viewer/pages/thread.js:2772`, `viewer/pages/thread.js:2774`, `viewer/pages/thread.js:5894-5906`, `viewer/pages/thread.js:5981-5995`, `viewer/pages/assistant-popup.js:565`, `viewer/pages/assistant-popup.js:567`, `viewer/pages/thread.js:2797`, `viewer/pages/assistant-popup.js:602`, `viewer/pages/thread.js:2572`, `viewer/pages/assistant-popup.js:286`
+Source: `viewer/pages/thread.js:2568-2581`, `viewer/app/sessions.js:2846`, `viewer/app/sessions.js:2851`, `viewer/pages/thread.js:2762`, `viewer/pages/thread.js:2765-2767`, `viewer/pages/thread.js:2772`, `viewer/pages/thread.js:2774`, `viewer/pages/thread.js:5894-5906`, `viewer/pages/thread.js:5981-5995`, `viewer/pages/assistant-popup.js:565`, `viewer/pages/assistant-popup.js:567`, `viewer/pages/thread.js:2797`, `viewer/pages/assistant-popup.js:602`, `viewer/pages/thread.js:2572`, `viewer/pages/assistant-popup.js:286`
 
 ### What if a quiet agent does not get my queued messages?
 
@@ -93,7 +93,7 @@ If the card says Wheelchair is still checking whether the lead received a messag
 
 For other holds, respond to a prompt or clear or send unfinished text that belongs to you. Closing the stuck-screen card leaves the hold in place. The next quiet check, within about 5 minutes, closes the card as **Cleared** if the screen has cleared, and messages resume when the other delivery checks pass. If the screen is still blocked, the card can return about every 5 minutes.
 
-Source: `machine/lib/activity.js:8`, `machine/lib/activity.js:46-54`, `machine/service.js:3157`, `machine/service.js:3189`, `viewer/app/sessions.js:3077-3078`, `viewer/app/delivery-checks.js:14-31`, `viewer/app/delivery-checks.js:35-38`, `viewer/app/delivery-checks.js:40-42`, `viewer/app/sessions.js:1462-1463`, `viewer/app/sessions.js:1503`, `viewer/app/sessions.js:1520`, `viewer/pages/term-view.js:555-563`, `machine/lib/lead-input.js:1153-1174`
+Source: `machine/lib/activity.js:8`, `machine/lib/activity.js:46-54`, `machine/service.js:3157`, `machine/service.js:3189`, `viewer/app/sessions.js:3083-3084`, `viewer/app/delivery-checks.js:14-31`, `viewer/app/delivery-checks.js:35-38`, `viewer/app/delivery-checks.js:40-42`, `viewer/app/sessions.js:1462-1463`, `viewer/app/sessions.js:1503`, `viewer/app/sessions.js:1520`, `viewer/pages/term-view.js:555-563`, `machine/lib/lead-input.js:1153-1174`
 
 ### What if an agent may have missed a message?
 
@@ -103,7 +103,7 @@ Open the named agent from **Agents** and inspect its screen. Clear a prompt or u
 
 The existing **An agent is stuck on its screen** card can appear before any message is sent when the screen cannot accept it; follow its instructions and the [quiet-screen guidance](#what-if-a-quiet-agent-does-not-get-my-queued-messages). If a missed-message alert replaces it, follow the missed-message card instead.
 
-Source: `viewer/app/sessions.js:2172-2186`, `viewer/app/sessions.js:2216-2245`, `viewer/app/sessions.js:2261-2295`, `viewer/app/message-start.js:64-108`, `viewer/app/message-start.js:139-168`, `viewer/app/delivery-checks.js:7-28`, `machine/lib/message-start.js:87-105`
+Source: `viewer/app/sessions.js:2177-2191`, `viewer/app/sessions.js:2221-2250`, `viewer/app/sessions.js:2266-2300`, `viewer/app/message-start.js:64-108`, `viewer/app/message-start.js:139-168`, `viewer/app/delivery-checks.js:7-28`, `machine/lib/message-start.js:87-105`
 
 ### How do I copy a code block from chat?
 
@@ -167,7 +167,7 @@ Source: `viewer/pages/threads.js:54`, `viewer/pages/threads.js:172`
 
 Yes. On screens 900px and wider, drag the inner edge of the thread list or the right-hand Files sidebar with the mouse to resize it, or focus the divider and use Left/Right arrows. Double-click the divider (or press Home) to reset it to its default width. Each browser remembers your chosen widths.
 
-Source: `viewer/pages/threads.js:523`, `viewer/pages/thread.js:6045`, `viewer/pages/app.css:123`
+Source: `viewer/pages/threads.js:539`, `viewer/pages/thread.js:6045`, `viewer/pages/app.css:123`
 
 ### What files does a planned feature leave behind?
 
