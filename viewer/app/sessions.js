@@ -2802,6 +2802,7 @@ async function takeBack(hub, thread, { id, at, ack }) {
       return { acknowledged: true };
     }
     if (recovery) return { taken_back: true, text: recovery.text, attachments: require('./project-lead-attachments.js').publicAttachments(recovery.attachments) };
+    if ((thread.taken_back || []).some(entry => entry.id === msgId)) return { disposition: 'already_taken_back' };
   }
   if (require('./typing-transfers.js').matches(thread, msgId, msgAt)) throw appError(409, 'this message may already have been sent to the lead');
   const leads = [...thread.sessions].reverse().filter(s => s.role === 'lead');
@@ -2831,6 +2832,7 @@ async function takeBack(hub, thread, { id, at, ack }) {
             transcriptRecord: finalized.transcript_record || null,
           });
           await hub.save(thread);
+          if (thread.project_lead && msgId) return { disposition: 'delivered' };
           throw appError(409, 'this message may already have been sent to the lead');
         }
         if (!['unsent', 'no_effect', 'absent'].includes(disp)) {
@@ -2858,6 +2860,10 @@ async function takeBack(hub, thread, { id, at, ack }) {
     }
     await hub.save(thread);
     return { taken_back: true, text: removed.text };
+  }
+  if (thread.project_lead && msgId) {
+    if (leads.some(lead => (lead.queue || []).some(entry => entry.id === msgId))) throw appError(409, 'this message cannot be taken back');
+    return { disposition: (thread.sent || []).some(entry => entry.queue_id === msgId) ? 'delivered' : 'missing' };
   }
   throw appError(404, 'message is no longer queued');
 }

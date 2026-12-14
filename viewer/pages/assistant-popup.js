@@ -363,21 +363,15 @@
                 await acknowledgePlTakeBack(c, pendingId);
                 if (gone || conversations[c.kind] !== c || c.thread !== targetThread || c.plStore !== store) return;
                 if (c === cur) { sig = ''; render(); }
-              }
-            } catch (e) {
-              if (gone || conversations[c.kind] !== c || c.thread !== targetThread || c.plStore !== store) return;
-              if (e.status === 404 || e.status === 409) {
+              } else if (out && ['already_taken_back', 'delivered', 'missing'].includes(out.disposition)) {
                 const snap = await store.abandon(pendingId);
                 if (gone || conversations[c.kind] !== c || c.thread !== targetThread || c.plStore !== store) return;
                 applyPlSnapshot(c, snap);
-                if (e.status === 404) {
-                  const matched = (c.data && c.data.taken_back || []).some((tb) => tb.id === pendingId);
-                  c.takeBackNote = matched ? 'That message was already taken back.' : 'That message was already sent to the lead.';
-                } else {
-                  c.takeBackNote = 'Could not take it back: ' + e.message;
-                }
+                c.takeBackNote = out.disposition === 'delivered' ? 'That message was already sent to the lead.' : out.disposition === 'already_taken_back' ? 'That message was already taken back.' : 'No recoverable take-back was found.';
                 if (c === cur) render();
               }
+            } catch (_) {
+              // Retain the ID until the server proves a disposition.
             }
           }
           for (const [restoredId, info] of Object.entries(c.plSnap?.restored || {})) {
@@ -980,7 +974,7 @@
       if (c.takingBack[key]) return;
       c.takeBackNote = ''; c.takingBack[key] = true;
       if (c === cur) { sig = ''; render(); }
-      let errStatus = undefined, errMsg = '', succeeded = false;
+      let errStatus = undefined, errMsg = '', dispositionNote = '', succeeded = false;
       const store = c.plStore;
       const targetThread = c.thread;
       try {
@@ -1001,23 +995,22 @@
           removePending(c, q);
           await acknowledgePlTakeBack(c, q.id);
           if (c === cur && !input.disabled) input.focus();
-        }
-      } catch (e) {
-        errStatus = e.status; errMsg = e.message;
-        if ((errStatus === 404 || errStatus === 409) && c.plStore === store) {
+        } else if (out && ['already_taken_back', 'delivered', 'missing'].includes(out.disposition)) {
           const snap = await store.abandon(q.id);
           if (gone || conversations[c.kind] !== c || c.thread !== targetThread || c.plStore !== store) return;
           applyPlSnapshot(c, snap);
+          dispositionNote = out.disposition === 'delivered' ? 'That message was already sent to the lead.' : out.disposition === 'already_taken_back' ? 'That message was already taken back.' : 'No recoverable take-back was found.';
         }
+      } catch (e) {
+        errStatus = e.status; errMsg = e.message;
       } finally {
         delete c.takingBack[key];
         if (c === cur) sig = '';
         const refreshed = await poll(c, true);
         if (!succeeded && !c.plSnap?.restored?.[q.id]) {
-          if (errStatus === 404) {
-            const matched = (c.data && c.data.taken_back || []).some((tb) => tb.id === q.id);
-            c.takeBackNote = matched ? 'That message was already taken back.' : 'That message was already sent to the lead.';
-          } else if (errStatus === 409 || (errStatus !== undefined && errStatus < 500)) {
+          if (dispositionNote) {
+            c.takeBackNote = dispositionNote;
+          } else if (errStatus !== undefined && errStatus < 500) {
             c.takeBackNote = 'Could not take it back: ' + errMsg;
           } else if (!refreshed) {
             c.takeBackNote = 'Connection dropped while taking back — checking status…';
