@@ -439,7 +439,7 @@ npm --prefix viewer run test:browser -- test/app-assistant-popup.spec.js
 | mechanics | major | Delivering recovery via `[wc:context restart]` runs outside the delegated receipt/fence, allowing an unfenced mutation after a concurrent user Stop. | upheld | Pending split offer (Round 6): same as above. |
 | mechanics | minor | `applyConsumed` unconditionally stamped `state: 'active'` on an ended lead even when `evidence.turn_ended` is true. | upheld | Pending split offer (Round 6): same as above. |
 
-*(Split offer `f46e310e-b41f-4fc0-9ce0-bdcd91e849de` resolved by D13: Split it off. Outstanding stub handoff — title: "Recover interrupted delegated turns when project lead crashes", group: "Assistant & project leads", depends_on_parent: true, summary: "Build on the project-lead handoff plan (docs/plans/project-lead-hand-thread/PLAN.md) to automatically recover when a project lead crashes mid-turn after the last delegated thread update was already consumed and the pending queue is empty. Ensure recovery skips turns that already ended, delivers the recovery wakeup through the fenced delegated follow-update path so Stop still takes effect immediately, and keeps plain-follow recovery silent. See docs/plans/project-lead-hand-thread/PLAN.md (Review Rounds) for the open edge cases." — state: pending stub card.)*
+*(Split offer `f46e310e-b41f-4fc0-9ce0-bdcd91e849de` resolved by D13: Split it off. Stub card `0513716d-04bd-4df1-a89e-8eadcb855d8f` posted — title: "Recover interrupted delegated turns when project lead crashes", group: "Assistant & project leads", depends_on_parent: true — handoff complete.)*
 |------|----------|---------|--------------|------------|
 
 ## Prior Work
