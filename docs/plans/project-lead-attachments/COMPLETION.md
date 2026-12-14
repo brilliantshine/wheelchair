@@ -33,6 +33,12 @@ verified-by:
   - round: 5
     lane: Gemini gemini-4-neon
     checks: Standard GPT and Gemini implementation with GPT T18 remediation
+  - round: 6
+    lane: GPT gpt-6.2-sol
+    checks: Standard GPT and Gemini implementation with GPT T19 and T20 remediation
+  - round: 6
+    lane: Gemini gemini-4-neon
+    checks: Standard GPT and Gemini implementation with GPT T19 and T20 remediation
 ---
 
 # Completion Report — Attach files in project-lead chat
@@ -283,3 +289,9 @@ C1 and both focused disconnect cases passed again on the integrated revision `70
 
   3 passed (4.0s)
 ```
+
+### Attempt 6 · Structured user text at transcript parsing
+
+Both independent verifiers checked `f449304cab17d71e35fb77cbc04418da2f591075`. C1, the three Spec commands, both previous full-run browser failure files, and the focused remediation checks passed. The single picker name-guard failure matched the comparison commit.
+
+The GPT verifier identified a distinct transcript issue on both chat routes. A user file message starting with a literal role or context prefix could suppress a real reply or synthesize a false restart notice. [Remediation 6](REMEDIATION-6.md) records the exact report and T21 task. The failing files from the previous full run remain in the next verification brief.
