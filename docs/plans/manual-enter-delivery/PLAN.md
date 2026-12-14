@@ -229,6 +229,17 @@ exit. Downgrades and declines cite evidence.
 | intent | minor | S7 lacks the enrolled-lead qualifier for Send now and consultation | upheld | S7 wording |
 | mechanics | — | No findings | — | — |
 
+### Round 4 — 2026-12-14
+
+**Lanes:** intent (pending); mechanics (pending); cross-family: pending.
+
+**Input:** `9e9b6cb49`. **State:** reserved.
+
+**Changed since Round 3:** (diff `git diff 8b6e941d2 9e9b6cb49 -- docs/plans/manual-enter-delivery/PLAN.md`) S3 edited-draft hand-off replaced: first edit settles the receipt as handed to Collin, box text becomes his draft, Take back recovers the original, no transcript matching (Decision 13, superseding 6); S4 drops the `leadInputEvidence` change; S7 wording for enrolled-lead Send now and consultation.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 Parts of the Spec already built before this plan reached Stage 3 — adopted from outside
