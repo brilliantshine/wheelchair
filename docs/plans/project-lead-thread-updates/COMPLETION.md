@@ -39,6 +39,12 @@ verified-by:
   - round: 6
     lane: Gemini 4 Neon
     checks: Guide citations, exact Spec commands, Check Once Built and visual comparisons
+  - round: 7
+    lane: GPT-6.2 Sol
+    checks: Passed exact Spec commands and Check Once Built, exact citation and visual audit
+  - round: 7
+    lane: Gemini 4 Neon
+    checks: Passed exact Spec commands and Check Once Built, exact citation and visual audit
 ---
 
 # Completion Report — Follow thread updates as they happen
@@ -130,7 +136,7 @@ All three approved browser comparisons were enrolled under `follow-updates-T4-2-
 
 ### Full run and later checks
 
-Independent verification and the full run are pending.
+Independent verification passed. The first full run exposed a viewer regression. The follow-up full run is pending.
 
 ## Known gaps / residual risks
 
@@ -199,3 +205,25 @@ The GPT verifier found shifted source citations in the guide. T19 corrected the 
 Both verifiers checked `e5177ce6a10bdc19788c65acec99d3278bd160f6`. They passed C1, C2 and C3, all 288 viewer and 126 browser Spec checks, and all machine Spec checks other than the confirmed name-guard failure. Both verifiers independently matched the approved layouts. The checkpoint is `follow-updates-verification-6-checkpoint`, cohort `b0cd1bd6-359c-4cb8-9473-9cb27c1c2398`.
 
 They agreed that two source citations still pointed to adjacent machine code. T20 cites the project path scan and Git check at `machine/service.js:6861-6877`, the GitHub origin lookup at `machine/lib/projects.js:414-415`, and claim commit creation and push at `machine/service.js:7020-7039`. The integrated check read the cited text and confirmed the relevant calls in each range. All 1,298 source references and 209 local guide links passed the path, line-range and anchor check.
+
+
+### Round 7 and first full run
+
+Both independent verifiers passed `eb262dea5766c8257467513aefe05d849be2189c`. C1, C2 and C3 passed. They verified the exact project and handoff citations and enrolled both sets of approved visual comparisons under `follow-updates-verification-7-checkpoint`, cohort `0139f998-1d9e-4e23-a3bc-7e36f7347f39`. The viewer Spec passed 288 checks and the browser Spec passed 126. The machine Spec passed 93 checks and reproduced the comparison commit name-guard failure. The GPT verifier separately passed 19 authenticated boundary probes. Its exact viewer and browser reruns recorded successful exits after the first viewer run timed out during a large project read and the first browser wrapper lost its exit status.
+
+The repository full run on that commit reported the following results.
+
+```text
+commit eb262dea5766c8257467513aefe05d849be2189c
+suite viewer-browser exit 0 seconds 1534
+suite viewer-node exit 1 seconds 520
+suite machine exit 1 seconds 809
+suite test-support exit 0 seconds 83
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 19
+suite install exit 0 seconds 90
+suite sudo-helper exit 0 seconds 9
+suite secret-helper exit 0 seconds 34
+```
+
+The full browser suite had 3,401 passes and 57 skips. The machine name-guard failure matched the comparison commit. The viewer Node suite passed 3,100 checks and failed 15 assertions, including nested cases, across `app-hub.test.js`, `app-polling-index.test.js` and `app-scan-hot-paths.test.js`. Both isolated archive-read failures and all 50 polling and hot-path checks pass on the comparison commit. New background follow reconciliation scans archived thread bodies instead of using the existing thread work index. The case list, retry command and correction task are recorded in `REMEDIATION-7.md`.
