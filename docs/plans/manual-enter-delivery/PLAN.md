@@ -325,12 +325,22 @@ Filled by Stage 3. One row per worker brief.
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
+| T1 | S1 shared own-paste rule module | `machine/lib/own-paste.js`, `machine/test/own-paste.test.js` | standard | | S1 | pending |
+| T2 | S2 + S7: non-lead machine path and legacy submit use S1; machine side of the hub contract | `machine/lib/message-start.js`, `machine/service.js` (message-start wiring, runSubmit, startup paste), message-start and service tests | standard | | S2, S7 | pending |
+| T3 | S4 connectors: recovery flag for agy/kimi, observation fields, agy lead Stop gating | `connectors/{claude,codex,agy,kimi}/`, connectors-contract, agy-submit-recovery, idle-backstop tests | standard | | S4 | pending |
+| T4 | tricky: S3 lead path uses S1 (settle, landed, continuity for receipts and consultations, takeover, owned-draft Enter) | `machine/lib/lead-input.js`, `machine/lib/lead-terminal.js`, `viewer/app/lead-input.js`, their tests | standard | | S3 | pending |
+| T5 | S5 + S6: hub recovery steps, alert wording, queue watchdog | `viewer/app/message-start.js`, `viewer/app/delivery-checks.js`, `viewer/app/sessions.js` (message-start wiring, retryQueues), their tests | standard | | S5, S6 | pending |
+| T6 | S9 live delivery harness (`--only delivery`) | `test-support/smoke/` | standard | | S9 dry + one Claude run | pending |
+| T7 | S8 guide and router docs | `docs/guide/`, `machine/AGENTS.md` | standard | | Source: lines checked | pending |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
 
 ## Log
 
 - 2026-12-14: Pending review decision (round 5 triage): split offer for the edited-owned-lead-draft hand-off (S3 browser-terminal bullet, Decisions 6/13), which drew upheld blocking/major findings in rounds 3, 4 and 5 while nothing else did in round 5. Card receipt: bd9b0e59-a18f-4755-88a9-0e0b1ef68a45 (answered with a question, no decision); reissued as 54cc2224-7fe3-41c5-9f74-1f153a54c4df. Answered: Split it off (Decision 14). Stub handoff outstanding: title "Let me edit a lead's pending message in the terminal", summary and details as on card 54cc2224's saved child, depends_on_parent true, group Agents & workflow. Stub card: ee5ff5c4-8d60-495a-8270-bd0c38e24e7a. Handoff complete.
+
+- 2026-12-14 — Build started (sub-lead wc-5efe65d64dfe-sub-lead-2). Check Once Built row 1 settled by the sub-lead with a scripted tmux probe on hearth: after a server-side `paste-buffer`/`send-keys`, `#{session_activity}` and `#{client_activity}` stay unchanged; a key typed in an attached client (`script` + `tmux attach`) raises both (1 s resolution). So Decision 7's tmux detection is used (S1 `continuity` reason `client_keys`), not the fallback.
+- 2026-12-14 — Decomposition: T1 first (own-paste.js); T3, T5, T6 in parallel with it (disjoint); T2 and T4 after T1 merges; T7 docs last. Machine↔hub contract for T2/T5 (request `allow`, verdict `action`, reasons `not_ready`, `paste_unconfirmed`, `held_takeover`, `takeover_ended`, `paste_pending`, `budget_exhausted`) is written into both briefs. Check Once Built owners: row 1 sub-lead (done above); rows 2 and 3 sub-lead, on the integrated build via the S9 live run.
 
 Free-form running notes: deviations discovered mid-implementation, scope events,
 anything a future session needs that fits nowhere above.
