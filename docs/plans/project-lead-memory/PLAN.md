@@ -217,6 +217,13 @@ Update the project-lead role and the [assistant and project lead guide](../../gu
 | T4 | Update project-lead instructions and guide, and verify fresh machine copies (tricky) | Project-lead role, guide and machine project-lead fixture | Standard GPT (gpt-6.1-terra) | wc-e3ed47db7e64-worker-4 | Machine project lead and message-start, protocol rules | done |
 | T5 | Bind chat corrections to the delivered human turn (tricky) | Machine provenance relay and hub correction proof helper | Standard GPT high (gpt-6.1-terra) | wc-e3ed47db7e64-worker-11 | Project memory proof and machine project lead suites | done |
 
+
+| R1 | Bring pre-existing project lead fixtures up to the admission contract (tricky) | Queue and attachment fixtures, known paths fixture and shared fake machine | Standard GPT | | Targeted queue and project lead fixtures | pending |
+| R2 | Preserve existing CLI error field order (tricky) | WC CLI | Light GPT | | CLI and memory rendering validation | pending |
+| R3 | Preserve current lead selection with older Threads summary data (tricky) | Threads browser page | Standard GPT | | Threads duplicate paths and C4 | pending |
+| R4 | Preserve ordinary split dispatch while fencing project leads (tricky) | Hub sessions delivery | Standard GPT | | Missed-turn-end, comparison delivery, removal and C5 | pending |
+| R5 | Make the gallery modified-click test wait for navigation (tricky) | Existing gallery browser fixture | Light GPT | | Gallery modified-click check | pending |
+
 ## Log
 
 - 2026-12-13 — C3 is owned by the sub-lead on the integrated build. The task reports will cover C1, C2, C4 and C5.
@@ -251,3 +258,5 @@ Update the project-lead role and the [assistant and project lead guide](../../gu
 - 2026-12-13 — Choice: T2, integrated admission: use the lifecycle generation helper and retain a no-write fallback for isolated fixtures.
 - 2026-12-13 — Choice: T2, CLI retries: use the existing read retry policy and keep writes single-attempt with an explicit retry ID.
 - 2026-12-13 — T2 accepted (band: self): 211 combined memory and chat checks and 111 focused provider checks passed. The supplemental name guard matched the two settings-page findings on the comparison commit. The two multi-repo dispatcher fixtures with updated readiness passed alongside the suite’s other 42 tests. The machine confirmed no visual evidence for T2 and refused its publication checkpoint. The exact request and private report remain available.
+
+- 2026-12-13 — Independent verification passed, the five screen comparisons published, and the first full run produced the remediation in REMEDIATION-1.md.
