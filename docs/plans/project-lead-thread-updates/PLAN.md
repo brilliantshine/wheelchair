@@ -254,7 +254,7 @@ flowchart TD
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | Capture, scope and retain followed-thread facts and reconcile intake (tricky) | viewer/app/project-follow.js, state.js, hub.js, project-lead-actions.js, viewer/test/app-project-follow.test.js | standard high gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-6 | Viewer follow storage and action tests | done |
 | T2 | Prove enrolled and legacy input consumption and enforce machine-side authority (tricky) | machine/, connectors/ if needed, viewer/app/wc.js | standard high gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-7 | Spec machine command | done |
-| T3 | Deliver through the hub queue and preserve user input through Resume chat (tricky) | viewer/app queue, delivery and visibility modules, connector chat projection and hub queue tests | standard xhigh gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-11 | Spec viewer queue checks | in_progress |
+| T3 | Deliver through the hub queue and preserve user input through Resume chat (tricky) | viewer/app queue, delivery and visibility modules, connector chat projection and hub queue tests | standard xhigh gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-11 | Spec viewer queue checks | done |
 | T4 | Build Following and Resume chat on both surfaces and update guidance (tricky) | viewer/pages/, focused browser specs, protocol/app project-lead and cards, docs/guide/ | standard high gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-9 | Spec browser command, protocol rules, C2 and the three approved mockups | done |
 | T5 | Preserve saved inputs and recovery ownership through replacement (tricky) | viewer/app/project-follow-recovery.js, threads.js, routes.js, project-lead.js, API.md and viewer project-lead tests | standard xhigh gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-12 | Spec viewer recovery checks, C1 and C3 | in_progress |
 
@@ -309,3 +309,11 @@ Build readiness checked after plan review. Hub and local machine service answere
 - 2026-12-13 — Choice: T2, operation identity: Generate a stable operation UUID for a single follow/unfollow request and use the canonical generation field.
 
 - 2026-12-13 — T5 review found that the fake machine accepted a numeric replacement attempt that the production service rejects, and a persisted stop intent could outlive a hub restart before any machine request. Added an exact machine recovery stop with a durable admission boundary and a focused test. Retry T5 at standard/xhigh on a fresh branch with the previous code and the settled machine contract.
+
+- 2026-12-13 — T3 accepted (band: self): reran 76 isolated viewer checks at 55dcaaa32. The integrated probe found repeated holds saving forever and wrote fixture state without the real authorizer. The integrated fixes persist holds once, probe compatibility in follow results, and verify real intake and idle wake. All 26 combined source and delivery tests passed after correction.
+- 2026-12-13 — Choice: T3, focused test seams: Use the production follow transaction and a narrow injected intake seam for controlled reservation tests.
+- 2026-12-13 — Choice: T3, queue integration: Add an unreserved wake entry and reserve one eligible fact in the same save as its attempted queue entry.
+- 2026-12-13 — Choice: T3, transcript projection: Use a trusted payload digest for the attempted update and share existing transcript cache invalidation.
+- 2026-12-13 — Choice: T3, enrolled receipt status: Keep a known live buffered draft eligible for Enter-only handling and mark a failed lookup on a reserved attempt uncertain.
+- 2026-12-13 — Choice: T3, authority restoration: Restore ordinary actions at user or card admission, after checking the bound old turn.
+- 2026-12-13 — Choice: T3, idle transition: Wake queued ordinary input when the matching private turn ends.
