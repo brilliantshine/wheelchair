@@ -16,7 +16,6 @@ const PRIVATE_KEYS = Object.freeze([
 const ALLOW_FOLLOW_WRITE = Symbol('wheelchair.projectFollowWrite');
 const LIVE_FINISH = Symbol.for('wheelchair.packageLiveFinish');
 const HISTORY_LIMIT = 50;
-const OPS_LIMIT = 500;
 const COMPACT_THRESHOLD = 100;
 const RETRY_BASE_MS = 5_000;
 const RETRY_MAX_MS = 60_000;
@@ -614,24 +613,14 @@ function validateExpectedGeneration(expectedGeneration) {
 }
 
 function getRecordedOp(dest, operationId) {
-  if (!operationId) return null;
-  return dest?._project_follow_ops?.records?.[operationId] || null;
+  const records = dest._project_follow_ops?.records;
+  return operationId && records && Object.hasOwn(records, operationId) ? records[operationId] : null;
 }
 
 function recordOp(dest, operationId, info) {
   if (!operationId) return;
-  dest._project_follow_ops ||= { order: [], records: {} };
-  const ops = dest._project_follow_ops;
-  ops.order ||= [];
-  ops.records ||= {};
-  if (!Object.hasOwn(ops.records, operationId)) {
-    ops.order.push(operationId);
-    while (ops.order.length > OPS_LIMIT) {
-      const evicted = ops.order.shift();
-      if (evicted !== undefined) delete ops.records[evicted];
-    }
-  }
-  ops.records[operationId] = info;
+  // These identities keep a delayed retry bound to its original generation.
+  dest._project_follow_ops = { records: { ...dest._project_follow_ops?.records, [operationId]: info } };
   dest[ALLOW_FOLLOW_WRITE] = true;
 }
 
