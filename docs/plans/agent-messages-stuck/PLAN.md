@@ -1,6 +1,6 @@
 ---
 slug: agent-messages-stuck
-status: ready-for-review
+status: approved
 created: 2026-12-13
 ---
 
@@ -29,6 +29,21 @@ Empty.
 
 ## Spec
 
+```mermaid
+flowchart TD
+  Gate{"Terminal ready and empty?"}
+  Gate -->|Yes| Paste["Paste the message"]
+  Gate -->|No| Hold["Keep the message waiting"]
+  Paste --> Safe{"Safe to press Enter?"}
+  Safe -->|Yes| Enter["Press Enter"]
+  Safe -->|No| Hold
+  Enter --> Proof{"Did the agent start?"}
+  Hold -->|If the message may have been pasted| Proof
+  Proof -->|Confirmed| Done["Record one delivery"]
+  Proof -->|Pending or unclear| Wait["Keep the message and its warning"]
+  Proof -->|No start and retry is safe| Retry["Retry within the existing limit"]
+```
+
 ### S1. Reproduce and classify the missed submissions
 
 - Use a base containing the #384 merge at `125331f96`. The map predates this merge. Use that patch as regression coverage for Codex messages wrapping above a warning, including the restriction to fresh paste.
@@ -47,7 +62,7 @@ Empty.
 
 ### S3. Reconcile real delivery once
 
-- Preserve same-attempt and same-chain replay across delays and service restarts. A persisted attempt that may have pasted, including `no_keys:false` before Enter, can produce a manual start even with `may_enter:false`. Reconcile potentially pasted attempts with a bound transcript using the connector's exact message-start evidence, regardless of the recorded post-paste reason. In particular, cover `draft_mismatch`, `screen_unsafe` and `interrupted_before_enter`. Use the existing original session, pane, live and ready safeguards for pre-Enter recovery. A freshly reserved or definitively untouched attempt must not acquire proof through this path.
+- Preserve same-attempt and same-chain replay across delays and service restarts. A persisted attempt that may have pasted, including `no_keys:false` before Enter, can produce a manual start even with `may_enter:false`. Reconcile potentially pasted attempts with a bound transcript using the connector's exact message-start evidence, regardless of the recorded post-paste reason. In particular, cover `draft_mismatch`, `screen_unsafe` and `interrupted_before_enter`. Use the existing original session, pane, live and ready safeguards for pre-Enter recovery. Keep a connector opt-in for this recovery. Enable it for Codex and any other connector only when S1 reproduces the failure and proves that the connector can tie an actual start to the saved input. A freshly reserved or definitively untouched attempt must not acquire proof through this path.
 - Before emitting any retry keys, look for positive start proof from previous possible pastes, including when a retry has already been authorized. Positive proof settles the original message once. If a previous potentially typed attempt cannot be checked reliably or the provider recorded it as queued, retain it and withhold retry. A complete bound scan without a match permits only the retry already allowed by the existing budget, holds and composer checks. A late start must not be mistaken for proof that a replacement pane or another queue entry started. Cover this flow with a manual Enter followed by exact transcript evidence after each of the blocked or interrupted reasons above, and assert one recorded delivery and no retry keys. Include a restart with persisted pre-Enter paste intent, an untouched attempt, a replaced pane and unreadable transcript.
 - A confirmed start clears its own warning and allows later messages in order subject to any independent holds. Preserve stopped, held and ambiguous outcomes and keep on-disk attempt details private. With an older v1 machine the behavior stays at that machine’s existing evidence rules. The expanded retry protection takes effect when the machine is updated. The protocol remains v1.
 - If recovery behavior user can act on changes, update the relevant missed-message or quiet-screen sections of the thread guide and their index entries. Keep the existing card and controls. Update affected guide source references whenever edits move their cited code, and update routers when ownership changes.
@@ -57,6 +72,7 @@ Empty.
 - `bash machine/test/run.sh machine/test/message-start-core.test.js machine/test/message-start-evidence.test.js machine/test/message-start.test.js machine/test/connectors-contract.test.js`
 - `npm --prefix viewer test -- test/app-message-start-core.test.js test/app-message-start.test.js test/app-durable-delivery-admission.test.js`
 - `npm --prefix viewer run test:browser -- test/app-message-start.spec.js`
+- For the lead result hold case, run `bash machine/test/run.sh machine/test/idle-backstop.test.js` and `npm --prefix viewer test -- test/app-idle-backstop.test.js`.
 - If lead, startup or legacy code changes, run its focused reproducer from S1 and the corresponding existing coverage. For lead input run `bash machine/test/run.sh machine/test/lead-input.test.js machine/test/lead-terminal.test.js`. For legacy or startup run `bash machine/test/run.sh machine/test/service.test.js machine/test/agy-submit-recovery.test.js`. Use `node test-support/pick-tests.js --base <implementation base> --head <candidate> --json` over the implementation delta. Run the focused selections. The pre-push full run covers whole-suite selections in full verification.
 
 ## Accepted Risks
@@ -93,18 +109,20 @@ Empty.
 
 **Lanes:** intent gemini / gemini-4-neon, mechanics gpt / gpt-6.2-sol. Cross-family review.
 
-**Input:** `90f6f9731`. **State:** reserved.
+**Input:** `90f6f9731`. **Outcome:** clean.
 
 **Changed since Round 1:** S1 adds a lead queued-result screen-hold reproduction. S2 adds prompt wording inside Codex drafts and a genuine prompt control. S3 adds pre-retry evidence checks for any possible paste and corrects guide reference upkeep. Focused validation applies the picker to every touched path.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
-
 | mechanics | minor | The lead hold fixture could inject an idle event and miss machine classification failure. | upheld | S1 exercises the machine sampler and hub settlement. |
 | mechanics | minor | A true prompt arriving after paste needs a negative fixture. | check-once-built | S2 already requires a fresh guard. Added an explicit post-paste prompt replacement check. |
 | mechanics | minor | The guarantee is ambiguous before a v1 machine upgrades. | upheld | S3 states that the machine version controls the guarantee and v1 behavior remains compatible. |
 | mechanics | minor | A lead hold change could leave the quiet-screen guide stale. | upheld | S3 covers the quiet-screen guide and index too. |
 | mechanics | minor | Picker whole-suite output may be confused with focused checks. | upheld | Named the picker invocation and full-verification coverage. |
+
+| intent | minor | Whole-suite picker rules can hide individual file selections. | upheld | Named the lead hold's targeted checks and made the pre-push full run cover whole-suite selections. |
+| intent | minor | Pre-Enter recovery scope should keep the connector opt-in. | upheld | S3 states the Codex default and the failure and evidence needed to opt in another connector. |
 
 ## Prior Work
 
