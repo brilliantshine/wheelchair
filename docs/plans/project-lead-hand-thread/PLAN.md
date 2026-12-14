@@ -406,6 +406,20 @@ npm --prefix viewer run test:browser -- test/app-assistant-popup.spec.js
 | mechanics | major | Late receipt settlement on an empty pending queue exits `runSchedule` (`project-follow-delivery.js:896,925`) before scheduling recovery for the newly stamped unended delegated turn. | upheld | Made `runSchedule` treat `hasUnendedDelegatedTurn(endedLead, thread)` as recovery-eligible even when `pending.length === 0` (§1.3). |
 | mechanics | major | `live-restart` split omitted `withRestartAdmission` succession cancellation and gated quota check inside its commit helper (`live-restart.js:1828,1881`, `succession.js:763,778,1041`). | upheld | Simplified by cutting `live-restart` from `DELEGATED_TURN_TARGET_ACTIONS` (keeping it available from project chat per D4; delegated follow-update turns use `press --action stop-and-restart` for stuck-lead cards and `restart` for ended leads) (§2.2 item 3). |
 
+### Round 5 — 2026-12-14
+
+**Lanes:** pending (intent + mechanics, cross-family).
+
+**Input:** `3fd161c92394143c14b2fd88447b58fa3a60e009`. **State:** reserved.
+
+**Changed since Round 4:**
+- §1.3: in `project-follow-delivery.js:896,925` (`runSchedule`), treated `hasUnendedDelegatedTurn(endedLead, thread)` as recovery-eligible even when `pending.length === 0` so late receipt settlement after an uncertain exit still triggers `recovery.scheduleUnexpected`.
+- §2.2 item 2: returned `follow_update_delegated` and `delegated_targets` from `reserveForDelivery` and explicitly copied both into the newly constructed `next._lead_input` object in both submit paths (`viewer/app/sessions.js:1714` enrolled and `:2524` legacy).
+- §2.2 item 3: simplified by removing `live-restart` from `DELEGATED_TURN_TARGET_ACTIONS` (keeping `live-restart` available from project chat per D4; delegated follow-update turns use `press --action stop-and-restart` for stuck-lead cards and `restart` for ended leads).
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
