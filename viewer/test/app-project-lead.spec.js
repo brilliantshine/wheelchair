@@ -1920,6 +1920,21 @@ test('receiving thread renders T5 structured handoff queued/sent attribution wit
   await expect(page.locator('#chat a.sent-file')).toHaveCount(0);
 });
 
+test('project-lead conversation keeps legacy attributed card queue entries', async ({ page }) => {
+  const usage = await make('/tmp/work/wheelchair', 'Usage page');
+  await settings({ project_leads: 'on' });
+  const id = await leadFor('/tmp/work/wheelchair');
+  await seed(id, usage.id, []);
+  await ctx.patch(id, (t) => {
+    const item = { id: 'legacy-card', source: 'card', at: '2026-01-05T00:00:00.000Z', text: '[wc:assistant] [card q1] picked: A' };
+    t.sessions[0].queue = [item]; t.queues = { [t.sessions[0].name]: [item] };
+  });
+  await thread(page, id);
+  const bubble = page.locator('#chat .bubble.human.pending', { hasText: 'Picked A' });
+  await expect(bubble.locator('.by-assistant')).toHaveText('From your assistant');
+  await expect(bubble.locator('.take-back')).toHaveCount(0);
+});
+
 for (const mode of ['full', 'popup']) {
   test(`${mode} retains a committed take-back through project disconnect`, async ({ page }) => {
     const usage = await make('/tmp/work/wheelchair', 'Usage page');

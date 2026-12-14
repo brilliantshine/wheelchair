@@ -2776,7 +2776,7 @@ function isTakeBackableUserEntry(entry, thread) {
     && entry.source === 'user'
     && !entry.attribution
     && !entry.handoff_operation_id
-    && (thread.project_lead || Array.isArray(entry.attachments) || typeof entry.raw_text === 'string' || !/^\[wc:(?:assistant|project-lead)\](?:\s|$)/.test(String(entry.text || ''))),
+    && ((thread && (thread.project_lead || Array.isArray(entry.attachments) || typeof entry.raw_text === 'string')) || !/^\[wc:(?:assistant|project-lead)\](?:\s|$)/.test(String(entry.text || ''))),
   );
 }
 
