@@ -385,13 +385,16 @@ test('stamped chat polls share parsed items and invalidate them when parser cont
   const chat = require('../app/chat.js');
   const raw = lines([{ type: 'user', origin: { kind: 'human' }, message: { content: '[wc:context stub]' } }]);
   const thread = { id: 't', machine: 'm', parent: 'parent-id', parent_title: 'First', sessions: [{ name: 'lead', role: 'lead', cli: 'claude' }], cards: [], pinned: {}, queues: {} };
-  const routes = [];
-  const hub = { readSnapshot: async () => thread, state: { settings: async () => null }, call: async (_, route) => { routes.push(route); return route.includes('?known=') ? { unchanged: true, gen: 'g', end: 4 } : { data: raw, gen: 'g', end: 4 }; } };
+  const routes = []; let snapshotReads = 0;
+  const hub = { readSnapshot: async () => { snapshotReads++; return thread; }, state: { settings: async () => null }, call: async (_, route) => { routes.push(route); return route.includes('?known=') ? { unchanged: true, gen: 'g', end: 4 } : { data: raw, gen: 'g', end: 4 }; } };
   const original = chat.transcriptItems; let parses = 0;
   chat.transcriptItems = (...args) => { parses++; return original(...args); };
   try {
     const first = await chat.chat(hub, 't');
+    const readsAfterFirst = snapshotReads;
     const second = await chat.chat(hub, 't');
+    assert.equal(readsAfterFirst, 2, 'unstructured chat reads only thread and parent snapshots');
+    assert.equal(snapshotReads - readsAfterFirst, 2, 'unstructured poll takes no publication snapshot');
     assert.deepEqual(second, first);
     assert.equal(parses, 1);
     assert.equal(routes[1], '/v1/sessions/lead/transcript?known=g%3A4&tail=1');
@@ -2879,4 +2882,19 @@ test('search route validates authentication and combinations, shares page revisi
     const after = await fetch(url, { headers: { 'if-none-match': tag } });
     assert.equal(after.status, baseline.status);
   }
+});
+
+test('literal receipt index respects coordinate and conversation guards', () => {
+  const { literalReceiptMatcher } = require('../app/chat.js');
+  const matcher = literalReceiptMatcher([
+    { coord: { uuid: 'a', conversation_id: 'one' }, text: 'uuid' },
+    { coord: { offset: 20, turn_id: 'turn' }, text: 'offset' },
+    { coord: { ordinal: 8 }, text: 'ordinal' },
+  ]);
+  assert.equal(matcher({ coord: { uuid: 'a', conversation_id: 'one' } }).text, 'uuid');
+  assert.equal(Boolean(matcher({ coord: { uuid: 'a', conversation_id: 'two' } })), false);
+  assert.equal(Boolean(matcher({ coord: { offsets: [10, 20], turn_id: 'turn' } })), true);
+  assert.equal(Boolean(matcher({ coord: { offset: 20, turn_id: 'other' } })), false);
+  assert.equal(Boolean(matcher({ coord: { ordinal: 8 } })), true);
+  assert.equal(Boolean(matcher({ coord: { ordinal: 9 } })), false);
 });

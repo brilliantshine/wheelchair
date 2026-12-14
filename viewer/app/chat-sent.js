@@ -43,6 +43,7 @@ async function sentInputs(hub, thread) {
     const prev = byKey.get(entry.submit_id);
     byKey.set(entry.submit_id, !prev ? { ...entry, visible_text: stripStyleTrailer(entry.visible_text || entry.text) } : {
       ...prev, ...entry, queue_id: entry.queue_id || prev.queue_id,
+      ...(prev.private === true || entry.private === true ? { private: true } : {}),
       visible_text: stripStyleTrailer(entry.visible_text || prev.visible_text || entry.text || prev.text),
       account: entry.account || prev.account, style_version: entry.style_version ?? prev.style_version,
       transcript_record: entry.transcript_record || prev.transcript_record,
@@ -64,6 +65,9 @@ async function sentInputs(hub, thread) {
 function sentRow(entry, thread) {
   const isStructured = Array.isArray(entry.attachments) || typeof entry.raw_text === 'string' || Boolean(entry.attribution);
   if (isStructured) {
+    const { trailer } = splitFollowTrailer(entry.text);
+    const visibility = trailer && thread.follow_publication?.[followHash(trailer)];
+    if (entry.private === true || visibility === 'private' || visibility === 'replies') return null;
     const context = JSON.stringify([thread.project_lead, entry.attribution, entry.raw_text, entry.attachments]);
     const cached = renderedEntries.get(entry);
     if (cached?.context === context) return cached.row;
@@ -166,7 +170,7 @@ function firstGreater(n, time, stats) {
 }
 function flatten(n, out) { if (!n) return; flatten(n.left, out); out.push(n.row); flatten(n.right, out); }
 
-async function mergeDurableSentItems(hub, thread, transcriptItemsList, stats) {
+async function mergeDurableSentItems(hub, thread, transcriptItemsList, stats, sentEntries) {
   const finalizeRow = (item) => {
     const pub = stripPrivateChatFields(item);
     if (thread?.project_lead && pub?.type === 'human' && !pub.card && !Array.isArray(pub.attachments)) {
@@ -174,7 +178,7 @@ async function mergeDurableSentItems(hub, thread, transcriptItemsList, stats) {
     }
     return pub;
   };
-  const entries = await sentInputs(hub, thread);
+  const entries = sentEntries || await sentInputs(hub, thread);
   if (!entries.length) return transcriptItemsList.map(finalizeRow);
   const result = transcriptItemsList.slice();
   const uuid = new Map(), offset = new Map(), ordinal = new Map();
@@ -231,4 +235,4 @@ async function mergeDurableSentItems(hub, thread, transcriptItemsList, stats) {
   return out.map(finalizeRow);
 }
 
-module.exports = { mergeDurableSentItems, deliveredAt };
+module.exports = { mergeDurableSentItems, deliveredAt, sentInputs, bindingCompatibleWithSession };

@@ -3573,3 +3573,52 @@ for (const symlinkState of [false, true]) test(`end-to-end HTTP project-lead han
   assert.doesNotMatch(JSON.stringify(targetChatAfter.body), uploadRootPattern);
   assert.doesNotMatch(JSON.stringify(targetChatAfter.body), /project_lead_handoffs|project_lead_handoff_receipts|_project_lead_uploads|_take_back_recovery/);
 });
+
+test('receipt-bound file turns interpret reserved prefixes literally on both chat routes', async (t) => {
+  const { deliveryText, sentMetadata } = require('../app/project-lead-attachments.js');
+  const ctx = await setup();
+  t.after(() => close(ctx));
+  const ordinary = await thread(ctx);
+  await preferences(ctx, { project_leads: 'on' });
+  const created = await create(ctx, 'hub', ordinary.project);
+  assert.equal(created.status, 200);
+  const id = created.body.thread, statePath = path.join(ctx.state, 'threads', id + '.json');
+  const initial = JSON.parse(await fs.readFile(statePath, 'utf8'));
+  const name = `wc-${id}-lead`, at = '2026-01-05T00:00:00.000Z';
+  const prefixes = ['[wc:role]', '[wc:from worker]', '[wc:context follow-through]', '[wc:context switch]', '[wc:context succession]', '[wc:context stub]', '[wc:context import]', '[wc:context restart]', '[wc:assistant] ', '[wc:project-lead] ', '[card abc] picked: ', '[wc:init]\n'];
+  for (const [i, prefix] of prefixes.entries()) {
+    const source = { source: 'user', text: prefix + ' literal', attachments: [{ file: '1-sample.txt', name: 'sample.txt', ref: 'ref', path: '/private/sample.txt' }] };
+    const submitted = deliveryText(source.text, source.attachments);
+    const rows = [], receipt = [];
+    function turn(text, reply, turnId) {
+      rows.push({ type: 'turn_context', timestamp: at, payload: { turn_id: turnId } });
+      const offset = Buffer.byteLength(rows.map(row => JSON.stringify(row) + '\n').join(''));
+      rows.push({ type: 'response_item', timestamp: at, payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] } });
+      rows.push({ type: 'response_item', timestamp: at, payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: reply }] } });
+      return offset;
+    }
+    turn('[wc:role] real control', 'hidden reply', 'hidden');
+    const offset = turn(submitted, 'visible reply', `literal-${i}`);
+    turn('[wc:context restart]\n{}', 'restart reply', 'restart');
+    const transcript = path.join(ctx.state, `literal-${i}.jsonl`);
+    await fs.writeFile(transcript, rows.map(row => JSON.stringify(row) + '\n').join(''));
+    const state = structuredClone(initial);
+    state.sessions = [{ name, role: 'lead', live: false, cli: 'codex', status: 'ended', queue: [], transcript_path: transcript }];
+    state.sent = receipt;
+    await fs.writeFile(statePath, JSON.stringify(state));
+    for (const suffix of ['/chat', '/chat?compact=1']) assert.equal((await api(ctx, `/threads/${id}${suffix}`)).status, 200);
+    receipt.push({ to: name, text: submitted, source: 'user', submit_id: `submit-${i}`, at, transcript_record: { turn_id: `literal-${i}`, offset }, ...sentMetadata(source) });
+    await fs.writeFile(statePath, JSON.stringify(state));
+    for (const suffix of ['/chat', '/chat?compact=1']) {
+      const response = await api(ctx, `/threads/${id}${suffix}`);
+      assert.equal(response.status, 200);
+      const items = response.body.items || response.body.page.rows.map(row => row.item).filter(Boolean);
+      const humans = items.filter(row => row.type === 'human');
+      assert.deepEqual(humans.map(row => [row.text, row.attachments, row.by]), [[source.text, [{ file: '1-sample.txt', name: 'sample.txt' }], undefined]], prefix);
+      assert.equal(items.some(row => row.text === 'hidden reply'), false, prefix);
+      assert.equal(items.some(row => row.text === 'visible reply'), true, prefix);
+      assert.equal(items.some(row => row.text === 'restart reply'), true, prefix);
+      assert.equal(items.filter(row => row.context === 'restart').length, 1, prefix);
+    }
+  }
+});

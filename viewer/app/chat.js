@@ -8,8 +8,8 @@ const { privateFields: privateCompletionFields } = require('./completion-merges.
 const { PRIVATE_THREAD_FIELDS: privateLeadInputFields } = require('./lead-input.js');
 
 const connectors = require('../../connectors');
-const { mergeDurableSentItems } = require('./chat-sent.js');
-const { textOf, unwrap, stripStyleTrailer, cardBubble, stripPrivateChatFields } = require('../../connectors/hub-common');
+const { mergeDurableSentItems, sentInputs, bindingCompatibleWithSession } = require('./chat-sent.js');
+const { textOf, unwrap, stripStyleTrailer, cardBubble, stripPrivateChatFields, matchTranscriptRecord } = require('../../connectors/hub-common');
 const followThrough = require('./follow-through-publication.js');
 
 function transcriptItems(cli, raw, thread, sessionName) {
@@ -109,11 +109,47 @@ async function readLocalFallback(hub, session, store, key, expectedEntry, thread
   return { items: await parseCurrent(hub, thread, session, text) };
 }
 
+// Index receipt coordinates once; matching still uses the reconciliation predicate, including
+// its conversation and turn guards, for every candidate.
+function literalReceiptMatcher(targets) {
+  const uuid = new Map(), offset = new Map(), ordinal = new Map();
+  const add = (map, key, target) => { if (!map.has(key)) map.set(key, []); map.get(key).push(target); };
+  for (const target of targets) {
+    const coord = target.coord;
+    if (typeof coord.uuid === 'string' && coord.uuid) add(uuid, coord.uuid, target);
+    if (Number.isInteger(coord.offset)) add(offset, coord.offset, target);
+    else if (Number.isInteger(coord.ordinal)) add(ordinal, coord.ordinal, target);
+  }
+  return turn => {
+    const coord = turn.coord;
+    if (!coord) return false;
+    const candidates = new Set();
+    if (typeof coord.uuid === 'string' && coord.uuid) for (const target of uuid.get(coord.uuid) || []) candidates.add(target);
+    if (Number.isInteger(coord.offset)) for (const target of offset.get(coord.offset) || []) candidates.add(target);
+    if (Array.isArray(coord.offsets)) for (const value of coord.offsets) for (const target of offset.get(value) || []) candidates.add(target);
+    if (Number.isInteger(coord.ordinal)) for (const target of ordinal.get(coord.ordinal) || []) candidates.add(target);
+    const item = { type: 'human', _transcript_record: coord };
+    return [...candidates].find(target => matchTranscriptRecord(item, target.coord)) || null;
+  };
+}
+
 async function sessionChatItemsWithProof(hub, thread, session) {
   const key = `${thread.machine}/${session.name}`;
   const route = `/v1/sessions/${encodeURIComponent(session.name)}/transcript`;
   const store = hub.transcripts ??= new Map();
-  const parsedKey = parsedKeyOf(session, thread);
+  const entries = await sentInputs(hub, thread);
+  const targets = entries.filter(entry => entry.source === 'user' && entry.private !== true && Array.isArray(entry.attachments)
+    && entry.to === session.name && bindingCompatibleWithSession(entry, session))
+    .map(entry => {
+      const coord = entry.transcript_record || thread._receipt_transcript_records?.[entry.submit_id];
+      const fallback = entry.receipt_binding?.cli_session_id || entry.receipt_binding?.agy_conversation_id || session.cli_session_id || session.agy_conversation_id;
+      if (!coord) return null;
+      const bound = !coord.conversation_id && !coord.session_id && fallback ? { ...coord, conversation_id: fallback } : coord;
+      return { coord: bound, text: typeof entry.raw_text === 'string' ? entry.raw_text : '' };
+    }).filter(Boolean);
+  thread = { ...thread, literalStructuredTurn: literalReceiptMatcher(targets) };
+  const receiptKey = '\0' + JSON.stringify(targets);
+  const parsedKey = parsedKeyOf(session, thread) + receiptKey;
   const now = () => hub.now ? hub.now() : Date.now();
   const ended = session.live === false && Boolean(session.ended_at);
   const sequence = ++readSequence;
@@ -235,7 +271,7 @@ async function sessionChatItemsWithProof(hub, thread, session) {
     }
   }
   const entry = store.get(key);
-  if (entry && compatibleParse(entry, entry.parsedKey, thread)) { entry.lastRead = now(); return { items: entry.parsed, proved: false }; }
+  if (entry && entry.parsedKey.endsWith(receiptKey) && compatibleParse(entry, entry.parsedKey, thread)) { entry.lastRead = now(); return { items: entry.parsed, proved: false }; }
   const text = session.transcript_path ? await fs.readFile(session.transcript_path, 'utf8').catch(() => '') : '';
   if (text || !connectors.manifest(session.cli)) return { items: await parseCurrent(hub, thread, session, text), proved: false };
   return { items: [], proved: false };
@@ -335,8 +371,20 @@ async function gatherDependencies(hub, id, { noticeIndex = hub.assistantNotices,
     sessionParsed = sessionResults.map((entry) => entry.items);
     sessionProved = sessionResults.map((entry) => entry.proved);
   }
-  const items = await mergeDurableSentItems(hub, thread, sessionParsed.flatMap((rows, index) =>
-    rows.map(item => attachSession(item, leadSessions[index].name))));
+  const sentEntries = await sentInputs(hub, thread);
+  const hasStructuredPublication = sentEntries.some(entry =>
+    (Array.isArray(entry.attachments) || typeof entry.raw_text === 'string' || Boolean(entry.attribution))
+    && typeof entry.text === 'string' && entry.text.includes('[wc:follow-through]'));
+  const mergeThread = hasStructuredPublication ? await publicationView(hub, thread, '[wc:follow-through]') : thread;
+  // A publication recorded while transcripts were being read must govern both
+  // their parsed replies and the subsequently merged receipts.
+  if (JSON.stringify(mergeThread.follow_publication || {}) !== JSON.stringify(thread.follow_publication || {})) {
+    const refreshed = await Promise.all(leadSessions.map(session => sessionChatItemsWithProof(hub, mergeThread, session)));
+    sessionParsed = refreshed.map(entry => entry.items);
+    sessionProved = refreshed.map(entry => entry.proved);
+  }
+  const items = await mergeDurableSentItems(hub, mergeThread, sessionParsed.flatMap((rows, index) =>
+    rows.map(item => attachSession(item, leadSessions[index].name))), undefined, sentEntries);
   // A draft can be saved and read back after `thread` was taken, so compare with the newest record too.
   const latest = hub.readSnapshot && items.some((item) => item.type === 'tool')
     ? await hub.readSnapshot(id, { locked: false }).catch(() => null) : null;
@@ -537,4 +585,4 @@ async function chatWithSnapshot(hub, id) {
   return { result, thread };
 }
 
-module.exports = { assembleChatFromDeps, cardBubble, chat, chatWithSnapshot, gatherDependencies, lastAssistantText, parentPrKey, sessionChatItems, sessionChatItemsWithProof, sessionTranscript, stripStyleTrailer, textOf, transcriptItems, unwrap };
+module.exports = { literalReceiptMatcher, assembleChatFromDeps, cardBubble, chat, chatWithSnapshot, gatherDependencies, lastAssistantText, parentPrKey, sessionChatItems, sessionChatItemsWithProof, sessionTranscript, stripStyleTrailer, textOf, transcriptItems, unwrap };

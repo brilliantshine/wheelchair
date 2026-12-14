@@ -172,3 +172,27 @@ test('Pi parseChat remains unchanged without parser-private coordinates', () => 
   assert.equal(items[0].text, 'Hello Pi');
   assert.equal(Object.hasOwn(items[0], '_transcript_record'), false);
 });
+
+test('literal receipt never overrides trusted private publication', () => {
+  const { renderTurn, FOLLOW_MARKER, followHash } = require('../../connectors/hub-common.js');
+  const trailer = FOLLOW_MARKER + 'private proof';
+  const thread = { literalStructuredTurn: () => ({ text: 'public' }), follow_publication: { [followHash(trailer)]: 'private' } };
+  const turn = { human: '[wc:role] literal' + trailer, replies: [{ type: 'assistant', text: 'secret' }], coord: { offset: 1 } };
+  assert.deepEqual(renderTurn(turn, thread), []);
+  assert.equal(turn.repliesHidden, true);
+});
+
+test('literal receipt publishes its display text even when merge has no receipt', () => {
+  const { renderTurn } = require('../../connectors/hub-common.js');
+  const turn = { human: '[wc:role] hello\n\n[attached: /private/file]\n\n[wc:style]\nprivate style', replies: [{ type: 'assistant', text: 'answer' }], coord: { offset: 1 } };
+  const rows = renderTurn(turn, { literalStructuredTurn: () => ({ text: '[wc:role] hello' }) });
+  assert.deepEqual(rows.map(row => row.text), ['[wc:role] hello', 'answer']);
+});
+
+test('recorded input-only visibility keeps the literal body and hides its reply', () => {
+  const { renderTurn, FOLLOW_MARKER, followHash } = require('../../connectors/hub-common.js');
+  const trailer = FOLLOW_MARKER + 'ref: input-only';
+  const turn = { human: '[wc:role] literal' + trailer, replies: [{ type: 'assistant', text: 'private reply' }], coord: { offset: 1 } };
+  const rows = renderTurn(turn, { literalStructuredTurn: () => ({ text: '[wc:role] literal' }), follow_publication: { [followHash(trailer)]: 'input' } });
+  assert.deepEqual(rows.map(row => row.text), ['[wc:role] literal']);
+});
