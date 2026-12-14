@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const http = require('node:http');
 const path = require('node:path');
-const { api, event, waitForHubEffect } = require('./helpers/app');
+const { api, event, machinePost, waitForHubEffect } = require('./helpers/app');
 const { startMachine } = require('./helpers/app-machine');
 const { makeDir, startServer } = require('./helpers/server');
 const { emptyThread } = require('../app/threads');
@@ -18,7 +18,7 @@ const native = (id, role, text) => JSON.stringify({
   type: 'message', id, timestamp: new Date().toISOString(), message: { role, content: [{ type: 'text', text }] },
 }) + '\n';
 
-async function fixture(t) {
+async function fixture(t, { projectLead = true } = {}) {
   const state = await makeDir('pi-project-lead-');
   const uploadsDir = path.join(state, 'fake-machine', 'uploads');
   const machine = await startMachine('pi-fixture-secret', { uploadsDir });
@@ -36,6 +36,17 @@ async function fixture(t) {
         const paths = files.map(file => ({ file, path: path.join(uploadsDir, thread_id, file) }));
         await Promise.all(paths.map(item => fs.access(item.path)));
         return answer({ files: paths });
+      }
+      if (url.pathname === '/v1/uploads/handoff') {
+        const { source_thread_id, target_thread_id, files } = JSON.parse(bytes);
+        await fs.mkdir(path.join(uploadsDir, target_thread_id), { recursive: true });
+        const copied = await Promise.all(files.map(async (file, index) => {
+          const name = `${index + 1}-copied-${file}`;
+          const target = path.join(uploadsDir, target_thread_id, name);
+          await fs.copyFile(path.join(uploadsDir, source_thread_id, file), target);
+          return { file: name, path: target };
+        }));
+        return answer({ files: copied });
       }
       if (req.method === 'POST' && url.pathname === `/v1/sessions/${lead.name}/submit`) {
         const submitted = JSON.parse(bytes);
@@ -66,7 +77,7 @@ async function fixture(t) {
     await machine.stop();
   });
   await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve));
-  const record = { ...emptyThread({ machine: 'hub', project: '/tmp/project' }), project_lead: true, provider: 'openrouter', cli: 'pi' };
+  const record = { ...emptyThread({ machine: 'hub', project: '/tmp/project' }), project_lead: projectLead, provider: 'openrouter', cli: 'pi' };
   const lead = { name: `wc-${record.id}-lead`, thread_id: record.id, role: 'lead', cli: 'pi', provider: 'openrouter',
     status: 'ready', ready: true, live: true, turn_ended: true, queue: [], created_at: record.created_at, session_instance: 'pi-fixture' };
   record.sessions.push(lead);
@@ -93,8 +104,8 @@ async function fixture(t) {
     onNextTranscript(callback) { beforeTranscript = callback; },
     append(...rows) { machine.sessions.get(lead.name).transcript += rows.join(''); },
     rotateTranscript() { machine.sessions.get(lead.name).transcriptGeneration += '-next'; },
-    async upload(name) {
-      const url = `${ctx.server.url}/api${root}/uploads?name=${encodeURIComponent(name)}`;
+    async upload(name, id = record.id) {
+      const url = `${ctx.server.url}/api/threads/${id}/uploads?name=${encodeURIComponent(name)}`;
       const response = await fetch(url, { method: 'POST', headers: { 'x-graph-token': ctx.server.token, origin: new URL(url).origin,
         'content-type': 'application/octet-stream' }, body: name });
       const uploaded = await response.json();
@@ -258,6 +269,63 @@ test('an uncertain Pi submit reuses the same private payload on retry', { timeou
   ]));
 });
 
+test('a real project-lead file handoff binds the ordinary Pi lead transcript', { timeout: 20000 }, async t => {
+  const f = await fixture(t, { projectLead: false });
+  const source = { ...emptyThread({ machine: 'hub', project: f.record.project }), project_lead: true };
+  const sourceLead = { ...f.lead, name: `wc-${source.id}-lead`, thread_id: source.id };
+  source.sessions.push(sourceLead);
+  f.ctx.machine.sessions.set(sourceLead.name, { ...sourceLead, running: true });
+  const sourceFile = path.join(f.state, 'threads', source.id + '.json');
+  await fs.writeFile(sourceFile, JSON.stringify(source));
+  const a = await f.upload('source-a.txt', source.id), b = await f.upload('source-b.txt', source.id);
+  source.sent = [{
+    to: sourceLead.name, source: 'user', queue_id: 'source-message', submit_id: 'source-submit',
+    at: source.created_at, text: 'Files to share', raw_text: 'Files to share', attachments: [a, b],
+  }];
+  await fs.writeFile(sourceFile, JSON.stringify(source));
+  const text = '[wc:context restart] literal\n\n[attached: /typed/handoff-example.txt]';
+  let release;
+  const hold = new Promise(resolve => { release = resolve; });
+  t.after(release);
+  f.onSubmit(async attempt => {
+    f.append(native('handoff', 'user', attempt.text), native('handoff-reply', 'assistant', 'actual handoff answer'));
+    await hold;
+  });
+  const sent = machinePost(f.ctx, '/machine/project-lead', {
+    action: 'message', calling_session: sourceLead.name, thread: f.record.id,
+    operation_key: 'pi-handoff-1', text, attachment_refs: [b.ref, a.ref],
+  });
+  const attempt = await waitForHubEffect(() => f.attempts[0], 'Pi handoff dispatch');
+  const pending = (await f.stored).sessions[0].queue[0];
+  assert.equal(pending._file_delivery?.payload, attempt.text);
+  assert.equal(pending.raw_text, text);
+  assert.ok(attempt.text.startsWith(`[wc:project-lead] ${text}\n\n[attached: ${pending.attachments[0].path}]`));
+  const check = rows => {
+    assert.deepEqual(contents(rows), [expectedHuman(text, pending.attachments), { type: 'assistant', text: 'actual handoff answer' }]);
+    const human = turns(rows)[0];
+    assert.equal(human.by, 'project-lead');
+    assert.equal(human.queue_id, pending.id);
+  };
+  await projections(f, check, { coldBoth: true });
+  assert.equal((await f.stored).sent.length, 0);
+  release();
+  const response = await sent;
+  assert.equal(response.status, 200, JSON.stringify(response.body));
+  await waitForHubEffect(async () => (await f.stored).sent.find(item => item.submit_id === attempt.submit_id), 'Pi handoff receipt');
+  await projections(f, check);
+
+  // Similar user text and ordinary upload syntax alone cannot reserve Pi file proof.
+  f.onSubmit(null);
+  assert.equal((await event(f.ctx, f.record.id, f.lead.name, 'turn-ended')).status, 202);
+  const ordinary = '[wc:project-lead] Ordinary input\n\n[attached: /typed/local.txt]';
+  const ordinaryResponse = await f.send(ordinary, []);
+  assert.equal(ordinaryResponse.status, 202);
+  const ordinarySubmit = splitFollowTrailer(f.attempts[1].text);
+  assert.equal(ordinarySubmit.text, ordinary);
+  assert.equal((await f.stored).follow_publication[followHash(ordinarySubmit.trailer)], 'chat');
+  assert.equal((await f.stored).sent.at(-1)._file_delivery, undefined);
+});
+
 test('old Pi file history preserves separate replies and ordinary transcript controls', { timeout: 15000 }, async t => {
   const f = await fixture(t);
   const file = await f.upload('older.txt');
@@ -292,7 +360,7 @@ test('old Pi file history preserves separate replies and ordinary transcript con
 
 test('Pi file proof requires full payload and original scope and honors saved publication', () => {
   const session = { name: 'wc-bound-pi-lead', session_instance: 'original' };
-  const thread = { id: 'bound', machine: 'remote' };
+  const thread = { id: 'bound', machine: 'remote', project_lead: true };
   const correlation = '1'.repeat(48);
   const text = '[wc:role] literal';
   const file = { path: '/remote/uploads/10-note.txt', file: '10-note.txt', name: 'note.txt' };
@@ -313,6 +381,7 @@ test('Pi file proof requires full payload and original scope and honors saved pu
   assert.equal(visible[0]._transcript_record.uuid, 'verified');
   assert.deepEqual(parse({ ...thread, machine: 'wrong' }, session, 'chat'), []);
   assert.deepEqual(parse(thread, { ...session, session_instance: 'replacement' }, 'chat'), []);
+  assert.deepEqual(parse({ ...thread, assistant: true }, session, 'chat'), []);
   assert.deepEqual(parse(thread, session, 'private'), []);
   assert.deepEqual(parse(thread, session, 'input').map(row => row.text), [text]);
 });

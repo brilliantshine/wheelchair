@@ -143,7 +143,7 @@ function literalReceiptMatcher(targets) {
 }
 
 function legacyFileDeliveryView(adapter, thread, session, sent) {
-  if (!thread.project_lead || !adapter?.fileDeliveryView) return null;
+  if (thread.assistant || !adapter?.fileDeliveryView) return null;
   return adapter.fileDeliveryView(thread, session, sent, [...(session.queue || []), ...(thread.queues?.[session.name] || [])]);
 }
 

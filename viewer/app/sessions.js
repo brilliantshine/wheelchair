@@ -2415,9 +2415,12 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
     next.submit_id = crypto.randomUUID();
   }
   const cli = target.cli || cliOf(target.provider);
-  const deliveryMarker = !managedEligible && thread.project_lead && target.role === 'lead'
+  const handoff = !special(thread) && next.attribution === 'project-lead' && next.handoff_operation_id
+    && thread.project_lead_handoff_receipts?.[next.handoff_operation_id]?.message_id === next.id;
+  const directProjectFile = thread.project_lead && !next.attribution;
+  const deliveryMarker = !managedEligible && !thread.assistant && (directProjectFile || handoff) && target.role === 'lead'
     && next.source === 'user' && next.attachments?.length
-    && next.attachments.every(item => item?.ref && item.file && typeof item.path === 'string' && path.isAbsolute(item.path))
+    && next.attachments.every(item => item?.ref && item.file && typeof item.path === 'string' && item.path)
     && cli && connectors.hub(cli).fileDeliveryMarker;
   const priorDelivery = next._file_delivery;
   if (priorDelivery && (!deliveryMarker || priorDelivery.submit_id !== next.submit_id

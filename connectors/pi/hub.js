@@ -12,6 +12,8 @@ function fileDeliveryView(thread, session, sent, queued) {
   for (const entry of [...sent, ...queued]) {
     if (entry.source !== 'user' || entry.private === true || !entry.attachments?.length
       || typeof entry.raw_text !== 'string' || !entry.submit_id || seen.has(entry.submit_id)) continue;
+    const by = entry.attribution === 'project-lead' ? entry.attribution : null;
+    if (thread.assistant || (thread.project_lead ? entry.attribution : !by)) continue;
     const binding = entry._file_delivery;
     if (binding) {
       if (binding.thread !== thread.id || binding.machine !== thread.machine || binding.session !== session.name
@@ -19,16 +21,17 @@ function fileDeliveryView(thread, session, sent, queued) {
         || binding.entry_id !== (entry.queue_id || entry.id) || (entry.to && entry.to !== session.name)
         || !/^[0-9a-f]{48}$/.test(binding.correlation)
         || !binding.payload?.includes(fileDeliveryMarker(binding.correlation))) continue;
-      inputs.push({ payload: binding.payload, text: entry.raw_text, id: binding.entry_id, submit_id: entry.submit_id,
+      inputs.push({ payload: binding.payload, text: entry.raw_text, by, id: binding.entry_id, submit_id: entry.submit_id, correlation: binding.correlation,
         attachments: entry.attachments.map(({ file, name }) => ({ file, name })) });
     } else {
       if (entry.to !== session.name) continue;
       // Old receipts can witness the delivery suffix for display. Even identical native
       // rows could be separate turns, so this branch never carries a submit identity.
       const trailer = entry.attachments.map(({ path }) => `[attached: ${path}]`).join('\n');
-      const delivered = entry.raw_text ? `${entry.raw_text}\n\n${trailer}` : trailer;
+      const body = by ? `[wc:project-lead] ${entry.raw_text}` : entry.raw_text;
+      const delivered = body ? `${body}\n\n${trailer}` : trailer;
       if (entry.text === delivered || entry.text?.startsWith(delivered + '\n\n[wc:style]\n')) {
-        inputs.push({ payload: entry.text, text: entry.raw_text });
+        inputs.push({ payload: entry.text, text: entry.raw_text, by });
       }
     }
     seen.add(entry.submit_id);
@@ -55,12 +58,14 @@ function appendChat(state, raw, offset, thread, sessionName) {
   resetAt(state.at);
   const dirty = new Set();
   const inputs = new Map();
+  const markers = new Set();
   for (const input of thread?.legacyFileDelivery?.inputs || []) {
     const previous = inputs.get(input.payload);
-    inputs.set(input.payload, previous ? { text: input.text } : input);
+    inputs.set(input.payload, previous ? { text: input.text, by: input.by } : input);
+    if (input.correlation) markers.add(`wc-pi-${input.correlation}`);
   }
   const paths = thread?.legacyFileDelivery?.paths || [];
-  const redactDelivery = Boolean(thread?.project_lead || thread?.legacyFileDelivery);
+  const redactDelivery = Boolean(thread?.project_lead || inputs.size || paths.length);
   const attachmentLines = new Set(paths.map(path => `[attached: ${path}]`));
   // The machine normally redacts its copy; also protect chat if it reads another copy.
   for (const rec of transcriptRowRecords(raw, offset)) {
@@ -95,8 +100,10 @@ function appendChat(state, raw, offset, thread, sessionName) {
         } else state.matchedFiles.set(fileDelivery.submit_id, { count: 1, index });
       }
       let human = textOf(message.content);
-      if (redactDelivery) human = human.replace(deliveryLine, '').replace(deliveryToken, '[private]');
-      if (attachmentLines.size) human = human.split('\n').filter(line => !attachmentLines.has(line)).join('\n');
+      if (thread?.project_lead || fileDelivery || human.match(deliveryToken)?.some(token => markers.has(token))) {
+        human = human.replace(deliveryLine, '').replace(deliveryToken, '[private]');
+        if (attachmentLines.size) human = human.split('\n').filter(line => !attachmentLines.has(line)).join('\n');
+      }
       state.turns.push({ human: unwrap(human), replies: [], at: itemAt(row), coord, fileDelivery });
     }
     else if (message.role === 'toolResult') {
@@ -121,6 +128,7 @@ function appendChat(state, raw, offset, thread, sessionName) {
     const turn = state.turns[i];
     const file = turn.fileDelivery;
     const rendered = snapshotTurn(turn, file ? { ...thread, literalStructuredTurn: () => file } : thread);
+    if (file?.by && rendered[0]?.type === 'human') rendered[0] = Object.freeze({ ...rendered[0], by: file.by });
     if (file?.submit_id && rendered[0]?.type === 'human'
       && state.matchedFiles.get(file.submit_id)?.count === 1 && state.nativeIds.get(turn.coord.uuid)?.count === 1) {
       rendered[0] = Object.freeze({ ...rendered[0], id: file.id, queue_id: file.id, submit_id: file.submit_id,

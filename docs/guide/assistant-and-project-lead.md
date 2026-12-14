@@ -106,7 +106,7 @@ Source: `protocol/app/project-lead.md:56`, `protocol/app/lead.md:27`, `viewer/pa
 
 It waits in the project lead’s saved queue, so it is still there after you reload the page, and it shows once as **queued**, in the thread and in the pop-up. The thread says how many are waiting and whether the lead must start first. Once the lead starts, it can receive the queued messages. **Take back** is available for messages you typed while they are still waiting; if a message already started dispatching and its delivery outcome is still uncertain, **Take back** stays unavailable until the machine settles whether the lead received it. When terminal Typing transfers a draft, its original text stays visible as **may already be sent** for review.
 
-Source: `viewer/pages/thread.js:2913`, `viewer/pages/thread.js:2932`, `viewer/pages/thread.js:6008-6012`, `viewer/pages/thread.js:2925`, `viewer/pages/assistant-popup.js:640-664`, `viewer/pages/assistant-popup.js:1071`, `viewer/app/sessions.js:2609-2610`
+Source: `viewer/pages/thread.js:2913`, `viewer/pages/thread.js:2932`, `viewer/pages/thread.js:6008-6012`, `viewer/pages/thread.js:2925`, `viewer/pages/assistant-popup.js:640-664`, `viewer/pages/assistant-popup.js:1071`, `viewer/app/sessions.js:2612-2613`
 
 ### What happens if a project lead stops unexpectedly?
 
@@ -116,7 +116,7 @@ If **Permission needed** stays open after an update and the prompt has disappear
 
 A project lead that needs sign-in shows **Waiting for sign-in** and posts its request in the project-lead thread. Use the provider, account, and machine named there in **Settings → AI providers → Accounts → Sign in**. The personal assistant records sign-in notices for ordinary threads.
 
-Source: `viewer/app/sessions.js:4503`, `viewer/app/project-lead.js:239-250`, `viewer/app/project-lead.js:253-274`, `viewer/app/threads.js:663-683`, `viewer/app/signin-requests.js:89-103`, `viewer/pages/thread.js:5865`, `viewer/pages/settings.js:2526`
+Source: `viewer/app/sessions.js:4506`, `viewer/app/project-lead.js:239-250`, `viewer/app/project-lead.js:253-274`, `viewer/app/threads.js:663-683`, `viewer/app/signin-requests.js:89-103`, `viewer/pages/thread.js:5865`, `viewer/pages/settings.js:2526`
 
 ### Where do I see a failed start, and how do I restart?
 
