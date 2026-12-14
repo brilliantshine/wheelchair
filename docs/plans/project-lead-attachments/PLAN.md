@@ -1,0 +1,89 @@
+---
+slug: project-lead-attachments
+status: planning
+created: 2026-12-13
+---
+
+# Attach files in project-lead chat
+
+Read [IDEA.md](IDEA.md) for the agreed scope and [MAP.md](MAP.md) for the current paths.
+
+## Open Questions
+
+None.
+
+## Watch List
+
+None.
+
+## Decision Log
+
+| # | Decision | Rationale | Source |
+|---|----------|-----------|--------|
+| D1 | Plan in Thorough mode. | Collin chose to cover the full feature in one pass. | user |
+| D2 | Reuse the existing thread attachment controls and rendering in both project-lead composers. Skip separate mockups. | The visible change adds familiar controls and states to the current composers without a new layout or interaction. | defaulted |
+| D3 | Extend the existing project-lead message action for a file handoff. | A handoff has the same destination and attribution as an existing message, plus files owned by the receiving thread. | defaulted |
+| D4 | Give replacement leads on-demand lookup of prior attachments with message context. | A lead can recover a file from an earlier turn without replaying the conversation or loading file bytes into a startup prompt. | defaulted |
+| D5 | Keep existing target admission for handoff. | A file can accompany a message to an active thread in the same project. The lead can report when a thread needs to be opened, without gaining thread-start privileges. | defaulted |
+
+## Spec
+
+### Send files in project-lead chat
+
+- Enable uploads on the project-lead full chat and popup. Reuse the ordinary picker, paste and drop, ordered preview/removal, progress, error and retry conventions. Allow file-only and text-plus-files messages. An attachment belongs to the message that sent it and stays visible and openable in both transcript views and after reload. The personal assistant and ordinary thread behavior stay outside this change.
+- Apply the ordinary upload limit (25 MiB per file), sanitized names, credential-name handling and machine-side admission. Reuse the project-lead conversation's canonical machine and upload directory. Permit upload before a live project lead exists when the existing project-lead message route could accept a turn for that conversation, including the initial send and queued restart. Upload by itself does not start a lead. Keep disabled, closing, and archived conversations fenced.
+- Bind the submitted attachment list to the source conversation from server-verified upload references. Validate the whole ordered list before accepting the message. Reject missing or foreign references and arbitrary paths. Store the exact accepted association on the durable message before scheduling delivery, including when startup is unavailable. Produce the existing attachment trailer from the trusted association for delivery and rendering. Treat user text that resembles a trailer as text, without granting file access or registering an attachment. Keep older text-only records readable.
+- Match ordinary drafts on failed upload or failed submission. Keep text and successfully staged references available for retry, preserve selection order, and clear the draft only after successful queue admission. Retain accepted bytes across lead restart using the conversation's existing upload lifetime. When the project lead is archived, use its normal upload cleanup and keep behavior.
+
+### Use an attachment after delivery or replacement
+
+- Initial delivery and transfers of queued messages must preserve the same ordered attachments. Provide the lead with readable machine-local paths for the accepted files in the message. Prove an agent in the supported sandbox configuration can open an actual uploaded fixture. Keep bytes out of the text queue and restart prompt.
+- Extend the scoped project-lead interface with a read-only, paginated lookup of sent user messages with attachments, including spilled history. Return the originating message identifier, text for context, ordered file names, readable paths and server-issued attachment references. Pin lookup to the authenticated project-lead conversation across changes of session identity. New turns get their attachments inline. Replacement leads get a short instruction for using lookup when Collin refers back to a prior file. Keep old text-only conversations compatible and disclose a missing file clearly if storage is unavailable.
+- Attachment contents are input to read. They confer neither a new role nor permission to hand off files. The role instructions require Collin's explicit request, and unresolved file or destination references call for a clarification.
+
+### Pass files to a thread on request
+
+- Extend the existing project-lead message interface with optional ordered attachment references from messages actually sent by Collin to this project-lead conversation. Preserve the text-only command and its existing admission, rate limit, attribution and delivery semantics. For a file handoff apply the same live source, feature-enabled, same canonical machine and project, ordinary target, active lead and archive/freeze checks. Reject unavailable targets clearly. Never treat a path in text, an arbitrary local path, a file belonging to another conversation, or a draft upload reference as an eligible source.
+- The authenticated machine copies the selected files into the receiving thread's upload storage using the existing bounded regular-file and safe name checks. Keep the ordered file set tied to a retry identifier and immutable source, destination, message and file selection. Serialize admission and publication against the destination upload and archive fences and honor the source archive fence when staging a new transfer. After a copy is accepted, the receiving thread owns its files independently of the source lifetime.
+- Client supplies a stable handoff operation key before sending. Scope it to the project-lead conversation across session replacement, bind it to the exact request and reject changed payload reuse. Record enough durable operation state to resume a staged copy and settle uncertain delivery. Keep the machine-side copy idempotent and the hub queue admission and successful operation result in the same durable write, before wake or dispatch. A replay of an accepted operation returns its existing receipt without copying, charging the rate limit or queueing again. Recheck permissions for pending work and use archive cleanup for copies left unreferenced by a permanent refusal. Never publish a partial selection or a thread message with unresolved file references.
+- The receiving lead gets the attributed message and target-owned readable paths through the ordinary queued delivery path, including any target lead restart after admission. The receiving transcript displays the attributed message and links whose URLs resolve against that thread. A successful result says queued or sent using existing semantics. The lead may report successful handoff without claiming the other lead has read it.
+- Update the project-lead role reference, matching user guide entries and guide index. Update source references and routers where ownership changes.
+
+### Validation
+
+- Browser coverage in `viewer/test/app-project-lead.spec.js` exercises popup and full chat, live and not yet started, text plus files and file-only, multi-file ordering, removal, upload/submission retry and transcript links after reload. Re-run ordinary upload browser tests.
+  ```sh
+  npm --prefix viewer run test:browser -- test/app-project-lead.spec.js test/app-diagrams-uploads.spec.js
+  ```
+- Hub tests cover admission without a live lead, association validation, successful and failed startup, transfer of a queued turn, lookup after replacement including spilled history, missing/foreign references, text-only compatibility, the explicit handoff action, target not active, authorization, closing/archived and cross-project/machine rejection, and stable replay after an uncertain result. Cover target history rendering and byte access independently of the source's lifetime.
+  ```sh
+  npm --prefix viewer test -- test/project-lead.test.js test/project-lead-known-paths.test.js test/app-uploads-archive.test.js
+  ```
+- Machine tests cover safe staging and reads, all-or-nothing copy, stable replay, custody, open/read through the supported sandbox configuration, and interruption or archive racing with admission. Confirm allowed paths work and rejected sources yield no published file reference.
+  ```sh
+  bash machine/test/run.sh machine/test/upload-source-integration.test.js machine/test/upload-source.test.js
+  ```
+
+## Accepted Risks
+
+| Risk | Why accepted | Round |
+|------|--------------|-------|
+
+## Check Once Built
+
+| # | What to check | Round |
+|---|---------------|-------|
+
+## Review Rounds
+
+## Prior Work
+
+| Spec item | State | Evidence | Confidence |
+|-----------|-------|----------|------------|
+
+## Implementation Tasks
+
+| # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
+|---|-----------|--------------------|------|------------|------------|--------|
+
+## Log
