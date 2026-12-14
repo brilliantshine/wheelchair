@@ -74,4 +74,4 @@ Both requested live replacement paths ran on the isolated Pi/OpenRouter lane. Br
 
 ## Remediation rounds
 
-Round 1 addressed existing CLI output order, project-lead fixture admission, legacy Threads summary selection, and ordinary split dispatch. A separate gallery fixture failed waiting for the screenshot-independent navigation event. See [REMEDIATION-1.md](REMEDIATION-1.md) for the cases and retry files.
+Round 1 addressed existing CLI output order, project-lead fixture admission, legacy Threads summary selection, and ordinary split dispatch. A separate gallery fixture timed out waiting for the new tab to finish loading. See [REMEDIATION-1.md](REMEDIATION-1.md) for the cases and retry files.
