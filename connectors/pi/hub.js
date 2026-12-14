@@ -2,12 +2,10 @@
 const { textOf, unwrap, transcriptRows, transcriptRowRecords, itemAt, resetAt, currentAt, toolDetail, resultText, foldResults, snapshotTurn, makeTool } = require('../hub-common');
 
 const fileDeliveryMarker = correlation => `\n\n[delivery reference: wc-pi-${correlation}]`;
-const deliveryLine = /\n\n\[delivery reference: wc-pi-[0-9a-f]{48}\](?=\n|$)/g;
-const deliveryToken = /wc-pi-[0-9a-f]{48}/g;
+const deliveryToken = /wc-pi-[0-9a-f]{48}(?![0-9a-f])/g;
 
 function fileDeliveryView(thread, session, sent, queued) {
   const inputs = [];
-  const paths = new Set();
   const seen = new Set();
   for (const entry of [...sent, ...queued]) {
     if (entry.source !== 'user' || entry.private === true || !entry.attachments?.length
@@ -35,9 +33,8 @@ function fileDeliveryView(thread, session, sent, queued) {
       }
     }
     seen.add(entry.submit_id);
-    for (const item of entry.attachments) if (typeof item.path === 'string' && item.path) paths.add(item.path);
   }
-  return { inputs, paths: [...paths] };
+  return { inputs };
 }
 
 function hasPiEntry(raw, entryId) {
@@ -64,17 +61,12 @@ function appendChat(state, raw, offset, thread, sessionName) {
     inputs.set(input.payload, previous ? { text: input.text, by: input.by } : input);
     if (input.correlation) markers.add(`wc-pi-${input.correlation}`);
   }
-  const paths = thread?.legacyFileDelivery?.paths || [];
-  const redactDelivery = Boolean(thread?.project_lead || inputs.size || paths.length);
-  const attachmentLines = new Set(paths.map(path => `[attached: ${path}]`));
+  const redactReference = text => markers.size ? text.replace(deliveryToken, token => markers.has(token) ? '[private]' : token) : text;
   // The machine normally redacts its copy; also protect chat if it reads another copy.
   for (const rec of transcriptRowRecords(raw, offset)) {
     // Compute coordinates before redaction, which can change byte lengths.
     let json = JSON.stringify(rec.row).replace(/sk-or-[A-Za-z0-9_-]+/g, '[redacted key]');
-    if (redactDelivery && rec.row.message?.role !== 'user') {
-      json = json.replace(deliveryToken, '[private]');
-      for (const path of paths) json = json.replaceAll(JSON.stringify(path).slice(1, -1), '[attachment path]');
-    }
+    if (rec.row.message?.role !== 'user') json = redactReference(json);
     const row = JSON.parse(json);
     if (row.type !== 'message') continue;
     const message = row.message || {};
@@ -99,12 +91,7 @@ function appendChat(state, raw, offset, thread, sessionName) {
           first.count++;
         } else state.matchedFiles.set(fileDelivery.submit_id, { count: 1, index });
       }
-      let human = textOf(message.content);
-      if (thread?.project_lead || fileDelivery || human.match(deliveryToken)?.some(token => markers.has(token))) {
-        human = human.replace(deliveryLine, '').replace(deliveryToken, '[private]');
-        if (attachmentLines.size) human = human.split('\n').filter(line => !attachmentLines.has(line)).join('\n');
-      }
-      state.turns.push({ human: unwrap(human), replies: [], at: itemAt(row), coord, fileDelivery });
+      state.turns.push({ human: unwrap(textOf(message.content)), replies: [], at: itemAt(row), coord, fileDelivery });
     }
     else if (message.role === 'toolResult') {
       const call = state.calls.get(message.toolCallId);
@@ -127,8 +114,15 @@ function appendChat(state, raw, offset, thread, sessionName) {
   for (const i of dirty) {
     const turn = state.turns[i];
     const file = turn.fileDelivery;
+    // Only an exact witnessed input substitutes the original body for delivery text.
+    // Keep the whole native input for publication checks before redacting known references.
     const rendered = snapshotTurn(turn, file ? { ...thread, literalStructuredTurn: () => file } : thread);
-    if (file?.by && rendered[0]?.type === 'human') rendered[0] = Object.freeze({ ...rendered[0], by: file.by });
+    const first = rendered[0];
+    if (first?.type === 'human' || first?.type === 'context') {
+      const text = redactReference(first.text);
+      const by = first.type === 'human' && file?.by;
+      if (by || text !== first.text) rendered[0] = Object.freeze({ ...first, text, ...(by ? { by } : {}) });
+    }
     if (file?.submit_id && rendered[0]?.type === 'human'
       && state.matchedFiles.get(file.submit_id)?.count === 1 && state.nativeIds.get(turn.coord.uuid)?.count === 1) {
       rendered[0] = Object.freeze({ ...rendered[0], id: file.id, queue_id: file.id, submit_id: file.submit_id,
