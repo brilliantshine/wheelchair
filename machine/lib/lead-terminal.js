@@ -144,7 +144,6 @@ function getOwnedDraftInfo(session, lt) {
           pane_generation: r.pane_generation || session.pane_generation || 1,
           possible_enter: Boolean(r.enter_attempted || ltMatch?.possible_enter),
           draft_digest: ltMatch?.draft_digest || (typeof r.text === 'string' ? sha256(r.text) : null),
-          draft_text: typeof r.text === 'string' ? r.text : (ltMatch?.draft_text ?? null),
           paste_record: r.paste_record || ltMatch?.paste_record || null,
         };
       }
@@ -1179,9 +1178,7 @@ function createLeadTerminalController(deps = {}) {
       if (SUBMISSION_KEYS.has(keys)) {
         const pasteRecord = ownedInfo.paste_record || null;
         const receipt = session.lead_input?.receipts?.[ownedInfo.receipt_id] || null;
-        const receiptText = typeof receipt?.text === 'string'
-          ? receipt.text
-          : (typeof ownedInfo.draft_text === 'string' ? ownedInfo.draft_text : null);
+        const receiptText = typeof receipt?.text === 'string' ? receipt.text : null;
         const target = manual?.target || name;
         const actRes = runTmux(['display', '-p', '-t', target, ownPaste.CLIENT_ACTIVITY_FORMAT]);
         const currentActivity = actRes?.ok ? ownPaste.parseClientActivity(actRes.stdout) : null;
@@ -1212,7 +1209,6 @@ function createLeadTerminalController(deps = {}) {
             lt.owned_draft = {
               receipt_id: ownedInfo.receipt_id,
               draft_digest: ownedInfo.draft_digest || sha256(receiptText),
-              draft_text: receiptText,
               pane_generation: session.pane_generation || 1,
               possible_enter: true,
               paste_record: pasteRecord,
@@ -1414,13 +1410,11 @@ function createLeadTerminalController(deps = {}) {
     const resolvedPasteRecord = paste_record !== undefined
       ? paste_record
       : (sameReceipt ? (lt.owned_draft.paste_record ?? null) : null);
-    const resolvedDraftText = draft_text !== null
-      ? draft_text
-      : (sameReceipt ? (lt.owned_draft.draft_text ?? null) : null);
+    const resolvedDigest = draft_digest
+      || (draft_text !== null ? sha256(draft_text) : (sameReceipt ? (lt.owned_draft.draft_digest ?? null) : null));
     lt.owned_draft = {
       receipt_id,
-      draft_digest: draft_digest || (resolvedDraftText !== null ? sha256(resolvedDraftText) : null),
-      ...(resolvedDraftText !== null ? { draft_text: resolvedDraftText } : {}),
+      draft_digest: resolvedDigest,
       pane_generation: session.pane_generation || 1,
       possible_enter: Boolean(possible_enter),
       ...(resolvedPasteRecord ? { paste_record: resolvedPasteRecord } : {}),
