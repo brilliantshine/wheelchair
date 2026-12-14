@@ -342,8 +342,18 @@ function blocksSendNow(thread, _lead) {
   return Boolean(status(null, thread)?.blocks_send_now);
 }
 
+function retiredAttempt(thread, entry) {
+  const facts = entry?.follow_update_facts;
+  if (!entry?.submit_id || !Array.isArray(facts) || !facts.length) return false;
+  return facts.some((fact) => {
+    const membership = thread._project_follows?.[fact.source_thread_id];
+    return !membership || membership.status !== 'active' || membership.generation !== fact.generation;
+  });
+}
+
 function blocksDelivery(hub, thread, target, head) {
   if (!isFollowUpdateEntry(head)) return false;
+  if (retiredAttempt(thread, head)) return true;
   if (!thread?.project_lead || thread.archived || thread.handed_off || thread.handoff_op || thread.stop_pending) return true;
   if (isRecoveryActive(hub, thread)) return true;
   if (hasTransferredInputs(hub, thread, target)) return true;
@@ -685,7 +695,7 @@ async function reconcileEntry(hub, thread, target, entry) {
   try {
     lookup = await queryEntryStatus(hub, thread, target, entry);
   } catch (error) {
-    if (rec?.protocol !== 'legacy' && rec?.state === 'buffered' && target?.live) {
+    if (!retiredAttempt(thread, entry) && rec?.protocol !== 'legacy' && rec?.state === 'buffered' && target?.live) {
       return { changed: false, unresolved: true, outcome: 'buffered' };
     }
     const changed = markUncertain(hub, thread, target, entry, error?.message || 'follow update receipt lookup failed');
@@ -695,6 +705,34 @@ async function reconcileEntry(hub, thread, target, entry) {
   if (evidence?.state === 'consumed') {
     applyConsumed(hub, thread, target, entry, evidence);
     return { changed: true, unresolved: false, outcome: 'consumed', turn_ended: evidence.turn_ended };
+  }
+  if (retiredAttempt(thread, entry) && rec?.protocol !== 'legacy'
+      && lookup?.disposition === 'buffered' && evidence?.state === 'no_effect') {
+    // Finalization fences this exact receipt; it does not erase an occupied composer.
+    // Keep the entry pinned while the machine still owns that draft.
+    let finalized;
+    try {
+      finalized = await require('./lead-input.js').finalizeReceipt(hub, thread, target, entry.submit_id, rec);
+    } catch (error) {
+      const changed = markUncertain(hub, thread, target, entry, error?.message || 'follow update finalization failed');
+      return { changed, unresolved: true, outcome: 'uncertain' };
+    }
+    const finalEvidence = normalizeEvidence(finalized, target, entry.submit_id, entry);
+    if (finalEvidence?.state === 'consumed') {
+      applyConsumed(hub, thread, target, entry, finalEvidence);
+      return { changed: true, unresolved: false, outcome: 'consumed', turn_ended: finalEvidence.turn_ended };
+    }
+    if (finalEvidence?.state === 'no_effect' && finalized.disposition === 'unsent') {
+      clearNoEffect(hub, thread, target, entry);
+      return { changed: true, unresolved: false, outcome: 'no_effect' };
+    }
+    if (finalEvidence?.state === 'no_effect' && finalized.disposition === 'buffered') {
+      const changed = rec.state !== 'buffered';
+      rec.state = 'buffered';
+      return { changed, unresolved: true, outcome: 'buffered' };
+    }
+    const changed = markUncertain(hub, thread, target, entry, 'ambiguous follow update finalization');
+    return { changed, unresolved: true, outcome: 'uncertain' };
   }
   if (rec?.protocol !== 'legacy' && lookup?.disposition === 'buffered' && target?.live && evidence?.state === 'no_effect') {
     if (rec.state !== 'buffered') {

@@ -1597,3 +1597,63 @@ test('legacy consumed update ignores newer unrelated generic turn-ended, closes 
   const allowed = await cards.acceptCard(hub, { thread_id: thread.id, session: leadName, kind: 'needs', title: 'User turn authority', body: 'Allowed' });
   assert.ok(allowed.id || allowed.card?.id);
 });
+
+test('retired buffered attempts never retry, and only exact evidence settles them', async (t) => {
+  t.mock.method(followDelivery, 'schedule', () => {});
+  const { hub } = await setupHub(t);
+  for (const result of ['draft', 'unsent', 'consumed', 'missing', 'mismatch', 'refused', 'typing']) {
+    const thread = await makeProjectLeadThread(hub);
+    const name = thread.sessions[0].name;
+    let submits = 0;
+    let finalizes = 0;
+    const receipt = (id, disposition, state) => ({ id, disposition, session_instance: 'inst-1', pane_generation: 7, account: 'acct-1', follow_update: { state, turn_ended: true } });
+    hub.call = async (_machine, route, method, body) => {
+      if (route === '/v1/status') return { follow_update_protocol: 1 };
+      if (route.endsWith('/submit')) { submits++; return receipt(body.id, 'buffered', 'no_effect'); }
+      if (route.endsWith('/finalize')) {
+        finalizes++;
+        if (result === 'refused') throw new Error('finalize rejected');
+        if (result === 'mismatch') return receipt('wrong-id', 'unsent', 'no_effect');
+        return receipt(decodeURIComponent(route.split('/').at(-2)), result === 'unsent' ? 'unsent' : 'buffered', 'no_effect');
+      }
+      if (route.includes('/receipts/')) {
+        if (result === 'missing') throw new Error('missing receipt');
+        const id = decodeURIComponent(route.split('/').at(-1));
+        return receipt(id, result === 'consumed' ? 'accepted' : 'buffered', result === 'consumed' ? 'consumed' : 'no_effect');
+      }
+      return {};
+    };
+    await hub.withCoordinatedThread(thread.id, async () => {
+      const current = await hub.thread(thread.id);
+      const lead = current.sessions[0];
+      lead.queue.push({ id: `q-${result}`, source: 'follow_update', private: true });
+      current.queues[name] = lead.queue;
+      await saveFixture(hub, current);
+      await sessions.deliver(hub, current, lead);
+    });
+    await projectFollow.unfollow(hub, thread.id, 'src-1');
+    await hub.withCoordinatedThread(thread.id, async () => {
+      const current = await hub.thread(thread.id);
+      if (result === 'typing') {
+        current.sessions[0].queue[0]._lead_input.state = 'no_effect';
+        current.sessions[0].queue[0]._lead_input.typing_refusal = true;
+      }
+      await saveFixture(hub, current);
+      assert.equal(sessions.canDeliver(hub, current, current.sessions[0]), false);
+      await sessions.deliver(hub, current, current.sessions[0]);
+    });
+    const outcome = await followDelivery.reconcileAttempt(hub, thread.id);
+    const current = await hub.thread(thread.id);
+    assert.equal(submits, 1, result);
+    if (['unsent', 'consumed', 'typing'].includes(result)) {
+      assert.equal(outcome.resolved, true, result);
+      assert.equal(current.sessions[0].queue.length, 0, result);
+      assert.equal(Object.keys(current._project_follow_pending).length, 0, result);
+    } else {
+      assert.equal(outcome.resolved, false, result);
+      assert.equal(current.sessions[0].queue.length, 1, result);
+      assert.equal(sessions.canDeliver(hub, current, current.sessions[0]), false, result);
+    }
+    assert.equal(finalizes, ['draft', 'unsent', 'mismatch', 'refused'].includes(result) ? 1 : 0, result);
+  }
+});
