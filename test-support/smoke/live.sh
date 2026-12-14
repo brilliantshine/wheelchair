@@ -23,17 +23,18 @@ done
 
 required=(tmux git)
 if [ "$only" = "delivery" ]; then
-  selected_providers="${provider:-claude,gpt,agy,kimi}"
-  IFS=',' read -r -a plist <<< "$selected_providers"
-  for p in "${plist[@]}"; do
-    case "$p" in
-      claude) required+=(claude) ;;
-      gpt) required+=(codex) ;;
-      agy) required+=(agy) ;;
-      kimi) required+=(kimi) ;;
-    esac
-  done
-else
+  if [ -n "$provider" ]; then
+    IFS=',' read -r -a plist <<< "$provider"
+    for p in "${plist[@]}"; do
+      case "$p" in
+        claude) required+=(claude) ;;
+        gpt) required+=(codex) ;;
+        agy) required+=(agy) ;;
+        kimi) required+=(kimi) ;;
+      esac
+    done
+  fi
+elif [[ ",$only," != *",delivery,"* ]]; then
   required+=(claude codex)
 fi
 
