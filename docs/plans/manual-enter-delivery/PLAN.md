@@ -270,6 +270,17 @@ exit. Downgrades and declines cite evidence.
 | intent | minor | Handed-off display row needs projection, `compact.js` paging and pending-bubble reconciliation in `thread.js`; `taken_back` is the wrong precedent | upheld | Removed with the split (Decision 14) |
 | mechanics | minor | `polling.js` forwards unknown fields; `handed_to_user` text would leak into thread-list snapshots | upheld | Removed with the split (Decision 14) |
 
+### Round 7 — 2026-12-14
+
+**Lanes:** intent (pending); mechanics (pending); cross-family: pending.
+
+**Input:** `d419d5336`. **State:** reserved.
+
+**Changed since Round 6:** (diff `git diff 2346a2ccd d419d5336 -- docs/plans/manual-enter-delivery/PLAN.md`) Split (Decision 14): S3 no longer hands an edited owned lead draft to Collin; editing keys on an owned draft stay refused with `owned_draft_protected` as today; the `thread.handed_to_user` display list is gone. Plain Enter on an unedited owned draft remains a continuation.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 Parts of the Spec already built before this plan reached Stage 3 — adopted from outside
