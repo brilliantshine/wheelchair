@@ -110,7 +110,7 @@ Each `target_finish` has an exact satisfaction predicate (`isFinishSatisfied(sou
 - **Finish reached:** When `plan_approved`, `done`, `merged`, or `package_finished` is delivered for a delegated thread, the delegation stays active for that final turn so the project lead can inspect the thread and call `stop-delegation <id> --reason finish_reached --summary "<text>"`.
 - **Crash & restart recovery:**
   - Persisted on disk in `dest._project_delegations`.
-  - In `viewer/app/project-lead.js:303-340` (`recover()`): allow automatic recovery not only for an unattempted `source === 'user'` message, but also when `hasPendingDelegatedFollowUpdates(thread)` is true (at least one `pending` follow-update belongs to an active delegation) **or** when the ended lead session had an unended delegated follow-update turn (`endedSession._follow_update_turn?.state !== 'ended'` with active `delegated_targets`, matching `project-follow-delivery.js:803` and `sessions.js:3752`). In `applyConsumed` (`project-follow-delivery.js:483,499,731`), still stamp `target._follow_update_turn` (`state: 'active'`, `delegated_targets`, `submit_id`) when settling a delegated fact on an already-ended lead, and in `project-follow-delivery.js:896,925` (`runSchedule`), treat `hasUnendedDelegatedTurn(endedLead, thread)` as recovery-eligible even when `pending.length === 0` so late receipt settlement after an uncertain exit still triggers `recovery.scheduleUnexpected`. Use a single shared per-ended-session attempt guard (`endedSession._delegation_recovery_attempted`) across both `project-lead.js:318` and `project-follow-recovery.js:1056-1060` so at most one automatic restart runs per ended session (preventing double restarts and crash loops). Pass `{ followUpdateRecovery: true }` to `threads.restartLead`.
+  - In `viewer/app/project-lead.js:303-340` (`recover()`): allow automatic recovery not only for an unattempted `source === 'user'` message, but also when `hasPendingDelegatedFollowUpdates(thread)` is true (at least one `pending` follow-update belongs to an active delegation) **or** when the ended lead session had an unended delegated follow-update turn (`hasUnendedDelegatedTurn(latest, thread)`: `latest._follow_update_turn?.state !== 'ended'` with active `delegated_targets`, matching `project-follow-delivery.js:803` and `sessions.js:3752`). In `applyConsumed` (`project-follow-delivery.js:483,499,731`), still stamp `target._follow_update_turn` (`state: 'active'`, `delegated_targets`, `submit_id`) when settling a delegated fact on an already-ended lead; in `project-follow-delivery.js:896,925` (`runSchedule`), treat `hasUnendedDelegatedTurn(endedLead, thread)` as recovery-eligible even when `pending.length === 0` so late receipt settlement after an uncertain exit still triggers `recovery.scheduleUnexpected`; and in `project-follow-recovery.js:1056` (`recoverUnexpected`), read `const latest = leads.at(-1)` before the pending check and accept `hasPendingFollowUpdates(thread, hub) || hasUnendedDelegatedTurn(latest, thread)` so late settlement does not return `no-pending-follow-updates`. Use a single shared per-ended-session attempt guard (`latest.follow_update_recovery_attempted`) across both `project-lead.js:318` and `project-follow-recovery.js:1060-1063` so at most one automatic restart runs per ended session (preventing double restarts and crash loops), and pass `{ followUpdateRecovery: true }` to `threads.restartLead` whenever `hasPendingFollowUpdates(thread, hub) || hasUnendedDelegatedTurn(latest, thread)`.
   - On unexpected restart of a project lead with active delegations, include active delegations in `[wc:context restart]` and instruct the lead to inspect each delegated thread (`wc.js project-lead thread <id>`) before acting so an interrupted turn never repeats an already-accepted action.
 
 #### 1.4 CLI & Hub actions (distinct from `e2825bec7f77`'s `handoffs`)
@@ -408,9 +408,9 @@ npm --prefix viewer run test:browser -- test/app-assistant-popup.spec.js
 
 ### Round 5 — 2026-12-14
 
-**Lanes:** pending (intent + mechanics, cross-family).
+**Lanes:** gemini / gemini-4-neon (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
-**Input:** `3fd161c92394143c14b2fd88447b58fa3a60e009`. **State:** reserved.
+**Input:** `3fd161c92394143c14b2fd88447b58fa3a60e009`. **Outcome:** unclean.
 
 **Changed since Round 4:**
 - §1.3: in `project-follow-delivery.js:896,925` (`runSchedule`), treated `hasUnendedDelegatedTurn(endedLead, thread)` as recovery-eligible even when `pending.length === 0` so late receipt settlement after an uncertain exit still triggers `recovery.scheduleUnexpected`.
@@ -418,6 +418,9 @@ npm --prefix viewer run test:browser -- test/app-assistant-popup.spec.js
 - §2.2 item 3: simplified by removing `live-restart` from `DELEGATED_TURN_TARGET_ACTIONS` (keeping `live-restart` available from project chat per D4; delegated follow-update turns use `press --action stop-and-restart` for stuck-lead cards and `restart` for ended leads).
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+| intent | — | No findings. | clean | — |
+| mechanics | major | `recoverUnexpected` (`project-follow-recovery.js:1056`) still returns `no-pending-follow-updates` when late settlement leaves an unended delegated turn and an empty queue. | upheld | Updated `recoverUnexpected` (`project-follow-recovery.js:1056`) to accept `hasPendingFollowUpdates(thread, hub) || hasUnendedDelegatedTurn(latest, thread)` and aligned `project-lead.js:323` (`followUpdateRecovery`) and the shared `latest.follow_update_recovery_attempted` guard (§1.3). |
 |------|----------|---------|--------------|------------|
 
 ## Prior Work
