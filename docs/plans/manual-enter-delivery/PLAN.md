@@ -298,7 +298,7 @@ Session id = the `thread_id` of a `codex exec` lane, so remediation can resume i
 
 ## Log
 
-- 2026-12-14: Pending review decision (round 5 triage): split offer for the edited-owned-lead-draft hand-off (S3 browser-terminal bullet, Decisions 6/13), which drew upheld blocking/major findings in rounds 3, 4 and 5 while nothing else did in round 5. Card receipt: pending.
+- 2026-12-14: Pending review decision (round 5 triage): split offer for the edited-owned-lead-draft hand-off (S3 browser-terminal bullet, Decisions 6/13), which drew upheld blocking/major findings in rounds 3, 4 and 5 while nothing else did in round 5. Card receipt: bd9b0e59-a18f-4755-88a9-0e0b1ef68a45.
 
 Free-form running notes: deviations discovered mid-implementation, scope events,
 anything a future session needs that fits nowhere above.
