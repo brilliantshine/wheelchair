@@ -155,3 +155,239 @@ test('the original connector scope is retained for evidence after pane replaceme
   await c.status({session_instance:'s', chain_id:'a', attempt_id:'a', scan:true});
   assert.deepEqual(scanned, {name:'original', pane_generation:1});
 });
+
+test('S3: manual Enter after draft_mismatch settles started once with zero retry keys', async () => {
+  const f = fixture();
+  f.deps.scope = async () => ({ cli: 'codex' });
+  f.deps.canRecoverDraft = () => true;
+  f.deps.paste = async () => { f.keys.push('paste'); f.screen.draft = 'unrelated'; };
+  const c = createMessageStart(f.deps);
+  assert.equal((await c.submit(req())).reason, 'draft_mismatch');
+
+  f.screen.draft = '';
+  f.evidence({ disposition: 'started', turn_id: 'turn-dm' });
+  await c.sample('s');
+  const afterSample = await c.status({ session_instance: 's', chain_id: 'a', attempt_id: 'a' });
+  assert.equal(afterSample.state, 'started');
+  assert.equal(f.events.filter(e => e.state === 'started').length, 1);
+
+  const retry = await c.submit(req('b', 'user'));
+  assert.equal(retry.state, 'started');
+  assert.equal(retry.reason, 'earlier_attempt_started');
+  assert.equal(f.events.filter(e => e.state === 'started').length, 1);
+  assert.deepEqual(f.keys, ['paste']);
+});
+
+test('S3: manual Enter after screen_unsafe with no_keys false settles started once with zero retry keys', async () => {
+  const f = fixture();
+  f.deps.scope = async () => ({ cli: 'codex' });
+  f.deps.canRecoverDraft = () => true;
+  f.deps.paste = async () => { f.keys.push('paste'); f.screen.working = true; };
+  const c = createMessageStart(f.deps);
+  const blocked = await c.submit(req());
+  assert.equal(blocked.state, 'blocked');
+  assert.equal(blocked.reason, 'screen_unsafe');
+  assert.equal(blocked.no_keys, undefined);
+  assert.equal(f.store.s.chains.a.attempts.a.no_keys, false);
+  assert.equal(f.store.s.chains.a.attempts.a.may_enter, false);
+
+  f.screen.working = false;
+  f.evidence({ disposition: 'started', turn_id: 'turn-su' });
+  const scanned = await c.status({ session_instance: 's', chain_id: 'a', attempt_id: 'a', scan: true });
+  assert.equal(scanned.state, 'started');
+  assert.equal(f.events.filter(e => e.state === 'started').length, 1);
+
+  const retry = await c.submit(req('b', 'automatic'));
+  assert.equal(retry.state, 'started');
+  assert.equal(f.events.filter(e => e.state === 'started').length, 1);
+  assert.deepEqual(f.keys, ['paste']);
+});
+
+test('S3: manual Enter after interrupted_before_enter across recover() and paste_uncertain settles started once', async () => {
+  const f = fixture();
+  f.deps.scope = async () => ({ cli: 'codex' });
+  f.deps.canRecoverDraft = () => true;
+  f.deps.pasteDelay = async () => { throw new Error('simulated crash'); };
+  const c = createMessageStart(f.deps);
+  await assert.rejects(c.submit(req()), /simulated crash/);
+
+  await c.recover('s');
+  const recovered = f.store.s.chains.a.attempts.a;
+  assert.equal(recovered.state, 'blocked');
+  assert.equal(recovered.reason, 'interrupted_before_enter');
+  assert.equal(recovered.no_keys, false);
+  assert.equal(recovered.may_enter, false);
+
+  f.screen.draft = '';
+  f.evidence({ disposition: 'started', turn_id: 'turn-ibe' });
+  await c.sample('s');
+  assert.equal((await c.status({ session_instance: 's', chain_id: 'a', attempt_id: 'a' })).state, 'started');
+  assert.equal(f.events.filter(e => e.state === 'started').length, 1);
+  assert.equal((await c.submit(req('b', 'user'))).state, 'started');
+  assert.deepEqual(f.keys, ['paste']);
+
+  const g = fixture();
+  g.deps.scope = async () => ({ cli: 'codex' });
+  g.deps.canRecoverDraft = () => true;
+  g.deps.paste = async () => { g.keys.push('paste'); throw new Error('paste lost'); };
+  const d = createMessageStart(g.deps);
+  const uncertain = await d.submit(req());
+  assert.equal(uncertain.state, 'blocked');
+  assert.equal(uncertain.reason, 'paste_uncertain');
+  assert.equal(g.store.s.chains.a.attempts.a.no_keys, false);
+  g.evidence({ disposition: 'started' });
+  await d.sample('s');
+  assert.equal((await d.status({ session_instance: 's', chain_id: 'a', attempt_id: 'a' })).state, 'started');
+  assert.deepEqual(g.keys, ['paste']);
+});
+
+test('S3: authorized user retry scans previous possible pastes and settles once with zero retry keys', async () => {
+  const f = fixture();
+  f.deps.scope = async () => ({ cli: 'codex' });
+  f.deps.canRecoverDraft = () => true;
+  f.deps.paste = async () => { f.keys.push('paste'); f.screen.draft = 'unrelated'; };
+  const c = createMessageStart(f.deps);
+  assert.equal((await c.submit(req())).reason, 'draft_mismatch');
+
+  f.screen.draft = '';
+  f.evidence({ disposition: 'started', turn_id: 'turn-retry' });
+  const retry = await c.submit(req('b', 'user'));
+  assert.equal(retry.state, 'started');
+  assert.equal(retry.reason, 'earlier_attempt_started');
+  assert.equal(f.events.filter(e => e.state === 'started').length, 1);
+  assert.deepEqual(f.keys, ['paste']);
+});
+
+test('S3: untouched attempt (no_keys true) never acquires proof through pre-Enter recovery', async () => {
+  const f = fixture();
+  f.deps.scope = async () => ({ cli: 'codex' });
+  f.deps.canRecoverDraft = () => true;
+  f.screen.draft = 'stray';
+  const c = createMessageStart(f.deps);
+  const draftBlocked = await c.submit(req('a', 'initial'));
+  assert.equal(draftBlocked.state, 'blocked');
+  assert.equal(draftBlocked.reason, 'draft_not_empty');
+  assert.equal(draftBlocked.no_keys, true);
+
+  f.screen.draft = '';
+  f.screen.focused = false;
+  const unsafeBlocked = await c.submit({ ...req('u', 'initial'), chain_id: 'u', attempt_id: 'u' });
+  assert.equal(unsafeBlocked.state, 'blocked');
+  assert.equal(unsafeBlocked.reason, 'screen_unsafe');
+  assert.equal(unsafeBlocked.no_keys, true);
+
+  f.evidence({ disposition: 'started' });
+  assert.equal((await c.status({ session_instance: 's', chain_id: 'a', attempt_id: 'a', scan: true })).state, 'blocked');
+  assert.equal((await c.status({ session_instance: 's', chain_id: 'u', attempt_id: 'u', scan: true })).state, 'blocked');
+  await c.sample('s');
+  assert.equal((await c.status({ session_instance: 's', chain_id: 'a', attempt_id: 'a' })).state, 'blocked');
+  assert.equal((await c.status({ session_instance: 's', chain_id: 'u', attempt_id: 'u' })).state, 'blocked');
+  assert.deepEqual(f.keys, []);
+});
+
+test('S3: replaced pane does not acquire pre-Enter proof from old pane or settle another queue entry', async () => {
+  const f = fixture();
+  let currentPane = 1;
+  f.deps.scope = async () => ({ cli: 'codex', pane_generation: currentPane });
+  f.deps.canRecoverDraft = (_s, a) => a.pane_generation === currentPane;
+  f.deps.paste = async (_s, _p, text) => { f.keys.push('paste'); f.screen.draft = text === 'hello' ? 'unrelated' : text; };
+  const c = createMessageStart(f.deps);
+  assert.equal((await c.submit(req('a', 'initial', 1))).reason, 'draft_mismatch');
+
+  currentPane = 2;
+  f.screen.pane_generation = 2;
+  f.screen.draft = '';
+  f.evidence(a => a.payload.text === 'hello' ? { disposition: 'started' } : { disposition: 'no_match' });
+
+  const oldStatus = await c.status({ session_instance: 's', chain_id: 'a', attempt_id: 'a', scan: true });
+  assert.equal(oldStatus.state, 'blocked');
+
+  const other = await c.submit({ ...req('other', 'initial', 2), chain_id: 'other', attempt_id: 'other', text: 'second message' });
+  assert.equal(other.state, 'watching');
+  assert.equal((await c.status({ session_instance: 's', chain_id: 'a', attempt_id: 'a' })).state, 'blocked');
+});
+
+test('S3: unavailable transcript or missing boundary on recoverable pre-Enter attempt withholds retry', async () => {
+  const f = fixture();
+  f.deps.scope = async () => ({ cli: 'codex' });
+  f.deps.canRecoverDraft = () => true;
+  f.deps.paste = async () => { f.keys.push('paste'); f.screen.draft = 'unrelated'; };
+  const c = createMessageStart(f.deps);
+  assert.equal((await c.submit(req())).reason, 'draft_mismatch');
+  f.screen.draft = '';
+  f.evidence({ disposition: 'unavailable' });
+  const unavailableRetry = await c.submit(req('b', 'user'));
+  assert.equal(unavailableRetry.state, 'unavailable');
+  assert.equal(unavailableRetry.reason, 'evidence_unavailable');
+  assert.deepEqual(f.keys, ['paste']);
+
+  const g = fixture();
+  g.boundary(null);
+  g.deps.scope = async () => ({ cli: 'codex' });
+  g.deps.canRecoverDraft = () => true;
+  g.deps.paste = async () => { g.keys.push('paste'); g.screen.draft = 'unrelated'; };
+  const d = createMessageStart(g.deps);
+  assert.equal((await d.submit(req())).reason, 'draft_mismatch');
+  g.screen.draft = '';
+  const missingBoundaryRetry = await d.submit(req('b', 'user'));
+  assert.equal(missingBoundaryRetry.state, 'unavailable');
+  assert.equal(missingBoundaryRetry.reason, 'evidence_unavailable');
+  assert.deepEqual(g.keys, ['paste']);
+});
+
+test('S3: provider_queued on previous potentially pasted attempt retains message and withholds retry', async () => {
+  const f = fixture();
+  f.deps.scope = async () => ({ cli: 'codex' });
+  f.deps.canRecoverDraft = () => true;
+  f.deps.paste = async () => { f.keys.push('paste'); f.screen.draft = 'unrelated'; };
+  const c = createMessageStart(f.deps);
+  assert.equal((await c.submit(req())).reason, 'draft_mismatch');
+
+  f.screen.draft = '';
+  f.evidence({ disposition: 'provider_queued' });
+  const retry = await c.submit(req('b', 'user'));
+  assert.equal(retry.state, 'unavailable');
+  assert.equal(retry.reason, 'provider_queued');
+  assert.deepEqual(f.keys, ['paste']);
+});
+
+test('S3: complete bound scan with no_match permits authorized retry within composer checks', async () => {
+  const f = fixture();
+  f.deps.scope = async () => ({ cli: 'codex' });
+  f.deps.canRecoverDraft = () => true;
+  let first = true;
+  f.deps.paste = async (_s, _p, text) => {
+    f.keys.push('paste');
+    f.screen.draft = first ? 'unrelated' : text;
+    first = false;
+  };
+  const c = createMessageStart(f.deps);
+  assert.equal((await c.submit(req())).reason, 'draft_mismatch');
+
+  f.screen.draft = '';
+  f.evidence({ disposition: 'no_match' });
+  const retry = await c.submit(req('b', 'user'));
+  assert.equal(retry.state, 'watching');
+  assert.deepEqual(f.keys, ['paste', 'paste', 'enter']);
+});
+
+test('S3: non-opt-in connector (canRecoverDraft false) does not acquire pre-Enter proof', async () => {
+  const f = fixture();
+  f.deps.scope = async () => ({ cli: 'claude' });
+  f.deps.canRecoverDraft = () => false;
+  let first = true;
+  f.deps.paste = async (_s, _p, text) => {
+    f.keys.push('paste');
+    f.screen.draft = first ? 'unrelated' : text;
+    first = false;
+  };
+  const c = createMessageStart(f.deps);
+  assert.equal((await c.submit(req())).reason, 'draft_mismatch');
+
+  f.screen.draft = '';
+  f.evidence({ disposition: 'started' });
+  assert.equal((await c.status({ session_instance: 's', chain_id: 'a', attempt_id: 'a', scan: true })).state, 'blocked');
+  const retry = await c.submit(req('b', 'user'));
+  assert.equal(retry.state, 'watching');
+  assert.deepEqual(f.keys, ['paste', 'paste', 'enter']);
+});

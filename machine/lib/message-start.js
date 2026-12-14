@@ -32,6 +32,8 @@ function createMessageStart(deps) {
     if (state === 'started' || state === 'unverified') await deps.started?.(session, copy(attempt), copy(event));
     try { await deps.spool(session, copy(event)); } catch { /* durable verdict is replayed later */ }
   }
+  const canRecoverAttempt = (session, attempt, allowDraftRecovery) =>
+    !attempt.may_enter && attempt.no_keys === false && allowDraftRecovery && !!deps.canRecoverDraft?.(session, attempt);
   async function scan(session, data, chain, allowDraftRecovery = !chain.stopped) {
     const attempts = Object.values(chain.attempts);
     const started = attempts.find(a => a.state === 'started');
@@ -40,9 +42,8 @@ function createMessageStart(deps) {
     // Check each boundary until one proves a start. An earlier ambiguous read cannot rule it out.
     for (const a of attempts) {
       if (!a.boundary) continue;
-      // The provider can record the draft as a turn even when the watched Enter was blocked.
-      const recoverDraft = !a.may_enter && allowDraftRecovery && a.state === 'blocked' &&
-        a.reason === 'draft_mismatch' && deps.canRecoverDraft?.(session, a);
+      // The provider can record a pasted draft as a turn even when Enter was not watched.
+      const recoverDraft = canRecoverAttempt(session, a, allowDraftRecovery);
       if (!a.may_enter && !recoverDraft) continue;
       let evidence;
       try { evidence = await deps.evidence(session, copy(a)); } catch { evidence = null; }
@@ -95,7 +96,8 @@ function createMessageStart(deps) {
     if (kind !== 'initial') {
       const proof = await scan(session, data, chain);
       if (proof.started) { await refuse('blocked', 'earlier_attempt_started'); return reply(session, chainId, id, 'started', 'earlier_attempt_started', chain); }
-      if (proof.unsafe || proof.queued || Object.values(chain.attempts).some(a => a.may_enter && !a.boundary))
+      if (proof.unsafe || proof.queued || Object.values(chain.attempts).some(attempt =>
+          attempt.id !== id && !attempt.boundary && (attempt.may_enter || canRecoverAttempt(session, attempt, !chain.stopped))))
         return refuse('unavailable', proof.queued ? 'provider_queued' : 'evidence_unavailable');
       if (Object.values(chain.attempts).some(a => a.may_enter && a.state !== 'unstarted'))
         return refuse('unavailable', 'attempt_pending');
