@@ -1,0 +1,170 @@
+---
+slug: project-lead-attachments
+date: 2026-12-14
+implemented-by: Standard GPT gpt-6.1-terra and Standard Gemini gemini-4-hydrogen workers
+verified-by: []
+---
+
+# Completion Report — Attach files in project-lead chat
+
+## Spec coverage
+
+| Spec item | Origin | Implemented at (file:line) | Validated by |
+|---|---|---|---|
+| Both composers stage and send ordered files, with picker, paste/drop, previews and retries | this run | `viewer/pages/thread.js:6383`, `viewer/pages/assistant-popup.js:484` | T6 and T7 browser runs |
+| Early upload is project-scoped and uses the existing safe names, credentials and file limit | this run | `viewer/app/routes.js:283`, `machine/service.js:885` | Early upload and machine HTTP fixtures |
+| Source association, raw body and queue receipt are saved before delivery, including startup failure | this run | `viewer/app/project-lead-attachments.js:24`, `viewer/app/project-lead-attachments.js:35`, `viewer/app/project-lead.js:170` | T2 staging, startup and association tests |
+| Safe queued and sent browser rows preserve literal text and match ledger and transcript identifiers | this run | `viewer/app/chat-sent.js:107`, `viewer/app/sessions.js:303`, `viewer/app/compact.js:38` | T5 durable input and compact/public projections, T11 |
+| Take-back atomically records ordered recovery and loses no response across hub restart | this run | `viewer/app/sessions.js:2783`, `viewer/app/sessions.js:2849` | T2 real HTTP restart, repeated ACK and delivery-race fixtures |
+| Both views share one durable draft with exact-ID take-back and acknowledge after restore | this run | `viewer/pages/project-lead-draft.js:65`, `viewer/pages/project-lead-draft.js:237`, `viewer/pages/thread.js:781`, `viewer/pages/assistant-popup.js:331` | T7 lost-reply/reload and same-document retry, focused store tests |
+| Legacy pause and safe edits migrate once, ambiguity blocks Send, stale payload requires a new press | this run | `viewer/pages/project-lead-draft.js:50`, `viewer/pages/project-lead-draft.js:166` | C1, full-first migration and cross-view conflict checks |
+| Accepted send preserves later text, file edits and recovery state | this run | `viewer/pages/project-lead-draft.js:185`, `viewer/pages/project-lead-draft.js:219` | T6/T7 in-flight concurrent send and storage fixtures |
+| Trusted ordered paths reach initial and replacement lead, while startup omits file bytes | this run | `viewer/app/project-lead-attachments.js:80`, `viewer/app/sessions.js:1650`, `viewer/app/sessions.js:2391` | T5 startup and replacement delivery, T1 real Codex sandbox fixture |
+| Scoped attachment lookup includes accepted live head, exact original text and durable spill | this run | `viewer/app/project-lead-attachment-history.js:86`, `viewer/app/project-lead-attachment-history.js:185` | T9 history, spill, accepted receipt and missing-file fixtures |
+| Explicit permission, trusted references, source/target scope and text-only compatibility | this run | `protocol/app/project-lead.md:47`, `viewer/app/project-lead-actions.js:49`, `viewer/app/project-lead-attachment-history.js:412` | T4/T8/T9/T11 scope, CLI and compatibility |
+| Machine copies a bounded complete ordered selection under both archive fences with durable replay | this run | `machine/service.js:953`, `machine/service.js:922` | T1 all-or-nothing, interruption, archive and custody fixtures |
+| Stable handoff key, paired rate limit and atomic target queue/receipt survive uncertain writes and replacement | this run | `viewer/app/project-lead-handoffs.js:207`, `viewer/app/project-lead-handoffs.js:299`, `viewer/app/project-lead-handoffs.js:513` | T4 reservation, archive/reopen, source-save loss and exact replay fixtures |
+| Handoff history reports pending work, immutable payload and accepted receipts | this run | `viewer/app/project-lead-handoffs.js:99`, `viewer/app/wc.js:156` | T4 replacement and history, T8 CLI |
+| Receiving thread renders attributed text and independently readable links from its own files | this run | `viewer/app/project-lead-handoffs.js:497`, `viewer/app/chat-sent.js:122`, `viewer/pages/thread.js:2925` | T11 HTTP/browser and T1 custody after source loss |
+| Role reference, guide, index and ownership routing are synchronized | this run | `protocol/app/project-lead.md:87`, `docs/guide/assistant-and-project-lead.md:81`, `docs/guide/README.md:89` | T8/T10 guide and protocol checks |
+
+## Deviations from plan
+
+None identified. The plan reused ordinary attachment controls and the accepted full-chat and popup captures have no mockup pairing.
+
+## Routers
+
+- `machine/AGENTS.md` identifies the upload resolution and handoff custody owner. `machine/API.md` documents both authenticated machine routes.
+- `viewer/AGENTS.md` identifies the shared browser draft, hub attachment staging and projections, handoff transaction, source attachment lookup, and their focused fixtures. `viewer/app/API.md` records the browser and agent contracts.
+
+## Validation evidence
+
+The following are the independent acceptance reruns on the worker revisions merged into `3f2b3441891e4fc389e98aeaadba9c3fe48ee13c`, or combined runs on its unchanged relevant code. The per-task reports include detailed fixtures and choices. C1 was repeated on that exact integrated commit.
+
+### Browser and handoff integration
+
+`npm --prefix viewer run test:browser -- test/app-project-lead.spec.js test/app-diagrams-uploads.spec.js test/app-take-back.spec.js`
+
+```text
+exit 0
+  ✓  47 [chromium] › test/app-project-lead.spec.js:1073:1 › popup project-lead sends file-only and text+files on not-started and live leads, with ordering, removal, retry, and transcript reload (1.6s)
+  ✓  48 [chromium] › test/app-project-lead.spec.js:1187:1 › popup file-only take-back recovers lost response without duplicates, resends without re-upload, and triggers stale conflict in full chat (1.4s)
+  ✓  49 [chromium] › test/app-project-lead.spec.js:1300:1 › popup concurrent send preserves newer draft and stale Send after removal elsewhere requires a new press (706ms)
+  ✓  50 [chromium] › test/app-project-lead.spec.js:1369:1 › personal assistant popup keeps distinct permissive flow without attachment controls (611ms)
+  ✓  51 [chromium] › test/app-project-lead.spec.js:1384:1 › C1: legacy paused draft opened in popup first retains safe live edit and disabled Send in full chat until resolved (1.2s)
+  ✓  52 [chromium] › test/app-project-lead.spec.js:1448:1 › full project-lead chat recovers lost take-back on same document without reload after empty initialization (2.8s)
+  ✓  53 [chromium] › test/app-project-lead.spec.js:1517:1 › popup recovers lost take-back and another view un-ACKed restore on reopen without reload (3.1s)
+  ✓  54 [chromium] › test/app-project-lead.spec.js:1615:1 › failed take-back ACK (409 fence and missing acknowledged:true) retries until acknowledged:true settles (4.8s)
+  ✓  55 [chromium] › test/app-project-lead.spec.js:1748:1 › bfcache pagehide and pageshow reopens draft controller cleanly in full chat and popup (667ms)
+  ✓  56 [chromium] › test/app-project-lead.spec.js:1804:1 › receiving thread renders T5 structured handoff queued/sent attribution with exact literal body and URLs, and own project-lead literal [attached:] stays literal (1.1s)
+
+  56 passed (57.1s)
+```
+
+### Hub and real HTTP handoff
+
+`npm --prefix viewer test -- test/project-lead.test.js test/project-lead-known-paths.test.js test/app-uploads-archive.test.js test/protocol-rules.test.js`
+
+```text
+exit 0
+1..197
+# tests 197
+# suites 0
+# pass 197
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 72132.987145
+```
+
+### Machine file custody and sandbox read
+
+`bash machine/test/run.sh machine/test/upload-source-integration.test.js machine/test/upload-source.test.js machine/test/project-lead.test.js`
+
+```text
+exit 0
+1..30
+# tests 30
+# suites 0
+# pass 30
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 4202.85258
+```
+
+### Combined handoff, lookup, and CLI
+
+`npm --prefix viewer test -- test/project-lead.test.js test/project-lead-known-paths.test.js test/app-uploads-archive.test.js test/protocol-rules.test.js test/project-lead-handoffs.test.js test/project-lead-attachment-history.test.js test/project-lead-cli-attachments.test.js`
+
+```text
+exit 0
+1..218
+# tests 218
+# suites 0
+# pass 218
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 68715.462309
+```
+
+### Shared browser draft store
+
+`npm --prefix viewer run test:browser -- test/project-lead-draft.spec.js`
+
+```text
+exit 0
+  ✓  5 [chromium] › test/project-lead-draft.spec.js:114:1 › finishSend checks textVersion across round-trip edits and allows metadata-only sends (64ms)
+  ✓  6 [chromium] › test/project-lead-draft.spec.js:136:1 › stale credential edit preserves latest safe text and scrubbed pause without raw secret (62ms)
+  ✓  7 [chromium] › test/project-lead-draft.spec.js:153:1 › replaceUploaded updates in-flight capture when entry removed or updated elsewhere while preserving newer persisted version (64ms)
+
+  7 passed (1.5s)
+```
+
+### Guide protocol checks
+
+`npm --prefix viewer test -- test/protocol-rules.test.js`
+
+```text
+exit 0
+1..78
+# tests 78
+# suites 0
+# pass 78
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 135.99241
+```
+
+### C1 · Check Once Built
+
+Passed on `3f2b3441891e4fc389e98aeaadba9c3fe48ee13c`. The test seeds a valid pre-upgrade paused draft with a scrubbed base and safe live edit, opens the popup first, then opens full chat in the same browser storage. Full chat displays the saved edit and pause warning. Send is disabled and Enter or submit makes no message request. The normal **Request private entry** action resolves the pause, and Send submits the exact expected safe text. The test is in `viewer/test/app-project-lead.spec.js:1384`.
+
+`npm --prefix viewer run test:browser -- test/app-project-lead.spec.js --grep 'C1: legacy paused draft'`
+
+```text
+exit 0
+  ✓  1 [chromium] › test/app-project-lead.spec.js:1384:1 › C1: legacy paused draft opened in popup first retains safe live edit and disabled Send in full chat until resolved (1.0s)
+
+  1 passed (2.0s)
+```
+
+### Full run and later checks
+
+Pending independent verification. The comparison commit is `16bca475165285b189c210b9c828c1637c15b5fe`.
+
+## Known gaps / residual risks
+
+The real HTTP handoff fixture uses the production Hub and MachineService, real file custody, and browser authentication. It seeds accepted source and target sent rows because the tmux and provider shims do not run actual agent turns. Delivery and receipt writers have separate focused regression coverage. The machine test read a real uploaded fixture with the installed Codex workspace-write sandbox.
+
+The machine name guard reported two existing `viewer/pages/settings.js` lines in worker validation. I reproduced the same test and assertions in an isolated archive of the comparison commit. Full-run evidence will record this if the machine suite reports it.
+
+## Remediation rounds
+
+None.
