@@ -180,10 +180,11 @@ test('project lead sessions cannot use the machine session relay or receive cros
   const id = await enableAndCreate(c);
   const lead = { name: `wc-${id}-lead`, role: 'lead', live: true, queue: [] };
   await edit(c, id, (record) => { record.sessions.push(lead); });
-  for (const action of ['start', 'leads', 'list', 'stop']) {
-    const result = await machinePost(c, '/machine/session', { calling_session: lead.name, action, role: 'worker', all_projects: true });
-    refused(result, 403, /a project lead can't do that/);
-  }
+  refused(await machinePost(c, '/machine/session', { calling_session: lead.name, action: 'leads', all_projects: true }), 403, /a project lead can't do that/);
+  refused(await machinePost(c, '/machine/session', { calling_session: lead.name, action: 'start', role: 'worker' }), 403, /a project lead may only start researcher helpers/);
+  const listed = await machinePost(c, '/machine/session', { calling_session: lead.name, action: 'list' });
+  assert.equal(listed.status, 200);
+  assert.ok(Array.isArray(listed.body.sessions));
   const from = normal.sessions[0].name;
   refused(await card(c, normal.id, from, { kind: 'message', to: lead.name, text: 'Hello' }), 422, /a project lead takes messages only from the user/);
   assert.equal((await preferences(c, { user_name: 'Collin' })).status, 200);
