@@ -256,6 +256,17 @@ exit. Downgrades and declines cite evidence.
 | intent | major | Recording the handed-off message in `thread.sent` makes many hub readers treat it as received | upheld | S3: removed like Take back; display-only `thread.handed_to_user` list read only by the chat projection |
 | mechanics | — | No findings | — | — |
 
+### Round 6 — 2026-12-14
+
+**Lanes:** intent (pending); mechanics (pending); cross-family: pending.
+
+**Input:** `2346a2ccd`. **State:** reserved.
+
+**Changed since Round 5:** (diff `git diff a0dcf4f36 2346a2ccd -- docs/plans/manual-enter-delivery/PLAN.md`) S3: a handed-off message is removed from the queue like Take back and kept only in a display-only `thread.handed_to_user` list read by the chat projection; not recorded in `thread.sent`; Decision 13 wording.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 Parts of the Spec already built before this plan reached Stage 3 — adopted from outside
