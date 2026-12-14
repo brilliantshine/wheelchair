@@ -347,7 +347,7 @@ async function main(argv) {
     : await request(`${base}${input.path}`, token, input.body);
   if (['assistant', 'project-lead', 'package'].includes(group) && (result.status < 200 || result.status >= 300)) {
     let failure; try { failure = JSON.parse(result.output); } catch { failure = {}; }
-    process.stdout.write(`${JSON.stringify({ ...(memory ? { memory_result: true } : {}), ok: false, ...failure, ...(consultation ? { consultation_result: true } : {}), error: result.status === 503 ? 'hub unavailable' : (failure.error || 'request failed'), ok: false })}\n`); return;
+    process.stdout.write(`${JSON.stringify({ ok: false, ...(memory ? { memory_result: true } : {}), ...failure, ...(consultation ? { consultation_result: true } : {}), error: result.status === 503 ? 'hub unavailable' : (failure.error || 'request failed'), ok: false })}\n`); return;
   }
   if (result.status < 200 || result.status >= 300) {
     throw new Error(result.status === 503 ? 'hub unavailable' : result.output);
@@ -376,7 +376,7 @@ async function main(argv) {
 
 if (require.main === module) {
   main(process.argv.slice(2)).catch((error) => {
-    if (['assistant', 'project-lead', 'package'].includes(process.argv[2])) process.stdout.write(`${JSON.stringify({ ...(process.argv[2] === 'project-lead' && ['memory', 'memory-save', 'memory-correct'].includes(process.argv[3]) ? { memory_result: true } : {}), ok: false, ...((process.argv[2] === 'assistant' && process.argv[3] === 'consult') || (process.argv[2] === 'project-lead' && process.argv[3] === 'consult-reply') ? { consultation_result: true } : {}), error: ['ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'ENOTFOUND'].includes(error.code) ? 'hub unavailable' : error.message })}\n`);
+    if (['assistant', 'project-lead', 'package'].includes(process.argv[2])) process.stdout.write(`${JSON.stringify({ ok: false, ...(process.argv[2] === 'project-lead' && ['memory', 'memory-save', 'memory-correct'].includes(process.argv[3]) ? { memory_result: true } : {}), ...((process.argv[2] === 'assistant' && process.argv[3] === 'consult') || (process.argv[2] === 'project-lead' && process.argv[3] === 'consult-reply') ? { consultation_result: true } : {}), error: ['ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'ENOTFOUND'].includes(error.code) ? 'hub unavailable' : error.message })}\n`);
     else { process.stderr.write(`wc: ${error.message}\n`); process.exitCode = Number.isInteger(error.exitCode) && error.exitCode > 0 ? error.exitCode : 1; }
   });
 }
