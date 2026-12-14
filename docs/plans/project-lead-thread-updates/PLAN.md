@@ -183,6 +183,17 @@ D7 approval question `9e2aebe3-5a23-4f2d-bd08-9858125a0a01`, group `ga-c6460f19-
 |------|----------|---------|--------------|------------|
 | Intent | major | Follow-update recovery can close a card and lose its queued answer before a replacement sees it (threads.js:456–478,1294–1325). | upheld | Move pending card decisions with their context under the follow-specific restart option. |
 
+### Round 6 — 2026-12-13
+
+**Lanes:** intent and mechanics pending launch.
+
+**Input:** `acd23141ba6a7453a25e64bbe1390b8518d9a8a7`. **State:** reserved.
+
+**Changed since Round 5:** Move pending user card decisions with their original queue and card context specifically on follow-update recovery.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
