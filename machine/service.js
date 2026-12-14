@@ -574,13 +574,19 @@ class MachineService {
     this.asideTurns = new AsideTurns(this.stateDir, atomicWrite, accountDir, { scope: input => this.asideScope(input), gate: { enter: id => this.archiveConfirmed.enterAdmission(id), fenced: id => this.archiveFenced(id) }, admit: (input, dir) => this.admitSplit(input, dir, connectors.byProvider(input.provider)?.cli), problem: async cli => { await this.checkVersion(cli); const status = this.cliStatus(cli), manifest = connectors.manifest(cli); return status.installed ? status.problem : `${manifest.shortName || manifest.displayName} is not installed`; } });
     this.sessions = {};
     this.pasteSettleMs = options.pasteSettleMs ?? 50;
+    const fastPaste = options.pasteSettleMs === 0;
+    this.handoffSettleMs = options.handoffSettleMs ?? (fastPaste ? 0 : 1500);
+    this.pasteLandTimeoutMs = options.pasteLandTimeoutMs ?? (fastPaste ? 50 : 3000);
+    this.pasteStableMs = options.pasteStableMs ?? (fastPaste ? 0 : 150);
+    this.pastePollMs = options.pastePollMs ?? (fastPaste ? 0 : 100);
+    this.pendingPasteStuckGraceMs = options.pendingPasteStuckGraceMs ?? 120_000;
     this.submitVerifyTimeoutMs = options.submitVerifyTimeoutMs ?? 1000;
     this.submitVerifyPollMs = options.submitVerifyPollMs ?? 100;
     this.submitMaxRetries = options.submitMaxRetries ?? 2;
     this.idleTurnGraceMs = options.idleTurnGraceMs ?? 20_000;
     this.activity = new ActivityTracker({ sampleMs: options.activitySampleMs, idleMs: options.idleBackstopMs });
     this.submitQueues = new Map(); this.hookLocks = new Map(); this.submitting = new Set(); this.idleSince = new Map();
-    this.pendingPastes = new Map(); this.readyChecks = new Set();
+    this.pendingPastes = new Map(); this.pendingPasteMeta = new Map(); this.readyChecks = new Set();
     this.acceptedSubmits = new Map(); this.compactionWatchers = new Map();
     this.sessionWrites = Promise.resolve();
     this.managedTurnKey = null;
@@ -2853,7 +2859,7 @@ class MachineService {
   clearSubmitState(name) {
     this.stopCompactionWatcher(name);
     this.legacySubmitClaims?.delete(name);
-    for (const state of [this.submitting, this.idleSince, this.activity, this.pendingPastes, this.readyChecks, this.acceptedSubmits, this.pendingConsultations]) state?.delete(name);
+    for (const state of [this.submitting, this.idleSince, this.activity, this.pendingPastes, this.pendingPasteMeta, this.readyChecks, this.acceptedSubmits, this.pendingConsultations]) state?.delete(name);
   }
   async stopFatal(session) {
     if (this.hasMessageStart(session)) await this.messageStartController().stop(session.session_instance).catch(error => this.log(error.message));
@@ -3076,7 +3082,16 @@ class MachineService {
     }
     const age = Date.now() - new Date(session.relaunched_at || session.created_at).getTime();
     if (age >= 30_000 && session.active_switch) { await this.failedResume(session); return false; }
-    if (age >= 30_000 && session.status !== 'stuck' && !(session.pending_initial && this.pendingPastes?.get(session.name) === session.pending_initial)) {
+    const pendingMeta = this.pendingPasteMeta?.get(session.name);
+    const pendingGraceActive = Boolean(
+      session.pending_initial &&
+      pendingMeta?.text === session.pending_initial &&
+      (Date.now() - pendingMeta.firstUnconfirmedAt) < (this.pendingPasteStuckGraceMs ?? 120_000) &&
+      (this.pendingPastes?.get(session.name) === session.pending_initial || pendingMeta.awaitingRepaste)
+    ) || Boolean(
+      !pendingMeta && session.pending_initial && this.pendingPastes?.get(session.name) === session.pending_initial
+    );
+    if (age >= 30_000 && session.status !== 'stuck' && !pendingGraceActive) {
       session.status = 'stuck'; await this.persistSessions();
       await this.emitEvent({ type: 'stuck', session: session.name, thread_id: session.thread_id, ...(adapters[session.cli]?.failureNote?.(session) ? { note: adapters[session.cli].failureNote(session) } : {}) });
     }
@@ -3676,11 +3691,11 @@ class MachineService {
     };
     this.messageStart = createMessageStart({
       now: this.options.messageStartNow || messageStartNow, cadenceMs: this.options.messageStartSampleMs ?? 10000,
-      settleMs: this.options.messageStartSettleMs ?? (this.pasteSettleMs === 0 ? 0 : 1500),
-      settlePollMs: this.options.messageStartSettlePollMs ?? (this.pasteSettleMs === 0 ? 0 : 100),
-      pasteLandTimeoutMs: this.options.messageStartPasteLandTimeoutMs ?? (this.pasteSettleMs === 0 ? 50 : 3000),
-      pasteLandStableMs: this.options.messageStartPasteLandStableMs ?? (this.pasteSettleMs === 0 ? 0 : 150),
-      pasteLandPollMs: this.options.messageStartPasteLandPollMs ?? (this.pasteSettleMs === 0 ? 0 : 100),
+      settleMs: this.handoffSettleMs,
+      settlePollMs: this.pastePollMs,
+      pasteLandTimeoutMs: this.pasteLandTimeoutMs,
+      pasteLandStableMs: this.pasteStableMs,
+      pasteLandPollMs: this.pastePollMs,
       isTakeoverLive: instance => {
         const s = current(instance);
         return Boolean(s && this.typing.isActive(s));
@@ -3961,6 +3976,7 @@ class MachineService {
     }
     if (changed) {
       this.pendingPastes?.delete(session.name);
+      this.pendingPasteMeta?.delete(session.name);
       await this.persistSessions();
       const claim = this.legacySubmitClaims?.get(session.name);
       if (claim?.session === session && claim.intent?.state === 'terminal_transferred') {
@@ -4265,6 +4281,7 @@ class MachineService {
     this.legacySubmitClaims ||= new Map();
     this.idleSince ||= new Map();
     this.pendingPastes ||= new Map();
+    this.pendingPasteMeta ||= new Map();
     this.acceptedSubmits ||= new Map();
     if (restartContext && !submitId) die('submit_id required for restart_context');
     if (typeof submitId !== 'string' || !submitId) submitId = null;
@@ -4398,8 +4415,8 @@ class MachineService {
       if (paste) {
         if (hasOwnPaste) {
           const settledRes = await ownPaste.settled(observeLegacy, {
-            settleMs: this.options?.legacySettleMs ?? (this.pasteSettleMs === 0 ? 0 : 1500),
-            pollMs: this.options?.legacySettlePollMs ?? (this.pasteSettleMs === 0 ? 0 : 100),
+            settleMs: this.handoffSettleMs,
+            pollMs: this.pastePollMs,
             sendNow: midTurn,
           });
           if (!settledRes.ok) {
@@ -4433,6 +4450,13 @@ class MachineService {
             prep.followRec.paste_attempted = true;
             prep.followRec.updated_at = new Date().toISOString();
           }
+          if (allowStarting) {
+            const meta = this.pendingPasteMeta.get(name);
+            if (meta && meta.text === text && meta.awaitingRepaste) {
+              meta.awaitingRepaste = false;
+              meta.repasted = true;
+            }
+          }
           if (!this.tmux(['paste-buffer', '-p', '-d', '-b', buffer, '-t', physical.target]).ok) throw Object.assign(new Error('tmux submit failed'), { status: 409 });
         } catch (error) {
           this.tmux(['delete-buffer', '-b', buffer]);
@@ -4445,12 +4469,18 @@ class MachineService {
         }
         if (hasOwnPaste) {
           const landedRes = await ownPaste.pasteLanded(observeLegacy, {
-            timeoutMs: this.options?.legacyPasteLandTimeoutMs ?? (this.pasteSettleMs === 0 ? 50 : 3000),
-            stableMs: this.options?.legacyPasteLandStableMs ?? (this.pasteSettleMs === 0 ? 0 : 150),
-            pollMs: this.options?.legacyPasteLandPollMs ?? (this.pasteSettleMs === 0 ? 0 : 100),
+            timeoutMs: this.pasteLandTimeoutMs,
+            stableMs: this.pasteStableMs,
+            pollMs: this.pastePollMs,
           });
           if (!landedRes.landed) {
-            if (allowStarting) this.pendingPastes.set(name, text);
+            if (allowStarting) {
+              this.pendingPastes.set(name, text);
+              const existingMeta = this.pendingPasteMeta.get(name);
+              if (!existingMeta || existingMeta.text !== text) {
+                this.pendingPasteMeta.set(name, { text, firstUnconfirmedAt: Date.now(), repasted: false, awaitingRepaste: false });
+              }
+            }
             throw Object.assign(new Error('paste_unconfirmed'), {
               status: 503,
               code: 'paste_unconfirmed',
@@ -4468,12 +4498,27 @@ class MachineService {
         }
         if (hasOwnPaste && allowStarting && this.pendingPastes.get(name) === text) {
           const landedRes = await ownPaste.pasteLanded(observeLegacy, {
-            timeoutMs: this.options?.legacyPasteLandTimeoutMs ?? (this.pasteSettleMs === 0 ? 50 : 3000),
-            stableMs: this.options?.legacyPasteLandStableMs ?? (this.pasteSettleMs === 0 ? 0 : 150),
-            pollMs: this.options?.legacyPasteLandPollMs ?? (this.pasteSettleMs === 0 ? 0 : 100),
+            timeoutMs: this.pasteLandTimeoutMs,
+            stableMs: this.pasteStableMs,
+            pollMs: this.pastePollMs,
           });
           if (!landedRes.landed) {
-            this.pendingPastes.set(name, text);
+            const obs = landedRes.observation;
+            const droppedEmpty = Boolean(
+              obs && obs.empty && obs.focused && !obs.overlay && !obs.paste_indicator &&
+              !obs.working && !session.turn_active && (session.turn_end_seq || 0) === attemptEndSeq
+            );
+            const meta = this.pendingPasteMeta.get(name);
+            if (droppedEmpty && (!meta || (meta.text === text && !meta.repasted))) {
+              this.pendingPastes.delete(name);
+              if (meta) {
+                meta.awaitingRepaste = true;
+              } else {
+                this.pendingPasteMeta.set(name, { text, firstUnconfirmedAt: Date.now(), repasted: false, awaitingRepaste: true });
+              }
+            } else {
+              this.pendingPastes.set(name, text);
+            }
             throw Object.assign(new Error('paste_unconfirmed'), {
               status: 503,
               code: 'paste_unconfirmed',
@@ -4495,6 +4540,7 @@ class MachineService {
     const finishAccepted = async (transcriptOffset = null, proven = false) => {
       if (session.idle_backstop) session.idle_backstop.submitted_since = true;
       this.pendingPastes.delete(name);
+      this.pendingPasteMeta.delete(name);
       recordAccepted(attemptEndSeq, proven);
       if (session.project_lead && submitId && proven && !midTurn && (session.turn_end_seq || 0) === attemptEndSeq) {
         session.memory_active_submit = { submit_id: submitId, turn_end_seq: attemptEndSeq, forwarded_turn_end_seq: attemptForwardedEndSeq, ...binding, physical, takeover: JSON.stringify(session.typing_takeover ?? null) };
@@ -4707,6 +4753,7 @@ class MachineService {
                 return null;
               }
               this.pendingPastes.delete(name);
+              this.pendingPasteMeta.delete(name);
               return settle(null, null, { followDropped: true, intent, removeIntent });
             }
             if (verdict === 'pending-enter' && attempt < (this.submitMaxRetries ?? 2)) {
@@ -4720,6 +4767,7 @@ class MachineService {
               return null;
             }
             this.pendingPastes.delete(name);
+            this.pendingPasteMeta.delete(name);
             return settle(null, null, { intent, removeIntent });
           }
           if (accepted) return settle(await finishAccepted(baseline.transcriptSize ?? 0, proven));
@@ -4734,7 +4782,10 @@ class MachineService {
             return null;
           }
           if (allowStarting && verdict === 'pending-enter') this.pendingPastes.set(name, text);
-          if (verdict !== 'pending-enter') this.pendingPastes.delete(name);
+          if (verdict !== 'pending-enter') {
+            this.pendingPastes.delete(name);
+            this.pendingPasteMeta.delete(name);
+          }
           if (intent && verdict === 'dropped') {
             removeIntent();
             await this.persistSessions();
