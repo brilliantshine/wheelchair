@@ -198,6 +198,17 @@ D7 approval question `9e2aebe3-5a23-4f2d-bd08-9858125a0a01`, group `ga-c6460f19-
 |------|----------|---------|--------------|------------|
 | Intent | major | A queued card answer alone cannot trigger recovery past an uncertain follow update (threads.js:1294,1325). | upheld | Wake the same guarded recovery after saving either type of real user input. |
 
+### Round 7 — 2026-12-13
+
+**Lanes:** intent and mechanics pending launch.
+
+**Input:** `00b7be57a793bfe07a9f92953f6d7ad124e0e5cb`. **State:** reserved.
+
+**Changed since Round 6:** Split automatic recovery after an uncertain update into a dependent follow-up. Retain guarded Resume chat on both current chat surfaces. Keep pending work and decisions while delivery reconciles.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
