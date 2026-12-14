@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  let panel, body, opener, threadId, entries, cursor, query, edit, selected, timer;
+  let panel, body, opener, threadId, entries, cursor, query, edit, selected, poller;
   let generation = 0, request = 0, saving = false, pages = 1;
   const drafts = new Map();
   const node = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
@@ -15,7 +15,7 @@
   function close() {
     if (!panel) return;
     if (edit) drafts.set(threadId, edit);
-    generation++; request++; saving = false; clearInterval(timer);
+    generation++; request++; saving = false; poller?.stop();
     document.removeEventListener('keydown', escape, true);
     panel.remove(); panel = null; document.body.classList.remove('project-memory-open');
     (document.querySelector('.memory-open') || opener)?.focus();
@@ -115,7 +115,7 @@
     const head = node('div', 'memory-head'), heading = node('div'); heading.append(node('h2', '', 'Project memory'), node('p', '', project + ' · ' + machine));
     const closeButton = action('×', 'memory-close', close); closeButton.setAttribute('aria-label', 'Close project memory'); head.append(heading, closeButton);
     body = node('div', 'memory-content'); panel.append(head, body); document.querySelector('.col-main').append(panel); document.body.classList.add('project-memory-open');
-    document.addEventListener('keydown', escape, true); closeButton.focus(); if (edit) render(); read(false, Boolean(edit)); timer = setInterval(() => read(false, true), 5000);
+    document.addEventListener('keydown', escape, true); closeButton.focus(); if (edit) render(); read(false, Boolean(edit)); poller = window.wcPoller(() => read(false, true), 5000);
   }
   window.WCProjectMemory = { open, close };
 }());
