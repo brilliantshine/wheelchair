@@ -14,7 +14,7 @@ Open a project lead from its pinned row in **Threads**, or from the conversation
 
 If all of a project’s threads are filtered out by unchecked priority groups, its pinned Project Lead row is hidden from Threads unless the lead needs you. You can still open it from the Projects page or assistant popup.
 
-Source: `viewer/pages/threads.js:231-237`, `viewer/pages/threads.js:279-294`, `viewer/pages/nav.js:291-308`, `viewer/pages/nav.js:162-168`, `viewer/pages/assistant-popup.js:63-69`, `viewer/pages/assistant-popup.js:104-115`
+Source: `viewer/pages/threads.js:231-237`, `viewer/pages/threads.js:279-294`, `viewer/pages/nav.js:295-312`, `viewer/pages/nav.js:162-168`, `viewer/pages/assistant-popup.js:63-69`, `viewer/pages/assistant-popup.js:104-115`
 
 ### What can the personal assistant do?
 
