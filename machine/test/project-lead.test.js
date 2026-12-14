@@ -585,6 +585,24 @@ test('Pi legacy follow_update requires transcript receipt, enforces authority fe
     assert.equal(endedRes.status, 200);
     assert.deepEqual(endedRes.body.follow_update, { state: 'consumed', turn_ended: true });
 
+    const recoveryRoute = '/v1/sessions/wc-pl-pi?follow_update_recovery=1';
+    const recovery = {
+      operation_id: 'resume-pi-1',
+      thread_id: 'pl-pi',
+      session_instance: 'pi-inst-1',
+      pane_generation: 1,
+      submit_id: submitId,
+      protocol: 'legacy',
+    };
+    const staleStop = await api(env, 'DELETE', recoveryRoute, { ...recovery, pane_generation: 2 }, hubHeader);
+    assert.equal(staleStop.status, 409);
+    const settledStop = await api(env, 'DELETE', recoveryRoute, recovery, hubHeader);
+    assert.equal(settledStop.status, 200);
+    assert.equal(settledStop.body.state, 'settled');
+    assert.equal(settledStop.body.outcome, 'consumed');
+    assert.equal(env.instance.liveTmux().has(session.name), true);
+    assert.equal(session.follow_update_recovery_stop, undefined);
+
     // Fence reopened immediately: cards and state-changing actions and user submits work again.
     // Also verify /v1/agent/project-lead attaches default operation_id UUID when omitted.
     const allowedAction = await api(env, 'POST', '/v1/agent/project-lead', { action: 'follow', thread: 't1' }, { 'x-wheelchair-session-token': 'pi-agent-token' });
@@ -628,9 +646,14 @@ test('Pi legacy follow_update requires transcript receipt, enforces authority fe
     assert.deepEqual(post2.body.follow_update, { state: 'uncertain', turn_ended: false });
 
     // Safe stop retains receipt + transcript custody in follow-update-custody.
-    const stopRes = await api(env, 'POST', '/v1/sessions/wc-pl-pi/restart', { action: 'stop', thread_id: 'pl-pi' }, hubHeader);
+    const stopBinding = { ...recovery, operation_id: 'resume-pi-2', submit_id: submitId2 };
+    const stopRes = await api(env, 'DELETE', recoveryRoute, stopBinding, hubHeader);
     assert.equal(stopRes.status, 200);
     assert.equal(stopRes.body.state, 'stopped');
+    assert.equal(stopRes.body.operation_id, stopBinding.operation_id);
+    assert.equal(env.instance.liveTmux().has(session.name), false);
+    const stopRetry = await api(env, 'DELETE', recoveryRoute, stopBinding, hubHeader);
+    assert.deepEqual(stopRetry, stopRes);
     const afterStop1 = await api(env, 'GET', `/v1/sessions/wc-pl-pi/submit/${submitId}`, undefined, hubHeader);
     assert.equal(afterStop1.status, 200);
     assert.deepEqual(afterStop1.body.follow_update, { state: 'consumed', turn_ended: true });
