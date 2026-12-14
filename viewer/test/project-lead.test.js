@@ -2654,7 +2654,7 @@ test('project lead attachment admission, safe display names and take-back recove
   const first = await post(context, `/threads/${id}/messages`, { text: 'warm up' });
   assert.equal(first.status, 202, JSON.stringify(first.body));
 
-  const queued = await post(context, `/threads/${id}/messages`, { text: 'exact\nbody', attachment_refs: [b.ref, a.ref, b.ref] });
+  const queued = await post(context, `/threads/${id}/messages`, { text: '[wc:project-lead] exact\nbody', attachment_refs: [b.ref, a.ref, b.ref] });
   assert.equal(queued.status, 202, JSON.stringify(queued.body));
   const msgId = queued.body.id;
   assert.ok(msgId);
@@ -2674,7 +2674,7 @@ test('project lead attachment admission, safe display names and take-back recove
 
   const expected = {
     taken_back: true,
-    text: 'exact\nbody',
+    text: '[wc:project-lead] exact\nbody',
     attachments: [b, a, b].map(({ ref, file, name }) => ({ ref, file, name })),
   };
   const replay = await post(context, `/threads/${id}/take-back`, { id: msgId });
@@ -2702,7 +2702,7 @@ test('project lead attachment admission, safe display names and take-back recove
   assert.equal(Object.hasOwn(afterAck.body, 'text'), false);
   assert.equal(Object.hasOwn(afterAck.body, 'attachments'), false);
 
-  const resent = await post(context, `/threads/${id}/messages`, { text: 'exact\nbody', attachment_refs: replay.body.attachments.slice(0, 2).map(item => item.ref) });
+  const resent = await post(context, `/threads/${id}/messages`, { text: '[wc:project-lead] exact\nbody', attachment_refs: replay.body.attachments.slice(0, 2).map(item => item.ref) });
   assert.equal(resent.status, 202, JSON.stringify(resent.body));
 });
 

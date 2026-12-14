@@ -2549,8 +2549,8 @@
     return by === 'project-lead' ? 'project lead' : by === 'assistant' ? 'assistant' : null;
   }
 
-  function pendingText(text) {
-    const by = text.startsWith('[wc:project-lead] ') ? 'project-lead' : text.startsWith('[wc:assistant] ') ? 'assistant' : null;
+  function pendingText(text, literal = false) {
+    const by = literal ? null : text.startsWith('[wc:project-lead] ') ? 'project-lead' : text.startsWith('[wc:assistant] ') ? 'assistant' : null;
     const prefix = by === 'project-lead' ? '[wc:project-lead] ' : by === 'assistant' ? '[wc:assistant] ' : '';
     const plain = by ? text.slice(prefix.length) : text;
     const match = by && /^\[card [^\]]+\] (.*)$/s.exec(plain);
@@ -2595,7 +2595,7 @@
         if (!Number.isFinite(submitted) || findWaitingIndex(p, queued) !== -1) return true;
         // Legacy queue items may have only a submission timestamp. Require an
         // unclaimed occurrence at or after that time, never an earlier equal bubble.
-        const text = pendingText(p.text).text;
+        const text = pendingText(p.text, Boolean(thread().project_lead)).text;
         const match = data._rows.find(({ key, item }) => humanMatchesText(item, text) &&
           Date.parse(item.at) >= submitted && !matchedLegacyRows.has(key));
         if (!match) return true;
@@ -2625,12 +2625,12 @@
       if (p.sending || (!p.sent && inWaiting.has(p))) continue;
       if (p.id && delivered.has(p.id)) { claimed.add(p); continue; }
       if (p.at && deliveredAt.has(p.at)) { claimed.add(p); continue; }
-      const key = pendingText(p.text).text;
+      const key = pendingText(p.text, Boolean(thread().project_lead)).text;
       if (countMatches(key) <= (p.seen || 0)) continue;
       const claimPos = (p.seen || 0) + 1;
       claimed.add(p);
       for (const other of pending) {
-        if (other !== p && !claimed.has(other) && pendingText(other.text).text === key && claimPos > (other.seen || 0)) {
+        if (other !== p && !claimed.has(other) && pendingText(other.text, Boolean(thread().project_lead)).text === key && claimPos > (other.seen || 0)) {
           other.seen = (other.seen || 0) + 1;
         }
       }
@@ -2638,7 +2638,7 @@
     pending = pending.filter((p) => {
       if (claimed.has(p)) return false;
       if (!p.sending && inWaiting.has(p)) {
-        const key = pendingText(p.text).text;
+        const key = pendingText(p.text, Boolean(thread().project_lead)).text;
         p.seen = Math.max(p.seen || 0, countMatches(key));
       }
       return true;
@@ -2925,7 +2925,7 @@
       && !(lead.limited_until && Date.parse(lead.limited_until) > Date.now()) && !thread().archived;
     for (const p of shown) {
       const structuredBy = p.queued && typeof p.queued.by === 'string' && p.queued.by ? p.queued.by : null;
-      const shownText = structuredBy ? { text: p.text, by: structuredBy, card: false } : pendingText(p.text);
+      const shownText = structuredBy || Array.isArray(p.queued?.attachments) || Array.isArray(p.attachments) ? { text: p.text, by: structuredBy, card: false } : pendingText(p.text, Boolean(thread().project_lead && (!p.queued || p.queued.source === 'user')));
       const parts = Array.isArray(p.queued?.attachments) || Array.isArray(p.attachments) || thread().project_lead || shownText.by === 'project-lead'
         ? { text: shownText.text, files: p.queued?.attachments || p.attachments || [] } : splitAttached(shownText.text);
       const pkey = uniq('pending:' + (structuredBy ? structuredBy + ':' : '') + p.text);
@@ -2933,7 +2933,7 @@
       const key = p.queued && (p.queued.id || at);
       const isCardQueue = Boolean(p.queued && p.queued.source === 'card');
       const transferred = Boolean(p.queued?.terminal_transferred);
-      const canTakeBack = Boolean(p.queued && !transferred && !isCardQueue && !thread().archived && !structuredBy && !/^\[wc:(?:assistant|project-lead)\](?:\s|$)/.test(String(p.queued.text || '')));
+      const canTakeBack = Boolean(p.queued && !transferred && !isCardQueue && !thread().archived && !structuredBy && p.queued.source === 'user' && (thread().project_lead || Array.isArray(p.queued.attachments) || !/^\[wc:(?:assistant|project-lead)\](?:\s|$)/.test(String(p.queued.text || ''))));
       entries.push({ key: pkey, sig: JSON.stringify([p.sent, Boolean(p.queued), p.queued && p.queued.source, structuredBy, transferred, at, canSendNow, at && sendingNow[at], Boolean(key && takingBack[key]), Boolean(p.queued && p.queued.submit_id), Boolean(p.queued && p.queued.fromLiveLead), canTakeBack]), make: () => {
         const b = el('div', 'bubble human pending' + (shownText.card ? ' card' : ''), parts.text);
         const agent = agentName(shownText.by);
@@ -3067,7 +3067,7 @@
 
   // How many times the transcript (since any import) already shows these words from the user.
   function humanCount(text) {
-    const target = pendingText(text).text;
+    const target = pendingText(text, Boolean(thread().project_lead)).text;
     return data.items.filter((i) => sinceImport(i.at) && humanMatchesText(i, target)).length;
   }
 
