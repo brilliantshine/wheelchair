@@ -389,6 +389,20 @@ npm --prefix viewer run test:browser -- test/app-assistant-popup.spec.js
 
 *(Soft check-in `317ed387-ff0d-49c5-a451-d93564a5d9a4` resolved by D12: Keep going.)*
 
+### Round 4 — 2026-12-14
+
+**Lanes:** pending (intent + mechanics, cross-family).
+
+**Input:** `5ecb642b7ff4d1949a95caee1c65fc583c8c243f`. **State:** reserved.
+
+**Changed since Round 3:**
+- §1.3: moved `stop-delegation` `followTurnScope` + `delegation_id` verification inside `withThread(destId)`; updated recovery predicate to `endedSession._follow_update_turn?.state !== 'ended'` (`project-follow-delivery.js:803`, `sessions.js:3752`) and required `applyConsumed` (`project-follow-delivery.js:483,499,731`) to stamp `_follow_update_turn` even on an already-ended lead.
+- §2.2: added per-candidate protocol eligibility check before reservation (`project-follow.js:1143`) so v1 leads skip only v2-requiring delegated candidates; fixed pre-settlement ID lookup to `next._lead_input.id` / `next.submit_id` (`sessions.js:1714,2524`); required full thread read (`hub.thread(source.id)`) in `consultation.js:41,103` before `followTurnScope`; moved `live-restart` pre-commit machine I/O (`live-restart.js:262,1828,1864,1886`) outside `withThread(destId)` with revalidation at commit.
+- §4–§5: placed `input.project_lead_helper === true` branch before `input.multi_repo` → `createMultiWorktree()` at `machine/service.js:1447`; captured `delegationKey` from the rendered `/chat` response snapshot before `onDueWork` (`chat-cache.js:465`) for both `isDynamicProofCurrent` and `freshAfterDueWork`.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
