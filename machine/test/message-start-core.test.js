@@ -391,3 +391,42 @@ test('S3: non-opt-in connector (canRecoverDraft false) does not acquire pre-Ente
   assert.equal(retry.state, 'watching');
   assert.deepEqual(f.keys, ['paste', 'paste', 'enter']);
 });
+
+test('S3 regression 1: replacement pane with inaccessible possible paste withholds retry', async () => {
+  const f = fixture();
+  f.deps.draftRecoveryEligible = () => true;
+  f.deps.canRecoverDraft = (_s, a) => a.pane_generation === f.screen.pane_generation;
+  f.deps.paste = async () => { f.keys.push('paste'); f.screen.draft = 'unrelated'; };
+  const c = createMessageStart(f.deps);
+  assert.equal((await c.submit(req())).reason, 'draft_mismatch');
+  f.screen.pane_generation = 2; f.screen.draft = ''; f.keys.length = 0;
+  const retry = await c.submit(req('b', 'user', 2));
+  assert.equal(retry.state, 'unavailable');
+  assert.equal(retry.reason, 'evidence_unavailable');
+  assert.deepEqual(f.keys, []);
+});
+
+test('S3 regression 2: untouched original attempt permits retry on replacement pane', async () => {
+  const f = fixture();
+  f.deps.draftRecoveryEligible = () => true;
+  f.deps.canRecoverDraft = (_s, a) => a.pane_generation === f.screen.pane_generation;
+  f.screen.focused = false;
+  const c = createMessageStart(f.deps);
+  assert.equal((await c.submit(req())).no_keys, true);
+  f.screen.pane_generation = 2; f.screen.focused = true;
+  assert.equal((await c.submit(req('b', 'user', 2))).state, 'watching');
+  assert.deepEqual(f.keys, ['paste', 'enter']);
+});
+
+test('S3 regression 3: non-opt-in connector permits retry after possible paste', async () => {
+  const f = fixture();
+  f.deps.draftRecoveryEligible = () => false;
+  f.deps.canRecoverDraft = () => false;
+  let first = true;
+  f.deps.paste = async (_s, _p, text) => { f.keys.push('paste'); f.screen.draft = first ? 'unrelated' : text; first = false; };
+  const c = createMessageStart(f.deps);
+  assert.equal((await c.submit(req())).reason, 'draft_mismatch');
+  f.screen.pane_generation = 2; f.screen.draft = ''; f.keys.length = 0;
+  assert.equal((await c.submit(req('b', 'user', 2))).state, 'watching');
+  assert.deepEqual(f.keys, ['paste', 'enter']);
+});

@@ -3688,6 +3688,7 @@ class MachineService {
         const stamp = current(instance)?.typing_takeover?.stamp;
         return !stamp || attempts.every(attempt => attempt.no_keys || attempt.scope?.typing_stamp === stamp);
       },
+      draftRecoveryEligible: (_instance, attempt) => adapters[attempt.scope?.cli]?.messageStartRecoverDraftMismatch === true,
       canRecoverDraft: (instance, attempt) => {
         if (adapters[attempt.scope?.cli]?.messageStartRecoverDraftMismatch !== true) return false;
         let s;

@@ -34,6 +34,8 @@ function createMessageStart(deps) {
   }
   const canRecoverAttempt = (session, attempt, allowDraftRecovery) =>
     !attempt.may_enter && attempt.no_keys === false && allowDraftRecovery && !!deps.canRecoverDraft?.(session, attempt);
+  const draftRecoveryEligible = (session, attempt) =>
+    !!(deps.draftRecoveryEligible || deps.canRecoverDraft)?.(session, attempt);
   async function scan(session, data, chain, allowDraftRecovery = !chain.stopped) {
     const attempts = Object.values(chain.attempts);
     const started = attempts.find(a => a.state === 'started');
@@ -97,7 +99,9 @@ function createMessageStart(deps) {
       const proof = await scan(session, data, chain);
       if (proof.started) { await refuse('blocked', 'earlier_attempt_started'); return reply(session, chainId, id, 'started', 'earlier_attempt_started', chain); }
       if (proof.unsafe || proof.queued || Object.values(chain.attempts).some(attempt =>
-          attempt.id !== id && !attempt.boundary && (attempt.may_enter || canRecoverAttempt(session, attempt, !chain.stopped))))
+          attempt.id !== id && ((!attempt.boundary && attempt.may_enter) ||
+            (!attempt.may_enter && attempt.no_keys === false && draftRecoveryEligible(session, attempt) &&
+              (!attempt.boundary || !canRecoverAttempt(session, attempt, !chain.stopped))))))
         return refuse('unavailable', proof.queued ? 'provider_queued' : 'evidence_unavailable');
       if (Object.values(chain.attempts).some(a => a.may_enter && a.state !== 'unstarted'))
         return refuse('unavailable', 'attempt_pending');
