@@ -167,4 +167,24 @@ The machine name guard reported two existing `viewer/pages/settings.js` lines in
 
 ## Remediation rounds
 
-None.
+### Attempt 1 · Four gaps closed
+
+Independent verification on `4c89fd893630efce952f3b1b60194d2b245a895a` found four gaps. Both verifiers passed C1. [Remediation briefs and verdicts](REMEDIATION-1.md) preserve their reports.
+
+| Task | What changed | Focused verification |
+|---|---|---|
+| [T12](reports/T12.md) | Confirmed target Archive retains queued and delivered handoff metadata, attribution, and target-owned bytes. | 199 targeted Node tests and the archive browser regression passed independently. |
+| [T13](reports/T13.md) | Both composers preserve the pending take-back ID through temporary access refusal. The hub supplies a definitive disposition for settled delivery, recent ACK, or missing recovery. | 199 targeted Node tests and 60 browser tests passed independently, including disconnect and settled-delivery cases on both surfaces. |
+| [T14](reports/T14.md) | Conflict and credential actions compare their displayed snapshot within the shared draft transaction. Stale choices preserve newer recovered text, files and markers. Metadata-only updates allow the current choice. | The combined required browser and dedicated draft-store run passed all 68 tests independently. |
+| [T15](reports/T15.md) | Prep for attachment selection uses the enabled Attach button and actual chooser. | All 56 browser tests at that revision and five repeats of the original failing case passed independently. |
+
+Collin approved the Standard-tier GPT exception for remediation T12–T15 on card `3512327c-e3bb-4ce0-b4e8-c11cec1ef13d`. The exception applies to these builder launches.
+
+C1 and the archive browser regression passed again on integrated commit `ea4f140ba6649b08914e98c8f60306218e790275`. C1 verifies the safe live edit, disabled Send and exact submitted text after the user resolves the pause.
+
+```text
+  ✓  1 [chromium] › test/app-project-lead.spec.js:1408:1 › C1: legacy paused draft opened in popup first retains safe live edit and disabled Send in full chat until resolved (1.1s)
+  1 passed (2.3s)
+  ✓  1 [chromium] › test/app-archive-handoff.spec.js:6:1 › archived structured handoff displays its literal body and target link (2.3s)
+  1 passed (3.1s)
+```
