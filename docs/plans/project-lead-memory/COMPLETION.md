@@ -1,7 +1,7 @@
 ---
 slug: project-lead-memory
 date: 2026-12-13
-implemented-by: "GPT workers T1–T5 and R1–R7, with GPT sub-lead integration"
+implemented-by: "GPT workers T1–T5 and R1–R8, with GPT sub-lead integration"
 verified-by:
   - round: 1
     lane: Gemini (gemini-4-neon)
@@ -12,6 +12,9 @@ verified-by:
   - round: 3
     lane: Gemini (gemini-4-neon)
     checks: GPT implementation and final guide audit
+  - round: 4
+    lane: Gemini (gemini-4-neon)
+    checks: GPT Firefox fixture repairs
 ---
 
 # Completion Report — Give the project lead a lasting memory
@@ -87,3 +90,5 @@ The integrated repairs at `45965d9dbb6530c5ad839d6111d4737d12212a08` passed each
 Round 2 passed independently on `a6d8e53a27db39e6eb8b351c77b8cc499be44042`. The retry browser files reported 390 passed and 30 skipped. The retry Node files passed. Actual Pi runs confirmed C1 and both C3 paths. All five comparison pairs published. A final source audit then corrected 14 guide references shifted by R3 and R4.
 
 Round 3 passed independently on `e350e3ac2d2ed5b3c78ee32d9a1d285957c3052a`. The full run then passed all 3,091 viewer Node tests and raised two Firefox fixture failures alongside the confirmed main baseline issues. The full summary and baseline reruns are recorded in [REMEDIATION-3.md](REMEDIATION-3.md). The Archive fixture now consumes full thread data while keeping compact pagination, and the Agents fixture holds polling while measuring static geometry. Integrated Chromium and Firefox reruns passed all 12 selected Archive cases and both Agents geometry checks. The focused log files are `R6-integrated.log` and `R7-integrated.log`.
+
+Round 4 on `d7cfd17aea92464bf314e172f6aa0d5a4df52ecd` passed C1–C5 and the archive retry. The broader Firefox retry found an Agents fixture startup deadlock when navigation and the page both requested agent data. The repaired geometry test now measures all nine boxes in one browser evaluation with regular polling. The patch passed eight repetitions across Chromium and Firefox. See [REMEDIATION-4.md](REMEDIATION-4.md).
