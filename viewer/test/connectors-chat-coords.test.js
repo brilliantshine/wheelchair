@@ -165,12 +165,13 @@ test('Antigravity and Kimi preserve original transcript row occurrences across i
   assert.deepEqual(records.map((r) => r.offset), agy.offsets);
 });
 
-test('Pi parseChat remains unchanged without parser-private coordinates', () => {
+test('Pi parseChat includes a private native coordinate', () => {
   const raw = JSON.stringify({ type: 'message', id: 'm1', message: { role: 'user', content: [{ type: 'text', text: 'Hello Pi' }] } }) + '\n';
   const items = connectors.hub('pi').parseChat(raw, {}, 'wc-x-lead');
   assert.equal(items.length, 1);
   assert.equal(items[0].text, 'Hello Pi');
-  assert.equal(Object.hasOwn(items[0], '_transcript_record'), false);
+  assert.equal(items[0]._transcript_record.uuid, 'm1');
+  assert.equal(items[0]._transcript_record.conversation_id, 'wc-x-lead');
 });
 
 test('literal receipt never overrides trusted private publication', () => {

@@ -12,18 +12,24 @@ function piReport(raw, entryId) {
 }
 
 function createChatState() {
-  return { turns: [], calls: new Map(), at: null, rendered: [], nextId: 0 };
+  return { turns: [], calls: new Map(), ordinal: 0, at: null, rendered: [], nextId: 0 };
 }
 
 function appendChat(state, raw, offset, thread, sessionName) {
   resetAt(state.at);
   const dirty = new Set();
   // The machine normally redacts its copy; also protect chat if it reads another copy.
-  raw = raw.replace(/sk-or-[A-Za-z0-9_-]+/g, '[redacted key]');
-  for (const { row } of transcriptRowRecords(raw, offset)) {
+  for (const rec of transcriptRowRecords(raw, offset)) {
+    // Compute coordinates before redaction, which can change byte lengths.
+    const row = JSON.parse(JSON.stringify(rec.row).replace(/sk-or-[A-Za-z0-9_-]+/g, '[redacted key]'));
     if (row.type !== 'message') continue;
     const message = row.message || {};
-    if (message.role === 'user') state.turns.push({ human: unwrap(textOf(message.content)), replies: [], at: itemAt(row) });
+    if (message.role === 'user') {
+      const coord = { provider: 'pi', offset: rec.offset, end: rec.end, ordinal: state.ordinal++,
+        ...(typeof row.id === 'string' && row.id ? { uuid: row.id } : {}),
+        ...(sessionName ? { conversation_id: sessionName } : {}) };
+      state.turns.push({ human: unwrap(textOf(message.content)), replies: [], at: itemAt(row), coord });
+    }
     else if (message.role === 'toolResult') {
       const call = state.calls.get(message.toolCallId);
       foldResults(state.calls, [[message.toolCallId, message.content]]);
