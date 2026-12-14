@@ -194,6 +194,17 @@ Reported severity is the reviewer's opinion; the lead verdict
 (`upheld`/`downgraded`/`declined`/`accepted-risk`/`check-once-built`/`user-decision`) is what gates the
 exit. Downgrades and declines cite evidence.
 
+### Round 2 — 2026-12-14
+
+**Lanes:** intent (pending); mechanics (pending); cross-family: pending.
+
+**Input:** `0cb259334`. **State:** reserved.
+
+**Changed since Round 1:** (diff `git diff 175a2e8ac 0cb259334 -- docs/plans/manual-enter-delivery/PLAN.md`) S1 adds `settled` and whole-whitespace removal in `contradicts`; S2 uses `settled`; S3 rewritten (settle gating, buffered receipts not `pending_candidates`, browser-terminal hand-off of owned drafts); S4 names Agy post-Stop owner and enrolls all four connectors in recovery; S5 adds `not_ready` budget rule, takeover-after-paste for all roles, user drafts, queue watchdog cases and card; S6 cut to existing Take back/Retry (Decision 10); S7 covers all legacy submits; S8 lists guide pages; S6 validation commands extended.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 Parts of the Spec already built before this plan reached Stage 3 — adopted from outside
