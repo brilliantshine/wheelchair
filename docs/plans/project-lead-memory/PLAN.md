@@ -211,7 +211,7 @@ Update the project-lead role and the [assistant and project lead guide](../../gu
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 
-| T1 | Fence project-lead lifecycle and delivery by generation, including C5 (tricky) | Hub lifecycle, settings, routes, delivery and fixtures | Heavy GPT high (gpt-6.2-sol) | wc-e3ed47db7e64-worker-14 | Project lead, removal and message-start suites | in_progress |
+| T1 | Fence project-lead lifecycle and delivery by generation, including C5 (tricky) | Hub lifecycle, settings, routes, delivery and fixtures | Heavy GPT high (gpt-6.2-sol) | wc-e3ed47db7e64-worker-14 | Project lead, removal and message-start suites | done |
 | T2 | Store and authorize memory, resolve evidence and hide tool details for C1 (tricky) | Hub memory, project-lead actions, CLI and chat projection | Heavy GPT (gpt-6.2-sol) | wc-e3ed47db7e64-worker-12 | Memory, project lead and chat suites | in_progress |
 | T3 | Build the five approved screens and check C2 and C4 (tricky) | Conversation and Threads pages and browser fixtures | Standard GPT high (gpt-6.1-terra) | wc-e3ed47db7e64-worker-6 | Project lead browser and assistant render suites | done |
 | T4 | Update project-lead instructions and guide, and verify fresh machine copies (tricky) | Project-lead role, guide and machine project-lead fixture | Standard GPT (gpt-6.1-terra) | wc-e3ed47db7e64-worker-4 | Machine project lead and message-start, protocol rules | done |
@@ -236,3 +236,7 @@ Update the project-lead role and the [assistant and project lead guide](../../gu
 - 2026-12-13 — T2 third attempt left general action dispatch outside the removal fence and its combined test failed on legacy fixture records. Added a project action fence ordered outside nested ordinary-thread operations. The Heavy brief uses that fence, updates dispatcher fixtures, and addresses the real model’s empty multi-keyword query before integration.
 - 2026-12-13 — T1 third attempt left a failing history check that expected thread metadata in a search response. Heavy retry checks the full, compact and search contracts separately and wires removal to the project action fence.
 - 2026-12-13 — T1 Heavy-medium ran the lifecycle gates on the earlier draft, then its expanded legacy test raced the late event’s scheduled wake. The Heavy-high retry is limited to fixing the receipt-poll fixture and rerunning the exact gates.
+- 2026-12-13 — Choice: T1, receipt fixture: drain the late event wake under the old thread’s queue lock before polling.
+- 2026-12-13 — Choice: T1, receipt fixture: assert a receipt query in each post-event phase and zero submission POSTs.
+- 2026-12-13 — Choice: T1, receipt fixture: read the replacement sessions, queued input and sent history after both phases to confirm they stay empty.
+- 2026-12-13 — T1 accepted (band: self): reviewed 262 passing worker Node checks and 13 browser checks. Re-ran both against the combined acceptance tree, where 262 Node cases and all browser cases passed. The two combined failures were pre-existing multi-repo fixtures missing the newly required copy evidence, updated in bdd0dc179.
