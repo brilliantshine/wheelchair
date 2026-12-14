@@ -154,6 +154,17 @@ D7 approval question `9e2aebe3-5a23-4f2d-bd08-9858125a0a01`, group `ga-c6460f19-
 |------|----------|---------|--------------|------------|
 | Intent | major | Recovery after a user message queues behind an uncertain update can retract open decisions (threads.js:688–692). | upheld | Apply the same silent recovery policy to both background restart paths. |
 
+### Round 4 — 2026-12-13
+
+**Lanes:** intent and mechanics pending launch.
+
+**Input:** `133ce9f36e08f8f55f80e2399e7d1950a97f286c`. **State:** reserved.
+
+**Changed since Round 3:** One silent recovery rule preserves open decisions and keeps restart messages private when a follow update triggers restart, including when user chat is queued. Focused verification covers both queue states.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
