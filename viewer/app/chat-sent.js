@@ -3,6 +3,7 @@
 const fs = require('node:fs/promises');
 const { stripStyleTrailer, renderTurn, matchTranscriptRecord, stripPrivateChatFields, splitFollowTrailer, followHash } = require('../../connectors/hub-common');
 const { internalEntry } = require('./follow-through-publication.js');
+const { publicChatAttachments } = require('./project-lead-attachments.js');
 
 // Cache only a successfully read spill whose file identity was stable across the read.
 const caches = new WeakMap();
@@ -46,6 +47,9 @@ async function sentInputs(hub, thread) {
       account: entry.account || prev.account, style_version: entry.style_version ?? prev.style_version,
       transcript_record: entry.transcript_record || prev.transcript_record,
       receipt_binding: entry.receipt_binding || prev.receipt_binding,
+      ...(entry.raw_text !== undefined || prev.raw_text !== undefined ? { raw_text: entry.raw_text ?? prev.raw_text } : {}),
+      ...(Array.isArray(entry.attachments) || Array.isArray(prev.attachments) ? { attachments: entry.attachments ?? prev.attachments } : {}),
+      ...(entry.attribution || prev.attribution ? { attribution: entry.attribution || prev.attribution } : {}),
     });
   }
   const entries = [...byKey.values()];
@@ -58,9 +62,30 @@ async function sentInputs(hub, thread) {
 }
 
 function sentRow(entry, thread) {
+  const isStructured = Array.isArray(entry.attachments) || typeof entry.raw_text === 'string' || Boolean(entry.attribution);
+  if (isStructured) {
+    const context = JSON.stringify([thread.project_lead, entry.attribution, entry.raw_text, entry.attachments]);
+    const cached = renderedEntries.get(entry);
+    if (cached?.context === context) return cached.row;
+    const text = typeof entry.raw_text === 'string' ? entry.raw_text : stripStyleTrailer(entry.visible_text || entry.text);
+    const row = Object.freeze({
+      type: 'human',
+      text,
+      attachments: Array.isArray(entry.attachments) ? publicChatAttachments(entry.attachments) : [],
+      ...(entry.attribution ? { by: entry.attribution } : {}),
+      at: entry.at,
+      id: entry.queue_id || entry.submit_id,
+      ...(entry.queue_id ? { queue_id: entry.queue_id } : {}),
+      submit_id: entry.submit_id,
+      ...(entry.to ? { to: entry.to } : {}),
+    });
+    deliveryTimes.set(row, entry.at);
+    renderedEntries.set(entry, { context, row });
+    return row;
+  }
   const { trailer } = splitFollowTrailer(entry.text);
   const visibility = trailer && thread.follow_publication?.[followHash(trailer)];
-  const context = JSON.stringify([thread.parent, thread.parent_title, visibility]);
+  const context = JSON.stringify([thread.parent, thread.parent_title, visibility, Boolean(thread.project_lead)]);
   const cached = renderedEntries.get(entry);
   if (cached?.context === context) return cached.row;
   // Use the recorded trailer for visibility even when the sent row has separate display text.
@@ -68,6 +93,7 @@ function sentRow(entry, thread) {
   const [rendered] = renderTurn({ human, replies: [], at: entry.at }, thread);
   const row = rendered ? Object.freeze({
     ...rendered,
+    ...(thread.project_lead && rendered.type === 'human' && !rendered.card && !Array.isArray(rendered.attachments) ? { attachments: [] } : {}),
     id: entry.queue_id || entry.submit_id,
     ...(entry.queue_id ? { queue_id: entry.queue_id } : {}),
     submit_id: entry.submit_id,
@@ -78,17 +104,29 @@ function sentRow(entry, thread) {
   return row;
 }
 
-function matchedRow(item, entry) {
+function matchedRow(item, entry, thread) {
   const cached = Object.isFrozen(item) && matchedEntries.get(item);
-  if (cached?.entry === entry) return cached.row;
-  const row = Object.freeze({
-    ...stripPrivateChatFields(item),
+  const isProjectLead = Boolean(thread?.project_lead);
+  if (cached?.entry === entry && cached?.isProjectLead === isProjectLead) return cached.row;
+  const base = stripPrivateChatFields(item);
+  const isStructured = Array.isArray(entry.attachments) || typeof entry.raw_text === 'string' || Boolean(entry.attribution);
+  const next = {
+    ...base,
     id: entry.queue_id || entry.submit_id,
     ...(entry.queue_id ? { queue_id: entry.queue_id } : {}),
     submit_id: entry.submit_id,
-  });
+  };
+  if (isStructured) {
+    next.text = typeof entry.raw_text === 'string' ? entry.raw_text : stripStyleTrailer(entry.visible_text || entry.text);
+    next.attachments = Array.isArray(entry.attachments) ? publicChatAttachments(entry.attachments) : [];
+    if (entry.attribution) next.by = entry.attribution;
+    delete next.card;
+  } else if (isProjectLead && next.type === 'human' && !next.card && !Array.isArray(next.attachments)) {
+    next.attachments = [];
+  }
+  const row = Object.freeze(next);
   deliveryTimes.set(row, entry.at);
-  if (Object.isFrozen(item)) matchedEntries.set(item, { entry, row });
+  if (Object.isFrozen(item)) matchedEntries.set(item, { entry, isProjectLead, row });
   return row;
 }
 
@@ -128,8 +166,15 @@ function firstGreater(n, time, stats) {
 function flatten(n, out) { if (!n) return; flatten(n.left, out); out.push(n.row); flatten(n.right, out); }
 
 async function mergeDurableSentItems(hub, thread, transcriptItemsList, stats) {
+  const finalizeRow = (item) => {
+    const pub = stripPrivateChatFields(item);
+    if (thread?.project_lead && pub?.type === 'human' && !pub.card && !Array.isArray(pub.attachments)) {
+      return Object.freeze({ ...pub, attachments: [] });
+    }
+    return pub;
+  };
   const entries = await sentInputs(hub, thread);
-  if (!entries.length) return transcriptItemsList.map(stripPrivateChatFields);
+  if (!entries.length) return transcriptItemsList.map(finalizeRow);
   const result = transcriptItemsList.slice();
   const uuid = new Map(), offset = new Map(), ordinal = new Map();
   for (let i = 0; i < result.length; i++) {
@@ -166,7 +211,7 @@ async function mergeDurableSentItems(hub, thread, transcriptItemsList, stats) {
     }
     if (matched !== undefined) {
       used.add(matched);
-      result[matched] = matchedRow(result[matched], entry);
+      result[matched] = matchedRow(result[matched], entry, thread);
       continue;
     }
     const parsed = Date.parse(row.at), time = Number.isFinite(parsed) ? parsed : -Infinity;
@@ -182,7 +227,7 @@ async function mergeDurableSentItems(hub, thread, transcriptItemsList, stats) {
   }
   const out = [];
   for (let i = 0; i <= result.length; i++) { flatten(gaps[i], out); if (i < result.length) out.push(result[i]); }
-  return out.map(stripPrivateChatFields);
+  return out.map(finalizeRow);
 }
 
 module.exports = { mergeDurableSentItems, deliveredAt };

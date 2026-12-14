@@ -229,6 +229,7 @@ function publicRecord(record) {
 }
 
 function publicEntries(entries, thread) {
+  const { publicChatAttachments } = require('./project-lead-attachments.js');
   return entries.filter((entry) => !internalEntry(entry)).map((entry) => {
     let record = publicRecord(publicContext(entry));
     // Where an offloaded hidden body lives is the hub's business (Spec S4).
@@ -236,7 +237,19 @@ function publicEntries(entries, thread) {
       const { text_ref: _ref, text_bytes: _bytes, ...rest } = record;
       record = rest;
     }
-    if (typeof record?.text === 'string' || typeof record?.visible_text === 'string') {
+    const isStructured = record && typeof record === 'object' && (
+      Array.isArray(record.attachments)
+      || Object.hasOwn(record, 'raw_text')
+      || Object.hasOwn(record, 'attribution')
+      || Object.hasOwn(record, 'handoff_operation_id')
+    );
+    if (isStructured) {
+      const { raw_text: rawText, attribution, handoff_operation_id: _opId, visible_text: _vis, ...rest } = record;
+      record = rest;
+      if (typeof rawText === 'string') record.text = rawText;
+      if (typeof attribution === 'string' && attribution) record.by = attribution;
+      if (Array.isArray(record.attachments)) record.attachments = publicChatAttachments(record.attachments);
+    } else if (typeof record?.text === 'string' || typeof record?.visible_text === 'string') {
       record = { ...record };
       if (typeof record.text === 'string') record.text = publicText(record.text, thread);
       if (typeof record.visible_text === 'string') record.visible_text = publicText(record.visible_text, thread);

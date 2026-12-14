@@ -64,4 +64,32 @@ function publicAttachments(entries) {
   }));
 }
 
-module.exports = { safeDisplayName, register, resolve, publicAttachments };
+function publicChatAttachments(entries) {
+  return (Array.isArray(entries) ? entries : []).map(({ file, name }) => ({
+    file,
+    name: safeDisplayName(name, file),
+  }));
+}
+
+function deliveryText(text, attachments) {
+  const base = typeof text === 'string' ? text : '';
+  const items = Array.isArray(attachments) ? attachments : [];
+  if (!items.length) return base;
+  const trailer = items.map(item => `[attached: ${item.path}]`).join('\n');
+  return base ? `${base}\n\n${trailer}` : trailer;
+}
+
+function sentMetadata(entry) {
+  if (!entry || typeof entry !== 'object') return {};
+  const hasAttachments = Array.isArray(entry.attachments);
+  const hasRaw = typeof entry.raw_text === 'string';
+  const hasAttribution = typeof entry.attribution === 'string' && entry.attribution.length > 0;
+  if (!hasAttachments && !hasRaw && !hasAttribution) return {};
+  return {
+    ...(hasAttachments ? { attachments: entry.attachments } : {}),
+    raw_text: hasRaw ? entry.raw_text : (typeof entry.text === 'string' ? entry.text : ''),
+    ...(hasAttribution ? { attribution: entry.attribution } : {}),
+  };
+}
+
+module.exports = { safeDisplayName, register, resolve, publicAttachments, publicChatAttachments, deliveryText, sentMetadata };

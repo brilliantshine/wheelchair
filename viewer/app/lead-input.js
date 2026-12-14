@@ -647,6 +647,7 @@ async function settleAcceptedEntry(hub, thread, target, entry, {
       ...(transcriptRecord ? { transcript_record: transcriptRecord } : {}),
       ...(Object.keys(binding).length ? { receipt_binding: binding } : {}),
       ...(entry.private_secret_notice ? { private_secret_notice: true } : {}),
+      ...require('./project-lead-attachments.js').sentMetadata(entry),
     });
     const trimmed = thread.sent.splice(0, Math.max(0, thread.sent.length - 500));
     if (trimmed.length) {

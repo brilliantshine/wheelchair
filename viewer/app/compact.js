@@ -38,12 +38,14 @@ const itemDetails = new WeakMap();
 function inspectItem(item) {
   const saved = itemDetails.get(item);
   if (saved) return saved;
-  const key = item.id ? `item:${item.type}:${item.id}` : item.queue_id ? `queue:${item.queue_id}` : `item:${hash(JSON.stringify([item.type, item.at, item.text, item.title, item.by]))}`;
-  const parts = item.type === 'human' && !item.card ? splitAttached(item.text) : null;
+  const key = item.id ? `item:${item.type}:${item.id}` : item.queue_id ? `queue:${item.queue_id}` : `item:${hash(JSON.stringify([item.type, item.at, item.text, item.title, item.by, ...(Array.isArray(item.attachments) ? [item.attachments] : [])]))}`;
+  const structured = item.type === 'human' && !item.card && (Array.isArray(item.attachments) || item.by === 'project-lead');
+  const parts = item.type === 'human' && !item.card && !structured ? splitAttached(item.text) : null;
+  const bodyText = structured ? String(item.text || '') : parts?.text;
   const detail = {
     key,
-    visible: ['assistant', 'tool', 'peer', 'context'].includes(item.type) || (item.type === 'human' && (item.card || parts.text || parts.files.length)),
-    exposed: Boolean(parts?.text && containsCredential(parts.text)),
+    visible: ['assistant', 'tool', 'peer', 'context'].includes(item.type) || (item.type === 'human' && (item.card || (structured ? Boolean(bodyText || (Array.isArray(item.attachments) && item.attachments.length)) : Boolean(parts.text || parts.files.length)))),
+    exposed: Boolean(bodyText && containsCredential(bodyText)),
   };
   if (Object.isFrozen(item)) itemDetails.set(item, detail);
   return detail;
@@ -169,11 +171,12 @@ function projectChat(result, query, { revisionIndex, sequence = 0 } = {}) {
         const json = require('./chat-cache.js').serializeChatJson(row.item);
         const item = json === undefined ? null : JSON.parse(json);
         if (!item || !['human', 'assistant'].includes(item.type) || typeof item.text !== 'string') continue;
-        const body = item.type === 'human' && !item.card ? splitAttached(item.text).text : item.text;
+        const structured = item.type === 'human' && !item.card && (Array.isArray(item.attachments) || item.by === 'project-lead');
+        const body = item.type === 'human' && !item.card && !structured ? splitAttached(item.text).text : item.text;
         if (containsCredential(item.text)) continue;
         const text = item.type === 'assistant' ? require('../pages/md.js').text(body) : body;
         if (containsCredential(text)) continue;
-        const author = item.type === 'human' ? 'You' : result.thread.assistant ? 'Assistant' : result.thread.project_lead ? result.thread.title : result.thread.lead_name || 'Lead';
+        const author = item.type === 'human' ? (item.by === 'project-lead' ? 'Project lead' : item.by === 'assistant' ? 'Assistant' : 'You') : result.thread.assistant ? 'Assistant' : result.thread.project_lead ? result.thread.title : result.thread.lead_name || 'Lead';
         yield { key: row.key, author, at: item.at, text };
       }
     }

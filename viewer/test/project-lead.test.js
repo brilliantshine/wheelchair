@@ -2686,3 +2686,258 @@ test('project lead attachment admission, safe display names and take-back recove
   const resent = await post(context, `/threads/${id}/messages`, { text: 'exact\nbody', attachment_refs: replay.body.attachments.slice(0, 2).map(item => item.ref) });
   assert.equal(resent.status, 202, JSON.stringify(resent.body));
 });
+
+test('project lead delivers ordered attachment trailers initially and after restart without prompt replay', { timeout: 60000 }, async (t) => {
+  const c = await setupRealMachine();
+  t.after(() => c.close());
+  await thread(c, { project: c.project, cli: 'claude' });
+  assert.equal((await preferences(c, { project_leads: 'on' })).status, 200);
+  const made = await create(c, 'hub', c.project);
+  assert.equal(made.status, 200, JSON.stringify(made.body));
+  const id = made.body.thread;
+
+  const base = `${c.server.url}/api/threads/${id}`;
+  const headers = { 'x-graph-token': c.server.token, origin: new URL(base).origin, 'content-type': 'application/octet-stream' };
+  const upA = await fetch(`${base}/uploads?name=${encodeURIComponent('alpha.txt')}`, { method: 'POST', headers, body: 'alpha' });
+  const a = await upA.json();
+  const upB = await fetch(`${base}/uploads?name=${encodeURIComponent('beta.txt')}`, { method: 'POST', headers, body: 'beta' });
+  const b = await upB.json();
+
+  const initialBody = 'literal\n\n[attached: /fake/path.txt]';
+  const sent1 = await post(c, `/threads/${id}/messages`, { text: initialBody, attachment_refs: [b.ref, a.ref] });
+  assert.equal(sent1.status, 202, JSON.stringify(sent1.body));
+
+  let stored = JSON.parse(await fs.readFile(path.join(c.state, 'threads', `${id}.json`), 'utf8'));
+  const firstLead = stored.sessions.find(s => s.role === 'lead');
+  assert.ok(firstLead);
+  assert.equal(await fs.readFile(b.path, 'utf8'), 'beta');
+  assert.equal(await fs.readFile(a.path, 'utf8'), 'alpha');
+
+  // Queue a file-only message while the first lead is busy, then verify public queue/polling projection.
+  await edit(c, id, (rec) => {
+    const lead = rec.sessions.find(s => s.role === 'lead');
+    lead.ready = false;
+    lead.turn_ended = false;
+  });
+  const sent2 = await post(c, `/threads/${id}/messages`, { text: '', attachment_refs: [a.ref] });
+  assert.equal(sent2.status, 202, JSON.stringify(sent2.body));
+
+  const hub = new Hub({ stateDir: c.state });
+  await hub.state.init();
+  const pollingSnap = await hub.state.pollingThread(id);
+  const queuedPublic = pollingSnap.sessions.find(s => s.role === 'lead').queue.find(q => q.id === sent2.body.id);
+  assert.deepEqual(queuedPublic.attachments, [{ file: a.file, name: 'alpha.txt' }]);
+  assert.equal(Object.hasOwn(pollingSnap, '_project_lead_uploads'), false);
+  assert.equal(Object.hasOwn(pollingSnap, '_take_back_recovery'), false);
+
+  // Also verify dispatch payload builder and restart queue preservation without prompt replay.
+  const { deliveryText } = require('../app/project-lead-attachments.js');
+  assert.equal(deliveryText(initialBody, [b, a]), `${initialBody}\n\n[attached: ${b.path}]\n[attached: ${a.path}]`);
+  assert.equal(deliveryText('', [a]), `[attached: ${a.path}]`);
+
+  await edit(c, id, (rec) => {
+    const lead = rec.sessions.find(s => s.role === 'lead');
+    lead.live = false;
+    lead.status = 'ended';
+    lead.ended_at = new Date().toISOString();
+  });
+  const { buildRestartContext } = require('../app/threads.js');
+  stored = await hub.thread(id);
+  const restartPrompt = buildRestartContext(stored, null, stored.sessions.find(s => s.role === 'lead').queue);
+  assert.doesNotMatch(restartPrompt, /\[attached:/);
+  assert.doesNotMatch(restartPrompt, new RegExp(a.ref));
+  assert.doesNotMatch(restartPrompt, /alpha/);
+
+  // Verify both full and compact chat render literal text + [{file, name}] and keep file-only rows visible.
+  await edit(c, id, (rec) => {
+    rec.sent = [
+      { to: firstLead.name, text: `${initialBody}\n\n[attached: ${b.path}]\n[attached: ${a.path}]`, raw_text: initialBody, attachments: [b, a], source: 'user', submit_id: 's1', queue_id: sent1.body.id, at: '2026-01-01T00:00:01.000Z' },
+      { to: firstLead.name, text: `[attached: ${a.path}]`, raw_text: '', attachments: [a], source: 'user', submit_id: 's2', queue_id: sent2.body.id, at: '2026-01-01T00:00:02.000Z' },
+    ];
+  });
+  const fullChat = await api(c, `/threads/${id}/chat`);
+  assert.equal(fullChat.status, 200);
+  const compactChat = await api(c, `/threads/${id}/chat?compact=1`);
+  assert.equal(compactChat.status, 200);
+  for (const rows of [
+    fullChat.body.items.filter(i => i.type === 'human'),
+    compactChat.body.page.rows.map(r => r.item).filter(i => i?.type === 'human'),
+  ]) {
+    assert.equal(rows.length, 2);
+    assert.equal(rows[0].text, initialBody);
+    assert.deepEqual(rows[0].attachments, [{ file: b.file, name: 'beta.txt' }, { file: a.file, name: 'alpha.txt' }]);
+    assert.equal(rows[1].text, '');
+    assert.deepEqual(rows[1].attachments, [{ file: a.file, name: 'alpha.txt' }]);
+  }
+  assert.doesNotMatch(JSON.stringify(fullChat.body), new RegExp(`${a.ref}|${b.ref}`));
+  assert.doesNotMatch(JSON.stringify(compactChat.body), new RegExp(`${a.ref}|${b.ref}`));
+});
+
+test('spilled structured sent items, handoff attribution, exact reconciliation, and legacy rows render once in full and compact chat', async (t) => {
+  const c = await setup();
+  t.after(() => close(c));
+  const ordinary = await seed(c, {
+    title: 'Ordinary',
+    sessions: [{ name: 'wc-ord-lead', role: 'lead', cli: 'claude', live: true, ready: true, created_at: '2026-01-01T00:00:00.000Z', queue: [] }],
+  });
+  const plId = await enableAndCreate(c);
+
+  // Test lead-input settleAcceptedEntry + lead-recovery markSubmittedSent + spill on project-lead thread.
+  await post(c, `/threads/${plId}/messages`, { text: 'init' });
+  const hub = new Hub({ stateDir: c.state });
+  await hub.state.init();
+  const plLead = (await hub.thread(plId)).sessions.find(s => s.role === 'lead');
+  const filler = Array.from({ length: 500 }, (_, i) => ({
+    to: plLead.name,
+    text: `filler-${i}`,
+    source: 'user',
+    submit_id: `sub-filler-${i}`,
+    at: new Date(Date.UTC(2026, 0, 1, 0, 0, i)).toISOString(),
+  }));
+  const plSubmitId = 'sub-pl-spilled';
+  const plEntry = {
+    id: 'q-pl-spilled',
+    text: 'spilled literal\n\n[attached: /fake/ignore.txt]',
+    attachments: [{ ref: crypto.randomUUID(), file: '1-real.txt', name: 'real.txt', path: '/tmp/uploads/1-real.txt' }],
+    source: 'user',
+    submit_id: plSubmitId,
+    at: '2026-01-02T00:00:00.000Z',
+  };
+  await hub.withThread(plId, async () => {
+    const rec = await hub.thread(plId);
+    rec.sent = filler;
+    const lead = rec.sessions.find(s => s.role === 'lead');
+    lead.queue = [plEntry];
+    await require('../app/lead-input.js').settleAcceptedEntry(hub, rec, lead, plEntry, {
+      submitted: 'spilled literal\n\n[attached: /fake/ignore.txt]\n\n[attached: /tmp/uploads/1-real.txt]',
+      transcriptRecord: { uuid: 'uuid-pl-1' },
+      at: plEntry.at,
+    });
+    await hub.save(rec);
+  });
+
+  // Seed transcript with matching uuid AND an unmatched legacy project-lead human turn.
+  const transcriptPath = path.join(c.state, 'pl-transcript.jsonl');
+  await fs.writeFile(transcriptPath, [
+    JSON.stringify({ type: 'user', origin: { kind: 'human' }, uuid: 'uuid-pl-1', timestamp: plEntry.at, message: { content: 'spilled literal\n\n[attached: /fake/ignore.txt]\n\n[attached: /tmp/uploads/1-real.txt]' } }),
+    JSON.stringify({ type: 'user', origin: { kind: 'human' }, uuid: 'uuid-pl-legacy', timestamp: '2026-01-01T12:00:00.000Z', message: { content: 'legacy\n\n[attached: /tmp/legacy.txt]' } }),
+  ].join('\n') + '\n');
+  await edit(c, plId, (rec) => {
+    const lead = rec.sessions.find(s => s.role === 'lead');
+    lead.cli = 'claude';
+    lead.transcript_path = transcriptPath;
+  });
+
+  const plFull = await api(c, `/threads/${plId}/chat`);
+  const plCompact = await api(c, `/threads/${plId}/chat?compact=1`);
+  const plSearch = await api(c, `/threads/${plId}/chat?compact=1&search=legacy.txt`);
+  assert.equal(plFull.status, 200);
+  assert.equal(plCompact.status, 200);
+  assert.equal(plSearch.status, 200);
+  const plSpilledRows = plFull.body.items.filter(i => i.submit_id === plSubmitId);
+  assert.equal(plSpilledRows.length, 1);
+  assert.equal(plSpilledRows[0].text, 'spilled literal\n\n[attached: /fake/ignore.txt]');
+  assert.deepEqual(plSpilledRows[0].attachments, [{ file: '1-real.txt', name: 'real.txt' }]);
+  const legacyRow = plFull.body.items.find(i => i.text === 'legacy\n\n[attached: /tmp/legacy.txt]');
+  assert.deepEqual(legacyRow.attachments, []);
+  assert.equal(plSearch.body.hits.length, 1);
+  assert.equal(plSearch.body.hits[0].author, 'You');
+
+  // Test ordinary-target file handoff via markSubmittedSent + spill + exact reconciliation + ordinary unrelated human parser preservation.
+  const handoffSubmitId = 'sub-handoff-1';
+  const handoffEntry = {
+    id: 'q-handoff-1',
+    text: '[wc:project-lead] handoff\n\n[attached: /fake/lit.txt]',
+    raw_text: 'handoff\n\n[attached: /fake/lit.txt]',
+    attribution: 'project-lead',
+    handoff_operation_id: 'op-secret-123',
+    attachments: [{ file: '2-handoff.pdf', name: 'handoff.pdf', path: '/tmp/target/2-handoff.pdf' }],
+    source: 'user',
+    submit_id: handoffSubmitId,
+    _lead_input: { text: '[wc:project-lead] handoff\n\n[attached: /fake/lit.txt]\n\n[attached: /tmp/target/2-handoff.pdf]' },
+    at: '2026-01-02T01:00:00.000Z',
+  };
+  await hub.withThread(ordinary.id, async () => {
+    const rec = await hub.thread(ordinary.id);
+    const lead = rec.sessions.find(s => s.role === 'lead');
+    lead.queue = [handoffEntry];
+    const origCall = hub.call.bind(hub);
+    hub.call = async () => ({ state: 'running', transcript_record: { uuid: 'uuid-handoff-1' } });
+    try {
+      await require('../app/lead-recovery.js').reconcileLegacySubmit(hub, rec, lead, handoffEntry);
+    } finally {
+      hub.call = origCall;
+    }
+    await hub.save(rec);
+  });
+
+  const ordTranscriptPath = path.join(c.state, 'ord-transcript.jsonl');
+  await fs.writeFile(ordTranscriptPath, [
+    JSON.stringify({ type: 'user', origin: { kind: 'human' }, uuid: 'uuid-handoff-1', timestamp: handoffEntry.at, message: { content: handoffEntry._lead_input.text } }),
+    JSON.stringify({ type: 'user', origin: { kind: 'human' }, uuid: 'uuid-ordinary-1', timestamp: '2026-01-02T02:00:00.000Z', message: { content: 'ordinary msg\n\n[attached: /tmp/ord/1-note.txt]' } }),
+  ].join('\n') + '\n');
+  await edit(c, ordinary.id, (rec) => {
+    rec.sessions.find(s => s.role === 'lead').transcript_path = ordTranscriptPath;
+  });
+
+  const ordFull = await api(c, `/threads/${ordinary.id}/chat`);
+  const ordCompact = await api(c, `/threads/${ordinary.id}/chat?compact=1`);
+  const ordSearch = await api(c, `/threads/${ordinary.id}/chat?compact=1&search=lit.txt`);
+  assert.equal(ordFull.status, 200);
+  assert.equal(ordCompact.status, 200);
+  assert.equal(ordSearch.status, 200);
+
+  const handoffRows = ordFull.body.items.filter(i => i.submit_id === handoffSubmitId);
+  assert.equal(handoffRows.length, 1);
+  assert.equal(handoffRows[0].text, 'handoff\n\n[attached: /fake/lit.txt]');
+  assert.equal(handoffRows[0].by, 'project-lead');
+  assert.deepEqual(handoffRows[0].attachments, [{ file: '2-handoff.pdf', name: 'handoff.pdf' }]);
+  assert.doesNotMatch(JSON.stringify(ordFull.body), /op-secret-123|\/tmp\/target\/2-handoff\.pdf/);
+  assert.doesNotMatch(JSON.stringify(ordCompact.body), /op-secret-123|\/tmp\/target\/2-handoff\.pdf/);
+
+  // Ordinary unrelated human row preserves original parser behavior (no attachments property added).
+  const unrelatedRow = ordFull.body.items.find(i => i.text === 'ordinary msg\n\n[attached: /tmp/ord/1-note.txt]');
+  assert.ok(unrelatedRow);
+  assert.equal(Object.hasOwn(unrelatedRow, 'attachments'), false);
+
+  assert.equal(ordSearch.body.hits.length, 1);
+  assert.equal(ordSearch.body.hits[0].author, 'Project lead');
+});
+
+test('POST /api/project-lead passes authenticatedMachine to project-lead-actions.dispatch without altering text-only permissions', async (t) => {
+  const c = await setup();
+  t.after(() => close(c));
+  await seed(c);
+  const id = await enableAndCreate(c);
+  await post(c, `/threads/${id}/messages`, { text: 'warm up' });
+  const hub = new Hub({ stateDir: c.state });
+  await hub.state.init();
+  const leadName = (await hub.thread(id)).sessions.find(s => s.role === 'lead').name;
+
+  // Verify routes.js passes authenticatedMachine as 3rd argument to project-lead-actions.dispatch.
+  const routes = require('../app/routes.js');
+  const actionsModule = require('../app/project-lead-actions.js');
+  const origDispatch = actionsModule.dispatch;
+  const seen = [];
+  actionsModule.dispatch = async (h, body, machine) => {
+    seen.push({ action: body.action, machine });
+    return origDispatch(h, body, machine);
+  };
+  t.after(() => { actionsModule.dispatch = origDispatch; });
+
+  const secret = c.machine.secret;
+  const { Readable } = require('node:stream');
+  const makeReq = (headers = {}, payload) => Object.assign(Readable.from([Buffer.from(JSON.stringify(payload))]), { method: 'POST', url: '/wheelchair/api/machine/project-lead', headers: { 'content-type': 'application/json', ...headers } });
+  const makeRes = () => ({ status: 0, body: null, setHeader() {}, writeHead(s) { this.status = s; }, end(b) { this.body = b; } });
+  const url = new URL('http://localhost/wheelchair/api/machine/project-lead');
+  const r1 = makeRes();
+  await routes.handle(hub, makeReq({}, { action: 'threads', calling_session: leadName }), r1, url, true);
+  assert.equal(r1.status, 200);
+  const r2 = makeRes();
+  await routes.handle(hub, makeReq({ 'x-wheelchair-machine-secret': secret }, { action: 'threads', calling_session: leadName }), r2, url, true);
+  assert.equal(r2.status, 200);
+  assert.deepEqual(seen, [
+    { action: 'threads', machine: null },
+    { action: 'threads', machine: 'hub' },
+  ]);
+});

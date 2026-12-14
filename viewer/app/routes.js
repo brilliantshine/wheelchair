@@ -1023,7 +1023,7 @@ async function handleMachine(hub, request, response, bits, body, authenticated) 
     catch (error) { if (!error.status) throw error; return send(response, error.status, { error: error.message }); }
   }
   if (bits[1] === 'project-lead' && request.method === 'POST') {
-    try { return send(response, 200, body.action === 'consult-reply' ? await require('./consultation.js').reply(hub, body, await hub.client.authenticatedMachine(request)) : await require('./project-lead-actions.js').dispatch(hub, body)); }
+    try { return send(response, 200, body.action === 'consult-reply' ? await require('./consultation.js').reply(hub, body, await hub.client.authenticatedMachine(request)) : await require('./project-lead-actions.js').dispatch(hub, body, await hub.client.authenticatedMachine(request))); }
     catch (error) { if (!error.status) throw error; return send(response, error.status, { error: error.message }); }
   }
   if (bits[1] === 'board' && request.method === 'POST') {
