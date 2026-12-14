@@ -127,8 +127,14 @@ async function createThread(hub, input) {
     if (title) thread.title = title;
   }
   await require('./settings.js').withProject(hub, thread.machine, thread.project, async () => {
-    await require('./settings.js').projectAdmission(hub, thread.machine, thread.project);
-    await hub.save(thread);
+    await require('./settings.js').withProjectDispatch(hub, thread.machine, thread.project, async () => {
+      await require('./settings.js').projectAdmission(hub, thread.machine, thread.project);
+      if (!thread.assistant && !thread.project_lead) {
+        thread.sourceGeneration = (await require('./project-lead.js').currentGeneration(hub, thread)).generation;
+        thread.created_at = new Date().toISOString();
+      }
+      await hub.save(thread);
+    });
     if (explicitGroup) await boards.setThreadBoard(hub, thread, { lane: input._initial_lane || (isStub ? 'backlog' : 'active'), group: resolvedGroup?.id || null, group_explicit: true });
     else if (input._initial_lane) await boards.setThreadLane(hub, thread, input._initial_lane);
     await hub.state.addProject(thread.project);
@@ -211,7 +217,12 @@ async function createStub(hub, parent, card, reservation = null) {
           return;
         }
       }
-      await hub.save(child);
+      await require('./settings.js').withProjectDispatch(hub, child.machine, child.project, async () => {
+        await require('./settings.js').projectAdmission(hub, child.machine, child.project);
+        child.sourceGeneration = (await require('./project-lead.js').currentGeneration(hub, child)).generation;
+        child.created_at = new Date().toISOString();
+        await hub.save(child);
+      });
     });
     if (reservation) return;
     if (resolvedGroup) await boards.setThreadBoard(hub, child, { lane: 'up_next', group: resolvedGroup.id, group_explicit: false, ifAuto: true });
@@ -578,6 +589,7 @@ async function resolveStoppedRestartQuotaPool(hub, thread, previousLead, options
 
 async function restartLead(hub, id, by, options = {}) {
   const thread = await hub.thread(id);
+  if (thread.project_lead) await require('./project-lead.js').checkCurrent(hub, thread);
   const liveRestart = require('./live-restart.js');
   const succession = require('./succession.js');
   if (liveRestart.isPending(thread) || succession.gatedPending(thread)) throw appError(409, 'A lead restart is already in progress');
