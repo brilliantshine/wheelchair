@@ -564,6 +564,18 @@ test('follow and unfollow replay binding via operation_id and expected_generatio
   assert.equal(u1.already_unfollowed, false);
   assert.equal((await hub.thread(leadId))._project_follows[src.id].status, 'unfollowed');
 
+  await hub.updateThread(leadId, (doc) => {
+    const operations = doc._project_follow_ops;
+    for (let index = 0; index < 500; index += 1) {
+      const id = `intervening-${index}`;
+      operations.records[id] = operations.records['op-unfollow-1'];
+      operations.order?.push(id);
+    }
+    projectFollow.authorizeFollowWrite(doc);
+  });
+  const alreadyUnfollowed = await projectLeadActions.dispatch(hub, { action: 'unfollow', thread: src.id, operation_id: 'latest-unfollow', calling_session: 'wc-pl-replay' });
+  assert.equal(alreadyUnfollowed.already_unfollowed, true);
+
   // Delayed replay of op-follow-1 MUST NOT recreate generation 2.
   const delayedFollow = await projectLeadActions.dispatch(hub, { action: 'follow', thread: src.id, operation_id: 'op-follow-1', calling_session: 'wc-pl-replay' });
   assert.equal(delayedFollow.stale, true);
