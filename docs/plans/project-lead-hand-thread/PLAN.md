@@ -15,10 +15,7 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Agree the mockups
-- **Context:** Designer published 4 mockups (`version_id: gv-3747c950-595b-4424-aadb-f34f6ca20a4b`) for the active handoff indicator, target finish label, and one-tap Stop button in both the project-lead `Followed threads` dropdown (desktop + phone popup) and the target thread header/banner (phone + desktop).
-- **Options:** Approve the proposed mockup set or request revisions.
-- **Recommendation:** Review and approve or request changes.
+*(None — all open questions settled.)*
 
 ## Watch List
 
@@ -45,10 +42,20 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D4 | Close all routine thread-driving action gaps for the project lead: open and edit unopened stubs, start follow-ups from `done` cards (`start-thread`), dismiss or `stop-and-restart` system `needs` cards, live-restart a stuck lead / retry failed delivery, and set verification level or board group on thread start or via a verification action. Keep destructive force-archiving (`archive-confirmed`) and the five security-boundary cards (`sudo`, `command`, `private_secret`, `reach`, `permit`) Collin-only. | Chosen by Collin (`924bce86`): lets the project lead drive a thread from stub to PR without stalling on routine buttons, while keeping destructive and trust-boundary actions under Collin's direct control. | user |
 | D5 | Allow project chat to spin up dedicated read-only `researcher` helpers (running in the project lead's read-only sparse clone on the configured researcher tier/provider) for deep cross-repo, doc, or web research without clogging or blocking project chat. Coding stays strictly in threads. | Chosen by Collin (`531c0558`): keeps heavy background diagnosis out of project chat while preserving the read-only boundary above the code. | user |
 | D6 | Overlap with e2825bec7f77: Keep our delegation and thread-action work in the shared project-lead files (`project-lead-actions.js`, `wc.js`, `protocol/app/project-lead.md`, `thread.js`, `assistant-popup.js`), using `delegate`/`delegations` so we do not collide with `e2825bec7f77`'s file-transfer `handoffs` action; `e2825bec7f77` was doing project-lead chat file attachments and transfers, not thread delegation. (overlap card 1e5e6eae-a7f4-43f5-92cb-e24a67bf39ec) | Chosen by Collin (`1e5e6eae`): overlap is small and sits in separate commands and header/dropdown UI areas. | user |
+| D7 | Agreed mockups (question `0b94d638-f39f-452f-88de-5695ee55da8a`, group `ga-f7a01104-2c0f-4f76-a049-56a9df388253`, version `gv-3747c950-595b-4424-aadb-f34f6ca20a4b`): (1) `d49827a1-2d1f-4c3d-a390-11d35bf69db1` `docs/plans/project-lead-hand-thread/artifacts/mockup-followed-threads-desktop.html` "Followed threads dropdown (desktop)" 1280x800; (2) `031318d3-83a5-4413-b312-a21490c5c225` `docs/plans/project-lead-hand-thread/artifacts/mockup-followed-threads-phone.html` "Followed threads dropdown in popup (phone)" 390x844; (3) `c07edc71-8937-4fc8-9db5-c1390290f91f` `docs/plans/project-lead-hand-thread/artifacts/mockup-target-thread-phone.html` "Target thread with active handoff (phone)" 390x844; (4) `f480bff2-40ad-45a0-834d-de82269a34ee` `docs/plans/project-lead-hand-thread/artifacts/mockup-target-thread-desktop.html` "Target thread with active handoff (desktop)" 1280x800. | Approved by Collin (`0b94d638`). | user |
 
 ## Spec
 
-*(In progress — growing as decisions land.)*
+### Mockups
+
+| Path | Screen / State | Size |
+|------|----------------|------|
+| `docs/plans/project-lead-hand-thread/artifacts/mockup-followed-threads-desktop.html` | Followed threads dropdown (desktop) | 1280x800 |
+| `docs/plans/project-lead-hand-thread/artifacts/mockup-followed-threads-phone.html` | Followed threads dropdown in popup (phone) | 390x844 |
+| `docs/plans/project-lead-hand-thread/artifacts/mockup-target-thread-phone.html` | Target thread with active handoff (phone) | 390x844 |
+| `docs/plans/project-lead-hand-thread/artifacts/mockup-target-thread-desktop.html` | Target thread with active handoff (desktop) | 1280x800 |
+
+*(Full Spec draft in progress — will be finalized before review.)*
 
 ### 1. Thread Delegation Model
 - Collin asks the project lead in project-lead chat to take a thread through to an agreed finish (e.g., ready plan, approved plan, built PR, or merged/done, plus any user-stated boundaries). If the target finish is clear, the project lead activates delegation immediately via `wc.js project-lead delegate`; if vague, it asks a clarifying question first.
