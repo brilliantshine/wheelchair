@@ -18,7 +18,7 @@ On success, **Agents** refreshes and selects the replacement lead (or shows it w
 
 An Antigravity lead restarts in its original quota pool. Before stopping it, the app checks the lead model configured for that pool on the machine running the thread. If the pool is unknown, its lead model is off or unresolved, or the machine confirms that the model is unavailable, **Agents** shows the reason and leaves the lead running. After the lead stops, the replacement waits in the same pool if its model becomes unavailable or the pool needs current quota evidence. **Agents** shows the reason while the restart waits.
 
-Source: `viewer/pages/agents.js:557`, `viewer/pages/agents.js:592`, `viewer/pages/agents.js:596-606`, `viewer/pages/agents.js:8-23`, `viewer/app/API.md:45`, `viewer/app/API.md:250`, `protocol/app/lead.md:1624`, `protocol/app/cards.md:205`, `protocol/app/cards.md:213`, `viewer/app/live-restart.js:42-54`, `viewer/app/live-restart.js:250`, `viewer/app/live-restart.js:769-782`, `viewer/app/succession.js:971-979`, `viewer/app/succession.js:1156-1182`
+Source: `viewer/pages/agents.js:557`, `viewer/pages/agents.js:592`, `viewer/pages/agents.js:596-606`, `viewer/pages/agents.js:8-23`, `viewer/app/API.md:45`, `viewer/app/API.md:252`, `protocol/app/lead.md:1624`, `protocol/app/cards.md:205`, `protocol/app/cards.md:213`, `viewer/app/live-restart.js:42-54`, `viewer/app/live-restart.js:250`, `viewer/app/live-restart.js:769-782`, `viewer/app/succession.js:971-979`, `viewer/app/succession.js:1156-1182`
 
 ### Which AI providers can I use?
 
@@ -42,7 +42,7 @@ The app chooses an available account with room, or waits for a reset when no sui
 
 At a usage limit, Codex can run a GPT lead's turn on Luna. When Wheelchair detects the downgrade, it pauses queued messages and lets any newer input Codex already accepted finish. It resumes the same conversation on the assigned model using another eligible GPT account or waits for ordinary usage to become available on the current account. It restores the original reasoning effort when known. If the first turn fell back to Luna and Wheelchair has no record of the original effort, the continuation says Codex is using its default. The queued messages go through after recovery.
 
-Source: `viewer/app/balancer.js:148-165`, `viewer/app/sessions.js:4620-4630`, `connectors/codex/machine.js:518-558`, `viewer/app/lead-recovery.js:125-136`, `viewer/app/lead-recovery.js:251-358`, `viewer/app/lead-recovery.js:628-809`
+Source: `viewer/app/balancer.js:148-165`, `viewer/app/sessions.js:4621-4631`, `connectors/codex/machine.js:518-558`, `viewer/app/lead-recovery.js:125-136`, `viewer/app/lead-recovery.js:251-358`, `viewer/app/lead-recovery.js:628-809`
 
 
 ### What happens when a lead account nears its limit?
@@ -61,7 +61,7 @@ Source: `viewer/pages/agents.js:386-404`
 
 **Observed usage** is the freshest weekly reading per account. The provider bar combines those readings by account weight. **The weekly forecast** estimates whether the provider will run out before its first refill if the observed pace continues. A short burst counts toward usage. A forecast warning requires evidence of sustained use. The forecast can hold selected roles under **Keep for leads (%)** once the provider's current allowance drops below **Warn me below (%)**. **Provider limits** can end a turn and hold an account until its reset. Wheelchair also checks **Leave for you (%)** when choosing an account for a start or switch. Both checks apply independently of the forecast.
 
-Source: `viewer/pages/settings.js:2452`, `viewer/pages/settings.js:2458`, `viewer/pages/settings.js:2745`, `viewer/pages/settings.js:2790`, `viewer/app/usage.js:68-77`, `viewer/app/usage.js:184-217`, `viewer/app/usage.js:243-266`, `viewer/app/usage.js:50-53`, `viewer/app/sessions.js:3399-3410`
+Source: `viewer/pages/settings.js:2452`, `viewer/pages/settings.js:2458`, `viewer/pages/settings.js:2745`, `viewer/pages/settings.js:2790`, `viewer/app/usage.js:68-77`, `viewer/app/usage.js:184-217`, `viewer/app/usage.js:243-266`, `viewer/app/usage.js:50-53`, `viewer/app/sessions.js:3400-3411`
 
 ### How are models chosen?
 
