@@ -178,7 +178,7 @@ n### Round 1 — 2026-12-13
 | T9 | tricky: Recover trusted source attachment references from durable and current lead input | New scoped history helper, tests and report | Standard, Gemini gemini-4-hydrogen (high) | wc-e2825bec7f77-worker-18 | Spec hub command and attachment history fixtures | done |
 | T10 | Refresh guide source references against the integrated build | User guide citations and report | Standard, Gemini gemini-4-hydrogen | wc-e2825bec7f77-worker-22 | Protocol rules and diff check | done |
 | T11 | Verify real project-lead handoff through normal routes and render trusted queued attribution | Full-chat queued attribution and integrated hub/browser fixtures | Standard, Gemini gemini-4-hydrogen (high) | wc-e2825bec7f77-worker-21 | Spec hub and browser commands | done |
-| T12 | tricky: Preserve accepted handoff associations and bytes through target Archive | Archive service, archived queue renderer and isolated archive tests | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-25 | Spec hub and archive commands | in_progress |
+| T12 | tricky: Preserve accepted handoff associations and bytes through target Archive | Archive service, archived queue renderer and isolated archive tests | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-25 | Spec hub and archive commands | done |
 | T13 | tricky: Keep take-back IDs through temporary scope refusal | Recovery route and both browser recovery paths, targeted tests | Standard, pending placement | — | Spec hub and browser commands | pending |
 | T14 | tricky: Refuse stale draft conflict or credential resolution | Shared draft store, both browser resolution paths, tests and shifted guide citations | Standard, pending placement | — | Spec browser and store tests | pending |
 | T15 | Wait for usable file pickers in shared draft browser fixtures | Project-lead browser fixture only | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-26 | Spec browser and repeated test | done |
@@ -263,3 +263,6 @@ n### Round 1 — 2026-12-13
 
 - 2026-12-14 — T15 accepted (band: scout) on a6d14186bd13c200338e33a19014832a0c05a08d. All 56 required browser tests passed on rerun, and the triggering case passed five repeats. Only the fixture changed. Accepted comparison checkpoint pla-t15-2-accept has no media.
 - 2026-12-14 — Choice: T15, browser harness: share one helper across both surfaces that waits for enabled Attach, clicks the real control, and uses the resulting file chooser.
+
+- 2026-12-14 — T12 accepted (band: self): 199 targeted hub tests and the focused archive browser test passed on independent rerun. The real hub/machine fixtures read the exact target bytes both before and after confirmed Archive for queued and delivered handoffs. Checkpoint pla-t12-2-accept enrolled the archived handoff screenshot.
+- 2026-12-14 — Choice: T12, archive retention: require the stored structured path to be absolute, normalized and match the target upload directory and stored basename. Use isolated browser archive response fixtures for rendering and real machine HTTP tests for custody.
