@@ -32,21 +32,28 @@ function createMessageStart(deps) {
     if (state === 'started' || state === 'unverified') await deps.started?.(session, copy(attempt), copy(event));
     try { await deps.spool(session, copy(event)); } catch { /* durable verdict is replayed later */ }
   }
-  async function scan(session, data, chain) {
-    let unsafe = false, queued = false, started = Object.values(chain.attempts).find(a => a.state === 'started') || null;
-    // Scan all boundaries before deciding: positive proof wins over unavailable evidence.
-    for (const a of Object.values(chain.attempts)) {
-      if (!a.may_enter || !a.boundary) continue;
+  async function scan(session, data, chain, allowDraftRecovery = !chain.stopped) {
+    const attempts = Object.values(chain.attempts);
+    const started = attempts.find(a => a.state === 'started');
+    if (started) return { started };
+    let unsafe = false, queued = false;
+    // Check each boundary until one proves a start. An earlier ambiguous read cannot rule it out.
+    for (const a of attempts) {
+      if (!a.boundary) continue;
+      // The provider can record the draft as a turn even when the watched Enter was blocked.
+      const recoverDraft = !a.may_enter && allowDraftRecovery && a.state === 'blocked' &&
+        a.reason === 'draft_mismatch' && deps.canRecoverDraft?.(session, a);
+      if (!a.may_enter && !recoverDraft) continue;
       let evidence;
       try { evidence = await deps.evidence(session, copy(a)); } catch { evidence = null; }
       if (evidence?.boundary && JSON.stringify(evidence.boundary) !== JSON.stringify(a.boundary)) { a.boundary = copy(evidence.boundary); await save(session, data); }
       if (evidence?.disposition === 'started') {
         await emit(session, data, chain, a, 'started', undefined, evidence);
-        started = a;
+        return { started: a };
       } else if (evidence?.disposition === 'provider_queued') queued = true;
       else if (evidence?.disposition !== 'no_match') unsafe = true;
     }
-    return { started, unsafe, queued };
+    return { unsafe, queued };
   }
   async function guard(session, pane, text, mode, collapsedAllowed, keys) {
     let s;
@@ -175,7 +182,7 @@ function createMessageStart(deps) {
   async function stop(session) {
     const data = await load(session);
     for (const chain of Object.values(data.chains)) {
-      const proof = await scan(session, data, chain);
+      const proof = await scan(session, data, chain, false);
       chain.stopped = true;
       await save(session, data);
       if (!proof.started) for (const a of Object.values(chain.attempts)) {

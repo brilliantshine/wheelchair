@@ -42,7 +42,10 @@ something to falsify, not to trust.
 
 For each spec item (or each thing the reported problem says is wrong):
 
-1. Locate the code and read it.
+1. Locate the code and read it. Where the Spec promises ownership, cite finished diff or source
+   evidence showing where the rule or state lives and how every caller covered by the approved
+   boundary uses that owner, including unchanged callers. Passing behavior tests alone cannot
+   establish placement.
 2. Where a validation command exists, run it yourself and read its output.
 3. Ask whether the item is satisfied by letter but not by intent.
 

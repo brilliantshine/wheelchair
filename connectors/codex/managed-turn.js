@@ -52,7 +52,13 @@ function inspectCodexComposer(pane) {
     return { focused: false, empty: false };
   }
   const lines = pane.split(/\r?\n/);
-  for (let i = lines.length - 1; i >= 0; i--) {
+  const lastLine = lines.findLastIndex(line => line.trim() !== '');
+  // Codex can show only the model and working directory in its status line.
+  // Match it at the bottom after the blank separator so a similar draft line stays in the draft.
+  const hasModelStatus = lastLine > 0 && lines[lastLine - 1].trim() === '' &&
+    /^ {2}GPT-[\w.-]+(?: [\w.-]+)* · (?:~\/|\/)\S.*$/.test(lines[lastLine]);
+  const composerEnd = hasModelStatus ? lastLine : lines.length;
+  for (let i = composerEnd - 1; i >= 0; i--) {
     const match = /^\s*›(?:\s+(.*))?$/.exec(lines[i]);
     if (!match) continue;
     const first = (match[1] || '').trimEnd();
@@ -60,7 +66,7 @@ function inspectCodexComposer(pane) {
       return { focused: true, empty: true };
     }
     const parts = [first];
-    for (let j = i + 1; j < lines.length; j++) {
+    for (let j = i + 1; j < composerEnd; j++) {
       if (isCodexFooterLine(lines[j])) break;
       parts.push(lines[j].trimEnd());
     }

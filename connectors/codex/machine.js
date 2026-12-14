@@ -431,6 +431,7 @@ function correlateSubmission(records, boundary) {
   return { id: boundary.id, state: turnStates.get(matchedTurnId) || 'running', turn_id: matchedTurnId };
 }
 module.exports = {
+  messageStartRecoverDraftMismatch: true,
   internalAgentSource,
   recognizePane: text => text.includes('Codex'),
 
