@@ -12,6 +12,7 @@ const sessions = require('../app/sessions.js');
 const cards = require('../app/cards.js');
 const deliveryStatus = require('../app/delivery-status.js');
 const followDelivery = require('../app/project-follow-delivery.js');
+const projectFollow = require('../app/project-follow.js');
 const followThroughPub = require('../app/follow-through-publication.js');
 const { chatWithSnapshot, transcriptItems } = require('../app/chat.js');
 const { conditionalChat, createChatCache, decorateChatResult, serializeChatJson } = require('../app/chat-cache.js');
@@ -19,102 +20,16 @@ const { projectThread } = require('../app/polling.js');
 const { followUpdateHash } = require('../../connectors/hub-common');
 const { startMachine } = require('./helpers/app-machine.js');
 
-function hasRealFollowModule() {
-  try {
-    require('../app/project-follow.js');
-    return true;
-  } catch (error) {
-    if (error?.code === 'MODULE_NOT_FOUND') return false;
-    throw error;
+async function saveFixture(hub, thread) {
+  projectFollow.authorizeFollowWrite(thread);
+  return hub.save(thread);
+}
+
+async function setupHub(t, { projectLeads = 'on', automaticFollowWrites = false } = {}) {
+  if (!automaticFollowWrites) {
+    t.mock.method(projectFollow, 'afterThreadWrite', () => {});
+    t.mock.method(projectFollow, 'reconcileAll', async () => {});
   }
-}
-
-// Standalone T1 seam for pre-merge tests in this isolated worktree.
-function makeCanonicalFollowModule() {
-  const allowSym = Symbol('test.followWrite');
-  const mod = {
-    authorizeFollowWrite(dest) {
-      if (dest && typeof dest === 'object') dest[allowSym] = true;
-      return dest;
-    },
-    async reserveNextPendingInPlace(hub, dest, { attempt_id, session_name, now = Date.now() } = {}) {
-      const pending = Object.values(dest._project_follow_pending || {})
-        .filter((e) => {
-          if (!e || e.status !== 'pending') return false;
-          const follow = dest._project_follows?.[e.source_thread_id];
-          if (!follow || follow.generation !== e.generation || follow.status !== 'active') return false;
-          if (e.next_retry_at && Date.parse(e.next_retry_at) > now) return false;
-          return true;
-        })
-        .sort((a, b) => (a.seq - b.seq) || String(a.at || '').localeCompare(String(b.at || '')) || String(a.fact_id || '').localeCompare(String(b.fact_id || '')));
-      const head = pending[0];
-      if (!head) return { reserved: false, entry: null, reason: 'none_eligible', skipped: [] };
-      const source = await hub.threadSnapshot(head.source_thread_id).catch(() => null);
-      if (!source || source.archived || source.handed_off) {
-        return { reserved: false, entry: null, reason: 'source_missing', skipped: [] };
-      }
-      head.status = 'reserved';
-      head.attempt_id = attempt_id;
-      head.session_name = session_name;
-      head.reserved_at = new Date(now).toISOString();
-      mod.authorizeFollowWrite(dest);
-      const open = head.category === 'completion'
-        ? false
-        : !head.card_id || (source.cards || []).some((c) => c.id === head.card_id && !c.answered && !c.retracted_at);
-      return { reserved: true, entry: structuredClone(head), source, open, skipped: [] };
-    },
-    markUncertainInPlace(dest, attemptId, { now = Date.now() } = {}) {
-      if (!dest || !attemptId) return 0;
-      let updated = 0;
-      const nowIso = new Date(now).toISOString();
-      for (const e of Object.values(dest._project_follow_pending || {})) {
-        if (e && e.attempt_id === attemptId && e.status === 'reserved') {
-          e.status = 'uncertain';
-          e.uncertain_at = nowIso;
-          updated += 1;
-        }
-      }
-      if (updated > 0) mod.authorizeFollowWrite(dest);
-      return updated;
-    },
-    settleAttemptInPlace(dest, attemptId, { outcome, now = Date.now() } = {}) {
-      if (!dest || !attemptId) return { settled: 0, needsDelivery: false };
-      let settled = 0;
-      let needsDelivery = false;
-      const nowIso = new Date(now).toISOString();
-      for (const [k, e] of Object.entries(dest._project_follow_pending || {})) {
-        if (!e || e.attempt_id !== attemptId || !['reserved', 'uncertain'].includes(e.status)) continue;
-        settled += 1;
-        const follow = dest._project_follows?.[e.source_thread_id];
-        if (outcome === 'delivered') {
-          if (follow && follow.generation === e.generation) {
-            follow.recent_facts ||= [];
-            follow.recent_facts.push({ ...e, delivered_at: nowIso });
-          }
-          delete dest._project_follow_pending[k];
-        } else if (outcome === 'unsent') {
-          if (follow && follow.generation === e.generation && follow.status === 'active') {
-            e.status = 'pending';
-            delete e.attempt_id;
-            delete e.session_name;
-            delete e.reserved_at;
-            delete e.uncertain_at;
-            e.retry_count = (e.retry_count || 0) + 1;
-            e.next_retry_at = new Date(now + Math.min(60_000, 5_000 * (2 ** Math.min(e.retry_count - 1, 4)))).toISOString();
-            needsDelivery = true;
-          } else {
-            delete dest._project_follow_pending[k];
-          }
-        }
-      }
-      if (settled > 0) mod.authorizeFollowWrite(dest);
-      return { settled, needsDelivery };
-    },
-  };
-  return mod;
-}
-
-async function setupHub(t, { projectLeads = 'on' } = {}) {
   const stateDir = await makeTemp('follow-delivery-');
   const machine = await startMachine();
   await fs.writeFile(path.join(stateDir, 'machines.json'), JSON.stringify({
@@ -125,9 +40,6 @@ async function setupHub(t, { projectLeads = 'on' } = {}) {
     saved_dirs: [{ machine: 'hub', path: '/tmp/project', name: 'project' }],
   }));
   const hub = new Hub({ stateDir });
-  if (!hasRealFollowModule()) {
-    hub.followModule = makeCanonicalFollowModule();
-  }
   await hub.init();
   t.after(async () => {
     await hub.close();
@@ -201,6 +113,48 @@ async function makeProjectLeadThread(hub, overrides = {}) {
   await hub.save(base);
   return hub.thread(base.id);
 }
+
+test('write-driven follow delivery pauses once and wakes an idle lead when the machine becomes compatible', { timeout: 5000 }, async (t) => {
+  const { hub } = await setupHub(t, { automaticFollowWrites: true });
+  const thread = await makeProjectLeadThread(hub, { _project_follows: {}, _project_follow_pending: {} });
+  const leadName = thread.sessions[0].name;
+  let compatible = false;
+  let submissions = 0;
+  let pauseWrites = 0;
+  const save = hub.save.bind(hub);
+  hub.save = async (record) => {
+    if (record.id === thread.id && record._follow_update_delivery?.paused) pauseWrites += 1;
+    return save(record);
+  };
+  hub.call = async (_machine, route, method, body) => {
+    if (route === '/v1/status') return compatible ? { follow_update_protocol: 1 } : {};
+    if (route === `/v1/lead-input/${leadName}/submit` && method === 'POST') {
+      submissions += 1;
+      return { id: body.id, session_instance: 'inst-1', pane_generation: 7, account: 'acct-1',
+        follow_update: { state: 'consumed', turn_ended: true } };
+    }
+    return {};
+  };
+
+  const followed = await projectFollow.follow(hub, thread.id, 'src-1');
+  assert.equal(followed.delivery_paused, true);
+  await new Promise((resolve) => setImmediate(resolve));
+  await followDelivery.whenIdle(hub);
+  assert.equal(pauseWrites, 1);
+  assert.equal(submissions, 0);
+
+  compatible = true;
+  followDelivery.schedule(hub, thread.id);
+  const deadline = Date.now() + 3000;
+  let latest = await hub.thread(thread.id);
+  while (!latest._project_follows['src-1'].recent_facts.length && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    latest = await hub.thread(thread.id);
+  }
+  assert.equal(submissions, 1);
+  assert.equal(latest._project_follows['src-1'].recent_facts[0].card_id, 'card-1');
+  assert.equal(followDelivery.status(hub, latest), null);
+});
 
 test('enrolled path: exact body, marker, consumed settlement, and missing-evidence or binding-mismatch ambiguity', async (t) => {
   const { hub } = await setupHub(t);
@@ -282,7 +236,7 @@ test('enrolled path: exact body, marker, consumed settlement, and missing-eviden
       at: new Date().toISOString(),
     });
     current.queues[lead.name] = lead.queue;
-    await hub.save(current);
+    await saveFixture(hub, current);
     await sessions.deliver(hub, current, lead);
   });
 
@@ -319,7 +273,7 @@ test('enrolled path: exact body, marker, consumed settlement, and missing-eviden
   await hub.withThread(thread.id, async () => {
     const current = await hub.thread(thread.id);
     current.sessions[0].account = 'acct-switched';
-    await hub.save(current);
+    await saveFixture(hub, current);
   });
 
   // 2. Reconcile exact attempt once machine returns matching consumed evidence against stored receipt binding
@@ -345,7 +299,7 @@ test('legacy path (Pi/OpenRouter): exact body, missing/mismatched binding ambigu
     current.sessions[0].cli = 'pi';
     current.sessions[0].provider = 'openrouter';
     delete current.sessions[0]._lead_input_enrollment;
-    await hub.save(current);
+    await saveFixture(hub, current);
   });
 
   const calls = [];
@@ -409,7 +363,7 @@ test('legacy path (Pi/OpenRouter): exact body, missing/mismatched binding ambigu
       at: new Date().toISOString(),
     });
     current.queues[lead.name] = lead.queue;
-    await hub.save(current);
+    await saveFixture(hub, current);
     await sessions.deliver(hub, current, lead);
   });
 
@@ -454,7 +408,7 @@ test('T1 seam: lock-held single-fact reserve/mark/settle, cleared label wording,
   let allowWriteCalled = 0;
 
   const mockFollow = {
-    authorizeFollowWrite(dest) { allowWriteCalled++; return dest; },
+    authorizeFollowWrite(dest) { allowWriteCalled++; projectFollow.authorizeFollowWrite(dest); },
     async reserveNextPendingInPlace(_hub, dest, { attempt_id, session_name, now }) {
       mockCalls.push({ op: 'reserve', attempt_id, session_name });
       const pending = Object.values(dest._project_follow_pending || {})
@@ -511,7 +465,7 @@ test('T1 seam: lock-held single-fact reserve/mark/settle, cleared label wording,
         status: 'pending',
         retry_count: 0,
       };
-      await hub.save(current);
+      await saveFixture(hub, current);
     });
 
     let mode = 'no_effect';
@@ -547,7 +501,7 @@ test('T1 seam: lock-held single-fact reserve/mark/settle, cleared label wording,
       const lead = current.sessions[0];
       lead.queue.push({ id: 'q-one', text: 'u', source: 'follow_update', private: true, at: new Date().toISOString() });
       current.queues[lead.name] = lead.queue;
-      await hub.save(current);
+      await saveFixture(hub, current);
       await sessions.deliver(hub, current, lead);
     });
 
@@ -568,7 +522,7 @@ test('T1 seam: lock-held single-fact reserve/mark/settle, cleared label wording,
       delete current._project_follow_pending['src-1:1:fact-2'];
       current.sessions[0].queue.push({ id: 'q-stale', text: 'u', source: 'follow_update', private: true, at: new Date().toISOString() });
       current.queues[leadName] = current.sessions[0].queue;
-      await hub.save(current);
+      await saveFixture(hub, current);
     });
 
     mode = 'consumed';
@@ -619,7 +573,7 @@ test('protocol compatibility: incompatible machine or role pauses without user i
     const current = await hub.thread(thread.id);
     delete current.sessions[0].follow_update_protocol;
     delete current._follow_update_delivery;
-    await hub.save(current);
+    await saveFixture(hub, current);
   });
   const roleThread = await hub.thread(thread.id);
   assert.equal(followDelivery.status(hub, roleThread).state, 'paused');
@@ -652,7 +606,7 @@ test('Send now blocked before mutation during reserved/active/uncertain and norm
       },
     );
     current.queues[leadName] = lead.queue;
-    await hub.save(current);
+    await saveFixture(hub, current);
   });
 
   // Send now must throw 409 BEFORE mutating queue order or send_now_priority
@@ -717,7 +671,7 @@ test('unexpected end triggers scheduleUnexpected; uncertain submission does not;
       _lead_input: { id: 'sub-ended-1', protocol: 'enrolled', state: 'uncertain', session_instance: 'inst-1', pane_generation: 7, account: 'acct-1' },
     });
     current.queues[lead.name] = lead.queue;
-    await hub.save(current);
+    await saveFixture(hub, current);
   });
 
   hub.call = async () => ({ disposition: 'pending', id: 'sub-ended-1', session_instance: 'inst-1', pane_generation: 7, account: 'acct-1' });
@@ -736,7 +690,7 @@ test('unexpected end triggers scheduleUnexpected; uncertain submission does not;
     assert.equal(followDelivery.pendingFacts(current).length, 0);
     // Old ended session retains authority fence on detached attempt
     assert.equal(followDelivery.deniesAuthority(current, current.sessions[0]), true);
-    await hub.save(current);
+    await saveFixture(hub, current);
   });
 
   // 3. Reconcile on ended historical session settles the detached entry when late consumed evidence arrives
@@ -774,7 +728,7 @@ test('unexpected end triggers scheduleUnexpected; uncertain submission does not;
       status: 'pending',
       retry_count: 0,
     };
-    await hub.save(current);
+    await saveFixture(hub, current);
   });
   followDelivery.schedule(hub, thread.id);
   await followDelivery.whenIdle(hub);
@@ -792,7 +746,7 @@ test('unexpected end triggers scheduleUnexpected; uncertain submission does not;
     current.sessions[0].status = 'ready';
     current.sessions[0].ready = true;
     current.sessions[0].turn_ended = true;
-    await hub.save(current);
+    await saveFixture(hub, current);
   });
   followDelivery.schedule(hub, thread.id);
   await followDelivery.whenIdle(hub);
@@ -941,7 +895,7 @@ test('publicSession strips follow_update state, sent excludes follow_update, and
     });
     lead._follow_update_turn = { submit_id: 'sub-exact-1', protocol: 'enrolled', state: 'active', at: new Date().toISOString() };
     lead._follow_update_detached = [{ id: 'q-det-1', source: 'follow_update', submit_id: 'sub-old' }];
-    await hub.save(current);
+    await saveFixture(hub, current);
   });
 
   const current = await hub.thread(thread.id);
@@ -1019,7 +973,7 @@ test('privacy, connector fixture transcripts, lookalike marker, chat cache, and 
       },
     });
     current.queues[leadName] = lead.queue;
-    await hub.save(current);
+    await saveFixture(hub, current);
   });
 
   // Activity step emitted while uncertain must be marked internal (excluded from public steps)
@@ -1125,7 +1079,7 @@ test('privacy, connector fixture transcripts, lookalike marker, chat cache, and 
   await hub.withThread(thread.id, async () => {
     const current = await hub.thread(thread.id);
     current._follow_update_publications[secondId] = followUpdateHash(secondPayload);
-    await hub.save(current);
+    await saveFixture(hub, current);
   });
   transcriptData = codexTranscript + [
     JSON.stringify({ type: 'turn_context', payload: { turn_id: 't-fu-2', cwd: '/tmp/project' } }),
@@ -1186,7 +1140,7 @@ test('formatUpdateText strips hostile titles/bodies and rejects invented or scop
     current._project_follow_pending['src-1:1:fact-1'].title = 'Hostile entry title';
     current._project_follow_pending['src-1:1:fact-1'].body = 'Hostile entry body';
     current._project_follow_pending['src-1:1:fact-1'].text = 'Hostile entry text';
-    await hub.save(current);
+    await saveFixture(hub, current);
   });
 
   const submitted = [];
@@ -1210,7 +1164,7 @@ test('formatUpdateText strips hostile titles/bodies and rejects invented or scop
     const lead = current.sessions[0];
     lead.queue.push({ id: 'q-hostile', text: 'Hostile queue text', source: 'follow_update', private: true, at: new Date().toISOString() });
     current.queues[leadName] = lead.queue;
-    await hub.save(current);
+    await saveFixture(hub, current);
     await sessions.deliver(hub, current, lead);
   });
   assert.equal(submitted.length, 1);
@@ -1272,7 +1226,7 @@ test('failed receipt lookup after saved reservation or hub restart marks uncerta
       },
     });
     current.queues[leadName] = lead.queue;
-    await hub.save(current);
+    await saveFixture(hub, current);
   });
 
   // Before reconciliation, status is reserved ("Delivering...") with resume_chat: false
@@ -1287,7 +1241,6 @@ test('failed receipt lookup after saved reservation or hub restart marks uncerta
   // Simulate hub restart on the same stateDir where GET /receipts/<id> fails
   await hub.close();
   const hub2 = new Hub({ stateDir });
-  if (!hasRealFollowModule()) hub2.followModule = makeCanonicalFollowModule();
   t.after(() => hub2.close());
   await hub2.init();
 
@@ -1371,7 +1324,7 @@ test('failed receipt lookup after saved reservation or hub restart marks uncerta
     const lead = current.sessions[0];
     lead.queue.push({ id: 'q-buf-1', text: 'Followed thread updates', source: 'follow_update', private: true, at: new Date().toISOString() });
     current.queues[bufLeadName] = lead.queue;
-    await hub2.save(current);
+    await saveFixture(hub2, current);
     await sessions.deliver(hub2, current, lead);
   });
   const afterBuf = await hub2.thread(threadBuf.id);
@@ -1411,7 +1364,7 @@ test('failed receipt lookup after saved reservation or hub restart marks uncerta
     const lead = current.sessions[0];
     lead.queue.push({ id: 'q-amb-buf', text: 'Followed thread updates', source: 'follow_update', private: true, at: new Date().toISOString() });
     current.queues[ambBufLead] = lead.queue;
-    await hub2.save(current);
+    await saveFixture(hub2, current);
     await sessions.deliver(hub2, current, lead);
   });
   const afterAmbBuf = await hub2.thread(threadAmbBuf.id);
@@ -1456,7 +1409,7 @@ test('failed receipt lookup after saved reservation or hub restart marks uncerta
       },
     });
     current.queues[legLeadName] = lead.queue;
-    await hub2.save(current);
+    await saveFixture(hub2, current);
   });
   let legPosts = 0;
   hub2.call = async (_m, route, method) => {
@@ -1501,7 +1454,7 @@ test('failed receipt lookup after saved reservation or hub restart marks uncerta
     const lead = current.sessions[0];
     lead.queue.push({ id: 'q-typing-1', text: 'Followed thread updates', source: 'follow_update', private: true, at: new Date().toISOString() });
     current.queues[typingLeadName] = lead.queue;
-    await hub2.save(current);
+    await saveFixture(hub2, current);
     const ok = await sessions.deliver(hub2, current, lead);
     assert.equal(ok, false);
   });
@@ -1512,7 +1465,7 @@ test('failed receipt lookup after saved reservation or hub restart marks uncerta
   await hub2.withThread(threadTyping.id, async () => {
     const current = await hub2.thread(threadTyping.id);
     delete current._project_follow_pending['src-1:1:fact-1'].next_retry_at;
-    await hub2.save(current);
+    await saveFixture(hub2, current);
   });
   typingActive = false;
   followDelivery.schedule(hub2, threadTyping.id);
@@ -1535,7 +1488,7 @@ test('legacy consumed update ignores newer unrelated generic turn-ended, closes 
     current.sessions[0].provider = 'openrouter';
     current.sessions[0].applied_turn_end_seq = 1;
     delete current.sessions[0]._lead_input_enrollment;
-    await hub.save(current);
+    await saveFixture(hub, current);
   });
 
   let legacyTurnEnded = false;
@@ -1576,7 +1529,7 @@ test('legacy consumed update ignores newer unrelated generic turn-ended, closes 
     const lead = current.sessions[0];
     lead.queue.push({ id: 'q-leg-fu', text: 'Followed thread updates', source: 'follow_update', private: true, at: new Date().toISOString() });
     current.queues[leadName] = lead.queue;
-    await hub.save(current);
+    await saveFixture(hub, current);
     const ok = await sessions.deliver(hub, current, lead);
     assert.equal(ok, true);
   });
