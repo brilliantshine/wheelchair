@@ -16,16 +16,9 @@ Ordered by leverage; discussed one at a time. A settled question moves to the De
 Log and is deleted from here.
 
 ### Agree the mockups
-- **Context:** Designer started to mock up the active handoff indicator, target finish label, and one-tap Stop button in both the project-lead `Followed threads` dropdown (full page + popup) and the target thread header/banner (mobile + desktop).
+- **Context:** Designer published 4 mockups (`version_id: gv-3747c950-595b-4424-aadb-f34f6ca20a4b`) for the active handoff indicator, target finish label, and one-tap Stop button in both the project-lead `Followed threads` dropdown (desktop + phone popup) and the target thread header/banner (phone + desktop).
 - **Options:** Approve the proposed mockup set or request revisions.
-- **Recommendation:** Review once the designer publishes its set.
-
-### Q4: Overlap with e2825bec7f77 (Attach files in project-lead chat): shares project-lead runtime and UI files (`project-lead-actions.js`, `wc.js`, `protocol/app/project-lead.md`, `thread.js`, `assistant-popup.js`)
-- **Context:** `e2825bec7f77` is part 5 of the same package, currently in Full verification (no PR yet). Its lead confirmed:
-  - Uses `attachments`, `handoffs` (file-transfer history — so our delegation actions should use `delegate` / `delegations`, not `handoffs`), and file-bearing `message` in `project-lead-actions.js` / `wc.js`.
-  - Touches composer Send/take-back/message rendering in `thread.js` and `assistant-popup.js`; delegation controls in the header/dropdown have low direct overlap.
-- **Options:** Keep the plan as it is / coordinate once its turn comes (or mark moot if `e2825bec7f77` finishes first).
-- **Recommendation:** Re-check `session leads --all-projects` when Q4's turn comes; avoid the `handoffs` action name either way.
+- **Recommendation:** Review and approve or request changes.
 
 ## Watch List
 
@@ -51,6 +44,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D3 | Start handoffs directly from project-lead chat (no separate confirmation card when the target finish is clear; ask a clarifying question if vague). Auto-follow the thread, show an active handoff indicator with target finish and one-tap Stop button in both project chat and the target thread, and keep the delegation record reusable by part 3's scheduler. | Chosen by Collin (`6e8c82ba`): lowest friction when he already asked in chat, while keeping clear visibility and instant revocation on both surfaces. | user |
 | D4 | Close all routine thread-driving action gaps for the project lead: open and edit unopened stubs, start follow-ups from `done` cards (`start-thread`), dismiss or `stop-and-restart` system `needs` cards, live-restart a stuck lead / retry failed delivery, and set verification level or board group on thread start or via a verification action. Keep destructive force-archiving (`archive-confirmed`) and the five security-boundary cards (`sudo`, `command`, `private_secret`, `reach`, `permit`) Collin-only. | Chosen by Collin (`924bce86`): lets the project lead drive a thread from stub to PR without stalling on routine buttons, while keeping destructive and trust-boundary actions under Collin's direct control. | user |
 | D5 | Allow project chat to spin up dedicated read-only `researcher` helpers (running in the project lead's read-only sparse clone on the configured researcher tier/provider) for deep cross-repo, doc, or web research without clogging or blocking project chat. Coding stays strictly in threads. | Chosen by Collin (`531c0558`): keeps heavy background diagnosis out of project chat while preserving the read-only boundary above the code. | user |
+| D6 | Overlap with e2825bec7f77: Keep our delegation and thread-action work in the shared project-lead files (`project-lead-actions.js`, `wc.js`, `protocol/app/project-lead.md`, `thread.js`, `assistant-popup.js`), using `delegate`/`delegations` so we do not collide with `e2825bec7f77`'s file-transfer `handoffs` action; `e2825bec7f77` was doing project-lead chat file attachments and transfers, not thread delegation. (overlap card 1e5e6eae-a7f4-43f5-92cb-e24a67bf39ec) | Chosen by Collin (`1e5e6eae`): overlap is small and sits in separate commands and header/dropdown UI areas. | user |
 
 ## Spec
 
