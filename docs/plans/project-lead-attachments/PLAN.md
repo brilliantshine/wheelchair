@@ -179,7 +179,7 @@ n### Round 1 — 2026-12-13
 | T10 | Refresh guide source references against the integrated build | User guide citations and report | Standard, Gemini gemini-4-hydrogen | wc-e2825bec7f77-worker-22 | Protocol rules and diff check | done |
 | T11 | Verify real project-lead handoff through normal routes and render trusted queued attribution | Full-chat queued attribution and integrated hub/browser fixtures | Standard, Gemini gemini-4-hydrogen (high) | wc-e2825bec7f77-worker-21 | Spec hub and browser commands | done |
 | T12 | tricky: Preserve accepted handoff associations and bytes through target Archive | Archive service, archived queue renderer and isolated archive tests | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-25 | Spec hub and archive commands | done |
-| T13 | tricky: Keep take-back IDs through temporary scope refusal | Recovery route and both browser recovery paths, targeted tests | Standard, GPT gpt-6.1-terra (high) | wc-e2825bec7f77-worker-28 | Spec hub and browser commands | in_progress |
+| T13 | tricky: Keep take-back IDs through temporary scope refusal | Recovery route and both browser recovery paths, targeted tests | Standard, GPT gpt-6.1-terra (high) | wc-e2825bec7f77-worker-28 | Spec hub and browser commands | done |
 | T14 | tricky: Refuse stale draft conflict or credential resolution | Shared draft store, both browser resolution paths, tests and shifted guide citations | Standard, pending placement | — | Spec browser and store tests | pending |
 | T15 | Wait for usable file pickers in shared draft browser fixtures | Project-lead browser fixture only | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-26 | Spec browser and repeated test | done |
 
@@ -268,3 +268,7 @@ n### Round 1 — 2026-12-13
 - 2026-12-14 — Choice: T12, archive retention: require the stored structured path to be absolute, normalized and match the target upload directory and stored basename. Use isolated browser archive response fixtures for rendering and real machine HTTP tests for custody.
 
 - 2026-12-14 — T13 first GPT attempt stopped after two browser gate failures: the full-chat reproduction reloaded before the injected disconnect retry and the popup fixture expected bare chip labels. Review also requires explicit authoritative no-recovery once a recent ACK marker expires and a true settled delivery case. Narrow retry keeps Standard GPT and carries 4d2b0ac3f.
+
+- 2026-12-14 — T13 accepted (band: self): 199 Node and 60 browser tests passed on independent rerun. Both composers keep pending through temporary access refusal, recover exact text and ordered refs once, and preserve the draft when delivery is settled. Checkpoint pla-t13-2-accept enrolled the composer capture.
+- 2026-12-14 — Choice: T13, server proof: use explicit successful response dispositions for accepted delivery, recent ACK and authoritative absence after scope and queue checks. Ordinary take-back responses keep the legacy contract.
+- 2026-12-14 — Choice: T13, fixtures and feedback: separate actual scope refusal from controlled browser response loss, show a distinct no-recovery notice, and prove delivery race through the real send-now route in both composers.
