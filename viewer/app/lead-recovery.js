@@ -367,7 +367,7 @@ function markSubmittedSent(thread, target, entry, at = new Date().toISOString())
   }
   if (entry.submit_id) target.reconciled_submit_ids = [...target.reconciled_submit_ids, entry.submit_id].slice(-500);
   if (entry.source !== 'consultation') {
-    const renderedText = entry._lead_input?.text ?? entry.text;
+    const renderedText = entry._file_delivery ? entry.text : entry._lead_input?.text ?? entry.text;
     const styleVer = entry._lead_input?.style_version;
     if (styleVer != null && (target.style_version ?? 0) < styleVer) {
       target.style_version = styleVer;
@@ -453,6 +453,7 @@ async function reconcileLegacySubmit(hub, thread, target, entry, { allowUnknownC
       return { changed: false, unresolved: !allowUnpinnedPrivateNoticeUnknown };
     }
     delete entry.submit_id;
+    delete entry._file_delivery;
     return { changed: true, unresolved: false };
   }
   return { changed: false, unresolved: true };

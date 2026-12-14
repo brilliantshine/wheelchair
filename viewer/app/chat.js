@@ -90,7 +90,16 @@ async function publicationView(hub, thread, raw, checkPrior = false) {
 }
 
 async function parseCurrent(hub, thread, session, raw) {
-  return module.exports.transcriptItems(session.cli, raw, await publicationView(hub, thread, raw), session.name);
+  const view = await publicationView(hub, thread, raw);
+  if (!thread.legacyFileDelivery || typeof hub.readSnapshot !== 'function') {
+    return module.exports.transcriptItems(session.cli, raw, view, session.name);
+  }
+  // Local-file fallback can also observe a paste after the initial snapshot.
+  const latest = await hub.readSnapshot(thread.id, { locked: false }).catch(() => null);
+  const current = latest?.sessions.find(candidate => candidate.name === session.name);
+  if (!current) return [];
+  const legacyFileDelivery = legacyFileDeliveryView(connectors.hub(session.cli), latest, current, await sentInputs(hub, latest));
+  return module.exports.transcriptItems(session.cli, raw, { ...view, legacyFileDelivery }, session.name);
 }
 
 async function readLocalFallback(hub, session, store, key, expectedEntry, thread, parsedKey, now) {
@@ -133,12 +142,20 @@ function literalReceiptMatcher(targets) {
   };
 }
 
-async function sessionChatItemsWithProof(hub, thread, session) {
+function legacyFileDeliveryView(adapter, thread, session, sent) {
+  if (thread.assistant || !adapter?.fileDeliveryView) return null;
+  return adapter.fileDeliveryView(thread, session, sent, [...(session.queue || []), ...(thread.queues?.[session.name] || [])]);
+}
+
+async function sessionChatItemsWithProof(hub, thread, session, refreshes = 0) {
   const key = `${thread.machine}/${session.name}`;
   const route = `/v1/sessions/${encodeURIComponent(session.name)}/transcript`;
   const store = hub.transcripts ??= new Map();
+  const adapter = connectors.manifest(session.cli) && connectors.hub(session.cli);
   const entries = await sentInputs(hub, thread);
-  const targets = entries.filter(entry => entry.source === 'user' && entry.private !== true && Array.isArray(entry.attachments)
+  const legacy = legacyFileDeliveryView(adapter, thread, session, entries);
+  const legacyKey = legacy && JSON.stringify(legacy);
+  const targets = entries.filter(entry => !entry._file_delivery && entry.source === 'user' && entry.private !== true && Array.isArray(entry.attachments)
     && entry.to === session.name && bindingCompatibleWithSession(entry, session))
     .map(entry => {
       const coord = entry.transcript_record || thread._receipt_transcript_records?.[entry.submit_id];
@@ -147,8 +164,8 @@ async function sessionChatItemsWithProof(hub, thread, session) {
       const bound = !coord.conversation_id && !coord.session_id && fallback ? { ...coord, conversation_id: fallback } : coord;
       return { coord: bound, text: typeof entry.raw_text === 'string' ? entry.raw_text : '' };
     }).filter(Boolean);
-  thread = { ...thread, literalStructuredTurn: literalReceiptMatcher(targets) };
-  const receiptKey = '\0' + JSON.stringify(targets);
+  thread = { ...thread, literalStructuredTurn: literalReceiptMatcher(targets), legacyFileDelivery: legacy };
+  const receiptKey = '\0' + JSON.stringify(targets) + (legacyKey ? '\0' + legacyKey : '');
   const parsedKey = parsedKeyOf(session, thread) + receiptKey;
   const now = () => hub.now ? hub.now() : Date.now();
   const ended = session.live === false && Boolean(session.ended_at);
@@ -163,14 +180,29 @@ async function sessionChatItemsWithProof(hub, thread, session) {
       entry.lastRead = now();
       return { items: entry.parsed, proved: true };
     }
-    const adapter = connectors.manifest(session.cli) && connectors.hub(session.cli);
     const fullRoute = adapter?.createChatState ? route + '?tail=1' : route;
     const compatible = compatibleParse(entry, parsedKey, thread);
     const tailSeed = compatible && entry.state && entry.gen && Number.isSafeInteger(entry.end) ? entry : null;
     const conditional = compatible && entry.gen
       ? route + `?known=${encodeURIComponent(`${entry.gen}:${entry.end}`)}${adapter?.createChatState ? '&tail=1' : ''}${tailSeed ? `&offset=${entry.end}` : ''}`
       : fullRoute;
-    let result = await hub.call(thread.machine, conditional, 'GET');
+    const read = async route => {
+      const result = await hub.call(thread.machine, route, 'GET');
+      if (!legacy || typeof hub.readSnapshot !== 'function') return { result };
+      // A paste can land after the request's first snapshot, even in a tail.
+      // Load the current write-ahead evidence after reading the native rows.
+      const latest = await hub.readSnapshot(thread.id, { locked: false }).catch(() => null);
+      const current = latest?.sessions.find(candidate => candidate.name === session.name);
+      if (!current) return {};
+      const view = legacyFileDeliveryView(adapter, latest, current, await sentInputs(hub, latest));
+      return JSON.stringify(view) === legacyKey ? { result } : { latest, current };
+    };
+    const refresh = ({ latest, current }) => current && refreshes < 2
+      ? sessionChatItemsWithProof(hub, latest, current, refreshes + 1)
+      : { items: [], proved: false };
+    let fetched = await read(conditional);
+    if (!Object.hasOwn(fetched, 'result')) return refresh(fetched);
+    let { result } = fetched;
     if (result?.unchanged) {
       const current = store.get(key);
       if (
@@ -190,7 +222,9 @@ async function sessionChatItemsWithProof(hub, thread, session) {
         if (ended) endedCheckedAt.set(current, now());
         return { items: current.parsed, proved: true };
       }
-      result = await hub.call(thread.machine, fullRoute, 'GET');
+      fetched = await read(fullRoute);
+      if (!Object.hasOwn(fetched, 'result')) return refresh(fetched);
+      result = fetched.result;
     }
     if (typeof result?.data === 'string' && tailSeed && result.start !== 0) {
       const valid = result.start === tailSeed.end && result.gen === tailSeed.gen &&
@@ -212,7 +246,9 @@ async function sessionChatItemsWithProof(hub, thread, session) {
         if (ended) endedCheckedAt.set(stored, now());
         return { items: parsed, proved: true };
       }
-      result = await hub.call(thread.machine, fullRoute, 'GET');
+      fetched = await read(fullRoute);
+      if (!Object.hasOwn(fetched, 'result')) return refresh(fetched);
+      result = fetched.result;
     }
     if (typeof result?.data === 'string') {
       if (result.start !== 0 && result.start !== undefined) throw new Error('unproven transcript range');
