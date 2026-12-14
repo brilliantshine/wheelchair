@@ -48,6 +48,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 11 | Send now skips the idle conditions of `settled` (keeps empty, focused, no overlay) | Send now exists to deliver mid-turn; "Earlier fixes stay" | review-round-2 |
 | 12 | Antigravity non-lead early-Stop protection comes from `settled` alone, not a turn-end change | `onTurnEnded` has no pane or deferral; `settled` plus hub retry already prevents pasting into a busy pane | review-round-2 |
 | 13 | Supersedes Decision 6: Collin's first edit of an owned lead draft settles the receipt immediately as handed to him; the text becomes his draft; the original stays in chat from a display-only list, noted "handed to you in the terminal" (no Take back; not recorded as sent). No transcript matching for handed-off receipts | Matching "any later turn" could credit a Send now turn to the original message; three rounds of findings on this rule, so cut rather than patch | review-round-3 |
+| 14 | Split off: editing a lead's pending owned draft in the browser terminal (Decisions 6 and 13 no longer apply here). Edits stay refused as today; plain Enter on an unedited owned draft is still a continuation. Moved to a new thread "Let me edit a lead's pending message in the terminal" | Drew upheld blocking/major findings in rounds 3-5 while the rest settled; routine delivery does not need it. Card 54cc2224 (split offer, Split it off) | user |
 
 ## Spec
 
@@ -78,7 +79,7 @@ Enter is allowed when `settled` held before the paste, `pasteLanded`, `continuit
 - Before paste, `settled` gates as in S2 (with the Send now exemption); unsettled defers the input without an alert and retries on the next tick or turn end.
 - Fresh paste uses `pasteLanded` instead of the single 50 ms read. This includes `submitConsultation` (project-lead consultations), whose retry also moves from exact `composer.draft === input.text` to S1 continuity and contradiction.
 - A buffered receipt (`session.lead_input.receipts`, `session.lead_terminal.owned_draft`) is continued with S1 continuity and contradiction instead of exact `draft === input.text`, including after a machine restart. (`pending_candidates`, which replays deferred turn-end hook events, is unchanged.)
-- Browser terminal on an owned draft (`lead-terminal.js` steps 5–6): Enter on an **unedited** owned draft is that receipt's Enter-only continuation (written ahead as a possible Enter, settled by transcript). The **first editing key** on an owned draft hands it to Collin (Decision 13): the receipt settles at once as `handed_to_user` (shown as "handed to you in the terminal"), the owned-draft record is cleared, `owned_draft_protected` no longer applies, and the queue moves on. From then on the box text is Collin's own draft: user-draft rules apply (never touched by Wheelchair), and his Enter is allowed for it (bypassing `browser_draft_submission_disabled` only for a draft handed off this way). The hub removes the entry from the queue the way Take back does (no `settleAcceptedEntry`, no `thread.sent` record, no follow-through delivery, no turn hold) and appends `{id, at, text, handed_at}` to a new display-only list `thread.handed_to_user` (last 50), which only the chat projection reads (alongside `taken_back` in `viewer/app/chat.js`); the chat shows the original text with the note "handed to you in the terminal", copyable. Take back is not offered for it. No transcript matching is done for a handed-off receipt. Non-owned drafts keep `browser_draft_submission_disabled`. Confirmed permission responses keep their current path.
+- Browser terminal on an owned draft (`lead-terminal.js` steps 5–6): Enter on an **unedited** owned draft is that receipt's Enter-only continuation (written ahead as a possible Enter, settled by transcript). Editing keys on an owned draft stay refused with `owned_draft_protected`, as today (editing a pending owned draft is split out, Decision 14). Non-owned drafts keep `browser_draft_submission_disabled`. Confirmed permission responses keep their current path.
 
 **S4 — Connectors.** All four connectors opt into transcript recovery of held attempts (`messageStartRecoverDraftMismatch`; Antigravity and Kimi added). Each connector's `observeTerminalState` reports `empty`, `focused`, `working`, `paste_indicator`, overlays and best-effort visible text. Antigravity: for leads, `leadInputCompletion` in `connectors/agy/machine.js` treats a Stop with continuation inactive as terminal only once the pane shows the idle footer and not working (`isIdleFooter && !isWorkingPane`), using its existing deferral. Non-leads need no turn-end change: an early Stop may mark the turn ended, but S1 `settled` then returns `not_ready` until the pane has been idle 1.5 s, and the hub retries on its next tick, so a message never lands in Antigravity's own queue. Missing-Stop fallback stays at the idle grace (20 s) unless the live check supports a shorter Antigravity-only grace on an `idle-finished` reading.
 
@@ -266,8 +267,8 @@ exit. Downgrades and declines cite evidence.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
-| intent | minor | Handed-off display row needs projection, `compact.js` paging and pending-bubble reconciliation in `thread.js`; `taken_back` is the wrong precedent | upheld | Pending split decision (card bd9b0e59): removed if split, else S3 edit |
-| mechanics | minor | `polling.js` forwards unknown fields; `handed_to_user` text would leak into thread-list snapshots | upheld | Pending split decision (card bd9b0e59): removed if split, else S3 edit |
+| intent | minor | Handed-off display row needs projection, `compact.js` paging and pending-bubble reconciliation in `thread.js`; `taken_back` is the wrong precedent | upheld | Removed with the split (Decision 14) |
+| mechanics | minor | `polling.js` forwards unknown fields; `handed_to_user` text would leak into thread-list snapshots | upheld | Removed with the split (Decision 14) |
 
 ## Prior Work
 
@@ -300,7 +301,7 @@ Session id = the `thread_id` of a `codex exec` lane, so remediation can resume i
 
 ## Log
 
-- 2026-12-14: Pending review decision (round 5 triage): split offer for the edited-owned-lead-draft hand-off (S3 browser-terminal bullet, Decisions 6/13), which drew upheld blocking/major findings in rounds 3, 4 and 5 while nothing else did in round 5. Card receipt: bd9b0e59-a18f-4755-88a9-0e0b1ef68a45 (answered with a question, no decision); reissued as 54cc2224-7fe3-41c5-9f74-1f153a54c4df.
+- 2026-12-14: Pending review decision (round 5 triage): split offer for the edited-owned-lead-draft hand-off (S3 browser-terminal bullet, Decisions 6/13), which drew upheld blocking/major findings in rounds 3, 4 and 5 while nothing else did in round 5. Card receipt: bd9b0e59-a18f-4755-88a9-0e0b1ef68a45 (answered with a question, no decision); reissued as 54cc2224-7fe3-41c5-9f74-1f153a54c4df. Answered: Split it off (Decision 14). Stub handoff outstanding: title "Let me edit a lead's pending message in the terminal", summary and details as on card 54cc2224's saved child, depends_on_parent true, group Agents & workflow. Stub card: pending.
 
 Free-form running notes: deviations discovered mid-implementation, scope events,
 anything a future session needs that fits nowhere above.
