@@ -2249,6 +2249,10 @@ class MachineService {
       session.project_lead_consultation = true;
       if (input.prompt_role === 'project-lead') session.follow_update_protocol = 1;
     }
+    const priorSession = this.sessions[name];
+    if (priorSession && priorSession.session_instance !== session.session_instance && priorSession.follow_updates) {
+      await this.retainLegacySubmitsOnStop(priorSession);
+    }
     this.sessions[name] = session;
     if (guarded) this.confirmComparisonLaunch(session);
     else if (created.repos && input.role === 'worker' && input.worktree) this.transferWorkerWorktree(session);
@@ -3858,6 +3862,16 @@ class MachineService {
     const records = await readJson(path.join(this.stateDir, 'follow-update-custody', `${name}.json`), []);
     return records.find(rec => rec.id === id) || null;
   }
+  async updateRetainedFollowUpdate(name, rec) {
+    if (!this.stateDir || !/^wc-[A-Za-z0-9._-]+$/.test(name) || !rec?.id) return;
+    const followFile = path.join(this.stateDir, 'follow-update-custody', `${name}.json`);
+    const retainedFollow = await readJson(followFile, []);
+    const byFollowId = new Map(retainedFollow.map(item => [item.id, item]));
+    const settled = rec.state === 'no_effect' || rec.turn_ended === true;
+    const stored = settled ? (({ text: _text, ...rest }) => rest)(rec) : { ...rec };
+    byFollowId.set(rec.id, stored);
+    await atomicWrite(followFile, json([...byFollowId.values()]));
+  }
   async retainLegacySubmitsOnStop(session) {
     if (session.follow_updates && Object.keys(session.follow_updates).length > 0 && this.stateDir) {
       const followFile = path.join(this.stateDir, 'follow-update-custody', `${session.name}.json`);
@@ -3865,8 +3879,13 @@ class MachineService {
       const byFollowId = new Map(retainedFollow.map(rec => [rec.id, rec]));
       for (const rec of Object.values(session.follow_updates)) {
         if (!rec) continue;
-        const { text: _text, ...rest } = rec;
-        byFollowId.set(rec.id, rest);
+        const settled = rec.state === 'no_effect' || rec.turn_ended === true;
+        const stored = settled ? (({ text: _text, ...rest }) => rest)(rec) : { ...rec };
+        stored.transcript_path ||= session.source_transcript || null;
+        stored.cli ||= session.cli;
+        stored.cli_session_id ||= session.cli_session_id || null;
+        stored.account_dir ||= session.account_dir || null;
+        byFollowId.set(rec.id, stored);
       }
       await atomicWrite(followFile, json([...byFollowId.values()]));
     }
@@ -3922,12 +3941,126 @@ class MachineService {
       }
     }
   }
-  settleFollowUpdatesOnTurnEnd(session) {
+  followUpdateResponse(rec, { duplicate = false, includeOk = true } = {}) {
+    const subState = rec.state === 'consumed'
+      ? (rec.turn_ended ? 'done' : 'running')
+      : (rec.state === 'no_effect' ? 'aborted' : 'pending');
+    return {
+      ...(includeOk ? { ok: true } : {}),
+      ...(duplicate ? { duplicate: true } : {}),
+      id: rec.id,
+      submission: { id: rec.id, state: subState },
+      follow_update: { state: rec.state, turn_ended: Boolean(rec.turn_ended) },
+      session_instance: rec.session_instance,
+      pane_generation: rec.pane_generation,
+      account: rec.account,
+    };
+  }
+  async pruneHistoricalProtectedSubmits(session, adapter) {
+    if (!session?.protected_submits) return false;
+    let changed = false;
+    const currentGen = session.pane_generation || 1;
+    const protectedCapable = isProtectedSubmit(session, adapter);
+    for (const [pendingId, boundary] of Object.entries(session.protected_submits)) {
+      const acceptedState = session.accepted_submits?.[pendingId]?.state;
+      const staleGen = boundary?.pane_generation != null && boundary.pane_generation !== currentGen;
+      if (!boundary || ['done', 'aborted'].includes(boundary.state) || ['done', 'aborted'].includes(acceptedState) || staleGen) {
+        delete session.protected_submits[pendingId];
+        changed = true;
+        continue;
+      }
+      if (protectedCapable && typeof adapter?.submissionOutcome === 'function') {
+        const outcome = await adapter.submissionOutcome({ ...session, protected_submit: boundary });
+        if (outcome && outcome.id === pendingId && ['done', 'aborted'].includes(outcome.state)) {
+          if (session.protected_submit?.id === pendingId) session.protected_submit.state = outcome.state;
+          if (session.accepted_submits?.[pendingId]) session.accepted_submits[pendingId].state = outcome.state;
+          delete session.protected_submits[pendingId];
+          changed = true;
+        }
+      } else if (!protectedCapable && !session.turn_active) {
+        delete session.protected_submits[pendingId];
+        changed = true;
+      } else if (!session.turn_active && session.accepted_submits?.[pendingId]?.turnEndSeq != null
+                 && (session.turn_end_seq || 0) > session.accepted_submits[pendingId].turnEndSeq) {
+        delete session.protected_submits[pendingId];
+        changed = true;
+      }
+    }
+    if (changed && !Object.keys(session.protected_submits).length && session.protected_submit?.state !== 'running') {
+      session.turn_active = false;
+    }
+    return changed;
+  }
+  async checkFollowUpdateEvidence(session, rec, adapter, event = null, { turnEndedResult = null, detached = false } = {}) {
+    if (!rec || !adapter) return { consumed: false, turn_ended: false };
+    if (!session.source_transcript && rec.transcript_path) session.source_transcript = rec.transcript_path;
+    if (!session.source_transcript && typeof adapter?.findTranscript === 'function' && session.cli_session_id) {
+      try { session.source_transcript = await adapter.findTranscript(session, session.account_dir) || null; } catch {}
+    }
+    if (typeof adapter.followUpdateEvidence === 'function') {
+      return await adapter.followUpdateEvidence(session, rec, event);
+    }
+    if (isProtectedSubmit(session, adapter)) {
+      if (event?.type === 'turn-ended' && turnEndedResult?.submission?.id === rec.id) {
+        return { consumed: true, turn_ended: ['done', 'aborted'].includes(turnEndedResult.submission.state) };
+      }
+      if (typeof adapter.submissionOutcome === 'function') {
+        const boundary = rec.protected_boundary || session.protected_submits?.[rec.id] || (session.protected_submit?.id === rec.id ? session.protected_submit : null);
+        if (boundary) {
+          const outcome = await adapter.submissionOutcome({ ...session, protected_submit: boundary });
+          if (outcome?.id === rec.id) {
+            if (['done', 'aborted'].includes(outcome.state)) return { consumed: true, turn_ended: true };
+            if (outcome.consumed === true) return { consumed: true, turn_ended: false };
+          }
+        }
+      }
+      return { consumed: false, turn_ended: false };
+    }
+    if (typeof adapter.leadInputEvidence === 'function' && rec.boundary) {
+      let pane = null;
+      if (!detached) { try { pane = this.pane(session.name); } catch {} }
+      const ev = await adapter.leadInputEvidence(session, { id: rec.id, text: rec.text, boundary: rec.boundary }, pane);
+      if (ev?.disposition === 'accepted' || ev?.disposition === 'queued') {
+        let turnEnded = ev.turn_state === 'ended';
+        if (!turnEnded && event && ['turn-ended', 'turn-failed', 'limit-hit'].includes(event.type)) {
+          if (event.turn_id != null && ev.turn_id != null && String(event.turn_id) === String(ev.turn_id)) {
+            turnEnded = true;
+          }
+        }
+        if (!turnEnded && typeof adapter.leadInputTurn === 'function') {
+          const turnState = await adapter.leadInputTurn(session, pane, {
+            turn_id: ev.turn_id,
+            active_turn_id: ev.turn_id,
+            receipts: { [rec.id]: { id: rec.id, disposition: 'accepted', turn_id: ev.turn_id, transcript_record: ev.transcript_record, boundary: rec.boundary } },
+          });
+          if (turnState?.turn_state === 'ended') turnEnded = true;
+        }
+        return { consumed: true, turn_ended: turnEnded };
+      }
+      return { consumed: false, turn_ended: false };
+    }
+    if (typeof adapter.submitEvidence === 'function' && rec.baseline && rec.text) {
+      const ok = await adapter.submitEvidence(session, rec.baseline, rec.text) === true;
+      return { consumed: ok, turn_ended: false };
+    }
+    return { consumed: false, turn_ended: false };
+  }
+  async settleFollowUpdatesOnTurnEnd(session, event = null, turnEndedResult = null) {
     if (!session?.follow_updates) return false;
+    const adapter = adapters[session.cli];
     let changed = false;
     for (const rec of Object.values(session.follow_updates)) {
-      if (!rec || rec.state !== 'consumed' || rec.turn_ended) continue;
-      if ((session.turn_end_seq || 0) > (rec.attempt_end_seq || 0)) {
+      if (!rec || rec.state === 'no_effect' || rec.turn_ended) continue;
+      const ev = await this.checkFollowUpdateEvidence(session, rec, adapter, event, { turnEndedResult });
+      if (rec.state === 'uncertain' && ev?.consumed) {
+        rec.state = 'consumed';
+        rec.turn_ended = Boolean(ev.turn_ended);
+        rec.fenced = !rec.turn_ended;
+        if (ev.transcript_path) rec.transcript_path = ev.transcript_path;
+        if (rec.turn_ended) delete rec.text;
+        rec.updated_at = new Date().toISOString();
+        changed = true;
+      } else if (rec.state === 'consumed' && !rec.turn_ended && ev?.consumed && ev?.turn_ended) {
         rec.turn_ended = true;
         rec.fenced = false;
         delete rec.text;
@@ -3936,22 +4069,6 @@ class MachineService {
       }
     }
     return changed;
-  }
-  async checkFollowUpdateTranscriptEvidence(session, rec, adapter) {
-    if (!rec?.text) return false;
-    if (!session.source_transcript && typeof adapter?.findTranscript === 'function') {
-      try { session.source_transcript = await adapter.findTranscript(session, session.account_dir) || null; } catch {}
-    }
-    if (typeof adapter?.submitEvidence === 'function' && rec.baseline) {
-      return await adapter.submitEvidence(session, rec.baseline, rec.text) === true;
-    }
-    if (typeof adapter?.leadInputEvidence === 'function' && rec.boundary) {
-      let pane = null;
-      try { pane = this.pane(session.name); } catch {}
-      const ev = await adapter.leadInputEvidence(session, { text: rec.text, boundary: rec.boundary }, pane);
-      return ev?.disposition === 'accepted' || ev?.disposition === 'queued';
-    }
-    return false;
   }
   async submitFollowUpdate(name, input) {
     if (!input || typeof input !== 'object' || Array.isArray(input)) die('invalid submit body');
@@ -3968,207 +4085,129 @@ class MachineService {
     if (typeof account !== 'string' || !account) die('account required');
     if (input.mid_turn === true || input.restart_context === true) die('invalid follow_update options');
 
-    this.submitting ||= new Set();
-    this.legacySubmitClaims ||= new Map();
-    this.idleSince ||= new Map();
-    let claim;
-    let physical;
-    let baseline = null;
-    const first = await this.withSessionLock(name, async () => {
-      const session = this.managed(name);
-      const adapter = adapters[session.cli];
-      if (session.project_lead !== true) throw Object.assign(new Error('follow_update is only supported for project leads'), { status: 403 });
-      if (session.follow_update_protocol !== 1) throw Object.assign(new Error('session does not support follow_update_protocol'), { status: 409 });
-      if (session.lead_input?.enrolled) throw Object.assign(new Error('session is enrolled in lead-input'), { status: 409 });
-      const defaultAcct = defaultAccount(session.cli);
-      if (sessionInstance !== session.session_instance || paneGeneration !== (session.pane_generation || 1) || account !== (session.account || defaultAcct)) {
-        throw Object.assign(new Error('stale pane identity'), { status: 409 });
-      }
-      this.assertSuccessionOpen(session.thread_id);
-      this.assertSuccessionInput(session);
-      if (this.archiveFenced(session.thread_id) || this.closingThreads?.has(session.thread_id) || this.archivingThreads?.has(session.thread_id) || this.archivedThreads?.has(session.thread_id)) {
-        throw Object.assign(new Error('thread is archiving'), { status: 409 });
-      }
+    const normalizeText = value => String(value || '').replace(/\r\n?/g, '\n').trim();
+    const proofDigest = textDigest(normalizeText(text));
+    const followUpdate = { session_instance: sessionInstance, pane_generation: paneGeneration, account, textDigest: textDigest(text), proofDigest };
+    let followRec = null;
 
-      const prior = session.follow_updates?.[submitId] || null;
-      if (prior) {
-        if (prior.session_instance !== sessionInstance || prior.pane_generation !== paneGeneration || prior.account !== account || prior.text_digest !== textDigest(text)) {
-          throw Object.assign(new Error('follow_update attempt mismatch'), { status: 409 });
+    return this.runSubmit(name, text, {
+      submitId,
+      followUpdate,
+      validateLocked: (session) => {
+        if (session.project_lead !== true) throw Object.assign(new Error('follow_update is only supported for project leads'), { status: 403 });
+        if (session.follow_update_protocol !== 1) throw Object.assign(new Error('session does not support follow_update_protocol'), { status: 409 });
+        const defaultAcct = defaultAccount(session.cli);
+        if (sessionInstance !== session.session_instance || paneGeneration !== (session.pane_generation || 1) || account !== (session.account || defaultAcct)) {
+          throw Object.assign(new Error('stale pane identity'), { status: 409 });
         }
-        if (prior.state === 'uncertain') {
-          const proven = await this.checkFollowUpdateTranscriptEvidence(session, prior, adapter);
-          if (proven) {
-            prior.state = 'consumed';
-            prior.turn_ended = (session.turn_end_seq || 0) > (prior.attempt_end_seq || 0);
-            prior.fenced = !prior.turn_ended;
-            delete prior.text;
-            prior.updated_at = new Date().toISOString();
+        if (session.prompt_open) throw Object.assign(new Error('session is not idle'), { status: 409 });
+      },
+      prepareLocked: async (session, adapter, context) => {
+        await this.pruneHistoricalProtectedSubmits(session, adapter);
+        if (session.prompt_open || session.turn_active || Object.keys(session.protected_submits || {}).length > 0 || session.managed_turn?.in_flight) {
+          throw Object.assign(new Error('session is not idle'), { status: 409 });
+        }
+        const pane = this.pane(name, false, 0, context.physical.target);
+        if (adapter?.promptText?.(pane) || adapter?.observeTerminalState?.(session, pane)?.focus === 'prompt') {
+          throw Object.assign(new Error('permission prompt open'), { status: 409 });
+        }
+        if (adapter?.observeTerminalState?.(session, pane)?.run?.active === true) {
+          throw Object.assign(new Error('session is not idle'), { status: 409 });
+        }
+        if (typeof adapter?.idleTurnState === 'function') {
+          const st = await adapter.idleTurnState(session, pane);
+          if (st?.state === 'busy') throw Object.assign(new Error('session is not idle'), { status: 409 });
+        }
+        if (!session.source_transcript && typeof adapter?.findTranscript === 'function') {
+          try { session.source_transcript = await adapter.findTranscript(session, session.account_dir) || null; } catch {}
+        }
+        const baseline = adapter?.submitBaseline ? adapter.submitBaseline(session, pane, { midTurn: false }) : null;
+        const boundary = typeof adapter?.leadInputBoundary === 'function' ? await adapter.leadInputBoundary(session, pane) : null;
+        const prior = session.follow_updates?.[submitId] || null;
+        const now = new Date().toISOString();
+        session.follow_updates ||= {};
+        followRec = session.follow_updates[submitId] = {
+          id: submitId,
+          attempt_id: prior?.attempt_id || crypto.randomUUID(),
+          session_instance: session.session_instance,
+          pane_generation: session.pane_generation || 1,
+          account: session.account || defaultAccount(session.cli),
+          cli: session.cli,
+          cli_session_id: session.cli_session_id || null,
+          account_dir: session.account_dir || null,
+          transcript_path: session.source_transcript || null,
+          text_digest: followUpdate.textDigest,
+          proof_digest: proofDigest,
+          text,
+          state: 'uncertain',
+          turn_ended: false,
+          fenced: true,
+          paste_attempted: false,
+          enter_attempted: false,
+          baseline,
+          boundary,
+          protected_boundary: null,
+          attempt_end_seq: session.turn_end_seq || 0,
+          attempt_forwarded_end_seq: session.forwarded_turn_end_seq || 0,
+          created_at: prior?.created_at || now,
+          updated_at: now,
+        };
+        // Persist binding and fence before paste.
+        await this.persistSessions();
+        return { followRec, baseline };
+      },
+      finishLocked: async (session, prep, result, error, helpers) => {
+        const rec = prep?.followRec || session.follow_updates?.[submitId];
+        if (!rec) return result;
+        if (error) {
+          if (rec.state === 'uncertain') {
+            let dropped = !rec.paste_attempted;
+            if (!dropped && !rec.enter_attempted && error.message === 'tmux submit failed' && typeof adapters[session.cli]?.submitCheck === 'function' && prep?.baseline) {
+              try {
+                const physical = this.legacySubmitPane(session);
+                const verdict = await adapters[session.cli].submitCheck(session, this.pane(name, false, 0, physical.target), prep.baseline, text, { midTurn: false });
+                if (verdict === 'dropped') dropped = true;
+              } catch {}
+            }
+            if (dropped) {
+              rec.state = 'no_effect';
+              rec.fenced = false;
+              delete rec.text;
+              rec.updated_at = new Date().toISOString();
+              helpers?.removeIntent?.();
+              await this.persistSessions();
+            }
           }
-        } else if (prior.state === 'consumed' && !prior.turn_ended && (session.turn_end_seq || 0) > (prior.attempt_end_seq || 0)) {
-          prior.turn_ended = true;
-          prior.fenced = false;
-          delete prior.text;
-          prior.updated_at = new Date().toISOString();
+          return result;
         }
-        if (prior.state === 'consumed' || prior.state === 'uncertain') {
-          await this.persistSessions();
-          return {
-            ok: true,
-            duplicate: true,
-            follow_update: { state: prior.state, turn_ended: Boolean(prior.turn_ended) },
-            session_instance: prior.session_instance,
-            pane_generation: prior.pane_generation,
-            account: prior.account,
-          };
-        }
-      }
-
-      if (session.end_reason) throw Object.assign(new Error(session.end_reason), { status: 409 });
-      if (this.protectedReadiness?.has(session) || session.active_switch || session.archived_pending || session.status !== 'ready') {
-        throw Object.assign(new Error('session is not ready'), { status: 409 });
-      }
-      if (session.compacting) throw Object.assign(new Error('session is compacting'), { status: 409 });
-      if (session.prompt_open || session.turn_active || Object.keys(session.protected_submits || {}).length > 0) {
-        throw Object.assign(new Error('session is not idle'), { status: 409 });
-      }
-      if (Object.values(session.follow_updates || {}).some(item => item && item.id !== submitId && item.fenced)) {
-        throw Object.assign(new Error('follow update already in progress'), { status: 409 });
-      }
-      this.typing.assertUnattended(session);
-      if (this.legacySubmitClaims.has(name) || this.submitting.has(name)) {
-        throw Object.assign(new Error('submission is being verified'), { status: 503 });
-      }
-      physical = this.legacySubmitPane(session);
-      if (this.typing.hasTakenOver(session)) this.assertLegacyComposer(session, adapter, physical.target);
-      const pane = this.pane(name, false, 0, physical.target);
-      if (typeof adapter?.idleTurnState === 'function') {
-        const st = await adapter.idleTurnState(session, pane);
-        if (st?.state === 'busy') throw Object.assign(new Error('session is not idle'), { status: 409 });
-      }
-      if (!session.source_transcript && typeof adapter?.findTranscript === 'function') {
-        try { session.source_transcript = await adapter.findTranscript(session, session.account_dir) || null; } catch {}
-      }
-      baseline = adapter?.submitBaseline ? adapter.submitBaseline(session, pane, { midTurn: false }) : null;
-      const boundary = typeof adapter?.leadInputBoundary === 'function' ? await adapter.leadInputBoundary(session, pane) : null;
-
-      claim = { session, binding: submitBinding(session), submitId };
-      this.legacySubmitClaims.set(name, claim);
-      this.submitting.add(name);
-      this.idleSince.delete(name);
-
-      session.follow_updates ||= {};
-      const now = new Date().toISOString();
-      const rec = session.follow_updates[submitId] = {
-        id: submitId,
-        attempt_id: prior?.attempt_id || crypto.randomUUID(),
-        session_instance: session.session_instance,
-        pane_generation: session.pane_generation || 1,
-        account: session.account || defaultAcct,
-        text_digest: textDigest(text),
-        text,
-        state: 'uncertain',
-        turn_ended: false,
-        fenced: true,
-        paste_attempted: false,
-        enter_attempted: false,
-        baseline,
-        boundary,
-        attempt_end_seq: session.turn_end_seq || 0,
-        attempt_forwarded_end_seq: session.forwarded_turn_end_seq || 0,
-        created_at: prior?.created_at || now,
-        updated_at: now,
-      };
-      // Persist binding and fence before paste.
-      await this.persistSessions();
-
-      const buffer = `wc-${crypto.randomUUID()}`;
-      if (!this.tmux(['load-buffer', '-b', buffer, '-'], { input: text }).ok) {
-        rec.state = 'no_effect';
-        rec.fenced = false;
-        delete rec.text;
-        rec.updated_at = new Date().toISOString();
-        await this.persistSessions();
-        throw Object.assign(new Error('tmux buffer failed'), { status: 409 });
-      }
-      rec.paste_attempted = true;
-      if (!this.tmux(['paste-buffer', '-p', '-d', '-b', buffer, '-t', physical.target]).ok) {
-        this.tmux(['delete-buffer', '-b', buffer]);
-        rec.updated_at = new Date().toISOString();
-        await this.persistSessions();
-        throw Object.assign(new Error('tmux submit failed'), { status: 409 });
-      }
-      if ((this.pasteSettleMs ?? 50) > 0) await new Promise(resolve => setTimeout(resolve, this.pasteSettleMs ?? 50));
-      rec.enter_attempted = true;
-      rec.updated_at = new Date().toISOString();
-      await this.persistSessions();
-      if (!this.tmux(['send-keys', '-t', physical.target, 'Enter']).ok) {
-        throw Object.assign(new Error('tmux submit failed'), { status: 409 });
-      }
-      return { verify: { session, rec, adapter, physical, baseline } };
-    });
-
-    if (!first?.verify) return first;
-    const { session, rec, adapter, physical: targetPane } = first.verify;
-    try {
-      const deadline = Date.now() + (this.submitVerifyTimeoutMs ?? 1000);
-      let proven = false;
-      let verdict = 'inconclusive';
-      do {
-        if (this.sessions[name] !== session) break;
-        proven = await this.checkFollowUpdateTranscriptEvidence(session, rec, adapter);
-        if (proven) break;
-        if (typeof adapter?.submitCheck === 'function' && rec.baseline) {
-          try {
-            verdict = await adapter.submitCheck(session, this.pane(name, false, 0, targetPane.target), rec.baseline, text, { midTurn: false });
-          } catch {}
-          if (verdict === 'dropped') break;
-        }
-        if (Date.now() < deadline) {
-          await new Promise(resolve => setTimeout(resolve, Math.min(this.submitVerifyPollMs ?? 100, Math.max(0, deadline - Date.now()))));
-        }
-      } while (Date.now() < deadline);
-
-      return await this.withSessionLock(name, async () => {
-        if (this.sessions[name] !== session || session.follow_updates?.[submitId] !== rec) {
-          return {
-            ok: true,
-            follow_update: { state: 'uncertain', turn_ended: false },
-            session_instance: rec.session_instance,
-            pane_generation: rec.pane_generation,
-            account: rec.account,
-          };
-        }
-        if (proven) {
+        const ev = helpers?.followEvidence;
+        if (ev?.consumed) {
           rec.state = 'consumed';
-          rec.turn_ended = (session.turn_end_seq || 0) > (rec.attempt_end_seq || 0);
+          rec.turn_ended = Boolean(ev.turn_ended);
           rec.fenced = !rec.turn_ended;
+          if (ev.transcript_path) rec.transcript_path = ev.transcript_path;
+          if (rec.turn_ended) delete rec.text;
           if (!rec.turn_ended) session.turn_active = true;
-          delete rec.text;
-        } else if (verdict === 'dropped') {
+          helpers?.removeIntent?.();
+        } else if (helpers?.followDropped) {
           rec.state = 'no_effect';
           rec.fenced = false;
           delete rec.text;
+          helpers?.removeIntent?.();
         } else {
           rec.state = 'uncertain';
           rec.turn_ended = false;
           rec.fenced = true;
+          if (helpers?.intent) {
+            helpers.intent.state = 'uncertain';
+            helpers.intent.acknowledged = true;
+          }
         }
         rec.updated_at = new Date().toISOString();
         await this.persistSessions();
-        return {
-          ok: true,
-          follow_update: { state: rec.state, turn_ended: rec.turn_ended },
-          session_instance: rec.session_instance,
-          pane_generation: rec.pane_generation,
-          account: rec.account,
-        };
-      });
-    } finally {
-      if (this.legacySubmitClaims.get(name) === claim) {
-        this.legacySubmitClaims.delete(name);
-        this.submitting.delete(name);
-      }
-    }
+        return this.followUpdateResponse(rec);
+      },
+    });
   }
   async submit(name, text, { allowStarting = false, submitId = null, midTurn = false, restartContext = false } = {}) {
     return this.runSubmit(name, text, {
@@ -4192,7 +4231,7 @@ class MachineService {
   }
   async runSubmit(name, text, {
     allowStarting = false, submitId, midTurn = false, includeTurnEndSeq = false, restartContext = false,
-    prepareLocked, finishLocked, validateLocked,
+    followUpdate = null, prepareLocked, finishLocked, validateLocked,
   }) {
     this.submitting ||= new Set();
     this.legacySubmitClaims ||= new Map();
@@ -4223,7 +4262,7 @@ class MachineService {
       if (!allowStarting) {
         this.assertSuccessionInput(session);
         if (session.lead_input?.enrolled) throw Object.assign(new Error('session is enrolled in lead-input'), { status: 409 });
-        if (leadInput.isFollowUpdateFenced(session)) throw Object.assign(new Error('session is fenced by follow update'), { status: 409 });
+        if (leadInput.isFollowUpdateFenced(session, followUpdate && submitId ? { excludeId: submitId } : undefined)) throw Object.assign(new Error('session is fenced by follow update'), { status: 409 });
       }
     };
     const assertWritable = () => {
@@ -4292,6 +4331,14 @@ class MachineService {
       if (protectedSubmit) this.preparingSubmitEnter.set(session, trackingId);
       try {
         await captureProtectedBoundary();
+        if (followUpdate && prep?.followRec) {
+          prep.followRec.enter_attempted = true;
+          if (protectedSubmit && session.protected_submit) {
+            prep.followRec.protected_boundary = JSON.parse(json(session.protected_submit));
+          }
+          prep.followRec.updated_at = new Date().toISOString();
+          await this.persistSessions();
+        }
         attemptForwardedEndSeq = session.forwarded_turn_end_seq || 0;
         let refused;
         try { assertTarget(); } catch (error) { refused = error; }
@@ -4334,6 +4381,10 @@ class MachineService {
           assertTarget();
           if (needsEmptyComposer) this.assertLegacyComposer(session, adapter, physical.target);
           attemptedPaste = true;
+          if (followUpdate && prep?.followRec) {
+            prep.followRec.paste_attempted = true;
+            prep.followRec.updated_at = new Date().toISOString();
+          }
           if (!this.tmux(['paste-buffer', '-p', '-d', '-b', buffer, '-t', physical.target]).ok) throw Object.assign(new Error('tmux submit failed'), { status: 409 });
         } catch (error) {
           this.tmux(['delete-buffer', '-b', buffer]);
@@ -4412,10 +4463,10 @@ class MachineService {
       }
     };
     const claim = { session, binding, submitId };
-    const settle = async (result, error) => {
+    const settle = async (result, error, finishHelpers = null) => {
       try {
         if (this.sessions[name] === session && sameSubmitBinding(session, binding) && this.legacySubmitClaims.get(name) === claim) {
-          result = await finishLocked?.(session, prep, result, error) ?? result;
+          result = await finishLocked?.(session, prep, result, error, finishHelpers || { intent, removeIntent }) ?? result;
         }
         if (error) throw error;
         return result;
@@ -4423,36 +4474,75 @@ class MachineService {
     };
 
     // Recover retained and preexisting protected receipts outside the terminal mutation lock.
-    const retained = submitId && !legacyAttempt(session, submitId) && await this.retainedLegacySubmit(name, submitId);
-    if (submitId && !this.legacySubmitClaims.has(name) && session.accepted_submits?.[submitId]?.accepted === false && legacyAttempt(session, submitId)?.state !== 'terminal_transferred') {
+    const retainedFollow = followUpdate && submitId && !session.follow_updates?.[submitId]
+      ? await this.retainedFollowUpdate(name, submitId)
+      : null;
+    const retained = !followUpdate && submitId && !legacyAttempt(session, submitId) && await this.retainedLegacySubmit(name, submitId);
+    if (!followUpdate && submitId && !this.legacySubmitClaims.has(name) && session.accepted_submits?.[submitId]?.accepted === false && legacyAttempt(session, submitId)?.state !== 'terminal_transferred') {
       await this.getSubmissionStatus(name, submitId);
     }
     try {
       const first = await this.withSessionLock(name, async () => {
         if (await this.isWatchedSubmitId(session, submitId)) throw Object.assign(new Error('message start identity reserved'), { status: 409 });
         const previous = legacyAttempt(session, submitId);
-        if (previous?.state === 'terminal_transferred') return legacyTransferResult(previous);
-        if (!previous && retained?.state === 'terminal_transferred') return legacyTransferResult(retained);
+        if (!followUpdate) {
+          if (previous?.state === 'terminal_transferred') return legacyTransferResult(previous);
+          if (!previous && retained?.state === 'terminal_transferred') return legacyTransferResult(retained);
+        }
+        if (followUpdate) {
+          const priorFollow = session.follow_updates?.[submitId] || (retainedFollow && retainedFollow.session_instance === followUpdate.session_instance ? retainedFollow : null);
+          if (priorFollow) {
+            if (priorFollow.session_instance !== followUpdate.session_instance ||
+                priorFollow.pane_generation !== followUpdate.pane_generation ||
+                priorFollow.account !== followUpdate.account ||
+                priorFollow.text_digest !== followUpdate.textDigest) {
+              throw Object.assign(new Error('follow_update attempt mismatch'), { status: 409 });
+            }
+            if (priorFollow.state === 'uncertain' || (priorFollow.state === 'consumed' && !priorFollow.turn_ended)) {
+              const ev = await this.checkFollowUpdateEvidence(session, priorFollow, adapter);
+              if (priorFollow.state === 'uncertain' && ev?.consumed) {
+                priorFollow.state = 'consumed';
+                priorFollow.turn_ended = Boolean(ev.turn_ended);
+                priorFollow.fenced = !priorFollow.turn_ended;
+                if (ev.transcript_path) priorFollow.transcript_path = ev.transcript_path;
+                if (priorFollow.turn_ended) delete priorFollow.text;
+                priorFollow.updated_at = new Date().toISOString();
+              } else if (priorFollow.state === 'consumed' && !priorFollow.turn_ended && ev?.consumed && ev?.turn_ended) {
+                priorFollow.turn_ended = true;
+                priorFollow.fenced = false;
+                delete priorFollow.text;
+                priorFollow.updated_at = new Date().toISOString();
+              }
+              if (session.follow_updates?.[submitId] === priorFollow) await this.persistSessions();
+              else await this.updateRetainedFollowUpdate(name, priorFollow);
+            }
+            if (priorFollow.state === 'consumed' || priorFollow.state === 'uncertain') {
+              return this.followUpdateResponse(priorFollow, { duplicate: true });
+            }
+          }
+        }
         assertAdmitted();
         validateLocked?.(session, adapter);
-        if (restartContext && session.restart_submit?.submit_id === submitId) {
-          return {
-            ok: true, duplicate: true, turn_start_seq: session.restart_submit.turn_start_seq,
-            ...(Number.isInteger(session.restart_submit.turn_end_seq) ? { turn_end_seq: session.restart_submit.turn_end_seq } : {}),
+        if (!followUpdate) {
+          if (restartContext && session.restart_submit?.submit_id === submitId) {
+            return {
+              ok: true, duplicate: true, turn_start_seq: session.restart_submit.turn_start_seq,
+              ...(Number.isInteger(session.restart_submit.turn_end_seq) ? { turn_end_seq: session.restart_submit.turn_end_seq } : {}),
+            };
+          }
+          const persisted = submitId && Object.hasOwn(session.accepted_submits || {}, submitId) ? session.accepted_submits[submitId] : null;
+          const cached = submitId && this.acceptedSubmits.get(name)?.get(submitId);
+          const saved = (persisted?.accepted ? persisted : null) || cached || (previous?.acknowledged ? previous : null);
+          if (saved) return {
+            ok: true, duplicate: true,
+            ...(cached?.provenDigest === textDigest(text) ? submitEvidence(submitId) : {}),
+            ...(keepSeq && Number.isInteger(saved.turnEndSeq) ? { turn_end_seq: saved.turnEndSeq } : {}),
+            ...(saved.generation ? { generation: saved.generation } : {}),
+            ...(protectedSubmit ? { submission: { id: submitId, state: saved.state === 'uncertain' ? 'running' : saved.state || 'running' } } : {}),
           };
         }
-        const persisted = submitId && Object.hasOwn(session.accepted_submits || {}, submitId) ? session.accepted_submits[submitId] : null;
-        const cached = submitId && this.acceptedSubmits.get(name)?.get(submitId);
-        const saved = (persisted?.accepted ? persisted : null) || cached || (previous?.acknowledged ? previous : null);
-        if (saved) return {
-          ok: true, duplicate: true,
-          ...(cached?.provenDigest === textDigest(text) ? submitEvidence(submitId) : {}),
-          ...(keepSeq && Number.isInteger(saved.turnEndSeq) ? { turn_end_seq: saved.turnEndSeq } : {}),
-          ...(saved.generation ? { generation: saved.generation } : {}),
-          ...(protectedSubmit ? { submission: { id: submitId, state: saved.state === 'uncertain' ? 'running' : saved.state || 'running' } } : {}),
-        };
         if (!allowStarting) this.typing.assertUnattended(session);
-        if (retained && !previous) throw Object.assign(new Error('submission outcome is uncertain'), { status: 503 });
+        if (!followUpdate && retained && !previous) throw Object.assign(new Error('submission outcome is uncertain'), { status: 503 });
         if (this.legacySubmitClaims.has(name)) throw Object.assign(new Error('submission is being verified'), { status: 503 });
         physical = allowStarting ? { target: name, server: null } : this.legacySubmitPane(session);
         takeoverStamp = stamp();
@@ -4461,18 +4551,20 @@ class MachineService {
         if (adapter?.submitBaseline && adapter?.submitCheck) baseline = adapter.submitBaseline(session, this.pane(name, false, 0, physical.target), { midTurn });
         // Only the exact stored draft can resume by Enter. The anonymous
         // compatibility retry is limited to the same live pre-takeover pane.
-        const pending = previous || (!submitId && !takeoverStamp && session.legacy_submit_attempts?.findLast(item =>
-          item.anonymous && item.text === text && item.state === 'pending_enter'));
-        const resume = Boolean(pending?.state === 'pending_enter' && pending.text === text && sameSubmitBinding(session, pending) &&
+        const isFollowRetry = Boolean(followUpdate && session.follow_updates?.[submitId]?.state === 'no_effect');
+        const pending = isFollowRetry ? null : (previous || (!submitId && !takeoverStamp && session.legacy_submit_attempts?.findLast(item =>
+          item.anonymous && item.text === text && item.state === 'pending_enter')));
+        const resume = Boolean(!isFollowRetry && pending?.state === 'pending_enter' && pending.text === text && sameSubmitBinding(session, pending) &&
           pending.server === physical.server && pending.target === physical.target && !takeoverStamp && baseline?.hasPendingText);
-        if (previous && !resume) throw Object.assign(new Error('submission outcome is uncertain'), { status: 503 });
+        if (!isFollowRetry && previous && !resume) throw Object.assign(new Error('submission outcome is uncertain'), { status: 503 });
         if (resume) { intent = pending; trackingId = intent.id; }
         this.legacySubmitClaims.set(name, claim);
         this.submitting.add(name);
         claimed = true;
         this.idleSince.delete(name);
         try {
-          prep = await prepareLocked?.(session, adapter);
+          prep = await prepareLocked?.(session, adapter, { physical });
+          if (prep && 'baseline' in prep) baseline = prep.baseline;
           managedGeneration = prep?.generation;
           guardedResume = prep?.guardedResume;
           attemptEndSeq = session.turn_end_seq || 0;
@@ -4480,6 +4572,10 @@ class MachineService {
           await stageWrite(!(resume || (allowStarting && baseline?.hasPendingText && this.pendingPastes.get(name) === text)));
           if (!baseline) {
             if (allowStarting && adapter?.retryStartupEnter) this.retryPiStartupEnter(session);
+            if (followUpdate) {
+              const followEv = await this.checkFollowUpdateEvidence(session, prep?.followRec, adapter);
+              return settle(null, null, { followEvidence: followEv, intent, removeIntent });
+            }
             return settle(await finishAccepted());
           }
         } catch (error) { return settle(null, error); }
@@ -4490,21 +4586,57 @@ class MachineService {
       for (let attempt = 0; attempt <= (this.submitMaxRetries ?? 2); attempt++) {
         const deadline = Date.now() + (this.submitVerifyTimeoutMs ?? 1000);
         let verdict;
+        let followEv = null;
         do {
           if (transferResult()) break;
           assertLive();
-          if (!midTurn && (session.turn_end_seq || 0) !== attemptEndSeq) { verdict = 'accepted'; break; }
+          if (followUpdate) {
+            followEv = await this.checkFollowUpdateEvidence(session, prep?.followRec, adapter);
+            if (followEv?.consumed) { verdict = 'accepted'; break; }
+          } else if (!midTurn && (session.turn_end_seq || 0) !== attemptEndSeq) {
+            verdict = 'accepted';
+            break;
+          }
           verdict = await adapter.submitCheck(session, this.pane(name, false, 0, physical.target), baseline, text, { midTurn });
-          if (verdict === 'accepted' || transferResult()) break;
+          if (followUpdate ? verdict === 'dropped' : (verdict === 'accepted' || transferResult())) break;
           if (Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, Math.min(this.submitVerifyPollMs ?? 100, Math.max(0, deadline - Date.now()))));
         } while (Date.now() < deadline);
-        const accepted = verdict === 'accepted' || verdict === 'inconclusive';
-        const proven = !transferResult() && accepted && Boolean(submitId) && await adapter.submitEvidence?.(session, baseline, text) === true;
+        if (followUpdate && !followEv?.consumed) {
+          followEv = await this.checkFollowUpdateEvidence(session, prep?.followRec, adapter);
+        }
+        const accepted = followUpdate ? Boolean(followEv?.consumed) : (verdict === 'accepted' || verdict === 'inconclusive');
+        const proven = !transferResult() && accepted && Boolean(submitId) && (followUpdate ? true : await adapter.submitEvidence?.(session, baseline, text) === true);
         const result = await this.withSessionLock(name, async () => {
           if (transferResult()) return settle(transferResult());
           assertLive();
           if (this.legacySubmitClaims.get(name) !== claim) throw Object.assign(new Error('submission claim ended'), { status: 409 });
           assertAttempt();
+          if (followUpdate) {
+            if (followEv?.consumed) {
+              return settle(null, null, { followEvidence: followEv, intent, removeIntent });
+            }
+            if (verdict === 'dropped') {
+              if (attempt < (this.submitMaxRetries ?? 2)) {
+                if (this.typing.isActive(session)) throw Object.assign(new Error('submission outcome is uncertain'), { status: 503 });
+                await stageWrite(true);
+                return null;
+              }
+              this.pendingPastes.delete(name);
+              return settle(null, null, { followDropped: true, intent, removeIntent });
+            }
+            if (verdict === 'pending-enter' && attempt < (this.submitMaxRetries ?? 2)) {
+              if (intent) {
+                intent.state = 'pending_enter';
+                this.pendingPastes.set(name, text);
+                await this.persistSessions();
+              }
+              if (this.typing.isActive(session)) throw Object.assign(new Error('submission outcome is uncertain'), { status: 503 });
+              await stageWrite(false);
+              return null;
+            }
+            this.pendingPastes.delete(name);
+            return settle(null, null, { intent, removeIntent });
+          }
           if (accepted) return settle(await finishAccepted(baseline.transcriptSize ?? 0, proven));
           if (intent && verdict === 'pending-enter') {
             intent.state = 'pending_enter';
@@ -4532,6 +4664,8 @@ class MachineService {
         throw error;
       }
       return this.withSessionLock(name, () => transferResult() ? settle(transferResult()) : settle(null, error));
+    } finally {
+      if (claimed) releaseClaim();
     }
   }
   async getSubmissionStatus(name, id, { followUpdate = false } = {}) {
@@ -4539,58 +4673,80 @@ class MachineService {
     const followRec = session?.follow_updates?.[id] || null;
     if (followRec) {
       const adapter = adapters[session.cli];
-      if (followRec.state === 'uncertain') {
-        const proven = await this.checkFollowUpdateTranscriptEvidence(session, followRec, adapter);
+      if (followRec.state === 'uncertain' || (followRec.state === 'consumed' && !followRec.turn_ended)) {
+        const ev = await this.checkFollowUpdateEvidence(session, followRec, adapter);
         await this.withSessionLock(name, async () => {
           if (this.sessions[name] !== session || session.follow_updates?.[id] !== followRec) return;
-          if (proven) {
-            followRec.state = 'consumed';
-            followRec.turn_ended = (session.turn_end_seq || 0) > (followRec.attempt_end_seq || 0);
-            followRec.fenced = !followRec.turn_ended;
-            delete followRec.text;
-            followRec.updated_at = new Date().toISOString();
-            await this.persistSessions();
-          } else if (session.status === 'stopped' && !followRec.enter_attempted && !followRec.paste_attempted) {
-            followRec.state = 'no_effect';
+          if (followRec.state === 'uncertain') {
+            if (ev?.consumed) {
+              followRec.state = 'consumed';
+              followRec.turn_ended = Boolean(ev.turn_ended);
+              followRec.fenced = !followRec.turn_ended;
+              if (ev.transcript_path) followRec.transcript_path = ev.transcript_path;
+              if (followRec.turn_ended) delete followRec.text;
+              followRec.updated_at = new Date().toISOString();
+              await this.persistSessions();
+            } else if (session.status === 'stopped' && !followRec.enter_attempted && !followRec.paste_attempted) {
+              followRec.state = 'no_effect';
+              followRec.fenced = false;
+              delete followRec.text;
+              followRec.updated_at = new Date().toISOString();
+              await this.persistSessions();
+            }
+          } else if (followRec.state === 'consumed' && !followRec.turn_ended && ev?.consumed && ev?.turn_ended) {
+            followRec.turn_ended = true;
             followRec.fenced = false;
             delete followRec.text;
             followRec.updated_at = new Date().toISOString();
             await this.persistSessions();
           }
         });
-      } else if (followRec.state === 'consumed' && !followRec.turn_ended && (session.turn_end_seq || 0) > (followRec.attempt_end_seq || 0)) {
-        await this.withSessionLock(name, async () => {
-          if (this.sessions[name] !== session || session.follow_updates?.[id] !== followRec) return;
-          followRec.turn_ended = true;
-          followRec.fenced = false;
-          delete followRec.text;
-          followRec.updated_at = new Date().toISOString();
-          await this.persistSessions();
-        });
       }
-      return {
-        submission: {
-          id,
-          state: followRec.state === 'consumed' ? (followRec.turn_ended ? 'done' : 'running') : (followRec.state === 'no_effect' ? 'aborted' : 'pending'),
-        },
-        follow_update: { state: followRec.state, turn_ended: Boolean(followRec.turn_ended) },
-        session_instance: followRec.session_instance,
-        pane_generation: followRec.pane_generation,
-        account: followRec.account,
-      };
+      return this.followUpdateResponse(followRec, { includeOk: false });
     }
     const retainedFollow = await this.retainedFollowUpdate(name, id);
     if (retainedFollow) {
-      return {
-        submission: {
-          id,
-          state: retainedFollow.state === 'consumed' ? (retainedFollow.turn_ended ? 'done' : 'running') : (retainedFollow.state === 'no_effect' ? 'aborted' : 'pending'),
-        },
-        follow_update: { state: retainedFollow.state, turn_ended: Boolean(retainedFollow.turn_ended) },
-        session_instance: retainedFollow.session_instance,
-        pane_generation: retainedFollow.pane_generation,
-        account: retainedFollow.account,
-      };
+      if (retainedFollow.state === 'uncertain' || (retainedFollow.state === 'consumed' && !retainedFollow.turn_ended)) {
+        const sourceView = {
+          name,
+          cli: retainedFollow.cli,
+          cli_session_id: retainedFollow.cli_session_id,
+          account_dir: retainedFollow.account_dir,
+          source_transcript: retainedFollow.transcript_path,
+          session_instance: retainedFollow.session_instance,
+          pane_generation: retainedFollow.pane_generation,
+          account: retainedFollow.account,
+          protected_submit: retainedFollow.protected_boundary || null,
+        };
+        const retainedAdapter = adapters[retainedFollow.cli];
+        const ev = await this.checkFollowUpdateEvidence(sourceView, retainedFollow, retainedAdapter, null, { detached: true });
+        let changed = false;
+        if (retainedFollow.state === 'uncertain') {
+          if (ev?.consumed) {
+            retainedFollow.state = 'consumed';
+            retainedFollow.turn_ended = Boolean(ev.turn_ended);
+            retainedFollow.fenced = !retainedFollow.turn_ended;
+            if (ev.transcript_path) retainedFollow.transcript_path = ev.transcript_path;
+            if (retainedFollow.turn_ended) delete retainedFollow.text;
+            retainedFollow.updated_at = new Date().toISOString();
+            changed = true;
+          } else if (!retainedFollow.enter_attempted && !retainedFollow.paste_attempted) {
+            retainedFollow.state = 'no_effect';
+            retainedFollow.fenced = false;
+            delete retainedFollow.text;
+            retainedFollow.updated_at = new Date().toISOString();
+            changed = true;
+          }
+        } else if (retainedFollow.state === 'consumed' && !retainedFollow.turn_ended && ev?.consumed && ev?.turn_ended) {
+          retainedFollow.turn_ended = true;
+          retainedFollow.fenced = false;
+          delete retainedFollow.text;
+          retainedFollow.updated_at = new Date().toISOString();
+          changed = true;
+        }
+        if (changed) await this.updateRetainedFollowUpdate(name, retainedFollow);
+      }
+      return this.followUpdateResponse(retainedFollow, { includeOk: false });
     }
     const attempt = session && legacyAttempt(session, id);
     if (attempt?.state === 'terminal_transferred') return { submission: legacySubmission(attempt) };
@@ -4606,6 +4762,7 @@ class MachineService {
       if (retained) return { submission: legacySubmission(retained) };
       if (followUpdate) {
         return {
+          id,
           submission: { id, state: 'unknown' },
           follow_update: { state: 'uncertain', turn_ended: false },
           ...(session ? {
@@ -6156,8 +6313,10 @@ class MachineService {
         if (!enrolled) {
           current.forwarded_turn_end_seq = turnEndSeq;
           if (current.restart_submit?.turn_end_seq === null) current.restart_submit.turn_end_seq = turnEndSeq;
-          this.settleFollowUpdatesOnTurnEnd(current);
-          this.idleSince?.delete(session); current.turn_active = false; await this.persistSessions();
+          await this.settleFollowUpdatesOnTurnEnd(current, event, turnEndedResult);
+          this.idleSince?.delete(session);
+          if (!leadInput.isFollowUpdateFenced(current)) current.turn_active = false;
+          await this.persistSessions();
         }
       }
       if (event.type === 'usage-source') {
@@ -7418,11 +7577,6 @@ class MachineService {
         if (request.method === 'GET' && pathBits[3] === 'submit' && pathBits.length === 5) {
           return send(response, 200, await this.getSubmissionStatus(name, decodeURIComponent(pathBits[4]), { followUpdate: url.searchParams.get('follow_update') === '1' }));
         }
-        if (request.method === 'GET' && pathBits[3] === 'submit-status' && pathBits.length === 4) {
-          const submitId = url.searchParams.get('submit_id');
-          if (!submitId) die('submit_id required');
-          return send(response, 200, await this.getSubmissionStatus(name, submitId, { followUpdate: true }));
-        }
         if (request.method === 'POST' && pathBits[3] === 'typing' && pathBits.length === 4) {
           try { return send(response, 200, await this.typing.execute(name, await bodyOf(request))); }
           catch (error) { return send(response, error.status || 500, { error: error.message || String(error), ...(error.code ? { code: error.code } : {}), ...(error.typing ? { typing: error.typing } : {}), ...(error.refused ? { refused: true } : {}), ...(error.no_effect ? { no_effect: true } : {}), ...(error.reason ? { reason: error.reason } : {}), ...(error.guidance ? { guidance: error.guidance } : {}) }); }
@@ -7711,7 +7865,14 @@ class MachineService {
         if (!this.config.hub_url) return send(response, 503, { error: 'hub unavailable' });
         let relay;
         const relayPath = { '/v1/agent/assistant': 'assistant', '/v1/agent/project-lead': 'project-lead', '/v1/agent/package': 'package', '/v1/agent/board': 'board' }[url.pathname];
-        try { relay = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/${relayPath}`, 'POST', { [HUB_HEADER]: await this.secret() }, { ...input, calling_session: agent.name }, 120000); }
+        let relayedInput = input;
+        if (url.pathname === '/v1/agent/project-lead' && ['follow', 'unfollow'].includes(input?.action)) {
+          const explicitOp = (typeof input?.operation_id === 'string' && input.operation_id.trim())
+            ? input.operation_id.trim()
+            : ((typeof input?.operation === 'string' && input.operation.trim()) ? input.operation.trim() : '');
+          relayedInput = { ...input, operation_id: explicitOp || crypto.randomUUID() };
+        }
+        try { relay = await requestJson(`${this.config.hub_url.replace(/\/$/, '')}/api/machine/${relayPath}`, 'POST', { [HUB_HEADER]: await this.secret() }, { ...relayedInput, calling_session: agent.name }, 120000); }
         catch { return send(response, 503, { error: 'hub unavailable' }); }
         if (relay.status >= 502 && relay.status <= 504) return send(response, 503, { error: 'hub unavailable' });
         response.writeHead(url.pathname === '/v1/agent/board' ? relay.status : (relay.status >= 200 && relay.status < 300 ? 200 : relay.status), { 'content-type': 'application/json; charset=utf-8' });

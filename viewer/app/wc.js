@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
 const https = require('node:https');
+const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const { PHYSICAL_CLI } = require('../../connectors').antigravitySelection;
 
@@ -185,12 +186,14 @@ function assistantRequest(operation, tail, projectLead = false) {
   if (['follow', 'unfollow'].includes(operation)) {
     if (parsed.generation !== undefined) {
       const generation = Number(parsed.generation);
-      if (!Number.isInteger(generation) || generation < 1) throw new Error('generation must be a positive integer');
-      body.generation = generation;
+      if (!Number.isInteger(generation) || generation < 0) throw new Error('generation must be a non-negative integer');
+      body.expected_generation = generation;
     }
     if (parsed.operation !== undefined) {
       if (!parsed.operation) throw new Error('operation must be non-empty');
-      body.operation = parsed.operation;
+      body.operation_id = parsed.operation;
+    } else {
+      body.operation_id = crypto.randomUUID();
     }
   }
   if (operation === 'follow-history' && parsed._[0]) body.thread = parsed._[0];

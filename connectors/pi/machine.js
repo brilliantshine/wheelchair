@@ -2,6 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
+const crypto = require('node:crypto');
 const { spawnSync, execFile } = require('node:child_process');
 const { classify } = require('../../machine/lib/steps');
 const c = require('../common');
@@ -43,7 +44,10 @@ function extractPiUserText(content) {
   if (!Array.isArray(content)) return '';
   return content.filter(part => part?.type === 'text' && typeof part.text === 'string').map(part => part.text).join('');
 }
-function readPiUserRows(file, startOffset) {
+function sha256(text) {
+  return crypto.createHash('sha256').update(String(text || ''), 'utf8').digest('hex');
+}
+function readPiRowsWithOffsets(file, startOffset = 0) {
   if (!file || !Number.isSafeInteger(startOffset) || startOffset < 0) return { readable: false, rows: [] };
   let fd;
   try {
@@ -58,12 +62,17 @@ function readPiUserRows(file, startOffset) {
       if (!n) throw new Error('short transcript read');
       read += n;
     }
-    const lines = buffer.toString('utf8').split('\n');
-    lines.pop();
     const rows = [];
-    for (const line of lines) {
+    let pos = 0;
+    while (pos < buffer.length) {
+      const nl = buffer.indexOf(0x0a, pos);
+      if (nl === -1) break;
+      const line = buffer.subarray(pos, nl).toString('utf8').replace(/\r$/, '');
+      const offset = startOffset + pos;
+      const endOffset = startOffset + nl + 1;
+      pos = nl + 1;
       if (!line.trim()) continue;
-      try { rows.push(JSON.parse(line)); } catch {}
+      try { rows.push({ offset, endOffset, row: JSON.parse(line) }); } catch {}
     }
     return { readable: true, rows };
   } catch {
@@ -71,6 +80,10 @@ function readPiUserRows(file, startOffset) {
   } finally {
     if (fd !== undefined) fs.closeSync(fd);
   }
+}
+function readPiUserRows(file, startOffset) {
+  const { readable, rows } = readPiRowsWithOffsets(file, startOffset);
+  return { readable, rows: rows.map(item => item.row) };
 }
 module.exports = {
   shellToolsOnly() { return true; },
@@ -303,5 +316,67 @@ module.exports = {
     const { readable, rows } = readPiUserRows(session.source_transcript, startOffset);
     if (!readable) return false;
     return rows.some(row => row?.type === 'message' && row?.message?.role === 'user' && normalizeInput(extractPiUserText(row.message.content)) === wanted);
+  },
+  async followUpdateEvidence(session, rec, event = null) {
+    const file = session?.source_transcript
+      || rec?.transcript_path
+      || (session?.cli_session_id && session?.account_dir ? await module.exports.findTranscript(session, session.account_dir) : null);
+    if (!file) return { consumed: false, turn_ended: false };
+    let startOffset = null;
+    if (rec?.baseline?.bound) {
+      if (!Number.isSafeInteger(rec.baseline.transcriptSize) || rec.baseline.transcriptSize < 0) {
+        return { consumed: false, turn_ended: false };
+      }
+      startOffset = rec.baseline.transcriptSize;
+    } else if (rec?.transcript_path && Number.isSafeInteger(rec?.baseline?.transcriptSize) && rec.baseline.transcriptSize >= 0) {
+      startOffset = rec.baseline.transcriptSize;
+    } else if (session?.cli_session_id && file.endsWith(`_${session.cli_session_id}.jsonl`)) {
+      startOffset = 0;
+    } else {
+      return { consumed: false, turn_ended: false };
+    }
+    const wantedText = typeof rec?.text === 'string' && rec.text ? normalizeInput(rec.text) : null;
+    const wantedDigest = typeof rec?.proof_digest === 'string' && rec.proof_digest ? rec.proof_digest : (wantedText ? sha256(wantedText) : null);
+    if (!wantedText && !wantedDigest) return { consumed: false, turn_ended: false };
+    const { readable, rows } = readPiRowsWithOffsets(file, 0);
+    if (!readable) return { consumed: false, turn_ended: false };
+    let userOrdinal = 0;
+    let matched = null;
+    for (const item of rows) {
+      if (item.row?.type !== 'message' || item.row?.message?.role !== 'user') continue;
+      userOrdinal += 1;
+      if (item.offset < startOffset || matched) continue;
+      const norm = normalizeInput(extractPiUserText(item.row.message.content));
+      const matches = wantedText ? norm === wantedText : sha256(norm) === wantedDigest;
+      if (matches) matched = { offset: item.offset, turnNumber: userOrdinal };
+    }
+    if (!matched) return { consumed: false, turn_ended: false };
+    const nextUser = rows.find(item => item.offset > matched.offset && item.row?.type === 'message' && item.row?.message?.role === 'user');
+    const turnSlice = rows.filter(item => item.offset > matched.offset && (!nextUser || item.offset < nextUser.offset));
+    let turnEnded = Boolean(nextUser);
+    if (!turnEnded && event && ['turn-ended', 'turn-failed', 'limit-hit'].includes(event.type)) {
+      const eventTurn = event.turn_id !== undefined && event.turn_id !== null && Number.isInteger(Number(event.turn_id))
+        ? Number(event.turn_id)
+        : null;
+      if (event.type === 'turn-ended') {
+        if (typeof event.entry_id === 'string' && event.entry_id) {
+          const inTurn = turnSlice.some(item => item.row?.type === 'message' && item.row?.message?.role === 'assistant' && item.row.id === event.entry_id);
+          if (inTurn && (eventTurn === null || eventTurn === matched.turnNumber)) turnEnded = true;
+        } else if (event.entry_id == null && eventTurn !== null && eventTurn === matched.turnNumber) {
+          turnEnded = true;
+        }
+      } else if (eventTurn !== null && eventTurn === matched.turnNumber) {
+        turnEnded = true;
+      } else if (turnSlice.some(item => item.row?.type === 'message' && item.row?.message?.role === 'assistant' && ['error', 'aborted'].includes(item.row?.message?.stopReason))) {
+        turnEnded = true;
+      }
+    }
+    if (!turnEnded) {
+      const lastAssistant = turnSlice.findLast(item => item.row?.type === 'message' && item.row?.message?.role === 'assistant');
+      if (lastAssistant && ['stop', 'end_turn', 'length', 'error', 'aborted'].includes(lastAssistant.row?.message?.stopReason)) {
+        turnEnded = true;
+      }
+    }
+    return { consumed: true, turn_ended: turnEnded, turn_number: matched.turnNumber, transcript_path: file };
   },
 };
