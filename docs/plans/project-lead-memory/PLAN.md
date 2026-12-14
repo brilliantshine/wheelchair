@@ -161,6 +161,17 @@ Update the project-lead role and the [assistant and project lead guide](../../gu
 | Intent | minor | Focused message-start checks were missing. | upheld | List the machine and hub message-start coverage directly. |
 | Mechanics | none | No findings. | — | — |
 
+### Round 4 — 2026-12-13
+
+**Lanes:** intent and mechanics, providers recorded at dispatch.
+
+**Input:** `916e47bb32ace21b4d489cbd16324db2ed7b1fad`. **State:** reserved.
+
+**Changed since Round 3:** use a fresh current-generation special conversation and its existing per-thread machine copy; retire old delivery and pending input while keeping history readable; add message-start checks.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
