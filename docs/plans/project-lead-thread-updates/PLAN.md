@@ -264,7 +264,7 @@ flowchart TD
 | T10 | Match the approved mobile empty-list spacing (tricky) | viewer/pages/assistant-popup.css, popup markup if needed, and comparison | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-19 | Mobile popup checks and phone mockup | done |
 | T11 | Unblock ordinary input behind a known buffered update (tricky) | viewer/app/project-follow-delivery.js, sessions.js if needed, and delivery tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-20 | Follow delivery and durable admission | done |
 | T12 | Settle the exact discarded enrolled receipt (tricky) | machine/lib/lead-input.js and machine receipt tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-21 | Machine receipt proof and exact Spec | in_progress |
-| T13 | Scope targeted and unfiltered follow history identically (tricky) | viewer/app/project-follow.js and source/history tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-22 | Follow storage, recap and protocol | in_progress |
+| T13 | Scope targeted and unfiltered follow history identically (tricky) | viewer/app/project-follow.js and source/history tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-22 | Follow storage, recap and protocol | done |
 | T14 | Match the approved populated desktop list spacing (tricky) | viewer/pages/thread.css, full conversation markup if needed, and comparison | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-23 | Project lead browser and desktop mockup | in_progress |
 
 ## Log
@@ -362,3 +362,7 @@ Build readiness checked after plan review. Hub and local machine service answere
 
 - 2026-12-14 — T11 accepted (band: self): Retested 45 delivery and durable-admission checks at 546a02e3e. Only an exact enrolled buffered head can complete the older reservation ahead of newly queued ordinary input.
 - 2026-12-14 — Choice: T11, `viewer/test/app-project-follow-delivery.test.js`: use the active-turn receipt reconciliation path to settle the private turn in the race regression.
+
+- 2026-12-14 — T13 accepted (band: self): Retested 95 storage and protocol checks at ce69271fb. Targeted and unfiltered history share source eligibility, including source mutations before the retirement write.
+- 2026-12-14 — Choice: T13, `viewer/app/project-follow.js`: A targeted source with no follow now returns an empty list, matching the unfiltered eligibility filter instead of a synthetic `none` entry.
+- 2026-12-14 — Choice: T13, `viewer/test/app-project-follow.test.js`: Used snapshot overrides to test source changes before reconciliation and compared both recap forms in one lifecycle regression test.
