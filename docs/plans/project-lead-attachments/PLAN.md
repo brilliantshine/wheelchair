@@ -133,6 +133,17 @@ n### Round 1 — 2026-12-13
 | Intent | major | Initializing an empty snapshot can lose a legacy draft (`thread.js:29`, `assistant-popup.js:41`). | upheld | Migrate the existing draft during serialized initialization. |
 | Intent | major | A stale Send can submit files the user has since removed (`PLAN.md:38`). | upheld | Compare the displayed payload before upload or submission and refresh for a new Send press if it changed. |
 
+### Round 5 — 2026-12-13
+
+**Lanes:** intent and mechanics pending.
+
+**Input:** `582b7a050`. **State:** reserved.
+
+**Changed since Round 4:** legacy draft migration, visible payload check before Send, and focused browser coverage for both.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
