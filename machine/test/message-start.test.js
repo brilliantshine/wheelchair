@@ -284,6 +284,8 @@ test('Codex submits fresh paste with prompt wording inside focused composer and 
       `Would you like to run the following command?\n  ls\n› 1. Yes, proceed (y)\n  2. No\nPress enter to confirm or esc to cancel\n`,
       `› ${promptText}\n\n${footer}\n\nWould you like to run the following command?\n  ls\n› 1. Yes, proceed (y)\nPress enter to confirm or esc to cancel\n`,
       `› Ask Codex to do anything\nPress enter to confirm\n`,
+      `› ${promptText}\n  ? for shortcuts\n  Press enter to confirm\n`,
+      `› ${promptText}\n  ? for shortcuts\n  Press enter to confirm\n\n${footer}\n`,
     ].entries()) {
       h.setPane(genuine);
       const id = `genuine-${idx}`;
@@ -308,6 +310,19 @@ test('Codex submits fresh paste with prompt wording inside focused composer and 
     assert.equal(postPasteClipped.state, 'blocked');
     assert.equal(postPasteClipped.reason, 'screen_unsafe');
     assert.equal(enters(h), 1);
+    for (const [idx, suffix] of ['', `\n\n${footer}`].entries()) {
+      h.service.tmux = (args, opts) => {
+        h.calls.push({ args, input: opts?.input });
+        if (args[0] === 'paste-buffer') h.setPane(`› ${promptText}\n  ? for shortcuts\n  Press enter to confirm${suffix}\n`);
+        const stdout = args[0] === 'display-message' ? `${h.session.name}\t1234\t@1\t%1\t0\n` : '';
+        return { ok: true, status: 0, stdout, stderr: '' };
+      };
+      h.setPane(`› Ask Codex to do anything\n\n${footer}\n`);
+      const id = `clipped-footer-${idx}`;
+      const blocked = await send({ ...input, chain_id: id, attempt_id: id, text: promptText });
+      assert.equal(blocked.reason, 'screen_unsafe');
+      assert.equal(enters(h), 1);
+    }
   } finally { await h.close(); }
 });
 
@@ -326,13 +341,15 @@ test('Check Once Built #1: Codex retained draft with authored box-drawing divide
       h.setClock(time);
       await h.service.messageStartController().sample('instance-1');
     }
-    for (const [idx, divider] of ['───', '━━━', '═══'].entries()) {
+    for (const [idx, divider] of ['───', '━━━', '═══', '───\ncontext: 80%', '───\n? for shortcuts', 'context: 80%'].entries()) {
       const retainedWithSuffix = `› hello\n${divider}\nextra user text\n\n${footer}\n`;
       h.setPane(retainedWithSuffix);
       const retry = await send({ ...input, attempt_id: `retry-${idx}`, kind: 'automatic' });
       assert.equal(retry.state, 'blocked');
       assert.equal(retry.reason, 'draft_mismatch');
       assert.equal(enters(h), 1);
+      assert.equal(h.calls.filter(c => c.args[0] === 'paste-buffer').length, 1);
+      assert.equal(h.service.pane(), retainedWithSuffix);
     }
   } finally { await h.close(); }
 });
