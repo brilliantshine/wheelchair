@@ -226,6 +226,17 @@ npm --prefix viewer run test:browser -- viewer/test/app-assistant-popup.spec.js
 
 ## Review Rounds
 
+### Round 1 — 2026-12-14
+
+**Lanes:** pending (intent + mechanics, cross-family).
+
+**Input:** `43bc4058a58d24e38c4a007b4922ed37eea31f21`. **State:** reserved.
+
+**Changed since Round 0:** n/a (initial whole-Spec review)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
