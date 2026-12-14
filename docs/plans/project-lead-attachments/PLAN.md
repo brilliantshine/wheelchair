@@ -167,7 +167,7 @@ n### Round 1 — 2026-12-13
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
-| T1 | tricky: Validate staged files and copy handoffs with machine custody and replay | `machine/` | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-4 | Spec machine command | in_progress |
+| T1 | tricky: Validate staged files and copy handoffs with machine custody and replay | `machine/` | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-4 | Spec machine command | done |
 | T2 | tricky: Admit project-lead uploads and messages, persist trusted file associations and take-back payloads | Hub upload, message and take-back paths and tests | Standard, GPT gpt-6.1-terra (high) | wc-e2825bec7f77-worker-5 | Spec hub command | in_progress |
 | T3 | tricky: Serialize project-lead draft mutations and retain structured transcript rendering | Project-lead draft store and prior transcript changes | Standard, GPT gpt-6.1-terra (high) | wc-e2825bec7f77-worker-6 | Draft-store fixtures and Spec browser command | in_progress |
 | T4 | tricky: Admit and recover file handoffs in the existing project-lead action | Hub action policy, machine copy invocation, acceptance with receipt and tests | Standard, pending placement | — | Spec hub command | pending |
@@ -185,3 +185,8 @@ n### Round 1 — 2026-12-13
 - 2026-12-13 — T1 first attempt: 30 machine checks passed on independent rerun. The self review found that a valid upload ending in .part would fail to resolve and an interrupted handoff left a partially published file reachable through the ordinary read route. A fresh T1 brief carries the two required regressions.
 
 - 2026-12-13 — T2 and T3 first attempts reported partial take-back and transcript work. Retained both commits as input to narrower retries. Split hub delivery and source lookup into T5, full chat and popup into T6 and T7, and action CLI and documentation into T8. C1 moves to T7 and remains required on the integrated build.
+
+- 2026-12-13 — T1 accepted (band: self): 30 targeted machine tests passed on the replacement branch, including real sandbox read, legitimate .part names and private interrupted publication. Enrolled no-media comparison checkpoint pla-t1-2-accept.
+- 2026-12-13 — Choice: T1, selection and keys: accept at most 100 stored basenames of up to 255 characters, bind UUIDs globally, and normalize the journal key while preserving the supplied request.
+- 2026-12-13 — Choice: T1, byte custody: derive ordered target names from UUID and index, stage in a hidden target directory, use random private temporary names, and use the completed receipt to allow reads including archive-kept copies.
+- 2026-12-13 — Choice: T1, fixtures: exercise kept and foreign reads; run the real sandbox check when Codex is installed. Codex was available in the acceptance run.
