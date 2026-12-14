@@ -15,6 +15,12 @@ verified-by:
   - round: 2
     lane: Gemini 4 Neon
     checks: Gemini implementation, GPT integration and round 1 fixes
+  - round: 3
+    lane: GPT-6.2 Sol
+    checks: Gemini implementation, GPT integration and round 2 fixes
+  - round: 3
+    lane: Gemini 4 Neon
+    checks: Gemini implementation, GPT integration and round 2 fixes
 ---
 
 # Completion Report — Follow thread updates as they happen
@@ -140,3 +146,11 @@ The re-check covered `f6d41b1f83e67eb146ec8c18c54d43aece2e78f6`. Both verifiers 
 | The desktop list header and rows sat too low | Align the overlay top, header and first row to the approved 1280 × 800 screen, with the actual project and Refresh control present | 22 full-conversation browser checks passed. The coordinator captured both renders and measured a 45 px built header and a 45.3 px approved header. The worker checkpoint marked its submitted media unavailable, so the re-check will capture the corrected desktop comparison again. |
 
 The exact viewer command passed 288 checks. The combined follow tests passed 44 checks, including C1 and C3. The integrated C2 browser check passed all three cases.
+
+### Round 3
+
+Both verifiers checked `3720d4131a5c7bb9c304a8fc70e7e4ae804620fb`. C1, C2 and C3 passed. Both approved phone states and the corrected desktop list were captured and published in cohort `fffde8c9-b261-4dfc-b144-d3785e35b417` under `follow-updates-verification-3-checkpoint`. The GPT verifier found that the exact discard proof required a prior queue observation. The Gemini verifier reported PASS.
+
+T15 handles uniquely linked queue-and-discard evidence on the first observation and saves its transcript range as permanent unsent evidence. The machine accepts the exact Claude file the connector discovers for the same session and account. Resume chat returns a settled no-effect receipt before stop admission. The positive and malformed-proof fixtures passed. Separate authenticated probes passed with both an existing and a newly discovered transcript and confirmed the old lead remained live.
+
+The integrated follow suite passed 44 checks. The zero-input Resume chat browser check passed three cases. The machine Spec command passed 92 checks and reproduced the comparison commit name-guard failure.
