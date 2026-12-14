@@ -256,7 +256,7 @@ flowchart TD
 | T2 | Prove enrolled and legacy input consumption and enforce machine-side authority (tricky) | machine/, connectors/ if needed, viewer/app/wc.js | standard high gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-7 | Spec machine command | done |
 | T3 | Deliver through the hub queue and preserve user input through Resume chat (tricky) | viewer/app queue, delivery and visibility modules, connector chat projection and hub queue tests | standard xhigh gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-11 | Spec viewer queue checks | in_progress |
 | T4 | Build Following and Resume chat on both surfaces and update guidance (tricky) | viewer/pages/, focused browser specs, protocol/app project-lead and cards, docs/guide/ | standard high gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-9 | Spec browser command, protocol rules, C2 and the three approved mockups | done |
-| T5 | Preserve saved inputs and recovery ownership through replacement (tricky) | viewer/app/project-follow-recovery.js, threads.js, routes.js, project-lead.js, API.md and viewer project-lead tests | standard high gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-8 | Spec viewer recovery checks, C1 and C3 | pending |
+| T5 | Preserve saved inputs and recovery ownership through replacement (tricky) | viewer/app/project-follow-recovery.js, threads.js, routes.js, project-lead.js, API.md and viewer project-lead tests | standard xhigh gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-12 | Spec viewer recovery checks, C1 and C3 | in_progress |
 
 ## Log
 
