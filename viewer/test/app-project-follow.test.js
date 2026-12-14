@@ -663,6 +663,7 @@ test('compaction serialized with first-follow baseline capture never deletes con
 });
 
 test('lock-held single-save reservation, uncertainty, settlement, missing-source guard, open state, and action mutation guard', async (t) => {
+  t.mock.method(require('../app/project-follow-delivery.js'), 'schedule', () => {});
   const c = await setup();
   t.after(() => close(c));
   const srcA = await seedThread(c, { title: 'Source A' });
