@@ -185,8 +185,8 @@ n### Round 1 — 2026-12-13
 | T16 | tricky: Preserve consistent stored upload paths under a symlinked machine state directory | Machine stored upload admission and real hub/machine integration regression | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-30 | Spec machine and hub commands | done |
 | T17 | tricky: Preserve user-authored literal prefixes and queued take-back with attachments | Hub take-back, both composer queue paths and targeted regressions | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-32 | Spec hub and browser commands, C1 | done |
 | T18 | tricky: Preserve exact delivered file-message body in the popup | Popup human bubble rendering and focused browser regression | Standard, GPT gpt-6.1-terra (high) | wc-e2825bec7f77-worker-35 | Spec browser command and exact sent body check | done |
-| T19 | tricky: Preserve focus after opening a popup with a loading draft | Popup focus/readiness and app-assistant-popup regression | Standard, GPT | — | Failed popup spec and Spec browser gate | pending |
-| T20 | tricky: Test take-back pending and recovery across a real disconnect boundary | Project-lead disconnect browser fixture | Standard, GPT | — | Failed project-lead case and Spec browser gate | pending |
+| T19 | tricky: Preserve focus after opening a popup with a loading draft | Popup focus/readiness and app-assistant-popup regression | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-38 | Failed popup spec and Spec browser gate | in_progress |
+| T20 | tricky: Test take-back pending and recovery across a real disconnect boundary | Project-lead disconnect browser fixture | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-37 | Failed project-lead case and Spec browser gate | in_progress |
 
 ## Log
 
