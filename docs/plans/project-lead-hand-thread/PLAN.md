@@ -440,6 +440,19 @@ npm --prefix viewer run test:browser -- test/app-assistant-popup.spec.js
 | mechanics | minor | `applyConsumed` unconditionally stamped `state: 'active'` on an ended lead even when `evidence.turn_ended` is true. | upheld | Pending split offer (Round 6): same as above. |
 
 *(Split offer `f46e310e-b41f-4fc0-9ce0-bdcd91e849de` resolved by D13: Split it off. Stub card `0513716d-04bd-4df1-a89e-8eadcb855d8f` posted — title: "Recover interrupted delegated turns when project lead crashes", group: "Assistant & project leads", depends_on_parent: true — handoff complete.)*
+
+### Round 7 — 2026-12-14
+
+**Lanes:** pending (intent + mechanics, cross-family).
+
+**Input:** `5c63baff5dc0547da24a0e1b4cb500a6fef78758`. **State:** reserved.
+
+**Changed since Round 6:**
+- Decision Log: added D13 splitting automatic mid-turn empty-queue crash recovery into follow-up stub `0513716d-04bd-4df1-a89e-8eadcb855d8f` (`f46e310e-b41f-4fc0-9ce0-bdcd91e849de`).
+- §1.3 & §7: removed mid-turn empty-queue crash recovery (`project-lead.js:recover`, `applyConsumed` ended-lead stamping, `runSchedule` empty-queue recovery, `recoverUnexpected` `hasUnendedDelegatedTurn`, and `[wc:context restart]` active-delegation injection), keeping persisted `dest._project_delegations` on disk and existing pending follow-update / user-message recovery unchanged.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 |------|----------|---------|--------------|------------|
 
 ## Prior Work
