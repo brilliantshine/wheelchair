@@ -10,7 +10,7 @@ const connectors = require('../../connectors');
 const { FOLLOW_MARKER, FOLLOW_PROMPT, splitFollowTrailer, followHash, redactTokens, isFollowThroughTool } = require('../../connectors/hub-common');
 const { isPlanningNotice } = require('./planning-contract.js');
 
-const PRIVATE_KEYS = ['review_stub', 'follow_up', '_proposal', '_review_scope_saved', '_review_group_id', '_review_answer', '_review_press', '_review_child', '_done_row_presses', '_build_approved_at', '_plan_revision', '_plan_revision_pressed', '_build_handoffs', '_comparison_build', 'comparison_build', 'comparison_report', 'comparison_launch', 'comparison_instance', 'capture_grant', 'expected_version', 'follow_through', 'follow_publication', 'follow', 'follow_id', '_lead_input', 'receipt_binding', 'transcript_record', '_receipt_transcript_records'];
+const PRIVATE_KEYS = ['review_stub', 'follow_up', '_proposal', '_review_scope_saved', '_review_group_id', '_review_answer', '_review_press', '_review_child', '_done_row_presses', '_build_approved_at', '_plan_revision', '_plan_revision_pressed', '_build_handoffs', '_comparison_build', 'comparison_build', 'comparison_report', 'comparison_launch', 'comparison_instance', 'capture_grant', 'expected_version', 'follow_through', 'follow_publication', 'follow', 'follow_id', '_lead_input', 'receipt_binding', 'transcript_record', '_receipt_transcript_records', '_follow_update_delivery', '_follow_update_turn', '_follow_update_detached', '_follow_update_publications', '_project_follow_journal', '_project_follows', '_project_follow_pending', '_project_follow_ops'];
 const SHOWS = ['chat', 'replies', 'input', 'private'];
 
 function newToken() {
@@ -85,7 +85,7 @@ function transcriptEvidence(cli, raw, { ref, thread } = {}) {
 }
 
 function internalEntry(entry) {
-  return Boolean(entry?.source === 'follow-through' || isPlanningNotice(entry)
+  return Boolean(entry?.source === 'follow-through' || entry?.source === 'follow_update' || isPlanningNotice(entry)
     || (entry?.source === 'app' && typeof entry.text === 'string' && entry.text.startsWith(FOLLOW_PROMPT)));
 }
 

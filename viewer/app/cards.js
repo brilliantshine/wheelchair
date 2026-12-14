@@ -305,6 +305,9 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
       return child?._proposal ? { card: original } : { replay: { ok: true, duplicate: true, id: payload.delivery_id } };
     }
     if (payload.kind !== 'lesson' && require('./succession.js').gateClosed(session)) throw appError(409, 'Lead initialization is still gated: finish the context-only turn first.');
+    if (thread.project_lead && require('./project-follow-delivery.js').deniesAuthority(thread, session)) {
+      throw appError(409, 'a follow-update turn may not post cards');
+    }
     const { session: ignoredSession, thread_id: ignoredThread, delivery_id: ignoredDelivery, ...input } = payload;
     if (comparisonWorker) delete input.comparison;
     if (payload.kind === 'lesson' && typeof input.for === 'string' && !['lead', 'sub-lead', 'worker', 'mapper'].includes(session.role)) {

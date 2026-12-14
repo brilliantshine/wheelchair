@@ -594,6 +594,9 @@ async function settleAcceptedEntry(hub, thread, target, entry, {
   at = new Date().toISOString(),
 } = {}) {
   const submitId = entry.submit_id;
+  if (['user', 'card'].includes(entry.source)) {
+    require('./project-follow-delivery.js').clearTurnAuthority(target);
+  }
   if (entry.source === 'initialize' && submitId === target.init_gate?.submit_id && turnId != null) {
     target.init_gate.turn_id = turnId;
   }
@@ -831,6 +834,16 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
   for (let i = 0; i < queue.length; i++) {
     const entry = queue[i];
     if (!entry.submit_id || entry.source === 'consultation') continue;
+    if (entry.source === 'follow_update') {
+      const res = await require('./project-follow-delivery.js').reconcileEntry(hub, thread, target, entry);
+      if (res.changed) changed = true;
+      if (queue[i] !== entry) i--;
+      if (res.unresolved) {
+        unresolved = true;
+        break;
+      }
+      continue;
+    }
     const rec = entry._lead_input;
     // The machine explicitly declined before writing. Keep this exact reservation for
     // the next queue wake instead of finalizing an absent receipt as unsent.
@@ -1035,6 +1048,12 @@ async function reconcileSessionReceipts(hub, thread, target, helpers = {}) {
     }
     unresolved = true;
     break;
+  }
+
+  for (const detached of [...(target._follow_update_detached || [])]) {
+    if (!detached?.submit_id) continue;
+    const res = await require('./project-follow-delivery.js').reconcileEntry(hub, thread, target, detached);
+    if (res.changed) changed = true;
   }
 
   if (changed) {

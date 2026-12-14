@@ -280,6 +280,7 @@ function evaluate(hub, thread, target, options) {
   const queue = queueOf(thread, target);
   if (!queue.length || require('./typing-transfers.js').admittedAttempt(thread, target, queue[0])) return null;
   const head = queue[0];
+  if (head.source === 'follow_update') return null;
   if (['typing_paused', 'typing_draft'].includes(target.delivery_error?.code)) return { state: target.delivery_error.code };
   // A buffered draft is the pane's own state and keeps its own explanation.
   if (head._lead_input?.state === 'buffered') return null;
@@ -331,12 +332,22 @@ function project(hub, thread, target, options) {
 function publicDelivery(hub, thread, now) {
   const lead = require('./lead-recipient.js').activeLead(thread);
   const delivery = lead ? project(hub, thread, lead, { now }) : undefined;
-  return delivery ? { name: lead.name, delivery } : null;
+  const followUpdate = require('./project-follow-delivery.js').status(hub, thread);
+  if (!delivery && !followUpdate) return null;
+  return {
+    ...(lead && delivery ? { name: lead.name, delivery } : {}),
+    ...(followUpdate ? { follow_update: followUpdate } : {}),
+  };
 }
 
 function decorateChat(thread, projected) {
-  const target = thread.sessions?.find(session => session.name === projected?.name);
-  if (target) target.delivery = projected.delivery;
+  if (projected?.name && projected?.delivery) {
+    const target = thread.sessions?.find(session => session.name === projected.name);
+    if (target) target.delivery = projected.delivery;
+  }
+  if (projected?.follow_update) {
+    thread.delivery_status = { ...(thread.delivery_status || {}), follow_update: projected.follow_update };
+  }
 }
 
 // For an authenticated retry route: recompute the exact token and target from the current thread and
