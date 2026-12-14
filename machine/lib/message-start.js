@@ -333,7 +333,10 @@ function createMessageStart(deps) {
     try {
       a.scope = deps.scope ? copy(await deps.scope(session, pane)) : null;
       boundary = await deps.boundary(session, pane, copy(a.scope), keys);
-    } catch { boundary = null; }
+    } catch (error) {
+      if (error?.code === 'typing_paused') return refuse('blocked', 'held_takeover');
+      boundary = null;
+    }
     if (!boundary && kind !== 'initial') return refuse('unavailable', 'boundary_unavailable');
     a.boundary = boundary || null;
     await save(session, data);
@@ -346,9 +349,22 @@ function createMessageStart(deps) {
       a.no_keys = false;
       a.action = 'paste';
       await save(session, data); // Paste may take effect even if the call fails.
-      try { await deps.paste(session, pane, text, keys); } catch {
+      try { await deps.paste(session, pane, text, keys); } catch (error) {
+        if (error?.code === 'typing_paused') {
+          a.no_keys = true;
+          a.action = 'none';
+          return refuse('blocked', 'held_takeover');
+        }
         await emit(session, data, chain, a, 'blocked', 'paste_uncertain');
         return reply(session, chainId, id, a.state, a.reason, chain);
+      }
+      if (pasteContinuity) {
+        a.paste_record = ownPaste.pasteRecord({
+          ...pasteContinuity,
+          landed_observation: null,
+          now,
+        });
+        await save(session, data);
       }
       if (deps.pasteDelay) await deps.pasteDelay();
       const landed = await guard(session, pane, text, 'landed', { keys });
@@ -356,10 +372,12 @@ function createMessageStart(deps) {
         await emit(session, data, chain, a, 'blocked', landed.reason);
         return reply(session, chainId, id, a.state, a.reason, chain);
       }
-      const baseCont = pasteContinuity || landed.continuityNow;
-      if (baseCont) {
+      if (a.paste_record) {
+        a.paste_record.landed_observation = landed.observation;
+        await save(session, data);
+      } else if (landed.continuityNow) {
         a.paste_record = ownPaste.pasteRecord({
-          ...baseCont,
+          ...landed.continuityNow,
           landed_observation: landed.observation,
           now,
         });
@@ -401,7 +419,15 @@ function createMessageStart(deps) {
       return refuse('blocked', postIntent.reason);
     }
 
-    try { await deps.enter(session, pane, keys); } catch {
+    try { await deps.enter(session, pane, keys); } catch (error) {
+      if (error?.code === 'typing_paused') {
+        a.may_enter = false;
+        if (mode === 'enter_only') {
+          a.no_keys = hadNoKeys;
+          a.action = prevAction;
+        }
+        return refuse('blocked', 'held_takeover');
+      }
       await emit(session, data, chain, a, 'unavailable', 'enter_uncertain');
       return reply(session, chainId, id, a.state, a.reason, chain);
     }
