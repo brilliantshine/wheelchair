@@ -169,10 +169,10 @@ n### Round 1 — 2026-12-13
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | tricky: Validate staged files and copy handoffs with machine custody and replay | `machine/` | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-4 | Spec machine command | done |
 | T2 | tricky: Admit project-lead uploads and messages, persist trusted file associations and take-back payloads | Hub upload, message and take-back paths and tests | Standard, GPT gpt-6.1-terra (high) | wc-e2825bec7f77-worker-5 | Spec hub command | in_progress |
-| T3 | tricky: Serialize project-lead draft mutations and retain structured transcript rendering | Project-lead draft store and prior transcript changes | Standard, GPT gpt-6.1-terra (high) | wc-e2825bec7f77-worker-6 | Draft-store fixtures and Spec browser command | in_progress |
+| T3 | tricky: Serialize project-lead draft mutations and retain structured transcript rendering | Project-lead draft store and prior transcript changes | Standard, GPT gpt-6.1-terra (high) | wc-e2825bec7f77-worker-6 | Draft-store fixtures and Spec browser command | done |
 | T4 | tricky: Admit and recover file handoffs in the existing project-lead action | Hub action policy, machine copy invocation, acceptance with receipt and tests | Standard, pending placement | — | Spec hub command | pending |
 | T5 | tricky: Carry accepted associations to lead delivery, public history and scoped lookup | Hub delivery, sent records, spill and transcript projection, tests | Standard, pending placement | — | Spec hub command | pending |
-| T6 | tricky: Connect shared draft and upload behavior in full chat | Full-chat browser files and full-chat scenario tests | Standard, pending placement | — | Spec browser command | pending |
+| T6 | tricky: Connect shared draft and upload behavior in full chat | Full-chat browser, shared draft send-clear and credential reconciliation, and scenario tests | Standard, pending placement | — | Spec browser command | pending |
 | T7 | tricky: Connect shared draft and upload behavior in popup | Popup browser files and popup, cross-view and C1 scenario tests | Standard, pending placement | — | Spec browser command and C1 | pending |
 | T8 | tricky: Expose the scoped action CLI and document files and handoff | Agent CLI, role, guide/index and app API | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-7 | Spec hub command | done |
 
@@ -193,3 +193,8 @@ n### Round 1 — 2026-12-13
 
 - 2026-12-13 — T8 accepted (band: self): isolated CLI check passed and all 188 targeted viewer Node tests passed on the CLI branch. Enrolled no-media comparison checkpoint pla-t8-1-accept. T4 and T5 own the integrated hub actions.
 - 2026-12-13 — Choice: T8, CLI parsing and validation: refuse duplicate singleton and unknown handoff flags locally, preserve repeated reference order, and use an isolated fake machine to verify the CLI contract.
+
+- 2026-12-13 — T3 accepted (band: self): 38 browser checks plus four dedicated store checks passed on rerun. The comparison accepted the unavailable transcript capture. T6 owns two additional integrated concurrency cases flagged during review: a newer text edit returning to the original text, and a stale credential-bearing edit racing a newer safe contribution.
+- 2026-12-13 — Choice: T3, storage and concurrency: use IndexedDB records keyed by thread and BroadcastChannel revision notifications, merge disjoint single-span edits, and retain ambiguous alternatives for explicit resolution.
+- 2026-12-13 — Choice: T3, send and recovery: callers generate non-reused entry IDs, replacing a file updates the captured version, and restored IDs and ACK flags remain durable.
+- 2026-12-13 — Choice: T3, fixtures: exercise shared storage on test HTTPS pages with a second tab.
