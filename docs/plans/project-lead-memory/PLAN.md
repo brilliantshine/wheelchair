@@ -42,11 +42,15 @@ D5 ordered files:
 | D8 | An explicit first-hand chat correction can update an entry, with the same revision check and attribution as an edit in the app. | Collin can correct a detail in the conversation where it came up. | review-round-1 |
 | D9 | Keep earlier source metadata on correction and resolve available excerpts when displaying them. | This preserves the source shown in the approved screens without storing copies of conversation messages. | review-round-1 |
 
+| D10 | The memory generation also fences learning from older conversation material and selects a fresh project copy. | A new repository at the same path should start without prior project memories or old sources feeding those memories back in. | review-round-2 |
+
 ## Spec
 
 ### 1. Project scope and persistence
 
-Store memory on the hub with the existing special conversation for the canonical project identity described in [MAP.md](MAP.md). Treat an older conversation record with no memory field as empty. Keep it across process and session restarts, account changes, clone refreshes, and turning project leads off and on. Use the existing project-lead eligibility and identity resolution for every read and write. A removed project has no accessible memory surface. On successful single-repo project removal, advance a private memory generation for the canonical machine and path in the same settings write that records the disconnection. All routes that reconnect that folder preserve the advanced generation, so adding it again starts with empty memory even when the special conversation is reused. Existing entries and retry receipts are usable only in the generation that created them. Use the initial generation for existing eligible projects without a generation field. A failed or cancelled removal leaves memory intact. Deleting a multi-repo project invalidates its identity; recreating it gets a new ID. Check project admission and generation before committing any write, including one that raced disconnection. Two machines with the same folder name and a multi-repo project versus a standalone member cannot read or mutate each other's entries. Enabling memory requires no migration, replay, or model call.
+Store memory on the hub with the existing special conversation for the canonical project identity described in [MAP.md](MAP.md). Treat an older conversation record with no memory field as empty. Keep it across process and session restarts, account changes, clone refreshes, and turning project leads off and on. Use the existing project-lead eligibility and identity resolution for every read and write. A removed project has no accessible memory surface. On successful single-repo project removal, advance a private memory generation for the canonical machine and path in the same settings write that records the disconnection. All routes that reconnect that folder preserve the advanced generation, so adding it again starts with empty memory even when the special conversation is reused. Existing entries and retry receipts are usable only in the generation that created them. Use the initial generation for existing eligible projects without a generation field. A failed or cancelled removal leaves memory intact. Deleting a multi-repo project invalidates its identity; recreating it gets a new ID. Check project admission and generation before committing any write, including one that raced disconnection.
+
+The generation change also records a hub-owned boundary for eligible source history. For a project that has been re-added, conversation evidence and excerpt lookup require a current-generation ordinary thread or a post-boundary message in the current project's special conversation. Use an authoritative thread creation or hub message-delivery record to establish that membership. A later reply or archive update on a previous-generation ordinary thread does not make that thread eligible. If the origin of a historical message cannot be established, it cannot ground a new entry after reconnect. Old chats remain available through existing history views. The project lead's current-generation work does not carry old queued chat input forward as fresh user authority. Use a fresh project copy for the new generation on the first start and bind subsequent refreshes to that copy, so project file and Git history evidence comes from the current repo even if an older local clone still exists. Two machines with the same folder name and a multi-repo project versus a standalone member cannot read or mutate each other's entries. Enabling memory requires no migration, replay, or model call.
 
 Each entry has a stable ID, category (goal, decision, preference, or working convention), concise plain-text content, source reference, updated time and revision. Store the current entry text, its original source reference, and, on a correction, the user attribution, time and optional correction reference. Keep the original source reference separate from the correction and label it as earlier evidence. Preserve the original reference through later corrections. Bound individual fields and response page size. Preserve stable paging and support text search across saved entries. Keep memory payloads out of generic thread list, status and chat history projections. Filter memory CLI arguments and results out of browser tool-step details across providers, including delayed or folded tool results. A normal answer that uses memory remains visible. Serve memory through its specific browser and agent actions.
 
@@ -72,9 +76,9 @@ Update the project-lead role and the [assistant and project lead guide](../../gu
 
 ### Validation
 
-- `npm --prefix viewer test -- test/project-lead.test.js test/multi-repo-projects.test.js test/assistant-render.test.js test/app-chat.test.js test/protocol-rules.test.js`. Cover same-project persistence, identical paths on different machines, single-repo removal and reconnection at the same path with a different repo, failed removal, multi-repo identity, off/on, stopped and superseded sessions, ordinary and assistant callers, eligible and invalid source references and unavailable excerpts, field limits, read and write errors, exact write replay versus duplicate submission, trusted chat corrections and correction conflicts. Assert that generic projections omit memory and that existing conversation behavior remains intact.
+- `npm --prefix viewer test -- test/project-lead.test.js test/multi-repo-projects.test.js test/assistant-render.test.js test/app-chat.test.js test/protocol-rules.test.js`. Cover same-project persistence, identical paths on different machines, single-repo removal and reconnection at the same path with a different repo, failed removal, archived and pre-removal chat source rejection after reconnection, multi-repo identity, off/on, stopped and superseded sessions, ordinary and assistant callers, eligible and invalid source references and unavailable excerpts, field limits, read and write errors, exact write replay versus duplicate submission, trusted chat corrections and correction conflicts. Assert that generic projections omit memory and that existing conversation behavior remains intact.
 - `npm --prefix viewer run test:browser -- test/app-project-lead.spec.js`. Cover the approved desktop and mobile navigation, search, editing and saving feedback, a stale revision, a failed save with the draft retained, repoll during editing and saved feedback, and review while the project lead is stopped. Use the existing popup link to reach the Memory control on the full page.
-- `node --test machine/test/project-lead.test.js`. Verify startup still loads the project-lead role against the read-only project copy. Exercise both normal and silent replacement in the existing viewer project-lead lifecycle tests. Ask an ordinary project question that depends on a saved correction without mentioning memory and confirm the first substantive answer reflects the correction.
+- `node --test machine/test/project-lead.test.js machine/test/name-guard.test.js`. Verify startup loads the project-lead role against the read-only copy and a new memory generation uses a fresh copy even when the former one exists. The isolated viewer lifecycle fixtures cover persistence and scoped lookup through normal and silent replacement; the machine prompt fixture checks that the role requires lookup before substantive answers. These fixtures use doubles. C3 records the separate live behavior to verify.
 
 ### Mockups
 
@@ -97,6 +101,7 @@ Update the project-lead role and the [assistant and project lead guide](../../gu
 |---|---------------|-------|
 | C1 | Read and save memory in a project-lead turn. Expand the browser tool details and confirm the memory text and source are absent while the conversation reply remains visible. | 1 |
 | C2 | Complete a memory repoll during an active edit and during visible save feedback. The edit draft and base revision survive, and the feedback stays visible. | 1 |
+| C3 | In an isolated live project-lead session with a saved correction, an ordinary project question with no mention of memory elicits a lookup and an answer reflecting the correction on the first substantive turn after replacement. Cover normal and silent restart when the live setup supports both, and report any live path that could not be staged separately from the fixture results. | 2 |
 
 ## Review Rounds
 
@@ -125,12 +130,16 @@ Update the project-lead role and the [assistant and project lead guide](../../gu
 
 **Lanes:** intent GPT (gpt-6.2-sol), mechanics Gemini (gemini-4-neon). Cross-family: yes.
 
-**Input:** `779cfffbb206a81d029dbe56a4d5fe81e31021a6`. **State:** reserved.
+**Input:** `779cfffbb206a81d029dbe56a4d5fe81e31021a6`. **Outcome:** unclean.
 
 **Changed since Round 1:** mandatory lookup per substantive request, memory generation at removal, original source and correction metadata, source excerpts on demand, trusted chat corrections, save replay identity, and full-thread browser ownership with repoll and tool-detail checks.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | major | Old threads can repopulate memory after a different repository reconnects at the same path. | upheld | Apply the generation boundary to ordinary threads, special conversation evidence and excerpts; use a fresh copy for Git context. |
+| Intent | minor | A simulated first answer cannot demonstrate use of memory by a model. | upheld | Separate deterministic restart and prompt checks from the live acceptance scenario C3. |
+| Intent | minor | Focused validation omitted the name guard. | upheld | Add the test picker’s targeted name-guard check for viewer routes and pages. |
+| Mechanics | major | The specified fixture cannot perform a live first-answer check. | upheld | Scope fixture assertions to persistence, lookup and prompt contract. Cover live behavior separately under C3. |
 
 ## Prior Work
 
