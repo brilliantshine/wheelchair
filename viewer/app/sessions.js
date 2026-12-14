@@ -1749,6 +1749,7 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
     const job = {
       threadId: thread.id,
       machine: thread.machine,
+      projectDispatch: thread.project_lead ? { machine: thread.machine, project: thread.project } : null,
       name: target.name,
       route,
       body,
@@ -1965,16 +1966,20 @@ async function runSplitJob(hub, job) {
     try { return { res: await hub.call(job.machine, job.route, 'POST', job.body, 10_000) }; }
     catch (error) { return { error }; }
   };
-  const snapshot = await hub.thread(job.threadId);
-  if (snapshot.project_lead) {
-    outcome = await settingsStore.withProjectDispatch(hub, snapshot.machine, snapshot.project, async () => {
-      try { await projectLead.checkCurrent(hub, await hub.thread(job.threadId)); }
-      catch (error) { return { error }; }
-      return dispatch();
-    });
-  } else outcome = await dispatch();
   let more = false;
   try {
+    try {
+      if (job.projectDispatch) {
+        outcome = await settingsStore.withProjectDispatch(hub, job.projectDispatch.machine, job.projectDispatch.project, async () => {
+          const fresh = await hub.thread(job.threadId);
+          if (!fresh.project_lead || fresh.machine !== job.projectDispatch.machine || fresh.project !== job.projectDispatch.project) {
+            throw appError(409, 'project dispatch scope changed');
+          }
+          await projectLead.checkCurrent(hub, fresh);
+          return dispatch();
+        });
+      } else outcome = await dispatch();
+    } catch (error) { outcome = { error }; }
     await hub.withCoordinatedThread(job.threadId, async () => {
       try {
         if (hub.closed) return;
@@ -2489,6 +2494,7 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
   if (splitOrdinary) {
     const job = {
       threadId: thread.id, machine: thread.machine, name: target.name, legacy: { request, details },
+      projectDispatch: thread.project_lead ? { machine: thread.machine, project: thread.project } : null,
       fence: {
         submit_id: next.submit_id, entry_id: next.id,
         session_instance: target.session_instance ?? null, pane_generation: target.pane_generation ?? null,
