@@ -2,7 +2,19 @@
 slug: project-lead-attachments
 date: 2026-12-14
 implemented-by: Standard GPT gpt-6.1-terra and Standard Gemini gemini-4-hydrogen workers
-verified-by: []
+verified-by:
+  - round: 1
+    lane: GPT gpt-6.2-sol
+    checks: Standard GPT and Gemini implementation
+  - round: 1
+    lane: Gemini gemini-4-neon
+    checks: Standard GPT and Gemini implementation
+  - round: 2
+    lane: GPT gpt-6.2-sol
+    checks: Standard GPT and Gemini implementation with GPT T12–T15 remediation
+  - round: 2
+    lane: Gemini gemini-4-neon
+    checks: Standard GPT and Gemini implementation with GPT T12–T15 remediation
 ---
 
 # Completion Report — Attach files in project-lead chat
@@ -157,7 +169,7 @@ exit 0
 
 ### Full run and later checks
 
-Pending independent verification. The comparison commit is `16bca475165285b189c210b9c828c1637c15b5fe`.
+Pending a clean independent verification round. The comparison commit is `16bca475165285b189c210b9c828c1637c15b5fe`.
 
 ## Known gaps / residual risks
 
@@ -188,3 +200,9 @@ C1 and the archive browser regression passed again on integrated commit `ea4f140
   ✓  1 [chromium] › test/app-archive-handoff.spec.js:6:1 › archived structured handoff displays its literal body and target link (2.3s)
   1 passed (3.1s)
 ```
+
+### Attempt 2 · Machine state directory alias
+
+Both independent verifiers checked `32037e74f5c5a2ef7cdba6886249c633b73e9a8a`. The Spec suites passed with 30 machine, 199 viewer Node and 60 browser tests. Each verifier also passed the dedicated C1 check, nine draft and archive browser tests and 22 handoff, lookup and CLI tests. The picker-selected machine command found only the existing name-guard failure. Both reproduced the same test and the same two settings source lines at comparison commit `16bca475165285b189c210b9c828c1637c15b5fe`.
+
+Both verifiers closed the first round’s four gaps. The GPT verifier found that a symlinked machine state directory makes Send and handoff reject valid files because the machine returns conflicting path representations. A direct-path control passed. [Remediation 2](REMEDIATION-2.md) records the reproduced gap and the T16 brief. The full run remains pending.
