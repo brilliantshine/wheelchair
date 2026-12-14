@@ -168,7 +168,7 @@ n### Round 1 — 2026-12-13
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | tricky: Validate staged files and copy handoffs with machine custody and replay | `machine/` | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-4 | Spec machine command | done |
-| T2 | tricky: Admit project-lead uploads and messages, persist trusted file associations and take-back payloads | Hub upload, message and take-back paths and tests | Standard, GPT gpt-6.1-terra (high) | wc-e2825bec7f77-worker-5 | Spec hub command | in_progress |
+| T2 | tricky: Admit project-lead uploads and messages, persist trusted file associations and take-back payloads | Hub upload, message and take-back paths and tests | Standard, GPT gpt-6.1-terra (high) | wc-e2825bec7f77-worker-5 | Spec hub command | pending |
 | T3 | tricky: Serialize project-lead draft mutations and retain structured transcript rendering | Project-lead draft store and prior transcript changes | Standard, GPT gpt-6.1-terra (high) | wc-e2825bec7f77-worker-6 | Draft-store fixtures and Spec browser command | done |
 | T4 | tricky: Admit and recover file handoffs in the existing project-lead action | Hub action policy, machine copy invocation, acceptance with receipt and tests | Standard, pending placement | — | Spec hub command | pending |
 | T5 | tricky: Carry accepted associations to lead delivery, public history and scoped lookup | Hub delivery, sent records, spill and transcript projection, tests | Standard, pending placement | — | Spec hub command | pending |
@@ -198,3 +198,5 @@ n### Round 1 — 2026-12-13
 - 2026-12-13 — Choice: T3, storage and concurrency: use IndexedDB records keyed by thread and BroadcastChannel revision notifications, merge disjoint single-span edits, and retain ambiguous alternatives for explicit resolution.
 - 2026-12-13 — Choice: T3, send and recovery: callers generate non-reused entry IDs, replacing a file updates the captured version, and restored IDs and ACK flags remain durable.
 - 2026-12-13 — Choice: T3, fixtures: exercise shared storage on test HTTPS pages with a second tab.
+
+- 2026-12-14 — T2 second attempt: 190 targeted tests passed on independent rerun; worker reported blocked because its recovery check reopened hub state without restarting the HTTP service. Request a narrow retry for the real HTTP restart check and own-property validation, selection cap and safe display names. Preserve both commits as input.
