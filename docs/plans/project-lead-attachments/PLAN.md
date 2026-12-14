@@ -185,7 +185,7 @@ n### Round 1 — 2026-12-13
 | T16 | tricky: Preserve consistent stored upload paths under a symlinked machine state directory | Machine stored upload admission and real hub/machine integration regression | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-30 | Spec machine and hub commands | done |
 | T17 | tricky: Preserve user-authored literal prefixes and queued take-back with attachments | Hub take-back, both composer queue paths and targeted regressions | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-32 | Spec hub and browser commands, C1 | done |
 | T18 | tricky: Preserve exact delivered file-message body in the popup | Popup human bubble rendering and focused browser regression | Standard, GPT gpt-6.1-terra (high) | wc-e2825bec7f77-worker-35 | Spec browser command and exact sent body check | done |
-| T19 | tricky: Preserve focus after opening a popup with a loading draft | Popup focus/readiness and app-assistant-popup regression | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-38 | Failed popup spec and Spec browser gate | in_progress |
+| T19 | tricky: Preserve focus after opening a popup with a loading draft | Popup focus/readiness and app-assistant-popup regression | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-38 | Failed popup spec and Spec browser gate | done |
 | T20 | tricky: Test take-back pending and recovery across a real disconnect boundary | Project-lead disconnect browser fixture | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-37 | Failed project-lead case and Spec browser gate | done |
 
 ## Log
@@ -315,3 +315,6 @@ n### Round 1 — 2026-12-13
 
 - 2026-12-14 — T20 accepted (band: self) on 5bda5f68f. The original pending assertion reproduced after a later successful replay. All 62 required browser tests and ten focused repeats passed on independent rerun of the corrected fixture. The no-media checkpoint is pla-t20-1-accept.
 - 2026-12-14 — Choice: T20, fixture: both surfaces keep the simulated disconnect active until one 409 is fulfilled and the pending ID is asserted; then permit the real recovery route and preserve exact restoration and ACK assertions.
+
+- 2026-12-14 — T19 accepted (band: self). Independent reruns passed all 86 assistant popup tests in Chromium and Firefox and all 62 Spec browser tests. Accepted worker result 535db2613 and citation-only follow-up ceadc7c41. Checkpoint pla-t19-2-accept records unavailable capture of transient focus.
+- 2026-12-14 — Choice: T19, focus and test seam: key the focus request to the current conversation and cancel when focus moves, the user switches or the popup closes. Delay the underlying store’s real read for the focused test, then release it.
