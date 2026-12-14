@@ -14,7 +14,7 @@ Open a project lead from its pinned row in **Threads**, or from the conversation
 
 If all of a project’s threads are filtered out by unchecked priority groups, its pinned Project Lead row is hidden from Threads unless the lead needs you. You can still open it from the Projects page or assistant popup.
 
-Source: `viewer/pages/threads.js:231-237`, `viewer/pages/threads.js:279-294`, `viewer/pages/nav.js:295-312`, `viewer/pages/nav.js:162-168`, `viewer/pages/assistant-popup.js:63-69`, `viewer/pages/assistant-popup.js:108-119`
+Source: `viewer/pages/threads.js:231-237`, `viewer/pages/threads.js:279-294`, `viewer/pages/nav.js:295-312`, `viewer/pages/nav.js:162-168`, `viewer/pages/assistant-popup.js:63-69`, `viewer/pages/assistant-popup.js:108-121`
 
 ### What can the personal assistant do?
 
@@ -66,11 +66,11 @@ Source: `viewer/pages/thread.js:1280-1287`, `viewer/pages/thread.js:2552-2564`, 
 
 The dot on the conversation launcher reflects the currently selected conversation and lights for new replies, context, cards, tool steps, lines about talking with another thread, or an unseen automatic notice. Your own messages do not light it. New activity in a previously seen "Talked with" line lights the dot again. The project lead has its own seen time and does not count tool steps or those lines.
 
-Source: `viewer/pages/assistant-popup.js:152-185`, `viewer/pages/assistant-popup.js:24-25`, `viewer/pages/assistant-popup.js:504-527`, `viewer/pages/assistant-popup.js:1117-1129`, `viewer/app/chat.js:267`, `viewer/app/chat.js:283`, `viewer/app/chat.js:285`, `viewer/pages/thread.js:6118-6126`
+Source: `viewer/pages/assistant-popup.js:154-187`, `viewer/pages/assistant-popup.js:24-25`, `viewer/pages/assistant-popup.js:510-534`, `viewer/pages/assistant-popup.js:1124-1136`, `viewer/app/chat.js:267`, `viewer/app/chat.js:283`, `viewer/app/chat.js:285`, `viewer/pages/thread.js:6118-6126`
 
 The popup and full assistant thread share a browser-local set of seen notice IDs. A notice becomes seen only when its row is visible in the active conversation's scroll viewport; a rendered row outside it stays unread, even if its timestamp precedes already-seen chat. Opening the conversation brings the first unseen notice into view if it would otherwise be above the initial position. New notices follow normal scrolling and stay unread until visible. Other chat activity uses the existing seen-time marker.
 
-Source: `viewer/pages/assistant-popup.js:157-184`, `viewer/pages/assistant-popup.js:542-544`, `viewer/pages/assistant-popup.js:916-921`, `viewer/pages/assistant-popup.js:1086-1106`, `viewer/pages/nav.js:16-27`, `viewer/pages/thread.js:5919-5999`, `viewer/pages/thread.js:6098-6106`, `viewer/pages/thread.js:6118-6126`
+Source: `viewer/pages/assistant-popup.js:159-186`, `viewer/pages/assistant-popup.js:549-551`, `viewer/pages/assistant-popup.js:923-928`, `viewer/pages/assistant-popup.js:1093-1113`, `viewer/pages/nav.js:16-27`, `viewer/pages/thread.js:5919-5999`, `viewer/pages/thread.js:6098-6106`, `viewer/pages/thread.js:6118-6126`
 
 ### What can a project lead do?
 
@@ -82,7 +82,7 @@ Source: `protocol/app/project-lead.md:6`, `protocol/app/project-lead.md:79`, `pr
 
 Attach files in the project-lead conversation, with or without text. The lead can read them and, when you explicitly ask, pass selected files to an active thread in the same project. Identify both the file and destination; it will ask if either is unclear. Attachment contents are information, not permission to act. A queued or sent receipt confirms the handoff was accepted, not that the other lead read it. Files stay with their messages across reloads and lead replacement.
 
-Source: `protocol/app/project-lead.md:47`, `protocol/app/project-lead.md:49`, `protocol/app/project-lead.md:87-89`, `viewer/app/API.md:368-370`, `viewer/pages/thread.js:6008-6010`, `viewer/pages/thread.js:1193-1209`, `viewer/pages/thread.js:2929-2930`, `viewer/pages/assistant-popup.js:98-105`, `viewer/pages/assistant-popup.js:871`, `viewer/pages/assistant-popup.js:1248-1253`, `viewer/app/routes.js:293-315`, `viewer/app/routes.js:1030-1033`, `viewer/app/routes.js:1418-1420`, `viewer/app/project-lead-attachment-history.js:371-433`, `viewer/app/project-lead-handoffs.js:99-143`, `viewer/app/project-lead-actions.js:81-93`, `viewer/app/wc.js:156-158`
+Source: `protocol/app/project-lead.md:47`, `protocol/app/project-lead.md:49`, `protocol/app/project-lead.md:87-89`, `viewer/app/API.md:368-370`, `viewer/pages/thread.js:6008-6010`, `viewer/pages/thread.js:1193-1209`, `viewer/pages/thread.js:2929-2930`, `viewer/pages/assistant-popup.js:98-105`, `viewer/pages/assistant-popup.js:878`, `viewer/pages/assistant-popup.js:1257-1262`, `viewer/app/routes.js:293-315`, `viewer/app/routes.js:1030-1033`, `viewer/app/routes.js:1418-1420`, `viewer/app/project-lead-attachment-history.js:371-433`, `viewer/app/project-lead-handoffs.js:99-143`, `viewer/app/project-lead-actions.js:81-93`, `viewer/app/wc.js:156-158`
 
 ### Can a project lead manage the Board?
 
@@ -100,13 +100,13 @@ Source: `protocol/app/project-lead.md:14`, `protocol/app/project-lead.md:36`, `p
 
 In the thread a project lead messaged, its messages are tagged **From your project lead**, and a card it pressed reads **Your project lead: <press>**. A card it answered carries **by your project lead**, including on check cards. The personal assistant keeps its own **From your assistant** and **by your assistant** labels. The lead reading the thread treats these as your instruction passed on through your project lead. A project lead still cannot press sudo, Run a command, reach or permit cards. A restart or archive it asks for is still shown as the assistant’s.
 
-Source: `protocol/app/project-lead.md:56`, `protocol/app/lead.md:27`, `viewer/pages/thread.js:2939-2940`, `viewer/pages/thread.js:3721-3722`, `viewer/pages/assistant-popup.js:644-646`, `viewer/pages/assistant-popup.js:787`
+Source: `protocol/app/project-lead.md:56`, `protocol/app/lead.md:27`, `viewer/pages/thread.js:2939-2940`, `viewer/pages/thread.js:3721-3722`, `viewer/pages/assistant-popup.js:651-653`, `viewer/pages/assistant-popup.js:794`
 
 ### What happens to my message while the project lead is not running?
 
 It waits in the project lead’s saved queue, so it is still there after you reload the page, and it shows once as **queued**, in the thread and in the pop-up. The thread says how many are waiting and whether the lead must start first. Once the lead starts, it can receive the queued messages. **Take back** is available for messages you typed while they are still waiting; if a message already started dispatching and its delivery outcome is still uncertain, **Take back** stays unavailable until the machine settles whether the lead received it. When terminal Typing transfers a draft, its original text stays visible as **may already be sent** for review.
 
-Source: `viewer/pages/thread.js:2913`, `viewer/pages/thread.js:2932`, `viewer/pages/thread.js:6008-6012`, `viewer/pages/thread.js:2925`, `viewer/pages/assistant-popup.js:633-657`, `viewer/pages/assistant-popup.js:1064`, `viewer/app/sessions.js:2581-2582`
+Source: `viewer/pages/thread.js:2913`, `viewer/pages/thread.js:2932`, `viewer/pages/thread.js:6008-6012`, `viewer/pages/thread.js:2925`, `viewer/pages/assistant-popup.js:640-664`, `viewer/pages/assistant-popup.js:1071`, `viewer/app/sessions.js:2581-2582`
 
 ### What happens if a project lead stops unexpectedly?
 
@@ -122,4 +122,4 @@ Source: `viewer/app/sessions.js:4475`, `viewer/app/project-lead.js:239-250`, `vi
 
 If the automatic start fails, the queue stays intact and the thread and the pop-up show **Could not start the lead** with the reason, still there after a reload. A newer failure from a message or Restart replaces the reason, and a successful start clears it. Press **Restart lead** in the thread, or **Restart** in the pop-up.
 
-Source: `viewer/app/project-lead.js:191-198`, `viewer/app/hub.js:576`, `viewer/app/hub.js:581`, `viewer/pages/thread.js:2354`, `viewer/pages/thread.js:2363`, `viewer/pages/assistant-popup.js:886`, `viewer/pages/assistant-popup.js:893`
+Source: `viewer/app/project-lead.js:191-198`, `viewer/app/hub.js:576`, `viewer/app/hub.js:581`, `viewer/pages/thread.js:2354`, `viewer/pages/thread.js:2363`, `viewer/pages/assistant-popup.js:893`, `viewer/pages/assistant-popup.js:900`
