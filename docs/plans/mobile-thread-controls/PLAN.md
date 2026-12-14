@@ -133,7 +133,7 @@ flowchart TD
 | T2 | Mobile Search, foreground surfaces, and thread jumps (tricky) | thread.{html,js,css}, app-thread-search.spec.js, app-thread-header-menu.spec.js, app-threads.spec.js, report T2 | Standard / gpt-6.1-terra (high) | wc-beeda0c195b9-worker-5 | Thread Search, header menu, threads, and Mockups browser specs | done |
 | T3 | Mobile guide, source references, and viewer router (tricky) | docs/guide source references, three named guide files, viewer/AGENTS.md, report T3 | Standard / gpt-6.1-terra | wc-beeda0c195b9-worker-4 | Check guide links and each affected source reference | done |
 | T4 | Update stale phone launcher geometry and padding checks (tricky) | app-assistant-phone.spec.js, report T4 | Standard / gpt-6.1-terra | wc-beeda0c195b9-worker-7 | Assistant phone browser spec | done |
-| T5 | Preserve navigation dimensions when launcher is unavailable (tricky) | app.css, nav.js, report T5 | Standard / gpt-6.1-terra | wc-beeda0c195b9-worker-6 | Picture zoom, Assistant popup and app UI browser specs | in_progress |
+| T5 | Preserve navigation dimensions when launcher is unavailable (tricky) | app.css, nav.js, report T5 | Standard / gpt-6.1-terra | wc-beeda0c195b9-worker-6 | Picture zoom, Assistant popup and app UI browser specs | done |
 
 ## Log
 
@@ -155,3 +155,5 @@ flowchart TD
 - 2026-12-13 — Independent verifier passed at b1f5a2daf. The full run found two launcher-related gaps, stale floating-control assertions and a picture viewport height regression when the launcher is unavailable. REMEDIATION-1.md records the exact test outputs and comparison.
 - 2026-12-13 — Choice: T4, browser assertions: use center-point hit ownership for the latest visible message and composer instead of comparing every transcript rectangle with the sticky nav.
 - 2026-12-13 — T4 accepted (band: self): the worker’s exact browser command passed 10 tests. My rerun of the same spec with both repairs in place passed 10 tests, and the T4 patch matches the reviewed worker commit. The report includes a mutation check that restored mobile padding and failed the new assertions in both browsers.
+- 2026-12-13 — Choice: T5, navigation layout: measure the segment with flex shrinking disabled and keep the compact styles while the mounted launcher is hidden by its conversation sheet.
+- 2026-12-13 — T5 accepted (band: self): the worker captured both launcher widths and passed both exact commands. My integrated snapshot matches the worker patch and passed 91 picture tests with one skipped and 148 Assistant popup and app UI tests.
