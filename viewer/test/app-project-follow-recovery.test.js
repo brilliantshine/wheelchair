@@ -1562,3 +1562,70 @@ test('late evidence after an admitted stop with a lost reply completes the same 
   assert.equal(wire.starts.length, 1);
   assert.equal((await hub.thread(conversation.id))._project_follow_recovery, undefined);
 });
+
+test('stopped exact start replay holds recovery and retries only on explicit Resume', async (t) => {
+  for (const status of ['stopped', 'ended', 'failed']) {
+    await t.test(status, async (t) => {
+      let hideReplacement = false;
+      let replayStopped = false;
+      const { hub, machine, wire } = await hubFixture(t, {
+        wireHooks: {
+          interceptCall: async ({ endpoint, method, body }) => {
+            if (endpoint === '/v1/sessions' && method === 'GET' && hideReplacement) return [];
+            if (endpoint === '/v1/sessions' && method === 'POST' && replayStopped) {
+              const existing = machine.sessions.get(body.name);
+              return { ...existing, status, running: false };
+            }
+            return undefined;
+          },
+        },
+      });
+      const delivery = makeFakeDelivery();
+      hub.followDelivery = delivery;
+      const thread = await projectLead.ensure(hub, { machine: 'hub', path: project });
+      const orig = `wc-${thread.id}-lead`;
+      seedMachineSession(machine, thread.id, orig, { session_instance: 'inst-terminal', pane_generation: 1 });
+      await hub.withThread(thread.id, async () => {
+        const th = await hub.thread(thread.id);
+        th.cards.push({ id: 'open', kind: 'question', title: 'Open', answered: false });
+        th.sessions = [{ name: orig, role: 'lead', cli: 'codex', provider: 'gpt', live: true, status: 'ready',
+          session_instance: 'inst-terminal', pane_generation: 1, queue: [
+            { id: 'uncertain', source: 'follow_update', submit_id: 'sub-terminal', text: 'update',
+              _lead_input: { state: 'possible_dispatch', protocol: 'enrolled', session_instance: 'inst-terminal', pane_generation: 1 } },
+            { id: 'offline-chat', source: 'user', text: 'offline chat' },
+            { id: 'offline-card', source: 'card', text: 'offline answer' },
+          ] }];
+        await hub.save(th);
+      });
+      machine.dropNextStart = true;
+      await assert.rejects(recovery.resume(hub, thread.id));
+      const before = await hub.thread(thread.id);
+      const oldOp = before._project_follow_recovery;
+      const originalQueue = structuredClone(before.sessions[0].queue);
+      hideReplacement = true;
+      replayStopped = true;
+      await assert.rejects(recovery.resume(hub, thread.id), /replacement stopped/);
+      const held = await hub.thread(thread.id);
+      assert.equal(held._project_follow_recovery.op_id, oldOp.op_id);
+      assert.equal(held.sessions.some((s) => s.live), false);
+      assert.deepEqual(held.sessions[0].queue, originalQueue);
+      assert.equal(held.cards.find((c) => c.id === 'open').answered, false);
+      assert.equal(delivery.releaseCalls.length, 0);
+      assert.equal(recovery.publicStatus(hub, held).resume_chat, true);
+      const starts = wire.starts.length;
+      assert.equal((await recovery.schedule(hub, thread.id)).waitingForResume, true);
+      assert.equal(wire.starts.length, starts);
+      hideReplacement = false;
+      replayStopped = false;
+      const result = await recovery.resume(hub, thread.id);
+      assert.equal(result.resumed, true);
+      assert.notEqual(result.session.name, oldOp.replacement_name);
+      assert.notEqual(wire.starts.at(-1).restart_attempt, oldOp.replacement_attempt);
+      assert.equal(wire.starts.length, starts + 1);
+      const final = await hub.thread(thread.id);
+      assert.equal(final._project_follow_recovery, undefined);
+      assert.equal(final.cards.find((c) => c.id === 'open').answered, false);
+      assert.equal(delivery.releaseCalls.length, 1);
+    });
+  }
+});
