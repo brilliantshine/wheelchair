@@ -1925,6 +1925,7 @@ async function applyEnrolledResult(hub, thread, target, next, { initializing, se
   if (disp === 'buffered') {
     next._lead_input.state = 'buffered';
     target.delivery_error = { text: res.reason || 'draft buffered; Enter pending', at: new Date().toISOString() };
+    leadInput.surfaceBufferedReason(thread, target, res.reason);
     await hub.save(thread);
     return false;
   }
