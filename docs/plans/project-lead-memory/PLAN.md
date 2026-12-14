@@ -212,7 +212,7 @@ Update the project-lead role and the [assistant and project lead guide](../../gu
 |---|-----------|--------------------|------|------------|------------|--------|
 
 | T1 | Fence project-lead lifecycle and delivery by generation, including C5 (tricky) | Hub lifecycle, settings, routes, delivery and fixtures | Heavy GPT high (gpt-6.2-sol) | wc-e3ed47db7e64-worker-14 | Project lead, removal and message-start suites | done |
-| T2 | Store and authorize memory, resolve evidence and hide tool details for C1 (tricky) | Hub memory, project-lead actions, CLI and chat projection | Heavy GPT (gpt-6.2-sol) | wc-e3ed47db7e64-worker-12 | Memory, project lead and chat suites | in_progress |
+| T2 | Store and authorize memory, resolve evidence and hide tool details for C1 (tricky) | Hub memory, project-lead actions, CLI and chat projection | Heavy GPT (gpt-6.2-sol) | wc-e3ed47db7e64-worker-12 | Memory, project lead and chat suites | done |
 | T3 | Build the five approved screens and check C2 and C4 (tricky) | Conversation and Threads pages and browser fixtures | Standard GPT high (gpt-6.1-terra) | wc-e3ed47db7e64-worker-6 | Project lead browser and assistant render suites | done |
 | T4 | Update project-lead instructions and guide, and verify fresh machine copies (tricky) | Project-lead role, guide and machine project-lead fixture | Standard GPT (gpt-6.1-terra) | wc-e3ed47db7e64-worker-4 | Machine project lead and message-start, protocol rules | done |
 | T5 | Bind chat corrections to the delivered human turn (tricky) | Machine provenance relay and hub correction proof helper | Standard GPT high (gpt-6.1-terra) | wc-e3ed47db7e64-worker-11 | Project memory proof and machine project lead suites | done |
@@ -240,3 +240,14 @@ Update the project-lead role and the [assistant and project lead guide](../../gu
 - 2026-12-13 — Choice: T1, receipt fixture: assert a receipt query in each post-event phase and zero submission POSTs.
 - 2026-12-13 — Choice: T1, receipt fixture: read the replacement sessions, queued input and sent history after both phases to confirm they stay empty.
 - 2026-12-13 — T1 accepted (band: self): reviewed 262 passing worker Node checks and 13 browser checks. Re-ran both against the combined acceptance tree, where 262 Node cases and all browser cases passed. The two combined failures were pre-existing multi-repo fixtures missing the newly required copy evidence, updated in bdd0dc179.
+- 2026-12-13 — Choice: T2, field bounds: cap wording at 2,000 characters, search at 500, cursors at 2,000 and pages at 50 entries.
+- 2026-12-13 — Choice: T2, search: match all normalized query terms across category and text, retain insertion order and bind cursors to the query.
+- 2026-12-13 — Choice: T2, receipts: use UUID IDs and revisions, hashed request keys and fingerprints, and preserve duplicate status.
+- 2026-12-13 — Choice: T2, corrections: hash superseded text to reject retries of an old finding without persisting its wording.
+- 2026-12-13 — Choice: T2, conversation evidence: fingerprint visible rows and resolve an implicit own-conversation reference after reconnect to a delivered row for the caller.
+- 2026-12-13 — Choice: T2, repository evidence: render member, path and revision as a label. Keep a scoped conversation link when the excerpt is unavailable.
+- 2026-12-13 — Choice: T2, ordinary evidence: check the private admission stamp where present and otherwise require a hub creation time after the boundary.
+- 2026-12-13 — Choice: T2, copy admission: accept the thread-specific copy path from a ready legacy lead or from its thread when the lead has readiness or launch evidence.
+- 2026-12-13 — Choice: T2, integrated admission: use the lifecycle generation helper and retain a no-write fallback for isolated fixtures.
+- 2026-12-13 — Choice: T2, CLI retries: use the existing read retry policy and keep writes single-attempt with an explicit retry ID.
+- 2026-12-13 — T2 accepted (band: self): 211 combined memory and chat checks and 111 focused provider checks passed. The supplemental name guard matched the two settings-page findings on the comparison commit. The two multi-repo dispatcher fixtures with updated readiness passed alongside the suite’s other 42 tests. The machine confirmed no visual evidence for T2 and refused its publication checkpoint. The exact request and private report remain available.
