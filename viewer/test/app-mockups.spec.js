@@ -2559,8 +2559,9 @@ test.describe('Mockups popup, Files, versions and integrated checks', () => {
     await expect(gallery.locator('.gallery-actions a.btn')).toBeFocused(); // the same row's own link
     await expect(gallery.locator('.gallery-title')).toHaveText('Screen 2');
     // A modified click leaves the popup alone and goes to the picture page in a new tab.
+    const pictureUrl = new URL(await link.getAttribute('href'), ctx.server.url).href;
     const [tab] = await Promise.all([page.context().waitForEvent('page', { timeout: 10000 }), link.click({ modifiers: ['Control'] })]);
-    await tab.waitForURL(/\/app\/picture\?/); await tab.close();
+    await tab.waitForURL(pictureUrl, { waitUntil: 'commit' }); await tab.close();
     await expect(o).toHaveCount(0);
   });
 

@@ -1,6 +1,7 @@
 'use strict';
 
 module.exports = [
+  'app-project-lead.spec.js', // Project memory mobile sheet and scrolling.
   'app-project-board.spec.js', // Board phone layout and scroll containment.
   'app-settings-hold.spec.js', // Settings scroll anchoring.
   'app-project-tools.spec.js', // Horizontal scroll containment and phone layout.

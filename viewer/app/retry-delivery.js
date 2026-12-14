@@ -18,6 +18,7 @@ async function retry(hub, threadId, token, { recoverReady, submitHead }) {
   const sessions = require('./sessions.js');
   const candidate = await hub.withCoordinatedThread(threadId, async () => {
     const thread = await hub.thread(threadId);
+    if (thread.project_lead) await require('./project-lead.js').checkCurrent(hub, thread);
     const action = resolveRetry(hub, thread, token);
     if (!action.eligible) return null;
     const { target, entry } = action;

@@ -21,6 +21,7 @@ test('saved nested project without threads owns its paths', async () => {
   });
   const source = { ...emptyThread({ machine: 'hub', project }), project_lead: true,
     sessions: [{ name: 'test-project-lead', role: 'lead', live: true }] };
+  source.sessions[0].worktree = `/tmp/project-lead-${source.id}`;
   const local = emptyThread({ machine: 'hub', project });
   await hub.save(source);
   await hub.save(local);
