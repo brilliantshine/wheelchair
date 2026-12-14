@@ -56,7 +56,7 @@ A plan with visible work lists its agreed mockups under “Mockups” (path, scr
 
 ### Scope
 
-This thread owns the concerns of the six folded threads (Decision 3); their stub summaries and the plans they cite are inputs. Pi/OpenRouter, Codex first-hook recovery, the Codex stay-on-model prompt and lead follow-through bookkeeping are out of scope.
+This thread owns the concerns of the six folded threads (Decision 3); their stub summaries and the plans they cite are inputs. Pi/OpenRouter, Codex first-hook recovery, the Codex stay-on-model prompt, lead follow-through bookkeeping, and editing a lead's pending owned draft in the browser terminal (split off, Decision 14, even where a folded thread asked for it) are out of scope.
 
 The settled design, grown as decisions land. Bar: a fresh agent with no conversation
 history can implement from this section alone — behavior, boundaries, edge cases,
@@ -127,7 +127,7 @@ The watchdog card does not set `needs_open`, so it never blocks delivery itself.
 - S9: `bash test-support/smoke/live.sh --only delivery` (costs model turns; run once on the final build)
 
 ### Non-goals
-Pi/OpenRouter delivery; Codex first-hook recovery; the Codex stay-on-model prompt; lead follow-through bookkeeping; replacing the terminal with a provider's own input channel.
+Pi/OpenRouter delivery; editing a lead's pending owned draft in the browser terminal (Decision 14); Codex first-hook recovery; the Codex stay-on-model prompt; lead follow-through bookkeeping; replacing the terminal with a provider's own input channel.
 
 A Mermaid diagram of the flow belongs here, added by Stage 2 at approval — not while the
 Spec is still churning. See `protocol/diagrams.md`.
@@ -272,14 +272,16 @@ exit. Downgrades and declines cite evidence.
 
 ### Round 7 — 2026-12-14
 
-**Lanes:** intent (pending); mechanics (pending); cross-family: pending.
+**Lanes:** intent: claude / claude-opus-5-5; mechanics: gemini / gemini-4-neon; cross-family: yes.
 
-**Input:** `d419d5336`. **State:** reserved.
+**Input:** `d419d5336`. **Outcome:** clean (1 minor counted, resolved).
 
 **Changed since Round 6:** (diff `git diff 2346a2ccd d419d5336 -- docs/plans/manual-enter-delivery/PLAN.md`) Split (Decision 14): S3 no longer hands an edited owned lead draft to Collin; editing keys on an owned draft stay refused with `owned_draft_protected` as today; the `thread.handed_to_user` display list is gone. Plain Enter on an unedited owned draft remains a continuation.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | Scope and non-goals did not name the split-off edit case | upheld | Scope and Non-goals now name it (Decision 14) |
+| mechanics | — | No findings | — | — |
 
 ## Prior Work
 
