@@ -2054,6 +2054,19 @@ test('enrolled follow_update on /submit enforces authority fence, normalizes rec
     assert.equal(ended.status, 200);
     assert.deepEqual(ended.body.follow_update, { state: 'consumed', turn_ended: true });
 
+    const cancelledStop = await api(env, 'DELETE', `/v1/sessions/${session.name}?follow_update_recovery=1`, {
+      operation_id: 'resume-enrolled-1',
+      thread_id: session.thread_id,
+      session_instance: session.session_instance,
+      pane_generation: session.pane_generation,
+      submit_id: submitId,
+      protocol: 'enrolled',
+    });
+    assert.equal(cancelledStop.status, 200);
+    assert.equal(cancelledStop.body.state, 'settled');
+    assert.equal(cancelledStop.body.outcome, 'consumed');
+    assert.equal(session.follow_update_recovery_stop, undefined);
+
     // Fence reopened immediately for next actual user input, preserving ordinary receipt shape.
     const userAfter = await api(env, 'POST', `/v1/lead-input/${session.name}/submit`, {
       id: 'usr-enr-2',
