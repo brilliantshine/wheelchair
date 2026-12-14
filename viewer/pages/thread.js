@@ -1181,6 +1181,7 @@
     if (data.gallery) barControls.appendChild(galleryShortcut());
     if (t.project_lead && !t.project_lead_retired) barControls.appendChild(button('Memory', 'btn small memory-open', () => window.WCProjectMemory.open(id, projectName(t), t.machine)));
     if (t.project_lead_retired) {
+      window.WCProjectMemory.close();
       block.appendChild(el('div', 'meta', 'Project removed · This conversation is retired'));
       const current = button('Open current conversation', 'btn small', async () => {
         try { const r = await fetch(API + '/project-leads', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ machine: t.machine_key || t.machine, path: t.project }) }); const out = await r.json(); if (!r.ok) throw new Error(out.detail || out.error || 'Unable to open conversation'); location.assign('/wheelchair/app/thread?id=' + encodeURIComponent(out.thread)); } catch (e) { errorEl.hidden = false; errorEl.textContent = e.message; }
@@ -2553,7 +2554,8 @@
     });
     const shown = [...delivered.map((p) => ({ text: p.text, queued: null, sent: p.sent })), ...waiting.map((q) => ({ text: q.text, queued: q }))];
     entries.push(...archivedQueueEntries(uniq));
-    const canSendNow = !thread().restart_pending && !thread().restart_send_now_blocked && lead && lead.live && lead.ready && !lead.permission_open && !lead.needs_open
+    const retired = thread().project_lead_retired === true;
+    const canSendNow = !retired && !thread().restart_pending && !thread().restart_send_now_blocked && lead && lead.live && lead.ready && !lead.permission_open && !lead.needs_open
       && !['typing_paused', 'typing_draft'].includes(lead.delivery?.state)
       && !(lead.limited_until && Date.parse(lead.limited_until) > Date.now()) && !thread().archived;
     for (const p of shown) {
@@ -2564,18 +2566,19 @@
       const key = p.queued && (p.queued.id || at);
       const isCardQueue = Boolean(p.queued && p.queued.source === 'card');
       const transferred = Boolean(p.queued?.terminal_transferred);
-      const canTakeBack = Boolean(p.queued && !transferred && !isCardQueue && !thread().archived && !/^\[wc:(?:assistant|project-lead)\](?:\s|$)/.test(String(p.queued.text || '')));
-      entries.push({ key: pkey, sig: JSON.stringify([p.sent, Boolean(p.queued), p.queued && p.queued.source, transferred, at, canSendNow, at && sendingNow[at], Boolean(key && takingBack[key]), Boolean(p.queued && p.queued.submit_id), Boolean(p.queued && p.queued.fromLiveLead), canTakeBack]), make: () => {
+      const canTakeBack = Boolean(p.queued && !retired && !transferred && !isCardQueue && !thread().archived && !/^\[wc:(?:assistant|project-lead)\](?:\s|$)/.test(String(p.queued.text || '')));
+      entries.push({ key: pkey, sig: JSON.stringify([p.sent, Boolean(p.queued), p.queued && p.queued.source, retired, transferred, at, canSendNow, at && sendingNow[at], Boolean(key && takingBack[key]), Boolean(p.queued && p.queued.submit_id), Boolean(p.queued && p.queued.fromLiveLead), canTakeBack]), make: () => {
         const b = el('div', 'bubble human pending' + (shownText.card ? ' card' : ''), parts.text);
         const agent = agentName(shownText.by);
         if (agent) b.prepend(el('span', 'by-assistant', 'From your ' + agent));
-        if (!transferred) b.appendChild(el('span', 'tag', p.sent ? 'sent' : 'queued'));
+        if (retired && !p.sent) b.appendChild(el('span', 'tag', 'Delivery unknown'));
+        else if (!transferred) b.appendChild(el('span', 'tag', p.sent ? 'sent' : 'queued'));
         const actions = el('div', 'bubble-actions');
         const busy = Boolean(sendingNow[at] || takingBack[key]);
         if (p.queued && !transferred && !isCardQueue && p.queued.fromLiveLead && canSendNow) actions.appendChild(button(sendingNow[at] ? 'Sending…' : 'Send now', 'send-now', () => sendNow(at), busy));
         if (canTakeBack && !p.queued.submit_id) actions.appendChild(button(takingBack[key] ? 'Taking back…' : 'Take back', 'take-back', () => takeBack(p.queued), busy));
         if (actions.childNodes.length) b.appendChild(actions);
-        if (transferred || (canTakeBack && p.queued.submit_id)) b.appendChild(el('span', 'tag', 'may already be sent'));
+        if (!retired && (transferred || (canTakeBack && p.queued.submit_id))) b.appendChild(el('span', 'tag', 'may already be sent'));
         return b;
       } });
       if (parts.files.length) entries.push({ key: pkey + ':files', sig: JSON.stringify([parts.files, thread().archived, thread().kept_files, thread().archive_available_files]), make: () => attachedRow(parts.files, true) });
@@ -2587,7 +2590,9 @@
   // "unsent" never left the queue; "uncertain" may already have reached the lead.
   function archivedQueueEntries(uniq) {
     const t = thread();
-    const items = t.archived && Array.isArray(t.archived_queue) ? t.archived_queue : [];
+    const retired = t.project_lead_retired === true;
+    const stored = retired ? t.retired_cancelled : t.archived ? t.archived_queue : null;
+    const items = Array.isArray(stored) ? stored : [];
     const kept = [t.kept_files, t.archive_available_files];
     const out = [];
     for (const item of items) {
@@ -2601,11 +2606,11 @@
       }
       const uncertain = item.state === 'uncertain';
       const pkey = uniq('pending:archived:' + (item.at || '') + ':' + item.text);
-      out.push({ key: pkey, sig: JSON.stringify([item, kept]), make: () => {
+      out.push({ key: pkey, sig: JSON.stringify([item, kept, retired]), make: () => {
         const b = el('div', 'bubble human pending archived-queue' + (shownText.card ? ' card' : ''), parts.text);
         const agent = agentName(shownText.by);
         if (agent) b.prepend(el('span', 'by-assistant', 'From your ' + agent));
-        b.appendChild(el('span', 'tag', uncertain ? 'may have been sent' : 'not sent'));
+        b.appendChild(el('span', 'tag', retired ? 'Cancelled when the project was removed' : uncertain ? 'may have been sent' : 'not sent'));
         b.dataset.archiveState = uncertain ? 'uncertain' : 'unsent';
         return b;
       } });
@@ -5662,7 +5667,7 @@
       prunePrivateSecretForms();
       schedulePrivateEntryExpiry();
       const chatContent = data._rows ? [timelineVersion, sourceNoticeVersion] : data.items;
-      const chatSig = JSON.stringify([chatContent, pending, leads().map((s) => [s.name, s.queue]), takingBack, leadNow && [leadNow.queue, leadNow.ready, leadNow.permission_open, leadNow.needs_open, leadNow.limited_until, leadNow.delivery?.state], sendingNow, slug(), t.archived, t.archive_status, t.archive_warnings, t.archived_queue, archiveBusy(), t.handed_off, t.handoff_op, Boolean(t.restart_pending), Boolean(t.restart_send_now_blocked), t.imported, t.kept_files, t.archive_available_files, t.archive_retained_worktree, data.cards, gallerySignature(), data.cards.filter((c) => c.kind === 'post_verify').map((c) => [c.state, c.answered, c.retracted_at, Boolean(pressing[c.id])]), data.cards.filter((c) => c.kind === 'private_secret').map((c) => [c.id, isEligiblePrivateRequest(c)]), data.pinned.map((c) => c.id), pinsFolded, ideaOpen, deferredOpen, chatProgressOpen, cardErrors, declining, commandAsk, commandSending, Object.entries(privateSecretForms).map(([id, f]) => [id, f.mode, f.error, f.openedRaw]), privateEntryStorageRev, privateEntryExpiryTick, data.cards.filter((c) => c.prs).map((c) => [...mergedRepos(c)]), t.pr_states, groupNamesRead, data.comparison_rows, data.comparison_card_ids]);
+      const chatSig = JSON.stringify([chatContent, pending, leads().map((s) => [s.name, s.queue]), takingBack, leadNow && [leadNow.queue, leadNow.ready, leadNow.permission_open, leadNow.needs_open, leadNow.limited_until, leadNow.delivery?.state], sendingNow, slug(), t.archived, t.archive_status, t.archive_warnings, t.archived_queue, t.project_lead_retired, t.retired_cancelled, archiveBusy(), t.handed_off, t.handoff_op, Boolean(t.restart_pending), Boolean(t.restart_send_now_blocked), t.imported, t.kept_files, t.archive_available_files, t.archive_retained_worktree, data.cards, gallerySignature(), data.cards.filter((c) => c.kind === 'post_verify').map((c) => [c.state, c.answered, c.retracted_at, Boolean(pressing[c.id])]), data.cards.filter((c) => c.kind === 'private_secret').map((c) => [c.id, isEligiblePrivateRequest(c)]), data.pinned.map((c) => c.id), pinsFolded, ideaOpen, deferredOpen, chatProgressOpen, cardErrors, declining, commandAsk, commandSending, Object.entries(privateSecretForms).map(([id, f]) => [id, f.mode, f.error, f.openedRaw]), privateEntryStorageRev, privateEntryExpiryTick, data.cards.filter((c) => c.prs).map((c) => [...mergedRepos(c)]), t.pr_states, groupNamesRead, data.comparison_rows, data.comparison_card_ids]);
       // An import moving the cutoff (or a hand-off starting) must not wait for the selection:
       // what came before the import has to leave the chat at once.
       const cutoff = JSON.stringify([t.imported && t.imported.at, Boolean(t.handed_off)]);
