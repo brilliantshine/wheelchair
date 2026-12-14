@@ -1995,7 +1995,8 @@ async function runSplitJob(hub, job) {
         const applied = job.legacy
           ? await applyLegacyResult(hub, fresh, found.target, found.next, job.legacy.details, outcome, { split: true })
           : await applyEnrolledResult(hub, fresh, found.target, found.next, { initializing: false, sendNowMode: false, safeTypingRefusal: job.safeTypingRefusal, ...outcome });
-        more = Boolean(applied && found.target.queue?.length);
+        more = Boolean(found.target.queue?.length && (applied
+          || (found.next.source === 'follow_update' && found.target.queue[0] !== found.next)));
       } finally { if (state.inflight.get(job.threadId) === job) state.inflight.delete(job.threadId); }
     });
   } finally { if (state.inflight.get(job.threadId) === job) state.inflight.delete(job.threadId); }

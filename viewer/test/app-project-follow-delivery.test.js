@@ -943,6 +943,102 @@ test('a buffered enrolled update finishes before later ordinary input', async (t
   assert.equal(followDelivery.deniesAuthority(latest, latest.sessions[0]), false);
 });
 
+test('permanent unsent POST releases the private head while later chat is queued', async (t) => {
+  t.mock.method(followDelivery, 'schedule', () => {});
+  const { hub } = await setupHub(t);
+  for (const exact of [true, false]) {
+    const thread = await makeProjectLeadThread(hub);
+    const name = thread.sessions[0].name;
+    const submissions = [];
+    let release, started;
+    const blocked = new Promise((resolve) => { release = resolve; });
+    const submitting = new Promise((resolve) => { started = resolve; });
+    hub.call = async (_machine, route, _method, body) => {
+      if (route === '/v1/status') return { follow_update_protocol: 1 };
+      if (route.endsWith('/status')) return { enrolled: true, enrollment_id: 'enr-1', session_instance: 'inst-1', pane_generation: 7, account: 'acct-1' };
+      if (route.endsWith('/submit')) {
+        submissions.push(body);
+        if (body.kind !== 'follow_update') return { disposition: 'accepted', id: body.id, turn_id: 'user-turn', turn_state: 'active' };
+        started();
+        await blocked;
+        return { id: exact ? body.id : 'different-receipt', disposition: 'unsent', permanent: true, reason: 'queued_discarded',
+          session_instance: 'inst-1', pane_generation: 7, account: 'acct-1', follow_update: { state: 'no_effect', turn_ended: true } };
+      }
+      return {};
+    };
+    await hub.withThread(thread.id, async () => {
+      const current = await hub.thread(thread.id);
+      await sessions.enqueue(hub, current, name, 'Followed thread updates', 'follow_update', false, { save: true, deliver: false });
+    });
+    const wake = sessions.wakeOrdinary(hub, thread.id, name);
+    await submitting;
+    await hub.withThread(thread.id, async () => {
+      const current = await hub.thread(thread.id);
+      await sessions.enqueue(hub, current, name, 'Later user question', 'user', false, { save: true, deliver: false });
+      assert.deepEqual(current.sessions[0].queue.map((item) => item.source), ['follow_update', 'user']);
+    });
+    release();
+    await wake;
+    for (let i = 0; exact && i < 100; i++) {
+      if (!(await hub.thread(thread.id)).sessions[0].queue.length) break;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    const current = await hub.thread(thread.id);
+    const pending = Object.values(current._project_follow_pending)[0];
+    if (exact) {
+      assert.deepEqual(submissions.map((item) => item.kind), ['follow_update', 'user']);
+      assert.equal(current.sessions[0].queue.length, 0);
+      assert.equal(pending.status, 'pending');
+      assert.equal(pending.retry_count, 1);
+      assert.ok(Date.parse(pending.next_retry_at) > Date.now());
+      assert.equal(pending.attempt_id, undefined);
+      assert.equal(followDelivery.deniesAuthority(current, current.sessions[0]), false);
+      const card = await cards.acceptCard(hub, { thread_id: thread.id, session: name, kind: 'needs', title: 'Ordinary authority', body: 'Allowed' });
+      assert.ok(card.id || card.card?.id);
+    } else {
+      assert.deepEqual(submissions.map((item) => item.kind), ['follow_update']);
+      assert.deepEqual(current.sessions[0].queue.map((item) => item.source), ['follow_update', 'user']);
+      assert.equal(current.sessions[0].queue[0]._lead_input.state, 'uncertain');
+      assert.equal(pending.status, 'uncertain');
+    }
+  }
+});
+
+test('persisted permanent refusals clear only after an exact unsent receipt is re-read', async (t) => {
+  t.mock.method(followDelivery, 'schedule', () => {});
+  const { hub } = await setupHub(t);
+  for (const mode of ['unsent', 'different', 'no-proof', 'ineligible', 'missing']) {
+    const thread = await makeProjectLeadThread(hub);
+    const name = thread.sessions[0].name;
+    hub.call = async (_machine, route, _method, body) => {
+      if (route === '/v1/status') return { follow_update_protocol: 1 };
+      const id = body?.id || decodeURIComponent(route.split('/').pop());
+      const receipt = { id: mode === 'different' && !body ? 'different-receipt' : id, disposition: body || mode === 'ineligible' ? 'no_effect' : 'unsent', permanent: true,
+        reason: mode === 'ineligible' ? 'ineligible' : 'queued_discarded', session_instance: 'inst-1', pane_generation: 7, account: 'acct-1',
+        follow_update: { state: 'no_effect', turn_ended: true } };
+      if (!body && mode === 'missing') throw new Error('receipt unavailable');
+      if (!body && mode === 'no-proof') delete receipt.follow_update;
+      return receipt;
+    };
+    await hub.withCoordinatedThread(thread.id, async () => {
+      const current = await hub.thread(thread.id);
+      await sessions.enqueue(hub, current, name, 'Followed thread updates', 'follow_update', false, { save: true, deliver: false });
+      await sessions.deliver(hub, current, current.sessions[0]);
+    });
+    assert.equal((await hub.thread(thread.id)).sessions[0].queue[0]._lead_input.permanent_refusal, true);
+    const outcome = await followDelivery.reconcileAttempt(hub, thread.id);
+    const current = await hub.thread(thread.id);
+    assert.equal(outcome.resolved, mode === 'unsent', mode);
+    assert.equal(current.sessions[0].queue.length, mode === 'unsent' ? 0 : 1, mode);
+    if (mode === 'unsent') {
+      const pending = Object.values(current._project_follow_pending)[0];
+      assert.equal(pending.status, 'pending');
+      assert.equal(pending.retry_count, 1);
+      assert.ok(pending.next_retry_at);
+    } else assert.equal(current.sessions[0].queue[0]._lead_input.permanent_refusal, true, mode);
+  }
+});
+
 test('publicSession strips follow_update state, sent excludes follow_update, and unrelated turn-ended does not clear active turn', async (t) => {
   const { hub } = await setupHub(t);
   const thread = await makeProjectLeadThread(hub);

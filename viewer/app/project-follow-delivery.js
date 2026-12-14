@@ -626,7 +626,7 @@ async function applyEnrolledResponse(hub, thread, target, next, { res = null, er
     return false;
   }
   if (evidence?.state === 'no_effect') {
-    if (res?.permanent === true) {
+    if (res?.permanent === true && disp !== 'unsent') {
       next._lead_input.state = 'no_effect';
       next._lead_input.permanent_refusal = true;
       next._lead_input.reason = res.reason || 'refused';
@@ -701,6 +701,16 @@ async function reconcileEntry(hub, thread, target, entry) {
     return { changed: true, unresolved: false, outcome: 'no_effect' };
   }
   if (rec?.permanent_refusal === true) {
+    // Older POST handling saved even a permanent unsent receipt as a refusal.
+    // Only the machine's current exact receipt can distinguish it from a refusal.
+    try {
+      const lookup = await queryEntryStatus(hub, thread, target, entry);
+      const evidence = normalizeEvidence(lookup, target, entry.submit_id, entry);
+      if (lookup?.disposition === 'unsent' && evidence?.state === 'no_effect') {
+        clearNoEffect(hub, thread, target, entry);
+        return { changed: true, unresolved: false, outcome: 'no_effect' };
+      }
+    } catch { /* Keep the durable refusal until exact evidence is available. */ }
     return { changed: false, unresolved: true, outcome: 'no_effect' };
   }
   let lookup;
