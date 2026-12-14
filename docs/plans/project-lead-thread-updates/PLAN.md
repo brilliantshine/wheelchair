@@ -100,7 +100,7 @@ D7 approval question `9e2aebe3-5a23-4f2d-bd08-9858125a0a01`, group `ga-c6460f19-
 
 ### Round 1 — 2026-12-13
 
-**Lanes:** intent and mechanics pending launch.
+**Lanes:** intent gpt / gpt-6.2-sol, mechanics gemini / gemini-4-neon. Cross-family: yes.
 
 **Input:** `ef6ddb95242e1b792d1db2cc0489395d19b5b059`. **State:** reserved.
 
