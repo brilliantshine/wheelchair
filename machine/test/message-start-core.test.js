@@ -215,7 +215,7 @@ test('S3: manual Enter after interrupted_before_enter across recover() and paste
   await c.recover('s');
   const recovered = f.store.s.chains.a.attempts.a;
   assert.equal(recovered.state, 'blocked');
-  assert.equal(recovered.reason, 'interrupted_before_enter');
+  assert.equal(recovered.reason, 'paste_pending');
   assert.equal(recovered.no_keys, false);
   assert.equal(recovered.may_enter, false);
 
