@@ -1973,7 +1973,7 @@ for (const mode of ['full', 'popup']) {
       { ref: 'ref-b', file: '2-b.txt', name: 'b.txt' }, { ref: 'ref-a', file: '1-a.txt', name: 'a.txt' },
     ] };
     await ctx.patch(id, (t) => { t.sessions[0].queue = [item]; t.queues = { [t.sessions[0].name]: [item] }; });
-    let first = true, dropped = false, refused = 0;
+    let first = true, dropped = false, disconnected = true, refused = 0;
     const calls = [];
     await page.route(`**/api/threads/${id}/take-back`, async (route) => {
       const body = route.request().postDataJSON(); calls.push(body);
@@ -1983,9 +1983,9 @@ for (const mode of ['full', 'popup']) {
         expect(response.status()).toBe(200);
         await route.abort();
         dropped = true;
-      } else if (!body.ack && refused === 0) {
-        refused++;
+      } else if (!body.ack && disconnected) {
         await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'temporarily disconnected' }) });
+        refused++;
       } else {
         await route.continue();
       }
@@ -2005,6 +2005,7 @@ for (const mode of ['full', 'popup']) {
     await expect.poll(() => refused, { timeout: 15000 }).toBeGreaterThan(0);
     const read = () => page.evaluate(async (tid) => { const store = WCProjectLeadDraft.open(tid); const snap = await store.read(); await store.close(); return snap; }, id);
     expect((await read()).pending).toContain(item.id);
+    disconnected = false;
     if (mode === 'popup') await panel.locator('.wc-asst-close').click();
     else await page.reload();
     if (mode === 'popup') await page.locator('.wc-asst-float').click();
