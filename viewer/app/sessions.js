@@ -2861,7 +2861,10 @@ async function takeBack(hub, thread, { id, at, ack }) {
     await hub.save(thread);
     return { taken_back: true, text: removed.text };
   }
-  if (thread.project_lead && msgId && (thread.sent || []).some(entry => entry.queue_id === msgId)) return { disposition: 'delivered' };
+  if (thread.project_lead && msgId) {
+    if (leads.some(lead => (lead.queue || []).some(entry => entry.id === msgId))) throw appError(409, 'this message cannot be taken back');
+    return { disposition: (thread.sent || []).some(entry => entry.queue_id === msgId) ? 'delivered' : 'missing' };
+  }
   throw appError(404, 'message is no longer queued');
 }
 

@@ -2565,7 +2565,7 @@ test('project lead attachment admission binds ordered references and survives fa
   const restartEnv = { WHEELCHAIR_AGY: '', WHEELCHAIR_MODELS: c.models, WHEELCHAIR_MODELS_CACHE: c.modelsCache };
   c.server = await startServer({ cacheRoot: c.server.root, stateDir: c.state, env: restartEnv });
   assert.equal((await post(c, `/threads/${id}/take-back`, { id: result.id })).status, 409);
-  assert.equal((await post(c, `/threads/${id}/take-back`, { id: '__proto__' })).status, 404);
+  assert.equal((await post(c, `/threads/${id}/take-back`, { id: '__proto__' })).body.disposition, 'missing');
 
   await c.server.stop();
   const capHub = new Hub({ stateDir: c.state });
@@ -2581,13 +2581,24 @@ test('project lead attachment admission binds ordered references and survives fa
   const firstTakeBack = await post(c, `/threads/${id}/take-back`, { id: result.id });
   assert.equal(firstTakeBack.status, 200);
   // Drop/ignore first successful response and verify malformed IDs never 500.
-  assert.equal((await post(c, `/threads/${id}/take-back`, { id: '__proto__' })).status, 404);
-  assert.equal((await post(c, `/threads/${id}/take-back`, { id: 'toString' })).status, 404);
+  assert.equal((await post(c, `/threads/${id}/take-back`, { id: '__proto__' })).body.disposition, 'missing');
+  assert.equal((await post(c, `/threads/${id}/take-back`, { id: 'toString' })).body.disposition, 'missing');
   assert.deepEqual((await post(c, `/threads/${id}/take-back`, { id: '__proto__', ack: true })).body, { acknowledged: true });
 
   await c.server.stop();
   c.server = await startServer({ cacheRoot: c.server.root, stateDir: c.state, env: restartEnv });
   const expected = { taken_back: true, text: 'exact\nbody', attachments: [b, a].map(({ ref, file, name }) => ({ ref, file, name })) };
+  await c.server.stop();
+  const guardHub = new Hub({ stateDir: c.state }); await guardHub.state.init();
+  await require('../app/settings.js').update(guardHub, value => { value.disconnected_projects = [{ machine: 'hub', path: project }]; });
+  await guardHub.close();
+  c.server = await startServer({ cacheRoot: c.server.root, stateDir: c.state, env: restartEnv });
+  assert.equal((await post(c, `/threads/${id}/take-back`, { id: result.id })).status, 409);
+  await c.server.stop();
+  const reconnectHub = new Hub({ stateDir: c.state }); await reconnectHub.state.init();
+  await require('../app/settings.js').update(reconnectHub, value => { value.disconnected_projects = []; });
+  await reconnectHub.close();
+  c.server = await startServer({ cacheRoot: c.server.root, stateDir: c.state, env: restartEnv });
   const replayed = await post(c, `/threads/${id}/take-back`, { id: result.id });
   assert.equal(replayed.status, 200);
   assert.deepEqual(replayed.body, expected);
@@ -2603,6 +2614,12 @@ test('project lead attachment admission binds ordered references and survives fa
   assert.equal(settled.body.disposition, 'already_taken_back');
   assert.equal(Object.hasOwn(settled.body, 'text'), false);
   assert.equal(Object.hasOwn(settled.body, 'attachments'), false);
+  await c.server.stop();
+  const evictHub = new Hub({ stateDir: c.state }); await evictHub.state.init();
+  const evicted = await evictHub.thread(id); evicted.taken_back = Array.from({ length: 50 }, (_, i) => ({ id: `new-${i}` }));
+  await evictHub.save(evicted); await evictHub.close();
+  c.server = await startServer({ cacheRoot: c.server.root, stateDir: c.state, env: restartEnv });
+  assert.deepEqual((await post(c, `/threads/${id}/take-back`, { id: result.id })).body, { disposition: 'missing' });
 });
 
 test('project lead attachment admission, safe display names and take-back recovery survive HTTP hub restart with real machine', { timeout: 60000 }, async (t) => {
@@ -2646,8 +2663,8 @@ test('project lead attachment admission, safe display names and take-back recove
   assert.equal(firstTakeBack.status, 200);
   // Intentionally ignore the first successful take-back response to simulate a dropped HTTP reply.
 
-  assert.equal((await post(context, `/threads/${id}/take-back`, { id: '__proto__' })).status, 404);
-  assert.equal((await post(context, `/threads/${id}/take-back`, { id: 'constructor' })).status, 404);
+  assert.equal((await post(context, `/threads/${id}/take-back`, { id: '__proto__' })).body.disposition, 'missing');
+  assert.equal((await post(context, `/threads/${id}/take-back`, { id: 'constructor' })).body.disposition, 'missing');
 
   const cacheRoot = context.server.root;
   const restartEnv = { WHEELCHAIR_MODELS: path.join(context.root, 'models'), WHEELCHAIR_MODELS_CACHE: path.join(context.root, 'models-cache.json') };

@@ -1913,22 +1913,21 @@ for (const mode of ['full', 'popup']) {
       { ref: 'ref-b', file: '2-b.txt', name: 'b.txt' }, { ref: 'ref-a', file: '1-a.txt', name: 'a.txt' },
     ] };
     await ctx.patch(id, (t) => { t.sessions[0].queue = [item]; t.queues = { [t.sessions[0].name]: [item] }; });
-    let first = true, refused = 0;
+    let first = true, dropped = false, refused = 0;
     const calls = [];
     await page.route(`**/api/threads/${id}/take-back`, async (route) => {
       const body = route.request().postDataJSON(); calls.push(body);
-      const response = await route.fetch();
       if (first && !body.ack) {
         first = false;
+        const response = await route.fetch();
         expect(response.status()).toBe(200);
-        const file = path.join(ctx.state, 'settings.json');
-        const value = JSON.parse(await fs.readFile(file, 'utf8'));
-        value.disconnected_projects = [{ machine: 'hub', path: '/tmp/work/wheelchair' }];
-        await fs.writeFile(file, JSON.stringify(value));
         await route.abort();
+        dropped = true;
+      } else if (!body.ack && refused === 0) {
+        refused++;
+        await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'temporarily disconnected' }) });
       } else {
-        if (response.status() === 409) refused++;
-        await route.fulfill({ response });
+        await route.continue();
       }
     });
     await thread(page, mode === 'full' ? id : usage.id);
@@ -1936,7 +1935,7 @@ for (const mode of ['full', 'popup']) {
     const panel = page.locator('.wc-asst-panel');
     const button = mode === 'full' ? page.locator('#chat .pending .take-back') : panel.locator('.wc-asst-take-back');
     await expect(button).toBeVisible(); await button.click();
-    await expect.poll(() => first).toBe(false);
+    await expect.poll(() => dropped).toBe(true);
     if (mode === 'popup') { await panel.locator('.wc-asst-close').click(); await page.locator('.wc-asst-float').click(); }
     else await page.reload();
     await expect.poll(() => refused, { timeout: 15000 }).toBeGreaterThan(0);
@@ -1944,17 +1943,50 @@ for (const mode of ['full', 'popup']) {
     expect((await read()).pending).toContain(item.id);
     if (mode === 'popup') await panel.locator('.wc-asst-close').click();
     else await page.reload();
-    const file = path.join(ctx.state, 'settings.json');
-    const value = JSON.parse(await fs.readFile(file, 'utf8')); value.disconnected_projects = [];
-    await fs.writeFile(file, JSON.stringify(value));
     if (mode === 'popup') await page.locator('.wc-asst-float').click();
     else await page.reload();
     const input = mode === 'full' ? page.locator('#msg') : panel.locator('.wc-asst-input');
     const chips = mode === 'full' ? page.locator('.attachment-chip') : panel.locator('.wc-asst-attachments .attachment-chip');
     await expect(input).toHaveValue('safe recovered text');
-    await expect(chips).toHaveText(['b.txt', 'a.txt']);
+    await expect(chips).toHaveCount(2);
+    await expect(chips.nth(0)).toContainText('b.txt');
+    await expect(chips.nth(1)).toContainText('a.txt');
     await expect.poll(async () => (await read()).restored[item.id]?.ack).toBe(true);
     const snap = await read(); expect(snap.pending).toEqual([]); expect(snap.entries.map(e => e.ref.ref)).toEqual(['ref-b', 'ref-a']);
     expect(calls.filter(c => !c.ack).every(c => c.id === item.id)).toBe(true);
+  });
+}
+
+for (const mode of ['full', 'popup']) {
+  test(`${mode} delivery race settles pending without changing draft`, async ({ page }) => {
+    const usage = await make('/tmp/work/wheelchair', 'Usage page');
+    await settings({ project_leads: 'on' });
+    const id = await leadFor('/tmp/work/wheelchair'); const leadName = await seed(id, usage.id, []);
+    ctx.machine.sessions.set(leadName, ctx.machine.sessions.get(ctx.lead(usage.id).name));
+    ctx.enrollForSendNow({ name: leadName });
+    const item = { id: `q-race-${mode}`, text: 'delivered text', source: 'user', at: '2026-01-05T00:00:00.000Z', attachments: [{ ref: 'delivered-ref', file: 'delivered.txt', name: 'delivered.txt' }] };
+    await ctx.patch(id, t => { Object.assign(t.sessions[0], { queue: [item], ready: true, turn_ended: false }); t.queues = { [t.sessions[0].name]: [item] }; });
+    let disposition;
+    await page.route(`**/api/threads/${id}/take-back`, async route => {
+      const delivered = await api(ctx, `/threads/${id}/send-now`, { method: 'POST', body: { at: item.at } });
+      expect(delivered.status, JSON.stringify(delivered.body)).toBe(202); expect(delivered.body.sent).toBe(true);
+      const response = await route.fetch(); disposition = (await response.json()).disposition; await route.fulfill({ response });
+    });
+    await thread(page, mode === 'full' ? id : usage.id);
+    if (mode === 'popup') await page.locator('.wc-asst-float').click();
+    const panel = page.locator('.wc-asst-panel');
+    const input = mode === 'full' ? page.locator('#msg') : panel.locator('.wc-asst-input');
+    const attach = mode === 'full' ? page.locator('#attach') : panel.locator('.wc-asst-attach');
+    const chips = mode === 'full' ? page.locator('.attachment-chip') : panel.locator('.wc-asst-attachments .attachment-chip');
+    await input.fill('existing draft');
+    await attachFiles(page, attach, { name: 'existing.txt', mimeType: 'text/plain', buffer: Buffer.from('existing') });
+    await expect(chips).toHaveCount(1);
+    const button = mode === 'full' ? page.locator('#chat .pending .take-back') : panel.locator('.wc-asst-take-back');
+    await expect(button).toBeVisible(); await button.click();
+    await expect.poll(() => disposition).toBe('delivered');
+    const read = () => page.evaluate(async tid => { const store = WCProjectLeadDraft.open(tid); const snap = await store.read(); await store.close(); return snap; }, id);
+    await expect.poll(async () => (await read()).pending).toEqual([]);
+    await expect(input).toHaveValue('existing draft'); await expect(chips).toHaveCount(1); await expect(chips).toContainText('existing.txt');
+    expect((await read()).entries).toHaveLength(1);
   });
 }

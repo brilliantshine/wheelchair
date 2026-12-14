@@ -813,11 +813,11 @@
                 if (plStore !== store) return;
                 sigs.chat = null;
                 render();
-              } else if (out && ['already_taken_back', 'delivered'].includes(out.disposition)) {
+              } else if (out && ['already_taken_back', 'delivered', 'missing'].includes(out.disposition)) {
                 const snap = await store.abandon(pendingId);
                 if (plStore !== store) return;
                 applyPlSnapshot(snap);
-                showTakeBackNote(out.disposition === 'delivered' ? 'That message was already sent to the lead.' : 'That message was already taken back.');
+                showTakeBackNote(out.disposition === 'delivered' ? 'That message was already sent to the lead.' : out.disposition === 'already_taken_back' ? 'That message was already taken back.' : 'No recoverable take-back was found.');
               }
             } catch (_) {
               // Retain the ID until the server proves a disposition.
@@ -3148,7 +3148,7 @@
     if (data && thread().project_lead && q.id && plStore) {
       showTakeBackNote('');
       takingBack[key] = true; sigs.chat = null; render();
-      let errStatus = undefined, errMsg = '', succeeded = false;
+      let errStatus = undefined, errMsg = '', dispositionNote = '', succeeded = false;
       try {
         const store = plStore;
         const pendingSnap = await store.pending(q.id);
@@ -3168,11 +3168,10 @@
           removePending(q);
           await acknowledgePlTakeBack(q.id);
           if (!msgEl.disabled) msgEl.focus();
-        } else if (out && ['already_taken_back', 'delivered'].includes(out.disposition)) {
+        } else if (out && ['already_taken_back', 'delivered', 'missing'].includes(out.disposition)) {
           const snap = await store.abandon(q.id);
           applyPlSnapshot(snap);
-          errStatus = out.disposition === 'delivered' ? 404 : 409;
-          errMsg = out.disposition === 'delivered' ? 'That message was already sent to the lead.' : 'That message was already taken back.';
+          dispositionNote = out.disposition === 'delivered' ? 'That message was already sent to the lead.' : out.disposition === 'already_taken_back' ? 'That message was already taken back.' : 'No recoverable take-back was found.';
         }
       } catch (e) {
         errStatus = e.status; errMsg = e.message;
@@ -3180,10 +3179,9 @@
         delete takingBack[key]; sigs.chat = null;
         const refreshed = await poll(true);
         if (!succeeded && !plSnap?.restored?.[q.id]) {
-          if (errStatus === 404) {
-            const matched = (data && data.taken_back || []).some((tb) => tb.id === q.id);
-            showTakeBackNote(matched ? 'That message was already taken back.' : 'That message was already sent to the lead.');
-          } else if (errStatus === 409 || (errStatus !== undefined && errStatus < 500)) {
+          if (dispositionNote) {
+            showTakeBackNote(dispositionNote);
+          } else if (errStatus !== undefined && errStatus < 500) {
             showTakeBackNote('Could not take it back: ' + errMsg);
           } else if (!refreshed) {
             showTakeBackNote('Connection dropped while taking back — checking status…');
