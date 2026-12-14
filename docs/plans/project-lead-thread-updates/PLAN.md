@@ -252,7 +252,7 @@ flowchart TD
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
-| T1 | Capture, scope and retain followed-thread facts and reconcile intake (tricky) | viewer/app/project-follow.js, state.js, hub.js, project-lead-actions.js, viewer/test/app-project-follow.test.js | standard high gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-6 | Viewer follow storage and action tests | in_progress |
+| T1 | Capture, scope and retain followed-thread facts and reconcile intake (tricky) | viewer/app/project-follow.js, state.js, hub.js, project-lead-actions.js, viewer/test/app-project-follow.test.js | standard high gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-6 | Viewer follow storage and action tests | done |
 | T2 | Prove enrolled and legacy input consumption and enforce machine-side authority (tricky) | machine/, connectors/ if needed, viewer/app/wc.js | standard high gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-7 | Spec machine command | in_progress |
 | T3 | Deliver through the hub queue and preserve user input through Resume chat (tricky) | viewer/app queue, delivery and visibility modules, connector chat projection and hub queue tests | standard high gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-10 | Spec viewer queue checks | in_progress |
 | T4 | Build Following and Resume chat on both surfaces and update guidance (tricky) | viewer/pages/, focused browser specs, protocol/app project-lead and cards, docs/guide/ | standard high gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-9 | Spec browser command, protocol rules, C2 and the three approved mockups | in_progress |
@@ -282,3 +282,14 @@ Build readiness checked after plan review. Hub and local machine service answere
 - 2026-12-13 — T4 acceptance reproduced the focused tests (119 browser and 79 protocol). Review found that opening the list tried to focus the disabled Refresh button, and switching away from the open popup could clear the list without invalidating its render signature. Retry at standard/high for focus, switch, and matching phone capture.
 
 - 2026-12-13 — T3 waited on interfaces with work in the checkout. Review also found receipt acceptance without exact identity and raw connector chat that could show the private turn. The replacement brief settles the contracts and exercises both gaps. Retry at standard/high.
+
+- 2026-12-13 — T1 accepted (band: self): retested 157 of 157 passing at 94dbd3067, including 13 follow tests. Confirmed fixed labels, lock-held intake mutations, compaction ordering, current generation, and legacy/destination scope changes. The integrated build will exercise the machine and delivery hooks.
+- 2026-12-13 — Choice: T1, follow state: Store private journals, subscriptions and pending records in thread state with explicit authorization for follow-state writes.
+- 2026-12-13 — Choice: T1, pending records: Key pending by source, generation and fact, and retain the latest 50 settled facts per follow plus pending.
+- 2026-12-13 — Choice: T1, journal cleanup: Check compaction above 100 retained source facts, subject to durable cursor proof.
+- 2026-12-13 — Choice: T1, recap reads: Return grouped recent facts with title, generation, status, truncation and current open state.
+- 2026-12-13 — Choice: T1, queue integration: Expose lock-held reserve, uncertainty, settlement and current open state helpers for a single destination save.
+- 2026-12-13 — Choice: T1, compaction ordering: Serialize first-follow baseline capture and source compaction with a per-source gate.
+- 2026-12-13 — Choice: T1, replay tracking: Key the operation ledger by operation ID, with an optional expected generation. Integration will retain operation keys across later changes to preserve the stale-retry guarantee.
+- 2026-12-13 — Choice: T1, fact labels: Map recognized decision and blocker types to fixed labels and validate wire IDs.
+- 2026-12-13 — Choice: T1, project-lead action replies: Use the read-only action allowlist, operation/generation aliases and a paused delivery reason.
