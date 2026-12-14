@@ -628,6 +628,52 @@ test.describe('assistant pop-up', () => {
       await expect.poll(() => page.evaluate(() => document.body.scrollHeight - innerHeight - scrollY)).toBeLessThan(5);
       await expect(page.locator('#composer')).toBeVisible();
     });
+    for (const action of ['wait', 'move focus', 'close']) {
+      test(`opening a loading project draft respects focus: ${action}`, async ({ page }) => {
+        await turnOn(page);
+        await page.evaluate(async () => { await fetch('/wheelchair/api/settings/preferences', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project_leads: 'on' }) }); });
+        await page.addInitScript(() => {
+          let release;
+          const gate = new Promise(resolve => { release = resolve; });
+          window.releaseDraftRead = release;
+          let draft;
+          Object.defineProperty(window, 'WCProjectLeadDraft', {
+            configurable: true,
+            get: () => draft,
+            set(value) {
+              draft = value;
+              const open = value.open;
+              value.open = (...args) => {
+                const store = open(...args);
+                const read = store.read.bind(store);
+                store.read = async (...readArgs) => { await gate; return read(...readArgs); };
+                return store;
+              };
+            },
+          });
+        });
+        await projectPage(page);
+        const launcher = page.locator('.wc-asst-float');
+        await launcher.click();
+        const input = page.locator('.wc-asst-input');
+        await expect(input).toBeDisabled();
+        const close = page.locator('.wc-asst-close');
+        if (action === 'move focus') await close.focus();
+        if (action === 'close') await close.click();
+        await page.evaluate(() => window.releaseDraftRead());
+        if (action === 'wait') {
+          await expect(input).toBeEnabled();
+          await expect(input).toBeFocused();
+        } else if (action === 'move focus') {
+          await expect(input).toBeEnabled();
+          await expect(close).toBeFocused();
+        } else {
+          await expect(launcher).toBeFocused();
+          await expect(input).toBeEnabled();
+          await expect(launcher).toBeFocused();
+        }
+      });
+    }
     test('keeps an open conversation across the breakpoint and returns focus', async ({ page }) => {
       await page.setViewportSize({ width: 390, height: 844 });
       await turnOn(page);
