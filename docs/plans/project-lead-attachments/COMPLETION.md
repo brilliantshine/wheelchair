@@ -205,4 +205,14 @@ C1 and the archive browser regression passed again on integrated commit `ea4f140
 
 Both independent verifiers checked `32037e74f5c5a2ef7cdba6886249c633b73e9a8a`. The Spec suites passed with 30 machine, 199 viewer Node and 60 browser tests. Each verifier also passed the dedicated C1 check, nine draft and archive browser tests and 22 handoff, lookup and CLI tests. The picker-selected machine command found only the existing name-guard failure. Both reproduced the same test and the same two settings source lines at comparison commit `16bca475165285b189c210b9c828c1637c15b5fe`.
 
-Both verifiers closed the first round’s four gaps. The GPT verifier found that a symlinked machine state directory makes Send and handoff reject valid files because the machine returns conflicting path representations. A direct-path control passed. [Remediation 2](REMEDIATION-2.md) records the reproduced gap and the T16 brief. The full run remains pending.
+Both verifiers closed the first round’s four gaps. The GPT verifier found that a symlinked machine state directory makes Send and handoff reject valid files because the machine returns conflicting path representations. A direct-path control passed. [Remediation 2](REMEDIATION-2.md) records the reproduced gap and the T16 brief.
+
+[T16](reports/T16.md) makes machine upload resolution return the same configured stored path that upload and handoff already record, following the existing opened-source safety checks. The independent machine run passed 31 tests, including direct and symlinked state paths, restart replay, and actual uploaded-file reads in the installed Codex workspace-write sandbox. The 200 hub tests passed. Both real HTTP custody variants passed, with accepted Send and handoff, persisted paths, exact target bytes after source removal and idempotent replay.
+
+C1 passed on the integrated revision `442b964fb4941a8d6284ebb2df16d87384fd43e1` with the same dedicated command.
+
+```text
+  ✓  1 [chromium] › test/app-project-lead.spec.js:1408:1 › C1: legacy paused draft opened in popup first retains safe live edit and disabled Send in full chat until resolved (1.1s)
+
+  1 passed (1.9s)
+```
