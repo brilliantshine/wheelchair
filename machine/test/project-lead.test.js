@@ -361,3 +361,615 @@ test('refresh removes modified and untracked excluded paths before detached chec
     for (const file of ['.claude/settings.json', '.mcp.json']) await assert.rejects(fs.access(path.join(clone, file)));
   } finally { await env.close(); }
 });
+
+test('follow_update_protocol: 1 is advertised on status and pinned on project-lead start while hiding private fields', async () => {
+  const root = await temp();
+  const env = await service(root, { realGit: true, pane: readyClaude });
+  try {
+    const statusRes = await api(env, 'GET', '/v1/status', undefined, hubHeader);
+    assert.equal(statusRes.status, 200);
+    assert.equal(statusRes.body.follow_update_protocol, 1);
+
+    const repo = await localRepo(root, 'main');
+    const started = await api(env, 'POST', '/v1/sessions', {
+      ...leadBody(repo, 'pl-proto'),
+      restart_attempt: 'pl-attempt-1',
+    }, hubHeader);
+    assert.equal(started.status, 201, JSON.stringify(started.body));
+    assert.equal(started.body.follow_update_protocol, 1);
+    assert.equal(started.body.follow_updates, undefined);
+
+    const sessionsRes = await api(env, 'GET', '/v1/sessions', undefined, hubHeader);
+    const listed = sessionsRes.body.find(s => s.name === started.body.name);
+    assert.equal(listed.follow_update_protocol, 1);
+    assert.equal(listed.follow_updates, undefined);
+    assert.equal(listed.lead_input, undefined);
+
+    // Prior live session without follow_update_protocol: 1 remains incompatible.
+    env.instance.sessions['wc-pl-legacy'] = {
+      name: 'wc-pl-legacy',
+      thread_id: 'pl-legacy',
+      role: 'lead',
+      project_lead: true,
+      cli: 'pi',
+      status: 'ready',
+      session_instance: 'legacy-inst',
+      pane_generation: 1,
+      account: 'default-pi',
+      follow_updates: { secret_id: { text: 'private' } },
+    };
+    const listedLegacy = (await api(env, 'GET', '/v1/sessions', undefined, hubHeader)).body.find(s => s.name === 'wc-pl-legacy');
+    assert.equal(listedLegacy.follow_update_protocol, undefined);
+    assert.equal(listedLegacy.follow_updates, undefined);
+
+    const incompat = await api(env, 'POST', '/v1/sessions/wc-pl-legacy/submit', {
+      submit_id: 'fu-old',
+      text: '[wc:follow-update fu-old]\nUpdate',
+      follow_update: true,
+      session_instance: 'legacy-inst',
+      pane_generation: 1,
+      account: 'default-pi',
+    }, hubHeader);
+    assert.equal(incompat.status, 409);
+  } finally { await env.close(); }
+});
+
+test('Pi legacy follow_update requires transcript receipt, enforces authority fence without spooling, and reopens after exact turn end', async () => {
+  const root = await temp();
+  const hub = await hubServer(200, { answer: { ok: true } });
+  const piIdlePane = [
+    '────────────────────────────────────────',
+    '',
+    '────────────────────────────────────────',
+    '/tmp/repo',
+    '0%/200k • openrouter/auto',
+    'escape interrupt   ctrl+c/ctrl+d clear/exit',
+  ].join('\n');
+  const env = await service(root, { config: { hub_url: hub.url }, pane: piIdlePane });
+  env.instance.pasteSettleMs = 0;
+  env.instance.submitVerifyTimeoutMs = 20;
+  env.instance.submitVerifyPollMs = 5;
+  env.instance.typing = { assertUnattended() {}, hasTakenOver() { return false; }, isActive() { return false; } };
+  try {
+    const accountDir = path.join(root, 'pi-acct');
+    const transcript = path.join(accountDir, 'sessions', 'run_pi-cli-1.jsonl');
+    await write(transcript, [
+      JSON.stringify({ type: 'session', id: 'pi-cli-1' }),
+      JSON.stringify({ type: 'message', id: 'u0', message: { role: 'user', content: [{ type: 'text', text: 'Earlier question' }] } }),
+      JSON.stringify({ type: 'message', id: 'a0', message: { role: 'assistant', stopReason: 'stop', content: [{ type: 'text', text: 'Earlier answer' }] } }),
+    ].join('\n') + '\n');
+    const session = {
+      name: 'wc-pl-pi',
+      thread_id: 'pl-pi',
+      role: 'lead',
+      project_lead: true,
+      follow_update_protocol: 1,
+      cli: 'pi',
+      cli_session_id: 'pi-cli-1',
+      account: 'default-pi',
+      account_dir: accountDir,
+      source_transcript: transcript,
+      status: 'ready',
+      session_instance: 'pi-inst-1',
+      pane_generation: 1,
+      turn_end_seq: 0,
+      forwarded_turn_end_seq: 0,
+      token: 'pi-agent-token',
+    };
+    env.instance.sessions['wc-pl-pi'] = session;
+    env.instance.liveTmux = () => new Set(['wc-pl-pi']);
+    const origTmux = env.instance.tmux.bind(env.instance);
+    env.instance.tmux = (args, opts) => {
+      if (args[0] === 'display-message') return { ok: true, status: 0, stdout: 'wc-pl-pi\t1234\t@1\t%1\t0\n', stderr: '' };
+      if (args[0] === 'send-keys' && args.includes('Enter')) {
+        require('node:fs').writeFileSync(env.fake.pane, 'Working — thinking\nescape interrupt   ctrl+c/ctrl+d clear/exit\n');
+      }
+      if (args[0] === 'kill-session') {
+        env.instance.liveTmux = () => new Set();
+        return { ok: true, status: 0, stdout: '', stderr: '' };
+      }
+      return origTmux(args, opts);
+    };
+
+    // Unknown/missing submit_id is uncertain via ?follow_update=1, and submit-status route is gone.
+    const missing = await api(env, 'GET', '/v1/sessions/wc-pl-pi/submit/fu-missing?follow_update=1', undefined, hubHeader);
+    assert.equal(missing.status, 200);
+    assert.deepEqual(missing.body.follow_update, { state: 'uncertain', turn_ended: false });
+    const removedRoute = await api(env, 'GET', '/v1/sessions/wc-pl-pi/submit-status?submit_id=fu-missing', undefined, hubHeader);
+    assert.equal(removedRoute.status, 404);
+
+    const submitId = 'fu-pi-1';
+    const text = `[wc:follow-update ${submitId}]\nThread t1 needs an answer.`;
+    const postRes = await api(env, 'POST', '/v1/sessions/wc-pl-pi/submit', {
+      submit_id: submitId,
+      text,
+      follow_update: true,
+      session_instance: 'pi-inst-1',
+      pane_generation: 1,
+      account: 'default-pi',
+    }, hubHeader);
+    assert.equal(postRes.status, 200);
+    assert.equal(postRes.body.id, submitId);
+    assert.equal(postRes.body.submission.id, submitId);
+    assert.equal(postRes.body.session_instance, 'pi-inst-1');
+    assert.equal(postRes.body.pane_generation, 1);
+    assert.equal(postRes.body.account, 'default-pi');
+    // Without transcript evidence, even after paste+Enter, state is uncertain (not consumed).
+    assert.deepEqual(postRes.body.follow_update, { state: 'uncertain', turn_ended: false });
+
+    // An unrelated turn-ended hook without transcript proof does NOT mark it consumed or reopen the fence!
+    const hookBeforeProof = await api(env, 'POST', '/v1/agent/hooks', {
+      type: 'turn-ended',
+      turn_id: 1,
+      entry_id: 'a0',
+    }, { 'x-wheelchair-session-token': 'pi-agent-token' });
+    assert.equal(hookBeforeProof.status, 202);
+    const stillUncertain = await api(env, 'GET', `/v1/sessions/wc-pl-pi/submit/${submitId}`, undefined, hubHeader);
+    assert.equal(stillUncertain.status, 200);
+    assert.equal(stillUncertain.body.id, submitId);
+    assert.equal(stillUncertain.body.submission.id, submitId);
+    assert.deepEqual(stillUncertain.body.follow_update, { state: 'uncertain', turn_ended: false });
+
+    // While fenced (uncertain), card relays are denied (403) and NOT spooled.
+    const blockedCard = await api(env, 'POST', '/v1/agent/cards', {
+      kind: 'needs',
+      text: 'Blocked card during uncertain update',
+    }, { 'x-wheelchair-session-token': 'pi-agent-token' });
+    assert.equal(blockedCard.status, 403);
+    const cardSpool = await fs.readdir(path.join(env.state, 'spool', 'cards')).catch(() => []);
+    assert.equal(cardSpool.length, 0);
+
+    // State-changing project-lead actions are denied (403); read-only actions are allowlisted.
+    for (const action of ['message', 'press', 'start', 'board-move', 'follow', 'unfollow']) {
+      const denied = await api(env, 'POST', '/v1/agent/project-lead', { action, thread: 't1' }, { 'x-wheelchair-session-token': 'pi-agent-token' });
+      assert.equal(denied.status, 403, `expected 403 for ${action}`);
+    }
+    for (const action of ['threads', 'thread', 'board', 'follows', 'follow-history']) {
+      const allowed = await api(env, 'POST', '/v1/agent/project-lead', { action }, { 'x-wheelchair-session-token': 'pi-agent-token' });
+      assert.equal(allowed.status, 200, `expected 200 for ${action}`);
+    }
+
+    // Ordinary user submit is also blocked while follow_update is uncertain.
+    const userBlocked = await api(env, 'POST', '/v1/sessions/wc-pl-pi/submit', {
+      submit_id: 'usr-1',
+      text: 'Normal user message',
+    }, hubHeader);
+    assert.equal(userBlocked.status, 409);
+
+    // Now write exact Pi user input (turn #2) to the bound transcript after the attempt baseline.
+    await fs.appendFile(transcript, JSON.stringify({
+      type: 'message',
+      id: 'u1',
+      message: { role: 'user', content: [{ type: 'text', text }] },
+    }) + '\n');
+
+    const consumedRes = await api(env, 'GET', `/v1/sessions/wc-pl-pi/submit/${submitId}`, undefined, hubHeader);
+    assert.equal(consumedRes.status, 200);
+    assert.equal(consumedRes.body.id, submitId);
+    assert.equal(consumedRes.body.submission.id, submitId);
+    assert.equal(consumedRes.body.session_instance, 'pi-inst-1');
+    assert.equal(consumedRes.body.pane_generation, 1);
+    assert.equal(consumedRes.body.account, 'default-pi');
+    assert.deepEqual(consumedRes.body.follow_update, { state: 'consumed', turn_ended: false });
+
+    // An unrelated delayed turn_end_seq increment (turn 1 / a0) after actual update input entered must NOT close it!
+    const unrelatedEnd = await api(env, 'POST', '/v1/agent/hooks', {
+      type: 'turn-ended',
+      turn_id: 1,
+      entry_id: 'a0',
+    }, { 'x-wheelchair-session-token': 'pi-agent-token' });
+    assert.equal(unrelatedEnd.status, 202);
+    const stillActive = await api(env, 'GET', `/v1/sessions/wc-pl-pi/submit/${submitId}`, undefined, hubHeader);
+    assert.equal(stillActive.status, 200);
+    assert.deepEqual(stillActive.body.follow_update, { state: 'consumed', turn_ended: false });
+    const cardStillBlocked = await api(env, 'POST', '/v1/agent/cards', {
+      kind: 'needs',
+      text: 'Still fenced after unrelated end',
+    }, { 'x-wheelchair-session-token': 'pi-agent-token' });
+    assert.equal(cardStillBlocked.status, 403);
+
+    // Matching assistant reply + matching turn-ended closes it and reopens authority immediately.
+    await fs.appendFile(transcript, JSON.stringify({
+      type: 'message',
+      id: 'a1',
+      message: { role: 'assistant', content: [{ type: 'text', text: 'Noted update.' }] },
+    }) + '\n');
+    const turnEndRes = await api(env, 'POST', '/v1/agent/hooks', {
+      type: 'turn-ended',
+      turn_id: 2,
+      entry_id: 'a1',
+    }, { 'x-wheelchair-session-token': 'pi-agent-token' });
+    assert.equal(turnEndRes.status, 202);
+
+    const endedRes = await api(env, 'GET', `/v1/sessions/wc-pl-pi/submit/${submitId}`, undefined, hubHeader);
+    assert.equal(endedRes.status, 200);
+    assert.deepEqual(endedRes.body.follow_update, { state: 'consumed', turn_ended: true });
+
+    // Fence reopened immediately: cards and state-changing actions and user submits work again.
+    // Also verify /v1/agent/project-lead attaches default operation_id UUID when omitted.
+    const allowedAction = await api(env, 'POST', '/v1/agent/project-lead', { action: 'follow', thread: 't1' }, { 'x-wheelchair-session-token': 'pi-agent-token' });
+    assert.equal(allowedAction.status, 200);
+    const relayedFollow = JSON.parse(hub.calls.filter(c => c.path.endsWith('/project-lead')).at(-1).body);
+    assert.equal(typeof relayedFollow.operation_id, 'string');
+    assert.ok(relayedFollow.operation_id.length > 0);
+
+    // Normal user message containing [wc:follow-update ...] text marker does NOT trigger follow-update fence
+    // and preserves ordinary submit response shape without follow_update.
+    const userWithMarker = await api(env, 'POST', '/v1/sessions/wc-pl-pi/submit', {
+      submit_id: 'usr-marker',
+      text: '[wc:follow-update fake]\nUser wrote this marker',
+    }, hubHeader);
+    assert.equal(userWithMarker.status, 200);
+    assert.equal(Object.hasOwn(userWithMarker.body, 'follow_update'), false);
+    const actionAfterUser = await api(env, 'POST', '/v1/agent/project-lead', { action: 'unfollow', thread: 't1', operation_id: 'explicit-op-id' }, { 'x-wheelchair-session-token': 'pi-agent-token' });
+    assert.equal(actionAfterUser.status, 200);
+    const relayedUnfollow = JSON.parse(hub.calls.filter(c => c.path.endsWith('/project-lead')).at(-1).body);
+    assert.equal(relayedUnfollow.operation_id, 'explicit-op-id');
+    const actionLegacyOp = await api(env, 'POST', '/v1/agent/project-lead', { action: 'follow', thread: 't1', operation: 'explicit-legacy-op' }, { 'x-wheelchair-session-token': 'pi-agent-token' });
+    assert.equal(actionLegacyOp.status, 200);
+    const relayedLegacyOp = JSON.parse(hub.calls.filter(c => c.path.endsWith('/project-lead')).at(-1).body);
+    assert.equal(relayedLegacyOp.operation_id, 'explicit-legacy-op');
+    assert.equal(relayedLegacyOp.operation, 'explicit-legacy-op');
+
+    // Submit a second follow_update that stays uncertain on stop, then replace under same name and verify detached custody reconciliation.
+    require('node:fs').writeFileSync(env.fake.pane, piIdlePane);
+    session.turn_active = false;
+    const submitId2 = 'fu-pi-custody';
+    const text2 = `[wc:follow-update ${submitId2}]\nThread t2 blocked.`;
+    const post2 = await api(env, 'POST', '/v1/sessions/wc-pl-pi/submit', {
+      submit_id: submitId2,
+      text: text2,
+      follow_update: true,
+      session_instance: 'pi-inst-1',
+      pane_generation: 1,
+      account: 'default-pi',
+    }, hubHeader);
+    assert.equal(post2.status, 200);
+    assert.deepEqual(post2.body.follow_update, { state: 'uncertain', turn_ended: false });
+
+    // Safe stop retains receipt + transcript custody in follow-update-custody.
+    const stopRes = await api(env, 'POST', '/v1/sessions/wc-pl-pi/restart', { action: 'stop', thread_id: 'pl-pi' }, hubHeader);
+    assert.equal(stopRes.status, 200);
+    assert.equal(stopRes.body.state, 'stopped');
+    const afterStop1 = await api(env, 'GET', `/v1/sessions/wc-pl-pi/submit/${submitId}`, undefined, hubHeader);
+    assert.equal(afterStop1.status, 200);
+    assert.deepEqual(afterStop1.body.follow_update, { state: 'consumed', turn_ended: true });
+    assert.equal(afterStop1.body.text, undefined);
+
+    // Replace session record under the SAME name with a detached new instance and different transcript.
+    const replacementTranscript = path.join(accountDir, 'sessions', 'run_pi-cli-2.jsonl');
+    await write(replacementTranscript, JSON.stringify({ type: 'session', id: 'pi-cli-2' }) + '\n');
+    env.instance.sessions['wc-pl-pi'] = {
+      name: 'wc-pl-pi',
+      thread_id: 'pl-pi',
+      role: 'lead',
+      project_lead: true,
+      follow_update_protocol: 1,
+      cli: 'pi',
+      cli_session_id: 'pi-cli-2',
+      account: 'default-pi',
+      account_dir: accountDir,
+      source_transcript: replacementTranscript,
+      status: 'ready',
+      session_instance: 'pi-inst-2',
+      pane_generation: 1,
+      turn_end_seq: 0,
+      token: 'pi-agent-token-2',
+    };
+
+    // Unknown before late evidence -> remains uncertain.
+    const detachedStillUncertain = await api(env, 'GET', `/v1/sessions/wc-pl-pi/submit/${submitId2}`, undefined, hubHeader);
+    assert.equal(detachedStillUncertain.status, 200);
+    assert.equal(detachedStillUncertain.body.session_instance, 'pi-inst-1');
+    assert.deepEqual(detachedStillUncertain.body.follow_update, { state: 'uncertain', turn_ended: false });
+
+    // Late transcript evidence lands in the OLD transcript -> detached custody reconciles it without leaking text or confusing with replacement!
+    await fs.appendFile(transcript, [
+      JSON.stringify({ type: 'message', id: 'u2', message: { role: 'user', content: [{ type: 'text', text: text2 }] } }),
+      JSON.stringify({ type: 'message', id: 'a2', message: { role: 'assistant', stopReason: 'stop', content: [{ type: 'text', text: 'Ack.' }] } }),
+    ].join('\n') + '\n');
+    const detachedReconciled = await api(env, 'GET', `/v1/sessions/wc-pl-pi/submit/${submitId2}`, undefined, hubHeader);
+    assert.equal(detachedReconciled.status, 200);
+    assert.equal(detachedReconciled.body.id, submitId2);
+    assert.equal(detachedReconciled.body.session_instance, 'pi-inst-1');
+    assert.deepEqual(detachedReconciled.body.follow_update, { state: 'consumed', turn_ended: true });
+    assert.equal(detachedReconciled.body.text, undefined);
+    const listedSessions = await api(env, 'GET', '/v1/sessions', undefined, hubHeader);
+    assert.equal(JSON.stringify(listedSessions.body).includes(text2), false);
+  } finally { await hub.close(); await env.close(); }
+});
+
+test('Pi legacy follow_update handles dropped input as no_effect and allows retry with same submit_id', async () => {
+  const root = await temp();
+  const piIdlePane = [
+    '────────────────────────────────────────',
+    '',
+    '────────────────────────────────────────',
+    '/tmp/repo',
+    '0%/200k • openrouter/auto',
+    'escape interrupt   ctrl+c/ctrl+d clear/exit',
+  ].join('\n');
+  const env = await service(root, { pane: piIdlePane });
+  env.instance.pasteSettleMs = 0;
+  env.instance.submitVerifyTimeoutMs = 20;
+  env.instance.submitVerifyPollMs = 5;
+  env.instance.typing = { assertUnattended() {}, hasTakenOver() { return false; }, isActive() { return false; } };
+  try {
+    const accountDir = path.join(root, 'pi-drop');
+    const transcript = path.join(accountDir, 'sessions', 'run_pi-drop.jsonl');
+    await write(transcript, JSON.stringify({ type: 'session', id: 'pi-drop' }) + '\n');
+    env.instance.sessions['wc-pl-drop'] = {
+      name: 'wc-pl-drop',
+      thread_id: 'pl-drop',
+      role: 'lead',
+      project_lead: true,
+      follow_update_protocol: 1,
+      cli: 'pi',
+      cli_session_id: 'pi-drop',
+      account: 'default-pi',
+      account_dir: accountDir,
+      source_transcript: transcript,
+      status: 'ready',
+      session_instance: 'pi-drop-inst',
+      pane_generation: 1,
+      turn_end_seq: 0,
+      token: 'pi-drop-token',
+    };
+    env.instance.liveTmux = () => new Set(['wc-pl-drop']);
+    const origDropTmux = env.instance.tmux.bind(env.instance);
+    env.instance.tmux = (args, opts) => {
+      if (args[0] === 'display-message') return { ok: true, status: 0, stdout: 'wc-pl-drop\t1235\t@1\t%1\t0\n', stderr: '' };
+      return origDropTmux(args, opts);
+    };
+    // Pane stays idle & empty -> submitCheck returns 'dropped'.
+    const submitId = 'fu-drop-1';
+    const text = `[wc:follow-update ${submitId}]\nDropped update`;
+    const first = await api(env, 'POST', '/v1/sessions/wc-pl-drop/submit', {
+      submit_id: submitId,
+      text,
+      follow_update: true,
+      session_instance: 'pi-drop-inst',
+      pane_generation: 1,
+      account: 'default-pi',
+    }, hubHeader);
+    assert.equal(first.status, 200);
+    assert.equal(first.body.id, submitId);
+    assert.equal(first.body.submission.id, submitId);
+    assert.equal(first.body.session_instance, 'pi-drop-inst');
+    assert.equal(first.body.pane_generation, 1);
+    assert.equal(first.body.account, 'default-pi');
+    assert.deepEqual(first.body.follow_update, { state: 'no_effect', turn_ended: false });
+
+    // Fence is released; retry with same submit_id succeeds once transcript records input.
+    const origTmux = env.instance.tmux.bind(env.instance);
+    env.instance.tmux = (args, opts) => {
+      if (args[0] === 'send-keys' && args.includes('Enter')) {
+        require('node:fs').appendFileSync(transcript, JSON.stringify({
+          type: 'message', id: 'u2', message: { role: 'user', content: text },
+        }) + '\n');
+      }
+      return origTmux(args, opts);
+    };
+    const retry = await api(env, 'POST', '/v1/sessions/wc-pl-drop/submit', {
+      submit_id: submitId,
+      text,
+      follow_update: true,
+      session_instance: 'pi-drop-inst',
+      pane_generation: 1,
+      account: 'default-pi',
+    }, hubHeader);
+    assert.equal(retry.status, 200);
+    assert.equal(retry.body.id, submitId);
+    assert.equal(retry.body.submission.id, submitId);
+    assert.equal(retry.body.session_instance, 'pi-drop-inst');
+    assert.equal(retry.body.pane_generation, 1);
+    assert.equal(retry.body.account, 'default-pi');
+    assert.deepEqual(retry.body.follow_update, { state: 'consumed', turn_ended: false });
+  } finally { await env.close(); }
+});
+
+test('Pi legacy follow_update releases claim on write failure, ignores historical protected_submits, and preserves holds', async () => {
+  const root = await temp();
+  const piIdlePane = [
+    '────────────────────────────────────────',
+    '',
+    '────────────────────────────────────────',
+    '/tmp/repo',
+    '0%/200k • openrouter/auto',
+    'escape interrupt   ctrl+c/ctrl+d clear/exit',
+  ].join('\n');
+  const env = await service(root, { pane: piIdlePane });
+  env.instance.pasteSettleMs = 0;
+  env.instance.submitVerifyTimeoutMs = 20;
+  env.instance.submitVerifyPollMs = 5;
+  let typingPaused = false;
+  env.instance.typing = {
+    assertUnattended() {
+      if (typingPaused) throw Object.assign(new Error('typing active'), { status: 409, code: 'typing_paused' });
+    },
+    hasTakenOver() { return false; },
+    isActive() { return typingPaused; },
+  };
+  try {
+    const accountDir = path.join(root, 'pi-holds');
+    const transcript = path.join(accountDir, 'sessions', 'run_pi-holds.jsonl');
+    await write(transcript, JSON.stringify({ type: 'session', id: 'pi-holds' }) + '\n');
+    const session = {
+      name: 'wc-pl-holds',
+      thread_id: 'pl-holds',
+      role: 'lead',
+      project_lead: true,
+      follow_update_protocol: 1,
+      cli: 'pi',
+      cli_session_id: 'pi-holds',
+      account: 'default-pi',
+      account_dir: accountDir,
+      source_transcript: transcript,
+      status: 'ready',
+      session_instance: 'pi-holds-inst',
+      pane_generation: 2,
+      turn_end_seq: 1,
+      protected_submits: {
+        'old-done': { id: 'old-done', state: 'done', pane_generation: 2 },
+        'old-gen': { id: 'old-gen', state: 'running', pane_generation: 1 },
+        'old-orphan': { id: 'old-orphan', state: 'running', pane_generation: 2 },
+      },
+      accepted_submits: {
+        'old-done': { id: 'old-done', state: 'done', accepted: true, turnEndSeq: 0 },
+      },
+    };
+    env.instance.sessions['wc-pl-holds'] = session;
+    env.instance.liveTmux = () => new Set(['wc-pl-holds']);
+    const origTmux = env.instance.tmux.bind(env.instance);
+    let failPaste = true;
+    env.instance.tmux = (args, opts) => {
+      if (args[0] === 'display-message') return { ok: true, status: 0, stdout: 'wc-pl-holds\t1236\t@1\t%1\t0\n', stderr: '' };
+      if (args[0] === 'paste-buffer' && failPaste) return { ok: false, status: 1, stdout: '', stderr: 'paste failed' };
+      return origTmux(args, opts);
+    };
+
+    // Write failure must release claim and fence so a normal operation succeeds afterward.
+    const writeFail = await api(env, 'POST', '/v1/sessions/wc-pl-holds/submit', {
+      submit_id: 'fu-fail-1',
+      text: '[wc:follow-update fu-fail-1]\nWrite fails',
+      follow_update: true,
+      session_instance: 'pi-holds-inst',
+      pane_generation: 2,
+      account: 'default-pi',
+    }, hubHeader);
+    assert.equal(writeFail.status, 409);
+    assert.equal(env.instance.legacySubmitClaims.has('wc-pl-holds'), false);
+    assert.equal(env.instance.submitting.has('wc-pl-holds'), false);
+    const failedLookup = await api(env, 'GET', '/v1/sessions/wc-pl-holds/submit/fu-fail-1', undefined, hubHeader);
+    assert.equal(failedLookup.status, 200);
+    assert.deepEqual(failedLookup.body.follow_update, { state: 'no_effect', turn_ended: false });
+
+    failPaste = false;
+    env.instance.tmux = (args, opts) => {
+      if (args[0] === 'display-message') return { ok: true, status: 0, stdout: 'wc-pl-holds\t1236\t@1\t%1\t0\n', stderr: '' };
+      if (args[0] === 'send-keys' && args.includes('Enter')) {
+        require('node:fs').appendFileSync(transcript, JSON.stringify({
+          type: 'message', id: 'u-norm', message: { role: 'user', content: 'Normal message after write failure' },
+        }) + '\n');
+      }
+      return origTmux(args, opts);
+    };
+    const normalAfterFail = await api(env, 'POST', '/v1/sessions/wc-pl-holds/submit', {
+      submit_id: 'norm-after-fail',
+      text: 'Normal message after write failure',
+    }, hubHeader);
+    assert.equal(normalAfterFail.status, 200);
+
+    // Reset turn_active after normal message and verify typing, permission, transport, and idle holds.
+    session.turn_active = false;
+    typingPaused = true;
+    const typingBlocked = await api(env, 'POST', '/v1/sessions/wc-pl-holds/submit', {
+      submit_id: 'fu-hold-typing',
+      text: '[wc:follow-update fu-hold-typing]\nHold typing',
+      follow_update: true,
+      session_instance: 'pi-holds-inst',
+      pane_generation: 2,
+      account: 'default-pi',
+    }, hubHeader);
+    assert.equal(typingBlocked.status, 409);
+    assert.equal(typingBlocked.body.code, 'typing_paused');
+    typingPaused = false;
+
+    session.prompt_open = true;
+    const permBlocked = await api(env, 'POST', '/v1/sessions/wc-pl-holds/submit', {
+      submit_id: 'fu-hold-perm',
+      text: '[wc:follow-update fu-hold-perm]\nHold perm',
+      follow_update: true,
+      session_instance: 'pi-holds-inst',
+      pane_generation: 2,
+      account: 'default-pi',
+    }, hubHeader);
+    assert.equal(permBlocked.status, 409);
+    session.prompt_open = false;
+
+    session.turn_active = true;
+    const idleBlocked = await api(env, 'POST', '/v1/sessions/wc-pl-holds/submit', {
+      submit_id: 'fu-hold-idle',
+      text: '[wc:follow-update fu-hold-idle]\nHold idle',
+      follow_update: true,
+      session_instance: 'pi-holds-inst',
+      pane_generation: 2,
+      account: 'default-pi',
+    }, hubHeader);
+    assert.equal(idleBlocked.status, 409);
+    session.turn_active = false;
+
+    session.compacting = { active: true };
+    const transportBlocked = await api(env, 'POST', '/v1/sessions/wc-pl-holds/submit', {
+      submit_id: 'fu-hold-compact',
+      text: '[wc:follow-update fu-hold-compact]\nHold compact',
+      follow_update: true,
+      session_instance: 'pi-holds-inst',
+      pane_generation: 2,
+      account: 'default-pi',
+    }, hubHeader);
+    assert.equal(transportBlocked.status, 409);
+    session.compacting = null;
+
+    // Historical protected_submits were pruned and no longer block when idle.
+    env.instance.tmux = (args, opts) => {
+      if (args[0] === 'display-message') return { ok: true, status: 0, stdout: 'wc-pl-holds\t1236\t@1\t%1\t0\n', stderr: '' };
+      if (args[0] === 'send-keys' && args.includes('Enter')) {
+        require('node:fs').appendFileSync(transcript, JSON.stringify({
+          type: 'message', id: 'u-hist', message: { role: 'user', content: '[wc:follow-update fu-after-hist]\nProceed' },
+        }) + '\n');
+      }
+      return origTmux(args, opts);
+    };
+    const afterHist = await api(env, 'POST', '/v1/sessions/wc-pl-holds/submit', {
+      submit_id: 'fu-after-hist',
+      text: '[wc:follow-update fu-after-hist]\nProceed',
+      follow_update: true,
+      session_instance: 'pi-holds-inst',
+      pane_generation: 2,
+      account: 'default-pi',
+    }, hubHeader);
+    assert.equal(afterHist.status, 200);
+    assert.deepEqual(afterHist.body.follow_update, { state: 'consumed', turn_ended: false });
+  } finally { await env.close(); }
+});
+
+test('wc.js CLI supports project-lead follow, unfollow, follows, and follow-history with --generation and --operation', () => {
+  const { assistantRequest } = require('../../viewer/app/wc.js');
+  assert.deepEqual(
+    assistantRequest('follow', ['t1', '--generation', '0', '--operation', 'op-0'], true),
+    { path: '/project-lead', body: { action: 'follow', thread: 't1', expected_generation: 0, operation_id: 'op-0' } },
+  );
+  assert.deepEqual(
+    assistantRequest('follow', ['t1', '--generation', '3', '--operation', 'op-1'], true),
+    { path: '/project-lead', body: { action: 'follow', thread: 't1', expected_generation: 3, operation_id: 'op-1' } },
+  );
+  assert.deepEqual(
+    assistantRequest('unfollow', ['t1', '--generation', '3', '--operation', 'op-2'], true),
+    { path: '/project-lead', body: { action: 'unfollow', thread: 't1', expected_generation: 3, operation_id: 'op-2' } },
+  );
+  const defaultFollow = assistantRequest('follow', ['t1'], true);
+  assert.equal(defaultFollow.path, '/project-lead');
+  assert.equal(defaultFollow.body.action, 'follow');
+  assert.equal(defaultFollow.body.thread, 't1');
+  assert.equal(typeof defaultFollow.body.operation_id, 'string');
+  assert.ok(defaultFollow.body.operation_id.length > 0);
+  const defaultUnfollow = assistantRequest('unfollow', ['t1'], true);
+  assert.equal(defaultUnfollow.body.action, 'unfollow');
+  assert.equal(typeof defaultUnfollow.body.operation_id, 'string');
+  assert.notEqual(defaultUnfollow.body.operation_id, defaultFollow.body.operation_id);
+  assert.deepEqual(
+    assistantRequest('follows', [], true),
+    { path: '/project-lead', body: { action: 'follows' } },
+  );
+  assert.deepEqual(
+    assistantRequest('follow-history', [], true),
+    { path: '/project-lead', body: { action: 'follow-history' } },
+  );
+  assert.deepEqual(
+    assistantRequest('follow-history', ['t1'], true),
+    { path: '/project-lead', body: { action: 'follow-history', thread: 't1' } },
+  );
+  assert.throws(() => assistantRequest('follow', [], true), /thread is required/);
+  assert.throws(() => assistantRequest('follow', ['t1', '--generation', '-1'], true), /generation must be a non-negative integer/);
+});
