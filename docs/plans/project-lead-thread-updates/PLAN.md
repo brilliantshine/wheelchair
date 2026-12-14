@@ -170,6 +170,17 @@ D7 approval question `9e2aebe3-5a23-4f2d-bd08-9858125a0a01`, group `ga-c6460f19-
 | Mechanics | major | Reusing the silent restart option as specified changes auto-group behavior with queued user input (threads.js:700–703, project-lead.test.js:851–874). | upheld | Scope suppression to an internal option for follow updates. |
 | Mechanics | major | The silent path does not deliver queued messages on a ready lead, and the existing restart context would become visible (threads.js:700–703, routes.js:1411–1414). | upheld | Omit the restart context and explicitly wake the saved queue after the lock is released. |
 
+### Round 5 — 2026-12-13
+
+**Lanes:** intent and mechanics pending launch.
+
+**Input:** `74370c8c7d96c1e2c5c627706c0e1424f4233d6e`. **State:** reserved.
+
+**Changed since Round 4:** Dedicated follow recovery option. Keeps existing caller behavior, omits restart context and delayed divider, and schedules ordinary queue wake for ready or slot-waiting replacements.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
