@@ -167,7 +167,7 @@ n### Round 1 — 2026-12-13
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
-| T1 | tricky: Validate staged files and copy handoffs with machine custody and replay | `machine/` | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker | Spec machine command | in_progress |
+| T1 | tricky: Validate staged files and copy handoffs with machine custody and replay | `machine/` | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker | Spec machine command | pending |
 | T2 | tricky: Persist source uploads, queue delivery, take-back, transcript associations and scoped lookup | Named hub files, hub tests and hub API | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-2 | Spec hub command | in_progress |
 | T3 | tricky: Attach, recover and send across both composers, including the paused draft upgrade | Browser pages and project-lead browser spec | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-3 | Spec browser command and C1 | in_progress |
 | T4 | tricky: Admit and recover file handoffs in the existing project-lead action | Named hub action/delivery files, CLI, hub tests and protocol/guide | Standard, pending placement | — | Spec hub command | pending |
@@ -177,3 +177,5 @@ n### Round 1 — 2026-12-13
 - Review check-in, round 3: needs card 990faddd-6740-4713-8d7c-7c9532e4dfbc to decide whether to continue review or talk through shared-draft recovery.
 
 - Ready check: the hub and machine answered, no planning session was live or starting, and Codex login and preflight passed. The app rechecks service version and account readiness when Start building is pressed.
+
+- 2026-12-13 — T1 first attempt: 30 machine checks passed on independent rerun. The self review found that a valid upload ending in .part would fail to resolve and an interrupted handoff left a partially published file reachable through the ordinary read route. A fresh T1 brief carries the two required regressions.
