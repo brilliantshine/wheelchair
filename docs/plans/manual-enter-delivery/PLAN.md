@@ -16,9 +16,9 @@ Ordered by leverage; discussed one at a time. A settled question moves to the De
 Log and is deleted from here.
 
 ### Q3: What counts as live acceptance on hearth?
-- **Context:** IDEA "What good looks like" asks for a live end-to-end check across providers and roles in use.
-- **Options:** to be drafted.
-- **Recommendation:** to be drafted.
+- **Context:** IDEA asks for a live end-to-end check across providers and roles. Before merge, the change is not installed, so live tests must use the isolated harness in `test-support/smoke/` (temp state, other ports, real CLIs, costs model turns).
+- **Options:** (a) harness matrix before merge (Claude, Codex, Antigravity, Kimi × lead and non-lead × short line, multiline+wrap, cut-off box or paste chip, three messages queued while busy, Antigravity early Stop, browser takeover) with zero manual keys and no stall alerts, plus a count of manual Enters over a day of routine hearth use after install; (b) harness matrix only; (c) real hearth use only, after merge.
+- **Recommendation:** (a).
 
 ## Watch List
 
