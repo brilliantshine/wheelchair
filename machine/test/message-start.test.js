@@ -110,7 +110,7 @@ test('Codex retries a retained matching draft above the status line without past
 
     h.setPane(`› hello\n\n${footer}  unrelated draft text\n\n${footer}`);
     const blocked = await h.api('POST', `${prefix}/submit`, { ...input, attempt_id: 'attempt-2', kind: 'automatic' });
-    assert.equal(blocked.body.reason, 'draft_mismatch');
+    assert.equal(blocked.body.reason, 'foreign_text');
     assert.equal(enters(h), 1);
 
     h.setPane(pastedPane);
@@ -136,11 +136,11 @@ test('Codex submits a freshly pasted designer message wrapped above a warning', 
     const message = { ...input, text: `${first} ${second}` };
     const send = async payload => (await h.api('POST', `${prefix}/submit`, payload)).body;
     h.setPane(`› ${first}\n  ${second}\n\n${footer}\n${warning}\n`);
-    assert.equal((await send(message)).reason, 'draft_not_empty');
+    assert.equal((await send(message)).reason, 'not_ready');
     assert.equal(enters(h), 0);
     h.setPane(`› Ask Codex to do anything\n\n${footer}\n${warning}\n`);
     const mismatched = await send({ ...message, chain_id: 'other', attempt_id: 'other', text: `${first} Different text.` });
-    assert.equal(mismatched.reason, 'draft_mismatch');
+    assert.equal(mismatched.reason, 'foreign_text');
     assert.equal(enters(h), 0);
     h.setPane(`› Ask Codex to do anything\n\n${footer}\n${warning}\n`);
     const sent = await send({ ...message, chain_id: 'matching', attempt_id: 'matching' });
@@ -151,8 +151,9 @@ test('Codex submits a freshly pasted designer message wrapped above a warning', 
       await h.service.messageStartController().sample('instance-1');
     }
     const retry = await send({ ...message, chain_id: 'matching', attempt_id: 'retry', kind: 'automatic' });
-    assert.equal(retry.reason, 'draft_mismatch');
-    assert.equal(enters(h), 1);
+    assert.equal(retry.state, 'watching');
+    assert.equal(retry.action, 'enter_only');
+    assert.equal(enters(h), 2);
     assert.equal(h.calls.filter(c => c.args[0] === 'paste-buffer').length, 2);
     await fs.appendFile(h.transcript, [
       { type: 'task_started', turn_id: 'turn-wrapped' },
@@ -238,8 +239,9 @@ test('manual typing pauses watched writes and a takeover requires a user retry',
     assert.equal((await h.api('GET', status(false))).body.state, 'unstarted');
     const retry = await h.api('POST', `${prefix}/submit`, { ...input, attempt_id: 'attempt-2', kind: 'automatic' });
     assert.equal(retry.body.state, 'blocked');
-    assert.equal(retry.body.reason, 'terminal_taken_over');
+    assert.equal(retry.body.reason, 'typed');
     assert.equal(enters(h), 1);
+    h.setPane('auto mode on\n❯ \n');
     const user = await h.api('POST', `${prefix}/submit`, { ...input, attempt_id: 'attempt-3', kind: 'user' });
     assert.equal(user.body.state, 'watching');
     assert.equal(enters(h), 2);
@@ -291,7 +293,7 @@ test('Codex submits fresh paste with prompt wording inside focused composer and 
       const id = `genuine-${idx}`;
       const blocked = await send({ ...input, chain_id: id, attempt_id: id, text: 'hello' });
       assert.equal(blocked.state, 'blocked');
-      assert.equal(blocked.reason, 'screen_unsafe');
+      assert.equal(blocked.reason, 'not_ready');
       assert.equal(enters(h), 1);
     }
 
@@ -308,7 +310,7 @@ test('Codex submits fresh paste with prompt wording inside focused composer and 
     h.setPane(`› Ask Codex to do anything\n\n${footer}\n`);
     const postPasteClipped = await send({ ...input, chain_id: 'cob-2', attempt_id: 'cob-2', text: promptText });
     assert.equal(postPasteClipped.state, 'blocked');
-    assert.equal(postPasteClipped.reason, 'screen_unsafe');
+    assert.equal(postPasteClipped.reason, 'paste_unconfirmed');
     assert.equal(enters(h), 1);
     for (const [idx, suffix] of ['', `\n\n${footer}`].entries()) {
       h.service.tmux = (args, opts) => {
@@ -320,7 +322,7 @@ test('Codex submits fresh paste with prompt wording inside focused composer and 
       h.setPane(`› Ask Codex to do anything\n\n${footer}\n`);
       const id = `clipped-footer-${idx}`;
       const blocked = await send({ ...input, chain_id: id, attempt_id: id, text: promptText });
-      assert.equal(blocked.reason, 'screen_unsafe');
+      assert.equal(blocked.reason, 'paste_unconfirmed');
       assert.equal(enters(h), 1);
     }
   } finally { await h.close(); }
@@ -346,7 +348,7 @@ test('Check Once Built #1: Codex retained draft with authored box-drawing divide
       h.setPane(retainedWithSuffix);
       const retry = await send({ ...input, attempt_id: `retry-${idx}`, kind: 'automatic' });
       assert.equal(retry.state, 'blocked');
-      assert.equal(retry.reason, 'draft_mismatch');
+      assert.equal(retry.reason, 'foreign_text');
       assert.equal(enters(h), 1);
       assert.equal(h.calls.filter(c => c.args[0] === 'paste-buffer').length, 1);
       assert.equal(h.service.pane(), retainedWithSuffix);
@@ -369,7 +371,7 @@ async function checkRetainedCodexRows(panes) {
       h.setPane(pane);
       const retry = await send({ ...input, attempt_id: `authored-retry-${index}`, kind: 'user' });
       assert.equal(retry.state, 'blocked');
-      assert.equal(retry.reason, 'draft_mismatch');
+      assert.equal(retry.reason, 'foreign_text');
       assert.equal(h.calls.filter(c => c.args[0] === 'paste-buffer').length, 0);
       assert.equal(enters(h), 0);
       assert.equal(h.service.pane(), pane);
@@ -404,7 +406,7 @@ test('Codex does not paste over a blank first composer row with text below it', 
   const h = await fixture({ cli: 'codex', emptyPane: occupied, pastedPane: `› hello\n\n${footer}\n` });
   try {
     const { body } = await h.api('POST', `${prefix}/submit`, input);
-    assert.equal(body.reason, 'draft_not_empty');
+    assert.equal(body.reason, 'not_ready');
     assert.equal(enters(h), 0);
     assert.equal(h.calls.filter(c => c.args[0] === 'paste-buffer').length, 0);
     assert.equal(h.service.pane(), occupied);
@@ -412,7 +414,7 @@ test('Codex does not paste over a blank first composer row with text below it', 
     const occupiedBelowPlaceholder = await h.api('POST', `${prefix}/submit`, {
       ...input, chain_id: 'occupied-placeholder', attempt_id: 'occupied-placeholder',
     });
-    assert.equal(occupiedBelowPlaceholder.body.reason, 'draft_not_empty');
+    assert.equal(occupiedBelowPlaceholder.body.reason, 'not_ready');
     assert.equal(h.calls.filter(c => c.args[0] === 'paste-buffer').length, 0);
     h.setPane('› \n  Ask Codex to do anything\n');
     const emptyPlaceholder = await h.api('POST', `${prefix}/submit`, {
@@ -428,7 +430,7 @@ test('Claude checks a possible manual start and withholds retry on a replacement
     const h = await fixture({ pastedPane: 'auto mode on\n❯ a different rendering\n' });
     try {
       const submit = payload => h.api('POST', `${prefix}/submit`, payload);
-      assert.equal((await submit(input)).body.reason, 'draft_mismatch');
+      assert.equal((await submit(input)).body.reason, 'foreign_text');
       assert.equal(enters(h), 0);
       await fs.appendFile(h.transcript, JSON.stringify({
         type: 'user', origin: { kind: 'human' }, sessionId: 'session', uuid: 'manual-turn',
@@ -457,7 +459,7 @@ test('Codex negative controls emit zero Enter keys', async () => {
     const send = async payload => (await h.api('POST', `${prefix}/submit`, payload)).body;
     // Similar-looking input on a prompt
     h.setPane(`Requesting permission\n› hello\nPress enter to confirm\n`);
-    assert.equal((await send({ ...input, chain_id: 'neg-prompt', attempt_id: 'neg-prompt' })).reason, 'screen_unsafe');
+    assert.equal((await send({ ...input, chain_id: 'neg-prompt', attempt_id: 'neg-prompt' })).reason, 'not_ready');
 
     // Unrelated text in composer after paste
     h.service.tmux = (args, opts) => {
@@ -467,9 +469,9 @@ test('Codex negative controls emit zero Enter keys', async () => {
       return { ok: true, status: 0, stdout, stderr: '' };
     };
     h.setPane(`› Ask Codex to do anything\n\n${footer}\n`);
-    assert.equal((await send({ ...input, chain_id: 'neg-unrelated', attempt_id: 'neg-unrelated' })).reason, 'draft_mismatch');
+    assert.equal((await send({ ...input, chain_id: 'neg-unrelated', attempt_id: 'neg-unrelated' })).reason, 'foreign_text');
 
-    // Incomplete/ellipsis-ended draft after paste
+    // Truncated ellipsis-ended draft after paste submits under S1
     h.service.tmux = (args, opts) => {
       h.calls.push({ args, input: opts?.input });
       if (args[0] === 'paste-buffer') h.setPane(`› hello clipped…\n\n${footer}\n`);
@@ -477,9 +479,9 @@ test('Codex negative controls emit zero Enter keys', async () => {
       return { ok: true, status: 0, stdout, stderr: '' };
     };
     h.setPane(`› Ask Codex to do anything\n\n${footer}\n`);
-    assert.equal((await send({ ...input, chain_id: 'neg-ellipsis', attempt_id: 'neg-ellipsis' })).reason, 'draft_mismatch');
+    assert.equal((await send({ ...input, chain_id: 'neg-ellipsis', attempt_id: 'neg-ellipsis' })).state, 'watching');
 
-    // Multiline payload not flattened by soft-wrap
+    // Multiline payload submits under S1 (whitespace-insensitive own paste)
     h.service.tmux = (args, opts) => {
       h.calls.push({ args, input: opts?.input });
       if (args[0] === 'paste-buffer') h.setPane(`› line one\n  line two\n\n${footer}\n`);
@@ -487,7 +489,7 @@ test('Codex negative controls emit zero Enter keys', async () => {
       return { ok: true, status: 0, stdout, stderr: '' };
     };
     h.setPane(`› Ask Codex to do anything\n\n${footer}\n`);
-    assert.equal((await send({ ...input, chain_id: 'neg-multiline', attempt_id: 'neg-multiline', text: 'line one\nline two' })).reason, 'draft_mismatch');
+    assert.equal((await send({ ...input, chain_id: 'neg-multiline', attempt_id: 'neg-multiline', text: 'line one\nline two' })).state, 'watching');
 
     // Pane/ownership change after paste
     h.service.tmux = (args, opts) => {
@@ -503,7 +505,7 @@ test('Codex negative controls emit zero Enter keys', async () => {
     assert.equal((await send({ ...input, chain_id: 'neg-pane', attempt_id: 'neg-pane' })).reason, 'screen_unavailable');
     h.session.pane_generation = 1;
 
-    // Retained draft that only looks equal after unwrapping
+    // Retained wrapped own draft continues with Enter-only under S1
     h.service.tmux = (args, opts) => {
       h.calls.push({ args, input: opts?.input });
       if (args[0] === 'paste-buffer') h.setPane(`› alpha beta\n  gamma delta\n\n${footer}\n`);
@@ -518,8 +520,9 @@ test('Codex negative controls emit zero Enter keys', async () => {
       await h.service.messageStartController().sample('instance-1');
     }
     const retainedWrap = await send({ ...input, chain_id: 'neg-retained-wrap', attempt_id: 'neg-retained-wrap-retry', kind: 'automatic', text: 'alpha beta gamma delta' });
-    assert.equal(retainedWrap.reason, 'draft_mismatch');
-    assert.equal(enters(h), 1);
+    assert.equal(retainedWrap.state, 'watching');
+    assert.equal(retainedWrap.action, 'enter_only');
+    assert.equal(enters(h), 4);
   } finally { await h.close(); }
 });
 
@@ -535,7 +538,7 @@ test('S1 watched-route provider matrix covers Codex, Claude, Agy, and Kimi layou
     { cli: 'codex', label: 'wrapped-narrow', text: 'alpha beta gamma delta', emptyPane: `› Ask Codex to do anything\n\n${codexNarrowFooter}\n`, pastedPane: `› alpha beta\n  gamma delta\n\n${codexNarrowFooter}\n`, expectEnter: 1 },
     { cli: 'codex', label: 'multiline', text: 'line one\n  indented line two', emptyPane: `› Ask Codex to do anything\n\n${codexFooter}\n`, pastedPane: `› line one\n    indented line two\n\n${codexFooter}\n`, expectEnter: 1 },
     { cli: 'codex', label: 'collapsed', text: 'x'.repeat(200), emptyPane: `› Ask Codex to do anything\n\n${codexFooter}\n`, pastedPane: `› [Pasted Content 200 chars]\n\n${codexFooter}\n`, expectEnter: 1 },
-    { cli: 'codex', label: 'truncated', text: 'x'.repeat(200), emptyPane: `› Ask Codex to do anything\n\n${codexFooter}\n`, pastedPane: `› ${'x'.repeat(30)}…\n\n${codexFooter}\n`, expectEnter: 0, expectReason: 'draft_mismatch' },
+    { cli: 'codex', label: 'truncated', text: 'x'.repeat(200), emptyPane: `› Ask Codex to do anything\n\n${codexFooter}\n`, pastedPane: `› ${'x'.repeat(30)}…\n\n${codexFooter}\n`, expectEnter: 1 },
 
     { cli: 'claude', label: 'short', text: 'hello', emptyPane: claudeEmpty, pastedPane: claudeEmpty.replace('❯ ', '❯ hello'), expectEnter: 1 },
     { cli: 'claude', label: 'wrapped-standard', text: 'alpha beta gamma delta', emptyPane: claudeEmpty, pastedPane: claudeEmpty.replace('❯ ', '❯ alpha beta\n  gamma delta'), expectEnter: 1 },
