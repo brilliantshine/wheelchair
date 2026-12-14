@@ -257,11 +257,11 @@ flowchart TD
 | T3 | Deliver through the hub queue and preserve user input through Resume chat (tricky) | viewer/app queue, delivery and visibility modules, connector chat projection and hub queue tests | standard xhigh gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-11 | Spec viewer queue checks | done |
 | T4 | Build Following and Resume chat on both surfaces and update guidance (tricky) | viewer/pages/, focused browser specs, protocol/app project-lead and cards, docs/guide/ | standard high gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-9 | Spec browser command, protocol rules, C2 and the three approved mockups | done |
 | T5 | Preserve saved inputs and recovery ownership through replacement (tricky) | viewer/app/project-follow-recovery.js, threads.js, routes.js, project-lead.js, API.md and viewer project-lead tests | standard xhigh gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-12 | Spec viewer recovery checks, C1 and C3 | done |
-| T6 | Preserve follow membership through recoverable holds (tricky) | viewer/app/project-follow.js, its tests, and protocol/app/project-lead.md | heavy high gemini | — | Follow storage and scope checks | pending |
-| T7 | Cancel confirmed-unsent work after unfollow (tricky) | viewer/app/project-follow-delivery.js and delivery tests | heavy high gemini | — | Follow delivery and queue checks | pending |
-| T8 | Wait for positive consumption of an enrolled follow update (tricky) | machine/lib/lead-input.js, connector evidence if needed, and machine tests | heavy high gemini | — | Machine enrolled and ordinary receipt tests | pending |
-| T9 | Preserve recovery when a replacement stops before handoff (tricky) | viewer/app/project-follow-recovery.js and its tests | heavy high gemini | — | C3 and exact stopped-replay checks | pending |
-| T10 | Match the approved mobile empty-list spacing (tricky) | viewer/pages/assistant-popup.css, popup markup if needed, and comparison | heavy high gemini | — | Mobile popup checks and phone mockup | pending |
+| T6 | Preserve follow membership through recoverable holds (tricky) | viewer/app/project-follow.js, its tests, and protocol/app/project-lead.md | standard high gpt | — | Follow storage and scope checks | pending |
+| T7 | Cancel confirmed-unsent work after unfollow (tricky) | viewer/app/project-follow-delivery.js and delivery tests | standard high gpt | — | Follow delivery and queue checks | pending |
+| T8 | Wait for positive consumption of an enrolled follow update (tricky) | machine/lib/lead-input.js, connector evidence if needed, and machine tests | standard high gpt | — | Machine enrolled and ordinary receipt tests | pending |
+| T9 | Preserve recovery when a replacement stops before handoff (tricky) | viewer/app/project-follow-recovery.js and its tests | standard high gpt | — | C3 and exact stopped-replay checks | pending |
+| T10 | Match the approved mobile empty-list spacing (tricky) | viewer/pages/assistant-popup.css, popup markup if needed, and comparison | standard high gpt | — | Mobile popup checks and phone mockup | pending |
 
 ## Log
 
@@ -332,4 +332,4 @@ Build readiness checked after plan review. Hub and local machine service answere
 - 2026-12-13 — Choice: T5, slot waiting: Promote a waiting replacement through the normal waiting-start path and wake the ordinary queue on readiness.
 - 2026-12-13 — Choice: T5, existing behavior: Reuse the shared placement and queue migration helpers for follow recovery. Direct user-message restarts retain the ordinary path.
 
-- 2026-12-13 — The first standard Gemini remediation request created waiting session wc-20356466d8cb-worker-13 with no worktree and a quota reopening on December 17. Stopped the waiting request. Use the available Gemini Neon lane with the same focused briefs.
+- 2026-12-13 — The first standard Gemini remediation request created waiting session wc-20356466d8cb-worker-13 with no worktree and a quota reopening on December 17. Stopped the waiting request. The Gemini Neon retry also returned a December 17 quota hold as session wc-20356466d8cb-worker-14. Both waiting requests are stopped. Use the available GPT implementation family with the same focused briefs.
