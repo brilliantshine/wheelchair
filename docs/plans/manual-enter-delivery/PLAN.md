@@ -327,7 +327,7 @@ Filled by Stage 3. One row per worker brief.
 |---|-----------|--------------------|------|-----------|------------|--------|
 | T1 | S1 shared own-paste rule module | `machine/lib/own-paste.js`, `machine/test/own-paste.test.js` | standard (gemini / gemini-4-hydrogen) | wc-5efe65d64dfe-worker | S1 | done |
 | T2 | S2 + S7: non-lead machine path and legacy submit use S1; machine side of the hub contract | `machine/lib/message-start.js`, `machine/service.js` (message-start wiring, runSubmit, startup paste), message-start and service tests | standard (gemini / gemini-4-hydrogen) | wc-5efe65d64dfe-worker-5 | S2, S7 | in_progress |
-| T3 | S4 connectors: recovery flag for agy/kimi, observation fields, agy lead Stop gating | `connectors/{claude,codex,agy,kimi}/`, connectors-contract, agy-submit-recovery, idle-backstop tests | standard (gemini / gemini-4-hydrogen) | wc-5efe65d64dfe-worker-2 | S4 | in_progress |
+| T3 | S4 connectors: recovery flag for agy/kimi, observation fields, agy lead Stop gating | `connectors/{claude,codex,agy,kimi}/`, connectors-contract, agy-submit-recovery, idle-backstop tests | standard (gemini / gemini-4-hydrogen) | wc-5efe65d64dfe-worker-2 | S4 | done |
 | T4 | tricky: S3 lead path uses S1 (settle, landed, continuity for receipts and consultations, takeover, owned-draft Enter) | `machine/lib/lead-input.js`, `machine/lib/lead-terminal.js`, `viewer/app/lead-input.js`, their tests | standard (gemini / gemini-4-hydrogen) | wc-5efe65d64dfe-worker-6 | S3 | in_progress |
 | T5 | S5 + S6: hub recovery steps, alert wording, queue watchdog | `viewer/app/message-start.js`, `viewer/app/delivery-checks.js`, `viewer/app/sessions.js` (message-start wiring, retryQueues), their tests | standard (gemini / gemini-4-hydrogen) | wc-5efe65d64dfe-worker-3 | S5, S6 | in_progress |
 | T6 | S9 live delivery harness (`--only delivery`) | `test-support/smoke/` | standard (gemini / gemini-4-hydrogen) | wc-5efe65d64dfe-worker-4 | S9 dry + one Claude run | in_progress |
@@ -354,6 +354,13 @@ Session id = the `thread_id` of a `codex exec` lane, so remediation can resume i
 - 2026-12-14 — Manual delivery: two sub-lead `message` cards to T3's worker (wc-5efe65d64dfe-worker-2) never reached its pane. The idle Antigravity pane showed a feedback survey under the last answer ("How's the CLI experience so far? Help us improve: [1] Good [2] Fine [3] Bad [0] Skip"). The sub-lead pressed `0` (survey gone, box empty), waited 40 s with no delivery, then pasted the combined follow-up by hand and pressed Enter; the worker started its turn. Finding for this build: the survey is an Antigravity overlay that S4's `observeTerminalState` may not report, so settled/watchdog behaviour around it should be checked in S9.
 
 - 2026-12-14 — QUESTION FOR LEAD (asks): Antigravity's feedback survey replaces the input box after a turn. T3 will report it as an overlay (settled → not_ready). Should Wheelchair press 0 (Skip) itself when the pane shows exactly that survey (A, sub-lead recommends), or leave it to Collin via the watchdog card (B)? Build continues meanwhile.
+
+- 2026-12-14 — Choice: T3, connectors/codex/managed-turn.js and connectors/kimi/machine.js: `…`-truncated drafts now report `draft_text` with a new `truncated: true` composer field; `isCodexIdleReady` ignores truncated drafts for exact owned-draft matching.
+- 2026-12-14 — Choice: T3, connectors/agy/machine.js `leadInputCompletion`: deferral reason `pane_not_idle`; an unreadable or blank pane keeps the old completion (sub-lead direction after scout review: pending candidates have no expiry).
+- 2026-12-14 — Choice: T3, machine/test/source-bridge.test.js: optional `pane` option on the integrated harness rather than changing the default `''`.
+- 2026-12-14 — Choice: T3, test-support/test-map.json: `connector-s4-observe.test.js` listed under `machine/lib/message-start.js` and as its own entry.
+- 2026-12-14 — Choice (scout-listed): T3, new test file `machine/test/connector-s4-observe.test.js` with inline panes rather than shared fixtures.
+- 2026-12-14 — T3 accepted (band: scout): first result had a broken neighbour test (`source-bridge.test.js`, empty pane stub) and an unreadable-pane deferral with no expiry; follow-up fixed both and registered the new test. Sub-lead rerun: 78/78 across source-bridge, agy-submit-recovery, connectors-contract, connector-s4-observe, idle-backstop.
 
 Free-form running notes: deviations discovered mid-implementation, scope events,
 anything a future session needs that fits nowhere above.
