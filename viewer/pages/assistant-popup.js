@@ -115,7 +115,9 @@
   }
   mobile.addEventListener('change', mountButton);
 
-  let isOpen = false, poller = null, sig = '';
+  let isOpen = false, poller = null, sig = '', pendingOpenFocus = null;
+  function onFocusIn() { pendingOpenFocus = null; }
+  document.addEventListener('focusin', onFocusIn);
   mountButton();
   // The error shows only while its conversation does; it is kept for switching back.
   function showError(c, m) {
@@ -412,6 +414,10 @@
         }
         c.plDraftReady = true;
         applyPlSnapshot(c, snap, { forceInput: true });
+        if (pendingOpenFocus === c && isOpen && cur === c && !input.disabled) {
+          pendingOpenFocus = null;
+          input.focus();
+        }
         await reconcilePlPending(c);
       } catch (err) {
         if (c.plStore === store) {
@@ -503,6 +509,7 @@
 
   // Changes only which conversation is shown and sent to; each keeps its own draft.
   function show(c) {
+    if (c !== cur) pendingOpenFocus = null;
     if (cur) {
       if (cur.kind === 'lead') { if (cur.plDraftReady) void flushPlDraft(cur); }
       else if (input.value !== cur.draft) setDraft(cur, input.value);
@@ -1127,8 +1134,10 @@
     }
     if (cur.data) { setSeen(cur, cur.newestAny); sig = ''; render(); }
     poll(); startPolling(); input.focus();
+    pendingOpenFocus = cur && cur.kind === 'lead' && !cur.plDraftReady && input.disabled ? cur : null;
   }
   function shut() {
+    pendingOpenFocus = null;
     isOpen = false; panel.hidden = true; shade.hidden = true; button.hidden = false;
     startPolling(); button.focus();
   }
@@ -1448,6 +1457,7 @@
     if (poller) poller.stop();
     button.remove(); shade.remove(); panel.remove();
     document.removeEventListener('keydown', onKeydown);
+    document.removeEventListener('focusin', onFocusIn);
     mobile.removeEventListener('change', mountButton);
     document.removeEventListener('visibilitychange', markNotices);
     window.removeEventListener('resize', markNotices);
