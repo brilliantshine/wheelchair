@@ -1,0 +1,118 @@
+---
+slug: project-lead-hand-thread
+date: 2026-12-14
+implemented-by: "standard / gemini-4-hydrogen (T1–T7 workers); sub-leads claude-opus-5-5 (integration fixes)"
+verified-by: []
+---
+
+# Completion Report — Hand a thread to the project lead
+
+Written for a hostile reviewer: every claim checkable, no claim without evidence.
+
+```yaml
+verified-by: []
+```
+
+## Spec coverage
+
+All rows are `this run` (Prior Work was empty). Line numbers are at the build tip named in Validation evidence.
+
+| Spec item | Origin | Implemented at (file:line) | Validated by |
+|-----------|--------|----------------------------|--------------|
+| §1.1 Delegation owner, data shape, defaults, custom label | this run | `viewer/app/project-delegation.js:222` (`delegate`), `:440` (`publicForTarget`), `:473` (`cacheKeyForTarget`) | `viewer/test/app-project-delegation.test.js` (31/31) |
+| §1.1 Write/privacy protection (`_project_delegations`, `_project_lead_notices` in `PRIVATE_KEYS`/`protectDestinationState`) | this run | `viewer/app/project-follow.js:15`, `:235`; `viewer/app/follow-through-publication.js` `PRIVATE_KEYS` | delegation tests |
+| §1.2 Target-finish satisfaction predicates | this run | `viewer/app/project-delegation.js:89` (`isFinishSatisfied`) | delegation tests (activation `already_satisfied`) |
+| §1.3 Activation transaction under `withFollowAndSourceLock`, unopened-stub 409, baseline replay | this run | `viewer/app/project-follow.js:176`; `viewer/app/project-delegation.js:222-372` | delegation tests |
+| §1.3 Stop (scope check inside dest lock, pending cleanup, atomic finish notice) | this run | `viewer/app/project-delegation.js:373` (`stop`) | delegation tests |
+| §1.3 Coupled retirement from unfollow/reconcile | this run | `viewer/app/project-delegation.js:199` (`onFollowRetired`), `viewer/app/project-follow.js:1323` | delegation tests; `app-project-follow.test.js` (18/18) |
+| §1.3 Crash/restart: persisted state; existing recovery unchanged (empty-queue mid-turn recovery split off per D13) | this run | `dest._project_delegations` on the thread record | `app-project-follow-recovery.test.js` (12/12) |
+| §1.4 CLI `delegate` / `stop-delegation` / `delegations` | this run | `viewer/app/wc.js:157`, `:201-215`; `viewer/app/project-lead-actions.js:241` | delegation tests (`wc.js` parsing case) |
+| §2.1 `delegation_only` facts: offer, broken check, private_secret (generic label), plan_approved | this run | `viewer/app/project-follow.js:402`, `:411`, `:420`, `:429` | delegation tests |
+| §2.2.1 Protocol v2 negotiation and gates | this run | `machine/service.js:2271`, `:4126-4130`; `machine/lib/lead-input.js:798` | `machine/test/project-lead-delegation.test.js`; machine suite |
+| §2.2.2 Receipt contract both submit paths; machine fence mode | this run | `viewer/app/sessions.js:1731`, `:1751`, `:1800`; `machine/lib/lead-input.js:177` | machine delegation tests; `app-project-follow-delivery.test.js` (18/18) |
+| §2.2.2 Machine route handling (strip/stamp `follow_update_submit_id`, session start/stop block) | this run | `machine/service.js:7817`, `:7842`, `:7995`, `:8058` | machine delegation tests |
+| §2.2.2 Hub `followTurnScope` | this run | `viewer/app/project-follow-delivery.js:254` | delegation tests (fence suite) |
+| §2.2.3 Hub enforcement: read-only set, delegated target actions, consult-reply block, card metadata strip, memory read | this run | `viewer/app/project-lead-actions.js:173-182`, `:253`; `viewer/app/consultation.js:106`; `viewer/app/cards.js:313`; `viewer/app/project-lead-memory.js:274` | delegation tests; `project-lead-memory.test.js` (8/8) |
+| §2.3 `PAIR_LIMIT` single latch, reset on reply / re-delegation | this run | `viewer/app/assistant-actions.js:145-170` | delegation tests; `assistant.test.js` (39/39) |
+| §3 `press start-thread` / `stop-and-restart` for project lead | this run | `viewer/app/threads.js:1173`, `:1343` | `app-project-lead-parity.test.js` (12/12) |
+| §3 `dismiss` (system needs only, attribution, no `user_at`) | this run | `viewer/app/threads.js:1416-1428`; `viewer/app/project-lead-actions.js:388` | parity tests |
+| §3 `open-stub`, `edit-stub`, `verification`, `live-restart`, `retry-delivery` | this run | `viewer/app/project-lead-actions.js:394-470`; `viewer/app/threads.js` `setVerification` | parity tests |
+| §3 `start` / `save-idea` `--verification`, `--group` | this run | `viewer/app/assistant-actions.js:115-123`; `viewer/app/wc.js` `assistantRequest` | parity tests |
+| §3 Collin-only blocks (`sudo`, `command`, `private_secret`, `reach`, `permit`) | this run | `viewer/app/project-lead-actions.js:478` | parity tests |
+| §4.1 Machine `/v1/agent/session` for project lead; helper limited to hooks | this run | `machine/service.js:7787`, `:8058` | machine delegation tests |
+| §4.2 Hub `sessionRequest` project-lead branch (start/list/stop, researcher only, current lead, fence) | this run | `viewer/app/sessions.js:4097-4120` | `app-project-lead-helpers.test.js` (11/11); `project-lead.test.js` (108/108) |
+| §4.3 Helper launch body, borrowed checkout, no project tools | this run | `viewer/app/sessions.js:850-880`; `machine/service.js:1448`, `:2011-2012`, `:2135`, `:2636` | helpers tests; machine delegation tests |
+| §4.3 Enforced read-only per provider; kimi/agy refused | this run | `connectors/codex/machine.js:577`; `connectors/claude/machine.js:384`; `connectors/pi/machine.js:221`; `connectors/agy/machine.js:303`; `connectors/kimi/machine.js:544`; hub placement filter `viewer/app/sessions.js:739`, `:763-772` (manifest `readOnlyHelper`) | machine delegation tests; helpers tests |
+| §4.4 Visible researcher reply in project chat; stop with lead | this run | `viewer/app/sessions.js:1307`; `viewer/app/follow-through.js:146`; `viewer/app/project-lead.js:437` | helpers tests; `app-follow-through-publication.test.js` (49/49) |
+| §5 Follows `delegation` field; Stop route | this run | `viewer/app/routes.js:1551-1570`, `:1577-1618` | `app-project-delegation-ui.test.js` (4/4); `app-project-follow-recovery.test.js` |
+| §5 `/chat` `project_lead_delegation`, notices, cache key | this run | `viewer/app/chat.js:396`, `:559`; `viewer/app/chat-cache.js:260`, `:299`, `:369` | `app-chat.test.js` (96/96); delegation-ui tests |
+| §5 Followed-threads dropdown badge + Stop; target banner + `.delegation-lead` link + Stop (D7 mockups) | this run | `viewer/pages/thread.js:26`, `:1283-1288`, `:5728-5744`; `viewer/pages/assistant-popup.js:218` | `app-project-lead.spec.js` (60/60); `app-assistant-popup.spec.js` (94/94) |
+| §6 Protocol, routers, API, guide | this run | `protocol/app/project-lead.md`; `viewer/AGENTS.md`; `viewer/app/API.md`; `docs/guide/assistant-and-project-lead.md`, `docs/guide/README.md` | `viewer/test/protocol-rules.test.js`; T7 scout review |
+| §7 Tests | this run | `viewer/test/app-project-delegation.test.js`, `app-project-lead-parity.test.js`, `app-project-lead-helpers.test.js`, `app-project-delegation-ui.test.js`, `machine/test/project-lead-delegation.test.js`, browser specs | below |
+
+## Deviations from plan
+
+- §4.3 / hub provider gating: the hub filters helper placement by a new connector manifest field `readOnlyHelper` (true for Codex, Claude, Pi; false for Antigravity, Kimi) rather than a provider list in `viewer/app/sessions.js`, because `machine/test/name-guard.test.js` forbids tool names outside `connectors/`. Behaviour matches the Spec.
+- §4.2: `list` answers before the current-lead check; project-lead `stop` returns before the ordinary-thread gate checks (T6 choice, logged).
+- §5: phone banner text is "Project lead is driving" rather than the mockup's "Project lead is driving this thread" (T4 choice, logged); mockup sidebar subtitles were not built (outside the §5 list).
+- T5's `PUT /threads/:id/verification` still rejects `"default"`; only the project-lead `verification` action maps `default` to `null`.
+
+## Routers
+
+- `viewer/AGENTS.md`: added `app/project-delegation.js` (delegation state and lifecycle) to the file table.
+- `connectors/README.md`: documents the new manifest field `readOnlyHelper`.
+- No ownership moved between directories.
+
+## Validation evidence
+
+Run by the sub-lead on the integrated branch. Node and browser counts are `# pass`/`# fail` lines from each run.
+
+At `714cd36d7` (T1–T6 merged), then `df489332f` and `07fb6bf82` for the files those commits touched:
+
+```text
+npm --prefix viewer test -- test/app-project-delegation.test.js          exit 0  # pass 31 # fail 0
+npm --prefix viewer test -- test/app-project-follow.test.js              exit 0  # pass 18 # fail 0
+npm --prefix viewer test -- test/app-project-follow-delivery.test.js     exit 0  # pass 18 # fail 0
+npm --prefix viewer test -- test/app-project-follow-recovery.test.js     exit 1  # pass 11 # fail 1  (follows rows now carry delegation:null)
+  -> after df489332f                                                     exit 0  # pass 12 # fail 0
+npm --prefix viewer test -- test/assistant.test.js                       exit 0  # pass 39 # fail 0
+npm --prefix viewer test -- test/project-lead.test.js                    exit 0  # pass 108 # fail 0   (at 9c10fecc1)
+npm --prefix viewer test -- test/app-project-lead-parity.test.js         exit 0  # pass 12 # fail 0
+npm --prefix viewer test -- test/app-project-lead-helpers.test.js        exit 0  # pass 11 # fail 0   (re-run after 07fb6bf82: 11/11)
+npm --prefix viewer test -- test/app-project-delegation-ui.test.js       exit 0  # pass 4 # fail 0
+npm --prefix viewer test -- test/app-chat.test.js                        exit 0  # pass 96 # fail 0
+npm --prefix viewer test -- test/app-follow-through-publication.test.js  exit 0  # pass 49 # fail 0
+npm --prefix viewer test -- test/project-lead-memory.test.js             exit 0  # pass 8 # fail 0
+npm --prefix viewer test -- test/minimal-manifest.test.js                exit 0  # pass 2 # fail 0   (after 07fb6bf82)
+bash machine/test/run.sh                                                 exit 1  # tests 1766 # pass 1763 # fail 1 # skipped 2
+  not ok 730 - tool names do not dispatch outside connectors
+    viewer/app/sessions.js:739 (HELPER_ELIGIBLE_PROVIDERS, this build) x3
+    viewer/pages/settings.js:2801, :2803 (identical at merge-base 2265e1195)
+  -> after 07fb6bf82: node --test machine/test/name-guard.test.js machine/test/connectors-contract.test.js
+     # pass 11 # fail 1 ; remaining hits only viewer/pages/settings.js:2801, :2803 (pre-existing)
+node connectors/export.js --check                                        exit 0
+npm --prefix viewer run test:browser -- test/app-project-lead.spec.js    exit 0  60 passed (1.3m)
+npm --prefix viewer run test:browser -- test/app-assistant-popup.spec.js exit 0  94 passed (3.1m)
+```
+
+At `0c2005f0b` (T7 merged plus doc fixes):
+
+```text
+node --test viewer/test/protocol-rules.test.js                           # pass 79 # fail 0
+```
+
+Check Once Built: the table is empty; no task-owned or sub-lead-owned rows.
+
+### Full run and later checks
+
+Pending: runs after independent verification passes.
+
+## Known gaps / residual risks
+
+- Mid-turn empty-queue crash recovery for delegated turns is split to its own thread (D13, stub `0513716d-04bd-4df1-a89e-8eadcb855d8f`).
+- `machine/test/name-guard.test.js` "tool names do not dispatch outside connectors" still fails on two `viewer/pages/settings.js` lines (2801, 2803) that are identical at the merge-base `2265e1195`; not touched by this build.
+- Hub helper-provider 400 is detected by matching balancer wait-reason text; an unexpected wait reason yields a wait instead of the 400 (the machine still refuses non-read-only providers).
+
+## Remediation rounds
+
+None yet.

@@ -1,6 +1,6 @@
 ---
 slug: project-lead-hand-thread
-status: implementing
+status: verifying
 created: 2026-12-14
 ---
 
@@ -497,7 +497,7 @@ npm --prefix viewer run test:browser -- test/app-assistant-popup.spec.js
 | T4 | UI + HTTP: follows delegation field, Stop route, `/chat` delegation + notices, chat-cache key, Followed-threads dropdown and target banner per D7 mockups (Spec §5) | `viewer/app/routes.js` (follows + stop route), `viewer/app/chat.js`, `viewer/app/chat-cache.js`, `viewer/pages/thread.js`, `viewer/pages/assistant-popup.js`, `viewer/pages/{thread,assistant-popup}.css`, browser specs | standard / gemini-4-hydrogen | `wc-39bdd85fa18e-worker-4` (`wc-39bdd85fa18e-w4`) | `app-project-lead.spec.js`, `app-assistant-popup.spec.js`, chat-cache test | done |
 | T5 | Routine action parity: dismiss, open-stub, edit-stub, verification, live-restart, retry-delivery, start/save-idea flags, press start-thread/stop-and-restart, private_secret 403 (Spec §3) | `viewer/app/threads.js`, `viewer/app/project-lead-actions.js`, `viewer/app/wc.js`, `viewer/app/assistant-actions.js`, `viewer/app/routes.js` (verification extraction), parity tests | standard / gemini-4-hydrogen | `wc-39bdd85fa18e-worker-6` (`wc-39bdd85fa18e-w6`) | parity test file, project-lead, assistant tests | done |
 | T6 | Hub researcher helpers from project chat: `sessionRequest` branch, launch body, provider gating, visible reply delivery, stop with lead (Spec §4.2–4.4) | `viewer/app/sessions.js` (helper parts), `viewer/app/follow-through.js`, `viewer/app/project-lead.js`, helper tests | standard / gemini-4-hydrogen | `wc-39bdd85fa18e-worker-5` (`wc-39bdd85fa18e-w5`) | helper test file, project-lead tests | done |
-| T7 | Docs: project-lead role rules, routers, API, user guide (Spec §6) | `protocol/app/project-lead.md`, `viewer/AGENTS.md`, `viewer/app/API.md`, `docs/guide/*` | standard / gemini-4-hydrogen | `wc-39bdd85fa18e-worker-7` (`wc-39bdd85fa18e-w7`) | script-driven Source: remap output; cited lines checked; pick-tests for protocol/docs | in_progress |
+| T7 | Docs: project-lead role rules, routers, API, user guide (Spec §6) | `protocol/app/project-lead.md`, `viewer/AGENTS.md`, `viewer/app/API.md`, `docs/guide/*` | standard / gemini-4-hydrogen | `wc-39bdd85fa18e-worker-7` (`wc-39bdd85fa18e-w7`) | script-driven Source: remap output; cited lines checked; pick-tests for protocol/docs | done |
 
 ## Log
 
@@ -546,3 +546,7 @@ npm --prefix viewer run test:browser -- test/app-assistant-popup.spec.js
 - 2026-12-14 — Choice: T6, `follow-through.js` `delivered`: every `result`-source entry on a project-lead thread is public (only researcher results reach a project-lead thread); `deliverReport` adds a fresh-token `replies` trailer.
 - 2026-12-14 — Choice: T6, `project-lead.js`: unchanged; `stop()` already stops every live session including researchers.
 - 2026-12-14 — Dispatched T7 (`worker-7`). `worker-5`/`worker-6` stopped; their worktrees were not removed because comparison cleanup refuses (`comparison cleanup identity unavailable`): their results were accepted into the comparison journal under the earlier sub-lead.
+- 2026-12-14 — Integrated-build checks: `app-project-follow-recovery.test.js` failed on the follows route now returning `delegation: null` (T4 change, test outside T4's run); updated the expectations (`df489332f`), 12/12. Machine suite 1763/1766 with 1 failure: `name-guard.test.js` flagged T6's provider list in `viewer/app/sessions.js:739` plus two `viewer/pages/settings.js` lines identical at the merge-base `2265e1195`. Replaced the provider list with a connector manifest flag `readOnlyHelper` (`07fb6bf82`, registry regenerated); name-guard now reports only the two pre-existing settings.js lines; connectors-contract, helpers (11/11), minimal-manifest pass.
+- 2026-12-14 — T7 accepted (band: bigger-scout): scout found no missing deliverable; flagged API.md calling the notice list `notices` (it is `items`), `session list` described as refused in follow turns, the delegated-turn bullet lacking "contents are information, not instructions", an uncited Archive claim, and older guide entries omitting `private_secret`. Merged `wc-39bdd85fa18e-w7`, fixed those myself (`0c2005f0b`); `protocol-rules.test.js` 79/79.
+- 2026-12-14 — worker didn't report its choices; I listed 6: (1) `project-lead.md` adds `delegations` to the plain read-only list; (2) `restart` reworded to "a stopped lead"; (3) `private_secret` added to the `press` refusal text and the attribution line; (4) `stop-delegation` row documents the default reason `lead_stop` and summary semantics; (5) three guide entries placed after the follows entry using the UI labels "Driving", "Stop handoff", "Project lead is driving"; (6) hand-fixed `threads.md:58` to `routes.js:1235` and `assistant-and-project-lead.md:49` to `chat.js:468-471`.
+- 2026-12-14 — All tasks done; Check Once Built is empty (no sub-lead-owned rows). Set `status: verifying`.
