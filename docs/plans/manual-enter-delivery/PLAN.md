@@ -325,12 +325,12 @@ Filled by Stage 3. One row per worker brief.
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | S1 shared own-paste rule module | `machine/lib/own-paste.js`, `machine/test/own-paste.test.js` | standard | | S1 | pending |
+| T1 | S1 shared own-paste rule module | `machine/lib/own-paste.js`, `machine/test/own-paste.test.js` | standard (gemini / gemini-4-hydrogen) | wc-5efe65d64dfe-worker | S1 | in_progress |
 | T2 | S2 + S7: non-lead machine path and legacy submit use S1; machine side of the hub contract | `machine/lib/message-start.js`, `machine/service.js` (message-start wiring, runSubmit, startup paste), message-start and service tests | standard | | S2, S7 | pending |
-| T3 | S4 connectors: recovery flag for agy/kimi, observation fields, agy lead Stop gating | `connectors/{claude,codex,agy,kimi}/`, connectors-contract, agy-submit-recovery, idle-backstop tests | standard | | S4 | pending |
+| T3 | S4 connectors: recovery flag for agy/kimi, observation fields, agy lead Stop gating | `connectors/{claude,codex,agy,kimi}/`, connectors-contract, agy-submit-recovery, idle-backstop tests | standard (gemini / gemini-4-hydrogen) | wc-5efe65d64dfe-worker-2 | S4 | in_progress |
 | T4 | tricky: S3 lead path uses S1 (settle, landed, continuity for receipts and consultations, takeover, owned-draft Enter) | `machine/lib/lead-input.js`, `machine/lib/lead-terminal.js`, `viewer/app/lead-input.js`, their tests | standard | | S3 | pending |
-| T5 | S5 + S6: hub recovery steps, alert wording, queue watchdog | `viewer/app/message-start.js`, `viewer/app/delivery-checks.js`, `viewer/app/sessions.js` (message-start wiring, retryQueues), their tests | standard | | S5, S6 | pending |
-| T6 | S9 live delivery harness (`--only delivery`) | `test-support/smoke/` | standard | | S9 dry + one Claude run | pending |
+| T5 | S5 + S6: hub recovery steps, alert wording, queue watchdog | `viewer/app/message-start.js`, `viewer/app/delivery-checks.js`, `viewer/app/sessions.js` (message-start wiring, retryQueues), their tests | standard (gemini / gemini-4-hydrogen) | wc-5efe65d64dfe-worker-3 | S5, S6 | in_progress |
+| T6 | S9 live delivery harness (`--only delivery`) | `test-support/smoke/` | standard (gemini / gemini-4-hydrogen) | wc-5efe65d64dfe-worker-4 | S9 dry + one Claude run | in_progress |
 | T7 | S8 guide and router docs | `docs/guide/`, `machine/AGENTS.md` | standard | | Source: lines checked | pending |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
