@@ -215,6 +215,7 @@ function projectChat(result, query, { revisionIndex, sequence = 0 } = {}) {
     .flatMap((card) => (card.prs || []).map((pr) => pr.pr_url)))];
   const thread = { ...result.thread }; delete thread.cards; delete thread.pinned; delete thread.sent; delete thread.peer_log; delete thread.asides; delete thread.taken_back;
   for (const key of require('./chat-comparisons.js').PRIVATE_KEYS) delete thread[key];
+  for (const key of require('./project-lead-attachments.js').PRIVATE_THREAD_FIELDS) delete thread[key];
   if (thread.gallery) thread.gallery = mockups.publicGallery(thread.gallery);
   const delivered = new Set(), deliveredTimes = new Set();
   if (query.pending.length || query.pendingAt?.length) {

@@ -8,6 +8,12 @@ const {
   sessionChatItemsWithProof,
 } = require('./chat.js');
 const { PRIVATE_KEYS: FOLLOW_THROUGH_KEYS, internalEntry, publicContext, publicText, publicSteps } = require('./follow-through-publication.js');
+const {
+  PRIVATE_THREAD_FIELDS: PROJECT_LEAD_PRIVATE_FIELDS,
+  publicChatAttachments,
+  isStructuredRecord,
+  publicStructuredEntry,
+} = require('./project-lead-attachments.js');
 
 const PRIVATE_CHAT_KEYS = new Set([
   '_assistant_notices',
@@ -18,11 +24,10 @@ const PRIVATE_CHAT_KEYS = new Set([
   '_typing_transferred',
   '_typing_admissions',
   '_typing_admission',
-  '_take_back_recovery',
-  '_project_lead_uploads',
   'handoff_operation_id',
   'raw_text',
   'attribution',
+  ...PROJECT_LEAD_PRIVATE_FIELDS,
   ...FOLLOW_THROUGH_KEYS,
   ...require('./chat-comparisons.js').PRIVATE_KEYS,
 ]);
@@ -30,15 +35,24 @@ const PRIVATE_CHAT_KEYS = new Set([
 function serializeChatJson(body) {
   const packages = require('./packages.js');
   const { privateFields: privateCompletionFields } = require('./completion-merges.js');
-  const { publicChatAttachments } = require('./project-lead-attachments.js');
   const hidden = (value) => value?.source === 'consultation' || internalEntry(value);
   const owners = new WeakMap();
   return JSON.stringify(body, function (key, value) {
     const owner = (value && typeof value === 'object' && value.follow_publication) ? value : owners.get(this);
     if (value && typeof value === 'object' && owner) owners.set(value, owner);
     if (privateCompletionFields.has(key) || packages.privateFields.has(key) || PRIVATE_CHAT_KEYS.has(key) || hidden(value)) return undefined;
-    if (key === 'attachments' && Array.isArray(value) && !(this && typeof this === 'object' && this.taken_back === true)) return publicChatAttachments(value);
-    if ((key === 'text' || key === 'visible_text') && owner && !(this && typeof this === 'object' && Array.isArray(this.attachments))) return publicText(value, owner);
+    if (
+      value && typeof value === 'object' && !Array.isArray(value)
+      && value.taken_back !== true
+      && isStructuredRecord(value)
+      && (Object.hasOwn(value, 'raw_text') || Object.hasOwn(value, 'attribution') || Object.hasOwn(value, 'handoff_operation_id'))
+    ) {
+      const projected = publicStructuredEntry(value);
+      if (owner) owners.set(projected, owner);
+      return projected;
+    }
+    if (key === 'attachments' && Array.isArray(value) && !(this && typeof this === 'object' && this.taken_back === true) && value.some(item => item && typeof item === 'object')) return publicChatAttachments(value);
+    if ((key === 'text' || key === 'visible_text') && owner && !(this && typeof this === 'object' && (Array.isArray(this.attachments) || this.by === 'project-lead'))) return publicText(value, owner);
     if (key === 'steps' && Array.isArray(value)) return publicSteps(value);
     const result = Array.isArray(value) ? value.filter((entry) => !hidden(entry)) : publicContext(value);
     if (result && typeof result === 'object' && owner) owners.set(result, owner);

@@ -1023,7 +1023,16 @@ async function handleMachine(hub, request, response, bits, body, authenticated) 
     catch (error) { if (!error.status) throw error; return send(response, error.status, { error: error.message }); }
   }
   if (bits[1] === 'project-lead' && request.method === 'POST') {
-    try { return send(response, 200, body.action === 'consult-reply' ? await require('./consultation.js').reply(hub, body, await hub.client.authenticatedMachine(request)) : await require('./project-lead-actions.js').dispatch(hub, body, await hub.client.authenticatedMachine(request))); }
+    try {
+      const result = body.action === 'consult-reply'
+        ? await require('./consultation.js').reply(hub, body, await hub.client.authenticatedMachine(request))
+        : await require('./project-lead-actions.js').dispatch(hub, body, await hub.client.authenticatedMachine(request));
+      if (body.action === 'attachments') {
+        response.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+        return response.end(JSON.stringify(result));
+      }
+      return send(response, 200, result);
+    }
     catch (error) { if (!error.status) throw error; return send(response, error.status, { error: error.message }); }
   }
   if (bits[1] === 'board' && request.method === 'POST') {
@@ -1118,14 +1127,13 @@ async function listThreads(hub, lean = true, options = {}) {
       delete thread._live_restart;
       delete thread._live_restart_history;
       delete thread._ended_restart_identities;
-      delete thread._take_back_recovery;
-      delete thread._project_lead_uploads;
+      for (const field of require('./project-lead-attachments.js').PRIVATE_THREAD_FIELDS) delete thread[field];
       delete thread._proposal;
       delete thread.local_run_id;
       delete thread.private_secret_admissions;
       delete thread.private_secret_admissions_by_delivery;
       delete thread.private_secret_notice_keys;
-      if (!lean) return require('./chat-comparisons.js').publicSnapshot({ ...thread, archive_incarnation: thread.archive_incarnation ?? require('./archive-confirmed.js').incarnationOf(thread), ...withoutSentRefs(thread), queues: publicQueues(thread.queues || {}), handed_off: thread.handed_off || null, sessions: thread.sessions.map(publicSession) });
+      if (!lean) return require('./chat-comparisons.js').publicSnapshot({ ...thread, archive_incarnation: thread.archive_incarnation ?? require('./archive-confirmed.js').incarnationOf(thread), ...withoutSentRefs(thread), ...(Array.isArray(thread.taken_back) ? { taken_back: require('./follow-through-publication.js').publicEntries(thread.taken_back, thread) } : {}), queues: publicQueues(thread.queues || {}), handed_off: thread.handed_off || null, sessions: thread.sessions.map(publicSession) });
       if (thread.package) thread.package = { title: thread.title, stopped_at: thread.package.stopped_at || null, items: packages.itemStates(thread, byId).map(i => ({ ...i, id: i.item_id, thread: i.thread_id })) };
       const { cards, sent, delivered_ids, context, pinned, archive, queues, sudo_index, uploaded_files, ...summary } = thread;
       for (const key of require('./chat-comparisons.js').PRIVATE_KEYS) delete summary[key];
@@ -1142,11 +1150,8 @@ async function listThreads(hub, lean = true, options = {}) {
 // `text_bytes` in the hub only. Returns the fields to spread over a response copy.
 function withoutSentRefs(thread) {
   if (!Array.isArray(thread?.sent)) return {};
-  return { sent: thread.sent.map((entry) => {
-    if (!entry || typeof entry !== 'object' || !(Object.hasOwn(entry, 'text_ref') || Object.hasOwn(entry, 'text_bytes'))) return entry;
-    const { text_ref: _ref, text_bytes: _bytes, ...rest } = entry;
-    return rest;
-  }) };
+  const entries = thread.sent.filter(entry => entry?.source !== 'consultation');
+  return { sent: require('./follow-through-publication.js').publicEntries(entries, thread) };
 }
 
 async function handleThreads(hub, request, response, url, bits, body) {
@@ -1498,6 +1503,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
       delete copy.private_secret_notice_keys;
       for (const field of privateCompletionFields) delete copy[field];
       for (const field of require('./packages.js').privateFields) delete copy[field];
+      for (const field of require('./project-lead-attachments.js').PRIVATE_THREAD_FIELDS) delete copy[field];
       return require('./chat-comparisons.js').publicSnapshot(copy);
     };
     return send(response, 200, result.waiting ? { ...result, thread: clean(result.thread) } : clean(result));

@@ -120,6 +120,7 @@ function matchedRow(item, entry, thread) {
     next.text = typeof entry.raw_text === 'string' ? entry.raw_text : stripStyleTrailer(entry.visible_text || entry.text);
     next.attachments = Array.isArray(entry.attachments) ? publicChatAttachments(entry.attachments) : [];
     if (entry.attribution) next.by = entry.attribution;
+    else delete next.by;
     delete next.card;
   } else if (isProjectLead && next.type === 'human' && !next.card && !Array.isArray(next.attachments)) {
     next.attachments = [];

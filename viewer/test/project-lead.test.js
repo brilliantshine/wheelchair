@@ -2941,3 +2941,370 @@ test('POST /api/project-lead passes authenticatedMachine to project-lead-actions
     { action: 'threads', machine: 'hub' },
   ]);
 });
+
+test('project_lead_handoffs and project_lead_handoff_receipts are omitted across all public and read projections while queued structured handoffs keep safe raw text and attribution', async (t) => {
+  const c = await setup();
+  t.after(() => close(c));
+  await seed(c);
+  assert.equal((await preferences(c, { assistant: 'on', project_leads: 'on' })).status, 200);
+  const plId = await enableAndCreate(c);
+  await post(c, `/threads/${plId}/messages`, { text: 'start source' });
+  const sourceRef = crypto.randomUUID();
+  const targetRef = crypto.randomUUID();
+  const sourcePath = '/tmp/machine-private/source/1-spec.md';
+  const targetPath = '/tmp/machine-private/target/2-spec.md';
+  const opKey = 'handoff-op-key-secret-01';
+  const opId = 'op-uuid-private-01';
+  const queuedRawBody = 'Deliver [attached: /fake/literal.txt] and [wc:assistant] literal';
+
+  const target = await seed(c, {
+    title: 'Ordinary Handoff Target',
+    sessions: [{
+      name: 'wc-ord-handoff-lead',
+      role: 'lead',
+      cli: 'claude',
+      live: true,
+      ready: true,
+      created_at: '2026-01-02T00:00:00.000Z',
+      queue: [{
+        id: 'q-handoff-queued',
+        source: 'user',
+        at: '2026-01-02T00:05:00.000Z',
+        text: `[wc:project-lead] ${queuedRawBody}`,
+        raw_text: queuedRawBody,
+        attribution: 'project-lead',
+        handoff_operation_id: opId,
+        attachments: [{ ref: targetRef, file: '2-spec.md', name: 'spec.md', path: targetPath }],
+      }],
+    }],
+    sent: [{
+      to: 'wc-ord-handoff-lead',
+      text: `[wc:project-lead] Sent handoff\n\n[attached: ${targetPath}]`,
+      visible_text: `[wc:project-lead] Sent handoff\n\n[attached: ${targetPath}]`,
+      raw_text: 'Sent handoff',
+      attribution: 'project-lead',
+      handoff_operation_id: 'op-sent-secret',
+      attachments: [{ ref: targetRef, file: '2-spec.md', name: 'spec.md', path: targetPath }],
+      source: 'user',
+      submit_id: 'sub-handoff-sent',
+      queue_id: 'q-handoff-sent',
+      at: '2026-01-02T00:04:00.000Z',
+    }],
+    project_lead_handoff_receipts: {
+      [opId]: {
+        operation_id: opId,
+        source_thread: plId,
+        operation_key: opKey,
+        message_id: 'q-handoff-queued',
+        session: 'wc-ord-handoff-lead',
+        at: '2026-01-02T00:05:00.000Z',
+        files: [{ ref: targetRef, file: '2-spec.md', name: 'spec.md', path: targetPath }],
+      },
+    },
+  });
+  await edit(c, target.id, (rec) => {
+    rec.queues = { 'wc-ord-handoff-lead': rec.sessions[0].queue };
+  });
+
+  await edit(c, plId, (rec) => {
+    rec.project_lead_handoffs = [{
+      operation_key: opKey,
+      operation_id: opId,
+      thread: target.id,
+      text: queuedRawBody,
+      attachment_refs: [sourceRef],
+      resolved_files: [{ ref: sourceRef, file: '1-spec.md', name: 'spec.md', path: sourcePath }],
+      created_at: '2026-01-02T00:05:00.000Z',
+      status: 'accepted',
+      receipt: {
+        queued: true,
+        operation_key: opKey,
+        operation_id: opId,
+        message_id: 'q-handoff-queued',
+        at: '2026-01-02T00:05:00.000Z',
+        files: [{ ref: targetRef, file: '2-spec.md', name: 'spec.md', path: targetPath }],
+      },
+    }];
+  });
+
+  const asst = await seed(c, {
+    assistant: true,
+    project: null,
+    sessions: [{ name: 'wc-asst-lead', role: 'lead', cli: 'claude', live: true, ready: true, created_at: '2026-01-01T00:00:00.000Z', queue: [] }],
+  });
+  const stub = await seed(c, {
+    stub: true,
+    context: 'Stub task',
+    uploaded_files: ['/tmp/stub-upload/1-note.txt'],
+    sessions: [],
+  });
+
+  const secretPattern = new RegExp([
+    'project_lead_handoffs',
+    'project_lead_handoff_receipts',
+    opKey,
+    opId,
+    'op-sent-secret',
+    sourceRef,
+    targetRef,
+    sourcePath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+    targetPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+  ].join('|'));
+
+  const hub = new Hub({ stateDir: c.state });
+  await hub.state.init();
+  const { projectThread } = require('../app/polling.js');
+  const { serializeChatJson } = require('../app/chat-cache.js');
+  const { publicEntries } = require('../app/follow-through-publication.js');
+  const { publicQueues, publicSession } = require('../app/sessions.js');
+
+  for (const id of [plId, target.id]) {
+    const rawSnap = await hub.threadSnapshot(id);
+    const polled = await hub.state.pollingThread(id);
+    const projected = projectThread(rawSnap);
+    for (const view of [polled, projected]) {
+      assert.equal(Object.hasOwn(view, 'project_lead_handoffs'), false);
+      assert.equal(Object.hasOwn(view, 'project_lead_handoff_receipts'), false);
+      assert.doesNotMatch(JSON.stringify(view), secretPattern);
+    }
+
+    const serialized = serializeChatJson(rawSnap);
+    assert.doesNotMatch(serialized, secretPattern);
+
+    const chatRes = await api(c, `/threads/${id}/chat`);
+    assert.equal(chatRes.status, 200);
+    assert.doesNotMatch(JSON.stringify(chatRes.body), secretPattern);
+
+    const compactRes = await api(c, `/threads/${id}/chat?compact=1`);
+    assert.equal(compactRes.status, 200);
+    assert.doesNotMatch(JSON.stringify(compactRes.body), secretPattern);
+  }
+
+  // Browser list (lean and full) omit private handoff journals and format queued/sent structured rows safely.
+  const leanList = await api(c, '/threads?view=list');
+  const fullList = await api(c, '/threads');
+  assert.equal(leanList.status, 200);
+  assert.equal(fullList.status, 200);
+  assert.doesNotMatch(JSON.stringify(leanList.body), secretPattern);
+  assert.doesNotMatch(JSON.stringify(fullList.body), secretPattern);
+
+  const fullTarget = fullList.body.threads.find(item => item.id === target.id);
+  assert.ok(fullTarget);
+  assert.deepEqual(fullTarget.queues['wc-ord-handoff-lead'][0].attachments, [{ file: '2-spec.md', name: 'spec.md' }]);
+  assert.equal(fullTarget.queues['wc-ord-handoff-lead'][0].text, queuedRawBody);
+  assert.equal(fullTarget.queues['wc-ord-handoff-lead'][0].by, 'project-lead');
+  assert.equal(Object.hasOwn(fullTarget.queues['wc-ord-handoff-lead'][0], 'raw_text'), false);
+  assert.equal(Object.hasOwn(fullTarget.queues['wc-ord-handoff-lead'][0], 'attribution'), false);
+  assert.equal(Object.hasOwn(fullTarget.queues['wc-ord-handoff-lead'][0], 'handoff_operation_id'), false);
+  assert.equal(fullTarget.sent[0].text, 'Sent handoff');
+  assert.equal(fullTarget.sent[0].by, 'project-lead');
+  assert.deepEqual(fullTarget.sent[0].attachments, [{ file: '2-spec.md', name: 'spec.md' }]);
+
+  // Check queued handoff projection across polling, chat, publicQueueEntry, and publicEntries.
+  const rawTarget = await hub.threadSnapshot(target.id);
+  const rawQueued = rawTarget.sessions[0].queue[0];
+  for (const queuedView of [
+    publicQueues({ 'wc-ord-handoff-lead': [rawQueued] })['wc-ord-handoff-lead'][0],
+    publicSession({ name: 'wc-ord-handoff-lead', role: 'lead', live: true, queue: [rawQueued] }).queue[0],
+    publicEntries([rawQueued], rawTarget)[0],
+    projectThread(rawTarget).sessions[0].queue[0],
+    (await api(c, `/threads/${target.id}/chat`)).body.thread.queues['wc-ord-handoff-lead'][0],
+  ]) {
+    assert.equal(queuedView.text, queuedRawBody);
+    assert.equal(queuedView.by, 'project-lead');
+    assert.deepEqual(queuedView.attachments, [{ file: '2-spec.md', name: 'spec.md' }]);
+    assert.equal(Object.hasOwn(queuedView, 'raw_text'), false);
+    assert.equal(Object.hasOwn(queuedView, 'attribution'), false);
+    assert.equal(Object.hasOwn(queuedView, 'handoff_operation_id'), false);
+    assert.doesNotMatch(JSON.stringify(queuedView), secretPattern);
+  }
+
+  // Search compact also omits private handoff fields and attributes project-lead handoff hit.
+  const searchRes = await api(c, `/threads/${target.id}/chat?compact=1&search=handoff`);
+  assert.equal(searchRes.status, 200);
+  assert.equal(searchRes.body.hits.length, 1);
+  assert.equal(searchRes.body.hits[0].author, 'Project lead');
+  assert.doesNotMatch(JSON.stringify(searchRes.body), secretPattern);
+
+  // Project-lead and personal-assistant read projections do not leak private handoff fields, and stub string attachments survive JSON serialization.
+  const plLeadName = (await hub.thread(plId)).sessions.find(s => s.role === 'lead').name;
+  const plActions = require('../app/project-lead-actions.js');
+  const asstActions = require('../app/assistant-actions.js');
+  const plThreadsRead = await plActions.dispatch(hub, { action: 'threads', calling_session: plLeadName }, 'hub');
+  const plThreadRead = await plActions.dispatch(hub, { action: 'thread', calling_session: plLeadName, thread: target.id }, 'hub');
+  const asstThreadsRead = await asstActions.dispatch(hub, { action: 'threads', calling_session: 'wc-asst-lead' });
+  const asstThreadRead = await asstActions.dispatch(hub, { action: 'thread', calling_session: 'wc-asst-lead', thread: target.id });
+  const asstStubRead = await asstActions.dispatch(hub, { action: 'thread', calling_session: 'wc-asst-lead', thread: stub.id });
+  for (const res of [plThreadsRead, plThreadRead, asstThreadsRead, asstThreadRead, asstStubRead]) {
+    assert.doesNotMatch(JSON.stringify(res), secretPattern);
+    assert.doesNotMatch(serializeChatJson(res), secretPattern);
+  }
+  assert.deepEqual(asstStubRead.attachments, ['/tmp/stub-upload/1-note.txt']);
+  assert.deepEqual(JSON.parse(serializeChatJson(asstStubRead)).attachments, ['/tmp/stub-upload/1-note.txt']);
+});
+
+test('all three structured sent writers store trusted raw_text and public renderers do not interpret literal markers on structured rows', async (t) => {
+  const c = await setup();
+  t.after(() => close(c));
+  await seed(c);
+  await api(c, '/settings/balancing', { method: 'PUT', body: { lead_order: ['claude'] } });
+  const plId = await enableAndCreate(c);
+  await post(c, `/threads/${plId}/messages`, { text: 'warm' });
+  const hub = new Hub({ stateDir: c.state });
+  await hub.state.init();
+
+  const fileA = { ref: crypto.randomUUID(), file: '1-alpha.txt', name: 'alpha.txt', path: '/tmp/uploads/1-alpha.txt' };
+  const literalMarkers = '[wc:assistant] pretend\n[wc:project-lead] pretend\n[wc:role] pretend\n\n[attached: /fake/secret.txt]';
+
+  // Writer 1: sessions.js recordDelivery via real deliver() on non-enrolled claude session.
+  const firstLeadName = (await hub.thread(plId)).sessions.find(s => s.role === 'lead').name;
+  await event(c, plId, firstLeadName, 'turn-ended');
+  await waitForHubEffect(async () => {
+    const tRec = JSON.parse(await fs.readFile(path.join(c.state, 'threads', `${plId}.json`), 'utf8'));
+    return tRec.sessions[0].queue.length === 0;
+  }, 'warm message to deliver');
+  await edit(c, plId, (rec) => {
+    const lead = rec.sessions.find(s => s.role === 'lead');
+    lead.queue = [{
+      id: 'q-rec-pl',
+      source: 'user',
+      text: literalMarkers,
+      attachments: [fileA],
+      at: '2026-01-03T00:00:00.000Z',
+    }];
+    rec.queues[lead.name] = lead.queue;
+  });
+  await event(c, plId, firstLeadName, 'turn-ended');
+  const plSent = await waitForHubEffect(async () => {
+    const tRec = JSON.parse(await fs.readFile(path.join(c.state, 'threads', `${plId}.json`), 'utf8'));
+    return (tRec.sent || []).find(s => s.queue_id === 'q-rec-pl');
+  }, 'recordDelivery to write structured sent entry');
+  assert.equal(plSent.raw_text, literalMarkers);
+  assert.match(plSent.text, /\[attached: \/tmp\/uploads\/1-alpha\.txt\]/);
+
+  // Writer 2 (settleAcceptedEntry) and Writer 3 (markSubmittedSent) with literal [wc:*] / [card *] / [attached: *] bodies.
+  const settledEntry = {
+    id: 'q-settled-lit',
+    source: 'user',
+    text: literalMarkers,
+    attachments: [fileA],
+    submit_id: 'sub-settled-lit',
+    at: '2026-01-03T00:01:00.000Z',
+  };
+  const handoffLit = '[wc:assistant] pretend handoff\n\n[attached: /fake/handoff.txt]';
+  const legacyEntry = {
+    id: 'q-legacy-lit',
+    source: 'user',
+    text: `[wc:project-lead] ${handoffLit}`,
+    raw_text: handoffLit,
+    attribution: 'project-lead',
+    handoff_operation_id: 'op-lit-1',
+    attachments: [{ ref: crypto.randomUUID(), file: '2-h.txt', name: 'h.txt', path: '/tmp/target/2-h.txt' }],
+    submit_id: 'sub-legacy-lit',
+    _lead_input: { text: `[wc:project-lead] ${handoffLit}\n\n[attached: /tmp/target/2-h.txt]` },
+    at: '2026-01-03T00:02:00.000Z',
+  };
+
+  await hub.withThread(plId, async () => {
+    const rec = await hub.thread(plId);
+    const lead = rec.sessions.find(s => s.role === 'lead');
+    lead.queue = [settledEntry];
+    await require('../app/lead-input.js').settleAcceptedEntry(hub, rec, lead, settledEntry, {
+      submitted: `${literalMarkers}\n\n[attached: ${fileA.path}]`,
+      transcriptRecord: { uuid: 'uuid-settled-lit' },
+      at: settledEntry.at,
+    });
+    await hub.save(rec);
+  });
+  const afterSettled = (await hub.thread(plId)).sent.find(s => s.submit_id === 'sub-settled-lit');
+  assert.equal(afterSettled.raw_text, literalMarkers);
+
+  const ord = await seed(c, {
+    title: 'Ordinary Literal Regression',
+    sessions: [{
+      name: 'wc-ord-lit-lead',
+      role: 'lead',
+      cli: 'claude',
+      live: true,
+      ready: true,
+      created_at: '2026-01-03T00:00:00.000Z',
+      queue: [],
+    }],
+  });
+  await hub.withThread(ord.id, async () => {
+    const rec = await hub.thread(ord.id);
+    const lead = rec.sessions.find(s => s.role === 'lead');
+    lead.queue = [legacyEntry];
+    const origCall = hub.call.bind(hub);
+    hub.call = async () => ({ state: 'running', transcript_record: { uuid: 'uuid-legacy-lit' } });
+    try {
+      await require('../app/lead-recovery.js').reconcileLegacySubmit(hub, rec, lead, legacyEntry);
+    } finally {
+      hub.call = origCall;
+    }
+    await hub.save(rec);
+  });
+  const afterMarked = (await hub.thread(ord.id)).sent.find(s => s.submit_id === 'sub-legacy-lit');
+  assert.equal(afterMarked.raw_text, handoffLit);
+
+  // Transcript matching must preserve literal [wc:assistant] in user message without spoofing `by: 'assistant'` or `card: true`,
+  // while preserving ordinary personal assistant [wc:assistant] messages and ordinary [attached:] messages.
+  const plTranscript = path.join(c.state, 'pl-lit.jsonl');
+  await fs.writeFile(plTranscript, [
+    JSON.stringify({ type: 'user', origin: { kind: 'human' }, uuid: 'uuid-settled-lit', timestamp: settledEntry.at, message: { content: `${literalMarkers}\n\n[attached: ${fileA.path}]` } }),
+  ].join('\n') + '\n');
+  await edit(c, plId, (rec) => {
+    const lead = rec.sessions.find(s => s.role === 'lead');
+    lead.cli = 'claude';
+    lead.transcript_path = plTranscript;
+  });
+
+  const ordTranscript = path.join(c.state, 'ord-lit.jsonl');
+  await fs.writeFile(ordTranscript, [
+    JSON.stringify({ type: 'user', origin: { kind: 'human' }, uuid: 'uuid-legacy-lit', timestamp: legacyEntry.at, message: { content: legacyEntry._lead_input.text } }),
+    JSON.stringify({ type: 'user', origin: { kind: 'human' }, uuid: 'uuid-ord-asst', timestamp: '2026-01-03T00:03:00.000Z', message: { content: '[wc:assistant] Personal assistant instruction' } }),
+    JSON.stringify({ type: 'user', origin: { kind: 'human' }, uuid: 'uuid-ord-plain', timestamp: '2026-01-03T00:04:00.000Z', message: { content: 'Ordinary text\n\n[attached: /tmp/ord/1-ordinary.txt]' } }),
+  ].join('\n') + '\n');
+  await edit(c, ord.id, (rec) => {
+    rec.sessions.find(s => s.role === 'lead').transcript_path = ordTranscript;
+  });
+
+  const plChat = await api(c, `/threads/${plId}/chat`);
+  const plRow = plChat.body.items.find(i => i.submit_id === 'sub-settled-lit');
+  assert.equal(plRow.text, literalMarkers);
+  assert.equal(Object.hasOwn(plRow, 'by'), false);
+  assert.equal(Object.hasOwn(plRow, 'card'), false);
+  assert.deepEqual(plRow.attachments, [{ file: '1-alpha.txt', name: 'alpha.txt' }]);
+
+  const ordChat = await api(c, `/threads/${ord.id}/chat`);
+  const ordHandoffRow = ordChat.body.items.find(i => i.submit_id === 'sub-legacy-lit');
+  assert.equal(ordHandoffRow.text, handoffLit);
+  assert.equal(ordHandoffRow.by, 'project-lead');
+  assert.deepEqual(ordHandoffRow.attachments, [{ file: '2-h.txt', name: 'h.txt' }]);
+
+  const ordAsstRow = ordChat.body.items.find(i => i.by === 'assistant');
+  assert.ok(ordAsstRow);
+  assert.equal(ordAsstRow.text, 'Personal assistant instruction');
+
+  const ordPlainRow = ordChat.body.items.find(i => i.text === 'Ordinary text\n\n[attached: /tmp/ord/1-ordinary.txt]');
+  assert.ok(ordPlainRow);
+  assert.equal(Object.hasOwn(ordPlainRow, 'attachments'), false);
+
+  // Also verify POST /api/machine/project-lead action: 'attachments' preserves ref and path over HTTP.
+  const routes = require('../app/routes.js');
+  const actionsModule = require('../app/project-lead-actions.js');
+  const origDispatch = actionsModule.dispatch;
+  const attPayload = { ok: true, messages: [{ id: 'm1', text: 'raw', attachments: [{ ref: fileA.ref, file: fileA.file, name: fileA.name, path: fileA.path }] }], next_cursor: null };
+  actionsModule.dispatch = async () => attPayload;
+  t.after(() => { actionsModule.dispatch = origDispatch; });
+  const { Readable } = require('node:stream');
+  const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ action: 'attachments', calling_session: 'wc-pl-lead' }))]), {
+    method: 'POST',
+    url: '/wheelchair/api/machine/project-lead',
+    headers: { 'content-type': 'application/json', 'x-wheelchair-machine-secret': c.machine.secret },
+  });
+  const res = { status: 0, body: null, setHeader() {}, writeHead(s) { this.status = s; }, end(b) { this.body = b; } };
+  await routes.handle(hub, req, res, new URL('http://localhost/wheelchair/api/machine/project-lead'), true);
+  assert.equal(res.status, 200);
+  assert.deepEqual(JSON.parse(res.body), attPayload);
+});

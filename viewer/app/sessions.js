@@ -302,10 +302,8 @@ function refusedBeforeTypingWrite(entry) {
 
 function publicQueueEntry(entry) {
   if (!entry || typeof entry !== 'object') return entry;
-  const { attachments, raw_text, attribution, handoff_operation_id, _managed_retry, _lead_input, _send_now_boundary, _message_start_submit, _message_sender, follow, follow_id, inherited, ...publicEntry } = entry;
-  if (Array.isArray(attachments)) {
-    publicEntry.attachments = require('./project-lead-attachments.js').publicChatAttachments(attachments);
-  }
+  const { _managed_retry, _lead_input, _send_now_boundary, _message_start_submit, _message_sender, follow, follow_id, inherited, ...rest } = entry;
+  const publicEntry = require('./project-lead-attachments.js').publicStructuredEntry(rest);
   // Keep the private reservation for retry. The app uses the public ID to mark uncertain delivery.
   if (_message_start_submit || refusedBeforeTypingWrite(entry)) delete publicEntry.submit_id;
   if (leadInput.isPermanentNoEffect(_lead_input)) {
@@ -2773,7 +2771,13 @@ async function recordDelivery(hub, thread, target, next, {
 }
 
 function isTakeBackableUserEntry(entry) {
-  return Boolean(entry && entry.source === 'user' && !/^\[wc:(?:assistant|project-lead)\](?:\s|$)/.test(String(entry.text || '')));
+  return Boolean(
+    entry
+    && entry.source === 'user'
+    && !entry.attribution
+    && !entry.handoff_operation_id
+    && !/^\[wc:(?:assistant|project-lead)\](?:\s|$)/.test(String(entry.text || '')),
+  );
 }
 
 async function takeBack(hub, thread, { id, at, ack }) {
