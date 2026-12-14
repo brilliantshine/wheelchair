@@ -104,8 +104,10 @@ function checkQueueWatchdog(hub, thread, target, opts = {}) {
   if (kind === 'busy') {
     const lastActivity = lastTranscriptActivityMs(target, nowMs);
     const activitySince = lastActivity ?? nowMs;
+    // The busy timer is derived from activity each tick; only a new case or head is saved,
+    // so a running step does not rewrite the thread file every tick.
     if (!target._watchdog_stalled || target._watchdog_stalled.case !== 'busy'
-        || target._watchdog_stalled.head_id !== head.id || target._watchdog_stalled.since !== activitySince) {
+        || target._watchdog_stalled.head_id !== head.id) {
       target._watchdog_stalled = { case: 'busy', head_id: head.id, since: activitySince };
       changed = true;
     }
