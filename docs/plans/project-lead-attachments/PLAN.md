@@ -176,6 +176,7 @@ n### Round 1 — 2026-12-13
 | T7 | tricky: Connect shared draft and upload behavior in popup | Popup browser files and popup, cross-view and C1 scenario tests | Standard, pending placement | — | Spec browser command and C1 | pending |
 | T8 | tricky: Expose the scoped action CLI and document files and handoff | Agent CLI, role, guide/index and app API | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-7 | Spec hub command | done |
 | T9 | tricky: Recover trusted source attachment references from durable and current lead input | New scoped history helper, tests and report | Standard, Gemini gemini-4-hydrogen | wc-e2825bec7f77-worker-13 | Spec hub command and attachment history fixtures | in_progress |
+| T10 | Refresh guide source references against the integrated build | User guide citations and report | Standard, pending placement | — | Protocol rules and diff check | pending |
 
 ## Log
 
@@ -219,3 +220,5 @@ n### Round 1 — 2026-12-13
 - 2026-12-14 — Choice: T6, editor lifecycle: disable controls through initialization, retry failed storage initialization on poll, avoid caching synchronous no-op flush and signal promises, and retain the dirty edit's merge base.
 - 2026-12-14 — Choice: T6, Send and transcript: require complete staged ref/file/name, post exact text, reconcile using existing queue ID and original-text information with a project-lead legacy trimming fallback, and show optimistic file chips.
 - 2026-12-14 — Choice: T6, reconciliation UI: present current, alternative and combined conflict choices inline using the existing warning styling.
+
+- 2026-12-14 — Added a final guide citation pass after integrated code stabilizes. T8 already wrote the user-facing attachments entry and index; runtime branch changes shift source lines across that guide and other entries.
