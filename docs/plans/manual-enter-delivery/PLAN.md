@@ -329,8 +329,8 @@ Filled by Stage 3. One row per worker brief.
 | T2 | S2 + S7: non-lead machine path and legacy submit use S1; machine side of the hub contract | `machine/lib/message-start.js`, `machine/service.js` (message-start wiring, runSubmit, startup paste), message-start and service tests | standard (gemini / gemini-4-hydrogen) | wc-5efe65d64dfe-worker-5 | S2, S7 | in_progress |
 | T3 | S4 connectors: recovery flag for agy/kimi, observation fields, agy lead Stop gating | `connectors/{claude,codex,agy,kimi}/`, connectors-contract, agy-submit-recovery, idle-backstop tests | standard (gemini / gemini-4-hydrogen) | wc-5efe65d64dfe-worker-2 | S4 | done |
 | T4 | tricky: S3 lead path uses S1 (settle, landed, continuity for receipts and consultations, takeover, owned-draft Enter) | `machine/lib/lead-input.js`, `machine/lib/lead-terminal.js`, `viewer/app/lead-input.js`, their tests | standard (gemini / gemini-4-hydrogen) | wc-5efe65d64dfe-worker-6 | S3 | in_progress |
-| T5 | S5 + S6: hub recovery steps, alert wording, queue watchdog | `viewer/app/message-start.js`, `viewer/app/delivery-checks.js`, `viewer/app/sessions.js` (message-start wiring, retryQueues), their tests | standard (gemini / gemini-4-hydrogen) | wc-5efe65d64dfe-worker-3 | S5, S6 | in_progress |
-| T6 | S9 live delivery harness (`--only delivery`) | `test-support/smoke/` | standard (gemini / gemini-4-hydrogen) | wc-5efe65d64dfe-worker-4 | S9 dry + one Claude run | in_progress |
+| T5 | S5 + S6: hub recovery steps, alert wording, queue watchdog | `viewer/app/message-start.js`, `viewer/app/delivery-checks.js`, `viewer/app/sessions.js` (message-start wiring, retryQueues), their tests | standard (gemini / gemini-4-hydrogen) | wc-5efe65d64dfe-worker-8 | S5, S6 | in_progress |
+| T6 | S9 live delivery harness (`--only delivery`) | `test-support/smoke/` | standard (gemini / gemini-4-hydrogen) | wc-5efe65d64dfe-worker-7 | S9 dry + one Claude run | in_progress |
 | T7 | S8 guide and router docs | `docs/guide/`, `machine/AGENTS.md` | standard | | Source: lines checked | pending |
 
 Session id = the `thread_id` of a `codex exec` lane, so remediation can resume it.
@@ -361,6 +361,9 @@ Session id = the `thread_id` of a `codex exec` lane, so remediation can resume i
 - 2026-12-14 — Choice: T3, test-support/test-map.json: `connector-s4-observe.test.js` listed under `machine/lib/message-start.js` and as its own entry.
 - 2026-12-14 — Choice (scout-listed): T3, new test file `machine/test/connector-s4-observe.test.js` with inline panes rather than shared fixtures.
 - 2026-12-14 — T3 accepted (band: scout): first result had a broken neighbour test (`source-bridge.test.js`, empty pane stub) and an unreadable-pane deferral with no expiry; follow-up fixed both and registered the new test. Sub-lead rerun: 78/78 across source-bridge, agy-submit-recovery, connectors-contract, connector-s4-observe, idle-backstop.
+
+- 2026-12-14 — T6 attempt 1 sent back (rewrite, same tier; brief defect: no success bar for measurement). The worker's Antigravity environment is not signed in to Claude, so its run exercised nothing; the sub-lead's own Claude run passed lead cases a-d, failed lead (f) (a turn started while the typing lease was held) and failed non-lead setup with 403 "launch caller changed or ended". Bigger-scout review: empty run exits 0, keys never counted, draft_mismatch check cannot fire, 500 ms idle wait, weak (e) and Codex row-3 observations. Attempt 2: wc-5efe65d64dfe-worker-7 (replaces worker-4, same branch).
+- 2026-12-14 — T5 attempt 1 sent back (rewrite, same tier). Sub-lead rerun 125/125 green, but the bigger-scout review found S5 gaps: busy watchdog fires on a long running step, thresholds count from queue time, missing hold exclusions (restart_hold, succession, pending_submit_reconcile, awaiting_turn_end_seq), unbounded automatic retries on `action: none`, `screen_unsafe` not alerted, provider_queued timer resets, user attempts consume budget. Attempt 2: wc-5efe65d64dfe-worker-8 (replaces worker-3, same branch).
 
 Free-form running notes: deviations discovered mid-implementation, scope events,
 anything a future session needs that fits nowhere above.
