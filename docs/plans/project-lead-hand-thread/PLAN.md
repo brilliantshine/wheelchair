@@ -324,6 +324,22 @@ npm --prefix viewer run test:browser -- test/app-assistant-popup.spec.js
 | intent | minor | Missing updates to maintained router `viewer/AGENTS.md` and `viewer/app/API.md`. | upheld | Added `viewer/AGENTS.md` and `viewer/app/API.md` deliverables in §6. |
 | intent | minor | Clarify `.delegation-lead` link vs plain text in target-thread banner against agreed D7 mockups. | upheld | Clarified in §5 that `.delegation-lead` itself renders as a subtle link styled identically to the agreed D7 mockup text. |
 
+### Round 2 — 2026-12-14
+
+**Lanes:** pending (intent + mechanics, cross-family).
+
+**Input:** `80eb09986612cd9449d4ae0013b065b7c4c7a448`. **State:** reserved.
+
+**Changed since Round 1:**
+- §1.1–§1.4: added UUID `delegation_id`, exact satisfaction predicates & wakeups for all 5 finishes (`plan_ready`, `plan_approved`, `pr_built`, `merged_done`, `custom`), single lock-ordered activation transaction (`withFollowAndSourceLock`) with paused-follow reactivation and delegation-scoped baseline replay / `already_satisfied`, pending cleanup of `delegation_only` facts on Stop/retirement, atomic `--summary` visible finish notice (`_project_lead_notices`), and crash recovery (`project-lead.js:recover`) for pending delegated work.
+- §2.1–§2.3: added `delegation_only` `private_secret` (generic label) and `plan_approved` facts; bumped delegated delivery to `follow_update_protocol: 2`; specified enrolled + legacy receipt contract, synchronous evidence check on active receipt, uncertain kept read-only, `follow_update_submit_id` handoff, shared `withThread(destId)` → `withThread(targetId)` lock boundary with Stop, read-only `memory` allowlist during follow-update turns, blocking `session start`/`stop` during all follow-update turns, and `peer_pauses` as single authoritative `PAIR_LIMIT` latch.
+- §3: fixed `dismiss` (`by: 'project-lead'`, no `user_at` bump), `open-stub` (`--start-now` boolean flag, normalized whitelisted response), and `retry-delivery` (nested `delivery.retry_token` + both callbacks).
+- §4: specified `project_lead_helper: true` single/multi-repo launch body without `project_lead: true`, explicit `created_worktree: false` borrowed checkout ownership, no-project-tools gate, enforced per-provider read-only (`codex`, `claude`, `pi`; explicit refusal for `kimi`/`agy`), and visible researcher reply delivery (`follow_publication[hash] = 'replies'` + public `turn_visibility`).
+- §5–§7: added `chat-cache.js` delegation cache key + dropdown/banner refreshes, `.delegation-lead` subtle link clarification, reconciled `protocol/app/project-lead.md`, added `viewer/AGENTS.md` and `viewer/app/API.md` deliverables, and fixed §7 validation paths (`test/...`) + concrete test deliverables.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
