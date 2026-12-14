@@ -70,7 +70,7 @@ Empty.
 
 ### Round 1 — 2026-12-13
 
-**Lanes:** intent and mechanics, pending dispatch.
+**Lanes:** intent gpt / gpt-6.2-sol, mechanics gemini / gemini-4-neon. Cross-family review.
 
 **Input:** `b5dad0441`. **State:** reserved.
 
