@@ -479,7 +479,7 @@ test('Codex negative controls emit zero Enter keys', async () => {
       return { ok: true, status: 0, stdout, stderr: '' };
     };
     h.setPane(`› Ask Codex to do anything\n\n${footer}\n`);
-    assert.equal((await send({ ...input, chain_id: 'neg-ellipsis', attempt_id: 'neg-ellipsis' })).state, 'watching');
+    assert.equal((await send({ ...input, chain_id: 'neg-ellipsis', attempt_id: 'neg-ellipsis', text: 'hello clipped world' })).state, 'watching');
 
     // Multiline payload submits under S1 (whitespace-insensitive own paste)
     h.service.tmux = (args, opts) => {
