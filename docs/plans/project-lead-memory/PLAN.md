@@ -221,7 +221,7 @@ Update the project-lead role and the [assistant and project lead guide](../../gu
 | R3 | Preserve current lead selection with older Threads summary data (tricky) | Threads browser page | Standard GPT (gpt-6.1-terra) | wc-e3ed47db7e64-worker-17 | Threads duplicate paths and C4 | done |
 | R4 | Preserve ordinary split dispatch while fencing project leads (tricky) | Hub sessions delivery | Standard GPT (gpt-6.1-terra) | wc-e3ed47db7e64-worker-18 | Missed-turn-end, comparison delivery, removal and C5 | done |
 | R5 | Make the gallery modified-click test wait for navigation (tricky) | Existing gallery browser fixture | Light GPT (gpt-6-luna) | wc-e3ed47db7e64-worker-19 | Gallery modified-click check | done |
-| R6 | Request a full chat body in the archive receipt browser fixture (tricky) | Archive receipt fixture | Standard GPT (gpt-6.1-terra) | wc-e3ed47db7e64-worker-21 | Archive receipt tests and Firefox repeats | in_progress |
+| R6 | Request a full chat body in the archive receipt browser fixture (tricky) | Archive receipt fixture | Standard GPT (gpt-6.1-terra) | wc-e3ed47db7e64-worker-21 | Archive receipt tests and Firefox repeats | done |
 | R7 | Make Agents connector measurements stable during polling (tricky) | Dense succession browser fixture | Standard GPT (gpt-6.1-terra) | wc-e3ed47db7e64-worker-22 | Chromium and Firefox geometry plus Firefox repeats | done |
 
 ## Log
@@ -282,3 +282,6 @@ Update the project-lead role and the [assistant and project lead guide](../../gu
 
 - 2026-12-13 — R7 accepted (band: self): The static Agents geometry fixture passed three repetitions in Chromium and Firefox.
 - 2026-12-13 — Choice: R7, Agents measurements, hold later responses during the existing geometry assertions.
+
+- 2026-12-14 — R6 accepted (band: self): The reopened-thread and older-message archive cases passed independently in both Chromium and Firefox.
+- 2026-12-14 — Choice: R6, Archive fixtures, preserve compact pagination while fetching an unconditional thread snapshot.
