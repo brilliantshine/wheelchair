@@ -602,3 +602,34 @@ test('a newer published start error replaces a tab\'s own older one on the threa
   await page.locator('.wc-asst-float').click();
   await expect(page.locator('.wc-asst-panel .wc-asst-stopped')).toContainText(published);
 });
+
+test('structured project-lead transcript files and literal trailers survive reload in both views', async ({ page }) => {
+  const usage = await make('/tmp/work/wheelchair', 'Usage page');
+  await settings({ project_leads: 'on' });
+  const id = await leadFor('/tmp/work/wheelchair');
+  await seed(id, usage.id, []);
+  await page.route(`**/api/threads/${id}/chat*`, async (route) => {
+    const headers = { ...route.request().headers() }; delete headers['if-none-match'];
+    const response = await route.fetch({ headers });
+    const body = await response.json();
+    const items = [
+      { type: 'human', at: '2026-01-02T00:00:00.000Z', text: 'literal\n\n[attached: /tmp/123-fake.txt]', attachments: [] },
+      { type: 'human', at: '2026-01-03T00:00:00.000Z', text: 'with file', attachments: [{ file: '123-real.txt', name: 'real.txt' }] },
+    ];
+    if (body.page) body.page.rows.push(...items.map((item, i) => ({ key: 'fixture:' + i, item })));
+    else body.items.push(...items);
+    await route.fulfill({ response, json: body, headers: { 'content-type': 'application/json' } });
+  });
+  await thread(page, id);
+  await expect(page.locator('#chat')).toContainText('[attached: /tmp/123-fake.txt]');
+  await expect(page.locator('#chat a.sent-file', { hasText: 'real.txt' })).toHaveAttribute('href', `/wheelchair/api/threads/${id}/files/123-real.txt`);
+  await page.reload();
+  await expect(page.locator('#chat a.sent-file', { hasText: 'real.txt' })).toHaveCount(1);
+  await thread(page, usage.id);
+  await page.locator('.wc-asst-float').click();
+  await expect(page.locator('.wc-asst-convo')).toContainText('[attached: /tmp/123-fake.txt]');
+  await expect(page.locator('.wc-asst-convo a.wc-asst-file', { hasText: 'real.txt' })).toHaveAttribute('href', `/wheelchair/api/threads/${id}/files/123-real.txt`);
+  await page.reload();
+  await page.locator('.wc-asst-float').click();
+  await expect(page.locator('.wc-asst-convo a.wc-asst-file', { hasText: 'real.txt' })).toHaveCount(1);
+});

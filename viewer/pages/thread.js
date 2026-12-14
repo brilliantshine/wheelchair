@@ -2278,7 +2278,10 @@
   function humanParts(item) {
     let parts = humanDetails.get(item);
     if (!parts) {
-      parts = splitAttached(item.card ? '' : item.text);
+      parts = item.card ? { text: '', files: [] }
+        : (Array.isArray(item.attachments) || thread().project_lead || item.by === 'project-lead')
+          ? { text: item.text || '', files: Array.isArray(item.attachments) ? item.attachments : [] }
+          : splitAttached(item.text);
       parts.exposed = Boolean(parts.text && hasCredential(parts.text));
       humanDetails.set(item, parts);
     }
@@ -2550,7 +2553,8 @@
       && !(lead.limited_until && Date.parse(lead.limited_until) > Date.now()) && !thread().archived;
     for (const p of shown) {
       const shownText = pendingText(p.text);
-      const parts = splitAttached(shownText.text);
+      const parts = Array.isArray(p.queued?.attachments) || thread().project_lead || shownText.by === 'project-lead'
+        ? { text: shownText.text, files: p.queued?.attachments || [] } : splitAttached(shownText.text);
       const pkey = uniq('pending:' + p.text);
       const at = p.queued && p.queued.at;
       const key = p.queued && (p.queued.id || at);
@@ -2667,8 +2671,9 @@
   function attachedRow(paths, pending) {
     const row = el('div', 'sent-attachments' + (pending ? ' pending' : ''));
     for (const full of paths) {
-      const file = full.split('/').pop();
-      const name = file.replace(/^[0-9]+-/, '');
+      const file = typeof full === 'string' ? full.split('/').pop() : full.file;
+      if (typeof file !== 'string') continue;
+      const name = typeof full === 'object' && typeof full.name === 'string' ? full.name : file.replace(/^[0-9]+-/, '');
       const state = archiveFileState(file);
       const servable = SAFE_STORED.test(file) && Boolean(state);
       const url = T + '/files/' + encodeURIComponent(file);
