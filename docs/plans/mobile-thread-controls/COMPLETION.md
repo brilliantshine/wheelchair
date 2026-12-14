@@ -2,7 +2,10 @@
 slug: mobile-thread-controls
 date: 2026-12-13
 implemented-by: "Standard / GPT gpt-6.1-terra"
-verified-by: []
+verified-by:
+  - round: 1
+    lane: Gemini / gemini-4-neon
+    checks: GPT / gpt-6.1-terra
 ---
 
 # Completion Report — Less intrusive mobile thread buttons
@@ -11,9 +14,9 @@ verified-by: []
 
 | Spec item | Origin | Implemented at (file:line) | Validated by |
 |-----------|--------|----------------------------|--------------|
-| One mobile launcher beside the Needs you link with a 44px hit area and approved artwork | this run | `viewer/pages/assistant-popup.js:105`, `viewer/pages/assistant-popup.css:71`, `viewer/pages/app.css:246` | Popup and app UI suites, 390px and 320px captures |
-| Availability, selected conversation, switcher and per-conversation unread label | this run | `viewer/pages/nav.js:295`, `viewer/pages/assistant-popup.js:181`, `viewer/pages/assistant-popup.js:195` | Existing availability and unread cases plus new resize test |
-| Zero and multi-digit counts, narrow navigation and sticky header offsets | this run | `viewer/pages/nav.js:162`, `viewer/pages/nav.js:170`, `viewer/pages/nav.js:183`, `viewer/pages/app.css:235` | Exact-width nav and late-availability/count cases |
+| One mobile launcher beside the Needs you link with a 44px hit area and approved artwork | this run | `viewer/pages/assistant-popup.js:105`, `viewer/pages/assistant-popup.css:71`, `viewer/pages/app.css:249` | Popup and app UI suites, 390px and 320px captures |
+| Availability, selected conversation, switcher and per-conversation unread label | this run | `viewer/pages/nav.js:299`, `viewer/pages/assistant-popup.js:181`, `viewer/pages/assistant-popup.js:195` | Existing availability and unread cases plus new resize test |
+| Zero and multi-digit counts, narrow navigation and sticky header offsets | this run | `viewer/pages/nav.js:162`, `viewer/pages/nav.js:170`, `viewer/pages/nav.js:187`, `viewer/pages/app.css:235` | Exact-width nav and late-availability/count cases |
 | Mobile sheet and desktop panel stacking, focus, and resize persistence | this run | `viewer/pages/assistant-popup.js:105`, `viewer/pages/assistant-popup.js:668`, `viewer/pages/assistant-popup.js:675`, `viewer/pages/assistant-popup.css:77` | Popup and app UI suites |
 | Search in mobile actions and direct icon where the menu is unavailable | this run | `viewer/pages/thread.js:1186`, `viewer/pages/thread.js:1194`, `viewer/pages/thread.css:1339` | Search and header menu suites, open-menu capture |
 | Open, scroll, close, poll-safe focus return, and breakpoint preservation | this run | `viewer/pages/thread.js:100`, `viewer/pages/thread.js:103`, `viewer/pages/thread.js:104`, `viewer/pages/thread.js:1120` | Search and header menu suites |
@@ -95,14 +98,46 @@ Actual: viewer/pages/settings.js:2801 and :2803 (gemini comparisons)
 
 Both runs returned the same assertion and source lines. `git diff --check 3a383ddb1 HEAD` passed.
 
+### Independent verification
+
+The accepted independent report on `b1f5a2daf68f528b3ee043d8528b89345e180d3b` returned PASS. The three browser commands reported 148, 488 and 224 passing tests across Chromium and Firefox. The thread suite passed on a complete rerun after an initial Firefox `ECONNRESET` in the import-reset fixture. The name-guard test failed with the same assertion on the comparison commit. The verifier captured and compared all three approved screens and reported no gaps. The earlier verification session ended with a waiting update. Its replacement inspected the same commit.
+
 ### Full run and later checks
 
-Pending independent verification.
+Pending successful full run after remediation.
 
 ## Known gaps / residual risks
 
-Independent verification and full-run coverage remain pending. The focused picker failure above also occurs at the comparison commit.
+Independent re-verification and full-run coverage remain pending. The focused name-guard failure also occurs at the comparison commit. The earlier full run recorded two other failures that passed isolated retries at both revisions. Their files remain in the retry coverage.
 
 ## Remediation rounds
 
-None at build handoff.
+### Round 1 — mobile phone spacing and picture height
+
+The first repository run on the independently verified commit completed with the following summary:
+
+```text
+commit b1f5a2daf68f528b3ee043d8528b89345e180d3b
+suite viewer-browser exit 1 seconds 1462
+suite viewer-node exit 1 seconds 467
+suite machine exit 1 seconds 738
+suite test-support exit 0 seconds 83
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 18
+suite install exit 0 seconds 79
+suite sudo-helper exit 0 seconds 10
+suite secret-helper exit 0 seconds 32
+```
+
+The browser suite reported 13 failures. Six came from obsolete floating-launcher spacing checks, six came from picture page height changed by the shared compact navigation styles, and one was a discovery refresh timeout. The discovery case and the viewer Node HTTP handoff case passed isolated reruns at both tested revisions. The machine failure matches the name-guard assertion already present on the comparison commit.
+
+T4 updates the existing phone tests to measure visible hit targets, verify padding through availability changes, and exercise the latest jump. T5 limits compact bar dimensions to a mounted launcher while preserving content-driven wrapping when needed. My isolated check of the two reviewed patches together produced:
+
+```text
+app-assistant-phone.spec.js: exit 0, 10 passed
+app-picture-zoom.spec.js: exit 0, 91 passed, 1 skipped
+app-assistant-popup.spec.js app-ui.spec.js: exit 0, 148 passed
+```
+
+The source-line map refreshed two guide pages for the navigation edits. The approved mockup files retain their approved content.
+
