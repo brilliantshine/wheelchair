@@ -93,6 +93,17 @@ n### Round 1 — 2026-12-13
 | Mechanics | minor | Project-lead Archive is disabled (`archive-confirmed.js:309`). | upheld | Preserve the existing defensive fences without adding an archive path. |
 | Mechanics | minor | The active lead has no clear way to obtain trusted references for the current message. | upheld | Document the same reference lookup for all lead sessions and make current-message selection explicit. |
 
+### Round 2 — 2026-12-13
+
+**Lanes:** intent and mechanics pending.
+
+**Input:** `10eaee21d8383846e955e342666d3d6c2bdc0f6c`. **State:** reserved.
+
+**Changed since Round 1:** structured transcript files and literal text, queued take-back recovery, current-message reference lookup, handoff history and restart recovery, project-lead Archive clarification and the targeted validation commands.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
