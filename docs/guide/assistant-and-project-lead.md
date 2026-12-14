@@ -102,7 +102,7 @@ While driving a handed-off thread, the project lead wakes on live updates and ca
 
 It will not touch other threads, edit code directly, press security cards (`sudo`, Run a command, `private_secret`, `reach`, or `permit`), or confirm Archive—those still need you. If a decision falls outside the agreed finish or boundary, or if messaging hits the 20-messages-per-hour limit, the project lead escalates to you with a card in project-lead chat.
 
-Source: `protocol/app/project-lead.md:199-214`, `viewer/app/project-lead-actions.js:174-184`, `viewer/app/project-lead-actions.js:478`, `viewer/app/assistant-actions.js:154-162`
+Source: `protocol/app/project-lead.md:199-214`, `protocol/app/project-lead.md:98`, `protocol/app/project-lead.md:142`, `viewer/app/project-lead-actions.js:174-184`, `viewer/app/project-lead-actions.js:478`, `viewer/app/assistant-actions.js:154-162`
 
 ### Can a project lead start its own research helpers?
 
@@ -128,13 +128,13 @@ Source: `viewer/app/project-lead.js:381-428`, `protocol/app/project-lead.md:92`,
 
 ### What can a project lead not do?
 
-It cannot edit project files, make git changes, change live Settings or act in another project. Ask the personal assistant about cross-project actions or live settings. Sudo, reach and permit cards, which request root commands or permissions to contact another project's lead or push to someone else's proposed change, and Run a command cards need you to act.
+It cannot edit project files, make git changes, change live Settings or act in another project. Ask the personal assistant about cross-project actions or live settings. Sudo, reach and permit cards, which request root commands or permissions to contact another project's lead or push to someone else's proposed change, Run a command cards and private credential requests need you to act.
 
 Source: `protocol/app/project-lead.md:16`, `protocol/app/project-lead.md:75`, `protocol/app/project-lead.md:98`
 
 ### How do I tell a message from my project lead from one I typed?
 
-In the thread a project lead messaged, its messages are tagged **From your project lead**, and a card it pressed reads **Your project lead: <press>**. A card it answered carries **by your project lead**, including on check cards. The personal assistant keeps its own **From your assistant** and **by your assistant** labels. The lead reading the thread treats these as your instruction passed on through your project lead. A project lead still cannot press sudo, Run a command, reach or permit cards. A restart or archive it asks for is still shown as the assistant’s.
+In the thread a project lead messaged, its messages are tagged **From your project lead**, and a card it pressed reads **Your project lead: <press>**. A card it answered carries **by your project lead**, including on check cards. The personal assistant keeps its own **From your assistant** and **by your assistant** labels. The lead reading the thread treats these as your instruction passed on through your project lead. A project lead still cannot press sudo, Run a command, private credential, reach or permit cards. A restart or archive it asks for is still shown as the assistant’s.
 
 Source: `protocol/app/project-lead.md:98`, `protocol/app/lead.md:27`, `viewer/pages/thread.js:2815-2816`, `viewer/pages/thread.js:3549-3550`, `viewer/pages/assistant-popup.js:539-540`, `viewer/pages/assistant-popup.js:680`
 
