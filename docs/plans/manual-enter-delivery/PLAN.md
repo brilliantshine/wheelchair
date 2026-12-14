@@ -353,5 +353,7 @@ Session id = the `thread_id` of a `codex exec` lane, so remediation can resume i
 - 2026-12-14 — Dispatched T2 (wc-5efe65d64dfe-worker-5) and T4 (wc-5efe65d64dfe-worker-6); panes checked: briefs submitted, both working.
 - 2026-12-14 — Manual delivery: two sub-lead `message` cards to T3's worker (wc-5efe65d64dfe-worker-2) never reached its pane. The idle Antigravity pane showed a feedback survey under the last answer ("How's the CLI experience so far? Help us improve: [1] Good [2] Fine [3] Bad [0] Skip"). The sub-lead pressed `0` (survey gone, box empty), waited 40 s with no delivery, then pasted the combined follow-up by hand and pressed Enter; the worker started its turn. Finding for this build: the survey is an Antigravity overlay that S4's `observeTerminalState` may not report, so settled/watchdog behaviour around it should be checked in S9.
 
+- 2026-12-14 — QUESTION FOR LEAD (asks): Antigravity's feedback survey replaces the input box after a turn. T3 will report it as an overlay (settled → not_ready). Should Wheelchair press 0 (Skip) itself when the pane shows exactly that survey (A, sub-lead recommends), or leave it to Collin via the watchdog card (B)? Build continues meanwhile.
+
 Free-form running notes: deviations discovered mid-implementation, scope events,
 anything a future session needs that fits nowhere above.
