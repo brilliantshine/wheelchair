@@ -98,6 +98,17 @@ D7 approval question `9e2aebe3-5a23-4f2d-bd08-9858125a0a01`, group `ga-c6460f19-
 
 ## Review Rounds
 
+### Round 1 — 2026-12-13
+
+**Lanes:** intent and mechanics pending launch.
+
+**Input:** `ef6ddb95242e1b792d1db2cc0489395d19b5b059`. **State:** reserved.
+
+**Changed since prior round:** n/a (initial whole-Spec review)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
