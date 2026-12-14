@@ -188,7 +188,7 @@ n### Round 1 — 2026-12-13
 | T19 | tricky: Preserve focus after opening a popup with a loading draft | Popup focus/readiness and app-assistant-popup regression | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-38 | Failed popup spec and Spec browser gate | done |
 | T20 | tricky: Test take-back pending and recovery across a real disconnect boundary | Project-lead disconnect browser fixture | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-37 | Failed project-lead case and Spec browser gate | done |
 | T21 | tricky: Match structured sent receipts before transcript control interpretation | Shared transcript parser, hub receipt glue and HTTP regressions | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-40 | Spec hub and focused connector, cache and chat checks | done |
-| T22 | tricky: Bind Pi file sends to their actual transcript turn | Pi delivery and parser, Pi-only receipt glue and focused HTTP regressions | Heavy, Gemini | — | Spec and Pi delivery/transcript checks | pending |
+| T22 | tricky: Bind Pi file sends to their actual transcript turn | Pi delivery and parser, Pi-only receipt glue and focused HTTP regressions | Heavy, GPT | — | Spec and Pi delivery/transcript checks | pending |
 | T23 | tricky: Keep literal Codex wrapper-shaped user turns with recorded replies | Codex parser and focused hub projection tests | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-44 | Spec hub and Codex parser/receipt/tail checks | done |
 
 ## Log
@@ -342,3 +342,5 @@ n### Round 1 — 2026-12-13
 - 2026-12-14 — Choice: T23, identity: retain candidate response offsets without assigning wrapper ordinals. Use provider event offsets only when the wrapper text has one candidate. Focused tests include delayed tail evidence and genuine neighboring wrappers.
 
 - 2026-12-14 — T22 Standard xhigh stopped after committing only the tested native Pi coordinate constituent ef430d45b. It still lacks any send-to-transcript binding. The Heavy retry retains that exact commit and concentrates on private write-ahead correlation, a stable actual-Send fixture and exact session-scoped matching.
+
+- 2026-12-14 — T22 Heavy Gemini launch pla-t22-5-heavy also waited without a worktree in the selected third-party pool until Dec 17 at 13:34:21 PST. Retired worker-47 and applied the authorized same-tier Heavy GPT fallback under card d23dfe9d-f623-4866-82b1-519a38712914.
