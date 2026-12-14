@@ -133,7 +133,7 @@ flowchart TD
 | T2 | Mobile Search, foreground surfaces, and thread jumps (tricky) | thread.{html,js,css}, app-thread-search.spec.js, app-thread-header-menu.spec.js, app-threads.spec.js, report T2 | Standard / gpt-6.1-terra (high) | wc-beeda0c195b9-worker-5 | Thread Search, header menu, threads, and Mockups browser specs | done |
 | T3 | Mobile guide, source references, and viewer router (tricky) | docs/guide source references, three named guide files, viewer/AGENTS.md, report T3 | Standard / gpt-6.1-terra | wc-beeda0c195b9-worker-4 | Check guide links and each affected source reference | done |
 | T4 | Update stale phone launcher geometry and padding checks (tricky) | app-assistant-phone.spec.js, report T4 | Standard / gpt-6.1-terra | wc-beeda0c195b9-worker-7 | Assistant phone browser spec | in_progress |
-| T5 | Preserve navigation dimensions when launcher is unavailable (tricky) | app.css, nav.js, report T5 | Standard / GPT | — | Picture zoom, Assistant popup and app UI browser specs | pending |
+| T5 | Preserve navigation dimensions when launcher is unavailable (tricky) | app.css, nav.js, report T5 | Standard / gpt-6.1-terra | wc-beeda0c195b9-worker-6 | Picture zoom, Assistant popup and app UI browser specs | in_progress |
 
 ## Log
 
