@@ -1,6 +1,6 @@
 ---
 slug: project-lead-memory
-status: ready-for-review
+status: approved
 created: 2026-12-13
 ---
 
@@ -47,6 +47,16 @@ D5 ordered files:
 | D11 | Use a fresh special conversation after a project is removed and re-added. Keep the former conversation readable by its existing link. | This gives the new lead its own queue and a fresh clone through the existing thread-ID-based clone path. | review-round-3 |
 
 ## Spec
+
+```mermaid
+flowchart TD
+  Learn[Lead finds a project detail during normal work] --> Evidence{How clear is the evidence?}
+  Evidence -->|Clear and supported| Save[Save the entry and its source]
+  Evidence -->|Uncertain or conflicting| Ask[Ask Collin to confirm the detail]
+  Ask -->|Collin confirms| Save
+  Correct[Collin corrects a saved entry] --> Save
+  Save --> Use[The lead can use the current entry in later sessions]
+```
 
 ### 1. Project scope and persistence
 
@@ -108,6 +118,7 @@ Update the project-lead role and the [assistant and project lead guide](../../gu
 | C2 | Complete a memory repoll during an active edit and during visible save feedback. The edit draft and base revision survive, and the feedback stays visible. | 1 |
 | C3 | In an isolated live project-lead session with a saved correction, an ordinary project question with no mention of memory elicits a lookup and an answer reflecting the correction on the first substantive turn after replacement. Cover normal and silent restart when the live setup supports both, and report any live path that could not be staged separately from the fixture results. | 2 |
 | C4 | Re-add the project, then open Project Lead from the Threads list before opening it elsewhere. This opens or creates the current conversation even after a late stop updates the retired record. The old direct link still shows retired history. | 4 |
+| C5 | Remove and reconnect while a legacy submission is in flight and its delivery is unknown. Across reloads, the retired conversation shows the uncertainty and settles it if evidence arrives. The message is never resubmitted or moved into the new conversation. | 5 |
 
 ## Review Rounds
 
@@ -181,12 +192,14 @@ Update the project-lead role and the [assistant and project lead guide](../../gu
 
 **Lanes:** intent GPT (gpt-6.2-sol), mechanics Gemini (gemini-4-neon). Cross-family: yes.
 
-**Input:** `fc892c3325323a657c9f50e1239de292393f2dc9`. **State:** reserved.
+**Input:** `fc892c3325323a657c9f50e1239de292393f2dc9`. **Outcome:** clean.
 
 **Changed since Round 4:** settle retired conversation delivery receipts without new submissions, check current thread selection after a late stop, and add the targeted project removal suite.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | minor | Unknown legacy delivery should stay visible in retired history through reload and late evidence. | check-once-built | C5 exercises the Spec’s receipt outcome. |
+| Mechanics | none | No findings. | — | — |
 
 ## Prior Work
 
