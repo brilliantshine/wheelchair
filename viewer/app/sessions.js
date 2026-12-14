@@ -2262,15 +2262,24 @@ function watchPolicy(hub) {
       beginTurn(target, target.turn_started_at);
     },
     blockedInitial(_thread, target, _chain, _attempt, evidence) {
+      if (evidence.reason === 'not_ready') return;
       require('./delivery-checks.js').blocked(_thread, target,
         ['draft_not_empty', 'draft_mismatch'].includes(evidence.reason) ? 'draft' : 'unknown');
     },
-    async alert(thread, target, chain, reason, previous) {
+    async alert(thread, target, chain, reason, previous, detailReason) {
       const stopped = reason === 'stopped';
       const open = previous && thread.cards.find(item => item.id === previous.card_id && !item.answered);
       const body = stopped
         ? `Wheelchair kept the message for ${target.name} after the agent stopped. Open its session from Agents to inspect it. Dismissing this card lets Wheelchair check for a prior start only.`
-        : `Wheelchair kept the message for ${target.name} because it could not confirm a start. Open the agent from Agents and clear any prompt or unrelated draft. Dismissing this card lets Wheelchair check for a prior start and try again if the screen is safe.`;
+        : detailReason === 'takeover_ended'
+          ? `Wheelchair kept the message for ${target.name} because it was held because the terminal was taken over and did not start. Open the agent from Agents to inspect it. Dismissing this card lets Wheelchair check for a prior start and try again if the screen is safe.`
+          : reason === 'unstarted'
+            ? `Wheelchair kept the message for ${target.name} (may have sent, checking). Open the agent from Agents to inspect it. Dismissing this card lets Wheelchair check for a prior start and try again if the screen is safe.`
+            : detailReason === 'screen_unsafe'
+              ? `Wheelchair kept the message for ${target.name} (nothing typed, screen unreadable). Open the agent from Agents and clear any prompt or unrelated draft. Dismissing this card lets Wheelchair check for a prior start and try again if the screen is safe.`
+              : detailReason === 'provider_queued'
+                ? `Wheelchair kept the message for ${target.name} because the provider has held it queued for over 10 minutes. Open the agent from Agents to inspect it. Dismissing this card lets Wheelchair check for a prior start and try again if the screen is safe.`
+                : `Wheelchair kept the message for ${target.name} because it could not confirm a start. Open the agent from Agents and clear any prompt or unrelated draft. Dismissing this card lets Wheelchair check for a prior start and try again if the screen is safe.`;
       const card = open || addCard(thread, { kind: 'needs', title: 'An agent may have missed a message', reason: 'message_start_failed', body }, { system: true, session: target.name });
       card.body = body;
       const redundant = target.prompt_hold && thread.cards.find(item => item.id === target.prompt_hold.card && !item.answered);
@@ -4386,6 +4395,7 @@ function needsQueueRetry(thread) {
   if ((thread.comparison_rounds || []).some(round => (round._registrations || []).some(item => item.state === 'pending'))) return true;
   if ((thread.comparison_rounds || []).some(round => round.slots?.some(slot => slot.omission?.state === 'pending'))) return true;
   if (comparisonAttemptsToClose(thread).length) return true;
+  if ((thread.cards || []).some(c => c.reason === 'queue_stalled' && !c.answered)) return true;
   return thread.sessions.some((target) => {
     if (!target) return false;
     if (target._message_start || target._message_start_acks?.length) return true;
@@ -4401,7 +4411,7 @@ function needsQueueRetry(thread) {
     if (target.managed_turn_guard) return true;
     if (target.live && target.turn_ended === false && isValidGeneration(target.managed_turn_generation)
       && target.managed_turn_retry_generation === target.managed_turn_generation) return true;
-    return Boolean(target.live && target.queue?.length);
+    return Boolean((target.live || target.role !== 'lead') && target.queue?.length);
   });
 }
 
@@ -5054,27 +5064,32 @@ async function retryQueues(hub) {
             for (const target of thread.sessions) {
               if (target._message_start || target._message_start_acks?.length) await tickMessageStart(hub, thread, target);
               if (target.init_gate?.state === 'pending') await deliverInitialization(hub, thread, target);
-              if (target.name === pendingOrdinary?.name) continue;
-              if (target.restart_hold || succession.blocksDelivery(thread, target)) continue;
-              if (target.live && target.recovery) {
-                await leadRecovery.tick(hub, thread, target, { applyProjectTools, enqueue, deliver });
-              } else if (target.live && target.pending_submit_reconcile) {
-                const subReconcile = await leadRecovery.reconcileQueuedSubmits(hub, thread, target);
-                if (!subReconcile.unresolved) {
-                  delete target.pending_submit_reconcile;
-                  await hub.save(thread);
-                } else if (subReconcile.changed) {
-                  await hub.save(thread);
+              if (target.name !== pendingOrdinary?.name && !target.restart_hold && !succession.blocksDelivery(thread, target)) {
+                if (target.live && target.recovery) {
+                  await leadRecovery.tick(hub, thread, target, { applyProjectTools, enqueue, deliver });
+                } else if (target.live && target.pending_submit_reconcile) {
+                  const subReconcile = await leadRecovery.reconcileQueuedSubmits(hub, thread, target);
+                  if (!subReconcile.unresolved) {
+                    delete target.pending_submit_reconcile;
+                    await hub.save(thread);
+                  } else if (subReconcile.changed) {
+                    await hub.save(thread);
+                  }
+                }
+                const previous = thread._succession;
+                const ownedReset = target.limited_until && previous?.predecessor === target.name
+                  && previous.limit_owned?.limited_until === target.limited_until;
+                if (ownedReset || target.managed_turn_guard || target.limit_resume !== undefined) await settleExpiredLimit(hub, thread, target, { deliver: false });
+                if (canRecover(hub, thread, target)) await recoverManagedTurn(hub, thread, target);
+                if (canDeliver(hub, thread, target, false, Boolean(succession.ownedLimit(thread, target)))) {
+                  await deliver(hub, thread, target, { coordinated: true, split });
                 }
               }
-              const previous = thread._succession;
-              const ownedReset = target.limited_until && previous?.predecessor === target.name
-                && previous.limit_owned?.limited_until === target.limited_until;
-              if (ownedReset || target.managed_turn_guard || target.limit_resume !== undefined) await settleExpiredLimit(hub, thread, target, { deliver: false });
-              if (canRecover(hub, thread, target)) await recoverManagedTurn(hub, thread, target);
-              if (canDeliver(hub, thread, target, false, Boolean(succession.ownedLimit(thread, target)))) {
-                await deliver(hub, thread, target, { coordinated: true, split });
-              }
+              const watchdogChanged = require('./delivery-checks.js').checkQueueWatchdog(hub, thread, target, {
+                canDeliver: canDeliver(hub, thread, target, false, Boolean(succession.ownedLimit(thread, target))),
+                isCompacting,
+              });
+              if (watchdogChanged) await hub.save(thread);
             }
           });
         } finally {
