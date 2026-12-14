@@ -216,7 +216,7 @@ Update the project-lead role and the [assistant and project lead guide](../../gu
 | T3 | Build the five approved screens and check C2 and C4 (tricky) | Conversation and Threads pages and browser fixtures | Standard GPT high (gpt-6.1-terra) | wc-e3ed47db7e64-worker-6 | Project lead browser and assistant render suites | done |
 | T4 | Update project-lead instructions and guide, and verify fresh machine copies (tricky) | Project-lead role, guide and machine project-lead fixture | Standard GPT (gpt-6.1-terra) | wc-e3ed47db7e64-worker-4 | Machine project lead and message-start, protocol rules | done |
 | T5 | Bind chat corrections to the delivered human turn (tricky) | Machine provenance relay and hub correction proof helper | Standard GPT high (gpt-6.1-terra) | wc-e3ed47db7e64-worker-11 | Project memory proof and machine project lead suites | done |
-| R1 | Bring pre-existing project lead fixtures up to the admission contract (tricky) | Queue and attachment fixtures, known paths fixture and shared fake machine | Standard GPT (gpt-6.1-terra) | wc-e3ed47db7e64-worker-15 | Targeted queue and project lead fixtures | in_progress |
+| R1 | Bring pre-existing project lead fixtures up to the admission contract (tricky) | Queue and attachment fixtures, known paths fixture and shared fake machine | Standard GPT (gpt-6.1-terra) | wc-e3ed47db7e64-worker-15 | Targeted queue and project lead fixtures | done |
 | R2 | Preserve existing CLI error field order (tricky) | WC CLI | Light GPT (gpt-6-luna) | wc-e3ed47db7e64-worker-16 | CLI and memory rendering validation | in_progress |
 | R3 | Preserve current lead selection with older Threads summary data (tricky) | Threads browser page | Standard GPT (gpt-6.1-terra) | wc-e3ed47db7e64-worker-17 | Threads duplicate paths and C4 | in_progress |
 | R4 | Preserve ordinary split dispatch while fencing project leads (tricky) | Hub sessions delivery | Standard GPT (gpt-6.1-terra) | wc-e3ed47db7e64-worker-18 | Missed-turn-end, comparison delivery, removal and C5 | in_progress |
@@ -258,3 +258,5 @@ Update the project-lead role and the [assistant and project lead guide](../../gu
 - 2026-12-13 — T2 accepted (band: self): 211 combined memory and chat checks and 111 focused provider checks passed. The supplemental name guard matched the two settings-page findings on the comparison commit. The two multi-repo dispatcher fixtures with updated readiness passed alongside the suite’s other 42 tests. The machine confirmed no visual evidence for T2 and refused its publication checkpoint. The exact request and private report remain available.
 
 - 2026-12-13 — Independent verification passed, the five screen comparisons published, and the first full run produced the remediation in REMEDIATION-1.md.
+
+- 2026-12-13 — R1 accepted (band: self): All five focused admission fixture regressions passed.
