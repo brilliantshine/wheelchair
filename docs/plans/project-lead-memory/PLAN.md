@@ -211,7 +211,7 @@ Update the project-lead role and the [assistant and project lead guide](../../gu
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 
-| T1 | Fence project-lead lifecycle and delivery by generation, including C5 (tricky) | Hub lifecycle, settings, routes, delivery and fixtures | Standard GPT xhigh (gpt-6.1-terra) | wc-e3ed47db7e64-worker-10 | Project lead, removal and message-start suites | pending |
+| T1 | Fence project-lead lifecycle and delivery by generation, including C5 (tricky) | Hub lifecycle, settings, routes, delivery and fixtures | Heavy GPT (gpt-6.2-sol) | wc-e3ed47db7e64-worker-13 | Project lead, removal and message-start suites | in_progress |
 | T2 | Store and authorize memory, resolve evidence and hide tool details for C1 (tricky) | Hub memory, project-lead actions, CLI and chat projection | Standard GPT xhigh (gpt-6.1-terra) | wc-e3ed47db7e64-worker-9 | Memory, project lead and chat suites | pending |
 | T3 | Build the five approved screens and check C2 and C4 (tricky) | Conversation and Threads pages and browser fixtures | Standard GPT high (gpt-6.1-terra) | wc-e3ed47db7e64-worker-6 | Project lead browser and assistant render suites | done |
 | T4 | Update project-lead instructions and guide, and verify fresh machine copies (tricky) | Project-lead role, guide and machine project-lead fixture | Standard GPT (gpt-6.1-terra) | wc-e3ed47db7e64-worker-4 | Machine project lead and message-start, protocol rules | done |
