@@ -21,6 +21,12 @@ verified-by:
   - round: 3
     lane: Gemini gemini-4-neon
     checks: Standard GPT and Gemini implementation with GPT T16 remediation
+  - round: 4
+    lane: GPT gpt-6.2-sol
+    checks: Standard GPT and Gemini implementation with GPT T17 remediation
+  - round: 4
+    lane: Gemini gemini-4-neon
+    checks: Standard GPT and Gemini implementation with GPT T17 remediation
 ---
 
 # Completion Report — Attach files in project-lead chat
@@ -238,3 +244,9 @@ C1 passed on integrated revision `ef09659faca28fb38852bd2b17ff473e4551723c`.
 
   1 passed (2.2s)
 ```
+
+### Attempt 4 · Exact delivered text in the popup
+
+Both independent verifiers checked `8cc2c31e788835a5dc6f7321c43a05517b495d31`. The required browser, hub and machine gates passed with 61, 200 and 31 tests respectively. Both passed C1 and the T17 rechecks. The 60 picker-selected machine tests passed except for the same comparison-confirmed name-guard failure.
+
+The GPT verifier found that delivered project-lead file messages preserve the exact body in full chat while the popup trims spaces and the final newline. Both views retain the attachment link. [Remediation 4](REMEDIATION-4.md) records the exact reproduction and the T18 brief.
