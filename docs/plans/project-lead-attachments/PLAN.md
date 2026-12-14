@@ -168,7 +168,7 @@ n### Round 1 — 2026-12-13
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | tricky: Validate staged files and copy handoffs with machine custody and replay | `machine/` | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-4 | Spec machine command | done |
-| T2 | tricky: Admit project-lead uploads and messages, persist trusted file associations and take-back payloads | Hub upload, message and take-back paths and tests | Standard, Gemini gemini-4-hydrogen (xhigh) | wc-e2825bec7f77-worker-9 | Spec hub command | in_progress |
+| T2 | tricky: Admit project-lead uploads and messages, persist trusted file associations and take-back payloads | Hub upload, message and take-back paths and tests | Standard, Gemini gemini-4-hydrogen (xhigh) | wc-e2825bec7f77-worker-9 | Spec hub command | done |
 | T3 | tricky: Serialize project-lead draft mutations and retain structured transcript rendering | Project-lead draft store and prior transcript changes | Standard, GPT gpt-6.1-terra (high) | wc-e2825bec7f77-worker-6 | Draft-store fixtures and Spec browser command | done |
 | T4 | tricky: Admit and recover file handoffs in the existing project-lead action | Hub project-lead dispatch, handoff transaction and dedicated tests | Standard, Gemini gemini-4-hydrogen (high) | wc-e2825bec7f77-worker-12 | Spec hub command | in_progress |
 | T5 | tricky: Carry accepted associations to lead delivery and public history | Hub authenticated route, delivery, sent records, spill and transcript projection, tests | Standard, pending placement | — | Spec hub command | pending |
@@ -207,3 +207,9 @@ n### Round 1 — 2026-12-13
 - 2026-12-14 — T4 first attempt: 195 targeted checks passed on rerun. Self review found history could report an accepted target receipt as pending, stricter admission altered legacy text-only actions, and final admission did not cover the destination reopen race. Fresh higher-effort brief retains 6083480c3 and requires regressions for those gaps.
 
 - 2026-12-14 — Split read-only source attachment lookup into T9, separate from T5 delivery. Scout confirmed modern accepted-receipt read before reconciliation, plus a third accepted-sent writer to cover in T5. T5 and T9 can run in parallel after T2.
+
+- 2026-12-14 — T2 accepted (band: self): 191 targeted tests passed on independent rerun, including real HTTP hub restart and same-machine staged files, repeated acknowledgment, delivery-race refusal, safe names and no private registry in browser data. Enrolled checkpoint pla-t2-3-accept.
+- 2026-12-14 — Choice: T2, upload validation: UUID and own-property scoped registry, 100-reference bound, duplicate refs retained in order, exact re-resolved path, 502 for connectivity and 409 for archive exclusion.
+- 2026-12-14 — Choice: T2, display names: strip path components and ASCII/C1 control characters and fall back to the sanitized machine basename.
+- 2026-12-14 — Choice: T2, take-back and projections: use own-property recovery and idempotent ACK, and omit private recovery/staging records from public thread listing and chat.
+- 2026-12-14 — Choice: T2, fixtures: exercise both failed startup and real machine early upload across an HTTP hub restart over shared state and cache directories.
