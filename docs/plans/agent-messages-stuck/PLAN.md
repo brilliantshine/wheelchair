@@ -1,6 +1,6 @@
 ---
 slug: agent-messages-stuck
-status: verifying
+status: done
 created: 2026-12-13
 ---
 
@@ -172,3 +172,5 @@ flowchart TD
 - 2026-12-14 — Choice: T7, `connectors/codex/managed-turn.js`, `machine/test/message-start.test.js`: Allowed optional parenthetical suffix on anchored `context: N%` and `Working/Thinking/Running` footer lines, and extracted `checkRetainedCodexRows` test helper for the four authorized-retry regression cases.
 - 2026-12-14 — T7 accepted (band: self): Merged `wc-8ae18f967d08-w6` (`2459d02db`); 39/39 tests pass in `message-start.test.js`, `connectors-contract.test.js`, and `codex-lead-recovery.test.js`.
 - 2026-12-14 — T8 accepted (band: scout): Merged `wc-8ae18f967d08-w7` (`5be49b3e3`); scout confirmed guide prose in `docs/guide/threads.md:102`, index entry in `docs/guide/README.md:17`, and `Source:` ref `machine/lib/message-start.js:90-111` match the brief and Spec S3 with `git diff --check` clean and no unrequested choices.
+
+- 2026-12-14 — Independent check and full repository run completed on `b72b8a870491f89dd656e228ae3865524c7df93d`. The only failing check was reproduced with the same error on the comparison commit. See COMPLETION.md for the full summary.

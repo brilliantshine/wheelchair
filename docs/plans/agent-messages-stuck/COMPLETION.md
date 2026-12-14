@@ -192,3 +192,27 @@ The GPT report on `75ab00930` independently confirmed the previous footer, warni
 ### Verification after merging current main
 
 The independent check of `03008fcea` against `d9cde24c8` passed the focused delivery checks. The full run on that revision was stopped after the machine suite exposed two lead-initialization regressions in `machine/test/lead-delivery-integration.test.js`. Both use an older Codex layout that displays the explicit placeholder below a blank prompt line. That exact two-row placeholder is now accepted when it has no authored text below it. The regression fixture checks both the legitimate empty screen and a screen with additional text below the placeholder. The targeted machine run including lead delivery integration, idle backstop, message-start route, core and evidence, connector contract, and Codex lead recovery passed 116/116. A fresh independent check and full run cover the final revision.
+
+
+### Release candidate verification
+
+Independent verification passed at `03008fcea` after integrating current main and again at `b72b8a870491f89dd656e228ae3865524c7df93d` after the two-row Codex placeholder correction. It confirmed the two previously failing lead integration cases, the fresh and retained draft guards, and the Claude manual-start and replacement-pane behavior.
+
+The full run tested `b72b8a870491f89dd656e228ae3865524c7df93d`:
+
+```text
+commit b72b8a870491f89dd656e228ae3865524c7df93d
+suite viewer-browser exit 0 seconds 1707
+suite viewer-node exit 0 seconds 574
+suite machine exit 1 seconds 962
+suite test-support exit 0 seconds 85
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 19
+suite install exit 0 seconds 87
+suite sudo-helper exit 0 seconds 9
+suite secret-helper exit 0 seconds 34
+```
+
+The only failure was `machine/test/name-guard.test.js`, “tool names do not dispatch outside connectors.” The exact same assertion lists the Gemini provider checks at `viewer/pages/settings.js:2801` and `:2803` when run on unchanged comparison commit `d9cde24c89578f8395c4fee4fe29d673a27c2e06` with `bash machine/test/run.sh machine/test/name-guard.test.js`. The candidate’s browser suite passed 3,418 tests with 57 skips. The Node suite passed 3,093 tests. The full-run summary and baseline evidence are saved under `/tmp/wc-agent-messages-stuck-release-JDr3tt`.
+
+The build resumed from saved commits and verifier reports when delivery holds blocked the handoffs. The lead verified the final repairs directly after the guarded build launch was refused. The precise causes of the original production stalls and the later unrecognized Antigravity terminal remain unconfirmed.
