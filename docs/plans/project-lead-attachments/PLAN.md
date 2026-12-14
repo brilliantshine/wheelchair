@@ -177,6 +177,7 @@ n### Round 1 — 2026-12-13
 | T8 | tricky: Expose the scoped action CLI and document files and handoff | Agent CLI, role, guide/index and app API | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-7 | Spec hub command | done |
 | T9 | tricky: Recover trusted source attachment references from durable and current lead input | New scoped history helper, tests and report | Standard, Gemini gemini-4-hydrogen (high) | wc-e2825bec7f77-worker-18 | Spec hub command and attachment history fixtures | in_progress |
 | T10 | Refresh guide source references against the integrated build | User guide citations and report | Standard, pending placement | — | Protocol rules and diff check | pending |
+| T11 | Verify real project-lead handoff through normal routes and render trusted queued attribution | Full-chat queued attribution and integrated hub/browser fixtures | Standard, pending placement | — | Spec hub and browser commands | pending |
 
 ## Log
 
@@ -226,3 +227,5 @@ n### Round 1 — 2026-12-13
 - 2026-12-14 — Integration review: T4 needs to count an active file reservation against concurrent project-lead text sends and recheck an expired reservation before pending replay. T5 needs explicit omission of both actual handoff journal keys in browser projections. T9 needs to recover raw_text from a reconciled sent record instead of returning the agent-facing delivery trailer. Narrow retries retain the completed changes and require regressions.
 
 - 2026-12-14 — T7 first attempt: 51 browser checks passed on rerun, including C1 and actual pause resolution. Self review found a zero-work recovery promise can remain permanently cached in both composers, leaving a later take-back or ACK without retry until a reload. Narrow retry preserves 99b26c6bb and expands same-document recovery evidence.
+
+- 2026-12-14 — T11 owns integrated real-HTTP handoff evidence and the composition mismatch between T5 queued by/structured body and the full-chat renderer's existing attribution-marker fallback. T10 guide citations follow the final application changes.
