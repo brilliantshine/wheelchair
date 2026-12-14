@@ -180,7 +180,7 @@ n### Round 1 — 2026-12-13
 | T11 | Verify real project-lead handoff through normal routes and render trusted queued attribution | Full-chat queued attribution and integrated hub/browser fixtures | Standard, Gemini gemini-4-hydrogen (high) | wc-e2825bec7f77-worker-21 | Spec hub and browser commands | done |
 | T12 | tricky: Preserve accepted handoff associations and bytes through target Archive | Archive service, archived queue renderer and isolated archive tests | Standard, pending placement | — | Spec hub and archive commands | pending |
 | T13 | tricky: Keep take-back IDs through temporary scope refusal | Recovery route and both browser recovery paths, targeted tests | Standard, pending placement | — | Spec hub and browser commands | pending |
-| T14 | tricky: Refuse stale draft conflict or credential resolution | Shared draft store, both browser resolution paths and tests | Standard, pending placement | — | Spec browser and store tests | pending |
+| T14 | tricky: Refuse stale draft conflict or credential resolution | Shared draft store, both browser resolution paths, tests and shifted guide citations | Standard, pending placement | — | Spec browser and store tests | pending |
 | T15 | Wait for usable file pickers in shared draft browser fixtures | Project-lead browser fixture only | Standard, pending placement | — | Spec browser and repeated test | pending |
 
 ## Log
