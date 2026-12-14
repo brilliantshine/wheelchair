@@ -380,6 +380,7 @@ function markSubmittedSent(thread, target, entry, at = new Date().toISOString())
       ...(entry.id ? { queue_id: entry.id } : {}),
       ...(entry.submit_id ? { submit_id: entry.submit_id } : {}),
       ...(entry.private_secret_notice ? { private_secret_notice: true } : {}),
+      ...require('./project-lead-attachments.js').sentMetadata(entry),
       at,
     });
   }

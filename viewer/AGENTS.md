@@ -81,6 +81,7 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/assistant.js` | Assistant setting visibility, thread lifecycle and page status, and the shared `special` check for conversation threads. |
 | `app/boards.js` | Per-project kanban board store, groups, lane and group placement, and lifecycle hooks. |
 | `app/project-lead.js` | Project lead lifecycle, status, project identity and stopping sessions when switched off. |
+| `app/project-lead-attachments.js` | Scoped project-lead upload registry, reference resolution, delivery trailer formatting, and public chat attachment projection. |
 | `app/package-completion.js` | Current merge evidence and reopened work for owned package members. |
 | `app/packages.js` | Package roadmap, member actions, and durable finish reconciliation after Archive and handoff ownership settle. |
 | `app/project-lead-actions.js` | Project lead action authorization, project-scoped reads and writes. |

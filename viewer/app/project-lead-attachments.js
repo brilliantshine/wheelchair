@@ -6,6 +6,12 @@ const { appError } = require('./state.js');
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_ATTACHMENTS = 100;
+const PRIVATE_THREAD_FIELDS = new Set([
+  '_take_back_recovery',
+  '_project_lead_uploads',
+  'project_lead_handoffs',
+  'project_lead_handoff_receipts',
+]);
 
 function safeDisplayName(name, file) {
   const base = (typeof name === 'string' ? name : '').split(/[\\/]/).pop() || '';
@@ -64,4 +70,62 @@ function publicAttachments(entries) {
   }));
 }
 
-module.exports = { safeDisplayName, register, resolve, publicAttachments };
+function publicChatAttachments(entries) {
+  return (Array.isArray(entries) ? entries : []).map(({ file, name }) => ({
+    file,
+    name: safeDisplayName(name, file),
+  }));
+}
+
+function deliveryText(text, attachments) {
+  const base = typeof text === 'string' ? text : '';
+  const items = Array.isArray(attachments) ? attachments : [];
+  if (!items.length) return base;
+  const trailer = items.map(item => `[attached: ${item.path}]`).join('\n');
+  return base ? `${base}\n\n${trailer}` : trailer;
+}
+
+function sentMetadata(entry) {
+  if (!entry || typeof entry !== 'object') return {};
+  const hasAttachments = Array.isArray(entry.attachments);
+  const hasRaw = typeof entry.raw_text === 'string';
+  const hasAttribution = typeof entry.attribution === 'string' && entry.attribution.length > 0;
+  if (!hasAttachments && !hasRaw && !hasAttribution) return {};
+  return {
+    ...(hasAttachments ? { attachments: entry.attachments } : {}),
+    raw_text: hasRaw ? entry.raw_text : (typeof entry.text === 'string' ? entry.text : ''),
+    ...(hasAttribution ? { attribution: entry.attribution } : {}),
+  };
+}
+
+function isStructuredRecord(record) {
+  return Boolean(record && typeof record === 'object' && (
+    Array.isArray(record.attachments)
+    || Object.hasOwn(record, 'raw_text')
+    || Object.hasOwn(record, 'attribution')
+    || Object.hasOwn(record, 'handoff_operation_id')
+    || record.by === 'project-lead'
+  ));
+}
+
+function publicStructuredEntry(record) {
+  if (!isStructuredRecord(record)) return record;
+  const { raw_text: rawText, attribution, handoff_operation_id: _opId, visible_text: _vis, ...rest } = record;
+  if (typeof rawText === 'string') rest.text = rawText;
+  if (typeof attribution === 'string' && attribution) rest.by = attribution;
+  if (Array.isArray(rest.attachments)) rest.attachments = publicChatAttachments(rest.attachments);
+  return rest;
+}
+
+module.exports = {
+  PRIVATE_THREAD_FIELDS,
+  safeDisplayName,
+  register,
+  resolve,
+  publicAttachments,
+  publicChatAttachments,
+  isStructuredRecord,
+  publicStructuredEntry,
+  deliveryText,
+  sentMetadata,
+};

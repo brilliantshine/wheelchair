@@ -302,7 +302,8 @@ function refusedBeforeTypingWrite(entry) {
 
 function publicQueueEntry(entry) {
   if (!entry || typeof entry !== 'object') return entry;
-  const { attachments, _managed_retry, _lead_input, _send_now_boundary, _message_start_submit, _message_sender, follow, follow_id, inherited, ...publicEntry } = entry;
+  const { _managed_retry, _lead_input, _send_now_boundary, _message_start_submit, _message_sender, follow, follow_id, inherited, ...rest } = entry;
+  const publicEntry = require('./project-lead-attachments.js').publicStructuredEntry(rest);
   // Keep the private reservation for retry. The app uses the public ID to mark uncertain delivery.
   if (_message_start_submit || refusedBeforeTypingWrite(entry)) delete publicEntry.submit_id;
   if (leadInput.isPermanentNoEffect(_lead_input)) {
@@ -1646,7 +1647,7 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
     }
   }
 
-  let submitted = next._lead_input?.text ?? next.text;
+  let submitted = next._lead_input?.text ?? require('./project-lead-attachments.js').deliveryText(next.text, next.attachments);
   let deliveredStyleVersion = next._lead_input?.style_version;
   if (!initializing && !next._lead_input && target.role === 'lead' && target.live) {
     const settings = await settingsStore.load(hub);
@@ -2387,7 +2388,7 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
     }
   }
   const savedPayload = existingLegacyPin ?? retryState;
-  let submitted = savedPayload ? savedPayload.text : next.text;
+  let submitted = savedPayload ? savedPayload.text : require('./project-lead-attachments.js').deliveryText(next.text, next.attachments);
   let deliveredStyleVersion = savedPayload ? savedPayload.style_version : undefined;
   if (!savedPayload && next.source !== 'consultation' && target.role === 'lead' && target.live) {
     const settings = await settingsStore.load(hub);
@@ -2747,6 +2748,9 @@ async function recordDelivery(hub, thread, target, next, {
   if (target.role === 'lead') noteVisibility(target, submittedAt);
   thread.sent ||= [];
   if (!next.private_comparison_report && next.source !== 'consultation' && next.source !== followThrough.SOURCE) {
+    if (submitResult?.transcript_record && next.submit_id) {
+      leadInput.recordTranscriptCoordinate(thread, next.submit_id, submitResult.transcript_record);
+    }
     thread.sent.push({
       to: target.name,
       text: marked ? followThrough.strip(submitted) : submitted,
@@ -2756,7 +2760,9 @@ async function recordDelivery(hub, thread, target, next, {
       at: new Date().toISOString(),
       ...(next.id ? { queue_id: next.id } : {}),
       ...((!watch && (protectedLead || next.submit_id)) ? { submit_id: next.submit_id } : {}),
+      ...(submitResult?.transcript_record ? { transcript_record: submitResult.transcript_record } : {}),
       ...(next.private_secret_notice ? { private_secret_notice: true } : {}),
+      ...require('./project-lead-attachments.js').sentMetadata(next),
     });
   }
   const trimmed = thread.sent.splice(0, Math.max(0, thread.sent.length - 500));
@@ -2765,7 +2771,13 @@ async function recordDelivery(hub, thread, target, next, {
 }
 
 function isTakeBackableUserEntry(entry) {
-  return Boolean(entry && entry.source === 'user' && !/^\[wc:(?:assistant|project-lead)\](?:\s|$)/.test(String(entry.text || '')));
+  return Boolean(
+    entry
+    && entry.source === 'user'
+    && !entry.attribution
+    && !entry.handoff_operation_id
+    && !/^\[wc:(?:assistant|project-lead)\](?:\s|$)/.test(String(entry.text || '')),
+  );
 }
 
 async function takeBack(hub, thread, { id, at, ack }) {
