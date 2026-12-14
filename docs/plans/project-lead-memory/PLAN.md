@@ -211,9 +211,9 @@ Update the project-lead role and the [assistant and project lead guide](../../gu
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 
-| T1 | Fence project-lead lifecycle and delivery by generation, including C5 (tricky) | Hub lifecycle, settings, routes, delivery and fixtures | Standard GPT (gpt-6.1-terra) | wc-e3ed47db7e64-worker | Project lead, removal and message-start suites | in_progress |
-| T2 | Store and authorize memory, resolve evidence and hide tool details for C1 (tricky) | Hub memory, project-lead actions, CLI and chat projection | Standard GPT (gpt-6.1-terra) | wc-e3ed47db7e64-worker-2 | Memory, project lead and chat suites | in_progress |
-| T3 | Build the five approved screens and check C2 and C4 (tricky) | Conversation and Threads pages and browser fixtures | Standard GPT (gpt-6.1-terra) | wc-e3ed47db7e64-worker-3 | Project lead browser and assistant render suites | in_progress |
+| T1 | Fence project-lead lifecycle and delivery by generation, including C5 (tricky) | Hub lifecycle, settings, routes, delivery and fixtures | Standard GPT (gpt-6.1-terra) | wc-e3ed47db7e64-worker | Project lead, removal and message-start suites | pending |
+| T2 | Store and authorize memory, resolve evidence and hide tool details for C1 (tricky) | Hub memory, project-lead actions, CLI and chat projection | Standard GPT (gpt-6.1-terra) | wc-e3ed47db7e64-worker-2 | Memory, project lead and chat suites | pending |
+| T3 | Build the five approved screens and check C2 and C4 (tricky) | Conversation and Threads pages and browser fixtures | Standard GPT (gpt-6.1-terra) | wc-e3ed47db7e64-worker-3 | Project lead browser and assistant render suites | pending |
 | T4 | Update project-lead instructions and guide, and verify fresh machine copies (tricky) | Project-lead role, guide and machine project-lead fixture | Standard GPT (gpt-6.1-terra) | wc-e3ed47db7e64-worker-4 | Machine project lead and message-start, protocol rules | done |
 
 ## Log
@@ -223,3 +223,4 @@ Update the project-lead role and the [assistant and project lead guide](../../gu
 - 2026-12-13 — Choice: T4, project-lead role: describe idle recovery as a fresh session when applicable and retain its existing wake behavior.
 - 2026-12-13 — Choice: T4, machine fixture: use two canonical conversation IDs to verify distinct copies without simulating hub lifecycle.
 - 2026-12-13 — T4 accepted (band: self): protocol fixture passed and combined machine command reproduced only the same name-guard finding at comparison commit 16bca475165285b189c210b9c828c1637c15b5fe.
+- 2026-12-13 — Reassigned T1, T2 and T3 after partial results. T1 lacked retired receipt reconciliation, T2 lacked trusted turn authority and complete privacy coverage, and T3 did not match the approved panel states and had a failing browser check. The Standard assignments move from medium to high effort, with revised briefs.
