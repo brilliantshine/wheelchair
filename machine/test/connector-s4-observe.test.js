@@ -123,3 +123,26 @@ test('S4 Decision 15: Antigravity feedback survey is an overlay and only the exa
   assert.equal(obsScrollback.composer.empty, true);
   assert.equal(agy.dismissOverlayKeys({}, inScrollback), null);
 });
+
+test('S4 observeTerminalState: Codex scrolled narrow composer strips right-margin scroll arrows so own-paste does not contradict', () => {
+  const codex = connectors.machine('codex');
+  const ownPaste = require('../lib/own-paste');
+  const payload = '[wc:from wc-lead] Line 1 DELIV-C-C0253BF5\nLine 2 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nLine 3\nReply with DELIV-C-C0253BF5.';
+  const pane = [
+    '› C0253BF5                   ↑',
+    '  Line 2',
+    '  xxxxxxxxxxxxxxxxxxxxxxxxxxx',
+    '  xxxxxxxxxxxxxxxxxxxxxxxxxxx',
+    '  xxxxxxxxxxxxxxxxxxxxxxxxxx',
+    '  Line 3',
+    '  Reply with DELIV-C-C0253BF5.',
+    '',
+    '  GPT-6.2-Sol medium · ~/repo',
+  ].join('\n');
+  const obs = codex.observeTerminalState({}, pane);
+  assert.equal(obs.focus, 'composer');
+  assert.equal(obs.composer.empty, false);
+  assert.equal(obs.composer.truncated, true);
+  assert.equal(obs.composer.draft_text.includes('↑'), false);
+  assert.equal(ownPaste.contradicts(obs.composer.draft_text, payload), false);
+});
