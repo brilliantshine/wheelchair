@@ -267,7 +267,7 @@ flowchart TD
 | T13 | Scope targeted and unfiltered follow history identically (tricky) | viewer/app/project-follow.js and source/history tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-22 | Follow storage, recap and protocol | done |
 | T14 | Match the approved populated desktop list spacing (tricky) | viewer/pages/thread.css, full conversation markup if needed, and comparison | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-23 | Project lead browser and desktop mockup | done |
 | T15 | Settle linked discards on the first receipt scan (tricky) | machine/lib/lead-input.js and enrolled receipt tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-24 | Machine Spec and first-scan guarded stop proof | done |
-| T16 | Release ordinary chat after an exact unsent initial submit (tricky) | viewer/app/project-follow-delivery.js and its test | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-25 | Viewer delivery and authenticated initial POST | in_progress |
+| T16 | Release ordinary chat after an exact unsent initial submit (tricky) | viewer/app/project-follow-delivery.js and its test | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-25 | Viewer delivery and authenticated initial POST | done |
 | T17 | Keep rejected discard evidence uncertain during initial submit (tricky) | machine/lib/lead-input.js and machine/test/lead-input.test.js | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-26 | Exact machine Spec and malformed initial POST | done |
 | T18 | Bind Claude discard rows to the exact session (tricky) | connectors/claude/machine.js and connector tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-27 | Exact machine Spec and connector session binding | done |
 
@@ -387,3 +387,5 @@ Build readiness checked after plan review. Hub and local machine service answere
 
 - 2026-12-14 — T18 accepted (band: self): The authenticated probe rejected another session and preserved exact and ordinary replies. The connector suite passed all 15 cases, including first-scan and saved-queue paths.
 - 2026-12-14 — Choice: T18, `machine/test/lead-send-now-evidence.test.js`: use a table of discard row variants in a connector-level regression test; verify both scan paths and ordinary receipt compatibility in the same fixture.
+
+- 2026-12-14 — T16 accepted (band: self): The authenticated restarted-hub probe delivered ordinary chat and emptied the queue. The focused viewer rerun passed all 47 checks, including exact and mismatched receipt cases. In the first run a background reconciliation won the fixture race before its explicit lookup.
