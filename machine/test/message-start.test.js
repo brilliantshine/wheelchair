@@ -43,6 +43,58 @@ const input = { version: 1, session_instance: 'instance-1', chain_id: 'attempt-1
 const status = scan => `${prefix}/status?version=1&session_instance=instance-1&chain_id=attempt-1&attempt_id=attempt-1${scan ? '&scan=1' : ''}`;
 const enters = h => h.calls.filter(c => c.args[0] === 'send-keys' && c.args.includes('Enter')).length;
 
+test('Codex reconciles a completed turn from saved draft mismatches without sending keys', async () => {
+  const h = await fixture({ cli: 'codex' });
+  try {
+    const adapter = require('../../connectors').machine('codex');
+    const { cli, codex_thread_id, source_transcript, account, worktree, pane_generation } = h.session;
+    const scope = { cli, codex_thread_id, source_transcript, account, worktree, pane_generation, turn_end_seq: 0 };
+    const boundary = () => adapter.messageStartBoundary(scope, '');
+    async function appendTurn(turn_id, message) {
+      const rows = [{ type: 'task_started', turn_id }, { type: 'user_message', message },
+        { type: 'task_complete', turn_id }];
+      await fs.appendFile(h.transcript, rows.map(payload => JSON.stringify({ type: 'event_msg', payload }) + '\n').join(''));
+    }
+
+    const first = await boundary();
+    await appendTurn('earlier', 'hello');
+    const second = await boundary();
+    await appendTurn('later', 'hello');
+    const third = await boundary();
+    await appendTurn('unrelated', 'different draft');
+    assert.ok(first && second && third);
+    const attempts = Object.fromEntries([first, second, third, null].map((saved, index) => {
+      const id = `attempt-${index + 1}`;
+      const payload = { ...input, attempt_id: id, kind: index ? 'user' : 'initial' };
+      return [id, { id, payload, pane_generation: 1, scope, boundary: saved, state: 'blocked',
+        reason: 'draft_mismatch', may_enter: false, no_keys: index === 3, verdicts: [] }];
+    }));
+    const file = h.service.messageStartFile('instance-1');
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, JSON.stringify({ instance: 'instance-1', name: h.session.name, thread_id: 't',
+      data: { chains: { 'attempt-1': { id: 'attempt-1', attempts } }, retired: {} } }));
+    h.service.indexMessageStart(h.session.name, 'instance-1');
+    const controller = h.service.messageStartController();
+
+    h.session.pane_generation = 2;
+    assert.deepEqual((await h.api('GET', status(true))).body.verdicts, []);
+    h.session.pane_generation = 1;
+    h.session.status = 'stopped';
+    assert.deepEqual((await h.api('GET', status(true))).body.verdicts, []);
+    h.session.status = 'ready';
+
+    await controller.sample('instance-1');
+    const opened = (await h.api('GET', status(true))).body;
+    assert.deepEqual(opened.verdicts.map(v => [v.attempt_id, v.state, v.turn_id, v.turn_state]),
+      [['attempt-2', 'started', 'later', 'ended']]);
+    const retry = await h.api('POST', `${prefix}/submit`, { ...input, attempt_id: 'attempt-5', kind: 'user' });
+    assert.equal(retry.body.reason, 'earlier_attempt_started');
+    assert.deepEqual(retry.body.verdicts.filter(v => v.state === 'started'), opened.verdicts);
+    assert.equal(enters(h), 0);
+    assert.equal(h.calls.filter(c => c.args[0] === 'paste-buffer').length, 0);
+  } finally { await h.close(); }
+});
+
 test('Codex retries a retained matching draft above the status line without pasting again', async () => {
   const footer = '  GPT-6.1 Terra medium · ~/.local/state/wheelchair/worktrees/example\n';
   const pastedPane = `› hello\n\n${footer}`;

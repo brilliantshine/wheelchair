@@ -79,6 +79,28 @@ test('unavailable, provider queue, stop and unverified never permit unsafe retry
   assert.equal((await d.submit(req('b','user'))).state, 'unavailable');
 });
 
+test('a blocked Codex draft keeps the screen and transcript guards on retry and after stop', async () => {
+  const f = fixture();
+  f.deps.scope = async () => ({ cli: 'codex' });
+  f.deps.canRecoverDraft = () => true;
+  f.deps.paste = async () => { f.keys.push('paste'); f.screen.draft = 'unrelated'; };
+  const c = createMessageStart(f.deps);
+  assert.equal((await c.submit(req())).reason, 'draft_mismatch');
+
+  assert.equal((await c.submit(req('b', 'user'))).reason, 'draft_mismatch');
+  f.screen.draft = '';
+  f.evidence({ disposition: 'unavailable' });
+  assert.equal((await c.submit(req('c', 'user'))).reason, 'evidence_unavailable');
+
+  await c.stop('s');
+  f.evidence({ disposition: 'started' });
+  const lookup = await c.status({ session_instance: 's', chain_id: 'a', attempt_id: 'a', scan: true });
+  assert.equal(lookup.state, 'blocked');
+  assert.ok(lookup.verdicts.every(v => v.state !== 'started'));
+  assert.equal((await c.submit(req('d', 'user'))).state, 'stopped');
+  assert.deepEqual(f.keys, ['paste']);
+});
+
 test('crash around intent is reconciled without repeating keys', async () => {
   const f = fixture(); f.deps.enter = async () => { f.keys.push('enter'); throw Error('lost'); };
   const c = createMessageStart(f.deps); assert.equal((await c.submit(req())).state, 'unavailable');
