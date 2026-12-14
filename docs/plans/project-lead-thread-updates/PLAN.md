@@ -108,6 +108,10 @@ D7 approval question `9e2aebe3-5a23-4f2d-bd08-9858125a0a01`, group `ga-c6460f19-
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | major | Background restart can retract open questions or add a visible restart entry (threads.js:687–703). | Pending | |
+| Intent | major | The recap has no durable query for delivered facts, including cleared blockers (assistant-actions.js:65–69,94–109). | Pending | |
+| Intent | major | Legacy providers lack an explicit supported delivery or paused outcome (lead-input.js:49–58,400–403). | Pending | |
+| Intent | minor | Add the name-guard test selected for viewer app and page changes (test-support/test-map.json:260–272). | Pending | |
 
 ## Prior Work
 
