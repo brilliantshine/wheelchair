@@ -176,3 +176,13 @@ Running 1 test using 1 worker
   ✓  1 [chromium] › test/app-message-start.spec.js:14:1 › failed ordinary delivery offers the agent terminal and hands dismissal to recovery (6.2s)
   1 passed (9.0s)
 ```
+
+### Composer-row and Claude follow-up on verification attempt 3
+
+The GPT report on `75ab00930` independently confirmed the previous footer, warning and context regressions now pass. It also reproduced an indented prompt glyph being selected as a new composer, a blank first row hiding occupied input, and a Claude retry after manual start on a replaced pane. The saved Gemini report passed that revision. These distinct gaps and the overbroad guide claim were handled at `31adee9a2`, with the guide source pointer updated in the evidence commit.
+
+- The machine HTTP route tests now cover both Codex composer-row cases and confirm zero unauthorized keys.
+- The Claude test uses a bound provider transcript containing the manual start. It confirms positive reconciliation on the original pane and zero retry keys when the pane was replaced.
+- Guide coverage names Codex and Claude. The connector reference describes the existing opt-in after a possible paste, and the implementation preserves pane identity checks.
+- `bash machine/test/run.sh machine/test/message-start.test.js machine/test/message-start-core.test.js machine/test/message-start-evidence.test.js machine/test/connectors-contract.test.js machine/test/codex-lead-recovery.test.js` passed 73/73 on the follow-up code.
+- Independent verification and full suite coverage of the follow-up are pending.

@@ -145,6 +145,8 @@ flowchart TD
 
 ## Log
 
+- 2026-12-14 — Verification of `75ab00930` passed the Remediation 2 footer and warning cases but found two distinct Codex composer-row issues, a reproducible Claude earlier-pane duplicate risk and a guide that overstated the connector coverage. The build lead's result queue was blocked. After confirming that lead was idle and stopping it, the thread lead addressed these findings directly at `31adee9a2` under Collin's instruction to work around the app and finish the build. The same-scope checks and full verification remain required.
+
 - Planning scope confirmed after mapping. The local alert sample establishes spread across roles. The cause and provider scope are still subject to the baseline matrix in S1.
 - 2026-12-13 — Merged `origin/main` (`125331f96`, containing #384 `bba71f692`) at `a725bea71` as the comparison/build base before measuring defects or implementing.
 - 2026-12-13 — Decomposed S1–S3 and Check Once Built #1–#2 into T1–T4 (T1–T3 disjoint and parallel; T4 after T1–T3 merge).
