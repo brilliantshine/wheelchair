@@ -25,7 +25,7 @@ function blocked(thread, target, requestedReason) {
   }
 }
 
-async function verdict(hub, thread, target, payload, { held, end }) {
+async function verdict(hub, thread, target, payload, { held, end, deliver }) {
   const record = () => { if (payload.delivery_id) thread.delivered_ids = [...thread.delivered_ids, payload.delivery_id].slice(-500); };
   const sampledAt = payload.sampled_at ?? payload.idle_since;
   const stale = !target.live || !target.ready
@@ -36,15 +36,21 @@ async function verdict(hub, thread, target, payload, { held, end }) {
     if (!target._message_start?.alert) blocked(thread, target, payload.reason);
     record(); await hub.save(thread); return { ok: true };
   }
+  const clearedPromptHold = Boolean(target.prompt_hold);
   if (target.prompt_hold) {
     const card = thread.cards.find(c => c.id === target.prompt_hold.card);
     if (card && !card.answered) resolveCard(card, 'app', 'Cleared');
     delete target.prompt_hold;
   }
-  if (target.turn_ended || held(target) || succession.blocksDelivery(thread, target) || succession.gateClosed(target)
+  const otherHold = held(target) || succession.blocksDelivery(thread, target) || succession.gateClosed(target)
     || require('./handoff.js').frozen(hub, thread) || thread._archive_input_hold
-    || leadInput.hasUnresolvedEnrolledReceipt(thread, target) || leadInput.hasUnsettledCompletionHold(thread, target)) {
-    record(); await hub.save(thread); return { ok: true };
+    || leadInput.hasUnresolvedEnrolledReceipt(thread, target) || leadInput.hasUnsettledCompletionHold(thread, target);
+  if (target.turn_ended || otherHold) {
+    record(); await hub.save(thread);
+    if (target.turn_ended && clearedPromptHold && !otherHold && typeof deliver === 'function') {
+      await deliver();
+    }
+    return { ok: true };
   }
   await hub.save(thread);
   return end();

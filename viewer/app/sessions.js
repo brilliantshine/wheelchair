@@ -3089,6 +3089,17 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
         ...(Number.isInteger(payload.context_tokens) ? { context_tokens: payload.context_tokens } : {}),
         ...(target.active_submit_id ? { submission: { id: target.active_submit_id, state: 'done' } } : {}),
       }, receivedAt, { thread, deliver: shouldDeliver, deferDelivery }),
+      deliver: () => {
+        if (!shouldDeliver || !target.queue?.length) return;
+        if (deferDelivery) {
+          setImmediate(() => {
+            if (hub.closed) return;
+            wakeOrdinary(hub, thread.id, target.name).catch(() => {});
+          });
+          return;
+        }
+        return deliver(hub, thread, target);
+      },
     });
   }
   if (await succession.candidateEvent(hub, thread, target, payload)

@@ -63,7 +63,7 @@ While a Claude, Codex, or Antigravity lead is working, tap **Send now** to try s
 
 Wheelchair starts Antigravity sessions with `queuedMessages: 'send-immediately'`; sessions started before that setting need a restart to pick it up. Terminal **Typing** sends keys directly to the live session and pauses queued chat. If taking control affects an in-progress delivery, the original text stays in chat as **may already be sent** for review, without **Send now**, **Retry delivery** or **Take back** for that entry. Other waiting messages can resume in order after Typing ends, once the terminal is ready and its composer is positively empty.
 
-Source: `machine/test/lead-send-now-evidence.test.js:252-272`, `viewer/app/sessions.js:1428-1437`, `viewer/app/sessions.js:1483-1526`, `viewer/app/sessions.js:1635-1658`, `viewer/app/sessions.js:2862-2920`, `connectors/agy/machine.js:332`, `viewer/pages/term-view.js:440-447`, `viewer/app/typing-transfers.js:92-107`, `viewer/pages/thread.js:2568-2581`, `machine/lib/lead-input.js:186-190`
+Source: `machine/test/lead-send-now-evidence.test.js:252-272`, `viewer/app/sessions.js:1428-1437`, `viewer/app/sessions.js:1483-1526`, `viewer/app/sessions.js:1635-1658`, `viewer/app/sessions.js:2862-2920`, `connectors/agy/machine.js:344`, `viewer/pages/term-view.js:440-447`, `viewer/app/typing-transfers.js:92-107`, `viewer/pages/thread.js:2568-2581`, `machine/lib/lead-input.js:186-190`
 
 ### What does the queue delivery status mean?
 
@@ -93,17 +93,17 @@ If the card says Wheelchair is still checking whether the lead received a messag
 
 For other holds, respond to a prompt or clear or send unfinished text that belongs to you. Closing the stuck-screen card leaves the hold in place. The next quiet check, within about 5 minutes, closes the card as **Cleared** if the screen has cleared, and messages resume when the other delivery checks pass. If the screen is still blocked, the card can return about every 5 minutes.
 
-Source: `machine/lib/activity.js:8`, `machine/lib/activity.js:46-54`, `machine/service.js:3157`, `machine/service.js:3189`, `viewer/app/sessions.js:3083-3084`, `viewer/app/delivery-checks.js:14-31`, `viewer/app/delivery-checks.js:35-38`, `viewer/app/delivery-checks.js:40-42`, `viewer/app/sessions.js:1462-1463`, `viewer/app/sessions.js:1503`, `viewer/app/sessions.js:1520`, `viewer/pages/term-view.js:555-563`, `machine/lib/lead-input.js:1153-1174`
+Source: `machine/lib/activity.js:8`, `machine/lib/activity.js:46-54`, `machine/service.js:3157`, `machine/service.js:3189`, `viewer/app/sessions.js:3083-3084`, `viewer/app/delivery-checks.js:14-31`, `viewer/app/delivery-checks.js:35-38`, `viewer/app/delivery-checks.js:41-43`, `viewer/app/sessions.js:1462-1463`, `viewer/app/sessions.js:1503`, `viewer/app/sessions.js:1520`, `viewer/pages/term-view.js:555-563`, `machine/lib/lead-input.js:1153-1174`
 
 ### What if an agent may have missed a message?
 
 For ordinary queued messages to non-lead agents, Wheelchair checks for evidence that the agent started the message. If it cannot confirm a start, it may try once automatically. If that does not settle delivery, or the screen is unsafe or the agent stops, a needs card can appear: **An agent may have missed a message**. Wheelchair retains the message and holds that agent’s ordinary queue while it checks. Avoid resending the message yourself.
 
-Open the named agent from **Agents** and inspect its screen. Clear a prompt or unrelated draft, then dismiss the card. Wheelchair checks for an earlier start and, if the agent is running and the screen is safe, can try again. If the agent has stopped, dismissal only permits a check for an earlier start; it does not send another message. A later confirmed start closes the card. If you take over Typing while Wheelchair is checking the message, the app waits for manual typing to end and asks before sending another attempt. Other delivery holds still apply.
+Open the named agent from **Agents** and inspect its screen. Clear a prompt or unrelated draft, then dismiss the card. Wheelchair checks for an earlier start and, if the agent is running and the screen is safe, can try again. If the agent has stopped, dismissal only permits a check for an earlier start; it does not send another message. A later confirmed start closes the card. If you take over Typing while Wheelchair is checking the message, the app waits for manual typing to end and asks before sending another attempt. Other delivery holds still apply. For Codex and Claude, if an earlier attempt may have pasted and Wheelchair can no longer check it reliably, delivery stays held to avoid a duplicate, even when a replacement terminal looks ready.
 
 The existing **An agent is stuck on its screen** card can appear before any message is sent when the screen cannot accept it; follow its instructions and the [quiet-screen guidance](#what-if-a-quiet-agent-does-not-get-my-queued-messages). If a missed-message alert replaces it, follow the missed-message card instead.
 
-Source: `viewer/app/sessions.js:2177-2191`, `viewer/app/sessions.js:2221-2250`, `viewer/app/sessions.js:2266-2300`, `viewer/app/message-start.js:64-108`, `viewer/app/message-start.js:139-168`, `viewer/app/delivery-checks.js:7-28`, `machine/lib/message-start.js:87-105`
+Source: `viewer/app/sessions.js:2177-2191`, `viewer/app/sessions.js:2221-2250`, `viewer/app/sessions.js:2266-2300`, `viewer/app/message-start.js:64-108`, `viewer/app/message-start.js:139-168`, `viewer/app/delivery-checks.js:7-26`, `machine/lib/message-start.js:90-111`
 
 ### How do I copy a code block from chat?
 

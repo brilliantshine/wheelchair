@@ -234,15 +234,19 @@ function extractClaudeComposer(pane) {
   for (let i = promptIdx - 1; i >= 0; i--) {
     if (/^─{10,}\s*$/.test(lines[i].trimEnd())) { topRule = i; break; }
   }
-  if (topRule !== -1) {
-    for (let i = promptIdx + 1; i < lines.length; i++) {
-      if (/^─{10,}\s*$/.test(lines[i].trimEnd())) { bottomRule = i; break; }
-    }
+  for (let i = promptIdx + 1; i < lines.length; i++) {
+    if (/^─{10,}\s*$/.test(lines[i].trimEnd())) { bottomRule = i; break; }
   }
-  if (topRule !== -1 && bottomRule !== -1) {
-    const boxLines = lines.slice(topRule + 1, bottomRule);
+  if (bottomRule !== -1) {
+    const startIdx = topRule !== -1 ? topRule + 1 : promptIdx;
+    const boxLines = lines.slice(startIdx, bottomRule);
     boxLines[0] = boxLines[0].replace(/^\s*❯\s?/, '');
-    return { text: boxLines.join('\n').trim(), footer: lines.slice(bottomRule + 1).join('\n') };
+    const footer = lines.slice(bottomRule + 1).join('\n');
+    const hasFooter = /(?:auto mode on|bypass permissions on|\? for shortcuts)/i.test(footer);
+    const wrappedPaste = hasFooter && boxLines.length > 1 &&
+      boxLines.slice(1).every(line => line.trim().length > 0 && !/^\s*❯/.test(line))
+      ? boxLines.map(line => line.trim()).join(' ') : undefined;
+    return { text: boxLines.join('\n').trim(), footer, ...(wrappedPaste !== undefined ? { wrappedPaste } : {}) };
   }
   return { text: lines[promptIdx].replace(/^\s*❯\s?/, '').trim(), footer: lines.slice(promptIdx + 1).join('\n') };
 }
@@ -333,6 +337,7 @@ function claudeTurnEndedInRows(rows, { includeStopSummary = false } = {}) {
   return ended;
 }
 module.exports = {
+  messageStartRecoverDraftMismatch: true,
   tmpEnv(dir) { return dir ? { CLAUDE_CODE_TMPDIR: path.join(dir, 'claude-tmp') } : {}; },
   stylePreviewArgv: model => ['-p', '--model', model, '--permission-mode', 'dontAsk'],
   disableProjectServers(built, dropped) { if (dropped?.length) built.settings.disabledMcpjsonServers = [...(built.settings.disabledMcpjsonServers || []), ...dropped]; },
@@ -446,7 +451,7 @@ module.exports = {
     if (!extracted) return { focused: false, empty: false };
     if (!extracted.text) return { focused: true, empty: true };
     if (isClaudePasteIndicator(extracted.text)) return { focused: true, empty: false, pasteIndicator: true };
-    return { focused: true, empty: false, draft: extracted.text };
+    return { focused: true, empty: false, draft: extracted.text, ...(extracted.wrappedPaste !== undefined ? { wrappedPaste: extracted.wrappedPaste } : {}) };
   },
   observeTerminalState(session, pane) {
     const composerState = module.exports.leadInputComposer(session, pane);
@@ -464,6 +469,7 @@ module.exports = {
         focused: composerState.focused,
         empty: composerState.empty,
         ...(composerState.draft !== undefined ? { draft_text: composerState.draft } : {}),
+        ...(composerState.wrappedPaste !== undefined ? { wrapped_paste_text: composerState.wrappedPaste } : {}),
         ...(composerState.pasteIndicator ? { paste_indicator: true } : {}),
         idle_footer: idleFooter,
       },

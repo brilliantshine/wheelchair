@@ -1,0 +1,211 @@
+{
+  "schema": 1,
+  "title": "How Wheelchair checks that an agent received a message",
+  "source": "plan-proposal",
+  "source_detail": "Agent messages stuck waiting for Enter, PLAN.md",
+  "explanation": "Follow the check for a real start after the message may have been pasted. A manual Enter can settle delivery there, and the picture leaves out the separate lead screen hold before paste.",
+  "groups": [],
+  "nodes": [
+    {
+      "id": "done",
+      "label": "Record one delivery",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 700
+    },
+    {
+      "id": "enter",
+      "label": "Press Enter",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 130,
+      "y": 420
+    },
+    {
+      "id": "gate",
+      "label": "Terminal ready and empty?",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 303,
+      "y": 0
+    },
+    {
+      "id": "hold",
+      "label": "Keep the message waiting",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 390,
+      "y": 420
+    },
+    {
+      "id": "paste",
+      "label": "Paste the message",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 173,
+      "y": 140
+    },
+    {
+      "id": "proof",
+      "label": "Did the agent start?",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 560
+    },
+    {
+      "id": "retry",
+      "label": "Retry within the existing limit",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 700
+    },
+    {
+      "id": "safe",
+      "label": "Safe to press Enter?",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 216,
+      "y": 280
+    },
+    {
+      "id": "wait",
+      "label": "Keep the message and its warning",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 520,
+      "y": 700
+    }
+  ],
+  "edges": [
+    {
+      "id": "enter->proof",
+      "from": "enter",
+      "to": "proof",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "gate->hold",
+      "from": "gate",
+      "to": "hold",
+      "label": "no",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "gate->paste",
+      "from": "gate",
+      "to": "paste",
+      "label": "yes",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "hold->proof",
+      "from": "hold",
+      "to": "proof",
+      "label": "the message may have been pasted",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "paste->safe",
+      "from": "paste",
+      "to": "safe",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "proof->done",
+      "from": "proof",
+      "to": "done",
+      "label": "confirmed",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "proof->retry",
+      "from": "proof",
+      "to": "retry",
+      "label": "no start and retry is safe",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "proof->wait",
+      "from": "proof",
+      "to": "wait",
+      "label": "pending or unclear",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "safe->enter",
+      "from": "safe",
+      "to": "enter",
+      "label": "yes",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "safe->hold",
+      "from": "safe",
+      "to": "hold",
+      "label": "no",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    }
+  ]
+}
