@@ -158,7 +158,32 @@ async function dispatch(hub, input) {
     start: { project: source.project, machine: source.machine },
 
   };
-  if (!['threads', 'thread', 'start', 'message', 'press', 'restart', 'archive', 'refresh', 'board', 'board-group', 'board-move', 'save-idea'].includes(input.action)) throw appError(400, 'unsupported project lead action');
+  if (!['threads', 'thread', 'start', 'message', 'press', 'restart', 'archive', 'refresh', 'board', 'board-group', 'board-move', 'save-idea', 'follow', 'unfollow', 'follows', 'follow-history'].includes(input.action)) throw appError(400, 'unsupported project lead action');
+  if (['follow', 'unfollow', 'follows', 'follow-history'].includes(input.action)) {
+    const projectFollow = require('./project-follow.js');
+    if (input.action === 'follows') {
+      const listed = await projectFollow.list(hub, source);
+      const follows = await Promise.all(listed.follows.map(async (f) => ({ ...f, title: (await clean(f.title)) ?? '[redacted]' })));
+      return { ok: true, follows };
+    }
+    if (input.action === 'follow-history') {
+      if (input.thread !== undefined) {
+        if (typeof input.thread !== 'string' || !input.thread.trim()) throw appError(400, 'thread is required');
+        await policy.target(input.thread);
+      }
+      const hist = await projectFollow.followHistory(hub, source, { thread: input.thread });
+      const follows = await Promise.all(hist.follows.map(async (entry) => ({
+        ...entry,
+        title: (await clean(entry.title)) ?? '[redacted]',
+        facts: await Promise.all(entry.facts.map(async (f) => ({ ...f, label: (await clean(f.label)) ?? '[redacted]' }))),
+      })));
+      return { ok: true, follows };
+    }
+    if (!input.thread || typeof input.thread !== 'string') throw appError(400, 'thread is required');
+    await policy.target(input.thread);
+    if (input.action === 'follow') return projectFollow.follow(hub, source.id, input.thread);
+    return projectFollow.unfollow(hub, source.id, input.thread, { expected_generation: input.expected_generation });
+  }
   if (['board', 'board-group', 'board-move', 'save-idea'].includes(input.action)) {
     const boards = require('./boards.js');
     const scope = { machine: source.machine, project: source.project };

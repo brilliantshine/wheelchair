@@ -54,20 +54,25 @@ class Hub {
     this.reconcileScheduled = new Set();
     this.reconcileTimers = new Set();
     this.reconcilePromises = new Set();
-    this.state.afterSettingsWrite = value => require('./consultation.js').settingsChanged(this, value);
-    this.state.afterThreadWrite = thread => {
+    this.state.afterSettingsWrite = value => {
+      require('./consultation.js').settingsChanged(this, value);
+      setImmediate(() => { if (!this.closed) require('./project-follow.js').reconcileAll(this).catch(() => {}); }).unref?.();
+    };
+    this.state.afterThreadWrite = (thread, meta) => {
       this.threadWork.apply(thread);
       require('./quota-pending.js').publish(this, thread);
       this.assistantNotices.onThreadWrite(thread);
       this.chatCache.invalidate(thread.id);
       require('./consultation.js').threadChanged(this, thread);
       require('./packages.js').afterThreadWrite(this, thread);
+      require('./project-follow.js').afterThreadWrite(this, thread, meta);
     };
     this.state.afterThreadDelete = id => {
       this.threadWork.remove(id);
       require('./quota-pending.js').unpublish(this, id);
       this.assistantNotices.onThreadDelete(id);
       this.chatCache.delete(id);
+      require('./project-follow.js').onThreadDelete(this, id);
     };
     this.stateDir = this.state.dir;
     this.threadsDir = this.state.threadsDir;
@@ -153,6 +158,7 @@ class Hub {
     if (this.closed) return;
     await require('./auto-merge.js').reconcile(this);
     await require('./packages.js').reconcileAll(this, { startup: true });
+    await require('./project-follow.js').reconcileAll(this, { startup: true });
     if (this.closed) return;
     require('./handoff-ops.js').startSweep(this);
     for (const [name, machine] of Object.entries(await this.state.machines())) {
@@ -187,7 +193,7 @@ class Hub {
       this.queueRetryRuns.add(run);
       launch('queueRetryPromise', () => require('./quiet.js').checkQuiet(this).then(() => require('./follow-through.js').check(this)));
     }, this.queueRetryInterval);
-    this.waitTimer = setInterval(() => { if (this.closed) return; launch('waitPromise', () => Promise.allSettled([this.pollWaiting(), this.expireCommands(), this.pollMerged(), require('./packages.js').reconcileAll(this), sessions.retryWaiting(this), sessions.releaseLimits(this), require('./quota-pending.js').tick(this), autoUpdate.flushPending(this)])); }, 60_000);
+    this.waitTimer = setInterval(() => { if (this.closed) return; launch('waitPromise', () => Promise.allSettled([this.pollWaiting(), this.expireCommands(), this.pollMerged(), require('./packages.js').reconcileAll(this), require('./project-follow.js').reconcileAll(this), sessions.retryWaiting(this), sessions.releaseLimits(this), require('./quota-pending.js').tick(this), autoUpdate.flushPending(this)])); }, 60_000);
     this.privateSecretTimer = setInterval(() => { if (this.closed) return; launch('privateSecretPromise', () => require('./private-secrets.js').reconcileAll(this)); }, this.privateSecretInterval ?? 3000);
     this.updateTimer = setInterval(() => { if (this.closed) return; launch('updatePromise', () => autoUpdate.periodicTick(this)); }, this.updateCheckInterval);
     this.transcriptTimer = setInterval(() => { if (this.closed) return; launch('transcriptPromise', () => this.pruneTranscripts()); }, 60_000);
@@ -218,6 +224,7 @@ class Hub {
     this.reconcileScheduled.clear();
     await Promise.allSettled([this.updatePromise, this.nameQueue, this.projectLeadChange, ...this.pollRuns, this.usagePollPromise, this.mergePollPromise, this.asidePromise, this.archivePromise, ...(this.archiveAdvances || []), this.transcriptPromise, this.waitPromise, this.privateSecretPromise, this.queueRetryPromise, ...this.queueRetryRuns, this.handoffSweepPromise, ...this.reconcilePromises, ...this.remotePlanPromises, ...this.state.writes.values(), ...this.threadLocks.values()].filter(Boolean));
     await require('./auto-merge.js').settled(this);
+    await require('./project-follow.js').whenIdle(this);
     if (this.mergePolling) await Promise.allSettled([this.mergePolling]);
     this.chatCache.clear();
     this.assistantNotices.invalidate();
