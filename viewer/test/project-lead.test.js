@@ -3328,8 +3328,12 @@ test('all three structured sent writers store trusted raw_text and public render
   assert.deepEqual(JSON.parse(res.body), attPayload);
 });
 
-test('end-to-end HTTP project-lead handoff through real machine and production routes preserves attribution, bytes after source removal, privacy, and replacement recovery', { timeout: 60000 }, async (t) => {
-  const c = await setupRealMachine();
+for (const symlinkState of [false, true]) test(`end-to-end HTTP project-lead handoff through real machine and production routes preserves attribution, bytes after source removal, privacy, and replacement recovery (symlink state: ${symlinkState})`, { timeout: 60000 }, async (t) => {
+  const c = await setupRealMachine({ beforeViewerStart: symlinkState ? async ({ root, instance }) => {
+    const canonical = path.join(root, 'machine-canonical');
+    await fs.rename(instance.stateDir, canonical);
+    await fs.symlink(canonical, instance.stateDir, 'dir');
+  } : undefined });
   t.after(() => c.close());
   let handoffCopyCalls = 0;
   const origHandoffUploads = c.instance.handoffUploads;
@@ -3355,6 +3359,7 @@ test('end-to-end HTTP project-lead handoff through real machine and production r
   });
   assert.equal(upRes.status, 201);
   const up = await upRes.json();
+  assert.equal(up.path, path.join(c.machineState, 'uploads', sourceId, up.file));
 
   const sourceRawBody = '[wc:project-lead] Source context\n\n[attached: /fake/source-literal.txt]';
   const accepted = await post(c, `/threads/${sourceId}/messages`, { text: sourceRawBody, attachment_refs: [up.ref] });
@@ -3427,6 +3432,8 @@ test('end-to-end HTTP project-lead handoff through real machine and production r
   assert.equal(targetQueue[0].attachments.length, 1);
   assert.equal(targetQueue[0].attachments[0].name, 'handoff-spec.txt');
   const targetFile = targetQueue[0].attachments[0].file;
+  const targetStored = JSON.parse(await fs.readFile(path.join(c.state, 'threads', `${targetId}.json`), 'utf8'));
+  assert.equal(targetStored.sessions.flatMap(s => s.queue || [])[0].attachments[0].path, path.join(c.machineState, 'uploads', targetId, targetFile));
   assert.match(targetFile, /^[0-9]+-/);
 
   const sourceChat = await api(c, `/threads/${sourceId}/chat`);
