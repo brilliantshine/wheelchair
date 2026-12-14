@@ -20,7 +20,10 @@ function extractInputBox(pane) {
   if (borders.length < 2) return null;
   const [bottomIdx, topIdx] = borders;
   const boxLines = lines.slice(topIdx + 1, bottomIdx);
-  const box = boxLines.join('\n').replace(/^> ?/, '').trim();
+  const cleanedBoxLines = boxLines.map((line, idx) => (idx === 0 ? line.replace(/^> ?/, '') : line));
+  if (cleanedBoxLines.length > 1 && /^\s*[↑↓]\s+\d+\s+more\s+lines?\s*$/i.test(cleanedBoxLines[0])) cleanedBoxLines.shift();
+  if (cleanedBoxLines.length > 1 && /^\s*[↑↓]\s+\d+\s+more\s+lines?\s*$/i.test(cleanedBoxLines[cleanedBoxLines.length - 1])) cleanedBoxLines.pop();
+  const box = cleanedBoxLines.join('\n').trim();
   const footer = lines.slice(bottomIdx + 1).join('\n');
   const hasFooter = footer.includes('? for shortcuts') || /\b(?:auto|plan|safe)\s+·\s+/i.test(footer);
   const firstClean = (boxLines[0] || '').replace(/^> ?/, '').trimEnd();
