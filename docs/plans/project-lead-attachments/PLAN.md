@@ -177,7 +177,7 @@ n### Round 1 — 2026-12-13
 | T8 | tricky: Expose the scoped action CLI and document files and handoff | Agent CLI, role, guide/index and app API | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-7 | Spec hub command | done |
 | T9 | tricky: Recover trusted source attachment references from durable and current lead input | New scoped history helper, tests and report | Standard, Gemini gemini-4-hydrogen (high) | wc-e2825bec7f77-worker-18 | Spec hub command and attachment history fixtures | done |
 | T10 | Refresh guide source references against the integrated build | User guide citations and report | Standard, Gemini gemini-4-hydrogen | wc-e2825bec7f77-worker-22 | Protocol rules and diff check | done |
-| T11 | Verify real project-lead handoff through normal routes and render trusted queued attribution | Full-chat queued attribution and integrated hub/browser fixtures | Standard, Gemini gemini-4-hydrogen (high) | wc-e2825bec7f77-worker-21 | Spec hub and browser commands | in_progress |
+| T11 | Verify real project-lead handoff through normal routes and render trusted queued attribution | Full-chat queued attribution and integrated hub/browser fixtures | Standard, Gemini gemini-4-hydrogen (high) | wc-e2825bec7f77-worker-21 | Spec hub and browser commands | done |
 
 ## Log
 
@@ -248,3 +248,7 @@ n### Round 1 — 2026-12-13
 
 - 2026-12-14 — T10 accepted (band: scout): 78 protocol checks and diff check passed. Scout found only Source citation changes across 14 guides, with new direct attachment references. Checkpoint pla-t10-1-accept enrolled no media; T11 checkout has the exact thread.js the guide used, to confirm again at final integration.
 - 2026-12-14 — Choice: T10, citation remap: preserve accurate T8 protocol anchors and user-facing prose, and cite a single take-back range covering both branches.
+
+- 2026-12-14 — T11 accepted (band: bigger-scout): 197 hub and 56 browser checks passed on independent rerun, including signed-in target byte access after source deletion, zero additional copy on replay, and exact attributed queued/sent browser rows. The final thread.js matches the guide's checked bytes. Enrolled no-media checkpoint pla-t11-2-accept.
+- 2026-12-14 — Choice: T11, queued attribution: use the trusted per-row attribution before the legacy prefix, retain raw text and disable ordinary Take back for an attributed queued row.
+- 2026-12-14 — Choice: T11, fixture scope: use the remember cookie, a pass-through copy count and before/after file identity and bytes; seed accepted sent rows because fixture tmux does not run provider turns. Record exact test seams in the report.
