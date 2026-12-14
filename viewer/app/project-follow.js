@@ -673,7 +673,7 @@ async function follow(hub, destinationId, sourceId, options = {}) {
             throw appError(409, 'operation_id conflict');
           }
           const existing = dest._project_follows?.[sourceId];
-          if (existing && existing.status === 'active' && existing.generation === priorOp.generation) {
+          if (existing && ['active', 'paused'].includes(existing.status) && existing.generation === priorOp.generation) {
             result = {
               ok: true,
               already_following: true,
@@ -714,7 +714,7 @@ async function follow(hub, destinationId, sourceId, options = {}) {
           };
           return;
         }
-        if (existing && existing.status === 'active') {
+        if (existing && ['active', 'paused'].includes(existing.status)) {
           if (opId) {
             recordOp(dest, opId, { action: 'follow', source_id: sourceId, generation: existing.generation, at: nowIso });
             await hub.save(dest);
