@@ -45,6 +45,12 @@ verified-by:
   - round: 7
     lane: Gemini 4 Neon
     checks: Passed exact Spec commands and Check Once Built, exact citation and visual audit
+  - round: 8
+    lane: GPT-6.2 Sol
+    checks: Exact full-run retry, indexed source reads, Check Once Built and visual comparisons
+  - round: 8
+    lane: Gemini 4 Neon
+    checks: Exact full-run retry, indexed source reads, Check Once Built and visual comparisons
 ---
 
 # Completion Report — Follow thread updates as they happen
@@ -230,3 +236,10 @@ The full browser suite had 3,401 passes and 57 skips. The machine name-guard fai
 
 
 T21 uses the thread work index for eligible follow destinations. Background work opens only those destinations and exact attached source snapshots. Startup reconciles persisted state after seeding the index, and source compaction still requires durable cursor proof. The integrated retry command and the three follow files passed all 321 checks, including C1 and C3. C2 passed all three Chromium and Firefox cases. The authenticated restarted-hub queue probe passed, and all 1,298 guide source citations and 209 local links passed their check.
+
+
+### Round 8
+
+Both verifiers checked `f14eeb5560cab15d3b9216b4d1d2ed46a80643b3`. The three full-run retry files passed all 275 checks independently in each lane, including all 15 previous failures. The GPT verifier checked exact source, settings and cursor-gated compaction reads and preserved 101 pending facts without opening unrelated archive bodies. Both verifiers passed C1, C2 and C3 and the 126 browser checks, and published both sets of approved visual comparisons in cohort `08faf140-329b-492e-bb7a-671b3baee3cc`. The existing name guard matched on the comparison commit. The GPT verifier reproduced an intermittent large project-read timeout on the same comparison test and route. Timing and port errors in picker runs cleared on isolated reruns. The Gemini viewer Spec passed all 288.
+
+The GPT verifier found that repeating Follow immediately after a reconnect or a handoff abort could replace a still-paused membership and strand its pending facts. T22 treats paused membership as current for a repeated Follow and exact operation replay. Both integrated authenticated probes passed. The two regression cases verify that reconciliation resumes the same generation and makes the saved fact eligible for delivery. All 48 integrated follow and recovery checks passed, including C1 and C3, and all three C2 browser cases passed.
