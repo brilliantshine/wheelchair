@@ -1,6 +1,6 @@
 ---
 slug: project-lead-thread-updates
-status: ready-for-review
+status: approved
 created: 2026-12-13
 ---
 
@@ -82,8 +82,23 @@ D7 approval question `9e2aebe3-5a23-4f2d-bd08-9858125a0a01`, group `ga-c6460f19-
 - Save update provenance on the queue item and its submission. A trusted app-created update is informational. Hide its agent input and reply in user chat, and exclude its queue entries from user counts and user queue actions. Deny state-changing project-lead actions and cards in the update turn, including delayed replay and a still-uncertain submit. The next actual user turn retains its existing authority. Keep project and privilege checks on all routes. Keep updates pending for running sessions that lack the updated role or a compatible machine version until safe delivery is possible.
 - While an update has a reserved, active, or uncertain turn on the target, suppress Send now on the full project-lead page and decline the server-side action before reordering or marking the user's queued message. The message remains visible and queued. The next user message runs as its own ordinary turn once matching turn-end evidence arrives or the old session is confirmed ended and its admission status is reconciled or held. Never pass unresolved authority state to a different user turn or treat queued user text as part of an update.
 - Support legacy connectors including Pi/OpenRouter through the existing idle-only machine submit path without receipt enrollment. Bind a durable update submit ID to the session instance before paste through both transport paths. Reuse the existing legacy submit-status route or extend its persisted attempt record narrowly to track these app entries. For both paths, count delivery only when the matching machine input receipt proves consumption or a bound connector transcript records the submitted update as actual input. For legacy connectors use provider evidence from the bound session transcript after the saved submit baseline, matching the server-generated attempt marker and exact submitted update. A keypress, successful transport response, inconclusive verifier, or unrelated turn event is insufficient. Persist positive evidence so a lost response can be reconciled. Recover the attempt after machine restart and pin unresolved attempts to the originating session. Retry only on definite no effect with the same attempt or after retiring a proven-unsent attempt. A missing legacy receipt is ambiguity unless the machine proves no effect. Keep uncertain work pending and visible in follow delivery status without retrying on a new session. Detect incompatible old machine versions before submit and show a paused reason in the follow result and follow status, independent of provider.
-- Reconcile uncertain updates in the background. If one remains uncertain after ordinary reconciliation, use the existing non-chat delivery status area for a short explanation and a **Resume chat** button on the popup and full conversation, including when there are zero queued user inputs. Preserve user chat and card answers queued during the hold. Enqueueing either does not restart the lead. Resume chat rechecks the same attempt and does nothing destructive if it has already settled. If still uncertain, save a conversation-level recovery operation keyed to the exact original session and update attempt before requesting its stop. Coalesce repeated presses. Make the operation the owner of stop, replacement and queue handoff until the replacement identity and transferred queue are committed together. Use existing start attempt identity to reconcile a crash or lost start reply before attempting another start. A fresh hub reads the operation and resumes or offers retry on that same operation. If consumption evidence arrives before any stop request, resume the existing lead once its turn settles. After the stop request, finishing that recovery still belongs to the operation even if late evidence settles the update. During this window both chat and card answers enter the durable recovery queue in order, including when there is no live session. Do not use the ordinary no-live-lead restart or its card filtering until the operation completes. Confirm the original session ended before starting the replacement. Honor typing, permission, explicit stop, and machine availability holds. Keep the attempt and authority fence on the old session for delayed evidence. Once it is confirmed ended, detach the unresolved private update from admission on the replacement, keeping it pending for reconciliation and available to recaps. Deliver queued messages and card answers in order with their usual authority before new background updates. Keep an actionable retry status if stopping or starting fails. This recovery is specific to an uncertain private update and does not relax admission for unresolved user input.
+- Reconcile uncertain updates in the background. If one remains uncertain after ordinary reconciliation, use the existing non-chat delivery status area for a short explanation and a **Resume chat** button on the popup and full conversation, including when there are zero queued user inputs. Preserve user chat and card answers queued during the hold. Enqueueing either does not restart the lead. Resume chat rechecks the same attempt and does nothing destructive if it has already settled. If still uncertain, save a conversation-level recovery operation keyed to the exact original session and update attempt before requesting its stop. Coalesce repeated presses. Make the operation the owner of stop, replacement and queue handoff until the replacement identity and transferred queue are committed together. Use existing start attempt identity to reconcile a crash or lost start reply before attempting another start. A fresh hub reads the operation and resumes or offers retry on that same operation. If reliable evidence resolves the uncertainty before the stop request, cancel the pending stop. If the update was consumed, let its turn settle. If it had no effect, release the cleared admission hold and allow ordinary delivery on the existing lead. After the stop request, finishing that recovery still belongs to the operation even if late evidence settles the update. During this window both chat and card answers enter the durable recovery queue in order, including when there is no live session. Do not use the ordinary no-live-lead restart or its card filtering until the operation completes. Confirm the original session ended before starting the replacement. Honor typing, permission, explicit stop, and machine availability holds. Keep the attempt and authority fence on the old session for delayed evidence. Once it is confirmed ended, detach the unresolved private update from admission on the replacement, keeping it pending for reconciliation and available to recaps. Deliver queued messages and card answers in order with their usual authority before new background updates. Keep an actionable retry status if stopping or starting fails. This recovery is specific to an uncertain private update and does not relax admission for unresolved user input.
 - Provide a read-only project-lead action that returns recent qualifying facts by source from the current follow generation, including delivered updates and their current open or cleared state when applicable. Apply the same scope rules as follow. Preserve at least the latest 50 facts per active followed thread, plus all pending facts, independently of source compaction or conversation restart. Use stable per-source order and expose a truncated indicator when more facts existed. The project lead uses this action for user-requested recaps and reads the source thread for detail. This is a bounded recent history of follow activity.
+
+### Update delivery
+
+```mermaid
+flowchart TD
+  A["A followed thread has a question, blocker, or completion"] --> B["Save the change and queue the update"]
+  B --> C["Send when the project lead is ready"]
+  C --> D{"Can we confirm the lead received it?"}
+  D -- Yes --> E["Record delivery without adding it to chat"]
+  D -- Still uncertain --> F["Keep the update pending and show Resume chat"]
+  F -- Resume chat pressed --> G["Recheck the original delivery"]
+  G -- Uncertainty cleared --> H["Continue on the current lead"]
+  G -- Still uncertain --> I["Confirm the old lead stopped before starting a replacement"]
+  I --> J["Deliver saved messages and card answers on the replacement"]
+```
 
 ### Followed threads list
 
@@ -219,13 +234,13 @@ D7 approval question `9e2aebe3-5a23-4f2d-bd08-9858125a0a01`, group `ga-c6460f19-
 
 **Lanes:** intent gpt / gpt-6.2-sol, mechanics gemini / gemini-4-neon. Cross-family: yes.
 
-**Input:** `893a9649f540a8d9153be5b910c3f2fe787b21a5`. **State:** reserved.
+**Input:** `893a9649f540a8d9153be5b910c3f2fe787b21a5`. **Outcome:** clean.
 
 **Changed since Round 7:** Persist recovery ownership through confirmed stop, replacement and queue transfer, including late settlement and zero queued input. Use the manual trigger in focused checks.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
-| Intent | minor | Definite no-effect evidence before stop should cancel pending recovery as consumption evidence does (PLAN.md:84–85). | Pending | |
+| Intent | minor | Definite no-effect evidence before stop should cancel pending recovery as consumption evidence does (PLAN.md:84–85). | upheld | Cancel the planned stop before dispatch on either positive evidence or definite no effect. |
 | Intent | minor | Check once built: a replacement that started before its reply was lost should be adopted once (machine/service.js:2046–2055,2065–2077). | check-once-built | C3. |
 
 ## Prior Work
@@ -250,3 +265,5 @@ Split approved after Round 6. Dependent stub handoff complete on card `f8ef3d46-
 Frozen split scope: `{"title":"Recover chat automatically when a followed update gets stuck","summary":"Build on Follow thread updates as they happen (thread 20356466d8cb, docs/plans/project-lead-thread-updates/PLAN.md). When the app cannot confirm whether a background update reached the project lead, let a queued chat message or card answer trigger one safe restart so the user can continue without pressing Resume chat. Preserve open questions, queued messages and answers, and the unresolved update. Confirm the old session ended before continuing on the replacement. Keep recovery out of chat and honor manual stops.","depends_on_parent":true,"group":"80f5b7ba"}`
 
 Split decision card: `566c28ad-b08f-4162-8c9b-c165f467bcf4` (Round 6). Confirmation card: `ce167537-7cb1-43ea-89a8-86f92f720cd7`.
+
+Build readiness checked after plan review. Hub and local machine service answered the session query. Both services are active, Codex is available locally, and Codex preflight passed. The app rechecks machine version and sign-in when Start building is pressed.
