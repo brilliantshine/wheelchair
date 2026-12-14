@@ -272,3 +272,24 @@ The GPT verifier found that repeating Follow immediately after a reconnect or a 
 ### Round 9
 
 Both verifiers passed `f6df0971091c9d2a16669451873973692cb726b2`. They checked that repeat Follow and exact operation replay preserve the current generation, pending updates become eligible after reconnect or handoff abort, and old operation identities cannot change a later generation. The exact archive retry passed all 275 checks. The three Check Once Built scenarios passed again, and the paired phone and desktop evidence was enrolled under `follow-updates-verification-9-checkpoint`, cohort `5fbf4054-04c8-4ee9-8779-5b3fc564948d`. The Accepted Risks table remains empty.
+
+## Pull request readiness
+
+Merging main at `e5855382edd09d805281337e7cccb3c4c2860c80` brought in project-lead memory and the Enter delivery repair. The merge keeps follow updates read-only across both action paths and preserves the exact reservation while it waits for project admission. Independent verification passed the merged runtime, the three recovery scenarios, and the three approved visual comparisons. The first full run exposed a queue test that assumed its explicit reconciliation would run first, and a gallery navigation timeout. The retry changed only the queue test to check durable settlement of the exact update. Independent verification passed the retry and the gallery scenario.
+
+The second full run tested the exact retry commit.
+
+```text
+commit 5bd05edd912bf273a4e09efc1411b2476fda78fc
+suite viewer-browser exit 0 seconds 1440
+suite viewer-node exit 0 seconds 495
+suite machine exit 1 seconds 767
+suite test-support exit 0 seconds 83
+suite sensitivity exit 0 seconds 4
+suite codex exit 0 seconds 18
+suite install exit 0 seconds 86
+suite sudo-helper exit 0 seconds 10
+suite secret-helper exit 0 seconds 33
+```
+
+Viewer Node passed all 3,145 tests. The browser suite passed 3,435 tests and skipped 57. The machine suite's only failure was `tool names do not dispatch outside connectors` in `machine/test/name-guard.test.js:143`. It reported the same two provider-name comparisons in `viewer/pages/settings.js:2801` and `:2803` on the tested commit and comparison commit. The verifier confirmed the match. This report update contains documentation only.
