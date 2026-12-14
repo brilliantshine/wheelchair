@@ -185,7 +185,7 @@ n### Round 1 — 2026-12-13
 | T16 | tricky: Preserve consistent stored upload paths under a symlinked machine state directory | Machine stored upload admission and real hub/machine integration regression | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-30 | Spec machine and hub commands | done |
 | T17 | tricky: Preserve user-authored literal prefixes and queued take-back with attachments | Hub take-back, both composer queue paths and targeted regressions | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-32 | Spec hub and browser commands, C1 | done |
 | T18 | tricky: Preserve exact delivered file-message body in the popup | Popup human bubble rendering and focused browser regression | Standard, GPT gpt-6.1-terra (high) | wc-e2825bec7f77-worker-35 | Spec browser command and exact sent body check | done |
-| T19 | tricky: Preserve focus after opening a popup with a loading draft | Popup focus/readiness and app-assistant-popup regression | Standard, Gemini | — | Failed popup spec and Spec browser gate | pending |
+| T19 | tricky: Preserve focus after opening a popup with a loading draft | Popup focus/readiness and app-assistant-popup regression | Standard, GPT | — | Failed popup spec and Spec browser gate | pending |
 | T20 | tricky: Test take-back pending and recovery across a real disconnect boundary | Project-lead disconnect browser fixture | Standard, GPT | — | Failed project-lead case and Spec browser gate | pending |
 
 ## Log
@@ -310,3 +310,5 @@ n### Round 1 — 2026-12-13
 - 2026-12-14 — Choice: T18, rendering and fixture: keep the exact body for project-lead, structured and trusted attributed rows while preserving the unstructured personal assistant trim. Use the existing durable sent-row fixture and stable CSS file locator.
 
 - 2026-12-14 — Both independent verifiers passed attempt 5 on 288b4e858. Its completed full run found two branch failures: popup focus after draft readiness in both browsers, and the popup disconnect pending assertion in Chromium. The unrelated mockup waitForURL timeout and machine name guard reproduced at the comparison commit. T19 and T20 cover the branch failures.
+
+- 2026-12-14 — T19 same-provider attempt pla-t19-1 remained blocked in the Antigravity third-party pool until Dec 17 at 13:34:21 PST. Retired unstarted worker-36 and used Standard GPT under standing card d23dfe9d-f623-4866-82b1-519a38712914 with the same brief and validation.
