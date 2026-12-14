@@ -189,7 +189,7 @@ n### Round 1 — 2026-12-13
 | T20 | tricky: Test take-back pending and recovery across a real disconnect boundary | Project-lead disconnect browser fixture | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-37 | Failed project-lead case and Spec browser gate | done |
 | T21 | tricky: Match structured sent receipts before transcript control interpretation | Shared transcript parser, hub receipt glue and HTTP regressions | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-40 | Spec hub and focused connector, cache and chat checks | done |
 | T22 | tricky: Bind Pi file sends to their actual transcript turn | Pi delivery and parser, Pi-only receipt glue and focused HTTP regressions | Standard, GPT gpt-6.1-terra (xhigh) | wc-e2825bec7f77-worker-46 | Spec and Pi delivery/transcript checks | in_progress |
-| T23 | tricky: Keep literal Codex wrapper-shaped user turns with recorded replies | Codex parser and focused hub projection tests | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-44 | Spec hub and Codex parser/receipt/tail checks | in_progress |
+| T23 | tricky: Keep literal Codex wrapper-shaped user turns with recorded replies | Codex parser and focused hub projection tests | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-44 | Spec hub and Codex parser/receipt/tail checks | done |
 
 ## Log
 
@@ -337,3 +337,6 @@ n### Round 1 — 2026-12-13
 - 2026-12-14 — T22 first GPT attempt stopped at 41138cd03 after reproducing the missing Pi reply. The legacy acknowledgement has no native coordinate. The high-effort retry calls out a write-ahead per-submit correlation or durable native transcript-boundary proof, including delayed acceptance, cold/warm and repeat checks. No production change was accepted from the first worker.
 
 - 2026-12-14 — T22 high-effort worker reproduced the same issue at d2e64eece and produced no implementation. The xhigh retry specifies the exact Pi legacy submit reservation boundary and the native record matcher. No product or validation gate is relaxed.
+
+- 2026-12-14 — T23 accepted (band: self) on dab240f65. All 202 Spec hub and 109 focused parser/cache tests passed independently. The underlying receipt probe and new cold/warm HTTP regressions preserve wrapper-shaped user turns and replies with genuine wrappers still hidden. Checkpoint pla-t23-2-accept has no media.
+- 2026-12-14 — Choice: T23, identity: retain candidate response offsets without assigning wrapper ordinals. Use provider event offsets only when the wrapper text has one candidate. Focused tests include delayed tail evidence and genuine neighboring wrappers.
