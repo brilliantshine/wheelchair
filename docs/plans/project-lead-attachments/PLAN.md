@@ -120,6 +120,17 @@ n### Round 1 — 2026-12-13
 | Intent | major | Stale saves from an open composer can erase another composer's recovered draft after acknowledgment (`thread.js:577-581,5984-5986`, `assistant-popup.js:710`). | upheld | Reconcile every project-lead draft writer against the last persisted revision. |
 | Intent | minor | The targeted browser command omits `app-take-back.spec.js`, which covers existing popup and lost-response behavior. | upheld | Add the existing suite to the targeted browser command. |
 
+### Round 4 — 2026-12-13
+
+**Lanes:** intent and mechanics pending.
+
+**Input:** `78b822ace`. **State:** reserved.
+
+**Changed since Round 3:** shared project-lead draft revisions and conflict handling, safe send clearing, stale-view and overlapping-send browser cases, and the existing take-back spec command.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
