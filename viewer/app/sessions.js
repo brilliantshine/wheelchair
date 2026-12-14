@@ -2778,10 +2778,13 @@ async function takeBack(hub, thread, { id, at, ack }) {
   const msgAt = typeof at === 'string' && at.trim() ? at.trim() : '';
   if (!msgId && !msgAt) throw appError(400, 'missing message id or timestamp');
   if (thread.project_lead && msgId) {
-    const recovery = thread._take_back_recovery?.[msgId];
+    const recoveryMap = thread._take_back_recovery;
+    const recovery = recoveryMap && typeof recoveryMap === 'object' && !Array.isArray(recoveryMap) && Object.hasOwn(recoveryMap, msgId)
+      ? recoveryMap[msgId]
+      : null;
     if (ack === true) {
       if (recovery) {
-        delete thread._take_back_recovery[msgId];
+        delete recoveryMap[msgId];
         await hub.save(thread);
       }
       return { acknowledged: true };
@@ -2830,7 +2833,14 @@ async function takeBack(hub, thread, { id, at, ack }) {
     if (thread.project_lead) {
       const recovery = { text: removed.text, attachments: Array.isArray(removed.attachments) ? removed.attachments : [] };
       thread._take_back_recovery ||= {};
-      thread._take_back_recovery[removed.id] = recovery;
+      if (removed.id) {
+        Object.defineProperty(thread._take_back_recovery, removed.id, {
+          value: recovery,
+          writable: true,
+          enumerable: true,
+          configurable: true,
+        });
+      }
       await hub.save(thread);
       return { taken_back: true, text: recovery.text, attachments: require('./project-lead-attachments.js').publicAttachments(recovery.attachments) };
     }

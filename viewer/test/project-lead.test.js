@@ -2,10 +2,12 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { api, card, close, event, machinePost, setup, thread, waitForHubEffect } = require('./helpers/app.js');
-const { makeDir } = require('./helpers/server.js');
+const { makeDir, startServer } = require('./helpers/server.js');
+const { setupRealMachine } = require('./helpers/real-machine.js');
 const { Hub } = require('../app/hub.js');
 const settings = require('../app/settings.js');
 const sessions = require('../app/sessions.js');
@@ -2499,41 +2501,188 @@ test('settings: actual Settings Off response while stop is pending confirms stop
 test('project lead attachment admission binds ordered references and survives failed startup and take-back', async (t) => {
   const c = await setup(); t.after(() => close(c)); await seed(c);
   const id = await enableAndCreate(c);
-  const rejected = await post(c, `/threads/${id}/messages`, { text: '', attachment_refs: ['foreign'] });
-  assert.equal(rejected.status, 400); assert.equal(starts(c, id).length, 0);
-  const hub = new Hub({ stateDir: c.state });
+  for (const bad of [['foreign'], ['__proto__'], ['toString'], Array.from({ length: 101 }, () => crypto.randomUUID())]) {
+    const rejected = await post(c, `/threads/${id}/messages`, { text: '', attachment_refs: bad });
+    assert.equal(rejected.status, 400);
+  }
+  assert.equal(starts(c, id).length, 0);
+
+  // Isolated registry/cap/display-name validation checks without touching c.state concurrently.
+  const unitHub = new Hub({ stateDir: await makeDir('pl-attach-unit-') });
+  await unitHub.state.init();
   const attachments = require('../app/project-lead-attachments.js');
-  const record = await hub.thread(id);
-  const a = await attachments.register(hub, record, '/uploads/one', 'one.txt');
-  const b = await attachments.register(hub, record, '/uploads/two', 'two.txt');
+  const unitThread = { ...emptyThread({ machine: 'hub', project }), project_lead: true };
+  await unitHub.save(unitThread);
+  const uOne = await attachments.register(unitHub, unitThread, '/uploads/1-one.txt', 'Project Spec (Final v2).pdf');
+  const uTwo = await attachments.register(unitHub, unitThread, '/uploads/2-two.txt', '../dir\\sub/\x00\nNotes\x1b [1].txt');
+  const uDot = await attachments.register(unitHub, unitThread, '/uploads/3-file', '../\x00..');
+  assert.equal(uOne.name, 'Project Spec (Final v2).pdf');
+  assert.equal(uOne.file, '1-one.txt');
+  assert.equal(uTwo.name, 'Notes [1].txt');
+  assert.equal(uTwo.file, '2-two.txt');
+  assert.equal(uDot.name, 'file');
   const requests = [];
-  const passThrough = hub.client.passThrough.bind(hub.client);
-  hub.client.passThrough = async (machine, route, method, body) => {
+  unitHub.client.passThrough = async (machine, route, method, body) => {
     requests.push({ machine, route, method, body });
     return { status: 200, body: { files: body.files.map(file => ({ file, path: `/uploads/${file}` })) } };
   };
-  await assert.rejects(attachments.resolve(hub, record, [a.ref, 'foreign']), { status: 400 });
+  const protoRef = crypto.randomUUID();
+  const protoRegistry = Object.assign(Object.create({ [protoRef]: { ref: protoRef, file: '9-proto.txt', name: 'proto.txt', path: '/uploads/9-proto.txt' } }), { [uOne.ref]: uOne, [uTwo.ref]: uTwo });
+  const unitRecord = { ...unitThread, _project_lead_uploads: protoRegistry };
+  for (const invalid of [[uOne.ref, 'foreign'], [uOne.ref, '__proto__'], [uOne.ref, 'toString'], [protoRef], Array.from({ length: 101 }, () => uOne.ref)]) {
+    await assert.rejects(attachments.resolve(unitHub, unitRecord, invalid), { status: 400 });
+  }
   assert.equal(requests.length, 0);
-  const ordered = await attachments.resolve(hub, record, [b.ref, a.ref]);
-  assert.deepEqual(ordered, [b, a]);
-  assert.deepEqual(requests[0].body, { thread_id: id, files: ['two', 'one'] });
-  hub.client.passThrough = passThrough;
+  const hundred = Array.from({ length: 100 }, (_, i) => (i % 2 === 0 ? uTwo.ref : uOne.ref));
+  const resolvedHundred = await attachments.resolve(unitHub, unitRecord, hundred);
+  assert.equal(resolvedHundred.length, 100);
+  assert.equal(requests.length, 1);
+  assert.deepEqual(await attachments.resolve(unitHub, unitRecord, [uTwo.ref, uOne.ref, uTwo.ref]), [uTwo, uOne, uTwo]);
+
+  const uploadBase = `${c.server.url}/api/threads/${id}`;
+  const uploadHeaders = { 'x-graph-token': c.server.token, origin: new URL(uploadBase).origin, 'content-type': 'application/octet-stream' };
+  const upA = await fetch(`${uploadBase}/uploads?name=${encodeURIComponent('one.txt')}`, { method: 'POST', headers: uploadHeaders, body: 'one' });
+  assert.equal(upA.status, 201);
+  const a = await upA.json();
+  const upB = await fetch(`${uploadBase}/uploads?name=${encodeURIComponent('../sub/\x00\ntwo (final).txt')}`, { method: 'POST', headers: uploadHeaders, body: 'two' });
+  assert.equal(upB.status, 201);
+  const b = await upB.json();
+  assert.equal(b.name, 'two (final).txt');
+  const ordered = [b, a];
+
   c.machine.startOk = false;
+  await c.server.stop();
+  const hub = new Hub({ stateDir: c.state });
+  await hub.state.init();
   const result = await hub.withThread(id, async () => require('../app/project-lead.js').message(hub, await hub.thread(id), 'exact\nbody', ordered));
   assert.match(result.start_error, /start refused/);
   const saved = await hub.thread(id);
   const row = saved.sessions.at(-1).queue.find(item => item.id === result.id);
   assert.equal(row.text, 'exact\nbody'); assert.deepEqual(row.attachments, ordered);
   row.submit_id = 'uncertain'; await hub.save(saved);
-  await assert.rejects(hub.withThread(id, async () => sessions.takeBack(hub, await hub.thread(id), { id: result.id })), { status: 409 });
-  delete row.submit_id; saved.taken_back = Array.from({ length: 60 }, (_, i) => ({ id: `old-${i}` })); await hub.save(saved);
-  const returned = await hub.withThread(id, async () => sessions.takeBack(hub, await hub.thread(id), { id: result.id }));
+  await hub.close();
+
+  const restartEnv = { WHEELCHAIR_AGY: '', WHEELCHAIR_MODELS: c.models, WHEELCHAIR_MODELS_CACHE: c.modelsCache };
+  c.server = await startServer({ cacheRoot: c.server.root, stateDir: c.state, env: restartEnv });
+  assert.equal((await post(c, `/threads/${id}/take-back`, { id: result.id })).status, 409);
+  assert.equal((await post(c, `/threads/${id}/take-back`, { id: '__proto__' })).status, 404);
+
+  await c.server.stop();
+  const capHub = new Hub({ stateDir: c.state });
+  await capHub.state.init();
+  const capThread = await capHub.thread(id);
+  const capRow = capThread.sessions.at(-1).queue.find(item => item.id === result.id);
+  delete capRow.submit_id;
+  capThread.taken_back = Array.from({ length: 60 }, (_, i) => ({ id: `old-${i}` }));
+  await capHub.save(capThread);
+  await capHub.close();
+
+  c.server = await startServer({ cacheRoot: c.server.root, stateDir: c.state, env: restartEnv });
+  const firstTakeBack = await post(c, `/threads/${id}/take-back`, { id: result.id });
+  assert.equal(firstTakeBack.status, 200);
+  // Drop/ignore first successful response and verify malformed IDs never 500.
+  assert.equal((await post(c, `/threads/${id}/take-back`, { id: '__proto__' })).status, 404);
+  assert.equal((await post(c, `/threads/${id}/take-back`, { id: 'toString' })).status, 404);
+  assert.deepEqual((await post(c, `/threads/${id}/take-back`, { id: '__proto__', ack: true })).body, { acknowledged: true });
+
+  await c.server.stop();
+  c.server = await startServer({ cacheRoot: c.server.root, stateDir: c.state, env: restartEnv });
   const expected = { taken_back: true, text: 'exact\nbody', attachments: [b, a].map(({ ref, file, name }) => ({ ref, file, name })) };
-  assert.deepEqual(returned, expected);
-  const restarted = new Hub({ stateDir: c.state });
-  assert.deepEqual(await restarted.withThread(id, async () => sessions.takeBack(restarted, await restarted.thread(id), { id: result.id })), expected);
+  const replayed = await post(c, `/threads/${id}/take-back`, { id: result.id });
+  assert.equal(replayed.status, 200);
+  assert.deepEqual(replayed.body, expected);
   const projected = await api(c, `/threads/${id}/chat`);
-  assert.doesNotMatch(JSON.stringify(projected.body), /\/uploads\/(one|two)/);
-  assert.deepEqual(await restarted.withThread(id, async () => sessions.takeBack(restarted, await restarted.thread(id), { id: result.id, ack: true })), { acknowledged: true });
-  await assert.rejects(restarted.withThread(id, async () => sessions.takeBack(restarted, await restarted.thread(id), { id: result.id })), { status: 404 });
+  assert.doesNotMatch(JSON.stringify(projected.body), /\/fake\/uploads\/|_take_back_recovery|_project_lead_uploads/);
+  assert.equal(projected.body.taken_back.length, 50);
+  const listed = await api(c, '/threads');
+  assert.doesNotMatch(JSON.stringify(listed.body), /\/fake\/uploads\/|_take_back_recovery|_project_lead_uploads/);
+  assert.deepEqual((await post(c, `/threads/${id}/take-back`, { id: result.id, ack: true })).body, { acknowledged: true });
+  assert.deepEqual((await post(c, `/threads/${id}/take-back`, { id: result.id, ack: true })).body, { acknowledged: true });
+  const settled = await post(c, `/threads/${id}/take-back`, { id: result.id });
+  assert.equal(settled.status, 404);
+  assert.equal(Object.hasOwn(settled.body, 'text'), false);
+  assert.equal(Object.hasOwn(settled.body, 'attachments'), false);
+});
+
+test('project lead attachment admission, safe display names and take-back recovery survive HTTP hub restart with real machine', { timeout: 60000 }, async (t) => {
+  const context = await setupRealMachine();
+  let restartedServer = null;
+  t.after(async () => {
+    try { await restartedServer?.stop(); } finally { await context.close(); }
+  });
+  await thread(context, { project: context.project, cli: 'claude' });
+  assert.equal((await preferences(context, { project_leads: 'on' })).status, 200);
+  const made = await create(context, 'hub', context.project);
+  assert.equal(made.status, 200, JSON.stringify(made.body));
+  const id = made.body.thread;
+
+  const base = `${context.server.url}/api/threads/${id}`;
+  const headers = { 'x-graph-token': context.server.token, origin: new URL(base).origin, 'content-type': 'application/octet-stream' };
+  const upA = await fetch(`${base}/uploads?name=${encodeURIComponent('one.txt')}`, { method: 'POST', headers, body: 'first bytes' });
+  assert.equal(upA.status, 201);
+  const a = await upA.json();
+  const upB = await fetch(`${base}/uploads?name=${encodeURIComponent('C:\\Users\\collin\\sub/\x00\nMy Report (2).txt')}`, { method: 'POST', headers, body: 'second bytes' });
+  assert.equal(upB.status, 201);
+  const b = await upB.json();
+  assert.equal(b.name, 'My Report (2).txt');
+  assert.equal(b.file, path.basename(b.path));
+  assert.match(b.file, /^2-.*My-Report--2-\.txt$/);
+
+  for (const bad of [['__proto__'], ['toString'], [crypto.randomUUID()], Array.from({ length: 101 }, () => a.ref)]) {
+    assert.equal((await post(context, `/threads/${id}/messages`, { text: '', attachment_refs: bad })).status, 400);
+  }
+
+  // Start the lead with an initial message so the next attachment-bearing message stays queued.
+  const first = await post(context, `/threads/${id}/messages`, { text: 'warm up' });
+  assert.equal(first.status, 202, JSON.stringify(first.body));
+
+  const queued = await post(context, `/threads/${id}/messages`, { text: 'exact\nbody', attachment_refs: [b.ref, a.ref, b.ref] });
+  assert.equal(queued.status, 202, JSON.stringify(queued.body));
+  const msgId = queued.body.id;
+  assert.ok(msgId);
+
+  const firstTakeBack = await post(context, `/threads/${id}/take-back`, { id: msgId });
+  assert.equal(firstTakeBack.status, 200);
+  // Intentionally ignore the first successful take-back response to simulate a dropped HTTP reply.
+
+  assert.equal((await post(context, `/threads/${id}/take-back`, { id: '__proto__' })).status, 404);
+  assert.equal((await post(context, `/threads/${id}/take-back`, { id: 'constructor' })).status, 404);
+
+  const cacheRoot = context.server.root;
+  const restartEnv = { WHEELCHAIR_MODELS: path.join(context.root, 'models'), WHEELCHAIR_MODELS_CACHE: path.join(context.root, 'models-cache.json') };
+  await context.server.stop();
+  restartedServer = await startServer({ cacheRoot, stateDir: context.state, env: restartEnv });
+  context.server = restartedServer;
+
+  const expected = {
+    taken_back: true,
+    text: 'exact\nbody',
+    attachments: [b, a, b].map(({ ref, file, name }) => ({ ref, file, name })),
+  };
+  const replay = await post(context, `/threads/${id}/take-back`, { id: msgId });
+  assert.equal(replay.status, 200);
+  assert.deepEqual(replay.body, expected);
+
+  const uploadRootPattern = new RegExp(path.join(context.machineState, 'uploads').replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const chat = await api(context, `/threads/${id}/chat`);
+  assert.equal(chat.status, 200);
+  assert.doesNotMatch(JSON.stringify(chat.body), uploadRootPattern);
+  assert.doesNotMatch(JSON.stringify(chat.body), /_take_back_recovery|_project_lead_uploads/);
+  const listed = await api(context, '/threads');
+  assert.equal(listed.status, 200);
+  assert.doesNotMatch(JSON.stringify(listed.body), uploadRootPattern);
+  assert.doesNotMatch(JSON.stringify(listed.body), /_take_back_recovery|_project_lead_uploads/);
+
+  const ack1 = await post(context, `/threads/${id}/take-back`, { id: msgId, ack: true });
+  assert.equal(ack1.status, 200); assert.deepEqual(ack1.body, { acknowledged: true });
+  const ack2 = await post(context, `/threads/${id}/take-back`, { id: msgId, ack: true });
+  assert.equal(ack2.status, 200); assert.deepEqual(ack2.body, { acknowledged: true });
+
+  const afterAck = await post(context, `/threads/${id}/take-back`, { id: msgId });
+  assert.equal(afterAck.status, 404);
+  assert.equal(Object.hasOwn(afterAck.body, 'text'), false);
+  assert.equal(Object.hasOwn(afterAck.body, 'attachments'), false);
+
+  const resent = await post(context, `/threads/${id}/messages`, { text: 'exact\nbody', attachment_refs: replay.body.attachments.slice(0, 2).map(item => item.ref) });
+  assert.equal(resent.status, 202, JSON.stringify(resent.body));
 });

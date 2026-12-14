@@ -1118,6 +1118,8 @@ async function listThreads(hub, lean = true, options = {}) {
       delete thread._live_restart;
       delete thread._live_restart_history;
       delete thread._ended_restart_identities;
+      delete thread._take_back_recovery;
+      delete thread._project_lead_uploads;
       delete thread._proposal;
       delete thread.local_run_id;
       delete thread.private_secret_admissions;
@@ -1422,7 +1424,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
       }
       let message;
       // Saved under the lock; the delivery wake runs after it, so the machine call holds no thread lock.
-      await hub.enqueue(thread, lead.name, String(body.text || ''), 'user', false, { deliver: false, onEnqueued: item => { if (attachments) item.attachments = attachments; message = item; } });
+      await hub.enqueue(thread, lead.name, messageText, 'user', false, { deliver: false, onEnqueued: item => { if (attachments) item.attachments = attachments; message = item; } });
       wakeLead = lead.name;
       return { queued: true, id: message.id, at: message.at };
     });
