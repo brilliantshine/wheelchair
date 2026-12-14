@@ -15,6 +15,9 @@ verified-by:
   - round: 4
     lane: Gemini (gemini-4-neon)
     checks: GPT Firefox fixture repairs
+  - round: 5
+    lane: Gemini (gemini-4-neon)
+    checks: GPT final test fixture repair and integrated build
 ---
 
 # Completion Report — Give the project lead a lasting memory
@@ -46,7 +49,7 @@ None.
 
 ## Validation evidence
 
-The implementation commit is `4f0f750248b482217a943f1edd2adc419ffd0eb6`. The [task reports](reports/) retain focused worker commands, provenance and evidence. Integrated check logs and isolated probe scripts are under `/tmp/wc-e3ed47db7e64-memory` on hearth.
+The first implementation checkpoint was `4f0f750248b482217a943f1edd2adc419ffd0eb6`. The final tested commit is `ef539635b62c3a8765d0dd070194a150a08c9e3b`. The [task reports](reports/) retain focused worker commands, provenance and evidence. Integrated check logs and isolated probe scripts are under `/tmp/wc-e3ed47db7e64-memory` on hearth.
 
 ### Check Once Built
 
@@ -77,9 +80,35 @@ Independent verification of `cb7718cf4de9a111a1ab8f93cc0258fa14d682d1` returned 
 
 The first repository full run required remediation. Its unedited summary and failure disposition are in [REMEDIATION-1.md](REMEDIATION-1.md).
 
+Third repository full run. The viewer Node suite passed 3,091 tests. Browser tests reported 3,417 passed, 57 skipped, and one matching baseline failure. The machine suite reported 1,713 passed and one matching baseline failure. The runner summary is reproduced below.
+
+```text
+commit ef539635b62c3a8765d0dd070194a150a08c9e3b
+suite viewer-browser exit 1 seconds 1990
+suite viewer-node exit 0 seconds 685
+suite machine exit 1 seconds 1043
+suite test-support exit 0 seconds 119
+suite sensitivity exit 0 seconds 5
+suite codex exit 0 seconds 25
+suite install exit 0 seconds 92
+suite sudo-helper exit 0 seconds 10
+suite secret-helper exit 0 seconds 33
+```
+
+Both failing cases reproduced at comparison commit `16bca475165285b189c210b9c828c1637c15b5fe`.
+
+- Firefox, `viewer/test/app-mockups.spec.js:1276`, “the stored reply renders and, from an older row, Mockups, history and new messages keep the row and focus.” Both runs failed the same scroll-offset assertion with `40.4000244140625` px against a 1 px maximum. The exact test failed with that offset in the repeated comparison run. Its log is `baseline-mockup-anchor-final.log`.
+- `machine/test/name-guard.test.js`, “tool names do not dispatch outside connectors.” Both runs raised `AssertionError` for the `'gemini'` comparisons at `viewer/pages/settings.js:2801` and `:2803`. The comparison log is `comparison-name-guard.log`.
+
+The full run has coverage under the same-test, same-error baseline rule. The exact failure comparisons are in `full-run-ef53963/baseline.txt`.
+
+#### Focused checks after the full run
+
+None.
+
 ## Known gaps / residual risks
 
-Both requested live replacement paths ran on the isolated Pi/OpenRouter lane. Browser privacy across the other provider connectors was covered by deterministic transcript tests. The machine name-guard baseline failure is recorded above.
+Both requested live replacement paths ran on the isolated Pi/OpenRouter lane. Deterministic transcript tests covered browser privacy across the other provider connectors. The full run recorded two matching baseline failures.
 
 ## Remediation rounds
 
@@ -92,3 +121,5 @@ Round 2 passed independently on `a6d8e53a27db39e6eb8b351c77b8cc499be44042`. The 
 Round 3 passed independently on `e350e3ac2d2ed5b3c78ee32d9a1d285957c3052a`. The full run then passed all 3,091 viewer Node tests and raised two Firefox fixture failures alongside the confirmed main baseline issues. The full summary and baseline reruns are recorded in [REMEDIATION-3.md](REMEDIATION-3.md). The Archive fixture now consumes full thread data while keeping compact pagination, and the Agents fixture holds polling while measuring static geometry. Integrated Chromium and Firefox reruns passed all 12 selected Archive cases and both Agents geometry checks. The focused log files are `R6-integrated.log` and `R7-integrated.log`.
 
 Round 4 on `d7cfd17aea92464bf314e172f6aa0d5a4df52ecd` passed C1–C5 and the archive retry. The broader Firefox retry found an Agents fixture startup deadlock when navigation and the page both requested agent data. The repaired geometry test now measures all nine boxes in one browser evaluation with regular polling. The patch passed eight repetitions across Chromium and Firefox. See [REMEDIATION-4.md](REMEDIATION-4.md).
+
+Round 5 independently passed on `ef539635b62c3a8765d0dd070194a150a08c9e3b`, including the full Firefox retry (83 passed, 15 skipped), the approved Spec commands, C1–C5, and all five approved visual comparisons. The last application-code change preceded the repeated isolated Pi/OpenRouter runs. The final verifier checked that same-code live evidence for normal and silent replacement. The subsequent repository full run passed both earlier Firefox fixture regressions.
