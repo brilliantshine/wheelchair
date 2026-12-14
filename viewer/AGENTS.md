@@ -81,6 +81,8 @@ inside `docs/plans/<plan>/(artifacts|graphs)`.
 | `app/boards.js` | Per-project kanban board store, groups, lane and group placement, and lifecycle hooks. |
 | `app/project-lead.js` | Project lead lifecycle, status, canonical project and generation admission, and stopping current or retired sessions. |
 | `app/project-lead-memory.js` | Project lead memory reads, revision-checked writes and source resolution shared by the browser and agent actions. |
+| `app/project-memory-proof.js` | Validates the delivered human input and current machine turn before applying a chat correction. |
+| `app/project-lead-fence.js` | Orders project-lead actions against removal before either takes ordinary project or thread locks. |
 | `app/package-completion.js` | Current merge evidence and reopened work for owned package members. |
 | `app/packages.js` | Package roadmap, member actions, and durable finish reconciliation after Archive and handoff ownership settle. |
 | `app/project-lead-actions.js` | Project lead action authorization, project-scoped reads and writes. |
