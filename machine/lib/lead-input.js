@@ -75,13 +75,22 @@ function hasFollowInputProof(rec) {
 function hasBoundQueueDiscard(rec, ev) {
   const bound = rec?.transcript_record;
   const observed = ev?.transcript_record;
-  return rec?.kind === 'follow_update' && !hasFollowInputProof(rec)
-    && ev?.disposition === 'unsent' && ev.reason === 'queued_discarded'
-    && bound?.type === 'queued_command' && observed?.type === 'queued_command'
-    && Number.isInteger(bound.offset) && bound.offset >= 0
-    && Number.isInteger(bound.end_offset) && bound.end_offset > bound.offset
-    && bound.offset === observed.offset && bound.end_offset === observed.end_offset
-    && bound.queued_id === observed.queued_id;
+  if (rec?.kind !== 'follow_update' || hasFollowInputProof(rec)
+      || ev?.disposition !== 'unsent' || ev.reason !== 'queued_discarded'
+      || observed?.type !== 'queued_command'
+      || !Number.isSafeInteger(observed.offset) || observed.offset < 0
+      || !Number.isSafeInteger(observed.end_offset) || observed.end_offset <= observed.offset) return false;
+  if (bound != null) {
+    return bound.type === 'queued_command'
+      && bound.offset === observed.offset && bound.end_offset === observed.end_offset
+      && bound.queued_id === observed.queued_id;
+  }
+  const boundary = rec.boundary;
+  return Boolean(rec.attempt_id && rec.enter_attempted && boundary?.kind === 'file'
+    && typeof boundary.file === 'string' && boundary.file
+    && Number.isSafeInteger(boundary.dev) && Number.isSafeInteger(boundary.ino)
+    && Number.isSafeInteger(boundary.offset) && boundary.offset >= 0
+    && observed.offset >= boundary.offset);
 }
 
 function formatFollowUpdate(rec) {
@@ -377,6 +386,7 @@ async function reconcileReceiptLocked(service, session, rec, adapter, defaultAcc
           rec.disposition = 'unsent';
           rec.permanent = true;
           rec.reason = ev.reason || 'confirmed_unsent';
+          if (ev.reason === 'queued_discarded') rec.transcript_record = ev.transcript_record;
           if (ev.boundary !== undefined) rec.boundary = ev.boundary;
           delete rec.text;
           await service.leadTerminal?.clearOwnedDraftLocked?.(session, rec.id);
@@ -1363,6 +1373,17 @@ async function verifyLeadInputReceipt(service, name, receiptId, text, { session,
         await service.leadTerminal?.clearOwnedDraftLocked?.(session, receiptId);
         if (supportsRecallGuard(service, session, adapter)) {
           await service.leadTerminal?.setClaudeRecallGuardLocked?.(session, { receipt_id: receiptId, turn_id: rec.intended_turn_id || null, state: 'queued_in_provider' });
+        }
+      } else if (hasBoundQueueDiscard(rec, ev)) {
+        rec.disposition = 'unsent';
+        rec.permanent = true;
+        rec.reason = ev.reason;
+        rec.transcript_record = ev.transcript_record;
+        if (ev.boundary !== undefined) rec.boundary = ev.boundary;
+        delete rec.text;
+        await service.leadTerminal?.clearOwnedDraftLocked?.(session, receiptId);
+        if (supportsRecallGuard(service, session, adapter)) {
+          await service.leadTerminal?.setClaudeRecallGuardLocked?.(session, { receipt_id: receiptId, turn_id: null, state: 'none' });
         }
       } else if (ev?.disposition === 'unsent') {
         rec.enter_attempted = false;
