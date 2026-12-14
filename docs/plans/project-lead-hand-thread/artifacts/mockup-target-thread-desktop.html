@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Target thread with active project-lead handoff (Desktop)</title>
+<style>
+  :root {
+    --bg: #14161a; --panel: #1c1f25; --panel-2: #23262d; --panel-3: #181a1e; --band: #161a20;
+    --line: #2a2f38; --line-2: #3a3f48;
+    --ink: #e6e8ec; --ink-2: #c5cad3; --dim: #8b929e;
+    --accent: #5b9dd9; --accent-ink: #0e1114; --accent-soft: #1a2230; --accent-line: #3a5778;
+    --accent-text: #7fb4e6; --accent-hi: #a9cdf0; --accent-chip: #1f2b3a; --accent-vis: #5b9dd9;
+    --good: #4ea87b; --good-soft: #1d2a23; --good-line: #3f7a5c; --good-text: #8fd0ad;
+    --warn: #d9a441; --warn-bg: #241f15; --warn-line: #5c4a24;
+    --bad: #c4645f; --bad-text: #e09a96; --bad-bg: #2a1a19;
+    --human: #23303f;
+    --sans: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+    --nav-h: 64px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1280px; height: 800px; overflow: hidden; background: var(--bg); color: var(--ink); font: 14px/1.45 var(--sans); }
+  a { color: var(--accent-text); text-decoration: none; }
+  button, .btn { font: inherit; font-size: 13px; border-radius: 8px; border: 1px solid var(--line);
+    background: transparent; color: var(--ink-2); display: inline-flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer; }
+  .btn.small, button.small { min-height: 30px; padding: 5px 11px; font-size: 12px; border-radius: 6px; }
+  .dotmark { width: 7px; height: 7px; border-radius: 50%; background: #6b7280; flex: none; display: inline-block; }
+  .dotmark.blue { background: var(--accent-vis); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-vis) 24%, transparent); }
+  .dotmark.green { background: var(--good); }
+  .badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--dim); white-space: nowrap; }
+  .badge.accent { color: var(--accent-hi); border-color: var(--accent-line); background: var(--accent-chip); }
+
+  /* Top nav */
+  #app-nav { display: flex; align-items: center; gap: 16px; height: 64px; padding: 10px 24px;
+    background: var(--panel); border-bottom: 1px solid var(--line); }
+  .brand { display: flex; align-items: center; gap: 10px; color: var(--ink); font-weight: 700; font-size: 16px; }
+  .logo { width: 26px; height: 26px; border-radius: 7px; background: var(--accent); color: var(--accent-ink);
+    display: flex; align-items: center; justify-content: center; }
+  .hubline { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border: 1px solid var(--line);
+    border-radius: 999px; background: var(--bg); font-size: 12px; color: var(--dim); }
+  .hubline .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--good); }
+  .seg { display: flex; gap: 2px; padding: 3px; border-radius: 9px; background: var(--bg); border: 1px solid var(--line); }
+  .seg a { padding: 6px 14px; border-radius: 6px; color: var(--ink-2); font-size: 13px; display: inline-flex; align-items: center; gap: 6px; min-height: 30px; }
+  .seg a[aria-current="page"] { background: var(--line); color: var(--ink); font-weight: 600; }
+  .seg .count { color: var(--dim); }
+  .spacer { flex: 1; }
+  .needs-count { color: var(--dim); font-size: 13px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); }
+
+  /* 3-column shell */
+  .shell { display: grid; grid-template-columns: 270px minmax(0, 1fr) 260px; height: calc(800px - 64px); }
+  .col-list { border-right: 1px solid var(--line); padding: 16px 12px; display: flex; flex-direction: column; gap: 4px; background: var(--bg); }
+  .new-btn { display: flex; align-items: center; justify-content: center; min-height: 34px; border-radius: 8px;
+    background: var(--accent); color: var(--accent-ink); font-weight: 600; font-size: 13px; margin-bottom: 10px; }
+  .group-label { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); padding: 10px 10px 6px; }
+  .row { display: flex; flex-direction: column; gap: 3px; padding: 10px; border-radius: 8px; color: var(--ink-2); }
+  .row.current { background: var(--panel-2); color: var(--ink); font-weight: 600; }
+  .row .top { display: flex; align-items: center; gap: 8px; }
+  .row .title { font-size: 13px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .sub { font-size: 12px; color: var(--dim); padding-left: 15px; font-weight: 400; }
+
+  /* Main column */
+  .col-main { display: flex; flex-direction: column; min-width: 0; }
+  .thread-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 24px;
+    background: var(--bg); border-bottom: 1px solid var(--line); }
+  .title-block { flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .thread-title-line { display: flex; align-items: center; gap: 8px; }
+  .thread-head h1 { margin: 0; font-size: 16px; font-weight: 600; }
+  .thread-sub-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .lead-chip { padding: 1px 7px; border: 1px solid var(--line); border-radius: 999px; color: var(--accent-text); font-size: 11px; }
+  .thread-head .meta { font-family: var(--mono); font-size: 11px; color: var(--dim); }
+  .head-actions { display: flex; align-items: center; gap: 8px; }
+
+  /* Active handoff banner below thread header */
+  .delegation-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    padding: 9px 24px; background: var(--accent-soft); border-bottom: 1px solid var(--accent-line); }
+  .delegation-bar-inner { width: 100%; max-width: 820px; margin: 0 auto; display: flex; align-items: center; gap: 10px; }
+  .delegation-info { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .delegation-lead { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--ink); white-space: nowrap; }
+  .delegation-sep { color: var(--accent-line); }
+  .delegation-target { font-size: 12.5px; color: var(--accent-hi); font-weight: 500; white-space: nowrap; }
+  .delegation-boundary { font-size: 12.5px; color: var(--ink-2); white-space: nowrap; }
+  .delegation-stop { flex: none; min-height: 28px; padding: 4px 12px; font-size: 12px; font-weight: 600;
+    border-radius: 6px; border: 1px solid var(--accent-line); background: var(--panel); color: var(--ink); }
+  .delegation-stop:hover { border-color: var(--bad); color: var(--bad-text); background: var(--bad-bg); }
+
+  /* Pinned progress */
+  #pinned { background: var(--band); border-bottom: 1px solid var(--line); padding: 8px 24px; }
+  .card-progress { max-width: 820px; margin: 0 auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    padding: 9px 14px; display: flex; align-items: center; gap: 12px; }
+  .progress-label { font-size: 13px; font-weight: 600; }
+  .progress-text { font-size: 12px; color: var(--dim); flex: 1; }
+  .segs { display: flex; gap: 3px; width: 120px; }
+  .segs span { flex: 1; height: 5px; border-radius: 2px; background: var(--line-2); }
+  .segs span.on { background: var(--good); }
+
+  /* Chat */
+  .chat-wrap { flex: 1; min-height: 0; overflow: hidden; max-width: 820px; width: 100%; margin: 0 auto; padding: 20px 24px;
+    display: flex; flex-direction: column; gap: 16px; }
+  .bubble { max-width: 80%; font-size: 14px; line-height: 1.5; }
+  .bubble.human { align-self: flex-end; padding: 11px 14px; border-radius: 12px 12px 4px 12px; background: var(--human); }
+  .bubble.human .by-assistant { display: block; margin-bottom: 4px; font-size: 11px; color: var(--accent-hi); font-weight: 500; }
+  .bubble.human.card { background: transparent; color: var(--dim); border: 1px solid var(--line); font-size: 12px; padding: 6px 10px; border-radius: 10px; }
+  .lead-by { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--dim); }
+  .lead-avatar { width: 22px; height: 22px; border-radius: 50%; background: var(--accent-chip); border: 1px solid var(--accent-line);
+    color: var(--accent-text); font-size: 11px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; }
+  .bubble.assistant { align-self: flex-start; max-width: 88%; color: var(--ink); margin-top: -8px; }
+  .bubble.assistant p { margin: 0 0 6px; }
+  code { font-family: var(--mono); font-size: 12.5px; background: var(--panel-2); padding: 1px 5px; border-radius: 4px; }
+  .working { display: flex; align-items: center; gap: 8px; color: var(--dim); font-size: 13px; }
+  .spinner { width: 15px; height: 15px; border: 2px solid var(--accent-line); border-top-color: var(--accent-text); border-radius: 50%; }
+
+  /* Composer */
+  .composer { padding: 10px 24px 14px; max-width: 820px; width: 100%; margin: 0 auto; }
+  .composer-box { border: 1px solid var(--line-2); background: var(--panel); border-radius: 10px; padding: 10px 12px;
+    display: flex; align-items: center; gap: 10px; }
+  .composer-placeholder { flex: 1; font-size: 13px; color: var(--dim); }
+  .icon-btn { width: 34px; height: 34px; min-height: 34px; padding: 0; border-radius: 8px; border: 1px solid var(--line); color: var(--dim); }
+  .send-btn { width: 34px; height: 34px; min-height: 34px; padding: 0; border-radius: 8px; background: var(--accent); border: 0; color: var(--accent-ink); font-weight: 700; }
+
+  /* Right sidebar (Files) */
+  .col-side { border-left: 1px solid var(--line); padding: 20px; background: var(--panel-3); position: relative; }
+  .side-head { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); margin-bottom: 12px; }
+  .file-row { display: flex; align-items: center; justify-content: space-between; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--ink-2); font-family: var(--mono); }
+  .file-row:last-child { border-bottom: 0; }
+  .wc-asst-float { position: absolute; right: 20px; bottom: 20px; background: var(--accent); color: var(--accent-ink);
+    border: 0; border-radius: 999px; padding: 11px 16px; font-weight: 600; font-size: 13px; box-shadow: 0 4px 20px #0008; }
+</style>
+</head>
+<body>
+  <header id="app-nav">
+    <div class="brand">
+      <div class="logo"><svg width="16" height="16" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="27" cy="41" r="17"/><path d="M10 6l4 1.5 5 22.5h26l3 17"/><circle cx="27" cy="41" r="4" fill="currentColor" stroke="none"/></svg></div>
+      <span>Wheelchair</span>
+    </div>
+    <div class="hubline"><span class="dot"></span><span>hub · mac-mini</span></div>
+    <nav class="seg">
+      <a href="#" aria-current="page">Threads <span class="count">8</span></a>
+      <a href="#">Projects</a>
+      <a href="#">Agents <span class="count">3</span></a>
+      <a href="#">Settings</a>
+    </nav>
+    <div class="spacer"></div>
+    <div class="needs-count">0 needs</div>
+  </header>
+
+  <div class="shell">
+    <nav class="col-list">
+      <div class="new-btn">+ New thread</div>
+      <div class="group-label">Project lead</div>
+      <div class="row">
+        <div class="top"><span class="dotmark blue"></span><span class="title">wheelchair · Project lead</span></div>
+        <div class="sub">Driving 2 threads · Following 4</div>
+      </div>
+      <div class="group-label">wheelchair</div>
+      <div class="row current">
+        <div class="top"><span class="dotmark blue"></span><span class="title">Fix mobile header wrapping</span></div>
+        <div class="sub">Driven by project lead · Building</div>
+      </div>
+      <div class="row">
+        <div class="top"><span class="dotmark green"></span><span class="title">Audit dark-mode card contrast</span></div>
+        <div class="sub">Driven by project lead · Planning</div>
+      </div>
+      <div class="row">
+        <div class="top"><span class="dotmark"></span><span class="title">Refactor webhook retry backoff</span></div>
+        <div class="sub">Following · Plan ready</div>
+      </div>
+    </nav>
+
+    <main class="col-main">
+      <section class="thread-head">
+        <div class="title-block">
+          <div class="thread-title-line">
+            <h1>Fix mobile header wrapping</h1>
+          </div>
+          <div class="thread-sub-line">
+            <span class="badge accent">Building</span>
+            <span class="lead-chip">Claude</span>
+            <span class="meta">wheelchair / mobile-header · lead · mac-mini</span>
+          </div>
+        </div>
+        <div class="head-actions">
+          <button type="button" class="btn small">Agents</button>
+          <button type="button" class="btn small">Export</button>
+        </div>
+      </section>
+
+      <section class="delegation-bar" role="status" aria-label="Active project lead handoff">
+        <div class="delegation-bar-inner">
+          <div class="delegation-info">
+            <span class="delegation-lead"><span class="dotmark blue"></span>Project lead is driving</span>
+            <span class="delegation-sep">·</span>
+            <span class="delegation-target">Target: PR ready</span>
+            <span class="delegation-sep">·</span>
+            <span class="delegation-boundary">Ask before pushing</span>
+          </div>
+          <button type="button" class="delegation-stop">Stop handoff</button>
+        </div>
+      </section>
+
+      <section id="pinned" aria-label="Pinned">
+        <div class="card-progress">
+          <span class="progress-label">Building</span>
+          <span class="progress-text">2 of 4 tasks done · mac-mini</span>
+          <div class="segs"><span class="on"></span><span class="on"></span><span></span><span></span></div>
+        </div>
+      </section>
+
+      <div class="chat-wrap">
+        <div class="bubble human card">Your project lead: Picked Start building</div>
+
+        <div class="lead-by"><span class="lead-avatar">L</span><span>Lead</span></div>
+        <div class="bubble assistant">
+          <p>Starting implementation now. Should I keep the existing breakpoint at 480px or tighten it to 430px for narrow phones?</p>
+        </div>
+
+        <div class="bubble human">
+          <span class="by-assistant">From your project lead</span>
+          Keep the 480px breakpoint so existing CSS media queries stay consistent, and add a test at 390px.
+        </div>
+
+        <div class="lead-by"><span class="lead-avatar">L</span><span>Lead</span></div>
+        <div class="bubble assistant">
+          <p>Got it — keeping 480px and adding a 390px Playwright check. Updating <code>viewer/pages/thread.css</code> now.</p>
+        </div>
+
+        <div class="working">
+          <span class="spinner"></span>
+          <span>The lead is working</span>
+        </div>
+      </div>
+
+      <div class="composer">
+        <div class="composer-box">
+          <span class="composer-placeholder">Message the lead</span>
+          <button type="button" class="icon-btn" aria-label="Attach">📎</button>
+          <button type="button" class="send-btn" aria-label="Send">→</button>
+        </div>
+      </div>
+    </main>
+
+    <aside class="col-side">
+      <div class="side-head">Files</div>
+      <div class="file-row"><span>viewer/pages/thread.css</span><span class="dim">M</span></div>
+      <div class="file-row"><span>viewer/test/header.spec.js</span><span class="dim">A</span></div>
+      <div class="file-row"><span>docs/plans/…/PLAN.md</span><span class="dim">M</span></div>
+      <button type="button" class="wc-asst-float">Project lead</button>
+    </aside>
+  </div>
+</body>
+</html>
