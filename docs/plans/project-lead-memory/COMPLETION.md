@@ -6,6 +6,9 @@ verified-by:
   - round: 1
     lane: Gemini (gemini-4-neon)
     checks: GPT implementation and integration
+  - round: 2
+    lane: Gemini (gemini-4-neon)
+    checks: GPT remediation and integration
 ---
 
 # Completion Report — Give the project lead a lasting memory
@@ -15,11 +18,11 @@ verified-by:
 | Spec item | Origin | Implemented at (file:line) | Validated by |
 |-----------|--------|----------------------------|--------------|
 | 1. Canonical project scope, generation, removal and reconnect, and preservation within a generation | this run | `viewer/app/project-lead.js:52`, `:119`, `:437`, `viewer/app/routes.js:353`, `:421`, `viewer/app/project-lead-fence.js:9` | Project lead, removal, and multi-repo Node suites. C4 and C5. |
-| 1. Generation-bounded evidence, retired history, proven-unsent cancellation, unknown-delivery receipt reconciliation, and refusal of old mutations | this run | `viewer/app/project-lead-memory.js:41`, `viewer/app/routes.js:353`, `viewer/app/sessions.js:4614`, `:4694`, `viewer/pages/thread.js:1182`, `:2574`, `:2613` | Project lead and removal Node suites, message-start and Send now suites. C4 and C5. |
+| 1. Generation-bounded evidence, retired history, proven-unsent cancellation, unknown-delivery receipt reconciliation, and refusal of old mutations | this run | `viewer/app/project-lead-memory.js:41`, `viewer/app/routes.js:353`, `viewer/app/sessions.js:4620`, `:4700`, `viewer/pages/thread.js:1182`, `:2574`, `:2613` | Project lead and removal Node suites, message-start and Send now suites. C4 and C5. |
 | 1. Fresh read-only copy, live copy admission, and current conversation queue | this run | `machine/service.js:461`, `:1997`, `viewer/app/project-lead.js:183`, `viewer/app/project-lead-memory.js:243`, `:255` | Machine project lead and message-start suites, viewer project lead and removal suites. |
 | 1. Bounded entries, revisions, attribution, paging, search, and dedicated projections with private browser tool details | this run | `viewer/app/project-lead-memory.js:123`, `:144`, `:170`, `:232`, `:268`, `connectors/hub-common.js:165` | Memory, chat, assistant-render, and provider tests. C1, C2. |
 | 2. Authenticated browser and live project-lead actions, shared mutations and stopped review | this run | `viewer/app/project-lead-actions.js`, `viewer/app/project-lead-memory.js:232`, `:255`, `:268` | Memory tests for stopped, superseded, disabled, other roles, agents, machines and projects. C2. |
-| 2. Lookup in the same substantive turn, including both replacement paths and consultation, and role rules for learning and conflicts | this run | `protocol/app/project-lead.md:23`, `viewer/app/project-lead.js:279`, `:326`, `viewer/app/sessions.js:4458` | Protocol and isolated lifecycle fixtures. Separate live model evidence in C3. |
+| 2. Lookup in the same substantive turn, including both replacement paths and consultation, and role rules for learning and conflicts | this run | `protocol/app/project-lead.md:23`, `viewer/app/project-lead.js:279`, `:326`, `viewer/app/sessions.js:4464` | Protocol and isolated lifecycle fixtures. Separate live model evidence in C3. |
 | 2. Bounded evidence, stable excerpts, and atomic, fingerprinted agent request replay and duplicate detection | this run | `viewer/app/project-lead-memory.js:57`, `:72`, `:106`, `:123`, `:170`, `:228` | Memory tests for source scope, hidden or absent evidence, path validation, retries, conflicts and duplicates. |
 | 3. Revision-checked correction in browser and chat, trusted same-turn human proof, and preservation of original attribution | this run | `viewer/pages/project-lead-memory.js:59`, `viewer/app/project-lead-memory.js:170`, `:232`, `viewer/app/project-memory-proof.js:6`, `machine/service.js:7366` | Memory and proof suites, machine correction proof fixtures, and C2. |
 | 4. Review and edit on the full project-lead thread, approved responsive states, keyboard and focus, refresh and error handling | this run | `viewer/pages/thread.js:1182`, `viewer/pages/project-lead-memory.js:14`, `:32`, `:59`, `:79`, `:90`, `:112`, `viewer/pages/project-lead-memory.css` | Project lead browser suite in Chromium and Firefox, approved mockup comparison, C2. |
@@ -77,3 +80,5 @@ Both requested live replacement paths ran on the isolated Pi/OpenRouter lane. Br
 Round 1 addressed existing CLI output order, project-lead fixture admission, legacy Threads summary selection, and ordinary split dispatch. The gallery fixture now checks the exact direct picture URL at navigation commit. See [REMEDIATION-1.md](REMEDIATION-1.md) and reports R1 through R5 for the original failures and focused repair checks.
 
 The integrated repairs at `45965d9dbb6530c5ad839d6111d4737d12212a08` passed each C1–C5 probe again. This includes actual Pi memory lookups before replying with Orchid Beacon after normal replacement and Juniper Lantern after silent replacement. Both live paths used the same ordinary first question. The isolated run removed its private tmux server and state and reported no leftover processes. The repaired API, lifecycle, removal, memory, correction-proof, known-paths and CLI Node tests reported 153 passed. The legacy and cached Threads selections and C4 passed in Chromium and Firefox.
+
+Round 2 passed independently on `a6d8e53a27db39e6eb8b351c77b8cc499be44042`. The retry browser files reported 390 passed and 30 skipped. The retry Node files passed. Actual Pi runs confirmed C1 and both C3 paths. All five comparison pairs published. A final source audit then corrected 14 guide references shifted by R3 and R4.
