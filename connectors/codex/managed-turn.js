@@ -33,62 +33,119 @@ function codexComposer(pane) {
   return { found: false, isEmpty: false, hasPendingText: false };
 }
 
-function hasCodexOverlay(pane) {
-  if (typeof pane !== 'string') return false;
-  return /Do you trust the contents|Choose your color scheme|Terms of Service|Requesting permission|Press enter to confirm|Select a model|\[y\/N\]|\(y\/n\)/i.test(pane);
-}
+const CODEX_MODAL_RE = /Do you trust the contents|Choose your color scheme|Terms of Service|Select a model/i;
+const CODEX_PROMPT_OVERLAY_RE = /Requesting permission|Press enter to confirm|\[y\/N\]|\(y\/n\)/i;
+const CODEX_DIVIDER_RE = /^\s*[─━═]{3,}/;
+const CODEX_WARNING_RE = /^\s*⚠\uFE0F?\s+\d+ warnings? · f2 to view\s*$/;
+const CODEX_MODEL_STATUS_RE = /^ {2}GPT-[\w.-]+(?: [\w.-]+)* · (?:~\/|\/)\S.*$/;
+const CODEX_IDLE_FOOTER_RE = /^\s*(?:\?\s+for\s+shortcuts\b|\d+%\s+context\s+left\b|context:\s*\d+%)/i;
 
-function isCodexFooterLine(line) {
+function isCodexFooterLine(line, { allowDivider = true } = {}) {
   return /^\s*[•●⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]\s*(?:Working|Thinking|Running)\b/i.test(line) ||
     /^\s*\?\s+for\s+shortcuts\b/i.test(line) ||
     /^\s*\d+%\s+context\s+left\b/i.test(line) ||
     /^\s*context:\s*\d+%/i.test(line) ||
-    /^\s*[─━═]{3,}/.test(line) ||
+    (allowDivider && CODEX_DIVIDER_RE.test(line)) ||
     /^\s*esc\s+to\s+(?:interrupt|cancel)\b/i.test(line);
+}
+
+function findCodexComposerRegion(pane) {
+  if (typeof pane !== 'string' || !pane.trim()) return null;
+  const lines = pane.split(/\r?\n/);
+  const lastLine = lines.findLastIndex(line => line.trim() !== '');
+  if (lastLine < 0) return null;
+  // Codex can draw its warning shortcut on a separate row below the status line.
+  // Require the status line and its blank separator before excluding either row.
+  const statusLine = CODEX_WARNING_RE.test(lines[lastLine]) ? lastLine - 1 : lastLine;
+  const singleLineStatus = statusLine > 0 && lines[statusLine - 1].trim() === '' &&
+    CODEX_MODEL_STATUS_RE.test(lines[statusLine]);
+  const wrappedLineStatus = !singleLineStatus && statusLine > 1 && lines[statusLine - 2].trim() === '' &&
+    CODEX_MODEL_STATUS_RE.test(lines[statusLine - 1]) && /^ {2}\S+$/.test(lines[statusLine]);
+  const hasModelStatus = singleLineStatus || wrappedLineStatus;
+  const composerEnd = singleLineStatus ? statusLine : (wrappedLineStatus ? statusLine - 1 : lines.length);
+  for (let i = composerEnd - 1; i >= 0; i--) {
+    const match = /^\s*›(?:\s+(.*))?$/.exec(lines[i]);
+    if (!match) continue;
+    let draftEnd = composerEnd;
+    for (let j = i + 1; j < composerEnd; j++) {
+      if (CODEX_DIVIDER_RE.test(lines[j])) {
+        // Treat a box-drawing divider as authored draft text when non-footer draft text follows it.
+        let hasMoreDraft = false;
+        for (let k = j + 1; k < composerEnd; k++) {
+          if (isCodexFooterLine(lines[k], { allowDivider: false })) break;
+          if (lines[k].trim() !== '' && !CODEX_DIVIDER_RE.test(lines[k])) {
+            hasMoreDraft = true;
+            break;
+          }
+        }
+        if (!hasMoreDraft) { draftEnd = j; break; }
+        continue;
+      }
+      if (isCodexFooterLine(lines[j], { allowDivider: false })) {
+        draftEnd = j;
+        break;
+      }
+    }
+    const tailNonEmpty = lines.slice(draftEnd, composerEnd).filter(line => line.trim() !== '');
+    const footerInDraftTail = draftEnd < composerEnd &&
+      CODEX_IDLE_FOOTER_RE.test(lines[draftEnd]) &&
+      tailNonEmpty.every(line => isCodexFooterLine(line) || CODEX_WARNING_RE.test(line));
+    const hasComposerFooter = (hasModelStatus && tailNonEmpty.every(line => isCodexFooterLine(line))) || footerInDraftTail;
+    return { lines, promptLine: i, first: (match[1] || '').trimEnd(), draftEnd, composerEnd, hasModelStatus, hasComposerFooter };
+  }
+  return null;
+}
+
+function hasCodexOverlay(pane) {
+  if (typeof pane !== 'string') return false;
+  if (CODEX_MODAL_RE.test(pane)) return true;
+  if (!CODEX_PROMPT_OVERLAY_RE.test(pane)) return false;
+  if (observeCodexPrompt(pane).recognized) return true;
+  const region = findCodexComposerRegion(pane);
+  if (!region || !region.hasComposerFooter || /^\s*›\s*\d+\.\s/.test(region.lines[region.promptLine])) {
+    return true;
+  }
+  const outside = [
+    ...region.lines.slice(0, region.promptLine),
+    ...region.lines.slice(region.draftEnd),
+  ].join('\n');
+  return CODEX_PROMPT_OVERLAY_RE.test(outside);
 }
 
 function inspectCodexComposer(pane) {
   if (typeof pane !== 'string' || !pane.trim() || hasCodexOverlay(pane)) {
     return { focused: false, empty: false };
   }
-  const lines = pane.split(/\r?\n/);
-  const lastLine = lines.findLastIndex(line => line.trim() !== '');
-  // Codex can draw its warning shortcut on a separate row below the status line.
-  // Require the status line and its blank separator before excluding either row.
-  const statusLine = /^\s*⚠\uFE0F?\s+\d+ warnings? · f2 to view\s*$/.test(lines[lastLine])
-    ? lastLine - 1 : lastLine;
-  const hasModelStatus = statusLine > 0 && lines[statusLine - 1].trim() === '' &&
-    /^ {2}GPT-[\w.-]+(?: [\w.-]+)* · (?:~\/|\/)\S.*$/.test(lines[statusLine]);
-  const composerEnd = hasModelStatus ? statusLine : lines.length;
-  for (let i = composerEnd - 1; i >= 0; i--) {
-    const match = /^\s*›(?:\s+(.*))?$/.exec(lines[i]);
-    if (!match) continue;
-    const first = (match[1] || '').trimEnd();
-    if (first.trim() === '' || first.trim() === 'Ask Codex to do anything') {
-      return { focused: true, empty: true };
-    }
-    const parts = [first];
-    for (let j = i + 1; j < composerEnd; j++) {
-      if (isCodexFooterLine(lines[j])) break;
-      parts.push(lines[j].trimEnd());
-    }
-    while (parts.length > 1 && parts[parts.length - 1].trim() === '') parts.pop();
-    const raw = parts.join('\n').trim();
-    if (!raw) return { focused: true, empty: true };
-    if (/\[pasted(?:\s+content|\s+#\d+)?[^\]]*\]/i.test(raw)) {
-      return { focused: true, empty: false, pasteIndicator: true };
-    }
-    if (/…\s*$/.test(raw)) {
-      return { focused: true, empty: false };
-    }
-    // Word wraps indent the next row to the composer margin. This alternative
-    // is only for verifying a fresh paste of one line, never a retained draft.
-    const wrappedPaste = hasModelStatus && parts.length > 1 &&
-      parts.slice(1).every(line => /^ {2}\S/.test(line))
-      ? parts.map(line => line.trimStart()).join(' ') : undefined;
-    return { focused: true, empty: false, draft: raw, ...(wrappedPaste !== undefined ? { wrappedPaste } : {}) };
+  const region = findCodexComposerRegion(pane);
+  if (!region) return { focused: false, empty: false };
+  const { lines, promptLine: i, first, draftEnd, hasComposerFooter } = region;
+  if (first.trim() === '' || first.trim() === 'Ask Codex to do anything') {
+    return { focused: true, empty: true };
   }
-  return { focused: false, empty: false };
+  const parts = [first];
+  for (let j = i + 1; j < draftEnd; j++) {
+    parts.push(lines[j].trimEnd());
+  }
+  while (parts.length > 1 && parts[parts.length - 1].trim() === '') parts.pop();
+  const raw = parts.join('\n').trim();
+  if (!raw) return { focused: true, empty: true };
+  if (/\[pasted(?:\s+content|\s+#\d+)?[^\]]*\]/i.test(raw)) {
+    return { focused: true, empty: false, pasteIndicator: true };
+  }
+  if (/…\s*$/.test(raw)) {
+    return { focused: true, empty: false };
+  }
+  // Word wraps indent the next row to the composer margin. This alternative
+  // is only for verifying a fresh paste, never a retained draft.
+  let wrappedPaste;
+  if (hasComposerFooter && parts.length > 1) {
+    if (parts.slice(1).every(line => /^ {2}\S/.test(line)) && !parts.slice(1).some(line => /^ {3}/.test(line))) {
+      wrappedPaste = parts.map(line => line.trimStart()).join(' ');
+    } else if (parts.slice(1).every(line => line === '' || /^ {2}/.test(line))) {
+      wrappedPaste = [parts[0], ...parts.slice(1).map(line => line.replace(/^ {2}/, ''))].join('\n').trim();
+    }
+  }
+  return { focused: true, empty: false, draft: raw, ...(wrappedPaste !== undefined ? { wrappedPaste } : {}) };
 }
 
 function isCodexIdleReady(pane, ownedDraft = null) {
