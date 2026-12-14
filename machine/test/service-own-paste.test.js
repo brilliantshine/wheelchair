@@ -54,10 +54,10 @@ const pastes = h => h.calls.filter(c => c.args[0] === 'paste-buffer').length;
 
 test('13a. Legacy startup paste_unconfirmed stays pending and enters once landed on later checkReady (not stuck after 30s)', async () => {
   const h = await fixture({
-    legacySettleMs: 0,
-    legacyPasteLandTimeoutMs: 50,
-    legacyPasteLandStableMs: 0,
-    legacyPasteLandPollMs: 0,
+    handoffSettleMs: 0,
+    pasteLandTimeoutMs: 50,
+    pasteStableMs: 0,
+    pastePollMs: 0,
   });
   try {
     const session = h.service.sessions['wc-t-worker'] = {
@@ -138,5 +138,101 @@ test('13c. Legacy submit on an unsettled (working) pane does not paste', async (
     );
     assert.equal(pastes(h), 0);
     assert.equal(enters(h), 0);
+  } finally { await h.close(); }
+});
+
+test('13d. Legacy startup dropped paste clears pending on empty focused re-check and re-pastes once', async () => {
+  const h = await fixture({
+    handoffSettleMs: 0,
+    pasteLandTimeoutMs: 20,
+    pasteStableMs: 0,
+    pastePollMs: 0,
+  });
+  try {
+    const session = h.service.sessions['wc-t-worker'] = {
+      name: 'wc-t-worker',
+      role: 'worker',
+      cli: 'claude',
+      account: 'default-claude',
+      thread_id: 't',
+      status: 'starting',
+      pane_generation: 1,
+      session_instance: 'instance-1',
+      worktree: h.root,
+      pending_initial: '[wc:role] worker instructions',
+      created_at: new Date(Date.now() - 35_000).toISOString(),
+    };
+    // 1. Initial paste never echoes (dropped) -> paste_unconfirmed, pendingPastes set
+    assert.equal(await h.service.checkReady(session), false);
+    assert.equal(pastes(h), 1);
+    assert.equal(h.service.pendingPastes.get(session.name), '[wc:role] worker instructions');
+    assert.equal(session.status, 'starting');
+
+    // 2. Re-check sees empty focused box with no turn started -> clears pendingPastes for one re-paste
+    assert.equal(await h.service.checkReady(session), false);
+    assert.equal(pastes(h), 1);
+    assert.equal(h.service.pendingPastes.has(session.name), false);
+    assert.equal(session.status, 'starting');
+
+    // 3. Next readiness poll pastes again (once); if it lands, session becomes ready
+    h.setOnPaste(() => h.setPane('auto mode on\n❯ [wc:role] worker instructions\n'));
+    assert.equal(await h.service.checkReady(session), true);
+    assert.equal(pastes(h), 2);
+    assert.equal(enters(h), 1);
+    assert.equal(session.status, 'ready');
+    assert.equal(session.pending_initial, '');
+  } finally { await h.close(); }
+});
+
+test('13e. Legacy startup pending paste suppresses stuck only for bounded grace, then marks stuck and does not re-paste a third time', async () => {
+  const events = [];
+  const h = await fixture({
+    handoffSettleMs: 0,
+    pasteLandTimeoutMs: 20,
+    pasteStableMs: 0,
+    pastePollMs: 0,
+    pendingPasteStuckGraceMs: 60,
+  });
+  h.service.emitEvent = async ev => events.push(ev);
+  try {
+    const session = h.service.sessions['wc-t-worker'] = {
+      name: 'wc-t-worker',
+      role: 'worker',
+      cli: 'claude',
+      account: 'default-claude',
+      thread_id: 't',
+      status: 'starting',
+      pane_generation: 1,
+      session_instance: 'instance-1',
+      worktree: h.root,
+      pending_initial: '[wc:role] worker instructions',
+      created_at: new Date(Date.now() - 35_000).toISOString(),
+    };
+    // 1. Initial paste dropped
+    assert.equal(await h.service.checkReady(session), false);
+    assert.equal(pastes(h), 1);
+    assert.equal(session.status, 'starting');
+
+    // 2. Re-check clears pendingPastes
+    assert.equal(await h.service.checkReady(session), false);
+    assert.equal(pastes(h), 1);
+    assert.equal(session.status, 'starting');
+
+    // 3. Re-paste (still dropped) -> pastes = 2, stays pending within grace
+    assert.equal(await h.service.checkReady(session), false);
+    assert.equal(pastes(h), 2);
+    assert.equal(h.service.pendingPastes.get(session.name), '[wc:role] worker instructions');
+    assert.equal(session.status, 'starting');
+
+    // 4. Subsequent re-check does NOT clear pendingPastes again (only re-pastes once)
+    assert.equal(await h.service.checkReady(session), false);
+    assert.equal(pastes(h), 2);
+    assert.equal(h.service.pendingPastes.get(session.name), '[wc:role] worker instructions');
+
+    // 5. After grace expires, checkReady marks session stuck
+    await new Promise(resolve => setTimeout(resolve, 70));
+    assert.equal(await h.service.checkReady(session), false);
+    assert.equal(session.status, 'stuck');
+    assert.equal(events.some(e => e.type === 'stuck' && e.session === session.name), true);
   } finally { await h.close(); }
 });
