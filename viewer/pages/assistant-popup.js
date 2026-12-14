@@ -208,6 +208,30 @@
       if (!gone && conversations[c.kind] === c && c.thread === targetThread && c === cur) renderFollows(c);
     }
   }
+  async function stopFollowDelegation(c, targetThreadId) {
+    if (!c || c.kind !== 'lead' || !c.thread || !targetThreadId || c.followStopping[targetThreadId]) return;
+    const targetThread = c.thread;
+    c.followStopping[targetThreadId] = true;
+    c.followsError = '';
+    if (c === cur) renderFollows(c);
+    try {
+      const res = await fetch(threadApi(c) + '/project-lead-delegation/stop', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ thread: targetThreadId }),
+      });
+      const out = await res.json().catch(() => ({}));
+      if (gone || conversations[c.kind] !== c || c.thread !== targetThread) return;
+      if (!res.ok) throw new Error(out.detail || out.error || 'http ' + res.status);
+      delete c.followStopping[targetThreadId];
+      await loadFollows(c);
+    } catch (e) {
+      if (gone || conversations[c.kind] !== c || c.thread !== targetThread) return;
+      delete c.followStopping[targetThreadId];
+      c.followsError = e.message;
+      if (c === cur) renderFollows(c);
+    }
+  }
   function closeFollows(c, restoreFocus) {
     if (!c || !c.followsOpen) return;
     c.followsOpen = false;
@@ -235,7 +259,7 @@
       followList.dataset.sig = '';
       return;
     }
-    const nextSig = JSON.stringify([c.uid, c.thread, c.followsLoaded, c.followsLoading, c.followsError, c.follows]);
+    const nextSig = JSON.stringify([c.uid, c.thread, c.followsLoaded, c.followsLoading, c.followsError, c.follows, c.followStopping]);
     if (followList.dataset.sig === nextSig) return;
     const active = document.activeElement;
     let focusHint = null;
@@ -243,16 +267,21 @@
       if (active.classList.contains('wc-asst-follow-close')) focusHint = { kind: 'close' };
       else if (active.classList.contains('wc-asst-follow-refresh')) focusHint = { kind: 'refresh' };
       else if (active.classList.contains('wc-asst-follow-retry')) focusHint = { kind: 'retry' };
+      else if (active.classList.contains('follow-stop-btn')) focusHint = { kind: 'stop', threadId: active.dataset.threadId || '' };
       else if (active.classList.contains('wc-asst-follow-row')) focusHint = { kind: 'row', href: active.getAttribute('href') };
       else focusHint = { kind: 'any' };
     }
     followList.dataset.sig = nextSig;
     followList.textContent = '';
+    const drivingCount = c.follows.filter((item) => item.delegation?.status === 'active').length;
     const listHead = el('div', 'wc-asst-follow-head');
     listHead.append(el('span', '', 'Followed threads'));
     const metaBox = el('span', 'wc-asst-follow-meta');
     if (c.followsLoaded) {
-      metaBox.append(el('span', '', c.follows.length + (c.follows.length === 1 ? ' thread' : ' threads')));
+      const countText = drivingCount
+        ? drivingCount + ' driving · ' + c.follows.length + ' total'
+        : c.follows.length + (c.follows.length === 1 ? ' thread' : ' threads');
+      metaBox.append(el('span', '', countText));
     }
     const refreshBtn = el('button', 'wc-asst-follow-refresh', '↻');
     refreshBtn.type = 'button';
@@ -285,10 +314,35 @@
       followList.append(empty);
     } else if (c.followsLoaded) {
       for (const item of c.follows) {
-        const row = el('a', 'wc-asst-follow-row');
-        row.href = '/wheelchair/app/thread?id=' + encodeURIComponent(item.id);
-        row.append(el('span', '', item.title || item.id), el('span', 'wc-asst-follow-arrow', '›'));
-        followList.append(row);
+        const activeDel = item.delegation?.status === 'active' ? item.delegation : null;
+        if (activeDel) {
+          const rowWrap = el('div', 'follow-item delegated');
+          const link = el('a', 'follow-item-link wc-asst-follow-row');
+          link.href = '/wheelchair/app/thread?id=' + encodeURIComponent(item.id);
+          const top = el('div', 'follow-item-top');
+          top.append(el('span', 'follow-item-title', item.title || item.id));
+          const badge = el('span', 'badge driving');
+          badge.append(el('span', 'dotmark blue'), document.createTextNode('Driving'));
+          top.append(badge);
+          const finish = el('div', 'follow-item-finish');
+          finish.append(el('strong', '', 'Finish:'), document.createTextNode(' ' + activeDel.target_finish_label + (activeDel.boundary_note ? ' · ' + activeDel.boundary_note : '')));
+          link.append(top, finish);
+          const stopBtn = el('button', 'follow-stop-btn', c.followStopping[item.id] ? 'Stopping…' : 'Stop');
+          stopBtn.type = 'button';
+          stopBtn.dataset.threadId = item.id;
+          stopBtn.disabled = Boolean(c.followStopping[item.id]);
+          stopBtn.setAttribute('aria-label', 'Stop handoff for ' + (item.title || item.id));
+          stopBtn.addEventListener('click', () => stopFollowDelegation(c, item.id));
+          rowWrap.append(link, stopBtn);
+          followList.append(rowWrap);
+        } else {
+          const rowWrap = el('div', 'follow-item compact');
+          const link = el('a', 'follow-item-link wc-asst-follow-row');
+          link.href = '/wheelchair/app/thread?id=' + encodeURIComponent(item.id);
+          link.append(el('span', 'follow-item-title', item.title || item.id), el('span', 'follow-only-pill', 'Following'));
+          rowWrap.append(link, el('span', 'wc-asst-follow-arrow', '›'));
+          followList.append(rowWrap);
+        }
       }
     }
     if (focusHint && isOpen) {
@@ -296,7 +350,10 @@
       if (focusHint.kind === 'close') target = closeBtn;
       else if (focusHint.kind === 'refresh') target = !refreshBtn.disabled ? refreshBtn : closeBtn;
       else if (focusHint.kind === 'retry') target = retryBtn && !retryBtn.disabled ? retryBtn : (followList.querySelector('a[href], button:not(:disabled)') || closeBtn);
-      else if (focusHint.kind === 'row') {
+      else if (focusHint.kind === 'stop') {
+        const stops = Array.from(followList.querySelectorAll('.follow-stop-btn'));
+        target = stops.find((b) => b.dataset.threadId === focusHint.threadId && !b.disabled) || followList.querySelector('a[href], button:not(:disabled)') || closeBtn;
+      } else if (focusHint.kind === 'row') {
         const rows = Array.from(followList.querySelectorAll('.wc-asst-follow-row'));
         target = rows.find((r) => r.getAttribute('href') === focusHint.href) || rows[0] || closeBtn;
       } else target = followList.querySelector('button:not(:disabled), a[href]') || closeBtn;
@@ -444,6 +501,21 @@
         convo.append(by, ans);
       } else if (e.item && c.kind === 'assistant' && window.WCNotices.isSourceNotice(e.item)) {
         convo.append(window.WCNotices.row(e.item, 'wc-asst-context'));
+      } else if (e.item && c.kind === 'lead' && e.item.type === 'notice') {
+        const row = el('div', 'wc-asst-context delegation-notice');
+        if (e.item.id) row.dataset.noticeId = e.item.id;
+        const top = el('div', 'delegation-notice-head');
+        const dateObj = new Date(e.item.at);
+        const stamp = Number.isNaN(dateObj.getTime()) ? '' : dateObj.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+        if (stamp) top.append(document.createTextNode(stamp + ' · '));
+        top.append(document.createTextNode('Finished: '));
+        const link = el(/^[a-z0-9][a-z0-9-]*$/.test(e.item.thread || '') ? 'a' : 'span', '', e.item.title || 'Untitled thread');
+        if (link.tagName === 'A') link.href = '/wheelchair/app/thread?id=' + encodeURIComponent(e.item.thread);
+        top.append(link);
+        if (e.item.target_finish_label) top.append(document.createTextNode(' — ' + e.item.target_finish_label));
+        row.append(top);
+        if (e.item.summary) row.append(el('div', 'delegation-notice-summary', e.item.summary));
+        convo.append(row);
       } else if (e.item && e.item.type === 'context') {
         const context = el('div', 'wc-asst-context');
         if (e.item.context === 'stub') { const details = el('details'); details.append(el('summary', '', e.item.text), el('div', '', (d.thread.title ? d.thread.title + ': ' : '') + (d.thread.context || ''))); context.append(details); }
@@ -848,6 +920,7 @@
         c.data = out; c.newest = markers.newest; c.newestAny = markers.newestAny; c.noticeIds = markers.noticeIds; reconcile(c);
         if (isOpen && c === cur) { setSeen(c, c.newestAny); showError(c, ''); }
         if (c === cur) { syncDot(); if (isOpen) render(); }
+        if (c.kind === 'lead' && c.thread && (c.followsOpen || c.followsLoaded) && !c.followsLoading) void loadFollows(c);
         return true;
       } catch (e) {
         if (isOpen && !gone && conversations[c.kind] === c && c.thread === targetThread) showError(c, 'Could not load the ' + (c.kind === 'lead' ? 'project lead' : 'assistant') + ': ' + e.message);
@@ -942,6 +1015,15 @@
     finally { c.sending = false; if (!gone && c === cur) render(); }
   });
 
+  function refreshVisibleFollows() {
+    if (gone || !isOpen || document.visibilityState === 'hidden') return;
+    if (cur && cur.kind === 'lead' && cur.thread && (cur.followsOpen || cur.followsLoaded) && !cur.followsLoading) {
+      void loadFollows(cur);
+    }
+  }
+  window.addEventListener('focus', refreshVisibleFollows);
+  document.addEventListener('visibilitychange', refreshVisibleFollows);
+
   function destroy() {
     gone = true;
     if (poller) poller.stop();
@@ -949,6 +1031,8 @@
     document.removeEventListener('keydown', onKeydown);
     mobile.removeEventListener('change', mountButton);
     document.removeEventListener('visibilitychange', markNotices);
+    document.removeEventListener('visibilitychange', refreshVisibleFollows);
+    window.removeEventListener('focus', refreshVisibleFollows);
     window.removeEventListener('resize', markNotices);
     isOpen = false;
     window.WCPopup = null;
@@ -964,7 +1048,7 @@
   }
 
   function makeConversation(kind) {
-    return { uid: ++convSeq, kind, thread: null, project: null, data: null, etagThread: null, appliedEtag: null, ensured: false, newest: '', newestAny: '', noticeIds: [], pending: [], draft: '', error: '', startError: '', sending: false, pollInFlight: null, ensuring: false, takingBack: {}, restoredTakeBacks: new Set(), pendingRecoveries: new Map(), takeBackNote: '', follows: [], followsLoaded: false, followsLoading: false, followsError: '', followsOpen: false, resumingChat: false };
+    return { uid: ++convSeq, kind, thread: null, project: null, data: null, etagThread: null, appliedEtag: null, ensured: false, newest: '', newestAny: '', noticeIds: [], pending: [], draft: '', error: '', startError: '', sending: false, pollInFlight: null, ensuring: false, takingBack: {}, restoredTakeBacks: new Set(), pendingRecoveries: new Map(), takeBackNote: '', follows: [], followsLoaded: false, followsLoading: false, followsError: '', followsOpen: false, followStopping: {}, resumingChat: false };
   }
 
   // `offered` is nav.js's reading: { lead?: { thread, project }, assistant?: { thread } }.

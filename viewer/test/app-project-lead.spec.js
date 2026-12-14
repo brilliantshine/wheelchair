@@ -895,3 +895,140 @@ test('reviewing memory while stopped does not wake the lead (route double)', asy
   await expect(page.getByText('No project memory yet.')).toBeVisible();
   expect((await api(ctx, '/threads/' + id + '/chat')).body.thread.sessions.filter(session => session.live).length).toBe(0);
 });
+
+test('full-page Followed threads dropdown shows active delegation badge, finish label, and Stop button removes it', async ({ page }) => {
+  const t1 = await make('/tmp/work/wheelchair', 'Fix mobile header wrapping');
+  const t2 = await make('/tmp/work/wheelchair', 'Refactor webhook retry backoff');
+  await settings({ project_leads: 'on' });
+  const leadId = await leadFor('/tmp/work/wheelchair');
+
+  let activeDelegation = {
+    delegation_id: 'del-full-1',
+    status: 'active',
+    target_finish: 'pr_built',
+    target_finish_label: 'Built PR',
+    boundary_note: 'Ask before pushing',
+    activated_at: '2026-12-14T01:00:00.000Z',
+    origin: 'chat',
+  };
+  let stopPayload = null;
+  await page.route(`**/api/threads/${leadId}/project-lead-follows`, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        follows: [
+          { id: t1.id, title: 'Fix mobile header wrapping', delegation: activeDelegation },
+          { id: t2.id, title: 'Refactor webhook retry backoff', delegation: null },
+        ],
+      }),
+    });
+  });
+  await page.route(`**/api/threads/${leadId}/project-lead-delegation/stop`, async (route) => {
+    stopPayload = route.request().postDataJSON();
+    activeDelegation = null;
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ok: true, already_stopped: false, delegation: { status: 'stopped', end_reason: 'user_stop' } }),
+    });
+  });
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await thread(page, leadId);
+  const toggle = page.locator('.follow-toggle');
+  await toggle.click();
+
+  const list = page.locator('.follow-list');
+  await expect(list).toBeVisible();
+  const delegatedItem = list.locator('.follow-item.delegated');
+  await expect(delegatedItem).toHaveCount(1);
+  await expect(delegatedItem.locator('.badge.driving')).toContainText('Driving');
+  await expect(delegatedItem.locator('.follow-item-finish')).toContainText('Built PR');
+  await expect(delegatedItem.locator('.follow-item-finish')).toContainText('Ask before pushing');
+  await expect(list.locator('.follow-item.compact .follow-only-pill')).toContainText('Following');
+
+  await delegatedItem.locator('.follow-stop-btn').click();
+  await expect.poll(() => stopPayload?.thread).toBe(t1.id);
+  await expect(list.locator('.follow-item.delegated')).toHaveCount(0);
+  await expect(list.locator('.follow-item.compact')).toHaveCount(2);
+});
+
+test('target thread active handoff banner shows finish label, .delegation-lead link, and Stop clears it', async ({ page }) => {
+  const target = await make('/tmp/work/wheelchair', 'Fix mobile header wrapping');
+  await settings({ project_leads: 'on' });
+  const leadId = await leadFor('/tmp/work/wheelchair');
+
+  let delegated = true;
+  let stopped = false;
+  await page.route(`**/api/threads/${target.id}/chat**`, async (route) => {
+    const { response, json: data } = await fetchUnconditionalChat(route);
+    data.thread.project_lead_delegation = delegated ? {
+      project_lead_thread_id: leadId,
+      delegation_id: 'del-banner-1',
+      status: 'active',
+      target_finish: 'pr_built',
+      target_finish_label: 'Built PR',
+      boundary_note: 'Ask before pushing',
+      activated_at: '2026-12-14T01:00:00.000Z',
+      origin: 'chat',
+    } : null;
+    await fulfillChatJson(route, response, data);
+  });
+  await page.route(`**/api/threads/${target.id}/project-lead-delegation/stop`, async (route) => {
+    stopped = true;
+    delegated = false;
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ok: true, already_stopped: false, delegation: { status: 'stopped', end_reason: 'user_stop' } }),
+    });
+  });
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await thread(page, target.id);
+
+  const bar = page.locator('.delegation-bar');
+  await expect(bar).toBeVisible();
+  const leadLink = bar.locator('a.delegation-lead');
+  await expect(leadLink).toHaveAttribute('href', `/wheelchair/app/thread?id=${encodeURIComponent(leadId)}`);
+  await expect(bar).toContainText('Target: Built PR');
+  await expect(bar).toContainText('Ask before pushing');
+
+  await bar.locator('.delegation-stop').click();
+  await expect.poll(() => stopped).toBe(true);
+  await expect(bar).toBeHidden();
+});
+
+test('full-page project-lead chat renders delegation_finished notice with summary', async ({ page }) => {
+  const target = await make('/tmp/work/wheelchair', 'Fix mobile header wrapping');
+  await settings({ project_leads: 'on' });
+  const leadId = await leadFor('/tmp/work/wheelchair');
+
+  await page.route(`**/api/threads/${leadId}/chat**`, async (route) => {
+    const { response, json: data } = await fetchUnconditionalChat(route);
+    data.items.push({
+      type: 'notice',
+      id: 'notice-del-full-1',
+      at: '2026-12-14T03:00:00.000Z',
+      kind: 'delegation_finished',
+      thread: target.id,
+      title: 'Fix mobile header wrapping',
+      target_finish_label: 'Built PR',
+      summary: 'Opened PR #42 and verified all checks pass.',
+      text: 'Finished: Fix mobile header wrapping — Built PR',
+    });
+    await fulfillChatJson(route, response, data);
+  });
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await thread(page, leadId);
+
+  const notice = page.locator('.delegation-notice');
+  await expect(notice).toBeVisible();
+  await expect(notice).toContainText('Finished:');
+  await expect(notice).toContainText('Fix mobile header wrapping');
+  await expect(notice).toContainText('Built PR');
+  await expect(notice).toContainText('Opened PR #42 and verified all checks pass.');
+  await expect(notice.locator('a')).toHaveAttribute('href', `/wheelchair/app/thread?id=${encodeURIComponent(target.id)}`);
+});

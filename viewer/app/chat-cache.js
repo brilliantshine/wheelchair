@@ -253,6 +253,15 @@ function createChatCache(options) {
 // unarchived thread carries that warning.
 const machineStateOf = (hub, thread) => (thread.archived ? undefined : hub.machineReachability?.(thread.machine));
 
+function canReadDelegation(hub, isSpecial) {
+  return !isSpecial && typeof hub?.threadSnapshot === 'function' && typeof hub?.allThreads === 'function';
+}
+
+function delegationKeyOf(info) {
+  if (!info) return '';
+  return `${info.delegation_id}|${info.updated_at || info.activated_at || ''}|${info.status}`;
+}
+
 function captureDynamicSample(hub, id, thread, { restartCanQueue = false, now } = {}) {
   const machineState = machineStateOf(hub, thread);
   const sampleNow = now !== undefined ? now : (typeof hub.now === 'function' ? hub.now() : Date.now());
@@ -283,10 +292,11 @@ function captureDynamicSample(hub, id, thread, { restartCanQueue = false, now } 
   };
 }
 
-function isDynamicProofCurrent(hub, id, thread, deps, noticeIndex) {
+async function isDynamicProofCurrent(hub, id, thread, deps, noticeIndex) {
   const now = typeof hub.now === 'function' ? hub.now() : Date.now();
   if (deps.expiresAt !== null && deps.expiresAt !== undefined && now >= deps.expiresAt) return false;
   if (thread.assistant && (!noticeIndex?.isReady() || noticeIndex.version !== deps.noticeVersion)) return false;
+  if (canReadDelegation(hub, deps.isSpecial) && (await require('./project-delegation.js').cacheKeyForTarget(hub, id)) !== deps.delegationKey) return false;
   if (Boolean(hub.runningHandoffOps?.has(id)) !== deps.runningHandoffOp) return false;
   if ((hub.uploadsInFlight?.get(id) || 0) !== deps.uploadsInFlight) return false;
   if (JSON.stringify(hub.handoffStatus?.get(id) ?? null) !== deps.handoffStatusJson) return false;
@@ -354,6 +364,12 @@ async function validateCachedEntry(hub, id, entry, { noticeIndex }) {
   if (JSON.stringify(packageParts) !== entry.deps.packageParts) {
     return { valid: false, prefetched: { forThread: thread, slugChecked: true, parent, settings, board, planStatus, documents, packageParts } };
   }
+  if (canReadDelegation(hub, entry.deps.isSpecial)) {
+    const projectLeadDelegation = await require('./project-delegation.js').publicForTarget(hub, id);
+    if (delegationKeyOf(projectLeadDelegation) !== entry.deps.delegationKey) {
+      return { valid: false, prefetched: { forThread: thread, slugChecked: true, parent, settings, board, planStatus, documents, packageParts, projectLeadDelegation } };
+    }
+  }
   const runningHandoffOp = Boolean(hub.runningHandoffOps?.has(id));
   const uploadsInFlight = hub.uploadsInFlight?.get(id) || 0;
   const handoffStatusJson = JSON.stringify(hub.handoffStatus?.get(id) ?? null);
@@ -381,7 +397,7 @@ async function validateCachedEntry(hub, id, entry, { noticeIndex }) {
       return { valid: false, prefetched: { forThread: thread, slugChecked: true, parent, settings, board, planStatus, documents, sessionParsed, sessionProved } };
     }
   }
-  if (!isDynamicProofCurrent(hub, id, thread, { ...entry.deps, expiresAt: entry.expiresAt }, noticeIndex)) {
+  if (!(await isDynamicProofCurrent(hub, id, thread, { ...entry.deps, expiresAt: entry.expiresAt }, noticeIndex))) {
     return { valid: false, prefetched: { forThread: thread, slugChecked: true, parent, settings, board, planStatus, documents, sessionParsed, sessionProved } };
   }
   return { valid: true, thread };
@@ -420,7 +436,7 @@ async function conditionalChat(hub, id, {
         dueWorkRan = true;
         const stillValidAfterDueWork = cache.isTokenCurrent(cacheKey, startToken)
           && cache.entries.get(cacheKey) === cached
-          && isDynamicProofCurrent(hub, id, check.thread, { ...cached.deps, expiresAt: cached.expiresAt }, noticeIndex);
+          && await isDynamicProofCurrent(hub, id, check.thread, { ...cached.deps, expiresAt: cached.expiresAt }, noticeIndex);
         if (stillValidAfterDueWork) {
           if (etagMatches(ifNoneMatch, cached.etag)) {
             return { status: 304, etag: cached.etag, cacheHit: true, ...representation, ...(includeThread ? { thread: check.thread } : {}) };
@@ -462,6 +478,7 @@ async function conditionalChat(hub, id, {
     }
 
     const sample = captureDynamicSample(hub, id, deps.thread, { restartCanQueue });
+    const delegationKey = canReadDelegation(hub, deps.isSpecial) ? delegationKeyOf(deps.projectLeadDelegation) : '';
     const { result, thread, expiresAt } = assembleChatFromDeps(hub, deps, sample);
     if (decorate) await decorate(result, thread, sample, hub);
     if (thread.project_lead) {
@@ -496,6 +513,7 @@ async function conditionalChat(hub, id, {
       settingsSlice: settingsSliceKey(deps.settings, deps.thread),
       restartCanQueue: sample.restartCanQueue,
       isSpecial: deps.isSpecial,
+      delegationKey,
       boardJson: deps.board === undefined ? undefined : JSON.stringify(deps.board),
       planStatus: deps.planStatus,
       packageParts: JSON.stringify(deps.packageParts),
@@ -517,7 +535,7 @@ async function conditionalChat(hub, id, {
     if (cache && allTranscriptsProved && sampleConsistent && Object.isFrozen(deps.thread) && deps.slugPersisted && (!thread.assistant || deps.noticesFromIndex)) {
       const latestThread = await (hub.readSnapshot ? hub.readSnapshot(id, { locked: false }) : hub.threadSnapshot(id)).catch(() => null);
       if (latestThread === deps.thread && cache.isTokenCurrent(cacheKey, startToken)) {
-        if (isDynamicProofCurrent(hub, id, deps.thread, { ...proofDeps, expiresAt }, noticeIndex)) {
+        if (await isDynamicProofCurrent(hub, id, deps.thread, { ...proofDeps, expiresAt }, noticeIndex)) {
           published = cache.setIfUnchanged(cacheKey, startToken, {
             etag,
             bodyBytes,
@@ -531,6 +549,7 @@ async function conditionalChat(hub, id, {
           const nowAfter = typeof hub.now === 'function' ? hub.now() : Date.now();
           const notExpired = expiresAt === null || nowAfter < expiresAt;
           const noticeCurrent = !thread.assistant || (noticeIndex?.isReady() && noticeIndex.version === deps.noticeVersion);
+          const delegationCurrent = !canReadDelegation(hub, deps.isSpecial) || (await require('./project-delegation.js').cacheKeyForTarget(hub, id)) === delegationKey;
           const metaCurrent = machineStateOf(hub, deps.thread) === sample.machineState
             && Boolean(hub.runningHandoffOps?.has(id)) === sample.runningHandoffOp
             && (hub.uploadsInFlight?.get(id) || 0) === sample.uploadsInFlight
@@ -539,7 +558,7 @@ async function conditionalChat(hub, id, {
             const storeEntry = hub.transcripts?.get(`${deps.thread.machine}/${session.name}`);
             return !storeEntry || storeEntry.parsed === deps.sessionParsed[i];
           });
-          if (notExpired && noticeCurrent && metaCurrent && transcriptsConsistent) {
+          if (notExpired && noticeCurrent && delegationCurrent && metaCurrent && transcriptsConsistent) {
             freshAfterDueWork = true;
           }
         }
