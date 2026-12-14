@@ -176,7 +176,7 @@ n### Round 1 — 2026-12-13
 | T7 | tricky: Connect shared draft and upload behavior in popup | Popup browser files and popup, cross-view and C1 scenario tests | Standard, Gemini gemini-4-hydrogen (high) | wc-e2825bec7f77-worker-19 | Spec browser command and C1 | done |
 | T8 | tricky: Expose the scoped action CLI and document files and handoff | Agent CLI, role, guide/index and app API | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-7 | Spec hub command | done |
 | T9 | tricky: Recover trusted source attachment references from durable and current lead input | New scoped history helper, tests and report | Standard, Gemini gemini-4-hydrogen (high) | wc-e2825bec7f77-worker-18 | Spec hub command and attachment history fixtures | done |
-| T10 | Refresh guide source references against the integrated build | User guide citations and report | Standard, pending placement | — | Protocol rules and diff check | pending |
+| T10 | Refresh guide source references against the integrated build | User guide citations and report | Standard, Gemini gemini-4-hydrogen | wc-e2825bec7f77-worker-22 | Protocol rules and diff check | in_progress |
 | T11 | Verify real project-lead handoff through normal routes and render trusted queued attribution | Full-chat queued attribution and integrated hub/browser fixtures | Standard, Gemini gemini-4-hydrogen (high) | wc-e2825bec7f77-worker-21 | Spec hub and browser commands | in_progress |
 
 ## Log
