@@ -97,12 +97,13 @@ n### Round 1 — 2026-12-13
 
 **Lanes:** intent GPT / gpt-6.2-sol, mechanics Gemini / gemini-4-neon. Cross-family review.
 
-**Input:** `10eaee21d8383846e955e342666d3d6c2bdc0f6c`. **State:** reserved.
+**Input:** `10eaee21d8383846e955e342666d3d6c2bdc0f6c`. **Outcome:** unclean.
 
 **Changed since Round 1:** structured transcript files and literal text, queued take-back recovery, current-message reference lookup, handoff history and restart recovery, project-lead Archive clarification and the targeted validation commands.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | major | Browser reload after an accepted take-back can lose the only draft association (`viewer/app/sessions.js:2811-2816`, both composers). | upheld | Persist and replay the committed take-back by message ID. |
 
 ## Prior Work
 
