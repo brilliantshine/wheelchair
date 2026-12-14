@@ -284,12 +284,11 @@ function observeSyncForOwnPaste(session, adapter, pane) {
 }
 
 function ownPasteTimings(service) {
-  const fastTest = service.pasteSettleMs === 0;
   return {
-    settleMs: service.handoffSettleMs ?? (fastTest ? 0 : 1500),
-    timeoutMs: service.pasteLandTimeoutMs ?? (fastTest ? 20 : 3000),
-    stableMs: service.pasteStableMs ?? (fastTest ? 0 : 150),
-    pollMs: service.pastePollMs ?? (fastTest ? 1 : 100),
+    settleMs: service.handoffSettleMs ?? 1500,
+    timeoutMs: service.pasteLandTimeoutMs ?? 3000,
+    stableMs: service.pasteStableMs ?? 150,
+    pollMs: service.pastePollMs ?? 100,
   };
 }
 
@@ -328,7 +327,7 @@ function liveSubmitBlock(service, session, input, name, adapter, { enter = false
   }
   const obs = observeSyncForOwnPaste(session, adapter, pane);
   if (obs && ownPaste.contradicts(obs.text, input.text)) {
-    return adapter?.leadInputEnterEvidenceOnly ? 'draft_unverified' : null;
+    return 'draft_unverified';
   }
   if (pasteRecord) {
     const cont = ownPaste.continuity(buildContinuityCurrent(service, session, name), pasteRecord);
@@ -994,7 +993,7 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
       const obs = await observeForOwnPaste(session, adapter, pane, service);
       const cont = ownPaste.continuity(buildContinuityCurrent(service, session, name), pasteRecord);
       if (isTakeoverBroken(cont, existing)) {
-        existing.reason = 'held because the terminal was taken over';
+        existing.reason = 'takeover_ended';
         existing.updated_at = nowIso();
         await service.persistSessions();
         return formatReceipt(session, input.id, existing, defaultAcct);
@@ -1390,7 +1389,7 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
       }
       if (session.end_reason || session.status !== 'ready' || promptActive || session.compacting || !preEnterMay.ok) {
         if (isTakeoverBroken(preEnterCont, rec)) {
-          return await bufferWithoutEnter('held because the terminal was taken over');
+          return await bufferWithoutEnter('takeover_ended');
         }
         return await bufferWithoutEnter(promptActive ? 'prompt_open_before_enter'
           : (!preEnterObs?.focused ? 'focus_lost_before_enter' : 'draft_unverified_before_enter'));
@@ -1811,13 +1810,19 @@ async function submitConsultation(service, name, input, { adapters, defaultAccou
           pollMs: timings.pollMs,
         },
       );
+      consultPasteRecord = buildPasteRecord(service, session, name, landedRes.observation);
+      service.pendingConsultations.set(name, {
+        request_id: input.request_id,
+        text: input.text,
+        deadline: input.deadline,
+        paste_record: consultPasteRecord,
+      });
       if (Date.now() >= input.deadline) {
         throw Object.assign(new Error('consultation deadline expired'), { status: 409 });
       }
       if (!landedRes.landed) {
         throw Object.assign(new Error(landedRes.reason || 'paste_unconfirmed'), { status: 409 });
       }
-      consultPasteRecord = buildPasteRecord(service, session, name, landedRes.observation);
     }
 
     service.pendingConsultations.set(name, {
