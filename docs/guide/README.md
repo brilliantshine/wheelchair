@@ -86,6 +86,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [What happens when a card press from the assistant is queued?](assistant-and-project-lead.md#what-happens-when-a-card-press-from-the-assistant-is-queued)
 - [How do I know the assistant has something new?](assistant-and-project-lead.md#how-do-i-know-the-assistant-has-something-new) Covers the selected conversation’s unread dot.
 - [What can a project lead do?](assistant-and-project-lead.md#what-can-a-project-lead-do)
+- [How do I see which threads a project lead follows, and what is Resume chat?](assistant-and-project-lead.md#how-do-i-see-which-threads-a-project-lead-follows-and-what-is-resume-chat)
 - [Can a project lead manage the Board?](assistant-and-project-lead.md#can-a-project-lead-manage-the-board)
 - [What can a project lead not do?](assistant-and-project-lead.md#what-can-a-project-lead-not-do)
 - [How do I tell a message from my project lead from one I typed?](assistant-and-project-lead.md#how-do-i-tell-a-message-from-my-project-lead-from-one-i-typed)

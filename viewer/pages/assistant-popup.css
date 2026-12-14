@@ -19,7 +19,7 @@
 .wc-asst-float:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: var(--accent-hover-ink); }
 .wc-asst-unread { position: absolute; right: 2px; top: 1px; width: 12px; height: 12px; border-radius: 50%;
   background: var(--warn); border: 2px solid var(--bg); }
-.wc-asst-float[hidden], .lead-switch[hidden], .wc-asst-unread[hidden], .wc-asst-panel[hidden], .wc-asst-shade[hidden], .wc-asst-stopped[hidden], .wc-asst-error[hidden], .wc-asst-wait[hidden] { display: none !important; }
+.wc-asst-float[hidden], .lead-switch[hidden], .wc-asst-unread[hidden], .wc-asst-panel[hidden], .wc-asst-shade[hidden], .wc-asst-stopped[hidden], .wc-asst-error[hidden], .wc-asst-wait[hidden], .wc-asst-follow-bar[hidden], .wc-asst-follow-list[hidden] { display: none !important; }
 .wc-asst-shade { display: none; }
 .wc-asst-panel { position: fixed; right: 20px; bottom: 20px; z-index: 50; width: 410px; height: 690px; max-height: calc(100vh - 40px);
   display: flex; flex-direction: column; background: var(--bg); border: 1px solid var(--line-2); border-radius: 12px;
@@ -61,7 +61,35 @@
 @keyframes wc-asst-spin { to { transform: rotate(360deg); } }
 .wc-asst-error, .wc-asst-error-text { color: var(--bad-text); padding: 6px 16px; font-size: 13px; }
 .wc-asst-wait { flex-shrink: 0; margin: 0 12px; padding: 8px 10px; border: 1px solid var(--warn-line); border-radius: 8px;
-  background: var(--warn-bg); color: var(--warn); font-size: 13px; overflow-wrap: anywhere; }
+  background: var(--warn-bg); color: var(--warn); font-size: 13px; overflow-wrap: anywhere;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.wc-asst-wait-text { flex: 1; min-width: 0; }
+.wc-asst-resume { flex-shrink: 0; padding: 4px 10px; font-size: 12px; font-weight: 600; border-radius: 7px;
+  border: 1px solid var(--warn-line); background: var(--panel); color: var(--ink); cursor: pointer; }
+.wc-asst-follow-bar { flex-shrink: 0; padding: 10px 16px 0; }
+.wc-asst-follow-btn { display: inline-flex; align-items: center; gap: 8px; padding: 7px 10px; font-size: 13px;
+  background: var(--panel); border: 1px solid var(--line-2); border-radius: 7px; color: var(--ink); cursor: pointer; }
+.wc-asst-follow-count { color: var(--ink); }
+.wc-asst-follow-caret { color: var(--ink-2); }
+.wc-asst-follow-list { flex-shrink: 0; margin: 10px 16px 0; background: var(--panel); border: 1px solid var(--line-2);
+  border-radius: 9px; overflow: hidden; max-height: 260px; overflow-y: auto; }
+.wc-asst-follow-head { padding: 12px 14px; display: flex; align-items: center; justify-content: space-between;
+  border-bottom: 1px solid var(--line); font-weight: 600; }
+.wc-asst-follow-meta { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--dim); font-weight: 400; }
+.wc-asst-follow-refresh, .wc-asst-follow-close { border: 0; background: transparent; color: var(--dim);
+  padding: 2px 5px; font-size: 15px; line-height: 1; cursor: pointer; }
+.wc-asst-follow-refresh:hover, .wc-asst-follow-close:hover { color: var(--ink); }
+.wc-asst-follow-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 13px 14px;
+  border-bottom: 1px solid var(--line); color: var(--ink); font-weight: 600; text-decoration: none; }
+.wc-asst-follow-row:last-child { border-bottom: 0; }
+.wc-asst-follow-row:hover { background: var(--panel-2); }
+.wc-asst-follow-arrow { color: var(--accent-text); font-size: 18px; line-height: 1; }
+.wc-asst-follow-empty, .wc-asst-follow-status, .wc-asst-follow-error { padding: 20px 14px; color: var(--ink-2); font-size: 13px; }
+.wc-asst-follow-empty strong { display: block; color: var(--ink); margin-bottom: 5px; }
+.wc-asst-follow-empty p { margin: 0; line-height: 1.5; }
+.wc-asst-follow-error { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--bad-text); }
+.wc-asst-follow-retry { flex-shrink: 0; padding: 4px 10px; font-size: 12px; border-radius: 7px;
+  border: 1px solid var(--line-2); background: var(--bg); color: var(--ink); cursor: pointer; }
 .wc-asst-compose { padding: 10px 12px 14px; }
 .wc-asst-box { border: 1px solid var(--line-2); background: var(--panel); border-radius: 10px; padding: 10px; display: flex; align-items: flex-end; gap: 8px; }
 .wc-asst-input { flex: 1; min-height: 36px; max-height: 120px; resize: none; border: 0; background: transparent; font-size: 13px; }

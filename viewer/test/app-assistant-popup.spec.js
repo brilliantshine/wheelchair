@@ -1293,3 +1293,112 @@ test('pop-up clears stale UI and protects against late responses when thread id 
   expect(lead2IfNoneMatch[3]).toBe('"lead2-v1"');
   expect(lead2IfNoneMatch[4]).toBeNull();
 });
+
+test('project lead popup Following list: error/retry, loaded empty, current title/link, refresh, focus/overlay, and no session start', async ({ page }) => {
+  await signIn(page, ctx);
+  await page.evaluate(async () => {
+    await fetch('/wheelchair/api/settings/preferences', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project_leads: 'on' }) });
+  });
+  const t1 = await ctx.make({ cli: 'claude', project: '/tmp/work/wheelchair', title: 'Prepare the 1.4 release' });
+  const t2 = await ctx.make({ cli: 'claude', project: '/tmp/work/wheelchair', title: 'Fix sign-in on mobile' });
+  const leadRes = await page.evaluate(async () => {
+    const res = await fetch('/wheelchair/api/project-leads', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ machine: 'hub', path: '/tmp/work/wheelchair' }) });
+    return res.json();
+  });
+  const leadId = leadRes.thread;
+  let mode = 'error';
+  await page.route(`**/api/threads/${leadId}/project-lead-follows`, async (route) => {
+    if (mode === 'error') {
+      await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'follows load failed' }) });
+    } else if (mode === 'empty') {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ follows: [] }) });
+    } else {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ follows: [{ id: t1.id, title: 'Prepare the 1.4 release' }, { id: t2.id, title: 'Fix sign-in on mobile' }] }) });
+    }
+  });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${ctx.server.url}/app/thread?id=${t1.id}`);
+  await page.locator('.wc-asst-float').click();
+  const panel = page.locator('.wc-asst-panel');
+  const followBtn = panel.locator('.wc-asst-follow-btn');
+  await expect(followBtn).toBeVisible();
+  await followBtn.click();
+  await expect(panel.locator('.wc-asst-follow-error')).toContainText('Could not load followed threads');
+
+  mode = 'empty';
+  await panel.getByRole('button', { name: 'Retry' }).click();
+  await expect(panel.locator('.wc-asst-follow-empty')).toContainText('No followed threads yet');
+  await expect(followBtn).toContainText('0');
+
+  mode = 'populated';
+  await panel.getByRole('button', { name: 'Refresh followed threads' }).click();
+  await expect(followBtn).toContainText('2');
+  const rows = panel.locator('.wc-asst-follow-row');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toContainText('Prepare the 1.4 release');
+  await expect(rows.nth(0)).toHaveAttribute('href', `/wheelchair/app/thread?id=${t1.id}`);
+  await expect(rows.nth(1)).toContainText('Fix sign-in on mobile');
+  await expect(rows.nth(1)).toHaveAttribute('href', `/wheelchair/app/thread?id=${t2.id}`);
+
+  // Escape closes only the Following list and returns focus to the toggle button.
+  await page.keyboard.press('Escape');
+  await expect(panel.locator('.wc-asst-follow-list')).toBeHidden();
+  await expect(panel).toBeVisible();
+  await expect(followBtn).toBeFocused();
+
+  // Reading the list does not start a session, and adds no unread dot or automatic chat rows.
+  const leadData = JSON.parse(await fs.readFile(path.join(ctx.state, 'threads', `${leadId}.json`), 'utf8'));
+  expect(leadData.sessions).toHaveLength(0);
+  await expect(page.locator('.wc-asst-unread')).toBeHidden();
+  await expect(panel.locator('.wc-asst-convo > *')).toHaveCount(0);
+});
+
+test('C2: project lead popup Resume chat works with zero queued items and clears non-chat status after success', async ({ page }) => {
+  await signIn(page, ctx);
+  await page.evaluate(async () => {
+    await fetch('/wheelchair/api/settings/preferences', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project_leads: 'on' }) });
+  });
+  const t1 = await ctx.make({ cli: 'claude', project: '/tmp/work/wheelchair', title: 'Usage page' });
+  const leadRes = await page.evaluate(async () => {
+    const res = await fetch('/wheelchair/api/project-leads', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ machine: 'hub', path: '/tmp/work/wheelchair' }) });
+    return res.json();
+  });
+  const leadId = leadRes.thread;
+  let resumed = false;
+  let resumeBody = null;
+
+  await page.route(`**/api/threads/${leadId}/project-lead-follows`, async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ follows: [] }) });
+  });
+  await page.route(`**/api/threads/${leadId}/chat`, async (route) => {
+    const { response, json: data } = await fetchUnconditionalChat(route);
+    data.delivery_status = resumed ? {} : {
+      follow_update: {
+        state: 'uncertain',
+        text: 'Follow update delivery could not be confirmed.',
+        resume_chat: true,
+        blocks_send_now: true,
+      },
+    };
+    await fulfillChatJson(route, response, data);
+  });
+  await page.route(`**/api/threads/${leadId}/project-lead-resume-chat`, async (route) => {
+    resumeBody = route.request().postData();
+    resumed = true;
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) });
+  });
+
+  await page.goto(`${ctx.server.url}/app/thread?id=${t1.id}`);
+  await page.locator('.wc-asst-float').click();
+  const panel = page.locator('.wc-asst-panel');
+  const wait = panel.locator('.wc-asst-wait');
+  await expect(wait).toBeVisible();
+  await expect(wait).toContainText('Follow update delivery could not be confirmed.');
+  await expect(panel.locator('.wc-asst-pending')).toHaveCount(0);
+
+  await wait.getByRole('button', { name: 'Resume chat' }).click();
+  await expect.poll(() => resumed).toBe(true);
+  expect(resumeBody).toBe('{}');
+  await expect(wait).toBeHidden();
+});

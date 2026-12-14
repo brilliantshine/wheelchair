@@ -231,6 +231,18 @@ test('project-lead attribution marker and labels are documented across lead, car
   assert.ok(projectLead.includes('by your project lead'));
 });
 
+test('project-lead follow actions and [wc:follow-update <id>] marker are documented', () => {
+  const cards = read('cards');
+  const projectLead = read('project-lead');
+  assert.ok(cards.includes('`[wc:follow-update <id>]`'));
+  assert.ok(projectLead.includes('`[wc:follow-update <id>]`'));
+  for (const action of ['`follow <thread>`', '`unfollow <thread>`', '`follows`', '`follow-history [<thread>]`']) {
+    assert.ok(projectLead.includes(action), `missing action ${action}`);
+  }
+  assert.match(projectLead, /informational only/i);
+  assert.match(projectLead, /never call state-changing actions/i);
+});
+
 test('package_done, coordinator and lead rules cover finish identity, restart retries and settled check withdrawal', () => {
   const cardsLead = read('cards-lead');
   const pkgDone = cardsLead.split('### `package_done`')[1].split('### `done`')[0];
