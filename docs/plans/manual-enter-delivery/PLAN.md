@@ -258,7 +258,7 @@ exit. Downgrades and declines cite evidence.
 
 ### Round 6 — 2026-12-14
 
-**Lanes:** intent (pending); mechanics (pending); cross-family: pending.
+**Lanes:** intent: claude / claude-opus-5-5; mechanics: gemini / gemini-4-neon; cross-family: yes.
 
 **Input:** `2346a2ccd`. **State:** reserved.
 
@@ -266,6 +266,8 @@ exit. Downgrades and declines cite evidence.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | minor | Handed-off display row needs projection, `compact.js` paging and pending-bubble reconciliation in `thread.js`; `taken_back` is the wrong precedent | upheld | Pending split decision (card bd9b0e59): removed if split, else S3 edit |
+| mechanics | minor | `polling.js` forwards unknown fields; `handed_to_user` text would leak into thread-list snapshots | upheld | Pending split decision (card bd9b0e59): removed if split, else S3 edit |
 
 ## Prior Work
 
