@@ -19,7 +19,7 @@
     const box = node('div', 'memory-evidence'); const s = entry.source || {};
     box.append(node('strong', '', s.label || 'Source unavailable'));
     if (s.excerpt) box.append(document.createElement('br'), document.createTextNode(s.excerpt));
-    else box.append(document.createElement('br'), document.createTextNode('Source text unavailable'));
+    else if (Object.hasOwn(s, 'excerpt')) box.append(document.createElement('br'), document.createTextNode('Source text unavailable'));
     if (s.href) { const a = node('a', '', 'View conversation ↗'); a.href = s.href; box.append(document.createElement('br'), a); }
     wrap.append(box); return wrap;
   }
@@ -36,6 +36,7 @@
       } while (next && remaining > 0);
       if (seq !== request || gen !== generation || !panel) return;
       entries = append ? entries.concat(result) : result; cursor = next;
+      if (selected) selected = entries.find(entry => entry.id === selected.id) || selected;
       if (append) pages++; else if (!quiet) pages = 1;
       if (!edit) {
         const focused = document.activeElement?.classList.contains('memory-search');
@@ -73,7 +74,10 @@
     const item = node('article', 'memory-item'), top = node('div', 'memory-top');
     const button = action('Edit', 'memory-edit', () => startEdit(entry)); button.setAttribute('aria-label', 'Edit ' + entry.category);
     top.append(node('span', 'memory-tag', entry.category), button); item.append(top, node('p', '', entry.text));
-    if (entry.correction || saved) item.append(node('div', 'memory-source', 'Corrected by you' + (saved ? ' · Just now' : '')));
+    if (entry.correction || saved) {
+      item.append(node('div', 'memory-source', 'Corrected by you' + (saved ? ' · Just now' : '')));
+      if (!saved) item.append(source(entry, 'Earlier source'));
+    }
     else { const s = node('div', 'memory-source', 'Source: ' + (entry.source?.label || 'Unavailable')); if (entry.source?.href) { const a = node('a', '', ' View source ↗'); a.href = entry.source.href; s.append(a); } item.append(s); }
     return item;
   }
@@ -85,7 +89,7 @@
       if (edit.error) body.append(node('p', 'memory-error', edit.error));
       if (edit.current) body.append(node('p', 'memory-current', 'Current saved value: ' + edit.current.text));
       const label = node('label', 'memory-label', 'What should the lead remember?'); label.htmlFor = 'memory-draft'; body.append(label);
-      const field = node('textarea', 'memory-field'); field.id = 'memory-draft'; field.value = edit.text; field.oninput = () => { edit.text = field.value; }; body.append(field, node('p', 'memory-hint', 'The lead will use your corrected wording in later sessions.'), source(edit.entry, 'Original source'));
+      const field = node('textarea', 'memory-field'); field.id = 'memory-draft'; field.value = edit.text; field.oninput = () => { edit.text = field.value; }; body.append(field, node('p', 'memory-hint', 'The lead will use your corrected wording in later sessions.'), source(edit.entry, edit.entry.correction ? 'Earlier source' : 'Original source'));
       const actions = node('div', 'memory-actions'); const saveButton = action(saving ? 'Saving…' : 'Save correction', 'primary', save); saveButton.disabled = saving;
       const cancel = action('Cancel', '', () => { drafts.delete(threadId); edit = null; render(); }); cancel.disabled = saving;
       actions.append(saveButton, cancel); body.append(actions); return;
@@ -107,5 +111,5 @@
     body = node('div', 'memory-content'); panel.append(head, body); document.querySelector('.col-main').append(panel); document.body.classList.add('project-memory-open');
     document.addEventListener('keydown', escape, true); closeButton.focus(); if (edit) render(); read(false, Boolean(edit)); timer = setInterval(() => read(false, true), 5000);
   }
-  window.WCProjectMemory = { open };
+  window.WCProjectMemory = { open, close };
 }());
