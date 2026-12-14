@@ -2,7 +2,10 @@
 slug: project-lead-memory
 date: 2026-12-13
 implemented-by: "GPT workers T1–T5 and GPT sub-lead integration"
-verified-by: []
+verified-by:
+  - round: 1
+    lane: Gemini (gemini-4-neon)
+    checks: GPT implementation and integration
 ---
 
 # Completion Report — Give the project lead a lasting memory
@@ -61,7 +64,9 @@ All five exact approval artifacts in PLAN.md were compared against implementatio
 
 ### Full run and later checks
 
-Pending independent verification.
+Independent verification of `cb7718cf4de9a111a1ab8f93cc0258fa14d682d1` returned PASS. It independently checked all five approved captures, re-ran C1–C5, and repeated the isolated Pi/OpenRouter live test. Both first substantive answers followed actual lookup results for the saved correction. All five comparison images published.
+
+The first repository full run required remediation. Its unedited summary and failure disposition are in [REMEDIATION-1.md](REMEDIATION-1.md).
 
 ## Known gaps / residual risks
 
@@ -69,4 +74,4 @@ Both requested live replacement paths ran on the isolated Pi/OpenRouter lane. Br
 
 ## Remediation rounds
 
-None.
+Round 1 addressed existing CLI output order, project-lead fixture admission, legacy Threads summary selection, and ordinary split dispatch. A separate gallery fixture failed waiting for the screenshot-independent navigation event. See [REMEDIATION-1.md](REMEDIATION-1.md) for the cases and retry files.
