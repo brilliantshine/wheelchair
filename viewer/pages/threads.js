@@ -57,6 +57,7 @@
   let stages = {};   // thread id -> stage label, from the features data
   let waiting = {};  // thread id -> number of open cards that need you
   let onboarding = null; // GET /onboarding when show is true, else null
+  let currentLeads = new Map();
   let leadsOn = false;   // GET /project-lead says project leads are on
   let multiProjects = []; // GET /multi-repo-projects: the saved multi-repo groups
 
@@ -286,7 +287,7 @@
     for (const t of threads) {
       if (!t.project_lead) continue;
       const key = projectKey(t);
-      if (!leads.has(key)) leads.set(key, t);
+      if (currentLeads.get(key) === t.id) leads.set(key, t);
     }
     if (leadsOn && !showArchived && !hasSearch) {
       for (const [key, record] of leads) {
@@ -369,7 +370,7 @@
       if (collapsed) continue;
       if (showLead) {
         const li = conversationRow(record, 'lead-row', where + ' lead' + suffix, 'Ask about this project');
-        if (!record) li.querySelector('a').addEventListener('click', (ev) => { ev.preventDefault(); openProjectLead(first.machine, first.project); });
+        li.querySelector('a').addEventListener('click', (ev) => { ev.preventDefault(); openProjectLead(first.machine, first.project); });
         listEl.appendChild(li);
       }
       for (const [t, items] of matchesByThread) listEl.appendChild(t.package ? packageRow(t, hasSearch, items) : row(t));
@@ -465,6 +466,17 @@
       errorEl.hidden = true;
       if (projectLeads) leadsOn = projectLeads.on === true;
       if (multi) multiProjects = multi.multi_repo_projects || [];
+      const candidates = new Map();
+      for (const t of list) if (t.project && (t.machine_key || t.machine)) candidates.set(projectKey(t), t);
+      const statuses = leadsOn ? await Promise.all([...candidates].map(async ([key, t]) => {
+        const leads = list.filter(row => row.project_lead && projectKey(row) === key);
+        if (leads.some(row => Object.hasOwn(row, 'project_lead_retired'))) {
+          return [key, leads.find(row => !row.project_lead_retired)?.id || null];
+        }
+        try { const q = new URLSearchParams({ machine: t.machine_key || t.machine, project: t.project }); const r = await fetch(API + '/project-lead?' + q); const out = await r.json(); return [key, r.ok ? out.thread : null]; } catch (_) { return [key, null]; }
+      })) : [];
+      if (seq !== pollSeq) return;
+      currentLeads = new Map(statuses);
       apply(list, {});
       for (const t of list) if (t.assistant || (leadsOn && t.project_lead)) loadPreview(t.id);
       try { sessionStorage.setItem(CACHE_KEY, JSON.stringify({ threads: list, leadsOn, multiProjects })); } catch (e) { /* no cache */ }
