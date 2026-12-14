@@ -140,4 +140,3 @@ app-assistant-popup.spec.js app-ui.spec.js: exit 0, 148 passed
 ```
 
 The source-line map refreshed two guide pages for the navigation edits. The approved mockup files retain their approved content.
-
