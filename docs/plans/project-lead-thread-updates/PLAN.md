@@ -1,6 +1,6 @@
 ---
 slug: project-lead-thread-updates
-status: planning
+status: ready-for-review
 created: 2026-12-13
 ---
 
@@ -66,6 +66,18 @@ D7 approval question `9e2aebe3-5a23-4f2d-bd08-9858125a0a01`, group `ga-c6460f19-
 - Deliver through the existing idle-only queue after already queued user work. Reserve each update once with a recorded attempt identity before calling the machine. Honor ready, typing, permission, usage, and transport holds. Keep the update pending until positive admission evidence ties it to the matching attempt. Settle that attempt and remove its queue entry atomically from the destination record. A missing reply triggers receipt reconciliation with the same attempt. A fresh session may try delivery once there is evidence the old attempt was never admitted. Use the existing ambiguous-input hold on transports without enough evidence.
 - Wake a live idle lead for an update. For an eligible lead that ended unexpectedly, use one recovery attempt through the existing start machinery, persisted before calling the machine. A failed or interrupted attempt leaves updates pending for a manual restart or existing user-message recovery. Explicit stop, disabled project leads, disconnected machine, or unavailable project prevents automatic starts. Keep pending updates for recoverable holds and drain after the lead becomes ready. A new update does not clear a stop or keep retrying a failed automatic start.
 - Save update provenance on the queue item and its submission. A trusted app-created update is informational. Hide its agent input and reply in user chat, and exclude its queue entries from user counts and user queue actions. Deny state-changing project-lead actions and cards in the update turn, including delayed replay and a still-uncertain submit. The next actual user turn retains its existing authority. Keep project and privilege checks on all routes. Keep updates pending for running sessions that lack the updated role and transport contract until safe delivery is possible.
+
+### Followed threads list
+
+- Make Following available in the project-lead popup and full project-lead conversation. Show a project-scoped list of active follows, with each source thread's current title and a link to open it. Show a distinct loaded-empty state and allow the user to retry a failed load. Reading the list does not start a session. Following and unfollowing in chat should be visible the next time the list is opened or refreshed. Use the approved layouts and ordinary accessible button, link, focus, and overlay behavior.
+
+### Mockups
+
+| Path | Screen/state | Size |
+|---|---|---|
+| `docs/plans/project-lead-thread-updates/artifacts/mockup-phone-chat.html` | Project-lead popup with Following control | 390 × 844 |
+| `docs/plans/project-lead-thread-updates/artifacts/mockup-phone-empty.html` | Project-lead popup with empty list | 390 × 844 |
+| `docs/plans/project-lead-thread-updates/artifacts/mockup-desktop-list.html` | Full project-lead conversation with populated list | 1280 × 800 |
 
 ### Focused verification
 
