@@ -273,3 +273,5 @@ Update the project-lead role and the [assistant and project lead guide](../../gu
 - 2026-12-13 — The guarded replacement was refused by the machine service, so R2 was dispatched from the reviewed patch to a fresh worktree.
 
 - 2026-12-13 — R2 accepted (band: self): All 22 CLI, project memory and assistant rendering checks passed. The recovered code matches the reviewed repair.
+
+- 2026-12-13 — The second independent verification passed the repaired behavior and retry tests. A final guide audit updated 14 source references shifted by R3 and R4 before final verification.
