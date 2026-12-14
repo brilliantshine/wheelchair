@@ -268,7 +268,7 @@ flowchart TD
 | T14 | Match the approved populated desktop list spacing (tricky) | viewer/pages/thread.css, full conversation markup if needed, and comparison | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-23 | Project lead browser and desktop mockup | done |
 | T15 | Settle linked discards on the first receipt scan (tricky) | machine/lib/lead-input.js and enrolled receipt tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-24 | Machine Spec and first-scan guarded stop proof | done |
 | T16 | Release ordinary chat after an exact unsent initial submit (tricky) | viewer/app/project-follow-delivery.js and its test | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-25 | Viewer delivery and authenticated initial POST | in_progress |
-| T17 | Keep rejected discard evidence uncertain during initial submit (tricky) | machine/lib/lead-input.js and machine/test/lead-input.test.js | standard high gpt | — | Exact machine Spec and malformed initial POST | pending |
+| T17 | Keep rejected discard evidence uncertain during initial submit (tricky) | machine/lib/lead-input.js and machine/test/lead-input.test.js | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-26 | Exact machine Spec and malformed initial POST | in_progress |
 | T18 | Bind Claude discard rows to the exact session (tricky) | connectors/claude/machine.js and connector tests | standard high gpt | — | Exact machine Spec and connector session binding | pending |
 
 ## Log
