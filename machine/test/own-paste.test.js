@@ -317,3 +317,10 @@ test('14. parseClientActivity and CLIENT_ACTIVITY_FORMAT', () => {
   assert.equal(parseClientActivity('abc'), null);
   assert.equal(parseClientActivity(null), null);
 });
+
+test('4b. contradicts: a paste chip cut off by truncation or the box edge returns false', () => {
+  assert.equal(contradicts('[Pasted text #1 +1…', 'status report'), false);
+  assert.equal(contradicts('[pasted 3 li', 'status report'), false);
+  assert.equal(contradicts('status [Pasted text #2 +4…', 'status report and more'), false);
+  assert.equal(contradicts('hello [Pasted text #1 +1…', 'status report'), true);
+});
