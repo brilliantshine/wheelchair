@@ -133,6 +133,9 @@ D7 approval question `9e2aebe3-5a23-4f2d-bd08-9858125a0a01`, group `ga-c6460f19-
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | major | Legacy acknowledgement can occur without input consumption (machine/service.js:4095–4105,4212–4240). | Pending | |
+| Intent | major | An uncertain update can block queued user chat indefinitely (lead-input.js:846–859). | Pending | |
+| Intent | minor | Include the test picker's focused queue regression paths (test-support/test-map.json:38–50). | Pending | |
 
 ## Prior Work
 
