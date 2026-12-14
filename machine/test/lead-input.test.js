@@ -1996,10 +1996,50 @@ test('enrolled follow_update on /submit enforces authority fence, normalizes rec
     assert.equal(userBlocked.body.disposition, 'no_effect');
     assert.equal(userBlocked.body.reason, 'pane_owned_by_receipt');
 
+    // Claude may first take custody in its queue. That is not consumption.
+    await fs.appendFile(transcript, JSON.stringify({
+      type: 'attachment', uuid: 'q-fu', sessionId: 'cli-fu-1',
+      attachment: { type: 'queued_command', id: 'queue-fu', commandMode: 'prompt', prompt: text, origin: { kind: 'human' } },
+    }) + '\n');
+    const queued = await api(env, 'GET', `/v1/lead-input/${session.name}/receipts/${submitId}`);
+    assert.equal(queued.status, 200);
+    assert.equal(queued.body.disposition, 'queued');
+    assert.equal(queued.body.transcript_record.type, 'queued_command');
+    assert.deepEqual(queued.body.follow_update, { state: 'uncertain', turn_ended: false });
+    const queueDenied = await api(env, 'POST', '/v1/agent/cards', { kind: 'needs', text: 'Queued' }, { 'x-wheelchair-session-token': 'enrolled-pl-token' });
+    assert.equal(queueDenied.status, 403);
+
+    await fs.appendFile(transcript, JSON.stringify({
+      type: 'user', uuid: 'unrelated', sessionId: 'cli-fu-1', origin: { kind: 'human' },
+      message: { role: 'user', content: 'Unrelated input' },
+    }) + '\n');
+    const unrelated = await api(env, 'GET', `/v1/lead-input/${session.name}/receipts/${submitId}`);
+    assert.equal(unrelated.body.disposition, 'queued');
+    assert.deepEqual(unrelated.body.follow_update, { state: 'uncertain', turn_ended: false });
+
+    // Even an already-positive receipt is not proof when it only names the queue.
+    const rec = session.lead_input.receipts[submitId];
+    rec.disposition = 'accepted';
+    rec.turn_state = 'ended';
+    const adapter = connectors.machine('claude');
+    const originalEvidence = adapter.leadInputEvidence;
+    let unproven;
+    try {
+      adapter.leadInputEvidence = async () => ({ disposition: 'accepted', turn_state: 'ended' });
+      unproven = await api(env, 'GET', `/v1/lead-input/${session.name}/receipts/${submitId}`);
+    } finally {
+      adapter.leadInputEvidence = originalEvidence;
+    }
+    assert.equal(unproven.body.disposition, 'accepted');
+    assert.deepEqual(unproven.body.follow_update, { state: 'uncertain', turn_ended: false });
+    const unprovenDenied = await api(env, 'POST', '/v1/agent/cards', { kind: 'needs', text: 'Unproven' }, { 'x-wheelchair-session-token': 'enrolled-pl-token' });
+    assert.equal(unprovenDenied.status, 403);
+
     // Write exact Claude user input to transcript.
     await fs.appendFile(transcript, JSON.stringify({
       type: 'user',
       uuid: 'u-enr-1',
+      queued_command_id: 'queue-fu',
       sessionId: 'cli-fu-1',
       origin: { kind: 'human' },
       message: { role: 'user', content: text },
