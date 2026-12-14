@@ -184,7 +184,7 @@ n### Round 1 — 2026-12-13
 | T15 | Wait for usable file pickers in shared draft browser fixtures | Project-lead browser fixture only | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-26 | Spec browser and repeated test | done |
 | T16 | tricky: Preserve consistent stored upload paths under a symlinked machine state directory | Machine stored upload admission and real hub/machine integration regression | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-30 | Spec machine and hub commands | done |
 | T17 | tricky: Preserve user-authored literal prefixes and queued take-back with attachments | Hub take-back, both composer queue paths and targeted regressions | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-32 | Spec hub and browser commands, C1 | done |
-| T18 | tricky: Preserve exact delivered file-message body in the popup | Popup human bubble rendering and focused browser regression | Standard, Gemini | wc-e2825bec7f77-worker-33 | Spec browser command and exact sent body check | in_progress |
+| T18 | tricky: Preserve exact delivered file-message body in the popup | Popup human bubble rendering and focused browser regression | Standard, GPT | — | Spec browser command and exact sent body check | pending |
 
 ## Log
 
@@ -299,3 +299,5 @@ n### Round 1 — 2026-12-13
 - 2026-12-14 — Independent verification attempt 4 on 8cc2c31e7 passed C1 and the T17 recheck. One verifier reproduced popup trimming in a delivered file message, contrary to the exact-body Spec. T18 is a new must-fix display gap. Route to the original Gemini popup builder provider.
 
 - 2026-12-14 — T18 Gemini launch pla-t18-1 is waiting for provider room until 2026-12-17 13:34:21 PST. The earlier GPT exceptions covered T12–T15 and T17. Requested a separate T18 routing decision through the lead.
+
+- 2026-12-14 — Collin chose Use GPT and don’t ask again on card d23dfe9d-f623-4866-82b1-519a38712914. Antigravity Gemini has quota; the selected Antigravity third-party quota pool is exhausted. Rechecked and retired the unstarted T18 Gemini launch pla-t18-1, then routed T18 to Standard GPT. This standing authorization applies to subsequent same-provider remediation in this thread when the selected pool blocks the launch, using available GPT at the same tier. The approved scope, briefs, tests, independent Full verification and full run still apply.
