@@ -184,7 +184,7 @@ n### Round 1 — 2026-12-13
 | T15 | Wait for usable file pickers in shared draft browser fixtures | Project-lead browser fixture only | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-26 | Spec browser and repeated test | done |
 | T16 | tricky: Preserve consistent stored upload paths under a symlinked machine state directory | Machine stored upload admission and real hub/machine integration regression | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-30 | Spec machine and hub commands | done |
 | T17 | tricky: Preserve user-authored literal prefixes and queued take-back with attachments | Hub take-back, both composer queue paths and targeted regressions | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-32 | Spec hub and browser commands, C1 | done |
-| T18 | tricky: Preserve exact delivered file-message body in the popup | Popup human bubble rendering and focused browser regression | Standard, GPT gpt-6.1-terra (high) | wc-e2825bec7f77-worker-35 | Spec browser command and exact sent body check | in_progress |
+| T18 | tricky: Preserve exact delivered file-message body in the popup | Popup human bubble rendering and focused browser regression | Standard, GPT gpt-6.1-terra (high) | wc-e2825bec7f77-worker-35 | Spec browser command and exact sent body check | done |
 
 ## Log
 
@@ -303,3 +303,6 @@ n### Round 1 — 2026-12-13
 - 2026-12-14 — Collin chose Use GPT and don’t ask again on card d23dfe9d-f623-4866-82b1-519a38712914. Antigravity Gemini has quota; the selected Antigravity third-party quota pool is exhausted. Rechecked and retired the unstarted T18 Gemini launch pla-t18-1, then routed T18 to Standard GPT. This standing authorization applies to subsequent same-provider remediation in this thread when the selected pool blocks the launch, using available GPT at the same tier. The approved scope, briefs, tests, independent Full verification and full run still apply.
 
 - 2026-12-14 — T18 first GPT attempt stopped at 80b00b8c3. The durable sent fixture proved full chat’s exact text, but an invalid mixed XPath/CSS selector failed twice before reaching the popup comparison. The retry carries the fixture and the existing CSS file-link selector, at Standard GPT high effort under the same routing authorization.
+
+- 2026-12-14 — T18 accepted (band: self) on ee699b337. All 62 browser tests and the isolated exact body check passed independently. The before-fix case reaches a real whitespace mismatch and the after-fix assertions prove exact text and the file URL in both reloaded views. Checkpoint pla-t18-3-accept records the unavailable capture.
+- 2026-12-14 — Choice: T18, rendering and fixture: keep the exact body for project-lead, structured and trusted attributed rows while preserving the unstructured personal assistant trim. Use the existing durable sent-row fixture and stable CSS file locator.
