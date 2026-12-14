@@ -32,3 +32,4 @@ Messages get pasted into an agent's input box and then sit there. On hearth on 2
 
 - Earlier fixes stay: PR #386's Enter handling and the durable delivery already shipped must not regress.
 - Related threads are folded in or closed only with Collin's agreement.
+- This thread's own agents cannot rely on the app delivering messages to them (Collin, 2026-12-14). The lead and sub-lead watch agents' terminals and files directly, submit a stuck message by hand when needed, and agents leave their results in committed files as well as result cards.
