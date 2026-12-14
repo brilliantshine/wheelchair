@@ -43,6 +43,13 @@ const thread = (page, id) => open(page, 'thread?id=' + id);
 const switchTo = (page, name) => page.locator('.lead-switch').getByRole('button', { name, exact: true });
 const posted = (page, id) => page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/api/threads/${id}/messages`));
 
+async function attachFiles(page, button, files) {
+  await expect(button).toBeEnabled();
+  const chooser = page.waitForEvent('filechooser');
+  await button.click();
+  await (await chooser).setFiles(files);
+}
+
 for (const [name, size] of SIZES) {
   test(`thread list pins each project's lead above its threads, before and after it has a chat (${name})`, async ({ page }) => {
     const usage = await make('/tmp/work/wheelchair', 'Usage page');
@@ -662,7 +669,7 @@ test('full project-lead chat sends file-only and text+files on live and not-star
   // Not-started project lead: file-only send with ordering and removal.
   await thread(page, id);
   await expect(page.locator('#attach')).toBeVisible();
-  await page.locator('#attachment-input').setInputFiles([
+  await attachFiles(page, page.locator('#attach'), [
     { name: 'a.txt', mimeType: 'text/plain', buffer: Buffer.from('A') },
     { name: 'b.txt', mimeType: 'text/plain', buffer: Buffer.from('B') },
     { name: 'c.txt', mimeType: 'text/plain', buffer: Buffer.from('C') },
@@ -680,7 +687,7 @@ test('full project-lead chat sends file-only and text+files on live and not-star
 
   // Same un-reloaded chat: send text+files after file-only no-op flush, preserving exact whitespace.
   await page.locator('#msg').fill('  follow up in same chat  ');
-  await page.locator('#attachment-input').setInputFiles({ name: 'same.txt', mimeType: 'text/plain', buffer: Buffer.from('S') });
+  await attachFiles(page, page.locator('#attach'), { name: 'same.txt', mimeType: 'text/plain', buffer: Buffer.from('S') });
   await expect(page.locator('.attachment-chip')).toHaveCount(1);
   await page.locator('#send').click();
   await expect.poll(() => sentMessages.length).toBe(2);
@@ -689,7 +696,7 @@ test('full project-lead chat sends file-only and text+files on live and not-star
   await expect(page.locator('.attachment-chip')).toHaveCount(0);
 
   // Separately verify edited draft after a no-op flush persists across reload.
-  await page.locator('#attachment-input').setInputFiles({ name: 'noop.txt', mimeType: 'text/plain', buffer: Buffer.from('N') });
+  await attachFiles(page, page.locator('#attach'), { name: 'noop.txt', mimeType: 'text/plain', buffer: Buffer.from('N') });
   await expect(page.locator('.attachment-chip')).toHaveCount(1);
   await page.locator('#send').click();
   await expect.poll(() => sentMessages.length).toBe(3);
@@ -726,7 +733,7 @@ test('full project-lead chat sends file-only and text+files on live and not-star
   });
   await page.reload();
   await page.locator('#msg').fill('check this');
-  await page.locator('#attachment-input').setInputFiles({ name: 'd.txt', mimeType: 'text/plain', buffer: Buffer.from('D') });
+  await attachFiles(page, page.locator('#attach'), { name: 'd.txt', mimeType: 'text/plain', buffer: Buffer.from('D') });
   await expect(page.locator('.attachment-chip')).toHaveCount(1);
   await page.locator('#send').click();
   await expect.poll(() => sentMessages.length).toBe(4);
@@ -770,7 +777,7 @@ test('full project-lead chat preserves staged refs on upload and submission retr
 
   await thread(page, id);
   await page.locator('#msg').fill('retry me');
-  await page.locator('#attachment-input').setInputFiles([
+  await attachFiles(page, page.locator('#attach'), [
     { name: 'first.txt', mimeType: 'text/plain', buffer: Buffer.from('1') },
     { name: 'second.txt', mimeType: 'text/plain', buffer: Buffer.from('2') },
   ]);
@@ -908,7 +915,7 @@ test('full project-lead chat preserves exact whitespace in messages and reconcil
   expect(sentMessages).toHaveLength(0);
 
   await page.locator('#msg').fill('  exact edge spaces  ');
-  await page.locator('#attachment-input').setInputFiles({ name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('ws') });
+  await attachFiles(page, page.locator('#attach'), { name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('ws') });
   await expect(page.locator('.attachment-chip')).toHaveCount(1);
   await page.locator('#send').click();
   await expect.poll(() => sentMessages.length).toBe(1);
@@ -942,7 +949,7 @@ test('full project-lead chat leaves file retryable when 2xx upload response lack
 
   await thread(page, id);
   await page.locator('#msg').fill('retry incomplete');
-  await page.locator('#attachment-input').setInputFiles({ name: 'incomplete.txt', mimeType: 'text/plain', buffer: Buffer.from('inc') });
+  await attachFiles(page, page.locator('#attach'), { name: 'incomplete.txt', mimeType: 'text/plain', buffer: Buffer.from('inc') });
   await page.locator('#send').click();
   await expect(page.locator('#error')).toContainText('Upload failed:');
   await expect(page.locator('.attachment-chip .attachment-status.failed')).toHaveText('Failed');
@@ -1034,7 +1041,7 @@ test('full project-lead chat keeps entry removed in another view during upload i
   });
 
   await thread(page, id);
-  await page.locator('#attachment-input').setInputFiles([
+  await attachFiles(page, page.locator('#attach'), [
     { name: 'first.txt', mimeType: 'text/plain', buffer: Buffer.from('1') },
     { name: 'second.txt', mimeType: 'text/plain', buffer: Buffer.from('2') },
   ]);
@@ -1109,7 +1116,7 @@ test('popup project-lead sends file-only and text+files on not-started and live 
   await page.locator('.wc-asst-float').click();
   const panel = page.locator('.wc-asst-panel');
   await expect(panel.locator('.wc-asst-attach')).toBeVisible();
-  await panel.locator('.wc-asst-attach-input').setInputFiles([
+  await attachFiles(page, panel.locator('.wc-asst-attach'), [
     { name: 'a.txt', mimeType: 'text/plain', buffer: Buffer.from('A') },
     { name: 'b.txt', mimeType: 'text/plain', buffer: Buffer.from('B') },
     { name: 'c.txt', mimeType: 'text/plain', buffer: Buffer.from('C') },
@@ -1135,7 +1142,7 @@ test('popup project-lead sends file-only and text+files on not-started and live 
   }, id)).toBe('new text after file-only');
 
   // Upload incomplete-2xx retry then /messages retry without re-uploading staged file.
-  await panel.locator('.wc-asst-attach-input').setInputFiles({ name: 'retry.txt', mimeType: 'text/plain', buffer: Buffer.from('R') });
+  await attachFiles(page, panel.locator('.wc-asst-attach'), { name: 'retry.txt', mimeType: 'text/plain', buffer: Buffer.from('R') });
   await expect(panel.locator('.wc-asst-attachments .attachment-chip')).toHaveCount(1);
   await panel.locator('.wc-asst-send').click();
   await expect(panel.locator('.wc-asst-error')).toContainText('Upload failed:');
@@ -1168,7 +1175,7 @@ test('popup project-lead sends file-only and text+files on not-started and live 
   await page.reload();
   await page.locator('.wc-asst-float').click();
   await panel.locator('.wc-asst-input').fill('live popup check');
-  await panel.locator('.wc-asst-attach-input').setInputFiles({ name: 'live.txt', mimeType: 'text/plain', buffer: Buffer.from('L') });
+  await attachFiles(page, panel.locator('.wc-asst-attach'), { name: 'live.txt', mimeType: 'text/plain', buffer: Buffer.from('L') });
   await expect(panel.locator('.wc-asst-attachments .attachment-chip')).toHaveCount(1);
   if (process.env.WC_POPUP_SHOT) {
     await panel.screenshot({ path: process.env.WC_POPUP_SHOT });
@@ -1325,7 +1332,7 @@ test('popup concurrent send preserves newer draft and stale Send after removal e
   await page.locator('.wc-asst-float').click();
   const panel = page.locator('.wc-asst-panel');
   await panel.locator('.wc-asst-input').fill('draft v1');
-  await panel.locator('.wc-asst-attach-input').setInputFiles([
+  await attachFiles(page, panel.locator('.wc-asst-attach'), [
     { name: 'first.txt', mimeType: 'text/plain', buffer: Buffer.from('1') },
     { name: 'second.txt', mimeType: 'text/plain', buffer: Buffer.from('2') },
   ]);
