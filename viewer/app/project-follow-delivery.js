@@ -241,8 +241,12 @@ function pausedReasonText(reason) {
   return 'Thread update delivery is paused.';
 }
 
-function status(_hub, thread) {
+function status(hub, thread) {
   if (!thread?.project_lead) return null;
+  if (thread._project_follow_recovery) {
+    const recoveryStatus = getRecoveryModule(hub)?.publicStatus?.(hub, thread);
+    if (recoveryStatus) return recoveryStatus;
+  }
   const entries = findEntries(thread);
   const uncertain = entries.find(({ session, entry, detached }) => !detached && entryState(entry, session) === 'uncertain');
   if (uncertain) {
@@ -806,6 +810,15 @@ function releaseUncertainForReplacement(thread, sessionName = null, submitId = n
 }
 
 async function runSchedule(hub, threadId) {
+  const snapshot = await hub.threadSnapshot(threadId).catch(() => null);
+  if (!snapshot?.project_lead || !(
+    snapshot._project_follow_recovery
+    || snapshot._follow_update_delivery?.paused
+    || Object.keys(snapshot._project_follow_pending || {}).length
+    || snapshot.sessions?.some(hasActiveFollowTurn)
+    || findEntries(snapshot).length
+  )) return;
+
   let wakeSession = null;
   let needsUnexpectedRecovery = false;
   let needsRecoverySchedule = false;

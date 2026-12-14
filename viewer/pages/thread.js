@@ -928,7 +928,7 @@
   function frozen() { return !!(thread().handed_off || thread().handoff_op); }
   function liveLead() { return leads().some((s) => s.live); }
   // The composer's own test for whether a message can go: the Send button and the spot-comment buttons share it.
-  // A project lead with no live lead takes one too: sending it starts the lead.
+  // A project lead can accept a message while its session is stopped or recovering.
   const heldQueueOpen = () => Boolean(thread().restart_can_queue);
   const leadReachable = () => liveLead() || !!thread().project_lead || heldQueueOpen();
   function canSendNow() { return leadReachable() && !thread().archived && !frozen(); }
@@ -2151,12 +2151,15 @@
   }
   function renderDead() {
     const t = thread();
+    const followUpdate = followUpdateOf();
+    const followRecovery = followUpdate?.resume_chat || followUpdate?.state === 'recovering';
     if (liveLead()) startError = '';
     // The hub keeps the latest published start failure on the thread, so it shows again after a
     // reload and wins over this tab's own older one; a failure never published stays local.
     const shownError = (t.lead_start_error && t.lead_start_error.message) || startError || '';
     // A project lead that was never started has not stopped; one that failed to start has.
-    const dead = !t.archived && !frozen() && !t.restart_pending && (leads().length > 0 || t.imported || t.assistant || shownError) && !liveLead();
+    const dead = !t.archived && !frozen() && !t.restart_pending && !followRecovery
+      && (leads().length > 0 || t.imported || t.assistant || shownError) && !liveLead();
     deadEl.hidden = !dead;
     if (!dead) return;
     deadEl.textContent = '';
@@ -5799,7 +5802,8 @@
       sync('stub', [t.stub, t.sessions.length, t.archived, frozen(), Boolean(t.package_of), t.depends_on_parent, t.ready, Boolean(t.saving_files), t.title, t.context, t.parent_pr_url, Boolean(stubRecovery)], renderStub);
     }
     sync('wait', [waitingLine(), accountNames], renderWait);
-    sync('dead', [t.sessions.map((s) => [s.name, s.live]), t.archived, t.handed_off, t.handoff_op, Boolean(t.restart_pending), t.imported, startError, t.lead_start_error && t.lead_start_error.message], renderDead);
+    const followUpdate = followUpdateOf();
+    sync('dead', [t.sessions.map((s) => [s.name, s.live]), t.archived, t.handed_off, t.handoff_op, Boolean(t.restart_pending), t.imported, startError, t.lead_start_error && t.lead_start_error.message, followUpdate?.resume_chat, followUpdate?.state], renderDead);
     sync('pinned', [data.pinned, data.cards.map((c) => [c.answered, c.answered_value, c.answered_by, c.retracted_at]), ideaOpen, deferredOpen, progressOpen, pinsFolded, cardErrors, t.handed_off, t.handoff_op, t.imported], renderPinned);
     const nearBottom = place.near;
     let changed = false;

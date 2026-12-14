@@ -1373,6 +1373,7 @@ test('C2: project lead popup Resume chat works with zero queued items and clears
   });
   await page.route(`**/api/threads/${leadId}/chat`, async (route) => {
     const { response, json: data } = await fetchUnconditionalChat(route);
+    data.thread.sessions = [{ name: 'test-project-lead', role: 'lead', live: resumed, status: resumed ? 'ready' : 'ended' }];
     data.delivery_status = resumed ? {} : {
       follow_update: {
         state: 'uncertain',
@@ -1396,6 +1397,8 @@ test('C2: project lead popup Resume chat works with zero queued items and clears
   await expect(wait).toBeVisible();
   await expect(wait).toContainText('Follow update delivery could not be confirmed.');
   await expect(panel.locator('.wc-asst-pending')).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Restart', exact: true })).toHaveCount(0);
+  await expect(panel.locator('.wc-asst-input')).toBeEnabled();
 
   await wait.getByRole('button', { name: 'Resume chat' }).click();
   await expect.poll(() => resumed).toBe(true);

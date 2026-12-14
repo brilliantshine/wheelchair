@@ -690,7 +690,8 @@
       dismiss.addEventListener('click', () => { c.takeBackNote = ''; render(); }); noteEl.append(dismiss);
     }
     renderFollows(c);
-    renderWait(c, deliveryWait(c.data), followUpdateOf(c.data));
+    const followUpdate = followUpdateOf(c.data);
+    renderWait(c, deliveryWait(c.data), followUpdate);
     syncPopupWarn();
     if (!c.data) { stopped.hidden = true; input.disabled = false; send.disabled = true; return; }
     const live = liveLead(c.data);
@@ -699,7 +700,8 @@
     // The hub keeps the latest published start failure on the thread, so it shows again after a
     // reload and wins over this tab's own older one; a failure never published stays local.
     const startError = (c.data.thread && c.data.thread.lead_start_error && c.data.thread.lead_start_error.message) || c.startError || '';
-    const dead = !live && (c.kind !== 'lead' || leadsOf(c.data).length > 0 || !!startError);
+    const followRecovery = followUpdate?.resume_chat || followUpdate?.state === 'recovering';
+    const dead = !live && !followRecovery && (c.kind !== 'lead' || leadsOf(c.data).length > 0 || !!startError);
     stopped.hidden = !dead;
     if (dead) {
       const what = el('p', '', c.kind === 'lead' ? "The project lead isn't running" : "The assistant isn't running");

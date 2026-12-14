@@ -156,6 +156,15 @@ test('write-driven follow delivery pauses once and wakes an idle lead when the m
   assert.equal(followDelivery.status(hub, latest), null);
 });
 
+test('ordinary project lead activity does not take a follow delivery lock', async (t) => {
+  const { hub } = await setupHub(t);
+  const thread = await makeProjectLeadThread(hub, { _project_follows: {}, _project_follow_pending: {} });
+  const coordinated = t.mock.method(hub, 'withCoordinatedThread');
+  followDelivery.schedule(hub, thread.id);
+  await followDelivery.whenIdle(hub);
+  assert.ok(!coordinated.mock.calls.some(({ arguments: [id] }) => id === thread.id));
+});
+
 test('enrolled path: exact body, marker, consumed settlement, and missing-evidence or binding-mismatch ambiguity', async (t) => {
   const { hub } = await setupHub(t);
   const thread = await makeProjectLeadThread(hub);
