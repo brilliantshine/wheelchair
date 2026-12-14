@@ -213,6 +213,17 @@ exit. Downgrades and declines cite evidence.
 | mechanics | major | Agy non-lead post-Stop wait cannot live in the connector (`onTurnEnded` has no pane or deferral) | upheld | S4: non-leads rely on `settled` (Decision 12) |
 | mechanics | major | Project-lead consultations go through `submitConsultation`, missed by S7 | upheld | Paths and S3 cover `submitConsultation` |
 
+### Round 3 — 2026-12-14
+
+**Lanes:** intent (pending); mechanics (pending); cross-family: pending.
+
+**Input:** `8b6e941d2`. **State:** reserved.
+
+**Changed since Round 2:** (diff `git diff 0cb259334 8b6e941d2 -- docs/plans/manual-enter-delivery/PLAN.md`) Paths names enrolled-lead Send now and consultation routes; S1 Send now exemption to `settled`; S3 settle gating references the exemption, `submitConsultation` uses `pasteLanded` and continuity, handed-off receipts match the first user turn after boundary and settle not-delivered only after a full 60 s window; S4 Antigravity lead wait in `leadInputCompletion`, non-leads rely on `settled` (Decision 12), connectors update `leadInputEvidence`; S5 busy watchdog requires 30 min with no transcript activity; S7 wording for Send now failures.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 Parts of the Spec already built before this plan reached Stage 3 — adopted from outside
