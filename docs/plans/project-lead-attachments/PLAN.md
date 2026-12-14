@@ -181,7 +181,7 @@ n### Round 1 — 2026-12-13
 | T12 | tricky: Preserve accepted handoff associations and bytes through target Archive | Archive service, archived queue renderer and isolated archive tests | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-25 | Spec hub and archive commands | in_progress |
 | T13 | tricky: Keep take-back IDs through temporary scope refusal | Recovery route and both browser recovery paths, targeted tests | Standard, pending placement | — | Spec hub and browser commands | pending |
 | T14 | tricky: Refuse stale draft conflict or credential resolution | Shared draft store, both browser resolution paths, tests and shifted guide citations | Standard, pending placement | — | Spec browser and store tests | pending |
-| T15 | Wait for usable file pickers in shared draft browser fixtures | Project-lead browser fixture only | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-26 | Spec browser and repeated test | in_progress |
+| T15 | Wait for usable file pickers in shared draft browser fixtures | Project-lead browser fixture only | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-26 | Spec browser and repeated test | done |
 
 ## Log
 
@@ -260,3 +260,6 @@ n### Round 1 — 2026-12-13
 - 2026-12-14 — Independent verification attempt 1 on 4c89fd893 found four must-fix gaps. C1 passed. Remediation tasks and verbatim reports are tracked in REMEDIATION-1.md.
 
 - 2026-12-14 — Collin picked Use GPT on card 3512327c-e3bb-4ce0-b4e8-c11cec1ef13d. This is an exception to builder-provider routing only for remediation T12–T15 at the same Standard tier. Retired the unstarted Gemini attempts pla-t12-1 and pla-t15-1. Approved scope, briefs, validation, independent Full verification and the full run are unchanged.
+
+- 2026-12-14 — T15 accepted (band: scout) on a6d14186bd13c200338e33a19014832a0c05a08d. All 56 required browser tests passed on rerun, and the triggering case passed five repeats. Only the fixture changed. Accepted comparison checkpoint pla-t15-2-accept has no media.
+- 2026-12-14 — Choice: T15, browser harness: share one helper across both surfaces that waits for enabled Attach, clicks the real control, and uses the resulting file chooser.
