@@ -144,9 +144,9 @@ test('3. Slow echo (400 ms) -> Enter sent after landed; never echoes -> paste_un
     emptyPane,
     pastedPane,
     serviceOptions: {
-      messageStartPasteLandTimeoutMs: 1500,
-      messageStartPasteLandStableMs: 50,
-      messageStartPasteLandPollMs: 50,
+      pasteLandTimeoutMs: 1500,
+      pasteStableMs: 50,
+      pastePollMs: 50,
     },
   });
   try {
@@ -455,5 +455,108 @@ test('14. Replay of an attempt with a different allow -> identity conflict', asy
       allow: { enter_only: false, paste: true },
     });
     assert.equal(conflict.status, 409);
+  } finally { await h.close(); }
+});
+
+test('15. Paste lands after land timeout -> paste_unconfirmed; next automatic attempt -> enter_only continuation', async () => {
+  const emptyPane = 'auto mode on\n❯ \n';
+  const pastedPane = 'auto mode on\n❯ hello\n';
+  const h = await fixture({
+    emptyPane,
+    pastedPane,
+    serviceOptions: {
+      handoffSettleMs: 0,
+      pasteLandTimeoutMs: 30,
+      pasteStableMs: 0,
+      pastePollMs: 10,
+    },
+  });
+  try {
+    h.setOnPaste(() => { /* lands late, after timeout */ });
+    const first = await h.api('POST', `${prefix}/submit`, baseInput);
+    assert.equal(first.body.state, 'blocked');
+    assert.equal(first.body.reason, 'paste_unconfirmed');
+    assert.equal(first.body.action, 'paste');
+    assert.equal(enters(h), 0);
+
+    // Now the late paste appears in the box.
+    h.setPane(pastedPane);
+    const retry = await h.api('POST', `${prefix}/submit`, {
+      ...baseInput,
+      attempt_id: 'a2',
+      kind: 'automatic',
+      allow: { enter_only: true, paste: false },
+    });
+    assert.equal(retry.body.state, 'watching');
+    assert.equal(retry.body.action, 'enter_only');
+    assert.equal(pastes(h), 1);
+    assert.equal(enters(h), 1);
+  } finally { await h.close(); }
+});
+
+test('16. Retry mid-submit typing_paused error -> held_takeover (never screen_unavailable); later scan finds start or takeover_ended', async () => {
+  const h = await fixture();
+  try {
+    assert.equal((await h.api('POST', `${prefix}/submit`, baseInput)).body.state, 'watching');
+    for (let t = 0; t <= 60_000; t += 10_000) {
+      h.setClock(t);
+      await h.service.messageStartController().sample('instance-1');
+    }
+
+    // Simulate writablePane/assertUnattended throwing typing_paused during a retry
+    let takeoverActive = true;
+    h.service.typing.isActive = () => takeoverActive;
+    const origAssert = h.service.typing.assertUnattended.bind(h.service.typing);
+    h.service.typing.assertUnattended = s => {
+      if (takeoverActive) {
+        const err = new Error('terminal typing paused');
+        err.code = 'typing_paused';
+        throw err;
+      }
+      return origAssert(s);
+    };
+    // Make isTakeoverLive false during initial check so we hit the mid-submit boundary/paste/enter path,
+    // or test observe throwing typing_paused directly.
+    h.service.typing.isActive = () => false;
+    const retry = await h.api('POST', `${prefix}/submit`, {
+      ...baseInput,
+      attempt_id: 'a2',
+      kind: 'automatic',
+    });
+    assert.equal(retry.body.state, 'blocked');
+    assert.equal(retry.body.reason, 'held_takeover');
+
+    // Takeover ends with no start -> takeover_ended on status scan
+    takeoverActive = false;
+    const ended = await h.api('GET', `${prefix}/status?version=1&session_instance=instance-1&chain_id=a1&attempt_id=a2&scan=1`);
+    assert.equal(ended.body.state, 'blocked');
+    assert.equal(ended.body.reason, 'takeover_ended');
+
+    // Second chain: retry hits typing_paused, then user starts turn -> status scan finds start
+    h.setPane('auto mode on\n❯ \n');
+    assert.equal((await h.api('POST', `${prefix}/submit`, { ...baseInput, chain_id: 'b1', attempt_id: 'b1' })).body.state, 'watching');
+    for (let t = 70_000; t <= 130_000; t += 10_000) {
+      h.setClock(t);
+      await h.service.messageStartController().sample('instance-1');
+    }
+    takeoverActive = true;
+    const retry2 = await h.api('POST', `${prefix}/submit`, {
+      ...baseInput,
+      chain_id: 'b1',
+      attempt_id: 'b2',
+      kind: 'automatic',
+    });
+    assert.equal(retry2.body.state, 'blocked');
+    assert.equal(retry2.body.reason, 'held_takeover');
+
+    await fs.appendFile(h.transcript, JSON.stringify({
+      type: 'user',
+      origin: { kind: 'human' },
+      sessionId: 'session',
+      uuid: 'turn-retry-takeover',
+      message: { role: 'user', content: 'hello' },
+    }) + '\n');
+    const started = await h.api('GET', `${prefix}/status?version=1&session_instance=instance-1&chain_id=b1&attempt_id=b1&scan=1`);
+    assert.equal(started.body.state, 'started');
   } finally { await h.close(); }
 });
