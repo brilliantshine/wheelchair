@@ -736,7 +736,7 @@ async function adoptUnanswered(hub, thread, session, pending, started) {
   return session;
 }
 
-const HELPER_ELIGIBLE_PROVIDERS = new Set(['gpt', 'claude', 'openrouter']);
+const helperEligible = (provider) => connectors.byProvider(provider)?.readOnlyHelper === true;
 const HELPER_PROVIDER_ERROR = 'project-chat researcher helpers require a provider with enforced read-only mode (codex, claude, or openrouter)';
 
 function sessionProject(thread, { helper = false } = {}) {
@@ -761,7 +761,7 @@ async function preparePlacement(hub, thread, role, input = {}, { saveOnError = t
     if (local.changed && saveOnError) await hub.save(thread);
   }
   const placementConstraints = thread.project_lead && role === 'researcher'
-    ? { ...input, providerFilter: (p) => HELPER_ELIGIBLE_PROVIDERS.has(p) }
+    ? { ...input, providerFilter: helperEligible }
     : input;
   let selection = await balancer.choose(hub, thread, role, input.tier, placementConstraints);
   if (selection.wait) {

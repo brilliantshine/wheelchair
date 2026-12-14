@@ -8,6 +8,7 @@ module.exports = {
   "displayName": "Kimi Code",
   "typesRoleMessage": true,
   "singleAccount": false,
+  "readOnlyHelper": false,
   "capabilities": {
     "runtimeCompact": false,
     "usageProbe": true,
