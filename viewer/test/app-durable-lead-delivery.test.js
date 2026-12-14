@@ -1882,8 +1882,16 @@ test('R5-A: stop requires exact independent evidence before releasing a legacy t
     const name = h.leadName;
     m.sessions[name] = { name, role: 'lead', status: 'ready', provider: 'claude', account: 'default-claude', cli: 'claude', thread_id: h.threadId };
     let running = true;
+    let paneDraft = '';
+    const bufs = new Map();
     m.liveTmux = () => new Set(running ? [name] : []);
-    m.tmux = args => ({ ok: args[0] !== 'kill-session' || !running, status: running && args[0] === 'kill-session' ? 1 : 0, stdout: '', stderr: '' });
+    m.tmux = (args, opts) => {
+      if (args[0] === 'load-buffer') { bufs.set(args[2], opts?.input || ''); return { ok: true, status: 0, stdout: '', stderr: '' }; }
+      if (args[0] === 'paste-buffer') { const b = args[args.indexOf('-b') + 1]; paneDraft = bufs.get(b) || 'pasted'; return { ok: true, status: 0, stdout: '', stderr: '' }; }
+      if (args[0] === 'send-keys' && args.at(-1) === 'Enter') { paneDraft = ''; return { ok: true, status: 0, stdout: '', stderr: '' }; }
+      if (args[0] === 'capture-pane') return { ok: true, status: 0, stdout: `────────────────────\n❯ ${paneDraft}\n────────────────────\n  auto mode on\n`, stderr: '' };
+      return { ok: args[0] !== 'kill-session' || !running, status: running && args[0] === 'kill-session' ? 1 : 0, stdout: '', stderr: '' };
+    };
     const originalCall = h.hub.client.call.bind(h.hub.client);
     let listing = () => m.sessionList();
     h.hub.client.call = async (machine, route, method, body, timeout) => {
@@ -2903,9 +2911,18 @@ test('R4-A: physical gate with real MachineService restart across upgrade preser
   const startMachine = async (sessions) => {
     const service = new MachineService({ stateDir: machineStateDir, pasteSettleMs: 0 });
     service.sessions = sessions;
-    service.tmux = (args) => {
+    let paneDraft = '';
+    const bufs = new Map();
+    service.tmux = (args, opts) => {
       tmuxActions.push(args);
-      return { ok: true, out: '', err: '' };
+      if (args[0] === 'load-buffer') { bufs.set(args[2], opts?.input || ''); return { ok: true, stdout: '', stderr: '', out: '', err: '' }; }
+      if (args[0] === 'paste-buffer') { const b = args[args.indexOf('-b') + 1]; paneDraft = bufs.get(b) || 'pasted'; return { ok: true, stdout: '', stderr: '', out: '', err: '' }; }
+      if (args[0] === 'send-keys' && args.at(-1) === 'Enter') { paneDraft = ''; return { ok: true, stdout: '', stderr: '', out: '', err: '' }; }
+      if (args[0] === 'capture-pane') {
+        const out = `────────────────────\n❯ ${paneDraft}\n────────────────────\n  auto mode on\n`;
+        return { ok: true, stdout: out, stderr: '', out, err: '' };
+      }
+      return { ok: true, stdout: '', stderr: '', out: '', err: '' };
     };
     service.liveTmux = () => new Set([leadName]);
     const port = await freePort();
