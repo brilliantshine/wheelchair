@@ -268,7 +268,7 @@ flowchart TD
 | T14 | Match the approved populated desktop list spacing (tricky) | viewer/pages/thread.css, full conversation markup if needed, and comparison | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-23 | Project lead browser and desktop mockup | done |
 | T15 | Settle linked discards on the first receipt scan (tricky) | machine/lib/lead-input.js and enrolled receipt tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-24 | Machine Spec and first-scan guarded stop proof | done |
 | T16 | Release ordinary chat after an exact unsent initial submit (tricky) | viewer/app/project-follow-delivery.js and its test | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-25 | Viewer delivery and authenticated initial POST | in_progress |
-| T17 | Keep rejected discard evidence uncertain during initial submit (tricky) | machine/lib/lead-input.js and machine/test/lead-input.test.js | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-26 | Exact machine Spec and malformed initial POST | in_progress |
+| T17 | Keep rejected discard evidence uncertain during initial submit (tricky) | machine/lib/lead-input.js and machine/test/lead-input.test.js | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-26 | Exact machine Spec and malformed initial POST | done |
 | T18 | Bind Claude discard rows to the exact session (tricky) | connectors/claude/machine.js and connector tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-27 | Exact machine Spec and connector session binding | in_progress |
 
 ## Log
@@ -381,3 +381,6 @@ Build readiness checked after plan review. Hub and local machine service answere
 - 2026-12-14 — T15 accepted (band: self): Retested the exact machine Spec at 275e8adbb with 92 passing and only the reproduced baseline failure. Both independent first-scan probes passed after the integrated transcript-discovery check, including guarded stop cancellation.
 - 2026-12-14 — Choice: T15, `machine/lib/lead-input.js`: apply the same narrowly scoped discard settlement during immediate submit verification, so a first scan there also retains the proof.
 - 2026-12-14 — Choice: T15, `machine/test/lead-input.test.js`: use injected malformed offsets and missing records alongside real Claude transcript records to verify the first-scan boundary; check accepted-unproven before restoring pending for the real recovery.
+
+- 2026-12-14 — T17 accepted (band: self): The authenticated initial POST and its exact counterpart passed independently. The malformed proof stayed uncertain and the ordinary receipt path was preserved.
+- 2026-12-14 — Choice: T17, `machine/test/lead-input.test.js`: wrap the real Claude evidence reader to corrupt the queue offset, then restore exact evidence on lookup; use a second initial submission as the valid counterpart.
