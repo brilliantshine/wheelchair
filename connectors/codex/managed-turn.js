@@ -109,7 +109,10 @@ function inspectCodexComposer(pane) {
   if (!region) return { focused: false, empty: false };
   const { lines, promptLine: i, first, draftEnd, hasComposerFooter } = region;
   const continuations = lines.slice(i + 1, draftEnd);
-  if (first.trim() === '' || first.trim() === 'Ask Codex to do anything') {
+  if (first.trim() === 'Ask Codex to do anything') {
+    return { focused: true, empty: true };
+  }
+  if (!first.trim()) {
     return { focused: true, empty: continuations.every(line => !line.trim()) };
   }
   const parts = [first, ...continuations.map(line => line.trimEnd())];

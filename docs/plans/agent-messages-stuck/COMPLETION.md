@@ -186,3 +186,5 @@ The GPT report on `75ab00930` independently confirmed the previous footer, warni
 - Guide coverage names Codex and Claude. The connector reference describes the existing opt-in after a possible paste, and the implementation preserves pane identity checks.
 - `bash machine/test/run.sh machine/test/message-start.test.js machine/test/message-start-core.test.js machine/test/message-start-evidence.test.js machine/test/connectors-contract.test.js machine/test/codex-lead-recovery.test.js` passed 73/73 on the follow-up code.
 - Independent verification and full suite coverage of the follow-up are pending.
+
+- An independent check of `ae688c6cb` confirmed the three new regressions were fixed, then found the idle sampler's legacy Codex placeholder and clock fixture regressed. Keep the explicit empty placeholder as positive evidence. Require empty continuation rows when the first row is actually blank. The combined targeted machine command now includes `machine/test/idle-backstop.test.js` and passed 96/96, including the unchanged ticking-clock fixture and the new occupied-composer checks.
