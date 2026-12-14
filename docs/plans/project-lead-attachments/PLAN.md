@@ -131,4 +131,4 @@ n### Round 1 — 2026-12-13
 
 ## Log
 
-- Review check-in, round 3: pending needs card to decide whether to continue review or talk through shared-draft recovery.
+- Review check-in, round 3: needs card 990faddd-6740-4713-8d7c-7c9532e4dfbc to decide whether to continue review or talk through shared-draft recovery.
