@@ -2408,3 +2408,69 @@ test('first scan settles a linked discard and cancels Resume chat without stoppi
     await env.close();
   }
 });
+
+test('initial follow update keeps malformed discard evidence uncertain until exact proof', async () => {
+  const root = await makeTemp('lead-input-initial-discard-');
+  const idle = '────────────────────────\n❯ \n────────────────────────\nauto mode on\n';
+  const pasted = '────────────────────────\n❯ [Pasted text #1 +1 lines]\n────────────────────────\nauto mode on\n';
+  const env = await setupService(root, { paneText: idle });
+  const transcript = path.join(root, 'transcript.jsonl');
+  await write(transcript, '');
+  const session = seedLead(env, { cli_session_id: 'cli-initial-discard', account: 'default', project_lead: true,
+    follow_update_protocol: 1, source_transcript: transcript });
+  const tmux = env.instance.tmux;
+  let currentText;
+  env.instance.tmux = (args, opts) => {
+    if (args[0] === 'paste-buffer') env.setPane(pasted);
+    if (args[0] === 'send-keys' && args.includes('Enter')) {
+      env.setPane(idle);
+      const queue = { type: 'attachment', uuid: 'queue-row', sessionId: session.cli_session_id,
+        attachment: { type: 'queued_command', id: 'queue-one', commandMode: 'prompt', prompt: currentText, origin: { kind: 'human' } } };
+      const discard = { type: 'attachment', sessionId: session.cli_session_id,
+        attachment: { type: 'queued_command_discarded', queued_command_id: 'queue-one', prompt: currentText } };
+      require('node:fs').appendFileSync(transcript, [queue, discard].map(row => JSON.stringify(row) + '\n').join(''));
+    }
+    return tmux(args, opts);
+  };
+  const adapter = connectors.machine('claude');
+  const originalEvidence = adapter.leadInputEvidence;
+  let malformed = true;
+  adapter.leadInputEvidence = async (...args) => {
+    const evidence = await originalEvidence(...args);
+    return malformed && evidence?.reason === 'queued_discarded'
+      ? { ...evidence, transcript_record: { ...evidence.transcript_record, offset: -1 } } : evidence;
+  };
+  try {
+    const base = `/v1/lead-input/${session.name}`;
+    assert.equal((await api(env, 'POST', `${base}/enroll`, { enrollment_id: 'initial-discard' })).status, 200);
+    const submit = async id => {
+      currentText = `[wc:follow-update ${id}]\nPrivate update`;
+      return api(env, 'POST', `${base}/submit`, { id, kind: 'follow_update', intent: 'ordinary', text: currentText,
+        session_instance: session.session_instance, pane_generation: 1, account: 'default' });
+    };
+    const uncertain = result => {
+      assert.equal(result.status, 200);
+      assert.equal(result.body.disposition, 'pending');
+      assert.deepEqual(result.body.follow_update, { state: 'uncertain', turn_ended: false });
+      assert.notEqual(result.body.permanent, true);
+      const rec = session.lead_input.receipts['malformed-discard'];
+      assert.equal(rec.enter_attempted, true);
+      assert.notEqual(rec.disposition, 'buffered');
+    };
+    uncertain(await submit('malformed-discard'));
+    uncertain(await api(env, 'GET', `${base}/receipts/malformed-discard`));
+    malformed = false;
+    const settled = await api(env, 'GET', `${base}/receipts/malformed-discard`);
+    assert.equal(settled.body.disposition, 'unsent');
+    assert.equal(settled.body.permanent, true);
+    assert.deepEqual(settled.body.follow_update, { state: 'no_effect', turn_ended: false });
+    const valid = await submit('valid-discard');
+    assert.equal(valid.status, 200);
+    assert.equal(valid.body.disposition, 'unsent');
+    assert.equal(valid.body.permanent, true);
+    assert.deepEqual(valid.body.follow_update, { state: 'no_effect', turn_ended: false });
+  } finally {
+    adapter.leadInputEvidence = originalEvidence;
+    await env.close();
+  }
+});
