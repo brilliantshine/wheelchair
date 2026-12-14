@@ -813,20 +813,14 @@
                 if (plStore !== store) return;
                 sigs.chat = null;
                 render();
-              }
-            } catch (e) {
-              if (plStore !== store) return;
-              if (e.status === 404 || e.status === 409) {
+              } else if (out && ['already_taken_back', 'delivered'].includes(out.disposition)) {
                 const snap = await store.abandon(pendingId);
                 if (plStore !== store) return;
                 applyPlSnapshot(snap);
-                if (e.status === 404) {
-                  const matched = (data && data.taken_back || []).some((tb) => tb.id === pendingId);
-                  showTakeBackNote(matched ? 'That message was already taken back.' : 'That message was already sent to the lead.');
-                } else {
-                  showTakeBackNote('Could not take it back: ' + e.message);
-                }
+                showTakeBackNote(out.disposition === 'delivered' ? 'That message was already sent to the lead.' : 'That message was already taken back.');
               }
+            } catch (_) {
+              // Retain the ID until the server proves a disposition.
             }
           }
           for (const [restoredId, info] of Object.entries(plSnap?.restored || {})) {
@@ -3174,13 +3168,14 @@
           removePending(q);
           await acknowledgePlTakeBack(q.id);
           if (!msgEl.disabled) msgEl.focus();
+        } else if (out && ['already_taken_back', 'delivered'].includes(out.disposition)) {
+          const snap = await store.abandon(q.id);
+          applyPlSnapshot(snap);
+          errStatus = out.disposition === 'delivered' ? 404 : 409;
+          errMsg = out.disposition === 'delivered' ? 'That message was already sent to the lead.' : 'That message was already taken back.';
         }
       } catch (e) {
         errStatus = e.status; errMsg = e.message;
-        if ((errStatus === 404 || errStatus === 409) && plStore) {
-          const snap = await plStore.abandon(q.id);
-          applyPlSnapshot(snap);
-        }
       } finally {
         delete takingBack[key]; sigs.chat = null;
         const refreshed = await poll(true);

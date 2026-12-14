@@ -351,7 +351,7 @@ test('opening a project lead starts it only on the first message', async (t) => 
   assert.deepEqual((await post(c, `/threads/${id}/take-back`, { id: waiting.body.id })).body, taken.body);
   assert.deepEqual((await post(c, `/threads/${id}/take-back`, { id: waiting.body.id, ack: true })).body, { acknowledged: true });
   assert.deepEqual((await post(c, `/threads/${id}/take-back`, { id: waiting.body.id, ack: true })).body, { acknowledged: true });
-  assert.equal((await post(c, `/threads/${id}/take-back`, { id: waiting.body.id })).status, 404);
+  assert.deepEqual((await post(c, `/threads/${id}/take-back`, { id: waiting.body.id })).body, { disposition: 'already_taken_back' });
 });
 
 test('failed starts retain queued messages in order and a later start carries them', async (t) => {
@@ -2599,7 +2599,8 @@ test('project lead attachment admission binds ordered references and survives fa
   assert.deepEqual((await post(c, `/threads/${id}/take-back`, { id: result.id, ack: true })).body, { acknowledged: true });
   assert.deepEqual((await post(c, `/threads/${id}/take-back`, { id: result.id, ack: true })).body, { acknowledged: true });
   const settled = await post(c, `/threads/${id}/take-back`, { id: result.id });
-  assert.equal(settled.status, 404);
+  assert.equal(settled.status, 200);
+  assert.equal(settled.body.disposition, 'already_taken_back');
   assert.equal(Object.hasOwn(settled.body, 'text'), false);
   assert.equal(Object.hasOwn(settled.body, 'attachments'), false);
 });
@@ -2679,7 +2680,8 @@ test('project lead attachment admission, safe display names and take-back recove
   assert.equal(ack2.status, 200); assert.deepEqual(ack2.body, { acknowledged: true });
 
   const afterAck = await post(context, `/threads/${id}/take-back`, { id: msgId });
-  assert.equal(afterAck.status, 404);
+  assert.equal(afterAck.status, 200);
+  assert.equal(afterAck.body.disposition, 'already_taken_back');
   assert.equal(Object.hasOwn(afterAck.body, 'text'), false);
   assert.equal(Object.hasOwn(afterAck.body, 'attachments'), false);
 

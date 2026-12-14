@@ -363,21 +363,15 @@
                 await acknowledgePlTakeBack(c, pendingId);
                 if (gone || conversations[c.kind] !== c || c.thread !== targetThread || c.plStore !== store) return;
                 if (c === cur) { sig = ''; render(); }
-              }
-            } catch (e) {
-              if (gone || conversations[c.kind] !== c || c.thread !== targetThread || c.plStore !== store) return;
-              if (e.status === 404 || e.status === 409) {
+              } else if (out && ['already_taken_back', 'delivered'].includes(out.disposition)) {
                 const snap = await store.abandon(pendingId);
                 if (gone || conversations[c.kind] !== c || c.thread !== targetThread || c.plStore !== store) return;
                 applyPlSnapshot(c, snap);
-                if (e.status === 404) {
-                  const matched = (c.data && c.data.taken_back || []).some((tb) => tb.id === pendingId);
-                  c.takeBackNote = matched ? 'That message was already taken back.' : 'That message was already sent to the lead.';
-                } else {
-                  c.takeBackNote = 'Could not take it back: ' + e.message;
-                }
+                c.takeBackNote = out.disposition === 'delivered' ? 'That message was already sent to the lead.' : 'That message was already taken back.';
                 if (c === cur) render();
               }
+            } catch (_) {
+              // Retain the ID until the server proves a disposition.
             }
           }
           for (const [restoredId, info] of Object.entries(c.plSnap?.restored || {})) {
@@ -1001,14 +995,15 @@
           removePending(c, q);
           await acknowledgePlTakeBack(c, q.id);
           if (c === cur && !input.disabled) input.focus();
-        }
-      } catch (e) {
-        errStatus = e.status; errMsg = e.message;
-        if ((errStatus === 404 || errStatus === 409) && c.plStore === store) {
+        } else if (out && ['already_taken_back', 'delivered'].includes(out.disposition)) {
           const snap = await store.abandon(q.id);
           if (gone || conversations[c.kind] !== c || c.thread !== targetThread || c.plStore !== store) return;
           applyPlSnapshot(c, snap);
+          errStatus = out.disposition === 'delivered' ? 404 : 409;
+          errMsg = out.disposition === 'delivered' ? 'That message was already sent to the lead.' : 'That message was already taken back.';
         }
+      } catch (e) {
+        errStatus = e.status; errMsg = e.message;
       } finally {
         delete c.takingBack[key];
         if (c === cur) sig = '';

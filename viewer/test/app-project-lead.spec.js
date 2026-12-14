@@ -1902,3 +1902,59 @@ test('receiving thread renders T5 structured handoff queued/sent attribution wit
   await expect(plPendingReloaded).toContainText('[attached: /tmp/not-uploaded.txt]');
   await expect(page.locator('#chat a.sent-file')).toHaveCount(0);
 });
+
+for (const mode of ['full', 'popup']) {
+  test(`${mode} retains a committed take-back through project disconnect`, async ({ page }) => {
+    const usage = await make('/tmp/work/wheelchair', 'Usage page');
+    await settings({ project_leads: 'on' });
+    const id = await leadFor('/tmp/work/wheelchair');
+    await seed(id, usage.id, []);
+    const item = { id: `q-disconnect-${mode}`, text: 'safe recovered text', source: 'user', at: '2026-01-05T00:00:00.000Z', attachments: [
+      { ref: 'ref-b', file: '2-b.txt', name: 'b.txt' }, { ref: 'ref-a', file: '1-a.txt', name: 'a.txt' },
+    ] };
+    await ctx.patch(id, (t) => { t.sessions[0].queue = [item]; t.queues = { [t.sessions[0].name]: [item] }; });
+    let first = true, refused = 0;
+    const calls = [];
+    await page.route(`**/api/threads/${id}/take-back`, async (route) => {
+      const body = route.request().postDataJSON(); calls.push(body);
+      const response = await route.fetch();
+      if (first && !body.ack) {
+        first = false;
+        expect(response.status()).toBe(200);
+        const file = path.join(ctx.state, 'settings.json');
+        const value = JSON.parse(await fs.readFile(file, 'utf8'));
+        value.disconnected_projects = [{ machine: 'hub', path: '/tmp/work/wheelchair' }];
+        await fs.writeFile(file, JSON.stringify(value));
+        await route.abort();
+      } else {
+        if (response.status() === 409) refused++;
+        await route.fulfill({ response });
+      }
+    });
+    await thread(page, mode === 'full' ? id : usage.id);
+    if (mode === 'popup') await page.locator('.wc-asst-float').click();
+    const panel = page.locator('.wc-asst-panel');
+    const button = mode === 'full' ? page.locator('#chat .pending .take-back') : panel.locator('.wc-asst-take-back');
+    await expect(button).toBeVisible(); await button.click();
+    await expect.poll(() => first).toBe(false);
+    if (mode === 'popup') { await panel.locator('.wc-asst-close').click(); await page.locator('.wc-asst-float').click(); }
+    else await page.reload();
+    await expect.poll(() => refused, { timeout: 15000 }).toBeGreaterThan(0);
+    const read = () => page.evaluate(async (tid) => { const store = WCProjectLeadDraft.open(tid); const snap = await store.read(); await store.close(); return snap; }, id);
+    expect((await read()).pending).toContain(item.id);
+    if (mode === 'popup') await panel.locator('.wc-asst-close').click();
+    else await page.reload();
+    const file = path.join(ctx.state, 'settings.json');
+    const value = JSON.parse(await fs.readFile(file, 'utf8')); value.disconnected_projects = [];
+    await fs.writeFile(file, JSON.stringify(value));
+    if (mode === 'popup') await page.locator('.wc-asst-float').click();
+    else await page.reload();
+    const input = mode === 'full' ? page.locator('#msg') : panel.locator('.wc-asst-input');
+    const chips = mode === 'full' ? page.locator('.attachment-chip') : panel.locator('.wc-asst-attachments .attachment-chip');
+    await expect(input).toHaveValue('safe recovered text');
+    await expect(chips).toHaveText(['b.txt', 'a.txt']);
+    await expect.poll(async () => (await read()).restored[item.id]?.ack).toBe(true);
+    const snap = await read(); expect(snap.pending).toEqual([]); expect(snap.entries.map(e => e.ref.ref)).toEqual(['ref-b', 'ref-a']);
+    expect(calls.filter(c => !c.ack).every(c => c.id === item.id)).toBe(true);
+  });
+}
