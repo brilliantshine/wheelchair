@@ -1,6 +1,6 @@
 ---
 slug: manual-enter-delivery
-status: planning   # planning | ready-for-review | approved | implementing | verifying | done
+status: ready-for-review   # planning | ready-for-review | approved | implementing | verifying | done
 created: 2026-12-14
 ---
 
@@ -15,10 +15,7 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q3: What counts as live acceptance on hearth?
-- **Context:** IDEA asks for a live end-to-end check across providers and roles. Before merge, the change is not installed, so live tests must use the isolated harness in `test-support/smoke/` (temp state, other ports, real CLIs, costs model turns).
-- **Options:** (a) harness matrix before merge (Claude, Codex, Antigravity, Kimi × lead and non-lead × short line, multiline+wrap, cut-off box or paste chip, three messages queued while busy, Antigravity early Stop, browser takeover) with zero manual keys and no stall alerts, plus a count of manual Enters over a day of routine hearth use after install; (b) harness matrix only; (c) real hearth use only, after merge.
-- **Recommendation:** (a).
+None open.
 
 ## Watch List
 
@@ -46,6 +43,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 6 | An edited owned lead draft (Collin changes Wheelchair's pasted text in the browser terminal) is handed to Collin: the receipt becomes "may have sent" with Take back, and his Enter is allowed and recorded | Keeps his edit and matches thread 844981eb7e2b's ask; refusing his Enter is the current surprise | defaulted |
 | 7 | Foreign keys from a raw `tmux attach` client: detect with tmux activity if Check Once Built row 1 shows tmux separates them; otherwise accept the remaining few-second window as a rare path | Browser typing is already caught by the typing stamp; raw attach typing inside a seconds-long window is a two-actor race | defaulted |
 | 8 | Starting numbers: paste-land timeout 3 s, handoff settle 1.5 s, at most 2 automatic Enter-only continuations per message, queue watchdog 3 min, provider-queued bound 10 min; tunable from the live check | Reasonable first values; the live check measures them | defaulted |
+| 9 | Live acceptance: an isolated live harness run before merge (all four providers, lead and non-lead, the case matrix in S9) with zero manual keys and no stall alerts; after install, Collin counts manual Enters over a day of normal hearth use (via the Check it yourself card, not a Spec item) | Catches problems before merge; the day of use is the real goal. Card ad6d548c | user |
 
 ## Spec
 
@@ -88,6 +86,8 @@ Enter is allowed when the box was empty and focused before the paste, `pasteLand
 
 **S8 — Docs.** Update `docs/guide/` sections on missed messages and stuck screens (and their `Source:` lines) and add `own-paste.js` to `machine/AGENTS.md`.
 
+**S9 — Live delivery check (`test-support/smoke/live.js`, `live.sh`).** Add `--only delivery` (and extend `live.sh`'s tool check so `agy` and `kimi` are required only when selected). In the isolated harness (temp state, ports other than 7373/7374, real CLIs), for each of Claude, Codex, Antigravity and Kimi, as a lead and as a non-lead (worker or sub-lead): a short line; a multiline message that also soft-wraps; a payload that makes the box show `…` or a paste chip (narrow pane); three messages queued while the agent is busy; for Antigravity, a message queued right as a Stop arrives with the pane still busy; and a scripted browser-terminal takeover after paste (Wheelchair sends no Enter; the test's own Enter settles exactly one delivery). Pass: each message starts exactly one turn, in queue order, with zero keys from the test except the takeover case; no `draft_mismatch` in the machine log; no `prompt_stuck` or `message_start_failed` card. The run writes a table of provider × role × case → turns started, keys sent, alerts, and lists paths not exercised (machine crash between paste and Enter, raw `tmux attach` typing, missing Antigravity Stop, provider-queued timeout, hub restart mid-chain if not run). A provider whose CLI is not signed in is reported as not exercised, not passed.
+
 ### Invariants
 - Wheelchair re-pastes only when the box is empty and a complete bound scan shows no start.
 - An Enter-only continuation requires the box non-empty with continuity intact, so it cannot create a second copy.
@@ -103,6 +103,7 @@ Enter is allowed when the box was empty and focused before the paste, `pasteLand
 - S5: `npm --prefix viewer test -- test/app-message-start-core.test.js test/app-message-start.test.js test/app-durable-delivery-admission.test.js test/app-idle-backstop.test.js test/app-quiet.test.js`
 - S6: `npm --prefix viewer test -- test/app-terminal-typing-integration.test.js` and `npm --prefix viewer run test:browser -- test/app-message-start.spec.js`
 - S7: `bash machine/test/run.sh machine/test/service.test.js`
+- S9: `bash test-support/smoke/live.sh --only delivery` (costs model turns; run once on the final build)
 
 ### Non-goals
 Pi/OpenRouter delivery; Codex first-hook recovery; the Codex stay-on-model prompt; lead follow-through bookkeeping; replacing the terminal with a provider's own input channel.
