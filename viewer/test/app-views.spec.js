@@ -1570,6 +1570,28 @@ test('Threads page picks the first project lead when duplicate path spellings ex
   await expect(leadLink).toHaveAttribute('href', '/wheelchair/app/thread?id=lead-newest');
 });
 
+test('Threads cache selects legacy leads only when no retired record is known', async ({ page }) => {
+  await page.addInitScript(() => {
+    sessionStorage.setItem('wheelchair.threadList', JSON.stringify({ leadsOn: true, threads: [
+      { id: 'legacy-first', project_lead: true, machine: 'hub', machine_key: 'hub', project: '/srv/legacy/' },
+      { id: 'legacy-second', project_lead: true, machine: 'hub', machine_key: 'hub', project: '/srv/legacy' },
+      { id: 'work-legacy', machine: 'hub', machine_key: 'hub', project: '/srv/legacy', title: 'Legacy work' },
+      { id: 'retired', project_lead: true, project_lead_retired: true, machine: 'hub', machine_key: 'hub', project: '/srv/retired' },
+      { id: 'current', project_lead: true, project_lead_retired: false, machine: 'hub', machine_key: 'hub', project: '/srv/retired' },
+      { id: 'work-retired', machine: 'hub', machine_key: 'hub', project: '/srv/retired', title: 'Retired work' },
+    ] }));
+  });
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/threads?view=list', async r => { await pending; await r.fulfill({ json: { threads: [] } }); });
+  try {
+    await openPage(page, context, '/app/threads');
+    await expect(page.locator('.lead-row a[href$="id=legacy-first"]')).toHaveCount(1);
+    await expect(page.locator('.lead-row a[href$="id=retired"]')).toHaveCount(0);
+    await expect(page.locator('.lead-row a[href$="id=current"]')).toHaveCount(0);
+  } finally { release(); }
+});
+
 test.describe('feature pipeline', () => {
   const CANONICAL_STAGES = [
     ['idea', 'Idea'],
