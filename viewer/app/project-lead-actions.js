@@ -44,13 +44,23 @@ function githubPrKeys(text) {
   return keys;
 }
 
-async function dispatch(hub, input) {
+async function dispatch(hub, input, machine) {
   const threads = await hub.allThreads();
   const source = threads.find((thread) => thread.project_lead &&
-    thread.sessions.filter((s) => s.role === 'lead' && s.live).at(-1)?.name === input.calling_session);
+    (thread.sessions || []).some(s => s.role === 'lead' && s.live && s.name === input.calling_session));
   if (source && await projectLead.deleted(hub, source.project)) throw appError(422, 'this multi-repo project was deleted');
   if (!await projectLead.isOn(hub)) throw appError(403, 'project leads are off');
   if (!source) throw appError(403, 'only a project lead may do that');
+  const memory = require('./project-lead-memory.js');
+  if (memory.isMemoryAction(input.action)) return memory.agent(hub, source.id, input, machine);
+  return require('./project-lead-fence.js').withActionFence(hub, source.machine, source.project, async () => {
+    const current = await hub.withThread(source.id, () => memory.admittedAgent(hub, source.id, input.calling_session, machine));
+    return runAction(hub, input, current.thread);
+  });
+}
+
+async function projectPolicy(hub, source) {
+  const threads = await hub.allThreads();
   const registry = await hub.machines();
   const key = await projectLead.identity(hub, registry, source.machine, source.project);
   const allowed = new Set();
@@ -145,7 +155,7 @@ async function dispatch(hub, input) {
     }
     return result;
   }
-  const policy = {
+  return {
     source,
     attribution: 'project-lead',
     include: (thread) => allowed.has(thread.id),
@@ -156,8 +166,13 @@ async function dispatch(hub, input) {
     cleanChat: (items) => clean(items),
     waitingText: (n) => n.kind === 'reach' ? "a request to talk to another project's lead" : n.kind === 'permit' ? "a request to push to someone else's pull request" : null,
     start: { project: source.project, machine: source.machine },
-
+    allowed,
   };
+}
+
+async function runAction(hub, input, source) {
+  const policy = await projectPolicy(hub, source);
+  const { allowed, clean } = policy;
   if (!['threads', 'thread', 'start', 'message', 'press', 'restart', 'archive', 'refresh', 'board', 'board-group', 'board-move', 'save-idea'].includes(input.action)) throw appError(400, 'unsupported project lead action');
   if (['board', 'board-group', 'board-move', 'save-idea'].includes(input.action)) {
     const boards = require('./boards.js');
@@ -211,4 +226,4 @@ async function runPolicy(hub, input, policy) {
   };
   return require('./assistant-actions.js').run(hub, input, policy);
 }
-module.exports = { dispatch, runPolicy };
+module.exports = { dispatch, projectPolicy, runPolicy };
