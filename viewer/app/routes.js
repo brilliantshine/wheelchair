@@ -290,8 +290,9 @@ async function upload(hub, request, response, url, id) {
     await require('./follow-up-children.js').assertPublished(hub, current);
     require('./handoff.js').refuseFrozen(hub, current);
     if (!current.assistant) await settings.projectAdmission(hub, current.machine, current.project);
+    if (current.project_lead) await projectLead.guard(hub, current);
     const lead = require('./lead-recipient.js').currentLiveLead(current);
-    if (current.archived || (!lead && !require('./threads.js').isUnopenedStub(hub, current) && !(await require('./live-restart.js').canAcceptHeldInput(hub, current)))) throw appError(409, 'no live lead or thread is archived');
+    if (current.archived || (!current.project_lead && !lead && !require('./threads.js').isUnopenedStub(hub, current) && !(await require('./live-restart.js').canAcceptHeldInput(hub, current)))) throw appError(409, 'no live lead or thread is archived');
     hub.uploadsInFlight.set(id, (hub.uploadsInFlight.get(id) || 0) + 1);
     return current;
   });
@@ -301,13 +302,19 @@ async function upload(hub, request, response, url, id) {
     const result = await hub.client.stream(thread.machine, `/v1/uploads?${query}`, 'POST', request);
     const chunks = [];
     for await (const chunk of result.body) chunks.push(Buffer.from(chunk));
-    const bytes = Buffer.concat(chunks);
+    let bytes = Buffer.concat(chunks);
     if (result.status >= 200 && result.status < 300) {
       let parsed;
       try { parsed = JSON.parse(bytes.toString('utf8')); } catch {}
+      if (thread.project_lead && !(typeof parsed?.path === 'string' && parsed.path.trim())) throw appError(502, 'invalid upload response');
       if (typeof parsed?.path === 'string' && parsed.path.trim()) await hub.withThread(id, async () => {
         const current = await hub.thread(id);
-        if (require('./threads.js').isUnopenedStub(hub, current)) {
+        if (current.project_lead) {
+          await projectLead.guard(hub, current);
+          if (current.archived) throw appError(409, 'thread is archived');
+          const entry = await require('./project-lead-attachments.js').register(hub, current, parsed.path.trim(), name);
+          bytes = Buffer.from(JSON.stringify(entry));
+        } else if (require('./threads.js').isUnopenedStub(hub, current)) {
           current.uploaded_files = [...new Set([...(Array.isArray(current.uploaded_files) ? current.uploaded_files : []), parsed.path.trim()])];
           await hub.save(current);
         }
@@ -1402,19 +1409,20 @@ async function handleThreads(hub, request, response, url, bits, body) {
       if (thread.archived) throw appError(409, 'thread is archived');
       if (!thread.assistant) await settings.projectAdmission(hub, thread.machine, thread.project);
       if (thread.project_lead) await require('./project-lead.js').guard(hub, thread);
+      const attachments = thread.project_lead ? await require('./project-lead-attachments.js').resolve(hub, thread, body.attachment_refs) : undefined;
       let lead = require('./lead-recipient.js').currentLiveLead(thread);
       if (!lead && !thread.project_lead && await require('./live-restart.js').canAcceptHeldInput(hub, thread)) {
         lead = require('./live-restart.js').heldQueueTarget(thread);
       }
       if (!lead && !thread.project_lead) throw appError(409, 'no live lead');
-      if (!lead) return require('./project-lead.js').message(hub, thread, String(body.text || ''));
+      if (!lead) return require('./project-lead.js').message(hub, thread, messageText, attachments);
       if (thread.project_lead && lead.silent_wake) {
         delete lead.silent_wake;
         await hub.enqueue(thread, lead.name, `[wc:context restart] Thread state:\n${JSON.stringify({ thread: thread.id, title: thread.title, project_lead: true })}`, 'context', false, { save: false, deliver: false });
       }
       let message;
       // Saved under the lock; the delivery wake runs after it, so the machine call holds no thread lock.
-      await hub.enqueue(thread, lead.name, String(body.text || ''), 'user', false, { deliver: false, onEnqueued: item => { message = item; } });
+      await hub.enqueue(thread, lead.name, String(body.text || ''), 'user', false, { deliver: false, onEnqueued: item => { if (attachments) item.attachments = attachments; message = item; } });
       wakeLead = lead.name;
       return { queued: true, id: message.id, at: message.at };
     });

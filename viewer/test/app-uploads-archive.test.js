@@ -111,3 +111,23 @@ test('archiving an unopened saved stub removes its machine uploads', { timeout: 
     await assert.rejects(fs.access(stored), { code: 'ENOENT' });
   } finally { await context.close(); }
 });
+
+test('project lead accepts an upload before starting a session', { timeout: 30000 }, async () => {
+  const context = await setupRealMachine();
+  try {
+    await thread(context, { project: context.project, cli: 'claude' });
+    assert.equal((await api(context, '/settings/preferences', { method: 'PUT', body: { project_leads: 'on' } })).status, 200);
+    const made = await api(context, '/project-leads', { method: 'POST', body: { machine: 'hub', path: context.project } });
+    assert.equal(made.status, 200, JSON.stringify(made.body));
+    const id = made.body.thread;
+    const base = `${context.server.url}/api/threads/${id}`;
+    const headers = { 'x-graph-token': context.server.token, origin: new URL(base).origin, 'content-type': 'application/octet-stream' };
+    const response = await fetch(`${base}/uploads?name=early.txt`, { method: 'POST', headers, body: 'early' });
+    assert.equal(response.status, 201, await response.clone().text());
+    const entry = await response.json();
+    assert.equal(entry.name, 'early.txt'); assert.equal(entry.file, path.basename(entry.path)); assert.ok(entry.ref);
+    assert.equal(await fs.readFile(entry.path, 'utf8'), 'early');
+    const record = JSON.parse(await fs.readFile(path.join(context.state, 'threads', `${id}.json`), 'utf8'));
+    assert.deepEqual(record.sessions, []); assert.deepEqual(record._project_lead_uploads[entry.ref], entry);
+  } finally { await context.close(); }
+});

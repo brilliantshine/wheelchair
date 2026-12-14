@@ -345,7 +345,11 @@ test('opening a project lead starts it only on the first message', async (t) => 
   assert.equal(waiting.status, 202);
   const taken = await post(c, `/threads/${id}/take-back`, { id: waiting.body.id });
   assert.equal(taken.status, 200);
-  assert.deepEqual(taken.body, { taken_back: true, text: 'waiting' });
+  assert.deepEqual(taken.body, { taken_back: true, text: 'waiting', attachments: [] });
+  assert.deepEqual((await post(c, `/threads/${id}/take-back`, { id: waiting.body.id })).body, taken.body);
+  assert.deepEqual((await post(c, `/threads/${id}/take-back`, { id: waiting.body.id, ack: true })).body, { acknowledged: true });
+  assert.deepEqual((await post(c, `/threads/${id}/take-back`, { id: waiting.body.id, ack: true })).body, { acknowledged: true });
+  assert.equal((await post(c, `/threads/${id}/take-back`, { id: waiting.body.id })).status, 404);
 });
 
 test('failed starts retain queued messages in order and a later start carries them', async (t) => {
@@ -354,7 +358,7 @@ test('failed starts retain queued messages in order and a later start carries th
   const first = await sendMessage(c, id, 'first');
   assert.equal(first.status, 202); assert.match(first.body.start_error, /start refused/);
   assert.deepEqual((await savedLead(c, id)).sessions.at(-1).queue.map((m) => m.text), ['first']);
-  assert.deepEqual((await post(c, `/threads/${id}/take-back`, { id: first.body.id })).body, { taken_back: true, text: 'first' });
+  assert.deepEqual((await post(c, `/threads/${id}/take-back`, { id: first.body.id })).body, { taken_back: true, text: 'first', attachments: [] });
   await sendMessage(c, id, 'first');
   const second = await sendMessage(c, id, 'second'); assert.equal(second.status, 202);
   assert.deepEqual((await savedLead(c, id)).sessions.at(-1).queue.map((m) => m.text), ['first', 'second']);
@@ -2490,4 +2494,46 @@ test('settings: actual Settings Off response while stop is pending confirms stop
   assert.equal((await putSettings({ project_leads: 'on' })).status, 200);
   assert.equal((await putSettings({ project_leads: 'off' })).status, 200);
   assert.equal((await agents()).stop_checks.some((status) => status.name === 'Project lead for permission-only'), false);
+});
+
+test('project lead attachment admission binds ordered references and survives failed startup and take-back', async (t) => {
+  const c = await setup(); t.after(() => close(c)); await seed(c);
+  const id = await enableAndCreate(c);
+  const rejected = await post(c, `/threads/${id}/messages`, { text: '', attachment_refs: ['foreign'] });
+  assert.equal(rejected.status, 400); assert.equal(starts(c, id).length, 0);
+  const hub = new Hub({ stateDir: c.state });
+  const attachments = require('../app/project-lead-attachments.js');
+  const record = await hub.thread(id);
+  const a = await attachments.register(hub, record, '/uploads/one', 'one.txt');
+  const b = await attachments.register(hub, record, '/uploads/two', 'two.txt');
+  const requests = [];
+  const passThrough = hub.client.passThrough.bind(hub.client);
+  hub.client.passThrough = async (machine, route, method, body) => {
+    requests.push({ machine, route, method, body });
+    return { status: 200, body: { files: body.files.map(file => ({ file, path: `/uploads/${file}` })) } };
+  };
+  await assert.rejects(attachments.resolve(hub, record, [a.ref, 'foreign']), { status: 400 });
+  assert.equal(requests.length, 0);
+  const ordered = await attachments.resolve(hub, record, [b.ref, a.ref]);
+  assert.deepEqual(ordered, [b, a]);
+  assert.deepEqual(requests[0].body, { thread_id: id, files: ['two', 'one'] });
+  hub.client.passThrough = passThrough;
+  c.machine.startOk = false;
+  const result = await hub.withThread(id, async () => require('../app/project-lead.js').message(hub, await hub.thread(id), 'exact\nbody', ordered));
+  assert.match(result.start_error, /start refused/);
+  const saved = await hub.thread(id);
+  const row = saved.sessions.at(-1).queue.find(item => item.id === result.id);
+  assert.equal(row.text, 'exact\nbody'); assert.deepEqual(row.attachments, ordered);
+  row.submit_id = 'uncertain'; await hub.save(saved);
+  await assert.rejects(hub.withThread(id, async () => sessions.takeBack(hub, await hub.thread(id), { id: result.id })), { status: 409 });
+  delete row.submit_id; saved.taken_back = Array.from({ length: 60 }, (_, i) => ({ id: `old-${i}` })); await hub.save(saved);
+  const returned = await hub.withThread(id, async () => sessions.takeBack(hub, await hub.thread(id), { id: result.id }));
+  const expected = { taken_back: true, text: 'exact\nbody', attachments: [b, a].map(({ ref, file, name }) => ({ ref, file, name })) };
+  assert.deepEqual(returned, expected);
+  const restarted = new Hub({ stateDir: c.state });
+  assert.deepEqual(await restarted.withThread(id, async () => sessions.takeBack(restarted, await restarted.thread(id), { id: result.id })), expected);
+  const projected = await api(c, `/threads/${id}/chat`);
+  assert.doesNotMatch(JSON.stringify(projected.body), /\/uploads\/(one|two)/);
+  assert.deepEqual(await restarted.withThread(id, async () => sessions.takeBack(restarted, await restarted.thread(id), { id: result.id, ack: true })), { acknowledged: true });
+  await assert.rejects(restarted.withThread(id, async () => sessions.takeBack(restarted, await restarted.thread(id), { id: result.id })), { status: 404 });
 });

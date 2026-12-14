@@ -302,7 +302,7 @@ function refusedBeforeTypingWrite(entry) {
 
 function publicQueueEntry(entry) {
   if (!entry || typeof entry !== 'object') return entry;
-  const { _managed_retry, _lead_input, _send_now_boundary, _message_start_submit, _message_sender, follow, follow_id, inherited, ...publicEntry } = entry;
+  const { attachments, _managed_retry, _lead_input, _send_now_boundary, _message_start_submit, _message_sender, follow, follow_id, inherited, ...publicEntry } = entry;
   // Keep the private reservation for retry. The app uses the public ID to mark uncertain delivery.
   if (_message_start_submit || refusedBeforeTypingWrite(entry)) delete publicEntry.submit_id;
   if (leadInput.isPermanentNoEffect(_lead_input)) {
@@ -2768,11 +2768,26 @@ function isTakeBackableUserEntry(entry) {
   return Boolean(entry && entry.source === 'user' && !/^\[wc:(?:assistant|project-lead)\](?:\s|$)/.test(String(entry.text || '')));
 }
 
-async function takeBack(hub, thread, { id, at }) {
+async function takeBack(hub, thread, { id, at, ack }) {
   if (thread.archived) throw appError(409, 'thread is archived');
+  if (thread.project_lead) {
+    await require('./settings.js').projectAdmission(hub, thread.machine, thread.project);
+    await projectLead.guard(hub, thread);
+  }
   const msgId = typeof id === 'string' && id.trim() ? id.trim() : '';
   const msgAt = typeof at === 'string' && at.trim() ? at.trim() : '';
   if (!msgId && !msgAt) throw appError(400, 'missing message id or timestamp');
+  if (thread.project_lead && msgId) {
+    const recovery = thread._take_back_recovery?.[msgId];
+    if (ack === true) {
+      if (recovery) {
+        delete thread._take_back_recovery[msgId];
+        await hub.save(thread);
+      }
+      return { acknowledged: true };
+    }
+    if (recovery) return { taken_back: true, text: recovery.text, attachments: require('./project-lead-attachments.js').publicAttachments(recovery.attachments) };
+  }
   if (require('./typing-transfers.js').matches(thread, msgId, msgAt)) throw appError(409, 'this message may already have been sent to the lead');
   const leads = [...thread.sessions].reverse().filter(s => s.role === 'lead');
   for (const lead of [...leads.filter(s => s.live), ...leads.filter(s => !s.live)]) {
@@ -2812,6 +2827,13 @@ async function takeBack(hub, thread, { id, at }) {
     thread.queues ||= {};
     thread.queues[lead.name] = lead.queue;
     thread.taken_back = [...(thread.taken_back || []), { id: removed.id || null, at: removed.at, taken_back_at: new Date().toISOString() }].slice(-50);
+    if (thread.project_lead) {
+      const recovery = { text: removed.text, attachments: Array.isArray(removed.attachments) ? removed.attachments : [] };
+      thread._take_back_recovery ||= {};
+      thread._take_back_recovery[removed.id] = recovery;
+      await hub.save(thread);
+      return { taken_back: true, text: recovery.text, attachments: require('./project-lead-attachments.js').publicAttachments(recovery.attachments) };
+    }
     await hub.save(thread);
     return { taken_back: true, text: removed.text };
   }
