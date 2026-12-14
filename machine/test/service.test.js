@@ -4720,7 +4720,7 @@ for (const admitted of [false, true]) {
 
 for (const phase of ['without Archive', 'before paste', 'before Enter', 'after Enter']) {
   test(`confirmed Archive orders successor initialization ${phase}`, async () => {
-    const env = fastDrain(await service(await temp()));
+    const env = fastDrain(await service(await temp(), { serviceOptions: { handoffSettleMs: 0, pasteLandTimeoutMs: 50, pasteStableMs: 0, pastePollMs: 0 } }));
     const inputGate = createMockGate('initialization receipt boundary');
     const stopGate = createMockGate('prior stop draining');
     const id = 'cf-initialize-held', attempt = 'attempt-init', submitId = 'init-id';
