@@ -1229,27 +1229,8 @@ async function handleThreads(hub, request, response, url, bits, body) {
     return;
   }
   if (bits[2] === 'verification' && bits.length === 3 && request.method === 'PUT') {
-    const verification = body?.verification;
-    if (verification !== null && verification !== '' && !settings.VERIFICATION_LEVELS.includes(verification)) throw appError(400, 'invalid verification level');
-    const result = await hub.withThread(id, async () => {
-      const thread = await hub.thread(id);
-      const handoff = require('./handoff.js');
-      if (special(thread) || thread.archived || handoff.frozen(hub, thread)) throw appError(422, 'verification cannot be changed for this thread');
-      if (await require('./views.js').readStatusLocked(hub, thread, { mutable: true }) === 'verifying' || (thread.sessions || []).some(s => s.role === 'verifier' && s.live === true)) throw appError(422, "can't change verification while verification is running");
-      const config = await settings.load(hub);
-      const before = settings.effectiveVerification(thread, config);
-      thread.verification = verification || null;
-      thread.updated_at = new Date().toISOString();
-      const effective = settings.effectiveVerification(thread, config);
-      if (before !== effective) {
-        const notice = `[wc:from app] Verification level changed to ${effective} (${thread.verification ? 'override' : 'project default'}).`;
-        for (const session of (thread.sessions || []).filter(s => s.live && ['lead', 'sub-lead'].includes(s.role) && s.purpose !== 'planning')) await require('./sessions.js').enqueue(hub, thread, session.name, notice, 'app', false, { save: false, deliver: false });
-      }
-      await hub.save(thread);
-      if (before !== effective) for (const session of (thread.sessions || []).filter(s => s.live && ['lead', 'sub-lead'].includes(s.role))) await require('./sessions.js').deliver(hub, thread, session);
-      return { verification: thread.verification, project_verification: settings.projectVerificationFor(config, thread.project), effective_verification: effective, verification_locked: false };
-    });
-    return send(response, 200, result);
+    if (body?.verification === 'default') throw appError(400, 'invalid verification level');
+    return send(response, 200, await require('./threads.js').setVerification(hub, id, body?.verification));
   }
   if (bits[2] === 'try' && bits.length === 3 && ['GET', 'POST'].includes(request.method)) {
     const thread = await hub.thread(id);
