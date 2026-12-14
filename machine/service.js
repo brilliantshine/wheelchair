@@ -2856,6 +2856,29 @@ class MachineService {
     catch (error) { this.log(error); }
   }
   abortToolRuns(name) { for (const controller of this.toolRuns?.get(name) || []) controller.abort(); }
+  async dismissSafeOverlay(session, target = session?.name) {
+    const adapter = session && adapters[session.cli];
+    if (typeof adapter?.dismissOverlayKeys !== 'function') return false;
+    if (this.typing?.isActive?.(session)) return false;
+    const readPane = () => this.pane(session.name, false, 0, target);
+    const pane = readPane();
+    const keys = typeof pane === 'string' ? adapter.dismissOverlayKeys(session, pane) : null;
+    if (!Array.isArray(keys) || !keys.length) return false;
+    this.typing?.assertUnattended?.(session);
+    for (const key of keys) {
+      if (!this.tmux(['send-keys', '-t', target, key]).ok) return false;
+    }
+    const timeoutMs = Math.min(1000, this.pasteLandTimeoutMs ?? 1000);
+    const pollMs = this.pastePollMs ?? 100;
+    const deadline = Date.now() + timeoutMs;
+    while (true) {
+      const nextPane = readPane();
+      if (typeof nextPane !== 'string' || !adapter.dismissOverlayKeys(session, nextPane)) break;
+      if (Date.now() >= deadline || pollMs <= 0) break;
+      await new Promise(resolve => setTimeout(resolve, Math.min(pollMs, Math.max(1, deadline - Date.now()))));
+    }
+    return true;
+  }
   clearSubmitState(name) {
     this.stopCompactionWatcher(name);
     this.legacySubmitClaims?.delete(name);
@@ -3700,6 +3723,10 @@ class MachineService {
         const s = current(instance);
         return Boolean(s && this.typing.isActive(s));
       },
+      dismissOverlay: async (instance, generation, keys) => {
+        const s = exact(instance, generation), target = writablePane(s, keys);
+        return this.dismissSafeOverlay(s, target);
+      },
       load: async instance => (await this.messageStartRecord(instance))?.data || null,
       save: async (instance, data) => {
         const existing = await this.messageStartRecord(instance), s = current(instance);
@@ -4414,6 +4441,8 @@ class MachineService {
       assertTarget();
       if (paste) {
         if (hasOwnPaste) {
+          await this.dismissSafeOverlay(session, physical.target);
+          assertTarget();
           const settledRes = await ownPaste.settled(observeLegacy, {
             settleMs: this.handoffSettleMs,
             pollMs: this.pastePollMs,
