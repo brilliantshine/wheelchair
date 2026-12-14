@@ -172,7 +172,7 @@ n### Round 1 — 2026-12-13
 | T3 | tricky: Serialize project-lead draft mutations and retain structured transcript rendering | Project-lead draft store and prior transcript changes | Standard, GPT gpt-6.1-terra (high) | wc-e2825bec7f77-worker-6 | Draft-store fixtures and Spec browser command | done |
 | T4 | tricky: Admit and recover file handoffs in the existing project-lead action | Hub project-lead dispatch, handoff transaction and dedicated tests | Standard, Gemini gemini-4-hydrogen | wc-e2825bec7f77-worker-10 | Spec hub command | in_progress |
 | T5 | tricky: Carry accepted associations to lead delivery, public history and scoped lookup | Hub authenticated route, delivery, sent records, spill and transcript projection, tests | Standard, pending placement | — | Spec hub command | pending |
-| T6 | tricky: Connect shared draft and upload behavior in full chat | Full-chat browser, shared draft send-clear and credential reconciliation, and scenario tests | Standard, Gemini gemini-4-hydrogen | wc-e2825bec7f77-worker-8 | Spec browser command | in_progress |
+| T6 | tricky: Connect shared draft and upload behavior in full chat | Full-chat browser, shared draft send-clear and credential reconciliation, and scenario tests | Standard, Gemini gemini-4-hydrogen | wc-e2825bec7f77-worker-8 | Spec browser command | pending |
 | T7 | tricky: Connect shared draft and upload behavior in popup | Popup browser files and popup, cross-view and C1 scenario tests | Standard, pending placement | — | Spec browser command and C1 | pending |
 | T8 | tricky: Expose the scoped action CLI and document files and handoff | Agent CLI, role, guide/index and app API | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-7 | Spec hub command | done |
 
@@ -200,3 +200,5 @@ n### Round 1 — 2026-12-13
 - 2026-12-13 — Choice: T3, fixtures: exercise shared storage on test HTTPS pages with a second tab.
 
 - 2026-12-14 — T2 second attempt: 190 targeted tests passed on independent rerun; worker reported blocked because its recovery check reopened hub state without restarting the HTTP service. Request a narrow retry for the real HTTP restart check and own-property validation, selection cap and safe display names. Preserve both commits as input.
+
+- 2026-12-14 — T6 first attempt: 42 targeted browser and six store tests passed on rerun. The initial comparison result was refused on its abbreviated revision and the worker recovered an accepted result with screenshot custody. Self review found no-op draft flush can poison later edits, exact body whitespace is stripped, and an upload can silently omit a captured entry removed in another view. Preserve 5024b5958 for a narrow higher-effort retry with regression assertions.
