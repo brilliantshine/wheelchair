@@ -402,9 +402,25 @@
     for (const t of threads) titles[t.id] = nameOf(t);
     render();
   }
+  function fallbackLeads(list) {
+    const groups = new Map();
+    for (const t of list) {
+      if (!t.project_lead) continue;
+      const key = projectKey(t);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(t);
+    }
+    return new Map([...groups].filter(([, rows]) => !rows.some(t => t.project_lead_retired === true))
+      .map(([key, rows]) => [key, rows[0].id]));
+  }
   try {
     const cached = JSON.parse(sessionStorage.getItem(CACHE_KEY) || 'null');
-    if (cached && Array.isArray(cached.threads)) { leadsOn = !!cached.leadsOn; multiProjects = cached.multiProjects || []; apply(floored(cached.threads, false), cached.features || {}); }
+    if (cached && Array.isArray(cached.threads)) {
+      leadsOn = !!cached.leadsOn; multiProjects = cached.multiProjects || [];
+      const list = floored(cached.threads, false);
+      currentLeads = fallbackLeads(list);
+      apply(list, cached.features || {});
+    }
   } catch (e) { /* draw on the first fetch instead */ }
 
   async function pollOnboarding() {
@@ -482,7 +498,7 @@
       const statuses = leadsOn ? await Promise.all([...candidates].map(async ([key, leads]) => {
         const retired = leads.find(row => row.project_lead_retired === true);
         const current = leads.find(row => row.project_lead_retired === false);
-        if (current && !retired) return { key, thread: current.id };
+        if (!retired) return { key, thread: leads[0].id };
         // A saved folder can be re-added before it has any ordinary threads.
         const t = current || retired || leads[0];
         try {
