@@ -246,10 +246,11 @@
     for (const e of entries) {
       if (e.item && e.item.type === 'human') {
         const lines = String(e.item.text || '').split('\n'); const files = [];
-        if (!e.item.card) while (lines.length) { const m = /^\[attached: (.+)\]$/.exec(lines[lines.length - 1]); if (!m) { if (files.length && !lines[lines.length - 1].trim()) { lines.pop(); continue; } break; } files.unshift(m[1]); lines.pop(); }
+        if (Array.isArray(e.item.attachments)) files.push(...e.item.attachments);
+        else if (!e.item.card && c.kind !== 'lead' && e.item.by !== 'project-lead') while (lines.length) { const m = /^\[attached: (.+)\]$/.exec(lines[lines.length - 1]); if (!m) { if (files.length && !lines[lines.length - 1].trim()) { lines.pop(); continue; } break; } files.unshift(m[1]); lines.pop(); }
         const bubble = el('div', 'wc-asst-human' + (e.item.card ? ' wc-asst-press' : ''), e.item.card ? e.item.text : lines.join('\n').trim());
         if (e.item.by === 'assistant' || e.item.by === 'project-lead') bubble.prepend(el('span', 'wc-asst-tag', e.item.by === 'project-lead' ? 'From your project lead' : 'From your assistant')); if (bubble.textContent) convo.append(bubble);
-        for (const path of files) { const name = path.split('/').pop(); const label = name.replace(/^[0-9]+-/, ''); const valid = /^[0-9]+-[A-Za-z0-9._-]+$/.test(name) && !d.thread.archived;
+        for (const path of files) { const name = typeof path === 'string' ? path.split('/').pop() : path.file; if (typeof name !== 'string') continue; const label = typeof path === 'object' && typeof path.name === 'string' ? path.name : name.replace(/^[0-9]+-/, ''); const valid = /^[0-9]+-[A-Za-z0-9._-]+$/.test(name) && !d.thread.archived;
           const link = el(valid ? 'a' : 'span', 'wc-asst-file', valid && /\.(png|jpe?g|gif|webp)$/i.test(name) ? undefined : label); if (valid) { link.href = threadApi(c) + '/files/' + encodeURIComponent(name); link.target = '_blank'; link.rel = 'noopener'; if (/\.(png|jpe?g|gif|webp)$/i.test(name)) { const img = el('img', 'wc-asst-image'); img.src = link.href; img.alt = label; img.loading = 'lazy'; link.append(img); } else link.setAttribute('download', label); } convo.append(link); }
 
       } else if (e.item && e.item.type === 'assistant') {

@@ -1,0 +1,189 @@
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  if (root) root.WCProjectLeadDraft = api;
+})(typeof window === 'object' ? window : null, function () {
+  'use strict';
+
+  const merge = (...parts) => parts.filter(Boolean).join('\n\n');
+  const equalIds = (entries, ids) => entries.length === ids.length && entries.every((e, i) => e.id === ids[i]);
+  const clone = value => structuredClone(value);
+  // Merge disjoint single-span edits; ambiguous overlaps remain explicit conflicts.
+  function mergeEdits(base, current, edit) {
+    function span(value) {
+      let start = 0, end = base.length, valueEnd = value.length;
+      while (start < end && start < valueEnd && base[start] === value[start]) start++;
+      while (end > start && valueEnd > start && base[end - 1] === value[valueEnd - 1]) { end--; valueEnd--; }
+      return { start, end, text: value.slice(start, valueEnd) };
+    }
+    const a = span(current), b = span(edit);
+    if (a.start === b.start || (a.start < b.end && b.start < a.end)) return null;
+    const edits = [a, b].sort((x, y) => y.start - x.start);
+    return edits.reduce((text, e) => text.slice(0, e.start) + e.text + text.slice(e.end), base);
+  }
+
+  /** Open a shared draft for a conversation. Load credential-guard.js first.
+   * All methods return promises; failures (including unavailable storage) reject.
+   * Snapshots have revision, text, paused ({base,live} or null), conflicts (strings),
+   * entries ({id, version, file?, ref?}), pending (IDs), and restored (ID -> {ack}).
+   * File entries and references must have unique, caller-generated IDs. Never reuse an ID.
+   * The subscriber receives a revision signal, not a snapshot: flush local edits before
+   * calling read(), and never replace uncommitted editor state on notification.
+   */
+  function open(threadId, options = {}) {
+    if (!threadId) throw new Error('threadId is required');
+    const guard = options.guard || globalThis.wcCredentialGuard;
+    if (!guard || typeof guard.stripCredentials !== 'function' || typeof guard.containsCredential !== 'function') throw new Error('credential guard is required');
+    const storage = options.storage || globalThis.localStorage;
+    const indexed = options.indexedDB || globalThis.indexedDB;
+    const name = options.database || 'wc-project-lead-drafts';
+    const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(name) : null;
+    const listeners = new Set();
+    let queue = Promise.resolve();
+    const db = new Promise((resolve, reject) => {
+      const request = indexed.open(name, 1);
+      request.onupgradeneeded = () => request.result.createObjectStore('drafts');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const safe = value => guard.stripCredentials(typeof value === 'string' ? value : '');
+    function legacy() {
+      let text = '', paused = null;
+      try {
+        text = safe(storage.getItem('wc-draft:thread:' + threadId) || '');
+        const raw = storage.getItem('wc-draft-paused:thread:' + threadId);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed.base === 'string' && typeof parsed.live === 'string') {
+            const candidate = { base: safe(parsed.base), live: safe(parsed.live) };
+            if (text === merge(candidate.base, candidate.live)) paused = candidate;
+          }
+        }
+      } catch (_) { /* storage may be unavailable or malformed */ }
+      return { revision: 0, text: paused ? paused.live : text, paused, conflicts: [], entries: [], pending: [], restored: {} };
+    }
+    function transact(change) {
+      const run = async () => {
+        const conn = await db;
+        return new Promise((resolve, reject) => {
+          const tx = conn.transaction('drafts', 'readwrite');
+          const store = tx.objectStore('drafts');
+          const request = store.get(threadId);
+          let result, snapshot, changed = false;
+          request.onsuccess = () => {
+            try {
+              snapshot = request.result || legacy();
+              const initialized = !request.result;
+              const outcome = change(snapshot) || {};
+              changed = initialized || !!outcome.changed;
+              if (changed) { snapshot.revision++; store.put(snapshot, threadId); }
+              result = outcome.result;
+            } catch (err) { reject(err); tx.abort(); }
+          };
+          tx.oncomplete = () => {
+            if (changed) {
+              channel?.postMessage({ threadId, revision: snapshot.revision });
+              for (const listener of listeners) { try { listener(snapshot.revision); } catch (_) { /* observers cannot break a committed write */ } }
+            }
+            resolve({ snapshot: clone(snapshot), result: clone(result) });
+          };
+          tx.onerror = () => reject(tx.error);
+          tx.onabort = () => reject(tx.error || new Error('draft transaction aborted'));
+        });
+      };
+      const next = queue.then(run);
+      queue = next.catch(() => {});
+      return next;
+    }
+    if (channel) channel.onmessage = event => {
+      if (event.data?.threadId !== threadId) return;
+      // Queue behind local writes, then signal; consumers must also flush their editor.
+      queue.then(() => { for (const listener of listeners) { try { listener(event.data.revision); } catch (_) { /* independent observer */ } } });
+    };
+    return {
+      /** Initialize or read the latest snapshot. */
+      read: () => transact(() => ({})).then(x => x.snapshot),
+      /** Observe revision signals; returns an unsubscribe function. */
+      subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+      /** Apply an edit based on the displayed text. Conflicts retain both alternatives and block Send. */
+      edit(base, text) {
+        const cleanBase = safe(base), clean = safe(text), credential = guard.containsCredential(text);
+        return transact(s => {
+          if (credential) {
+            s.paused = { base: merge(s.paused?.base || '', clean), live: '' }; s.text = '';
+            return { changed: true };
+          }
+          if (s.text === cleanBase || s.text === clean) {
+            s.text = clean; if (s.paused) s.paused.live = clean;
+          } else if (clean !== cleanBase) {
+            const merged = mergeEdits(cleanBase, s.text, clean);
+            if (merged !== null && !s.conflicts.length) { s.text = merged; if (s.paused) s.paused.live = merged; }
+            else if (!s.conflicts.includes(clean)) s.conflicts.push(clean);
+          }
+          return { changed: true };
+        }).then(x => x.snapshot);
+      },
+      /** Explicitly resolve all text alternatives and optionally clear the credential pause. */
+      reconcile(text, { clearPause = false } = {}) {
+        if (guard.containsCredential(text)) return Promise.reject(new Error('credential in draft'));
+        return transact(s => { s.text = safe(text); s.conflicts = []; if (clearPause) s.paused = null; else if (s.paused) s.paused.live = s.text; return { changed: true }; }).then(x => x.snapshot);
+      },
+      /** Append a new uniquely identified File or reference entry. */
+      add(entry) {
+        if (!entry || typeof entry.id !== 'string' || !entry.id || (!entry.file && !entry.ref)) return Promise.reject(new Error('invalid entry'));
+        return transact(s => { if (s.entries.some(e => e.id === entry.id)) throw new Error('duplicate entry'); s.entries.push({ ...entry, version: 1 }); return { changed: true }; }).then(x => x.snapshot);
+      },
+      /** Remove by identity, never by a stale array index. */
+      remove(id) { return transact(s => { const n = s.entries.length; s.entries = s.entries.filter(e => e.id !== id); return { changed: n !== s.entries.length }; }).then(x => x.snapshot); },
+      /** Compare the visible payload atomically. accepted=false means refresh and require another press. */
+      startSend(text, ids) {
+        return transact(s => {
+          const accepted = !s.paused && !s.conflicts.length && !guard.containsCredential(text) && s.text === text && equalIds(s.entries, ids);
+          return { result: accepted ? { accepted: true, revision: s.revision, text: s.text, entries: clone(s.entries) } : { accepted: false } };
+        }).then(x => ({ ...x.result, snapshot: x.snapshot }));
+      },
+      /** Replace an uploaded File only if the captured entry is still present and unchanged.
+       * Returns an updated capture for finishSend; a removed entry is never reinserted. */
+      replaceUploaded(capture, id, ref) {
+        return transact(s => {
+          const old = capture.entries.find(e => e.id === id), entry = s.entries.find(e => e.id === id);
+          const updated = clone(capture);
+          if (!old || !entry || entry.version !== old.version) return { result: updated };
+          delete entry.file; entry.ref = ref; entry.version++;
+          updated.entries = updated.entries.map(e => e.id === id ? clone(entry) : e);
+          return { changed: true, result: updated };
+        }).then(x => ({ capture: x.result, snapshot: x.snapshot }));
+      },
+      /** Clear only captured text and entries still unchanged, retaining recovery metadata. */
+      finishSend(capture) {
+        return transact(s => {
+          if (s.text === capture.text && !s.conflicts.length && !s.paused) s.text = '';
+          s.entries = s.entries.filter(e => !capture.entries.some(c => c.id === e.id && c.version === e.version));
+          return { changed: true };
+        }).then(x => x.snapshot);
+      },
+      /** Persist a take-back ID before requesting it from the server. */
+      pending(id) { return transact(s => { if (s.pending.includes(id)) return {}; s.pending.push(id); return { changed: true }; }).then(x => x.snapshot); },
+      /** Atomically restore a successful take-back once; ack remains false until acknowledged. */
+      restore(id, text, entries) {
+        if (guard.containsCredential(text)) return Promise.reject(new Error('credential in recovery'));
+        return transact(s => {
+          if (s.restored[id]) return {};
+          const existing = new Set(s.entries.map(e => e.id));
+          for (const entry of entries) { if (!entry.id || existing.has(entry.id)) throw new Error('duplicate recovery entry'); existing.add(entry.id); }
+          s.text = merge(s.text, safe(text)); if (s.paused) s.paused.live = s.text;
+          s.entries.push(...entries.map(e => ({ ...e, version: 1 })));
+          s.restored[id] = { ack: false }; s.pending = s.pending.filter(x => x !== id);
+          return { changed: true };
+        }).then(x => x.snapshot);
+      },
+      /** Mark server ACK durable; repeat safely after a lost ACK response. */
+      acknowledge(id) { return transact(s => { if (!s.restored[id] || s.restored[id].ack) return {}; s.restored[id].ack = true; return { changed: true }; }).then(x => x.snapshot); },
+      /** Delivery won the race: forget the pending ID without touching the draft. */
+      abandon(id) { return transact(s => { const n = s.pending.length; s.pending = s.pending.filter(x => x !== id); return { changed: n !== s.pending.length }; }).then(x => x.snapshot); },
+      /** Release notification and database resources after outstanding writes finish. */
+      async close() { await queue; channel?.close(); (await db).close(); listeners.clear(); },
+    };
+  }
+  return { open };
+});

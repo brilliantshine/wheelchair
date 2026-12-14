@@ -1,0 +1,112 @@
+'use strict';
+
+const { test, expect } = require('@playwright/test');
+const path = require('node:path');
+
+test.beforeEach(async ({ page }) => {
+  await page.route('https://draft.test/', route => route.fulfill({ body: '<!doctype html>', contentType: 'text/html' }));
+  await page.goto('https://draft.test/');
+  await page.addScriptTag({ path: path.join(__dirname, '../pages/credential-guard.js') });
+  await page.addScriptTag({ path: path.join(__dirname, '../pages/project-lead-draft.js') });
+});
+test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); });
+
+test('migrates plain and valid paused drafts once without storing credentials', async ({ page }) => {
+  const out = await page.evaluate(async () => {
+    localStorage.setItem('wc-draft:thread:plain', 'hello');
+    localStorage.setItem('wc-draft:thread:paused', 'base\n\nlive');
+    localStorage.setItem('wc-draft-paused:thread:paused', JSON.stringify({ base: 'base', live: 'live' }));
+    const plain = WCProjectLeadDraft.open('plain'), paused = WCProjectLeadDraft.open('paused');
+    const a = await plain.read(), b = await paused.read();
+    await plain.edit('hello', '');
+    const after = await plain.read();
+    const secret = 'sk-proj-' + 'AbCdEf1234567890AbCdEf123456';
+    await plain.edit('', 'note ' + secret);
+    const scrubbed = await plain.read();
+    await plain.close(); await paused.close();
+    return { a, b, after, scrubbed, secret };
+  });
+  expect(out.a.text).toBe('hello');
+  expect(out.b.text).toBe('live');
+  expect(out.b.paused).toEqual({ base: 'base', live: 'live' });
+  expect(out.after.text).toBe('');
+  expect(JSON.stringify(out.scrubbed)).not.toContain(out.secret);
+  expect(out.scrubbed.paused.base).toContain('note');
+});
+
+test('stale edits preserve alternatives and stale sends cannot proceed', async ({ page }) => {
+  const out = await page.evaluate(async () => {
+    const a = WCProjectLeadDraft.open('thread'), b = WCProjectLeadDraft.open('thread');
+    await a.read(); await b.read();
+    await a.edit('', 'newer');
+    const conflict = await b.edit('', 'older edit');
+    const blocked = await a.startSend('newer', []);
+    await a.reconcile('newer and older');
+    await a.add({ id: 'one', file: new File(['x'], 'x.txt') });
+    const stale = await b.startSend('newer and older', []);
+    const valid = await a.startSend('newer and older', ['one']);
+    await a.close(); await b.close();
+    return { conflict, blocked, stale, valid };
+  });
+  expect(out.conflict.text).toBe('newer');
+  expect(out.conflict.conflicts).toEqual(['older edit']);
+  expect(out.blocked.accepted).toBe(false);
+  expect(out.stale.accepted).toBe(false);
+  expect(out.valid.accepted).toBe(true);
+});
+
+test('send preserves concurrent edits, recovery, and removed file identity', async ({ page }) => {
+  const out = await page.evaluate(async () => {
+    const a = WCProjectLeadDraft.open('thread'), b = WCProjectLeadDraft.open('thread');
+    await a.edit('', 'sent');
+    await a.add({ id: 'first', file: new File(['1'], '1.txt') });
+    await a.add({ id: 'second', file: new File(['2'], '2.txt') });
+    let capture = await a.startSend('sent', ['first', 'second']);
+    await b.remove('first');
+    capture = (await a.replaceUploaded(capture, 'first', { token: 'gone' })).capture;
+    capture = (await a.replaceUploaded(capture, 'second', { token: 'uploaded' })).capture;
+    await b.edit('sent', 'new text');
+    await b.pending('recovery');
+    await b.restore('recovery', 'recovered', [{ id: 'recovered-file', ref: { token: 'r' } }]);
+    const done = await a.finishSend(capture);
+    const duplicate = await b.restore('recovery', 'recovered', [{ id: 'recovered-file', ref: { token: 'r' } }]);
+    await b.acknowledge('recovery');
+    const acked = await a.read();
+    await a.close(); await b.close();
+    return { done, duplicate, acked };
+  });
+  expect(out.done.text).toBe('new text\n\nrecovered');
+  expect(out.done.entries.map(e => e.id)).toEqual(['recovered-file']);
+  expect(out.duplicate.text).toBe(out.done.text);
+  expect(out.duplicate.entries).toHaveLength(1);
+  expect(out.acked.restored.recovery.ack).toBe(true);
+});
+
+
+test('merges disjoint edits and notifies another tab after committed writes', async ({ page, context }) => {
+  const other = await context.newPage();
+  await other.route('https://draft.test/', route => route.fulfill({ body: '<!doctype html>', contentType: 'text/html' }));
+  await other.goto('https://draft.test/');
+  await other.addScriptTag({ path: path.join(__dirname, '../pages/credential-guard.js') });
+  await other.addScriptTag({ path: path.join(__dirname, '../pages/project-lead-draft.js') });
+  await other.evaluate(async () => {
+    window.store = WCProjectLeadDraft.open('shared');
+    window.signals = [];
+    window.store.subscribe(rev => window.signals.push(rev));
+    await window.store.read();
+  });
+  await page.evaluate(async () => {
+    window.store = WCProjectLeadDraft.open('shared');
+    await window.store.edit('', 'abcd');
+  });
+  await expect.poll(() => other.evaluate(() => window.signals.length)).toBeGreaterThan(0);
+  const result = await other.evaluate(async () => {
+    await store.edit('abcd', 'Abcd');
+    return store.edit('abcd', 'abcD');
+  });
+  expect(result.text).toBe('AbcD');
+  expect(result.conflicts).toEqual([]);
+  await page.evaluate(() => store.close());
+  await other.evaluate(() => store.close());
+  await other.close();
+});
