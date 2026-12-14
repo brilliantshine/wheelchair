@@ -167,10 +167,14 @@ n### Round 1 — 2026-12-13
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
-| T1 | tricky: Validate staged files and copy handoffs with machine custody and replay | `machine/` | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker | Spec machine command | pending |
-| T2 | tricky: Persist source uploads, queue delivery, take-back, transcript associations and scoped lookup | Named hub files, hub tests and hub API | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-2 | Spec hub command | in_progress |
-| T3 | tricky: Attach, recover and send across both composers, including the paused draft upgrade | Browser pages and project-lead browser spec | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-3 | Spec browser command and C1 | in_progress |
-| T4 | tricky: Admit and recover file handoffs in the existing project-lead action | Named hub action/delivery files, CLI, hub tests and protocol/guide | Standard, pending placement | — | Spec hub command | pending |
+| T1 | tricky: Validate staged files and copy handoffs with machine custody and replay | `machine/` | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-4 | Spec machine command | in_progress |
+| T2 | tricky: Admit project-lead uploads and messages, persist trusted file associations and take-back payloads | Hub upload, message and take-back paths and tests | Standard, retry pending | wc-e2825bec7f77-worker-2 | Spec hub command | pending |
+| T3 | tricky: Serialize project-lead draft mutations and retain structured transcript rendering | Project-lead draft store and prior transcript changes | Standard, retry pending | wc-e2825bec7f77-worker-3 | Draft-store fixtures and Spec browser command | pending |
+| T4 | tricky: Admit and recover file handoffs in the existing project-lead action | Hub action policy, machine copy invocation, acceptance with receipt and tests | Standard, pending placement | — | Spec hub command | pending |
+| T5 | tricky: Carry accepted associations to lead delivery, public history and scoped lookup | Hub delivery, sent records, spill and transcript projection, tests | Standard, pending placement | — | Spec hub command | pending |
+| T6 | tricky: Connect shared draft and upload behavior in full chat | Full-chat browser files and full-chat scenario tests | Standard, pending placement | — | Spec browser command | pending |
+| T7 | tricky: Connect shared draft and upload behavior in popup | Popup browser files and popup, cross-view and C1 scenario tests | Standard, pending placement | — | Spec browser command and C1 | pending |
+| T8 | tricky: Expose the scoped action CLI and document files and handoff | Agent CLI and action route, role, guide/index and app API | Standard, pending placement | — | Spec hub command | pending |
 
 ## Log
 
@@ -179,3 +183,5 @@ n### Round 1 — 2026-12-13
 - Ready check: the hub and machine answered, no planning session was live or starting, and Codex login and preflight passed. The app rechecks service version and account readiness when Start building is pressed.
 
 - 2026-12-13 — T1 first attempt: 30 machine checks passed on independent rerun. The self review found that a valid upload ending in .part would fail to resolve and an interrupted handoff left a partially published file reachable through the ordinary read route. A fresh T1 brief carries the two required regressions.
+
+- 2026-12-13 — T2 and T3 first attempts reported partial take-back and transcript work. Retained both commits as input to narrower retries. Split hub delivery and source lookup into T5, full chat and popup into T6 and T7, and action CLI and documentation into T8. C1 moves to T7 and remains required on the integrated build.
