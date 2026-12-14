@@ -926,19 +926,10 @@ async function followHistory(hub, destinationOrId, { thread: filterThreadId } = 
 
   for (const sourceId of targetIds) {
     const followEntry = followsMap[sourceId];
-    if (!followEntry) {
-      if (filterThreadId) {
-        results.push({ thread_id: sourceId, title: 'Untitled thread', generation: 0, status: 'none', truncated: false, facts: [] });
-      }
-      continue;
-    }
-    if (!filterThreadId && !['active', 'paused'].includes(followEntry.status)) continue;
+    if (!followEntry || !['active', 'paused'].includes(followEntry.status)) continue;
     const source = await hub.threadSnapshot(sourceId).catch(() => null);
-    if (source) {
-      if (special(source) || isUnopenedStub(hub, source)) continue;
-      const sourceKey = await projectLead.identity(hub, registry, source.machine, source.project);
-      if (sourceKey !== destCheck.destination_key) continue;
-    }
+    const sourceCheck = await eligibility(hub, dest, source, { settingsValue, registry, requireSource: true });
+    if (!sourceCheck.eligible) continue;
 
     const now = hub.now();
     const activePending = Object.values(pendingMap).filter(
