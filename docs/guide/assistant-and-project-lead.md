@@ -46,7 +46,7 @@ If sign-in is confirmed when an ordinary thread first starts waiting, the assist
 
 Notices are recorded only while the assistant is on; turning it on does not backfill earlier events. Earlier notices stay in history across restarts and archiving, and are hidden while the assistant is off. Recording does not start an agent or call a model. Each notice has a time, reason, project and link to its source thread, where you can see the latest state and, for Done, PR and verification details. The notice describes the event as it was recorded.
 
-Source: `viewer/app/assistant-notices.js:7-17`, `viewer/app/assistant-notices.js:20-58`, `viewer/app/assistant-notices.js:60-115`, `viewer/app/cards.js:699-751`, `viewer/app/threads.js:1384-1391`, `viewer/app/state.js:512`, `viewer/app/state.js:546`, `viewer/app/chat.js:415-418`, `viewer/pages/nav.js:28-34`, `connectors/kimi/machine.js:73-81`, `connectors/kimi/manifest.js:4`, `viewer/app/balancer.js:76-113`, `viewer/app/signin-requests.js:7-12`, `viewer/app/signin-requests.js:38-117`, `viewer/app/sessions.js:740-782`, `viewer/pages/settings.js:2519-2527`, `viewer/pages/thread.js:5590`
+Source: `viewer/app/assistant-notices.js:7-17`, `viewer/app/assistant-notices.js:20-58`, `viewer/app/assistant-notices.js:60-115`, `viewer/app/cards.js:702-754`, `viewer/app/threads.js:1384-1391`, `viewer/app/state.js:512`, `viewer/app/state.js:547`, `viewer/app/chat.js:433-436`, `viewer/pages/nav.js:28-34`, `connectors/kimi/machine.js:73-81`, `connectors/kimi/manifest.js:4`, `viewer/app/balancer.js:76-113`, `viewer/app/signin-requests.js:7-12`, `viewer/app/signin-requests.js:38-117`, `viewer/app/sessions.js:747-789`, `viewer/pages/settings.js:2519-2527`, `viewer/pages/thread.js:5590`
 
 ### When does the assistant consult a project lead?
 
@@ -66,7 +66,7 @@ Source: `viewer/pages/thread.js:920-927`, `viewer/pages/thread.js:2344-2356`, `v
 
 The dot on the conversation launcher reflects the currently selected conversation and lights for new replies, context, cards, tool steps, lines about talking with another thread, or an unseen automatic notice. Your own messages do not light it. New activity in a previously seen "Talked with" line lights the dot again. The project lead has its own seen time and does not count tool steps or those lines.
 
-Source: `viewer/pages/assistant-popup.js:327-360`, `viewer/pages/assistant-popup.js:25-26`, `viewer/pages/assistant-popup.js:382-396`, `viewer/pages/assistant-popup.js:858-864`, `viewer/app/chat.js:267`, `viewer/app/chat.js:283`, `viewer/app/chat.js:285`, `viewer/pages/thread.js:5843-5851`
+Source: `viewer/pages/assistant-popup.js:327-360`, `viewer/pages/assistant-popup.js:25-26`, `viewer/pages/assistant-popup.js:382-396`, `viewer/pages/assistant-popup.js:858-864`, `viewer/app/chat.js:285`, `viewer/app/chat.js:301`, `viewer/app/chat.js:303`, `viewer/pages/thread.js:5843-5851`
 
 The popup and full assistant thread share a browser-local set of seen notice IDs. A notice becomes seen only when its row is visible in the active conversation's scroll viewport; a rendered row outside it stays unread, even if its timestamp precedes already-seen chat. Opening the conversation brings the first unseen notice into view if it would otherwise be above the initial position. New notices follow normal scrolling and stay unread until visible. Other chat activity uses the existing seen-time marker.
 
@@ -110,7 +110,7 @@ Source: `protocol/app/project-lead.md:53`, `protocol/app/lead.md:27`, `viewer/pa
 
 It waits in the project lead’s saved queue, so it is still there after you reload the page, and it shows once as **queued**, in the thread and in the pop-up. The thread says how many are waiting and whether the lead must start first. Once the lead starts, it can receive the queued messages. **Take back** is available for messages you typed while they are still waiting; if a message already started dispatching and its delivery outcome is still uncertain, **Take back** stays unavailable until the machine settles whether the lead received it. When terminal Typing transfers a draft, its original text stays visible as **may already be sent** for review.
 
-Source: `viewer/pages/thread.js:2690`, `viewer/pages/thread.js:2708`, `viewer/pages/thread.js:5733-5735`, `viewer/pages/thread.js:2703`, `viewer/pages/assistant-popup.js:457-478`, `viewer/pages/assistant-popup.js:815`, `viewer/app/sessions.js:2580-2581`
+Source: `viewer/pages/thread.js:2690`, `viewer/pages/thread.js:2708`, `viewer/pages/thread.js:5733-5735`, `viewer/pages/thread.js:2703`, `viewer/pages/assistant-popup.js:457-478`, `viewer/pages/assistant-popup.js:815`, `viewer/app/sessions.js:2663-2664`
 
 ### What happens if a project lead stops unexpectedly?
 
@@ -120,10 +120,10 @@ If **Permission needed** stays open after an update and the prompt has disappear
 
 A project lead that needs sign-in shows **Waiting for sign-in** and posts its request in the project-lead thread. Use the provider, account, and machine named there in **Settings → AI providers → Accounts → Sign in**. The personal assistant records sign-in notices for ordinary threads.
 
-Source: `viewer/app/sessions.js:4425`, `viewer/app/project-lead.js:239-250`, `viewer/app/project-lead.js:253-274`, `viewer/app/threads.js:663-683`, `viewer/app/signin-requests.js:89-103`, `viewer/pages/thread.js:5590`, `viewer/pages/settings.js:2526`
+Source: `viewer/app/sessions.js:4535`, `viewer/app/project-lead.js:239-250`, `viewer/app/project-lead.js:253-274`, `viewer/app/threads.js:663-683`, `viewer/app/signin-requests.js:89-103`, `viewer/pages/thread.js:5590`, `viewer/pages/settings.js:2526`
 
 ### Where do I see a failed start, and how do I restart?
 
 If the automatic start fails, the queue stays intact and the thread and the pop-up show **Could not start the lead** with the reason, still there after a reload. A newer failure from a message or Restart replaces the reason, and a successful start clears it. Press **Restart lead** in the thread, or **Restart** in the pop-up.
 
-Source: `viewer/app/project-lead.js:191-198`, `viewer/app/hub.js:576`, `viewer/app/hub.js:581`, `viewer/pages/thread.js:2146`, `viewer/pages/thread.js:2155`, `viewer/pages/assistant-popup.js:700`, `viewer/pages/assistant-popup.js:707`
+Source: `viewer/app/project-lead.js:191-198`, `viewer/app/hub.js:583`, `viewer/app/hub.js:588`, `viewer/pages/thread.js:2146`, `viewer/pages/thread.js:2155`, `viewer/pages/assistant-popup.js:700`, `viewer/pages/assistant-popup.js:707`

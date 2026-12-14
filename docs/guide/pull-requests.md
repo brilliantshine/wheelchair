@@ -18,7 +18,7 @@ Source: `viewer/app/settings.js:413`, `viewer/pages/settings.js:1378`, `viewer/p
 
 The app considers merging after a check card, the **Check it yourself** result, for the current done card. It quietly does nothing if the setting is off, the thread is an assistant or project-lead thread, verification is quick or skip, there is no check card or current done card, the check and done name different commits, the pull request is the thread's target pull request (someone else’s proposed change), that commit has already been tried, or a check step is broken. Quick and skip pull requests are left for you to merge. Skipping post-verification also omits the check card, so the app does not auto-merge and leaves merging to you. It also stops quietly if the current completion is already confirmed merged, or GitHub says the pull request is already merged or closed, or if the setting is switched off while it waits.
 
-Source: `protocol/app/lead.md:1078-1084`, `viewer/app/cards.js:753`, `viewer/app/auto-merge.js:28-36`, `viewer/app/auto-merge.js:70-71`, `viewer/app/auto-merge.js:89`
+Source: `protocol/app/lead.md:1078-1084`, `viewer/app/cards.js:756`, `viewer/app/auto-merge.js:28-36`, `viewer/app/auto-merge.js:70-71`, `viewer/app/auto-merge.js:89`
 
 ### When does the app tell me it cannot merge automatically?
 
@@ -40,7 +40,7 @@ The app reads all pull requests once, without waiting for GitHub to finish its c
 
 Switching the setting off or changing the done card stops further merges; if some already merged, a notice lists the rest. If the app restarts mid-merge, it checks GitHub, records confirmed merges and reports the remaining pull requests rather than resuming them. See [multi-repo projects](multi-repo.md).
 
-Source: `viewer/app/auto-merge.js:130`, `viewer/app/auto-merge.js:155`, `viewer/app/auto-merge.js:162`, `viewer/app/auto-merge.js:165`, `viewer/app/auto-merge.js:168`, `viewer/app/auto-merge.js:172`, `viewer/app/auto-merge.js:183`, `viewer/app/auto-merge.js:190`, `viewer/app/auto-merge.js:196`, `viewer/app/auto-merge.js:198`, `viewer/app/auto-merge.js:201`, `viewer/app/hub.js:154`
+Source: `viewer/app/auto-merge.js:130`, `viewer/app/auto-merge.js:155`, `viewer/app/auto-merge.js:162`, `viewer/app/auto-merge.js:165`, `viewer/app/auto-merge.js:168`, `viewer/app/auto-merge.js:172`, `viewer/app/auto-merge.js:183`, `viewer/app/auto-merge.js:190`, `viewer/app/auto-merge.js:196`, `viewer/app/auto-merge.js:198`, `viewer/app/auto-merge.js:201`, `viewer/app/hub.js:159`
 
 ### What if I find a problem after done?
 
