@@ -183,7 +183,7 @@ n### Round 1 — 2026-12-13
 | T14 | tricky: Refuse stale draft conflict or credential resolution | Shared draft store, both browser resolution paths, tests and shifted guide citations | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-29 | Spec browser and store tests | done |
 | T15 | Wait for usable file pickers in shared draft browser fixtures | Project-lead browser fixture only | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-26 | Spec browser and repeated test | done |
 | T16 | tricky: Preserve consistent stored upload paths under a symlinked machine state directory | Machine stored upload admission and real hub/machine integration regression | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-30 | Spec machine and hub commands | done |
-| T17 | tricky: Preserve user-authored literal prefixes and queued take-back with attachments | Hub take-back, both composer queue paths and targeted regressions | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-32 | Spec hub and browser commands, C1 | in_progress |
+| T17 | tricky: Preserve user-authored literal prefixes and queued take-back with attachments | Hub take-back, both composer queue paths and targeted regressions | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-32 | Spec hub and browser commands, C1 | done |
 
 ## Log
 
@@ -290,3 +290,7 @@ n### Round 1 — 2026-12-13
 - 2026-12-14 — T17 Gemini launch pla-t17-1 is waiting for provider room until 2026-12-17 13:34:21 PST. The T12–T15 exception does not cover this task. Requested a new scoped routing decision through the lead.
 
 - 2026-12-14 — Collin authorized Standard GPT for T17 if Gemini was still blocked on card 15624c3a-aab6-4d34-b5db-5c025a3935fe. Rechecked pla-t17-1: still waiting for quota, with no worktree or terminal. The hub confirmed that unstarted launch stopped. The same brief, tests, independent Full verification and full run apply. This exception applies to T17.
+
+- 2026-12-14 — T17 accepted (band: self) on 26f2d49dd, the follow-up revision on the worker branch. Re-ran all 200 hub and 61 browser tests on that exact revision. The comparison checkpoint pla-t17-2-accept refers to the original worker result on d4df53b03 and records its unavailable capture. The follow-up assertion also preserves the legacy card case.
+- 2026-12-14 — Choice: T17, queue interpretation: distinguish trusted user and attributed entries using project-lead or structured context, preserving legacy card attribution and the predicate’s one-argument behavior.
+- 2026-12-14 — Choice: T17, regression: extend both disconnect browser cases and the real hub restart test to exercise literal prefixes with exact recovery attachments, and add a legacy attributed card case.
