@@ -33,7 +33,7 @@
   },
   {
     "glob": "machine/lib/message-start.js",
-    "tests": ["machine/test/message-start-core.test.js", "machine/test/message-start-evidence.test.js", "machine/test/message-start.test.js", "machine/test/idle-backstop.test.js", "machine/test/lead-input.test.js", "machine/test/connectors-contract.test.js", "machine/test/name-guard.test.js", "machine/test/hook-timing-lookup.test.js"]
+    "tests": ["machine/test/message-start-core.test.js", "machine/test/message-start-evidence.test.js", "machine/test/message-start.test.js", "machine/test/idle-backstop.test.js", "machine/test/lead-input.test.js", "machine/test/connectors-contract.test.js", "machine/test/connector-s4-observe.test.js", "machine/test/name-guard.test.js", "machine/test/hook-timing-lookup.test.js"]
   },
   {
     "glob": "viewer/app/message-start.js",
@@ -51,6 +51,7 @@
   },
   { "glob": "machine/lib/activity.js", "tests": ["machine/test/idle-backstop.test.js"] },
   { "glob": "machine/test/idle-backstop.test.js", "tests": ["machine/test/idle-backstop.test.js"] },
+  { "glob": "machine/test/connector-s4-observe.test.js", "tests": ["machine/test/connector-s4-observe.test.js"] },
   {
     "glob": "viewer/app/comparison-{media,results,rounds,delivery,workflow,publication,fallback}.js",
     "tests": [
