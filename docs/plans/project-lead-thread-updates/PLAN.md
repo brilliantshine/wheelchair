@@ -252,6 +252,10 @@ flowchart TD
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
+| T1 | Capture, scope and retain followed-thread facts and reconcile intake (tricky) | viewer/app/project-follow.js, state.js, hub.js, project-lead-actions.js, viewer/test/app-project-follow.test.js | standard | — | Viewer follow storage and action tests | pending |
+| T2 | Prove enrolled and legacy input consumption and enforce machine-side authority (tricky) | machine/, connectors/ if needed, viewer/app/wc.js | standard | — | Spec machine command | pending |
+| T3 | Deliver through the hub queue and preserve user input through Resume chat (tricky) | viewer/app session, queue, visibility and lifecycle modules, browser API and hub regression tests | standard | — | Spec viewer command, C1 and C3 | pending |
+| T4 | Build Following and Resume chat on both surfaces and update guidance (tricky) | viewer/pages/, focused browser specs, protocol/app project-lead and cards, docs/guide/ | standard | — | Spec browser command, protocol rules, C2 and the three approved mockups | pending |
 
 ## Log
 
