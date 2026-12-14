@@ -14,6 +14,8 @@ created: 2026-12-13
 
 Agree how to find, read, and correct memory in the app. The draft screens cover the saved list and correction flow.
 
+The current proposal is gallery version `gv-07bd5803-e27f-4c9b-a32a-8e49e9a49281`, question `debded7f-bd26-49a7-845d-e7f459971e8a`, group `ga-305b62fc-5b38-4c9f-8cac-73d46a85e380`. Its ordered set covers desktop and mobile review, desktop and mobile correction, and mobile save feedback.
+
 ## Watch List
 
 | # | Noticed | What needs looking into | Raised to user? | Outcome |
