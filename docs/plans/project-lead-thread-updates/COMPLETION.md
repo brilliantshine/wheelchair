@@ -2,7 +2,13 @@
 slug: project-lead-thread-updates
 date: 2026-12-13
 implemented-by: Gemini 4 Hydrogen workers and Codex sub-lead integration
-verified-by: []
+verified-by:
+  - round: 1
+    lane: GPT-6.2 Sol
+    checks: Gemini implementation and GPT integration
+  - round: 1
+    lane: Gemini 4 Neon
+    checks: Gemini implementation and GPT integration
 ---
 
 # Completion Report — Follow thread updates as they happen
@@ -11,26 +17,26 @@ verified-by: []
 
 | Spec item | Origin | Implemented at (file:line) | Validated by |
 |-----------|--------|----------------------------|--------------|
-| Follow and unfollow threads in the lead's own project | this run | viewer/app/project-follow.js:401, :650, :795 | Follow storage and action tests |
-| Deliver decisions, blockers and completions and retain pending updates over restarts | this run | viewer/app/project-follow.js:185, :245, :1323, :1482 | Follow and delivery tests |
-| Show followed threads and provide a recap while keeping chat quiet | this run | viewer/pages/assistant-popup.js:228, viewer/pages/thread.js:1194, viewer/app/project-follow.js:910, connectors/hub-common.js:265 | Following browser and private delivery tests |
+| Follow and unfollow threads in the lead's own project | this run | viewer/app/project-follow.js:401, :653, :798 | Follow storage and action tests |
+| Deliver decisions, blockers and completions and retain pending updates over restarts | this run | viewer/app/project-follow.js:185, :245, :1326, :1489 | Follow and delivery tests |
+| Show followed threads and provide a recap while keeping chat quiet | this run | viewer/pages/assistant-popup.js:228, viewer/pages/thread.js:1194, viewer/app/project-follow.js:913, connectors/hub-common.js:265 | Following browser and private delivery tests |
 | Document the feature and update the guide index | this run | docs/guide/assistant-and-project-lead.md:79, docs/guide/README.md:89 | Guide source review and protocol checks |
-| Add chat-authorized commands, idempotent membership replies and replay binding | this run | viewer/app/project-follow.js:601, :617, :650, :795, viewer/app/project-lead-actions.js:161 | Replay, generation and action authority tests |
-| Resolve canonical project identities and exclude ineligible threads | this run | viewer/app/project-follow.js:384, :401, :1135, :1323 | Project-group, assistant-off and scope fixtures |
-| Use one committed source snapshot for the baseline and a fresh generation on re-follow | this run | viewer/app/project-follow.js:432, :650 | Open baseline, interleaved source writes and earlier completion tests |
-| Retire or pause subscriptions and reconcile outstanding attempts from the old generation | this run | viewer/app/project-follow.js:528, :795, :1323, viewer/app/project-follow-delivery.js:674 | Unfollow, handoff, deletion and rescope fixtures |
+| Add chat-authorized commands, idempotent membership replies and replay binding | this run | viewer/app/project-follow.js:604, :620, :653, :798, viewer/app/project-lead-actions.js:161 | Replay, generation and action authority tests |
+| Resolve canonical project identities and exclude ineligible threads | this run | viewer/app/project-follow.js:384, :401, :1138, :1326 | Project-group, assistant-off and scope fixtures |
+| Use one committed source snapshot for the baseline and a fresh generation on re-follow | this run | viewer/app/project-follow.js:435, :653 | Open baseline, interleaved source writes and earlier completion tests |
+| Retire or pause subscriptions and reconcile outstanding attempts from the old generation | this run | viewer/app/project-follow.js:531, :798, :1326, viewer/app/project-follow-delivery.js:687 | Unfollow, handoff, deletion and rescope fixtures |
 | Capture actionable decisions, blocker episodes and completion milestones | this run | viewer/app/project-follow.js:79, :185, :227, :245 | Source transition and imported history fixtures |
 | Give facts durable identities and sequence, with recurring episode handling | this run | viewer/app/project-follow.js:107, :158, :245 | Overlapping blockers, reopen, ordering and assistant-off tests |
-| Use fixed labels and mark decisions and blockers that cleared in the meantime | this run | viewer/app/project-follow.js:69, :570, :1115, viewer/app/project-follow-delivery.js:128 | Label, pending fact and open-state fixtures |
-| Write journal with both hub writes, reconcile after commit and compact with durable cursor proof | this run | viewer/app/state.js:501, :539, viewer/app/project-follow.js:1437, :1482, :1541 | Stale write, startup, compaction and integrated scheduling tests |
-| Atomically intake facts and cursor and deduplicate on recovery | this run | viewer/app/project-follow.js:1115, :1323 | Reconciliation and pending order fixtures |
-| Reserve behind queued user work, enforce idle holds, match positive evidence and reconcile lost replies | this run | viewer/app/sessions.js:2149, :2383, viewer/app/project-follow-delivery.js:425, :462, :664 | Exact receipt, durable queue and machine integration tests |
-| Wake a live idle lead, bound automatic recovery on unexpected exit, and preserve original user entries and decisions | this run | viewer/app/project-follow-delivery.js:812, viewer/app/project-follow-recovery.js:1002, viewer/app/threads.js:530 | C1, ordinary and waiting-slot handoff checks |
-| Keep informational provenance private, fence authority and pause incompatible sessions | this run | viewer/app/project-follow-delivery.js:214, :381, :415, viewer/app/follow-through-publication.js:13, connectors/hub-common.js:39, machine/lib/lead-input.js:122 | Private reply, publication digest, incompatible machine and authority tests |
+| Use fixed labels and mark decisions and blockers that cleared in the meantime | this run | viewer/app/project-follow.js:69, :573, :1118, viewer/app/project-follow-delivery.js:128 | Label, pending fact and open-state fixtures |
+| Write journal with both hub writes, reconcile after commit and compact with durable cursor proof | this run | viewer/app/state.js:501, :539, viewer/app/project-follow.js:1444, :1489, :1548 | Stale write, startup, compaction and integrated scheduling tests |
+| Atomically intake facts and cursor and deduplicate on recovery | this run | viewer/app/project-follow.js:1118, :1326 | Reconciliation and pending order fixtures |
+| Reserve behind queued user work, enforce idle holds, match positive evidence and reconcile lost replies | this run | viewer/app/sessions.js:2149, :2383, viewer/app/project-follow-delivery.js:438, :475, :677 | Exact receipt, durable queue and machine integration tests |
+| Wake a live idle lead, bound automatic recovery on unexpected exit, and preserve original user entries and decisions | this run | viewer/app/project-follow-delivery.js:854, viewer/app/project-follow-recovery.js:1028, viewer/app/threads.js:530 | C1, ordinary and waiting-slot handoff checks |
+| Keep informational provenance private, fence authority and pause incompatible sessions | this run | viewer/app/project-follow-delivery.js:214, :394, :428, viewer/app/follow-through-publication.js:13, connectors/hub-common.js:39, machine/lib/lead-input.js:122 | Private reply, publication digest, incompatible machine and authority tests |
 | Hold Send now and resume ordinary user input only after the private turn settles | this run | viewer/app/project-follow-delivery.js:341, :345, viewer/app/sessions.js:3622, :3686 | Browser Send now and turn attribution fixtures |
 | Bind enrolled and legacy submits and persist positive consumption evidence | this run | machine/lib/lead-input.js:671, machine/service.js:353, machine/service.js:3995, :4074 | Enrolled and legacy exact receipt, Pi transcript, replay and restart tests |
-| Offer explicit Resume chat on both surfaces, durably own stop and exact replacement, and keep queued chat and card answers in order | this run | viewer/pages/assistant-popup.js:159, viewer/pages/thread.js:6422, machine/service.js:4941, viewer/app/project-follow-recovery.js:257, :464, :605, viewer/app/routes.js:1520 | C2, C3, stop-admission race and saved-input tests |
-| Return scoped recent activity with at least 50 settled facts plus all pending facts | this run | viewer/app/project-follow.js:543, :570, :910 | Recap, reload, pending history and source compaction tests |
+| Offer explicit Resume chat on both surfaces, durably own stop and exact replacement, and keep queued chat and card answers in order | this run | viewer/pages/assistant-popup.js:159, viewer/pages/thread.js:6422, machine/service.js:4941, viewer/app/project-follow-recovery.js:257, :479, :618, viewer/app/routes.js:1520 | C2, C3, stop-admission race and saved-input tests |
+| Return scoped recent activity with at least 50 settled facts plus all pending facts | this run | viewer/app/project-follow.js:546, :573, :913 | Recap, reload, pending history and source compaction tests |
 | Apply the approved layout and accessible overlays to populated, empty and failed loads | this run | viewer/pages/assistant-popup.js:228, :252, viewer/pages/thread.js:1194, :1210 | Approved 390 × 844 phone popup and empty list and 1280 × 800 desktop list comparisons, plus keyboard and link tests |
 | Run the focused verification and update project-lead role and card marker guidance | this run | protocol/app/project-lead.md:88, protocol/app/cards.md:263, evidence below | Exact viewer, machine and browser commands and all three Check Once Built items |
 
@@ -102,4 +108,16 @@ The machine Spec command exposes the existing `tool names do not dispatch outsid
 
 ## Remediation rounds
 
-None as of the start of independent verification.
+### Round 1
+
+The two verifiers checked `2e6605f5d78351e6c09a798793032330024ffe29`. The GPT verifier reported five gaps and the Gemini verifier reported PASS. Both independently completed the Spec commands. The machine name-guard failure reproduced on the comparison commit in both checks. The round was sealed under `follow-updates-verification-1-checkpoint`.
+
+| Finding | Correction | Re-check |
+|---------|------------|----------|
+| Settings Off could retire a subscription | Preserve generation and intake through runtime holds and wake delivery after eligibility returns | 94 focused storage and protocol checks passed |
+| Unfollow could re-enter an enrolled buffered update | Fence all retired attempts, finalize only against exact proof and preserve paused generations for later delivery | 15 delivery checks passed |
+| Claude queue custody could settle a private update | Require exact consumed transcript input and apply the same rule at the machine recovery stop | Exact machine command had 90 passes and the matching baseline failure. The targeted enrolled fixture passed. |
+| Stopped replacement replay could take the saved queue | Keep the operation and inputs in place and require exact pane absence before fresh explicit retry | Combined follow suite passed 42 checks, including C1, C3 and stopped, ended and failed replay cases. |
+| Mobile empty-list header was too tall | Align the top edge, divider and copy at 390 × 844 with both controls present | 90 popup browser checks passed. The corrected comparison is enrolled under `follow-updates-r1-t10-accepted`. |
+
+The exact viewer command passed all 288 checks again. The integrated zero-input Resume chat check passed all three Chromium and Firefox cases.

@@ -86,7 +86,7 @@ Open **Followed threads** in the project-lead pop-up or in the header of the ful
 
 If the app cannot confirm whether a background update reached the project lead, the delivery status area in both the pop-up and full thread shows a short explanation and a **Resume chat** button, even when your queue is empty. You can still send chat or answer a card, and the app saves both in order until you select **Resume chat**. That action rechecks the delivery and, if it remains uncertain, confirms the old session stopped before starting a replacement with your queued messages and card answers. While an update turn is active or uncertain, **Send now** is hidden.
 
-Source: `protocol/app/project-lead.md:45-46`, `protocol/app/project-lead.md:88-91`, `protocol/app/project-lead.md:114`, `protocol/app/cards.md:263`, `viewer/app/routes.js:1409-1419`, `viewer/app/routes.js:1520-1522`, `viewer/app/project-follow-recovery.js:605-976`, `viewer/pages/assistant-popup.js:138-325`, `viewer/pages/thread.js:1120-1266`, `viewer/pages/thread.js:2706-2707`, `viewer/pages/thread.js:5744-5752`, `viewer/pages/thread.js:6419-6444`
+Source: `protocol/app/project-lead.md:45-46`, `protocol/app/project-lead.md:88-91`, `protocol/app/project-lead.md:114`, `protocol/app/cards.md:263`, `viewer/app/routes.js:1409-1419`, `viewer/app/routes.js:1520-1522`, `viewer/app/project-follow-recovery.js:618-1002`, `viewer/pages/assistant-popup.js:138-325`, `viewer/pages/thread.js:1120-1266`, `viewer/pages/thread.js:2706-2707`, `viewer/pages/thread.js:5744-5752`, `viewer/pages/thread.js:6419-6444`
 
 ### Can a project lead manage the Board?
 
@@ -120,7 +120,7 @@ If **Permission needed** stays open after an update and the prompt has disappear
 
 A project lead that needs sign-in shows **Waiting for sign-in** and posts its request in the project-lead thread. Use the provider, account, and machine named there in **Settings → AI providers → Accounts → Sign in**. The personal assistant records sign-in notices for ordinary threads.
 
-Source: `viewer/app/sessions.js:4535`, `viewer/app/project-lead.js:263-274`, `viewer/app/project-lead.js:277-309`, `viewer/app/project-follow-recovery.js:1002-1073`, `viewer/app/threads.js:717-739`, `viewer/app/signin-requests.js:89-103`, `viewer/pages/thread.js:5593`, `viewer/pages/settings.js:2526`
+Source: `viewer/app/sessions.js:4535`, `viewer/app/project-lead.js:263-274`, `viewer/app/project-lead.js:277-309`, `viewer/app/project-follow-recovery.js:1028-1099`, `viewer/app/threads.js:717-739`, `viewer/app/signin-requests.js:89-103`, `viewer/pages/thread.js:5593`, `viewer/pages/settings.js:2526`
 
 ### Where do I see a failed start, and how do I restart?
 
