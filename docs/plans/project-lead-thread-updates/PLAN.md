@@ -260,7 +260,7 @@ flowchart TD
 | T6 | Preserve follow membership through recoverable holds (tricky) | viewer/app/project-follow.js, its tests, and protocol/app/project-lead.md | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-15 | Follow storage and scope checks | in_progress |
 | T7 | Cancel confirmed-unsent work after unfollow (tricky) | viewer/app/project-follow-delivery.js and delivery tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-16 | Follow delivery and queue checks | in_progress |
 | T8 | Wait for positive consumption of an enrolled follow update (tricky) | machine/lib/lead-input.js, connector evidence if needed, and machine tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-17 | Machine enrolled and ordinary receipt tests | in_progress |
-| T9 | Preserve recovery when a replacement stops before handoff (tricky) | viewer/app/project-follow-recovery.js and its tests | standard high gpt | — | C3 and exact stopped-replay checks | pending |
+| T9 | Preserve recovery when a replacement stops before handoff (tricky) | viewer/app/project-follow-recovery.js and its tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-18 | C3 and exact stopped-replay checks | in_progress |
 | T10 | Match the approved mobile empty-list spacing (tricky) | viewer/pages/assistant-popup.css, popup markup if needed, and comparison | standard high gpt | — | Mobile popup checks and phone mockup | pending |
 
 ## Log
