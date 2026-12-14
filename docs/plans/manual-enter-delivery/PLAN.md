@@ -325,7 +325,7 @@ Filled by Stage 3. One row per worker brief.
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|-----------|------------|--------|
-| T1 | S1 shared own-paste rule module | `machine/lib/own-paste.js`, `machine/test/own-paste.test.js` | standard (gemini / gemini-4-hydrogen) | wc-5efe65d64dfe-worker | S1 | in_progress |
+| T1 | S1 shared own-paste rule module | `machine/lib/own-paste.js`, `machine/test/own-paste.test.js` | standard (gemini / gemini-4-hydrogen) | wc-5efe65d64dfe-worker | S1 | done |
 | T2 | S2 + S7: non-lead machine path and legacy submit use S1; machine side of the hub contract | `machine/lib/message-start.js`, `machine/service.js` (message-start wiring, runSubmit, startup paste), message-start and service tests | standard | | S2, S7 | pending |
 | T3 | S4 connectors: recovery flag for agy/kimi, observation fields, agy lead Stop gating | `connectors/{claude,codex,agy,kimi}/`, connectors-contract, agy-submit-recovery, idle-backstop tests | standard (gemini / gemini-4-hydrogen) | wc-5efe65d64dfe-worker-2 | S4 | in_progress |
 | T4 | tricky: S3 lead path uses S1 (settle, landed, continuity for receipts and consultations, takeover, owned-draft Enter) | `machine/lib/lead-input.js`, `machine/lib/lead-terminal.js`, `viewer/app/lead-input.js`, their tests | standard | | S3 | pending |
@@ -343,6 +343,12 @@ Session id = the `thread_id` of a `codex exec` lane, so remediation can resume i
 - 2026-12-14 — Decomposition: T1 first (own-paste.js); T3, T5, T6 in parallel with it (disjoint); T2 and T4 after T1 merges; T7 docs last. Machine↔hub contract for T2/T5 (request `allow`, verdict `action`, reasons `not_ready`, `paste_unconfirmed`, `held_takeover`, `takeover_ended`, `paste_pending`, `budget_exhausted`) is written into both briefs. Check Once Built owners: row 1 sub-lead (done above); rows 2 and 3 sub-lead, on the integrated build via the S9 live run.
 
 - 2026-12-14 — Dispatched T1, T3, T5, T6 (Antigravity gemini-4-hydrogen). Panes checked within 2 minutes: every brief was submitted and each worker is working; no manual Enter needed.
+
+- 2026-12-14 — Choice: T1, own-paste.js `settled`: failure detail values and order `unreadable`, `overlay`, `not_focused`, `not_empty`, `working`.
+- 2026-12-14 — Choice: T1, own-paste.js: `now` defaults to `Date.now`, `sleep` to a `setTimeout` promise.
+- 2026-12-14 — Choice: T1, own-paste.js `mayEnter`: fallback reason `continuity_lost` when continuity fails without a reason.
+- 2026-12-14 — Choice (scout-listed, not in report): T1, own-paste.js: `settleMs <= 0` is a single read; `[+1 line]` singular stripped; `pasteRecord` coerces missing fields to null; `pasted_at` in ms; `parseClientActivity` accepts only digits; `contradicts` treats a non-string payload as ''; final poll may be shorter than `pollMs`; empty-string focus is not an overlay.
+- 2026-12-14 — T1 accepted (band: bigger-scout): 14/14 tests rerun by the sub-lead; scout found no deviations. Sub-lead follow-up commits ea64ad35f/de70b479b: `contradicts` also ignores a paste chip cut off by `…` or the box edge (scout risk: narrow-pane S9 case c would read it as foreign text); test 4b added and seen to fail with the fix removed.
 
 Free-form running notes: deviations discovered mid-implementation, scope events,
 anything a future session needs that fits nowhere above.
