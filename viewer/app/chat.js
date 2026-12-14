@@ -488,6 +488,8 @@ function assembleChatFromDeps(hub, deps, sample) {
     publicThread.sent = comparisons.publicRecord(followThrough.publicEntries((thread.sent || []).filter(entry => entry.source !== 'consultation'), thread));
   }
   if (publicThread.taken_back) publicThread.taken_back = followThrough.publicEntries(publicThread.taken_back, thread);
+  delete publicThread._take_back_recovery;
+  delete publicThread._project_lead_uploads;
   if (publicThread.pinned) publicThread.pinned = Object.fromEntries(Object.entries(publicThread.pinned).map(([name, card]) => [name, groupedCardIds.has(card.id) ? comparisons.publicCard(card) : followThrough.publicRecord(card)]));
   delete publicThread._assistant_notices;
   delete publicThread._assistant_notice_episodes;

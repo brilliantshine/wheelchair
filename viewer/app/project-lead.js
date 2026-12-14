@@ -157,7 +157,7 @@ async function status(hub, query) {
   };
 }
 
-async function message(hub, thread, text) {
+async function message(hub, thread, text, attachments = []) {
   await guard(hub, thread);
   if (thread.stop_pending) { delete thread.stop_pending; await hub.save(thread); }
   let lead = [...thread.sessions].reverse().find((item) => item.role === 'lead');
@@ -168,7 +168,7 @@ async function message(hub, thread, text) {
     thread.sessions.push(lead);
   }
   let queuedMessage;
-  await hub.enqueue(thread, lead.name, text, 'user', false, { onEnqueued: item => { queuedMessage = item; } });
+  await hub.enqueue(thread, lead.name, text, 'user', false, { deliver: false, onEnqueued: item => { item.attachments = attachments; queuedMessage = item; } });
   try {
     if (first) {
       const started = await require('./sessions.js').startSession(hub, thread, { role: 'lead', brief: '', tier: 'top', _waiting: lead });
