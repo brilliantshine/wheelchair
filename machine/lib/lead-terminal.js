@@ -2,6 +2,7 @@
 
 const crypto = require('node:crypto');
 const connectors = require('../../connectors');
+const ownPaste = require('./own-paste');
 
 const PRIVATE_TERMINAL_FIELDS = ['lead_terminal'];
 
@@ -143,6 +144,7 @@ function getOwnedDraftInfo(session, lt) {
           pane_generation: r.pane_generation || session.pane_generation || 1,
           possible_enter: Boolean(r.enter_attempted || ltMatch?.possible_enter),
           draft_digest: ltMatch?.draft_digest || (typeof r.text === 'string' ? sha256(r.text) : null),
+          paste_record: r.paste_record || ltMatch?.paste_record || null,
         };
       }
     }
@@ -1164,12 +1166,78 @@ function createLeadTerminalController(deps = {}) {
       if (evidence.focus !== 'composer' || !evidence.composer?.found || !evidence.composer?.focused) {
         throw makeRefusal('composer_not_focused');
       }
-      if (evidence.composer.empty === true && !hasOwnedDraft(session, lt)) {
+      const ownedInfo = getOwnedDraftInfo(session, lt);
+      if (evidence.composer.empty === true && !ownedInfo) {
         return { relayNeeded: relayState.needed, result: { ok: true, noop: true, compacting: Boolean(session.compacting) } };
       }
-      const owned = hasOwnedDraft(session, lt);
-      throw makeRefusal(owned ? 'owned_draft_pending' : 'browser_draft_submission_disabled', {
-        guidance: owned ? 'owned_draft_pending' : 'copy_to_chat_and_clear',
+      if (!ownedInfo) {
+        throw makeRefusal('browser_draft_submission_disabled', {
+          guidance: 'copy_to_chat_and_clear',
+        });
+      }
+      if (SUBMISSION_KEYS.has(keys)) {
+        const pasteRecord = ownedInfo.paste_record || null;
+        const receipt = session.lead_input?.receipts?.[ownedInfo.receipt_id] || null;
+        const receiptText = typeof receipt?.text === 'string' ? receipt.text : null;
+        const target = manual?.target || name;
+        const actRes = runTmux(['display', '-p', '-t', target, ownPaste.CLIENT_ACTIVITY_FORMAT]);
+        const currentActivity = actRes?.ok ? ownPaste.parseClientActivity(actRes.stdout) : null;
+        const cont = pasteRecord
+          ? ownPaste.continuity({
+              session_instance: session.session_instance,
+              pane_generation: session.pane_generation || 1,
+              physical: pasteRecord.physical,
+              // Allow the typing stamp change caused by this browser Enter itself.
+              typing_stamp: pasteRecord.typing_stamp ?? null,
+              client_activity: currentActivity,
+            }, pasteRecord)
+          : { ok: false, reason: 'no_paste_record' };
+        const landedNow = Boolean(!evidence.composer.empty || evidence.composer.paste_indicator);
+        const unedited = Boolean(
+          pasteRecord
+          && receiptText !== null
+          && landedNow
+          && cont.ok
+          && !ownPaste.contradicts(evidence.composer.draft_text, receiptText)
+        );
+        if (unedited) {
+          if (archiveFenced(session.thread_id)) throw makeRefusal('thread_archiving');
+          if (lt.owned_draft && lt.owned_draft.receipt_id === ownedInfo.receipt_id) {
+            lt.owned_draft.possible_enter = true;
+            lt.owned_draft.at = now();
+          } else {
+            lt.owned_draft = {
+              receipt_id: ownedInfo.receipt_id,
+              draft_digest: ownedInfo.draft_digest || sha256(receiptText),
+              pane_generation: session.pane_generation || 1,
+              possible_enter: true,
+              paste_record: pasteRecord,
+              at: now(),
+            };
+          }
+          if (receipt) {
+            receipt.enter_attempted = true;
+            receipt.disposition = 'pending';
+            receipt.updated_at = new Date().toISOString();
+          }
+          await persistSessions();
+          manual?.beforeWrite();
+          const sendRes = sendKey();
+          if (!sendRes.ok) throw Object.assign(new Error('tmux keys failed'), { status: 409 });
+          return {
+            relayNeeded: relayState.needed,
+            result: {
+              ok: true,
+              kind: 'owned_draft_enter',
+              receipt_id: ownedInfo.receipt_id,
+              possible_enter: true,
+              compacting: Boolean(session.compacting),
+            },
+          };
+        }
+      }
+      throw makeRefusal('owned_draft_pending', {
+        guidance: 'owned_draft_pending',
       });
     }
 
@@ -1335,14 +1403,21 @@ function createLeadTerminalController(deps = {}) {
     }));
   }
 
-  async function setOwnedDraftLocked(session, { receipt_id, draft_text = null, draft_digest = null, possible_enter = false }) {
+  async function setOwnedDraftLocked(session, { receipt_id, draft_text = null, draft_digest = null, possible_enter = false, paste_record = undefined }) {
     if (!session) return;
     const lt = ensureLeadTerminal(session);
+    const sameReceipt = lt.owned_draft?.receipt_id === receipt_id;
+    const resolvedPasteRecord = paste_record !== undefined
+      ? paste_record
+      : (sameReceipt ? (lt.owned_draft.paste_record ?? null) : null);
+    const resolvedDigest = draft_digest
+      || (draft_text !== null ? sha256(draft_text) : (sameReceipt ? (lt.owned_draft.draft_digest ?? null) : null));
     lt.owned_draft = {
       receipt_id,
-      draft_digest: draft_digest || (draft_text !== null ? sha256(draft_text) : null),
+      draft_digest: resolvedDigest,
       pane_generation: session.pane_generation || 1,
       possible_enter: Boolean(possible_enter),
+      ...(resolvedPasteRecord ? { paste_record: resolvedPasteRecord } : {}),
       at: now(),
     };
     await persistSessions();

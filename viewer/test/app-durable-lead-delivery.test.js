@@ -3731,3 +3731,49 @@ test('an enrolled submit settles on a fresh read; a lost reply reconciles the sa
     assert.equal(after.sessions[0].turn_ended, true);
   } finally { await fenced.close(); }
 });
+
+test('takeover_ended buffered receipt surfaces a needs card with human wording and resolves on settlement', { timeout: 20000 }, async () => {
+  const h = await createIsolatedHarness({ queueRetryInterval: 60000 });
+  try {
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      const target = t.sessions[0];
+      target.queue = [{
+        id: 'q-takeover-1',
+        text: 'Held message',
+        source: 'user',
+        at: new Date().toISOString(),
+        submit_id: 'sub-takeover-1',
+        _lead_input: { id: 'sub-takeover-1', protocol: 'enrolled', state: 'buffered', text: 'Held message' },
+      }];
+      t.queues[h.leadName] = target.queue;
+      leadInput.surfaceBufferedReason(t, target, 'takeover_ended');
+      await h.hub.save(t);
+    });
+
+    const t1 = await h.hub.thread(h.threadId);
+    const card = t1.cards.find((c) => c.kind === 'needs' && c.reason === 'takeover_ended' && !c.answered);
+    assert.ok(card, 'takeover_ended needs card should be added');
+    assert.match(card.body, /held because the terminal was taken over/);
+    assert.equal(t1.sessions[0].delivery_error?.code, 'takeover_ended');
+    assert.equal(t1.sessions[0].delivery_error?.text, 'held because the terminal was taken over');
+
+    await h.hub.withThread(h.threadId, async () => {
+      const t = await h.hub.thread(h.threadId);
+      const target = t.sessions[0];
+      await leadInput.settleAcceptedEntry(h.hub, t, target, target.queue[0], {
+        submitted: 'Held message',
+        turnId: 'turn-after-takeover',
+        turnState: 'active',
+      });
+      await h.hub.save(t);
+    });
+
+    const t2 = await h.hub.thread(h.threadId);
+    const resolved = t2.cards.find((c) => c.id === card.id);
+    assert.equal(resolved.answered, true);
+    assert.equal(t2.sessions[0].delivery_error, undefined);
+  } finally {
+    await h.close();
+  }
+});
