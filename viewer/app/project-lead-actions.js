@@ -238,7 +238,7 @@ async function admitTarget(hub, source, input, fn, { releaseBeforeDispatch = fal
 async function runAction(hub, input, source) {
   const policy = await projectPolicy(hub, source);
   const { allowed, clean } = policy;
-  if (!['threads', 'thread', 'start', 'message', 'press', 'restart', 'archive', 'refresh', 'board', 'board-group', 'board-move', 'save-idea', 'follow', 'unfollow', 'follows', 'follow-history', 'delegate', 'stop-delegation', 'delegations'].includes(input.action)) throw appError(400, 'unsupported project lead action');
+  if (!['threads', 'thread', 'start', 'message', 'press', 'restart', 'archive', 'refresh', 'board', 'board-group', 'board-move', 'save-idea', 'follow', 'unfollow', 'follows', 'follow-history', 'delegate', 'stop-delegation', 'delegations', 'dismiss', 'open-stub', 'edit-stub', 'verification', 'live-restart', 'retry-delivery'].includes(input.action)) throw appError(400, 'unsupported project lead action');
   if (!READ_ONLY_ACTIONS.has(input.action)) {
     const current = await hub.threadSnapshot(source.id);
     if (!current?.project_lead || current.sessions.filter((session) => session.role === 'lead' && session.live).at(-1)?.name !== input.calling_session) {
@@ -369,7 +369,7 @@ async function runAction(hub, input, source) {
       group = boards.resolveGroup(await boards.getBoard(hub, scope), input.group)?.id;
       if (!group) throw appError(404, 'group not found');
     }
-    const thread = await hub.createThread({ ...scope, stub: true, _skip_auto_group: true, message: input.message.trim(), ...(input.title ? { title: input.title } : {}) });
+    const thread = await hub.createThread({ ...scope, stub: true, _skip_auto_group: true, message: input.message.trim(), ...(input.title ? { title: input.title } : {}), ...(input.verification !== undefined ? { verification: input.verification } : {}) });
     const url = `/wheelchair/app/thread?id=${thread.id}`;
     try { await boards.moveItems(hub, { ...scope, moves: [{ thread: thread.id, lane, ...(input.group !== undefined ? { group } : {}) }] }); }
     catch (err) { return { ok: false, error: err.message, thread: thread.id, url }; }
@@ -384,6 +384,88 @@ async function runAction(hub, input, source) {
       const result = await hub.call(source.machine, '/v1/project-lead/refresh', 'POST', { thread_id: source.id, project_dir: primary?.path || source.project, ...(group ? { multi_repo: group } : {}) }, 100000);
       return { ok: true, ...(result.commits ? { commits: result.commits } : { commit: result.commit }) };
     } catch (error) { if (error.status === 422 && require('./multi-repo.js').isMultiRepoKey(source.project)) throw error; return { ok: false, error: error.message }; }
+  }
+  if (input.action === 'dismiss') {
+    if (!input.thread || typeof input.thread !== 'string') throw appError(400, 'thread is required');
+    if (!input.card || typeof input.card !== 'string') throw appError(400, 'card is required');
+    await policy.target(input.thread);
+    return admitTarget(hub, source, input, () => hub.withThread(input.thread, () => require('./threads.js').dismiss(hub, input.thread, input.card, { by: 'project-lead' })));
+  }
+  if (input.action === 'open-stub') {
+    if (!input.thread || typeof input.thread !== 'string') throw appError(400, 'thread is required');
+    await policy.target(input.thread);
+    return admitTarget(hub, source, input, async () => {
+      const existing = await hub.threadSnapshot(input.thread);
+      if (existing?.package_of) throw appError(409, 'the coordinator opens this part');
+      const result = await hub.openStub(input.thread, { start_now: Boolean(input.start_now) });
+      const thread = result?.waiting && result?.thread ? result.thread : result;
+      const waitingOnParent = Boolean(result?.waiting || (!thread.sessions?.length && thread.waiting_on_parent));
+      const status = waitingOnParent ? 'waiting' : (thread.sessions?.length ? 'open' : 'stub');
+      const title = thread.title ? ((await clean(thread.title)) ?? null) : null;
+      return {
+        id: thread.id,
+        title,
+        status,
+        waiting_on_parent: waitingOnParent,
+        url: `/wheelchair/app/thread?id=${thread.id}`,
+      };
+    });
+  }
+  if (input.action === 'edit-stub') {
+    if (!input.thread || typeof input.thread !== 'string') throw appError(400, 'thread is required');
+    await policy.target(input.thread);
+    return admitTarget(hub, source, input, async () => {
+      const result = await hub.updateStub(input.thread, {
+        title: input.title,
+        context: input.context ?? input.text,
+        ...(input.expected_title !== undefined ? { expected_title: input.expected_title } : {}),
+        ...(input.expected_text !== undefined ? { expected_text: input.expected_text } : {}),
+      });
+      if (result?.conflict) throw appError(409, result.error || 'this stub changed while you were editing it');
+      return { ok: true, ...result };
+    });
+  }
+  if (input.action === 'verification') {
+    if (!input.thread || typeof input.thread !== 'string') throw appError(400, 'thread is required');
+    if (input.level === undefined) throw appError(400, 'level is required');
+    await policy.target(input.thread);
+    return admitTarget(hub, source, input, async () => ({
+      ok: true,
+      ...(await require('./threads.js').setVerification(hub, input.thread, input.level)),
+    }));
+  }
+  if (input.action === 'live-restart') {
+    if (!input.thread || typeof input.thread !== 'string') throw appError(400, 'thread is required');
+    await policy.target(input.thread);
+    return admitTarget(hub, source, input, async () => {
+      let expectedLead = typeof input.expected_lead === 'string' ? input.expected_lead.trim() : '';
+      if (!expectedLead) {
+        const target = await hub.thread(input.thread);
+        require('./handoff.js').refuseFrozen(hub, target);
+        if (target.archived) throw appError(409, 'this thread is archived');
+        const liveLead = require('./lead-recipient.js').currentLiveLead(target)
+          || (target.sessions || []).filter((s) => s.role === 'lead' && s.live).at(-1);
+        if (!liveLead) throw appError(409, 'that thread has no live lead');
+        expectedLead = liveLead.name;
+      }
+      const attemptId = input.attempt_id || require('node:crypto').randomUUID();
+      return { ok: true, ...(await hub.liveRestartLead(input.thread, { expected_lead: expectedLead, attempt_id: attemptId })) };
+    });
+  }
+  if (input.action === 'retry-delivery') {
+    if (!input.thread || typeof input.thread !== 'string') throw appError(400, 'thread is required');
+    await policy.target(input.thread);
+    return admitTarget(hub, source, input, () => hub.withCoordinatedThread(input.thread, async () => {
+      const target = await hub.thread(input.thread);
+      require('./handoff.js').refuseFrozen(hub, target);
+      const token = input.token || require('./delivery-status.js').publicDelivery(hub, target)?.delivery?.retry_token;
+      if (!token) throw appError(409, 'no retryable delivery failure on this thread');
+      const sessions = require('./sessions.js');
+      return () => require('./retry-delivery.js').retryDelivery(hub, input.thread, token, {
+        recoverReady: (...args) => sessions.retryRosterReadiness(hub, ...args),
+        submitHead: (...args) => sessions.retryOrdinaryHead(hub, ...args),
+      });
+    }), { releaseBeforeDispatch: true });
   }
   if (['press', 'restart'].includes(input.action)) {
     return admitTarget(hub, source, input, () => runPolicy(hub, input, policy));
