@@ -15,20 +15,12 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q2: Which currently missing or blocked thread actions should the project lead be able to take on your behalf?
-- **Context:** `MAP.md` Section 3 found routine thread actions that currently fail or are missing for the project lead (`done` follow-up `start-thread`, system `needs` `dismiss`/`stop-and-restart`, opening/editing unopened stubs, setting verification level, `liveRestartLead`/`retry-delivery`, confirmed `archive`, and `start` options like `verification`/`group`). Security-boundary cards (`sudo`, `command`, `private_secret`, `reach`, `permit`) stay Collin-only per `IDEA.md`.
-- **Options:**
-  1. Close all routine thread-driving gaps (open/edit stub, `done` `start-thread`, system `needs` `dismiss` & `stop-and-restart`, verification level & `start` options, `liveRestartLead`/`retry-delivery`), while keeping destructive/privileged actions (`archive-confirmed` without explicit ask, `sudo`/`command`/`private_secret`/`reach`/`permit`) gated or escalated.
-  2. Close only the minimal set needed to drive an already-open thread (`done` `start-thread`, system `needs` `dismiss`/`stop-and-restart`, `liveRestartLead`/`retry-delivery`, open stub) and leave verification level and confirmed archive Collin-only.
-  3. Close everything outside the five security-boundary cards, including confirmed archive when delegated.
-- **Recommendation:** Option 1 — lets the project lead actually drive a thread end-to-end without stalling on routine friction, while keeping destructive and trust-boundary actions under Collin's control.
-
 ### Q3: Should project chat get a dedicated helper of its own, or keep relying on its built-in scout and thread leads?
 - **Context:** Today `machine/service.js:7754` and `viewer/app/sessions.js:4061,4099` block project leads from starting any `wc.js session start` helpers. A project lead only has its harness's built-in `scout` (read-only) and runs in a read-only sparse clone (`worktree: null, branch: null`).
 - **Options:**
   1. Allow read-only `researcher` helpers from project chat (running against the project lead's read-only folder on the lighter researcher provider) for heavy cross-repo/doc/web research without clogging project chat.
   2. Keep no dedicated session helpers in project chat — rely on the built-in `scout` for quick lookups and hand heavier research or coding to threads.
-- **Recommendation:** Option 2 (or Option 1 if Collin frequently asks the project lead for broad research) — keep project chat simple and lean unless he actually hits scout limits in project chat.
+- **Recommendation:** Option 1 if Collin wants heavy background diagnosis/research without cluttering project chat; Option 2 to keep project chat lean and simple.
 
 ### Agree the mockups
 - **Context:** Designer started to mock up the active handoff indicator, target finish label, and one-tap Stop button in both the project-lead `Followed threads` dropdown (full page + popup) and the target thread header/banner (mobile + desktop).
@@ -64,6 +56,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D1 | Planning mode: `thorough`. | Collin chose Thorough so permission boundaries, live-update actions, and restart recovery are designed up front. | user |
 | D2 | Keep security/trust-boundary cards (`sudo`, `command`, `private_secret`, `reach`, `permit`) Collin-only (403 for project lead) and escalate them to Collin in project-lead chat when a delegated thread hits one. | Required by `IDEA.md` Constraints: safety-critical actions requiring Collin's direct approval cannot be silently bypassed. | defaulted |
 | D3 | Start handoffs directly from project-lead chat (no separate confirmation card when the target finish is clear; ask a clarifying question if vague). Auto-follow the thread, show an active handoff indicator with target finish and one-tap Stop button in both project chat and the target thread, and keep the delegation record reusable by part 3's scheduler. | Chosen by Collin (`6e8c82ba`): lowest friction when he already asked in chat, while keeping clear visibility and instant revocation on both surfaces. | user |
+| D4 | Close all routine thread-driving action gaps for the project lead: open and edit unopened stubs, start follow-ups from `done` cards (`start-thread`), dismiss or `stop-and-restart` system `needs` cards, live-restart a stuck lead / retry failed delivery, and set verification level or board group on thread start or via a verification action. Keep destructive force-archiving (`archive-confirmed`) and the five security-boundary cards (`sudo`, `command`, `private_secret`, `reach`, `permit`) Collin-only. | Chosen by Collin (`924bce86`): lets the project lead drive a thread from stub to PR without stalling on routine buttons, while keeping destructive and trust-boundary actions under Collin's direct control. | user |
 
 ## Spec
 
@@ -75,6 +68,11 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 - The delegation record is stored durably on the project-lead thread (parallel to `_project_follows[sourceId]` and protected from stale overwrites) and is structured so part 3's scheduler can reuse the same delegation contract.
 - Both the project-lead `Followed threads` dropdown (full page and popup) and the target thread page show active delegation state, the agreed finish, and a one-tap **Stop** control so Collin can take back control immediately.
 - Security/trust-boundary cards (`sudo`, `command`, `private_secret`, `reach`, `permit`) remain Collin-only (403 for project lead) and are escalated to Collin in project-lead chat when encountered on a delegated thread.
+
+### 2. Routine Thread-Action Parity (Project Lead)
+- **Cards:** Allow project lead to press `start-thread` on `done` cards (preserving `project-lead` attribution), `stop-and-restart` on system `needs` cards, and `dismiss` on dismissible system `needs` cards. Keep `sudo`, `command`, `private_secret`, `reach`, and `permit` blocked (403) and escalated to Collin.
+- **Stubs & starting:** Add project-lead actions to open an unopened stub (`open-stub` with optional `start_now`) and edit an unopened stub's text/title (`edit-stub`). Extend `start` (and `save-idea`) to accept optional `verification` (`full` | `quick` | `skip`) and `group` (for `start`).
+- **Recovery & settings:** Add project-lead actions for `verification` (`PUT`-equivalent on a thread's verification level), `live-restart` (for a live stuck lead), and `retry-delivery` (for an uncertain/failed chat delivery). Keep `archive-confirmed` Collin-only (existing safe `archive` remains available for clean/finished threads).
 
 ## Accepted Risks
 
