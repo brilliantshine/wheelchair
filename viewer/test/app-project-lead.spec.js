@@ -1298,6 +1298,23 @@ test('popup file-only take-back recovers lost response without duplicates, resen
     await expect(page.locator('#composer-conflict-warn')).toContainText('stale full edit');
     await expect(page.locator('#send')).toBeDisabled();
     await expect(page.locator('.attachment-chip')).toContainText('pop2.txt');
+    // Hold the exact visible button while another store commits a recovery, then press it
+    // before the queued notification can redraw the choice.
+    await page.evaluate(async (tid) => {
+      const choice = [...document.querySelectorAll('#composer-conflict-warn button')].find(b => b.textContent === 'Use other version');
+      const store = WCProjectLeadDraft.open(tid);
+      await store.restore('race-id', 'racing body', [{ id: 'race-file', ref: { ref: 'race-ref', file: 'race.txt', name: 'race.txt' } }]);
+      choice.click();
+      await store.close();
+    }, id);
+    await expect(page.locator('#composer-conflict-warn')).toContainText('racing body');
+    const preserved = await page.evaluate(async tid => { const store = WCProjectLeadDraft.open(tid); const snap = await store.read(); await store.close(); return snap; }, id);
+    expect(preserved.text).toContain('racing body');
+    expect(preserved.entries.map(e => e.id)).toContain('race-file');
+    expect(preserved.restored['race-id']).toEqual({ ack: false });
+    await page.locator('#composer-conflict-warn button', { hasText: 'Combine both' }).click();
+    await expect(page.locator('#composer-conflict-warn')).toHaveCount(0);
+    await expect(page.locator('#msg')).toHaveValue(/racing body[\s\S]*stale full edit/);
   } finally {
     await popupTab.unrouteAll({ behavior: 'ignoreErrors' });
     await popupTab.close();
@@ -1598,7 +1615,7 @@ test('popup recovers lost take-back and another view un-ACKed restore on reopen 
     const other = WCProjectLeadDraft.open(tid);
     const snap = await other.read();
     for (const e of snap.entries) await other.remove(e.id);
-    await other.reconcile('');
+    await other.reconcile('', { expected: await other.read() });
     await other.restore('q-other-view', 'from other view', [{
       id: 'other-att-1',
       ref: { ref: 'ref-other', file: '127-other.txt', name: 'other.txt' },
@@ -1710,7 +1727,7 @@ test('failed take-back ACK (409 fence and missing acknowledged:true) retries unt
     const store = WCProjectLeadDraft.open(tid);
     const snap = await store.read();
     for (const e of snap.entries) await store.remove(e.id);
-    await store.reconcile('');
+    await store.reconcile('', { expected: await store.read() });
     await store.close();
   }, id);
   const popItem = {

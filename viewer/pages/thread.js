@@ -497,27 +497,31 @@
   }
   function syncComposerGuard() {
     if (data && thread().project_lead) {
+      const visible = plSnap;
       const paused = Boolean(plSnap && plSnap.paused);
       const hasCred = hasCredential(msgEl.value);
       const conflicts = (plSnap && Array.isArray(plSnap.conflicts)) ? plSnap.conflicts : [];
       const hasConflict = conflicts.length > 0;
       const blocked = paused || hasCred;
       msgEl.classList.toggle('has-cred-warn', blocked || hasConflict);
+      if (blocked && composerWarnEl) { composerWarnEl.remove(); composerWarnEl = null; }
       if (blocked && !composerWarnEl && composerBoxEl) {
         composerWarnEl = makeDraftWarn({
           onClear: async () => {
             if (!plStore) return;
-            const snap = await plStore.reconcile('', { clearPause: true });
-            applyPlSnapshot(snap, { forceInput: true });
+            const value = msgEl.value;
+            const snap = await plStore.reconcile('', { expected: visible, clearPause: true });
+            applyPlSnapshot(snap, { forceInput: msgEl.value === value && (!plSnap || snap.revision >= plSnap.revision) });
             msgEl.focus();
           },
           onStrip: async () => {
             if (!plStore) return;
-            const base = plSnap?.paused?.base || '';
+            const value = msgEl.value;
+            const base = visible?.paused?.base || '';
             const cleaned = mergeScrubbedDraft(base, stripCredentials(msgEl.value));
             const nextText = cleaned ? cleaned + '\n\nPlease request private entry for this tool.' : 'Please request private entry for this tool.';
-            const snap = await plStore.reconcile(nextText, { clearPause: true });
-            applyPlSnapshot(snap, { forceInput: true });
+            const snap = await plStore.reconcile(nextText, { expected: visible, clearPause: true });
+            applyPlSnapshot(snap, { forceInput: msgEl.value === value && (!plSnap || snap.revision >= plSnap.revision) });
             msgEl.focus();
           },
         });
@@ -546,22 +550,25 @@
         });
         const actions = el('div', 'draft-warn-actions');
         actions.appendChild(button('Keep current', 'warn-action', async () => {
-          const snap = await plStore.reconcile(plSnap.text || '');
-          applyPlSnapshot(snap, { forceInput: true });
+          const value = msgEl.value;
+          const snap = await plStore.reconcile(visible.text || '', { expected: visible });
+          applyPlSnapshot(snap, { forceInput: msgEl.value === value && (!plSnap || snap.revision >= plSnap.revision) });
           msgEl.focus();
         }));
         conflicts.forEach((alt, idx) => {
           const label = conflicts.length > 1 ? `Use other ${idx + 1}` : 'Use other version';
           actions.appendChild(button(label, 'warn-action', async () => {
-            const snap = await plStore.reconcile(alt);
-            applyPlSnapshot(snap, { forceInput: true });
+            const value = msgEl.value;
+            const snap = await plStore.reconcile(alt, { expected: visible });
+            applyPlSnapshot(snap, { forceInput: msgEl.value === value && (!plSnap || snap.revision >= plSnap.revision) });
             msgEl.focus();
           }));
         });
         actions.appendChild(button('Combine both', 'warn-action', async () => {
-          const combined = [plSnap.text, ...conflicts].filter(Boolean).join('\n\n');
-          const snap = await plStore.reconcile(combined);
-          applyPlSnapshot(snap, { forceInput: true });
+          const value = msgEl.value;
+          const combined = [visible.text, ...conflicts].filter(Boolean).join('\n\n');
+          const snap = await plStore.reconcile(combined, { expected: visible });
+          applyPlSnapshot(snap, { forceInput: msgEl.value === value && (!plSnap || snap.revision >= plSnap.revision) });
           msgEl.focus();
         }));
         composerConflictEl.append(headRow, body, actions);
