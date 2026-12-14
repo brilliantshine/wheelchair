@@ -221,6 +221,8 @@ Update the project-lead role and the [assistant and project lead guide](../../gu
 | R3 | Preserve current lead selection with older Threads summary data (tricky) | Threads browser page | Standard GPT (gpt-6.1-terra) | wc-e3ed47db7e64-worker-17 | Threads duplicate paths and C4 | done |
 | R4 | Preserve ordinary split dispatch while fencing project leads (tricky) | Hub sessions delivery | Standard GPT (gpt-6.1-terra) | wc-e3ed47db7e64-worker-18 | Missed-turn-end, comparison delivery, removal and C5 | done |
 | R5 | Make the gallery modified-click test wait for navigation (tricky) | Existing gallery browser fixture | Light GPT (gpt-6-luna) | wc-e3ed47db7e64-worker-19 | Gallery modified-click check | done |
+| R6 | Request a full chat body in the archive receipt browser fixture (tricky) | Archive receipt fixture | Standard GPT | | Archive receipt tests and Firefox repeats | pending |
+| R7 | Make Agents connector measurements stable during polling (tricky) | Dense succession browser fixture | Standard GPT | | Chromium and Firefox geometry plus Firefox repeats | pending |
 
 ## Log
 
@@ -275,3 +277,5 @@ Update the project-lead role and the [assistant and project lead guide](../../gu
 - 2026-12-13 — R2 accepted (band: self): All 22 CLI, project memory and assistant rendering checks passed. The recovered code matches the reviewed repair.
 
 - 2026-12-13 — The second independent verification passed the repaired behavior and retry tests. A final guide audit updated 14 source references shifted by R3 and R4 before final verification.
+
+- 2026-12-13 — Final verification passed on e350e3ac2. Its full run exposed two late Firefox fixture failures without the same baseline error; follow REMEDIATION-3.md.
