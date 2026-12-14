@@ -1825,6 +1825,33 @@ test('bfcache pagehide and pageshow reopens draft controller cleanly in full cha
   }, id)).toBe('after bfcache popup');
 });
 
+test('popup exact delivered text survives reload in both views', async ({ page }) => {
+  const usage = await make('/tmp/work/wheelchair', 'Usage page');
+  await settings({ project_leads: 'on' });
+  const id = await leadFor('/tmp/work/wheelchair');
+  const name = await seed(id, usage.id, [['assistant', 'Received', '2026-01-01T00:00:02.000Z']]);
+  const body = '  exact delivered body\nsecond line  \n';
+  // Seed the durable sent record used by the real chat projection, rather than mocking /chat.
+  await ctx.patch(id, (t) => { t.sent = [{
+    to: name, source: 'user', at: '2026-01-01T00:00:01.000Z',
+    queue_id: 'q-exact', submit_id: 's-exact', text: body, raw_text: body,
+    attachments: [{ ref: 'r-exact', file: '123-exact.txt', name: 'exact.txt', path: '/tmp/123-exact.txt' }],
+  }]; });
+  const href = `/wheelchair/api/threads/${id}/files/123-exact.txt`;
+  await thread(page, id);
+  await page.reload();
+  const full = page.locator('#chat .bubble.human:not(.pending)', { hasText: 'exact delivered body' });
+  await expect.poll(() => full.textContent()).toBe(body);
+  await expect(page.locator('#chat a.sent-file', { hasText: 'exact.txt' })).toHaveAttribute('href', href);
+  await thread(page, usage.id);
+  await page.reload();
+  await page.locator('.wc-asst-float').click();
+  const panel = page.locator('.wc-asst-panel');
+  const popup = panel.locator('.wc-asst-human', { hasText: 'exact delivered body' });
+  await expect.poll(() => popup.textContent()).toBe(body);
+  await expect(panel.locator('.wc-asst-file', { hasText: 'exact.txt' })).toHaveAttribute('href', href);
+});
+
 test('receiving thread renders T5 structured handoff queued/sent attribution with exact literal body and URLs, and own project-lead literal [attached:] stays literal', async ({ page }) => {
   const made = await make('/tmp/work/wheelchair', 'Receiving handoff thread');
   const sentBody = '[wc:project-lead] delivered handoff\n\n[attached: /tmp/fake-sent.txt]';
