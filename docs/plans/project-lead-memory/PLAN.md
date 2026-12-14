@@ -212,7 +212,7 @@ Update the project-lead role and the [assistant and project lead guide](../../gu
 |---|-----------|--------------------|------|------------|------------|--------|
 
 | T1 | Fence project-lead lifecycle and delivery by generation, including C5 (tricky) | Hub lifecycle, settings, routes, delivery and fixtures | Standard GPT xhigh (gpt-6.1-terra) | wc-e3ed47db7e64-worker-10 | Project lead, removal and message-start suites | in_progress |
-| T2 | Store and authorize memory, resolve evidence and hide tool details for C1 (tricky) | Hub memory, project-lead actions, CLI and chat projection | Standard GPT xhigh (gpt-6.1-terra) | wc-e3ed47db7e64-worker-9 | Memory, project lead and chat suites | in_progress |
+| T2 | Store and authorize memory, resolve evidence and hide tool details for C1 (tricky) | Hub memory, project-lead actions, CLI and chat projection | Standard GPT xhigh (gpt-6.1-terra) | wc-e3ed47db7e64-worker-9 | Memory, project lead and chat suites | pending |
 | T3 | Build the five approved screens and check C2 and C4 (tricky) | Conversation and Threads pages and browser fixtures | Standard GPT high (gpt-6.1-terra) | wc-e3ed47db7e64-worker-6 | Project lead browser and assistant render suites | done |
 | T4 | Update project-lead instructions and guide, and verify fresh machine copies (tricky) | Project-lead role, guide and machine project-lead fixture | Standard GPT (gpt-6.1-terra) | wc-e3ed47db7e64-worker-4 | Machine project lead and message-start, protocol rules | done |
 | T5 | Bind chat corrections to the delivered human turn (tricky) | Machine provenance relay and hub correction proof helper | Standard GPT high (gpt-6.1-terra) | wc-e3ed47db7e64-worker-11 | Project memory proof and machine project lead suites | done |
@@ -233,3 +233,4 @@ Update the project-lead role and the [assistant and project lead guide](../../gu
 - 2026-12-13 — Choice: T5, proof: accept normalized text present in the verified human message and leave explicit-correction interpretation to the role.
 - 2026-12-13 — Choice: T5, machine relay: require positive submission evidence for legacy turns and match the forwarded turn sequence against the hub hold.
 - 2026-12-13 — T5 accepted (band: self): re-ran all 3 hub proof and 29 machine tests. Reviewed the separate enrolled and legacy proof paths.
+- 2026-12-13 — T2 third attempt left general action dispatch outside the removal fence and its combined test failed on legacy fixture records. Added a project action fence ordered outside nested ordinary-thread operations. The Heavy brief uses that fence, updates dispatcher fixtures, and addresses the real model’s empty multi-keyword query before integration.
