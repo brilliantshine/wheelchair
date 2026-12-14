@@ -44,6 +44,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 7 | Foreign keys from a raw `tmux attach` client: detect with tmux activity if Check Once Built row 1 shows tmux separates them; otherwise accept the remaining few-second window as a rare path | Browser typing is already caught by the typing stamp; raw attach typing inside a seconds-long window is a two-actor race | defaulted |
 | 8 | Starting numbers: paste-land timeout 3 s, handoff settle 1.5 s, at most 2 automatic Enter-only continuations per message, queue watchdog 3 min, provider-queued bound 10 min; tunable from the live check | Reasonable first values; the live check measures them | defaulted |
 | 9 | Live acceptance: an isolated live harness run before merge (all four providers, lead and non-lead, the case matrix in S9) with zero manual keys and no stall alerts; after install, Collin counts manual Enters over a day of normal hearth use (via the Check it yourself card, not a Spec item) | Catches problems before merge; the day of use is the real goal. Card ad6d548c | user |
+| 10 | Cut new Take back/Retry rules (old S6): receipts settle from transcript evidence after takeover or hold, then existing settlement-gated Take back and Retry apply | New rules contradicted existing receipt, typing-transfer and delivery-status design; settling from evidence meets folded thread 844981eb7e2b's aim more simply | review-round-1 |
 
 ## Spec
 
@@ -59,32 +60,48 @@ non-goals, and concrete validation commands.
 
 ### Behaviour
 
-**Paths.** Every message Wheelchair types into an agent's terminal goes through one of: enrolled lead input (`machine/lib/lead-input.js`, leads on Claude, Codex, Antigravity, Kimi), watched non-lead delivery (`machine/lib/message-start.js` via `viewer/app/sessions.js` `startWatchedDelivery`, non-leads on the same four), or legacy submit (startup `[wc:role]` messages, Send now, restart context, consultation). Pi/OpenRouter is out of scope and keeps its path.
+**Paths.** Every message Wheelchair types into an agent's terminal goes through one of: enrolled lead input (`machine/lib/lead-input.js`, leads on Claude, Codex, Antigravity, Kimi), watched non-lead delivery (`machine/lib/message-start.js` via `viewer/app/sessions.js` `startWatchedDelivery`, non-leads on the same four), or legacy submit (`machine/service.js` `runSubmit`: startup `[wc:role]` messages, Send now, restart context, consultation). Pi/OpenRouter is out of scope and keeps its path unchanged.
 
 **S1 — Own-paste rule (`machine/lib/own-paste.js`, new).** Exports:
-- `pasteLanded(observe, {timeoutMs, stableMs})`: after the paste, poll the screen about every 100 ms up to the paste-land timeout (3 s); landed when two reads at least 150 ms apart both show the box non-empty or a paste marker, focused, no overlay. Not landed → no Enter; outcome `paste_unconfirmed`.
+- `settled(observe, {settleMs})`: before any paste, the screen must show the box empty and focused, not working, no provider overlay, and idle continuously for the handoff settle time (1.5 s). Otherwise the caller returns `not_ready` (no keys sent).
+- `pasteLanded(observe, {timeoutMs, stableMs})`: after the paste, poll about every 100 ms up to the paste-land timeout (3 s); landed when two reads at least 150 ms apart both show the box non-empty or a paste marker, focused, no overlay. Not landed → no Enter; outcome `paste_unconfirmed`.
 - `continuity(session, record)`: true only when the session instance and pane are the same as at paste, the terminal-typing stamp is unchanged, and (if Check Once Built row 1 holds) no tmux client key activity after `pasted_at`. The record is stored durably on the attempt or receipt: `{pasted_at, physical:{server,target}, typing_stamp, client_activity_at_paste, landed_observation}`.
-- `contradicts(visible, payload)`: true only when readable box text contains something not in the payload, comparing with whitespace collapsed and ignoring `…` truncation and paste-marker chips. Unreadable or partial text never contradicts.
-Enter is allowed when the box was empty and focused before the paste, `pasteLanded`, `continuity`, and not `contradicts`. Exact text equality is not required anywhere on these paths. `wrappedPaste` may remain in connectors but gates nothing.
+- `contradicts(visible, payload)`: true only when readable box text, with **all** whitespace removed and `…` truncation and paste-marker chips ignored, is not contained in the payload with all whitespace removed. (Removing all whitespace, not collapsing it, keeps soft-wrapped long tokens from looking foreign.) Unreadable or partial text never contradicts.
+Enter is allowed when `settled` held before the paste, `pasteLanded`, `continuity`, and not `contradicts`. Exact text equality is not required on any path. `wrappedPaste` may remain in connectors but gates nothing.
 
-**S2 — Non-lead path (`machine/lib/message-start.js`, `machine/service.js` message-start wiring).** `guard()` uses S1 for the post-paste and Enter-only checks. Before any key, if the screen shows working, a provider overlay is settling, or idle has not been stable for the handoff settle time (1.5 s), return `not_ready` with `no_keys: true`; this is not an alert. Machine restart `recover()` re-proves continuity for a pasted-not-entered attempt instead of marking it blocked: continuity holds → recovery step 1; otherwise step 4.
+**S2 — Non-lead path (`machine/lib/message-start.js`, `machine/service.js` message-start wiring).** `guard()` uses `settled` before the paste and S1 for the post-paste and Enter-only checks; an unsettled screen returns verdict `not_ready` with `no_keys: true`. Machine restart `recover()` re-proves continuity for a pasted-not-entered attempt instead of marking it blocked: continuity holds → S5 step 1; otherwise S5 step 4.
 
-**S3 — Lead path (`machine/lib/lead-input.js`, `machine/lib/lead-terminal.js`).** Fresh paste uses `pasteLanded` instead of the single 50 ms read. A buffered retry uses S1 continuity and contradiction instead of exact `draft === input.text`. Browser-terminal Enter on an unedited owned draft is that receipt's Enter-only continuation (written ahead as possible Enter, settled by transcript). An edited owned draft follows Decision 6. Confirmed permission responses keep their current path. `pending_candidates` replay after machine restart uses the same continuity rule.
+**S3 — Lead path (`machine/lib/lead-input.js`, `machine/lib/lead-terminal.js`).**
+- Before paste, `settled` gates as in S2; unsettled defers the input without an alert and retries on the next tick or turn end.
+- Fresh paste uses `pasteLanded` instead of the single 50 ms read.
+- A buffered receipt (`session.lead_input.receipts`, `session.lead_terminal.owned_draft`) is continued with S1 continuity and contradiction instead of exact `draft === input.text`, including after a machine restart. (`pending_candidates`, which replays deferred turn-end hook events, is unchanged.)
+- Browser terminal on an owned draft (`lead-terminal.js` steps 5–6): Enter on an **unedited** owned draft is that receipt's Enter-only continuation (written ahead as a possible Enter, settled by transcript). The **first editing key** on an owned draft hands it to Collin (Decision 6): the receipt is marked `handed_to_user`, `owned_draft_protected` no longer applies to that draft, the owned-draft record is cleared, and his later Enter is allowed for that draft (it bypasses `browser_draft_submission_disabled` only for a handed-off draft). The handed-off receipt settles from the transcript: a turn starting after its boundary settles it as delivered (edited by Collin); the box cleared with no start settles it as not delivered, after which the existing settlement-gated Take back and Retry apply. Non-owned drafts keep `browser_draft_submission_disabled`. Confirmed permission responses keep their current path.
 
-**S4 — Connectors.** Antigravity and Kimi opt into transcript recovery of held attempts (`messageStartRecoverDraftMismatch`, today Codex and Claude only). Each connector's `observeTerminalState` reports `empty`, `focused`, `working`, `paste_indicator`, overlays and best-effort visible text. Antigravity: queued delivery waits for the handoff settle after a Stop with continuation inactive, so a message never lands in Antigravity's own queue; missing-Stop fallback stays at the idle grace (20 s) unless the live check supports a shorter Antigravity-only grace on an `idle-finished` reading.
+**S4 — Connectors.** All four connectors opt into transcript recovery of held attempts (`messageStartRecoverDraftMismatch`; Antigravity and Kimi added). Each connector's `observeTerminalState` reports `empty`, `focused`, `working`, `paste_indicator`, overlays and best-effort visible text. Antigravity: the post-Stop wait lives in `connectors/agy/machine.js`: `leadInputCompletion` and the non-lead turn-end path treat a Stop with continuation inactive as terminal only once the pane shows the idle footer and not working (`isIdleFooter && !isWorkingPane`); S1 `settled` then applies before any paste, so a message never lands in Antigravity's own queue. Missing-Stop fallback stays at the idle grace (20 s) unless the live check supports a shorter Antigravity-only grace on an `idle-finished` reading.
 
 **S5 — Hub recovery and alerts (`viewer/app/message-start.js`, `sessions.js`, `delivery-checks.js`).** One chain per target, FIFO, head held until its chain settles; every step first scans the bound transcript after the chain's own boundary.
 1. Pasted, not started, box holds the paste, continuity intact → automatic Enter-only continuation; at most 2 per message, at least 5 s apart, each re-checking S1.
 2. Enter sent, no start in the window, box still holds the paste with continuity → one Enter-only continuation.
 3. Enter sent or paste unconfirmed, box empty, complete scan finds no start → the existing single automatic re-paste.
-4. Continuity broken, scan unsafe, or the provider-queued state lasting over 10 min → no keys; stuck alert. Dismissing it re-checks without sending keys, then allows only step 1 or 3 if they now hold.
-`not_ready` and a busy target post no card and do not set `prompt_hold`; the head is retried on the next tick or turn end. A non-empty box before paste that Wheelchair did not paste is a user draft: never touched, existing `prompt_stuck`/draft card. Wheelchair's own held paste is recognized by its continuity record and never described as the user's draft. `message_start_failed` body names the case: held because the terminal was taken over; may have sent, checking; nothing typed, screen unreadable. New queue watchdog: when the head entry of a live, ready, turn-ended target with no hold card has waited over 3 min, post "messages waiting, nothing is moving them" and log which `canDeliver` condition blocks. `quiet.js` is unchanged.
+4. Continuity broken (other than a live takeover, below), scan unsafe, or the provider-queued state lasting over 10 min → no keys; stuck alert. Dismissing it re-checks without sending keys, then allows only step 1 or 3 if they now hold.
 
-**S6 — Receipts in the app.** A lead receipt that may have sent shows Take back (kept across reload, with a warning that it may already have sent) and Retry delivery only when step 3 conditions hold. A later identical send stays a separate message.
+`not_ready`: posts no card, does not set `prompt_hold`, and does not consume `automatic_used`, the step 1/2 budget or a user authorization; the head is retried on the next tick or turn end.
 
-**S7 — Startup messages.** Legacy submit for `[wc:role]` adds `pasteLanded` before Enter and the handoff settle; Codex first-hook recovery stays out of scope.
+**Terminal takeover after paste (leads and non-leads).** While the browser-terminal takeover lease is live, Wheelchair sends no keys and posts no card; the attempt is held as `held_takeover` and the bound transcript is scanned each tick. Collin's own Enter that starts a turn after the boundary settles the message once (non-leads: delivered; leads: as in S3). If the lease ends and the paste is still unsent with no start, step 4 applies with the "held because the terminal was taken over" wording.
 
-**S8 — Docs.** Update `docs/guide/` sections on missed messages and stuck screens (and their `Source:` lines) and add `own-paste.js` to `machine/AGENTS.md`.
+**User drafts.** A non-empty box before paste that Wheelchair did not paste is a user draft: never touched; existing `prompt_stuck`/draft card. Wheelchair's own held paste is recognized by its continuity record and never described as the user's draft.
+
+**Alerts.** `message_start_failed` body names the case: held because the terminal was taken over; may have sent, checking; nothing typed, screen unreadable. New **queue watchdog** in `delivery-checks.js`, an app `needs` card with reason `queue_stalled`, one per target, auto-resolved when the head entry is delivered or removed, never answered by the lead. It fires when the head entry has waited past a threshold and `canDeliver` is false for a reason other than a known legitimate hold (`limited_until`, compacting, `switching`, `recovery`, `handoff.frozen`, `_archive_input_hold`, follow-update gate, `permission_open`, another open hold or stuck card, or an in-flight chain still within its own bounds). Its body names the case:
+- the agent is idle (live, ready, turn ended) and nothing is moving the queue: after 3 min; logs the blocking `canDeliver` condition;
+- the agent's session ended with messages waiting (any role; leads keep their existing ended-session card and get no second card): after 3 min;
+- the agent has been busy with messages waiting: after 30 min.
+The watchdog card does not set `needs_open`, so it never blocks delivery itself. `quiet.js` is unchanged.
+
+**S6 — Receipts in the app.** No new Take back or Retry rules: receipts now settle from transcript evidence (S3, S5) instead of staying uncertain, after which the existing settlement-gated Take back and Retry delivery apply unchanged (`viewer/app/sessions.js` `takeBack`, `viewer/app/delivery-status.js`). A later identical send stays a separate message (S5 invariants).
+
+**S7 — Legacy submit (`machine/service.js` `runSubmit`).** For providers whose connector has `observeTerminalState` (not Pi), every legacy submit (startup `[wc:role]`, Send now, restart context, consultation) checks `settled` before paste and `pasteLanded` before Enter, replacing the fixed 50 ms wait. On `paste_unconfirmed`, the startup message keeps its pending paste so readiness polling re-checks landed and presses Enter once landed, instead of marking the session stuck after 30 s; other legacy submits return the existing failure so their callers' current retry rules apply. Codex first-hook recovery stays out of scope.
+
+**S8 — Docs.** Per `CONTRIBUTING.md`, update the guide wherever behaviour changes: `docs/guide/README.md` (Take back summary), `docs/guide/threads.md`, `docs/guide/agents-and-models.md`, `docs/guide/assistant-and-project-lead.md`, and any guide section on missed messages, stuck screens or terminal typing, with their `Source:` lines; add `own-paste.js` to `machine/AGENTS.md`.
 
 **S9 — Live delivery check (`test-support/smoke/live.js`, `live.sh`).** Add `--only delivery` (and extend `live.sh`'s tool check so `agy` and `kimi` are required only when selected). In the isolated harness (temp state, ports other than 7373/7374, real CLIs), for each of Claude, Codex, Antigravity and Kimi, as a lead and as a non-lead (worker or sub-lead): a short line; a multiline message that also soft-wraps; a payload that makes the box show `…` or a paste chip (narrow pane); three messages queued while the agent is busy; for Antigravity, a message queued right as a Stop arrives with the pane still busy; and a scripted browser-terminal takeover after paste (Wheelchair sends no Enter; the test's own Enter settles exactly one delivery). Pass: each message starts exactly one turn, in queue order, with zero keys from the test except the takeover case; no `draft_mismatch` in the machine log; no `prompt_stuck` or `message_start_failed` card. The run writes a table of provider × role × case → turns started, keys sent, alerts, and lists paths not exercised (machine crash between paste and Enter, raw `tmux attach` typing, missing Antigravity Stop, provider-queued timeout, hub restart mid-chain if not run). A provider whose CLI is not signed in is reported as not exercised, not passed.
 
@@ -101,7 +118,7 @@ Enter is allowed when the box was empty and focused before the paste, `pasteLand
 - S3: `bash machine/test/run.sh machine/test/lead-input.test.js machine/test/lead-terminal.test.js`
 - S4: `bash machine/test/run.sh machine/test/agy-submit-recovery.test.js machine/test/idle-backstop.test.js machine/test/connectors-contract.test.js`
 - S5: `npm --prefix viewer test -- test/app-message-start-core.test.js test/app-message-start.test.js test/app-durable-delivery-admission.test.js test/app-idle-backstop.test.js test/app-quiet.test.js`
-- S6: `npm --prefix viewer test -- test/app-terminal-typing-integration.test.js` and `npm --prefix viewer run test:browser -- test/app-message-start.spec.js`
+- S6: `npm --prefix viewer test -- test/app-terminal-typing-integration.test.js test/app-restart-queue.test.js` and `npm --prefix viewer run test:browser -- test/app-message-start.spec.js test/app-terminal-controls.spec.js`
 - S7: `bash machine/test/run.sh machine/test/service.test.js`
 - S9: `bash test-support/smoke/live.sh --only delivery` (costs model turns; run once on the final build)
 
@@ -151,14 +168,27 @@ a round's reports for a reopened plan.
 
 ### Round 1 — 2026-12-14
 
-**Lanes:** intent (pending); mechanics (pending); cross-family: pending.
+**Lanes:** intent: claude / claude-opus-5-5; mechanics: gemini / gemini-4-neon; cross-family: yes.
 
-**Input:** `175a2e8ac`. **State:** reserved.
+**Input:** `175a2e8ac`. **Outcome:** unclean (13 counted, all resolved in the Spec).
 
 **Changed since Round N-1:** n/a (initial whole-Spec review)
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | major | Legacy submits other than startup (Send now, restart context, consultation) keep blind 50 ms Enter | upheld | S7 now covers every legacy submit |
+| intent | major | Non-lead takeover breaks continuity and alerts, contradicting S9 and folded thread 1acc3b1193ae | upheld | S5 "Terminal takeover after paste" for leads and non-leads |
+| intent | major | Alerts cover only "stuck", not "busy" or "ended" from IDEA | upheld | S5 queue watchdog names idle, ended and busy cases |
+| mechanics | blocking | S3 applied continuity to `pending_candidates` (turn-end hook replay), not buffered receipts | upheld | S3 names `lead_input.receipts`/`owned_draft`; `pending_candidates` unchanged |
+| mechanics | blocking | Decision 6 hand-off not specified against `lead-terminal.js` refusals | upheld | S3 browser-terminal bullet: first edit key hands off, refusals lifted for that draft, settlement states |
+| mechanics | major | S6 Take back on uncertain receipts contradicts `takeBack`, typing transfers and tests | upheld | Cut: S6 keeps existing settlement-gated Take back; receipts now settle from evidence (Decision 10) |
+| mechanics | major | S6 Retry gating contradicts synchronous `delivery-status.js` | upheld | Cut with the above (Decision 10) |
+| mechanics | major | Whitespace-collapsed contradiction false-positives on soft-wrapped long tokens | upheld | S1 removes all whitespace |
+| mechanics | major | Lead path lacks settle gating; Agy post-Stop wait owner unspecified | upheld | S1 `settled`; S3 first bullet; S4 names `connectors/agy/machine.js` |
+| mechanics | major | Watchdog conflicts with legitimate cardless holds; card kind and resolution unspecified | upheld | S5 watchdog: exclusions, `queue_stalled` needs card, auto-resolve, no `needs_open` |
+| mechanics | major | S8 misses guide pages required by `CONTRIBUTING.md:43` | upheld | S8 lists the pages |
+| mechanics | minor | `not_ready` must not alert or consume retry budget/authorization | upheld | S5 `not_ready` paragraph |
+| mechanics | minor | Startup `paste_unconfirmed` leaves no pending paste; Pi lacks observeTerminalState | upheld | S7 |
 
 Reported severity is the reviewer's opinion; the lead verdict
 (`upheld`/`downgraded`/`declined`/`accepted-risk`/`check-once-built`/`user-decision`) is what gates the
