@@ -171,10 +171,11 @@ n### Round 1 — 2026-12-13
 | T2 | tricky: Admit project-lead uploads and messages, persist trusted file associations and take-back payloads | Hub upload, message and take-back paths and tests | Standard, Gemini gemini-4-hydrogen (xhigh) | wc-e2825bec7f77-worker-9 | Spec hub command | in_progress |
 | T3 | tricky: Serialize project-lead draft mutations and retain structured transcript rendering | Project-lead draft store and prior transcript changes | Standard, GPT gpt-6.1-terra (high) | wc-e2825bec7f77-worker-6 | Draft-store fixtures and Spec browser command | done |
 | T4 | tricky: Admit and recover file handoffs in the existing project-lead action | Hub project-lead dispatch, handoff transaction and dedicated tests | Standard, Gemini gemini-4-hydrogen (high) | wc-e2825bec7f77-worker-12 | Spec hub command | in_progress |
-| T5 | tricky: Carry accepted associations to lead delivery, public history and scoped lookup | Hub authenticated route, delivery, sent records, spill and transcript projection, tests | Standard, pending placement | — | Spec hub command | pending |
+| T5 | tricky: Carry accepted associations to lead delivery and public history | Hub authenticated route, delivery, sent records, spill and transcript projection, tests | Standard, pending placement | — | Spec hub command | pending |
 | T6 | tricky: Connect shared draft and upload behavior in full chat | Full-chat browser, shared draft send-clear and credential reconciliation, and scenario tests | Standard, Gemini gemini-4-hydrogen (high) | wc-e2825bec7f77-worker-11 | Spec browser command | in_progress |
 | T7 | tricky: Connect shared draft and upload behavior in popup | Popup browser files and popup, cross-view and C1 scenario tests | Standard, pending placement | — | Spec browser command and C1 | pending |
 | T8 | tricky: Expose the scoped action CLI and document files and handoff | Agent CLI, role, guide/index and app API | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-7 | Spec hub command | done |
+| T9 | tricky: Recover trusted source attachment references from durable and current lead input | New scoped history helper, tests and report | Standard, pending placement | — | Spec hub command and attachment history fixtures | pending |
 
 ## Log
 
@@ -204,3 +205,5 @@ n### Round 1 — 2026-12-13
 - 2026-12-14 — T6 first attempt: 42 targeted browser and six store tests passed on rerun. The initial comparison result was refused on its abbreviated revision and the worker recovered an accepted result with screenshot custody. Self review found no-op draft flush can poison later edits, exact body whitespace is stripped, and an upload can silently omit a captured entry removed in another view. Preserve 5024b5958 for a narrow higher-effort retry with regression assertions.
 
 - 2026-12-14 — T4 first attempt: 195 targeted checks passed on rerun. Self review found history could report an accepted target receipt as pending, stricter admission altered legacy text-only actions, and final admission did not cover the destination reopen race. Fresh higher-effort brief retains 6083480c3 and requires regressions for those gaps.
+
+- 2026-12-14 — Split read-only source attachment lookup into T9, separate from T5 delivery. Scout confirmed modern accepted-receipt read before reconciliation, plus a third accepted-sent writer to cover in T5. T5 and T9 can run in parallel after T2.
