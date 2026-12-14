@@ -9,6 +9,12 @@ verified-by:
   - round: 1
     lane: Gemini 4 Neon
     checks: Gemini implementation and GPT integration
+  - round: 2
+    lane: GPT-6.2 Sol
+    checks: Gemini implementation, GPT integration and round 1 fixes
+  - round: 2
+    lane: Gemini 4 Neon
+    checks: Gemini implementation, GPT integration and round 1 fixes
 ---
 
 # Completion Report — Follow thread updates as they happen
@@ -121,3 +127,16 @@ The two verifiers checked `2e6605f5d78351e6c09a798793032330024ffe29`. The GPT ve
 | Mobile empty-list header was too tall | Align the top edge, divider and copy at 390 × 844 with both controls present | 90 popup browser checks passed. The corrected comparison is enrolled under `follow-updates-r1-t10-accepted`. |
 
 The exact viewer command passed all 288 checks again. The integrated zero-input Resume chat check passed all three Chromium and Firefox cases.
+
+### Round 2
+
+The re-check covered `f6d41b1f83e67eb146ec8c18c54d43aece2e78f6`. Both verifiers passed C1, C2 and C3. The GPT verifier reproduced four further gaps and the Gemini verifier reported PASS. The paired report checkpoint is `follow-updates-verification-2-checkpoint`.
+
+| Finding | Correction | Re-check |
+|---------|------------|----------|
+| Later ordinary input could stall behind a known enrolled buffer | Allow an exact pre-existing buffer at the queue head to finish its reservation, then deliver the newer input with ordinary authority | 45 delivery and durable-admission checks passed |
+| A confirmed Claude discard left the receipt queued | Settle the exact discarded queue record as permanently unsent, allowing the shared recovery proof to resolve the hold | Exact machine command had 91 passes and the same baseline failure |
+| Targeted recaps exposed inactive or ineligible source history | Apply the same source eligibility and current-generation filter to targeted and unfiltered recaps | 95 follow and protocol checks passed |
+| The desktop list header and rows sat too low | Align the overlay top, header and first row to the approved 1280 × 800 screen, with the actual project and Refresh control present | 22 full-conversation browser checks passed. The coordinator captured both renders and measured a 45 px built header and a 45.3 px approved header. The worker checkpoint marked its submitted media unavailable, so the re-check will capture the corrected desktop comparison again. |
+
+The exact viewer command passed 288 checks. The combined follow tests passed 44 checks, including C1 and C3. The integrated C2 browser check passed all three cases.
