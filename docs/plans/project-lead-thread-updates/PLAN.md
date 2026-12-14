@@ -265,7 +265,7 @@ flowchart TD
 | T11 | Unblock ordinary input behind a known buffered update (tricky) | viewer/app/project-follow-delivery.js, sessions.js if needed, and delivery tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-20 | Follow delivery and durable admission | done |
 | T12 | Settle the exact discarded enrolled receipt (tricky) | machine/lib/lead-input.js and machine receipt tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-21 | Machine receipt proof and exact Spec | done |
 | T13 | Scope targeted and unfiltered follow history identically (tricky) | viewer/app/project-follow.js and source/history tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-22 | Follow storage, recap and protocol | done |
-| T14 | Match the approved populated desktop list spacing (tricky) | viewer/pages/thread.css, full conversation markup if needed, and comparison | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-23 | Project lead browser and desktop mockup | in_progress |
+| T14 | Match the approved populated desktop list spacing (tricky) | viewer/pages/thread.css, full conversation markup if needed, and comparison | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-23 | Project lead browser and desktop mockup | done |
 
 ## Log
 
@@ -371,3 +371,5 @@ Build readiness checked after plan review. Hub and local machine service answere
 - 2026-12-14 — Choice: T12, `machine/lib/lead-input.js`: require the bound queue record and connector result to match offset, end offset, and optional queue ID; this preserves the connector's existing identifier fallback while requiring a concrete prior admission.
 - 2026-12-14 — Choice: T12, `machine/test/lead-input.test.js`: use the recovery route's unattended-typing guard as an observable sentinel for whether stop admission is reached, and inspect the persisted sessions file for settlement.
 - 2026-12-14 — Choice: T12, `machine/test/lead-input.test.js`: inject connector evidence to cover missing, mismatched, unrelated-reason, ordinary-receipt, and previously consumed cases alongside real Claude transcript evidence.
+
+- 2026-12-14 — T14 accepted (band: self): Retested all 22 full-conversation browser cases. The recovered 1280 × 800 screenshot includes the transcript and matches the approved overlay bounds, header and first row. The evidence checkpoint includes the approved desktop member.
