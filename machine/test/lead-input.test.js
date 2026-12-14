@@ -2333,3 +2333,70 @@ test('enrolled follow update settles only its bound discarded queue before recov
     await env.close();
   }
 });
+
+test('first scan settles a linked discard and cancels Resume chat without stopping', async () => {
+  const root = await makeTemp('lead-input-first-discard-');
+  const idle = '────────────────────────\n❯ \n────────────────────────\nauto mode on\n';
+  const pasted = '────────────────────────\n❯ [Pasted text #1 +1 lines]\n────────────────────────\nauto mode on\n';
+  const env = await setupService(root, { paneText: idle });
+  const transcript = path.join(root, 'transcript.jsonl');
+  await write(transcript, '');
+  const session = seedLead(env, { cli_session_id: 'cli-first-discard', account: 'default', project_lead: true,
+    follow_update_protocol: 1, source_transcript: transcript });
+  const tmux = env.instance.tmux;
+  env.instance.tmux = (args, opts) => {
+    if (args[0] === 'paste-buffer') env.setPane(pasted);
+    if (args[0] === 'send-keys' && args.includes('Enter')) env.setPane(idle);
+    return tmux(args, opts);
+  };
+  const adapter = connectors.machine('claude');
+  const originalEvidence = adapter.leadInputEvidence;
+  try {
+    await api(env, 'POST', `/v1/lead-input/${session.name}/enroll`, { enrollment_id: 'first-discard' });
+    const id = 'first-discard-update';
+    const text = `[wc:follow-update ${id}]\nPrivate update`;
+    const posted = await api(env, 'POST', `/v1/lead-input/${session.name}/submit`, { id, kind: 'follow_update', intent: 'ordinary', text,
+      session_instance: session.session_instance, pane_generation: 1, account: 'default' });
+    assert.deepEqual(posted.body.follow_update, { state: 'uncertain', turn_ended: false });
+    const rec = session.lead_input.receipts[id];
+    assert.equal(rec.transcript_record, null);
+    const endpoint = `/v1/lead-input/${session.name}/receipts/${id}`;
+    const queue = { type: 'attachment', uuid: 'queue-row', sessionId: 'cli-first-discard',
+      attachment: { type: 'queued_command', id: 'queue-one', commandMode: 'prompt', prompt: text, origin: { kind: 'human' } } };
+    const discard = queued_command_id => ({ type: 'attachment', attachment: { type: 'queued_command_discarded', queued_command_id, prompt: text } });
+    await fs.appendFile(transcript, [queue, discard('other')].map(row => JSON.stringify(row) + '\n').join(''));
+    const mismatch = await originalEvidence(session, rec, idle);
+    assert.equal(mismatch.disposition, 'queued');
+    // Malformed, pre-baseline, and missing proof cannot settle an unproven acceptance.
+    rec.disposition = 'accepted';
+    for (const record of [null, { ...mismatch.transcript_record, offset: -1 },
+      { ...mismatch.transcript_record, end_offset: mismatch.transcript_record.offset },
+      { ...mismatch.transcript_record, offset: Number.MAX_SAFE_INTEGER + 1 }]) {
+      adapter.leadInputEvidence = async () => ({ disposition: 'unsent', reason: 'queued_discarded', transcript_record: record });
+      const lookup = await api(env, 'GET', endpoint);
+      assert.deepEqual(lookup.body.follow_update, { state: 'uncertain', turn_ended: false });
+      assert.equal(rec.transcript_record, null);
+    }
+    adapter.leadInputEvidence = originalEvidence;
+    rec.disposition = 'pending';
+    await fs.appendFile(transcript, JSON.stringify(discard('queue-one')) + '\n');
+    const evidence = await originalEvidence(session, rec, idle);
+    assert.equal(evidence.reason, 'queued_discarded');
+    const recovery = { operation_id: 'resume-first-discard', thread_id: session.thread_id, submit_id: id,
+      session_instance: session.session_instance, pane_generation: 1, protocol: 'enrolled' };
+    const stop = await api(env, 'DELETE', `/v1/sessions/${session.name}/follow-update-recovery`, recovery);
+    assert.equal(stop.status, 200, JSON.stringify(stop.body));
+    assert.equal(stop.body.state, 'settled');
+    assert.equal(stop.body.outcome, 'no_effect');
+    assert.equal(session.follow_update_recovery_stop, undefined);
+    assert.equal(env.tmuxCalls.some(call => call.args[0] === 'kill-session'), false);
+    const saved = JSON.parse(await fs.readFile(path.join(env.state, 'sessions.json'), 'utf8'))[session.name].lead_input.receipts[id];
+    assert.equal(saved.disposition, 'unsent');
+    assert.equal(saved.reason, 'queued_discarded');
+    assert.deepEqual(saved.transcript_record, evidence.transcript_record);
+    assert.equal(saved.text, undefined);
+  } finally {
+    adapter.leadInputEvidence = originalEvidence;
+    await env.close();
+  }
+});
