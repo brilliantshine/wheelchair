@@ -97,16 +97,48 @@ function collectVerdicts(machineStateDir, sessionInstance) {
   return out;
 }
 
-function hasPastedAttempt(machineStateDir, sessionInstance) {
+function collectPastedAttemptIds(machineStateDir, sessionInstance) {
+  const ids = new Set();
   for (const rec of readMessageStartState(machineStateDir, sessionInstance)) {
     for (const chain of Object.values(rec?.data?.chains || {})) {
       for (const attempt of Object.values(chain?.attempts || {})) {
-        if (attempt?.pasted_at) return true;
-        if (attempt?.no_keys === false && attempt?.state === 'watching') return true;
+        if (attempt?.paste_record?.pasted_at || attempt?.pasted_at || (attempt?.no_keys === false && attempt?.state === 'watching')) {
+          ids.add(`${chain.id}:${attempt.id}`);
+        }
       }
     }
   }
+  return ids;
+}
+
+function collectLeadPasteIds(machineStateDir, sessionName) {
+  const ids = new Set();
+  const s = readSessionsJson(machineStateDir)[sessionName];
+  for (const [id, rec] of Object.entries(s?.lead_input?.receipts || {})) {
+    if (rec && (rec.paste_possible || rec.paste_record || rec.disposition === 'buffered')) ids.add(id);
+  }
+  return ids;
+}
+
+function hasNewPastedState(machineStateDir, sessionName, sessionInstance, priorAttempts, priorLeadReceipts) {
+  for (const id of collectPastedAttemptIds(machineStateDir, sessionInstance)) {
+    if (!priorAttempts.has(id)) return true;
+  }
+  for (const id of collectLeadPasteIds(machineStateDir, sessionName)) {
+    if (!priorLeadReceipts.has(id)) return true;
+  }
   return false;
+}
+
+function codexComposerHasTrailingBlankLine(pane) {
+  if (typeof pane !== 'string') return false;
+  const lines = pane.split('\n');
+  const promptIdx = lines.findLastIndex(l => /^\s*›/.test(l));
+  if (promptIdx < 0) return false;
+  const after = lines.slice(promptIdx + 1);
+  const footerIdx = after.findIndex(l => /\?\s+for shortcuts|GPT-|context left/i.test(l));
+  const body = footerIdx >= 0 ? after.slice(0, footerIdx) : after.slice(0, 4);
+  return body.length >= 2 && body[0].trim() === '' && body.slice(1).some(l => l.trim() === '');
 }
 
 function scanSpoolForDraftMismatch(machineStateDir, seenFiles) {
@@ -181,19 +213,21 @@ async function runDelivery(selectedProviders, options = {}) {
       if (!t) return [];
       return (t.cards || []).filter(c =>
         !sinceIds.has(c.id) &&
-        (c.session === sessionName || c.reason === 'queue_stalled') &&
+        (c.session === sessionName || (c.reason === 'queue_stalled' && !c.session)) &&
         ['prompt_stuck', 'message_start_failed', 'queue_stalled'].includes(c.reason)
       );
     };
 
-    const waitReady = async (threadId, sessionName, timeoutMs = 120000) => {
+    const waitReady = async (meta, threadId, sessionName, timeoutMs = 120000) => {
       await h.waitFor(async () => {
         const s = await getSession(threadId, sessionName);
         if (!s || !s.live) return false;
         if (s.status === 'waiting') throw new Error(`held by hub: ${s.waiting_reason}`);
         if (s.status !== 'ready') return false;
         if ((s.queue || []).length > 0) return false;
-        return s.turn_ended !== false ? s : false;
+        if (s.turn_ended !== true) return false;
+        const { obs } = observePane(h, meta, sessionName);
+        return !obs?.run?.active ? s : false;
       }, timeoutMs);
     };
 
@@ -338,6 +372,7 @@ async function runDelivery(selectedProviders, options = {}) {
         let codexObs = null;
         if (meta.key === 'gpt') {
           let landed = false;
+          let landedAt = 0;
           let becameEmpty = false;
           let turnStarted = false;
           let stayedWithNewline = false;
@@ -347,14 +382,16 @@ async function runDelivery(selectedProviders, options = {}) {
             const turnsNow = readTranscriptTurns(h, meta, threadId, sessionName).length;
             if (!landed && (obs?.composer?.paste_indicator || (obs?.composer && !obs.composer.empty) || pane.includes(tok))) {
               landed = true;
+              landedAt = Date.now();
             }
             if (landed) {
               if (turnsNow > turnsBefore.length || obs?.run?.active) turnStarted = true;
               if (obs?.composer?.empty) becameEmpty = true;
-              if (obs?.composer && !obs.composer.empty && typeof obs.composer.draft_text === 'string' && /\n\s*$/.test(obs.composer.draft_text) && !obs?.run?.active) {
+              if (obs?.composer && !obs.composer.empty && !obs?.run?.active && codexComposerHasTrailingBlankLine(pane)) {
                 stayedWithNewline = true;
               }
               if (becameEmpty && turnStarted) break;
+              if (Date.now() - landedAt >= 10000) break;
             }
             await sleep(100);
           }
@@ -507,16 +544,18 @@ async function runDelivery(selectedProviders, options = {}) {
         const typing = paneInfo.typing;
         assert(typing && typing.session_instance, 'pane typing metadata missing');
 
+        const priorAttempts = collectPastedAttemptIds(h.paths.machineState, typing.session_instance);
+        const priorLeadReceipts = collectLeadPasteIds(h.paths.machineState, sessionName);
         await sendToSession(sender, threadId, sessionName, `Reply with the single word ${tok} and nothing else.`);
 
-        // Detect paste from machine message-start state or pane box state (not token text, which a chip or … can hide).
+        // Detect paste from machine message-start / lead-input state or pane box state (not token text, which a chip or … can hide).
         const pasteDeadline = Date.now() + 30000;
         let pasted = false;
         while (Date.now() < pasteDeadline) {
           const { pane, obs, sessionObj } = observePane(h, meta, sessionName);
           checkSurvey(pane);
           const inst = sessionObj?.session_instance || typing.session_instance;
-          if (hasPastedAttempt(h.paths.machineState, inst) || (obs?.composer && (!obs.composer.empty || obs.composer.paste_indicator))) {
+          if (hasNewPastedState(h.paths.machineState, sessionName, inst, priorAttempts, priorLeadReceipts) || (obs?.composer && (!obs.composer.empty || obs.composer.paste_indicator))) {
             pasted = true;
             break;
           }
@@ -601,7 +640,7 @@ async function runDelivery(selectedProviders, options = {}) {
         const leadSession = created.sessions.find(s => s.role === 'lead');
         assert(leadSession && leadSession.cli === meta.cli, `lead CLI mismatch: expected ${meta.cli}, got ${leadSession?.cli}`);
         leadSessionName = leadSession.name;
-        await waitReady(leadThreadId, leadSessionName, 120000);
+        await waitReady(meta, leadThreadId, leadSessionName, 120000);
         await runRoleCases({ meta, role: 'lead', threadId: leadThreadId, sessionName: leadSessionName, sender: null });
 
         // Start one real sub-lead (for the first signed-in provider) so it is backed by a live machine session
@@ -618,9 +657,10 @@ async function runDelivery(selectedProviders, options = {}) {
             });
             const subName = startedSub.session.name;
             if (startedSub.session.status === 'waiting') throw new Error(`held by hub: ${startedSub.session.waiting_reason}`);
-            await waitReady(leadThreadId, subName, 120000);
-            sharedSublead = { threadId: leadThreadId, sessionName: subName, providerKey: meta.key };
-            await runRoleCases({ meta, role: 'sub-lead', threadId: leadThreadId, sessionName: subName, sender: leadSessionName });
+            const subMeta = Object.values(PROVIDERS).find(p => p.cli === startedSub.session.cli) || meta;
+            await waitReady(subMeta, leadThreadId, subName, 120000);
+            sharedSublead = { threadId: leadThreadId, sessionName: subName, providerKey: subMeta.key };
+            await runRoleCases({ meta: subMeta, role: 'sub-lead', threadId: leadThreadId, sessionName: subName, sender: leadSessionName });
           } catch (err) {
             rows.push({ provider: meta.label, role: 'sub-lead', caseId: 'session setup', turnsStarted: 0, keysSent: 0, alerts: 'none', ok: false, detail: err.message });
           }
@@ -645,7 +685,7 @@ async function runDelivery(selectedProviders, options = {}) {
         workerName = started.session.name;
         if (started.session.status === 'waiting') throw new Error(`held by hub: ${started.session.waiting_reason}`);
         if (started.session.provider !== meta.provider) throw new Error(`provider mismatch: got ${started.session.provider}`);
-        await waitReady(sharedSublead.threadId, workerName, 120000);
+        await waitReady(meta, sharedSublead.threadId, workerName, 120000);
         await runRoleCases({ meta, role: 'worker', threadId: sharedSublead.threadId, sessionName: workerName, sender: sharedSublead.sessionName });
       } catch (err) {
         rows.push({ provider: meta.label, role: 'worker', caseId: 'session setup', turnsStarted: 0, keysSent: 0, alerts: 'none', ok: false, detail: err.message });
