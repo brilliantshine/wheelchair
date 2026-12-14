@@ -3,7 +3,7 @@
   "title": "How a file reaches the project lead and a thread",
   "source": "plan-proposal",
   "source_detail": "Project-lead attachments plan",
-  "explanation": "The file stays with the original message, so the project lead can find it after a restart. Follow the handoff to see where the thread gets its own copy, with upload retries left out.",
+  "explanation": "The original message keeps its files, including when you take it back into a draft. Follow the handoff to see where the thread gets its own copy and how the lead checks that it went through, with upload retries left out.",
   "groups": [],
   "nodes": [
     {
@@ -14,7 +14,7 @@
       "ref": null,
       "note": null,
       "graph": null,
-      "x": 260,
+      "x": 390,
       "y": 0
     },
     {
@@ -29,6 +29,17 @@
       "y": 280
     },
     {
+      "id": "draft",
+      "label": "Return text and files to the draft",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 260,
+      "y": 280
+    },
+    {
       "id": "message",
       "label": "Save files with the message",
       "kind": "store",
@@ -36,8 +47,19 @@
       "ref": null,
       "note": null,
       "graph": null,
-      "x": 260,
+      "x": 390,
       "y": 140
+    },
+    {
+      "id": "receipt",
+      "label": "Recover the handoff receipt after a restart",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 37,
+      "y": 560
     },
     {
       "id": "restart",
@@ -47,7 +69,7 @@
       "ref": null,
       "note": null,
       "graph": null,
-      "x": 260,
+      "x": 520,
       "y": 280
     },
     {
@@ -58,7 +80,7 @@
       "ref": null,
       "note": null,
       "graph": null,
-      "x": 26,
+      "x": 37,
       "y": 420
     },
     {
@@ -69,7 +91,7 @@
       "ref": null,
       "note": null,
       "graph": null,
-      "x": 416,
+      "x": 687,
       "y": 420
     }
   ],
@@ -105,6 +127,16 @@
       "note": null
     },
     {
+      "id": "message-draft",
+      "from": "message",
+      "to": "draft",
+      "label": "take back while queued",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
       "id": "message-restart",
       "from": "message",
       "to": "restart",
@@ -129,6 +161,16 @@
       "from": "restart",
       "to": "use",
       "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "thread-receipt",
+      "from": "thread",
+      "to": "receipt",
+      "label": "if delivery needs checking",
       "kind": "sequence",
       "value": null,
       "inferred": false,
