@@ -6,6 +6,7 @@ const crypto = require('node:crypto');
 const WINDOW_MS = 60_000;
 const ENTER_ONLY_INTERVAL_MS = 5_000;
 const MAX_ENTER_ONLY = 2;
+const MAX_AUTOMATIC_ATTEMPTS = 3;
 const PROVIDER_QUEUED_ALERT_MS = 10 * 60 * 1000;
 const STATES = new Set(['absent', 'watching', 'started', 'unstarted', 'blocked', 'unavailable', 'unverified', 'stopped', 'retired']);
 const TERMINAL = new Set(['started', 'unverified']);
@@ -37,7 +38,7 @@ function create(deps) {
     const chain = { version: 1, chain_id: attemptId, session_instance: sessionInstance, target: target.name,
       entry: structuredClone(entry), text, sender: sender ? structuredClone(sender) : null,
       attempts: {}, current: attemptId, first_delivered: false, settled: false, ack_pending: false,
-      automatic_used: false, enter_only_count: 0, last_enter_only_at: null,
+      automatic_used: false, automatic_attempts: 0, enter_only_count: 0, last_enter_only_at: null,
       consumed_cards: [], seen_negative: [], authorization: null };
     attempt(chain, 'initial', attemptId, paneGeneration);
     entry.submit_id = attemptId;
@@ -67,18 +68,22 @@ function create(deps) {
     await firstDelivery(thread, target, chain.entry, a.payload, evidence);
     chain.first_delivered = true;
   }
-  async function showAlert(thread, target, chain, reason, detailReason) {
+  async function showAlert(thread, target, chain, reason, detailReason, extra) {
     const stopped = reason === 'stopped';
-    if (!chain.alert || (stopped && chain.alert.reason !== 'stopped')
+    const hasOpenAlert = Boolean(chain.alert && !chain.consumed_cards.includes(chain.alert.card_id));
+    const moreSpecific = hasOpenAlert && chain.alert.reason !== 'stopped' && detailReason && detailReason !== chain.alert.detail_reason;
+    if (!chain.alert || (stopped && chain.alert.reason !== 'stopped') || moreSpecific
         || (reason === 'unavailable' && chain.authorization && !chain.authorization.attempt_id
           && chain.consumed_cards.includes(chain.alert.card_id))) {
       const previous = chain.alert;
-      const cardId = await alert(thread, target, chain, reason, previous, detailReason) || previous?.card_id;
+      const cardId = await alert(thread, target, chain, reason, previous, detailReason, extra) || previous?.card_id;
       chain.alert = { card_id: cardId, reason, ...(detailReason ? { detail_reason: detailReason } : {}), notified: true };
     }
   }
   function autoRetryBudget(chain) {
-    if (chain.legacy_automatic_exhausted) return { enterAllowed: false, pasteAllowed: false, waitingCooldown: false, canRetry: false };
+    if ((chain.automatic_attempts || 0) >= MAX_AUTOMATIC_ATTEMPTS) {
+      return { enterAllowed: false, pasteAllowed: false, waitingCooldown: false, canRetry: false };
+    }
     const enterUsed = chain.enter_only_count || 0;
     const waitingCooldown = enterUsed < MAX_ENTER_ONLY && chain.last_enter_only_at != null && (now() - chain.last_enter_only_at) < ENTER_ONLY_INTERVAL_MS;
     const enterAllowed = enterUsed < MAX_ENTER_ONLY && !waitingCooldown;
@@ -103,12 +108,20 @@ function create(deps) {
     else delete a.reason;
     const isNotReady = value.state === 'blocked' && value.reason === 'not_ready';
     const isHeldTakeover = value.state === 'blocked' && value.reason === 'held_takeover';
-    if (!isNotReady && !a.action_counted && value.action && value.action !== 'none') {
-      a.action_counted = value.action;
+    const isActionableVerdict = value.state !== 'watching' && value.state !== 'absent';
+    if (a.payload.kind === 'automatic' && !isNotReady && !isHeldTakeover && !a.action_counted
+        && ((value.action && value.action !== 'none') || isActionableVerdict)) {
+      a.action_counted = value.action || 'none';
+      if (value.action === undefined && value.state === 'unstarted') {
+        chain.automatic_attempts = MAX_AUTOMATIC_ATTEMPTS;
+      } else {
+        chain.automatic_attempts = (chain.automatic_attempts || 0) + 1;
+      }
       if (value.action === 'enter_only') {
         chain.enter_only_count = (chain.enter_only_count || 0) + 1;
-        chain.last_enter_only_at = now();
-      } else if (value.action === 'paste' && a.payload.kind !== 'initial') {
+        const dispatchedMs = a.dispatched_at ? Date.parse(a.dispatched_at) : NaN;
+        chain.last_enter_only_at = Number.isFinite(dispatchedMs) ? dispatchedMs : now();
+      } else if (value.action === 'paste') {
         chain.automatic_used = true;
       }
     }
@@ -120,19 +133,15 @@ function create(deps) {
       else if (!isHeldTakeover) chain.authorization = null;
     }
     if (value.state === 'watching' && value.no_keys !== true) {
-      delete chain.provider_queued_at;
       await delivered(thread, target, chain, a, value);
       deps.provisional?.(thread, target, chain, a, value);
     }
     if (value.state === 'unstarted') {
-      delete chain.provider_queued_at;
       await delivered(thread, target, chain, a, value);
       releaseBusy(thread, target, chain, a);
-      if (a.payload.kind === 'automatic' && value.action === undefined) chain.legacy_automatic_exhausted = true;
       const budget = autoRetryBudget(chain);
-      if (a.payload.kind === 'user' || !budget.canRetry) await showAlert(thread, target, chain, 'unstarted', 'unstarted');
+      if (a.payload.kind === 'user' || !budget.canRetry) await showAlert(thread, target, chain, 'unstarted', 'unstarted', { noKeys: value.no_keys === true });
     } else if (value.state === 'blocked') {
-      delete chain.provider_queued_at;
       if (isNotReady) {
         if (a.payload.kind === 'initial' && !chain.first_delivered) {
           blockedInitial(thread, target, chain, a, value);
@@ -143,15 +152,15 @@ function create(deps) {
         // Hold quietly; status scan watches for started or takeover_ended.
       } else if (['paste_unconfirmed', 'paste_pending'].includes(value.reason)) {
         const budget = autoRetryBudget(chain);
-        if (a.payload.kind === 'user' || !budget.canRetry) await showAlert(thread, target, chain, 'blocked', value.reason);
+        if (a.payload.kind === 'user' || !budget.canRetry) await showAlert(thread, target, chain, 'blocked', value.reason, { noKeys: value.no_keys === true });
       } else if (['takeover_ended', 'typed', 'client_keys', 'pane_changed', 'session_changed', 'foreign_text', 'budget_exhausted', 'interrupted_before_enter'].includes(value.reason)) {
-        await showAlert(thread, target, chain, 'blocked', value.reason);
+        await showAlert(thread, target, chain, 'blocked', value.reason, { noKeys: value.no_keys === true });
       } else if (a.payload.kind === 'initial' && !chain.first_delivered && value.no_keys === true) {
         blockedInitial(thread, target, chain, a, value);
         chain.settled = true; chain.result = 'no-effect'; chain.ack_pending = true;
         releaseGate(target, chain);
       } else {
-        await showAlert(thread, target, chain, 'blocked', value.reason);
+        await showAlert(thread, target, chain, 'blocked', value.reason, { noKeys: value.no_keys === true });
       }
     } else if (value.state === 'unavailable' && value.reason === 'provider_queued') {
       chain.provider_queued_at ??= now();
@@ -159,8 +168,7 @@ function create(deps) {
         await showAlert(thread, target, chain, 'unavailable', 'provider_queued');
       }
     } else if (['unavailable', 'stopped', 'retired'].includes(value.state)) {
-      delete chain.provider_queued_at;
-      await showAlert(thread, target, chain, value.state === 'stopped' ? 'stopped' : 'unavailable', value.reason);
+      await showAlert(thread, target, chain, value.state === 'stopped' ? 'stopped' : 'unavailable', value.reason, { noKeys: value.no_keys === true });
     } else if (value.state === 'absent' && target.live === false) {
       await showAlert(thread, target, chain, 'stopped', 'stopped');
     }
@@ -303,4 +311,4 @@ function create(deps) {
   }
   return { get, ownsGate, releaseGate, reserve, settle, failure, consumeDismissal, bind, prepareSubmit, replay, lookup, acknowledge, retryAcks };
 }
-module.exports = { create, WINDOW_MS, ENTER_ONLY_INTERVAL_MS, MAX_ENTER_ONLY, PROVIDER_QUEUED_ALERT_MS };
+module.exports = { create, WINDOW_MS, ENTER_ONLY_INTERVAL_MS, MAX_ENTER_ONLY, MAX_AUTOMATIC_ATTEMPTS, PROVIDER_QUEUED_ALERT_MS };
