@@ -24,7 +24,8 @@ Empty.
 | 2 | Confirm the scope in IDEA.md. | Investigate the symptom across agent types and fix the send paths that reproduce it. | user |
 | 3 | Build on the Codex wrapping fix merged in #384. | Preserve the fresh-paste match and lower warning-row handling already on main. Test the remaining cases against that baseline. | adopted |
 | 4 | Classify incidents by connector and submission path as well as agent role. | Roles share the same terminal checks. Local alert metadata confirms several roles but only one provider family, and the linked records do not establish why each Enter was blocked. | defaulted |
-| 5 | Keep the existing evidence and retry rules. | A terminal rendering problem can be fixed at the connector without making it easier to submit a stale or unrelated draft. | defaulted |
+| 5 | Keep the existing attempt budget and terminal ownership checks. | A rendering problem can be fixed without making it easier to submit a stale or unrelated draft. | defaulted |
+| 6 | Reconcile any possible paste against its bound evidence before retrying, including when Enter was blocked or interrupted. | The user can press Enter after the paste regardless of the screen verdict, and the later retry must account for that. | review-round-1 |
 
 ## Spec
 
@@ -40,13 +41,15 @@ Empty.
 
 - For each reproduced draft-read failure, make the owning connector distinguish the focused composer from its surrounding status and warning rows. A connector can return an additional fresh-paste match only when a rendered layout supports that interpretation and the alternative matches the original payload under the existing comparison. Preserve authored newlines and whitespace. For example, handling a layout's soft-wrap indent can verify a single-line payload, but flattening arbitrary displayed lines cannot verify a multiline payload. Preserve the exact comparison used for retained drafts. Keep typed text out of diagnostics.
 - Use this evidence through the ordinary message-start route. The machine must still see a positively empty and focused composer before paste, and recheck focus, session, pane and gates immediately before Enter under the existing input ownership and durable intent rules. The current paste's connector-specific rendering evidence is valid only during the invocation that pasted the payload into that verified empty composer. A retained draft, partial view, ambiguous layout, stale pane, prompt or terminal takeover cannot authorize Enter through that alternative.
+- Fix the reproduced Codex case where a draft contains ordinary prompt wording such as “Press enter to confirm”. Distinguish the draft using a positively identified composer region and its footer. Preserve refusal for a real prompt with the same wording, including one drawn below an old composer. Add both cases to the watched-route fixture.
 - Verify one paste and one Enter for each reproduced clear-screen failure, the same submitted payload, and one confirmed history row once provider evidence arrives. Include negative fixtures for similar-looking input on a prompt, unrelated text, a retained draft that only looks equal after unwrapping, an incomplete draft, and a pane or ownership change after paste. Assert no Enter for an unsafe or ambiguous view. Preserve the existing bounded retry behavior and exact-match requirement for a retained editable draft. Where evidence is unavailable, keep the message with the existing alert and queue hold.
 - If the baseline already passes a case, retain that coverage and report it as already fixed. Connector code changes require a failing reproducer against the #384 baseline or an evidence-backed, independently testable defect identified during review. No production behavior should be broadened merely to make unchecked providers share a code path.
 
 ### S3. Reconcile real delivery once
 
-- Preserve same-attempt and same-chain replay behavior across delays, service restarts and the user's manual Enter. For a confirmed provider with a reproduced post-paste block followed by a manual start that leaves an unresolvable warning, extend the connector's positive-only recovery opt-in only if its bound post-paste transcript evidence can prove the exact message was admitted and started. Use the existing original session, pane, live and ready checks for that recovery. A failed or unavailable read, generic activity or provider-queued record supplies no new authority to press Enter or resend. Preserve Codex recovery.
-- Check late/manual proof before any retry and settle the original message once, clearing its own warning and allowing later messages in original order subject to any independent holds. Check both proof before dismissal and proof arriving after a retry was authorized but before it types. Preserve stopped, rebound, held and ambiguous outcomes, mixed-version behavior, and privacy of on-disk attempt details.
+- Preserve same-attempt and same-chain replay across delays and service restarts. A persisted attempt that may have pasted, including `no_keys:false` before Enter, can produce a manual start even with `may_enter:false`. Reconcile potentially pasted attempts with a bound transcript using the connector's exact message-start evidence, regardless of the recorded post-paste reason. In particular, cover `draft_mismatch`, `screen_unsafe` and `interrupted_before_enter`. Use the existing original session, pane, live and ready safeguards for pre-Enter recovery. A freshly reserved or definitively untouched attempt must not acquire proof through this path.
+- Before emitting any retry keys, look for positive start proof from previous possible pastes, including when a retry has already been authorized. Positive proof settles the original message once. If a previous potentially typed attempt cannot be checked reliably or the provider recorded it as queued, retain it and withhold retry. A complete bound scan without a match permits only the retry already allowed by the existing budget, holds and composer checks. A late start must not be mistaken for proof that a replacement pane or another queue entry started. Cover this flow with a manual Enter followed by exact transcript evidence after each of the blocked or interrupted reasons above, and assert one recorded delivery and no retry keys. Include a restart with persisted pre-Enter paste intent, an untouched attempt, a replaced pane and unreadable transcript.
+- A confirmed start clears its own warning and allows later messages in order subject to any independent holds. Preserve stopped, held and ambiguous outcomes, mixed-version behavior, and privacy of on-disk attempt details.
 - If recovery behavior user can act on changes, update the missed-message section of the thread guide and its index. Keep the existing card and controls. Update any source pointers or routers affected by changed ownership.
 
 ### Focused validation
@@ -54,7 +57,7 @@ Empty.
 - `bash machine/test/run.sh machine/test/message-start-core.test.js machine/test/message-start-evidence.test.js machine/test/message-start.test.js machine/test/connectors-contract.test.js`
 - `npm --prefix viewer test -- test/app-message-start-core.test.js test/app-message-start.test.js test/app-durable-delivery-admission.test.js`
 - `npm --prefix viewer run test:browser -- test/app-message-start.spec.js`
-- If lead, startup or legacy code changes, run its focused reproducer from S1 and the corresponding existing coverage. For lead input run `bash machine/test/run.sh machine/test/lead-input.test.js machine/test/lead-terminal.test.js`. For legacy or startup run `bash machine/test/run.sh machine/test/service.test.js machine/test/agy-submit-recovery.test.js`. Use the repo test picker for any further touched paths.
+- If lead, startup or legacy code changes, run its focused reproducer from S1 and the corresponding existing coverage. For lead input run `bash machine/test/run.sh machine/test/lead-input.test.js machine/test/lead-terminal.test.js`. For legacy or startup run `bash machine/test/run.sh machine/test/service.test.js machine/test/agy-submit-recovery.test.js`. Run the repo test picker for every touched path and execute all selected focused checks.
 
 ## Accepted Risks
 
@@ -65,6 +68,7 @@ Empty.
 
 | # | What to check | Round |
 |---|---------------|-------|
+| 1 | On authorized retry, a retained Codex draft that begins with the payload and continues with an authored box-drawing divider and more text receives zero Enter keys and stays intact. | 1 |
 
 ## Review Rounds
 
@@ -78,6 +82,10 @@ Empty.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | major | Post-paste reasons other than `draft_mismatch` hide exact manual-start evidence from retry scans. | upheld | S3 reconciles any possible paste using bound evidence and adds pre-retry and restart coverage. At the baseline, `machine/lib/message-start.js:45` skips these attempts and `:202` records the interruption. |
+| intent | major | Ordinary draft wording can look like a permission prompt to the Codex classifier. | upheld | Reproduced with the baseline classifier. S2 adds paired ready-composer and genuine-prompt cases. |
+| intent | minor | A divider can hide a retained draft suffix from exact-match verification. | check-once-built | Baseline parser returned only the prefix. S2 already forbids partial-match retries. Added concrete fixture to Check Once Built. |
+| intent | minor | Ambiguous picker language may leave changed shared code without its required focused checks. | upheld | Require focused selection and checks for all touched paths. |
 
 ## Prior Work
 
