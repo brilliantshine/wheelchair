@@ -223,7 +223,7 @@ Update the project-lead role and the [assistant and project lead guide](../../gu
 | R5 | Make the gallery modified-click test wait for navigation (tricky) | Existing gallery browser fixture | Light GPT (gpt-6-luna) | wc-e3ed47db7e64-worker-19 | Gallery modified-click check | done |
 | R6 | Request a full chat body in the archive receipt browser fixture (tricky) | Archive receipt fixture | Standard GPT (gpt-6.1-terra) | wc-e3ed47db7e64-worker-21 | Archive receipt tests and Firefox repeats | done |
 | R7 | Make Agents connector measurements stable during polling (tricky) | Dense succession browser fixture | Standard GPT (gpt-6.1-terra) | wc-e3ed47db7e64-worker-22 | Chromium and Firefox geometry plus Firefox repeats | done |
-| R8 | Measure Agents geometry in one render with normal polling (tricky) | Dense succession browser fixture | Light GPT | | Whole Firefox file and both-engine geometry | pending |
+| R8 | Measure Agents geometry in one render with normal polling (tricky) | Dense succession browser fixture | Light GPT (gpt-6-luna) | wc-e3ed47db7e64-worker-23 | Whole Firefox file and both-engine geometry | in_progress |
 
 ## Log
 
