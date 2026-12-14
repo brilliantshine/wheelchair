@@ -473,7 +473,7 @@ function attachCardDecisionProvenance(thread, entry) {
   if (!card || !['question', 'needs'].includes(card.kind)) return entry;
   const { FOLLOW_MARKER, splitFollowTrailer, followHash } = require('../../connectors/hub-common');
   const pub = require('./follow-through-publication.js');
-  const question = card.title || card.question || card.prompt || card.text || card.reason || card.description || card.needs || '';
+  const question = card.question || card.body || card.text || card.title || '';
   const choices = Array.isArray(card.options)
     ? card.options.map((o) => (typeof o === 'string' ? o : o.label || o.id || String(o)))
     : Array.isArray(card.actions)
@@ -483,6 +483,7 @@ function attachCardDecisionProvenance(thread, entry) {
     card_id: card.id,
     kind: card.kind,
     ...(question ? { question } : {}),
+    ...(card.title && card.title !== question ? { title: card.title } : {}),
     ...(choices?.length ? { choices } : {}),
     action: card.answered_action || (card.dismissed ? 'dismissed' : null),
     answer: card.answered_value ?? (card.dismissed ? 'dismissed' : match[2] || null),

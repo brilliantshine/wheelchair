@@ -185,21 +185,7 @@ async function message(hub, thread, text) {
     if (first) {
       const started = await require('./sessions.js').startSession(hub, thread, { role: 'lead', brief: '', tier: 'top', _waiting: lead });
       await hub.deliver(thread, started.name);
-    } else {
-      const followUpdateRecovery = followRecovery.hasPendingFollowUpdates(thread, hub);
-      const started = await require('./threads.js').restartLead(hub, thread.id, undefined, followUpdateRecovery ? { followUpdateRecovery: true } : {});
-      if (followUpdateRecovery && started?.status !== 'waiting') {
-        const wakeName = started.name;
-        setImmediate(() => {
-          if (hub.closed) return;
-          require('./sessions.js').wakeOrdinary(hub, thread.id, wakeName).catch(() => {});
-          const delivery = hub.followDelivery || (() => {
-            try { return require('./project-follow-delivery.js'); } catch { return null; }
-          })();
-          delivery?.schedule?.(hub, thread.id);
-        });
-      }
-    }
+    } else await require('./threads.js').restartLead(hub, thread.id);
     await recordStart(hub, thread.id, null);
     return { queued: true, id: queuedMessage.id, at: queuedMessage.at };
   } catch (error) {

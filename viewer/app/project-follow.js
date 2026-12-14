@@ -124,7 +124,7 @@ function scheduleDelivery(hub, threadId) {
   const invoke = () => {
     if (hub.closed) return;
     try {
-      const delivery = require('./project-follow-delivery.js');
+      const delivery = hub.followDelivery || require('./project-follow-delivery.js');
       if (typeof delivery?.schedule === 'function') delivery.schedule(hub, threadId);
     } catch (error) {
       if (error?.code !== 'MODULE_NOT_FOUND') throw error;

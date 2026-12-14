@@ -394,14 +394,14 @@ async function assertLaunchQuota(hub, machine, body) {
   if (pending) throw appError(503, pending.reason);
 }
 
-async function startOnMachine(hub, machine, body) {
+async function startOnMachine(hub, machine, body, { retryOnTransportError = true } = {}) {
   let started;
   await require('./archive-confirmed.js').refuse(hub, body?.thread_id, 'the start');
   await assertLaunchQuota(hub, machine, body);
   try {
     started = await hub.call(machine, '/v1/sessions', 'POST', body, START_TIMEOUT_MS);
   } catch (error) {
-    if (error.status) throw error;
+    if (error.status || !retryOnTransportError) throw error;
     await assertLaunchQuota(hub, machine, body);
     started = await hub.call(machine, '/v1/sessions', 'POST', body, START_TIMEOUT_MS);
   }

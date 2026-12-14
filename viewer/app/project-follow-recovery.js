@@ -160,7 +160,7 @@ function publicStatus(hub, thread) {
     return {
       state: 'uncertain',
       paused_reason: 'uncertain_delivery',
-      text: 'Could not finish resuming chat automatically. Resume chat to retry.',
+      text: 'Could not resume chat. Choose Resume chat to retry.',
       resume_chat: true,
       blocks_send_now: true,
     };
@@ -296,7 +296,7 @@ async function stopAndConfirmExact(hub, thread, op, original) {
   try {
     stopRes = await hub.call(
       thread.machine,
-      `/v1/sessions/${encodeURIComponent(sessionName)}?follow_update_recovery=1`,
+      `/v1/sessions/${encodeURIComponent(sessionName)}/follow-update-recovery`,
       'DELETE',
       {
         operation_id: op.op_id,
@@ -322,7 +322,8 @@ async function stopAndConfirmExact(hub, thread, op, original) {
   }
 
   if (stopRes?.pending === true) {
-    return { stopped: false, admitted: true, pending: true };
+    const admitted = stopRes.operation_id === op.op_id && stopRes.session_instance === binding.session_instance;
+    return { stopped: false, admitted, pending: true };
   }
 
   if (stopRes?.state !== 'stopped') {
@@ -434,11 +435,7 @@ async function recordFailure(hub, threadId, opId, error) {
       thread._project_follow_recovery.last_error_phase = recordFailurePhase(error);
       thread._project_follow_recovery.updated_at = now;
     }
-    if (
-      !thread.sessions.some((s) => s.role === 'lead' && s.live)
-    ) {
-      require('./project-lead.js').consolidateQueues(thread);
-    }
+    // Keep each queue on its source session until the confirmed handoff.
     await hub.save(thread);
   }).catch(() => {});
 }
@@ -735,26 +732,17 @@ async function runManualOperation(hub, threadId, { createIfMissing = false } = {
   }
 
   try {
-    // Recheck before machine stop admission; even if local stop intent was saved, if the machine
-    // has not stopped or admitted a stop, matching settled evidence safely cancels the op.
-    if (!init.stopAdmitted && !init.stopConfirmed && typeof delivery?.reconcileAttempt === 'function') {
-      let canTrustReconcile = !init.stopDispatched;
-      if (!canTrustReconcile) {
-        const listed = await listMachineSessions(hub, init.threadSnapshot.machine).catch(() => null);
-        const matches = Array.isArray(listed) ? listed.filter((s) => s && s.name === init.originalSession) : [];
-        if (matches.length === 1 && matches[0].running !== false) {
-          canTrustReconcile = true;
-        }
-      }
-      if (canTrustReconcile) {
-        const rec = await delivery.reconcileAttempt(hub, threadId, {
-          sessionName: init.originalSession,
-          submitId: init.submitId,
-        });
-        if (rec && (rec.outcome === 'consumed' || rec.outcome === 'no_effect')) {
-          const cancelled = await cancelSettledOp(hub, delivery, sessions, threadId, init.opId, rec.outcome);
-          if (cancelled) return cancelled;
-        }
+    // Once stop intent is saved, only the exact machine stop route can distinguish
+    // an admitted stop with a lost reply from a stop request that never arrived.
+    if (!init.stopDispatched && !init.stopAdmitted && !init.stopConfirmed
+      && typeof delivery?.reconcileAttempt === 'function') {
+      const rec = await delivery.reconcileAttempt(hub, threadId, {
+        sessionName: init.originalSession,
+        submitId: init.submitId,
+      });
+      if (rec && (rec.outcome === 'consumed' || rec.outcome === 'no_effect')) {
+        const cancelled = await cancelSettledOp(hub, delivery, sessions, threadId, init.opId, rec.outcome);
+        if (cancelled) return cancelled;
       }
     }
 
@@ -898,9 +886,7 @@ async function runManualOperation(hub, threadId, { createIfMissing = false } = {
       started = await findExistingReplacement(hub, launchPlan.thread, launchPlan.op)
         .catch((error) => { throw taggedError('start', error); });
       if (!started) {
-        await require('./archive-confirmed.js').refuse(hub, threadId, 'the start')
-          .catch((error) => { throw taggedError('start', error); });
-        started = await hub.call(launchPlan.thread.machine, '/v1/sessions', 'POST', launchPlan.op.replacement_body, START_TIMEOUT_MS)
+        started = await sessions.startOnMachine(hub, launchPlan.thread.machine, launchPlan.op.replacement_body, { retryOnTransportError: false })
           .catch((error) => { throw taggedError('start', error); });
       }
       if (!matchesReplacementIdentity(started, launchPlan.thread, launchPlan.op)) {
@@ -963,9 +949,7 @@ async function runManualOperation(hub, threadId, { createIfMissing = false } = {
           op.updated_at = new Date().toISOString();
           await hub.save(thread);
         });
-        await require('./archive-confirmed.js').refuse(hub, threadId, 'the start')
-          .catch((error) => { throw taggedError('start', error); });
-        started = await hub.call(launchPlan.thread.machine, '/v1/sessions', 'POST', startBody, START_TIMEOUT_MS)
+        started = await sessions.startOnMachine(hub, launchPlan.thread.machine, startBody, { retryOnTransportError: false })
           .catch((error) => { throw taggedError('start', error); });
         if (!matchesReplacementIdentity(started, launchPlan.thread, launchPlan.op)) {
           throw taggedError('start', appError(409, `replacement session identity mismatch for ${launchPlan.op.replacement_name}`));
@@ -987,7 +971,12 @@ async function runManualOperation(hub, threadId, { createIfMissing = false } = {
 function coalesceManualRecovery(hub, threadId, { createIfMissing = false } = {}) {
   hub._followRecoveries ||= new Map();
   const existing = hub._followRecoveries.get(threadId);
-  if (existing) return existing;
+  if (existing) {
+    if (!createIfMissing) return existing;
+    return existing.then((result) => (result.waitingForResume || result.reason === 'no-operation'
+      ? coalesceManualRecovery(hub, threadId, { createIfMissing: true })
+      : result));
+  }
   const promise = runManualOperation(hub, threadId, { createIfMissing })
     .finally(() => {
       if (hub._followRecoveries?.get(threadId) === promise) {

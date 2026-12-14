@@ -95,11 +95,9 @@ function wireTruthfulMachine(hub, machine, hooks = {}) {
     }
 
     if (endpoint.startsWith('/v1/sessions/') && method === 'DELETE') {
-      const qIndex = endpoint.indexOf('?');
-      const pathOnly = qIndex >= 0 ? endpoint.slice(0, qIndex) : endpoint;
-      const query = qIndex >= 0 ? new URLSearchParams(endpoint.slice(qIndex + 1)) : new URLSearchParams();
-      const targetName = decodeURIComponent(pathOnly.slice('/v1/sessions/'.length));
-      if (query.get('follow_update_recovery') !== '1') {
+      const parts = endpoint.split('/');
+      const targetName = decodeURIComponent(parts[3]);
+      if (parts[4] !== 'follow-update-recovery') {
         wire.genericDeletes.push({ targetName, endpoint, body });
         return origCall(machineName, endpoint, method, body, timeout);
       }
@@ -155,7 +153,7 @@ function wireTruthfulMachine(hub, machine, hooks = {}) {
 
       sess.follow_update_recovery_stop = structuredClone(body);
       if (hooks.pendingStop && await hooks.pendingStop(targetName, body, sess)) {
-        return { pending: true, state: 'running' };
+        return { pending: true, state: 'running', operation_id: body.operation_id, session_instance: body.session_instance };
       }
 
       wire.actualStops.push({ targetName, body: structuredClone(body) });
@@ -461,7 +459,7 @@ test('routes: browser auth, same-origin, project-lead guard, and projected follo
 });
 
 test('C1: follow-update unexpected-end wake preserves decisions, accepts concurrent message once, and bounds auto retries', async (t) => {
-  const { hub, machine } = await hubFixture(t);
+  const { hub, machine, ordinaryId } = await hubFixture(t);
   const delivery = makeFakeDelivery();
   hub.followDelivery = delivery;
 
@@ -499,10 +497,10 @@ test('C1: follow-update unexpected-end wake preserves decisions, accepts concurr
     }];
     current.cards.push(openQuestion, closedNeeds);
     current._project_follows = {
-      'src-1': { thread_id: 'src-1', status: 'active', generation: 1 },
+      [ordinaryId]: { thread_id: ordinaryId, status: 'active', generation: 1 },
     };
     current._project_follow_pending = {
-      'src-1:1:f1': { key: 'src-1:1:f1', fact_id: 'f1', source_thread_id: 'src-1', seq: 1, generation: 1, status: 'pending' },
+      [ordinaryId + ':1:f1']: { key: ordinaryId + ':1:f1', fact_id: 'f1', source_thread_id: ordinaryId, seq: 1, generation: 1, status: 'pending' },
     };
     projectFollow.authorizeFollowWrite(current);
     await hub.save(current);
@@ -572,15 +570,17 @@ test('C1: follow-update unexpected-end wake preserves decisions, accepts concurr
   // Bounded 1-attempt recovery on unexpected end: failed recovery does not retry on later updates.
   hub.call = wrappedCall;
   await settings.update(hub, (v) => { v.saved_dirs.push({ machine: 'hub', path: '/tmp/project-bounded', name: 'project-bounded' }); });
+  const source2 = emptyThread({ machine: 'hub', project: '/tmp/project-bounded' });
+  await hub.save(source2);
   const thread2 = await projectLead.ensure(hub, { machine: 'hub', path: '/tmp/project-bounded' });
   await hub.withThread(thread2.id, async () => {
     const t2 = await hub.thread(thread2.id);
     t2.sessions = [{ name: `wc-${t2.id}-lead`, role: 'lead', cli: 'codex', provider: 'gpt', live: false, status: 'ended', queue: [] }];
     t2._project_follows = {
-      s1: { thread_id: 's1', status: 'active', generation: 1 },
+      [source2.id]: { thread_id: source2.id, status: 'active', generation: 1 },
     };
     t2._project_follow_pending = {
-      's1:1:f1': { key: 's1:1:f1', fact_id: 'f1', source_thread_id: 's1', seq: 1, generation: 1, status: 'pending' },
+      [source2.id + ':1:f1']: { key: source2.id + ':1:f1', fact_id: 'f1', source_thread_id: source2.id, seq: 1, generation: 1, status: 'pending' },
     };
     projectFollow.authorizeFollowWrite(t2);
     await hub.save(t2);
@@ -599,7 +599,7 @@ test('C1: follow-update unexpected-end wake preserves decisions, accepts concurr
   machine.startOk = true;
   await hub.withThread(thread2.id, async () => {
     const t2 = await hub.thread(thread2.id);
-    t2._project_follow_pending['s1:1:f2'] = { key: 's1:1:f2', fact_id: 'f2', source_thread_id: 's1', seq: 2, generation: 1, status: 'pending' };
+    t2._project_follow_pending[source2.id + ':1:f2'] = { key: source2.id + ':1:f2', fact_id: 'f2', source_thread_id: source2.id, seq: 2, generation: 1, status: 'pending' };
     projectFollow.authorizeFollowWrite(t2);
     await hub.save(t2);
   });
@@ -776,6 +776,7 @@ test('C3: lost start reply + new Hub before queue transfer adopts exact replacem
     id: 'n-answer-during',
     kind: 'needs',
     title: 'Database migration window',
+    body: 'Save the backup before the schema migration.',
     reason: 'Needs weekend maintenance approval',
     actions: [{ label: 'Proceed' }, { label: 'Delay' }],
     answered: false,
@@ -937,6 +938,7 @@ test('C3: lost start reply + new Hub before queue transfer adopts exact replacem
   assert.match(repMachine.raw_submits[1], /Canary/);
   assert.match(repMachine.raw_submits[1], /Blue-Green/);
   assert.match(repMachine.raw_submits[4], /Database migration window/);
+  assert.match(repMachine.raw_submits[4], /Save the backup before the schema migration/);
   assert.match(repMachine.raw_submits[4], /Proceed/);
   const repSession = finalThread.sessions.find((s) => s.name === expectedReplacementName);
   const sentIds = [...(finalThread.sent || []), ...(repSession.sent || [])].map((e) => e.queue_id || e.id);
@@ -1509,4 +1511,54 @@ test('D19 zero-input Resume, publicStatus privacy, failed-op background reconcil
   const zChat = (await routeCall(hub, 'GET', `/threads/${zThread.id}/chat`)).body;
   assert.equal(zChat.items.length, 0);
   assert.equal((await hub.thread(zThread.id)).unread, undefined);
+});
+
+test('late evidence after an admitted stop with a lost reply completes the same recovery', async (t) => {
+  let lateEvidence = false;
+  const { hub, machine, wire } = await hubFixture(t, {
+    wireHooks: {
+      settledForStop: () => (lateEvidence ? 'consumed' : null),
+      pendingStop: () => {
+        if (lateEvidence) return false;
+        throw Object.assign(new Error('stop reply lost after admission'), { status: 503 });
+      },
+    },
+  });
+  const delivery = makeFakeDelivery({
+    reconcileAttempt: () => ({ outcome: lateEvidence ? 'consumed' : 'uncertain' }),
+  });
+  hub.followDelivery = delivery;
+  const conversation = await projectLead.ensure(hub, { machine: 'hub', path: project });
+  const name = `wc-${conversation.id}-lead`;
+  const instance = 'inst-stop-lost-reply';
+  seedMachineSession(machine, conversation.id, name, { session_instance: instance, pane_generation: 1 });
+  await hub.withThread(conversation.id, async () => {
+    const thread = await hub.thread(conversation.id);
+    thread.sessions = [{
+      name, role: 'lead', live: true, status: 'ready', cli: 'codex', provider: 'gpt',
+      session_instance: instance, pane_generation: 1,
+      queue: [{
+        id: 'lost-stop-update', source: 'follow_update', submit_id: 'lost-stop-submit',
+        _lead_input: { state: 'uncertain', protocol: 'legacy', session_instance: instance, pane_generation: 1 },
+      }],
+    }];
+    await hub.save(thread);
+  });
+
+  await assert.rejects(recovery.resume(hub, conversation.id), /stop reply lost/);
+  const before = (await hub.thread(conversation.id))._project_follow_recovery;
+  assert.equal(before.stop_dispatched, true);
+  assert.equal(before.stop_admitted, false);
+  assert.equal(machine.sessions.get(name).running, true);
+  assert.equal(machine.sessions.get(name).follow_update_recovery_stop.operation_id, before.op_id);
+
+  lateEvidence = true;
+  const restored = await recovery.resume(hub, conversation.id);
+  assert.equal(restored.resumed, true);
+  assert.equal(wire.recoveryDeletes.length, 2);
+  assert.equal(wire.recoveryDeletes[1].body.operation_id, before.op_id);
+  assert.equal(wire.settledDeletes.length, 0);
+  assert.equal(wire.actualStops.length, 1);
+  assert.equal(wire.starts.length, 1);
+  assert.equal((await hub.thread(conversation.id))._project_follow_recovery, undefined);
 });
