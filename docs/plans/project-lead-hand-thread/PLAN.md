@@ -39,9 +39,11 @@ Log and is deleted from here.
 - **Recommendation:** Option 2 (or Option 1 if Collin frequently asks the project lead for broad research) — keep project chat simple and lean unless he actually hits scout limits in project chat.
 
 ### Q4: Overlap with e2825bec7f77 (Attach files in project-lead chat): shares project-lead runtime and UI files (`project-lead-actions.js`, `wc.js`, `protocol/app/project-lead.md`, `thread.js`, `assistant-popup.js`)
-- **Context:** `e2825bec7f77` is part 5 of the same package and is currently in `verifying`. Messaged its lead to confirm touched files and timing.
-- **Options:** Keep the plan as it is / coordinate once peer replies (or mark moot if `e2825bec7f77` finishes first).
-- **Recommendation:** Wait until its turn and re-check `session leads --all-projects`.
+- **Context:** `e2825bec7f77` is part 5 of the same package, currently in Full verification (no PR yet). Its lead confirmed:
+  - Uses `attachments`, `handoffs` (file-transfer history — so our delegation actions should use `delegate` / `delegations`, not `handoffs`), and file-bearing `message` in `project-lead-actions.js` / `wc.js`.
+  - Touches composer Send/take-back/message rendering in `thread.js` and `assistant-popup.js`; delegation controls in the header/dropdown have low direct overlap.
+- **Options:** Keep the plan as it is / coordinate once its turn comes (or mark moot if `e2825bec7f77` finishes first).
+- **Recommendation:** Re-check `session leads --all-projects` when Q4's turn comes; avoid the `handoffs` action name either way.
 
 ## Watch List
 
