@@ -612,7 +612,9 @@ module.exports = {
       const item = res.rows[queueIdx];
       const qId = item.row?.attachment?.id || item.row?.attachment?.queued_command_id || item.row?.uuid || null;
       const tail = res.rows.slice(queueIdx + 1);
-      const discardIdx = tail.findIndex(r => isClaudeQueuedDiscardRow(r.row, receipt, item, res.rows));
+      const discardIdx = tail.findIndex(r =>
+        (receipt.kind !== 'follow_update' || isClaudeMainSessionRow(r.row, boundary.cli_session_id)) &&
+        isClaudeQueuedDiscardRow(r.row, receipt, item, res.rows));
       const queuedRecord = { offset: item.offset, end_offset: item.endOffset, ...(qId ? { queued_id: qId } : {}), type: 'queued_command' };
       const inlineText = claudeInlineQueuedText(item.row);
       if (inlineText && isClaudeMainSessionRow(item.row, boundary.cli_session_id)) {
