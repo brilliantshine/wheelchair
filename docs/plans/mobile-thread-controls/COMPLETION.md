@@ -6,6 +6,9 @@ verified-by:
   - round: 1
     lane: Gemini / gemini-4-neon
     checks: GPT / gpt-6.1-terra
+  - round: 2
+    lane: Gemini / gemini-4-neon
+    checks: GPT / gpt-6.1-terra
 ---
 
 # Completion Report — Less intrusive mobile thread buttons
@@ -104,11 +107,28 @@ The accepted independent report on `b1f5a2daf68f528b3ee043d8528b89345e180d3b` re
 
 ### Full run and later checks
 
-Pending successful full run after remediation.
+The repository runner executed with five browser workers and three Node test workers after timing failures in the first run.
+
+```text
+commit 779cd38077829b24799197a0f1a2acd106878ab1
+suite viewer-browser exit 0 seconds 1471
+suite viewer-node exit 0 seconds 604
+suite machine exit 1 seconds 803
+suite test-support exit 0 seconds 79
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 17
+suite install exit 0 seconds 83
+suite sudo-helper exit 0 seconds 9
+suite secret-helper exit 0 seconds 34
+```
+
+The machine suite reported only `tool names do not dispatch outside connectors` with `ERR_ASSERTION` on the Gemini comparisons at `viewer/pages/settings.js:2801` and `:2803`. The same test and assertion reproduced at comparison commit `7dcea8804446fd83ff06e317b233f5013e7722f8` using `node test-support/supervised-run.js --timeout-ms 1200000 --label machine -- node --test machine/test/name-guard.test.js`. All other suites exited 0.
+
+Focused checks on later commits: None. The verified revision is the full-run target.
 
 ## Known gaps / residual risks
 
-Independent re-verification and full-run coverage remain pending. The focused name-guard failure also occurs at the comparison commit. The earlier full run recorded two other failures that passed isolated retries at both revisions. Their files remain in the retry coverage.
+No remaining branch regression was reported by the verifier or the repository full run. The machine name-guard assertion reproduced at the comparison commit. The discovery and HTTP handoff failures from the earlier run passed during re-verification and the final full run.
 
 ## Remediation rounds
 
@@ -140,3 +160,7 @@ app-assistant-popup.spec.js app-ui.spec.js: exit 0, 148 passed
 ```
 
 The source-line map refreshed two guide pages for the navigation edits. The approved mockup files retain their approved content.
+
+### Round 2 — independent re-verification
+
+The verifier returned PASS at `779cd38077829b24799197a0f1a2acd106878ab1`. The three Spec browser commands passed 148, 488 and 224 tests. The retry browser files passed 265 tests with 31 skipped, and the viewer Node handoff retry passed all 11 tests. The verifier compared and reported all three approved mobile screenshots.
