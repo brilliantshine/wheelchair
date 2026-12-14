@@ -215,7 +215,7 @@ Update the project-lead role and the [assistant and project lead guide](../../gu
 | T2 | Store and authorize memory, resolve evidence and hide tool details for C1 (tricky) | Hub memory, project-lead actions, CLI and chat projection | Standard GPT xhigh (gpt-6.1-terra) | wc-e3ed47db7e64-worker-9 | Memory, project lead and chat suites | in_progress |
 | T3 | Build the five approved screens and check C2 and C4 (tricky) | Conversation and Threads pages and browser fixtures | Standard GPT high (gpt-6.1-terra) | wc-e3ed47db7e64-worker-6 | Project lead browser and assistant render suites | done |
 | T4 | Update project-lead instructions and guide, and verify fresh machine copies (tricky) | Project-lead role, guide and machine project-lead fixture | Standard GPT (gpt-6.1-terra) | wc-e3ed47db7e64-worker-4 | Machine project lead and message-start, protocol rules | done |
-| T5 | Bind chat corrections to the delivered human turn (tricky) | Machine provenance relay and hub correction proof helper | Standard GPT high (gpt-6.1-terra) | wc-e3ed47db7e64-worker-11 | Project memory proof and machine project lead suites | in_progress |
+| T5 | Bind chat corrections to the delivered human turn (tricky) | Machine provenance relay and hub correction proof helper | Standard GPT high (gpt-6.1-terra) | wc-e3ed47db7e64-worker-11 | Project memory proof and machine project lead suites | done |
 
 ## Log
 
@@ -230,3 +230,6 @@ Update the project-lead role and the [assistant and project lead guide](../../gu
 - 2026-12-13 — Choice: T3, editor: retain a draft in the current page while the panel is closed and discard it on Cancel or All memory.
 - 2026-12-13 — Choice: T3, Threads: use current project status to support older list projections.
 - 2026-12-13 — T3 accepted (band: self): 48 browser cases and 3 assistant render checks passed against the worker commit. Reviewed all five built viewports against the agreed mockups. The worker captures under /tmp were unavailable to comparison custody. Real hub C2 and C4 and the retired rows remain integration checks.
+- 2026-12-13 — Choice: T5, proof: accept normalized text present in the verified human message and leave explicit-correction interpretation to the role.
+- 2026-12-13 — Choice: T5, machine relay: require positive submission evidence for legacy turns and match the forwarded turn sequence against the hub hold.
+- 2026-12-13 — T5 accepted (band: self): re-ran all 3 hub proof and 29 machine tests. Reviewed the separate enrolled and legacy proof paths.
