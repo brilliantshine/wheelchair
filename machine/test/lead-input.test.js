@@ -1941,7 +1941,7 @@ test('enrolled follow_update on /submit enforces authority fence, normalizes rec
     const missing = await api(env, 'GET', `/v1/lead-input/${session.name}/receipts/fu-missing`);
     assert.equal(missing.status, 200);
     assert.equal(missing.body.disposition, 'absent');
-    assert.deepEqual(missing.body.follow_update, { state: 'uncertain', turn_ended: false });
+    assert.equal(Object.hasOwn(missing.body, 'follow_update'), false);
 
     const submitId = 'fu-enr-1';
     const text = `[wc:follow-update ${submitId}]\nThread t2 is blocked.`;
