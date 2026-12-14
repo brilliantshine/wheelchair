@@ -35,6 +35,7 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D9 | Scoped follow-update fence (W3): use hub-authoritative `followTurnScope(thread, session)` + machine-side `follow_update_delegated` flag (relaying delegated turns synchronously to hub, computing `allowedTargets = turn.delegated_thread_ids ∩ active(_project_delegations)` on every call, never mixing delegated and non-delegated facts in one turn), rather than adding a separate `delegation_wake` turn channel. | Compared against a separate turn channel: avoids duplicating ~2,000 lines of delivery/recovery/hiding and queue-ordering races while enforcing immediate mid-turn Stop revocation on the hub and zero regression for non-delegated follows. | adopted |
 | D10 | `deriveSourceFacts` additions (W2): emit `delegation_only: true` facts for open `offer` cards and open broken `check` cards (skipping running `post_verify` to avoid wakeup spam), delivered only when delegation is active for that source thread. | Lets a delegated project lead wake when a thread offers planning or reports a broken check without adding noise to plain follow subscriptions. | defaulted |
 | D11 | `PAIR_LIMIT` for delegated threads (W4): keep the 20 messages/thread/hour safety ceiling, reset its window on delegation activation (`budget_reset_at`), and on limit hit record `limit_paused_at` and return a clear `422` instructing the project lead to post a `needs` card in project-lead chat so it escalates cleanly instead of stalling. | Preserves runaway-loop protection while giving Collin an immediate visible escalation and one-reply reset. | defaulted |
+| D12 | Continue plan review after Round 3 check-in (`317ed387-ff0d-49c5-a451-d93564a5d9a4`): Collin pressed Keep going, resetting the soft check-in interval to run the next review round on the updated Spec. | Chosen by Collin (`317ed387-ff0d-49c5-a451-d93564a5d9a4`) after Round 3. | user |
 
 ## Spec
 
@@ -386,7 +387,7 @@ npm --prefix viewer run test:browser -- test/app-assistant-popup.spec.js
 | mechanics | major | Recovery predicate checked `!ended_at`, whereas hub completion marks `state: 'ended'`. | upheld | Switched recovery predicate to `endedSession._follow_update_turn?.state !== 'ended'` (`project-follow-delivery.js:803`, `sessions.js:3752`) (§1.3). |
 | mechanics | major | Rebuilt `/chat` cache proof sampled `delegationKey` after `onDueWork` instead of from the rendered response snapshot. | upheld | Captured `delegationKey` from the rendered response snapshot before `onDueWork` (`chat-cache.js:465`) and compared against fresh state in `isDynamicProofCurrent` and `freshAfterDueWork` (§5). |
 
-**Pending review decision:** Soft check-in `needs` card after 3 unclean rounds (Round 3) — awaiting Collin's choice ("Keep going" or "Talk about it"). Card ID: `317ed387-ff0d-49c5-a451-d93564a5d9a4`.
+*(Soft check-in `317ed387-ff0d-49c5-a451-d93564a5d9a4` resolved by D12: Keep going.)*
 
 ## Prior Work
 
@@ -405,3 +406,4 @@ npm --prefix viewer run test:browser -- test/app-assistant-popup.spec.js
 - 2026-12-14: Triaged Round 1 (`unclean`, 23 findings upheld across intent + mechanics) and revised Spec §§1–7 to resolve every finding.
 - 2026-12-14: Triaged Round 2 (`unclean`, intent clean, 13 mechanics findings upheld) and applied surgical fixes across §§1.2–5.
 - 2026-12-14: Triaged Round 3 (`unclean`, intent clean, 9 mechanics findings upheld), fixed all 9 in Spec §§1.3–5, and recorded pending soft check-in `needs` card for Collin.
+- 2026-12-14: Collin chose Keep going on `317ed387-ff0d-49c5-a451-d93564a5d9a4` (logged as D12), resetting the soft check-in interval.
