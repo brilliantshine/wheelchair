@@ -77,7 +77,7 @@ None.
 ## Review Rounds
 n### Round 1 — 2026-12-13
 
-**Lanes:** intent and mechanics pending.
+**Lanes:** intent GPT / gpt-6.2-sol, mechanics Gemini / gemini-4-neon. Cross-family review.
 
 **Input:** `12b1475a217c1bc89bebf70fce738d9c34a2cd65`. **State:** reserved.
 
