@@ -560,6 +560,8 @@ function appendRecentFact(follow, fact, deliveredAt) {
     delivered_at: deliveredAt,
   });
   if (follow.recent_facts.length > HISTORY_LIMIT) {
+    // Keep the recap window in source order when a stopped session settles late.
+    follow.recent_facts.sort(compareEntriesSameSource);
     follow.recent_facts.splice(0, follow.recent_facts.length - HISTORY_LIMIT);
     follow.truncated = true;
   }
