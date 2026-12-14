@@ -9,18 +9,30 @@ const setting = (page, assistant) => page.evaluate(async (value) => {
   if (!res.ok) throw new Error('preferences ' + res.status);
 }, assistant);
 
-async function clearConversation(page) {
+async function navLauncher(page) {
+  const launcher = page.locator('#app-nav > .wc-asst-float');
+  await expect(launcher).toBeVisible();
+  expect(await launcher.evaluate((el) => el.previousElementSibling?.matches('.needs-count'))).toBe(true);
+  return launcher;
+}
+
+async function ownsCenter(locator) {
+  await expect(locator).toBeVisible();
+  await expect.poll(() => locator.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return hit === el || el.contains(hit);
+  })).toBe(true);
+}
+
+async function clearConversation(page, latest) {
   await page.locator('#chat').evaluate((chat) => {
     let el = chat;
     while (el) { el.scrollTop = el.scrollHeight; el = el.parentElement; }
     window.scrollTo(0, document.body.scrollHeight);
   });
-  await expect.poll(() => page.evaluate(() => {
-    const button = document.querySelector('.wc-asst-float').getBoundingClientRect();
-    const overlaps = (r) => r.width > 0 && r.height > 0 && r.left < button.right && r.right > button.left && r.top < button.bottom && r.bottom > button.top;
-    return [...document.querySelectorAll('#chat *'), document.querySelector('#composer')]
-      .filter((el) => overlaps(el.getBoundingClientRect())).map((el) => el.outerHTML.slice(0, 120));
-  })).toEqual([]);
+  await ownsCenter(page.locator('#chat').getByText(latest, { exact: true }));
+  await ownsCenter(page.locator('#msg'));
 }
 
 let ctx;
@@ -40,33 +52,44 @@ test.describe('assistant phone spacing', () => {
       await ctx.timedTranscript(thread.id, lines);
       await page.goto(`${ctx.server.url}/app/thread?id=${thread.id}`);
       await expect(page.locator('#chat')).toContainText(count === 1 ? 'Go ahead' : 'Message 29');
-      await expect(page.locator('.wc-asst-float')).toBeVisible();
-      await clearConversation(page);
+      await navLauncher(page);
+      await clearConversation(page, count === 1 ? 'Go ahead' : 'Message 29');
       if (count === 1) {
         await ctx.timedTranscript(thread.id, [...lines, line('assistant', 'Lead reply arrived', 31)]);
         await expect(page.locator('#chat')).toContainText('Lead reply arrived', { timeout: 15000 });
-        await clearConversation(page);
+        await clearConversation(page, 'Lead reply arrived');
       }
     });
   }
 
   for (const [name, width, height] of [['phone', 390, 844], ['desktop', 1280, 800]]) {
-    test(`${name} padding changes only on phone with the assistant on`, async ({ page }) => {
+    test(`${name} padding stays equal across the assistant toggle`, async ({ page }) => {
       await page.setViewportSize({ width, height });
       const thread = await ctx.make({ cli: 'claude' });
       await ctx.timedTranscript(thread.id, [line('human', 'Go ahead', 0)]);
       await page.goto(`${ctx.server.url}/app/thread?id=${thread.id}`);
       await expect(page.locator('#chat')).toContainText('Go ahead');
+      await expect(page.locator('.wc-asst-float')).toHaveCount(0);
       const off = await page.locator('#chat').evaluate((el) => getComputedStyle(el).paddingBottom);
       await setting(page, 'on');
       await page.reload();
-      await expect(page.locator('.wc-asst-float')).toBeVisible();
+      const launcher = page.locator('.wc-asst-float');
+      await expect(launcher).toBeVisible();
+      if (name === 'phone') {
+        await navLauncher(page);
+        await clearConversation(page, 'Go ahead');
+        expect(await launcher.evaluate((el) => !document.querySelector('#chat').contains(el))).toBe(true);
+      } else {
+        expect(await launcher.evaluate((el) => el.parentElement === document.body && getComputedStyle(el).position === 'fixed')).toBe(true);
+      }
+      await launcher.focus();
+      await expect(launcher).toBeFocused();
       const on = await page.locator('#chat').evaluate((el) => getComputedStyle(el).paddingBottom);
-      if (name === 'phone') expect(parseFloat(on)).toBeGreaterThan(parseFloat(off));
-      else expect(on).toBe(off);
+      expect(on).toBe(off);
       await setting(page, 'off');
       await page.reload();
       await expect(page.locator('#chat')).toContainText('Go ahead');
+      await expect(page.locator('.wc-asst-float')).toHaveCount(0);
       expect(await page.locator('#chat').evaluate((el) => getComputedStyle(el).paddingBottom)).toBe(off);
     });
   }
@@ -79,6 +102,7 @@ test('jump to latest remains clickable above a long thread', async ({ page }) =>
   await ctx.timedTranscript(thread.id, Array.from({ length: 80 }, (_, i) => line('human', `Message ${i}`, i)));
   await page.goto(`${ctx.server.url}/app/thread?id=${thread.id}`);
   await expect(page.locator('#chat')).toContainText('Message 79');
+  await navLauncher(page);
   await page.evaluate(() => window.scrollTo(0, 0));
   const jump = page.locator('#jump-bottom');
   await expect(jump).toBeVisible();
@@ -89,5 +113,5 @@ test('jump to latest remains clickable above a long thread', async ({ page }) =>
   if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/r7-jump.png` });
   await jump.click();
   await expect(jump).toBeHidden();
-  await clearConversation(page);
+  await clearConversation(page, 'Message 79');
 });
