@@ -39,6 +39,12 @@ verified-by:
   - round: 6
     lane: Gemini gemini-4-neon
     checks: Standard GPT and Gemini implementation with GPT T19 and T20 remediation
+  - round: 7
+    lane: GPT gpt-6.2-sol
+    checks: Standard GPT and Gemini implementation with GPT T21 remediation
+  - round: 7
+    lane: Gemini gemini-4-neon
+    checks: Standard GPT and Gemini implementation with GPT T21 remediation
 ---
 
 # Completion Report — Attach files in project-lead chat
@@ -299,3 +305,7 @@ The GPT verifier identified a distinct transcript issue on both chat routes. A u
 [T21](reports/T21.md) matches eligible structured receipts to the transcript turn before interpreting control-like text. It preserves the exact body and attachment association, actual replies, authenticated visibility and ordinary context notices. Receipt identity and the display body participate in cache validity. The regression covers both HTTP chat routes after a warm read and checks private and replies-only publication, UUID-only matching, stale-cache changes and unchanged unstructured snapshot read counts. An independent rerun on `c04a1a546665b36dca1a3262e511356c14648718` passed 201 Spec hub tests and 224 connector, chat, transcript-tail, delivery and attachment history tests.
 
 C1 passed after integration on `41084c1a5c079c23c3de4531bbdd437a89698357`. The next independent round retains both prior full-run retry files.
+
+### Attempt 7 · Pi and Codex delivered transcript paths
+
+Both verifiers checked `73406a9baa719b503436fca85fbb27efef948134` and passed C1 and both prior full-run browser files. The GPT verifier reproduced two provider-specific boundaries of the delivered transcript issue. Pi has no legacy send coordinate to use when reconciling its transcript, and Codex can drop a literal wrapper-shaped input before the shared renderer sees it. [Remediation 7](REMEDIATION-7.md) records the exact two reports, production paths and separate repair briefs. These form the second remediation of the delivered transcript gap.
