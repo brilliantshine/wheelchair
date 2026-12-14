@@ -76,3 +76,50 @@ test('S4 observeTerminalState: Codex model picker sets focus !== composer', () =
   assert.equal(obsPartial.overlay, 'model_picker');
   assert.notEqual(obsPartial.focus, 'composer');
 });
+
+test('S4 Decision 15: Antigravity feedback survey is an overlay and only the exact survey returns dismissOverlayKeys ["0"]', () => {
+  const agy = connectors.machine('agy');
+  const exactSurvey = [
+    'Done with the task.',
+    '',
+    "How's the CLI experience so far?",
+    'Help us improve: [1] Good [2] Fine [3] Bad [0] Skip',
+  ].join('\n');
+  const obsExact = agy.observeTerminalState({}, exactSurvey);
+  assert.equal(obsExact.focus, 'modal');
+  assert.equal(obsExact.composer.focused, false);
+  assert.deepEqual(agy.dismissOverlayKeys({}, exactSurvey), ['0']);
+
+  // Single-line variant
+  const singleLine = "Finished.\nHow's the CLI experience so far? Help us improve: [1] Good [2] Fine [3] Bad [0] Skip\n";
+  assert.equal(agy.observeTerminalState({}, singleLine).focus, 'modal');
+  assert.deepEqual(agy.dismissOverlayKeys({}, singleLine), ['0']);
+
+  // Partial survey (missing Skip option) stays an overlay, never auto-dismissed
+  const partialSurvey = "Done.\nHow's the CLI experience so far?\n[1] Good [2] Fine";
+  assert.equal(agy.observeTerminalState({}, partialSurvey).focus, 'modal');
+  assert.equal(agy.dismissOverlayKeys({}, partialSurvey), null);
+
+  // Survey combined with extra dialog text stays an overlay, never auto-dismissed
+  const surveyPlusExtra = `${exactSurvey}\nConfirm deleting branch? [y/N]`;
+  assert.equal(agy.observeTerminalState({}, surveyPlusExtra).focus, 'modal');
+  assert.equal(agy.dismissOverlayKeys({}, surveyPlusExtra), null);
+
+  // Survey combined with permission prompt stays a prompt, never auto-dismissed
+  const surveyPlusPerm = `${exactSurvey}\nRequesting permission for: bash\nRun this command?\n> 1. Allow`;
+  assert.equal(agy.observeTerminalState({}, surveyPlusPerm).focus, 'prompt');
+  assert.equal(agy.dismissOverlayKeys({}, surveyPlusPerm), null);
+
+  // Historical survey in scrollback above an active idle composer is not an overlay
+  const inScrollback = [
+    exactSurvey,
+    '──────────────────────────',
+    '> ',
+    '──────────────────────────',
+    'auto · ? for shortcuts',
+  ].join('\n');
+  const obsScrollback = agy.observeTerminalState({}, inScrollback);
+  assert.equal(obsScrollback.focus, 'composer');
+  assert.equal(obsScrollback.composer.empty, true);
+  assert.equal(agy.dismissOverlayKeys({}, inScrollback), null);
+});
