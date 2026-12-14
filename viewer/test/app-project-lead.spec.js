@@ -665,27 +665,29 @@ for (const [name, size] of SIZES) {
   });
 }
 
-test('Threads opens the current lead despite a later retired row; old link remains readable (route doubles)', async ({ page }) => {
-  const ordinary = await make('/tmp/work/fieldnotes', 'Planning');
+test('Threads creates the current lead after re-addition and keeps the retired history readable', async ({ page }) => {
+  const project = '/tmp/work/fieldnotes';
+  const folder = { name: 'Fieldnotes', machine: 'hub', path: project };
+  const ordinary = await make(project, 'Planning');
   await settings({ project_leads: 'on' });
-  const current = await leadFor('/tmp/work/fieldnotes');
-  await seed(current, ordinary.id, [['assistant', 'Retired history remains readable.', '2026-01-01T00:00:00.000Z']], false);
-  const old = 'retired-double';
-  await page.route('**/api/threads?view=list', async route => {
-    const response = await route.fetch(); const body = await response.json();
-    const row = body.threads.find(t => t.id === current);
-    body.threads.unshift({ ...row, id: old, project_lead_retired: true, updated_at: '2099-01-01T00:00:00Z' });
-    await route.fulfill({ response, json: body });
+  const old = await leadFor(project);
+  await seed(old, ordinary.id, [['assistant', 'Retired history remains readable.', '2026-01-01T00:00:00.000Z']], false);
+  const removed = await api(ctx, '/projects/remove', { method: 'POST', body: { machine: 'hub', path: project } });
+  expect(removed.status, JSON.stringify(removed.body)).toBe(200);
+  const added = await api(ctx, '/settings/saved-dirs', { method: 'POST', body: folder });
+  expect(added.status, JSON.stringify(added.body)).toBe(201);
+  await ctx.patch(old, (record) => {
+    record.updated_at = '2099-01-01T00:00:00.000Z';
+    record.sessions[0].ended_at = record.updated_at;
   });
-  await page.route(`**/api/threads/${old}/chat**`, async route => {
-    const url = route.request().url().replace(old, current); const response = await route.fetch({ url, headers: { ...route.request().headers(), 'if-none-match': '' } });
-    const body = await response.json(); body.thread.id = old; body.thread.project_lead_retired = true;
-    await route.fulfill({ response, json: body });
-  });
+  const projectStatus = () => api(ctx, '/project-lead?' + new URLSearchParams({ machine: 'hub', project }));
+  expect((await projectStatus()).body.thread).toBeNull();
   await open(page, 'threads');
-  await expect(page.locator(`.lead-row[data-id="${current}"]`)).toBeVisible();
   await page.locator('.lead-row a.title').click();
-  await page.waitForURL(new RegExp('id=' + current));
+  await page.waitForURL(/\/thread\?id=/);
+  const current = new URL(page.url()).searchParams.get('id');
+  expect(current).not.toBe(old);
+  expect((await projectStatus()).body).toMatchObject({ thread: current, lead_live: false });
   await thread(page, old);
   await expect(page.getByLabel('Chat').getByText('Retired history remains readable.')).toBeVisible();
   await expect(page.getByText(/Project removed/)).toBeVisible();
