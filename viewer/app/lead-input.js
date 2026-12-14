@@ -718,6 +718,7 @@ function clearCompletionHold(target, { turnId = null, submitId = null } = {}) {
   let cleared = false;
   if (target?.active_turns && typeof target.active_turns === 'object') {
     for (const [k, rec] of Object.entries(target.active_turns)) {
+      if (rec.kind === 'follow_update' && rec.submit_id && submitId !== rec.submit_id) continue;
       const idMatch = !submitId || !rec.submit_id || rec.submit_id === submitId;
       const turnMatch = !turnId || !rec.turn_id || rec.turn_id === turnId;
       if (idMatch && turnMatch) {
@@ -731,9 +732,10 @@ function clearCompletionHold(target, { turnId = null, submitId = null } = {}) {
   }
   const hold = target?.active_completion_hold;
   if (hold) {
+    const blockedFollowClear = hold.kind === 'follow_update' && hold.submit_id && submitId !== hold.submit_id;
     const idMatch = !submitId || !hold.submit_id || hold.submit_id === submitId;
     const turnMatch = !turnId || !hold.turn_id || hold.turn_id === turnId;
-    if (idMatch && turnMatch) {
+    if (!blockedFollowClear && idMatch && turnMatch) {
       const remaining = target.active_turns ? Object.values(target.active_turns) : [];
       if (remaining.length) {
         target.active_completion_hold = remaining[remaining.length - 1];
@@ -1074,6 +1076,7 @@ async function reconcileCompletionHold(hub, thread, target, helpers = {}) {
   if (!holds.length) return false;
   let changed = false;
   for (const hold of holds) {
+    if (hold.kind === 'follow_update') continue;
     if (!hold.submit_id) {
       if (target.live === false && target.turn_ended === true) {
         if (clearCompletionHold(target, { turnId: hold.turn_id || null, submitId: null })) changed = true;

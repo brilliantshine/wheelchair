@@ -21,26 +21,31 @@ function scheduleState(hub) {
 
 function getFollowModule(hub = null) {
   if (hub?.followModule) return hub.followModule;
-  try { return require('./project-follow.js'); } catch { return null; }
+  try { return require('./project-follow.js'); }
+  catch (error) {
+    if (error?.code === 'MODULE_NOT_FOUND') return null;
+    throw error;
+  }
 }
 
 function getRecoveryModule(hub) {
   if (hub?.followRecovery) return hub.followRecovery;
-  try { return require('./project-follow-recovery.js'); } catch { return null; }
+  try { return require('./project-follow-recovery.js'); }
+  catch (error) {
+    if (error?.code === 'MODULE_NOT_FOUND') return null;
+    throw error;
+  }
 }
 
 function isRecoveryActive(hub, thread) {
   const recovery = getRecoveryModule(hub);
-  if (typeof recovery?.isActive === 'function') return Boolean(recovery.isActive(thread));
-  if (typeof recovery?.isPending === 'function') return Boolean(recovery.isPending(thread));
-  if (typeof recovery?.hasActiveOperation === 'function') return Boolean(recovery.hasActiveOperation(thread));
-  for (const field of ['_project_follow_recovery', '_follow_update_recovery']) {
-    const op = thread?.[field];
-    if (op && typeof op === 'object' && !['done', 'completed', 'cancelled', 'failed'].includes(op.status)) {
-      return true;
-    }
-  }
-  return false;
+  if (typeof recovery?.hasActiveRecovery === 'function') return Boolean(recovery.hasActiveRecovery(hub, thread));
+  if (typeof recovery?.hasPendingRecovery === 'function') return Boolean(recovery.hasPendingRecovery(thread));
+  return Boolean(
+    thread?.project_lead
+    && (thread?._project_follow_recovery
+      || (thread?.id && (hub?._followRecoveries?.has(thread.id) || hub?._followUnexpectedRecoveries?.has(thread.id)))),
+  );
 }
 
 function hasTransferredInputs(hub, thread, target) {
@@ -57,11 +62,11 @@ function sessionQueue(thread, session) {
 
 function factKey(fact) {
   if (!fact || typeof fact !== 'object') return null;
-  if (typeof fact.key === 'string' && fact.key && fact.source_thread_id) return fact.key;
-  const source = fact.source_thread_id || fact.thread_id || fact.source_thread || '';
-  const gen = fact.generation ?? fact.follow_generation ?? '';
-  const id = fact.fact_id || fact.id || '';
-  return source && id ? `${source}\u0000${gen}\u0000${id}` : null;
+  if (typeof fact.key === 'string' && fact.key) return fact.key;
+  if (fact.source_thread_id && fact.generation != null && fact.fact_id) {
+    return `${fact.source_thread_id}:${fact.generation}:${fact.fact_id}`;
+  }
+  return fact.fact_id || null;
 }
 
 function detachedFactKeys(thread) {
@@ -72,67 +77,26 @@ function detachedFactKeys(thread) {
 function compareFactsSameSource(a, b) {
   return ((a.seq ?? 0) - (b.seq ?? 0))
     || String(a.at || '').localeCompare(String(b.at || ''))
-    || String(a.fact_id || a.id || '').localeCompare(String(b.fact_id || b.id || ''))
+    || String(a.fact_id || '').localeCompare(String(b.fact_id || ''))
     || String(a.key || '').localeCompare(String(b.key || ''));
 }
 
 function pendingFacts(thread, now = Date.now()) {
   if (!thread?.project_lead) return [];
+  const pendingMap = thread._project_follow_pending;
+  const follows = thread._project_follows;
+  if (!pendingMap || typeof pendingMap !== 'object' || !follows || typeof follows !== 'object') return [];
   const detached = detachedFactKeys(thread);
-  if (thread._project_follow_pending && typeof thread._project_follow_pending === 'object') {
-    const follows = thread._project_follows;
-    const candidates = Object.values(thread._project_follow_pending).filter((entry) => {
-      if (!entry || entry.status !== 'pending') return false;
-      if (follows) {
-        const followEntry = follows[entry.source_thread_id];
-        if (!followEntry || followEntry.generation !== entry.generation || followEntry.status !== 'active') return false;
-      }
-      if (entry.next_retry_at && Date.parse(entry.next_retry_at) > now) return false;
-      const key = factKey(entry);
-      return !key || !detached.has(key);
-    });
-    candidates.sort(compareFactsSameSource);
-    return candidates;
-  }
-  const follow = getFollowModule();
-  let items = [];
-  if (typeof follow?.pendingUpdates === 'function') {
-    items = follow.pendingUpdates(thread) || [];
-  } else if (Array.isArray(thread.project_follow?.pending)) {
-    items = thread.project_follow.pending;
-  } else if (Array.isArray(thread._project_follow?.pending)) {
-    items = thread._project_follow.pending;
-  }
-  return items.filter((item) => {
-    if (item?.detached_unresolved === true || item?.delivered_at) return false;
-    const key = factKey(item);
+  const candidates = Object.values(pendingMap).filter((entry) => {
+    if (!entry || entry.status !== 'pending') return false;
+    const followEntry = follows[entry.source_thread_id];
+    if (!followEntry || followEntry.generation !== entry.generation || followEntry.status !== 'active') return false;
+    if (entry.next_retry_at && Date.parse(entry.next_retry_at) > now) return false;
+    const key = factKey(entry);
     return !key || !detached.has(key);
   });
-}
-
-function appendRecentFactFallback(followEntry, fact, deliveredAt) {
-  followEntry.recent_facts ||= [];
-  if (followEntry.recent_facts.some((f) => f.fact_id === fact.fact_id)) return;
-  followEntry.recent_facts.push({
-    fact_id: fact.fact_id,
-    seq: fact.seq,
-    key: fact.key,
-    category: fact.category,
-    at: fact.at,
-    label: fact.label,
-    ...(fact.card_id ? { card_id: fact.card_id } : {}),
-    ...(fact.card_kind ? { card_kind: fact.card_kind } : {}),
-    ...(fact.reason ? { reason: fact.reason } : {}),
-    ...(fact.blocker_type ? { blocker_type: fact.blocker_type } : {}),
-    ...(fact.session ? { session: fact.session } : {}),
-    ...(fact.milestone ? { milestone: fact.milestone } : {}),
-    ...(fact.baseline ? { baseline: true } : {}),
-    delivered_at: deliveredAt,
-  });
-  if (followEntry.recent_facts.length > 50) {
-    followEntry.recent_facts.splice(0, followEntry.recent_facts.length - 50);
-    followEntry.truncated = true;
-  }
+  candidates.sort(compareFactsSameSource);
+  return candidates;
 }
 
 function markFactsDelivered(thread, entry, at = new Date().toISOString(), hub = null) {
@@ -144,44 +108,14 @@ function markFactsDelivered(thread, entry, at = new Date().toISOString(), hub = 
   if (submitId && typeof follow?.settleAttemptInPlace === 'function') {
     const res = follow.settleAttemptInPlace(thread, submitId, { outcome: 'delivered', now: nowMs });
     if (res?.settled > 0) changed = true;
-  } else if (submitId && thread._project_follow_pending && typeof thread._project_follow_pending === 'object') {
-    for (const [key, pending] of Object.entries(thread._project_follow_pending)) {
-      if (!pending || pending.attempt_id !== submitId) continue;
-      if (!['reserved', 'uncertain'].includes(pending.status)) continue;
-      const followEntry = thread._project_follows?.[pending.source_thread_id];
-      if (followEntry && followEntry.generation === pending.generation) {
-        appendRecentFactFallback(followEntry, pending, at);
-      }
-      delete thread._project_follow_pending[key];
-      changed = true;
-    }
-    if (changed) follow?.authorizeFollowWrite?.(thread);
   }
 
   const facts = Array.isArray(entry?.follow_update_facts) ? entry.follow_update_facts : [];
-  if (facts.length) {
+  if (facts.length && thread._follow_update_delivery?.detached_facts?.length) {
     const keys = new Set(facts.map(factKey).filter(Boolean));
-    const ids = facts.map((f) => f.fact_id || f.id).filter(Boolean);
-    if (typeof follow?.markDelivered === 'function') {
-      follow.markDelivered(thread, facts, { submit_id: submitId, at });
-      changed = true;
-    } else {
-      const containers = [thread.project_follow, thread._project_follow].filter(Boolean);
-      for (const store of containers) {
-        if (Array.isArray(store.pending)) {
-          const before = store.pending.length;
-          store.pending = store.pending.filter((item) => {
-            const k = factKey(item);
-            const id = item.fact_id || item.id;
-            return !(k && keys.has(k)) && !ids.includes(id);
-          });
-          if (store.pending.length !== before) changed = true;
-        }
-      }
-    }
-    if (thread._follow_update_delivery?.detached_facts?.length) {
-      thread._follow_update_delivery.detached_facts = thread._follow_update_delivery.detached_facts.filter((k) => !keys.has(k));
-    }
+    const before = thread._follow_update_delivery.detached_facts.length;
+    thread._follow_update_delivery.detached_facts = thread._follow_update_delivery.detached_facts.filter((k) => !keys.has(k));
+    if (thread._follow_update_delivery.detached_facts.length !== before) changed = true;
   }
   return changed;
 }
@@ -192,15 +126,15 @@ function sanitizeLine(value, fallback = '') {
 }
 
 function formatUpdateText(submitId, items) {
-  const lines = items.map((item) => {
-    const rawId = item.source_thread_id || item.thread_id || item.source_thread || '';
+  const list = Array.isArray(items) ? items : [];
+  const lines = list.map((item) => {
+    const rawId = item?.source_thread_id || item?.thread_id || '';
     const id = SAFE_ID_RE.test(String(rawId)) ? String(rawId) : 'unknown';
-    const title = sanitizeLine(item.title || item.source_title || id, id);
-    const label = sanitizeLine(item.label || item.text || item.summary || item.kind || 'Update', 'Update');
-    if (item.open === false && item.category !== 'completion') {
-      return `- [${id}] ${title}: Earlier event — ${label} (no longer needs attention)`;
+    const label = typeof item?.label === 'string' ? sanitizeLine(item.label, 'Thread update') : 'Thread update';
+    if (item?.open === false && item?.category !== 'completion') {
+      return `- [${id}] Earlier event — ${label} (no longer needs attention)`;
     }
-    return `- [${id}] ${title}: ${label}`;
+    return `- [${id}] ${label}`;
   });
   return `${MARKER_PREFIX}${submitId}]\n[wc:from app]\nFollowed thread updates (informational only; no state-changing actions or cards):\n${lines.join('\n')}`;
 }
@@ -415,6 +349,12 @@ function blocksDelivery(hub, thread, target, head) {
   if (hasActiveFollowTurn(target)) return true;
   const state = entryState(head, target);
   if (state === 'uncertain') return true;
+  if (head.submit_id) {
+    const rec = head._lead_input;
+    const isLiveBuffered = Boolean(rec?.protocol !== 'legacy' && rec?.state === 'buffered' && target.live);
+    const isTypingRefusal = Boolean(rec?.state === 'no_effect' && rec?.typing_refusal === true);
+    if (!isLiveBuffered && !isTypingRefusal) return true;
+  }
   const otherBlocking = findEntries(thread).some(({ session, entry, detached }) => !detached && entry !== head && ['uncertain', 'reserved'].includes(entryState(entry, session)));
   if (otherBlocking) return true;
   if (sessionQueue(thread, target).some((e) => !isFollowUpdateEntry(e))) return true;
@@ -445,11 +385,10 @@ async function checkMachineProtocol(hub, thread) {
 }
 
 function prepareSubmissionText(entry) {
-  if (entry._lead_input?.text) return entry._lead_input.text;
-  const facts = Array.isArray(entry.follow_update_facts) ? entry.follow_update_facts : [];
+  if (entry?._lead_input?.text) return entry._lead_input.text;
+  const facts = Array.isArray(entry?.follow_update_facts) ? entry.follow_update_facts : [];
   if (facts.length) return formatUpdateText(entry.submit_id, facts);
-  if (typeof entry.text === 'string' && entry.text.startsWith(MARKER_PREFIX)) return entry.text;
-  return `${MARKER_PREFIX}${entry.submit_id}]\n[wc:from app]\n${entry.text || ''}`;
+  return formatUpdateText(entry?.submit_id, [{ source_thread_id: 'unknown', label: 'Thread update' }]);
 }
 
 function removeEntryFromSession(thread, target, entry) {
@@ -482,64 +421,33 @@ async function reserveForDelivery(hub, thread, target, next) {
     recordTrustedPublication(thread, next.submit_id, next._lead_input.text);
     return { ok: true, submitted: next._lead_input.text, reused: true };
   }
+  const follow = getFollowModule(hub);
+  if (typeof follow?.reserveNextPendingInPlace !== 'function') {
+    return { ok: false, reason: 'follow_module_unavailable' };
+  }
   const now = hub?.now?.() ?? Date.now();
   const submitId = next.submit_id || crypto.randomUUID();
-  const follow = getFollowModule(hub);
-
-  if (typeof follow?.reserveNextPendingInPlace === 'function') {
-    const res = await follow.reserveNextPendingInPlace(hub, thread, {
-      attempt_id: submitId,
-      session_name: target.name,
-      now,
-    });
-    if (!res?.reserved || !res.entry) {
-      removeEntryFromSession(thread, target, next);
-      return { ok: false, reason: res?.reason || 'none_eligible' };
-    }
-    const fact = {
-      ...res.entry,
-      title: res.source?.title || res.entry.title || 'Untitled thread',
-      open: res.open,
-    };
-    next.submit_id = submitId;
-    next.follow_update_facts = [fact];
-    const submitted = formatUpdateText(submitId, next.follow_update_facts);
-    recordTrustedPublication(thread, submitId, submitted);
-    return { ok: true, submitted };
-  }
-
-  if (thread._project_follow_pending && typeof thread._project_follow_pending === 'object') {
-    const candidates = pendingFacts(thread, now);
-    const chosen = candidates[0] || null;
-    if (!chosen) {
-      removeEntryFromSession(thread, target, next);
-      return { ok: false, reason: 'none_eligible' };
-    }
-    chosen.status = 'reserved';
-    chosen.attempt_id = submitId;
-    chosen.session_name = target.name;
-    chosen.reserved_at = new Date(now).toISOString();
-    follow?.authorizeFollowWrite?.(thread);
-    next.submit_id = submitId;
-    next.follow_update_facts = [{ ...chosen }];
-    const submitted = formatUpdateText(submitId, next.follow_update_facts);
-    recordTrustedPublication(thread, submitId, submitted);
-    return { ok: true, submitted };
-  }
-
-  // Pre-merge standalone seam using thread.project_follow.pending or pre-populated facts:
-  // still reserve only ONE fact in order rather than batching all pending facts.
-  const fallbackPool = (Array.isArray(next.follow_update_facts) && next.follow_update_facts.length
-    ? next.follow_update_facts
-    : pendingFacts(thread, now)).slice().sort(compareFactsSameSource);
-  const oneFact = fallbackPool[0] || null;
-  if (!oneFact) {
+  const res = await follow.reserveNextPendingInPlace(hub, thread, {
+    attempt_id: submitId,
+    session_name: target.name,
+    now,
+  });
+  if (!res?.reserved || !res.entry) {
     removeEntryFromSession(thread, target, next);
-    return { ok: false, reason: 'none_eligible' };
+    return { ok: false, reason: res?.reason || 'none_eligible' };
   }
+  const fact = {
+    ...res.entry,
+    open: res.open,
+  };
+  delete fact.title;
+  delete fact.source_title;
+  delete fact.text;
+  delete fact.summary;
+  delete fact.body;
   next.submit_id = submitId;
-  next.follow_update_facts = [{ ...oneFact }];
-  const submitted = prepareSubmissionText(next);
+  next.follow_update_facts = [fact];
+  const submitted = formatUpdateText(submitId, next.follow_update_facts);
   recordTrustedPublication(thread, submitId, submitted);
   return { ok: true, submitted };
 }
@@ -547,7 +455,10 @@ async function reserveForDelivery(hub, thread, target, next) {
 function applyConsumed(hub, thread, target, entry, evidence, at = new Date().toISOString()) {
   removeEntryFromSession(thread, target, entry);
   markFactsDelivered(thread, entry, at, hub);
-  if (thread._follow_update_delivery?.paused) delete thread._follow_update_delivery.paused;
+  if (thread._follow_update_delivery?.paused) {
+    delete thread._follow_update_delivery.paused;
+    if (!Object.keys(thread._follow_update_delivery).length) delete thread._follow_update_delivery;
+  }
   const submitId = entry.submit_id;
   if (submitId) {
     target.reconciled_submit_ids ||= [];
@@ -559,6 +470,7 @@ function applyConsumed(hub, thread, target, entry, evidence, at = new Date().toI
   if (target.pending_submit_reconcile) delete target.pending_submit_reconcile;
   if (target.live) {
     const protocol = entry._lead_input?.protocol || 'enrolled';
+    const sessionsMod = require('./sessions.js');
     target.turn_visibility = 'private';
     if (evidence.turn_ended) {
       target._follow_update_turn = {
@@ -572,7 +484,9 @@ function applyConsumed(hub, thread, target, entry, evidence, at = new Date().toI
       };
       target.turn_ended = true;
       target.turn_ended_at = at;
+      sessionsMod.endTurn?.(target, at);
       require('./lead-input.js').clearCompletionHold(target, { submitId });
+      if (target.legacy_completion_hold?.submit_id === submitId) delete target.legacy_completion_hold;
     } else {
       target._follow_update_turn = {
         submit_id: submitId,
@@ -585,6 +499,7 @@ function applyConsumed(hub, thread, target, entry, evidence, at = new Date().toI
       };
       target.turn_ended = false;
       target.turn_started_at ||= at;
+      sessionsMod.beginTurn?.(target, target.turn_started_at);
       const holdRecord = {
         submit_id: submitId,
         kind: SOURCE,
@@ -603,13 +518,14 @@ function applyConsumed(hub, thread, target, entry, evidence, at = new Date().toI
         target.active_completion_hold = holdRecord;
       }
     }
-    require('./sessions.js').noteVisibility(target, entry._lead_input?.dispatched_at || at);
+    sessionsMod.noteVisibility(target, entry._lead_input?.dispatched_at || at);
   }
   delete target.delivery_error;
 }
 
 function markUncertain(hub, thread, target, entry, reason = 'uncertain follow update delivery') {
   const now = hub?.now?.() ?? Date.now();
+  const prevState = entry._lead_input?.state;
   entry._lead_input = {
     ...(entry._lead_input || { id: entry.submit_id, machine: thread?.machine ?? null, session: target.name, kind: SOURCE }),
     id: entry.submit_id,
@@ -621,23 +537,14 @@ function markUncertain(hub, thread, target, entry, reason = 'uncertain follow up
     reason,
   };
   const follow = getFollowModule(hub);
+  let updatedPending = 0;
   if (entry.submit_id && typeof follow?.markUncertainInPlace === 'function') {
-    follow.markUncertainInPlace(thread, entry.submit_id, { now });
-  } else if (entry.submit_id && thread?._project_follow_pending) {
-    let updated = 0;
-    const nowIso = new Date(now).toISOString();
-    for (const pending of Object.values(thread._project_follow_pending)) {
-      if (pending && pending.attempt_id === entry.submit_id && pending.status === 'reserved') {
-        pending.status = 'uncertain';
-        pending.uncertain_at = nowIso;
-        updated += 1;
-      }
-    }
-    if (updated > 0) follow?.authorizeFollowWrite?.(thread);
+    updatedPending = follow.markUncertainInPlace(thread, entry.submit_id, { now });
   }
+  return prevState !== 'uncertain' || updatedPending > 0;
 }
 
-function clearNoEffect(hub, thread, target, entry, { removeFromEnded = false } = {}) {
+function clearNoEffect(hub, thread, target, entry) {
   const now = hub?.now?.() ?? Date.now();
   const follow = getFollowModule(hub);
   if (entry.follow_update_facts?.length && thread._follow_update_delivery?.detached_facts?.length) {
@@ -646,45 +553,8 @@ function clearNoEffect(hub, thread, target, entry, { removeFromEnded = false } =
   }
   if (entry.submit_id && typeof follow?.settleAttemptInPlace === 'function') {
     follow.settleAttemptInPlace(thread, entry.submit_id, { outcome: 'unsent', now });
-  } else if (entry.submit_id && thread?._project_follow_pending) {
-    let changed = false;
-    for (const [key, pending] of Object.entries(thread._project_follow_pending)) {
-      if (!pending || pending.attempt_id !== entry.submit_id) continue;
-      if (!['reserved', 'uncertain'].includes(pending.status)) continue;
-      const followEntry = thread._project_follows?.[pending.source_thread_id];
-      if (followEntry && followEntry.generation === pending.generation && followEntry.status === 'active') {
-        pending.status = 'pending';
-        delete pending.attempt_id;
-        delete pending.session_name;
-        delete pending.reserved_at;
-        delete pending.uncertain_at;
-        pending.retry_count = (pending.retry_count || 0) + 1;
-        pending.next_retry_at = new Date(now + Math.min(60_000, 5_000 * (2 ** Math.min(pending.retry_count - 1, 4)))).toISOString();
-      } else {
-        delete thread._project_follow_pending[key];
-      }
-      changed = true;
-    }
-    if (changed) follow?.authorizeFollowWrite?.(thread);
   }
-  if (removeFromEnded || !target.live || thread._project_follow_pending || typeof follow?.settleAttemptInPlace === 'function') {
-    removeEntryFromSession(thread, target, entry);
-  } else {
-    require('./lead-input.js').clearEntryReservation(entry);
-  }
-}
-
-function matchesBufferedIdentity(res, target, entry) {
-  if (!res || typeof res !== 'object') return false;
-  if (res.id !== entry.submit_id) return false;
-  const binding = entry?._lead_input || {};
-  const expectedInstance = binding.session_instance ?? target?.session_instance ?? null;
-  const expectedPaneGen = binding.pane_generation ?? target?.pane_generation ?? null;
-  const expectedAccount = binding.account ?? target?.account ?? null;
-  if (res.session_instance != null && res.session_instance !== expectedInstance) return false;
-  if (res.pane_generation != null && res.pane_generation !== expectedPaneGen) return false;
-  if (res.account != null && res.account !== expectedAccount) return false;
-  return true;
+  removeEntryFromSession(thread, target, entry);
 }
 
 async function applyEnrolledResponse(hub, thread, target, next, { res = null, error = null, safeTypingRefusal = false } = {}) {
@@ -722,7 +592,7 @@ async function applyEnrolledResponse(hub, thread, target, next, { res = null, er
     await hub.save(thread);
     return true;
   }
-  if (disp === 'buffered' && target.live && matchesBufferedIdentity(res, target, next)) {
+  if (disp === 'buffered' && target.live && evidence?.state === 'no_effect') {
     next._lead_input.state = 'buffered';
     await hub.save(thread);
     return false;
@@ -735,11 +605,6 @@ async function applyEnrolledResponse(hub, thread, target, next, { res = null, er
     } else {
       clearNoEffect(hub, thread, target, next);
     }
-    await hub.save(thread);
-    return false;
-  }
-  if (disp === 'queued' && matchesBufferedIdentity(res, target, next)) {
-    next._lead_input.state = 'queued';
     await hub.save(thread);
     return false;
   }
@@ -803,7 +668,7 @@ async function reconcileEntry(hub, thread, target, entry) {
   if (!entry?.submit_id || !isFollowUpdateEntry(entry)) return { changed: false, unresolved: false, outcome: 'none' };
   const rec = entry._lead_input;
   if (rec?.state === 'no_effect' && rec.typing_refusal === true) {
-    clearNoEffect(hub, thread, target, entry, { removeFromEnded: !target.live });
+    clearNoEffect(hub, thread, target, entry);
     return { changed: true, unresolved: false, outcome: 'no_effect' };
   }
   if (rec?.permanent_refusal === true) {
@@ -812,15 +677,19 @@ async function reconcileEntry(hub, thread, target, entry) {
   let lookup;
   try {
     lookup = await queryEntryStatus(hub, thread, target, entry);
-  } catch {
-    return { changed: false, unresolved: true, outcome: 'uncertain' };
+  } catch (error) {
+    if (rec?.protocol !== 'legacy' && rec?.state === 'buffered' && target?.live) {
+      return { changed: false, unresolved: true, outcome: 'buffered' };
+    }
+    const changed = markUncertain(hub, thread, target, entry, error?.message || 'follow update receipt lookup failed');
+    return { changed, unresolved: true, outcome: 'uncertain' };
   }
   const evidence = normalizeEvidence(lookup, target, entry.submit_id, entry);
   if (evidence?.state === 'consumed') {
     applyConsumed(hub, thread, target, entry, evidence);
     return { changed: true, unresolved: false, outcome: 'consumed', turn_ended: evidence.turn_ended };
   }
-  if (rec?.protocol !== 'legacy' && lookup?.disposition === 'buffered' && target.live && matchesBufferedIdentity(lookup, target, entry)) {
+  if (rec?.protocol !== 'legacy' && lookup?.disposition === 'buffered' && target?.live && evidence?.state === 'no_effect') {
     if (rec.state !== 'buffered') {
       rec.state = 'buffered';
       return { changed: true, unresolved: true, outcome: 'buffered' };
@@ -828,14 +697,11 @@ async function reconcileEntry(hub, thread, target, entry) {
     return { changed: false, unresolved: true, outcome: 'buffered' };
   }
   if (evidence?.state === 'no_effect') {
-    clearNoEffect(hub, thread, target, entry, { removeFromEnded: !target.live });
+    clearNoEffect(hub, thread, target, entry);
     return { changed: true, unresolved: false, outcome: 'no_effect' };
   }
-  if (rec?.state !== 'uncertain') {
-    markUncertain(hub, thread, target, entry, 'ambiguous follow update evidence');
-    return { changed: true, unresolved: true, outcome: 'uncertain' };
-  }
-  return { changed: false, unresolved: true, outcome: 'uncertain' };
+  const changed = markUncertain(hub, thread, target, entry, lookup?.reason || 'ambiguous follow update evidence');
+  return { changed, unresolved: true, outcome: 'uncertain' };
 }
 
 async function reconcileActiveTurn(hub, thread, target) {
@@ -861,12 +727,14 @@ async function reconcileActiveTurn(hub, thread, target) {
   const evidence = normalizeEvidence(lookup, target, turn.submit_id, syntheticEntry);
   if (evidence?.state === 'consumed' && evidence.turn_ended === true) {
     const at = new Date(hub?.now?.() ?? Date.now()).toISOString();
+    const sessionsMod = require('./sessions.js');
     turn.state = 'ended';
     target.turn_ended = true;
     target.turn_ended_at ||= at;
+    sessionsMod.endTurn?.(target, at);
     require('./lead-input.js').clearCompletionHold(target, { submitId: turn.submit_id });
     if (target.legacy_completion_hold?.submit_id === turn.submit_id) delete target.legacy_completion_hold;
-    require('./sessions.js').noteVisibility(target, at);
+    sessionsMod.noteVisibility(target, at);
     return true;
   }
   return false;
@@ -943,6 +811,7 @@ async function runSchedule(hub, threadId) {
     if (!thread?.project_lead || thread.archived || thread.handed_off || thread.handoff_op || require('./handoff.js').frozen(hub, thread)) return;
 
     let changed = false;
+    let closedActiveTurn = false;
     for (const { session, entry } of findEntries(thread)) {
       if (!entry.submit_id) continue;
       const res = await reconcileEntry(hub, thread, session, entry);
@@ -951,6 +820,7 @@ async function runSchedule(hub, threadId) {
     const currentLive = currentLiveLead(thread);
     if (currentLive && await reconcileActiveTurn(hub, thread, currentLive)) {
       changed = true;
+      closedActiveTurn = true;
     }
     if (changed) await hub.save(thread);
 
@@ -980,11 +850,16 @@ async function runSchedule(hub, threadId) {
     }
 
     if (hasActiveFollowTurn(liveLead)) return;
+    const queue = sessionQueue(thread, liveLead);
     const hasNonDetached = entries.some(({ detached }) => !detached);
     if (!pending.length && !hasNonDetached) {
       if (thread._follow_update_delivery?.paused) {
         delete thread._follow_update_delivery.paused;
+        if (!Object.keys(thread._follow_update_delivery).length) delete thread._follow_update_delivery;
         await hub.save(thread);
+      }
+      if (closedActiveTurn && queue.length > 0 && queue[0]?.source !== SOURCE && !hasTransferredInputs(hub, thread, liveLead)) {
+        wakeSession = liveLead.name;
       }
       return;
     }
@@ -995,14 +870,19 @@ async function runSchedule(hub, threadId) {
       return;
     }
 
-    const queue = sessionQueue(thread, liveLead);
     if (queue.some((e) => isFollowUpdateEntry(e))) {
       if (queue[0]?.source === SOURCE && !hasTransferredInputs(hub, thread, liveLead)) {
         wakeSession = liveLead.name;
       }
       return;
     }
-    if (queue.length > 0 || hasTransferredInputs(hub, thread, liveLead)) return;
+    if (queue.length > 0) {
+      if (closedActiveTurn && !hasTransferredInputs(hub, thread, liveLead)) {
+        wakeSession = liveLead.name;
+      }
+      return;
+    }
+    if (hasTransferredInputs(hub, thread, liveLead)) return;
 
     const candidateHead = { source: SOURCE, private: true };
     if (!require('./sessions.js').canDeliver(hub, thread, liveLead, false, false, false, { head: candidateHead })) return;
@@ -1076,6 +956,7 @@ module.exports = {
   whenIdle,
   reconcileAttempt,
   reconcileEntry,
+  reconcileActiveTurn,
   releaseUncertainForReplacement,
   blocksSendNow,
   blocksDelivery,

@@ -1723,12 +1723,15 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
       dispatched_at: now,
     };
   } else {
+    if (isFollowUpdate && !isEnterOnlyRetry && !(next._lead_input.state === 'no_effect' && next._lead_input.typing_refusal === true)) {
+      return false;
+    }
     next.submit_id ||= next._lead_input.id || crypto.randomUUID();
     next._lead_input.id = next.submit_id;
     next._lead_input.protocol = 'enrolled';
     next._lead_input.initial_intent ||= next._lead_input.intent || submitIntent;
     next._lead_input.intent = submitIntent;
-    if (!isEnterOnlyRetry) next._lead_input.state = 'possible_dispatch';
+    if (!isEnterOnlyRetry) next._lead_input.state = isFollowUpdate ? 'reserved' : 'possible_dispatch';
     delete next._lead_input.typing_refusal;
     next._lead_input.dispatched_at ||= now;
   }
@@ -3616,7 +3619,11 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
     }
   }
   if (!needsRestartEndEvidence(target)) delete target.applied_turn_end_seqs;
-  if (appliedTurnEnd && legacyCompletion) delete target.legacy_completion_hold;
+  const eventSubmitId = receiptSubmitId || payload.submission?.id || payload.follow_update?.submit_id || payload.submit_id || null;
+  const matchesFollowHoldSubmit = Boolean(eventSubmitId && legacyHold?.submit_id && eventSubmitId === legacyHold.submit_id);
+  if (appliedTurnEnd && legacyCompletion && (legacyHold?.kind !== 'follow_update' || matchesFollowHoldSubmit)) {
+    delete target.legacy_completion_hold;
+  }
   if (appliedTurnEnd || matchesTrackedTurn) {
     if (appliedTurnEnd || turnEnded || type === 'turn-failed' || appliedLimit) {
       leadInput.clearCompletionHold(target, {
@@ -3676,17 +3683,15 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
   if ((turnEnded ? !effectiveStaleTurnEnd : appliedTurnEnd) && !stalePaneEvent) {
     if (idleBackstopEnd) { target.turn_end_reason = 'idle'; target.idle_ended_at = target.turn_ended_at; }
     else delete target.turn_end_reason;
-    const eventSubmitId = receiptSubmitId || payload.submission?.id || payload.follow_update?.submit_id || payload.submit_id || null;
     if (target._follow_update_turn?.state === 'active') {
       const expectedId = target._follow_update_turn.submit_id;
-      const matchesEnrolled = Boolean(eventSubmitId && expectedId && eventSubmitId === expectedId);
-      const matchesLegacyHold = Boolean(
-        target._follow_update_turn.protocol === 'legacy'
-        && legacyCompletion
-        && !eventSubmitId
-        && (!expectedId || legacyHold?.submit_id === expectedId)
+      const matchesFollowPayload = !payload.follow_update
+        || (payload.follow_update.state === 'consumed' && payload.follow_update.turn_ended === true);
+      const matchesSubmissionState = !payload.submission?.state || ['done', 'aborted'].includes(payload.submission.state);
+      const matchesExactEvent = Boolean(
+        eventSubmitId && expectedId && eventSubmitId === expectedId && matchesFollowPayload && matchesSubmissionState,
       );
-      if (matchesEnrolled || matchesLegacyHold) {
+      if (matchesExactEvent) {
         target._follow_update_turn.state = 'ended';
       }
     }
@@ -4331,6 +4336,8 @@ function needsQueueRetry(thread) {
     if (target.role === 'lead' && (
       leadInput.hasUnresolvedSessionReceipt(thread, target) || leadInput.hasUnsettledCompletionHold(thread, target)
       || target.deferred_switch || (!target.live && leadInput.hasInheritedPermissionHold(thread, target))
+      || target._follow_update_turn?.state === 'active'
+      || target._follow_update_detached?.some(leadInput.hasUnresolvedEntryReceipt)
     )) return true;
     if (target.restart_hold) return false;
     if (target.live && (target.recovery || target.pending_submit_reconcile || target.limit_resume === true)) return true;
@@ -4736,6 +4743,11 @@ async function reconcileLeadThread(hub, thread, { pendingOrdinary } = {}) {
     }
 
     if (await leadInput.reconcileCompletionHold(hub, thread, target, { applyCompletion })) {
+      changed = true;
+    }
+
+    if (target._follow_update_turn?.state === 'active'
+        && await require('./project-follow-delivery.js').reconcileActiveTurn(hub, thread, target)) {
       changed = true;
     }
   }
