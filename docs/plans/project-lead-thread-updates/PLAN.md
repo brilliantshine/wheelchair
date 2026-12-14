@@ -273,7 +273,7 @@ flowchart TD
 | T19 | Update shifted guide source citations (tricky) | docs/guide source references | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-28 | Compare cited source contents with the pre-change revisions and audit links | done |
 | T20 | Bind the remaining machine guide citations to their exact source (tricky) | docs/guide/handoffs.md and projects-and-tools.md | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-29 | Semantic machine citation audit and whole-guide link check | done |
 | T21 | Keep follow reconciliation on the indexed hot path (tricky) | viewer/app/project-follow.js, thread-work.js, hub.js and router | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-30 | Viewer archive read regressions, follow integration and startup replay | done |
-| T22 | Preserve paused memberships across repeated Follow (tricky) | viewer/app/project-follow.js and follow action tests | standard high gpt | — | Exact reconnect, handoff abort and operation replay checks | pending |
+| T22 | Preserve paused memberships across repeated Follow (tricky) | viewer/app/project-follow.js and follow action tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-31 | Exact reconnect, handoff abort and operation replay checks | in_progress |
 
 ## Log
 
