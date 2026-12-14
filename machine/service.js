@@ -4963,7 +4963,13 @@ class MachineService {
         }
       }
       const result = await this.stop(name, binding);
-      return result || { state: 'stopped', operation_id, session_instance };
+      if (result?.state === 'settled') return result;
+      if (result?.pending) {
+        return isDeepStrictEqual(target.follow_update_recovery_stop, binding)
+          ? { ...result, operation_id, session_instance }
+          : result;
+      }
+      return { state: 'stopped', operation_id, session_instance };
     }, { required: true });
   }
   assertFollowUpdateStopTarget(session, binding) {
@@ -4990,13 +4996,21 @@ class MachineService {
       }
     }
     this.typing.assertUnattended(session);
+    const otherProtectedInput = Object.keys(session.protected_submits || {}).some(id => id !== binding.submit_id)
+      || (session.protected_submit?.state === 'running' && session.protected_submit.id !== binding.submit_id);
     if (session.active_switch || session.prompt_open || session.lead_terminal?.active_prompt
+      || otherProtectedInput || session.managed_turn?.in_flight
       || leadInput.hasUnsettledLeadInput(session, { excludeId: binding.submit_id })) {
       throw Object.assign(new Error('the project lead is holding other input'), { status: 409 });
     }
     if (!prior) {
       session.follow_update_recovery_stop = binding;
-      await this.persistSessions();
+      try {
+        await this.persistSessions();
+      } catch (error) {
+        delete session.follow_update_recovery_stop;
+        throw error;
+      }
     }
     return null;
   }

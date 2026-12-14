@@ -647,6 +647,23 @@ test('Pi legacy follow_update requires transcript receipt, enforces authority fe
 
     // Safe stop retains receipt + transcript custody in follow-update-custody.
     const stopBinding = { ...recovery, operation_id: 'resume-pi-2', submit_id: submitId2 };
+    session.protected_submits = { ...session.protected_submits, 'unrelated-user-input': { state: 'running' } };
+    const heldStop = await api(env, 'DELETE', recoveryRoute, stopBinding, hubHeader);
+    assert.equal(heldStop.status, 409);
+    assert.equal(session.follow_update_recovery_stop, undefined);
+    delete session.protected_submits['unrelated-user-input'];
+    const tmux = env.instance.tmux.bind(env.instance);
+    env.instance.tmux = (args, ...rest) => args[0] === 'kill-session' ? null : tmux(args, ...rest);
+    try {
+      const pendingStop = await api(env, 'DELETE', recoveryRoute, stopBinding, hubHeader);
+      assert.equal(pendingStop.status, 202);
+      assert.equal(pendingStop.body.pending, true);
+      assert.equal(pendingStop.body.operation_id, stopBinding.operation_id);
+      assert.equal(pendingStop.body.session_instance, stopBinding.session_instance);
+      assert.equal(env.instance.liveTmux().has(session.name), true);
+    } finally {
+      env.instance.tmux = tmux;
+    }
     const stopRes = await api(env, 'DELETE', recoveryRoute, stopBinding, hubHeader);
     assert.equal(stopRes.status, 200);
     assert.equal(stopRes.body.state, 'stopped');
