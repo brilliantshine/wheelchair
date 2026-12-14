@@ -2385,7 +2385,7 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
     if (target.follow_update_protocol !== followDelivery.PROTOCOL_VERSION) return false;
     const proto = await followDelivery.checkMachineProtocol(hub, thread);
     if (!proto.ok) {
-      if (proto.reason === 'incompatible_machine') await hub.save(thread);
+      if (proto.changed) await hub.save(thread);
       return false;
     }
   }
