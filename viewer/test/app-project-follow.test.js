@@ -381,10 +381,13 @@ test('50-plus-pending bounded history, live open/cleared state, and safe source 
   const pendingList = Object.values(destBefore._project_follow_pending).sort((a, b) => a.seq - b.seq);
   assert.equal(pendingList.length, 55);
 
-  // Deliver first 53 one by one.
-  const first53Keys = pendingList.slice(0, 53).map((p) => p.key);
-  await projectFollow.reservePending(hub, leadId, first53Keys, { attempt_id: 'att-batch', session_name: 'wc-pl' });
+  // The first attempt settles after later updates on a replacement.
+  await projectFollow.reservePending(hub, leadId, [pendingList[0].key], { attempt_id: 'att-late', session_name: 'wc-pl' });
+  await projectFollow.markUncertain(hub, leadId, 'att-late');
+  const next52Keys = pendingList.slice(1, 53).map((p) => p.key);
+  await projectFollow.reservePending(hub, leadId, next52Keys, { attempt_id: 'att-batch', session_name: 'wc-pl' });
   await projectFollow.settleAttempt(hub, leadId, 'att-batch', { outcome: 'delivered' });
+  await projectFollow.settleAttempt(hub, leadId, 'att-late', { outcome: 'delivered' });
 
   // Clear q-54 on source so follow-history reflects open: false for it while q-55 stays open: true.
   await hub.updateThread(src.id, (doc) => {
@@ -396,6 +399,7 @@ test('50-plus-pending bounded history, live open/cleared state, and safe source 
   assert.equal(hist.follows[0].truncated, true);
   // 50 delivered + 2 pending = 52 facts returned.
   assert.equal(hist.follows[0].facts.length, 52);
+  assert.equal(hist.follows[0].facts[0].card_id, 'q-4');
   const f54 = hist.follows[0].facts.find((f) => f.card_id === 'q-54');
   const f55 = hist.follows[0].facts.find((f) => f.card_id === 'q-55');
   assert.equal(f54.delivered, false);
