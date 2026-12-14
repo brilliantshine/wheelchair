@@ -250,3 +250,14 @@ C1 passed on integrated revision `ef09659faca28fb38852bd2b17ff473e4551723c`.
 Both independent verifiers checked `8cc2c31e788835a5dc6f7321c43a05517b495d31`. The required browser, hub and machine gates passed with 61, 200 and 31 tests respectively. Both passed C1 and the T17 rechecks. The 60 picker-selected machine tests passed except for the same comparison-confirmed name-guard failure.
 
 The GPT verifier found that delivered project-lead file messages preserve the exact body in full chat while the popup trims spaces and the final newline. Both views retain the attachment link. [Remediation 4](REMEDIATION-4.md) records the exact reproduction and the T18 brief.
+
+[T18](reports/T18.md) preserves the exact delivered body in the popup, using the existing whitespace-preserving style and separate file link. The durable sent-row fixture failed on the popup’s exact-text comparison before the fix and passed afterward. The complete browser gate passed 62 tests independently. Collin’s card `d23dfe9d-f623-4866-82b1-519a38712914` authorized same-tier GPT when the selected provider quota pool blocks a remediation launch in this thread. The T18 log identifies the selected Antigravity third-party pool.
+
+C1 and the exact delivered body regression passed on integrated revision `8f783e7b6610f84cc40b672eef5b058d498cfee9`.
+
+```text
+  ✓  1 [chromium] › test/app-project-lead.spec.js:1408:1 › C1: legacy paused draft opened in popup first retains safe live edit and disabled Send in full chat until resolved (1.4s)
+  ✓  2 [chromium] › test/app-project-lead.spec.js:1828:1 › popup exact delivered text survives reload in both views (1.1s)
+
+  2 passed (4.1s)
+```
