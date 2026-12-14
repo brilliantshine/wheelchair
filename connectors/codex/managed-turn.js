@@ -113,7 +113,10 @@ function inspectCodexComposer(pane) {
     return { focused: true, empty: true };
   }
   if (!first.trim()) {
-    return { focused: true, empty: continuations.every(line => !line.trim()) };
+    // Older layouts draw the placeholder on its own indented row. Leave
+    // other text below a blank prompt untouched.
+    const start = /^ {2}Ask Codex to do anything[ \t]*$/.test(continuations[0] || '') ? 1 : 0;
+    return { focused: true, empty: continuations.slice(start).every(line => !line.trim()) };
   }
   const parts = [first, ...continuations.map(line => line.trimEnd())];
   while (parts.length > 1 && parts[parts.length - 1].trim() === '') parts.pop();

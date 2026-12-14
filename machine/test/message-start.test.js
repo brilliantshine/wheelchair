@@ -401,13 +401,25 @@ test('Codex retained draft keeps an indented prompt glyph after a divider', asyn
 test('Codex does not paste over a blank first composer row with text below it', async () => {
   const footer = '  GPT-6.1 Terra medium · ~/example';
   const occupied = `› \n  an existing draft\n\n${footer}\n`;
-  const h = await fixture({ cli: 'codex', emptyPane: occupied });
+  const h = await fixture({ cli: 'codex', emptyPane: occupied, pastedPane: `› hello\n\n${footer}\n` });
   try {
     const { body } = await h.api('POST', `${prefix}/submit`, input);
     assert.equal(body.reason, 'draft_not_empty');
     assert.equal(enters(h), 0);
     assert.equal(h.calls.filter(c => c.args[0] === 'paste-buffer').length, 0);
     assert.equal(h.service.pane(), occupied);
+    h.setPane('› \n  Ask Codex to do anything\n  an existing draft\n');
+    const occupiedBelowPlaceholder = await h.api('POST', `${prefix}/submit`, {
+      ...input, chain_id: 'occupied-placeholder', attempt_id: 'occupied-placeholder',
+    });
+    assert.equal(occupiedBelowPlaceholder.body.reason, 'draft_not_empty');
+    assert.equal(h.calls.filter(c => c.args[0] === 'paste-buffer').length, 0);
+    h.setPane('› \n  Ask Codex to do anything\n');
+    const emptyPlaceholder = await h.api('POST', `${prefix}/submit`, {
+      ...input, chain_id: 'empty-placeholder', attempt_id: 'empty-placeholder',
+    });
+    assert.equal(emptyPlaceholder.body.state, 'watching');
+    assert.equal(enters(h), 1);
   } finally { await h.close(); }
 });
 

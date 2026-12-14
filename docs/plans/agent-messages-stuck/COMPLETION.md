@@ -188,3 +188,7 @@ The GPT report on `75ab00930` independently confirmed the previous footer, warni
 - Independent verification and full suite coverage of the follow-up are pending.
 
 - An independent check of `ae688c6cb` confirmed the three new regressions were fixed, then found the idle sampler's legacy Codex placeholder and clock fixture regressed. Keep the explicit empty placeholder as positive evidence. Require empty continuation rows when the first row is actually blank. The combined targeted machine command now includes `machine/test/idle-backstop.test.js` and passed 96/96, including the unchanged ticking-clock fixture and the new occupied-composer checks.
+
+### Verification after merging current main
+
+The independent check of `03008fcea` against `d9cde24c8` passed the focused delivery checks. The full run on that revision was stopped after the machine suite exposed two lead-initialization regressions in `machine/test/lead-delivery-integration.test.js`. Both use an older Codex layout that displays the explicit placeholder below a blank prompt line. That exact two-row placeholder is now accepted when it has no authored text below it. The regression fixture checks both the legitimate empty screen and a screen with additional text below the placeholder. The targeted machine run including lead delivery integration, idle backstop, message-start route, core and evidence, connector contract, and Codex lead recovery passed 116/116. A fresh independent check and full run cover the final revision.
