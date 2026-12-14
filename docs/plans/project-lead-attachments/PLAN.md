@@ -180,7 +180,7 @@ n### Round 1 — 2026-12-13
 | T11 | Verify real project-lead handoff through normal routes and render trusted queued attribution | Full-chat queued attribution and integrated hub/browser fixtures | Standard, Gemini gemini-4-hydrogen (high) | wc-e2825bec7f77-worker-21 | Spec hub and browser commands | done |
 | T12 | tricky: Preserve accepted handoff associations and bytes through target Archive | Archive service, archived queue renderer and isolated archive tests | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-25 | Spec hub and archive commands | done |
 | T13 | tricky: Keep take-back IDs through temporary scope refusal | Recovery route and both browser recovery paths, targeted tests | Standard, GPT gpt-6.1-terra (high) | wc-e2825bec7f77-worker-28 | Spec hub and browser commands | done |
-| T14 | tricky: Refuse stale draft conflict or credential resolution | Shared draft store, both browser resolution paths, tests and shifted guide citations | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-29 | Spec browser and store tests | in_progress |
+| T14 | tricky: Refuse stale draft conflict or credential resolution | Shared draft store, both browser resolution paths, tests and shifted guide citations | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-29 | Spec browser and store tests | done |
 | T15 | Wait for usable file pickers in shared draft browser fixtures | Project-lead browser fixture only | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-26 | Spec browser and repeated test | done |
 
 ## Log
@@ -272,3 +272,8 @@ n### Round 1 — 2026-12-13
 - 2026-12-14 — T13 accepted (band: self): 199 Node and 60 browser tests passed on independent rerun. Both composers keep pending through temporary access refusal, recover exact text and ordered refs once, and preserve the draft when delivery is settled. Checkpoint pla-t13-2-accept enrolled the composer capture.
 - 2026-12-14 — Choice: T13, server proof: use explicit successful response dispositions for accepted delivery, recent ACK and authoritative absence after scope and queue checks. Ordinary take-back responses keep the legacy contract.
 - 2026-12-14 — Choice: T13, fixtures and feedback: separate actual scope refusal from controlled browser response loss, show a distinct no-recovery notice, and prove delivery race through the real send-now route in both composers.
+
+- 2026-12-14 — T14 accepted (band: self) on 44581a16f. The independent browser rerun passed all 68 tests, including C1, the held conflict choice after recovery, and the two-tab store test. Checkpoint pla-t14-1-accept records unavailable capture evidence for the existing controls.
+- 2026-12-14 — Choice: T14, transaction: compare the displayed text generation, text, pause and alternatives during reconciliation. Preserve metadata-only changes and refresh stale choices.
+- 2026-12-14 — Choice: T14, interaction and regression: bind warning actions to the rendered state, retain edits made while resolution is pending, and hold a rendered choice across a separate recovery transaction in the browser fixture.
+- 2026-12-14 — Choice: T14, guide citations: map unchanged source lines to their new offsets and inspect the changed take-back range directly.
