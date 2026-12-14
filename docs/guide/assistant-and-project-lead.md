@@ -78,6 +78,16 @@ It can report on its project's threads, answer questions from a read-only copy o
 
 Source: `protocol/app/project-lead.md:6`, `protocol/app/project-lead.md:75`, `protocol/app/project-lead.md:23`, `protocol/app/project-lead.md:27`, `protocol/app/project-lead.md:73`, `protocol/app/project-lead.md:87`
 
+### What does a project lead remember, and how can I correct it?
+
+As it works, the lead can save clear, lasting project goals, decisions, preferences and working conventions. It learns from its conversation with you, visible material in the project's ordinary threads, and files or history in its project copy. It checks for related entries first and asks you when evidence is unclear or conflicts with a saved entry. It leaves transient tasks, secrets and unrelated personal details out.
+
+Open the full project-lead conversation using **Open thread** in the popup, then open **Memory** to search, review sources and edit entries. You can also tell the lead an explicit correction in chat. A correction updates the current entry and keeps the original source as earlier evidence. If a correction cannot be saved, the existing entry stays in force.
+
+Each session starts fresh, including after a silent restart or idle recovery, but saved project memory persists across restarts, account changes, copy refreshes and turning project leads off and on. The lead looks it up for substantive project work and questions. Removing and re-adding a project starts a new conversation and memory; the old conversation remains readable at its old link.
+
+Source: `protocol/app/project-lead.md:16`, `docs/plans/project-lead-memory/PLAN.md`
+
 ### Can a project lead manage the Board?
 
 Yes, when asked. It can inspect the project's Board with `wc.js project-lead board`, save an idea as an unopened stub with `save-idea` (in `backlog` by default, or with `--lane` and `--group`), move items with `board-move`, and create, rename or delete groups with `board-group create|rename|delete`. When you save an idea with Group on **Auto**, the project lead can also place it in a fitting existing group in the background. Threads it starts land in `up_next`. Unopened stubs saved in Backlog by default are hidden from the Threads list until opened or until you check Backlog on the Projects Board; you can find and open them from that board.

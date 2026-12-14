@@ -143,6 +143,26 @@ test('project lead clone refreshes, contains local branches, and enforces its ag
   } finally { await env.close(); }
 });
 
+// Deterministic startup fixture: this checks copies and prompt contract, not model behavior.
+test('new project lead conversation gets a fresh read-only copy and memory lookup prompt', async () => {
+  const root = await temp(); const env = await service(root, { realGit: true });
+  try {
+    const repo = await localRepo(root, 'main');
+    const first = await api(env, 'POST', '/v1/sessions', leadBody(repo, 'old'), hubHeader);
+    assert.equal(first.status, 201, JSON.stringify(first.body));
+    const second = await api(env, 'POST', '/v1/sessions', leadBody(repo, 'new'), hubHeader);
+    assert.equal(second.status, 201, JSON.stringify(second.body));
+    assert.notEqual(first.body.worktree, second.body.worktree);
+    assert.equal(first.body.worktree, path.join(env.state, 'worktrees', 'project', 'project-lead-old'));
+    assert.equal(second.body.worktree, path.join(env.state, 'worktrees', 'project', 'project-lead-new'));
+    assert.equal(await fs.readFile(path.join(first.body.worktree, 'file'), 'utf8'), 'first');
+    assert.equal(await fs.readFile(path.join(second.body.worktree, 'file'), 'utf8'), 'first');
+    const prompt = await fs.readFile(path.join(env.state, 'prompts', `${second.body.name}.md`), 'utf8');
+    assert.match(prompt, /read-only copy of the project/);
+    assert.match(prompt, /Before answering every substantive project question or carrying out substantive project work,\s+call `memory`/);
+  } finally { await env.close(); }
+});
+
 test('refresh selects local defaults and current branch, and rejects an unborn repository', async () => {
   const root = await temp(); const env = await service(root, { realGit: true });
   try {
