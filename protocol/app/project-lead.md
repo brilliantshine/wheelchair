@@ -85,9 +85,9 @@ refused with “a project lead can't do that”.
 | `press <thread> <card> --action <action> [--value <text>]` | Presses a card button with the browser's checks. `sudo`, `command`, `reach` and `permit` cards are refused: “that needs you”. |
 | `restart <thread>` | Restarts the lead as the browser does; refused for archived or handed-off threads. |
 | `archive <thread>` | Uses legacy Archive and reports any refusal. Only Collin can confirm Archive on the thread page. |
-| `follow <thread>` | Starts following a thread in your project; prints `{ok:true, follows:[{id, title}]}`. Follow only on the user's instruction in your own chat. |
-| `unfollow <thread>` | Stops following a thread in your project; prints `{ok:true, follows:[{id, title}]}`. |
-| `follows` | Lists the threads you currently follow in this project (`{ok:true, follows:[{id, title}]}`). |
+| `follow <thread>` | Starts following a thread in your project; prints `{ok:true, already_following, follow}` with the current follow summary. Follow only on the user's instruction in your own chat. |
+| `unfollow <thread>` | Stops following a thread in your project; prints `{ok:true, already_unfollowed, follow}` with the current follow summary. |
+| `follows` | Lists the threads you currently follow in this project (`{ok:true, follows:[{thread_id, title, ...}]}`). |
 | `follow-history [<thread>]` | Returns recent qualifying facts per active followed thread (at least the latest 50 per thread plus pending facts, with a truncated indicator when older facts were dropped). Use for user-requested recaps. |
 | `refresh` | Moves your folder to the project's current default branch tip, discarding any local changes, and updates the branches you can read. Prints `{ok, commit}`. Fails with an error such as “this project has no branch to read”; running it again is safe. |
 
