@@ -121,6 +121,17 @@ Update the project-lead role and the [assistant and project lead guide](../../gu
 | Mechanics | major | Popup ownership and edit behavior were unspecified. | upheld | Specify the full-thread control and existing popup link. |
 | Mechanics | minor | Repoll can clobber edits or save feedback. | check-once-built | C2. Retain draft, base revision, and save feedback in the browser. |
 
+### Round 2 — 2026-12-13
+
+**Lanes:** intent and mechanics, provider preferences recorded at dispatch.
+
+**Input:** `779cfffbb206a81d029dbe56a4d5fe81e31021a6`. **State:** reserved.
+
+**Changed since Round 1:** mandatory lookup per substantive request, memory generation at removal, original source and correction metadata, source excerpts on demand, trusted chat corrections, save replay identity, and full-thread browser ownership with repoll and tool-detail checks.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
