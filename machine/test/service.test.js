@@ -77,7 +77,7 @@ function createMockGate(operationName, { timeoutMs = 5000 } = {}) {
 }
 
 const hubHeader = { 'x-wheelchair-machine-secret': 'correct-secret' };
-const readyClaude = 'auto mode on\n❯ Try anything\n';
+const readyClaude = 'auto mode on\n❯ \n';
 const trustDialog = 'Yes, I trust this folder\n❯ No, exit\n';
 const readyCodex = '› Ask Codex to do anything\n';
 
@@ -98,7 +98,16 @@ case "$(basename \"$0\"):$1" in
       printf '0\\t3\\t5\\t0\\n'; cat "$FAKE_PANE"
     fi ;;
   tmux:list-sessions) if [ -n "\${FAKE_LS_ERR:-}" ]; then printf '%s\\n' "$FAKE_LS_ERR" >&2; exit 1; fi; printf '%s\\n' \${FAKE_SESSIONS:-} ;;
-  tmux:load-buffer) cat >> "$FAKE_LOG" ;;
+  tmux:load-buffer) cat | tee -a "$FAKE_LOG" > "\${FAKE_PANE}.buf" ;;
+  tmux:paste-buffer)
+    if [ -s "\${FAKE_PANE}.buf" ] && [ -f "$FAKE_PANE" ]; then
+      cp "$FAKE_PANE" "\${FAKE_PANE}.pre_paste"
+      node -e 'const fs=require("fs"); const p=fs.readFileSync(process.argv[1],"utf8"); const b=fs.readFileSync(process.argv[2],"utf8").replace(/\\n/g," "); const out=p.replace(/([❯›>][^\\n]*)/m, (m, g) => m.slice(0, 2) + b); fs.writeFileSync(process.argv[1], out === p ? p + "\\n❯ " + b + "\\n" : out);' "$FAKE_PANE" "\${FAKE_PANE}.buf"
+    fi ;;
+  tmux:send-keys)
+    if [[ " $* " == *" Enter"* ]] && [ -f "\${FAKE_PANE}.pre_paste" ]; then
+      mv "\${FAKE_PANE}.pre_paste" "$FAKE_PANE"
+    fi ;;
   systemd-run:*) [ -z "\${FAKE_SCOPE_SLEEP:-}" ] || sleep "$FAKE_SCOPE_SLEEP"; exit 1 ;;
   git:*) if [[ " $* " == *" rev-parse "* ]]; then echo "\${FAKE_GIT_VERSION:-deadbeef}"; fi; if [[ " $* " == *" fetch "* && -n "\${FAKE_FETCH_SLEEP:-}" ]]; then sleep "$FAKE_FETCH_SLEEP"; fi; if [[ " $* " == *" fetch "* && -n "\${FAKE_FETCH_FAIL_ONCE:-}" && ! -e "$FAKE_FETCH_FAIL_ONCE" ]]; then touch "$FAKE_FETCH_FAIL_ONCE"; echo 'fetch failed' >&2; exit 1; fi ;;
   claude:-p) cat > "$FAKE_LOG.stdin"; echo "lane=\${WHEELCHAIR_LANE:-}" >> "$FAKE_LOG"; [ -z "\${FAKE_PREVIEW_SLEEP:-}" ] || sleep "$FAKE_PREVIEW_SLEEP"; [ -z "\${FAKE_PREVIEW_ERR:-}" ] || printf '%s\\n' "$FAKE_PREVIEW_ERR" >&2; [ -z "\${FAKE_PREVIEW_OUT:-}" ] || printf '%s\\n' "$FAKE_PREVIEW_OUT"; exit "\${FAKE_PREVIEW_EXIT:-0}" ;;
@@ -288,12 +297,14 @@ for (const managed of [false, true]) {
         if (result) observed.protected_submit.turn_id = 'old-turn';
         return result;
       };
-      let composer = { focused: false, empty: true };
-      adapter.observeTerminalState = () => { reads++; return { composer }; };
+      let composer = { found: true, focused: true, empty: true };
+      adapter.observeTerminalState = () => { reads++; return { focus: composer.focused ? 'composer' : 'other', composer }; };
       const tmux = env.instance.tmux.bind(env.instance);
       const writes = [];
       env.instance.tmux = (args, options) => {
         if (['paste-buffer', 'send-keys'].includes(args[0])) writes.push(args);
+        if (args[0] === 'paste-buffer') composer = { found: true, focused: true, empty: false };
+        if (args[0] === 'send-keys' && args.includes('Enter')) composer = { found: true, focused: true, empty: true };
         return tmux(args, options);
       };
       if (managed) {
@@ -341,10 +352,11 @@ for (const managed of [false, true]) {
         owner.revision = acquired.body.typing.revision;
       }
       assert.equal((await duringVerification(send('no-effect'))).body.code, 'typing_paused');
+      const readsBeforeBatch = reads;
       batch = type('batch', { seq: 1, entries: [{ text: 'manual draft' }, { key: 'Left' }] });
       const typed = await duringVerification(batch);
       assert.equal(typed.status, 200, JSON.stringify(typed.body));
-      assert.equal(reads, 0);
+      assert.equal(reads, readsBeforeBatch);
       assert.deepEqual(writes.map(args => args.at(-1)), [`=${session.name}:@1.%2`, 'Enter', 'manual draft', 'Left']);
       const transferred = { id: 'original', state: 'unknown', ...binding, terminal_transferred: true };
       const held = (await persisted()).legacy_submit_attempts[0];
@@ -366,12 +378,13 @@ for (const managed of [false, true]) {
       assert.equal(writes.length, 4);
       assert.equal(Boolean(session.turn_active), false);
 
+      composer = { found: true, focused: false, empty: true };
       assert.equal((await send('next')).body.code, 'typing_draft');
-      composer = { focused: true, empty: false };
+      composer = { found: true, focused: true, empty: false };
       assert.equal((await send('next')).body.code, 'typing_draft');
       assert.equal(writes.length, 4);
       assert.equal((await status('next')).status, 404);
-      composer = { focused: true, empty: true };
+      composer = { found: true, focused: true, empty: true };
       assert.equal((await duringVerification(send('next'))).status, 200);
       assert.equal(writes.length, 6);
       const laterTurn = session.managed_turn;
@@ -1314,7 +1327,7 @@ test('Claude login comes from claude auth status', async () => {
   } finally { if (prior === undefined) delete process.env.FAKE_CLAUDE_AUTH; else process.env.FAKE_CLAUDE_AUTH = prior; await env.close(); }
 });
 
-const readyBypass = '⏵⏵ bypass permissions on (shift+tab to cycle)\n❯ Try anything\n';
+const readyBypass = '⏵⏵ bypass permissions on (shift+tab to cycle)\n❯ \n';
 const bypassWarning = 'WARNING: Claude Code running in Bypass Permissions mode\n❯ 1. No, exit\n  2. Yes, I accept\n';
 const argvOf = (env, name = 'wc-t-lead') => env.instance.sessions[name].command;
 const flagValue = (argv, flag) => argv[argv.indexOf(flag) + 1];
@@ -1931,7 +1944,7 @@ test('a retained non-rebase session cannot post an image after archive', async (
 test('Antigravity start, prompt polling, status and login completion', async () => {
   const root = await temp();
   await withEnv({ HOME: root }, async () => {
-    const hub = await hubServer(); const env = await service(root, { pane: '? for shortcuts', config: { hub_url: hub.url } });
+    const hub = await hubServer(); const env = await service(root, { pane: await fs.readFile(path.join(__dirname, 'fixtures/agy/idle.txt'), 'utf8'), config: { hub_url: hub.url } });
     try {
       const tmux = env.instance.tmux.bind(env.instance);
       env.instance.tmux = (args, options) => { const result = tmux(args, options); if (args[0] === 'send-keys' && args.at(-1) === 'Enter' && ['wc-t-lead', '=wc-t-lead:@1.%2'].includes(args[2])) require('node:fs').writeFileSync(env.fake.pane, require('node:fs').readFileSync(path.join(__dirname, 'fixtures/agy/working.txt'))); return result; };
@@ -2757,7 +2770,8 @@ test('Codex researcher receives project tools and read-only terminal in both mod
 test('submit route replays mid-turn sequence and preserves normal responses', async () => {
   const root = await temp(); const service = new MachineService({ stateDir: root, pasteSettleMs: 0 });
   const session = { name: 'wc-test', cli: 'claude', status: 'ready', turn_end_seq: 4 }; service.sessions[session.name] = session;
-  service.tmux = () => ({ ok: true }); service.persistSessions = async () => {};
+  let fakePane = 'auto mode on\n❯ \n'; service.pane = () => fakePane;
+  service.tmux = args => { if (args[0] === 'paste-buffer') fakePane = 'auto mode on\n❯ x\n'; if (args[0] === 'send-keys') fakePane = 'auto mode on\n❯ \n'; return { ok: true }; }; service.persistSessions = async () => {};
   const secret = path.join(root, 'secret'); await fs.writeFile(secret, 'correct-secret'); service.config.secret_file = secret;
   const server = http.createServer((req, res) => service.handle(req, res)); await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const post = async body => (await fetch(`http://127.0.0.1:${server.address().port}/v1/sessions/wc-test/submit`, { method: 'POST', headers: { ...hubHeader, 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
@@ -2773,7 +2787,9 @@ test('turn hooks reserve sequences before asynchronous preparation and persist t
   const root = await temp(); const service = new MachineService({ stateDir: root, pasteSettleMs: 0 });
   const session = { name: 'wc-test', cli: 'claude', status: 'ready', thread_id: 't' }; service.sessions[session.name] = session;
   let release; const wait = new Promise(resolve => { release = resolve; }); service.copyTranscript = async () => wait;
-  const events = []; service.emitEvent = async event => events.push(event); service.tmux = () => ({ ok: true });
+  const events = []; service.emitEvent = async event => events.push(event);
+  let fakePane = 'auto mode on\n❯ \n'; service.pane = () => fakePane;
+  service.tmux = args => { if (args[0] === 'paste-buffer') fakePane = 'auto mode on\n❯ x\n'; return { ok: true }; };
   const pending = service.hook(session.name, { type: 'turn-ended', transcript_path: '/transcript' });
   assert.equal(session.turn_end_seq, 1);
   assert.deepEqual(await service.submit(session.name, 'x', { midTurn: true }), { ok: true, turn_end_seq: 1 });
@@ -3663,8 +3679,9 @@ test('restart-context submit ignores connector-discarded events and locks duplic
   const svc = new MachineService({ stateDir: root, pasteSettleMs: 0 });
   const session = { name: 'wc-rc-lead', cli: 'codex', status: 'ready', thread_id: 't5', codex_thread_id: 'real-thread' };
   svc.sessions[session.name] = session;
-  svc.tmux = () => ({ ok: true });
-  svc.pane = () => readyCodex;
+  let rcPane = readyCodex;
+  svc.tmux = args => { if (args[0] === 'paste-buffer') rcPane = '› [wc:context restart]\n'; if (args[0] === 'send-keys') rcPane = readyCodex; return { ok: true }; };
+  svc.pane = () => rcPane;
   const events = [];
   svc.emitEvent = async event => events.push(event);
   const secret = path.join(root, 'secret');
@@ -3707,8 +3724,8 @@ test('restart-context submit ignores connector-discarded events and locks duplic
 
     // Persisted across service reload
     const reloaded = new MachineService({ win: noWsl, stateDir: root, pasteSettleMs: 0 });
-    reloaded.tmux = () => ({ ok: true, stdout: '' });
-    reloaded.pane = () => readyCodex;
+    reloaded.tmux = args => { if (args[0] === 'paste-buffer') rcPane = '› [wc:context restart]\n'; return { ok: true, stdout: '' }; };
+    reloaded.pane = () => rcPane;
     await reloaded.init();
     assert.deepEqual(await reloaded.submit('wc-rc-lead', '[wc:context restart]', { submitId: 'rc-1', restartContext: true }), {
       ok: true, duplicate: true, turn_start_seq: 0, turn_end_seq: 2,
@@ -4868,7 +4885,7 @@ test('confirmed Archive fences a legacy restart input after its protected bounda
 for (const cli of ['claude', 'codex']) {
   for (const archive of [false, true]) {
     test(`ordinary legacy ${cli} submit ${archive ? 'held across the confirmed Archive fence' : 'sends and replays normally'}`, async () => {
-      const env = fastDrain(await service(await temp()));
+      const env = fastDrain(await service(await temp(), { pane: cli === 'codex' ? readyCodex : readyClaude }));
       const inputGate = createMockGate('ordinary legacy input preparation');
       const stopGate = createMockGate('prior stop draining');
       const id = `cf-ordinary-${cli}`, submitId = 'ordinary-submit';
@@ -4882,6 +4899,7 @@ for (const cli of ['claude', 'codex']) {
         const lead = env.instance.sessions[target.name];
         lead.status = 'ready';
         lead.pending_initial = '';
+        lead.turn_active = false;
         const url = `/v1/sessions/${target.name}/submit`;
         const read = () => api(env, 'GET', `${url}/${submitId}`, undefined, hubHeader);
         const send = () => api(env, 'POST', url, { text: 'Ordinary message', submit_id: submitId }, hubHeader);
