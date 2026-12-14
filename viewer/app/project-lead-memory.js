@@ -73,6 +73,10 @@ function evidenceReader(hub, owner) {
   let context, policy;
   const threads = new Map();
   const messages = new Map();
+  function clean(text) {
+    policy ||= require('./project-lead-actions.js').projectPolicy(hub, owner);
+    return policy.then(scope => scope.clean(text));
+  }
   async function thread(id) {
     context ||= Promise.all([hub.machines(), projectLead.currentGeneration?.(hub, owner) ?? { generation: 0, started_at: null }]);
     const [registry, generation] = await context;
@@ -91,13 +95,12 @@ function evidenceReader(hub, owner) {
     if (typeof item?.text !== 'string' || !current(item)) return null;
     const fingerprint = hash(item.text);
     if (reference._message_fingerprint && reference._message_fingerprint !== fingerprint) return null;
-    policy ||= require('./project-lead-actions.js').projectPolicy(hub, owner);
-    const text = await (await policy).clean(item.text);
+    const text = await clean(item.text);
     if (!text || containsCredential(text)) return null;
     const excerpt = require('../pages/md.js').text(text).replace(/\s+/g, ' ').trim().slice(0, 300);
-    return excerpt ? { excerpt, id: item.id, fingerprint } : null;
+    return excerpt ? { excerpt, id: item.id, fingerprint, at: deliveredAt(item) || item.at } : null;
   }
-  return { thread, visibleMessage };
+  return { thread, visibleMessage, clean };
 }
 
 async function validateSource(hub, owner, value, evidence, session) {
@@ -123,7 +126,12 @@ async function publicSource(source, evidence) {
   try {
     const scoped = await evidence.thread(source.thread_id);
     result.href = `/wheelchair/app/thread?id=${encodeURIComponent(source.thread_id)}`;
-    result.excerpt = (await evidence.visibleMessage(source, scoped))?.excerpt ?? null;
+    const title = await evidence.clean(scoped.source.title);
+    if (scoped.source.project_lead) result.label = 'Project Lead conversation';
+    else if (typeof title === 'string' && title.trim() && !containsCredential(title)) result.label = title.trim().slice(0, 160);
+    const message = await evidence.visibleMessage(source, scoped);
+    result.excerpt = message?.excerpt ?? null;
+    if (message?.at && Number.isFinite(Date.parse(message.at))) result.at = message.at;
   } catch { /* Unavailable evidence has a label and a null excerpt. */ }
   return result;
 }
