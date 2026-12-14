@@ -10,12 +10,6 @@ created: 2026-12-13
 
 ## Open Questions
 
-### Q1. Should followed updates appear in project-lead chat?
-
-- **Context** The project lead receives questions, blockers, and completion either way. The source thread already shows those changes.
-- **Options** Keep project-lead chat focused on conversations with Collin, or show a short app-generated line in project-lead chat for each delivered update.
-- **Recommendation** Keep chat quiet. Collin can ask the project lead what has changed, and the source thread remains available for details.
-
 ### Q2. Agree the mockups
 
 Confirm how people see and open the followed threads on mobile and desktop.
@@ -34,6 +28,7 @@ Confirm how people see and open the followed threads on mobile and desktop.
 | D3 | Save typed update facts on the source thread and follow and delivery state on the project-lead conversation. Reuse the existing delivery queue. | The source can save an update with the change that produced it. The conversation keeps one follow list and survives replacement lead sessions. | defaulted |
 | D4 | On first follow, include still-open decisions and blockers, then deliver new qualifying events. | The project lead learns what needs attention immediately and avoids replaying closed history. | defaulted |
 | D5 | Let an update wake an idle lead and use one bounded recovery attempt after an unexpected end. Respect explicit stops, disabled settings and machine or account holds. | Updates should arrive without a new chat message. Deliberate stops and failed recovery have a durable place to hold pending work. | defaulted |
+| D6 | Keep project-lead chat quiet. | Followed updates reach the project lead in the background. Collin can ask for a recap when wanted. | user |
 
 ## Spec
 
@@ -41,7 +36,7 @@ Confirm how people see and open the followed threads on mobile and desktop.
 
 - Follow and unfollow specific threads through the project lead, within its own project.
 - Deliver questions that need an answer, blockers, and completion when they occur. Retain subscriptions and updates pending delivery across restarts.
-- Give Collin a place to see which threads are followed.
+- Give Collin a place to see which threads are followed. Project-lead chat shows no automatic entries or unread indicators for followed updates. Collin can ask the project lead for a recap and open a source thread for details.
 - Update the relevant user guide page and its index for the new behavior.
 
 ### Follow actions and project scope
@@ -69,7 +64,7 @@ Confirm how people see and open the followed threads on mobile and desktop.
 
 - `npm --prefix viewer test -- test/project-lead.test.js test/assistant.test.js test/protocol-rules.test.js`. Exercise current and new facts, assistant off, project identity, durable intake and receipt paths, user queue ordering, recovery with and without a restart, unfollow races, and update-turn authority.
 - `bash machine/test/run.sh machine/test/project-lead.test.js machine/test/lead-input.test.js`. Exercise the authenticated relay, supported receipt paths and ambiguous fallback, dropped replies and delayed replay, and session replacement.
-- `npm --prefix viewer run test:browser -- test/app-assistant-popup.spec.js`. Cover the agreed entry points, list load and reload, links, empty state, and the chosen chat behavior in the appropriate popup and full-thread specs.
+- `npm --prefix viewer run test:browser -- test/app-assistant-popup.spec.js`. Cover the agreed entry points, list load and reload, links, empty state, and the absence of automatic chat entries and unread indicators in the appropriate popup and full-thread specs.
 - Update `protocol/app/project-lead.md` and marker guidance in `protocol/app/cards.md` as needed. Update `docs/guide/assistant-and-project-lead.md`, its index, and guide source references affected by moved lines.
 
 ## Accepted Risks
