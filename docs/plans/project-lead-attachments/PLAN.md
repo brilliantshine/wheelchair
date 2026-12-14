@@ -178,6 +178,10 @@ n### Round 1 — 2026-12-13
 | T9 | tricky: Recover trusted source attachment references from durable and current lead input | New scoped history helper, tests and report | Standard, Gemini gemini-4-hydrogen (high) | wc-e2825bec7f77-worker-18 | Spec hub command and attachment history fixtures | done |
 | T10 | Refresh guide source references against the integrated build | User guide citations and report | Standard, Gemini gemini-4-hydrogen | wc-e2825bec7f77-worker-22 | Protocol rules and diff check | done |
 | T11 | Verify real project-lead handoff through normal routes and render trusted queued attribution | Full-chat queued attribution and integrated hub/browser fixtures | Standard, Gemini gemini-4-hydrogen (high) | wc-e2825bec7f77-worker-21 | Spec hub and browser commands | done |
+| T12 | tricky: Preserve accepted handoff associations and bytes through target Archive | Archive service, archived queue renderer and isolated archive tests | Standard, pending placement | — | Spec hub and archive commands | pending |
+| T13 | tricky: Keep take-back IDs through temporary scope refusal | Recovery route and both browser recovery paths, targeted tests | Standard, pending placement | — | Spec hub and browser commands | pending |
+| T14 | tricky: Refuse stale draft conflict or credential resolution | Shared draft store, both browser resolution paths and tests | Standard, pending placement | — | Spec browser and store tests | pending |
+| T15 | Wait for usable file pickers in shared draft browser fixtures | Project-lead browser fixture only | Standard, pending placement | — | Spec browser and repeated test | pending |
 
 ## Log
 
@@ -252,3 +256,5 @@ n### Round 1 — 2026-12-13
 - 2026-12-14 — T11 accepted (band: bigger-scout): 197 hub and 56 browser checks passed on independent rerun, including signed-in target byte access after source deletion, zero additional copy on replay, and exact attributed queued/sent browser rows. The final thread.js matches the guide's checked bytes. Enrolled no-media checkpoint pla-t11-2-accept.
 - 2026-12-14 — Choice: T11, queued attribution: use the trusted per-row attribution before the legacy prefix, retain raw text and disable ordinary Take back for an attributed queued row.
 - 2026-12-14 — Choice: T11, fixture scope: use the remember cookie, a pass-through copy count and before/after file identity and bytes; seed accepted sent rows because fixture tmux does not run provider turns. Record exact test seams in the report.
+
+- 2026-12-14 — Independent verification attempt 1 on 4c89fd893 found four must-fix gaps. C1 passed. Remediation tasks and verbatim reports are tracked in REMEDIATION-1.md.
