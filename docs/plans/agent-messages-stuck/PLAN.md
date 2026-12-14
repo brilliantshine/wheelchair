@@ -88,6 +88,17 @@ Empty.
 | intent | minor | Ambiguous picker language may leave changed shared code without its required focused checks. | upheld | Require focused selection and checks for all touched paths. |
 | mechanics | minor | Guide source references may move without an ownership change. | upheld | S3 now follows the source-reference rule in CONTRIBUTING.md whenever edited code moves a citation. |
 
+### Round 2 — 2026-12-13
+
+**Lanes:** intent and mechanics, pending dispatch.
+
+**Input:** `90f6f9731`. **State:** reserved.
+
+**Changed since Round 1:** S1 adds a lead queued-result screen-hold reproduction. S2 adds prompt wording inside Codex drafts and a genuine prompt control. S3 adds pre-retry evidence checks for any possible paste and corrects guide reference upkeep. Focused validation applies the picker to every touched path.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence | Confidence |
