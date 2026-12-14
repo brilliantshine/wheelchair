@@ -423,11 +423,18 @@ test('ordinary threads still reject messages without a live lead', async (t) => 
   refused(await sendMessage(c, record.id, 'hello'), 409, /no live lead/);
 });
 
+function readyCopy(record, name = 'project-lead-session') {
+  record.active_lead = name;
+  record.sessions = [{ name, role: 'lead', live: true, ready: true, status: 'ready',
+    machine: record.machine, worktree: `/machine/worktrees/project/project-lead-${record.id}` }];
+  return record;
+}
+
 test('project lead actions enforce project scope and redact cross-project content', async () => {
   const dir = await makeDir('project-lead-actions-');
   const hub = new Hub({ stateDir: dir }); await hub.state.init();
   await settings.update(hub, (value) => { value.project_leads = 'on'; value.assistant = 'on'; });
-  const own = { ...emptyThread({ machine: 'hub', project }), project_lead: true, sessions: [{ name: 'project-lead-session', role: 'lead', live: true }] };
+  const own = readyCopy({ ...emptyThread({ machine: 'hub', project }), project_lead: true });
   const same = emptyThread({ machine: 'hub', project });
   const other = emptyThread({ machine: 'hub', project: '/elsewhere/project' });
   other.sessions.push({ name: 'other-lead', role: 'lead', live: true });
@@ -439,11 +446,11 @@ test('project lead actions enforce project scope and redact cross-project conten
   same.cards = [{ id: 'reach1', kind: 'reach', title: 'secret' }, { id: 'permit1', kind: 'permit', pr_number: 99 }, { id: 'msg1', kind: 'message', to: 'other-lead', text: 'outside secret' }, { id: 'local-message', kind: 'message', to: 'same-lead', text: 'inside card' }, { id: 'sudo1', kind: 'sudo' }, { id: 'command1', kind: 'command' }];
   for (const record of [own, same, other, personal]) await hub.save(record);
   const dispatch = require('../app/project-lead-actions.js').dispatch;
-  const call = (action, extra = {}) => dispatch(hub, { calling_session: 'project-lead-session', action, ...extra });
+  const call = (action, extra = {}) => dispatch(hub, { calling_session: 'project-lead-session', action, ...extra }, 'hub');
   for (const action of ['thread', 'message', 'press', 'restart', 'archive']) for (const target of [own, other, personal]) {
     await assert.rejects(call(action, { thread: target.id }), /that thread is in another project/);
   }
-  await assert.rejects(dispatch(hub, { calling_session: 'stranger', action: 'threads' }), /only a project lead/);
+  await assert.rejects(dispatch(hub, { calling_session: 'stranger', action: 'threads' }, 'hub'), /only a project lead/);
   await assert.rejects(call('projects'), /unsupported project lead action/);
   const rows = (await call('threads')).threads;
   assert.deepEqual(rows.map((r) => r.id), [same.id]);
@@ -482,7 +489,18 @@ test('project lead CLI sends files and retries reads only', async () => {
   try {
     await run('start', '--message-file', file); assert.equal(calls[0].path, '/project-lead'); assert.equal(calls[0].body.message, 'hello\n');
     calls = []; await run('message', 'target', '--text-file', file); assert.equal(calls[0].body.text, 'hello\n');
-    calls = []; fail = true; await run('refresh'); assert.equal(calls.length, 2);
+    const input = { request_id: 'save', category: 'goal', text: 'Private memory', source: { type: 'repo', path: 'README.md' } };
+    await fs.writeFile(file, JSON.stringify(input));
+    calls = []; const saved = await run('memory-save', file);
+    assert.equal(Object.keys(saved)[0], 'memory_result');
+    assert.deepEqual(calls[0].body, { action: 'memory-save', payload: input });
+    calls = []; fail = true;
+    assert.equal((await run('memory', '--query', 'weekly release codename', '--cursor', 'some-page')).ok, true);
+    assert.equal(calls.length, 2);
+    assert.deepEqual(calls[0].body, { action: 'memory', query: 'weekly release codename', cursor: 'some-page' });
+    calls = []; assert.equal((await run('memory-save', file)).ok, false); assert.equal(calls.length, 1);
+    calls = []; assert.equal((await run('memory', '--query')).ok, false); assert.equal(calls.length, 0);
+    calls = []; await run('refresh'); assert.equal(calls.length, 2);
     calls = []; await run('archive', 'target'); assert.equal(calls.length, 1);
   } finally { await new Promise((resolve) => server.close(resolve)); }
 });
@@ -492,19 +510,20 @@ async function actionFixture() {
   await hub.state.init();
   await settings.update(hub, (value) => { value.project_leads = 'on'; });
   hub.machines = async () => ({ hub: { name: 'hub' }, remote: { name: 'remote' } });
-  const source = { ...emptyThread({ machine: 'hub', project }), project_lead: true, sessions: [{ name: 'project-lead-session', role: 'lead', live: true }] };
+  const source = readyCopy({ ...emptyThread({ machine: 'hub', project }), project_lead: true });
   const local = emptyThread({ machine: 'hub', project });
   const outside = { ...emptyThread({ machine: 'remote', project }), title: 'Outside project title' };
   const otherLead = { ...emptyThread({ machine: 'hub', project: '/other/project-path' }), project_lead: true };
   for (const record of [source, local, outside, otherLead]) await hub.save(record);
-  const call = (action, extra = {}) => require('../app/project-lead-actions.js').dispatch(hub, { calling_session: 'project-lead-session', action, ...extra });
+  const call = (action, extra = {}, machine = 'hub') => require('../app/project-lead-actions.js').dispatch(hub, { calling_session: 'project-lead-session', action, ...extra }, machine);
   return { hub, source, local, outside, otherLead, call };
 }
 
 test('refresh waits for a slow machine', { timeout: 30000 }, async (t) => {
   const c = await setup(); t.after(() => close(c));
   await preferences(c, { project_leads: 'on' });
-  await seed(c, { project_lead: true, sessions: [{ name: 'project-lead-session', role: 'lead', live: true }] });
+  const source = await seed(c, { project_lead: true });
+  await edit(c, source.id, readyCopy);
   c.machine.refreshDelay = 6000;
   const result = await machinePost(c, '/machine/project-lead', { calling_session: 'project-lead-session', action: 'refresh' });
   assert.equal(result.status, 200);
@@ -802,6 +821,7 @@ test('auto-group guards decisions and sends only the stub identifier to a live l
 
 test('delivery drops blocked auto-group work and keeps the following user message', async () => {
   const hub = new Hub({ stateDir: await makeDir('auto-group-deliver-') }); await hub.state.init();
+  await settings.update(hub, value => { value.project_leads = 'on'; });
   const lead = { name: 'lead', role: 'lead', live: true, ready: true, turn_ended: true, queue: [{ text: 'auto', source: 'app', auto_group: true }, { text: 'hello', source: 'user' }] };
   const record = { ...emptyThread({ machine: 'hub', project }), project_lead: true, sessions: [lead], queues: { lead: lead.queue }, cards: [{ kind: 'question' }] };
   const submitted = []; hub.call = async (machine, route, method, body) => { submitted.push(body.text); return {}; };
@@ -812,6 +832,7 @@ test('delivery drops blocked auto-group work and keeps the following user messag
 
 test('send now submits a queued restart divider before the resumed user message', async () => {
   const hub = new Hub({ stateDir: await makeDir('auto-group-send-now-') }); await hub.state.init();
+  await settings.update(hub, value => { value.project_leads = 'on'; });
   const lead = { name: 'lead', role: 'lead', live: true, ready: true, queue: [{ text: '[wc:context restart] state', source: 'context' }, { text: 'hello', source: 'user', at: 'now' }] };
   const record = { ...emptyThread({ machine: 'hub', project }), project_lead: true, sessions: [lead], queues: { lead: lead.queue } };
   const submitted = []; hub.call = async (machine, route, method, body) => { submitted.push(body.text); return {}; };
@@ -1117,13 +1138,13 @@ test('scoped reads refresh only the selected thread and reauthorize chat', async
 
 test('legacy slash URL and cached remote status are redacted', async () => {
   const { hub, source, local, outside, call } = await actionFixture();
-  source.machine = 'remote'; local.machine = 'remote'; outside.machine = 'hub';
+  source.machine = 'remote'; readyCopy(source); local.machine = 'remote'; outside.machine = 'hub';
   local.last_status = `status ${outside.id}`;
   for (const record of [source, local, outside]) await hub.save(record);
-  assert.equal((await call('thread', { thread: local.id })).last_status, null);
+  assert.equal((await call('thread', { thread: local.id }, 'remote')).last_status, null);
   outside.pr_url = '/'; await hub.save(outside);
   hub.chat = async () => ({ items: [{ type: 'human', text: '.' }, { type: 'human', text: 'abc' }] });
-  await assert.rejects(call('thread', { thread: local.id }), e => e.status === 404);
+  await assert.rejects(call('thread', { thread: local.id }, 'remote'), e => e.status === 404);
 });
 
 test('package scoped detail refreshes referenced sibling states and rejects exported snapshots', async () => {
@@ -1173,10 +1194,10 @@ test('large redaction yields to an unrelated list poll', async () => {
 
 test('empty redaction lists preserve ordinary content', async () => {
   const { hub, source, local, call } = await actionFixture();
-  source.id = 's'; source.sessions[0].name = 'lead';
+  source.id = 's'; readyCopy(source, 'lead'); await hub.save(source);
   const only = [source, local]; hub.allThreads = async () => only;
   hub.chat = async () => ({ items: [{ type: 'human', text: 'ordinary text' }] });
-  const result = await require('../app/project-lead-actions.js').dispatch(hub, { calling_session: 'lead', action: 'thread', thread: local.id });
+  const result = await require('../app/project-lead-actions.js').dispatch(hub, { calling_session: 'lead', action: 'thread', thread: local.id }, 'hub');
   assert.equal(result.recent[0].text, 'ordinary text');
 });
 
@@ -1228,7 +1249,8 @@ test('list and chat polls complete during slow project lead startup', async (t) 
 test('HTTP list poll can finish while a large project read is scanning', async (t) => {
   const c = await setup(); t.after(() => close(c));
   await preferences(c, { project_leads: 'on' });
-  await seed(c, { project_lead: true, sessions: [{ name: 'project-lead-session', role: 'lead', live: true }] });
+  const source = await seed(c, { project_lead: true });
+  await edit(c, source.id, readyCopy);
   const history = Array.from({ length: 25000 }, (_, i) => ({ text: `history ${i} ${'x'.repeat(80)}` }));
   await seed(c, { peer_log: history.map(item => ({ ...item, thread: 'local' })), imported: { history }, handoff_op: { carried: { history } } });
   for (let i = 0; i < 40; i++) await seed(c, { project: `/outside/project-${i}`, sessions: [{ name: `outside-session-${i}`, role: 'lead' }] });
@@ -1686,7 +1708,8 @@ test('project lead actions attribute starts, messages, presses and check cards, 
   await preferences(c, { project_leads: 'on', assistant: 'on' });
   const target = await thread(c, { project });
   const leadSession = 'project-lead-session';
-  await seed(c, { project_lead: true, sessions: [{ name: leadSession, role: 'lead', live: true }] });
+  const source = await seed(c, { project_lead: true });
+  await edit(c, source.id, record => readyCopy(record, leadSession));
   const assistantStatus = (await api(c, '/assistant')).body;
   const assistantSession = (await api(c, `/threads/${assistantStatus.thread}/chat`)).body.thread.sessions[0].name;
 
@@ -2524,4 +2547,45 @@ test('regression: normal restart retracts open cards and ordinary silent auto-gr
   assert.equal(record.sessions.at(-1).silent_wake, undefined);
   const manualEntries = [...(record.sessions.at(-1).queue || []), ...(record.sent || [])];
   assert.equal(manualEntries.some((m) => m.restart_context === true || (m.source === 'context' && /\[wc:context restart\]/.test(m.text || ''))), true);
+});
+
+test('deterministic machine project-lead route rejects a caller without its current copy', async t => {
+  const c = await setup(); t.after(() => close(c));
+  await preferences(c, { project_leads: 'on' });
+  const source = await seed(c, { project_lead: true });
+  await edit(c, source.id, readyCopy);
+  const body = { calling_session: 'project-lead-session', action: 'threads' };
+  assert.equal((await machinePost(c, '/machine/project-lead', body)).status, 200);
+  await edit(c, source.id, record => { record.sessions[0].worktree = '/machine/old-project-copy'; });
+  refused(await machinePost(c, '/machine/project-lead', body), 403, /current ready project lead with its project copy/);
+});
+
+test('deterministic project-lead dispatcher fences refresh through downstream completion', async () => {
+  const { hub, source, call } = await actionFixture();
+  const fence = require('../app/project-lead-fence.js');
+  let entered, release;
+  const started = new Promise(resolve => { entered = resolve; });
+  const held = new Promise(resolve => { release = resolve; });
+  hub.call = async () => {
+    await hub.withThread(source.id, async () => {});
+    entered();
+    await held;
+    return { commit: 'after-fence' };
+  };
+  await assert.rejects(call('refresh', {}, 'remote'), /machine does not match/);
+  await assert.rejects(call('board', {}, null), /machine does not match/);
+  const refresh = call('refresh');
+  await started;
+  let removed = false;
+  const removal = fence.withActionFence(hub, source.machine, source.project, async () => {
+    removed = true;
+    hub.removingProjects.add(settings.projectKey('hub', source.project));
+  });
+  try {
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(removed, false);
+  } finally { release(); }
+  assert.deepEqual(await refresh, { ok: true, commit: 'after-fence' });
+  await removal;
+  await assert.rejects(call('board'), /being removed/);
 });

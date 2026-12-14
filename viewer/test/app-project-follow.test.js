@@ -35,6 +35,13 @@ async function createProjectLead(c, machine = 'hub', projectPath = PROJECT) {
   return res.body.thread;
 }
 
+function addReadyProjectLead(record, name) {
+  record.sessions.push({
+    name, role: 'lead', live: true, ready: true, status: 'ready', machine: record.machine,
+    worktree: `/tmp/project-lead-${record.id}`, created_at: '2026-12-13T00:00:00.000Z',
+  });
+}
+
 async function makeHubFromSetup(c) {
   const stateDir = await makeDir('project-follow-hub-');
   await fs.mkdir(path.join(stateDir, 'threads'), { recursive: true });
@@ -189,7 +196,7 @@ test('follow baseline includes only open decisions/blockers, is idempotent, and 
 
   // Make lead session live so project-lead-actions can dispatch.
   await hub.updateThread(leadId, (doc) => {
-    doc.sessions.push({ name: 'wc-pl-live', role: 'lead', live: true, status: 'running', ready: true, created_at: '2026-12-13T00:00:00.000Z' });
+    addReadyProjectLead(doc, 'wc-pl-live');
   });
 
   const first = await projectLeadActions.dispatch(hub, { action: 'follow', thread: src.id, calling_session: 'wc-pl-live' });
@@ -280,7 +287,7 @@ test('project scope enforces multi-repo isolation and excludes stubs, archived, 
   const hub = await makeHubFromSetup(c);
   t.after(() => hub.close());
   await hub.updateThread(multiLeadId, (doc) => {
-    doc.sessions.push({ name: 'wc-mr-live', role: 'lead', live: true, status: 'running', ready: true, created_at: '2026-12-13T00:00:00.000Z' });
+    addReadyProjectLead(doc, 'wc-mr-live');
   });
 
   // Group lead can follow groupThread.
@@ -317,7 +324,7 @@ test('transitions: pause on in-flight handoff, resume on abort, and retire on ar
 
   await projectFollow.follow(hub, leadId, src.id);
   await hub.updateThread(leadId, (doc) => {
-    doc.sessions.push({ name: 'wc-pl', role: 'lead', live: true, status: 'running', ready: true, created_at: '2026-12-13T00:00:00.000Z' });
+    addReadyProjectLead(doc, 'wc-pl');
   });
 
   // In-flight handoff pauses without retiring.
@@ -360,7 +367,7 @@ test('50-plus-pending bounded history, live open/cleared state, and safe source 
 
   await projectFollow.follow(hub, leadId, src.id);
   await hub.updateThread(leadId, (doc) => {
-    doc.sessions.push({ name: 'wc-pl', role: 'lead', live: true, status: 'running', ready: true, created_at: '2026-12-13T00:00:00.000Z' });
+    addReadyProjectLead(doc, 'wc-pl');
   });
 
   // Emit 55 facts and deliver the first 53, leaving 2 pending.
@@ -497,7 +504,7 @@ test('hostile title/body/reason and repo text are replaced with fixed labels whi
   const hub = await makeHubFromSetup(c);
   t.after(() => hub.close());
   await hub.updateThread(leadId, (doc) => {
-    doc.sessions.push({ name: 'wc-pl-hostile', role: 'lead', live: true, status: 'running', ready: true, created_at: '2026-12-13T00:00:00.000Z' });
+    addReadyProjectLead(doc, 'wc-pl-hostile');
   });
 
   await projectFollow.follow(hub, leadId, src.id);
@@ -571,7 +578,7 @@ test('follow and unfollow replay binding via operation_id and expected_generatio
   const hub = await makeHubFromSetup(c);
   t.after(() => hub.close());
   await hub.updateThread(leadId, (doc) => {
-    doc.sessions.push({ name: 'wc-pl-replay', role: 'lead', live: true, status: 'running', ready: true, created_at: '2026-12-13T00:00:00.000Z' });
+    addReadyProjectLead(doc, 'wc-pl-replay');
   });
 
   // Follow gen 1 with op-follow-1, then unfollow with op-unfollow-1.
@@ -673,7 +680,7 @@ test('lock-held single-save reservation, uncertainty, settlement, missing-source
   t.after(() => hub.close());
 
   await hub.updateThread(leadId, (doc) => {
-    doc.sessions.push({ name: 'wc-pl-lock', role: 'lead', live: true, status: 'running', ready: true, created_at: '2026-12-13T00:00:00.000Z' });
+    addReadyProjectLead(doc, 'wc-pl-lock');
   });
 
   await projectFollow.follow(hub, leadId, srcA.id);
@@ -720,6 +727,10 @@ test('lock-held single-save reservation, uncertainty, settlement, missing-source
   await assert.rejects(
     projectLeadActions.dispatch(hub, { action: 'follow', thread: srcA.id, calling_session: 'wc-pl-lock' }),
     (err) => err.status === 403,
+  );
+  await assert.rejects(
+    projectLeadActions.dispatch(hub, { action: 'memory-save', calling_session: 'wc-pl-lock' }, 'hub'),
+    { status: 403, message: 'follow update turns are read-only' },
   );
   const readsOk = await projectLeadActions.dispatch(hub, { action: 'follows', calling_session: 'wc-pl-lock' });
   assert.equal(readsOk.ok, true);
@@ -790,7 +801,7 @@ test('delivery status/deniesAuthority integration and action operation/generatio
   t.after(() => hub.close());
 
   await hub.updateThread(leadId, (doc) => {
-    doc.sessions.push({ name: 'wc-pl-int', role: 'lead', live: true, status: 'running', ready: true, created_at: '2026-12-13T00:00:00.000Z' });
+    addReadyProjectLead(doc, 'wc-pl-int');
   });
 
   const deniedCalls = [];
@@ -863,7 +874,7 @@ test('settings and disconnect holds preserve generations and decisions, then wak
   const wakes = [];
   hub.followDelivery = { schedule: (_hub, id) => wakes.push(id) };
   await hub.updateThread(leadId, doc => {
-    doc.sessions.push({ name: 'wc-hold-lead', role: 'lead', live: true, status: 'running', ready: true });
+    addReadyProjectLead(doc, 'wc-hold-lead');
   });
   await projectFollow.follow(hub, leadId, src.id);
   await settings.update(hub, value => { value.project_leads = 'off'; });
@@ -978,7 +989,7 @@ for (const hold of ['reconnect', 'handoff abort']) {
     const lead = 'wc-paused-repeat-lead';
     hub.followDelivery = { schedule() {} };
     await hub.updateThread(leadId, doc => {
-      doc.sessions.push({ name: lead, role: 'lead', live: true, status: 'running', ready: true });
+      addReadyProjectLead(doc, lead);
     });
     const follow = operation_id => projectLeadActions.dispatch(hub, {
       action: 'follow', calling_session: lead, thread: source.id, operation_id,

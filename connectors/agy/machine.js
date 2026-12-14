@@ -19,8 +19,20 @@ function extractInputBox(pane) {
   for (let i = lines.length - 1; i >= 0 && borders.length < 2; i--) if (/^─{20,}\s*$/.test(lines[i].trimEnd())) borders.push(i);
   if (borders.length < 2) return null;
   const [bottomIdx, topIdx] = borders;
-  const box = lines.slice(topIdx + 1, bottomIdx).join('\n').replace(/^> ?/, '').trim();
-  return { box, topIdx, bottomIdx, footer: lines.slice(bottomIdx + 1).join('\n') };
+  const boxLines = lines.slice(topIdx + 1, bottomIdx);
+  const box = boxLines.join('\n').replace(/^> ?/, '').trim();
+  const footer = lines.slice(bottomIdx + 1).join('\n');
+  const hasFooter = footer.includes('? for shortcuts') || /\b(?:auto|plan|safe)\s+·\s+/i.test(footer);
+  const firstClean = (boxLines[0] || '').replace(/^> ?/, '').trimEnd();
+  let wrappedPaste;
+  if (hasFooter && boxLines.length > 1 && firstClean.length > 0) {
+    if (boxLines.slice(1).every(line => /^ {2}\S/.test(line)) && !boxLines.slice(1).some(line => /^ {3}/.test(line))) {
+      wrappedPaste = [firstClean, ...boxLines.slice(1).map(line => line.trimStart())].join(' ').trim();
+    } else if (boxLines.slice(1).every(line => line.trim() === '' || /^ {2}/.test(line))) {
+      wrappedPaste = [firstClean, ...boxLines.slice(1).map(line => line.trim() === '' ? '' : line.replace(/^ {2}/, '').trimEnd())].join('\n').trim();
+    }
+  }
+  return { box, topIdx, bottomIdx, footer, ...(wrappedPaste !== undefined ? { wrappedPaste } : {}) };
 }
 function footerText(pane, extracted) { return extracted ? extracted.footer : pane.split('\n').filter(line => line.trim()).slice(-3).join('\n'); }
 function isWorkingPane(pane, extracted) { return footerText(pane, extracted).includes('esc to cancel') || module.exports.promptText(pane); }
@@ -489,7 +501,7 @@ module.exports = {
     if (!extracted) return { focused: false, empty: false };
     if (isEmptyOrPlaceholder(extracted.box)) return { focused: true, empty: true };
     if (isAgyPasteIndicator(extracted.box)) return { focused: true, empty: false, pasteIndicator: true };
-    return { focused: true, empty: false, draft: extracted.box };
+    return { focused: true, empty: false, draft: extracted.box, ...(extracted.wrappedPaste !== undefined ? { wrappedPaste: extracted.wrappedPaste } : {}) };
   },
   observeTerminalState(session, pane) {
     const composerState = module.exports.leadInputComposer(session, pane);
@@ -506,6 +518,7 @@ module.exports = {
         focused: composerState.focused,
         empty: composerState.empty,
         ...(composerState.draft !== undefined ? { draft_text: composerState.draft } : {}),
+        ...(composerState.wrappedPaste !== undefined ? { wrapped_paste_text: composerState.wrappedPaste } : {}),
         ...(composerState.pasteIndicator ? { paste_indicator: true } : {}),
         idle_footer: typeof pane === 'string' && isIdleFooter(pane, extracted),
       },

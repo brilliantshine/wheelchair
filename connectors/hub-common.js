@@ -185,9 +185,12 @@ const consultationPattern = /WC_PROJECT_LEAD_CONSULTATION|\b(?:assistant\s+consu
 function consultationText(value) { return typeof value === 'string' ? value : JSON.stringify(value ?? ''); }
 function consultationCall(input) { return consultationPattern.test(consultationText(input)); }
 function consultationTool(item) { item.text = 'Project lead consultation'; item.detail = ''; }
+const memoryPattern = /\bproject[-_]lead(?:[\s_./:-]+|\\*["']\s*,\s*\\*["'])memory(?:[-_](?:save|correct))?\b|\\*["']action\\*["']\s*:\s*\\*["']memory(?:-save|-correct)?\\*["']|memory_result\\*["']\s*:\s*true/;
+function memoryCall(input) { return memoryPattern.test(consultationText(input)); }
+function memoryTool(item) { item.text = 'Project memory'; item.detail = ''; }
 function makeTool(name, input, at) {
   const item = { type: 'tool', text: name || 'tool call', at, detail: '' };
-  if (consultationCall(input)) consultationTool(item); else item.detail = toolDetail(input);
+  if (memoryCall(name) || memoryCall(input)) memoryTool(item); else if (consultationCall(input)) consultationTool(item); else item.detail = toolDetail(input);
   if (privateCall(input)) item.internal = true;
   return item;
 }
@@ -198,7 +201,8 @@ function foldResults(calls, found) {
     if (call) {
       const output = resultText(result);
       if (FOLLOW_CALL.test(output) || PLANNING_OUTPUT.test(output)) call.item.internal = true;
-      if (call.item.text === 'Project lead consultation' || /consultation_result\\*[\"']\s*:\s*true/.test(resultText(result))) consultationTool(call.item);
+      if (call.item.text === 'Project memory' || memoryCall(output)) memoryTool(call.item);
+      else if (call.item.text === 'Project lead consultation' || /consultation_result\\*[\"']\s*:\s*true/.test(output)) consultationTool(call.item);
       else call.item.detail = toolDetail(call.input, output);
     }
   }
@@ -323,4 +327,4 @@ function renderTurn(turn, thread) {
 
 
 
-module.exports = { FOLLOW_MARKER, FOLLOW_PROMPT, FOLLOW_UPDATE_PREFIX, PRIVATE_PLANNING_RESULT, splitFollowTrailer, followHash, normalizeFollowUpdateText, followUpdateHash, isTrustedFollowUpdateTurn, encodeFollowData, redactTokens, isFollowThroughTool: privateCall, textOf, unwrap, stripStyleTrailer, cardBubble, transcriptRows, itemAt, resetAt, currentAt, toolDetail, resultText, foldResults, renderTurn, snapshotTurn, makeTool, consultationTool, consultationCall, transcriptRowRecords, stripPrivateChatFields, matchTranscriptRecord };
+module.exports = { FOLLOW_MARKER, FOLLOW_PROMPT, FOLLOW_UPDATE_PREFIX, PRIVATE_PLANNING_RESULT, splitFollowTrailer, followHash, normalizeFollowUpdateText, followUpdateHash, isTrustedFollowUpdateTurn, encodeFollowData, redactTokens, isFollowThroughTool: privateCall, textOf, unwrap, stripStyleTrailer, cardBubble, transcriptRows, itemAt, resetAt, currentAt, toolDetail, resultText, foldResults, renderTurn, snapshotTurn, makeTool, consultationTool, consultationCall, memoryTool, memoryCall, transcriptRowRecords, stripPrivateChatFields, matchTranscriptRecord };

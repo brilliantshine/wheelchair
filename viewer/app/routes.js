@@ -28,6 +28,7 @@ const observedRemoteModels = new WeakMap();
 const threadsModule = require('./threads.js');
 const { guard, special, visible } = require('./assistant.js');
 const projectLead = require('./project-lead.js');
+const { withActionFence } = require('./project-lead-fence.js');
 const multiRepo = require('./multi-repo.js');
 const { privateFields: privateCompletionFields } = require('./completion-merges.js');
 const { serializeChatJson, etagMatches } = require('./chat-cache.js');
@@ -85,8 +86,11 @@ async function handle(hub, request, response, url, machineAuthenticated) {
   if (bits[0] === 'settings' && bits[1] === 'theme') return require('./theme.js').handle(hub, request, response, url, bits, send);
   if (bits[0] === 'settings' && bits[1] === 'background') return require('./background.js').handle(hub, request, response, url, bits, send);
   if (bits[0] === 'threads' && bits[1] && bits[1] !== 'import') {
-    await guard(hub, bits[1]);
-    await require('./follow-up-children.js').assertPublished(hub, await hub.threadSnapshot(bits[1]));
+    const snapshot = await hub.threadSnapshot(bits[1]);
+    const retiredRead = request.method === 'GET' && bits[2] !== 'memory' && snapshot.project_lead
+      && ((snapshot.project_lead_generation || 0) !== (await projectLead.currentGeneration(hub, snapshot)).generation || await projectLead.deleted(hub, snapshot.project));
+    if (!retiredRead) await guard(hub, bits[1]);
+    await require('./follow-up-children.js').assertPublished(hub, snapshot);
   }
   if (request.method === 'POST' && bits[0] === 'threads' && bits[1] && bits[2] === 'uploads' && bits.length === 3) return upload(hub, request, response, url, bits[1]);
   if (request.method === 'POST' && bits.length === 2 && bits[0] === 'threads' && bits[1] === 'import') {
@@ -119,7 +123,7 @@ async function handle(hub, request, response, url, machineAuthenticated) {
     const incoming = Object.entries(file.lessons).flatMap(([role, list]) => list.map((item) => item && typeof item === 'object' && !Array.isArray(item) ? { ...item, role } : null));
     return send(response, 200, await settings.mergeIncoming(hub, incoming, { source: 'file' }));
   }
-  const write = ['POST', 'PUT', 'DELETE'].includes(request.method);
+  const write = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method);
   const typingWrite = request.method === 'POST' && bits.length === 3 && bits[0] === 'sessions' && bits[2] === 'typing';
   const body = write ? await readBody(request, typingWrite ? 32768 : Infinity) : {};
   if (bits[0] === 'boards') {
@@ -188,14 +192,31 @@ async function handle(hub, request, response, url, machineAuthenticated) {
       const existing = await settings.getMultiRepoProject(hub, bits[1]);
       if (!existing) throw appError(404, 'project not found');
       if (request.method === 'DELETE') {
-        await settings.deleteMultiRepoProject(hub, existing.id);
-        const registry = await hub.machines();
-        const machine = await projectLead.machineKey(hub, registry, existing.machine);
-        for (const lead of (await hub.allThreads()).filter(t => t.project_lead && t.project === multiRepo.multiRepoKey(existing.id))) {
-          if (await projectLead.machineKey(hub, registry, lead.machine) !== machine) continue;
-          await hub.withThread(lead.id, async () => { const current = await hub.thread(lead.id); if (current.sessions.some(s => s.live)) await projectLead.stop(hub, current); });
+        const project = multiRepo.multiRepoKey(existing.id);
+        const canonical = await settings.canonicalMachine(hub, existing.machine);
+        const key = settings.projectKey(canonical, project);
+        await withActionFence(hub, canonical, project, () => settings.withProject(hub, canonical, project, async () => {
+          if (hub.removingProjects.has(key)) throw appError(409, 'This project is already being removed');
+          await settings.withProjectDispatch(hub, canonical, project, () => { hub.removingProjects.add(key); });
+          require('./consultation.js').projectRemoving(hub, key);
+        }));
+        try {
+          await settings.deleteMultiRepoProject(hub, existing.id);
+          const registry = await hub.machines();
+          const machine = await projectLead.machineKey(hub, registry, existing.machine);
+          for (const lead of (await hub.allThreads()).filter(t => t.project_lead && t.project === project)) {
+            if (await projectLead.machineKey(hub, registry, lead.machine) !== machine) continue;
+            await hub.withThread(lead.id, async () => {
+              const current = await hub.thread(lead.id);
+              if (current.sessions.some(s => s.live)) await projectLead.stop(hub, current);
+              retireLeadQueue(current);
+              await hub.save(current);
+            });
+          }
+          return send(response, 200, { ok: true });
+        } finally {
+          await settings.withProjectDispatch(hub, canonical, project, () => { hub.removingProjects.delete(key); });
         }
-        return send(response, 200, { ok: true });
       }
       if (body.machine !== undefined && body.machine !== existing.machine) throw appError(400, 'machine is immutable');
       const input = multiRepo.normalizeMultiRepoInput(body, existing);
@@ -328,6 +349,24 @@ async function upload(hub, request, response, url, id) {
   }
 }
 
+// Preserve uncertain reservations for receipt reconciliation and expose only proven cancellations.
+function retireLeadQueue(thread) {
+  for (const session of thread.sessions || []) {
+    if (!Array.isArray(session.queue)) continue;
+    const kept = [];
+    for (const entry of session.queue) {
+      const unsent = entry._lead_input ? ['unsent', 'no_effect'].includes(entry._lead_input.state) : !entry.submit_id;
+      if (!unsent) kept.push(entry);
+      else if (entry.source === 'user') {
+        thread.retired_cancelled ||= [];
+        thread.retired_cancelled.push({ id: entry.id || null, at: entry.at || null, text: entry.text, source: 'user' });
+      }
+    }
+    session.queue = kept;
+    if (thread.queues?.[session.name]) thread.queues[session.name] = kept;
+  }
+}
+
 // Spec "Hub", Routes: everything the New thread screen needs for one machine in one answer.
 async function removeProject(hub, body) {
   if (typeof body.path !== 'string' || !body.path.trim()) throw appError(400, 'path is required');
@@ -338,13 +377,13 @@ async function removeProject(hub, body) {
   const machine = await settings.canonicalMachine(hub, body.machine, machines);
   const path = normalizeProjectPath(body.path.trim());
   const key = settings.projectKey(machine, path);
-  await hub.withProject(key, async () => {
+  await withActionFence(hub, machine, path, () => hub.withProject(key, async () => {
     if (hub.removingProjects.has(key)) throw appError(409, 'This project is already being removed');
     await settings.withProjectDispatch(hub, machine, path, () => {
       hub.removingProjects.add(key);
     });
     require('./consultation.js').projectRemoving(hub, key);
-  });
+  }));
   try {
     const matching = [];
     for (const thread of await hub.allThreads()) if (thread.project && settings.projectKey(await settings.canonicalMachine(hub, thread.machine, machines), thread.project) === key) matching.push(thread);
@@ -375,7 +414,17 @@ async function removeProject(hub, body) {
       const kept = [];
       for (const entry of value.saved_dirs) if (!entry || settings.projectKey(await settings.canonicalMachine(hub, entry.machine, machines), entry.path) !== key) kept.push(entry);
       value.saved_dirs = kept;
-      if (!settings.isDisconnected(value, machine, path)) value.disconnected_projects.push({ machine, path });
+      if (!settings.isDisconnected(value, machine, path)) {
+        value.disconnected_projects.push({ machine, path });
+        const previous = projectLead.generationFor(value, machine, path);
+        value.project_lead_generations = (value.project_lead_generations || []).filter(e => settings.projectKey(e.machine, e.path) !== key);
+        value.project_lead_generations.push({ machine, path, generation: previous.generation + 1, started_at: new Date().toISOString() });
+      }
+    });
+    for (const lead of leads) await hub.withThread(lead.id, async () => {
+      const current = await hub.thread(lead.id);
+      retireLeadQueue(current);
+      await hub.save(current);
     });
     return { status: 200, body: { ok: true, machine, path, archived } };
   } finally {
@@ -1016,7 +1065,13 @@ async function handleMachine(hub, request, response, bits, body, authenticated) 
     catch (error) { if (!error.status) throw error; return send(response, error.status, { error: error.message }); }
   }
   if (bits[1] === 'project-lead' && request.method === 'POST') {
-    try { return send(response, 200, body.action === 'consult-reply' ? await require('./consultation.js').reply(hub, body, await hub.client.authenticatedMachine(request)) : await require('./project-lead-actions.js').dispatch(hub, body)); }
+    try {
+      const machine = await hub.client.authenticatedMachine(request);
+      const result = body.action === 'consult-reply'
+        ? await require('./consultation.js').reply(hub, body, machine)
+        : await require('./project-lead-actions.js').dispatch(hub, body, machine);
+      return send(response, 200, result);
+    }
     catch (error) { if (!error.status) throw error; return send(response, error.status, { error: error.message }); }
   }
   if (bits[1] === 'board' && request.method === 'POST') {
@@ -1100,8 +1155,11 @@ async function listThreads(hub, lean = true, options = {}) {
     const visibility = await require('./boards.js').threadListVisibility(hub, registry, refreshed);
     const byId = new Map(refreshed.map(t => [t.id, t]));
     const packages = require('./packages.js');
-    return selected.map(({ id }) => byId.get(id)).filter(Boolean).map((record) => {
+    return Promise.all(selected.map(({ id }) => byId.get(id)).filter(Boolean).map(async (record) => {
       const thread = { ...record, ...visibility.get(record.id), ...(record.asides ? { asides: record.asides.map(require('./asides.js').publicAside) } : {}), machine_key: machineKeys.get(record.machine) };
+      if (thread.project_lead) thread.project_lead_retired = (thread.project_lead_generation || 0) !== (await projectLead.currentGeneration(hub, thread)).generation || await projectLead.deleted(hub, thread.project);
+      delete thread.project_lead_generation;
+      delete thread.sourceGeneration;
       const status = require('./status.js').resolveThreadStatus(thread, thread._planStatus);
       delete thread._planStatus;
       delete thread._assistant_notices;
@@ -1127,7 +1185,7 @@ async function listThreads(hub, lean = true, options = {}) {
       delete summary[POLLING_FACTS];
       const progressStage = !summary.slug && pStage && ['building', 'verifying', 'verified'].includes(pStage.key) ? pStage.key : null;
       return { ...summary, status, handed_off: thread.handed_off || null, done_card: status.done, progress_stage: progressStage, sessions: thread.sessions.map(({ name, role, live, ready, turn_ended, created_at }) => ({ name, role, live, ready, turn_ended, created_at })) };
-    });
+    }));
 }
 
 // Spec S4: `sent` entries whose hidden body moved out of the thread file keep `text_ref` and
@@ -1154,6 +1212,7 @@ async function handleThreads(hub, request, response, url, bits, body) {
   }
   if (!bits[1]) throw appError(404, 'route not found');
   const id = bits[1];
+  if (bits.length === 3 && bits[2] === 'memory' && ['GET', 'PATCH'].includes(request.method)) return send(response, 200, await require('./project-lead-memory.js').browser(hub, id, { query: url.searchParams, input: body, method: request.method }));
   if (request.method === 'GET' && bits[2] === 'comparison' && bits.length === 6 && ['mockup', 'download'].includes(bits[5])) {
     const member = await require('./comparison-media.js').read(hub, id, bits[3], bits[4]);
     const download = bits[5] === 'download';
@@ -1402,32 +1461,33 @@ async function handleThreads(hub, request, response, url, bits, body) {
       const thread = await hub.thread(id);
       require('./handoff.js').refuseFrozen(hub, thread);
       if (thread.archived) throw appError(409, 'thread is archived');
-      if (!thread.assistant) await settings.projectAdmission(hub, thread.machine, thread.project);
       if (thread.project_lead) await require('./project-lead.js').guard(hub, thread);
+      else if (!thread.assistant) await settings.projectAdmission(hub, thread.machine, thread.project);
       let lead = require('./lead-recipient.js').currentLiveLead(thread);
       const followRecovery = require('./project-follow-recovery.js');
       const recoveryHold = Boolean(thread.project_lead && (followRecovery.hasPendingRecovery(thread) || followRecovery.hasUncertainFollowUpdate(thread)));
-      if (recoveryHold) lead = followRecovery.heldQueueTarget(thread);
+      if (recoveryHold) return projectLead.message(hub, thread, messageText);
       if (!lead && !thread.project_lead && await require('./live-restart.js').canAcceptHeldInput(hub, thread)) {
         lead = require('./live-restart.js').heldQueueTarget(thread);
       }
       if (!lead && !thread.project_lead) throw appError(409, 'no live lead');
-      if (recoveryHold) {
-        if (!lead) throw appError(409, 'no lead session available to queue message');
-        let message;
-        await hub.enqueue(thread, lead.name, String(body.text || ''), 'user', false, { deliver: false, onEnqueued: item => { message = item; } });
-        return { queued: true, id: message.id, at: message.at };
-      }
       if (!lead) return require('./project-lead.js').message(hub, thread, String(body.text || ''));
-      if (thread.project_lead && lead.silent_wake) {
-        delete lead.silent_wake;
-        await hub.enqueue(thread, lead.name, `[wc:context restart] Thread state:\n${JSON.stringify({ thread: thread.id, title: thread.title, project_lead: true })}`, 'context', false, { save: false, deliver: false });
-      }
-      let message;
-      // Saved under the lock; the delivery wake runs after it, so the machine call holds no thread lock.
-      await hub.enqueue(thread, lead.name, String(body.text || ''), 'user', false, { deliver: false, onEnqueued: item => { message = item; } });
-      wakeLead = lead.name;
-      return { queued: true, id: message.id, at: message.at };
+      const queue = async () => {
+        if (thread.project_lead && lead.silent_wake) {
+          delete lead.silent_wake;
+          await hub.enqueue(thread, lead.name, `[wc:context restart] Thread state:\n${JSON.stringify({ thread: thread.id, title: thread.title, project_lead: true })}`, 'context', false, { save: false, deliver: false });
+        }
+        let message;
+        // Saved under the lock; the delivery wake runs after it, so the machine call holds no thread lock.
+        await hub.enqueue(thread, lead.name, String(body.text || ''), 'user', false, { deliver: false, onEnqueued: item => { message = item; } });
+        wakeLead = lead.name;
+        return { queued: true, id: message.id, at: message.at };
+      };
+      if (!thread.project_lead) return queue();
+      return settings.withProjectDispatch(hub, thread.machine, thread.project, async () => {
+        await projectLead.checkCurrent(hub, thread);
+        return queue();
+      });
     });
     if (wakeLead) await require('./sessions.js').wakeOrdinary(hub, id, wakeLead).catch(() => {});
     return send(response, 202, result);

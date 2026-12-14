@@ -531,3 +531,50 @@ test('through the service the picker spools idle-blocked model_picker, sends no 
     assert.equal(hooks.filter(h => h.type === 'prompt').length, 0);
   });
 });
+
+test('Codex lead with turn_active false transitions from blocked prompt to ready screen and emits idle after quiet window', async () => {
+  await withClock(async setClock => {
+    const e = await makeService();
+    const promptPane = 'Do you trust the contents of this directory?';
+    const lead = e.add({ name: 'wc-t-lead', role: 'lead', turn_active: false }, promptPane);
+    const stuckPrompt = e.add({ name: 'wc-t-lead-prompt', role: 'lead', turn_active: false }, promptPane);
+    const stuckUnknown = e.add({ name: 'wc-t-lead-unknown', role: 'lead', turn_active: false }, 'unrecognized screen');
+
+    setClock(0);
+    for (const s of [lead, stuckPrompt, stuckUnknown]) await e.service.sampleActivity(s);
+    assert.deepEqual(await spooled(e.root), []);
+
+    setClock(FIVE);
+    for (const s of [lead, stuckPrompt, stuckUnknown]) await e.service.sampleActivity(s);
+    let mine = (await spooled(e.root)).filter(x => x.session === lead.name);
+    assert.equal(mine.length, 1);
+    assert.equal(mine[0].type, 'idle-blocked');
+    assert.equal(mine[0].reason, 'prompt');
+
+    // Transition the lead from blocked prompt to clear ready composer.
+    e.panes[lead.name] = idle;
+    setClock(FIVE + 10000);
+    for (const s of [lead, stuckPrompt, stuckUnknown]) await e.service.sampleActivity(s);
+    setClock(2 * FIVE);
+    for (const s of [lead, stuckPrompt, stuckUnknown]) await e.service.sampleActivity(s);
+    mine = (await spooled(e.root)).filter(x => x.session === lead.name);
+    assert.equal(mine.length, 1);
+
+    setClock(2 * FIVE + 10000);
+    await e.service.sampleActivity(lead);
+    mine = (await spooled(e.root)).filter(x => x.session === lead.name);
+    assert.equal(mine.length, 2);
+    assert.equal(mine[1].type, 'idle');
+    assert.equal(mine[1].reason, undefined);
+    assert.equal(mine[1].idle_since, new Date(FIVE + 10000).toISOString());
+    assert.equal(mine[1].sampled_at, new Date(2 * FIVE + 10000).toISOString());
+
+    const promptEvents = (await spooled(e.root)).filter(x => x.session === stuckPrompt.name);
+    assert.equal(promptEvents.length, 2);
+    assert.ok(promptEvents.every(x => x.type === 'idle-blocked' && x.reason === 'prompt'));
+
+    const unknownEvents = (await spooled(e.root)).filter(x => x.session === stuckUnknown.name);
+    assert.equal(unknownEvents.length, 2);
+    assert.ok(unknownEvents.every(x => x.type === 'idle-blocked' && x.reason === 'unknown'));
+  });
+});

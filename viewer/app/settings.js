@@ -456,6 +456,7 @@ function normalize(saved) {
         const key = projectKey(item.machine, item.path); if (seen.has(key)) return []; seen.add(key); return [item];
       });
     })(),
+    project_lead_generations: Array.isArray(saved.project_lead_generations) ? saved.project_lead_generations.filter(e => e && typeof e.machine === 'string' && typeof e.path === 'string' && Number.isSafeInteger(e.generation) && e.generation > 0 && validTime(e.started_at)).map(e => ({ machine: e.machine, path: normalizeProjectPath(e.path), generation: e.generation, started_at: e.started_at })) : [],
     multi_repo_projects: Array.isArray(saved.multi_repo_projects) ? saved.multi_repo_projects : [],
     saved_dirs: Array.isArray(saved.saved_dirs)
       ? saved.saved_dirs.map((entry) => (entry && typeof entry === 'object' && typeof entry.path === 'string' ? { ...entry, path: normalizeProjectPath(entry.path) } : entry))

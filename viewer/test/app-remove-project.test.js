@@ -57,6 +57,34 @@ test('removal synchronously invalidates only consultations for its canonical pro
   assert.equal(f.hub.removingProjects.size, 0);
 });
 
+test('removal waits for a project lead action before taking any project or thread locks', async () => {
+  const f = fixture();
+  const { withActionFence } = require('../app/project-lead-fence.js');
+  const actionEntered = Promise.withResolvers();
+  const actionRelease = Promise.withResolvers();
+  const calls = [];
+  f.hub.withProject = async (_key, fn) => { calls.push('project lock'); return fn(); };
+  f.hub.withThread = async (_id, fn) => { calls.push('thread lock'); return fn(); };
+  f.threads.push({ id: 'old', project_lead: true, machine: 'hub', project: '/a/', sessions: [] });
+  const action = withActionFence(f.hub, 'host', '/a/', async () => {
+    actionEntered.resolve();
+    await actionRelease.promise;
+    calls.push('action complete');
+  });
+  await actionEntered.promise;
+  const removal = removeProject(f.hub, { machine: 'hub', path: '/a' });
+  try {
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(calls, []);
+    assert.equal(f.hub.removingProjects.size, 0);
+  } finally {
+    actionRelease.resolve();
+    await action;
+    assert.equal((await removal).status, 200);
+  }
+  assert.deepEqual(calls, ['action complete', 'project lock', 'thread lock', 'thread lock']);
+});
+
 test('removal archives matching threads and preserves other machines', async () => {
   const f = fixture();
   f.value.saved_dirs.push({name:'a', machine:'host', path:'/a/'}, {name:'b', machine:'remote', path:'/a'});
@@ -266,4 +294,203 @@ test('HTTP removal reports an unregistered machine and leaves settings untouched
   assert.deepEqual(after.saved_dirs,before.saved_dirs);
   assert.deepEqual(after.disconnected_projects,before.disconnected_projects);
   assert.equal((await read(c,`threads/${active.id}.json`)).archived,false);
+});
+
+test('removal advances only its canonical generation and cancels only proven unsent input', async () => {
+  const f = fixture();
+  f.value.project_leads = 'on';
+  const queue = [
+    { id: 'plain', source: 'user', text: 'cancel me' },
+    { id: 'negative', submit_id: 's1', _lead_input: { state: 'no_effect' } },
+    { id: 'unknown', submit_id: 's2', _lead_input: { state: 'possible_dispatch' } },
+    { id: 'legacy', submit_id: 's3' },
+  ];
+  f.threads.push({ id: 'lead', project_lead: true, machine: 'host', project: '/a/', sessions: [{ name: 'lead', live: false, queue }], queues: { lead: queue } });
+  assert.equal((await removeProject(f.hub, { machine: 'host', path: '/a' })).status, 200);
+  const lead = f.threads[0];
+  assert.deepEqual(lead.sessions[0].queue.map(item => item.id), ['unknown', 'legacy']);
+  assert.equal(lead.retired_cancelled[0].text, 'cancel me');
+  assert.deepEqual(lead.queues.lead, lead.sessions[0].queue);
+  assert.equal((await leads.currentGeneration(f.hub, lead)).generation, 1);
+  assert.equal((await leads.currentGeneration(f.hub, { machine: 'remote', project: '/a' })).generation, 0);
+  await assert.rejects(leads.checkCurrent(f.hub, lead), /retired/);
+});
+
+test('reconnected project selects a fresh lead and rejects the retired link', async (t) => {
+  const c = await setup(); t.after(() => close(c));
+  await thread(c, { project: '/srv/a' });
+  await api(c, '/settings/preferences', { method: 'PUT', body: { project_leads: 'on' } });
+  const old = (await post(c, '/project-leads', { machine: 'hub', path: '/srv/a' })).body.thread;
+  const oldPath = `threads/${old}.json`;
+  const original = await read(c, oldPath);
+  original.sent.push({ submit_id: 'historical-message', source: 'user', at: new Date().toISOString(), text: 'A historical message' });
+  await write(c, oldPath, original);
+  const assertHistory = async (retired) => {
+    for (const suffix of ['/chat', '/chat?compact=1']) {
+      const history = await api(c, `/threads/${old}${suffix}`);
+      assert.equal(history.status, 200, JSON.stringify(history.body));
+      assert.equal(history.body.thread.project_lead_retired, retired);
+      assert.equal(Object.hasOwn(history.body.thread, 'project_lead_generation'), false);
+    }
+    const search = await api(c, `/threads/${old}/chat?compact=1&search=historical`);
+    assert.equal(search.status, 200, JSON.stringify(search.body));
+    assert.deepEqual(search.body.hits.map(hit => [hit.author, hit.excerpt.match]), [['You', 'historical']]);
+  };
+  await assertHistory(false);
+  assert.equal((await post(c, '/projects/remove', { path: '/srv/a' })).status, 200);
+  await assertHistory(true);
+  assert.equal((await post(c, '/settings/saved-dirs', { name: 'a', path: '/srv/a', machine: 'hub' })).status, 201);
+  const fresh = (await post(c, '/project-leads', { machine: 'hub', path: '/srv/a' })).body.thread;
+  assert.notEqual(fresh, old);
+  const status = await api(c, '/project-lead?machine=hub&project=%2Fsrv%2Fa');
+  assert.equal(status.body.thread, fresh);
+  for (const route of ['messages', 'restart', 'send-now', 'retry-delivery']) {
+    const response = await post(c, `/threads/${old}/${route}`, { text: 'hello', at: 'none' });
+    assert.equal(response.status, 409, JSON.stringify(response.body));
+    assert.match(response.body.detail, /retired/i);
+  }
+  await assertHistory(true);
+  const newRecord = await read(c, `threads/${fresh}.json`);
+  assert.equal(newRecord.sessions.length, 0);
+  const rows = (await api(c, '/threads?view=list')).body.threads;
+  assert.equal(rows.find(row => row.id === old).project_lead_retired, true);
+  assert.equal(rows.find(row => row.id === fresh).project_lead_retired, false);
+  assert.equal(Object.hasOwn(rows.find(row => row.id === fresh), 'project_lead_generation'), false);
+});
+
+test('retired legacy input stays unknown across reload and settles only from receipt evidence', async () => {
+  const { makeTemp } = require('../../test-support/run-dir.js');
+  const sessions = require('../app/sessions.js');
+  const state = await makeTemp('retired-legacy-');
+  let hub = new Hub({ stateDir: state }); await hub.state.init();
+  await write({ state }, 'machines.json', { hub: { name: 'hub' } });
+  await settings.update(hub, value => { value.project_leads = 'on'; });
+  const at = '2026-01-01T00:00:00.000Z';
+  const queue = [
+    { id: 'q0', at, source: 'user', text: 'unsent' },
+    { id: 'q1', at, source: 'user', text: 'pending', submit_id: 'submit1' },
+  ];
+  const record = { ...threadsApi.emptyThread({ machine: 'hub', project: '/a' }), project_lead: true,
+    sessions: [{ name: 'lead', role: 'lead', cli: 'codex', provider: 'gpt', model: 'gpt-5.2', live: true, pending_submit_reconcile: true, queue }],
+    queues: { lead: queue }, sent: [{ at, source: 'user', text: 'confirmed', submit_id: 'confirmed' }] };
+  await hub.save(record);
+  let posts = 0, gets = 0, evidence = false, stopReachable = false;
+  const call = async (_machine, route, method) => {
+    if (method === 'DELETE' && route === '/v1/sessions/lead') {
+      if (!stopReachable) throw new Error('offline');
+      return {};
+    }
+    if (method === 'POST' && route.endsWith('/submit')) {
+      posts++;
+      throw new Error('must not submit');
+    }
+    if (method === 'GET' && route === '/v1/sessions/lead/submit/submit1') {
+      gets++;
+      return { state: evidence ? 'done' : 'unknown' };
+    }
+    if (method === 'GET' && route === '/v1/sessions') return [{ name: 'lead', running: !stopReachable }];
+    throw new Error(`unexpected ${method} ${route}`);
+  };
+  hub.call = call;
+  assert.equal((await removeProject(hub, { path: '/a' })).status, 200);
+  const assertUnknown = async () => {
+    const { bodyBytes } = await hub.conditionalChat(record.id, { compact: { mode: 'latest', pending: [], pendingAt: [] } });
+    const { thread } = JSON.parse(bodyBytes);
+    assert.equal(thread.project_lead_retired, true);
+    assert.deepEqual(thread.retired_cancelled.map(entry => entry.text), ['unsent']);
+    assert.deepEqual(thread.sessions[0].queue.map(entry => entry.submit_id), ['submit1']);
+  };
+  assert.equal((await hub.thread(record.id)).stop_pending, true);
+  for (let i = 0; i < 2; i++) {
+    await sessions.retryQueues(hub);
+    await assertUnknown();
+  }
+  assert.equal(posts, 0);
+  assert.equal(gets, 2);
+  hub = new Hub({ stateDir: state }); await hub.state.init(); hub.call = call;
+  await assertUnknown();
+  await settings.update(hub, value => {
+    value.disconnected_projects = [];
+    value.saved_dirs = [{ machine: 'hub', path: '/a', name: 'a' }];
+  });
+  const fresh = await leads.ensure(hub, { machine: 'hub', path: '/a' });
+  assert.notEqual(fresh.id, record.id);
+  assert.deepEqual(fresh.sessions, []);
+  const assertFreshEmpty = async () => {
+    const current = await hub.thread(fresh.id);
+    assert.deepEqual(current.sessions, []);
+    assert.deepEqual(current.queues, {});
+    assert.deepEqual(current.sent, []);
+  };
+  assert.equal((await leads.status(hub, { machine: 'hub', project: '/a' })).thread, fresh.id);
+  stopReachable = true;
+  leads.machineSeen(hub, 'hub');
+  await require('./helpers/app.js').waitForHubEffect(() => hub.projectLeadRetries.size === 0, 'retired lead stop retry');
+  assert.equal((await hub.thread(record.id)).sessions[0].live, false);
+  await hub.event({ thread_id: record.id, session: 'lead', type: 'turn-ended', delivery_id: 'late-old-turn' });
+  // The event schedules a delivery wake that can hold the old thread lock and skip a retry poll.
+  await new Promise(resolve => setImmediate(resolve));
+  await hub.withThread(record.id, () => {});
+  const beforeUnknownPoll = gets;
+  await sessions.retryQueues(hub);
+  assert.ok(gets > beforeUnknownPoll, 'retry queried the receipt while delivery was unknown');
+  await assertUnknown();
+  await assertFreshEmpty();
+  assert.equal(posts, 0);
+  const beforeProvenPoll = gets;
+  evidence = true;
+  await sessions.retryQueues(hub);
+  assert.ok(gets > beforeProvenPoll, 'retry queried the receipt after evidence became available');
+  const settled = await hub.thread(record.id);
+  assert.equal(settled.sessions[0].queue.length, 0);
+  assert.deepEqual(settled.sent.map(entry => entry.text), ['confirmed', 'pending']);
+  await assertFreshEmpty();
+  assert.equal(posts, 0);
+});
+
+test('typing rechecks project removal after credential preparation before any machine request', async () => {
+  const f = fixture(); f.value.project_leads = 'on';
+  const record = { ...threadsApi.emptyThread({ machine: 'host', project: '/a' }), project_lead: true,
+    sessions: [{ name: 'wc-lead', role: 'lead', live: true, ready: true, session_instance: 'instance', pane_generation: 1 }] };
+  f.threads.push(record);
+  let sent = 0, locked = 0;
+  f.hub.threadBySession = async () => record;
+  f.hub.client = { preparePassThrough: async () => {
+    f.hub.removingProjects.add(settings.projectKey('hub', '/a'));
+    return () => { sent++; return Promise.resolve({}); };
+  } };
+  f.hub.withProjectDispatch = async (_key, fn) => { locked++; return fn(); };
+  await assert.rejects(require('../app/typing.js').dispatch(f.hub, 'wc-lead', {
+    op: 'status', session_instance: 'instance', pane_generation: 1, epoch: 'e', view: 'v', generation: 'g', revision: 0,
+  }), { status: 409 });
+  assert.equal(locked, 1); assert.equal(sent, 0);
+});
+
+test('first message rechecks removal inside the dispatch lock before creating a queue', async () => {
+  const f = fixture();
+  f.value.project_leads = 'on';
+  const record = { ...threadsApi.emptyThread({ machine: 'host', project: '/a' }), project_lead: true };
+  f.hub.withProjectDispatch = async (key, fn) => {
+    f.hub.removingProjects.add(key);
+    return fn();
+  };
+  f.hub.enqueue = async () => assert.fail('removal must refuse queue admission');
+  await assert.rejects(leads.message(f.hub, record, 'first'), { status: 409, message: 'This project is being removed' });
+  assert.deepEqual(record.sessions, []);
+});
+
+test('ordinary creation stamps its generation at admission and keeps it after reconnect', async (t) => {
+  const c = await setup(); t.after(() => close(c));
+  const first = await post(c, '/threads', { project: '/srv/a', machine: 'hub', stub: true, message: 'old' });
+  assert.equal(first.status, 201, JSON.stringify(first.body));
+  const id = first.body.id;
+  assert.equal((await read(c, `threads/${id}.json`)).sourceGeneration, 0);
+  assert.equal((await post(c, '/projects/remove', { path: '/srv/a' })).status, 200);
+  assert.equal((await post(c, '/settings/saved-dirs', { name: 'a', path: '/srv/a', machine: 'hub' })).status, 201);
+  const second = await post(c, '/threads', { project: '/srv/a', machine: 'hub', stub: true, message: 'new' });
+  assert.equal(second.status, 201, JSON.stringify(second.body));
+  assert.equal((await read(c, `threads/${id}.json`)).sourceGeneration, 0);
+  assert.equal((await read(c, `threads/${second.body.id}.json`)).sourceGeneration, 1);
+  const rows = (await api(c, '/threads?view=list')).body.threads;
+  assert.equal(Object.hasOwn(rows.find(row => row.id === second.body.id), 'sourceGeneration'), false);
 });

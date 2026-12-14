@@ -57,6 +57,8 @@
   let stages = {};   // thread id -> stage label, from the features data
   let waiting = {};  // thread id -> number of open cards that need you
   let onboarding = null; // GET /onboarding when show is true, else null
+  let currentLeads = new Map();
+  let reconnectedProjects = new Map();
   let leadsOn = false;   // GET /project-lead says project leads are on
   let multiProjects = []; // GET /multi-repo-projects: the saved multi-repo groups
 
@@ -286,11 +288,16 @@
     for (const t of threads) {
       if (!t.project_lead) continue;
       const key = projectKey(t);
-      if (!leads.has(key)) leads.set(key, t);
+      if (currentLeads.get(key) === t.id) leads.set(key, t);
     }
-    if (leadsOn && !showArchived && !hasSearch) {
-      for (const [key, record] of leads) {
-        if (!groups.has(key) && needsYouOf(record) && record.machine_key && (!isMulti(record) || savedGroup(record))) groups.set(key, []);
+    if (leadsOn && !showArchived) {
+      for (const key of reconnectedProjects.keys()) {
+        if (!groups.has(key)) groups.set(key, []);
+      }
+      if (!hasSearch) {
+        for (const [key, record] of leads) {
+          if (!groups.has(key) && needsYouOf(record) && record.machine_key && (!isMulti(record) || savedGroup(record))) groups.set(key, []);
+        }
       }
     }
     if (!hasSearch) {
@@ -300,13 +307,13 @@
     // Two shown groups with one folder name are told apart by path, and by machine when those differ.
     const sameName = new Map();
     for (const [key, members] of groups) {
-      const first = members[0] || leads.get(key);
+      const first = members[0] || leads.get(key) || reconnectedProjects.get(key);
       const name = projectName(first);
       if (!sameName.has(name)) sameName.set(name, []);
       sameName.get(name).push(first);
     }
     const ordered = [...groups].map(([key, members]) => {
-      const first = members[0] || leads.get(key);
+      const first = members[0] || leads.get(key) || reconnectedProjects.get(key);
       const twins = sameName.get(projectName(first));
       const shared = twins.length > 1;
       const where = shared && !isMulti(first) ? shortHome(first.project) : projectName(first);
@@ -369,7 +376,7 @@
       if (collapsed) continue;
       if (showLead) {
         const li = conversationRow(record, 'lead-row', where + ' lead' + suffix, 'Ask about this project');
-        if (!record) li.querySelector('a').addEventListener('click', (ev) => { ev.preventDefault(); openProjectLead(first.machine, first.project); });
+        li.querySelector('a').addEventListener('click', (ev) => { ev.preventDefault(); openProjectLead(first.machine, first.project); });
         listEl.appendChild(li);
       }
       for (const [t, items] of matchesByThread) listEl.appendChild(t.package ? packageRow(t, hasSearch, items) : row(t));
@@ -395,9 +402,25 @@
     for (const t of threads) titles[t.id] = nameOf(t);
     render();
   }
+  function fallbackLeads(list) {
+    const groups = new Map();
+    for (const t of list) {
+      if (!t.project_lead) continue;
+      const key = projectKey(t);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(t);
+    }
+    return new Map([...groups].filter(([, rows]) => !rows.some(t => t.project_lead_retired === true))
+      .map(([key, rows]) => [key, rows[0].id]));
+  }
   try {
     const cached = JSON.parse(sessionStorage.getItem(CACHE_KEY) || 'null');
-    if (cached && Array.isArray(cached.threads)) { leadsOn = !!cached.leadsOn; multiProjects = cached.multiProjects || []; apply(floored(cached.threads, false), cached.features || {}); }
+    if (cached && Array.isArray(cached.threads)) {
+      leadsOn = !!cached.leadsOn; multiProjects = cached.multiProjects || [];
+      const list = floored(cached.threads, false);
+      currentLeads = fallbackLeads(list);
+      apply(list, cached.features || {});
+    }
   } catch (e) { /* draw on the first fetch instead */ }
 
   async function pollOnboarding() {
@@ -465,8 +488,34 @@
       errorEl.hidden = true;
       if (projectLeads) leadsOn = projectLeads.on === true;
       if (multi) multiProjects = multi.multi_repo_projects || [];
+      const candidates = new Map();
+      for (const t of list) {
+        if (!t.project_lead || !t.project || !(t.machine_key || t.machine)) continue;
+        const key = projectKey(t);
+        if (!candidates.has(key)) candidates.set(key, []);
+        candidates.get(key).push(t);
+      }
+      const statuses = leadsOn ? await Promise.all([...candidates].map(async ([key, leads]) => {
+        const retired = leads.find(row => row.project_lead_retired === true);
+        const current = leads.find(row => row.project_lead_retired === false);
+        if (!retired) return { key, thread: leads[0].id };
+        // A saved folder can be re-added before it has any ordinary threads.
+        const t = current || retired || leads[0];
+        try {
+          const q = new URLSearchParams({ machine: t.machine_key || t.machine, project: t.project });
+          const response = await fetch(API + '/project-lead?' + q);
+          const status = await response.json();
+          if (response.ok) return { key, thread: status.thread, project: retired && status.project ? t : null };
+        } catch (_) {
+          // The next poll retries the catalog read.
+        }
+        return { key, thread: current?.id };
+      })) : [];
+      if (seq !== pollSeq) return;
+      currentLeads = new Map(statuses.map(({ key, thread }) => [key, thread]));
+      reconnectedProjects = new Map(statuses.filter(status => status.project).map(({ key, project }) => [key, project]));
       apply(list, {});
-      for (const t of list) if (t.assistant || (leadsOn && t.project_lead)) loadPreview(t.id);
+      for (const t of list) if (t.assistant || (leadsOn && currentLeads.get(projectKey(t)) === t.id)) loadPreview(t.id);
       try { sessionStorage.setItem(CACHE_KEY, JSON.stringify({ threads: list, leadsOn, multiProjects })); } catch (e) { /* no cache */ }
     } catch (e) {
       if (seq !== pollSeq) return;

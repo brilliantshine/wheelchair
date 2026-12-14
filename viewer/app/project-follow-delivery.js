@@ -694,6 +694,11 @@ async function queryEntryStatus(hub, thread, target, entry) {
 
 async function reconcileEntry(hub, thread, target, entry) {
   if (!entry?.submit_id || !isFollowUpdateEntry(entry)) return { changed: false, unresolved: false, outcome: 'none' };
+  // A dispatch can be waiting for project admission or the machine's reply. It still
+  // owns this attempt, so a status lookup cannot settle or change its reservation.
+  if (require('./sessions.js').isFollowUpdateDispatching(hub, thread, target, entry)) {
+    return { changed: false, unresolved: true, outcome: 'in_flight' };
+  }
   const rec = entry._lead_input;
   const retired = attemptMembershipHold(thread, entry) === 'retired';
   if (rec?.state === 'no_effect' && (rec.typing_refusal === true || (retired && rec.permanent_refusal === true))) {

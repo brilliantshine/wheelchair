@@ -628,3 +628,25 @@ test('credential admission checks the gate again after the hub pre-check', async
   }), e => e.status === 409 && /initialization is still gated/.test(e.message));
   assert.deepEqual((await f.saved()).private_secret_admissions || {}, {});
 });
+
+test('project removal fences initialization after preparation and before submission', async t => {
+  const f = await fixture(t, { initialTick: false });
+  const settings = require('../app/settings.js');
+  await settings.update(f.hub, value => { value.project_leads = 'on'; });
+  await f.change(thread => { thread.project_lead = true; thread.project_lead_generation = 0; });
+  const prepare = f.hub.prepareCall.bind(f.hub);
+  let prepared = 0;
+  f.hub.prepareCall = async (machine, route, method, body, ...rest) => {
+    const send = await prepare(machine, route, method, body, ...rest);
+    if (body?.kind === 'initialize') {
+      prepared++;
+      const thread = await f.saved();
+      f.hub.removingProjects.add(settings.projectKey('hub', thread.project));
+    }
+    return send;
+  };
+  await f.tick();
+  assert.equal(prepared, 1);
+  assert.equal(f.submits.length, 0);
+  assert.equal(active(await f.saved()).queue.some(entry => entry.source === 'initialize'), true);
+});

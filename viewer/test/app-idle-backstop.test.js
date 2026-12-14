@@ -1,8 +1,12 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
 const { randomUUID } = require('node:crypto');
+const { makeTemp } = require('../../test-support/run-dir.js');
 const { ActivityTracker } = require('../../machine/lib/activity.js');
+const { MachineService } = require('../../machine/service.js');
 const checks = require('../app/delivery-checks.js');
 const { resolveCard } = require('../app/cards.js');
 function fixture() {
@@ -312,4 +316,160 @@ test('unresolved enrolled receipt: draft card inspects only, ordinary draft keep
   assert.equal(g.target.prompt_hold.card, cardId);
   assert.match(g.thread.cards[0].body, /inspect.*still checking whether the lead received/);
   assert.doesNotMatch(g.thread.cards[0].body, /clear or send|restart the lead/);
+});
+
+async function sampleWithClock(service, session, at) {
+  const real = Date.now;
+  Date.now = () => at;
+  try { await service.sampleActivity(session); } finally { Date.now = real; }
+}
+
+async function readSpooledEvents(root) {
+  const dir = path.join(root, 'spool', 'events');
+  let names = [];
+  try { names = await fs.readdir(dir); } catch {}
+  const rows = await Promise.all(names.map(async f => JSON.parse(await fs.readFile(path.join(dir, f), 'utf8'))));
+  return rows.sort((a, b) => Date.parse(a.sampled_at || 0) - Date.parse(b.sampled_at || 0));
+}
+
+test('machine sampler blocked-to-ready transition clears dismissed prompt_hold on idle lead and delivers queued reviewer result once', () => app(async f => {
+  await f.end(f.lead);
+  const reviewer = await f.start(f.lead, 'reviewer', 's1-rev');
+  f.c.machine.sessions.get(reviewer.name).transcript = reportTranscript('VERDICT: PASS');
+
+  // Seed a prompt_hold so the completed reviewer result queues behind it on the idle lead.
+  await f.change(t => { t.sessions[0].prompt_hold = { card: 'seed-hold', reason: 'prompt' }; });
+  assert.equal((await f.idle(reviewer)).status, 202);
+  await until(async () => (await f.sess(f.lead)).queue.length === 1);
+  assert.equal(f.submits(f.lead).length, 0);
+
+  // Set up real MachineService sampler for the idle Codex lead.
+  const root = await makeTemp('s1-lead-sampler-');
+  const service = new MachineService({ stateDir: root });
+  service.persistSessions = async () => {};
+  service.log = () => {};
+  const leadState = await f.sess(f.lead);
+  let currentPane = 'Do you trust the contents of this directory?';
+  service.pane = () => currentPane;
+  service.tmux = () => ({ ok: true, status: 0, stdout: '', stderr: '' });
+  const machineLead = {
+    name: f.lead.name,
+    cli: 'codex',
+    role: 'lead',
+    status: 'ready',
+    thread_id: f.t.id,
+    pane_generation: leadState.pane_generation || 1,
+    turn_active: false,
+  };
+  service.sessions[machineLead.name] = machineLead;
+
+  const t0 = Date.now() + 1000;
+  const FIVE = 300000;
+  await sampleWithClock(service, machineLead, t0);
+  await sampleWithClock(service, machineLead, t0 + FIVE);
+  let spooled = await readSpooledEvents(root);
+  assert.equal(spooled.length, 1);
+  assert.equal(spooled[0].type, 'idle-blocked');
+  assert.equal(spooled[0].reason, 'prompt');
+
+  // Feed idle-blocked to hub, then dismiss the prompt_stuck card.
+  const blockedRes = await machinePost(f.c, '/machine/events', spooled[0]);
+  assert.equal(blockedRes.status, 202);
+  await until(async () => (await f.read()).delivered_ids.includes(spooled[0].delivery_id));
+  const cards = await f.prompts();
+  assert.equal(cards.length, 1);
+  const dismissed = await api(f.c, `/threads/${f.t.id}/cards/${cards[0].id}/dismiss`, { method: 'POST', body: {} });
+  assert.equal(dismissed.status, 200);
+  assert.equal((await f.prompts())[0].answered, true);
+  assert.equal((await f.sess(f.lead)).prompt_hold.reason, 'prompt');
+  assert.equal((await f.sess(f.lead)).queue.length, 1);
+  assert.equal(f.submits(f.lead).length, 0);
+
+  // Another idle-blocked while still blocked keeps prompt_hold and blocks delivery.
+  await sampleWithClock(service, machineLead, t0 + 2 * FIVE);
+  spooled = await readSpooledEvents(root);
+  assert.equal(spooled.length, 2);
+  assert.equal(spooled[1].type, 'idle-blocked');
+  assert.equal((await machinePost(f.c, '/machine/events', spooled[1])).status, 202);
+  await until(async () => (await f.read()).delivered_ids.includes(spooled[1].delivery_id));
+  assert.ok((await f.sess(f.lead)).prompt_hold);
+  assert.equal((await f.sess(f.lead)).queue.length, 1);
+  assert.equal(f.submits(f.lead).length, 0);
+
+  // Transition screen to clear ready composer and wait out quiet window.
+  currentPane = '› Ask Codex to do anything\n';
+  await sampleWithClock(service, machineLead, t0 + 2 * FIVE + 10000);
+  await sampleWithClock(service, machineLead, t0 + 3 * FIVE + 10000);
+  spooled = await readSpooledEvents(root);
+  assert.equal(spooled.length, 3);
+  const readyIdle = spooled[2];
+  assert.equal(readyIdle.type, 'idle');
+  assert.equal(readyIdle.reason, undefined);
+
+  assert.equal((await machinePost(f.c, '/machine/events', readyIdle)).status, 202);
+  await until(async () => f.submits(f.lead).length === 1 && (await f.sess(f.lead)).queue.length === 0);
+  assert.equal((await f.sess(f.lead)).prompt_hold, undefined);
+  assert.match(f.submits(f.lead)[0], /VERDICT: PASS/);
+
+  // Duplicate delivery_id and a subsequent repeated fresh idle verdict must not redeliver.
+  const dup = await machinePost(f.c, '/machine/events', readyIdle);
+  assert.equal(dup.status, 200);
+  assert.equal(dup.body.duplicate, true);
+  await sampleWithClock(service, machineLead, t0 + 4 * FIVE + 10000);
+  spooled = await readSpooledEvents(root);
+  assert.equal(spooled.length, 4);
+  assert.equal(spooled[3].type, 'idle');
+  assert.equal((await machinePost(f.c, '/machine/events', spooled[3])).status, 202);
+  await until(async () => (await f.read()).delivered_ids.includes(spooled[3].delivery_id));
+  await delay(100);
+  assert.equal(f.submits(f.lead).length, 1);
+}));
+
+test('negative controls: real prompt or unknown idle-blocked keeps prompt_hold; independent holds still block delivery when prompt_hold clears', async () => {
+  // 1. Real prompt and unreadable screen keep prompt_hold and block delivery (0 deliveries).
+  for (const reason of ['prompt', 'unknown']) {
+    let delivers = 0;
+    const f = fixture();
+    f.target.role = 'lead';
+    f.target.turn_ended = true;
+    f.target.queue = [{ text: 'queued reviewer result' }];
+    await checks.verdict(
+      { save: async () => {} },
+      f.thread,
+      f.target,
+      { type: 'idle-blocked', reason, session: f.target.name, pane_generation: 2, idle_since: new Date().toISOString(), delivery_id: randomUUID() },
+      { held: s => Boolean(s.permission_open), end: async () => ({ ok: true }), deliver: async () => { delivers++; } },
+    );
+    assert.equal(f.target.prompt_hold?.reason, reason);
+    assert.equal(delivers, 0);
+    assert.equal(f.target.queue.length, 1);
+  }
+
+  // 2. Independent holds still block delivery even when prompt_hold clears on a fresh idle verdict.
+  const holdCases = [
+    ['unresolved enrolled receipt', (t, s) => { s.queue = [{ text: 'result', submit_id: randomUUID(), _lead_input: { protocol: 'enrolled', state: 'submitted' } }]; }],
+    ['completion hold', (t, s) => { s.active_completion_hold = { turn_id: 'turn-1' }; }],
+    ['archive input hold', (t) => { t._archive_input_hold = true; }],
+    ['frozen handoff', (t) => { t.handed_off = true; }],
+  ];
+  for (const [label, applyHold] of holdCases) {
+    let delivers = 0;
+    const f = fixture();
+    f.target.role = 'lead';
+    f.target.turn_ended = true;
+    f.target.queue = [{ text: 'queued reviewer result' }];
+    f.target.prompt_hold = { card: 'c1', reason: 'prompt' };
+    f.thread.cards.push({ id: 'c1', kind: 'needs', reason: 'prompt_stuck', session: f.target.name, answered: true });
+    applyHold(f.thread, f.target);
+    await checks.verdict(
+      { save: async () => {} },
+      f.thread,
+      f.target,
+      { type: 'idle', session: f.target.name, pane_generation: 2, idle_since: new Date().toISOString(), delivery_id: randomUUID() },
+      { held: s => Boolean(s.permission_open), end: async () => ({ ok: true }), deliver: async () => { delivers++; } },
+    );
+    assert.equal(f.target.prompt_hold, undefined, label);
+    assert.equal(delivers, 0, label);
+    assert.equal(f.target.queue.length, 1, label);
+  }
 });

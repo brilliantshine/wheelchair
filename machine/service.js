@@ -459,7 +459,7 @@ function composeRolePrompt(input) {
     const members = Object.entries(input.input_members || {});
     parts.push(`Your snapshot is pinned at commit ${input.input_commit}.${members.length ? ` Repositories: ${members.map(([alias, sha]) => `${alias} at ${sha}`).join(', ')}.` : ''}`);
   }
-  if (input.prompt_role === 'project-lead') parts.push(`Your project: ${input.project} on ${input.project_machine}, at ${input.project_dir}. Your read-only copy of it is ${input.project_lead_folder}.`);
+  if (input.prompt_role === 'project-lead') parts.push(`Your project: ${input.project} on ${input.project_machine}, at ${input.project_dir}. Your read-only copy of it is ${input.project_lead_folder}. Your conversation ID is ${input.thread_id}.`);
   return parts.join('\n\n');
 }
 // Validates the optional start fields; returns the normalised ones.
@@ -3696,6 +3696,7 @@ class MachineService {
         const stamp = current(instance)?.typing_takeover?.stamp;
         return !stamp || attempts.every(attempt => attempt.no_keys || attempt.scope?.typing_stamp === stamp);
       },
+      draftRecoveryEligible: (_instance, attempt) => adapters[attempt.scope?.cli]?.messageStartRecoverDraftMismatch === true,
       canRecoverDraft: (instance, attempt) => {
         if (adapters[attempt.scope?.cli]?.messageStartRecoverDraftMismatch !== true) return false;
         let s;
@@ -3721,7 +3722,7 @@ class MachineService {
         let successionOpen = true;
         try { this.assertSuccessionInput(s); } catch { successionOpen = false; }
         const eligible = successionOpen && s.role !== 'lead' && s.status === 'ready' && !s.end_reason && !s.archived_pending && !s.compacting && !s.prompt_open && !s.active_switch && !s.lead_terminal?.active_prompt && !s.lead_input?.enrolled && !this.archiveInputClosed(s.thread_id);
-        return { session_instance: instance, pane_generation: generation, eligible, readable: typeof screen === 'string' && !!screen.trim(), working: o?.run?.active === true, focused: o?.focus === 'composer' && c?.found === true && c?.focused === true, draft: c?.empty === true ? '' : c?.draft_text, collapsed: c?.paste_indicator === true };
+        return { session_instance: instance, pane_generation: generation, eligible, readable: typeof screen === 'string' && !!screen.trim(), working: o?.run?.active === true, focused: o?.focus === 'composer' && c?.found === true && c?.focused === true, draft: c?.empty === true ? '' : c?.draft_text, collapsed: c?.paste_indicator === true, wrappedPaste: c?.wrapped_paste_text };
       },
       paste: async (instance, generation, text, keys) => {
         const s = exact(instance, generation), target = writablePane(s, keys), buffer = `wc-${crypto.randomUUID()}`;
@@ -4416,6 +4417,9 @@ class MachineService {
       if (session.idle_backstop) session.idle_backstop.submitted_since = true;
       this.pendingPastes.delete(name);
       recordAccepted(attemptEndSeq, proven);
+      if (session.project_lead && submitId && proven && !midTurn && (session.turn_end_seq || 0) === attemptEndSeq) {
+        session.memory_active_submit = { submit_id: submitId, turn_end_seq: attemptEndSeq, forwarded_turn_end_seq: attemptForwardedEndSeq, ...binding, physical, takeover: JSON.stringify(session.typing_takeover ?? null) };
+      }
       if (intent) {
         if (proven || (!submitId && !protectedSubmit) || ['done', 'aborted'].includes(session.accepted_submits?.[trackingId]?.state)) removeIntent();
         else {
@@ -4570,6 +4574,7 @@ class MachineService {
           guardedResume = prep?.guardedResume;
           attemptEndSeq = session.turn_end_seq || 0;
           attemptForwardedEndSeq = session.forwarded_turn_end_seq || 0;
+          if (session.project_lead) delete session.memory_active_submit;
           await stageWrite(!(resume || (allowStarting && baseline?.hasPendingText && this.pendingPastes.get(name) === text)));
           if (!baseline) {
             if (allowStarting && adapter?.retryStartupEnter) this.retryPiStartupEnter(session);
@@ -4834,6 +4839,7 @@ class MachineService {
     }
     const result = this.tmux(['send-keys', '-t', name, keys]);
     if (!result.ok) throw Object.assign(new Error('tmux keys failed'), { status: 409 });
+    if (keys === 'Enter' || keys === 'C-m') delete session.memory_active_submit;
     if (pre?.hasPendingText) {
       session.turn_active = true; session.turn_transcript_offset = pre.transcriptSize ?? 0; this.idleSince?.delete(name);
       this.persistSessions().catch(() => {});
@@ -7950,6 +7956,27 @@ class MachineService {
         if (!this.config.hub_url) return send(response, 503, { error: 'hub unavailable' });
         let relay;
         const relayPath = { '/v1/agent/assistant': 'assistant', '/v1/agent/project-lead': 'project-lead', '/v1/agent/package': 'package', '/v1/agent/board': 'board' }[url.pathname];
+        if (url.pathname === '/v1/agent/project-lead' && input.action === 'memory-correct') {
+          delete input._memory_turn;
+          const current = this.sessions[agent.name];
+          if (current === agent && agent.project_lead && agent.status === 'ready' && !agent.end_reason && agent.turn_active && !this.typing.isActive(agent)) {
+            const binding = submitBinding(agent);
+            let proof = null;
+            if (agent.lead_input?.enrolled) {
+              let physical;
+              try { physical = this.legacySubmitPane(agent); } catch {}
+              const li = agent.lead_input;
+              const matches = Object.values(li.receipts || {}).filter(r => r && r.disposition === 'accepted' && r.turn_state === 'active' && !r.terminal_transferred && r.turn_id && r.turn_id === li.active_turn_id && r.session_instance === binding.session_instance && r.pane_generation === binding.pane_generation);
+              if (physical && matches.length === 1 && !agent.typing_takeover) proof = { submit_id: matches[0].id, turn_id: matches[0].turn_id };
+            } else {
+              const saved = agent.memory_active_submit;
+              let physical;
+              try { physical = this.legacySubmitPane(agent); } catch {}
+              if (saved && saved.turn_end_seq === (agent.turn_end_seq || 0) && saved.session_instance === binding.session_instance && saved.pane_generation === binding.pane_generation && saved.takeover === JSON.stringify(agent.typing_takeover ?? null) && physical && physical.target === saved.physical.target && physical.server === saved.physical.server) proof = { submit_id: saved.submit_id, turn_end_seq: saved.turn_end_seq, forwarded_turn_end_seq: saved.forwarded_turn_end_seq };
+            }
+            if (proof) input._memory_turn = { ...proof, ...binding, session: agent.name, active: true };
+          }
+        }
         let relayedInput = input;
         if (url.pathname === '/v1/agent/project-lead' && ['follow', 'unfollow'].includes(input?.action)) {
           const explicitOp = (typeof input?.operation_id === 'string' && input.operation_id.trim())

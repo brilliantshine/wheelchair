@@ -598,7 +598,7 @@ async function resumeSplitStart(hub, thread, session) {
         if (session.role === 'sub-lead') await planning.assertBuild(hub, thread, { waiting: { pending_start: { build_press: pending.build_press } } });
         else assertBuildStarter(thread, session.started_by, pending.body.comparison_build);
         started = await provisionBuild(hub, thread, pending.body);
-      } else started = await startOnMachine(hub, machine, pending.body);
+      } else started = await projectLeadStart(hub, thread, () => startOnMachine(hub, machine, pending.body));
     } catch (error) {
       const reason = error.body?.error || error.message;
       if (error.status && error.status < 500 && error.status !== 409) {
@@ -615,6 +615,15 @@ async function resumeSplitStart(hub, thread, session) {
     }
   }
   return adoptUnanswered(hub, thread, session, pending, started);
+}
+
+// Serialize the final start admission with project removal, including frozen retries.
+async function projectLeadStart(hub, thread, start) {
+  if (!thread.project_lead) return start();
+  return settingsStore.withProjectDispatch(hub, thread.machine, thread.project, async () => {
+    await projectLead.checkCurrent(hub, thread);
+    return start();
+  });
 }
 
 async function resumeUnanswered(hub, thread, session) {
@@ -676,9 +685,9 @@ async function resumeUnanswered(hub, thread, session) {
       } else if (proof.status === 404 && proof.body?.error === 'start receipt not found') {
         const status = await hub.call(thread.machine, '/v1/status', 'GET');
         if (status.comparison_launch !== 1 || await outOfDate(hub, status)) throw appError(503, UNANSWERED);
-        started = await startOnMachine(hub, thread.machine, body);
+        started = await projectLeadStart(hub, thread, () => startOnMachine(hub, thread.machine, body));
       } else throw appError(503, UNANSWERED);
-    } else started = await startOnMachine(hub, thread.machine, pending.body);
+    } else started = await projectLeadStart(hub, thread, () => startOnMachine(hub, thread.machine, pending.body));
   } catch (error) {
     session.error = error.message;
     if (error.status && !build && !session._launch_binding) delete session.unanswered_start;
@@ -921,6 +930,7 @@ function bindComparisonChild(thread, session, input, body, workerEligible = fals
 }
 
 async function startSession(hub, thread, input) {
+  if (thread.project_lead) await projectLead.checkCurrent(hub, thread);
   // A frozen split dispatch is reconciled before anything is placed again.
   if (input._waiting?.unanswered_start && splitStart(input._waiting.unanswered_start.body) && input._waiting.unanswered_start.input) return resumeUnanswered(hub, thread, input._waiting);
   if (input.post_verify) {
@@ -1152,7 +1162,7 @@ async function startSession(hub, thread, input) {
   const startObservedAt = Date.now();
   const { diagnostic: launchDiagnostic } = require('./launch-admission.js');
   try {
-    started = binding ? await provisionBuild(hub, thread, startBody) : await startOnMachine(hub, thread.machine, startBody);
+    started = await projectLeadStart(hub, thread, () => binding ? provisionBuild(hub, thread, startBody) : startOnMachine(hub, thread.machine, startBody));
     if (session._launch_binding) launchDiagnostic('hub-machine-start', session.attempt_id, startObservedAt, 'success');
   } catch (error) {
     if (session._launch_binding) {
@@ -1772,6 +1782,7 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
     const job = {
       threadId: thread.id,
       machine: thread.machine,
+      projectDispatch: thread.project_lead ? { machine: thread.machine, project: thread.project } : null,
       name: target.name,
       route,
       body,
@@ -1794,14 +1805,21 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
     if (initializing) {
       const archive = require('./archive-confirmed.js');
       const send = await hub.prepareCall(thread.machine, route, 'POST', body, 10_000);
-      const dispatch = await archive.dispatchPrepared(hub, thread.id, send, { beforeDispatch: fresh => {
+      const admit = () => archive.dispatchPrepared(hub, thread.id, send, { beforeDispatch: async fresh => {
+        if (fresh.project_lead) { try { await projectLead.checkCurrent(hub, fresh); } catch { return false; } }
         const current = fresh.sessions.find(session => session.name === target.name && session.restart_attempt === target.restart_attempt);
         return fresh.active_lead === target.name && fresh.machine === thread.machine && current?.live
           && current.init_gate?.state === 'pending' && !current.init_gate.stop_decision && current.init_gate.submit_id === body.id;
       } });
+      const dispatch = thread.project_lead ? await settingsStore.withProjectDispatch(hub, thread.machine, thread.project, admit) : await admit();
       if (!dispatch.promise) return false;
       res = await dispatch.promise;
       if (await archive.closedNow(hub, thread.id)) return false;
+    } else if (thread.project_lead) {
+      res = await settingsStore.withProjectDispatch(hub, thread.machine, thread.project, async () => {
+        await projectLead.checkCurrent(hub, thread);
+        return hub.call(thread.machine, route, 'POST', body, 10_000);
+      });
     } else res = await hub.call(thread.machine, route, 'POST', body, 10_000);
   } catch (error) {
     if (initializing && await require('./archive-confirmed.js').closedNow(hub, thread.id)) return false;
@@ -1979,13 +1997,25 @@ function splitFence(hub, fresh, job) {
 async function runSplitJob(hub, job) {
   const state = splitState(hub);
   let outcome;
-  if (job.legacy) outcome = await performLegacySubmit(hub, job.legacy.request);
-  else {
-    try { outcome = { res: await hub.call(job.machine, job.route, 'POST', job.body, 10_000) }; }
-    catch (error) { outcome = { error }; }
-  }
+  const dispatch = async () => {
+    if (job.legacy) return performLegacySubmit(hub, job.legacy.request);
+    try { return { res: await hub.call(job.machine, job.route, 'POST', job.body, 10_000) }; }
+    catch (error) { return { error }; }
+  };
   let more = false;
   try {
+    try {
+      if (job.projectDispatch) {
+        outcome = await settingsStore.withProjectDispatch(hub, job.projectDispatch.machine, job.projectDispatch.project, async () => {
+          const fresh = await hub.thread(job.threadId);
+          if (!fresh.project_lead || fresh.machine !== job.projectDispatch.machine || fresh.project !== job.projectDispatch.project) {
+            throw appError(409, 'project dispatch scope changed');
+          }
+          await projectLead.checkCurrent(hub, fresh);
+          return dispatch();
+        });
+      } else outcome = await dispatch();
+    } catch (error) { outcome = { error }; }
     await hub.withCoordinatedThread(job.threadId, async () => {
       try {
         if (hub.closed) return;
@@ -2043,6 +2073,12 @@ function wakeOrdinary(hub, threadId, name) {
     } finally { if (state.wakes.get(threadId) === record) state.wakes.delete(threadId); }
   })();
   return record.promise;
+}
+
+function isFollowUpdateDispatching(hub, thread, target, entry) {
+  const job = splitState(hub).inflight.get(thread.id);
+  return job?.name === target.name && job.fence.entry_id === entry.id
+    && (job.legacy ? job.fence.submit_id : job.body.id) === entry.submit_id;
 }
 
 // A transferred exact attempt no longer owns the automatic dispatch slot. The old
@@ -2328,6 +2364,7 @@ async function startWatchedDelivery(hub, thread, target, next, { managedEligible
 }
 
 async function deliver(hub, thread, target, { midTurn = false, successionOnly = false, skipSuccession = false, coordinated = false, split = null, expectedEntry = null } = {}) {
+  if (thread.project_lead) { try { await projectLead.checkCurrent(hub, thread); } catch { return false; } }
   // Do not create a new reservation while a manual mutation is identifying the
   // attempts it may have transferred. The reconciliation completion wakes us.
   if (require('./typing-transfers.js').active(hub, thread.id, target.name)) return false;
@@ -2532,6 +2569,7 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
   if (splitOrdinary) {
     const job = {
       threadId: thread.id, machine: thread.machine, name: target.name, legacy: { request, details },
+      projectDispatch: thread.project_lead ? { machine: thread.machine, project: thread.project } : null,
       fence: {
         submit_id: next.submit_id, entry_id: next.id,
         session_instance: target.session_instance ?? null, pane_generation: target.pane_generation ?? null,
@@ -2555,6 +2593,11 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
       }
       outcome = { submitResult: result };
     } catch (error) { outcome = { error }; }
+  } else if (thread.project_lead) {
+    outcome = await settingsStore.withProjectDispatch(hub, thread.machine, thread.project, async () => {
+      try { await projectLead.checkCurrent(hub, thread); } catch (error) { return { error }; }
+      return performLegacySubmit(hub, request);
+    });
   } else outcome = await performLegacySubmit(hub, request);
   return applyLegacyResult(hub, thread, target, next, details, outcome, { split: false });
 }
@@ -2856,6 +2899,7 @@ function isTakeBackableUserEntry(entry) {
 }
 
 async function takeBack(hub, thread, { id, at }) {
+  if (thread.project_lead) await projectLead.checkCurrent(hub, thread);
   if (thread.archived) throw appError(409, 'thread is archived');
   const msgId = typeof id === 'string' && id.trim() ? id.trim() : '';
   const msgAt = typeof at === 'string' && at.trim() ? at.trim() : '';
@@ -2909,6 +2953,7 @@ async function takeBack(hub, thread, { id, at }) {
 // at the turn's end. Both CLIs take input typed mid-turn and read it at their next step, so
 // the message joins the running turn rather than interrupting it.
 async function sendNow(hub, thread, at) {
+  if (thread.project_lead) await projectLead.checkCurrent(hub, thread);
   if (require('./typing-transfers.js').matches(thread, '', at)) throw appError(409, 'this message may already have been sent to the lead');
   const lead = currentLiveLead(thread);
   if (!lead) throw appError(409, 'no live lead');
@@ -3140,6 +3185,17 @@ async function event(hub, payload, receivedAt = new Date().toISOString(), { reco
         ...(Number.isInteger(payload.context_tokens) ? { context_tokens: payload.context_tokens } : {}),
         ...(target.active_submit_id ? { submission: { id: target.active_submit_id, state: 'done' } } : {}),
       }, receivedAt, { thread, deliver: shouldDeliver, deferDelivery }),
+      deliver: () => {
+        if (!shouldDeliver || !target.queue?.length) return;
+        if (deferDelivery) {
+          setImmediate(() => {
+            if (hub.closed) return;
+            wakeOrdinary(hub, thread.id, target.name).catch(() => {});
+          });
+          return;
+        }
+        return deliver(hub, thread, target);
+      },
     });
   }
   if (await succession.candidateEvent(hub, thread, target, payload)
@@ -4692,9 +4748,18 @@ function migrateSettledEndedLeadQueues(hub, thread) {
   return migrated;
 }
 
+async function retirementFenced(hub, thread) {
+  if (!thread.project_lead) return false;
+  const canonical = await settingsStore.canonicalMachine(hub, thread.machine);
+  return hub.removingProjects?.has(settingsStore.projectKey(canonical, thread.project))
+    || await projectLead.deleted(hub, thread.project)
+    || (thread.project_lead_generation || 0) !== (await projectLead.currentGeneration(hub, thread)).generation;
+}
+
 async function reconcileLeadThread(hub, thread, { pendingOrdinary } = {}) {
   const liveRestart = require('./live-restart.js');
   let changed = false;
+  const retirementFence = await retirementFenced(hub, thread);
   const applyCompletion = async (h, t, target, completion, receiptSubmitId = null) => {
     return event(h, { ...completion, thread_id: t.id }, new Date().toISOString(), { deliver: false, thread: t, skipDefer: true, receiptSubmitId });
   };
@@ -4725,12 +4790,12 @@ async function reconcileLeadThread(hub, thread, { pendingOrdinary } = {}) {
     const res = await leadInput.reconcileSessionReceipts(hub, thread, target, {
       applyCompletion: applyReceiptCompletion,
       reconcileLegacyEntry: async (h, t, tgt, entry) => {
-        if (entry?._managed_retry && (entry._lead_input?.protocol !== 'legacy' || entry._managed_retry.managed_ambiguous) && !tgt.pending_submit_reconcile && !tgt.recovery && tgt.live) {
+        if (entry?._managed_retry && (entry._lead_input?.protocol !== 'legacy' || entry._managed_retry.managed_ambiguous) && !tgt.pending_submit_reconcile && !tgt.recovery && tgt.live && !retirementFence) {
           return { changed: false, unresolved: false };
         }
         return leadRecovery.reconcileLegacySubmit(h, t, tgt, entry, {
           allowUnknownClear: Boolean(
-            leadRecovery.isProtectedLead(tgt)
+            !retirementFence && leadRecovery.isProtectedLead(tgt)
             && entry?._lead_input?.protocol !== 'legacy'
             && (tgt.live || tgt.pending_submit_reconcile || tgt.recovery),
           ),
@@ -4766,6 +4831,11 @@ async function reconcileLeadThread(hub, thread, { pendingOrdinary } = {}) {
     }
     if (remaining.length) thread._deferred_completions = remaining;
     else if (thread._deferred_completions) { delete thread._deferred_completions; changed = true; }
+  }
+
+  if (retirementFence) {
+    if (changed) await hub.save(thread);
+    return changed;
   }
 
   if (liveRestart.settleReplacedPermissionHolds(thread, currentLiveLead(thread))) changed = true;
@@ -4978,6 +5048,7 @@ async function retryQueues(hub) {
             const pendingOrdinary = splitState(hub).inflight.get(id);
             const reconciled = await reconcileLeadThread(hub, thread, { pendingOrdinary });
             if (reconciled && thread.project_lead) followReconcileWake = true;
+            if (await retirementFenced(hub, thread)) return;
             const lead = thread.sessions.find(target => target.name === thread.active_lead);
             if (lead?.init_gate?.state === 'recovering' && !lead.init_gate.notice_id) await hub.save(thread);
             for (const target of thread.sessions) {
@@ -5036,6 +5107,7 @@ module.exports = {
   retryRosterReadiness,
   retryHeadIdentity,
   wakeOrdinary,
+  isFollowUpdateDispatching,
   releaseTransferred,
   canDeliver,
   hasSuccessionWork,

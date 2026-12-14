@@ -14,7 +14,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [What does the queue delivery status mean?](threads.md#what-does-the-queue-delivery-status-mean) Covers delivery status, Typing pauses, safe resumption and Retry delivery.
 - [Can I take back a queued message?](threads.md#can-i-take-back-a-queued-message) Includes held messages, terminal takeover, attachment draft recovery during a restart, and settlement-gated Take back.
 - [What if a quiet agent does not get my queued messages?](threads.md#what-if-a-quiet-agent-does-not-get-my-queued-messages) Covers the roughly 5-minute check, the stuck-screen card, the Codex model picker and waiting for lead delivery evidence.
-- [What if an agent may have missed a message?](threads.md#what-if-an-agent-may-have-missed-a-message) Covers the retained message, alert dismissal, stopped agents and the quiet-screen card.
+- [What if an agent may have missed a message?](threads.md#what-if-an-agent-may-have-missed-a-message) Covers the retained message, alert dismissal, stopped agents, earlier-pane holds in Codex and Claude, and the quiet-screen card.
 - [How do I copy a code block from chat?](threads.md#how-do-i-copy-a-code-block-from-chat)
 - [How does the lead choose between a small fix and a planned feature?](threads.md#how-does-the-lead-choose-between-a-small-fix-and-a-planned-feature)
 - [What if the new lead cannot finish starting?](threads.md#what-if-the-new-lead-cannot-finish-starting)
@@ -87,6 +87,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [How do I know the assistant has something new?](assistant-and-project-lead.md#how-do-i-know-the-assistant-has-something-new) Covers the selected conversation’s unread dot.
 - [What can a project lead do?](assistant-and-project-lead.md#what-can-a-project-lead-do)
 - [How do I see which threads a project lead follows, and what is Resume chat?](assistant-and-project-lead.md#how-do-i-see-which-threads-a-project-lead-follows-and-what-is-resume-chat)
+- [What does a project lead remember, and how can I correct it?](assistant-and-project-lead.md#what-does-a-project-lead-remember-and-how-can-i-correct-it)
 - [Can a project lead manage the Board?](assistant-and-project-lead.md#can-a-project-lead-manage-the-board)
 - [What can a project lead not do?](assistant-and-project-lead.md#what-can-a-project-lead-not-do)
 - [How do I tell a message from my project lead from one I typed?](assistant-and-project-lead.md#how-do-i-tell-a-message-from-my-project-lead-from-one-i-typed)

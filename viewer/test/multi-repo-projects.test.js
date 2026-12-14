@@ -272,9 +272,10 @@ test('project lead removes URLs from all earlier and replaced multi-repo done ca
     await fs.writeFile(path.join(f.hub.stateDir, 'machines.json'), JSON.stringify({ hub: { name: 'hub' } }));
     await require('../app/settings').update(f.hub, value => { value.project_leads = 'on'; });
     const lead = { ...record('pl'), project: '/single', multi_repo: undefined, project_lead: true }; const local = { ...record('local'), project: '/single', multi_repo: undefined, slug: null, title: `secret ${prs[0].pr_url}` }; const outside = record('outside'); outside.cards = [{ kind: 'done', prs: [prs[0]], replaced: true }, { kind: 'done', prs: [prs[1]] }];
+    Object.assign(lead.sessions[0], { ready: true, status: 'ready', worktree: '/fixture/project-lead-pl' });
     await f.hub.save(lead); await f.hub.save(local); await f.hub.save(outside);
     routes.listThreads = async () => [{ id: local.id, title: local.title, last_status: null }];
-    const result = await require('../app/project-lead-actions').dispatch(f.hub, { calling_session: 'lead', action: 'threads' }); assert.equal(result.threads[0].title, undefined);
+    const result = await require('../app/project-lead-actions').dispatch(f.hub, { calling_session: 'lead', action: 'threads' }, 'hub'); assert.equal(result.threads[0].title, undefined);
   } finally { routes.listThreads = original; f.restore(); }
 });
 
@@ -354,9 +355,11 @@ test('project-lead refresh and start use the current group membership and primar
     await fs.writeFile(path.join(f.hub.stateDir, 'machines.json'), JSON.stringify({ hub: { name: 'hub' } }));
     const settings = require('../app/settings'); await settings.update(f.hub, value => { value.project_leads = 'on'; });
     const group = { id: 'g', name: 'New', machine: 'hub', primary: 'one', repos }; await settings.createMultiRepoProject(f.hub, group);
-    const source = record('lead-thread'); source.project_lead = true; source.multi_repo.primary = 'two'; await f.hub.save(source); let sent;
+    const source = record('lead-thread'); source.project_lead = true; source.multi_repo.primary = 'two';
+    Object.assign(source.sessions[0], { ready: true, status: 'ready', worktree: '/fixture/project-lead-lead-thread' });
+    await f.hub.save(source); let sent;
     f.hub.call = async (machine, route, method, body) => { sent = { machine, route, body }; return { commits: { one: sha, two: sha2 } }; };
-    const result = await require('../app/project-lead-actions').dispatch(f.hub, { calling_session: 'lead', action: 'refresh' });
+    const result = await require('../app/project-lead-actions').dispatch(f.hub, { calling_session: 'lead', action: 'refresh' }, 'hub');
     assert.equal(sent.body.project_dir, '/one'); assert.deepEqual(sent.body.multi_repo, group); assert.deepEqual(result.commits, { one: sha, two: sha2 });
     const fresh = await f.hub.thread(source.id); await require('../app/project-lead').guard(f.hub, fresh); assert.deepEqual((await f.hub.thread(source.id)).multi_repo, group);
   } finally { f.restore(); }
