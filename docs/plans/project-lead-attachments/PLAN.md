@@ -79,12 +79,19 @@ n### Round 1 — 2026-12-13
 
 **Lanes:** intent GPT / gpt-6.2-sol, mechanics Gemini / gemini-4-neon. Cross-family review.
 
-**Input:** `12b1475a217c1bc89bebf70fce738d9c34a2cd65`. **State:** reserved.
+**Input:** `12b1475a217c1bc89bebf70fce738d9c34a2cd65`. **Outcome:** unclean.
 
 **Changed since prior round:** n/a (initial whole-Spec review).
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | major | Taking back a queued message drops its files (`sessions.js:2816`, both browser composers). | upheld | Restore the ordered attachment list from the settled take-back response. |
+| Intent | major | Replacement lead cannot recover an uncertain handoff receipt (`project-lead.test.js:227`). | upheld | Add lookup and recovery of earlier handoffs across source sessions. |
+| Intent | minor | Role prompt validation omits tests selected by `test-map.json:289,337`. | upheld | Add both targeted commands. |
+| Mechanics | major | Parsing a trailer from rendered text strips user text and can create a bogus file link (`attachment-body.js:3-12`). | upheld | Render from structured fields, preserve raw text and exclude text-only fallback for project-lead content. |
+| Mechanics | major | Taking back a queued message drops files (`sessions.js:2816`). | declined | Same defect as the first intent finding, fixed together. |
+| Mechanics | minor | Project-lead Archive is disabled (`archive-confirmed.js:309`). | upheld | Preserve the existing defensive fences without adding an archive path. |
+| Mechanics | minor | The active lead has no clear way to obtain trusted references for the current message. | upheld | Document the same reference lookup for all lead sessions and make current-message selection explicit. |
 
 ## Prior Work
 
