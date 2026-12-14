@@ -361,6 +361,20 @@ npm --prefix viewer run test:browser -- test/app-assistant-popup.spec.js
 | mechanics | major | Helper multi-repo launch must use `multi_repo: { id, primary, repos }` and persist `session.project_lead_helper = true`. | upheld | Fixed multi-repo payload shape to `multi_repo: { id, primary, repos }` and persisted `session.project_lead_helper = true` in `machine/service.js:2176` (§4 item 3). |
 | mechanics | minor | `chat-cache.js` rebuilt-response 304 fallback (`:529-549`) omits `delegationKey` check. | upheld | Added `delegationKey` verification to the `freshAfterDueWork` fallback path in §5. |
 
+### Round 3 — 2026-12-14
+
+**Lanes:** pending (intent + mechanics, cross-family).
+
+**Input:** `0e2b180da6c46bdc1d57b09a055d0730b25af1c1`. **State:** reserved.
+
+**Changed since Round 2:**
+- §1.2–§1.3: bound `pr_built` to `cards.js:128` active completion lookup; added fresh-generation activation branch for `unfollowed`/`retired` follows; extended `project-lead.js:recover()` for unended delegated turns (`!ended_at`) with a unified per-ended-session attempt guard shared with `project-follow-recovery.js:1056-1060`.
+- §2.1–§2.2: sanitized `private_secret` private-entry fields on the project-lead `thread` read path (`project-lead-actions.js:147`, `assistant-actions.js:66,109`); updated all exact-v1 protocol gates (`lead-input.js:729`, `machine/service.js:4100,4982`) to `>= 1` (and `>= 2` for delegated); required non-queued legacy consumption proof; stripped caller-supplied `follow_update_submit_id` on machine, required exact matching `submitId` on hub, and refused stale/ended tagged calls; blocked `consult-reply` on both machine and hub (`routes.js:1067`, `consultation.js:103`); defined non-reentrant per-action lock ownership (splitting `retry-delivery`/`live-restart` admission from network dispatch); explicitly stripped `follow_update_submit_id` in `viewer/app/cards.js:312` before `card.js` validation.
+- §4–§5: switched Claude helper to explicit `--permission-mode dontAsk --tools Read,Grep,Glob,WebFetch,WebSearch` allowlist (+ `DISALLOWED_TOOLS` and `readyText` support); fixed multi-repo helper payload to `multi_repo: { id, primary, repos }` and persisted `session.project_lead_helper = true` in `machine/service.js:2176`; added `delegationKey` check to `chat-cache.js:529-549` `freshAfterDueWork` fallback.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
