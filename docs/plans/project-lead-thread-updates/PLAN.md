@@ -255,7 +255,7 @@ flowchart TD
 | T1 | Capture, scope and retain followed-thread facts and reconcile intake (tricky) | viewer/app/project-follow.js, state.js, hub.js, project-lead-actions.js, viewer/test/app-project-follow.test.js | standard high gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-6 | Viewer follow storage and action tests | done |
 | T2 | Prove enrolled and legacy input consumption and enforce machine-side authority (tricky) | machine/, connectors/ if needed, viewer/app/wc.js | standard high gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-7 | Spec machine command | in_progress |
 | T3 | Deliver through the hub queue and preserve user input through Resume chat (tricky) | viewer/app queue, delivery and visibility modules, connector chat projection and hub queue tests | standard high gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-10 | Spec viewer queue checks | in_progress |
-| T4 | Build Following and Resume chat on both surfaces and update guidance (tricky) | viewer/pages/, focused browser specs, protocol/app project-lead and cards, docs/guide/ | standard high gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-9 | Spec browser command, protocol rules, C2 and the three approved mockups | in_progress |
+| T4 | Build Following and Resume chat on both surfaces and update guidance (tricky) | viewer/pages/, focused browser specs, protocol/app project-lead and cards, docs/guide/ | standard high gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-9 | Spec browser command, protocol rules, C2 and the three approved mockups | done |
 | T5 | Preserve saved inputs and recovery ownership through replacement (tricky) | viewer/app/project-follow-recovery.js, threads.js, routes.js, project-lead.js, API.md and viewer project-lead tests | standard high gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-8 | Spec viewer recovery checks, C1 and C3 | in_progress |
 
 ## Log
@@ -293,3 +293,11 @@ Build readiness checked after plan review. Hub and local machine service answere
 - 2026-12-13 — Choice: T1, replay tracking: Key the operation ledger by operation ID, with an optional expected generation. Integration will retain operation keys across later changes to preserve the stale-retry guarantee.
 - 2026-12-13 — Choice: T1, fact labels: Map recognized decision and blocker types to fixed labels and validate wire IDs.
 - 2026-12-13 — Choice: T1, project-lead action replies: Use the read-only action allowlist, operation/generation aliases and a paused delivery reason.
+
+- 2026-12-13 — T4 accepted (band: self): reviewed the focus and conversation-switch fixes and reran 126 browser and 79 protocol checks at 108a00836. C2 passed in both views with zero queued inputs. Compared the three approved dimensions and enrolled comparison evidence.
+- 2026-12-13 — Choice: T4, status projection: Support the thread and chat delivery status shapes on both surfaces.
+- 2026-12-13 — Choice: T4, list controls: Include a Refresh action and reload the list on open.
+- 2026-12-13 — Choice: T4, keyboard focus: Focus Close during initial loading and restore a matching overlay control after reload.
+- 2026-12-13 — Choice: T4, popup state: Close the followed list when switching conversations or leaving the popup so it reopens with current data.
+- 2026-12-13 — Choice: T4, Escape: Close the open list and focus its toggle.
+- 2026-12-13 — Choice: T4, mockup comparison: Preserved the project-specific title and avatar and existing desktop sidebar and navigation. Compared the feature controls and content at the agreed sizes.
