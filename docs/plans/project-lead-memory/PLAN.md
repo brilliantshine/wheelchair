@@ -93,6 +93,17 @@ Update the project-lead role and the [assistant and project lead guide](../../gu
 
 ## Review Rounds
 
+### Round 1 — 2026-12-13
+
+**Lanes:** intent and mechanics, provider preferences recorded at dispatch.
+
+**Input:** `e9a3c885dfc7fc5a8dc467f08955bb98e35745bb`. **State:** reserved.
+
+**Changed since Round 0:** n/a (initial whole-Spec review)
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
