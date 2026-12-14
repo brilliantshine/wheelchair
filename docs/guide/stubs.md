@@ -30,13 +30,13 @@ If a usage limit interrupts a typed answer before the lead classifies it, the
 replacement can receive that answer privately. It handles any later stop or correction
 first. If the app cannot confirm the original delivery, the lead asks for a new decision.
 
-Source: `protocol/app/cards-lead.md:87-110`, `protocol/app/lead.md:70-100`, `viewer/app/API.md:131-153`, `viewer/pages/thread.js:2206`, `viewer/pages/assistant-popup.js:483`, `viewer/app/follow-through-consent.js:306`, `viewer/app/follow-through-consent.js:381-399`, `viewer/app/follow-through-consent.js:421-432`, `viewer/app/follow-through.js:283`
+Source: `protocol/app/cards-lead.md:87-110`, `protocol/app/lead.md:70-100`, `viewer/app/API.md:131-153`, `viewer/pages/thread.js:2245`, `viewer/pages/assistant-popup.js:513`, `viewer/app/follow-through-consent.js:306`, `viewer/app/follow-through-consent.js:381-399`, `viewer/app/follow-through-consent.js:421-432`, `viewer/app/follow-through.js:283`
 
 ### How do I start a thread about something left out?
 
 Press **Start a thread about it** on an item in the done card, the box reporting finished work. The press approves a stub for that item. Open the stub when you want to start. A follow-up needing its parent thread's unmerged work can wait for the parent, or you can choose to start it now.
 
-Source: `protocol/app/lead.md:916`, `protocol/app/lead.md:1504`, `viewer/app/threads.js:326`, `viewer/pages/thread.js:764`, `viewer/pages/thread.js:2083`
+Source: `protocol/app/lead.md:916`, `protocol/app/lead.md:1504`, `viewer/app/threads.js:326`, `viewer/pages/thread.js:764`, `viewer/pages/thread.js:2122`
 
 ### Can I save an idea without starting work?
 
@@ -52,7 +52,7 @@ Source: `viewer/app/project-lead.js:288-312`, `viewer/app/project-lead.js:323-34
 
 Yes. On an unopened stub page, press **Edit** to change its title and text. Already-attached files stay untouched. Started, archived or handed-off threads and package parts cannot be edited this way.
 
-Source: `viewer/pages/thread.js:1962`, `viewer/pages/thread.js:1982-1983`, `viewer/pages/thread.js:2010`, `viewer/pages/thread.js:2096`, `viewer/app/threads.js:283-285`, `viewer/app/threads.js:301-306`
+Source: `viewer/pages/thread.js:2001`, `viewer/pages/thread.js:2021-2022`, `viewer/pages/thread.js:2049`, `viewer/pages/thread.js:2135`, `viewer/app/threads.js:283-285`, `viewer/app/threads.js:301-306`
 
 ### Does deferred work get a follow-up automatically?
 

@@ -689,3 +689,58 @@ test('C2: full project-lead thread Resume chat works with zero queued items and 
   expect(resumeBody).toBe('{}');
   await expect(note).toBeHidden();
 });
+
+test('full project-lead thread Following list keeps focus inside overlay across open, async load, and refresh on desktop', async ({ page }) => {
+  const t1 = await make('/tmp/work/wheelchair', 'Prepare the 1.4 release');
+  const t2 = await make('/tmp/work/wheelchair', 'Fix sign-in on mobile');
+  await settings({ project_leads: 'on' });
+  const leadId = await leadFor('/tmp/work/wheelchair');
+
+  let pendingFulfill = null;
+  let calls = 0;
+  await page.route(`**/api/threads/${leadId}/project-lead-follows`, async (route) => {
+    calls++;
+    const callNum = calls;
+    await new Promise((resolve) => { pendingFulfill = resolve; });
+    const follows = callNum === 1
+      ? [{ id: t1.id, title: 'Prepare the 1.4 release' }]
+      : [{ id: t1.id, title: 'Prepare the 1.4 release' }, { id: t2.id, title: 'Fix sign-in on mobile' }];
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ follows }) });
+  });
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await thread(page, leadId);
+  const toggle = page.locator('.follow-toggle');
+  await expect(toggle).toBeVisible();
+  await expect.poll(() => Boolean(pendingFulfill)).toBe(true);
+
+  // Open while initial load is in flight (Refresh is disabled): focus lands on Close inside overlay.
+  await toggle.click();
+  const list = page.locator('.follow-list');
+  const refreshBtn = list.getByRole('button', { name: 'Refresh followed threads' });
+  const closeBtn = list.getByRole('button', { name: 'Close followed threads' });
+  await expect(list).toBeVisible();
+  await expect(refreshBtn).toBeDisabled();
+  await expect(closeBtn).toBeFocused();
+
+  // Completing async load rebuilds list without dropping focus.
+  pendingFulfill();
+  pendingFulfill = null;
+  await expect(list.locator('.follow-row')).toHaveCount(1);
+  await expect(refreshBtn).toBeEnabled();
+  await expect(closeBtn).toBeFocused();
+
+  // Refresh while focused on Refresh moves focus to Close while Refresh is disabled, and preserves focus after async reload.
+  await refreshBtn.click();
+  await expect.poll(() => Boolean(pendingFulfill)).toBe(true);
+  await expect(refreshBtn).toBeDisabled();
+  await expect(closeBtn).toBeFocused();
+  pendingFulfill();
+  pendingFulfill = null;
+  await expect(list.locator('.follow-row')).toHaveCount(2);
+  await expect(closeBtn).toBeFocused();
+
+  await page.keyboard.press('Escape');
+  await expect(list).toBeHidden();
+  await expect(toggle).toBeFocused();
+});

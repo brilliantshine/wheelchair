@@ -1158,16 +1158,52 @@
     renderFollowControls();
     if (restoreFocus && followBtn.isConnected) followBtn.focus();
   }
-  function renderFollowControls() {
+  function captureFollowFocus(active) {
+    if (!active || !followWrap.contains(active)) return null;
+    if (active === followBtn) return { kind: 'toggle' };
+    if (active.classList.contains('follow-close')) return { kind: 'close' };
+    if (active.classList.contains('follow-refresh')) return { kind: 'refresh' };
+    if (active.classList.contains('follow-retry')) return { kind: 'retry' };
+    if (active.classList.contains('follow-row')) return { kind: 'row', href: active.getAttribute('href') };
+    return { kind: 'any' };
+  }
+  function restoreFollowFocus(hint) {
+    if (!hint || !followWrap.isConnected) return;
+    if (hint.kind === 'toggle') {
+      if (!followBtn.disabled) followBtn.focus();
+      return;
+    }
+    if (!followsOpen || followList.hidden) return;
+    const closeBtn = followList.querySelector('.follow-close');
+    const refreshBtn = followList.querySelector('.follow-refresh');
+    const retryBtn = followList.querySelector('.follow-retry');
+    let target = null;
+    if (hint.kind === 'close') target = closeBtn;
+    else if (hint.kind === 'refresh') target = refreshBtn && !refreshBtn.disabled ? refreshBtn : closeBtn;
+    else if (hint.kind === 'retry') target = retryBtn && !retryBtn.disabled ? retryBtn : (followList.querySelector('a[href], button:not(:disabled)') || closeBtn);
+    else if (hint.kind === 'row') {
+      const rows = Array.from(followList.querySelectorAll('.follow-row'));
+      target = rows.find((r) => r.getAttribute('href') === hint.href) || rows[0] || closeBtn;
+    } else {
+      target = followList.querySelector('button:not(:disabled), a[href]') || closeBtn;
+    }
+    if (target && !target.disabled) target.focus();
+  }
+  function renderFollowControls(externalFocusHint) {
     followBtn.textContent = '';
     followBtn.append(document.createTextNode('Followed threads'));
     if (followsLoaded) followBtn.append(el('span', 'follow-count', String(follows.length)));
     followBtn.append(el('span', 'follow-caret', followsOpen ? '▴' : '▾'));
     followBtn.setAttribute('aria-expanded', String(followsOpen));
     followList.hidden = !followsOpen;
-    if (!followsOpen) return;
+    if (!followsOpen) {
+      followList.textContent = '';
+      followListSig = '';
+      return;
+    }
     const nextSig = JSON.stringify([id, followsLoaded, followsLoading, followsError, follows]);
     if (followListSig === nextSig) return;
+    const focusHint = externalFocusHint !== undefined ? externalFocusHint : captureFollowFocus(document.activeElement);
     followListSig = nextSig;
     followList.textContent = '';
     const listHead = el('div', 'follow-list-head');
@@ -1206,6 +1242,7 @@
         followList.append(row);
       }
     }
+    if (focusHint && followWrap.isConnected) restoreFollowFocus(focusHint);
   }
   followBtn.addEventListener('click', () => {
     if (followsOpen) closeFollows(false);
@@ -1214,7 +1251,7 @@
       followListSig = '';
       renderFollowControls();
       loadFollows();
-      const firstTarget = followList.querySelector('a, button');
+      const firstTarget = followList.querySelector('button:not([disabled]), a[href]');
       if (firstTarget) firstTarget.focus();
     }
   });
@@ -1225,7 +1262,7 @@
     closeFollows(false);
   });
   document.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Escape' && followsOpen) { ev.preventDefault(); closeFollows(true); }
+    if (ev.key === 'Escape' && followsOpen && followWrap.isConnected && !followList.hidden) { ev.preventDefault(); closeFollows(true); }
   });
 
   function renderHead() {
@@ -1233,6 +1270,7 @@
     const lead = leadSession();
     const active = document.activeElement;
     const focusKey = active && headEl.contains(active) ? active.dataset.headFocus : '';
+    const followFocus = captureFollowFocus(active);
     headDirty = false; sigs.head = headSignature();
     // Wide screens: a one-line title over one line of chips and details. Special threads keep theirs.
     const wide = wideScreen.matches;
@@ -1384,8 +1422,9 @@
     if (!special(t) && line.querySelector('a, button, select')) barControls.appendChild(menuToggle(t));
     headEl.appendChild(line);
     if (t.project_lead) {
-      renderFollowControls();
+      renderFollowControls(followFocus);
       headEl.appendChild(followWrap);
+      if (followFocus) restoreFollowFocus(followFocus);
       if (followsLoadedThread !== id) { followsLoadedThread = id; loadFollows(); }
     }
     if (asideChip) headEl.appendChild(asideChip);

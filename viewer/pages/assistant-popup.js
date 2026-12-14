@@ -12,6 +12,7 @@
   let cur = null;             // the one shown and sent to
   let picked = false;         // the user used the switch
   let gone = false;
+  let convSeq = 0;
 
   function el(tag, cls, text) {
     const n = document.createElement(tag);
@@ -149,7 +150,7 @@
     return reason && reason.endsWith('in Settings → Models') ? reason + '.' : '';
   }
   async function resumeChat(c) {
-    if (!c || c.resumingChat || !c.thread) return;
+    if (!c || c.resumingChat || !c.thread || conversations[c.kind] !== c) return;
     const targetThread = c.thread;
     c.resumingChat = true;
     showError(c, '');
@@ -162,7 +163,7 @@
       if (!gone && conversations[c.kind] === c && c.thread === targetThread) showError(c, 'Could not resume chat: ' + e.message);
     } finally {
       c.resumingChat = false;
-      if (!gone && c === cur) render();
+      if (!gone && conversations[c.kind] === c && c.thread === targetThread && c === cur) render();
     }
   }
   // Written only on a change, so the status is not announced again on every poll.
@@ -170,7 +171,7 @@
     const hasFollow = Boolean(followUpdate && (followUpdate.text || followUpdate.resume_chat));
     const text = hasFollow ? (followUpdate.text || '') : waitText;
     const showResume = Boolean(hasFollow && followUpdate.resume_chat);
-    const nextSig = JSON.stringify([text, showResume, Boolean(c && c.resumingChat)]);
+    const nextSig = JSON.stringify([c && c.uid, c && c.thread, text, showResume, Boolean(c && c.resumingChat)]);
     if (waitEl.dataset.sig === nextSig) return;
     waitEl.dataset.sig = nextSig;
     waitEl.textContent = '';
@@ -204,21 +205,23 @@
       c.followsError = e.message;
     } finally {
       c.followsLoading = false;
-      if (!gone && c === cur) renderFollows(c);
+      if (!gone && conversations[c.kind] === c && c.thread === targetThread && c === cur) renderFollows(c);
     }
   }
   function closeFollows(c, restoreFocus) {
     if (!c || !c.followsOpen) return;
     c.followsOpen = false;
     if (c === cur) renderFollows(c);
-    if (restoreFocus && !followBar.hidden) followBtn.focus();
+    if (restoreFocus && isOpen && !followBar.hidden && followBtn.isConnected) followBtn.focus();
   }
   function renderFollows(c) {
     const showBar = Boolean(c && c.kind === 'lead' && c.thread);
     followBar.hidden = !showBar;
     if (!showBar) {
+      followBtn.setAttribute('aria-expanded', 'false');
       followList.hidden = true;
       followList.textContent = '';
+      followList.dataset.sig = '';
       return;
     }
     followBtn.textContent = '';
@@ -227,9 +230,22 @@
     followBtn.append(el('span', 'wc-asst-follow-caret', c.followsOpen ? '▴' : '▾'));
     followBtn.setAttribute('aria-expanded', String(Boolean(c.followsOpen)));
     followList.hidden = !c.followsOpen;
-    if (!c.followsOpen) return;
-    const nextSig = JSON.stringify([c.thread, c.followsLoaded, c.followsLoading, c.followsError, c.follows]);
+    if (!c.followsOpen) {
+      followList.textContent = '';
+      followList.dataset.sig = '';
+      return;
+    }
+    const nextSig = JSON.stringify([c.uid, c.thread, c.followsLoaded, c.followsLoading, c.followsError, c.follows]);
     if (followList.dataset.sig === nextSig) return;
+    const active = document.activeElement;
+    let focusHint = null;
+    if (active && followList.contains(active)) {
+      if (active.classList.contains('wc-asst-follow-close')) focusHint = { kind: 'close' };
+      else if (active.classList.contains('wc-asst-follow-refresh')) focusHint = { kind: 'refresh' };
+      else if (active.classList.contains('wc-asst-follow-retry')) focusHint = { kind: 'retry' };
+      else if (active.classList.contains('wc-asst-follow-row')) focusHint = { kind: 'row', href: active.getAttribute('href') };
+      else focusHint = { kind: 'any' };
+    }
     followList.dataset.sig = nextSig;
     followList.textContent = '';
     const listHead = el('div', 'wc-asst-follow-head');
@@ -251,13 +267,14 @@
     metaBox.append(refreshBtn, closeBtn);
     listHead.append(metaBox);
     followList.append(listHead);
+    let retryBtn = null;
     if (c.followsLoading && !c.followsLoaded) {
       followList.append(el('div', 'wc-asst-follow-status', 'Loading followed threads…'));
     } else if (c.followsError) {
       const errBox = el('div', 'wc-asst-follow-error');
       errBox.setAttribute('role', 'alert');
       errBox.append(el('span', '', 'Could not load followed threads: ' + c.followsError));
-      const retryBtn = el('button', 'wc-asst-follow-retry', 'Retry');
+      retryBtn = el('button', 'wc-asst-follow-retry', 'Retry');
       retryBtn.type = 'button';
       retryBtn.addEventListener('click', () => loadFollows(c));
       errBox.append(retryBtn);
@@ -274,6 +291,17 @@
         followList.append(row);
       }
     }
+    if (focusHint && isOpen) {
+      let target = null;
+      if (focusHint.kind === 'close') target = closeBtn;
+      else if (focusHint.kind === 'refresh') target = !refreshBtn.disabled ? refreshBtn : closeBtn;
+      else if (focusHint.kind === 'retry') target = retryBtn && !retryBtn.disabled ? retryBtn : (followList.querySelector('a[href], button:not(:disabled)') || closeBtn);
+      else if (focusHint.kind === 'row') {
+        const rows = Array.from(followList.querySelectorAll('.wc-asst-follow-row'));
+        target = rows.find((r) => r.getAttribute('href') === focusHint.href) || rows[0] || closeBtn;
+      } else target = followList.querySelector('button:not(:disabled), a[href]') || closeBtn;
+      if (target && !target.disabled) target.focus();
+    }
   }
   followBtn.addEventListener('click', () => {
     const c = cur;
@@ -285,7 +313,7 @@
       followList.dataset.sig = '';
       renderFollows(c);
       loadFollows(c);
-      const firstTarget = followList.querySelector('a, button');
+      const firstTarget = followList.querySelector('button:not([disabled]), a[href]');
       if (firstTarget) firstTarget.focus();
     }
   });
@@ -355,8 +383,10 @@
   // Changes only which conversation is shown and sent to; each keeps its own draft.
   function show(c) {
     if (cur && input.value !== cur.draft) setDraft(cur, input.value);
+    if (cur && cur !== c) cur.followsOpen = false;
     cur = c; if (c.thread) c.draft = getDraft(c);
     input.value = c.draft; sig = ''; convo.textContent = '';
+    followList.dataset.sig = '';
     showError(c, c.error);
     paintChrome();
     if (isOpen) {
@@ -835,6 +865,10 @@
     poll(); startPolling(); input.focus();
   }
   function shut() {
+    if (cur && cur.followsOpen) {
+      cur.followsOpen = false;
+      renderFollows(cur);
+    }
     isOpen = false; panel.hidden = true; shade.hidden = true; button.hidden = false;
     startPolling(); button.focus();
   }
@@ -842,9 +876,9 @@
   close.addEventListener('click', shut);
   shade.addEventListener('click', shut);
   function onKeydown(ev) {
-    if (ev.key !== 'Escape') return;
+    if (ev.key !== 'Escape' || !isOpen) return;
     if (cur && cur.followsOpen) { ev.preventDefault(); closeFollows(cur, true); return; }
-    if (isOpen) shut();
+    shut();
   }
   document.addEventListener('keydown', onKeydown);
 
@@ -928,7 +962,7 @@
   }
 
   function makeConversation(kind) {
-    return { kind, thread: null, project: null, data: null, etagThread: null, appliedEtag: null, ensured: false, newest: '', newestAny: '', noticeIds: [], pending: [], draft: '', error: '', startError: '', sending: false, pollInFlight: null, ensuring: false, takingBack: {}, restoredTakeBacks: new Set(), pendingRecoveries: new Map(), takeBackNote: '', follows: [], followsLoaded: false, followsLoading: false, followsError: '', followsOpen: false, resumingChat: false };
+    return { uid: ++convSeq, kind, thread: null, project: null, data: null, etagThread: null, appliedEtag: null, ensured: false, newest: '', newestAny: '', noticeIds: [], pending: [], draft: '', error: '', startError: '', sending: false, pollInFlight: null, ensuring: false, takingBack: {}, restoredTakeBacks: new Set(), pendingRecoveries: new Map(), takeBackNote: '', follows: [], followsLoaded: false, followsLoading: false, followsError: '', followsOpen: false, resumingChat: false };
   }
 
   // `offered` is nav.js's reading: { lead?: { thread, project }, assistant?: { thread } }.
