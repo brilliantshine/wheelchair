@@ -24,6 +24,54 @@ function inspectCli() {
 }
 function resolveCli() { return inspectCli().executable; }
 const lastAside = text => text.split('\n').map(x => x.trim()).filter(Boolean).pop();
+const normalizeInput = text => String(text || '').replace(/\r\n?/g, '\n').trim();
+function extractPiInputBox(pane) {
+  if (typeof pane !== 'string') return null;
+  const lines = pane.replace(/\n$/, '').split('\n').map(line => line.replace(/\r$/, ''));
+  const rules = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    if (/^─{3,} *$/.test(lines[i])) rules.push(i);
+  }
+  if (rules.length < 2) return null;
+  const top = rules[rules.length - 2];
+  const bottom = rules[rules.length - 1];
+  if (bottom <= top) return null;
+  return lines.slice(top + 1, bottom).join('\n');
+}
+function extractPiUserText(content) {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  return content.filter(part => part?.type === 'text' && typeof part.text === 'string').map(part => part.text).join('');
+}
+function readPiUserRows(file, startOffset) {
+  if (!file || !Number.isSafeInteger(startOffset) || startOffset < 0) return { readable: false, rows: [] };
+  let fd;
+  try {
+    const size = fs.statSync(file).size;
+    if (size < startOffset) return { readable: false, rows: [] };
+    if (size === startOffset) return { readable: true, rows: [] };
+    fd = fs.openSync(file, 'r');
+    const buffer = Buffer.alloc(size - startOffset);
+    let read = 0;
+    while (read < buffer.length) {
+      const n = fs.readSync(fd, buffer, read, buffer.length - read, startOffset + read);
+      if (!n) throw new Error('short transcript read');
+      read += n;
+    }
+    const lines = buffer.toString('utf8').split('\n');
+    lines.pop();
+    const rows = [];
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      try { rows.push(JSON.parse(line)); } catch {}
+    }
+    return { readable: true, rows };
+  } catch {
+    return { readable: false, rows: [] };
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
 module.exports = {
   shellToolsOnly() { return true; },
   keyedToolsByMachine() { return true; },
@@ -209,5 +257,51 @@ module.exports = {
     return { type: 'turn-ended', turn_id: raw.turn, entry_id: raw.entry_id ?? null, ...(raw.aborted ? { interrupted: true } : {}) };
     })();
     return redactEvent(event);
+  },
+  submitBaseline(session, pane, options = {}) {
+    const bound = Boolean(session.source_transcript);
+    let transcriptSize = null;
+    if (bound) { try { transcriptSize = fs.statSync(session.source_transcript).size; } catch {} }
+    const wasBusy = /Working\s*[─-]/.test(pane || '');
+    const wasIdle = module.exports.readyText(session, pane || '');
+    const inputBox = extractPiInputBox(pane || '');
+    const hasPendingText = (!wasBusy || options?.midTurn === true) && inputBox !== null && inputBox.trim().length > 0;
+    return { bound, transcriptSize, wasBusy, wasIdle, inputBox, hasPendingText };
+  },
+  submitCheck(session, pane, baseline, text, options = {}) {
+    let transcriptReadable = true;
+    if (baseline?.bound) {
+      if (!Number.isSafeInteger(baseline.transcriptSize)) transcriptReadable = false;
+      else {
+        const { readable, rows } = readPiUserRows(session.source_transcript, baseline.transcriptSize);
+        transcriptReadable = readable;
+        const wanted = typeof text === 'string' ? normalizeInput(text) : '';
+        if (rows.some(row => row?.type === 'message' && row?.message?.role === 'user' && (!wanted || normalizeInput(extractPiUserText(row.message.content)) === wanted))) {
+          return 'accepted';
+        }
+      }
+    }
+    if (!baseline?.wasBusy && /Working\s*[─-]/.test(pane || '')) return 'accepted';
+    const box = extractPiInputBox(pane || '');
+    if (box === null) return 'inconclusive';
+    if (box.trim().length > 0 && (baseline?.hasPendingText || box !== baseline?.inputBox)) return 'pending-enter';
+    if (module.exports.readyText(session, pane || '') && box.trim().length === 0 && (!baseline?.bound || transcriptReadable)) return 'dropped';
+    return 'inconclusive';
+  },
+  submitEvidence(session, baseline, text) {
+    const wanted = typeof text === 'string' ? normalizeInput(text) : '';
+    if (!wanted) return false;
+    let startOffset = null;
+    if (baseline?.bound) {
+      if (!session.source_transcript || !Number.isSafeInteger(baseline.transcriptSize) || baseline.transcriptSize < 0) return false;
+      startOffset = baseline.transcriptSize;
+    } else if (session.source_transcript && session.cli_session_id && session.source_transcript.endsWith(`_${session.cli_session_id}.jsonl`)) {
+      startOffset = 0;
+    } else {
+      return false;
+    }
+    const { readable, rows } = readPiUserRows(session.source_transcript, startOffset);
+    if (!readable) return false;
+    return rows.some(row => row?.type === 'message' && row?.message?.role === 'user' && normalizeInput(extractPiUserText(row.message.content)) === wanted);
   },
 };

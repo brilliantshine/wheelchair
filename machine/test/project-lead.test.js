@@ -361,3 +361,313 @@ test('refresh removes modified and untracked excluded paths before detached chec
     for (const file of ['.claude/settings.json', '.mcp.json']) await assert.rejects(fs.access(path.join(clone, file)));
   } finally { await env.close(); }
 });
+
+test('follow_update_protocol: 1 is advertised on status and pinned on project-lead start while hiding private fields', async () => {
+  const root = await temp();
+  const env = await service(root, { realGit: true, pane: readyClaude });
+  try {
+    const statusRes = await api(env, 'GET', '/v1/status', undefined, hubHeader);
+    assert.equal(statusRes.status, 200);
+    assert.equal(statusRes.body.follow_update_protocol, 1);
+
+    const repo = await localRepo(root, 'main');
+    const started = await api(env, 'POST', '/v1/sessions', {
+      ...leadBody(repo, 'pl-proto'),
+      restart_attempt: 'pl-attempt-1',
+    }, hubHeader);
+    assert.equal(started.status, 201, JSON.stringify(started.body));
+    assert.equal(started.body.follow_update_protocol, 1);
+    assert.equal(started.body.follow_updates, undefined);
+
+    const sessionsRes = await api(env, 'GET', '/v1/sessions', undefined, hubHeader);
+    const listed = sessionsRes.body.find(s => s.name === started.body.name);
+    assert.equal(listed.follow_update_protocol, 1);
+    assert.equal(listed.follow_updates, undefined);
+    assert.equal(listed.lead_input, undefined);
+
+    // Prior live session without follow_update_protocol: 1 remains incompatible.
+    env.instance.sessions['wc-pl-legacy'] = {
+      name: 'wc-pl-legacy',
+      thread_id: 'pl-legacy',
+      role: 'lead',
+      project_lead: true,
+      cli: 'pi',
+      status: 'ready',
+      session_instance: 'legacy-inst',
+      pane_generation: 1,
+      account: 'default-pi',
+      follow_updates: { secret_id: { text: 'private' } },
+    };
+    const listedLegacy = (await api(env, 'GET', '/v1/sessions', undefined, hubHeader)).body.find(s => s.name === 'wc-pl-legacy');
+    assert.equal(listedLegacy.follow_update_protocol, undefined);
+    assert.equal(listedLegacy.follow_updates, undefined);
+
+    const incompat = await api(env, 'POST', '/v1/sessions/wc-pl-legacy/submit', {
+      submit_id: 'fu-old',
+      text: '[wc:follow-update fu-old]\nUpdate',
+      follow_update: true,
+      session_instance: 'legacy-inst',
+      pane_generation: 1,
+      account: 'default-pi',
+    }, hubHeader);
+    assert.equal(incompat.status, 409);
+  } finally { await env.close(); }
+});
+
+test('Pi legacy follow_update requires transcript receipt, enforces authority fence without spooling, and reopens after exact turn end', async () => {
+  const root = await temp();
+  const hub = await hubServer(200, { answer: { ok: true } });
+  const piIdlePane = [
+    '────────────────────────────────────────',
+    '',
+    '────────────────────────────────────────',
+    '/tmp/repo',
+    '0%/200k • openrouter/auto',
+    'escape interrupt   ctrl+c/ctrl+d clear/exit',
+  ].join('\n');
+  const env = await service(root, { config: { hub_url: hub.url }, pane: piIdlePane });
+  env.instance.pasteSettleMs = 0;
+  env.instance.submitVerifyTimeoutMs = 20;
+  env.instance.submitVerifyPollMs = 5;
+  env.instance.typing = { assertUnattended() {}, hasTakenOver() { return false; }, isActive() { return false; } };
+  try {
+    const accountDir = path.join(root, 'pi-acct');
+    const transcript = path.join(accountDir, 'sessions', 'run_pi-cli-1.jsonl');
+    await write(transcript, JSON.stringify({ type: 'session', id: 'pi-cli-1' }) + '\n');
+    const session = {
+      name: 'wc-pl-pi',
+      thread_id: 'pl-pi',
+      role: 'lead',
+      project_lead: true,
+      follow_update_protocol: 1,
+      cli: 'pi',
+      cli_session_id: 'pi-cli-1',
+      account: 'default-pi',
+      account_dir: accountDir,
+      source_transcript: transcript,
+      status: 'ready',
+      session_instance: 'pi-inst-1',
+      pane_generation: 1,
+      turn_end_seq: 0,
+      forwarded_turn_end_seq: 0,
+      token: 'pi-agent-token',
+    };
+    env.instance.sessions['wc-pl-pi'] = session;
+    env.instance.liveTmux = () => new Set(['wc-pl-pi']);
+    const origTmux = env.instance.tmux.bind(env.instance);
+    env.instance.tmux = (args, opts) => {
+      if (args[0] === 'display-message') return { ok: true, status: 0, stdout: 'wc-pl-pi\t1234\t@1\t%1\t0\n', stderr: '' };
+      if (args[0] === 'send-keys' && args.includes('Enter')) {
+        require('node:fs').writeFileSync(env.fake.pane, 'Working — thinking\nescape interrupt   ctrl+c/ctrl+d clear/exit\n');
+      }
+      if (args[0] === 'kill-session') {
+        env.instance.liveTmux = () => new Set();
+        return { ok: true, status: 0, stdout: '', stderr: '' };
+      }
+      return origTmux(args, opts);
+    };
+
+    // Unknown/missing submit_id is uncertain.
+    const missing = await api(env, 'GET', '/v1/sessions/wc-pl-pi/submit/fu-missing?follow_update=1', undefined, hubHeader);
+    assert.equal(missing.status, 200);
+    assert.deepEqual(missing.body.follow_update, { state: 'uncertain', turn_ended: false });
+
+    const submitId = 'fu-pi-1';
+    const text = `[wc:follow-update ${submitId}]\nThread t1 needs an answer.`;
+    const postRes = await api(env, 'POST', '/v1/sessions/wc-pl-pi/submit', {
+      submit_id: submitId,
+      text,
+      follow_update: true,
+      session_instance: 'pi-inst-1',
+      pane_generation: 1,
+      account: 'default-pi',
+    }, hubHeader);
+    assert.equal(postRes.status, 200);
+    // Without transcript evidence, even after paste+Enter, state is uncertain (not consumed).
+    assert.deepEqual(postRes.body.follow_update, { state: 'uncertain', turn_ended: false });
+
+    // An unrelated turn-ended hook without transcript proof does NOT mark it consumed or reopen the fence!
+    const hookBeforeProof = await api(env, 'POST', '/v1/agent/hooks', {
+      type: 'turn-ended',
+      turn_id: 't-unrelated',
+    }, { 'x-wheelchair-session-token': 'pi-agent-token' });
+    assert.equal(hookBeforeProof.status, 202);
+    const stillUncertain = await api(env, 'GET', `/v1/sessions/wc-pl-pi/submit-status?submit_id=${submitId}`, undefined, hubHeader);
+    assert.equal(stillUncertain.status, 200);
+    assert.deepEqual(stillUncertain.body.follow_update, { state: 'uncertain', turn_ended: false });
+
+    // While fenced (uncertain), card relays are denied (403) and NOT spooled.
+    const blockedCard = await api(env, 'POST', '/v1/agent/cards', {
+      kind: 'needs',
+      text: 'Blocked card during uncertain update',
+    }, { 'x-wheelchair-session-token': 'pi-agent-token' });
+    assert.equal(blockedCard.status, 403);
+    const cardSpool = await fs.readdir(path.join(env.state, 'spool', 'cards')).catch(() => []);
+    assert.equal(cardSpool.length, 0);
+
+    // State-changing project-lead actions are denied (403); read-only actions are allowlisted.
+    for (const action of ['message', 'press', 'start', 'board-move', 'follow', 'unfollow']) {
+      const denied = await api(env, 'POST', '/v1/agent/project-lead', { action, thread: 't1' }, { 'x-wheelchair-session-token': 'pi-agent-token' });
+      assert.equal(denied.status, 403, `expected 403 for ${action}`);
+    }
+    for (const action of ['threads', 'thread', 'board', 'follows', 'follow-history']) {
+      const allowed = await api(env, 'POST', '/v1/agent/project-lead', { action }, { 'x-wheelchair-session-token': 'pi-agent-token' });
+      assert.equal(allowed.status, 200, `expected 200 for ${action}`);
+    }
+
+    // Ordinary user submit is also blocked while follow_update is uncertain.
+    const userBlocked = await api(env, 'POST', '/v1/sessions/wc-pl-pi/submit', {
+      submit_id: 'usr-1',
+      text: 'Normal user message',
+    }, hubHeader);
+    assert.equal(userBlocked.status, 409);
+
+    // Now write exact Pi user input to the bound transcript after the attempt baseline.
+    await fs.appendFile(transcript, JSON.stringify({
+      type: 'message',
+      id: 'u1',
+      message: { role: 'user', content: [{ type: 'text', text }] },
+    }) + '\n');
+
+    const consumedRes = await api(env, 'GET', `/v1/sessions/wc-pl-pi/submit/${submitId}`, undefined, hubHeader);
+    assert.equal(consumedRes.status, 200);
+    assert.equal(consumedRes.body.follow_update.state, 'consumed');
+
+    // Exact turn end arrives (or already arrived).
+    const turnEndRes = await api(env, 'POST', '/v1/agent/hooks', {
+      type: 'turn-ended',
+      turn_id: 't-follow-1',
+    }, { 'x-wheelchair-session-token': 'pi-agent-token' });
+    assert.equal(turnEndRes.status, 202);
+
+    const endedRes = await api(env, 'GET', `/v1/sessions/wc-pl-pi/submit/${submitId}`, undefined, hubHeader);
+    assert.equal(endedRes.status, 200);
+    assert.deepEqual(endedRes.body.follow_update, { state: 'consumed', turn_ended: true });
+
+    // Fence reopened immediately: cards and state-changing actions and user submits work again.
+    const allowedAction = await api(env, 'POST', '/v1/agent/project-lead', { action: 'follow', thread: 't1' }, { 'x-wheelchair-session-token': 'pi-agent-token' });
+    assert.equal(allowedAction.status, 200);
+
+    // Normal user message containing [wc:follow-update ...] text marker does NOT trigger follow-update fence.
+    const userWithMarker = await api(env, 'POST', '/v1/sessions/wc-pl-pi/submit', {
+      submit_id: 'usr-marker',
+      text: '[wc:follow-update fake]\nUser wrote this marker',
+    }, hubHeader);
+    assert.equal(userWithMarker.status, 200);
+    const actionAfterUser = await api(env, 'POST', '/v1/agent/project-lead', { action: 'unfollow', thread: 't1' }, { 'x-wheelchair-session-token': 'pi-agent-token' });
+    assert.equal(actionAfterUser.status, 200);
+
+    // Safe stop retains receipt in private custody.
+    const stopRes = await api(env, 'POST', '/v1/sessions/wc-pl-pi/restart', { action: 'stop', thread_id: 'pl-pi' }, hubHeader);
+    assert.equal(stopRes.status, 200);
+    assert.equal(stopRes.body.state, 'stopped');
+    const afterStop = await api(env, 'GET', `/v1/sessions/wc-pl-pi/submit/${submitId}`, undefined, hubHeader);
+    assert.equal(afterStop.status, 200);
+    assert.deepEqual(afterStop.body.follow_update, { state: 'consumed', turn_ended: true });
+  } finally { await hub.close(); await env.close(); }
+});
+
+test('Pi legacy follow_update handles dropped input as no_effect and allows retry with same submit_id', async () => {
+  const root = await temp();
+  const piIdlePane = [
+    '────────────────────────────────────────',
+    '',
+    '────────────────────────────────────────',
+    '/tmp/repo',
+    '0%/200k • openrouter/auto',
+    'escape interrupt   ctrl+c/ctrl+d clear/exit',
+  ].join('\n');
+  const env = await service(root, { pane: piIdlePane });
+  env.instance.pasteSettleMs = 0;
+  env.instance.submitVerifyTimeoutMs = 20;
+  env.instance.submitVerifyPollMs = 5;
+  env.instance.typing = { assertUnattended() {}, hasTakenOver() { return false; }, isActive() { return false; } };
+  try {
+    const accountDir = path.join(root, 'pi-drop');
+    const transcript = path.join(accountDir, 'sessions', 'run_pi-drop.jsonl');
+    await write(transcript, JSON.stringify({ type: 'session', id: 'pi-drop' }) + '\n');
+    env.instance.sessions['wc-pl-drop'] = {
+      name: 'wc-pl-drop',
+      thread_id: 'pl-drop',
+      role: 'lead',
+      project_lead: true,
+      follow_update_protocol: 1,
+      cli: 'pi',
+      cli_session_id: 'pi-drop',
+      account: 'default-pi',
+      account_dir: accountDir,
+      source_transcript: transcript,
+      status: 'ready',
+      session_instance: 'pi-drop-inst',
+      pane_generation: 1,
+      turn_end_seq: 0,
+      token: 'pi-drop-token',
+    };
+    env.instance.liveTmux = () => new Set(['wc-pl-drop']);
+    const origDropTmux = env.instance.tmux.bind(env.instance);
+    env.instance.tmux = (args, opts) => {
+      if (args[0] === 'display-message') return { ok: true, status: 0, stdout: 'wc-pl-drop\t1235\t@1\t%1\t0\n', stderr: '' };
+      return origDropTmux(args, opts);
+    };
+    // Pane stays idle & empty -> submitCheck returns 'dropped'.
+    const submitId = 'fu-drop-1';
+    const text = `[wc:follow-update ${submitId}]\nDropped update`;
+    const first = await api(env, 'POST', '/v1/sessions/wc-pl-drop/submit', {
+      submit_id: submitId,
+      text,
+      follow_update: true,
+      session_instance: 'pi-drop-inst',
+      pane_generation: 1,
+      account: 'default-pi',
+    }, hubHeader);
+    assert.equal(first.status, 200);
+    assert.deepEqual(first.body.follow_update, { state: 'no_effect', turn_ended: false });
+
+    // Fence is released; retry with same submit_id succeeds once transcript records input.
+    const origTmux = env.instance.tmux.bind(env.instance);
+    env.instance.tmux = (args, opts) => {
+      if (args[0] === 'send-keys' && args.includes('Enter')) {
+        require('node:fs').appendFileSync(transcript, JSON.stringify({
+          type: 'message', id: 'u2', message: { role: 'user', content: text },
+        }) + '\n');
+      }
+      return origTmux(args, opts);
+    };
+    const retry = await api(env, 'POST', '/v1/sessions/wc-pl-drop/submit', {
+      submit_id: submitId,
+      text,
+      follow_update: true,
+      session_instance: 'pi-drop-inst',
+      pane_generation: 1,
+      account: 'default-pi',
+    }, hubHeader);
+    assert.equal(retry.status, 200);
+    assert.deepEqual(retry.body.follow_update, { state: 'consumed', turn_ended: false });
+  } finally { await env.close(); }
+});
+
+test('wc.js CLI supports project-lead follow, unfollow, follows, and follow-history with --generation and --operation', () => {
+  const { assistantRequest } = require('../../viewer/app/wc.js');
+  assert.deepEqual(
+    assistantRequest('follow', ['t1', '--generation', '3', '--operation', 'op-1'], true),
+    { path: '/project-lead', body: { action: 'follow', thread: 't1', generation: 3, operation: 'op-1' } },
+  );
+  assert.deepEqual(
+    assistantRequest('unfollow', ['t1', '--generation', '3', '--operation', 'op-2'], true),
+    { path: '/project-lead', body: { action: 'unfollow', thread: 't1', generation: 3, operation: 'op-2' } },
+  );
+  assert.deepEqual(
+    assistantRequest('follows', [], true),
+    { path: '/project-lead', body: { action: 'follows' } },
+  );
+  assert.deepEqual(
+    assistantRequest('follow-history', [], true),
+    { path: '/project-lead', body: { action: 'follow-history' } },
+  );
+  assert.deepEqual(
+    assistantRequest('follow-history', ['t1'], true),
+    { path: '/project-lead', body: { action: 'follow-history', thread: 't1' } },
+  );
+  assert.throws(() => assistantRequest('follow', [], true), /thread is required/);
+  assert.throws(() => assistantRequest('follow', ['t1', '--generation', '0'], true), /generation must be a positive integer/);
+});

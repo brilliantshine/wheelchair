@@ -1910,3 +1910,216 @@ test('targeted Kimi Stop polling reconciles the first initialize receipt under t
     await env.close();
   }
 });
+
+test('enrolled follow_update on /consultation enforces authority fence, normalizes receipt, and reopens after exact turn end', async () => {
+  const root = await makeTemp('lead-input-follow-update-');
+  const claudeIdlePane = '────────────────────────\n❯ \n────────────────────────\nauto mode on\n';
+  const claudePastedPane = '────────────────────────\n❯ [Pasted text #1 +1 lines]\n────────────────────────\nauto mode on\n';
+  const env = await setupService(root, { paneText: claudeIdlePane });
+  const transcript = path.join(root, 'claude-transcript.jsonl');
+  await write(transcript, '');
+  const session = seedLead(env, {
+    cli: 'claude',
+    cli_session_id: 'cli-fu-1',
+    account: 'default',
+    project_lead: true,
+    follow_update_protocol: 1,
+    source_transcript: transcript,
+    token: 'enrolled-pl-token',
+  });
+  const tmux = env.instance.tmux;
+  env.instance.tmux = (args, opts) => {
+    if (args[0] === 'paste-buffer') env.setPane(claudePastedPane);
+    if (args[0] === 'send-keys' && args.includes('Enter')) env.setPane(claudeIdlePane);
+    return tmux(args, opts);
+  };
+  try {
+    const enrolled = await api(env, 'POST', `/v1/lead-input/${session.name}/enroll`, { enrollment_id: 'enr-fu-1' });
+    assert.equal(enrolled.status, 200);
+
+    // Unknown/missing receipt is uncertain.
+    const missing = await api(env, 'GET', `/v1/lead-input/${session.name}/receipts/fu-missing`);
+    assert.equal(missing.status, 200);
+    assert.equal(missing.body.disposition, 'absent');
+    assert.deepEqual(missing.body.follow_update, { state: 'uncertain', turn_ended: false });
+
+    const submitId = 'fu-enr-1';
+    const text = `[wc:follow-update ${submitId}]\nThread t2 is blocked.`;
+    const postRes = await api(env, 'POST', `/v1/lead-input/${session.name}/consultation`, {
+      submit_id: submitId,
+      text,
+      follow_update: true,
+      session_instance: session.session_instance,
+      pane_generation: session.pane_generation,
+      account: 'default',
+    });
+    assert.equal(postRes.status, 200, JSON.stringify(postRes.body));
+    assert.equal(postRes.body.disposition, 'pending');
+    assert.deepEqual(postRes.body.follow_update, { state: 'uncertain', turn_ended: false });
+
+    // Authority fence is active while uncertain: cards and state-changing actions are denied, read-only actions allowed.
+    const cardDenied = await api(env, 'POST', '/v1/agent/cards', { kind: 'needs', text: 'Nope' }, { 'x-wheelchair-session-token': 'enrolled-pl-token' });
+    assert.equal(cardDenied.status, 403);
+    const spoolFiles = await fs.readdir(path.join(env.state, 'spool', 'cards')).catch(() => []);
+    assert.equal(spoolFiles.length, 0);
+
+    const actionDenied = await api(env, 'POST', '/v1/agent/project-lead', { action: 'follow', thread: 't2' }, { 'x-wheelchair-session-token': 'enrolled-pl-token' });
+    assert.equal(actionDenied.status, 403);
+
+    // Ordinary user submit is blocked while follow_update is uncertain.
+    const userBlocked = await api(env, 'POST', `/v1/lead-input/${session.name}/submit`, {
+      id: 'usr-enr-1',
+      kind: 'message',
+      intent: 'ordinary',
+      text: 'User message',
+      session_instance: session.session_instance,
+      pane_generation: session.pane_generation,
+      account: 'default',
+    });
+    assert.equal(userBlocked.status, 200);
+    assert.equal(userBlocked.body.disposition, 'no_effect');
+    assert.equal(userBlocked.body.reason, 'pane_owned_by_receipt');
+
+    // Write exact Claude user input to transcript.
+    await fs.appendFile(transcript, JSON.stringify({
+      type: 'user',
+      uuid: 'u-enr-1',
+      sessionId: 'cli-fu-1',
+      origin: { kind: 'human' },
+      message: { role: 'user', content: text },
+    }) + '\n');
+
+    const consumed = await api(env, 'GET', `/v1/lead-input/${session.name}/receipts/${submitId}`);
+    assert.equal(consumed.status, 200);
+    assert.equal(consumed.body.disposition, 'accepted');
+    assert.deepEqual(consumed.body.follow_update, { state: 'consumed', turn_ended: false });
+
+    // Still fenced while active.
+    const activeCardDenied = await api(env, 'POST', '/v1/agent/cards', { kind: 'needs', text: 'Still active' }, { 'x-wheelchair-session-token': 'enrolled-pl-token' });
+    assert.equal(activeCardDenied.status, 403);
+
+    // Exact turn end arrives via hook.
+    await fs.appendFile(transcript, [
+      JSON.stringify({
+        type: 'assistant',
+        uuid: 'a-enr-1',
+        parentUuid: 'u-enr-1',
+        sessionId: 'cli-fu-1',
+        message: { role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: 'Noted.' }] },
+      }),
+      JSON.stringify({
+        type: 'system',
+        subtype: 'stop_hook_summary',
+        preventedContinuation: false,
+        sessionId: 'cli-fu-1',
+      }),
+    ].join('\n') + '\n');
+    const hookRes = await api(env, 'POST', '/v1/agent/hooks', {
+      type: 'turn-ended',
+      turn_id: 'u-enr-1',
+      transcript_path: transcript,
+    }, { 'x-wheelchair-session-token': 'enrolled-pl-token' });
+    assert.equal(hookRes.status, 202);
+
+    const ended = await api(env, 'GET', `/v1/lead-input/${session.name}/receipts/${submitId}`);
+    assert.equal(ended.status, 200);
+    assert.deepEqual(ended.body.follow_update, { state: 'consumed', turn_ended: true });
+
+    // Fence reopened immediately for next actual user input.
+    const userAfter = await api(env, 'POST', `/v1/lead-input/${session.name}/submit`, {
+      id: 'usr-enr-2',
+      kind: 'message',
+      intent: 'ordinary',
+      text: 'User follow-up',
+      session_instance: session.session_instance,
+      pane_generation: session.pane_generation,
+      account: 'default',
+    });
+    assert.equal(userAfter.status, 200);
+  } finally {
+    await env.close();
+  }
+});
+
+test('enrolled follow_update rejects incompatible session and allows retry after no_effect', async () => {
+  const root = await makeTemp('lead-input-follow-noeffect-');
+  const claudeIdlePane = '────────────────────────\n❯ \n────────────────────────\nauto mode on\n';
+  const claudePastedPane = '────────────────────────\n❯ [Pasted text #1 +1 lines]\n────────────────────────\nauto mode on\n';
+  const env = await setupService(root, { paneText: claudeIdlePane });
+  const transcript = path.join(root, 'claude-noeffect.jsonl');
+  await write(transcript, '');
+  const session = seedLead(env, {
+    cli: 'claude',
+    cli_session_id: 'cli-fu-2',
+    account: 'default',
+    project_lead: true,
+    source_transcript: transcript,
+    token: 'enr-incompat-token',
+  });
+  try {
+    await api(env, 'POST', `/v1/lead-input/${session.name}/enroll`, { enrollment_id: 'enr-incompat' });
+    const submitId = 'fu-incompat-1';
+    const text = `[wc:follow-update ${submitId}]\nHello`;
+    const incompat = await api(env, 'POST', `/v1/lead-input/${session.name}/consultation`, {
+      submit_id: submitId,
+      text,
+      follow_update: true,
+      session_instance: session.session_instance,
+      pane_generation: session.pane_generation,
+      account: 'default',
+    });
+    assert.equal(incompat.status, 409);
+
+    // Enable protocol and test pre-paste no_effect (prompt_open) then retry.
+    session.follow_update_protocol = 1;
+    session.prompt_open = true;
+    const blocked = await api(env, 'POST', `/v1/lead-input/${session.name}/consultation`, {
+      submit_id: submitId,
+      text,
+      follow_update: true,
+      session_instance: session.session_instance,
+      pane_generation: session.pane_generation,
+      account: 'default',
+    });
+    assert.equal(blocked.status, 409);
+
+    session.prompt_open = false;
+    env.setPasteFail(true);
+    const pasteFail = await api(env, 'POST', `/v1/lead-input/${session.name}/consultation`, {
+      submit_id: submitId,
+      text,
+      follow_update: true,
+      session_instance: session.session_instance,
+      pane_generation: session.pane_generation,
+      account: 'default',
+    });
+    assert.equal(pasteFail.status, 200, JSON.stringify(pasteFail.body));
+    assert.deepEqual(pasteFail.body.follow_update, { state: 'no_effect', turn_ended: false });
+
+    // Retry with same submit_id succeeds once paste & transcript work.
+    env.setPasteFail(false);
+    const origTmux = env.instance.tmux;
+    env.instance.tmux = (args, opts) => {
+      if (args[0] === 'paste-buffer') env.setPane(claudePastedPane);
+      if (args[0] === 'send-keys' && args.includes('Enter')) {
+        env.setPane(claudeIdlePane);
+        require('node:fs').appendFileSync(transcript, JSON.stringify({
+          type: 'user', uuid: 'u-retry', sessionId: 'cli-fu-2', origin: { kind: 'human' }, message: { role: 'user', content: text },
+        }) + '\n');
+      }
+      return origTmux(args, opts);
+    };
+    const retried = await api(env, 'POST', `/v1/lead-input/${session.name}/consultation`, {
+      submit_id: submitId,
+      text,
+      follow_update: true,
+      session_instance: session.session_instance,
+      pane_generation: session.pane_generation,
+      account: 'default',
+    });
+    assert.equal(retried.status, 200);
+    assert.deepEqual(retried.body.follow_update, { state: 'consumed', turn_ended: false });
+  } finally {
+    await env.close();
+  }
+});

@@ -64,6 +64,17 @@ function isProviderLocalCommand(session, adapter, text) {
   return trimmed.startsWith('/') || trimmed.startsWith('!');
 }
 
+function formatFollowUpdate(rec) {
+  if (!rec) return { state: 'uncertain', turn_ended: false };
+  if (rec.disposition === 'accepted' || rec.disposition === 'queued') {
+    return { state: 'consumed', turn_ended: rec.turn_state === 'ended' };
+  }
+  if (rec.disposition === 'unsent' || rec.disposition === 'no_effect' || (rec.disposition === 'buffered' && !rec.enter_attempted)) {
+    return { state: 'no_effect', turn_ended: false };
+  }
+  return { state: 'uncertain', turn_ended: false };
+}
+
 function formatReceipt(session, id, rec, defaultAcct) {
   const formatted = {
     protocol: 1,
@@ -78,6 +89,7 @@ function formatReceipt(session, id, rec, defaultAcct) {
     transcript_record: rec?.transcript_record ?? null,
     reason: rec?.reason ?? null,
     permanent: Boolean(rec?.permanent),
+    follow_update: formatFollowUpdate(rec),
     ...(rec?.terminal_transferred ? { terminal_transferred: true } : {}),
   };
   if (
@@ -91,11 +103,11 @@ function formatReceipt(session, id, rec, defaultAcct) {
   return formatted;
 }
 
-function hasUnsettledLeadInput(session) {
+function hasUnsettledLeadInput(session, { excludeId = null } = {}) {
   const li = session?.lead_input;
   if (!li) return false;
   for (const rec of Object.values(li.receipts || {})) {
-    if (!rec || rec.terminal_transferred) continue;
+    if (!rec || rec.terminal_transferred || (excludeId && rec.id === excludeId)) continue;
     if (rec.disposition === 'pending' || rec.disposition === 'buffered' || rec.disposition === 'queued') {
       return true;
     }
@@ -104,6 +116,21 @@ function hasUnsettledLeadInput(session) {
     }
   }
   if (Object.keys(li.pending_candidates || {}).length > 0) return true;
+  return false;
+}
+
+function isFollowUpdateFenced(session) {
+  if (!session) return false;
+  for (const rec of Object.values(session.lead_input?.receipts || {})) {
+    if (!rec || rec.kind !== 'follow_update' || rec.terminal_transferred) continue;
+    if (rec.disposition === 'pending' || rec.disposition === 'queued') return true;
+    if (rec.disposition === 'buffered' && rec.enter_attempted) return true;
+    if (rec.disposition === 'accepted' && rec.turn_state !== 'ended') return true;
+  }
+  for (const rec of Object.values(session.follow_updates || {})) {
+    if (!rec) continue;
+    if (rec.fenced) return true;
+  }
   return false;
 }
 
@@ -1224,7 +1251,10 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
     }
   }));
   if (!result?.verify) return result;
-  const { session, rec, adapter, defaultAcct, priorManagedTurn } = result.verify;
+  return verifyLeadInputReceipt(service, name, input.id, input.text, result.verify);
+}
+
+async function verifyLeadInputReceipt(service, name, receiptId, text, { session, rec, adapter, defaultAcct, priorManagedTurn }) {
   const sessionSnapshot = structuredClone(session);
   const receiptSnapshot = structuredClone(rec);
   const observedReceipt = structuredClone(receiptSnapshot);
@@ -1239,66 +1269,66 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
     } while (Date.now() < deadline);
     return await service.withSessionLock(name, () => service.withHookLock(name, async () => {
       const current = service.managed(name);
-      const currentRec = current.lead_input?.receipts?.[input.id];
+      const currentRec = current.lead_input?.receipts?.[receiptId];
       if (current !== session || currentRec !== rec || current.session_instance !== rec.session_instance ||
           (current.pane_generation || 1) !== rec.pane_generation || (current.account || defaultAcct) !== rec.account ||
           rec.attempt_id !== attemptId || rec.terminal_transferred || JSON.stringify(rec) !== JSON.stringify(receiptSnapshot)) {
-        return formatReceipt(current, input.id, currentRec, defaultAcct);
+        return formatReceipt(current, receiptId, currentRec, defaultAcct);
       }
       for (const key of ['source_transcript', 'codex_thread_id', 'kimi_session_id', 'kimi_log_id', 'agy_conversation_id']) {
-        if (JSON.stringify(current[key]) !== JSON.stringify(sessionSnapshot[key])) return formatReceipt(current, input.id, rec, defaultAcct);
+        if (JSON.stringify(current[key]) !== JSON.stringify(sessionSnapshot[key])) return formatReceipt(current, receiptId, rec, defaultAcct);
       }
       if (JSON.stringify(observedReceipt.boundary) !== JSON.stringify(receiptSnapshot.boundary)) rec.boundary = observedReceipt.boundary;
       const li = ensureLeadInputState(current);
       const nowIso = () => new Date().toISOString();
-        if (ev?.disposition === 'accepted') {
-          rec.disposition = 'accepted';
-          rec.turn_id = ev.turn_id ?? rec.intended_turn_id ?? `turn:${rec.id}`;
-          rec.turn_state = ev.turn_state || 'active';
-          if (ev.transcript_record !== undefined) rec.transcript_record = ev.transcript_record;
-          if (ev.boundary !== undefined) rec.boundary = ev.boundary;
-          rec.reason = null;
-          if (rec.turn_state === 'ended' && Number.isInteger(rec.transcript_record?.inline_request_offset)) {
-            rec.no_completion_due = true;
-            delete rec.text;
-          }
-          if (rec.turn_state === 'active') {
-            li.active_turn_id = rec.turn_id;
-            session.turn_active = true;
-          }
-          await service.leadTerminal?.clearOwnedDraftLocked?.(session, input.id);
-          if (supportsRecallGuard(service, session, adapter) && rec.intent === 'send_now') {
-            await service.leadTerminal?.setClaudeRecallGuardLocked?.(session, { receipt_id: input.id, turn_id: rec.turn_id, state: 'consumed' });
-          }
-        } else if (ev?.disposition === 'queued') {
-          rec.disposition = 'queued';
-          if (ev.transcript_record !== undefined) rec.transcript_record = ev.transcript_record;
-          if (ev.boundary !== undefined) rec.boundary = ev.boundary;
-          rec.reason = null;
-          await service.leadTerminal?.clearOwnedDraftLocked?.(session, input.id);
-          if (supportsRecallGuard(service, session, adapter)) {
-            await service.leadTerminal?.setClaudeRecallGuardLocked?.(session, { receipt_id: input.id, turn_id: rec.intended_turn_id || null, state: 'queued_in_provider' });
-          }
-        } else if (ev?.disposition === 'unsent') {
-          rec.enter_attempted = false;
-          rec.disposition = 'buffered';
-          rec.reason = ev.reason || 'enter_no_effect';
-          if (priorManagedTurn) session.managed_turn = priorManagedTurn;
-          await service.leadTerminal?.setOwnedDraftLocked?.(session, {
-            receipt_id: input.id,
-            draft_text: input.text,
-            possible_enter: false,
-          });
-          if (supportsRecallGuard(service, session, adapter) && rec.intent === 'send_now') {
-            await service.leadTerminal?.setClaudeRecallGuardLocked?.(session, { receipt_id: input.id, turn_id: null, state: 'none' });
-          }
-        } else {
-          rec.disposition = 'pending';
-          rec.reason = 'evidence_pending';
+      if (ev?.disposition === 'accepted') {
+        rec.disposition = 'accepted';
+        rec.turn_id = ev.turn_id ?? rec.intended_turn_id ?? `turn:${rec.id}`;
+        rec.turn_state = ev.turn_state || 'active';
+        if (ev.transcript_record !== undefined) rec.transcript_record = ev.transcript_record;
+        if (ev.boundary !== undefined) rec.boundary = ev.boundary;
+        rec.reason = null;
+        if (rec.turn_state === 'ended' && Number.isInteger(rec.transcript_record?.inline_request_offset)) {
+          rec.no_completion_due = true;
+          delete rec.text;
         }
+        if (rec.turn_state === 'active') {
+          li.active_turn_id = rec.turn_id;
+          session.turn_active = true;
+        }
+        await service.leadTerminal?.clearOwnedDraftLocked?.(session, receiptId);
+        if (supportsRecallGuard(service, session, adapter) && rec.intent === 'send_now') {
+          await service.leadTerminal?.setClaudeRecallGuardLocked?.(session, { receipt_id: receiptId, turn_id: rec.turn_id, state: 'consumed' });
+        }
+      } else if (ev?.disposition === 'queued') {
+        rec.disposition = 'queued';
+        if (ev.transcript_record !== undefined) rec.transcript_record = ev.transcript_record;
+        if (ev.boundary !== undefined) rec.boundary = ev.boundary;
+        rec.reason = null;
+        await service.leadTerminal?.clearOwnedDraftLocked?.(session, receiptId);
+        if (supportsRecallGuard(service, session, adapter)) {
+          await service.leadTerminal?.setClaudeRecallGuardLocked?.(session, { receipt_id: receiptId, turn_id: rec.intended_turn_id || null, state: 'queued_in_provider' });
+        }
+      } else if (ev?.disposition === 'unsent') {
+        rec.enter_attempted = false;
+        rec.disposition = 'buffered';
+        rec.reason = ev.reason || 'enter_no_effect';
+        if (priorManagedTurn) session.managed_turn = priorManagedTurn;
+        await service.leadTerminal?.setOwnedDraftLocked?.(session, {
+          receipt_id: receiptId,
+          draft_text: text,
+          possible_enter: false,
+        });
+        if (supportsRecallGuard(service, session, adapter) && rec.intent === 'send_now') {
+          await service.leadTerminal?.setClaudeRecallGuardLocked?.(session, { receipt_id: receiptId, turn_id: null, state: 'none' });
+        }
+      } else {
+        rec.disposition = 'pending';
+        rec.reason = 'evidence_pending';
+      }
       rec.updated_at = nowIso();
       await service.persistSessions();
-      return formatReceipt(current, input.id, rec, defaultAcct);
+      return formatReceipt(current, receiptId, rec, defaultAcct);
     }));
   } finally {
     service.leadInputVerifying.delete(rec);
@@ -1441,9 +1471,279 @@ async function finalizeLeadInputReceipt(service, name, id, input, { adapters, de
   }));
 }
 
+async function submitFollowUpdateConsultation(service, name, input, { adapters, defaultAccount }) {
+  if (typeof input.submit_id !== 'string' || !input.submit_id) throw Object.assign(new Error('submit_id required'), { status: 400 });
+  if (typeof input.text !== 'string' || !input.text) throw Object.assign(new Error('text required'), { status: 400 });
+  if (input.text.split(/\r?\n/, 1)[0] !== `[wc:follow-update ${input.submit_id}]`) {
+    throw Object.assign(new Error('follow_update text must start with [wc:follow-update <submit_id>]'), { status: 400 });
+  }
+  if (!Number.isInteger(input.pane_generation) || input.pane_generation < 1) throw Object.assign(new Error('pane_generation required'), { status: 400 });
+  if (typeof input.session_instance !== 'string' || !input.session_instance) throw Object.assign(new Error('session_instance required'), { status: 400 });
+  if (typeof input.account !== 'string' || !input.account) throw Object.assign(new Error('account required'), { status: 400 });
+  if (input.deadline !== undefined && !Number.isFinite(input.deadline)) throw Object.assign(new Error('deadline must be finite'), { status: 400 });
+
+  await readReceiptEvidence(service, name, input.submit_id, adapters, defaultAccount);
+  const result = await service.withSessionLock(name, () => service.withHookLock(name, async () => {
+    const session = service.managed(name);
+    service.assertSuccessionOpen?.(session.thread_id);
+    service.assertSuccessionInput?.(session);
+    const adapter = adapters[session.cli];
+    const manifest = service.manifestFor(session.cli);
+    if (!isLeadInputEligible(session, manifest, adapter) || !session.project_lead) {
+      throw Object.assign(new Error('consultation unsupported'), { status: 501 });
+    }
+    if (session.follow_update_protocol !== 1) {
+      throw Object.assign(new Error('session does not support follow_update_protocol'), { status: 409 });
+    }
+    const li = ensureLeadInputState(session);
+    if (!li.enrolled) {
+      throw Object.assign(new Error('session is not enrolled'), { status: 409 });
+    }
+    const defaultAcct = defaultAccount(session.cli);
+    const currentAccount = session.account || defaultAcct;
+    const currentGen = session.pane_generation || 1;
+    if (input.session_instance !== session.session_instance || input.pane_generation !== currentGen) {
+      throw Object.assign(new Error('stale pane identity'), { status: 409 });
+    }
+    if (input.account !== currentAccount) {
+      throw Object.assign(new Error('account mismatch'), { status: 409 });
+    }
+    if (input.deadline !== undefined && Date.now() >= input.deadline) {
+      throw Object.assign(new Error('consultation deadline expired'), { status: 409 });
+    }
+    if (archiveInputClosed(service, session.thread_id)) {
+      throw Object.assign(new Error('thread is archiving'), { status: 409 });
+    }
+
+    const fp = fingerprintText(li.enrollment_id, input.text);
+    const nowIso = () => new Date().toISOString();
+    const prior = Object.hasOwn(li.receipts, input.submit_id) ? li.receipts[input.submit_id] : null;
+    let isRetryBuffered = false;
+    if (prior) {
+      if (prior.kind !== 'follow_update' ||
+          prior.session_instance !== input.session_instance ||
+          prior.pane_generation !== input.pane_generation ||
+          prior.account !== input.account ||
+          prior.text_fingerprint !== fp) {
+        throw Object.assign(new Error('follow_update attempt mismatch'), { status: 409 });
+      }
+      if (prior.terminal_transferred || service.leadInputVerifying?.has(prior)) {
+        return formatReceipt(session, input.submit_id, prior, defaultAcct);
+      }
+      await reconcileReceiptLocked(service, session, prior, adapter, defaultAcct);
+      if (prior.disposition === 'accepted' || prior.disposition === 'queued' || prior.disposition === 'pending' || (prior.disposition === 'buffered' && prior.enter_attempted)) {
+        await service.persistSessions();
+        return formatReceipt(session, input.submit_id, prior, defaultAcct);
+      }
+      if (prior.disposition === 'buffered' && !prior.enter_attempted) {
+        const pane = safePane(service, name);
+        const composer = pane !== null ? await getComposer(session, adapter, pane, service) : null;
+        if (composer?.focused && typeof composer.draft === 'string' && composer.draft === input.text) {
+          isRetryBuffered = true;
+        }
+      }
+    }
+
+    if (session.end_reason || session.status !== 'ready' || session.compacting || session.prompt_open || session.active_switch) {
+      throw Object.assign(new Error('session is not ready for consultation'), { status: 409 });
+    }
+    if (owningReceipt(session, input.submit_id) || hasUnsettledLeadInput(session, { excludeId: input.submit_id }) || session.managed_turn?.in_flight) {
+      throw Object.assign(new Error('pane owned by enrolled operation'), { status: 409 });
+    }
+    const pane = safePane(service, name);
+    if (pane === null) throw Object.assign(new Error('pane unavailable'), { status: 409 });
+    const turnState = await getTurnState(session, adapter, pane, li);
+    if (session.turn_active || turnState.turn_state === 'active') {
+      throw Object.assign(new Error('session is not idle'), { status: 409 });
+    }
+
+    assertTypingAvailable(service, session);
+    const composer = await getComposer(session, adapter, pane, service);
+    assertSafeResume(service, session, composer);
+    if (!isRetryBuffered && (!composer || !composer.focused || !composer.empty)) {
+      throw Object.assign(new Error('composer is not empty or focused'), { status: 409 });
+    }
+
+    service.submitting ||= new Set();
+    if (service.submitting.has(name)) {
+      throw Object.assign(new Error('submission already in progress'), { status: 409 });
+    }
+    service.submitting.add(name);
+    try {
+      const boundary = await getBoundary(session, adapter, pane);
+      const rec = prior || {
+        id: input.submit_id,
+        attempt_id: crypto.randomUUID(),
+        kind: 'follow_update',
+        initial_intent: 'ordinary',
+        intent: 'ordinary',
+        session_instance: session.session_instance,
+        pane_generation: currentGen,
+        account: currentAccount,
+        text_fingerprint: fp,
+        text: input.text,
+        disposition: 'pending',
+        permanent: false,
+        reason: null,
+        boundary,
+        turn_id: null,
+        turn_state: null,
+        transcript_record: null,
+        completion: null,
+        completion_applied: false,
+        paste_attempted: false,
+        paste_succeeded: false,
+        paste_possible: false,
+        enter_attempted: false,
+        created_at: nowIso(),
+        updated_at: nowIso(),
+      };
+      rec.disposition = 'pending';
+      rec.permanent = false;
+      rec.reason = null;
+      rec.text = input.text;
+      if (boundary !== null) rec.boundary = boundary;
+      rec.updated_at = nowIso();
+      // Persist binding and fence before paste.
+      li.receipts[input.submit_id] = rec;
+      await service.persistSessions();
+
+      const markNoEffect = async (reason) => {
+        rec.disposition = 'no_effect';
+        rec.permanent = true;
+        rec.reason = reason;
+        rec.enter_attempted = false;
+        delete rec.text;
+        rec.updated_at = nowIso();
+        await service.leadTerminal?.clearOwnedDraftLocked?.(session, input.submit_id);
+        await service.persistSessions();
+        return formatReceipt(session, input.submit_id, rec, defaultAcct);
+      };
+
+      if (!isRetryBuffered) {
+        const prePasteBlock = liveSubmitBlock(service, session, input, name, adapter, { enter: false, defaultAcct });
+        if (prePasteBlock) return await markNoEffect(`${prePasteBlock}_before_paste`);
+        if (archiveInputClosed(service, session.thread_id)) return await markNoEffect('archive_before_paste');
+        const buffer = `wc-${crypto.randomUUID()}`;
+        if (!service.tmux(['load-buffer', '-b', buffer, '-'], { input: input.text }).ok) {
+          return await markNoEffect('tmux_buffer_failed');
+        }
+        rec.paste_attempted = true;
+        rec.paste_possible = true;
+        if (!service.tmux(['paste-buffer', '-p', '-d', '-b', buffer, '-t', name]).ok) {
+          service.tmux(['delete-buffer', '-b', buffer]);
+          const checkPane = safePane(service, name);
+          const checkComposer = checkPane !== null ? await getComposer(session, adapter, checkPane, service) : null;
+          if (checkComposer?.focused && checkComposer.empty) return await markNoEffect('tmux_paste_failed');
+          rec.disposition = 'buffered';
+          rec.reason = 'tmux_paste_uncertain';
+          rec.updated_at = nowIso();
+          await service.persistSessions();
+          return formatReceipt(session, input.submit_id, rec, defaultAcct);
+        }
+        rec.paste_succeeded = true;
+        if ((service.pasteSettleMs ?? 50) > 0) {
+          await new Promise(resolve => setTimeout(resolve, service.pasteSettleMs ?? 50));
+        }
+        const postPastePane = safePane(service, name);
+        const postPasteComposer = postPastePane !== null ? await getComposer(session, adapter, postPastePane, service) : null;
+        if (!postPasteComposer || !postPasteComposer.focused || (postPasteComposer.empty && !postPasteComposer.pasteIndicator)) {
+          rec.disposition = 'buffered';
+          rec.reason = !postPasteComposer?.focused ? 'focus_lost_after_paste' : 'paste_unconfirmed';
+          rec.updated_at = nowIso();
+          await service.persistSessions();
+          return formatReceipt(session, input.submit_id, rec, defaultAcct);
+        }
+        rec.disposition = 'buffered';
+        rec.updated_at = nowIso();
+        await service.persistSessions();
+      }
+
+      const preEnterBoundaryPane = safePane(service, name);
+      const enterBoundary = await getBoundary(session, adapter, preEnterBoundaryPane);
+      if (enterBoundary !== null) rec.boundary = enterBoundary;
+      rec.enter_attempted = true;
+      rec.disposition = 'pending';
+      rec.updated_at = nowIso();
+      await service.leadTerminal?.setOwnedDraftLocked?.(session, {
+        receipt_id: input.submit_id,
+        draft_text: input.text,
+        possible_enter: true,
+      });
+      await service.persistSessions();
+
+      const preEnterPane = safePane(service, name);
+      if (preEnterPane !== null && service.leadTerminal?.observePaneLocked) {
+        await service.leadTerminal.observePaneLocked(session, preEnterPane, adapter);
+      }
+      const preEnterComposer = preEnterPane !== null ? await getComposer(session, adapter, preEnterPane, service) : null;
+      const composerOkForEnter = isRetryBuffered
+        ? Boolean(preEnterComposer?.focused && typeof preEnterComposer.draft === 'string' && preEnterComposer.draft === input.text)
+        : Boolean(preEnterComposer?.focused && (!preEnterComposer.empty || preEnterComposer.pasteIndicator));
+      const promptActive = Boolean(session.prompt_open || session.lead_terminal?.active_prompt);
+      const bufferWithoutEnter = async reason => {
+        rec.enter_attempted = false;
+        rec.disposition = 'buffered';
+        rec.reason = reason;
+        rec.updated_at = nowIso();
+        await service.leadTerminal?.setOwnedDraftLocked?.(session, {
+          receipt_id: input.submit_id,
+          draft_text: input.text,
+          possible_enter: false,
+        });
+        await service.persistSessions();
+        return formatReceipt(session, input.submit_id, rec, defaultAcct);
+      };
+      if (session.end_reason || session.status !== 'ready' || promptActive || session.compacting || !composerOkForEnter) {
+        return await bufferWithoutEnter(promptActive ? 'prompt_open_before_enter'
+          : (!preEnterComposer?.focused ? 'focus_lost_before_enter' : 'draft_unverified_before_enter'));
+      }
+      const finalEnterBlock = liveSubmitBlock(service, session, input, name, adapter, { enter: true, retry: isRetryBuffered, defaultAcct });
+      if (finalEnterBlock) return await bufferWithoutEnter(`${finalEnterBlock}_before_enter`);
+      if (archiveInputClosed(service, session.thread_id)) return await bufferWithoutEnter('archive_before_enter');
+
+      const evidenceOnlyEnter = Boolean(adapter?.leadInputEnterEvidenceOnly);
+      let enterOk;
+      try {
+        enterOk = service.tmux(['send-keys', '-t', name, 'Enter']).ok;
+      } catch (error) {
+        if (!evidenceOnlyEnter) throw error;
+        enterOk = false;
+      }
+      if (!enterOk) {
+        if (!evidenceOnlyEnter) {
+          const postFailPane = safePane(service, name);
+          const postFailComposer = postFailPane !== null ? await getComposer(session, adapter, postFailPane, service) : null;
+          const stillBuffered = Boolean(postFailComposer && (
+            (isRetryBuffered && postFailComposer.draft === input.text) ||
+            (!isRetryBuffered && (!postFailComposer.empty || postFailComposer.pasteIndicator))
+          ));
+          if (stillBuffered) return await bufferWithoutEnter('tmux_enter_failed');
+        }
+        rec.disposition = 'pending';
+        rec.reason = 'tmux_enter_uncertain';
+        rec.updated_at = nowIso();
+        await service.persistSessions();
+        return formatReceipt(session, input.submit_id, rec, defaultAcct);
+      }
+
+      service.leadInputVerifying ||= new Set();
+      service.leadInputVerifying.add(rec);
+      return { verify: { session, rec, adapter, defaultAcct, priorManagedTurn: null } };
+    } finally {
+      service.submitting.delete(name);
+    }
+  }));
+  if (!result?.verify) return result;
+  return verifyLeadInputReceipt(service, name, input.submit_id, input.text, result.verify);
+}
+
 async function submitConsultation(service, name, input, { adapters, defaultAccount }) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
     throw Object.assign(new Error('invalid consultation body'), { status: 400 });
+  }
+  if (input.follow_update === true) {
+    return submitFollowUpdateConsultation(service, name, input, { adapters, defaultAccount });
   }
   if (typeof input.request_id !== 'string' || !input.request_id) throw Object.assign(new Error('request_id required'), { status: 400 });
   if (typeof input.text !== 'string') throw Object.assign(new Error('text must be a string'), { status: 400 });
@@ -1892,6 +2192,7 @@ module.exports = {
   isLeadInputEligible,
   isEnrolled,
   hasUnsettledLeadInput,
+  isFollowUpdateFenced,
   markLegacyPromptObserved,
   markLegacyPromptCleared,
   markLegacyClearAcknowledged,

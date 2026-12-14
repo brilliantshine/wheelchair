@@ -291,7 +291,7 @@ async function readJson(file, fallback) {
 }
 function publicSession(record) {
   const copy = { ...record };
-  for (const key of ['kimi_session_id', 'source_transcript', 'transcript_source', 'kimi_log_id', 'kimi_offset', 'kimi_last_turn', 'kimi_missing_since', 'internal_agent_files', 'managed_turn', 'accepted_submits', 'legacy_submit_attempts', 'protected_submit', 'protected_submits', 'source_effort', 'previous_pane', 'pane_baseline', 'pane_started_ms', 'structured_stops', 'structured_completions', 'startup_role_marker', 'lead_input', 'comparison_build', 'comparison_report', 'comparison_launch', 'comparison_instance', 'comparison_omission', 'comparison_capture_grant', 'comparison_capture_sources', 'comparison_source_exit_ms', 'verifier_replacement', 'recovery_replaces', 'comparison_recovery_stop', 'started_by_instance', 'dispatch_attempt_id', ...PRIVATE_TERMINAL_FIELDS]) delete copy[key];
+  for (const key of ['kimi_session_id', 'source_transcript', 'transcript_source', 'kimi_log_id', 'kimi_offset', 'kimi_last_turn', 'kimi_missing_since', 'internal_agent_files', 'managed_turn', 'accepted_submits', 'legacy_submit_attempts', 'protected_submit', 'protected_submits', 'follow_updates', 'source_effort', 'previous_pane', 'pane_baseline', 'pane_started_ms', 'structured_stops', 'structured_completions', 'startup_role_marker', 'lead_input', 'comparison_build', 'comparison_report', 'comparison_launch', 'comparison_instance', 'comparison_omission', 'comparison_capture_grant', 'comparison_capture_sources', 'comparison_source_exit_ms', 'verifier_replacement', 'recovery_replaces', 'comparison_recovery_stop', 'started_by_instance', 'dispatch_attempt_id', ...PRIVATE_TERMINAL_FIELDS]) delete copy[key];
   if (record.comparison_launch) { delete copy.token; delete copy.attempt_id; }
   return copy;
 }
@@ -2245,7 +2245,10 @@ class MachineService {
       die(result.stderr.trim() || 'tmux session failed to start');
     }
     if (recovery && this.comparisonLaunchState(session) !== 'started') throw Object.assign(new Error('verifier admission receipt pending'), { status: 503 });
-    if (input.project_lead === true) session.project_lead_consultation = true;
+    if (input.project_lead === true) {
+      session.project_lead_consultation = true;
+      if (input.prompt_role === 'project-lead') session.follow_update_protocol = 1;
+    }
     this.sessions[name] = session;
     if (guarded) this.confirmComparisonLaunch(session);
     else if (created.repos && input.role === 'worker' && input.worktree) this.transferWorkerWorktree(session);
@@ -3850,7 +3853,23 @@ class MachineService {
     const records = await readJson(path.join(this.stateDir, 'legacy-submit-custody', `${name}.json`), []);
     return records.find(attempt => attempt.id === id) || null;
   }
+  async retainedFollowUpdate(name, id) {
+    if (!this.stateDir || !/^wc-[A-Za-z0-9._-]+$/.test(name)) return null;
+    const records = await readJson(path.join(this.stateDir, 'follow-update-custody', `${name}.json`), []);
+    return records.find(rec => rec.id === id) || null;
+  }
   async retainLegacySubmitsOnStop(session) {
+    if (session.follow_updates && Object.keys(session.follow_updates).length > 0 && this.stateDir) {
+      const followFile = path.join(this.stateDir, 'follow-update-custody', `${session.name}.json`);
+      const retainedFollow = await readJson(followFile, []);
+      const byFollowId = new Map(retainedFollow.map(rec => [rec.id, rec]));
+      for (const rec of Object.values(session.follow_updates)) {
+        if (!rec) continue;
+        const { text: _text, ...rest } = rec;
+        byFollowId.set(rec.id, rest);
+      }
+      await atomicWrite(followFile, json([...byFollowId.values()]));
+    }
     const records = session.legacy_submit_attempts?.filter(attempt =>
       attempt.state === 'terminal_transferred' || !['done', 'aborted'].includes(session.accepted_submits?.[attempt.id]?.state));
     if (!records?.length) return;
@@ -3900,6 +3919,254 @@ class MachineService {
       if (claim?.session === session && claim.intent?.state === 'terminal_transferred') {
         this.legacySubmitClaims.delete(session.name);
         this.submitting.delete(session.name);
+      }
+    }
+  }
+  settleFollowUpdatesOnTurnEnd(session) {
+    if (!session?.follow_updates) return false;
+    let changed = false;
+    for (const rec of Object.values(session.follow_updates)) {
+      if (!rec || rec.state !== 'consumed' || rec.turn_ended) continue;
+      if ((session.turn_end_seq || 0) > (rec.attempt_end_seq || 0)) {
+        rec.turn_ended = true;
+        rec.fenced = false;
+        delete rec.text;
+        rec.updated_at = new Date().toISOString();
+        changed = true;
+      }
+    }
+    return changed;
+  }
+  async checkFollowUpdateTranscriptEvidence(session, rec, adapter) {
+    if (!rec?.text) return false;
+    if (!session.source_transcript && typeof adapter?.findTranscript === 'function') {
+      try { session.source_transcript = await adapter.findTranscript(session, session.account_dir) || null; } catch {}
+    }
+    if (typeof adapter?.submitEvidence === 'function' && rec.baseline) {
+      return await adapter.submitEvidence(session, rec.baseline, rec.text) === true;
+    }
+    if (typeof adapter?.leadInputEvidence === 'function' && rec.boundary) {
+      let pane = null;
+      try { pane = this.pane(session.name); } catch {}
+      const ev = await adapter.leadInputEvidence(session, { text: rec.text, boundary: rec.boundary }, pane);
+      return ev?.disposition === 'accepted' || ev?.disposition === 'queued';
+    }
+    return false;
+  }
+  async submitFollowUpdate(name, input) {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) die('invalid submit body');
+    const submitId = input.submit_id;
+    const text = input.text;
+    const sessionInstance = input.session_instance;
+    const paneGeneration = input.pane_generation;
+    const account = input.account;
+    if (typeof submitId !== 'string' || !submitId) die('submit_id required');
+    if (typeof text !== 'string' || !text) die('text required');
+    if (text.split(/\r?\n/, 1)[0] !== `[wc:follow-update ${submitId}]`) die('follow_update text must start with [wc:follow-update <submit_id>]');
+    if (typeof sessionInstance !== 'string' || !sessionInstance) die('session_instance required');
+    if (!Number.isInteger(paneGeneration) || paneGeneration < 1) die('pane_generation required');
+    if (typeof account !== 'string' || !account) die('account required');
+    if (input.mid_turn === true || input.restart_context === true) die('invalid follow_update options');
+
+    this.submitting ||= new Set();
+    this.legacySubmitClaims ||= new Map();
+    this.idleSince ||= new Map();
+    let claim;
+    let physical;
+    let baseline = null;
+    const first = await this.withSessionLock(name, async () => {
+      const session = this.managed(name);
+      const adapter = adapters[session.cli];
+      if (session.project_lead !== true) throw Object.assign(new Error('follow_update is only supported for project leads'), { status: 403 });
+      if (session.follow_update_protocol !== 1) throw Object.assign(new Error('session does not support follow_update_protocol'), { status: 409 });
+      if (session.lead_input?.enrolled) throw Object.assign(new Error('session is enrolled in lead-input'), { status: 409 });
+      const defaultAcct = defaultAccount(session.cli);
+      if (sessionInstance !== session.session_instance || paneGeneration !== (session.pane_generation || 1) || account !== (session.account || defaultAcct)) {
+        throw Object.assign(new Error('stale pane identity'), { status: 409 });
+      }
+      this.assertSuccessionOpen(session.thread_id);
+      this.assertSuccessionInput(session);
+      if (this.archiveFenced(session.thread_id) || this.closingThreads?.has(session.thread_id) || this.archivingThreads?.has(session.thread_id) || this.archivedThreads?.has(session.thread_id)) {
+        throw Object.assign(new Error('thread is archiving'), { status: 409 });
+      }
+
+      const prior = session.follow_updates?.[submitId] || null;
+      if (prior) {
+        if (prior.session_instance !== sessionInstance || prior.pane_generation !== paneGeneration || prior.account !== account || prior.text_digest !== textDigest(text)) {
+          throw Object.assign(new Error('follow_update attempt mismatch'), { status: 409 });
+        }
+        if (prior.state === 'uncertain') {
+          const proven = await this.checkFollowUpdateTranscriptEvidence(session, prior, adapter);
+          if (proven) {
+            prior.state = 'consumed';
+            prior.turn_ended = (session.turn_end_seq || 0) > (prior.attempt_end_seq || 0);
+            prior.fenced = !prior.turn_ended;
+            delete prior.text;
+            prior.updated_at = new Date().toISOString();
+          }
+        } else if (prior.state === 'consumed' && !prior.turn_ended && (session.turn_end_seq || 0) > (prior.attempt_end_seq || 0)) {
+          prior.turn_ended = true;
+          prior.fenced = false;
+          delete prior.text;
+          prior.updated_at = new Date().toISOString();
+        }
+        if (prior.state === 'consumed' || prior.state === 'uncertain') {
+          await this.persistSessions();
+          return {
+            ok: true,
+            duplicate: true,
+            follow_update: { state: prior.state, turn_ended: Boolean(prior.turn_ended) },
+            session_instance: prior.session_instance,
+            pane_generation: prior.pane_generation,
+            account: prior.account,
+          };
+        }
+      }
+
+      if (session.end_reason) throw Object.assign(new Error(session.end_reason), { status: 409 });
+      if (this.protectedReadiness?.has(session) || session.active_switch || session.archived_pending || session.status !== 'ready') {
+        throw Object.assign(new Error('session is not ready'), { status: 409 });
+      }
+      if (session.compacting) throw Object.assign(new Error('session is compacting'), { status: 409 });
+      if (session.prompt_open || session.turn_active || Object.keys(session.protected_submits || {}).length > 0) {
+        throw Object.assign(new Error('session is not idle'), { status: 409 });
+      }
+      if (Object.values(session.follow_updates || {}).some(item => item && item.id !== submitId && item.fenced)) {
+        throw Object.assign(new Error('follow update already in progress'), { status: 409 });
+      }
+      this.typing.assertUnattended(session);
+      if (this.legacySubmitClaims.has(name) || this.submitting.has(name)) {
+        throw Object.assign(new Error('submission is being verified'), { status: 503 });
+      }
+      physical = this.legacySubmitPane(session);
+      if (this.typing.hasTakenOver(session)) this.assertLegacyComposer(session, adapter, physical.target);
+      const pane = this.pane(name, false, 0, physical.target);
+      if (typeof adapter?.idleTurnState === 'function') {
+        const st = await adapter.idleTurnState(session, pane);
+        if (st?.state === 'busy') throw Object.assign(new Error('session is not idle'), { status: 409 });
+      }
+      if (!session.source_transcript && typeof adapter?.findTranscript === 'function') {
+        try { session.source_transcript = await adapter.findTranscript(session, session.account_dir) || null; } catch {}
+      }
+      baseline = adapter?.submitBaseline ? adapter.submitBaseline(session, pane, { midTurn: false }) : null;
+      const boundary = typeof adapter?.leadInputBoundary === 'function' ? await adapter.leadInputBoundary(session, pane) : null;
+
+      claim = { session, binding: submitBinding(session), submitId };
+      this.legacySubmitClaims.set(name, claim);
+      this.submitting.add(name);
+      this.idleSince.delete(name);
+
+      session.follow_updates ||= {};
+      const now = new Date().toISOString();
+      const rec = session.follow_updates[submitId] = {
+        id: submitId,
+        attempt_id: prior?.attempt_id || crypto.randomUUID(),
+        session_instance: session.session_instance,
+        pane_generation: session.pane_generation || 1,
+        account: session.account || defaultAcct,
+        text_digest: textDigest(text),
+        text,
+        state: 'uncertain',
+        turn_ended: false,
+        fenced: true,
+        paste_attempted: false,
+        enter_attempted: false,
+        baseline,
+        boundary,
+        attempt_end_seq: session.turn_end_seq || 0,
+        attempt_forwarded_end_seq: session.forwarded_turn_end_seq || 0,
+        created_at: prior?.created_at || now,
+        updated_at: now,
+      };
+      // Persist binding and fence before paste.
+      await this.persistSessions();
+
+      const buffer = `wc-${crypto.randomUUID()}`;
+      if (!this.tmux(['load-buffer', '-b', buffer, '-'], { input: text }).ok) {
+        rec.state = 'no_effect';
+        rec.fenced = false;
+        delete rec.text;
+        rec.updated_at = new Date().toISOString();
+        await this.persistSessions();
+        throw Object.assign(new Error('tmux buffer failed'), { status: 409 });
+      }
+      rec.paste_attempted = true;
+      if (!this.tmux(['paste-buffer', '-p', '-d', '-b', buffer, '-t', physical.target]).ok) {
+        this.tmux(['delete-buffer', '-b', buffer]);
+        rec.updated_at = new Date().toISOString();
+        await this.persistSessions();
+        throw Object.assign(new Error('tmux submit failed'), { status: 409 });
+      }
+      if ((this.pasteSettleMs ?? 50) > 0) await new Promise(resolve => setTimeout(resolve, this.pasteSettleMs ?? 50));
+      rec.enter_attempted = true;
+      rec.updated_at = new Date().toISOString();
+      await this.persistSessions();
+      if (!this.tmux(['send-keys', '-t', physical.target, 'Enter']).ok) {
+        throw Object.assign(new Error('tmux submit failed'), { status: 409 });
+      }
+      return { verify: { session, rec, adapter, physical, baseline } };
+    });
+
+    if (!first?.verify) return first;
+    const { session, rec, adapter, physical: targetPane } = first.verify;
+    try {
+      const deadline = Date.now() + (this.submitVerifyTimeoutMs ?? 1000);
+      let proven = false;
+      let verdict = 'inconclusive';
+      do {
+        if (this.sessions[name] !== session) break;
+        proven = await this.checkFollowUpdateTranscriptEvidence(session, rec, adapter);
+        if (proven) break;
+        if (typeof adapter?.submitCheck === 'function' && rec.baseline) {
+          try {
+            verdict = await adapter.submitCheck(session, this.pane(name, false, 0, targetPane.target), rec.baseline, text, { midTurn: false });
+          } catch {}
+          if (verdict === 'dropped') break;
+        }
+        if (Date.now() < deadline) {
+          await new Promise(resolve => setTimeout(resolve, Math.min(this.submitVerifyPollMs ?? 100, Math.max(0, deadline - Date.now()))));
+        }
+      } while (Date.now() < deadline);
+
+      return await this.withSessionLock(name, async () => {
+        if (this.sessions[name] !== session || session.follow_updates?.[submitId] !== rec) {
+          return {
+            ok: true,
+            follow_update: { state: 'uncertain', turn_ended: false },
+            session_instance: rec.session_instance,
+            pane_generation: rec.pane_generation,
+            account: rec.account,
+          };
+        }
+        if (proven) {
+          rec.state = 'consumed';
+          rec.turn_ended = (session.turn_end_seq || 0) > (rec.attempt_end_seq || 0);
+          rec.fenced = !rec.turn_ended;
+          if (!rec.turn_ended) session.turn_active = true;
+          delete rec.text;
+        } else if (verdict === 'dropped') {
+          rec.state = 'no_effect';
+          rec.fenced = false;
+          delete rec.text;
+        } else {
+          rec.state = 'uncertain';
+          rec.turn_ended = false;
+          rec.fenced = true;
+        }
+        rec.updated_at = new Date().toISOString();
+        await this.persistSessions();
+        return {
+          ok: true,
+          follow_update: { state: rec.state, turn_ended: rec.turn_ended },
+          session_instance: rec.session_instance,
+          pane_generation: rec.pane_generation,
+          account: rec.account,
+        };
+      });
+    } finally {
+      if (this.legacySubmitClaims.get(name) === claim) {
+        this.legacySubmitClaims.delete(name);
+        this.submitting.delete(name);
       }
     }
   }
@@ -3956,6 +4223,7 @@ class MachineService {
       if (!allowStarting) {
         this.assertSuccessionInput(session);
         if (session.lead_input?.enrolled) throw Object.assign(new Error('session is enrolled in lead-input'), { status: 409 });
+        if (leadInput.isFollowUpdateFenced(session)) throw Object.assign(new Error('session is fenced by follow update'), { status: 409 });
       }
     };
     const assertWritable = () => {
@@ -4266,8 +4534,64 @@ class MachineService {
       return this.withSessionLock(name, () => transferResult() ? settle(transferResult()) : settle(null, error));
     }
   }
-  async getSubmissionStatus(name, id) {
+  async getSubmissionStatus(name, id, { followUpdate = false } = {}) {
     const session = this.sessions[name] ? this.managed(name) : null;
+    const followRec = session?.follow_updates?.[id] || null;
+    if (followRec) {
+      const adapter = adapters[session.cli];
+      if (followRec.state === 'uncertain') {
+        const proven = await this.checkFollowUpdateTranscriptEvidence(session, followRec, adapter);
+        await this.withSessionLock(name, async () => {
+          if (this.sessions[name] !== session || session.follow_updates?.[id] !== followRec) return;
+          if (proven) {
+            followRec.state = 'consumed';
+            followRec.turn_ended = (session.turn_end_seq || 0) > (followRec.attempt_end_seq || 0);
+            followRec.fenced = !followRec.turn_ended;
+            delete followRec.text;
+            followRec.updated_at = new Date().toISOString();
+            await this.persistSessions();
+          } else if (session.status === 'stopped' && !followRec.enter_attempted && !followRec.paste_attempted) {
+            followRec.state = 'no_effect';
+            followRec.fenced = false;
+            delete followRec.text;
+            followRec.updated_at = new Date().toISOString();
+            await this.persistSessions();
+          }
+        });
+      } else if (followRec.state === 'consumed' && !followRec.turn_ended && (session.turn_end_seq || 0) > (followRec.attempt_end_seq || 0)) {
+        await this.withSessionLock(name, async () => {
+          if (this.sessions[name] !== session || session.follow_updates?.[id] !== followRec) return;
+          followRec.turn_ended = true;
+          followRec.fenced = false;
+          delete followRec.text;
+          followRec.updated_at = new Date().toISOString();
+          await this.persistSessions();
+        });
+      }
+      return {
+        submission: {
+          id,
+          state: followRec.state === 'consumed' ? (followRec.turn_ended ? 'done' : 'running') : (followRec.state === 'no_effect' ? 'aborted' : 'pending'),
+        },
+        follow_update: { state: followRec.state, turn_ended: Boolean(followRec.turn_ended) },
+        session_instance: followRec.session_instance,
+        pane_generation: followRec.pane_generation,
+        account: followRec.account,
+      };
+    }
+    const retainedFollow = await this.retainedFollowUpdate(name, id);
+    if (retainedFollow) {
+      return {
+        submission: {
+          id,
+          state: retainedFollow.state === 'consumed' ? (retainedFollow.turn_ended ? 'done' : 'running') : (retainedFollow.state === 'no_effect' ? 'aborted' : 'pending'),
+        },
+        follow_update: { state: retainedFollow.state, turn_ended: Boolean(retainedFollow.turn_ended) },
+        session_instance: retainedFollow.session_instance,
+        pane_generation: retainedFollow.pane_generation,
+        account: retainedFollow.account,
+      };
+    }
     const attempt = session && legacyAttempt(session, id);
     if (attempt?.state === 'terminal_transferred') return { submission: legacySubmission(attempt) };
     const adapter = adapters[session?.cli];
@@ -4280,6 +4604,17 @@ class MachineService {
       if (attempt) return { submission: legacySubmission(attempt) };
       const retained = await this.retainedLegacySubmit(name, id);
       if (retained) return { submission: legacySubmission(retained) };
+      if (followUpdate) {
+        return {
+          submission: { id, state: 'unknown' },
+          follow_update: { state: 'uncertain', turn_ended: false },
+          ...(session ? {
+            session_instance: session.session_instance,
+            pane_generation: session.pane_generation || 1,
+            account: session.account || defaultAccount(session.cli),
+          } : {}),
+        };
+      }
       throw Object.assign(new Error('unknown submission'), { status: 404 });
     }
     const readStatus = (current = record) => ({
@@ -5821,6 +6156,7 @@ class MachineService {
         if (!enrolled) {
           current.forwarded_turn_end_seq = turnEndSeq;
           if (current.restart_submit?.turn_end_seq === null) current.restart_submit.turn_end_seq = turnEndSeq;
+          this.settleFollowUpdatesOnTurnEnd(current);
           this.idleSince?.delete(session); current.turn_active = false; await this.persistSessions();
         }
       }
@@ -6203,7 +6539,7 @@ class MachineService {
     }
     for (const entry of accounts) delete entry.authenticated;
     for (const entry of accounts) if (statuses[entry.cli].problem && connectors.manifest(entry.cli)?.capabilities.versionCheck) { entry.logged_in = false; delete entry.problem; }
-    return { version: this.version, comparison_launch: 1, split_quotas: 1, sign_in_generation: this.signInGeneration.generation, live_restart: 1, archive_confirmed_protocol: 1, lead_input_protocol: 1, lead_succession: 1, ...statuses, recipes: Object.fromEntries(providers.map(p => [p, !!loadRecipes()[p]])), accounts, account_inventory: { complete: inventoryComplete, slots }, sessions: this.sessionList() };
+    return { version: this.version, comparison_launch: 1, split_quotas: 1, sign_in_generation: this.signInGeneration.generation, live_restart: 1, archive_confirmed_protocol: 1, lead_input_protocol: 1, lead_succession: 1, follow_update_protocol: 1, ...statuses, recipes: Object.fromEntries(providers.map(p => [p, !!loadRecipes()[p]])), accounts, account_inventory: { complete: inventoryComplete, slots }, sessions: this.sessionList() };
   }
   async checkStartupExit(session) {
     if (session.comparison_launch && session.comparison_launch !== 'started') return;
@@ -7073,8 +7409,20 @@ class MachineService {
           const input = await bodyOf(request);
           return send(response, 200, await this.restartSession(name, input, { requestUrl: url }));
         }
-        if (request.method === 'POST' && pathBits[3] === 'submit' && pathBits.length === 4) { const input = await bodyOf(request); const result = await this.submit(name, String(input.text || ''), { submitId: input.submit_id, midTurn: input.mid_turn === true, restartContext: input.restart_context === true }); return send(response, 200, result); }
-        if (request.method === 'GET' && pathBits[3] === 'submit' && pathBits.length === 5) return send(response, 200, await this.getSubmissionStatus(name, decodeURIComponent(pathBits[4])));
+        if (request.method === 'POST' && pathBits[3] === 'submit' && pathBits.length === 4) {
+          const input = await bodyOf(request);
+          if (input.follow_update === true) return send(response, 200, await this.submitFollowUpdate(name, input));
+          const result = await this.submit(name, String(input.text || ''), { submitId: input.submit_id, midTurn: input.mid_turn === true, restartContext: input.restart_context === true });
+          return send(response, 200, result);
+        }
+        if (request.method === 'GET' && pathBits[3] === 'submit' && pathBits.length === 5) {
+          return send(response, 200, await this.getSubmissionStatus(name, decodeURIComponent(pathBits[4]), { followUpdate: url.searchParams.get('follow_update') === '1' }));
+        }
+        if (request.method === 'GET' && pathBits[3] === 'submit-status' && pathBits.length === 4) {
+          const submitId = url.searchParams.get('submit_id');
+          if (!submitId) die('submit_id required');
+          return send(response, 200, await this.getSubmissionStatus(name, submitId, { followUpdate: true }));
+        }
         if (request.method === 'POST' && pathBits[3] === 'typing' && pathBits.length === 4) {
           try { return send(response, 200, await this.typing.execute(name, await bodyOf(request))); }
           catch (error) { return send(response, error.status || 500, { error: error.message || String(error), ...(error.code ? { code: error.code } : {}), ...(error.typing ? { typing: error.typing } : {}), ...(error.refused ? { refused: true } : {}), ...(error.no_effect ? { no_effect: true } : {}), ...(error.reason ? { reason: error.reason } : {}), ...(error.guidance ? { guidance: error.guidance } : {}) }); }
@@ -7202,7 +7550,9 @@ class MachineService {
         if (planning.isPlanning(agent) && !(input.kind === 'result' && input.task === 'planning' && input.commit === undefined && input.commits === undefined)) throw Object.assign(new Error('a planning drafter can only send its planning result'), { status: 403 });
         if (agent.project_lead) {
           if (!['question', 'needs', 'resolve', 'retract', 'file', 'image'].includes(input.kind)) throw Object.assign(new Error("a project lead can't do that"), { status: 403 });
-
+          if (leadInput.isFollowUpdateFenced(this.sessions[agent.name])) {
+            throw Object.assign(new Error('project lead cannot post cards during a follow-update turn'), { status: 403 });
+          }
         }
         if (input.kind !== 'file') delete input.warnings;
         if (input.kind === 'approval' && agent.role === 'lead') {
@@ -7355,6 +7705,9 @@ class MachineService {
         const agent = await this.authorize(request, 'agent');
         const input = await bodyOf(request);
         if (url.pathname === '/v1/agent/board' && (agent.project_lead || agent.assistant)) throw Object.assign(new Error('only a thread lead may do that'), { status: 403 });
+        if (url.pathname === '/v1/agent/project-lead' && leadInput.isFollowUpdateFenced(this.sessions[agent.name]) && !['threads', 'thread', 'board', 'follows', 'follow-history'].includes(input?.action)) {
+          throw Object.assign(new Error('project lead cannot perform state-changing actions during a follow-update turn'), { status: 403 });
+        }
         if (!this.config.hub_url) return send(response, 503, { error: 'hub unavailable' });
         let relay;
         const relayPath = { '/v1/agent/assistant': 'assistant', '/v1/agent/project-lead': 'project-lead', '/v1/agent/package': 'package', '/v1/agent/board': 'board' }[url.pathname];

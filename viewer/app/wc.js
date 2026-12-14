@@ -49,7 +49,7 @@ function flags(args) {
   for (let index = 0; index < args.length; index += 1) {
     if (args[index] === '-m') output.message = args[++index];
     else if (!args[index].startsWith('--')) output._.push(args[index]);
-    else { const name = args[index].slice(2), value = args[index + 1]; if (['round', 'verification-round', 'verification-slot', 'verification-replaces', 'task', 'attempt', 'pass', 'slots', 'result'].includes(name) && (value === undefined || value.startsWith('--'))) throw new Error(`--${name} requires a value`); output[name] = value; index += 1; }
+    else { const name = args[index].slice(2), value = args[index + 1]; if (['round', 'verification-round', 'verification-slot', 'verification-replaces', 'task', 'attempt', 'pass', 'slots', 'result', 'generation', 'operation'].includes(name) && (value === undefined || value.startsWith('--'))) throw new Error(`--${name} requires a value`); output[name] = value; index += 1; }
   }
   return output;
 }
@@ -152,7 +152,7 @@ function sessionRequest(operation, tail) {
 }
 
 function assistantRequest(operation, tail, projectLead = false) {
-  if (!(projectLead ? ['threads', 'thread', 'start', 'message', 'press', 'restart', 'archive', 'refresh', 'board', 'board-group', 'board-move', 'save-idea', 'consult-reply'] : ['projects', 'threads', 'thread', 'start', 'message', 'press', 'restart', 'archive', 'settings', 'setting', 'consult']).includes(operation)) throw new Error('unsupported assistant action');
+  if (!(projectLead ? ['threads', 'thread', 'start', 'message', 'press', 'restart', 'archive', 'refresh', 'board', 'board-group', 'board-move', 'save-idea', 'consult-reply', 'follow', 'unfollow', 'follows', 'follow-history'] : ['projects', 'threads', 'thread', 'start', 'message', 'press', 'restart', 'archive', 'settings', 'setting', 'consult']).includes(operation)) throw new Error('unsupported assistant action');
   let ifAuto = false;
   const args = [];
   for (let i = 0; i < tail.length;) {
@@ -181,7 +181,19 @@ function assistantRequest(operation, tail, projectLead = false) {
     body.text = fs.readFileSync(parsed['text-file'], 'utf8');
   }
   if (operation === 'threads') body.archived = tail.includes('--archived');
-  if (['thread', 'message', 'press', 'restart', 'archive'].includes(operation)) { if (!parsed._[0]) throw new Error('thread is required'); body.thread = parsed._[0]; }
+  if (['thread', 'message', 'press', 'restart', 'archive', 'follow', 'unfollow'].includes(operation)) { if (!parsed._[0]) throw new Error('thread is required'); body.thread = parsed._[0]; }
+  if (['follow', 'unfollow'].includes(operation)) {
+    if (parsed.generation !== undefined) {
+      const generation = Number(parsed.generation);
+      if (!Number.isInteger(generation) || generation < 1) throw new Error('generation must be a positive integer');
+      body.generation = generation;
+    }
+    if (parsed.operation !== undefined) {
+      if (!parsed.operation) throw new Error('operation must be non-empty');
+      body.operation = parsed.operation;
+    }
+  }
+  if (operation === 'follow-history' && parsed._[0]) body.thread = parsed._[0];
   if (operation === 'start') {
     if ((!projectLead && (!parsed.project || !parsed.machine)) || !parsed['message-file']) throw new Error('start requires --project --machine --message-file');
     Object.assign(body, { project: parsed.project, machine: parsed.machine, message: fs.readFileSync(parsed['message-file'], 'utf8') });
@@ -326,7 +338,7 @@ async function main(argv) {
       : null;
   if (!input) throw new Error('usage: wc.js tool|git|assistant|project-lead|package|session <start|stop|list|leads [--all-projects]>|screen|win …');
   const consultation = (group === 'assistant' && operation === 'consult') || (group === 'project-lead' && operation === 'consult-reply');
-  const result = (group === 'session' || (group === 'board' && operation === 'groups') || (['assistant', 'project-lead', 'package'].includes(group) && ['projects', 'threads', 'thread', 'refresh', 'settings', ...(group === 'project-lead' ? ['board'] : [])].includes(operation)))
+  const result = (group === 'session' || (group === 'board' && operation === 'groups') || (['assistant', 'project-lead', 'package'].includes(group) && ['projects', 'threads', 'thread', 'refresh', 'settings', ...(group === 'project-lead' ? ['board', 'follows', 'follow-history'] : [])].includes(operation)))
     ? await postSessionWithRetry(`${base}${input.path}`, token, input.body, group === 'session' && operation === 'start')
     : await request(`${base}${input.path}`, token, input.body);
   if (['assistant', 'project-lead', 'package'].includes(group) && (result.status < 200 || result.status >= 300)) {
