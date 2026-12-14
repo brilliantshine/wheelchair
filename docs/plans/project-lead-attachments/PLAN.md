@@ -169,7 +169,7 @@ n### Round 1 — 2026-12-13
 |---|-----------|--------------------|------|------------|------------|--------|
 | T1 | tricky: Validate staged files and copy handoffs with machine custody and replay | `machine/` | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker | Spec machine command | in_progress |
 | T2 | tricky: Persist source uploads, queue delivery, take-back, transcript associations and scoped lookup | Named hub files, hub tests and hub API | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-2 | Spec hub command | in_progress |
-| T3 | tricky: Attach, recover and send across both composers, including the paused draft upgrade | Browser pages and project-lead browser spec | Standard, pending placement | — | Spec browser command and C1 | pending |
+| T3 | tricky: Attach, recover and send across both composers, including the paused draft upgrade | Browser pages and project-lead browser spec | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-3 | Spec browser command and C1 | in_progress |
 | T4 | tricky: Admit and recover file handoffs in the existing project-lead action | Named hub action/delivery files, CLI, hub tests and protocol/guide | Standard, pending placement | — | Spec hub command | pending |
 
 ## Log
