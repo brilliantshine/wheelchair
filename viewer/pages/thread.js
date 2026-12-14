@@ -643,6 +643,7 @@
   }
   let draftReady = false;
   let plStore = null;
+  let plUnsub = null;
   let plSnap = null;
   let plBaseText = '';
   let plInitPromise = null;
@@ -651,6 +652,7 @@
   let plSignalPromise = null;
   let plSignalNeeded = false;
   let plReconcilePromise = null;
+  let plReconcileNeeded = false;
   let plUploadingId = null;
   const plFailedIds = new Set();
   let composerConflictEl = null;
@@ -686,8 +688,22 @@
     renderAttachments();
     syncComposerControls();
   }
+  function closePlDraft() {
+    if (!plStore && !plInitPromise) return;
+    if (plUnsub) { try { plUnsub(); } catch (_) {} plUnsub = null; }
+    if (plStore) { void plStore.close(); plStore = null; }
+    draftReady = false;
+    plInitPromise = null;
+    plFlushNeeded = false;
+    plFlushPromise = null;
+    plSignalNeeded = false;
+    plSignalPromise = null;
+    plReconcileNeeded = false;
+    plReconcilePromise = null;
+  }
   function flushPlDraft() {
-    if (!plStore) return Promise.resolve(plSnap);
+    const store = plStore;
+    if (!store) return Promise.resolve(plSnap);
     plFlushNeeded = true;
     if (plFlushPromise) return plFlushPromise;
     let done = false;
@@ -696,10 +712,12 @@
       try {
         while (plFlushNeeded) {
           plFlushNeeded = false;
+          if (plStore !== store) return plSnap;
           const current = msgEl.value;
           if (current === plBaseText && !hasCredential(current)) continue;
           const base = plBaseText;
-          const snap = await plStore.edit(base, current);
+          const snap = await store.edit(base, current);
+          if (plStore !== store) return plSnap;
           applyPlSnapshot(snap, { fromEdit: true, sentValue: current });
         }
         return plSnap;
@@ -712,7 +730,8 @@
     return run;
   }
   function onPlSignal(rev) {
-    if (!plStore) return Promise.resolve();
+    const store = plStore;
+    if (!store) return Promise.resolve();
     if (plSnap && typeof rev === 'number' && rev <= plSnap.revision) return Promise.resolve();
     plSignalNeeded = true;
     if (plSignalPromise) return plSignalPromise;
@@ -722,10 +741,19 @@
       try {
         while (plSignalNeeded) {
           plSignalNeeded = false;
+          if (plStore !== store) return;
           if (plFlushPromise) await plFlushPromise;
+          if (plStore !== store) return;
           if (msgEl.value !== plBaseText || hasCredential(msgEl.value)) await flushPlDraft();
-          const snap = await plStore.read();
-          if (!plSnap || snap.revision > plSnap.revision) applyPlSnapshot(snap);
+          if (plStore !== store) return;
+          const snap = await store.read();
+          if (plStore !== store) return;
+          if (!plSnap || snap.revision > plSnap.revision) {
+            applyPlSnapshot(snap);
+            if (plReconcilePromise && ((snap.pending && snap.pending.length) || Object.values(snap.restored || {}).some((info) => info && !info.ack))) {
+              plReconcileNeeded = true;
+            }
+          }
         }
       } finally {
         done = true;
@@ -736,61 +764,83 @@
     return run;
   }
   async function acknowledgePlTakeBack(msgId) {
-    if (!plStore || !msgId) return;
+    const store = plStore;
+    if (!store || !msgId) return;
     try {
-      await post(T + '/take-back', { id: msgId, ack: true });
-      const snap = await plStore.acknowledge(msgId);
-      applyPlSnapshot(snap);
-    } catch (e) {
-      if (e.status === 404 || e.status === 409) {
-        const snap = await plStore.acknowledge(msgId);
+      const out = await post(T + '/take-back', { id: msgId, ack: true });
+      if (plStore !== store) return;
+      if (out && out.acknowledged === true) {
+        const snap = await store.acknowledge(msgId);
+        if (plStore !== store) return;
         applyPlSnapshot(snap);
       }
+    } catch (_) {
+      // Non-200 (e.g. 409 fence) or transient failure stays un-ACKed until acknowledged:true settles.
     }
   }
   function reconcilePlPending() {
-    if (!plStore || !plSnap) return Promise.resolve();
+    const store = plStore;
+    if (!store || !plSnap) return Promise.resolve();
+    plReconcileNeeded = true;
     if (plReconcilePromise) return plReconcilePromise;
-    plReconcilePromise = (async () => {
+    let done = false;
+    let run;
+    run = (async () => {
       try {
-        for (const pendingId of [...(plSnap.pending || [])]) {
-          if (takingBack[pendingId]) continue;
-          try {
-            const out = await post(T + '/take-back', { id: pendingId });
-            if (out && out.taken_back) {
-              const entries = (Array.isArray(out.attachments) ? out.attachments : []).map((a) => ({
-                id: newEntryId(),
-                ref: { ref: a.ref, file: a.file, name: a.name || a.file, path: a.path },
-              }));
-              const snap = await plStore.restore(pendingId, out.text || '', entries);
-              applyPlSnapshot(snap);
-              removePending({ id: pendingId });
-              showTakeBackNote('Taken back — draft restored.');
-              await acknowledgePlTakeBack(pendingId);
-              sigs.chat = null;
-              render();
-            }
-          } catch (e) {
-            if (e.status === 404 || e.status === 409) {
-              const snap = await plStore.abandon(pendingId);
-              applyPlSnapshot(snap);
-              if (e.status === 404) {
-                const matched = (data && data.taken_back || []).some((tb) => tb.id === pendingId);
-                showTakeBackNote(matched ? 'That message was already taken back.' : 'That message was already sent to the lead.');
-              } else {
-                showTakeBackNote('Could not take it back: ' + e.message);
+        while (plReconcileNeeded) {
+          plReconcileNeeded = false;
+          if (plSignalPromise) await plSignalPromise;
+          if (plStore !== store) return;
+          const attemptedAck = new Set();
+          for (const pendingId of [...(plSnap?.pending || [])]) {
+            if (plStore !== store) return;
+            if (takingBack[pendingId]) continue;
+            try {
+              const out = await post(T + '/take-back', { id: pendingId });
+              if (plStore !== store) return;
+              if (out && out.taken_back) {
+                const entries = (Array.isArray(out.attachments) ? out.attachments : []).map((a) => ({
+                  id: newEntryId(),
+                  ref: { ref: a.ref, file: a.file, name: a.name || a.file, path: a.path },
+                }));
+                const snap = await store.restore(pendingId, out.text || '', entries);
+                if (plStore !== store) return;
+                applyPlSnapshot(snap);
+                removePending({ id: pendingId });
+                showTakeBackNote('Taken back — draft restored.');
+                attemptedAck.add(pendingId);
+                await acknowledgePlTakeBack(pendingId);
+                if (plStore !== store) return;
+                sigs.chat = null;
+                render();
+              }
+            } catch (e) {
+              if (plStore !== store) return;
+              if (e.status === 404 || e.status === 409) {
+                const snap = await store.abandon(pendingId);
+                if (plStore !== store) return;
+                applyPlSnapshot(snap);
+                if (e.status === 404) {
+                  const matched = (data && data.taken_back || []).some((tb) => tb.id === pendingId);
+                  showTakeBackNote(matched ? 'That message was already taken back.' : 'That message was already sent to the lead.');
+                } else {
+                  showTakeBackNote('Could not take it back: ' + e.message);
+                }
               }
             }
           }
-        }
-        for (const [restoredId, info] of Object.entries(plSnap?.restored || {})) {
-          if (info && !info.ack) await acknowledgePlTakeBack(restoredId);
+          for (const [restoredId, info] of Object.entries(plSnap?.restored || {})) {
+            if (plStore !== store) return;
+            if (info && !info.ack && !attemptedAck.has(restoredId)) await acknowledgePlTakeBack(restoredId);
+          }
         }
       } finally {
-        plReconcilePromise = null;
+        done = true;
+        if (plReconcilePromise === run) plReconcilePromise = null;
       }
     })();
-    return plReconcilePromise;
+    if (!done) plReconcilePromise = run;
+    return run;
   }
   function initLegacyDraft() {
     const initialDraft = readDraft();
@@ -818,20 +868,33 @@
       initLegacyDraft();
       return Promise.resolve();
     }
-    plInitPromise = (async () => {
+    let done = false;
+    let run;
+    run = (async () => {
+      let store = null;
       try {
-        plStore = window.WCProjectLeadDraft.open(id);
-        const snap = await plStore.read();
-        plStore.subscribe((rev) => { void onPlSignal(rev); });
+        store = window.WCProjectLeadDraft.open(id);
+        plStore = store;
+        plUnsub = store.subscribe((rev) => { void onPlSignal(rev); });
+        const snap = await store.read();
+        if (plStore !== store) return;
         draftReady = true;
         applyPlSnapshot(snap, { forceInput: true });
         await reconcilePlPending();
       } catch (err) {
-        plInitPromise = null;
+        if (plStore === store) {
+          if (plUnsub) { try { plUnsub(); } catch (_) {} plUnsub = null; }
+          plStore = null;
+          if (store) void store.close();
+        }
         throw err;
+      } finally {
+        done = true;
+        if (plInitPromise === run) plInitPromise = null;
       }
     })();
-    return plInitPromise;
+    if (!done && !draftReady) plInitPromise = run;
+    return run;
   }
   msgEl.addEventListener('input', () => {
     if (!draftReady) return;
@@ -849,7 +912,20 @@
     if (!blocked) writeDraft(msgEl.value);
     sizeMsg();
   });
-  window.addEventListener('pagehide', () => { if (plStore) void plStore.close(); });
+  window.addEventListener('pagehide', () => {
+    if (data && thread().project_lead && draftReady && plStore && (msgEl.value !== plBaseText || hasCredential(msgEl.value))) void flushPlDraft();
+    closePlDraft();
+  });
+  window.addEventListener('pageshow', (ev) => {
+    if (data && thread().project_lead) {
+      if (!draftReady) void initDraftForThread();
+      else {
+        void onPlSignal();
+        void reconcilePlPending();
+      }
+    }
+    if (ev && ev.persisted) void poll();
+  });
   window.addEventListener('resize', sizeMsg);
 
   let seenCutoffKey;         // the cutoff and hand-off state the chat last drew with
@@ -3078,15 +3154,20 @@
       takingBack[key] = true; sigs.chat = null; render();
       let errStatus = undefined, errMsg = '', succeeded = false;
       try {
-        await plStore.pending(q.id);
+        const store = plStore;
+        const pendingSnap = await store.pending(q.id);
+        if (plStore !== store) return;
+        applyPlSnapshot(pendingSnap);
         const out = await post(T + '/take-back', { id: q.id });
+        if (plStore !== store) return;
         if (out && out.taken_back) {
           succeeded = true;
           const entries = (Array.isArray(out.attachments) ? out.attachments : []).map((a) => ({
             id: newEntryId(),
             ref: { ref: a.ref, file: a.file, name: a.name || a.file, path: a.path },
           }));
-          const snap = await plStore.restore(q.id, out.text || '', entries);
+          const snap = await store.restore(q.id, out.text || '', entries);
+          if (plStore !== store) return;
           applyPlSnapshot(snap);
           removePending(q);
           await acknowledgePlTakeBack(q.id);
@@ -3094,7 +3175,7 @@
         }
       } catch (e) {
         errStatus = e.status; errMsg = e.message;
-        if (errStatus === 404 || errStatus === 409) {
+        if ((errStatus === 404 || errStatus === 409) && plStore) {
           const snap = await plStore.abandon(q.id);
           applyPlSnapshot(snap);
         }
@@ -6143,6 +6224,10 @@
         const cleared = clearCoveredCommandRefreshes(refreshAtStart);
         if (cleared.length) refreshCommandCards(cleared);
         refreshLocalDisplays();
+        if (thread().project_lead) {
+          if (!draftReady) await initDraftForThread();
+          else void reconcilePlPending();
+        }
         void syncCompactNotices();
         if (reconcileArchiveRequest() === 'retry') void sendArchive(archiveRequest);
         return true;

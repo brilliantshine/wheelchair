@@ -215,6 +215,12 @@
     if (c.plStore) { void c.plStore.close(); c.plStore = null; }
     c.plDraftReady = false;
     c.plInitPromise = null;
+    c.plFlushNeeded = false;
+    c.plFlushPromise = null;
+    c.plSignalNeeded = false;
+    c.plSignalPromise = null;
+    c.plReconcileNeeded = false;
+    c.plReconcilePromise = null;
   }
   function applyPlSnapshot(c, snap, { fromEdit = false, sentValue = null, forceInput = false } = {}) {
     if (!c || !snap) return;
@@ -242,7 +248,9 @@
     if (c === cur) render();
   }
   function flushPlDraft(c) {
-    if (!c || !c.plStore) return Promise.resolve(c ? c.plSnap : null);
+    const store = c && c.plStore;
+    if (!c || !store) return Promise.resolve(c ? c.plSnap : null);
+    const targetThread = c.thread;
     c.plFlushNeeded = true;
     if (c.plFlushPromise) return c.plFlushPromise;
     let done = false;
@@ -251,10 +259,12 @@
       try {
         while (c.plFlushNeeded) {
           c.plFlushNeeded = false;
+          if (gone || conversations[c.kind] !== c || c.thread !== targetThread || c.plStore !== store) return c.plSnap;
           const current = c === cur ? input.value : c.draft;
           if (current === c.plBaseText && !hasCredential(current)) continue;
           const base = c.plBaseText;
-          const snap = await c.plStore.edit(base, current);
+          const snap = await store.edit(base, current);
+          if (gone || conversations[c.kind] !== c || c.thread !== targetThread || c.plStore !== store) return c.plSnap;
           applyPlSnapshot(c, snap, { fromEdit: true, sentValue: current });
         }
         return c.plSnap;
@@ -267,8 +277,10 @@
     return run;
   }
   function onPlSignal(c, rev) {
-    if (!c || !c.plStore) return Promise.resolve();
+    const store = c && c.plStore;
+    if (!c || !store) return Promise.resolve();
     if (c.plSnap && typeof rev === 'number' && rev <= c.plSnap.revision) return Promise.resolve();
+    const targetThread = c.thread;
     c.plSignalNeeded = true;
     if (c.plSignalPromise) return c.plSignalPromise;
     let done = false;
@@ -277,11 +289,20 @@
       try {
         while (c.plSignalNeeded) {
           c.plSignalNeeded = false;
+          if (gone || conversations[c.kind] !== c || c.thread !== targetThread || c.plStore !== store) return;
           if (c.plFlushPromise) await c.plFlushPromise;
+          if (gone || conversations[c.kind] !== c || c.thread !== targetThread || c.plStore !== store) return;
           const current = c === cur ? input.value : c.draft;
           if (current !== c.plBaseText || hasCredential(current)) await flushPlDraft(c);
-          const snap = await c.plStore.read();
-          if (!c.plSnap || snap.revision > c.plSnap.revision) applyPlSnapshot(c, snap);
+          if (gone || conversations[c.kind] !== c || c.thread !== targetThread || c.plStore !== store) return;
+          const snap = await store.read();
+          if (gone || conversations[c.kind] !== c || c.thread !== targetThread || c.plStore !== store) return;
+          if (!c.plSnap || snap.revision > c.plSnap.revision) {
+            applyPlSnapshot(c, snap);
+            if (c.plReconcilePromise && ((snap.pending && snap.pending.length) || Object.values(snap.restored || {}).some((info) => info && !info.ack))) {
+              c.plReconcileNeeded = true;
+            }
+          }
         }
       } finally {
         done = true;
@@ -292,88 +313,126 @@
     return run;
   }
   async function acknowledgePlTakeBack(c, msgId) {
-    if (!c || !c.plStore || !msgId) return;
+    const store = c && c.plStore;
+    if (!c || !store || !msgId) return;
+    const targetThread = c.thread;
     try {
-      await post(threadApi(c) + '/take-back', { id: msgId, ack: true });
-      const snap = await c.plStore.acknowledge(msgId);
-      applyPlSnapshot(c, snap);
-    } catch (e) {
-      if (e.status === 404 || e.status === 409) {
-        const snap = await c.plStore.acknowledge(msgId);
+      const out = await post(threadApi(c) + '/take-back', { id: msgId, ack: true });
+      if (gone || conversations[c.kind] !== c || c.thread !== targetThread || c.plStore !== store) return;
+      if (out && out.acknowledged === true) {
+        const snap = await store.acknowledge(msgId);
+        if (gone || conversations[c.kind] !== c || c.thread !== targetThread || c.plStore !== store) return;
         applyPlSnapshot(c, snap);
       }
+    } catch (_) {
+      // Non-200 (e.g. 409 fence) or transient failure stays un-ACKed until acknowledged:true settles.
     }
   }
   function reconcilePlPending(c) {
-    if (!c || !c.plStore || !c.plSnap) return Promise.resolve();
+    const store = c && c.plStore;
+    if (!c || !store || !c.plSnap) return Promise.resolve();
+    const targetThread = c.thread;
+    c.plReconcileNeeded = true;
     if (c.plReconcilePromise) return c.plReconcilePromise;
-    c.plReconcilePromise = (async () => {
+    let done = false;
+    let run;
+    run = (async () => {
       try {
-        for (const pendingId of [...(c.plSnap.pending || [])]) {
-          if (c.takingBack[pendingId]) continue;
-          try {
-            const out = await post(threadApi(c) + '/take-back', { id: pendingId });
-            if (out && out.taken_back) {
-              const entries = (Array.isArray(out.attachments) ? out.attachments : []).map((a) => ({
-                id: newEntryId(),
-                ref: { ref: a.ref, file: a.file, name: a.name || a.file, ...(typeof a.path === 'string' && a.path ? { path: a.path } : {}) },
-              }));
-              const snap = await c.plStore.restore(pendingId, out.text || '', entries);
-              applyPlSnapshot(c, snap);
-              removePending(c, { id: pendingId });
-              c.takeBackNote = 'Taken back — draft restored.';
-              await acknowledgePlTakeBack(c, pendingId);
-              if (c === cur) { sig = ''; render(); }
-            }
-          } catch (e) {
-            if (e.status === 404 || e.status === 409) {
-              const snap = await c.plStore.abandon(pendingId);
-              applyPlSnapshot(c, snap);
-              if (e.status === 404) {
-                const matched = (c.data && c.data.taken_back || []).some((tb) => tb.id === pendingId);
-                c.takeBackNote = matched ? 'That message was already taken back.' : 'That message was already sent to the lead.';
-              } else {
-                c.takeBackNote = 'Could not take it back: ' + e.message;
+        while (c.plReconcileNeeded) {
+          c.plReconcileNeeded = false;
+          if (c.plSignalPromise) await c.plSignalPromise;
+          if (gone || conversations[c.kind] !== c || c.thread !== targetThread || c.plStore !== store) return;
+          const attemptedAck = new Set();
+          for (const pendingId of [...(c.plSnap?.pending || [])]) {
+            if (gone || conversations[c.kind] !== c || c.thread !== targetThread || c.plStore !== store) return;
+            if (c.takingBack[pendingId]) continue;
+            try {
+              const out = await post(threadApi(c) + '/take-back', { id: pendingId });
+              if (gone || conversations[c.kind] !== c || c.thread !== targetThread || c.plStore !== store) return;
+              if (out && out.taken_back) {
+                const entries = (Array.isArray(out.attachments) ? out.attachments : []).map((a) => ({
+                  id: newEntryId(),
+                  ref: { ref: a.ref, file: a.file, name: a.name || a.file, ...(typeof a.path === 'string' && a.path ? { path: a.path } : {}) },
+                }));
+                const snap = await store.restore(pendingId, out.text || '', entries);
+                if (gone || conversations[c.kind] !== c || c.thread !== targetThread || c.plStore !== store) return;
+                applyPlSnapshot(c, snap);
+                removePending(c, { id: pendingId });
+                c.takeBackNote = 'Taken back — draft restored.';
+                attemptedAck.add(pendingId);
+                await acknowledgePlTakeBack(c, pendingId);
+                if (gone || conversations[c.kind] !== c || c.thread !== targetThread || c.plStore !== store) return;
+                if (c === cur) { sig = ''; render(); }
               }
-              if (c === cur) render();
+            } catch (e) {
+              if (gone || conversations[c.kind] !== c || c.thread !== targetThread || c.plStore !== store) return;
+              if (e.status === 404 || e.status === 409) {
+                const snap = await store.abandon(pendingId);
+                if (gone || conversations[c.kind] !== c || c.thread !== targetThread || c.plStore !== store) return;
+                applyPlSnapshot(c, snap);
+                if (e.status === 404) {
+                  const matched = (c.data && c.data.taken_back || []).some((tb) => tb.id === pendingId);
+                  c.takeBackNote = matched ? 'That message was already taken back.' : 'That message was already sent to the lead.';
+                } else {
+                  c.takeBackNote = 'Could not take it back: ' + e.message;
+                }
+                if (c === cur) render();
+              }
             }
           }
-        }
-        for (const [restoredId, info] of Object.entries(c.plSnap?.restored || {})) {
-          if (info && !info.ack) await acknowledgePlTakeBack(c, restoredId);
+          for (const [restoredId, info] of Object.entries(c.plSnap?.restored || {})) {
+            if (gone || conversations[c.kind] !== c || c.thread !== targetThread || c.plStore !== store) return;
+            if (info && !info.ack && !attemptedAck.has(restoredId)) await acknowledgePlTakeBack(c, restoredId);
+          }
         }
       } finally {
-        c.plReconcilePromise = null;
+        done = true;
+        if (c.plReconcilePromise === run) c.plReconcilePromise = null;
       }
     })();
-    return c.plReconcilePromise;
+    if (!done) c.plReconcilePromise = run;
+    return run;
   }
   function initPlDraft(c) {
     if (!c || c.kind !== 'lead' || !c.thread) return Promise.resolve();
     if (c.plDraftReady) return Promise.resolve();
     if (c.plInitPromise) return c.plInitPromise;
     const targetThread = c.thread;
-    c.plInitPromise = (async () => {
+    let done = false;
+    let run;
+    run = (async () => {
+      let store = null;
       try {
         if (!window.WCProjectLeadDraft) throw new Error('draft store unavailable');
-        const store = window.WCProjectLeadDraft.open(targetThread);
+        store = window.WCProjectLeadDraft.open(targetThread);
         c.plStore = store;
         c.plUnsub = store.subscribe((rev) => { void onPlSignal(c, rev); });
         const snap = await store.read();
-        if (gone || conversations[c.kind] !== c || c.thread !== targetThread) {
-          if (c.plUnsub) { try { c.plUnsub(); } catch (_) {} c.plUnsub = null; }
-          void store.close();
+        if (gone || conversations[c.kind] !== c || c.thread !== targetThread || c.plStore !== store) {
+          if (c.plStore === store) {
+            if (c.plUnsub) { try { c.plUnsub(); } catch (_) {} c.plUnsub = null; }
+            c.plStore = null;
+            void store.close();
+          }
           return;
         }
         c.plDraftReady = true;
         applyPlSnapshot(c, snap, { forceInput: true });
         await reconcilePlPending(c);
       } catch (err) {
-        c.plInitPromise = null;
+        if (c.plStore === store) {
+          if (c.plUnsub) { try { c.plUnsub(); } catch (_) {} c.plUnsub = null; }
+          c.plStore = null;
+          if (store) void store.close();
+        }
         throw err;
+      } finally {
+        done = true;
+        if (c.plInitPromise === run) c.plInitPromise = null;
       }
     })();
-    return c.plInitPromise;
+    if (!done && !c.plDraftReady) c.plInitPromise = run;
+    return run;
   }
   function renderAttachments() {
     attachmentsEl.textContent = '';
@@ -459,7 +518,10 @@
       c.draft = c.plSnap ? (c.plSnap.text || '') : '';
       input.value = c.draft;
       c.plBaseText = c.draft;
-      if (c.thread && !c.plDraftReady) void initPlDraft(c);
+      if (c.thread) {
+        if (!c.plDraftReady) void initPlDraft(c);
+        else void reconcilePlPending(c);
+      }
     } else {
       if (c.thread) c.draft = getDraft(c);
       input.value = c.draft;
@@ -919,16 +981,22 @@
       c.takeBackNote = ''; c.takingBack[key] = true;
       if (c === cur) { sig = ''; render(); }
       let errStatus = undefined, errMsg = '', succeeded = false;
+      const store = c.plStore;
+      const targetThread = c.thread;
       try {
-        await c.plStore.pending(q.id);
+        const pendingSnap = await store.pending(q.id);
+        if (gone || conversations[c.kind] !== c || c.thread !== targetThread || c.plStore !== store) return;
+        applyPlSnapshot(c, pendingSnap);
         const out = await post(threadApi(c) + '/take-back', { id: q.id });
+        if (gone || conversations[c.kind] !== c || c.thread !== targetThread || c.plStore !== store) return;
         if (out && out.taken_back) {
           succeeded = true;
           const entries = (Array.isArray(out.attachments) ? out.attachments : []).map((a) => ({
             id: newEntryId(),
             ref: { ref: a.ref, file: a.file, name: a.name || a.file, ...(typeof a.path === 'string' && a.path ? { path: a.path } : {}) },
           }));
-          const snap = await c.plStore.restore(q.id, out.text || '', entries);
+          const snap = await store.restore(q.id, out.text || '', entries);
+          if (gone || conversations[c.kind] !== c || c.thread !== targetThread || c.plStore !== store) return;
           applyPlSnapshot(c, snap);
           removePending(c, q);
           await acknowledgePlTakeBack(c, q.id);
@@ -936,8 +1004,9 @@
         }
       } catch (e) {
         errStatus = e.status; errMsg = e.message;
-        if (errStatus === 404 || errStatus === 409) {
-          const snap = await c.plStore.abandon(q.id);
+        if ((errStatus === 404 || errStatus === 409) && c.plStore === store) {
+          const snap = await store.abandon(q.id);
+          if (gone || conversations[c.kind] !== c || c.thread !== targetThread || c.plStore !== store) return;
           applyPlSnapshot(c, snap);
         }
       } finally {
@@ -1010,6 +1079,10 @@
             throw new Error('http 304');
           }
           showError(c, '');
+          if (c.kind === 'lead') {
+            if (!c.plDraftReady) void initPlDraft(c);
+            else void reconcilePlPending(c);
+          }
           if (isOpen && c === cur) { setSeen(c, c.newestAny); if (!sig) render(); }
           if (c === cur) syncDot();
           return true;
@@ -1032,7 +1105,7 @@
         c.data = out; c.newest = markers.newest; c.newestAny = markers.newestAny; c.noticeIds = markers.noticeIds;
         if (c.kind === 'lead') {
           if (!c.plDraftReady) void initPlDraft(c);
-          else if ((c.plSnap?.pending?.length) || Object.values(c.plSnap?.restored || {}).some((info) => info && !info.ack)) void reconcilePlPending(c);
+          else void reconcilePlPending(c);
         } else {
           reconcile(c);
         }
@@ -1052,7 +1125,13 @@
     isOpen = true; panel.hidden = false; button.hidden = true;
     shade.hidden = false;
     opening = true;
-    if (cur && cur.kind === 'lead' && cur.thread && !cur.plDraftReady) void initPlDraft(cur);
+    if (cur && cur.kind === 'lead' && cur.thread) {
+      if (!cur.plDraftReady) void initPlDraft(cur);
+      else {
+        void onPlSignal(cur);
+        void reconcilePlPending(cur);
+      }
+    }
     if (cur.data) { setSeen(cur, cur.newestAny); sig = ''; render(); }
     poll(); startPolling(); input.focus();
   }
@@ -1341,8 +1420,28 @@
     finally { c.sending = false; if (!gone && c === cur) render(); }
   });
 
-  function onPageHide() { closePlDraft(conversations.lead); }
+  function onPageHide() {
+    const c = conversations.lead;
+    if (c && c.plDraftReady && c.plStore) {
+      const current = c === cur ? input.value : c.draft;
+      if (current !== c.plBaseText || hasCredential(current)) void flushPlDraft(c);
+    }
+    closePlDraft(c);
+  }
+  function onPageShow(ev) {
+    if (gone) return;
+    const c = conversations.lead;
+    if (c && c.thread) {
+      if (!c.plDraftReady) void initPlDraft(c);
+      else {
+        void onPlSignal(c);
+        void reconcilePlPending(c);
+      }
+    }
+    if (ev && ev.persisted) void poll();
+  }
   window.addEventListener('pagehide', onPageHide);
+  window.addEventListener('pageshow', onPageShow);
   function destroy() {
     gone = true;
     closePlDraft(conversations.lead);
@@ -1353,6 +1452,7 @@
     document.removeEventListener('visibilitychange', markNotices);
     window.removeEventListener('resize', markNotices);
     window.removeEventListener('pagehide', onPageHide);
+    window.removeEventListener('pageshow', onPageShow);
     isOpen = false;
     window.WCPopup = null;
   }
@@ -1373,7 +1473,7 @@
       newest: '', newestAny: '', noticeIds: [], pending: [], draft: '', error: '', startError: '', sending: false,
       pollInFlight: null, ensuring: false, takingBack: {}, restoredTakeBacks: new Set(), pendingRecoveries: new Map(), takeBackNote: '',
       plStore: null, plUnsub: null, plSnap: null, plBaseText: '', plInitPromise: null, plFlushPromise: null, plFlushNeeded: false,
-      plSignalPromise: null, plSignalNeeded: false, plReconcilePromise: null, plDraftReady: false, plUploading: false, plUploadingId: null,
+      plSignalPromise: null, plSignalNeeded: false, plReconcilePromise: null, plReconcileNeeded: false, plDraftReady: false, plUploading: false, plUploadingId: null,
       plFailedIds: new Set(), attachError: '', displayedIds: [],
     };
   }
