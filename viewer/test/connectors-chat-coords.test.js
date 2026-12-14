@@ -172,3 +172,12 @@ test('Pi parseChat remains unchanged without parser-private coordinates', () => 
   assert.equal(items[0].text, 'Hello Pi');
   assert.equal(Object.hasOwn(items[0], '_transcript_record'), false);
 });
+
+test('literal receipt never overrides trusted private publication', () => {
+  const { renderTurn, FOLLOW_MARKER, followHash } = require('../../connectors/hub-common.js');
+  const trailer = FOLLOW_MARKER + 'private proof';
+  const thread = { literalStructuredTurn: () => true, follow_publication: { [followHash(trailer)]: 'private' } };
+  const turn = { human: '[wc:role] literal' + trailer, replies: [{ type: 'assistant', text: 'secret' }], coord: { offset: 1 } };
+  assert.deepEqual(renderTurn(turn, thread), []);
+  assert.equal(turn.repliesHidden, true);
+});

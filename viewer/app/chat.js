@@ -8,8 +8,8 @@ const { privateFields: privateCompletionFields } = require('./completion-merges.
 const { PRIVATE_THREAD_FIELDS: privateLeadInputFields } = require('./lead-input.js');
 
 const connectors = require('../../connectors');
-const { mergeDurableSentItems } = require('./chat-sent.js');
-const { textOf, unwrap, stripStyleTrailer, cardBubble, stripPrivateChatFields } = require('../../connectors/hub-common');
+const { mergeDurableSentItems, sentInputs, bindingCompatibleWithSession } = require('./chat-sent.js');
+const { textOf, unwrap, stripStyleTrailer, cardBubble, stripPrivateChatFields, matchTranscriptRecord } = require('../../connectors/hub-common');
 const followThrough = require('./follow-through-publication.js');
 
 function transcriptItems(cli, raw, thread, sessionName) {
@@ -113,7 +113,17 @@ async function sessionChatItemsWithProof(hub, thread, session) {
   const key = `${thread.machine}/${session.name}`;
   const route = `/v1/sessions/${encodeURIComponent(session.name)}/transcript`;
   const store = hub.transcripts ??= new Map();
-  const parsedKey = parsedKeyOf(session, thread);
+  const entries = await sentInputs(hub, thread);
+  const targets = entries.filter(entry => entry.source === 'user' && Array.isArray(entry.attachments)
+    && entry.to === session.name && bindingCompatibleWithSession(entry, session))
+    .map(entry => {
+      const coord = entry.transcript_record || thread._receipt_transcript_records?.[entry.submit_id];
+      const fallback = entry.receipt_binding?.cli_session_id || entry.receipt_binding?.agy_conversation_id || session.cli_session_id || session.agy_conversation_id;
+      return coord && !coord.conversation_id && !coord.session_id && fallback ? { ...coord, conversation_id: fallback } : coord;
+    }).filter(Boolean);
+  thread = { ...thread, literalStructuredTurn: turn => targets.some(target => matchTranscriptRecord({ type: 'human', _transcript_record: turn.coord }, target)) };
+  const receiptKey = '\0' + JSON.stringify(targets);
+  const parsedKey = parsedKeyOf(session, thread) + receiptKey;
   const now = () => hub.now ? hub.now() : Date.now();
   const ended = session.live === false && Boolean(session.ended_at);
   const sequence = ++readSequence;
@@ -235,7 +245,7 @@ async function sessionChatItemsWithProof(hub, thread, session) {
     }
   }
   const entry = store.get(key);
-  if (entry && compatibleParse(entry, entry.parsedKey, thread)) { entry.lastRead = now(); return { items: entry.parsed, proved: false }; }
+  if (entry && entry.parsedKey.endsWith(receiptKey) && compatibleParse(entry, entry.parsedKey, thread)) { entry.lastRead = now(); return { items: entry.parsed, proved: false }; }
   const text = session.transcript_path ? await fs.readFile(session.transcript_path, 'utf8').catch(() => '') : '';
   if (text || !connectors.manifest(session.cli)) return { items: await parseCurrent(hub, thread, session, text), proved: false };
   return { items: [], proved: false };

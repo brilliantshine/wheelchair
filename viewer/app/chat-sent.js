@@ -231,4 +231,4 @@ async function mergeDurableSentItems(hub, thread, transcriptItemsList, stats) {
   return out.map(finalizeRow);
 }
 
-module.exports = { mergeDurableSentItems, deliveredAt };
+module.exports = { mergeDurableSentItems, deliveredAt, sentInputs, bindingCompatibleWithSession };
