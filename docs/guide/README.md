@@ -7,7 +7,7 @@ This guide explains what wheelchair can do and how to approach things in plain w
 - [What is a thread?](threads.md#what-is-a-thread)
 - [Where do built screen comparisons appear?](threads.md#where-do-built-screen-comparisons-appear)
 - [How do I read older messages in a long thread?](threads.md#how-do-i-read-older-messages-in-a-long-thread) Includes browser Find scope.
-- [How do I search a thread's history?](threads.md#how-do-i-search-a-threads-history) Covers search scope and opening results.
+- [How do I search a thread's history?](threads.md#how-do-i-search-a-threads-history) Covers mobile and desktop openers, search scope and opening results.
 - [How can I see what the thread’s helpers are doing?](threads.md#how-can-i-see-what-the-threads-helpers-are-doing)
 - [How do I try a thread in my own copy?](threads.md#how-do-i-try-a-thread-in-my-own-copy)
 - [What does Send now do?](threads.md#what-does-send-now-do) Covers active-turn delivery, Typing pauses, and retained uncertain messages.
@@ -78,13 +78,13 @@ This guide explains what wheelchair can do and how to approach things in plain w
 ## Personal assistant and project lead
 
 - [How do I turn them on?](assistant-and-project-lead.md#how-do-i-turn-them-on)
-- [Where do I open a project lead?](assistant-and-project-lead.md#where-do-i-open-a-project-lead)
+- [Where do I open a project lead?](assistant-and-project-lead.md#where-do-i-open-a-project-lead) Includes the mobile and desktop launcher.
 - [What can the personal assistant do?](assistant-and-project-lead.md#what-can-the-personal-assistant-do)
 - [What can the personal assistant not do?](assistant-and-project-lead.md#what-can-the-personal-assistant-not-do)
 - [What automatic notices does the assistant show?](assistant-and-project-lead.md#what-automatic-notices-does-the-assistant-show) Includes work-ready, pull request merge, and package finish notices, plus confirmed sign-in instructions and Settings account matching.
 - [When does the assistant consult a project lead?](assistant-and-project-lead.md#when-does-the-assistant-consult-a-project-lead)
 - [What happens when a card press from the assistant is queued?](assistant-and-project-lead.md#what-happens-when-a-card-press-from-the-assistant-is-queued)
-- [How do I know the assistant has something new?](assistant-and-project-lead.md#how-do-i-know-the-assistant-has-something-new)
+- [How do I know the assistant has something new?](assistant-and-project-lead.md#how-do-i-know-the-assistant-has-something-new) Covers the selected conversation’s unread dot.
 - [What can a project lead do?](assistant-and-project-lead.md#what-can-a-project-lead-do)
 - [Can a project lead manage the Board?](assistant-and-project-lead.md#can-a-project-lead-manage-the-board)
 - [What can a project lead not do?](assistant-and-project-lead.md#what-can-a-project-lead-not-do)

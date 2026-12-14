@@ -28,6 +28,7 @@ for (const [name, viewport] of [['phone', { width: 390, height: 844 }], ['deskto
     });
     await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
     await expect(page.locator('#card-search-row')).toBeVisible();
+    if (name === 'phone') await page.locator('#head-menu-toggle').click();
     await page.getByRole('button', { name: /Search this thread/ }).click();
     const input = page.getByRole('searchbox', { name: 'Search this thread' });
     await input.fill('quick start'); await input.press('Enter');
@@ -36,11 +37,14 @@ for (const [name, viewport] of [['phone', { width: 390, height: 844 }], ['deskto
     await expect(page.locator('.thread-search-result')).toHaveCount(2);
     await expect(page.locator('.thread-search-result mark')).toHaveText(['quick start', 'quick start']);
     if (process.env.SEARCH_CAPTURE_DIR && testInfo.project.name === 'chromium') await page.screenshot({ path: `${process.env.SEARCH_CAPTURE_DIR}/${name}.png` });
-    await page.waitForTimeout(2300);
+    await input.focus();
+    const poll = page.waitForResponse(response => response.url().includes(`/threads/${made.id}/chat`) && !new URL(response.url()).searchParams.has('search'), { timeout: 10000 });
+    await poll;
+    await expect(input).toBeFocused();
     await expect(page.locator('.thread-search-result')).toHaveCount(2);
     await input.press('Escape');
     await expect(page.locator('#thread-search')).toBeHidden();
-    await expect(page.locator('#thread-search-open')).toBeFocused();
+    await expect(page.locator(name === 'phone' ? '#head-menu-toggle' : '#thread-search-open')).toBeFocused();
   });
 }
 
@@ -244,13 +248,78 @@ for (const [name, viewport] of [['phone', { width: 390, height: 844 }], ['deskto
     const opener = page.locator('#thread-search-open'), decision = page.locator('#jump-decision'), latest = page.locator('#jump-bottom');
     await expect(decision).toBeVisible();
     await page.evaluate(() => window.scrollTo(0, 0)); await expect(latest).toBeVisible();
-    const boxes = await Promise.all([opener, decision, latest].map(el => el.boundingBox()));
+    const boxes = await Promise.all((name === 'phone' ? [decision, latest] : [opener, decision, latest]).map(el => el.boundingBox()));
     for (let i = 0; i < boxes.length; i++) {
       expect(boxes[i].x).toBeGreaterThanOrEqual(0); expect(boxes[i].x + boxes[i].width).toBeLessThanOrEqual(viewport.width);
       for (let j = i + 1; j < boxes.length; j++) expect(boxes[i].x + boxes[i].width <= boxes[j].x || boxes[j].x + boxes[j].width <= boxes[i].x || boxes[i].y + boxes[i].height <= boxes[j].y || boxes[j].y + boxes[j].height <= boxes[i].y).toBe(true);
     }
     await decision.click(); await expect(page.locator('#chat #card-historic-decision')).toBeFocused();
     await expect(latest).toBeVisible(); await latest.click(); await expect(page.getByText('History 159')).toBeVisible();
-    await opener.click(); await expect(page.locator('#thread-search-query')).toBeFocused();
+    if (name === 'phone') { await page.locator('#head-menu-toggle').click(); await page.locator('.head-search-action').click(); } else await opener.click();
+    await expect(page.locator('#thread-search-query')).toBeFocused();
   });
 }
+
+test('menu Escape preserves focused search and breakpoint returns focus to the current opener', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const made = await ctx.make({ cli: 'claude' });
+  await ctx.timedTranscript(made.id, [['human', 'kept phrase', new Date().toISOString()]]);
+  let hold = false, release, started;
+  const waiting = new Promise(resolve => { started = resolve; });
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route(url => url.pathname.endsWith(`/threads/${made.id}/chat`) && url.searchParams.has('search'), async route => {
+    const response = await route.fetch(); if (hold) { started(); await held; } await route.fulfill({ response });
+  });
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`);
+  await page.locator('#head-menu-toggle').click(); await page.locator('.head-search-action').click();
+  const input = page.locator('#thread-search-query'); await input.fill('kept'); await input.press('Enter');
+  await expect(page.locator('.thread-search-result')).toHaveCount(1);
+  await page.locator('#head-menu-toggle').evaluate(el => el.click()); await input.focus();
+  await input.press('Escape'); await expect(page.locator('#head-menu')).toBeHidden();
+  await expect(input).toHaveValue('kept'); await expect(page.locator('#thread-search')).toBeVisible();
+  await expect(page.locator('.thread-search-result')).toHaveCount(1);
+  hold = true; await input.focus(); await input.press('Enter');
+  await Promise.race([waiting, new Promise((_, reject) => setTimeout(() => reject(new Error('search request timed out')), 10000))]);
+  await page.locator('#head-menu-toggle').evaluate(el => el.click()); await input.focus(); await page.keyboard.press('Escape');
+  await expect(page.locator('#thread-search-status')).toHaveText('Searching…');
+  hold = false; release(); await expect(page.locator('.thread-search-result')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Search this thread' })).toHaveCount(0);
+  await input.focus(); await page.setViewportSize({ width: 900, height: 900 }); await expect(input).toBeFocused();
+  await expect(page.locator('#thread-search-open')).toBeVisible();
+  await page.evaluate(() => { const original = HTMLElement.prototype.focus; HTMLElement.prototype.focus = function(options) { window.lastFocusOptions = options; return original.call(this, options); }; });
+  await page.locator('#thread-search-close').click();
+  await expect(page.locator('#thread-search-open')).toBeFocused();
+  expect(await page.evaluate(() => window.lastFocusOptions?.preventScroll)).toBe(true);
+  await page.locator('#thread-search-open').click(); await page.setViewportSize({ width: 899, height: 844 });
+  await expect(input).toBeFocused(); await page.keyboard.press('Escape');
+  await expect(page.locator('#head-menu-toggle')).toBeFocused();
+  expect(await page.evaluate(() => window.lastFocusOptions?.preventScroll)).toBe(true);
+});
+
+for (const mismatch of [false, true]) test(`a held ${mismatch ? 'stale' : 'current'} result does not navigate behind the Assistant sheet and can be selected again`, async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(async () => { await fetch('/wheelchair/api/settings/preferences', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assistant: 'on' }) }); });
+  const made = await ctx.make({ cli: 'claude' });
+  await ctx.timedTranscript(made.id, Array.from({ length: 160 }, (_, i) => ['human', `History ${i}`, new Date(Date.now() - (160 - i) * 1000).toISOString()]));
+  let release, started; const waiting = new Promise(resolve => { started = resolve; });
+  const held = new Promise(resolve => { release = resolve; }); let hold = true;
+  await page.route(url => url.pathname.endsWith(`/threads/${made.id}/chat`) && url.searchParams.has('row'), async route => {
+    const response = await route.fetch(); if (hold) { const body = await response.json(); if (mismatch) body.page.revision = 'mismatched-revision'; started(); await held; return route.fulfill({ response, json: body }); } await route.fulfill({ response });
+  });
+  await page.goto(`${ctx.server.url}/app/thread?id=${made.id}`); await expect(page.getByText('History 159')).toBeVisible();
+  await page.locator('#head-menu-toggle').click(); await page.locator('.head-search-action').click();
+  await page.locator('#thread-search-query').fill('History 2'); await page.locator('#thread-search-query').press('Enter');
+  await page.locator('.thread-search-result').last().click();
+  await Promise.race([waiting, new Promise((_, reject) => setTimeout(() => reject(new Error('row request timed out')), 10000))]);
+  await page.locator('.wc-asst-float').click(); await expect(page.locator('.wc-asst-panel')).toBeVisible();
+  const before = await page.evaluate(() => ({ y: scrollY, keys: [...document.querySelectorAll('#chat [data-key]')].map(n => n.dataset.key), focus: document.activeElement?.outerHTML }));
+  const response = page.waitForResponse(url => url.url().includes('/chat?') && new URL(url.url()).searchParams.has('row'), { timeout: 10000 });
+  hold = false; release(); await response;
+  if (mismatch) await expect(page.getByText('The thread changed. Search again to open this message.')).toBeVisible();
+  else await expect(page.locator('#thread-search-status')).toContainText('Select a result');
+  expect(await page.evaluate(() => ({ y: scrollY, keys: [...document.querySelectorAll('#chat [data-key]')].map(n => n.dataset.key), focus: document.activeElement?.outerHTML }))).toEqual(before);
+  await page.keyboard.press('Escape'); await expect(page.locator('.wc-asst-panel')).toBeHidden();
+  if (mismatch) await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.locator('.thread-search-result').last()).toBeVisible();
+  await page.locator('.thread-search-result').last().click(); await expect(page.getByText('History 2', { exact: true }).last()).toBeFocused();
+});

@@ -1,5 +1,8 @@
 # Map: thread header actions
 
+> **Stale at `7dcea8804446fd83ff06e317b233f5013e7722f8`:** covered files changed. The current overflow is used at every width, not inline wide actions; mobile control seams were rechecked in [mobile-thread-controls/MAP.md](../plans/mobile-thread-controls/MAP.md). Other claims below remain historical.
+
+
 Checked against: `9023d4dee36b65fb9b746309b015d87119253533` (origin/main).
 Files covered: `viewer/pages/thread.js` (header, menu, Files toggle, sticky heights), `viewer/pages/thread.css`, `viewer/pages/thread.html`, `viewer/pages/app.css` (shell columns, buttons), `viewer/pages/aside.js` (header chip), `viewer/app/gallery.js` (Mockups eligibility), `viewer/test/app-thread-header-menu.spec.js`, `viewer/test/app-ui.spec.js`, `viewer/test/app-verification-options.spec.js`.
 

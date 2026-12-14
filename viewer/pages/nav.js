@@ -167,12 +167,31 @@
   needs.setAttribute('aria-label', 'Needs you');
   host.appendChild(needs);
 
+  function syncLayout() {
+    if (window.innerWidth > 480) { host.classList.remove('nav-wrapped'); return; }
+    // Measure the natural one-row layout with the selected link's actual font weight.
+    host.classList.remove('nav-wrapped');
+    // Prevent the segment from shrinking before measuring its natural content width.
+    const previousFlex = seg.style.flex;
+    seg.style.flex = 'none';
+    const style = getComputedStyle(host);
+    const children = Array.from(host.children).filter(child => getComputedStyle(child).display !== 'none');
+    const needed = children.reduce((sum, child) => {
+      return sum + child.getBoundingClientRect().width;
+    }, 0) + (parseFloat(getComputedStyle(brand).marginRight) || 0)
+      + (parseFloat(style.columnGap) || 0) * (children.length - 1)
+      + (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+    seg.style.flex = previousFlex;
+    host.classList.toggle('nav-wrapped', needed > host.clientWidth);
+  }
   function syncHeight() {
+    syncLayout();
     document.documentElement.style.setProperty('--nav-h', host.getBoundingClientRect().height + 'px');
   }
   syncHeight();
   if (window.ResizeObserver) new ResizeObserver(syncHeight).observe(host);
-  else window.addEventListener('resize', syncHeight);
+  window.addEventListener('resize', syncHeight);
+  new MutationObserver(syncHeight).observe(host, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['hidden'] });
 
   async function refreshNeeds() {
     try {
