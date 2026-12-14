@@ -45,6 +45,12 @@ verified-by:
   - round: 7
     lane: Gemini gemini-4-neon
     checks: Standard GPT and Gemini implementation with GPT T21 remediation
+  - round: 8
+    lane: GPT gpt-6.2-sol
+    checks: Standard GPT and Gemini implementation with T22 and T23 GPT remediation
+  - round: 8
+    lane: Gemini gemini-4-neon
+    checks: Standard GPT and Gemini implementation with T22 and T23 GPT remediation
 ---
 
 # Completion Report — Attach files in project-lead chat
@@ -315,3 +321,9 @@ Both verifiers checked `73406a9baa719b503436fca85fbb27efef948134` and passed C1 
 [T22](reports/T22.md) reserves a private reference and exact payload for verified Pi file Sends and attributed handoffs before dispatch. A matching native row keeps the original body, files, and real reply while preserving genuine publication rules. An ambiguous historical native row and an independent durable receipt retain their separate identity. Cold/warm full and compact Hub integration exercises actual route admission, ordered downloads, retry, repeated sends, a verified handoff, literal text and duplicate records. Its Pi machine double writes the Hub’s emitted input to native JSONL. The independent rerun on `edc9261a3abbe801c743b774043e633857293a03` passed 202 Spec hub, 486 focused viewer, and 102 targeted machine tests. C1 passed again on integrated revision `a8f5bd3d8464552856eb18052ed2e110ddf33541`.
 
 The comparison authority refused the T22 capture checkpoint on two identical calls. Its worker cohort has three bound report revisions, while the comparison authority expects one report for that attempt. The original capture remains ready and the stopped source worktree is retained. This is a comparison publication issue; the exact code revision and independent test evidence above remain identifiable.
+
+### Attempt 8 · Pi editor transformation remains unresolved
+
+The two independent verifiers checked `71d43b9424e0531c18ab21245a4669521693dec0`. C1, all three Spec commands, the earlier full-run browser failures and the checked-in provider tests passed. The GPT verifier additionally exercised actual Hub routes with the installed Pi editor between paste and native JSONL. When Pi trims leading whitespace or expands tabs, the exact matching guard rejects the transformed native row. The raw row can duplicate human text, expose the machine-local path or treat a literal prefix as a transcript control. An independent rerun on the feature branch reproduced both direct Send and ordinary-target handoff failures on full and compact reads.
+
+The second remediation did not close the delivered transcript gap. [Remediation 8](REMEDIATION-8.md) records the evidence and the required lead decision. The first full run remains the failed run recorded in Remediation 5, and the next full run is pending.
