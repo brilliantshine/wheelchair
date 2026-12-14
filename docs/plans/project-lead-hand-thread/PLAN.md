@@ -421,6 +421,18 @@ npm --prefix viewer run test:browser -- test/app-assistant-popup.spec.js
 |------|----------|---------|--------------|------------|
 | intent | — | No findings. | clean | — |
 | mechanics | major | `recoverUnexpected` (`project-follow-recovery.js:1056`) still returns `no-pending-follow-updates` when late settlement leaves an unended delegated turn and an empty queue. | upheld | Updated `recoverUnexpected` (`project-follow-recovery.js:1056`) to accept `hasPendingFollowUpdates(thread, hub) || hasUnendedDelegatedTurn(latest, thread)` and aligned `project-lead.js:323` (`followUpdateRecovery`) and the shared `latest.follow_update_recovery_attempted` guard (§1.3). |
+
+### Round 6 — 2026-12-14
+
+**Lanes:** pending (intent + mechanics, cross-family).
+
+**Input:** `8282e07bcefb426d500aa1efb159f6ebb9d78349`. **State:** reserved.
+
+**Changed since Round 5:**
+- §1.3: updated `recoverUnexpected` (`viewer/app/project-follow-recovery.js:1056`) to read `const latest = leads.at(-1)` before the pending check and accept `hasPendingFollowUpdates(thread, hub) || hasUnendedDelegatedTurn(latest, thread)`, and aligned `project-lead.js:323` (`followUpdateRecovery`) and the shared `latest.follow_update_recovery_attempted` guard.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
 |------|----------|---------|--------------|------------|
 
 ## Prior Work
