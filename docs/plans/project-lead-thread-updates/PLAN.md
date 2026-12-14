@@ -273,7 +273,7 @@ flowchart TD
 | T19 | Update shifted guide source citations (tricky) | docs/guide source references | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-28 | Compare cited source contents with the pre-change revisions and audit links | done |
 | T20 | Bind the remaining machine guide citations to their exact source (tricky) | docs/guide/handoffs.md and projects-and-tools.md | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-29 | Semantic machine citation audit and whole-guide link check | done |
 | T21 | Keep follow reconciliation on the indexed hot path (tricky) | viewer/app/project-follow.js, thread-work.js, hub.js and router | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-30 | Viewer archive read regressions, follow integration and startup replay | done |
-| T22 | Preserve paused memberships across repeated Follow (tricky) | viewer/app/project-follow.js and follow action tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-31 | Exact reconnect, handoff abort and operation replay checks | in_progress |
+| T22 | Preserve paused memberships across repeated Follow (tricky) | viewer/app/project-follow.js and follow action tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-31 | Exact reconnect, handoff abort and operation replay checks | done |
 
 ## Log
 
@@ -403,3 +403,7 @@ Build readiness checked after plan review. Hub and local machine service answere
 - 2026-12-14 — T21 accepted (band: self): Independently reran all 52 polling and hot-path checks, both isolated hub failures, and all 46 follow checks. Startup, source, settings and compaction work stay within the initialized index and exact followed sources.
 - 2026-12-14 — Choice: T21, `viewer/test/app-scan-hot-paths.test.js`: added two focused regression cases covering index reads and pre-init scheduling.
 - 2026-12-14 — Choice: T21, `viewer/app/project-follow.js`: filter retired memberships before fetching the exact source, including when a destination remains indexed for other work.
+
+- 2026-12-14 — T22 accepted (band: self): Independently reran all 48 follow and recovery checks. Both pre-sweep races and exact replays preserved the same membership, made its saved fact deliverable, and left old generations fenced.
+- 2026-12-14 — Choice: T22, `viewer/test/app-project-follow.test.js`: used one parameterized action-path test for the two race scenarios, gating the source snapshot and disabling delivery scheduling to inspect pending facts before and after the sweep.
+- 2026-12-14 — Choice: T22, `viewer/test/app-project-follow.test.js`: compared the entire saved membership and pending map to verify cursor, provenance and facts remain unchanged, then checked delivery eligibility after resumption.
