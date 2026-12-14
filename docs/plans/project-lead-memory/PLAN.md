@@ -217,7 +217,7 @@ Update the project-lead role and the [assistant and project lead guide](../../gu
 | T4 | Update project-lead instructions and guide, and verify fresh machine copies (tricky) | Project-lead role, guide and machine project-lead fixture | Standard GPT (gpt-6.1-terra) | wc-e3ed47db7e64-worker-4 | Machine project lead and message-start, protocol rules | done |
 | T5 | Bind chat corrections to the delivered human turn (tricky) | Machine provenance relay and hub correction proof helper | Standard GPT high (gpt-6.1-terra) | wc-e3ed47db7e64-worker-11 | Project memory proof and machine project lead suites | done |
 | R1 | Bring pre-existing project lead fixtures up to the admission contract (tricky) | Queue and attachment fixtures, known paths fixture and shared fake machine | Standard GPT (gpt-6.1-terra) | wc-e3ed47db7e64-worker-15 | Targeted queue and project lead fixtures | done |
-| R2 | Preserve existing CLI error field order (tricky) | WC CLI | Light GPT (gpt-6-luna) | wc-e3ed47db7e64-worker-16 | CLI and memory rendering validation | pending |
+| R2 | Preserve existing CLI error field order (tricky) | WC CLI | Light GPT (gpt-6-luna) | wc-e3ed47db7e64-worker-20 | CLI and memory rendering validation | in_progress |
 | R3 | Preserve current lead selection with older Threads summary data (tricky) | Threads browser page | Standard GPT (gpt-6.1-terra) | wc-e3ed47db7e64-worker-17 | Threads duplicate paths and C4 | done |
 | R4 | Preserve ordinary split dispatch while fencing project leads (tricky) | Hub sessions delivery | Standard GPT (gpt-6.1-terra) | wc-e3ed47db7e64-worker-18 | Missed-turn-end, comparison delivery, removal and C5 | done |
 | R5 | Make the gallery modified-click test wait for navigation (tricky) | Existing gallery browser fixture | Light GPT (gpt-6-luna) | wc-e3ed47db7e64-worker-19 | Gallery modified-click check | done |
@@ -269,3 +269,5 @@ Update the project-lead role and the [assistant and project lead guide](../../gu
 - 2026-12-13 — R4 accepted (band: self): The three ordinary-delivery cases and the isolated retired-delivery C5 probe passed.
 
 - 2026-12-13 — R2 committed code and its report, but the worker turn ended without an accepted result and the follow-up message did not start it. The replacement reuses its committed work.
+
+- 2026-12-13 — The guarded replacement was refused by the machine service, so R2 was dispatched from the reviewed patch to a fresh worktree.
