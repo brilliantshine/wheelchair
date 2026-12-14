@@ -426,8 +426,8 @@ test('routes: browser auth, same-origin, project-lead guard, and projected follo
   assert.equal(listRes.status, 200);
   assert.deepEqual(listRes.body, {
     follows: [
-      { id: 'src-1', title: 'First followed thread' },
-      { id: 'src-2', title: 'Second followed thread' },
+      { id: 'src-1', title: 'First followed thread', delegation: null },
+      { id: 'src-2', title: 'Second followed thread', delegation: null },
     ],
   });
   assert.equal(Object.hasOwn(listRes.body, 'pending'), false);
@@ -453,7 +453,7 @@ test('routes: browser auth, same-origin, project-lead guard, and projected follo
   const realListRes = await routeCall(fix.hub, 'GET', `/threads/${pl.id}/project-lead-follows`);
   assert.equal(realListRes.status, 200);
   assert.deepEqual(realListRes.body, {
-    follows: [{ id: fix.ordinaryId, title: 'Real Source Title' }],
+    follows: [{ id: fix.ordinaryId, title: 'Real Source Title', delegation: null }],
   });
   assert.equal(Object.hasOwn(realListRes.body, 'pending'), false);
 });
