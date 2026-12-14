@@ -1069,3 +1069,378 @@ test('full project-lead chat keeps entry removed in another view during upload i
   await expect(page.locator('.attachment-chip')).toHaveCount(1);
   await expect(page.locator('.attachment-chip')).toHaveText([/third\.txt/]);
 });
+
+test('popup project-lead sends file-only and text+files on not-started and live leads, with ordering, removal, retry, and transcript reload', async ({ page }) => {
+  const usage = await make('/tmp/work/wheelchair', 'Usage page');
+  await settings({ project_leads: 'on' });
+  const id = await leadFor('/tmp/work/wheelchair');
+
+  let uploadSeq = 0;
+  let failRetryUpload = true;
+  let failFirstMessage = true;
+  const uploadedNames = [];
+  const sentMessages = [];
+  await page.route(`**/api/threads/${id}/uploads*`, async (route) => {
+    uploadSeq++;
+    const name = new URL(route.request().url()).searchParams.get('name') || `file-${uploadSeq}.txt`;
+    uploadedNames.push(name);
+    if (name === 'retry.txt' && failRetryUpload) {
+      failRetryUpload = false;
+      await route.fulfill({ status: 200, json: { path: `/uploads/${uploadSeq}-${name}`, ref: 'incomplete-only' } });
+      return;
+    }
+    const file = `${100 + uploadSeq}-${name}`;
+    const ref = `ref-${uploadSeq}`;
+    await route.fulfill({ status: 200, json: { path: `/uploads/${file}`, ref, file, name } });
+  });
+  await page.route(`**/api/threads/${id}/messages`, async (route) => {
+    const body = route.request().postDataJSON();
+    if (body.text === 'new text after file-only' && failFirstMessage) {
+      failFirstMessage = false;
+      await route.fulfill({ status: 500, json: { error: 'queue failed' } });
+      return;
+    }
+    sentMessages.push(body);
+    await route.fulfill({ status: 200, json: { ok: true, id: `msg-pop-${sentMessages.length}`, at: new Date().toISOString() } });
+  });
+
+  // Not-started lead in popup: file-only send with ordering and removal.
+  await thread(page, usage.id);
+  await page.locator('.wc-asst-float').click();
+  const panel = page.locator('.wc-asst-panel');
+  await expect(panel.locator('.wc-asst-attach')).toBeVisible();
+  await panel.locator('.wc-asst-attach-input').setInputFiles([
+    { name: 'a.txt', mimeType: 'text/plain', buffer: Buffer.from('A') },
+    { name: 'b.txt', mimeType: 'text/plain', buffer: Buffer.from('B') },
+    { name: 'c.txt', mimeType: 'text/plain', buffer: Buffer.from('C') },
+  ]);
+  await expect(panel.locator('.wc-asst-attachments .attachment-chip')).toHaveCount(3);
+  await expect(panel.locator('.wc-asst-attachments .attachment-chip')).toHaveText([/a\.txt/, /b\.txt/, /c\.txt/]);
+  await panel.getByRole('button', { name: 'Remove b.txt' }).click();
+  await expect(panel.locator('.wc-asst-attachments .attachment-chip')).toHaveCount(2);
+  await expect(panel.locator('.wc-asst-attachments .attachment-chip')).toHaveText([/a\.txt/, /c\.txt/]);
+
+  await panel.locator('.wc-asst-send').click();
+  await expect.poll(() => sentMessages.length).toBe(1);
+  expect(sentMessages[0]).toEqual({ text: '', attachment_refs: ['ref-1', 'ref-2'] });
+  await expect(panel.locator('.wc-asst-attachments .attachment-chip')).toHaveCount(0);
+
+  // Without reload: type new text after file-only send (catches cached no-op draft flush).
+  await panel.locator('.wc-asst-input').fill('new text after file-only');
+  await expect.poll(async () => page.evaluate(async (tid) => {
+    const store = WCProjectLeadDraft.open(tid);
+    const snap = await store.read();
+    await store.close();
+    return snap.text;
+  }, id)).toBe('new text after file-only');
+
+  // Upload incomplete-2xx retry then /messages retry without re-uploading staged file.
+  await panel.locator('.wc-asst-attach-input').setInputFiles({ name: 'retry.txt', mimeType: 'text/plain', buffer: Buffer.from('R') });
+  await expect(panel.locator('.wc-asst-attachments .attachment-chip')).toHaveCount(1);
+  await panel.locator('.wc-asst-send').click();
+  await expect(panel.locator('.wc-asst-error')).toContainText('Upload failed:');
+  await expect(panel.locator('.wc-asst-attachments .attachment-status.failed')).toHaveText('Failed');
+
+  await panel.locator('.wc-asst-send').click();
+  await expect(panel.locator('.wc-asst-error')).toContainText('Message not sent:');
+  await expect(panel.locator('.wc-asst-input')).toHaveValue('new text after file-only');
+
+  await panel.locator('.wc-asst-send').click();
+  await expect.poll(() => sentMessages.length).toBe(2);
+  expect(uploadedNames).toEqual(['a.txt', 'c.txt', 'retry.txt', 'retry.txt']);
+  expect(sentMessages[1]).toEqual({ text: 'new text after file-only', attachment_refs: ['ref-4'] });
+  await expect(panel.locator('.wc-asst-input')).toHaveValue('');
+  await expect(panel.locator('.wc-asst-attachments .attachment-chip')).toHaveCount(0);
+
+  // Live project lead in popup: text+file and transcript link survives reload in popup and full chat.
+  await seed(id, usage.id, []);
+  await page.route(`**/api/threads/${id}/chat*`, async (route) => {
+    const headers = { ...route.request().headers() }; delete headers['if-none-match'];
+    const response = await route.fetch({ headers });
+    const body = await response.json();
+    if (sentMessages.length >= 3) {
+      const item = { type: 'human', queue_id: 'msg-pop-3', at: '2026-01-04T00:00:00.000Z', text: 'live popup check', attachments: [{ file: '105-live.txt', name: 'live.txt' }] };
+      if (body.page) body.page.rows.push({ key: 'fixture:pop-live', item });
+      else body.items.push(item);
+    }
+    await route.fulfill({ response, json: body, headers: { 'content-type': 'application/json' } });
+  });
+  await page.reload();
+  await page.locator('.wc-asst-float').click();
+  await panel.locator('.wc-asst-input').fill('live popup check');
+  await panel.locator('.wc-asst-attach-input').setInputFiles({ name: 'live.txt', mimeType: 'text/plain', buffer: Buffer.from('L') });
+  await expect(panel.locator('.wc-asst-attachments .attachment-chip')).toHaveCount(1);
+  if (process.env.WC_POPUP_SHOT) {
+    await panel.screenshot({ path: process.env.WC_POPUP_SHOT });
+  }
+  await panel.locator('.wc-asst-send').click();
+  await expect.poll(() => sentMessages.length).toBe(3);
+  expect(sentMessages[2]).toEqual({ text: 'live popup check', attachment_refs: ['ref-5'] });
+  await expect(panel.locator('.wc-asst-convo a.wc-asst-file', { hasText: 'live.txt' })).toHaveCount(1);
+  await page.reload();
+  await page.locator('.wc-asst-float').click();
+  await expect(panel.locator('.wc-asst-convo a.wc-asst-file', { hasText: 'live.txt' })).toHaveCount(1);
+  await thread(page, id);
+  await expect(page.locator('#chat a.sent-file', { hasText: 'live.txt' })).toHaveCount(1);
+});
+
+test('popup file-only take-back recovers lost response without duplicates, resends without re-upload, and triggers stale conflict in full chat', async ({ page, context }) => {
+  const usage = await make('/tmp/work/wheelchair', 'Usage page');
+  await settings({ project_leads: 'on' });
+  const id = await leadFor('/tmp/work/wheelchair');
+  await seed(id, usage.id, []);
+  const queuedItem = { id: 'q-pop-1', text: '', source: 'user', at: '2026-01-05T00:00:00.000Z', attachments: [{ ref: 'ref-pop', file: '123-pop.txt', name: 'pop.txt' }] };
+  await ctx.patch(id, (t) => {
+    t.sessions[0].queue = [queuedItem];
+    t.queues = { [t.sessions[0].name]: [queuedItem] };
+  });
+
+  let dropFirstTakeBack = true;
+  const takeBackCalls = [];
+  let uploadCalls = 0;
+  const sentMessages = [];
+  await page.route(`**/api/threads/${id}/uploads*`, async (route) => {
+    uploadCalls++;
+    await route.fulfill({ status: 200, json: { path: '/uploads/999-unexpected.txt', ref: 'unexpected', file: '999-unexpected.txt', name: 'unexpected.txt' } });
+  });
+  await page.route(`**/api/threads/${id}/take-back`, async (route) => {
+    const body = route.request().postDataJSON();
+    takeBackCalls.push(body);
+    if (!body.ack && dropFirstTakeBack) {
+      dropFirstTakeBack = false;
+      await route.abort();
+      return;
+    }
+    if (body.ack) {
+      await route.fulfill({ status: 200, json: { ok: true } });
+      return;
+    }
+    await ctx.patch(id, (t) => {
+      t.sessions[0].queue = [];
+      t.queues = { [t.sessions[0].name]: [] };
+      t.taken_back = [{ id: queuedItem.id, at: queuedItem.at, taken_back_at: new Date().toISOString() }];
+    });
+    await route.fulfill({ status: 200, json: { taken_back: true, text: '', attachments: [{ ref: 'ref-pop', file: '123-pop.txt', name: 'pop.txt' }] } });
+  });
+  await page.route(`**/api/threads/${id}/messages`, async (route) => {
+    sentMessages.push(route.request().postDataJSON());
+    await route.fulfill({ status: 200, json: { ok: true, id: 'msg-pop-resent', at: new Date().toISOString() } });
+  });
+
+  await thread(page, usage.id);
+  await page.locator('.wc-asst-float').click();
+  const panel = page.locator('.wc-asst-panel');
+  await expect(panel.locator('.wc-asst-take-back')).toBeVisible();
+  await panel.locator('.wc-asst-take-back').click();
+  await expect(panel.locator('.wc-asst-take-back-note')).toContainText(/checking/i);
+
+  // Reload recovers pending take-back once and ACKs; another reload does not duplicate.
+  await page.reload();
+  await page.locator('.wc-asst-float').click();
+  await expect(panel.locator('.wc-asst-attachments .attachment-chip')).toHaveCount(1);
+  await expect(panel.locator('.wc-asst-attachments .attachment-chip')).toContainText('pop.txt');
+  await expect.poll(() => takeBackCalls.some((c) => c.id === 'q-pop-1' && c.ack === true)).toBe(true);
+
+  await page.reload();
+  await page.locator('.wc-asst-float').click();
+  await expect(panel.locator('.wc-asst-attachments .attachment-chip')).toHaveCount(1);
+
+  // Resend file-only from popup without re-upload.
+  await panel.locator('.wc-asst-send').click();
+  await expect.poll(() => sentMessages.length).toBe(1);
+  expect(sentMessages[0]).toEqual({ text: '', attachment_refs: ['ref-pop'] });
+  expect(uploadCalls).toBe(0);
+
+  // Stale full-chat edit after popup recovery/ACK surfaces conflict in full chat.
+  const queuedItem2 = { id: 'q-pop-2', text: 'recovered from popup', source: 'user', at: '2026-01-05T00:01:00.000Z', attachments: [{ ref: 'ref-pop2', file: '124-pop2.txt', name: 'pop2.txt' }] };
+  await ctx.patch(id, (t) => {
+    t.sessions[0].queue = [queuedItem2];
+    t.queues = { [t.sessions[0].name]: [queuedItem2] };
+  });
+  await thread(page, id);
+  await expect(page.locator('#msg')).toBeEnabled();
+
+  const popupTab = await context.newPage();
+  try {
+    await popupTab.route(`**/api/threads/${id}/take-back`, async (route) => {
+      const body = route.request().postDataJSON();
+      if (body.ack) {
+        await route.fulfill({ status: 200, json: { ok: true } });
+        return;
+      }
+      await ctx.patch(id, (t) => {
+        t.sessions[0].queue = [];
+        t.queues = { [t.sessions[0].name]: [] };
+        t.taken_back = [...(t.taken_back || []), { id: queuedItem2.id, at: queuedItem2.at, taken_back_at: new Date().toISOString() }];
+      });
+      await route.fulfill({ status: 200, json: { taken_back: true, text: 'recovered from popup', attachments: [{ ref: 'ref-pop2', file: '124-pop2.txt', name: 'pop2.txt' }] } });
+    });
+    await thread(popupTab, usage.id);
+    await popupTab.locator('.wc-asst-float').click();
+    await popupTab.locator('.wc-asst-panel .wc-asst-take-back').click();
+    await expect(popupTab.locator('.wc-asst-panel .wc-asst-input')).toHaveValue('recovered from popup');
+
+    // Simulate a stale edit in full chat relative to '' before full chat applied the recovery.
+    await page.evaluate(async (tid) => {
+      const store = WCProjectLeadDraft.open(tid);
+      await store.edit('', 'stale full edit');
+      await store.close();
+    }, id);
+    await expect(page.locator('#composer-conflict-warn')).toBeVisible();
+    await expect(page.locator('#composer-conflict-warn')).toContainText('recovered from popup');
+    await expect(page.locator('#composer-conflict-warn')).toContainText('stale full edit');
+    await expect(page.locator('#send')).toBeDisabled();
+    await expect(page.locator('.attachment-chip')).toContainText('pop2.txt');
+  } finally {
+    await popupTab.unrouteAll({ behavior: 'ignoreErrors' });
+    await popupTab.close();
+  }
+});
+
+test('popup concurrent send preserves newer draft and stale Send after removal elsewhere requires a new press', async ({ page }) => {
+  const usage = await make('/tmp/work/wheelchair', 'Usage page');
+  await settings({ project_leads: 'on' });
+  const id = await leadFor('/tmp/work/wheelchair');
+
+  let releaseSecond;
+  let markSecondStarted;
+  const secondUploadStarted = new Promise((resolve) => { markSecondStarted = resolve; });
+  const secondUploadGate = new Promise((resolve) => { releaseSecond = resolve; });
+  const sentMessages = [];
+
+  await page.route(`**/api/threads/${id}/uploads*`, async (route) => {
+    const name = new URL(route.request().url()).searchParams.get('name');
+    if (name === 'second.txt') {
+      markSecondStarted();
+      await secondUploadGate;
+    }
+    await route.fulfill({ status: 200, json: { path: `/uploads/1-${name}`, ref: `ref-${name}`, file: `1-${name}`, name } });
+  });
+  await page.route(`**/api/threads/${id}/messages`, async (route) => {
+    sentMessages.push(route.request().postDataJSON());
+    await route.fulfill({ status: 200, json: { ok: true, id: 'msg-pop-concurrent', at: new Date().toISOString() } });
+  });
+
+  await thread(page, usage.id);
+  await page.locator('.wc-asst-float').click();
+  const panel = page.locator('.wc-asst-panel');
+  await panel.locator('.wc-asst-input').fill('draft v1');
+  await panel.locator('.wc-asst-attach-input').setInputFiles([
+    { name: 'first.txt', mimeType: 'text/plain', buffer: Buffer.from('1') },
+    { name: 'second.txt', mimeType: 'text/plain', buffer: Buffer.from('2') },
+  ]);
+  await expect(panel.locator('.wc-asst-attachments .attachment-chip')).toHaveCount(2);
+
+  // Remove first.txt in another handle and immediately trigger Send in popup: must refresh and require a new press.
+  await page.evaluate(async (tid) => {
+    const other = WCProjectLeadDraft.open(tid);
+    const snap = await other.read();
+    const first = snap.entries.find((e) => e.file && e.file.name === 'first.txt');
+    if (!first) throw new Error('expected first.txt');
+    await other.remove(first.id);
+    await other.close();
+    document.querySelector('.wc-asst-compose').requestSubmit();
+  }, id);
+
+  await expect(panel.locator('.wc-asst-take-back-note')).toContainText(/Draft changed/i);
+  await expect(panel.locator('.wc-asst-attachments .attachment-chip')).toHaveCount(1);
+  await expect(panel.locator('.wc-asst-attachments .attachment-chip')).toHaveText([/second\.txt/]);
+  expect(sentMessages).toHaveLength(0);
+
+  // Press Send again; while second.txt upload is in flight, another view adds third.txt and edits text.
+  await panel.locator('.wc-asst-send').click();
+  await secondUploadStarted;
+
+  await page.evaluate(async (tid) => {
+    const other = WCProjectLeadDraft.open(tid);
+    await other.edit('draft v1', 'draft v1 + newer');
+    await other.add({ id: 'pop-third-id', file: new File(['3'], 'third.txt', { type: 'text/plain' }) });
+    await other.close();
+  }, id);
+
+  releaseSecond();
+  await expect.poll(() => sentMessages.length).toBe(1);
+  expect(sentMessages[0]).toEqual({ text: 'draft v1', attachment_refs: ['ref-second.txt'] });
+  await expect(panel.locator('.wc-asst-input')).toHaveValue('draft v1 + newer');
+  await expect(panel.locator('.wc-asst-attachments .attachment-chip')).toHaveCount(1);
+  await expect(panel.locator('.wc-asst-attachments .attachment-chip')).toHaveText([/third\.txt/]);
+});
+
+test('personal assistant popup keeps distinct permissive flow without attachment controls', async ({ page }) => {
+  await settings({ project_leads: 'on', assistant: 'on' });
+  const asstId = await assistantId();
+  await open(page, 'threads');
+  await page.locator('.wc-asst-float').click();
+  const panel = page.locator('.wc-asst-panel');
+  await expect(panel.locator('.wc-asst-attach')).toBeHidden();
+
+  const req = posted(page, asstId);
+  await panel.locator('.wc-asst-input').fill('hello assistant');
+  await panel.locator('.wc-asst-send').click();
+  const body = (await req).postDataJSON();
+  expect(body).toEqual({ text: 'hello assistant' });
+});
+
+test('C1: legacy paused draft opened in popup first retains safe live edit and disabled Send in full chat until resolved', async ({ page }) => {
+  const usage = await make('/tmp/work/wheelchair', 'Usage page');
+  await settings({ project_leads: 'on' });
+  const id = await leadFor('/tmp/work/wheelchair');
+  await seed(id, usage.id, []);
+
+  const safeBase = 'First context [credential removed] before pause';
+  const safeLive = 'safe live edit';
+  const sentMessages = [];
+  await page.route(`**/api/threads/${id}/messages`, async (route) => {
+    sentMessages.push(route.request().postDataJSON());
+    await route.fulfill({ status: 200, json: { ok: true, id: 'msg-c1', at: new Date().toISOString() } });
+  });
+
+  // Seed legacy paused draft before opening either chat.
+  await open(page, 'threads');
+  await page.evaluate(({ tid, base, live }) => {
+    localStorage.setItem('wc-draft:thread:' + tid, base + '\n\n' + live);
+    localStorage.setItem('wc-draft-paused:thread:' + tid, JSON.stringify({ base, live }));
+  }, { tid: id, base: safeBase, live: safeLive });
+
+  // Open lead popup first on an ordinary project page and wait for migration to commit; do not resolve pause there.
+  await thread(page, usage.id);
+  await page.locator('.wc-asst-float').click();
+  const panel = page.locator('.wc-asst-panel');
+  await expect(panel.locator('.wc-asst-input')).toHaveValue(safeLive);
+  await expect(panel.locator('.wc-asst-cred-warn')).toBeVisible();
+  await expect(panel.locator('.wc-asst-send')).toBeDisabled();
+  await expect.poll(async () => page.evaluate(async (tid) => {
+    const store = WCProjectLeadDraft.open(tid);
+    const snap = await store.read();
+    await store.close();
+    return snap.paused;
+  }, id)).toEqual({ base: safeBase, live: safeLive });
+
+  // Navigate the same browser storage to full chat; safe live edit survives, pause warning visible, Send disabled.
+  await thread(page, id);
+  const msg = page.locator('#msg');
+  const sendBtn = page.locator('#send');
+  const credWarn = page.locator('#composer-cred-warn');
+  await expect(msg).toHaveValue(safeLive);
+  await expect(credWarn).toBeVisible();
+  await expect(sendBtn).toBeDisabled();
+
+  // Neither Enter nor click/submit can queue anything while paused.
+  await msg.press('Enter');
+  await page.evaluate(() => {
+    document.getElementById('send').click();
+    document.getElementById('composer').requestSubmit();
+  });
+  expect(sentMessages).toHaveLength(0);
+
+  // Use the named resolve action while retaining intended safe text, then submit.
+  await credWarn.getByRole('button', { name: 'Request private entry' }).click();
+  await expect(credWarn).toBeHidden();
+  await expect(sendBtn).toBeEnabled();
+  const expectedResolved = `${safeBase}\n\n${safeLive}\n\nPlease request private entry for this tool.`;
+  await expect(msg).toHaveValue(expectedResolved);
+
+  await sendBtn.click();
+  await expect.poll(() => sentMessages.length).toBe(1);
+  expect(sentMessages[0]).toEqual({ text: expectedResolved });
+});
