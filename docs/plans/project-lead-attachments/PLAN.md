@@ -188,7 +188,7 @@ n### Round 1 — 2026-12-13
 | T19 | tricky: Preserve focus after opening a popup with a loading draft | Popup focus/readiness and app-assistant-popup regression | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-38 | Failed popup spec and Spec browser gate | done |
 | T20 | tricky: Test take-back pending and recovery across a real disconnect boundary | Project-lead disconnect browser fixture | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-37 | Failed project-lead case and Spec browser gate | done |
 | T21 | tricky: Match structured sent receipts before transcript control interpretation | Shared transcript parser, hub receipt glue and HTTP regressions | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-40 | Spec hub and focused connector, cache and chat checks | done |
-| T22 | tricky: Bind Pi file sends to their actual transcript turn | Pi delivery and parser, Pi-only receipt glue and focused HTTP regressions | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-43 | Spec and Pi delivery/transcript checks | in_progress |
+| T22 | tricky: Bind Pi file sends to their actual transcript turn | Pi delivery and parser, Pi-only receipt glue and focused HTTP regressions | Standard, GPT gpt-6.1-terra (high) | — | Spec and Pi delivery/transcript checks | pending |
 | T23 | tricky: Keep literal Codex wrapper-shaped user turns with recorded replies | Codex parser and focused hub projection tests | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-44 | Spec hub and Codex parser/receipt/tail checks | in_progress |
 
 ## Log
@@ -333,3 +333,5 @@ n### Round 1 — 2026-12-13
 - 2026-12-14 — Independent verification attempt 7 on 73406a9ba passed C1 and the two earlier full-run browser fixes. The shared receipt remediation covered its verified path, but the GPT verifier reproduced the same delivered transcript contract failure for Pi without receipt coordinates and Codex with early wrapper filtering. T22 and T23 are the second remediation of the delivered transcript gap.
 
 - 2026-12-14 — T22 and T23 same-provider launches pla-t22-1 and pla-t23-1 were waiting in the Antigravity third-party pool until Dec 17 at 13:34:21 PST, with no worktrees. Retired unstarted workers 42 and 41 and applied the standing same-tier GPT fallback authorized by card d23dfe9d-f623-4866-82b1-519a38712914.
+
+- 2026-12-14 — T22 first GPT attempt stopped at 41138cd03 after reproducing the missing Pi reply. The legacy acknowledgement has no native coordinate. The high-effort retry calls out a write-ahead per-submit correlation or durable native transcript-boundary proof, including delayed acceptance, cold/warm and repeat checks. No production change was accepted from the first worker.
