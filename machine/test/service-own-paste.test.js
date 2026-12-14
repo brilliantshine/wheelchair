@@ -236,3 +236,56 @@ test('13e. Legacy startup pending paste suppresses stuck only for bounded grace,
     assert.equal(events.some(e => e.type === 'stuck' && e.session === session.name), true);
   } finally { await h.close(); }
 });
+
+test('15. Decision 15: Antigravity exact feedback survey is auto-skipped with 0 before settled/delivery; non-exact stays not_ready', async () => {
+  const h = await fixture({
+    handoffSettleMs: 0,
+    pasteLandTimeoutMs: 50,
+    pasteStableMs: 0,
+    pastePollMs: 0,
+  });
+  const idleAgy = '──────────────────────────\n> \n──────────────────────────\nauto · ? for shortcuts\n';
+  const exactSurvey = "Finished.\n\nHow's the CLI experience so far?\nHelp us improve: [1] Good [2] Fine [3] Bad [0] Skip\n";
+  const nonExactSurvey = `${exactSurvey}Unexpected extra prompt [y/N]\n`;
+  try {
+    const session = h.service.sessions['wc-t-worker'] = {
+      name: 'wc-t-worker',
+      role: 'worker',
+      cli: 'agy',
+      account: 'default-agy',
+      thread_id: 't',
+      status: 'ready',
+      pane_generation: 1,
+      session_instance: 'instance-agy',
+      worktree: h.root,
+    };
+    const origTmux = h.service.tmux.bind(h.service);
+    const sentKeys = [];
+    h.service.tmux = (args, opts) => {
+      if (args[0] === 'send-keys') {
+        const key = args[args.length - 1];
+        sentKeys.push(key);
+        if (key === '0') h.setPane(idleAgy);
+        if (key === 'Enter') h.setPane('──────────────────────────\n> \n──────────────────────────\nesc to cancel\n');
+      }
+      return origTmux(args, opts);
+    };
+    h.setOnPaste(text => h.setPane(`──────────────────────────\n> ${text}\n──────────────────────────\nauto · ? for shortcuts\n`));
+
+    // Non-exact survey: Wheelchair must NOT send 0 and must reject not_ready
+    h.setPane(nonExactSurvey);
+    await assert.rejects(
+      () => h.service.submit('wc-t-worker', 'hello agy'),
+      err => err?.reason === 'not_ready' && err?.detail === 'overlay',
+    );
+    assert.deepEqual(sentKeys, []);
+    assert.equal(pastes(h), 0);
+
+    // Exact survey: Wheelchair sends 0 (Skip), survey clears, then settled + paste + Enter proceed
+    h.setPane(exactSurvey);
+    await h.service.submit('wc-t-worker', 'hello agy');
+    assert.equal(sentKeys[0], '0');
+    assert.equal(pastes(h), 1);
+    assert.equal(enters(h), 1);
+  } finally { await h.close(); }
+});
