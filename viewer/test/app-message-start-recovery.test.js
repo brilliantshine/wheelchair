@@ -101,6 +101,7 @@ test('T1: not_ready on initial attempt posts no card, sets no prompt_hold, keeps
   assert.equal(saved.sessions[0].prompt_hold, undefined);
   assert.equal(saved.sessions[0].retain_queue, undefined);
   assert.equal(saved.sessions[0].queue.length, 1);
+  assert.equal(saved.sessions[0]._message_start, undefined);
 
   f.submit = body => f.result(body, 'started', { action: 'paste' });
   await f.tick();
@@ -124,13 +125,20 @@ test('T2: not_ready on automatic attempt consumes no budget and next tick mints 
   assert.deepEqual(auto1.allow, { enter_only: true, paste: true });
 
   f.status = id => f.result(id, 'blocked', { reason: 'not_ready', no_keys: true, action: 'none' });
+  await f.tick();
+  let saved = await f.read();
+  assert.equal(saved.sessions[0]._message_start.enter_only_count, 0);
+  assert.equal(saved.sessions[0]._message_start.automatic_used, false);
+  assert.equal(saved.sessions[0]._message_start.automatic_attempts, 0);
+  assert.equal(saved.sessions[0]._message_start.last_enter_only_at, null);
+
   f.submit = body => f.result(body, 'started', { action: 'enter_only' });
   await f.tick();
   const submits = watchedSubmits(f);
-  assert.equal(submits.length, 3);
-  assert.equal(submits[2].kind, 'automatic');
-  assert.deepEqual(submits[2].allow, { enter_only: true, paste: true });
-  const saved = await f.read();
+  assert.equal(submits.length, 4);
+  assert.equal(submits[3].kind, 'automatic');
+  assert.deepEqual(submits[3].allow, { enter_only: true, paste: true });
+  saved = await f.read();
   assert.equal(saved.sessions[0].queue.length, 0);
   assert.equal(failedCards(saved).length, 0);
 });
@@ -261,7 +269,7 @@ test('T8: takeover_ended raises alert naming terminal takeover', async t => {
   const saved = await f.read();
   const cards = failedCards(saved);
   assert.equal(cards.length, 1);
-  assert.match(cards[0].body, /held because the terminal was taken over/);
+  assert.match(cards[0].body, /The message was held because the terminal was taken over, and it was not sent\./);
 });
 
 test('T9: continuity reason typed alerts; dismiss sends user attempt with both allows; refusal keeps alerting without duplicate open card', async t => {
@@ -338,4 +346,162 @@ test('T11: FIFO delivers three queued messages in order when first recovers via 
   const saved = await f.read();
   assert.deepEqual(saved.sent.map(s => s.text), ['msg-1', 'msg-2', 'msg-3']);
   assert.equal(saved.sessions[0].queue.length, 0);
+});
+
+test('E: screen_unsafe on automatic attempt raises stuck alert with wording depending on no_keys', async t => {
+  const f1 = await scriptedFixture(t);
+  f1.submit = body => f1.result(body, 'blocked', { reason: 'paste_unconfirmed', no_keys: false, action: 'paste' });
+  await f1.enqueue('msg-nokeys-true');
+  await f1.tick();
+  f1.status = id => f1.result(id, 'blocked', { reason: 'paste_unconfirmed', no_keys: false, action: 'none' });
+  f1.submit = body => f1.result(body, 'blocked', { reason: 'screen_unsafe', no_keys: true, action: 'none' });
+  await f1.tick();
+  const cards1 = failedCards(await f1.read());
+  assert.equal(cards1.length, 1);
+  assert.match(cards1[0].body, /nothing typed, screen unreadable/);
+
+  const f2 = await scriptedFixture(t);
+  f2.submit = body => f2.result(body, 'blocked', { reason: 'paste_unconfirmed', no_keys: false, action: 'paste' });
+  await f2.enqueue('msg-nokeys-false');
+  await f2.tick();
+  f2.status = id => f2.result(id, 'blocked', { reason: 'paste_unconfirmed', no_keys: false, action: 'none' });
+  f2.submit = body => f2.result(body, 'blocked', { reason: 'screen_unsafe', no_keys: false, action: 'paste' });
+  await f2.tick();
+  const cards2 = failedCards(await f2.read());
+  assert.equal(cards2.length, 1);
+  assert.match(cards2[0].body, /may have sent, checking/);
+});
+
+test('F: three automatic attempts with action none unstarted alert on third and send no fourth automatic attempt', async t => {
+  const f = await scriptedFixture(t);
+  f.submit = body => f.result(body, 'blocked', { reason: 'paste_unconfirmed', no_keys: false, action: 'paste' });
+  await f.enqueue('msg');
+  await f.tick();
+
+  f.status = id => f.result(id, 'blocked', { reason: 'paste_unconfirmed', no_keys: false, action: 'none' });
+  f.submit = body => f.result(body, 'unstarted', { action: 'none' });
+
+  await f.tick(); // auto 1
+  await f.tick(); // auto 2
+  assert.equal(failedCards(await f.read()).length, 0);
+  await f.tick(); // auto 3 -> caps at 3 automatic attempts and alerts
+  assert.equal(failedCards(await f.read()).length, 1);
+
+  f.advance(10_000);
+  await f.tick(); // no fourth automatic attempt
+  assert.equal(watchedSubmits(f).length, 4); // 1 initial + 3 automatic
+  assert.equal((await f.read()).sessions[0]._message_start.automatic_attempts, 3);
+});
+
+test('G: user attempt enter_only action does not consume automatic enter_only_count', async t => {
+  const f = await scriptedFixture(t);
+  f.submit = body => f.result(body, 'blocked', { reason: 'typed', no_keys: false, action: 'paste' });
+  await f.enqueue('msg');
+  await f.tick();
+
+  await f.edit(thread => { resolveCard(failedCards(thread)[0], 'user', 'Dismissed'); });
+  f.status = id => f.result(id, 'blocked', { reason: 'typed', no_keys: false, action: 'none' });
+  f.submit = body => f.result(body, 'blocked', { reason: 'paste_unconfirmed', no_keys: false, action: 'enter_only' });
+  await f.tick();
+
+  const submits = watchedSubmits(f);
+  assert.equal(submits.length, 2);
+  assert.equal(submits[1].kind, 'user');
+  const saved = await f.read();
+  assert.equal(saved.sessions[0]._message_start.enter_only_count, 0);
+  assert.equal(saved.sessions[0]._message_start.automatic_used, false);
+  assert.equal(saved.sessions[0]._message_start.automatic_attempts, 0);
+});
+
+test('H: enter_only cooldown is measured from dispatched_at, not verdict receipt', async t => {
+  const f = await scriptedFixture(t);
+  f.submit = body => f.result(body, 'blocked', { reason: 'paste_unconfirmed', no_keys: false, action: 'paste' });
+  await f.enqueue('msg');
+  await f.tick();
+
+  // Dispatch auto 1 at t0; verdict arrives 4s later (t0 + 4000)
+  f.status = id => f.result(id, 'blocked', { reason: 'paste_unconfirmed', no_keys: false, action: 'none' });
+  f.submit = body => {
+    f.advance(4000);
+    return f.result(body, 'blocked', { reason: 'paste_unconfirmed', no_keys: false, action: 'enter_only' });
+  };
+  await f.tick();
+  assert.equal(watchedSubmits(f).length, 2);
+
+  // At t0 + 4999 (999ms after verdict, 4999ms after dispatch): still in cooldown
+  f.advance(999);
+  await f.tick();
+  assert.equal(watchedSubmits(f).length, 2);
+
+  // At t0 + 5000 (1000ms after verdict, 5000ms after dispatch): cooldown elapsed -> auto 2 sent
+  f.advance(1);
+  f.submit = body => f.result(body, 'started', { action: 'enter_only' });
+  await f.tick();
+  assert.equal(watchedSubmits(f).length, 3);
+});
+
+test('I: provider_queued 10-minute bound is measured from first verdict and not reset by other verdicts', async t => {
+  const f = await scriptedFixture(t);
+  f.submit = body => f.result(body, 'unavailable', { reason: 'provider_queued', no_keys: true, action: 'none' });
+  f.status = id => f.result(id, 'unavailable', { reason: 'provider_queued', no_keys: true, action: 'none' });
+  await f.enqueue('msg');
+  await f.tick(); // t0: first provider_queued
+
+  // 5 min later: another unavailable reason does not reset provider_queued_at
+  f.advance(5 * 60 * 1000);
+  f.status = id => f.result(id, 'unavailable', { reason: 'temporary', no_keys: true, action: 'none' });
+  await f.tick();
+  assert.equal(failedCards(await f.read()).length, 1);
+
+  // Use a fresh chain where another unavailable reason arrives via event before 10 min
+  const f2 = await scriptedFixture(t);
+  f2.submit = body => f2.result(body, 'unavailable', { reason: 'provider_queued', no_keys: true, action: 'none' });
+  f2.status = id => f2.result(id, 'unavailable', { reason: 'provider_queued', no_keys: true, action: 'none' });
+  await f2.enqueue('msg2');
+  await f2.tick(); // t0: first provider_queued
+  const [init2] = watchedSubmits(f2);
+
+  f2.advance(5 * 60 * 1000);
+  await f2.hub.event(f2.proof(init2, 'unavailable', 'unavail-other', { reason: 'temporary', no_keys: true, action: 'none' }), 'hub');
+
+  // 10 min after first provider_queued: provider_queued again -> alerts immediately
+  f2.advance(5 * 60 * 1000);
+  await f2.tick();
+  assert.equal(failedCards(await f2.read()).length, 1);
+});
+
+test('K: message_start_failed wording for unstarted and screen_unsafe, and open alert body updates on more specific reason', async t => {
+  const f = await scriptedFixture(t);
+  f.submit = body => f.result(body, 'blocked', { reason: 'paste_unconfirmed', no_keys: false, action: 'paste' });
+  await f.enqueue('msg');
+  await f.tick();
+
+  f.status = id => f.result(id, 'blocked', { reason: 'paste_unconfirmed', no_keys: false, action: 'none' });
+  f.submit = body => f.result(body, 'unavailable', { reason: 'temporary', no_keys: true, action: 'none' });
+  await f.tick();
+
+  let saved = await f.read();
+  assert.equal(failedCards(saved).length, 1);
+  assert.match(failedCards(saved)[0].body, /could not confirm a start/);
+
+  // Later more specific reason arrives for the same open alert -> updates existing card body, still one card
+  const [, auto1] = watchedSubmits(f);
+  await f.hub.event(f.proof(auto1, 'blocked', 'spec-1', { reason: 'screen_unsafe', no_keys: true, action: 'none' }), 'hub');
+  saved = await f.read();
+  assert.equal(failedCards(saved).length, 1);
+  assert.match(failedCards(saved)[0].body, /nothing typed, screen unreadable/);
+
+  // And unstarted wording on a fresh chain after automatic budget is exhausted
+  const f2 = await scriptedFixture(t);
+  f2.submit = body => f2.result(body, 'blocked', { reason: 'paste_unconfirmed', no_keys: false, action: 'paste' });
+  await f2.enqueue('msg2');
+  await f2.tick();
+  f2.status = id => f2.result(id, 'blocked', { reason: 'paste_unconfirmed', no_keys: false, action: 'none' });
+  f2.submit = body => f2.result(body, 'unstarted', { no_keys: false, action: 'none' });
+  await f2.tick(); // auto 1
+  await f2.tick(); // auto 2
+  await f2.tick(); // auto 3 -> alerts with unstarted wording
+  saved = await f2.read();
+  assert.equal(failedCards(saved).length, 1);
+  assert.match(failedCards(saved)[0].body, /may have sent, checking/);
 });
