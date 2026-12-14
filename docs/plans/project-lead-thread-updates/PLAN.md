@@ -150,6 +150,7 @@ D7 approval question `9e2aebe3-5a23-4f2d-bd08-9858125a0a01`, group `ga-c6460f19-
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | major | Recovery after a user message queues behind an uncertain update can retract open decisions (threads.js:688–692). | Pending | |
 
 ## Prior Work
 
