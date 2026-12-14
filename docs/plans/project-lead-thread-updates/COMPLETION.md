@@ -21,6 +21,12 @@ verified-by:
   - round: 3
     lane: Gemini 4 Neon
     checks: Gemini implementation, GPT integration and round 2 fixes
+  - round: 4
+    lane: GPT-6.2 Sol
+    checks: First-scan discard, initial hub reply, receipt binding and visual comparison
+  - round: 4
+    lane: Gemini 4 Neon
+    checks: First-scan discard, exact machine proof, queue and authority
 ---
 
 # Completion Report — Follow thread updates as they happen
@@ -154,3 +160,16 @@ Both verifiers checked `3720d4131a5c7bb9c304a8fc70e7e4ae804620fb`. C1, C2 and C3
 T15 handles uniquely linked queue-and-discard evidence on the first observation and saves its transcript range as permanent unsent evidence. The machine accepts the exact Claude file the connector discovers for the same session and account. Resume chat returns a settled no-effect receipt before stop admission. The positive and malformed-proof fixtures passed. Separate authenticated probes passed with both an existing and a newly discovered transcript and confirmed the old lead remained live.
 
 The integrated follow suite passed 44 checks. The zero-input Resume chat browser check passed three cases. The machine Spec command passed 92 checks and reproduced the comparison commit name-guard failure.
+
+
+### Round 4
+
+Both verifiers checked `d1a2718a2dae580079278d91636b9ce319b49963`. The Gemini verifier reported PASS. The GPT verifier confirmed valid first-scan proof across all timings and reported three further findings. Both independently checked C1, C2 and C3 and ran the three exact Spec commands. The GPT verifier recaptured both phone states and the full desktop conversation. The captures are published under `follow-updates-verification-4-checkpoint`, cohort `84905308-1f55-4f8c-872e-0cea6352e7ed`. The required browser command passed all 126 checks. The intermittent picker Archive case passed on isolated and full-file reruns on each commit.
+
+| Finding | Correction | Re-check |
+|---------|------------|----------|
+| Exact permanent unsent POST reply stranded ordinary chat | Clear the matched private queue head, return its fact to backoff, and wake queued ordinary input with its original authority. A pre-existing saved refusal only clears after exact machine evidence. | A restarted hub delivered ordinary chat over the authenticated machine path and emptied the queue. The 47 delivery and admission checks passed on rerun. One fixture's scheduled reconciliation settled before the initial run made its explicit lookup. |
+| Rejected discard evidence fell through to a retryable draft | Retain uncertainty when initial submit does not have exact discard proof. Preserve the ordinary receipt fallback. | A malformed initial reply and its lookup remained uncertain until exact proof arrived. Valid positive and ordinary cases passed. |
+| Another Claude session's discard could settle the receipt | Apply the connector's main-session filter to private discard rows for first-scan and saved-queue evidence. | All 15 connector tests passed and the authenticated wrong-session receipt remained uncertain. |
+
+On the integrated build, all 46 follow checks passed, including C1 and C3. C2 passed in all three Chromium and Firefox cases. All nine authenticated machine probe scenarios passed. The exact machine command passed 93 tests with only the reproduced name-guard failure.
