@@ -1,5 +1,5 @@
 'use strict';
-const { textOf, unwrap, stripStyleTrailer, transcriptRowRecords, transcriptRows, itemAt, resetAt, currentAt, toolDetail, resultText, foldResults, snapshotTurn, makeTool, consultationTool } = require('../hub-common');
+const { textOf, unwrap, stripStyleTrailer, transcriptRowRecords, transcriptRows, itemAt, resetAt, currentAt, toolDetail, resultText, foldResults, snapshotTurn, makeTool, consultationTool, memoryTool } = require('../hub-common');
 
 function isCodexHuman(row, codexTurn, text) {
   const payload = row.payload || row;
@@ -14,12 +14,13 @@ function identifiers(value) {
   for (const match of text.matchAll(/(?:cell[_ ]id|session[_ ]id|cell ID)[\s\"':=]+([\w-]+)/gi)) ids.push(match[1]);
   return ids;
 }
-function codexReply(turns, row, calls, privateIds, internalIds) {
+function codexReply(turns, row, calls, privateIds, internalIds, memoryIds) {
   const payload = row.payload || row;
   if (['function_call_output', 'custom_tool_call_output'].includes(payload.type)) {
     const call = calls.get(payload.call_id);
     foldResults(calls, [[payload.call_id, payload.output]]);
     if (call?.item.text === 'Project lead consultation') for (const id of identifiers(payload.output)) privateIds.add(id);
+    if (call?.item.text === 'Project memory') for (const id of identifiers(payload.output)) memoryIds.add(id);
     if (call?.item.internal) for (const id of identifiers(payload.output)) internalIds.add(id);
     return;
   }
@@ -33,6 +34,7 @@ function codexReply(turns, row, calls, privateIds, internalIds) {
     const input = payload.arguments ?? payload.input;
     const tool = makeTool(payload.name || payload.function?.name, input, itemAt(row));
     if (identifiers(input).some(id => privateIds.has(id))) consultationTool(tool);
+    if (identifiers(input).some(id => memoryIds.has(id))) memoryTool(tool);
     // A poll of a yielded private call returns its output under the poll's own input.
     if (identifiers(input).some(id => internalIds.has(id))) tool.internal = true;
     turns.at(-1).replies.push(tool);
@@ -69,7 +71,7 @@ function finalizeCodexTurnCoord(turn) {
 }
 
 function createChatState() {
-  return { turns: [], calls: new Map(), privateIds: new Set(), internalIds: new Set(), codexTurn: false,
+  return { turns: [], calls: new Map(), privateIds: new Set(), internalIds: new Set(), memoryIds: new Set(), codexTurn: false,
     codexHumanSeen: false, currentTurnId: null, humanOrdinal: 0, activeHumanTurn: null,
     pendingIntervalEvents: [], at: null, rendered: [], nextId: 0 };
 }
@@ -164,7 +166,7 @@ function appendChat(state, raw, offset, thread, sessionName) {
       const index = state.turns.length - 1;
       const turn = state.turns[index];
       const before = turn?.replies.length || 0;
-      codexReply(state.turns, row, state.calls, state.privateIds, state.internalIds);
+      codexReply(state.turns, row, state.calls, state.privateIds, state.internalIds, state.memoryIds);
       if (turn && turn.replies.length !== before) {
         dirty.add(index);
         for (const reply of turn.replies.slice(before)) {

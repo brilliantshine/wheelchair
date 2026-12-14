@@ -1,0 +1,151 @@
+{
+  "schema": 1,
+  "title": "When a detail becomes part of project memory",
+  "source": "plan-proposal",
+  "source_detail": "docs/plans/project-lead-memory/PLAN.md decisions D2–D4",
+  "explanation": "Follow [how the lead handles what it finds](#evidence) to see when a detail can carry into future sessions. The diagram leaves out where the review screen opens.",
+  "groups": [
+    {
+      "id": "evidence",
+      "label": null,
+      "note": null,
+      "visible": false,
+      "nodes": [
+        "ask",
+        "evidence",
+        "learn",
+        "save"
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "id": "ask",
+      "label": "Ask Collin to confirm the detail",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 135,
+      "y": 280
+    },
+    {
+      "id": "correct",
+      "label": "Collin corrects a saved entry",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 0,
+      "y": 0
+    },
+    {
+      "id": "evidence",
+      "label": "How clear is the evidence?",
+      "kind": "decision",
+      "exclusive": true,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 265,
+      "y": 140
+    },
+    {
+      "id": "learn",
+      "label": "Lead finds a project detail during normal work",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 265,
+      "y": 0
+    },
+    {
+      "id": "next",
+      "label": "The lead can use the current entry in later sessions",
+      "kind": "step",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 178,
+      "y": 560
+    },
+    {
+      "id": "save",
+      "label": "Save the entry and its source",
+      "kind": "store",
+      "exclusive": false,
+      "ref": null,
+      "note": null,
+      "graph": null,
+      "x": 178,
+      "y": 420
+    }
+  ],
+  "edges": [
+    {
+      "id": "ask-save",
+      "from": "ask",
+      "to": "save",
+      "label": "Collin confirms",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "correct-save",
+      "from": "correct",
+      "to": "save",
+      "label": "Save the correction",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "evidence-ask",
+      "from": "evidence",
+      "to": "ask",
+      "label": "Uncertain or conflicting",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "evidence-save",
+      "from": "evidence",
+      "to": "save",
+      "label": "Clear and supported",
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "learn-evidence",
+      "from": "learn",
+      "to": "evidence",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    },
+    {
+      "id": "save-next",
+      "from": "save",
+      "to": "next",
+      "label": null,
+      "kind": "sequence",
+      "value": null,
+      "inferred": false,
+      "note": null
+    }
+  ]
+}

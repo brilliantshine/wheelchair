@@ -5,7 +5,7 @@
 // each chat read gets the fixture's thread fields laid over it (as the hub would project them) and
 // POST /archive-confirmed records the body and answers like the hub: 202 pending, 200 complete.
 // Callers must `page.unrouteAll({ behavior: 'ignoreErrors' })` in afterEach.
-const { isChatPoll } = require('./app-threads-world');
+const { isChatPoll, fetchUnconditionalChat } = require('./app-threads-world');
 
 const RECEIPT_STATUS = (revision = 1) => ({ phase: 'pending', revision, last_confirmed: '2030-01-01T00:00:10Z', pending: [{ code: 'machine_offline', message: 'Waiting for the machine to come back' }], attention: [] });
 
@@ -40,10 +40,22 @@ async function archiveFixture(page, id, options = {}) {
       await hold304();
       return route.fulfill({ status: 304, headers: etag ? { etag } : {} }).catch(() => {});
     }
-    const upstream = await route.fetch({ headers: Object.fromEntries(Object.entries(route.request().headers()).filter(([k]) => k !== 'if-none-match')) });
+    const url = new URL(route.request().url());
+    // Preserve compact pagination and request a complete snapshot instead of a pending-only delta.
+    url.searchParams.delete('pending');
+    url.searchParams.delete('pending_at');
+    const requestHeaders = { ...route.request().headers() };
+    delete requestHeaders['if-none-match'];
+    const upstream = await route.fetch({ url: url.toString(), headers: requestHeaders });
+    if (!upstream.ok()) return route.fulfill({ response: upstream }).catch(() => {});
+    const json = await upstream.json();
+    if (json && !json.thread && url.searchParams.has('compact')) {
+      const snapshot = await fetchUnconditionalChat(route);
+      json.thread = snapshot.json?.thread;
+    }
+    if (!json?.thread) return route.fulfill({ response: upstream }).catch(() => {});
     // A read taken now shows the fields as they are now, which is what makes a held one stale later.
     const shown = JSON.parse(JSON.stringify(state.fields));
-    const json = await upstream.json();
     if (hold) { state.holdChat = null; await hold(route, upstream); }
     Object.assign(json.thread, shown);
     const headers = { ...upstream.headers() };

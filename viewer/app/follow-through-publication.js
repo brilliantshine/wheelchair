@@ -7,7 +7,7 @@
 // connectors/hub-common.js.
 const crypto = require('node:crypto');
 const connectors = require('../../connectors');
-const { FOLLOW_MARKER, FOLLOW_PROMPT, splitFollowTrailer, followHash, redactTokens, isFollowThroughTool } = require('../../connectors/hub-common');
+const { FOLLOW_MARKER, FOLLOW_PROMPT, splitFollowTrailer, followHash, redactTokens, isFollowThroughTool, memoryCall } = require('../../connectors/hub-common');
 const { isPlanningNotice } = require('./planning-contract.js');
 
 const PRIVATE_KEYS = ['review_stub', 'follow_up', '_proposal', '_review_scope_saved', '_review_group_id', '_review_answer', '_review_press', '_review_child', '_done_row_presses', '_build_approved_at', '_plan_revision', '_plan_revision_pressed', '_build_handoffs', '_comparison_build', 'comparison_build', 'comparison_report', 'comparison_launch', 'comparison_instance', 'capture_grant', 'expected_version', 'follow_through', 'follow_publication', 'follow', 'follow_id', '_lead_input', 'receipt_binding', 'transcript_record', '_receipt_transcript_records'];
@@ -154,7 +154,7 @@ function withoutReportSteps(items, reports) {
 
 // `internal` is set by the machine for bookkeeping and by the hub for a private turn's activity.
 function publicSteps(steps) {
-  return steps.filter((step) => !step.internal && !isFollowThroughTool(step.label));
+  return steps.filter((step) => !step.internal && !isFollowThroughTool(step.label) && !memoryCall(step));
 }
 
 // A machine label may cut the marker off. Match only a prefix of an actual saved

@@ -9,7 +9,7 @@ const { PRIVATE_THREAD_FIELDS: privateLeadInputFields } = require('./lead-input.
 
 const connectors = require('../../connectors');
 const { mergeDurableSentItems } = require('./chat-sent.js');
-const { textOf, unwrap, stripStyleTrailer, cardBubble, stripPrivateChatFields } = require('../../connectors/hub-common');
+const { textOf, unwrap, stripStyleTrailer, cardBubble, stripPrivateChatFields, memoryCall } = require('../../connectors/hub-common');
 const followThrough = require('./follow-through-publication.js');
 
 function transcriptItems(cli, raw, thread, sessionName) {
@@ -308,6 +308,18 @@ function parentPrKey(parent) {
   return JSON.stringify([prUrl, prs]);
 }
 
+// Memory carries references to visible messages, so resolve them with the same
+// transcript visibility and durable sent-item matching as conversation history.
+async function visibleConversationItems(hub, thread) {
+  const leads = (thread.sessions || []).filter(session => session.role === 'lead');
+  const rows = await Promise.all(leads.map(async session => {
+    const { items, proved } = await sessionChatItemsWithProof(hub, thread, session);
+    return proved ? items.map(item => attachSession(item, session.name)) : [];
+  }));
+  const items = await mergeDurableSentItems(hub, thread, rows.flat());
+  return items.filter(item => item.type === 'human' || item.type === 'assistant');
+}
+
 async function gatherDependencies(hub, id, { noticeIndex = hub.assistantNotices, prefetched, compact = false } = {}) {
   const prefetchedThread = prefetched?.forThread;
   let thread = prefetchedThread || (hub.readSnapshot ? await hub.readSnapshot(id, { locked: false }) : await hub.threadSnapshot(id));
@@ -411,7 +423,11 @@ function assembleChatFromDeps(hub, deps, sample) {
   const { tool_steps: toolSteps } = settings;
   const published = toolSteps === 'hide' ? items.filter((item) => item.type !== 'tool')
     : followThrough.withoutReportSteps(items, deps.reports || followThrough.savedReports(thread));
-  const shown = withPeerItems(published, thread).map(stripPrivateChatFields);
+  const shown = withPeerItems(published, thread).map(stripPrivateChatFields).map(item => {
+    if (item.type !== 'tool') return item;
+    if (memoryCall(item.text) || memoryCall(item.detail)) return { ...item, text: 'Project memory', detail: '' };
+    return item;
+  });
   if (thread.assistant && (notices || deps.compact)) {
     if (notices) shown.push(...notices);
     shown.sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')) || String(a.id || '').localeCompare(String(b.id || '')) || String(a.thread || '').localeCompare(String(b.thread || '')));
@@ -536,4 +552,4 @@ async function chatWithSnapshot(hub, id) {
   return { result, thread };
 }
 
-module.exports = { assembleChatFromDeps, cardBubble, chat, chatWithSnapshot, gatherDependencies, lastAssistantText, parentPrKey, sessionChatItems, sessionChatItemsWithProof, sessionTranscript, stripStyleTrailer, textOf, transcriptItems, unwrap };
+module.exports = { visibleConversationItems, assembleChatFromDeps, cardBubble, chat, chatWithSnapshot, gatherDependencies, lastAssistantText, parentPrKey, sessionChatItems, sessionChatItemsWithProof, sessionTranscript, stripStyleTrailer, textOf, transcriptItems, unwrap };

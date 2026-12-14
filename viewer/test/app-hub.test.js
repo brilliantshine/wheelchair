@@ -2903,9 +2903,9 @@ test('queue head cleanup skips an expired consultation and obsolete auto-group b
       { source: 'app', auto_group: true, text: 'Obsolete.' },
       { source: 'user', text: 'Keep me.' },
     ] };
-    const thread = { project_lead: true, sessions: [lead], queues: { lead: lead.queue }, cards: [{ kind: 'question' }], sent: [] };
+    const thread = { id: 'queue-cleanup', machine: 'hub', project: '/tmp/project', project_lead: true, sessions: [lead], queues: { lead: lead.queue }, cards: [{ kind: 'question' }], sent: [] };
     const calls = []; const saves = [];
-    const hub = { consultations: new Map([['expired', {}]]), save: async () => saves.push(lead.queue.map(entry => entry.text)), call: async (...args) => { calls.push(args); return {}; }, appendSent: async () => {} };
+    const hub = { state: { settings: async () => ({ project_leads: 'on' }) }, consultations: new Map([['expired', {}]]), save: async () => saves.push(lead.queue.map(entry => entry.text)), call: async (...args) => { calls.push(args); return {}; }, appendSent: async () => {} };
     assert.equal(await sessions.deliver(hub, thread, lead), true);
     assert.deepEqual(calls.map(args => args[3].text), ['Keep me.']);
     assert.deepEqual(saves[0], ['Keep me.']);

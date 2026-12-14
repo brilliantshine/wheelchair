@@ -289,6 +289,7 @@ async function acceptCard(hub, payload, doneHead, doneDeadline, observations, au
   let pendingClosing = null;
   const result = await hub.updateThread(payload.thread_id, async (thread) => {
     const session = hub.session(thread, payload.session);
+    if (thread.project_lead) await require('./project-lead.js').checkCurrent(hub, thread);
     if (special(thread)) {
       const refused = thread.project_lead ? !PROJECT_LEAD_CARDS.has(payload.kind) : ASSISTANT_REFUSED_CARDS.has(payload.kind);
       if (refused) throw appError(422, `${thread.project_lead ? 'a project lead' : 'the assistant'} doesn't post ${payload.kind}`);
