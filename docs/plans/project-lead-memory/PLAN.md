@@ -177,6 +177,17 @@ Update the project-lead role and the [assistant and project lead guide](../../gu
 | Intent | minor | Focused removal validation omitted the existing removal fixture. | upheld | Add the targeted removal fixture to the command. |
 | Mechanics | none | No findings. | — | — |
 
+### Round 5 — 2026-12-13
+
+**Lanes:** intent and mechanics, providers recorded at dispatch.
+
+**Input:** `fc892c3325323a657c9f50e1239de292393f2dc9`. **State:** reserved.
+
+**Changed since Round 4:** settle retired conversation delivery receipts without new submissions, check current thread selection after a late stop, and add the targeted project removal suite.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
