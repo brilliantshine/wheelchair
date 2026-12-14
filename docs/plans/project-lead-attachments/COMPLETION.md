@@ -268,6 +268,18 @@ C1 and the exact delivered body regression passed on integrated revision `8f783e
   2 passed (4.1s)
 ```
 
-### Attempt 5 · Independent checks passed, two full-run failures remain
+### Attempt 5 · Full-run browser remediation
 
 Both verifiers passed C1 and the Spec commands on `288b4e858912ba86fd3a00949447e098195921f0` with 62 browser, 200 hub and 31 machine tests. Their focused rechecks passed, including exact sent text in the popup. The subsequent full run failed on popup focus and disconnect recovery assertions. [Remediation 5](REMEDIATION-5.md) records the exact nine-suite summary, comparison failure evidence and both briefs.
+
+[T19](reports/T19.md) applies the original opener’s focus request when its project-lead draft becomes ready, with cancellation on later focus, switching or closure. The delayed-read regression reproduced the failure in Chromium and Firefox before the fix. All 86 tests in the assistant popup spec and all 62 Spec browser tests passed independently after it. [T20](reports/T20.md) keeps the simulated disconnect active until the test observes the refusal and reads the pending ID. The 62-test Spec browser gate and ten repeated checks passed independently.
+
+C1 and both focused disconnect cases passed again on the integrated revision `70a0af6351d118a4eacb2476fdc5840a359f74a5`.
+
+```text
+  ✓  1 [chromium] › test/app-project-lead.spec.js:1408:1 › C1: legacy paused draft opened in popup first retains safe live edit and disabled Send in full chat until resolved (1.1s)
+  ✓  2 [chromium] › test/app-project-lead.spec.js:1966:3 › full retains a committed take-back through project disconnect (985ms)
+  ✓  3 [chromium] › test/app-project-lead.spec.js:1966:3 › popup retains a committed take-back through project disconnect (791ms)
+
+  3 passed (4.0s)
+```
