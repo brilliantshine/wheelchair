@@ -115,6 +115,7 @@ D7 approval question `9e2aebe3-5a23-4f2d-bd08-9858125a0a01`, group `ga-c6460f19-
 |---|---------------|-------|
 | C1 | Send a user message while a follow update is restarting the project lead. The replacement processes the message once as an ordinary user turn after it is ready. An open decision stays answerable, and recovery adds no restart divider or unread indicator. | review-round-4 |
 | C2 | In both project-lead views, leave an uncertain update with zero queued user inputs. Resume chat is visible and can recover chat without first sending a message or answering a card. | review-round-7 |
+| C3 | Let the machine start the replacement, lose the reply, and restart the hub before queue transfer. Recovery adopts the one existing replacement, keeps open decisions answerable, and delivers queued chat and card answers once in order. | review-round-8 |
 
 ## Review Rounds
 
@@ -224,6 +225,8 @@ D7 approval question `9e2aebe3-5a23-4f2d-bd08-9858125a0a01`, group `ga-c6460f19-
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| Intent | minor | Definite no-effect evidence before stop should cancel pending recovery as consumption evidence does (PLAN.md:84–85). | Pending | |
+| Intent | minor | Check once built: a replacement that started before its reply was lost should be adopted once (machine/service.js:2046–2055,2065–2077). | check-once-built | C3. |
 
 ## Prior Work
 
