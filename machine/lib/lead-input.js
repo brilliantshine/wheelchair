@@ -64,9 +64,17 @@ function isProviderLocalCommand(session, adapter, text) {
   return trimmed.startsWith('/') || trimmed.startsWith('!');
 }
 
+// A provider's queue attachment records custody, not input consumption.
+// Accepted evidence is useful here only when the connector located the input.
+function hasFollowInputProof(rec) {
+  const record = rec?.transcript_record;
+  return Number.isInteger(record?.offset) && record.offset >= 0
+    && (record.type !== 'queued_command' || Number.isInteger(record.inline_request_offset));
+}
+
 function formatFollowUpdate(rec) {
   if (!rec) return { state: 'uncertain', turn_ended: false };
-  if (rec.disposition === 'accepted' || rec.disposition === 'queued') {
+  if (rec.disposition === 'accepted' && hasFollowInputProof(rec)) {
     return { state: 'consumed', turn_ended: rec.turn_state === 'ended' };
   }
   if (rec.disposition === 'unsent' || rec.disposition === 'no_effect' || (rec.disposition === 'buffered' && !rec.enter_attempted)) {
@@ -126,7 +134,7 @@ function isFollowUpdateFenced(session, { excludeId = null } = {}) {
     if (!rec || rec.kind !== 'follow_update' || rec.terminal_transferred || (excludeId && rec.id === excludeId)) continue;
     if (rec.disposition === 'pending' || rec.disposition === 'queued') return true;
     if (rec.disposition === 'buffered' && rec.enter_attempted) return true;
-    if (rec.disposition === 'accepted' && rec.turn_state !== 'ended') return true;
+    if (rec.disposition === 'accepted' && (!hasFollowInputProof(rec) || rec.turn_state !== 'ended')) return true;
   }
   for (const rec of Object.values(session.follow_updates || {})) {
     if (!rec || (excludeId && rec.id === excludeId)) continue;
@@ -321,11 +329,13 @@ async function reconcileReceiptLocked(service, session, rec, adapter, defaultAcc
   let changed = false;
   const pane = safePane(service, session.name);
 
-  if (rec.disposition === 'pending' || rec.disposition === 'buffered' || rec.disposition === 'queued') {
+  if (rec.disposition === 'pending' || rec.disposition === 'buffered' || rec.disposition === 'queued' ||
+      (rec.kind === 'follow_update' && rec.disposition === 'accepted' && !hasFollowInputProof(rec))) {
     if (evidence) {
       const ev = evidence;
-      if (ev && ev.disposition && ev.disposition !== rec.disposition) {
-        if (ev.disposition === 'accepted') {
+      if (ev && ev.disposition && (ev.disposition !== rec.disposition ||
+          (rec.kind === 'follow_update' && ev.disposition === 'accepted' && !hasFollowInputProof(rec)))) {
+        if (ev.disposition === 'accepted' && (rec.kind !== 'follow_update' || hasFollowInputProof(ev))) {
           rec.disposition = 'accepted';
           rec.turn_id = ev.turn_id ?? rec.turn_id ?? `turn:${rec.id}`;
           rec.turn_state = ev.turn_state || 'active';
@@ -551,7 +561,8 @@ async function readReceiptEvidence(service, name, id, adapters, defaultAccount) 
       if (!rec || rec.terminal_transferred || service.leadInputVerifying?.has(rec)) return null;
       const pane = safePane(service, name);
       const inline = Number.isInteger(rec.transcript_record?.inline_request_offset);
-      if (phase === 'evidence' && (!['pending', 'buffered', 'queued'].includes(rec.disposition) || typeof adapter?.leadInputEvidence !== 'function')) return null;
+      if (phase === 'evidence' && (!( ['pending', 'buffered', 'queued'].includes(rec.disposition) ||
+        (rec.kind === 'follow_update' && rec.disposition === 'accepted' && !hasFollowInputProof(rec))) || typeof adapter?.leadInputEvidence !== 'function')) return null;
       if (phase === 'turnEvidence' && (rec.disposition !== 'accepted' || rec.turn_state === 'ended' || typeof adapter?.leadInputTurn !== 'function' || (pane === null && !inline))) return null;
       if (phase === 'structuredEvidence' && (rec.disposition !== 'accepted' || rec.turn_state !== 'ended' || rec.completion || rec.no_completion_due || session.hook_transport !== 'structured-stop' || rec.account !== (session.account || defaultAccount(session.cli)) || rec.pane_generation !== (session.pane_generation || 1) || rec.session_instance !== session.session_instance || !rec.boundary?.thread_id || rec.boundary.thread_id !== session.codex_thread_id || !rec.transcript_record?.file || !adapter?.verifyStructuredStop || !service.prepareStructuredCompletion || Object.values(session.structured_stops || {}).some(item => item.observation?.turn_id === rec.turn_id) || await hasRawStructuredStop(service, session))) return null;
       service.leadInputVerifying ||= new Set();
@@ -1312,7 +1323,7 @@ async function verifyLeadInputReceipt(service, name, receiptId, text, { session,
       if (JSON.stringify(observedReceipt.boundary) !== JSON.stringify(receiptSnapshot.boundary)) rec.boundary = observedReceipt.boundary;
       const li = ensureLeadInputState(current);
       const nowIso = () => new Date().toISOString();
-      if (ev?.disposition === 'accepted') {
+      if (ev?.disposition === 'accepted' && (rec.kind !== 'follow_update' || hasFollowInputProof(ev))) {
         rec.disposition = 'accepted';
         rec.turn_id = ev.turn_id ?? rec.intended_turn_id ?? `turn:${rec.id}`;
         rec.turn_state = ev.turn_state || 'active';
