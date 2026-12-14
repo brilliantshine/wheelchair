@@ -759,3 +759,732 @@ test('20. publicForTarget / cacheKeyForTarget change on activate, target edit, s
   assert.equal(await projectDelegation.publicForTarget(hub, src.id), null);
   assert.equal(await projectDelegation.cacheKeyForTarget(hub, src.id), '');
 });
+
+test.describe('fence and delegated turn enforcement', () => {
+  const followDelivery = require('../app/project-follow-delivery.js');
+  const projectLeadActions = require('../app/project-lead-actions.js');
+  const cards = require('../app/cards.js');
+  const consultation = require('../app/consultation.js');
+  const projectLeadMemory = require('../app/project-lead-memory.js');
+  const sessions = require('../app/sessions.js');
+  const wc = require('../app/wc.js');
+  const { makeTempSync } = require('../../test-support/run-dir.js');
+
+  test('1. followTurnScope: no turn, plain turn, delegated consumed turn, missing/wrong submitId, uncertain/detached head', async (t) => {
+    const c = await setup();
+    t.after(() => close(c));
+    const src = await seedThread(c, { title: 'Scope Source' });
+    const pl = await createProjectLead(c);
+    const { hub } = await makeHubFromSetup(c);
+    t.after(() => hub.close());
+
+    const del = await projectDelegation.delegate(hub, pl, src.id, { target_finish: 'pr_built' });
+    const delId = del.delegation.delegation_id;
+
+    // No turn -> not fenced
+    let doc = await hub.thread(pl);
+    addReadyProjectLead(doc, 'wc-pl-scope');
+    assert.deepEqual(followDelivery.followTurnScope(doc, 'wc-pl-scope'), { fenced: false });
+
+    // Plain turn -> read-only even with submitId
+    doc.sessions[0]._follow_update_turn = {
+      submit_id: 'sub-plain',
+      protocol: 'enrolled',
+      state: 'active',
+      at: '2026-12-14T01:00:00.000Z',
+    };
+    let scope = followDelivery.followTurnScope(doc, 'wc-pl-scope', 'sub-plain');
+    assert.equal(scope.fenced, true);
+    assert.equal(scope.mode, 'read-only');
+    assert.equal(scope.allowedTargets.size, 0);
+
+    // Delegated consumed turn with matching submitId -> delegated with one target
+    doc.sessions[0]._follow_update_turn = {
+      submit_id: 'sub-del',
+      protocol: 'enrolled',
+      follow_update_delegated: true,
+      delegated_targets: [{ thread_id: src.id, delegation_id: delId }],
+      state: 'active',
+      at: '2026-12-14T01:00:00.000Z',
+    };
+    scope = followDelivery.followTurnScope(doc, 'wc-pl-scope', 'sub-del');
+    assert.equal(scope.fenced, true);
+    assert.equal(scope.mode, 'delegated');
+    assert.deepEqual([...scope.allowedTargets], [src.id]);
+
+    // Missing or wrong submitId -> read-only
+    assert.equal(followDelivery.followTurnScope(doc, 'wc-pl-scope', null).mode, 'read-only');
+    assert.equal(followDelivery.followTurnScope(doc, 'wc-pl-scope', 'sub-wrong').mode, 'read-only');
+
+    // Ended turn with matching submitId -> read-only
+    doc.sessions[0]._follow_update_turn.state = 'ended';
+    assert.equal(followDelivery.followTurnScope(doc, 'wc-pl-scope', 'sub-del').mode, 'read-only');
+
+    // Uncertain queue entry -> read-only
+    delete doc.sessions[0]._follow_update_turn;
+    doc.sessions[0].queue = [{
+      id: 'q-unc',
+      source: 'follow_update',
+      submit_id: 'sub-del',
+      _lead_input: {
+        id: 'sub-del',
+        kind: 'follow_update',
+        state: 'uncertain',
+        follow_update_delegated: true,
+        delegated_targets: [{ thread_id: src.id, delegation_id: delId }],
+      },
+    }];
+    assert.equal(followDelivery.followTurnScope(doc, 'wc-pl-scope', 'sub-del').mode, 'read-only');
+
+    // Detached head -> read-only even if active turn exists
+    doc.sessions[0].queue = [];
+    doc.sessions[0]._follow_update_turn = {
+      submit_id: 'sub-del',
+      protocol: 'enrolled',
+      follow_update_delegated: true,
+      delegated_targets: [{ thread_id: src.id, delegation_id: delId }],
+      state: 'active',
+      at: '2026-12-14T01:00:00.000Z',
+    };
+    doc.sessions[0]._follow_update_detached = [{ id: 'q-det', source: 'follow_update', submit_id: 'sub-old' }];
+    assert.equal(followDelivery.followTurnScope(doc, 'wc-pl-scope', 'sub-del').mode, 'read-only');
+  });
+
+  test('2. mid-turn user Stop empties allowedTargets; Stop + re-delegate does not restore old turn authority', async (t) => {
+    const c = await setup();
+    t.after(() => close(c));
+    const src = await seedThread(c, { title: 'Stop Revoke Source' });
+    const pl = await createProjectLead(c);
+    const { hub } = await makeHubFromSetup(c);
+    t.after(() => hub.close());
+
+    const d1 = await projectDelegation.delegate(hub, pl, src.id, { target_finish: 'pr_built' });
+    await hub.updateThread(pl, (doc) => {
+      addReadyProjectLead(doc, 'wc-pl-stop');
+      doc.sessions[0]._follow_update_turn = {
+        submit_id: 'sub-turn-1',
+        protocol: 'enrolled',
+        follow_update_delegated: true,
+        delegated_targets: [{ thread_id: src.id, delegation_id: d1.delegation.delegation_id }],
+        state: 'active',
+        at: '2026-12-14T01:00:00.000Z',
+      };
+    });
+
+    let doc = await hub.thread(pl);
+    assert.equal(followDelivery.followTurnScope(doc, 'wc-pl-stop', 'sub-turn-1').mode, 'delegated');
+
+    await projectDelegation.stopFromUi(hub, pl, src.id);
+    doc = await hub.thread(pl);
+    const afterStop = followDelivery.followTurnScope(doc, 'wc-pl-stop', 'sub-turn-1');
+    assert.equal(afterStop.fenced, true);
+    assert.equal(afterStop.mode, 'read-only');
+    assert.equal(afterStop.allowedTargets.size, 0);
+
+    // Re-delegate creates a new delegation_id; old turn must remain read-only
+    const d2 = await projectDelegation.delegate(hub, pl, src.id, { target_finish: 'pr_built' });
+    assert.notEqual(d2.delegation.delegation_id, d1.delegation.delegation_id);
+    doc = await hub.thread(pl);
+    const afterRedelegate = followDelivery.followTurnScope(doc, 'wc-pl-stop', 'sub-turn-1');
+    assert.equal(afterRedelegate.fenced, true);
+    assert.equal(afterRedelegate.mode, 'read-only');
+    assert.equal(afterRedelegate.allowedTargets.size, 0);
+  });
+
+  test('3. reservation never mixes delegated and plain facts; _lead_input and machine POST body carry flags on both submit paths', async (t) => {
+    const c = await setup();
+    t.after(() => close(c));
+    const srcDel = await seedThread(c, {
+      title: 'Delegated Source',
+      cards: [{ id: 'q-del', kind: 'question', text: 'Need decision', at: '2026-12-14T01:00:00.000Z' }],
+    });
+    const srcPlain = await seedThread(c, {
+      project: OTHER_PROJECT,
+      title: 'Plain Source',
+      cards: [{ id: 'q-plain', kind: 'question', text: 'Plain decision', at: '2026-12-14T01:01:00.000Z' }],
+    });
+    const pl = await createProjectLead(c);
+    const plLegacyId = await createProjectLead(c, 'hub', OTHER_PROJECT);
+    const { hub } = await makeHubFromSetup(c);
+    t.after(() => hub.close());
+
+    const del = await projectDelegation.delegate(hub, pl, srcDel.id, { target_finish: 'pr_built' });
+
+    const calls = [];
+    hub.call = async (_machine, route, method, body) => {
+      calls.push({ route, method, body });
+      if (route === '/v1/status') return { follow_update_protocol: 2 };
+      if (route === '/v1/lead-input/wc-pl-legacy') {
+        throw Object.assign(new Error('not found'), { status: 404 });
+      }
+      if (route.endsWith('/submit')) {
+        return {
+          disposition: 'accepted',
+          id: body.id || body.submit_id,
+          session_instance: 'inst-1',
+          pane_generation: 1,
+          account: 'acct-1',
+          follow_update: { state: 'consumed', turn_ended: false },
+        };
+      }
+      return {};
+    };
+
+    // Enrolled submit path
+    await hub.updateThread(pl, (doc) => {
+      addReadyProjectLead(doc, 'wc-pl-enrolled');
+      doc.sessions[0].cli = 'codex';
+      doc.sessions[0].follow_update_protocol = 2;
+      doc.sessions[0].hook_transport = 'structured-stop';
+      doc.sessions[0]._lead_input_enrollment = { state: 'committed', id: 'enr-1' };
+      doc.sessions[0].session_instance = 'inst-1';
+      doc.sessions[0].pane_generation = 1;
+      doc.sessions[0].account = 'acct-1';
+      doc.sessions[0].turn_ended = true;
+      doc.sessions[0].queue = [{ id: 'q-enr', source: 'follow_update', private: true, at: '2026-12-14T01:02:00.000Z' }];
+      doc.queues = { 'wc-pl-enrolled': doc.sessions[0].queue };
+    });
+
+    await hub.withCoordinatedThread(pl, async () => {
+      const current = await hub.thread(pl);
+      const lead = current.sessions[0];
+      let capturedLeadInput = null;
+      const origSave = hub.save.bind(hub);
+      hub.save = async (doc, ...rest) => {
+        const q = doc.sessions?.[0]?.queue?.[0];
+        if (q?._lead_input) capturedLeadInput = structuredClone(q._lead_input);
+        return origSave(doc, ...rest);
+      };
+      const okEnrolled = await sessions.deliver(hub, current, lead);
+      hub.save = origSave;
+      assert.equal(okEnrolled, true);
+
+      assert.equal(capturedLeadInput.follow_update_delegated, true);
+      assert.deepEqual(capturedLeadInput.delegated_targets, [{ thread_id: srcDel.id, delegation_id: del.delegation.delegation_id }]);
+    });
+
+    const enrolledPost = calls.find((x) => x.route.includes('/v1/lead-input/') && x.route.endsWith('/submit'));
+    assert.ok(enrolledPost);
+    assert.equal(enrolledPost.body.follow_update_delegated, true);
+
+    let afterEnrolled = await hub.thread(pl);
+    assert.equal(afterEnrolled.sessions[0]._follow_update_turn.follow_update_delegated, true);
+    assert.deepEqual(afterEnrolled.sessions[0]._follow_update_turn.delegated_targets, [{ thread_id: srcDel.id, delegation_id: del.delegation.delegation_id }]);
+
+    // Legacy submit path on a fresh project-lead thread
+    await hub.updateThread(plLegacyId, (doc) => {
+      addReadyProjectLead(doc, 'wc-pl-legacy');
+      doc.sessions[0].cli = 'kimi';
+      doc.sessions[0].follow_update_protocol = 2;
+      doc.sessions[0].session_instance = 'inst-1';
+      doc.sessions[0].pane_generation = 1;
+      doc.sessions[0].account = 'acct-1';
+      doc.sessions[0].turn_ended = false;
+    });
+    const del2 = await projectDelegation.delegate(hub, plLegacyId, srcPlain.id, { target_finish: 'pr_built' });
+    await followDelivery.whenIdle(hub);
+
+    await hub.withCoordinatedThread(plLegacyId, async () => {
+      const current = await hub.thread(plLegacyId);
+      const lead = current.sessions[0];
+      lead.turn_ended = true;
+      lead.queue ||= [];
+      if (!lead.queue.some((e) => e.source === 'follow_update')) {
+        lead.queue.push({ id: 'q-leg', source: 'follow_update', private: true, at: '2026-12-14T01:05:00.000Z' });
+        current.queues[lead.name] = lead.queue;
+        await hub.save(current);
+      }
+      let capturedLegacyInput = null;
+      const origSave = hub.save.bind(hub);
+      hub.save = async (doc, ...rest) => {
+        const q = doc.sessions?.[0]?.queue?.[0];
+        if (q?._lead_input) capturedLegacyInput = structuredClone(q._lead_input);
+        return origSave(doc, ...rest);
+      };
+      const okLegacy = await sessions.deliver(hub, current, lead);
+      hub.save = origSave;
+      assert.equal(okLegacy, true);
+      assert.equal(capturedLegacyInput.follow_update_delegated, true);
+      assert.deepEqual(capturedLegacyInput.delegated_targets, [{ thread_id: srcPlain.id, delegation_id: del2.delegation.delegation_id }]);
+    });
+
+    const legacyPost = calls.find((x) => x.route.includes('/v1/sessions/') && x.route.endsWith('/submit'));
+    assert.ok(legacyPost);
+    assert.equal(legacyPost.body.follow_update_delegated, true);
+  });
+
+  test('4. v1 target: delegated candidate skipped with upgrade_required, plain candidate from another source delivered', async (t) => {
+    const c = await setup();
+    t.after(() => close(c));
+    const srcDel = await seedThread(c, {
+      title: 'Delegated v1',
+      cards: [{ id: 'q-d1', kind: 'question', text: 'Delegated Q', at: '2026-12-14T01:00:00.000Z' }],
+    });
+    const srcPlain = await seedThread(c, {
+      title: 'Plain v1',
+      cards: [{ id: 'q-p1', kind: 'question', text: 'Plain Q', at: '2026-12-14T01:01:00.000Z' }],
+    });
+    const pl = await createProjectLead(c);
+    const { hub } = await makeHubFromSetup(c);
+    t.after(() => hub.close());
+
+    await projectDelegation.delegate(hub, pl, srcDel.id, { target_finish: 'pr_built' });
+    await projectFollow.follow(hub, pl, srcPlain.id);
+
+    hub.call = async (_machine, route) => {
+      if (route === '/v1/status') return { follow_update_protocol: 1 };
+      return {};
+    };
+
+    await hub.updateThread(pl, (doc) => {
+      addReadyProjectLead(doc, 'wc-pl-v1');
+      doc.sessions[0].follow_update_protocol = 1;
+      doc.sessions[0].queue = [{ id: 'q-v1', source: 'follow_update', private: true, at: '2026-12-14T01:02:00.000Z' }];
+      doc.queues = { 'wc-pl-v1': doc.sessions[0].queue };
+    });
+
+    await hub.withThread(pl, async () => {
+      const doc = await hub.thread(pl);
+      const res = await followDelivery.reserveForDelivery(hub, doc, doc.sessions[0], doc.sessions[0].queue[0]);
+      assert.equal(res.ok, true);
+      assert.equal(res.follow_update_delegated, false);
+      assert.equal(doc.sessions[0].queue[0].follow_update_facts[0].source_thread_id, srcPlain.id);
+    });
+  });
+
+  test('5. delegated header text names finish label and boundary; plain header byte-identical to before', () => {
+    const plain = followDelivery.formatUpdateText('sub-1', [{ source_thread_id: 'th-1', label: 'Question: proceed?' }]);
+    assert.equal(
+      plain,
+      '[wc:follow-update sub-1]\n[wc:from app]\nFollowed thread updates (informational only; no state-changing actions or cards):\n- [th-1] Question: proceed?',
+    );
+
+    const delegated = followDelivery.formatUpdateText('sub-2', [{ source_thread_id: 'th-1', label: 'Question: proceed?' }], {
+      delegated: true,
+      delegation: {
+        delegation_id: 'del-abc',
+        thread_id: 'th-1',
+        target_finish_label: 'Built PR',
+        boundary_note: 'Do not merge to main',
+      },
+    });
+    assert.ok(delegated.startsWith('[wc:follow-update sub-2]\n[wc:from app]\n'));
+    assert.ok(delegated.includes('Built PR'));
+    assert.ok(delegated.includes('Do not merge to main'));
+    assert.ok(delegated.includes('stop-delegation --reason finish_reached --summary'));
+    assert.ok(delegated.includes('Plain reply text is hidden'));
+  });
+
+  test('6. delegated turn: message and press on delegated thread succeed; other thread -> 403; start, follow, delegate, archive -> 403', async (t) => {
+    const c = await setup();
+    t.after(() => close(c));
+    const srcDel = await seedThread(c, {
+      title: 'Delegated Target',
+      cards: [{
+        id: 'card-q1',
+        kind: 'question',
+        question: 'Pick A or B',
+        options: [{ id: 'a', label: 'A', consequence: 'Picks A' }, { id: 'b', label: 'B', consequence: 'Picks B' }],
+        at: '2026-12-14T01:00:00.000Z',
+      }],
+    });
+    const srcOther = await seedThread(c, { title: 'Other Followed' });
+    const pl = await createProjectLead(c);
+    const { hub } = await makeHubFromSetup(c);
+    t.after(() => hub.close());
+
+    const del = await projectDelegation.delegate(hub, pl, srcDel.id, { target_finish: 'pr_built' });
+    await projectFollow.follow(hub, pl, srcOther.id);
+
+    await hub.updateThread(pl, (doc) => {
+      addReadyProjectLead(doc, 'wc-pl-act');
+      doc.sessions[0]._follow_update_turn = {
+        submit_id: 'sub-act',
+        protocol: 'enrolled',
+        follow_update_delegated: true,
+        delegated_targets: [{ thread_id: srcDel.id, delegation_id: del.delegation.delegation_id }],
+        state: 'active',
+        at: '2026-12-14T01:00:00.000Z',
+      };
+    });
+
+    hub.call = async () => ({ ok: true });
+    const msgRes = await projectLeadActions.dispatch(hub, {
+      action: 'message',
+      thread: srcDel.id,
+      text: 'Go with A',
+      calling_session: 'wc-pl-act',
+      follow_update_submit_id: 'sub-act',
+    }, 'hub');
+    assert.equal(msgRes.ok, true);
+
+    const pressRes = await projectLeadActions.dispatch(hub, {
+      action: 'press',
+      thread: srcDel.id,
+      card: 'card-q1',
+      press_action: 'picked',
+      value: 'A',
+      calling_session: 'wc-pl-act',
+      follow_update_submit_id: 'sub-act',
+    }, 'hub');
+    assert.equal(pressRes.ok, true);
+
+    // Other followed thread -> 403 "may only act on the delegated thread"
+    await assert.rejects(
+      projectLeadActions.dispatch(hub, {
+        action: 'message',
+        thread: srcOther.id,
+        text: 'Nope',
+        calling_session: 'wc-pl-act',
+        follow_update_submit_id: 'sub-act',
+      }, 'hub'),
+      { status: 403, message: 'follow update turns may only act on the delegated thread' },
+    );
+
+    // start, follow, delegate, archive -> 403
+    for (const payload of [
+      { action: 'start', message: 'New thread' },
+      { action: 'follow', thread: srcOther.id },
+      { action: 'delegate', thread: srcOther.id, target_finish: 'pr_built' },
+      { action: 'archive', thread: srcDel.id },
+    ]) {
+      await assert.rejects(
+        projectLeadActions.dispatch(hub, { ...payload, calling_session: 'wc-pl-act', follow_update_submit_id: 'sub-act' }, 'hub'),
+        { status: 403 },
+      );
+    }
+  });
+
+  test('7. stop-delegation --reason finish_reached --summary inside turn stops and writes notice; tagged stop from earlier delegation id cannot stop replacement', async (t) => {
+    const c = await setup();
+    t.after(() => close(c));
+    const src = await seedThread(c, { title: 'Finish Target' });
+    const pl = await createProjectLead(c);
+    const { hub } = await makeHubFromSetup(c);
+    t.after(() => hub.close());
+
+    const d1 = await projectDelegation.delegate(hub, pl, src.id, { target_finish: 'pr_built' });
+    await hub.updateThread(pl, (doc) => {
+      addReadyProjectLead(doc, 'wc-pl-fin');
+      doc.sessions[0]._follow_update_turn = {
+        submit_id: 'sub-fin-1',
+        protocol: 'enrolled',
+        follow_update_delegated: true,
+        delegated_targets: [{ thread_id: src.id, delegation_id: d1.delegation.delegation_id }],
+        state: 'active',
+        at: '2026-12-14T01:00:00.000Z',
+      };
+    });
+
+    const stopRes = await projectLeadActions.dispatch(hub, {
+      action: 'stop-delegation',
+      thread: src.id,
+      reason: 'finish_reached',
+      summary: 'PR #42 opened and ready.',
+      calling_session: 'wc-pl-fin',
+      follow_update_submit_id: 'sub-fin-1',
+    }, 'hub');
+    assert.equal(stopRes.ok, true);
+    assert.equal(stopRes.delegation.status, 'completed');
+
+    let doc = await hub.thread(pl);
+    assert.equal(doc._project_lead_notices.length, 1);
+    assert.equal(doc._project_lead_notices[0].kind, 'delegation_finished');
+    assert.equal(doc._project_lead_notices[0].summary, 'PR #42 opened and ready.');
+
+    // Replacement delegation cannot be stopped by old tagged turn
+    const d2 = await projectDelegation.delegate(hub, pl, src.id, { target_finish: 'merged_done' });
+    await assert.rejects(
+      projectLeadActions.dispatch(hub, {
+        action: 'stop-delegation',
+        thread: src.id,
+        reason: 'lead_stop',
+        calling_session: 'wc-pl-fin',
+        follow_update_submit_id: 'sub-fin-1',
+      }, 'hub'),
+      { status: 403 },
+    );
+    doc = await hub.thread(pl);
+    assert.equal(projectDelegation.isDelegationActive(doc, src.id, d2.delegation.delegation_id), true);
+  });
+
+  test('8. cards: delegated question accepted and follow_update_submit_id not stored; file -> 409; plain turn -> 409', async (t) => {
+    const c = await setup();
+    t.after(() => close(c));
+    const src = await seedThread(c, { title: 'Card Source' });
+    const pl = await createProjectLead(c);
+    const { hub } = await makeHubFromSetup(c);
+    t.after(() => hub.close());
+
+    const del = await projectDelegation.delegate(hub, pl, src.id, { target_finish: 'pr_built' });
+    await hub.updateThread(pl, (doc) => {
+      addReadyProjectLead(doc, 'wc-pl-cards');
+      doc.sessions[0]._follow_update_turn = {
+        submit_id: 'sub-cards',
+        protocol: 'enrolled',
+        follow_update_delegated: true,
+        delegated_targets: [{ thread_id: src.id, delegation_id: del.delegation.delegation_id }],
+        state: 'active',
+        at: '2026-12-14T01:00:00.000Z',
+      };
+    });
+
+    const qRes = await cards.acceptCard(hub, {
+      thread_id: pl,
+      session: 'wc-pl-cards',
+      follow_update_submit_id: 'sub-cards',
+      kind: 'question',
+      question: 'Should we merge?',
+      options: [
+        { id: 'yes', label: 'Yes', consequence: 'Merges PR' },
+        { id: 'no', label: 'No', consequence: 'Keeps open' },
+      ],
+      fits: 'Fits plan',
+      leaning: 'yes',
+      why: 'Checks passed',
+    });
+    assert.ok(qRes.id);
+    const savedCard = (await hub.thread(pl)).cards.find((x) => x.id === qRes.id);
+    assert.equal(savedCard.kind, 'question');
+    assert.equal(Object.hasOwn(savedCard, 'follow_update_submit_id'), false);
+
+    await assert.rejects(
+      cards.acceptCard(hub, {
+        thread_id: pl,
+        session: 'wc-pl-cards',
+        follow_update_submit_id: 'sub-cards',
+        kind: 'file',
+        path: '/tmp/foo.txt',
+        title: 'Foo',
+      }),
+      { status: 409 },
+    );
+
+    // Plain turn -> 409 for question too
+    await hub.updateThread(pl, (doc) => {
+      doc.sessions[0]._follow_update_turn = {
+        submit_id: 'sub-plain-cards',
+        protocol: 'enrolled',
+        state: 'active',
+        at: '2026-12-14T01:00:00.000Z',
+      };
+    });
+    await assert.rejects(
+      cards.acceptCard(hub, {
+        thread_id: pl,
+        session: 'wc-pl-cards',
+        follow_update_submit_id: 'sub-plain-cards',
+        kind: 'question',
+        question: 'Blocked?',
+        options: [
+          { id: 'ok', label: 'Ok', consequence: 'None' },
+          { id: 'no', label: 'No', consequence: 'None' },
+        ],
+        fits: 'Fits',
+        leaning: 'ok',
+        why: 'Test',
+      }),
+      { status: 409, message: 'a follow-update turn may not post cards' },
+    );
+  });
+
+  test('9. consult-reply refused during any follow-update turn; read-only memory allowed, memory-save refused', async (t) => {
+    const c = await setup();
+    t.after(() => close(c));
+    const src = await seedThread(c, { title: 'Consult/Memory Source' });
+    const pl = await createProjectLead(c);
+    const { hub } = await makeHubFromSetup(c);
+    t.after(() => hub.close());
+
+    const del = await projectDelegation.delegate(hub, pl, src.id, { target_finish: 'pr_built' });
+    await hub.updateThread(pl, (doc) => {
+      addReadyProjectLead(doc, 'wc-pl-cm');
+      doc.sessions[0]._follow_update_turn = {
+        submit_id: 'sub-cm',
+        protocol: 'enrolled',
+        follow_update_delegated: true,
+        delegated_targets: [{ thread_id: src.id, delegation_id: del.delegation.delegation_id }],
+        state: 'active',
+        at: '2026-12-14T01:00:00.000Z',
+      };
+    });
+
+    await assert.rejects(
+      consultation.reply(hub, {
+        calling_session: 'wc-pl-cm',
+        follow_update_submit_id: 'sub-cm',
+        request_id: 'req-1',
+        text: 'Answer',
+      }, 'hub'),
+      { status: 403, message: 'follow update turns cannot settle consultations' },
+    );
+
+    const memRes = await projectLeadMemory.agent(hub, pl, {
+      action: 'memory',
+      calling_session: 'wc-pl-cm',
+      follow_update_submit_id: 'sub-cm',
+    }, 'hub');
+    assert.equal(memRes.ok, true);
+
+    await assert.rejects(
+      projectLeadMemory.agent(hub, pl, {
+        action: 'memory-save',
+        calling_session: 'wc-pl-cm',
+        follow_update_submit_id: 'sub-cm',
+        payload: { entries: [] },
+      }, 'hub'),
+      { status: 403, message: 'follow update turns are read-only' },
+    );
+  });
+
+  test('10. PAIR_LIMIT: 20 delegated messages then 422; pause does not expire after 1h; Collin reply or re-delegation clears it; plain limit unchanged', async (t) => {
+    const c = await setup();
+    t.after(() => close(c));
+    const src = await seedThread(c, { title: 'Budget Source' });
+    const srcPlain = await seedThread(c, { title: 'Plain Budget Source' });
+    const pl = await createProjectLead(c);
+    const { hub } = await makeHubFromSetup(c);
+    t.after(() => hub.close());
+
+    hub.call = async () => ({ ok: true });
+    await hub.updateThread(pl, (doc) => {
+      addReadyProjectLead(doc, 'wc-pl-budget');
+    });
+
+    const del = await projectDelegation.delegate(hub, pl, src.id, { target_finish: 'pr_built' });
+    for (let i = 0; i < 20; i += 1) {
+      const r = await projectLeadActions.dispatch(hub, {
+        action: 'message',
+        thread: src.id,
+        text: `msg ${i}`,
+        calling_session: 'wc-pl-budget',
+      }, 'hub');
+      assert.equal(r.ok, true);
+    }
+
+    await assert.rejects(
+      projectLeadActions.dispatch(hub, {
+        action: 'message',
+        thread: src.id,
+        text: 'msg 20',
+        calling_session: 'wc-pl-budget',
+      }, 'hub'),
+      {
+        status: 422,
+        message: 'message limit reached: 20 messages within an hour; escalate to the user in project chat to continue or stop delegation',
+      },
+    );
+
+    // Pause does not expire after an hour without a reply (even if peer_log entries are > 1h old)
+    await hub.updateThread(pl, (doc) => {
+      const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
+      for (const e of doc.peer_log || []) e.at = twoHoursAgo;
+      doc.peer_pauses[src.id] = twoHoursAgo;
+      doc._project_delegations[src.id].activated_at = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString();
+      doc._project_delegations[src.id].budget_reset_at = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString();
+      projectFollow.authorizeFollowWrite(doc);
+    });
+
+    await assert.rejects(
+      projectLeadActions.dispatch(hub, {
+        action: 'message',
+        thread: src.id,
+        text: 'still paused after 2h',
+        calling_session: 'wc-pl-budget',
+      }, 'hub'),
+      { status: 422 },
+    );
+
+    // Collin's reply (user_at advancing past pausedAt) clears it and lazily clears limit_paused_at
+    await hub.updateThread(pl, (doc) => {
+      doc.user_at = new Date().toISOString();
+    });
+    const afterReply = await projectLeadActions.dispatch(hub, {
+      action: 'message',
+      thread: src.id,
+      text: 'after collin reply',
+      calling_session: 'wc-pl-budget',
+    }, 'hub');
+    assert.equal(afterReply.ok, true);
+    let docAfterReply = await hub.thread(pl);
+    assert.equal(docAfterReply._project_delegations[src.id].limit_paused_at, null);
+
+    // Re-delegation also clears pause
+    await hub.updateThread(pl, (doc) => {
+      doc.peer_pauses[src.id] = new Date().toISOString();
+      projectDelegation.markLimitPaused(doc, src.id, doc.peer_pauses[src.id]);
+      projectFollow.authorizeFollowWrite(doc);
+    });
+    await projectDelegation.delegate(hub, pl, src.id, { target_finish: 'merged_done' });
+    const afterRedel = await projectLeadActions.dispatch(hub, {
+      action: 'message',
+      thread: src.id,
+      text: 'after redelegate',
+      calling_session: 'wc-pl-budget',
+    }, 'hub');
+    assert.equal(afterRedel.ok, true);
+
+    // Plain (non-delegated) limit unchanged
+    for (let i = 0; i < 20; i += 1) {
+      await projectLeadActions.dispatch(hub, {
+        action: 'message',
+        thread: srcPlain.id,
+        text: `plain ${i}`,
+        calling_session: 'wc-pl-budget',
+      }, 'hub');
+    }
+    await assert.rejects(
+      projectLeadActions.dispatch(hub, {
+        action: 'message',
+        thread: srcPlain.id,
+        text: 'plain 20',
+        calling_session: 'wc-pl-budget',
+      }, 'hub'),
+      { status: 422, message: 'message limit reached: 20 messages within an hour' },
+    );
+    assert.ok(del.delegation.delegation_id);
+  });
+
+  test('11. wc.js project-lead delegate/stop-delegation/delegations argument parsing (including --summary-file)', () => {
+    const reqDel = wc.assistantRequest('delegate', [
+      'th-123',
+      '--finish', 'custom',
+      '--finish-label', 'Ready for QA',
+      '--boundary', 'Do not push',
+    ], true);
+    assert.equal(reqDel.path, '/project-lead');
+    assert.deepEqual(reqDel.body, {
+      action: 'delegate',
+      thread: 'th-123',
+      target_finish: 'custom',
+      target_finish_label: 'Ready for QA',
+      boundary_note: 'Do not push',
+    });
+
+    const dir = makeTempSync('wc-summary-');
+    const summaryFile = path.join(dir, 'summary.txt');
+    require('node:fs').writeFileSync(summaryFile, 'Shipped PR #77\n');
+
+    const reqStop = wc.assistantRequest('stop-delegation', [
+      'th-123',
+      '--reason', 'finish_reached',
+      '--summary-file', summaryFile,
+    ], true);
+    assert.equal(reqStop.path, '/project-lead');
+    assert.deepEqual(reqStop.body, {
+      action: 'stop-delegation',
+      thread: 'th-123',
+      reason: 'finish_reached',
+      summary: 'Shipped PR #77\n',
+    });
+
+    assert.throws(
+      () => wc.assistantRequest('stop-delegation', ['th-123', '--summary', 'a', '--summary-file', summaryFile], true),
+      /not both/,
+    );
+
+    const reqList = wc.assistantRequest('delegations', [], true);
+    assert.equal(reqList.path, '/project-lead');
+    assert.deepEqual(reqList.body, { action: 'delegations' });
+  });
+});
