@@ -367,18 +367,21 @@ function blocksOrdinaryDelivery(_hub, thread, target) {
   return sessionQueue(thread, target).some((e) => isFollowUpdateEntry(e) && ['uncertain', 'reserved'].includes(entryState(e, target)));
 }
 
+function pauseDelivery(thread, reason, now = Date.now()) {
+  thread._follow_update_delivery ||= {};
+  if (thread._follow_update_delivery.paused?.reason === reason) return false;
+  thread._follow_update_delivery.paused = { reason, at: new Date(now).toISOString() };
+  return true;
+}
+
 async function checkMachineProtocol(hub, thread) {
   try {
     const machineStatus = await hub.call(thread.machine, '/v1/status', 'GET');
     if (machineStatus?.follow_update_protocol === PROTOCOL_VERSION) {
-      if (thread._follow_update_delivery?.paused?.reason === 'incompatible_machine') {
-        delete thread._follow_update_delivery.paused;
-      }
+      if (thread._follow_update_delivery?.paused) delete thread._follow_update_delivery.paused;
       return { ok: true };
     }
-    thread._follow_update_delivery ||= {};
-    thread._follow_update_delivery.paused = { reason: 'incompatible_machine', at: new Date().toISOString() };
-    return { ok: false, reason: 'incompatible_machine' };
+    return { ok: false, reason: 'incompatible_machine', changed: pauseDelivery(thread, 'incompatible_machine', hub.now?.()) };
   } catch {
     return { ok: false, reason: 'unreachable' };
   }
@@ -864,9 +867,7 @@ async function runSchedule(hub, threadId) {
       return;
     }
     if (liveLead.follow_update_protocol !== PROTOCOL_VERSION) {
-      thread._follow_update_delivery ||= {};
-      thread._follow_update_delivery.paused = { reason: 'incompatible_role', at: new Date(now).toISOString() };
-      await hub.save(thread);
+      if (pauseDelivery(thread, 'incompatible_role', now)) await hub.save(thread);
       return;
     }
 
@@ -889,7 +890,7 @@ async function runSchedule(hub, threadId) {
 
     const proto = await checkMachineProtocol(hub, thread);
     if (!proto.ok) {
-      if (proto.reason === 'incompatible_machine') await hub.save(thread);
+      if (proto.changed) await hub.save(thread);
       return;
     }
 
