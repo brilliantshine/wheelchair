@@ -342,5 +342,7 @@ Session id = the `thread_id` of a `codex exec` lane, so remediation can resume i
 - 2026-12-14 — Build started (sub-lead wc-5efe65d64dfe-sub-lead-2). Check Once Built row 1 settled by the sub-lead with a scripted tmux probe on hearth: after a server-side `paste-buffer`/`send-keys`, `#{session_activity}` and `#{client_activity}` stay unchanged; a key typed in an attached client (`script` + `tmux attach`) raises both (1 s resolution). So Decision 7's tmux detection is used (S1 `continuity` reason `client_keys`), not the fallback.
 - 2026-12-14 — Decomposition: T1 first (own-paste.js); T3, T5, T6 in parallel with it (disjoint); T2 and T4 after T1 merges; T7 docs last. Machine↔hub contract for T2/T5 (request `allow`, verdict `action`, reasons `not_ready`, `paste_unconfirmed`, `held_takeover`, `takeover_ended`, `paste_pending`, `budget_exhausted`) is written into both briefs. Check Once Built owners: row 1 sub-lead (done above); rows 2 and 3 sub-lead, on the integrated build via the S9 live run.
 
+- 2026-12-14 — Dispatched T1, T3, T5, T6 (Antigravity gemini-4-hydrogen). Panes checked within 2 minutes: every brief was submitted and each worker is working; no manual Enter needed.
+
 Free-form running notes: deviations discovered mid-implementation, scope events,
 anything a future session needs that fits nowhere above.
