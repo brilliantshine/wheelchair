@@ -72,6 +72,18 @@ function hasFollowInputProof(rec) {
     && (record.type !== 'queued_command' || Number.isInteger(record.inline_request_offset));
 }
 
+function hasBoundQueueDiscard(rec, ev) {
+  const bound = rec?.transcript_record;
+  const observed = ev?.transcript_record;
+  return rec?.kind === 'follow_update' && !hasFollowInputProof(rec)
+    && ev?.disposition === 'unsent' && ev.reason === 'queued_discarded'
+    && bound?.type === 'queued_command' && observed?.type === 'queued_command'
+    && Number.isInteger(bound.offset) && bound.offset >= 0
+    && Number.isInteger(bound.end_offset) && bound.end_offset > bound.offset
+    && bound.offset === observed.offset && bound.end_offset === observed.end_offset
+    && bound.queued_id === observed.queued_id;
+}
+
 function formatFollowUpdate(rec) {
   if (!rec) return { state: 'uncertain', turn_ended: false };
   if (rec.disposition === 'accepted' && hasFollowInputProof(rec)) {
@@ -361,10 +373,11 @@ async function reconcileReceiptLocked(service, session, rec, adapter, defaultAcc
             await service.leadTerminal?.setClaudeRecallGuardLocked?.(session, { receipt_id: rec.id, turn_id: rec.intended_turn_id || null, state: 'queued_in_provider' });
           }
           changed = true;
-        } else if (ev.disposition === 'unsent' && rec.disposition === 'pending' && !rec.enter_attempted && !rec.paste_possible) {
+        } else if (hasBoundQueueDiscard(rec, ev) || (ev.disposition === 'unsent' && rec.disposition === 'pending' && !rec.enter_attempted && !rec.paste_possible)) {
           rec.disposition = 'unsent';
           rec.permanent = true;
           rec.reason = ev.reason || 'confirmed_unsent';
+          if (ev.boundary !== undefined) rec.boundary = ev.boundary;
           delete rec.text;
           await service.leadTerminal?.clearOwnedDraftLocked?.(session, rec.id);
           if (supportsRecallGuard(service, session, adapter)) {
