@@ -140,6 +140,17 @@ D7 approval question `9e2aebe3-5a23-4f2d-bd08-9858125a0a01`, group `ga-c6460f19-
 | Intent | major | An uncertain update can block queued user chat indefinitely (lead-input.js:846–859). | upheld | Recover queued user chat after the original session is confirmed ended. Keep the private update pending. |
 | Intent | minor | Include the test picker's focused queue regression paths (test-support/test-map.json:38–50). | upheld | Add the focused machine, app-queue and browser commands. |
 
+### Round 3 — 2026-12-13
+
+**Lanes:** intent and mechanics pending launch.
+
+**Input:** `3f9f36ff9eaf810f71d5eaf08a6430737f495480`. **State:** reserved.
+
+**Changed since Round 2:** Positive evidence of matching update consumption, recovery of user chat after an uncertain private submission, and targeted admission and Send now regressions.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
