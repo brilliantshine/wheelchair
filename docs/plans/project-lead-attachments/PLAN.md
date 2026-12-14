@@ -183,7 +183,7 @@ n### Round 1 — 2026-12-13
 | T14 | tricky: Refuse stale draft conflict or credential resolution | Shared draft store, both browser resolution paths, tests and shifted guide citations | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-29 | Spec browser and store tests | done |
 | T15 | Wait for usable file pickers in shared draft browser fixtures | Project-lead browser fixture only | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-26 | Spec browser and repeated test | done |
 | T16 | tricky: Preserve consistent stored upload paths under a symlinked machine state directory | Machine stored upload admission and real hub/machine integration regression | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-30 | Spec machine and hub commands | done |
-| T17 | tricky: Preserve user-authored literal prefixes and queued take-back with attachments | Hub take-back, both composer queue paths and targeted regressions | Standard, Gemini | wc-e2825bec7f77-worker-31 | Spec hub and browser commands, C1 | in_progress |
+| T17 | tricky: Preserve user-authored literal prefixes and queued take-back with attachments | Hub take-back, both composer queue paths and targeted regressions | Standard, GPT | — | Spec hub and browser commands, C1 | pending |
 
 ## Log
 
@@ -288,3 +288,5 @@ n### Round 1 — 2026-12-13
 - 2026-12-14 — Independent verification attempt 3 on 973b81036 passed C1 and the symlinked upload recheck. One verifier reproduced misattribution and refused take-back for literal user text in a verified file message. T17 is a must-fix violation of exact structured body and queued recovery. Route to the original Gemini builder provider.
 
 - 2026-12-14 — T17 Gemini launch pla-t17-1 is waiting for provider room until 2026-12-17 13:34:21 PST. The T12–T15 exception does not cover this task. Requested a new scoped routing decision through the lead.
+
+- 2026-12-14 — Collin authorized Standard GPT for T17 if Gemini was still blocked on card 15624c3a-aab6-4d34-b5db-5c025a3935fe. Rechecked pla-t17-1: still waiting for quota, with no worktree or terminal. The hub confirmed that unstarted launch stopped. The same brief, tests, independent Full verification and full run apply. This exception applies to T17.
