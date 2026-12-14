@@ -41,7 +41,7 @@ test('stale edits preserve alternatives and stale sends cannot proceed', async (
     await a.edit('', 'newer');
     const conflict = await b.edit('', 'older edit');
     const blocked = await a.startSend('newer', []);
-    await a.reconcile('newer and older');
+    await a.reconcile('newer and older', { expected: conflict });
     await a.add({ id: 'one', file: new File(['x'], 'x.txt') });
     const stale = await b.startSend('newer and older', []);
     const valid = await a.startSend('newer and older', ['one']);
@@ -185,4 +185,35 @@ test('replaceUploaded updates in-flight capture when entry removed or updated el
   expect(out.afterFinish.entries.map(e => ({ id: e.id, ref: e.ref?.ref, version: e.version }))).toEqual([
     { id: 'second', ref: 'other-ref-2', version: 2 },
   ]);
+});
+
+test('stale resolution preserves recovery and metadata-only changes do not block a new choice', async ({ page, context }) => {
+  const other = await context.newPage();
+  await other.route('https://draft.test/', route => route.fulfill({ body: '<!doctype html>', contentType: 'text/html' }));
+  await other.goto('https://draft.test/');
+  for (const script of ['credential-guard.js', 'project-lead-draft.js']) await other.addScriptTag({ path: path.join(__dirname, '../pages', script) });
+  await page.evaluate(async () => {
+    window.store = WCProjectLeadDraft.open('resolution');
+    await store.edit('', 'current');
+    window.visible = await store.edit('', 'alternative');
+  });
+  await other.evaluate(async () => {
+    window.store = WCProjectLeadDraft.open('resolution');
+    await store.pending('recovery');
+    await store.restore('recovery', 'recovered body', [{ id: 'file', file: new File(['x'], 'recovered.txt') }]);
+  });
+  const stale = await page.evaluate(() => store.reconcile('alternative', { expected: visible }));
+  expect(stale.text).toBe('current\n\nrecovered body');
+  expect(stale.conflicts).toEqual(['alternative']);
+  expect(stale.entries.map(e => e.id)).toEqual(['file']);
+  expect(stale.restored.recovery).toEqual({ ack: false });
+  await other.evaluate(() => store.acknowledge('recovery'));
+  const resolved = await page.evaluate(expected => store.reconcile(expected.text + '\n\n' + expected.conflicts[0], { expected }), stale);
+  expect(resolved.text).toBe('current\n\nrecovered body\n\nalternative');
+  expect(resolved.conflicts).toEqual([]);
+  expect(resolved.entries.map(e => e.id)).toEqual(['file']);
+  expect(resolved.restored.recovery).toEqual({ ack: true });
+  await page.evaluate(() => store.close());
+  await other.evaluate(() => store.close());
+  await other.close();
 });

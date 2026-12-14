@@ -142,9 +142,12 @@
         }).then(x => x.snapshot);
       },
       /** Explicitly resolve all text alternatives and optionally clear the credential pause. */
-      reconcile(text, { clearPause = false } = {}) {
+      reconcile(text, { expected, clearPause = false } = {}) {
         if (guard.containsCredential(text)) return Promise.reject(new Error('credential in draft'));
         return transact(s => {
+          if (!expected || (s.textVersion || 0) !== (expected.textVersion || 0) || s.text !== expected.text ||
+              JSON.stringify(s.paused) !== JSON.stringify(expected.paused) ||
+              JSON.stringify(s.conflicts) !== JSON.stringify(expected.conflicts)) return {};
           const nextText = safe(text);
           const changed = s.text !== nextText || s.conflicts.length > 0 || (clearPause ? !!s.paused : (!!s.paused && s.paused.live !== nextText));
           s.text = nextText;
