@@ -175,7 +175,7 @@ n### Round 1 — 2026-12-13
 | T6 | tricky: Connect shared draft and upload behavior in full chat | Full-chat browser, shared draft send-clear and credential reconciliation, and scenario tests | Standard, Gemini gemini-4-hydrogen (high) | wc-e2825bec7f77-worker-11 | Spec browser command | done |
 | T7 | tricky: Connect shared draft and upload behavior in popup | Popup browser files and popup, cross-view and C1 scenario tests | Standard, Gemini gemini-4-hydrogen (high) | wc-e2825bec7f77-worker-19 | Spec browser command and C1 | done |
 | T8 | tricky: Expose the scoped action CLI and document files and handoff | Agent CLI, role, guide/index and app API | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-7 | Spec hub command | done |
-| T9 | tricky: Recover trusted source attachment references from durable and current lead input | New scoped history helper, tests and report | Standard, Gemini gemini-4-hydrogen (high) | wc-e2825bec7f77-worker-18 | Spec hub command and attachment history fixtures | in_progress |
+| T9 | tricky: Recover trusted source attachment references from durable and current lead input | New scoped history helper, tests and report | Standard, Gemini gemini-4-hydrogen (high) | wc-e2825bec7f77-worker-18 | Spec hub command and attachment history fixtures | done |
 | T10 | Refresh guide source references against the integrated build | User guide citations and report | Standard, pending placement | — | Protocol rules and diff check | pending |
 | T11 | Verify real project-lead handoff through normal routes and render trusted queued attribution | Full-chat queued attribution and integrated hub/browser fixtures | Standard, pending placement | — | Spec hub and browser commands | pending |
 
@@ -240,3 +240,6 @@ n### Round 1 — 2026-12-13
 
 - 2026-12-14 — T5 accepted (band: self): 196 targeted tests passed on rerun. Both handoff journals remain private, and queued/sent chat projects exact body and safe links across receipt writers and restart. No-media checkpoint pla-t5-2-accept. T11 exercises the normal integrated handoff route.
 - 2026-12-14 — Choice: T5, public projection: share private thread field keys and a structured projection helper, preserve take-back and authorized lookup reference shapes, keep ordinary stub attachment strings, and show trusted attribution in search and queue rendering.
+
+- 2026-12-14 — T9 accepted (band: self): 200 targeted tests passed on rerun, covering spill, exact original body, current accepted receipt binding, bounded missing-byte resolution, and replacement scope. No-media checkpoint pla-t9-2-accept.
+- 2026-12-14 — Choice: T9, history: scoped newest-first text and identity cursor, prioritize durable raw_text including empty bodies, use authenticated modern and legacy acceptance evidence, and cap concurrent fallback resolution after missing or unsafe file errors.
