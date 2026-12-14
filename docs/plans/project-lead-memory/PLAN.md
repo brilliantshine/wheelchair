@@ -123,7 +123,7 @@ Update the project-lead role and the [assistant and project lead guide](../../gu
 
 ### Round 2 — 2026-12-13
 
-**Lanes:** intent and mechanics, provider preferences recorded at dispatch.
+**Lanes:** intent GPT (gpt-6.2-sol), mechanics Gemini (gemini-4-neon). Cross-family: yes.
 
 **Input:** `779cfffbb206a81d029dbe56a4d5fe81e31021a6`. **State:** reserved.
 
