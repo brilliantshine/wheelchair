@@ -858,11 +858,17 @@ test('user queue ordering, idle-only delivery, exact attempt matching, and ordin
   snap = await hub.thread(thread.id);
   assert.equal(followDelivery.status(hub, snap).state, 'uncertain');
 
-  // 4. Reconcile settles with matching pane_generation: 7 -> turn_ended: true
+  // 4. Either the scheduled wake or this call can settle the matching receipt.
+  const updateSubmitId = submittedKinds.find(({ kind }) => kind === 'follow_update').id;
   allowReconcile = true;
   const rec = await followDelivery.reconcileAttempt(hub, thread.id);
   assert.equal(rec.resolved, true);
-  assert.equal(rec.outcome, 'consumed');
+  snap = await hub.thread(thread.id);
+  assert.equal(snap._project_follows['src-1'].recent_facts[0]?.fact_id, 'fact-1');
+  assert.equal(snap._project_follow_pending['src-1:1:fact-1'], undefined);
+  assert.equal(snap.sessions[0]._follow_update_turn?.submit_id, updateSubmitId);
+  assert.equal(snap.sessions[0]._follow_update_turn?.state, 'ended');
+  assert.equal(submittedKinds.filter(({ kind }) => kind === 'follow_update').length, 1);
 
   // Delayed replay after ended follow_update turn is still denied
   await assert.rejects(
