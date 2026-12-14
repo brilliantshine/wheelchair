@@ -89,7 +89,7 @@ function formatReceipt(session, id, rec, defaultAcct) {
     transcript_record: rec?.transcript_record ?? null,
     reason: rec?.reason ?? null,
     permanent: Boolean(rec?.permanent),
-    ...((rec?.kind === 'follow_update' || !rec) ? { follow_update: formatFollowUpdate(rec) } : {}),
+    ...(rec?.kind === 'follow_update' ? { follow_update: formatFollowUpdate(rec) } : {}),
     ...(rec?.terminal_transferred ? { terminal_transferred: true } : {}),
   };
   if (
