@@ -259,7 +259,7 @@ flowchart TD
 | T5 | Preserve saved inputs and recovery ownership through replacement (tricky) | viewer/app/project-follow-recovery.js, threads.js, routes.js, project-lead.js, API.md and viewer project-lead tests | standard xhigh gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-12 | Spec viewer recovery checks, C1 and C3 | done |
 | T6 | Preserve follow membership through recoverable holds (tricky) | viewer/app/project-follow.js, its tests, and protocol/app/project-lead.md | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-15 | Follow storage and scope checks | done |
 | T7 | Cancel confirmed-unsent work after unfollow (tricky) | viewer/app/project-follow-delivery.js and delivery tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-16 | Follow delivery and queue checks | done |
-| T8 | Wait for positive consumption of an enrolled follow update (tricky) | machine/lib/lead-input.js, connector evidence if needed, and machine tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-17 | Machine enrolled and ordinary receipt tests | in_progress |
+| T8 | Wait for positive consumption of an enrolled follow update (tricky) | machine/lib/lead-input.js, connector evidence if needed, and machine tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-17 | Machine enrolled and ordinary receipt tests | done |
 | T9 | Preserve recovery when a replacement stops before handoff (tricky) | viewer/app/project-follow-recovery.js and its tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-18 | C3 and exact stopped-replay checks | in_progress |
 | T10 | Match the approved mobile empty-list spacing (tricky) | viewer/pages/assistant-popup.css, popup markup if needed, and comparison | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-19 | Mobile popup checks and phone mockup | in_progress |
 
@@ -344,3 +344,7 @@ Build readiness checked after plan review. Hub and local machine service answere
 - 2026-12-13 — Choice: T7, implementation: Retained a matching buffered draft as an unresolved owned draft; finalization confirms cancellation only when the exact receipt reports unsent.
 - 2026-12-13 — Choice: T7, implementation: Stubbed scheduled reconciliation in the new test to exercise each receipt outcome deterministically while calling the real unfollow operation.
 - 2026-12-13 — Choice: T7, implementation: Used the existing live retry test for eligible buffered behavior and added a direct delivery gate assertion for retired typing refusals.
+
+- 2026-12-13 — T8 accepted (band: self): Retested exact machine Spec at 40e6990ba with 90 passing and the reproduced baseline failure. The integrated exact stop route uses the same positive proof rule; the real HTTP fixture passed.
+- 2026-12-13 — Choice: T8, `lead-input.js`: Use the existing connector transcript record offset as the proof of matching input; accept Claude's queue record only with its inline request offset. This avoids adding a connector contract or changing ordinary receipt semantics.
+- 2026-12-13 — Choice: T8, `lead-input.test.js`: Extend the existing real HTTP Claude fixture and simulate an accepted-but-unproven receipt, then replay exact linked transcript input against that same receipt.
