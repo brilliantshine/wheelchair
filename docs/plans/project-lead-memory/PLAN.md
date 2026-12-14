@@ -141,6 +141,17 @@ Update the project-lead role and the [assistant and project lead guide](../../gu
 | Intent | minor | Focused validation omitted the name guard. | upheld | Add the test picker’s targeted name-guard check for viewer routes and pages. |
 | Mechanics | major | The specified fixture cannot perform a live first-answer check. | upheld | Scope fixture assertions to persistence, lookup and prompt contract. Cover live behavior separately under C3. |
 
+### Round 3 — 2026-12-13
+
+**Lanes:** intent and mechanics, providers recorded at dispatch.
+
+**Input:** `8aafa16bd34097d46c43d3eab42f05807e151268`. **State:** reserved.
+
+**Changed since Round 2:** fence conversation evidence and project copy by memory generation; distinguish fixture validation from live restart acceptance; add focused name-guard check.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
