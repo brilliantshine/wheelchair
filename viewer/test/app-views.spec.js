@@ -392,11 +392,12 @@ for (const [label, viewport] of Object.entries(VIEWPORTS)) {
         else await pollsReleased;
         await route.fulfill({ json: { leads: [lead], machines: [] } });
       });
-      await openPage(page, context, '/app/agents?lead=a');
-      await page.locator('.agents-finished-toggle').click();
-      await expect(page.locator('.agents-succession .agents-children .agents-box')).toHaveCount(9);
-      const cards = await page.locator('.agents-succession .agents-children .agents-box').all();
       try {
+        await openPage(page, context, '/app/agents?lead=a');
+        await page.locator('.agents-finished-toggle').click();
+        const boxes = page.locator('.agents-succession .agents-children .agents-box');
+        await expect(boxes).toHaveCount(9);
+        const cards = await boxes.all();
         for (let i = 0; i < cards.length; i++) {
           await cards[i].scrollIntoViewIfNeeded();
           const hit = await cards[i].evaluate(el => { const r = el.getBoundingClientRect(); const target = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { name: el.dataset.session, x: r.x, y: r.y, hit: target?.outerHTML.slice(0, 150) || null, ok: target?.closest('.agents-box') === el }; });
