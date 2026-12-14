@@ -35,7 +35,7 @@ Empty.
 - The local hub's last three days of retained alert cards contained 16 watched-delivery alerts for GPT sessions, across six designers, three workers and seven sub-leads. Five retained linked attempts were blocked. The joined records available at planning time lacked the machine-side reason and Enter intent. Counts describe this local sample, with no estimate of incident rate or evidence that another provider failed.
 - Exercise the normal watched send route with synthetic traffic through the Codex, Claude, Antigravity and Kimi connector observations. Include short single-line, wrapped single-line, multiline containing authored whitespace, and the connector's collapsed-paste or truncation display where applicable. Use screen samples tied to the relevant provider layout, from existing faithful fixtures or isolated sessions with synthetic text. Include both a short and a narrow pane where wrapping is in question.
 - For each tested provider and path, record in the implementation report the baseline revision, rendered shape, whether paste and Enter were actually emitted, resulting attempt state, and whether the provider starts on the text or exposes matching transcript proof. Mark unclear cases as such. For a real incident, use only available read-only metadata such as role, provider, revision, attempt state, whether Enter was intended and whether a start could be confirmed. Record unavailable incident details as unknown. Keep raw user messages, pane captures of active agents and private identifiers out of repository artifacts.
-- The watched path is the confirmed source of the alert. Check lead receipts, unsupported legacy submits and startup separately against existing fixtures or specific incident evidence. Exercise a focused reproducer for those paths if evidence points to them. Leave their behavior alone when no failure is reproduced. Never use a live working agent to trigger a test.
+- The watched path is the confirmed source of the missed-message alert. Check lead receipts, unsupported legacy submits and startup separately. In this thread a completed review report stayed queued on an idle Codex lead with a screen hold after its warning had been dismissed. The report was recoverable from the saved queue. This establishes a queue admission block in `viewer/app/sessions.js:1493`, separate from a post-paste failure. Reproduce a queued lead result under a dismissed screen warning and verify that a later fresh ready-screen verdict clears the hold and lets the result through. A real prompt or an unreadable screen must still block delivery. Determine whether the production incident lacked a ready verdict or had a different cause. Fix the proven behavior if the normal path fails this check. Leave other paths unchanged when no failure is reproduced. Never use a live working agent to trigger a test.
 
 ### S2. Finish verified fresh pastes
 
@@ -50,7 +50,7 @@ Empty.
 - Preserve same-attempt and same-chain replay across delays and service restarts. A persisted attempt that may have pasted, including `no_keys:false` before Enter, can produce a manual start even with `may_enter:false`. Reconcile potentially pasted attempts with a bound transcript using the connector's exact message-start evidence, regardless of the recorded post-paste reason. In particular, cover `draft_mismatch`, `screen_unsafe` and `interrupted_before_enter`. Use the existing original session, pane, live and ready safeguards for pre-Enter recovery. A freshly reserved or definitively untouched attempt must not acquire proof through this path.
 - Before emitting any retry keys, look for positive start proof from previous possible pastes, including when a retry has already been authorized. Positive proof settles the original message once. If a previous potentially typed attempt cannot be checked reliably or the provider recorded it as queued, retain it and withhold retry. A complete bound scan without a match permits only the retry already allowed by the existing budget, holds and composer checks. A late start must not be mistaken for proof that a replacement pane or another queue entry started. Cover this flow with a manual Enter followed by exact transcript evidence after each of the blocked or interrupted reasons above, and assert one recorded delivery and no retry keys. Include a restart with persisted pre-Enter paste intent, an untouched attempt, a replaced pane and unreadable transcript.
 - A confirmed start clears its own warning and allows later messages in order subject to any independent holds. Preserve stopped, held and ambiguous outcomes, mixed-version behavior, and privacy of on-disk attempt details.
-- If recovery behavior user can act on changes, update the missed-message section of the thread guide and its index. Keep the existing card and controls. Update any source pointers or routers affected by changed ownership.
+- If recovery behavior user can act on changes, update the missed-message section of the thread guide and its index. Keep the existing card and controls. Update affected guide source references whenever edits move their cited code, and update routers when ownership changes.
 
 ### Focused validation
 
@@ -76,7 +76,7 @@ Empty.
 
 **Lanes:** intent gpt / gpt-6.2-sol, mechanics gemini / gemini-4-neon. Cross-family review.
 
-**Input:** `b5dad0441`. **State:** reserved.
+**Input:** `b5dad0441`. **Outcome:** unclean.
 
 **Changed since prior review:** n/a (initial whole-Spec review).
 
@@ -86,6 +86,7 @@ Empty.
 | intent | major | Ordinary draft wording can look like a permission prompt to the Codex classifier. | upheld | Reproduced with the baseline classifier. S2 adds paired ready-composer and genuine-prompt cases. |
 | intent | minor | A divider can hide a retained draft suffix from exact-match verification. | check-once-built | Baseline parser returned only the prefix. S2 already forbids partial-match retries. Added concrete fixture to Check Once Built. |
 | intent | minor | Ambiguous picker language may leave changed shared code without its required focused checks. | upheld | Require focused selection and checks for all touched paths. |
+| mechanics | minor | Guide source references may move without an ownership change. | upheld | S3 now follows the source-reference rule in CONTRIBUTING.md whenever edited code moves a citation. |
 
 ## Prior Work
 
