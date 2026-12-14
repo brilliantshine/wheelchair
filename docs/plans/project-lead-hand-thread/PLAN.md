@@ -438,7 +438,7 @@ npm --prefix viewer run test:browser -- test/app-assistant-popup.spec.js
 | mechanics | major | Delivering recovery via `[wc:context restart]` runs outside the delegated receipt/fence, allowing an unfenced mutation after a concurrent user Stop. | upheld | Pending split offer (Round 6): same as above. |
 | mechanics | minor | `applyConsumed` unconditionally stamped `state: 'active'` on an ended lead even when `evidence.turn_ended` is true. | upheld | Pending split offer (Round 6): same as above. |
 
-*(Pending review decision — Round 6 split offer: mid-turn empty-queue crash recovery for delegated turns drew upheld major findings in Rounds 4, 5, and 6 while the rest of the Spec was clean in Round 6; posting split `question` card with `review_stub`.)*
+*(Pending review decision — Round 6 split offer: mid-turn empty-queue crash recovery for delegated turns drew upheld major findings in Rounds 4, 5, and 6 while the rest of the Spec was clean in Round 6; split `question` card `f46e310e-b41f-4fc0-9ce0-bdcd91e849de` posted with `review_stub`.)*
 |------|----------|---------|--------------|------------|
 
 ## Prior Work
