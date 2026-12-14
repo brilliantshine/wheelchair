@@ -263,7 +263,7 @@ flowchart TD
 | T9 | Preserve recovery when a replacement stops before handoff (tricky) | viewer/app/project-follow-recovery.js and its tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-18 | C3 and exact stopped-replay checks | done |
 | T10 | Match the approved mobile empty-list spacing (tricky) | viewer/pages/assistant-popup.css, popup markup if needed, and comparison | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-19 | Mobile popup checks and phone mockup | done |
 | T11 | Unblock ordinary input behind a known buffered update (tricky) | viewer/app/project-follow-delivery.js, sessions.js if needed, and delivery tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-20 | Follow delivery and durable admission | done |
-| T12 | Settle the exact discarded enrolled receipt (tricky) | machine/lib/lead-input.js and machine receipt tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-21 | Machine receipt proof and exact Spec | in_progress |
+| T12 | Settle the exact discarded enrolled receipt (tricky) | machine/lib/lead-input.js and machine receipt tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-21 | Machine receipt proof and exact Spec | done |
 | T13 | Scope targeted and unfiltered follow history identically (tricky) | viewer/app/project-follow.js and source/history tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-22 | Follow storage, recap and protocol | done |
 | T14 | Match the approved populated desktop list spacing (tricky) | viewer/pages/thread.css, full conversation markup if needed, and comparison | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-23 | Project lead browser and desktop mockup | in_progress |
 
@@ -366,3 +366,8 @@ Build readiness checked after plan review. Hub and local machine service answere
 - 2026-12-14 — T13 accepted (band: self): Retested 95 storage and protocol checks at ce69271fb. Targeted and unfiltered history share source eligibility, including source mutations before the retirement write.
 - 2026-12-14 — Choice: T13, `viewer/app/project-follow.js`: A targeted source with no follow now returns an empty list, matching the unfiltered eligibility filter instead of a synthetic `none` entry.
 - 2026-12-14 — Choice: T13, `viewer/test/app-project-follow.test.js`: Used snapshot overrides to test source changes before reconciliation and compared both recap forms in one lifecycle regression test.
+
+- 2026-12-14 — T12 accepted (band: self): Retested the machine Spec at e43419afb. The 91 passing checks include the exact matching discard and recovery stop. The only failure is the existing name guard, reproduced on the comparison commit.
+- 2026-12-14 — Choice: T12, `machine/lib/lead-input.js`: require the bound queue record and connector result to match offset, end offset, and optional queue ID; this preserves the connector's existing identifier fallback while requiring a concrete prior admission.
+- 2026-12-14 — Choice: T12, `machine/test/lead-input.test.js`: use the recovery route's unattended-typing guard as an observable sentinel for whether stop admission is reached, and inspect the persisted sessions file for settlement.
+- 2026-12-14 — Choice: T12, `machine/test/lead-input.test.js`: inject connector evidence to cover missing, mismatched, unrelated-reason, ordinary-receipt, and previously consumed cases alongside real Claude transcript evidence.
