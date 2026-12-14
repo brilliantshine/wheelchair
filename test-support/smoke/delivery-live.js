@@ -21,6 +21,7 @@ const UNPROTECTED = {
   leave: 0,
 };
 
+const AGY_SURVEY_RE = /How's the CLI experience so far\?|Help us improve:.*\[0\]\s*Skip/i;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const nonce = tag => `DELIV-${tag}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
 
@@ -47,6 +48,95 @@ function readTranscriptTurns(h, meta, threadId, sessionName) {
   return turns;
 }
 
+function observePane(h, meta, sessionName) {
+  const cap = h.tmux('capture-pane', '-pt', sessionName);
+  const pane = cap.status === 0 ? cap.stdout : '';
+  const sessionObj = readSessionsJson(h.paths.machineState)[sessionName] || { name: sessionName, cli: meta.cli };
+  let obs = null;
+  try {
+    const mod = connectors.machine(meta.cli);
+    if (typeof mod.observeTerminalState === 'function') {
+      obs = mod.observeTerminalState(sessionObj, pane);
+    }
+  } catch {}
+  return { pane, obs, sessionObj };
+}
+
+function readMessageStartState(machineStateDir, sessionInstance) {
+  const dir = path.join(machineStateDir, 'message-start');
+  let files;
+  try { files = fs.readdirSync(dir).filter(f => f.endsWith('.json')); } catch { return []; }
+  const records = [];
+  for (const file of files) {
+    try {
+      const rec = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'));
+      if (!sessionInstance || rec?.instance === sessionInstance) records.push(rec);
+    } catch {}
+  }
+  return records;
+}
+
+function collectVerdicts(machineStateDir, sessionInstance) {
+  const out = [];
+  for (const rec of readMessageStartState(machineStateDir, sessionInstance)) {
+    for (const bucket of [rec?.data?.chains, rec?.data?.retired]) {
+      if (!bucket || typeof bucket !== 'object') continue;
+      for (const chain of Object.values(bucket)) {
+        for (const attempt of Object.values(chain?.attempts || {})) {
+          for (const v of attempt?.verdicts || []) {
+            out.push({
+              key: v.delivery_id || `${chain.id}:${attempt.id}:${v.state}:${v.reason || ''}`,
+              state: v.state || null,
+              reason: v.reason || null,
+            });
+          }
+        }
+      }
+    }
+  }
+  return out;
+}
+
+function hasPastedAttempt(machineStateDir, sessionInstance) {
+  for (const rec of readMessageStartState(machineStateDir, sessionInstance)) {
+    for (const chain of Object.values(rec?.data?.chains || {})) {
+      for (const attempt of Object.values(chain?.attempts || {})) {
+        if (attempt?.pasted_at) return true;
+        if (attempt?.no_keys === false && attempt?.state === 'watching') return true;
+      }
+    }
+  }
+  return false;
+}
+
+function scanSpoolForDraftMismatch(machineStateDir, seenFiles) {
+  const spoolDir = path.join(machineStateDir, 'spool');
+  let entries;
+  try { entries = fs.readdirSync(spoolDir, { withFileTypes: true }); } catch { return false; }
+  let found = false;
+  for (const entry of entries) {
+    const full = path.join(spoolDir, entry.name);
+    if (entry.isDirectory()) {
+      let sub;
+      try { sub = fs.readdirSync(full); } catch { continue; }
+      for (const name of sub) {
+        const p = path.join(full, name);
+        if (seenFiles.has(p)) continue;
+        seenFiles.add(p);
+        try {
+          if (/draft_mismatch/.test(fs.readFileSync(p, 'utf8'))) found = true;
+        } catch {}
+      }
+    } else if (!seenFiles.has(full)) {
+      seenFiles.add(full);
+      try {
+        if (/draft_mismatch/.test(fs.readFileSync(full, 'utf8'))) found = true;
+      } catch {}
+    }
+  }
+  return found;
+}
+
 async function postMachineCard(h, payload) {
   const url = `http://127.0.0.1:${h.ports.hub}/wheelchair/api/machine/cards`;
   const response = await fetch(url, {
@@ -58,10 +148,8 @@ async function postMachineCard(h, payload) {
     body: JSON.stringify(payload),
   });
   const text = await response.text();
-  let body;
-  try { body = JSON.parse(text); } catch { body = text; }
   if (!response.ok) throw new Error(`POST /api/machine/cards: ${response.status} ${text}`);
-  return body;
+  try { return JSON.parse(text); } catch { return text; }
 }
 
 async function runDelivery(selectedProviders, options = {}) {
@@ -72,7 +160,13 @@ async function runDelivery(selectedProviders, options = {}) {
   });
 
   const rows = [];
-  const notSignedIn = [];
+  const notExercised = [
+    'Machine crash between paste and Enter',
+    'Raw `tmux attach` typing',
+    'Missing Antigravity Stop',
+    'Provider-queued timeout',
+    'Hub restart mid-chain',
+  ];
   const notes = [];
   let h;
 
@@ -81,15 +175,14 @@ async function runDelivery(selectedProviders, options = {}) {
     const status = await h.callMachine('/v1/status');
     const getThread = async id => (await h.callHub('/api/threads')).threads.find(t => t.id === id);
     const getSession = async (id, name) => (await getThread(id))?.sessions?.find(s => s.name === name);
-    const machineLog = () => h.logs()[1] || '';
 
     const alertCardsFor = async (threadId, sessionName, sinceIds) => {
       const t = await getThread(threadId);
       if (!t) return [];
       return (t.cards || []).filter(c =>
-        c.session === sessionName &&
-        ['prompt_stuck', 'message_start_failed'].includes(c.reason) &&
-        !sinceIds.has(c.id)
+        !sinceIds.has(c.id) &&
+        (c.session === sessionName || c.reason === 'queue_stalled') &&
+        ['prompt_stuck', 'message_start_failed', 'queue_stalled'].includes(c.reason)
       );
     };
 
@@ -114,18 +207,32 @@ async function runDelivery(selectedProviders, options = {}) {
         const endedCount = h.events.slice(eventsBefore).filter(e => e.session === sessionName && e.type === 'turn-ended').length;
         return (endedCount >= expectedNew || s.turn_ended === true) ? turns : false;
       }, timeoutMs);
-      await sleep(500);
+
+      // Require continuous idle (turn ended + queue empty + pane not working) for >= 5 s to catch late duplicate turns.
+      let idleSince = null;
+      await h.waitFor(async () => {
+        const s = await getSession(threadId, sessionName);
+        const { obs } = observePane(h, meta, sessionName);
+        const idleNow = Boolean(s && s.live && s.turn_ended === true && (s.queue || []).length === 0 && !obs?.run?.active);
+        if (!idleNow) {
+          idleSince = null;
+          return false;
+        }
+        if (idleSince === null) idleSince = Date.now();
+        return Date.now() - idleSince >= 5000;
+      }, 60000);
+
       return readTranscriptTurns(h, meta, threadId, sessionName);
     };
 
-    const sendToSession = async (role, threadId, sessionName, text) => {
-      if (role === 'lead') {
+    const sendToSession = async (sender, threadId, sessionName, text) => {
+      if (!sender) {
         await h.callHub(`/api/threads/${encodeURIComponent(threadId)}/messages`, 'POST', { text });
       } else {
         await postMachineCard(h, {
           kind: 'message',
           thread_id: threadId,
-          session: h.sublead,
+          session: sender,
           delivery_id: crypto.randomUUID(),
           to: sessionName,
           text,
@@ -134,262 +241,422 @@ async function runDelivery(selectedProviders, options = {}) {
     };
 
     let attemptCounter = 0;
+    let sharedSublead = null; // { threadId, sessionName, providerKey }
+
+    const runRoleCases = async ({ meta, role, threadId, sessionName, sender }) => {
+      const seenSpoolFiles = new Set();
+      scanSpoolForDraftMismatch(h.paths.machineState, seenSpoolFiles);
+
+      const runCase = async (caseId, fn) => {
+        const turnsBefore = readTranscriptTurns(h, meta, threadId, sessionName);
+        const eventsBefore = h.events.length;
+        const sessionInstance = readSessionsJson(h.paths.machineState)[sessionName]?.session_instance || null;
+        const verdictsBefore = new Set(collectVerdicts(h.paths.machineState, sessionInstance).map(v => v.key));
+        const tBefore = await getThread(threadId);
+        const alertIdsBefore = new Set((tBefore?.cards || []).map(c => c.id));
+
+        let keysSent = 0;
+        const keyCounter = {
+          sendTmuxKeys: (target, ...keys) => {
+            const res = h.tmux('send-keys', '-t', target, ...keys);
+            keysSent += keys.length;
+            assert.equal(res.status, 0, res.stderr || 'tmux send-keys failed');
+            return res;
+          },
+          sendTypingBatch: async (targetSession, payload) => {
+            const entries = payload.entries || [];
+            keysSent += entries.length;
+            return h.callHub(`/api/sessions/${encodeURIComponent(targetSession)}/typing`, 'POST', { op: 'batch', ...payload });
+          },
+        };
+
+        let turnsStarted = 0;
+        let detailParts = [];
+        let ok = false;
+        let surveySeen = false;
+        const checkSurvey = pane => {
+          if (meta.key === 'agy' && !surveySeen && AGY_SURVEY_RE.test(pane)) {
+            surveySeen = true;
+            detailParts.push('agy feedback survey seen on pane');
+          }
+        };
+
+        try {
+          const res = await fn({ turnsBefore, eventsBefore, keyCounter, checkSurvey });
+          turnsStarted = res.turnsStarted ?? 0;
+          if (res.detail) detailParts.push(res.detail);
+          ok = res.ok !== false;
+          if (res.notExercised) {
+            notExercised.push(`${meta.label} ${role} ${caseId}: ${res.notExercised}`);
+          } else if (ok) {
+            if (caseId === '(f) takeover Enter') {
+              assert.equal(keysSent, 1, `expected exactly 1 key sent in (f), got ${keysSent}`);
+            } else {
+              assert.equal(keysSent, 0, `expected 0 keys sent, got ${keysSent}`);
+            }
+          }
+        } catch (err) {
+          ok = false;
+          detailParts.push(err.message);
+          const currentTurns = readTranscriptTurns(h, meta, threadId, sessionName);
+          turnsStarted = Math.max(0, currentTurns.length - turnsBefore.length);
+        }
+
+        checkSurvey(observePane(h, meta, sessionName).pane);
+
+        const instAfter = readSessionsJson(h.paths.machineState)[sessionName]?.session_instance || sessionInstance;
+        const newVerdicts = collectVerdicts(h.paths.machineState, instAfter).filter(v => !verdictsBefore.has(v.key));
+        const verdictReasons = [...new Set(newVerdicts.map(v => v.reason).filter(Boolean))];
+        const eventDraftMismatch = h.events.slice(eventsBefore).some(e => e.type === 'message-start-verdict' && e.reason === 'draft_mismatch');
+        const spoolDraftMismatch = scanSpoolForDraftMismatch(h.paths.machineState, seenSpoolFiles);
+        const stateDraftMismatch = verdictReasons.includes('draft_mismatch');
+        const alerts = await alertCardsFor(threadId, sessionName, alertIdsBefore);
+        const alertList = [
+          ...((eventDraftMismatch || spoolDraftMismatch || stateDraftMismatch) ? ['draft_mismatch'] : []),
+          ...alerts.map(a => a.reason),
+        ];
+        if (verdictReasons.length) detailParts.push(`verdict reasons: ${verdictReasons.join(', ')}`);
+        if (alertList.length > 0) ok = false;
+
+        rows.push({
+          provider: meta.label,
+          role,
+          caseId,
+          turnsStarted,
+          keysSent,
+          alerts: alertList.length ? alertList.join(', ') : 'none',
+          ok,
+          detail: detailParts.join('; '),
+        });
+      };
+
+      // Case (a): short line (+ Codex row 3 observation)
+      await runCase('(a) short line', async ({ turnsBefore, eventsBefore, checkSurvey }) => {
+        const tok = nonce('A');
+        await sendToSession(sender, threadId, sessionName, `Reply with the single word ${tok} and nothing else.`);
+
+        let codexObs = null;
+        if (meta.key === 'gpt') {
+          let landed = false;
+          let becameEmpty = false;
+          let turnStarted = false;
+          let stayedWithNewline = false;
+          const deadline = Date.now() + 25000;
+          while (Date.now() < deadline) {
+            const { pane, obs } = observePane(h, meta, sessionName);
+            const turnsNow = readTranscriptTurns(h, meta, threadId, sessionName).length;
+            if (!landed && (obs?.composer?.paste_indicator || (obs?.composer && !obs.composer.empty) || pane.includes(tok))) {
+              landed = true;
+            }
+            if (landed) {
+              if (turnsNow > turnsBefore.length || obs?.run?.active) turnStarted = true;
+              if (obs?.composer?.empty) becameEmpty = true;
+              if (obs?.composer && !obs.composer.empty && typeof obs.composer.draft_text === 'string' && /\n\s*$/.test(obs.composer.draft_text) && !obs?.run?.active) {
+                stayedWithNewline = true;
+              }
+              if (becameEmpty && turnStarted) break;
+            }
+            await sleep(100);
+          }
+          codexObs = `Codex (${role}) (a): landed=${landed}, boxBecameEmpty=${becameEmpty}, turnStarted=${turnStarted}, stayedInBoxWithNewline=${stayedWithNewline} (Check Once Built row 3)`;
+          notes.push(codexObs);
+        }
+
+        const turnsAfter = await waitTurnsAndIdle({ meta, threadId, sessionName, turnsBefore: turnsBefore.length, expectedNew: 1, eventsBefore });
+        checkSurvey(observePane(h, meta, sessionName).pane);
+        const added = turnsAfter.slice(turnsBefore.length);
+        assert.equal(added.length, 1, `expected 1 turn, got ${added.length}`);
+        assert(added[0].human.includes(tok), 'turn prompt missing token');
+        return { turnsStarted: added.length, detail: codexObs || '' };
+      });
+
+      // Case (b): multiline + soft-wrap
+      await runCase('(b) multiline+wrap', async ({ turnsBefore, eventsBefore, checkSurvey }) => {
+        const tok = nonce('B');
+        const longLine = `Line one (${tok}): ` + 'alpha '.repeat(40).trim();
+        const msg = `${longLine}\nLine two: reply with the single word ${tok} and nothing else.`;
+        await sendToSession(sender, threadId, sessionName, msg);
+        const turnsAfter = await waitTurnsAndIdle({ meta, threadId, sessionName, turnsBefore: turnsBefore.length, expectedNew: 1, eventsBefore });
+        checkSurvey(observePane(h, meta, sessionName).pane);
+        const added = turnsAfter.slice(turnsBefore.length);
+        assert.equal(added.length, 1, `expected 1 turn, got ${added.length}`);
+        assert(added[0].human.includes(tok), 'turn prompt missing token');
+        return { turnsStarted: added.length };
+      });
+
+      // Case (c): narrow pane causing ellipsis / paste chip
+      await runCase('(c) narrow pane', async ({ turnsBefore, eventsBefore, checkSurvey }) => {
+        const tok = nonce('C');
+        const origOut = h.tmux('display-message', '-p', '-t', sessionName, '#{window_width} #{window_height}').stdout.trim();
+        const [origW, origH] = /^\d+\s+\d+$/.test(origOut) ? origOut.split(/\s+/) : ['200', '50'];
+        h.tmux('resize-window', '-t', sessionName, '-x', '30', '-y', '20');
+        try {
+          const msg = [
+            `Line 1 ${tok}`,
+            `Line 2 ${'x'.repeat(80)}`,
+            'Line 3',
+            'Line 4',
+            'Line 5',
+            `Reply with the single word ${tok} and nothing else.`,
+          ].join('\n');
+          await sendToSession(sender, threadId, sessionName, msg);
+          const turnsAfter = await waitTurnsAndIdle({ meta, threadId, sessionName, turnsBefore: turnsBefore.length, expectedNew: 1, eventsBefore });
+          checkSurvey(observePane(h, meta, sessionName).pane);
+          const added = turnsAfter.slice(turnsBefore.length);
+          assert.equal(added.length, 1, `expected 1 turn, got ${added.length}`);
+          assert(added[0].human.includes(tok), 'turn prompt missing token');
+          return { turnsStarted: added.length };
+        } finally {
+          h.tmux('resize-window', '-t', sessionName, '-x', origW, '-y', origH);
+        }
+      });
+
+      // Case (d): 3 messages queued while agent is busy (assert busy on queue, count primer + 3 = 4 turns)
+      await runCase('(d) 3 queued busy', async ({ turnsBefore, eventsBefore, checkSurvey }) => {
+        const busyTok = nonce('D0');
+        await sendToSession(sender, threadId, sessionName, `List the first 15 prime numbers with one sentence about each, then end with ${busyTok}.`);
+        await h.waitFor(async () => {
+          const turns = readTranscriptTurns(h, meta, threadId, sessionName);
+          if (turns.length <= turnsBefore.length) return false;
+          const s = await getSession(threadId, sessionName);
+          const { obs } = observePane(h, meta, sessionName);
+          return Boolean(obs?.run?.active || s?.turn_ended === false);
+        }, 60000);
+
+        const toks = [nonce('D1'), nonce('D2'), nonce('D3')];
+        for (const tok of toks) {
+          const s = await getSession(threadId, sessionName);
+          const { obs } = observePane(h, meta, sessionName);
+          assert(obs?.run?.active || s?.turn_ended === false, 'agent was not busy when queuing message');
+          await sendToSession(sender, threadId, sessionName, `Reply with the single word ${tok} and nothing else.`);
+        }
+
+        const turnsAfter = await waitTurnsAndIdle({ meta, threadId, sessionName, turnsBefore: turnsBefore.length, expectedNew: 4, eventsBefore, timeoutMs: 240000 });
+        checkSurvey(observePane(h, meta, sessionName).pane);
+        const added = turnsAfter.slice(turnsBefore.length);
+        assert.equal(added.length, 4, `expected 4 turns (1 primer + 3 queued), got ${added.length}`);
+        assert(added[0].human.includes(busyTok), 'primer turn missing token');
+        for (let i = 0; i < 3; i++) {
+          assert(added[i + 1].human.includes(toks[i]), `queued turn ${i + 1} out of order (expected ${toks[i]})`);
+        }
+        return { turnsStarted: added.length };
+      });
+
+      // Case (e): Antigravity only — message queued right as Stop arrives with pane still busy
+      if (meta.key === 'agy') {
+        await runCase('(e) agy stop race', async ({ turnsBefore, eventsBefore, checkSurvey }) => {
+          const busyTok = nonce('E0');
+          await sendToSession(sender, threadId, sessionName, `List 15 prime numbers with a short note each, then end with ${busyTok}.`);
+          await h.waitFor(() => readTranscriptTurns(h, meta, threadId, sessionName).length > turnsBefore.length, 60000);
+          const afterPrimerStart = readTranscriptTurns(h, meta, threadId, sessionName).length;
+          const stopEv = await h.waitFor(() => h.events.slice(eventsBefore).find(e => e.session === sessionName && e.type === 'turn-ended'), 120000);
+          const stopAt = stopEv.received_at || Date.now();
+
+          const { pane: paneAtStop, obs: obsAtStop } = observePane(h, meta, sessionName);
+          checkSurvey(paneAtStop);
+          if (!obsAtStop?.run?.active) {
+            await waitTurnsAndIdle({ meta, threadId, sessionName, turnsBefore: turnsBefore.length, expectedNew: 1, eventsBefore, timeoutMs: 120000 });
+            return {
+              turnsStarted: 1,
+              ok: true,
+              notExercised: 'Stop arrived after idle',
+              detail: 'not exercised: Stop arrived after idle',
+            };
+          }
+
+          const tok = nonce('E1');
+          const eventsAtQueue = h.events.length;
+          await sendToSession(sender, threadId, sessionName, `Reply with the single word ${tok} and nothing else.`);
+
+          // Poll transcript for the delivered turn's start and inspect pane for any Antigravity queue indicator.
+          let turnStartedAt = null;
+          let queueIndicatorSeen = false;
+          const startDeadline = Date.now() + 120000;
+          while (Date.now() < startDeadline) {
+            const { pane, obs } = observePane(h, meta, sessionName);
+            checkSurvey(pane);
+            if (/queued/i.test(pane) || (obs?.run?.active && obs?.composer && !obs.composer.empty)) {
+              queueIndicatorSeen = true;
+            }
+            const turnsNow = readTranscriptTurns(h, meta, threadId, sessionName);
+            if (turnsNow.length >= afterPrimerStart + 1) {
+              turnStartedAt = Date.now();
+              break;
+            }
+            await sleep(100);
+          }
+          assert(turnStartedAt !== null, 'timed out waiting for post-Stop turn start in transcript');
+
+          const turnsAfter = await waitTurnsAndIdle({ meta, threadId, sessionName, turnsBefore: turnsBefore.length, expectedNew: 2, eventsBefore: eventsAtQueue - 1, timeoutMs: 180000 });
+          const added = turnsAfter.slice(afterPrimerStart);
+          assert.equal(added.length, 1, `expected 1 post-Stop turn, got ${added.length}`);
+          assert(added[0].human.includes(tok), 'turn prompt missing token');
+          const latencyMs = turnStartedAt - stopAt;
+          const detail = `Stop-to-turn-start ${latencyMs} ms; paneQueueIndicator=${queueIndicatorSeen}`;
+          notes.push(`Antigravity (${role}) (e): ${detail}`);
+          return { turnsStarted: turnsAfter.length - turnsBefore.length, detail };
+        });
+      }
+
+      // Case (f): scripted browser-terminal takeover after paste
+      await runCase('(f) takeover Enter', async ({ turnsBefore, eventsBefore, keyCounter, checkSurvey }) => {
+        const tok = nonce('F');
+        const view = `deliv-${meta.key}-${role}`;
+        const generation = 'gen-1';
+        const paneInfo = await h.callHub(`/api/sessions/${encodeURIComponent(sessionName)}/pane?typing_view=${view}&typing_generation=${generation}`);
+        const typing = paneInfo.typing;
+        assert(typing && typing.session_instance, 'pane typing metadata missing');
+
+        await sendToSession(sender, threadId, sessionName, `Reply with the single word ${tok} and nothing else.`);
+
+        // Detect paste from machine message-start state or pane box state (not token text, which a chip or … can hide).
+        const pasteDeadline = Date.now() + 30000;
+        let pasted = false;
+        while (Date.now() < pasteDeadline) {
+          const { pane, obs, sessionObj } = observePane(h, meta, sessionName);
+          checkSurvey(pane);
+          const inst = sessionObj?.session_instance || typing.session_instance;
+          if (hasPastedAttempt(h.paths.machineState, inst) || (obs?.composer && (!obs.composer.empty || obs.composer.paste_indicator))) {
+            pasted = true;
+            break;
+          }
+          await sleep(25);
+        }
+        assert(pasted, 'Timed out waiting for paste in machine state or pane composer');
+
+        const acq = await h.callHub(`/api/sessions/${encodeURIComponent(sessionName)}/typing`, 'POST', {
+          op: 'acquire',
+          session_instance: typing.session_instance,
+          pane_generation: typing.pane_generation,
+          epoch: typing.epoch,
+          revision: typing.revision,
+          view,
+          generation,
+        });
+        assert(acq.ok && acq.typing, 'typing acquire failed');
+
+        let leaseState = acq.typing;
+        let leaseHeld = true;
+        try {
+          // Hold the lease for >= 15 s (longer than settle 1.5 s, paste-land 3 s, and Enter-continuation timings).
+          await sleep(15500);
+          const midTurns = readTranscriptTurns(h, meta, threadId, sessionName);
+          assert.equal(midTurns.length, turnsBefore.length, 'Wheelchair started turn while typing lease was held');
+
+          const batch = await keyCounter.sendTypingBatch(sessionName, {
+            session_instance: leaseState.session_instance,
+            pane_generation: leaseState.pane_generation,
+            epoch: leaseState.epoch,
+            revision: leaseState.revision,
+            view,
+            generation,
+            seq: 1,
+            entries: [{ key: 'Enter' }],
+          });
+          assert(batch.ok && batch.typing, 'typing batch Enter failed');
+          leaseState = batch.typing;
+        } finally {
+          if (leaseHeld) {
+            await h.callHub(`/api/sessions/${encodeURIComponent(sessionName)}/typing`, 'POST', {
+              op: 'release',
+              session_instance: leaseState.session_instance,
+              pane_generation: leaseState.pane_generation,
+              epoch: leaseState.epoch,
+              revision: leaseState.revision,
+              view,
+              generation,
+            }).catch(() => {});
+          }
+        }
+
+        const turnsAfter = await waitTurnsAndIdle({ meta, threadId, sessionName, turnsBefore: turnsBefore.length, expectedNew: 1, eventsBefore, timeoutMs: 120000 });
+        checkSurvey(observePane(h, meta, sessionName).pane);
+        const added = turnsAfter.slice(turnsBefore.length);
+        assert.equal(added.length, 1, `expected 1 turn after takeover Enter, got ${added.length}`);
+        assert(added[0].human.includes(tok), 'turn prompt missing token');
+        return { turnsStarted: added.length };
+      });
+    };
 
     for (const meta of providerList) {
       const account = status.accounts?.find(a => a.id === meta.accountId);
       const installed = status[meta.cli]?.installed !== false;
       if (!installed || !account || !account.logged_in) {
-        notSignedIn.push(`${meta.label} (${!installed ? 'CLI not installed' : 'CLI not signed in'})`);
+        notExercised.push(`${meta.label} (${!installed ? 'CLI not installed' : 'CLI not signed in'})`);
         continue;
       }
 
-      for (const role of ['lead', 'non-lead']) {
-        let threadId, sessionName;
-        try {
-          if (role === 'lead') {
-            const created = await h.callHub('/api/threads', 'POST', {
-              project: h.paths.clone,
-              machine: 'harness',
-              cli: meta.cli,
-              title: `Delivery check ${meta.key} lead`,
-            });
-            threadId = created.id;
-            sessionName = created.sessions.find(s => s.role === 'lead').name;
-          } else {
-            threadId = h.threadId;
-            const started = await h.agent({
+      // 1. Lead role
+      let leadThreadId, leadSessionName;
+      try {
+        await h.callHub('/api/settings/balancing', 'PUT', { lead_order: [meta.provider] });
+        const created = await h.callHub('/api/threads', 'POST', {
+          project: h.paths.clone,
+          machine: 'harness',
+          provider: meta.provider,
+          cli: meta.cli,
+          title: `Delivery check ${meta.key} lead`,
+        });
+        leadThreadId = created.id;
+        const leadSession = created.sessions.find(s => s.role === 'lead');
+        assert(leadSession && leadSession.cli === meta.cli, `lead CLI mismatch: expected ${meta.cli}, got ${leadSession?.cli}`);
+        leadSessionName = leadSession.name;
+        await waitReady(leadThreadId, leadSessionName, 120000);
+        await runRoleCases({ meta, role: 'lead', threadId: leadThreadId, sessionName: leadSessionName, sender: null });
+
+        // Start one real sub-lead (for the first signed-in provider) so it is backed by a live machine session
+        // and we also exercise sub-lead non-lead delivery once.
+        if (!sharedSublead) {
+          try {
+            const startedSub = await h.agent({
+              calling_session: leadSessionName,
               action: 'start',
-              role: 'worker',
-              provider: meta.provider,
+              role: 'sub-lead',
               tier: 'light',
-              attempt_id: `deliv-${meta.key}-${++attemptCounter}`,
-              brief: `Reply with the single word READY and nothing else.`,
+              attempt_id: `deliv-sublead-${meta.key}-${++attemptCounter}`,
+              brief: 'Reply with READY and wait for instructions.',
             });
-            sessionName = started.session.name;
-            if (started.session.status === 'waiting') throw new Error(`held by hub: ${started.session.waiting_reason}`);
-            if (started.session.provider !== meta.provider) throw new Error(`provider mismatch: got ${started.session.provider}`);
-          }
-
-          await waitReady(threadId, sessionName, 120000);
-
-          const runCase = async (caseId, fn) => {
-            const turnsBefore = readTranscriptTurns(h, meta, threadId, sessionName);
-            const eventsBefore = h.events.length;
-            const logBefore = machineLog().length;
-            const tBefore = await getThread(threadId);
-            const alertIdsBefore = new Set((tBefore?.cards || []).map(c => c.id));
-            let keysSent = 0;
-            let turnsStarted = 0;
-            let detail = '';
-            let ok = false;
-            try {
-              const res = await fn({ turnsBefore, eventsBefore });
-              keysSent = res.keysSent || 0;
-              turnsStarted = res.turnsStarted ?? 0;
-              detail = res.detail || '';
-              ok = res.ok !== false;
-            } catch (err) {
-              ok = false;
-              detail = err.message;
-              const currentTurns = readTranscriptTurns(h, meta, threadId, sessionName);
-              turnsStarted = Math.max(0, currentTurns.length - turnsBefore.length);
-            }
-            const logDelta = machineLog().slice(logBefore);
-            const draftMismatch = /draft_mismatch/.test(logDelta);
-            const alerts = await alertCardsFor(threadId, sessionName, alertIdsBefore);
-            const alertList = [
-              ...(draftMismatch ? ['draft_mismatch'] : []),
-              ...alerts.map(a => a.reason),
-            ];
-            if (alertList.length > 0) ok = false;
-            rows.push({
-              provider: meta.label,
-              role,
-              caseId,
-              turnsStarted,
-              keysSent,
-              alerts: alertList.length ? alertList.join(', ') : 'none',
-              ok,
-              detail,
-            });
-          };
-
-          // Case (a): short line
-          await runCase('(a) short line', async ({ turnsBefore, eventsBefore }) => {
-            const tok = nonce('A');
-            await sendToSession(role, threadId, sessionName, `Reply with the single word ${tok} and nothing else.`);
-            const turnsAfter = await waitTurnsAndIdle({ meta, threadId, sessionName, turnsBefore: turnsBefore.length, expectedNew: 1, eventsBefore });
-            const added = turnsAfter.slice(turnsBefore.length);
-            assert.equal(added.length, 1, `expected 1 turn, got ${added.length}`);
-            assert(added[0].human.includes(tok), 'turn prompt missing token');
-            if (meta.key === 'gpt') {
-              const pane = h.tmux('capture-pane', '-pt', sessionName).stdout;
-              const boxEmpty = !pane.includes(tok);
-              notes.push(`Codex (${role}) (a): turn started, box empty=${boxEmpty} (Check Once Built row 3)`);
-            }
-            return { turnsStarted: added.length, keysSent: 0 };
-          });
-
-          // Case (b): multiline + soft-wrap
-          await runCase('(b) multiline+wrap', async ({ turnsBefore, eventsBefore }) => {
-            const tok = nonce('B');
-            const longLine = `Line one (${tok}): ` + 'alpha '.repeat(40).trim();
-            const msg = `${longLine}\nLine two: reply with the single word ${tok} and nothing else.`;
-            await sendToSession(role, threadId, sessionName, msg);
-            const turnsAfter = await waitTurnsAndIdle({ meta, threadId, sessionName, turnsBefore: turnsBefore.length, expectedNew: 1, eventsBefore });
-            const added = turnsAfter.slice(turnsBefore.length);
-            assert.equal(added.length, 1, `expected 1 turn, got ${added.length}`);
-            assert(added[0].human.includes(tok), 'turn prompt missing token');
-            return { turnsStarted: added.length, keysSent: 0 };
-          });
-
-          // Case (c): narrow pane causing ellipsis / paste chip
-          await runCase('(c) narrow pane', async ({ turnsBefore, eventsBefore }) => {
-            const tok = nonce('C');
-            h.tmux('resize-window', '-t', sessionName, '-x', '30', '-y', '20');
-            try {
-              const msg = [
-                `Line 1 ${tok}`,
-                `Line 2 ${'x'.repeat(80)}`,
-                'Line 3',
-                'Line 4',
-                'Line 5',
-                `Reply with the single word ${tok} and nothing else.`,
-              ].join('\n');
-              await sendToSession(role, threadId, sessionName, msg);
-              const turnsAfter = await waitTurnsAndIdle({ meta, threadId, sessionName, turnsBefore: turnsBefore.length, expectedNew: 1, eventsBefore });
-              const added = turnsAfter.slice(turnsBefore.length);
-              assert.equal(added.length, 1, `expected 1 turn, got ${added.length}`);
-              assert(added[0].human.includes(tok), 'turn prompt missing token');
-              return { turnsStarted: added.length, keysSent: 0 };
-            } finally {
-              h.tmux('resize-window', '-t', sessionName, '-x', '200', '-y', '50');
-            }
-          });
-
-          // Case (d): 3 messages queued while agent is busy
-          await runCase('(d) 3 queued busy', async ({ turnsBefore, eventsBefore }) => {
-            const busyTok = nonce('D0');
-            await sendToSession(role, threadId, sessionName, `List the first 15 prime numbers with one sentence about each, then end with ${busyTok}.`);
-            // Wait for the primer turn to start in the transcript before queuing the 3 messages.
-            await h.waitFor(() => readTranscriptTurns(h, meta, threadId, sessionName).length > turnsBefore.length, 60000);
-            const afterPrimerStart = readTranscriptTurns(h, meta, threadId, sessionName).length;
-            const primerEvents = h.events.length;
-            const toks = [nonce('D1'), nonce('D2'), nonce('D3')];
-            for (const tok of toks) {
-              await sendToSession(role, threadId, sessionName, `Reply with the single word ${tok} and nothing else.`);
-            }
-            const turnsAfter = await waitTurnsAndIdle({ meta, threadId, sessionName, turnsBefore: afterPrimerStart, expectedNew: 3, eventsBefore: primerEvents, timeoutMs: 240000 });
-            const added = turnsAfter.slice(afterPrimerStart);
-            assert.equal(added.length, 3, `expected 3 queued turns, got ${added.length}`);
-            for (let i = 0; i < 3; i++) {
-              assert(added[i].human.includes(toks[i]), `turn ${i + 1} out of order (expected ${toks[i]})`);
-            }
-            return { turnsStarted: added.length, keysSent: 0 };
-          });
-
-          // Case (e): Antigravity only — message queued right as Stop arrives with pane still busy
-          if (meta.key === 'agy') {
-            await runCase('(e) agy stop race', async ({ turnsBefore, eventsBefore }) => {
-              const busyTok = nonce('E0');
-              await sendToSession(role, threadId, sessionName, `List 15 prime numbers with a short note each, then end with ${busyTok}.`);
-              await h.waitFor(() => readTranscriptTurns(h, meta, threadId, sessionName).length > turnsBefore.length, 60000);
-              const afterPrimerStart = readTranscriptTurns(h, meta, threadId, sessionName).length;
-              const stopEv = await h.waitFor(() => h.events.slice(eventsBefore).find(e => e.session === sessionName && e.type === 'turn-ended'), 120000);
-              const stopAt = Date.now();
-              const tok = nonce('E1');
-              await sendToSession(role, threadId, sessionName, `Reply with the single word ${tok} and nothing else.`);
-              const turnsAfter = await waitTurnsAndIdle({ meta, threadId, sessionName, turnsBefore: afterPrimerStart, expectedNew: 1, eventsBefore: h.events.length - 1, timeoutMs: 180000 });
-              const deliveredAt = Date.now();
-              const added = turnsAfter.slice(afterPrimerStart);
-              assert.equal(added.length, 1, `expected 1 turn, got ${added.length}`);
-              assert(added[0].human.includes(tok), 'turn prompt missing token');
-              notes.push(`Antigravity (${role}) (e): post-Stop delivery took ${deliveredAt - stopAt} ms; own-queue=${added.length === 1 ? 'no' : 'check'}`);
-              return { turnsStarted: added.length, keysSent: 0 };
-            });
-          }
-
-          // Case (f): scripted browser-terminal takeover after paste
-          await runCase('(f) takeover Enter', async ({ turnsBefore, eventsBefore }) => {
-            const tok = nonce('F');
-            const view = `deliv-${meta.key}-${role}`;
-            const generation = 'gen-1';
-            const paneInfo = await h.callHub(`/api/sessions/${encodeURIComponent(sessionName)}/pane?typing_view=${view}&typing_generation=${generation}`);
-            const typing = paneInfo.typing;
-            assert(typing && typing.session_instance, 'pane typing metadata missing');
-
-            await sendToSession(role, threadId, sessionName, `Reply with the single word ${tok} and nothing else.`);
-
-            // Poll tightly (25ms) for the paste to appear in the tmux pane before Wheelchair presses Enter.
-            const pasteDeadline = Date.now() + 30000;
-            let pasted = false;
-            while (Date.now() < pasteDeadline) {
-              if (h.tmux('capture-pane', '-pt', sessionName).stdout.includes(tok)) { pasted = true; break; }
-              await sleep(25);
-            }
-            assert(pasted, 'Timed out waiting for paste to appear in pane');
-
-            const acq = await h.callHub(`/api/sessions/${encodeURIComponent(sessionName)}/typing`, 'POST', {
-              op: 'acquire',
-              session_instance: typing.session_instance,
-              pane_generation: typing.pane_generation,
-              epoch: typing.epoch,
-              revision: typing.revision,
-              view,
-              generation,
-            });
-            assert(acq.ok && acq.typing, 'typing acquire failed');
-
-            // Verify Wheelchair sends no Enter while the typing lease is held.
-            await sleep(2500);
-            const midTurns = readTranscriptTurns(h, meta, threadId, sessionName);
-            assert.equal(midTurns.length, turnsBefore.length, 'Wheelchair started turn while typing lease was held');
-
-            const batch = await h.callHub(`/api/sessions/${encodeURIComponent(sessionName)}/typing`, 'POST', {
-              op: 'batch',
-              session_instance: acq.typing.session_instance,
-              pane_generation: acq.typing.pane_generation,
-              epoch: acq.typing.epoch,
-              revision: acq.typing.revision,
-              view,
-              generation,
-              seq: 1,
-              entries: [{ key: 'Enter' }],
-            });
-            assert(batch.ok && batch.typing, 'typing batch Enter failed');
-
-            await h.callHub(`/api/sessions/${encodeURIComponent(sessionName)}/typing`, 'POST', {
-              op: 'release',
-              session_instance: batch.typing.session_instance,
-              pane_generation: batch.typing.pane_generation,
-              epoch: batch.typing.epoch,
-              revision: batch.typing.revision,
-              view,
-              generation,
-            });
-
-            const turnsAfter = await waitTurnsAndIdle({ meta, threadId, sessionName, turnsBefore: turnsBefore.length, expectedNew: 1, eventsBefore, timeoutMs: 120000 });
-            const added = turnsAfter.slice(turnsBefore.length);
-            assert.equal(added.length, 1, `expected 1 turn after takeover Enter, got ${added.length}`);
-            assert(added[0].human.includes(tok), 'turn prompt missing token');
-            return { turnsStarted: added.length, keysSent: 1 };
-          });
-        } catch (err) {
-          rows.push({
-            provider: meta.label,
-            role,
-            caseId: 'session setup',
-            turnsStarted: 0,
-            keysSent: 0,
-            alerts: 'none',
-            ok: false,
-            detail: err.message,
-          });
-        } finally {
-          if (sessionName) {
-            await h.callMachine(`/v1/sessions/${encodeURIComponent(sessionName)}`, 'DELETE').catch(() => {});
+            const subName = startedSub.session.name;
+            if (startedSub.session.status === 'waiting') throw new Error(`held by hub: ${startedSub.session.waiting_reason}`);
+            await waitReady(leadThreadId, subName, 120000);
+            sharedSublead = { threadId: leadThreadId, sessionName: subName, providerKey: meta.key };
+            await runRoleCases({ meta, role: 'sub-lead', threadId: leadThreadId, sessionName: subName, sender: leadSessionName });
+          } catch (err) {
+            rows.push({ provider: meta.label, role: 'sub-lead', caseId: 'session setup', turnsStarted: 0, keysSent: 0, alerts: 'none', ok: false, detail: err.message });
           }
         }
+      } catch (err) {
+        rows.push({ provider: meta.label, role: 'lead', caseId: 'session setup', turnsStarted: 0, keysSent: 0, alerts: 'none', ok: false, detail: err.message });
+      }
+
+      // 2. Worker role (started by the live sharedSublead so pollDead never kills the caller)
+      let workerName;
+      try {
+        if (!sharedSublead) throw new Error('no live sub-lead available to start worker');
+        const started = await h.agent({
+          calling_session: sharedSublead.sessionName,
+          action: 'start',
+          role: 'worker',
+          provider: meta.provider,
+          tier: 'light',
+          attempt_id: `deliv-worker-${meta.key}-${++attemptCounter}`,
+          brief: 'Reply with the single word READY and nothing else.',
+        });
+        workerName = started.session.name;
+        if (started.session.status === 'waiting') throw new Error(`held by hub: ${started.session.waiting_reason}`);
+        if (started.session.provider !== meta.provider) throw new Error(`provider mismatch: got ${started.session.provider}`);
+        await waitReady(sharedSublead.threadId, workerName, 120000);
+        await runRoleCases({ meta, role: 'worker', threadId: sharedSublead.threadId, sessionName: workerName, sender: sharedSublead.sessionName });
+      } catch (err) {
+        rows.push({ provider: meta.label, role: 'worker', caseId: 'session setup', turnsStarted: 0, keysSent: 0, alerts: 'none', ok: false, detail: err.message });
+      } finally {
+        if (workerName) {
+          await h.callMachine(`/v1/sessions/${encodeURIComponent(workerName)}`, 'DELETE').catch(() => {});
+        }
+      }
+
+      if (leadSessionName && (!sharedSublead || sharedSublead.threadId !== leadThreadId)) {
+        await h.callMachine(`/v1/sessions/${encodeURIComponent(leadSessionName)}`, 'DELETE').catch(() => {});
       }
     }
   } finally {
@@ -411,12 +678,7 @@ async function runDelivery(selectedProviders, options = {}) {
     ...rows.map(r => `| ${r.provider} | ${r.role} | ${r.caseId} | ${r.turnsStarted} | ${r.keysSent} | ${r.alerts} | ${r.ok ? 'PASS' : 'FAIL'} | ${String(r.detail || '').replace(/\|/g, '\\|').replace(/\s+/g, ' ')} |`),
     '',
     '## Not exercised',
-    '- Machine crash between paste and Enter',
-    '- Raw `tmux attach` typing',
-    '- Missing Antigravity Stop',
-    '- Provider-queued timeout',
-    '- Hub restart mid-chain',
-    ...notSignedIn.map(item => `- ${item}`),
+    ...notExercised.map(item => `- ${item}`),
   ];
   if (notes.length) {
     lines.push('', '## Observations', ...notes.map(n => `- ${n}`));
@@ -428,6 +690,10 @@ async function runDelivery(selectedProviders, options = {}) {
   process.stdout.write(markdown);
   console.log(`\nReport written to: ${outPath}`);
 
+  if (rows.length === 0) {
+    console.error('nothing exercised');
+    return { exitCode: 1, outPath, rows };
+  }
   const anyFailed = rows.some(r => !r.ok);
   return { exitCode: anyFailed ? 1 : 0, outPath, rows };
 }
