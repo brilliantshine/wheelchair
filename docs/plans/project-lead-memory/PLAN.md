@@ -217,7 +217,7 @@ Update the project-lead role and the [assistant and project lead guide](../../gu
 | T4 | Update project-lead instructions and guide, and verify fresh machine copies (tricky) | Project-lead role, guide and machine project-lead fixture | Standard GPT (gpt-6.1-terra) | wc-e3ed47db7e64-worker-4 | Machine project lead and message-start, protocol rules | done |
 | T5 | Bind chat corrections to the delivered human turn (tricky) | Machine provenance relay and hub correction proof helper | Standard GPT high (gpt-6.1-terra) | wc-e3ed47db7e64-worker-11 | Project memory proof and machine project lead suites | done |
 | R1 | Bring pre-existing project lead fixtures up to the admission contract (tricky) | Queue and attachment fixtures, known paths fixture and shared fake machine | Standard GPT (gpt-6.1-terra) | wc-e3ed47db7e64-worker-15 | Targeted queue and project lead fixtures | in_progress |
-| R2 | Preserve existing CLI error field order (tricky) | WC CLI | Light GPT | | CLI and memory rendering validation | pending |
+| R2 | Preserve existing CLI error field order (tricky) | WC CLI | Light GPT (gpt-6-luna) | wc-e3ed47db7e64-worker-16 | CLI and memory rendering validation | in_progress |
 | R3 | Preserve current lead selection with older Threads summary data (tricky) | Threads browser page | Standard GPT | | Threads duplicate paths and C4 | pending |
 | R4 | Preserve ordinary split dispatch while fencing project leads (tricky) | Hub sessions delivery | Standard GPT | | Missed-turn-end, comparison delivery, removal and C5 | pending |
 | R5 | Make the gallery modified-click test wait for navigation (tricky) | Existing gallery browser fixture | Light GPT | | Gallery modified-click check | pending |
