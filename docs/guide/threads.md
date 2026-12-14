@@ -73,7 +73,7 @@ Source: `viewer/pages/thread.js:5585-5591`, `viewer/pages/thread.js:6250-6267`, 
 
 ### Can I take back a queued message?
 
-Tap **Take back** on a queued message to remove it from the queue and put its text back in the input box. On the thread page, attached files return as removable chips. In the assistant or project-lead pop-up, attached-file lines stay as text in the input box.
+Tap **Take back** on a queued message to remove it from the queue and put its text back in the input box. Attached files return as removable chips on the thread page and in the project-lead pop-up. In the personal assistant pop-up, attached-file lines stay as text in the input box.
 
 If the message was already delivered, the app tells you. If delivery already started and its outcome is still uncertain, it shows **may already be sent** instead and **Take back** stays unavailable until the machine confirms whether the lead received it (timeouts do not clear ownership). For ordinary deliveries, once the machine confirms the message was not sent—or rejects a provider-local command such as a Claude slash command or shell-mode prefix before input—**Take back** becomes available again. A message retained for review after terminal takeover remains available as **may already be sent** without **Take back**, **Send now** or **Retry delivery**. Confirmed sent messages appear in thread chat even if the provider transcript is temporarily unavailable, and merge once when the transcript returns.
 
