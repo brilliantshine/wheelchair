@@ -15,6 +15,12 @@ verified-by:
   - round: 2
     lane: Gemini gemini-4-neon
     checks: Standard GPT and Gemini implementation with GPT T12–T15 remediation
+  - round: 3
+    lane: GPT gpt-6.2-sol
+    checks: Standard GPT and Gemini implementation with GPT T16 remediation
+  - round: 3
+    lane: Gemini gemini-4-neon
+    checks: Standard GPT and Gemini implementation with GPT T16 remediation
 ---
 
 # Completion Report — Attach files in project-lead chat
@@ -216,3 +222,9 @@ C1 passed on the integrated revision `442b964fb4941a8d6284ebb2df16d87384fd43e1` 
 
   1 passed (1.9s)
 ```
+
+### Attempt 3 · Literal text in a queued file message
+
+Both independent verifiers checked `973b8103612da9fd9fa96365b767fac3e22b2d2d`. C1, both T16 custody cases, the three Spec commands and the dedicated checks passed. The picker viewer suite passed 256 tests. Its selected machine files passed 1,213 tests, skipped one and reported the same baseline name-guard failure at the same two source lines. Both verifiers reproduced that comparison failure.
+
+The GPT verifier identified a must-fix gap in ordinary project-lead use. A user-authored file message with the literal `[wc:project-lead]` prefix can be misattributed while queued and rejected by Take back. [Remediation 3](REMEDIATION-3.md) records the exact reproduction and T17 brief. The full run awaits a clean independent round.
