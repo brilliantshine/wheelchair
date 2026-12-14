@@ -40,17 +40,20 @@ async function archiveFixture(page, id, options = {}) {
       await hold304();
       return route.fulfill({ status: 304, headers: etag ? { etag } : {} }).catch(() => {});
     }
-    const snapshot = await fetchUnconditionalChat(route);
-    let upstream = snapshot.response, json = snapshot.json;
     const url = new URL(route.request().url());
-    if (url.searchParams.has('compact')) {
-      // Keep compact pagination for the page, but never ask for a pending-only delta.
-      url.searchParams.delete('pending'); url.searchParams.delete('pending_at');
-      const headers = { ...route.request().headers() }; delete headers['if-none-match'];
-      upstream = await route.fetch({ url: url.toString(), headers });
-      json = await upstream.json();
-      if (!json.thread) json.thread = snapshot.json.thread;
+    // Preserve compact pagination and request a complete snapshot instead of a pending-only delta.
+    url.searchParams.delete('pending');
+    url.searchParams.delete('pending_at');
+    const requestHeaders = { ...route.request().headers() };
+    delete requestHeaders['if-none-match'];
+    const upstream = await route.fetch({ url: url.toString(), headers: requestHeaders });
+    if (!upstream.ok()) return route.fulfill({ response: upstream }).catch(() => {});
+    const json = await upstream.json();
+    if (json && !json.thread && url.searchParams.has('compact')) {
+      const snapshot = await fetchUnconditionalChat(route);
+      json.thread = snapshot.json?.thread;
     }
+    if (!json?.thread) return route.fulfill({ response: upstream }).catch(() => {});
     // A read taken now shows the fields as they are now, which is what makes a held one stale later.
     const shown = JSON.parse(JSON.stringify(state.fields));
     if (hold) { state.holdChat = null; await hold(route, upstream); }
