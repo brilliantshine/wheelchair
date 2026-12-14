@@ -172,7 +172,7 @@ n### Round 1 — 2026-12-13
 | T3 | tricky: Serialize project-lead draft mutations and retain structured transcript rendering | Project-lead draft store and prior transcript changes | Standard, GPT gpt-6.1-terra (high) | wc-e2825bec7f77-worker-6 | Draft-store fixtures and Spec browser command | done |
 | T4 | tricky: Admit and recover file handoffs in the existing project-lead action | Hub project-lead dispatch, handoff transaction and dedicated tests | Standard, Gemini gemini-4-hydrogen (high) | wc-e2825bec7f77-worker-12 | Spec hub command | in_progress |
 | T5 | tricky: Carry accepted associations to lead delivery and public history | Hub authenticated route, delivery, sent records, spill and transcript projection, tests | Standard, Gemini gemini-4-hydrogen | wc-e2825bec7f77-worker-14 | Spec hub command | in_progress |
-| T6 | tricky: Connect shared draft and upload behavior in full chat | Full-chat browser, shared draft send-clear and credential reconciliation, and scenario tests | Standard, Gemini gemini-4-hydrogen (high) | wc-e2825bec7f77-worker-11 | Spec browser command | in_progress |
+| T6 | tricky: Connect shared draft and upload behavior in full chat | Full-chat browser, shared draft send-clear and credential reconciliation, and scenario tests | Standard, Gemini gemini-4-hydrogen (high) | wc-e2825bec7f77-worker-11 | Spec browser command | done |
 | T7 | tricky: Connect shared draft and upload behavior in popup | Popup browser files and popup, cross-view and C1 scenario tests | Standard, pending placement | — | Spec browser command and C1 | pending |
 | T8 | tricky: Expose the scoped action CLI and document files and handoff | Agent CLI, role, guide/index and app API | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-7 | Spec hub command | done |
 | T9 | tricky: Recover trusted source attachment references from durable and current lead input | New scoped history helper, tests and report | Standard, Gemini gemini-4-hydrogen | wc-e2825bec7f77-worker-13 | Spec hub command and attachment history fixtures | in_progress |
@@ -213,3 +213,9 @@ n### Round 1 — 2026-12-13
 - 2026-12-14 — Choice: T2, display names: strip path components and ASCII/C1 control characters and fall back to the sanitized machine basename.
 - 2026-12-14 — Choice: T2, take-back and projections: use own-property recovery and idempotent ACK, and omit private recovery/staging records from public thread listing and chat.
 - 2026-12-14 — Choice: T2, fixtures: exercise both failed startup and real machine early upload across an HTTP hub restart over shared state and cache directories.
+
+- 2026-12-14 — T6 accepted (band: self): 46 targeted browser and seven store checks passed, including no-op then edit without reload, exact whitespace, incomplete upload retry, stale Send and in-flight removal. Checkpoint pla-t6-2-accept enrolled the accepted full-chat screenshot. T7 owns popup and C1.
+- 2026-12-14 — Choice: T6, draft versioning: track actual text/pause/conflict edit generation and independent captured entry clear identity/version so stale work preserves later changes without losing the in-flight reference.
+- 2026-12-14 — Choice: T6, editor lifecycle: disable controls through initialization, retry failed storage initialization on poll, avoid caching synchronous no-op flush and signal promises, and retain the dirty edit's merge base.
+- 2026-12-14 — Choice: T6, Send and transcript: require complete staged ref/file/name, post exact text, reconcile using existing queue ID and original-text information with a project-lead legacy trimming fallback, and show optimistic file chips.
+- 2026-12-14 — Choice: T6, reconciliation UI: present current, alternative and combined conflict choices inline using the existing warning styling.
