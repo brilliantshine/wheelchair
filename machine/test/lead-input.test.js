@@ -2351,6 +2351,7 @@ test('first scan settles a linked discard and cancels Resume chat without stoppi
   };
   const adapter = connectors.machine('claude');
   const originalEvidence = adapter.leadInputEvidence;
+  const originalFindTranscript = adapter.findTranscript;
   try {
     await api(env, 'POST', `/v1/lead-input/${session.name}/enroll`, { enrollment_id: 'first-discard' });
     const id = 'first-discard-update';
@@ -2379,6 +2380,11 @@ test('first scan settles a linked discard and cancels Resume chat without stoppi
     }
     adapter.leadInputEvidence = originalEvidence;
     rec.disposition = 'pending';
+    rec.boundary = { kind: 'absent', cli: 'claude', cli_session_id: session.cli_session_id, account: rec.account };
+    adapter.findTranscript = async ({ cli_session_id }) => {
+      assert.equal(cli_session_id, session.cli_session_id);
+      return transcript;
+    };
     await fs.appendFile(transcript, JSON.stringify(discard('queue-one')) + '\n');
     const evidence = await originalEvidence(session, rec, idle);
     assert.equal(evidence.reason, 'queued_discarded');
@@ -2393,10 +2399,12 @@ test('first scan settles a linked discard and cancels Resume chat without stoppi
     const saved = JSON.parse(await fs.readFile(path.join(env.state, 'sessions.json'), 'utf8'))[session.name].lead_input.receipts[id];
     assert.equal(saved.disposition, 'unsent');
     assert.equal(saved.reason, 'queued_discarded');
+    assert.equal(saved.boundary.file, transcript);
     assert.deepEqual(saved.transcript_record, evidence.transcript_record);
     assert.equal(saved.text, undefined);
   } finally {
     adapter.leadInputEvidence = originalEvidence;
+    adapter.findTranscript = originalFindTranscript;
     await env.close();
   }
 });

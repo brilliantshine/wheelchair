@@ -85,7 +85,10 @@ function hasBoundQueueDiscard(rec, ev) {
       && bound.offset === observed.offset && bound.end_offset === observed.end_offset
       && bound.queued_id === observed.queued_id;
   }
-  const boundary = rec.boundary;
+  const savedBoundary = rec.boundary;
+  const boundary = savedBoundary?.kind === 'absent' ? ev.boundary : savedBoundary;
+  if (savedBoundary?.kind === 'absent' && (boundary?.cli_session_id !== savedBoundary.cli_session_id
+      || boundary?.account !== rec.account)) return false;
   return Boolean(rec.attempt_id && rec.enter_attempted && boundary?.kind === 'file'
     && typeof boundary.file === 'string' && boundary.file
     && Number.isSafeInteger(boundary.dev) && Number.isSafeInteger(boundary.ino)
