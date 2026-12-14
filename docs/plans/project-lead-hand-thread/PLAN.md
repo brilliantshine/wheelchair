@@ -1,6 +1,6 @@
 ---
 slug: project-lead-hand-thread
-status: ready-for-review
+status: approved
 created: 2026-12-14
 ---
 
@@ -39,6 +39,30 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | D13 | Split automatic mid-turn empty-queue crash recovery for delegated turns into its own follow-up thread (`f46e310e-b41f-4fc0-9ce0-bdcd91e849de`, Round 6). Keep persisted `dest._project_delegations` on disk and existing pending follow-update / user-message recovery in this thread. | Chosen by Collin (`f46e310e-b41f-4fc0-9ce0-bdcd91e849de`): lets the main handoff feature move cleanly to building while giving mid-turn empty-queue crash recovery its own focused thread. | user |
 
 ## Spec
+
+### Architecture Overview
+
+```mermaid
+flowchart LR
+  User["Collin (Project chat or Target thread)"]
+  PL["Project lead"]
+  Store["dest._project_delegations"]
+  Follow["project-follow & delivery (v2)"]
+  Fence["Machine + Hub scoped fence"]
+  Target["Target thread (lead & helpers)"]
+  Researcher["Read-only researcher helper"]
+
+  User -->|"Ask to hand off thread"| PL
+  PL -->|"delegate (withFollowAndSourceLock)"| Store
+  Store -->|"active delegation_id + target finish"| Follow
+  Target -->|"cards, milestones, blockers"| Follow
+  Follow -->|"delegated follow-update + submit_id"| Fence
+  Fence -->|"allowedTargets intersect active delegation_id"| Target
+  Fence -->|"escalation cards / finish notice"| User
+  User -->|"One-tap Stop"| Store
+  PL -->|"Project chat only"| Researcher
+  Researcher -->|"Visible reply"| User
+```
 
 ### Mockups
 
@@ -111,7 +135,7 @@ Each `target_finish` has an exact satisfaction predicate (`isFinishSatisfied(sou
 - **Finish reached:** When `plan_approved`, `done`, `merged`, or `package_finished` is delivered for a delegated thread, the delegation stays active for that final turn so the project lead can inspect the thread and call `stop-delegation <id> --reason finish_reached --summary "<text>"`.
 - **Crash & restart recovery:**
   - Delegations are persisted on disk in `dest._project_delegations` and survive restarts.
-  - Ordinary pending follow-update recovery (`project-follow-recovery.js`) and user-message recovery (`project-lead.js`) continue to work unchanged; when a new follow-update arrives for an active delegation (or Collin sends a message), the project lead recovers and resumes normally.
+  - Ordinary pending follow-update recovery (`project-follow-recovery.js:168,1043`) and user-message recovery (`project-lead.js:310`) continue to work unchanged: when a new follow-update arrives for an active delegation (or Collin sends a message) and no earlier delivery is uncertain, the project lead recovers and resumes normally; when an earlier delivery is uncertain, both paths still defer to the existing manual **Resume chat** requirement.
   - Automatic recovery when the project lead crashes mid-turn after the last delegated update was already consumed and the pending queue is empty is split to a follow-up thread per D13.
 
 #### 1.4 CLI & Hub actions (distinct from `e2825bec7f77`'s `handoffs`)
@@ -155,7 +179,7 @@ In `viewer/app/project-follow.js`:
      - `/v1/agent/cards` (`:7798`): `"read-only"` keeps the 403 block; `"delegated"` permits ONLY `question | needs | resolve | retract`, stamps `follow_update_submit_id: fence.submit_id`, and relays **synchronously** to hub (`503` if hub unreachable; never spooled offline).
      - `/v1/agent/session` (`:7754`): when `fence.mode !== 'none'` (BOTH `"read-only"` AND `"delegated"`), allow only `list` and block `start | stop` with `403 'cannot start or stop helpers during a follow-update turn'` (preventing async researcher results from escaping the delegated turn fence).
    - **Hub `followTurnScope(thread, sessionName, submitId)` (`viewer/app/project-follow-delivery.js`):**
-     - `applyConsumed` (`:503-527`) persists `delegated_targets: [{ thread_id, delegation_id }]` and `submit_id` on `target._follow_update_turn`.
+     - `applyConsumed` (`:499-527`) persists `delegated_targets: [{ thread_id, delegation_id }]` and `submit_id` on `target._follow_update_turn` only inside its existing `if (target.live)` turn-recording block (preserving the `evidence.turn_ended` branch and leaving ended-lead stamping to the D13 follow-up).
      - If `submitId` is present (machine tagged this request as a delegated follow-update call) but no matching active `target._follow_update_turn` or live `reserved` (never `uncertain` or `detached`) `next._lead_input` exists for `submitId` → return `{ fenced: true, mode: "read-only", allowedTargets: new Set() }` (refuse stale/ended tagged calls; never fall through to `{ fenced: false }`).
      - Outside a follow-update turn (and with no `submitId`): `{ fenced: false }`.
      - During a follow-update turn: **require** a non-empty `submitId` matching the active `target._follow_update_turn.submit_id` or live `reserved` head `next._lead_input.id` / `next.submit_id` (`sessions.js:1714,2524`, with `kind === 'follow_update' && follow_update_delegated === true`). Without a matching machine-stamped `submitId`, return `{ fenced: true, mode: "read-only", allowedTargets: new Set() }`.
@@ -443,9 +467,9 @@ npm --prefix viewer run test:browser -- test/app-assistant-popup.spec.js
 
 ### Round 7 — 2026-12-14
 
-**Lanes:** pending (intent + mechanics, cross-family).
+**Lanes:** gemini / gemini-4-neon (intent); gpt / gpt-6.2-sol (mechanics); cross-family: yes.
 
-**Input:** `5c63baff5dc0547da24a0e1b4cb500a6fef78758`. **State:** reserved.
+**Input:** `5c63baff5dc0547da24a0e1b4cb500a6fef78758`. **Outcome:** clean.
 
 **Changed since Round 6:**
 - Decision Log: added D13 splitting automatic mid-turn empty-queue crash recovery into follow-up stub `0513716d-04bd-4df1-a89e-8eadcb855d8f` (`f46e310e-b41f-4fc0-9ce0-bdcd91e849de`).
@@ -453,6 +477,9 @@ npm --prefix viewer run test:browser -- test/app-assistant-popup.spec.js
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+| intent | — | No findings. | clean | — |
+| mechanics | minor | §1.3 recovery wording should qualify that both existing recovery paths still defer to manual **Resume chat** when an earlier delivery is uncertain (`project-follow-recovery.js:168,1043`, `project-lead.js:310`). | upheld | Qualified §1.3 recovery wording to preserve the existing uncertain-delivery **Resume chat** requirement. |
+| mechanics | minor | §2.2 should explicitly state that `applyConsumed` stamps delegation metadata only inside its existing `if (target.live)` block (`project-follow-delivery.js:499-527`), preserving `evidence.turn_ended` and leaving ended-lead stamping to D13. | upheld | Clarified §2.2 `applyConsumed` to stay strictly inside `if (target.live)` and preserve `evidence.turn_ended`. |
 |------|----------|---------|--------------|------------|
 
 ## Prior Work
