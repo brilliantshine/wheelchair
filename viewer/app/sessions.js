@@ -2414,11 +2414,39 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
     delete next._managed_retry;
     next.submit_id = crypto.randomUUID();
   }
+  const cli = target.cli || cliOf(target.provider);
+  const deliveryMarker = !managedEligible && thread.project_lead && target.role === 'lead'
+    && next.source === 'user' && next.attachments?.length
+    && next.attachments.every(item => item?.ref && item.file && typeof item.path === 'string' && path.isAbsolute(item.path))
+    && cli && connectors.hub(cli).fileDeliveryMarker;
+  const priorDelivery = next._file_delivery;
+  if (priorDelivery && (!deliveryMarker || priorDelivery.submit_id !== next.submit_id
+    || priorDelivery.session !== target.name || priorDelivery.machine !== thread.machine
+    || priorDelivery.thread !== thread.id || priorDelivery.entry_id !== next.id
+    || priorDelivery.session_instance !== (target.session_instance ?? null))) return false;
+  // A submit with an unknown legacy outcome must replay its original bytes.
+  const reserveFileDelivery = deliveryMarker && !hadSubmitId;
+  const correlation = reserveFileDelivery ? crypto.randomBytes(24).toString('hex') : null;
+  const marker = correlation ? deliveryMarker(correlation) : '';
+  if (marker) submitted += marker;
   const followRecord = followThrough.reserve(thread, target, next, { retrying: hadSubmitId, midTurn });
   const show = followThrough.publication(thread, target, next, { midTurn });
   const unmarked = submitted;
-  if (!savedPayload && next.submit_id) submitted = followThrough.publish(thread, target, next, followRecord, submitted, { show });
-  const marked = Boolean(followRecord) || typeof next.private === 'boolean' || submitted !== unmarked;
+  if (priorDelivery) {
+    submitted = priorDelivery.payload;
+    deliveredStyleVersion = priorDelivery.style_version;
+  } else if (!savedPayload && next.submit_id) {
+    submitted = followThrough.publish(thread, target, next, followRecord, submitted, { show });
+  }
+  const marked = priorDelivery?.marked ?? (Boolean(followRecord) || typeof next.private === 'boolean' || submitted !== unmarked);
+  if (reserveFileDelivery) {
+    next.raw_text ??= next.text;
+    next._file_delivery = {
+      thread: thread.id, machine: thread.machine, session: target.name,
+      session_instance: target.session_instance ?? null, entry_id: next.id, submit_id: next.submit_id,
+      correlation, payload: submitted, marked, style_version: deliveredStyleVersion,
+    };
+  }
   const submittedAt = new Date().toISOString();
   let legacyTransitionToDispatch = false;
   const now = new Date().toISOString();
@@ -2447,7 +2475,7 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
   }
   const splitOrdinary = split && !midTurn && !next.send_now_priority && !next.restart_context
     && next.source !== 'consultation' && (target.role !== 'lead' || currentLiveLead(thread)?.name === target.name);
-  if ((splitOrdinary && !hadSubmitId) || (marked && next.source !== 'consultation') || pinLegacy || legacyTransitionToDispatch || backfilledLegacyPin || (!hadSubmitId && (protectedLead || (!special(thread) && target.role === 'lead') || next.restart_context) && next.source !== 'consultation')) await hub.save(thread);
+  if (reserveFileDelivery || (splitOrdinary && !hadSubmitId) || (marked && next.source !== 'consultation') || pinLegacy || legacyTransitionToDispatch || backfilledLegacyPin || (!hadSubmitId && (protectedLead || (!special(thread) && target.role === 'lead') || next.restart_context) && next.source !== 'consultation')) await hub.save(thread);
   const guard = managedEligible && target.managed_turn_guard
     ? { generation: target.managed_turn_guard.generation, delivery_id: target.managed_turn_guard.delivery_id }
     : undefined;
@@ -2753,7 +2781,7 @@ async function recordDelivery(hub, thread, target, next, {
     }
     thread.sent.push({
       to: target.name,
-      text: marked ? followThrough.strip(submitted) : submitted,
+      text: next._file_delivery ? next.text : marked ? followThrough.strip(submitted) : submitted,
       ...(followRecord ? { follow_id: followRecord.id } : {}),
       ...(typeof next.private === 'boolean' ? { private: next.private } : {}),
       source: next.source,

@@ -815,6 +815,7 @@ function clearEntryReservation(entry, { preservePriority = false } = {}) {
   delete entry.submit_id;
   delete entry._lead_input;
   delete entry._managed_retry;
+  delete entry._file_delivery;
   if (!preservePriority) {
     delete entry.send_now_priority;
     delete entry.send_now_at;

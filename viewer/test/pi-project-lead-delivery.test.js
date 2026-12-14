@@ -1,0 +1,318 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const http = require('node:http');
+const path = require('node:path');
+const { api, event, waitForHubEffect } = require('./helpers/app');
+const { startMachine } = require('./helpers/app-machine');
+const { makeDir, startServer } = require('./helpers/server');
+const { emptyThread } = require('../app/threads');
+const { Hub } = require('../app/hub');
+const pi = require('../../connectors').hub('pi');
+const { splitFollowTrailer, followHash } = require('../../connectors/hub-common');
+const { closeHttpServer, trackHttpConnections } = require('../../test-support/http-teardown');
+
+const native = (id, role, text) => JSON.stringify({
+  type: 'message', id, timestamp: new Date().toISOString(), message: { role, content: [{ type: 'text', text }] },
+}) + '\n';
+
+async function fixture(t) {
+  const state = await makeDir('pi-project-lead-');
+  const uploadsDir = path.join(state, 'fake-machine', 'uploads');
+  const machine = await startMachine('pi-fixture-secret', { uploadsDir });
+  const attempts = [], receipts = new Map();
+  let beforeSubmit, beforeTranscript;
+  const proxy = http.createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url, 'http://machine');
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const bytes = Buffer.concat(chunks);
+      const answer = (body) => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+      if (url.pathname === '/v1/uploads/resolve') {
+        const { thread_id, files } = JSON.parse(bytes);
+        const paths = files.map(file => ({ file, path: path.join(uploadsDir, thread_id, file) }));
+        await Promise.all(paths.map(item => fs.access(item.path)));
+        return answer({ files: paths });
+      }
+      if (req.method === 'POST' && url.pathname === `/v1/sessions/${lead.name}/submit`) {
+        const submitted = JSON.parse(bytes);
+        attempts.push(submitted);
+        if (await beforeSubmit?.(submitted) === 'drop') return res.destroy();
+        receipts.set(submitted.submit_id, 'running');
+        return answer({ ok: true });
+      }
+      if (req.method === 'GET' && url.pathname.startsWith(`/v1/sessions/${lead.name}/submit/`)) {
+        const id = url.pathname.split('/').at(-1);
+        return answer({ submission: { id, state: receipts.get(id) || 'unknown' } });
+      }
+      if (beforeTranscript && url.pathname === `/v1/sessions/${lead.name}/transcript`) {
+        const wait = beforeTranscript;
+        beforeTranscript = undefined;
+        await wait();
+      }
+      const response = await fetch(`http://127.0.0.1:${machine.port}${req.url}`, {
+        method: req.method, headers: req.headers, ...(req.method === 'GET' ? {} : { body: bytes }),
+      });
+      res.writeHead(response.status, { 'content-type': response.headers.get('content-type') || 'application/json' });
+      res.end(Buffer.from(await response.arrayBuffer()));
+    } catch (error) { res.writeHead(500).end(JSON.stringify({ error: error.message })); }
+  });
+  const sockets = trackHttpConnections(proxy);
+  t.after(async () => {
+    await closeHttpServer(proxy, sockets);
+    await machine.stop();
+  });
+  await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve));
+  const record = { ...emptyThread({ machine: 'hub', project: '/tmp/project' }), project_lead: true, provider: 'openrouter', cli: 'pi' };
+  const lead = { name: `wc-${record.id}-lead`, thread_id: record.id, role: 'lead', cli: 'pi', provider: 'openrouter',
+    status: 'ready', ready: true, live: true, turn_ended: true, queue: [], created_at: record.created_at, session_instance: 'pi-fixture' };
+  record.sessions.push(lead);
+  machine.sessions.set(lead.name, { ...lead, running: true, transcript: '', transcriptGeneration: 'pi-native-fixture' });
+  await fs.writeFile(path.join(state, 'settings.json'), JSON.stringify({ project_leads: 'on' }));
+  await fs.writeFile(path.join(state, 'machines.json'), JSON.stringify({
+    hub: { name: 'hub', address: '127.0.0.1', port: proxy.address().port, secret: machine.secret },
+  }));
+  const file = path.join(state, 'threads', record.id + '.json');
+  await fs.mkdir(path.dirname(file));
+  await fs.writeFile(file, JSON.stringify(record));
+  const ctx = { state, machine, server: await startServer({ stateDir: state }) };
+  t.after(() => ctx.server.stop());
+  const root = `/threads/${record.id}`;
+  return {
+    ctx, root, state, record, lead, attempts, receipts, uploadsDir,
+    get stored() { return fs.readFile(file, 'utf8').then(JSON.parse); },
+    async update(change) {
+      const current = await this.stored;
+      change(current);
+      await fs.writeFile(file, JSON.stringify(current));
+    },
+    onSubmit(callback) { beforeSubmit = callback; },
+    onNextTranscript(callback) { beforeTranscript = callback; },
+    append(...rows) { machine.sessions.get(lead.name).transcript += rows.join(''); },
+    rotateTranscript() { machine.sessions.get(lead.name).transcriptGeneration += '-next'; },
+    async upload(name) {
+      const url = `${ctx.server.url}/api${root}/uploads?name=${encodeURIComponent(name)}`;
+      const response = await fetch(url, { method: 'POST', headers: { 'x-graph-token': ctx.server.token, origin: new URL(url).origin,
+        'content-type': 'application/octet-stream' }, body: name });
+      const uploaded = await response.json();
+      assert.equal(response.status, 201, JSON.stringify(uploaded));
+      return uploaded;
+    },
+    send(text, files) { return api(ctx, root + '/messages', { method: 'POST', body: { text, attachment_refs: files.map(item => item.ref) } }); },
+  };
+}
+
+async function projections(f, check, { coldBoth = false } = {}) {
+  for (const [index, suffix] of ['', '?compact=1', '', '?compact=1'].entries()) {
+    if (coldBoth && index < 2) f.rotateTranscript();
+    const chat = await api(f.ctx, f.root + '/chat' + suffix);
+    assert.equal(chat.status, 200, JSON.stringify(chat.body));
+    const rows = suffix ? chat.body.page.rows.map(row => row.item) : chat.body.items;
+    assertPrivate(f, chat.body);
+    check(rows.filter(Boolean));
+  }
+}
+
+function assertPrivate(f, body) {
+  const wire = JSON.stringify(body);
+  assert.ok(!wire.includes(f.uploadsDir), 'machine upload path in projection');
+  assert.doesNotMatch(wire, /_file_delivery|_transcript_record|legacy_submit_id|wc-pi-[0-9a-f]{48}/);
+}
+
+function turns(rows) {
+  return rows.filter(row => ['human', 'assistant', 'context'].includes(row.type));
+}
+
+function expectedHuman(text, files) {
+  return { type: 'human', text, attachments: files.map(({ file, name }) => ({ file, name })) };
+}
+
+function contents(rows) {
+  return turns(rows).map(({ type, text, attachments }) => ({ type, text, ...(attachments ? { attachments } : {}) }));
+}
+
+test('actual Pi project-lead Send binds exact native rows before and after receipt settlement', { timeout: 25000 }, async t => {
+  const f = await fixture(t);
+  const a = await f.upload('alpha.txt'), b = await f.upload('beta.txt');
+  const files = [b, a];
+  const plain = 'Ask about the files.\n\n[attached: /typed/literal.txt]';
+  const literal = '[wc:role] literal question';
+  const restart = '[wc:context restart] literal question';
+  f.append(native('role', 'user', '[wc:role] project role'), native('hidden', 'assistant', 'private role reply'));
+  const first = await f.send(plain, files);
+  assert.equal(first.status, 202, JSON.stringify(first.body));
+  assert.equal(f.attempts.length, 1);
+  const fallback = expectedHuman(plain, files);
+  await projections(f, rows => assert.deepEqual(contents(rows), [fallback]));
+  f.append(native('u1', 'user', f.attempts[0].text), native('a1', 'assistant', 'first answer'));
+  const expected = [fallback, { type: 'assistant', text: 'first answer' }];
+  await projections(f, rows => {
+    assert.deepEqual(contents(rows), expected);
+    assert.equal(turns(rows)[0].id, first.body.id);
+  }, { coldBoth: true });
+  for (const file of files) {
+    const url = new URL(`/api${f.root}/files/${encodeURIComponent(file.file)}`, f.ctx.server.url);
+    url.searchParams.set('token', f.ctx.server.token);
+    const response = await fetch(url);
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), file.name);
+  }
+
+  let release;
+  const hold = new Promise(resolve => { release = resolve; });
+  t.after(release);
+  f.onSubmit(async input => {
+    if (f.attempts.length !== 2) return;
+    f.append(native('u2', 'user', input.text), native('a2', 'assistant', 'actual role answer'));
+    await hold;
+    return 'drop';
+  });
+  assert.equal((await event(f.ctx, f.record.id, f.lead.name, 'turn-ended')).status, 202);
+  let releaseTranscript, transcriptRequested = false;
+  const transcriptHold = new Promise(resolve => { releaseTranscript = resolve; });
+  t.after(releaseTranscript);
+  f.onNextTranscript(() => { transcriptRequested = true; return transcriptHold; });
+  const staleChat = api(f.ctx, f.root + '/chat?compact=1');
+  await waitForHubEffect(() => transcriptRequested, 'chat holding its pre-send snapshot');
+  const sending = f.send(literal, files);
+  const second = await waitForHubEffect(() => f.attempts[1], 'pending Pi dispatch');
+  const queue = (await f.stored).sessions[0].queue;
+  assert.equal(queue[0]._file_delivery?.payload, second.text);
+  assert.equal(queue[0]._file_delivery?.submit_id, second.submit_id);
+  assert.notEqual(queue[0]._file_delivery?.correlation, second.submit_id);
+  const secondExpected = [...expected, expectedHuman(literal, files), { type: 'assistant', text: 'actual role answer' }];
+  releaseTranscript();
+  const stale = await staleChat;
+  assert.equal(stale.status, 200);
+  assertPrivate(f, stale.body);
+  assert.deepEqual(contents(stale.body.page.rows.map(row => row.item).filter(Boolean)), secondExpected);
+  await projections(f, rows => assert.deepEqual(contents(rows), secondExpected));
+  for (const route of ['/threads', '/threads?view=list']) assertPrivate(f, (await api(f.ctx, route)).body);
+  const hub = new Hub({ stateDir: f.state });
+  t.after(() => hub.close());
+  assertPrivate(f, await hub.state.pollingThread(f.record.id));
+  assert.equal((await f.stored).sent.length, 1, 'chat evidence must not acknowledge delivery');
+  release();
+  assert.equal((await sending).status, 202);
+  await projections(f, rows => assert.deepEqual(contents(rows), secondExpected));
+  f.receipts.set(second.submit_id, 'done');
+  await waitForHubEffect(async () => (await f.stored).sent.find(entry => entry.submit_id === second.submit_id), 'machine receipt settlement');
+  assert.equal(f.attempts.length, 2, 'receipt settled without a second paste');
+  await projections(f, rows => assert.deepEqual(contents(rows), secondExpected));
+
+  for (const [index, body] of [restart, restart].entries()) {
+    if (index) assert.equal((await event(f.ctx, f.record.id, f.lead.name, 'turn-ended')).status, 202);
+    const sent = await f.send(body, files);
+    assert.equal(sent.status, 202, JSON.stringify(sent.body));
+    const attempt = f.attempts[2 + index];
+    assert.ok(attempt, 'repeat was dispatched');
+    f.append(native(`r${index}`, 'user', attempt.text), native(`ra${index}`, 'assistant', `restart text answer ${index}`));
+    secondExpected.push(expectedHuman(body, files), { type: 'assistant', text: `restart text answer ${index}` });
+    await projections(f, rows => {
+      assert.deepEqual(contents(rows), secondExpected);
+      assert.equal(turns(rows).at(-2).id, sent.body.id);
+    });
+  }
+  assert.notEqual(f.attempts[2].text, f.attempts[3].text);
+  const ambiguous = f.attempts[3];
+  f.append(native('duplicate', 'user', ambiguous.text), native('duplicate-answer', 'assistant', 'separate reply'));
+  const checkAmbiguous = rows => {
+    const repeats = turns(rows).filter(row => row.type === 'human' && row.text === restart);
+    assert.equal(repeats.length, 4);
+    assert.equal(repeats.filter(row => row.submit_id === ambiguous.submit_id).length, 1);
+    assert.ok(turns(rows).some(row => row.text === 'separate reply'));
+    assert.equal(turns(rows).some(row => row.type === 'context'), false);
+  };
+  await projections(f, checkAmbiguous);
+  // A later coordinate cannot override this submit's duplicate native matches.
+  await f.update(record => {
+    record.sent.find(entry => entry.submit_id === ambiguous.submit_id).transcript_record = {
+      uuid: 'duplicate', conversation_id: f.lead.name,
+    };
+  });
+  await projections(f, checkAmbiguous, { coldBoth: true });
+});
+
+test('an uncertain Pi submit reuses the same private payload on retry', { timeout: 15000 }, async t => {
+  const f = await fixture(t);
+  const file = await f.upload('retry.txt');
+  f.onSubmit(() => f.attempts.length === 1 ? 'drop' : undefined);
+  const sent = await f.send('', [file]);
+  assert.equal(sent.status, 202, JSON.stringify(sent.body));
+  const attempt = f.attempts[0];
+  const pending = await f.stored;
+  assert.equal(pending.sent.length, 0);
+  assert.equal(pending.sessions[0].queue[0]._file_delivery?.payload, attempt.text);
+  const chat = await api(f.ctx, f.root + '/chat');
+  const token = chat.body.thread.sessions[0].delivery?.retry_token;
+  assert.ok(token, 'the failed response offers a retry');
+  const retry = await api(f.ctx, f.root + '/retry-delivery', { method: 'POST', body: { retry_token: token } });
+  assert.equal(retry.status, 200, JSON.stringify(retry.body));
+  assert.deepEqual(f.attempts, [attempt, attempt]);
+  f.append(native('accepted-once', 'user', attempt.text), native('a', 'assistant', 'file-only answer'));
+  await projections(f, rows => assert.deepEqual(contents(rows), [
+    expectedHuman('', [file]), { type: 'assistant', text: 'file-only answer' },
+  ]));
+});
+
+test('old Pi file history preserves separate replies and ordinary transcript controls', { timeout: 15000 }, async t => {
+  const f = await fixture(t);
+  const file = await f.upload('older.txt');
+  const text = '[wc:role] old file question';
+  const payload = `${text}\n\n[attached: ${file.path}]`;
+  const forged = pi.fileDeliveryMarker('0'.repeat(48));
+  await f.update(record => {
+    record.sent.push({ source: 'user', to: f.lead.name, submit_id: 'older-submit', queue_id: 'older-queue',
+      raw_text: text, text: payload, attachments: [file], at: record.created_at });
+  });
+  f.append(
+    native('real-role', 'user', '[wc:role] actual role setup' + forged),
+    native('private', 'assistant', 'hidden role reply'),
+    native('old-one', 'user', payload),
+    native('old-answer-one', 'assistant', 'first old answer'),
+    native('old-two', 'user', payload),
+    native('old-answer-two', 'assistant', 'second old answer'),
+    native('restart', 'user', '[wc:context restart]\n{}'),
+    native('real-answer', 'assistant', 'real restart reply'),
+    native('unrelated', 'user', 'typed directly\n\n[attached: /some/unverified/file.txt]'),
+  );
+  await projections(f, rows => {
+    const timeline = turns(rows);
+    assert.equal(timeline.filter(row => row.type === 'human' && row.text === text).length, 3);
+    assert.deepEqual(timeline.filter(row => row.submit_id).map(row => row.submit_id), ['older-submit']);
+    assert.deepEqual(timeline.filter(row => row.type === 'assistant').map(row => row.text),
+      ['first old answer', 'second old answer', 'real restart reply']);
+    assert.deepEqual(timeline.filter(row => row.type === 'context').map(row => row.text), ['Lead restarted']);
+    assert.equal(timeline.at(-1).text, 'typed directly\n\n[attached: /some/unverified/file.txt]');
+  });
+});
+
+test('Pi file proof requires full payload and original scope and honors saved publication', () => {
+  const session = { name: 'wc-bound-pi-lead', session_instance: 'original' };
+  const thread = { id: 'bound', machine: 'remote' };
+  const correlation = '1'.repeat(48);
+  const text = '[wc:role] literal';
+  const file = { path: '/remote/uploads/10-note.txt', file: '10-note.txt', name: 'note.txt' };
+  const attempt = `${text}\n\n[attached: ${file.path}]${pi.fileDeliveryMarker(correlation)}`;
+  const payload = attempt + '\n\n[wc:follow-through]\nref: known';
+  const entry = { source: 'user', raw_text: text, attachments: [file], submit_id: 'submit', id: 'entry',
+    _file_delivery: { thread: thread.id, machine: thread.machine, session: session.name, session_instance: session.session_instance,
+      entry_id: 'entry', submit_id: 'submit', correlation, payload } };
+  const raw = native('changed', 'user', payload.replace('literal', 'actual role setup'))
+    + native('private', 'assistant', 'hidden reply')
+    + native('verified', 'user', payload) + native('shown', 'assistant', 'actual reply');
+  const hash = followHash(splitFollowTrailer(payload).trailer);
+  const parse = (scope, current, show) => pi.parseChat(raw, {
+    ...scope, legacyFileDelivery: pi.fileDeliveryView(scope, current, [], [entry]), follow_publication: { [hash]: show },
+  }, current.name);
+  const visible = parse(thread, session, 'chat');
+  assert.deepEqual(visible.map(row => row.text), [text, 'actual reply']);
+  assert.equal(visible[0]._transcript_record.uuid, 'verified');
+  assert.deepEqual(parse({ ...thread, machine: 'wrong' }, session, 'chat'), []);
+  assert.deepEqual(parse(thread, { ...session, session_instance: 'replacement' }, 'chat'), []);
+  assert.deepEqual(parse(thread, session, 'private'), []);
+  assert.deepEqual(parse(thread, session, 'input').map(row => row.text), [text]);
+});

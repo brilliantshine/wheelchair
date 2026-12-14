@@ -10,9 +10,9 @@ const connectors = require('../../connectors');
 const { FOLLOW_MARKER, FOLLOW_PROMPT, splitFollowTrailer, followHash, redactTokens, isFollowThroughTool } = require('../../connectors/hub-common');
 const { isPlanningNotice } = require('./planning-contract.js');
 
-const { PRIVATE_THREAD_FIELDS: PROJECT_LEAD_PRIVATE_FIELDS, isStructuredRecord, publicStructuredEntry } = require('./project-lead-attachments.js');
+const { PRIVATE_THREAD_FIELDS: PROJECT_LEAD_PRIVATE_FIELDS, PRIVATE_ENTRY_FIELDS, isStructuredRecord, publicStructuredEntry } = require('./project-lead-attachments.js');
 
-const PRIVATE_KEYS = ['review_stub', 'follow_up', '_proposal', '_review_scope_saved', '_review_group_id', '_review_answer', '_review_press', '_review_child', '_done_row_presses', '_build_approved_at', '_plan_revision', '_plan_revision_pressed', '_build_handoffs', '_comparison_build', 'comparison_build', 'comparison_report', 'comparison_launch', 'comparison_instance', 'capture_grant', 'expected_version', 'follow_through', 'follow_publication', 'follow', 'follow_id', '_lead_input', 'receipt_binding', 'transcript_record', '_receipt_transcript_records', ...PROJECT_LEAD_PRIVATE_FIELDS];
+const PRIVATE_KEYS = ['review_stub', 'follow_up', '_proposal', '_review_scope_saved', '_review_group_id', '_review_answer', '_review_press', '_review_child', '_done_row_presses', '_build_approved_at', '_plan_revision', '_plan_revision_pressed', '_build_handoffs', '_comparison_build', 'comparison_build', 'comparison_report', 'comparison_launch', 'comparison_instance', 'capture_grant', 'expected_version', 'follow_through', 'follow_publication', 'follow', 'follow_id', '_lead_input', 'receipt_binding', 'transcript_record', '_receipt_transcript_records', ...PROJECT_LEAD_PRIVATE_FIELDS, ...PRIVATE_ENTRY_FIELDS];
 const SHOWS = ['chat', 'replies', 'input', 'private'];
 
 function newToken() {

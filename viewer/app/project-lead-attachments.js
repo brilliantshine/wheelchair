@@ -6,6 +6,7 @@ const { appError } = require('./state.js');
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_ATTACHMENTS = 100;
+const PRIVATE_ENTRY_FIELDS = ['_file_delivery'];
 const PRIVATE_THREAD_FIELDS = new Set([
   '_take_back_recovery',
   '_project_lead_uploads',
@@ -95,6 +96,7 @@ function sentMetadata(entry) {
     ...(hasAttachments ? { attachments: entry.attachments } : {}),
     raw_text: hasRaw ? entry.raw_text : (typeof entry.text === 'string' ? entry.text : ''),
     ...(hasAttribution ? { attribution: entry.attribution } : {}),
+    ...(entry._file_delivery ? { _file_delivery: entry._file_delivery } : {}),
   };
 }
 
@@ -110,7 +112,7 @@ function isStructuredRecord(record) {
 
 function publicStructuredEntry(record) {
   if (!isStructuredRecord(record)) return record;
-  const { raw_text: rawText, attribution, handoff_operation_id: _opId, visible_text: _vis, ...rest } = record;
+  const { raw_text: rawText, attribution, handoff_operation_id: _opId, visible_text: _vis, _file_delivery, ...rest } = record;
   if (typeof rawText === 'string') rest.text = rawText;
   if (typeof attribution === 'string' && attribution) rest.by = attribution;
   if (Array.isArray(rest.attachments)) rest.attachments = publicChatAttachments(rest.attachments);
@@ -119,6 +121,7 @@ function publicStructuredEntry(record) {
 
 module.exports = {
   PRIVATE_THREAD_FIELDS,
+  PRIVATE_ENTRY_FIELDS,
   safeDisplayName,
   register,
   resolve,

@@ -48,6 +48,7 @@ async function sentInputs(hub, thread) {
       account: entry.account || prev.account, style_version: entry.style_version ?? prev.style_version,
       transcript_record: entry.transcript_record || prev.transcript_record,
       receipt_binding: entry.receipt_binding || prev.receipt_binding,
+      ...(entry._file_delivery || prev._file_delivery ? { _file_delivery: entry._file_delivery || prev._file_delivery } : {}),
       ...(entry.raw_text !== undefined || prev.raw_text !== undefined ? { raw_text: entry.raw_text ?? prev.raw_text } : {}),
       ...(Array.isArray(entry.attachments) || Array.isArray(prev.attachments) ? { attachments: entry.attachments ?? prev.attachments } : {}),
       ...(entry.attribution || prev.attribution ? { attribution: entry.attribution || prev.attribution } : {}),
@@ -65,7 +66,7 @@ async function sentInputs(hub, thread) {
 function sentRow(entry, thread) {
   const isStructured = Array.isArray(entry.attachments) || typeof entry.raw_text === 'string' || Boolean(entry.attribution);
   if (isStructured) {
-    const { trailer } = splitFollowTrailer(entry.text);
+    const { trailer } = splitFollowTrailer(entry._file_delivery?.payload ?? entry.text);
     const visibility = trailer && thread.follow_publication?.[followHash(trailer)];
     if (entry.private === true || visibility === 'private' || visibility === 'replies') return null;
     const context = JSON.stringify([thread.project_lead, entry.attribution, entry.raw_text, entry.attachments]);
@@ -181,7 +182,7 @@ async function mergeDurableSentItems(hub, thread, transcriptItemsList, stats, se
   const entries = sentEntries || await sentInputs(hub, thread);
   if (!entries.length) return transcriptItemsList.map(finalizeRow);
   const result = transcriptItemsList.slice();
-  const uuid = new Map(), offset = new Map(), ordinal = new Map();
+  const uuid = new Map(), offset = new Map(), ordinal = new Map(), legacy = new Map();
   for (let i = 0; i < result.length; i++) {
     const item = result[i], c = item._transcript_record;
     if (item.type !== 'human' || !c) continue;
@@ -189,6 +190,7 @@ async function mergeDurableSentItems(hub, thread, transcriptItemsList, stats, se
     if (Number.isInteger(c.offset)) add(offset, c.offset, i);
     if (Array.isArray(c.offsets)) for (const o of new Set(c.offsets)) if (Number.isInteger(o) && o !== c.offset) add(offset, o, i);
     if (Number.isInteger(c.ordinal)) add(ordinal, c.ordinal, i);
+    if (c.legacy_submit_id && item.session) add(legacy, JSON.stringify([item.session, c.legacy_submit_id]), i);
   }
   const sessions = new Map((thread.sessions || []).map((s) => [s.name, s]));
   const used = new Set(), gaps = Array.from({ length: result.length + 1 }, () => null);
@@ -203,7 +205,10 @@ async function mergeDurableSentItems(hub, thread, transcriptItemsList, stats, se
     const fallback = entry.receipt_binding?.cli_session_id || entry.receipt_binding?.agy_conversation_id || session?.cli_session_id || session?.agy_conversation_id || null;
     const target = coord && !coord.conversation_id && !coord.session_id && fallback ? { ...coord, conversation_id: fallback } : coord;
     let matched;
-    if (target && bindingCompatibleWithSession(entry, session)) {
+    if (entry._file_delivery) {
+      const candidates = legacy.get(JSON.stringify([entry.to, entry.submit_id]));
+      if (candidates?.length === 1 && !used.has(candidates[0])) matched = candidates[0];
+    } else if (target && bindingCompatibleWithSession(entry, session)) {
       const candidates = new Set();
       if (typeof target.uuid === 'string' && target.uuid) for (const i of uuid.get(target.uuid) || []) candidates.add(i);
       const list = Number.isInteger(target.offset) ? offset.get(target.offset) : Number.isInteger(target.ordinal) ? ordinal.get(target.ordinal) : null;
