@@ -170,7 +170,7 @@ function firstGreater(n, time, stats) {
 }
 function flatten(n, out) { if (!n) return; flatten(n.left, out); out.push(n.row); flatten(n.right, out); }
 
-async function mergeDurableSentItems(hub, thread, transcriptItemsList, stats) {
+async function mergeDurableSentItems(hub, thread, transcriptItemsList, stats, sentEntries) {
   const finalizeRow = (item) => {
     const pub = stripPrivateChatFields(item);
     if (thread?.project_lead && pub?.type === 'human' && !pub.card && !Array.isArray(pub.attachments)) {
@@ -178,7 +178,7 @@ async function mergeDurableSentItems(hub, thread, transcriptItemsList, stats) {
     }
     return pub;
   };
-  const entries = await sentInputs(hub, thread);
+  const entries = sentEntries || await sentInputs(hub, thread);
   if (!entries.length) return transcriptItemsList.map(finalizeRow);
   const result = transcriptItemsList.slice();
   const uuid = new Map(), offset = new Map(), ordinal = new Map();

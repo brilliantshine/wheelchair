@@ -371,7 +371,11 @@ async function gatherDependencies(hub, id, { noticeIndex = hub.assistantNotices,
     sessionParsed = sessionResults.map((entry) => entry.items);
     sessionProved = sessionResults.map((entry) => entry.proved);
   }
-  const mergeThread = await publicationView(hub, thread, '[wc:follow-through]');
+  const sentEntries = await sentInputs(hub, thread);
+  const hasStructuredPublication = sentEntries.some(entry =>
+    (Array.isArray(entry.attachments) || typeof entry.raw_text === 'string' || Boolean(entry.attribution))
+    && typeof entry.text === 'string' && entry.text.includes('[wc:follow-through]'));
+  const mergeThread = hasStructuredPublication ? await publicationView(hub, thread, '[wc:follow-through]') : thread;
   // A publication recorded while transcripts were being read must govern both
   // their parsed replies and the subsequently merged receipts.
   if (JSON.stringify(mergeThread.follow_publication || {}) !== JSON.stringify(thread.follow_publication || {})) {
@@ -380,7 +384,7 @@ async function gatherDependencies(hub, id, { noticeIndex = hub.assistantNotices,
     sessionProved = refreshed.map(entry => entry.proved);
   }
   const items = await mergeDurableSentItems(hub, mergeThread, sessionParsed.flatMap((rows, index) =>
-    rows.map(item => attachSession(item, leadSessions[index].name))));
+    rows.map(item => attachSession(item, leadSessions[index].name))), undefined, sentEntries);
   // A draft can be saved and read back after `thread` was taken, so compare with the newest record too.
   const latest = hub.readSnapshot && items.some((item) => item.type === 'tool')
     ? await hub.readSnapshot(id, { locked: false }).catch(() => null) : null;
