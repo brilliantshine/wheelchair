@@ -7,7 +7,7 @@ const { appError } = require('../app/state.js');
 const { Hub } = require('../app/hub.js');
 const settings = require('../app/settings.js');
 const { dispatch } = require('../app/project-lead-actions.js');
-const { dispatch: assistantDispatch } = require('../app/assistant-actions.js');
+const { dispatch: assistantDispatch, run: assistantRun } = require('../app/assistant-actions.js');
 const { PAIR_LIMIT } = require('../app/peer-log.js');
 const { emptyThread } = require('../app/threads.js');
 const sessions = require('../app/sessions.js');
@@ -1031,5 +1031,574 @@ test('legacy assistant and project-lead text-only callers preserve exact compari
     await assert.rejects(() => dispatch(hub, { calling_session: 'wc-pl-1-lead-waiting', action: 'handoffs' }, 'hub'), e => e.status === 409);
     const legacyWhileStopping = await dispatch(hub, { calling_session: 'wc-pl-1-lead-waiting', action: 'threads' }, 'hub');
     assert.equal(legacyWhileStopping.threads.length, 1);
+  }
+});
+
+test('concurrent text-only send respects active file reservation, at most 20 accepted, exact-key replay charges once, and personal assistant skips', async () => {
+  // 1. Seed 19 committed, hold copy, attempt text-only send -> refused 422, handoff finishes 20th, replay charges once.
+  {
+    let releaseCopy;
+    let copyStartedResolve;
+    const copyStarted = new Promise(resolve => { copyStartedResolve = resolve; });
+    const copyGate = new Promise(resolve => { releaseCopy = resolve; });
+    let handoffCalls = 0;
+    let resolveCalls = 0;
+
+    const hub = createTestHub({
+      onCall: async ({ suffix, body, heldLocks }) => {
+        assert.equal(heldLocks.has('pl-1'), false, 'source lock must not be held during machine calls');
+        if (suffix === '/v1/uploads/handoff') {
+          handoffCalls++;
+          assert.equal(heldLocks.has('ord-1'), false, 'target lock must not be held during machine copy');
+          copyStartedResolve();
+          await copyGate;
+          return { files: [{ file: '0-wc-handoff-held.txt', path: '/state/uploads/ord-1/0-wc-handoff-held.txt' }] };
+        }
+        if (suffix === '/v1/uploads/resolve') {
+          resolveCalls++;
+          assert.equal(heldLocks.has('ord-1'), true);
+          return { files: body.files.map(file => ({ file, path: `/state/uploads/ord-1/${file}` })) };
+        }
+        throw new Error(`unexpected ${suffix}`);
+      },
+    });
+
+    const baseAt = Date.now() - 10_000;
+    seedProjectLead(hub, {
+      extra: {
+        user_at: new Date(baseAt - 5_000).toISOString(),
+        peer_log: Array.from({ length: PAIR_LIMIT - 1 }, (_, i) => ({
+          at: new Date(baseAt + i).toISOString(),
+          thread: 'ord-1',
+          direction: 'sent',
+          session: 'wc-ord-1-lead-1',
+          text: `committed ${i}`,
+        })),
+      },
+    });
+    seedOrdinary(hub);
+    const history = makeFakeHistory([
+      { id: 'm1', text: 'hi', attachments: [{ ref: 'ref-1', file: '1-f.txt', name: 'f.txt', path: '/state/uploads/pl-1/1-f.txt' }] },
+    ]);
+
+    const handoffPromise = dispatch(hub, {
+      calling_session: 'wc-pl-1-lead-1',
+      action: 'message',
+      thread: 'ord-1',
+      text: 'Held file handoff',
+      operation_key: 'op-held-20',
+      attachment_refs: ['ref-1'],
+    }, 'hub', { attachmentHistory: history, wake: async () => {} });
+
+    await copyStarted;
+
+    // Concurrent legacy project-lead text-only send must count the active pending file reservation and fail 422.
+    await assert.rejects(() => dispatch(hub, {
+      calling_session: 'wc-pl-1-lead-1',
+      action: 'message',
+      thread: 'ord-1',
+      text: 'Concurrent text 20th attempt',
+    }, 'hub'), e => e.status === 422);
+
+    assert.equal((hub.threads.get('ord-1').queues['wc-ord-1-lead-1'] || []).length, 0);
+    assert.equal(hub.threads.get('pl-1').peer_log.length, 19);
+    assert.equal(hub.threads.get('pl-1').peer_pauses?.['ord-1'], undefined, 'pending contention does not set peer_pauses');
+
+    // Personal assistant skips project-lead file reservation counting.
+    seedOrdinary(hub, { id: 'ord-asst', sessionName: 'wc-ord-asst-lead-1' });
+    hub.threads.set('asst-1', {
+      ...emptyThread({ machine: 'hub', project: null }),
+      id: 'asst-1',
+      assistant: true,
+      user_at: new Date(baseAt - 5_000).toISOString(),
+      sessions: [{ name: 'wc-asst-1-lead-1', role: 'lead', live: true, status: 'idle', queue: [] }],
+      peer_log: Array.from({ length: PAIR_LIMIT - 1 }, (_, i) => ({
+        at: new Date(baseAt + i).toISOString(),
+        thread: 'ord-asst',
+        direction: 'sent',
+        session: 'wc-ord-asst-lead-1',
+        text: `asst committed ${i}`,
+      })),
+      project_lead_handoffs: [{
+        operation_key: 'ignored-by-asst',
+        thread: 'ord-asst',
+        created_at: new Date().toISOString(),
+        status: 'pending',
+      }],
+    });
+    const asstRes = await assistantDispatch(hub, {
+      calling_session: 'wc-asst-1-lead-1',
+      action: 'message',
+      thread: 'ord-asst',
+      text: 'Assistant 20th ignores file reservation',
+    });
+    assert.deepEqual(asstRes, { ok: true, queued: true });
+    assert.equal(hub.threads.get('ord-asst').queues['wc-ord-asst-lead-1'].length, 1);
+
+    // Even direct assistant-actions.run with non-project-lead attribution skips file reservations.
+    hub.threads.set('asst-2', {
+      ...hub.threads.get('asst-1'),
+      id: 'asst-2',
+      assistant: false,
+      peer_log: Array.from({ length: PAIR_LIMIT - 1 }, (_, i) => ({
+        at: new Date(baseAt + i).toISOString(),
+        thread: 'ord-asst',
+        direction: 'sent',
+        session: 'wc-ord-asst-lead-1',
+        text: `asst2 committed ${i}`,
+      })),
+    });
+    const asstRunRes = await assistantRun(hub, { action: 'message', thread: 'ord-asst', text: 'assistant run text' }, {
+      source: hub.threads.get('asst-2'),
+      include: () => true,
+      target: async () => {},
+    });
+    assert.deepEqual(asstRunRes, { ok: true, queued: true });
+    assert.equal(hub.threads.get('ord-asst').queues['wc-ord-asst-lead-1'].length, 2);
+
+    releaseCopy();
+    const first = await handoffPromise;
+    assert.equal(first.ok, true);
+    assert.equal(first.queued, true);
+    assert.equal(handoffCalls, 1);
+    assert.equal(resolveCalls, 1);
+    assert.equal(hub.threads.get('ord-1').queues['wc-ord-1-lead-1'].length, 1);
+    assert.equal(hub.threads.get('pl-1').peer_log.length, 20);
+
+    // Exact-key replay returns the accepted receipt with no extra machine calls, queue entries, or peer_log charges.
+    const replay = await dispatch(hub, {
+      calling_session: 'wc-pl-1-lead-1',
+      action: 'message',
+      thread: 'ord-1',
+      text: 'Held file handoff',
+      operation_key: 'op-held-20',
+      attachment_refs: ['ref-1'],
+    }, 'hub', { attachmentHistory: history, wake: async () => {} });
+    assert.deepEqual(replay, first);
+    assert.equal(handoffCalls, 1);
+    assert.equal(resolveCalls, 1);
+    assert.equal(hub.threads.get('ord-1').queues['wc-ord-1-lead-1'].length, 1);
+    assert.equal(hub.threads.get('pl-1').peer_log.length, 20);
+
+    // Further text-only send is refused (20 committed).
+    await assert.rejects(() => dispatch(hub, {
+      calling_session: 'wc-pl-1-lead-1',
+      action: 'message',
+      thread: 'ord-1',
+      text: '21st text refused',
+    }, 'hub'), e => e.status === 422);
+    assert.equal(hub.threads.get('ord-1').queues['wc-ord-1-lead-1'].length, 1);
+    assert.equal(hub.threads.get('pl-1').peer_log.length, 20);
+  }
+
+  // 2. If a pending file handoff fails permanently after contending with text-only, text-only can use the freed 20th slot.
+  {
+    let releaseCopy;
+    let copyStartedResolve;
+    const copyStarted = new Promise(resolve => { copyStartedResolve = resolve; });
+    const copyGate = new Promise(resolve => { releaseCopy = resolve; });
+    const hub = createTestHub({
+      onCall: async ({ suffix }) => {
+        if (suffix === '/v1/uploads/handoff') {
+          copyStartedResolve();
+          await copyGate;
+          return { files: [{ file: '0-wc-handoff-fail.txt', path: '/state/uploads/ord-1/0-wc-handoff-fail.txt' }] };
+        }
+        if (suffix === '/v1/uploads/resolve') {
+          throw appError(409, 'missing target copy');
+        }
+        throw new Error(`unexpected ${suffix}`);
+      },
+    });
+    const baseAt = Date.now() - 10_000;
+    seedProjectLead(hub, {
+      extra: {
+        peer_log: Array.from({ length: PAIR_LIMIT - 1 }, (_, i) => ({
+          at: new Date(baseAt + i).toISOString(),
+          thread: 'ord-1',
+          direction: 'sent',
+          session: 'wc-ord-1-lead-1',
+          text: `committed ${i}`,
+        })),
+      },
+    });
+    seedOrdinary(hub);
+    const history = makeFakeHistory([
+      { id: 'm1', text: 'hi', attachments: [{ ref: 'ref-1', file: '1-f.txt', name: 'f.txt', path: '/state/uploads/pl-1/1-f.txt' }] },
+    ]);
+
+    const failingHandoff = dispatch(hub, {
+      calling_session: 'wc-pl-1-lead-1',
+      action: 'message',
+      thread: 'ord-1',
+      text: 'Will fail resolve',
+      operation_key: 'op-fail-free',
+      attachment_refs: ['ref-1'],
+    }, 'hub', { attachmentHistory: history });
+
+    await copyStarted;
+    await assert.rejects(() => dispatch(hub, {
+      calling_session: 'wc-pl-1-lead-1',
+      action: 'message',
+      thread: 'ord-1',
+      text: 'Blocked while pending',
+    }, 'hub'), e => e.status === 422);
+
+    releaseCopy();
+    await assert.rejects(() => failingHandoff, e => e.status === 409);
+    assert.equal(hub.threads.get('pl-1').project_lead_handoffs[0].status, 'failed');
+    assert.equal(hub.threads.get('pl-1').peer_log.length, 19, 'failed handoff adds no peer_log entry');
+    assert.equal(hub.threads.get('pl-1').peer_pauses?.['ord-1'], undefined);
+
+    const text20 = await dispatch(hub, {
+      calling_session: 'wc-pl-1-lead-1',
+      action: 'message',
+      thread: 'ord-1',
+      text: 'Takes freed 20th slot',
+    }, 'hub');
+    assert.deepEqual(text20, { ok: true, queued: true });
+    assert.equal(hub.threads.get('pl-1').peer_log.length, 20);
+  }
+});
+
+test('expired and pre-window pending reservations observe current limit on replay and final admission without invalidating accepted replay', async () => {
+  // 1. Expired (> 1h) pending reservation cannot bypass full window, stays pending, and succeeds once window clears.
+  {
+    let machineCalls = 0;
+    const hub = createTestHub({
+      onCall: async ({ suffix, body }) => {
+        machineCalls++;
+        if (suffix === '/v1/uploads/handoff') {
+          return { files: [{ file: '0-wc-handoff-exp.txt', path: '/state/uploads/ord-1/0-wc-handoff-exp.txt' }] };
+        }
+        if (suffix === '/v1/uploads/resolve') {
+          return { files: body.files.map(file => ({ file, path: `/state/uploads/ord-1/${file}` })) };
+        }
+        throw new Error(`unexpected ${suffix}`);
+      },
+    });
+    const now = Date.now();
+    const expiredAt = new Date(now - 2 * 3600 * 1000).toISOString();
+    seedProjectLead(hub, {
+      extra: {
+        peer_log: Array.from({ length: PAIR_LIMIT }, (_, i) => ({
+          at: new Date(now - 10_000 + i).toISOString(),
+          thread: 'ord-1',
+          direction: 'sent',
+          session: 'wc-ord-1-lead-1',
+          text: `current ${i}`,
+        })),
+        project_lead_handoffs: [{
+          operation_key: 'op-expired',
+          operation_id: '22222222-2222-4222-8222-222222222222',
+          thread: 'ord-1',
+          text: 'Old pending op',
+          attachment_refs: ['ref-1'],
+          resolved_files: [{ ref: 'ref-1', file: '1-f.txt', name: 'f.txt' }],
+          created_at: expiredAt,
+          status: 'pending',
+        }],
+      },
+    });
+    seedOrdinary(hub);
+    const history = makeFakeHistory([
+      { id: 'm1', text: 'hi', attachments: [{ ref: 'ref-1', file: '1-f.txt', name: 'f.txt', path: '/state/uploads/pl-1/1-f.txt' }] },
+    ]);
+
+    await assert.rejects(() => dispatch(hub, {
+      calling_session: 'wc-pl-1-lead-1',
+      action: 'message',
+      thread: 'ord-1',
+      text: 'Old pending op',
+      operation_key: 'op-expired',
+      attachment_refs: ['ref-1'],
+    }, 'hub', { attachmentHistory: history }), e => e.status === 422);
+
+    assert.equal(machineCalls, 0, 'refused expired replay must not invoke machine');
+    assert.equal((hub.threads.get('ord-1').queues['wc-ord-1-lead-1'] || []).length, 0);
+    assert.equal(hub.threads.get('pl-1').peer_log.length, 20, 'no failed-operation sent record');
+    assert.equal(hub.threads.get('pl-1').project_lead_handoffs[0].status, 'pending', 'preserve pending availability');
+    assert.equal(hub.threads.get('pl-1').project_lead_handoffs[0].reserved_at, undefined);
+
+    // User writes in project-lead thread -> clears window & pause -> exact-key retry now succeeds!
+    hub.threads.get('pl-1').user_at = new Date(Date.now() - 1).toISOString();
+    hub.threads.get('pl-1').peer_log = hub.threads.get('pl-1').peer_log.map(entry => ({
+      ...entry,
+      at: new Date(Date.now() - 5_000).toISOString(),
+    }));
+    hub.threads.get('pl-1').peer_pauses['ord-1'] = new Date(Date.now() - 5_000).toISOString();
+
+    const retried = await dispatch(hub, {
+      calling_session: 'wc-pl-1-lead-1',
+      action: 'message',
+      thread: 'ord-1',
+      text: 'Old pending op',
+      operation_key: 'op-expired',
+      attachment_refs: ['ref-1'],
+    }, 'hub', { attachmentHistory: history, wake: async () => {} });
+
+    assert.equal(retried.ok, true);
+    assert.equal(retried.queued, true);
+    assert.equal(machineCalls, 2);
+    assert.equal(hub.threads.get('pl-1').peer_log.length, 21);
+    assert.equal(hub.threads.get('pl-1').project_lead_handoffs[0].status, 'accepted');
+    assert.equal(hub.threads.get('pl-1').project_lead_handoffs[0].created_at, expiredAt, 'original created_at preserved');
+  }
+
+  // 2. Reservation from before user_at is not counted, observes 19 committed + 1 active reservation, stays pending, and succeeds when slot opens.
+  {
+    let machineCalls = 0;
+    const hub = createTestHub({
+      onCall: async ({ suffix, body }) => {
+        machineCalls++;
+        if (suffix === '/v1/uploads/handoff') {
+          return { files: [{ file: '0-wc-handoff-preuser.txt', path: '/state/uploads/ord-1/0-wc-handoff-preuser.txt' }] };
+        }
+        if (suffix === '/v1/uploads/resolve') {
+          return { files: body.files.map(file => ({ file, path: `/state/uploads/ord-1/${file}` })) };
+        }
+        throw new Error(`unexpected ${suffix}`);
+      },
+    });
+    const now = Date.now();
+    seedProjectLead(hub, {
+      extra: {
+        user_at: new Date(now - 5_000).toISOString(),
+        peer_log: Array.from({ length: PAIR_LIMIT - 1 }, (_, i) => ({
+          at: new Date(now - 2_000 + i).toISOString(),
+          thread: 'ord-1',
+          direction: 'sent',
+          session: 'wc-ord-1-lead-1',
+          text: `after-user ${i}`,
+        })),
+        project_lead_handoffs: [
+          {
+            operation_key: 'op-before-user',
+            operation_id: '33333333-3333-4333-8333-333333333333',
+            thread: 'ord-1',
+            text: 'Before user_at',
+            attachment_refs: ['ref-1'],
+            resolved_files: [{ ref: 'ref-1', file: '1-f.txt', name: 'f.txt' }],
+            created_at: new Date(now - 10_000).toISOString(),
+            status: 'pending',
+          },
+          {
+            operation_key: 'op-active-20',
+            operation_id: '44444444-4444-4444-8444-444444444444',
+            thread: 'ord-1',
+            text: 'Active slot 20',
+            attachment_refs: ['ref-1'],
+            resolved_files: [{ ref: 'ref-1', file: '1-f.txt', name: 'f.txt' }],
+            created_at: new Date(now - 1_000).toISOString(),
+            status: 'pending',
+          },
+        ],
+      },
+    });
+    seedOrdinary(hub);
+    const history = makeFakeHistory([
+      { id: 'm1', text: 'hi', attachments: [{ ref: 'ref-1', file: '1-f.txt', name: 'f.txt', path: '/state/uploads/pl-1/1-f.txt' }] },
+    ]);
+
+    await assert.rejects(() => dispatch(hub, {
+      calling_session: 'wc-pl-1-lead-1',
+      action: 'message',
+      thread: 'ord-1',
+      text: 'Before user_at',
+      operation_key: 'op-before-user',
+      attachment_refs: ['ref-1'],
+    }, 'hub', { attachmentHistory: history }), e => e.status === 422);
+    assert.equal(machineCalls, 0);
+    assert.equal(hub.threads.get('pl-1').project_lead_handoffs[0].status, 'pending');
+    assert.equal(hub.threads.get('pl-1').peer_pauses?.['ord-1'], undefined);
+
+    // Free slot 20 by marking the newer op failed -> retrying pre-user_at pending op can now take slot 20.
+    hub.threads.get('pl-1').project_lead_handoffs[1].status = 'failed';
+    const succeeded = await dispatch(hub, {
+      calling_session: 'wc-pl-1-lead-1',
+      action: 'message',
+      thread: 'ord-1',
+      text: 'Before user_at',
+      operation_key: 'op-before-user',
+      attachment_refs: ['ref-1'],
+    }, 'hub', { attachmentHistory: history, wake: async () => {} });
+    assert.equal(succeeded.ok, true);
+    assert.equal(succeeded.queued, true);
+    assert.equal(hub.threads.get('pl-1').peer_log.length, 20);
+  }
+
+  // 3. Final admission rechecks expired/superseded reservation after machine copy AND inside target lock during resolve.
+  for (const mutatePhase of ['handoff', 'resolve']) {
+    let releasePhase;
+    let phaseStartedResolve;
+    const phaseStarted = new Promise(resolve => { phaseStartedResolve = resolve; });
+    const phaseGate = new Promise(resolve => { releasePhase = resolve; });
+    let resolveCount = 0;
+
+    const hub = createTestHub({
+      onCall: async ({ suffix, body }) => {
+        if (suffix === '/v1/uploads/handoff') {
+          if (mutatePhase === 'handoff') {
+            phaseStartedResolve();
+            await phaseGate;
+          }
+          return { files: [{ file: '0-wc-handoff-fin.txt', path: '/state/uploads/ord-1/0-wc-handoff-fin.txt' }] };
+        }
+        if (suffix === '/v1/uploads/resolve') {
+          resolveCount++;
+          if (mutatePhase === 'resolve') {
+            phaseStartedResolve();
+            await phaseGate;
+          }
+          return { files: body.files.map(file => ({ file, path: `/state/uploads/ord-1/${file}` })) };
+        }
+        throw new Error(`unexpected ${suffix}`);
+      },
+    });
+    const baseAt = Date.now() - 10_000;
+    seedProjectLead(hub, {
+      extra: {
+        peer_log: Array.from({ length: PAIR_LIMIT - 1 }, (_, i) => ({
+          at: new Date(baseAt + i).toISOString(),
+          thread: 'ord-1',
+          direction: 'sent',
+          session: 'wc-ord-1-lead-1',
+          text: `committed ${i}`,
+        })),
+      },
+    });
+    seedOrdinary(hub);
+    const history = makeFakeHistory([
+      { id: 'm1', text: 'hi', attachments: [{ ref: 'ref-1', file: '1-f.txt', name: 'f.txt', path: '/state/uploads/pl-1/1-f.txt' }] },
+    ]);
+
+    const handoffPromise = dispatch(hub, {
+      calling_session: 'wc-pl-1-lead-1',
+      action: 'message',
+      thread: 'ord-1',
+      text: 'Final admission race',
+      operation_key: `op-final-${mutatePhase}`,
+      attachment_refs: ['ref-1'],
+    }, 'hub', { attachmentHistory: history, wake: async () => {} });
+
+    await phaseStarted;
+    // Simulate reservation expiring and 20 messages taking the new window while copy/resolve is in flight.
+    const pl = hub.threads.get('pl-1');
+    const newerAt = Date.now() - 500;
+    pl.user_at = new Date(newerAt - 100).toISOString();
+    pl.project_lead_handoffs[0].created_at = new Date(newerAt - 5_000).toISOString();
+    pl.peer_log = Array.from({ length: PAIR_LIMIT }, (_, i) => ({
+      at: new Date(newerAt + i).toISOString(),
+      thread: 'ord-1',
+      direction: 'sent',
+      session: 'wc-ord-1-lead-1',
+      text: `new-window ${i}`,
+    }));
+    releasePhase();
+
+    await assert.rejects(() => handoffPromise, e => e.status === 422);
+    if (mutatePhase === 'handoff') assert.equal(resolveCount, 0, 'handoff-phase expiry avoids resolve');
+    assert.equal((hub.threads.get('ord-1').queues['wc-ord-1-lead-1'] || []).length, 0);
+    assert.equal(hub.threads.get('pl-1').project_lead_handoffs[0].status, 'pending', 'kept pending after recoverable 422');
+    assert.equal(hub.threads.get('pl-1').peer_log.length, 20, 'no failed peer_log entry added');
+    assert.ok(Date.parse(hub.threads.get('pl-1').peer_pauses?.['ord-1']) > Date.parse(pl.user_at));
+  }
+
+  // 4. Accepted replay and target journal receipt recovery succeed even with expired reservation and full/paused current window.
+  {
+    let machineCalls = 0;
+    const hub = createTestHub({
+      onCall: async () => {
+        machineCalls++;
+        throw new Error('should not call machine');
+      },
+    });
+    const now = Date.now();
+    const expiredAt = new Date(now - 2 * 3600 * 1000).toISOString();
+    const pendingJournalOp = {
+      operation_key: 'op-expired-accepted-on-target',
+      operation_id: '55555555-5555-4555-8555-555555555555',
+      thread: 'ord-1',
+      text: 'Already accepted on target',
+      attachment_refs: ['ref-1'],
+      resolved_files: [{ ref: 'ref-1', file: '1-f.txt', name: 'f.txt' }],
+      created_at: expiredAt,
+      status: 'pending',
+    };
+    const acceptedOp = {
+      operation_key: 'op-old-accepted',
+      operation_id: '66666666-6666-4666-8666-666666666666',
+      thread: 'ord-1',
+      text: 'Already accepted on source',
+      attachment_refs: ['ref-1'],
+      resolved_files: [{ ref: 'ref-1', file: '1-f.txt', name: 'f.txt' }],
+      created_at: expiredAt,
+      status: 'accepted',
+      peer_log_recorded: true,
+      receipt: {
+        queued: true,
+        operation_key: 'op-old-accepted',
+        operation_id: '66666666-6666-4666-8666-666666666666',
+        message_id: 'msg-accepted',
+        at: expiredAt,
+        files: [],
+      },
+    };
+    seedProjectLead(hub, {
+      extra: {
+        peer_pauses: { 'ord-1': new Date(now - 1_000).toISOString() },
+        peer_log: Array.from({ length: PAIR_LIMIT }, (_, i) => ({
+          at: new Date(now - 10_000 + i).toISOString(),
+          thread: 'ord-1',
+          direction: 'sent',
+          session: 'wc-ord-1-lead-1',
+          text: `current ${i}`,
+        })),
+        project_lead_handoffs: [pendingJournalOp, acceptedOp],
+      },
+    });
+    seedOrdinary(hub, {
+      extra: {
+        project_lead_handoff_receipts: {
+          [pendingJournalOp.operation_id]: {
+            operation_id: pendingJournalOp.operation_id,
+            source_thread: 'pl-1',
+            operation_key: pendingJournalOp.operation_key,
+            message_id: 'msg-target-journal',
+            session: 'wc-ord-1-lead-1',
+            at: expiredAt,
+            files: [{ ref: 'ref-1', file: '0-wc-handoff-j.txt', name: 'f.txt', path: '/state/uploads/ord-1/0-wc-handoff-j.txt' }],
+          },
+        },
+      },
+    });
+    const history = makeFakeHistory([
+      { id: 'm1', text: 'hi', attachments: [{ ref: 'ref-1', file: '1-f.txt', name: 'f.txt', path: '/state/uploads/pl-1/1-f.txt' }] },
+    ]);
+
+    const recovered = await dispatch(hub, {
+      calling_session: 'wc-pl-1-lead-1',
+      action: 'message',
+      thread: 'ord-1',
+      text: 'Already accepted on target',
+      operation_key: 'op-expired-accepted-on-target',
+      attachment_refs: ['ref-1'],
+    }, 'hub', { attachmentHistory: history, wake: async () => {} });
+    assert.equal(recovered.ok, true);
+    assert.equal(recovered.message_id, 'msg-target-journal');
+    assert.equal(hub.threads.get('pl-1').project_lead_handoffs[0].status, 'accepted');
+    assert.equal(hub.threads.get('pl-1').peer_log.length, 21, 'recovered journal records historical peer_log once');
+
+    const acceptedReplay = await dispatch(hub, {
+      calling_session: 'wc-pl-1-lead-1',
+      action: 'message',
+      thread: 'ord-1',
+      text: 'Already accepted on source',
+      operation_key: 'op-old-accepted',
+      attachment_refs: ['ref-1'],
+    }, 'hub', { attachmentHistory: history, wake: async () => {} });
+    assert.deepEqual(acceptedReplay, { ok: true, ...acceptedOp.receipt });
+    assert.equal(hub.threads.get('pl-1').peer_log.length, 21, 'accepted replay adds no extra peer_log');
+    assert.equal(machineCalls, 0);
   }
 });

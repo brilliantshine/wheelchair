@@ -5,7 +5,7 @@ const path = require('node:path');
 const { appError } = require('./state.js');
 const { special } = require('./assistant.js');
 const archiveConfirmed = require('./archive-confirmed.js');
-const { enforcePairLimit, recordPeerMessage } = require('./assistant-actions.js');
+const { enforcePairLimit, pairLimitState, recordPeerMessage } = require('./assistant-actions.js');
 
 const DEFAULT_PAGE_SIZE = 20;
 const MAX_OPERATION_KEY_LENGTH = 256;
@@ -191,18 +191,72 @@ function validateResolveResponse(resolveResult, copiedFiles) {
   }
 }
 
-function countPendingReservations(source, targetId) {
+function reservationTimestamp(item) {
+  return Date.parse(item?.reserved_at || item?.created_at);
+}
+
+function isReservationActive(item, source, now = Date.now()) {
+  if (!item || item.status !== 'pending' || item.peer_log_recorded) return false;
   const { PAIR_WINDOW_MS } = require('./peer-log.js');
-  const since = Date.parse(source.user_at) || 0;
-  const cutoff = Date.now() - PAIR_WINDOW_MS;
-  return (source.project_lead_handoffs || []).filter((item) =>
-    item
-    && item.status === 'pending'
-    && !item.peer_log_recorded
-    && item.thread === targetId
-    && Date.parse(item.created_at) > since
-    && Date.parse(item.created_at) > cutoff
-  ).length;
+  const since = Date.parse(source?.user_at) || 0;
+  const cutoff = now - PAIR_WINDOW_MS;
+  const at = reservationTimestamp(item);
+  return Number.isFinite(at) && at > since && at > cutoff;
+}
+
+function countPendingReservations(source, targetId, { excludeOperationKey, now = Date.now() } = {}) {
+  return (source?.project_lead_handoffs || []).filter((item) => {
+    if (!item || item.thread !== targetId) return false;
+    if (excludeOperationKey !== undefined && item.operation_key === excludeOperationKey) return false;
+    return isReservationActive(item, source, now);
+  }).length;
+}
+
+async function ensurePendingReservation(hub, sourceId, op) {
+  let accepted = null;
+  let failed = null;
+  await hub.withThread(sourceId, async () => {
+    const currentSource = await hub.thread(sourceId);
+    const freshOp = (currentSource.project_lead_handoffs || []).find(item => item.operation_key === op.operation_key);
+    if (!freshOp) throw Object.assign(appError(409, 'handoff operation missing'), { keepPending: true });
+    if (freshOp.status === 'accepted' && freshOp.receipt) {
+      accepted = { ok: true, ...structuredClone(freshOp.receipt) };
+      return;
+    }
+    if (freshOp.status === 'failed') {
+      failed = structuredClone(freshOp);
+      return;
+    }
+    const now = Date.now();
+    const otherReserved = countPendingReservations(currentSource, freshOp.thread, {
+      excludeOperationKey: freshOp.operation_key,
+      now,
+    });
+    await enforcePairLimit(hub, currentSource, freshOp.thread, {
+      reservedCount: otherReserved,
+      keepPending: true,
+      now,
+    });
+    const { PAIR_WINDOW_MS } = require('./peer-log.js');
+    const reservedAt = reservationTimestamp(freshOp);
+    if (!isReservationActive(freshOp, currentSource, now) || now - reservedAt >= PAIR_WINDOW_MS - 60_000) {
+      freshOp.reserved_at = new Date(now).toISOString();
+      await hub.save(currentSource);
+      op.reserved_at = freshOp.reserved_at;
+    }
+  });
+  if (accepted) return accepted;
+  if (failed) {
+    const checkTarget = await snapshotOrNull(hub, failed.thread);
+    const recoveredReceipt = findMatchingTargetReceipt(checkTarget, sourceId, failed);
+    if (recoveredReceipt) {
+      const receipt = buildReceipt(failed, recoveredReceipt);
+      await markSourceAccepted(hub, sourceId, failed.operation_key, receipt, recoveredReceipt);
+      return { ok: true, ...receipt };
+    }
+    throw Object.assign(appError(failed.error_status || 409, failed.error || 'handoff failed'), { keepPending: true });
+  }
+  return null;
 }
 
 async function markSourceAccepted(hub, sourceId, operationKey, receipt, journalReceipt) {
@@ -259,6 +313,7 @@ async function sendHandoff(hub, {
 
   return withOperationLock(hub, source.id, operationKey, async () => {
     let op;
+    let isNewOp = false;
     let existingAccepted = null;
     let existingFailed = null;
 
@@ -322,6 +377,7 @@ async function sendHandoff(hub, {
       };
       currentSource.project_lead_handoffs = [...(currentSource.project_lead_handoffs || []), op];
       await hub.save(currentSource);
+      isNewOp = true;
     });
 
     if (existingAccepted) return existingAccepted;
@@ -360,6 +416,11 @@ async function sendHandoff(hub, {
       }
       const expectedTargetIncarnation = archiveConfirmed.incarnationOf(targetBeforeCopy);
 
+      if (!isNewOp) {
+        const recoveredPreCopy = await ensurePendingReservation(hub, source.id, op);
+        if (recoveredPreCopy) return recoveredPreCopy;
+      }
+
       // Keep ordinary thread write locks unheld during the longer machine copy.
       const copyResult = await hub.call(preCopyAuth.source.machine, '/v1/uploads/handoff', 'POST', {
         source_thread_id: source.id,
@@ -370,67 +431,102 @@ async function sendHandoff(hub, {
       }, 30000);
       validateCopyResponse(copyResult, op.resolved_files.length);
 
-      // Final admission under target write lock: recheck replay, incarnation/fence, archive,
-      // target liveness, current source rights, target scope, and actual destination files.
-      await hub.withThread(op.thread, async () => {
-        const target = await hub.thread(op.thread);
-        const existingReceipt = findMatchingTargetReceipt(target, source.id, op);
-        if (existingReceipt) {
-          journalReceipt = existingReceipt;
-          return;
-        }
-        if (special(target)) throw appError(403, 'that thread is in another project; ask your assistant');
-        if (archiveConfirmed.incarnationOf(target) !== expectedTargetIncarnation) {
-          throw appError(409, 'target thread was reopened');
-        }
-        const targetLead = requireActiveTargetLead(hub, target);
-        if (await archiveConfirmed.closedNow(hub, target.id)) {
-          throw appError(409, 'this thread is archived');
-        }
-        const finalAuth = await revalidateAuth();
-        await checkTargetScope(target, finalAuth);
+      // Recover from target journal before rechecking source rate limit or acquiring target lock.
+      const postCopyTarget = await snapshotOrNull(hub, op.thread);
+      const postCopyReceipt = findMatchingTargetReceipt(postCopyTarget, source.id, op);
+      if (postCopyReceipt) {
+        journalReceipt = postCopyReceipt;
+      } else {
+        const recoveredBeforeResolve = await ensurePendingReservation(hub, source.id, op);
+        if (recoveredBeforeResolve) return recoveredBeforeResolve;
 
-        const resolveResult = await hub.call(finalAuth.source.machine, '/v1/uploads/resolve', 'POST', {
-          thread_id: op.thread,
-          files: copyResult.files.map(item => item.file),
-        }, 30000);
-        validateResolveResponse(resolveResult, copyResult.files);
+        // Final admission under target write lock: recheck replay, incarnation/fence, archive,
+        // target liveness, current source rights, target scope, rate limit, and actual destination files.
+        await hub.withThread(op.thread, async () => {
+          const target = await hub.thread(op.thread);
+          const existingReceipt = findMatchingTargetReceipt(target, source.id, op);
+          if (existingReceipt) {
+            journalReceipt = existingReceipt;
+            return;
+          }
+          if (special(target)) throw appError(403, 'that thread is in another project; ask your assistant');
+          if (archiveConfirmed.incarnationOf(target) !== expectedTargetIncarnation) {
+            throw appError(409, 'target thread was reopened');
+          }
+          const targetLead = requireActiveTargetLead(hub, target);
+          if (await archiveConfirmed.closedNow(hub, target.id)) {
+            throw appError(409, 'this thread is archived');
+          }
+          const finalAuth = await revalidateAuth();
+          await checkTargetScope(target, finalAuth);
 
-        const structuredAttachments = op.resolved_files.map((orig, index) => ({
-          ref: orig.ref,
-          file: resolveResult.files[index].file,
-          name: orig.name,
-          path: resolveResult.files[index].path,
-        }));
+          const resolveResult = await hub.call(finalAuth.source.machine, '/v1/uploads/resolve', 'POST', {
+            thread_id: op.thread,
+            files: copyResult.files.map(item => item.file),
+          }, 30000);
+          validateResolveResponse(resolveResult, copyResult.files);
 
-        let enqueuedItem;
-        const marker = attribution === 'project-lead' ? '[wc:project-lead]' : '[wc:assistant]';
-        await hub.enqueue(target, targetLead.name, `${marker} ${op.text}`, 'user', false, {
-          save: false,
-          deliver: false,
-          onEnqueued: (item) => {
-            item.attachments = structuredClone(structuredAttachments);
-            item.attribution = attribution;
-            item.raw_text = op.text;
-            item.handoff_operation_id = op.operation_id;
-            enqueuedItem = item;
-          },
+          const latestSource = (await snapshotOrNull(hub, source.id)) || finalAuth.source;
+          const now = Date.now();
+          const otherReserved = countPendingReservations(latestSource, op.thread, {
+            excludeOperationKey: op.operation_key,
+            now,
+          });
+          const limitState = pairLimitState(latestSource, op.thread, { reservedCount: otherReserved, now });
+          if (limitState.committedLimited || limitState.reservedLimited) {
+            throw Object.assign(appError(422, 'message limit reached: 20 messages within an hour'), {
+              keepPending: true,
+              recordPause: limitState.committedLimited && !limitState.paused,
+            });
+          }
+
+          const structuredAttachments = op.resolved_files.map((orig, index) => ({
+            ref: orig.ref,
+            file: resolveResult.files[index].file,
+            name: orig.name,
+            path: resolveResult.files[index].path,
+          }));
+
+          let enqueuedItem;
+          const marker = attribution === 'project-lead' ? '[wc:project-lead]' : '[wc:assistant]';
+          await hub.enqueue(target, targetLead.name, `${marker} ${op.text}`, 'user', false, {
+            save: false,
+            deliver: false,
+            onEnqueued: (item) => {
+              item.attachments = structuredClone(structuredAttachments);
+              item.attribution = attribution;
+              item.raw_text = op.text;
+              item.handoff_operation_id = op.operation_id;
+              enqueuedItem = item;
+            },
+          });
+          journalReceipt = {
+            operation_id: op.operation_id,
+            source_thread: source.id,
+            operation_key: op.operation_key,
+            message_id: enqueuedItem.id,
+            session: targetLead.name,
+            at: enqueuedItem.at,
+            files: structuredClone(structuredAttachments),
+          };
+          target.project_lead_handoff_receipts ||= {};
+          target.project_lead_handoff_receipts[op.operation_id] = journalReceipt;
+          await hub.save(target);
+          newlyAdmitted = true;
         });
-        journalReceipt = {
-          operation_id: op.operation_id,
-          source_thread: source.id,
-          operation_key: op.operation_key,
-          message_id: enqueuedItem.id,
-          session: targetLead.name,
-          at: enqueuedItem.at,
-          files: structuredClone(structuredAttachments),
-        };
-        target.project_lead_handoff_receipts ||= {};
-        target.project_lead_handoff_receipts[op.operation_id] = journalReceipt;
-        await hub.save(target);
-        newlyAdmitted = true;
-      });
+      }
     } catch (error) {
+      if (error?.recordPause) {
+        await hub.withThread(source.id, async () => {
+          const currentSource = await hub.thread(source.id);
+          const state = pairLimitState(currentSource, op.thread);
+          if (state.committedLimited && !state.paused) {
+            currentSource.peer_pauses ||= {};
+            currentSource.peer_pauses[op.thread] = new Date().toISOString();
+            await hub.save(currentSource);
+          }
+        }).catch(() => {});
+      }
       if (PERMANENT_REFUSAL_STATUSES.has(error?.status) && !error?.keepPending) {
         const lateTarget = await snapshotOrNull(hub, op.thread).catch(() => null);
         const lateReceipt = findMatchingTargetReceipt(lateTarget, source.id, op);
@@ -458,6 +554,7 @@ async function sendHandoff(hub, {
 
 module.exports = {
   DEFAULT_PAGE_SIZE,
+  countPendingReservations,
   listHandoffs,
   sendHandoff,
 };
