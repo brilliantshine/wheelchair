@@ -350,5 +350,8 @@ Session id = the `thread_id` of a `codex exec` lane, so remediation can resume i
 - 2026-12-14 — Choice (scout-listed, not in report): T1, own-paste.js: `settleMs <= 0` is a single read; `[+1 line]` singular stripped; `pasteRecord` coerces missing fields to null; `pasted_at` in ms; `parseClientActivity` accepts only digits; `contradicts` treats a non-string payload as ''; final poll may be shorter than `pollMs`; empty-string focus is not an overlay.
 - 2026-12-14 — T1 accepted (band: bigger-scout): 14/14 tests rerun by the sub-lead; scout found no deviations. Sub-lead follow-up commits ea64ad35f/de70b479b: `contradicts` also ignores a paste chip cut off by `…` or the box edge (scout risk: narrow-pane S9 case c would read it as foreign text); test 4b added and seen to fail with the fix removed.
 
+- 2026-12-14 — Dispatched T2 (wc-5efe65d64dfe-worker-5) and T4 (wc-5efe65d64dfe-worker-6); panes checked: briefs submitted, both working.
+- 2026-12-14 — Manual delivery: two sub-lead `message` cards to T3's worker (wc-5efe65d64dfe-worker-2) never reached its pane. The idle Antigravity pane showed a feedback survey under the last answer ("How's the CLI experience so far? Help us improve: [1] Good [2] Fine [3] Bad [0] Skip"). The sub-lead pressed `0` (survey gone, box empty), waited 40 s with no delivery, then pasted the combined follow-up by hand and pressed Enter; the worker started its turn. Finding for this build: the survey is an Antigravity overlay that S4's `observeTerminalState` may not report, so settled/watchdog behaviour around it should be checked in S9.
+
 Free-form running notes: deviations discovered mid-implementation, scope events,
 anything a future session needs that fits nowhere above.
