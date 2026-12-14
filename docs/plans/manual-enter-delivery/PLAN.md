@@ -1,6 +1,6 @@
 ---
 slug: manual-enter-delivery
-status: ready-for-review   # planning | ready-for-review | approved | implementing | verifying | done
+status: approved   # planning | ready-for-review | approved | implementing | verifying | done
 created: 2026-12-14
 ---
 
@@ -129,8 +129,24 @@ The watchdog card does not set `needs_open`, so it never blocks delivery itself.
 ### Non-goals
 Pi/OpenRouter delivery; editing a lead's pending owned draft in the browser terminal (Decision 14); Codex first-hook recovery; the Codex stay-on-model prompt; lead follow-through bookkeeping; replacing the terminal with a provider's own input channel.
 
-A Mermaid diagram of the flow belongs here, added by Stage 2 at approval — not while the
-Spec is still churning. See `protocol/diagrams.md`.
+### Flow
+
+```mermaid
+flowchart TD
+  Q[Message waits at the head of the agent's queue] --> S{Agent idle, box empty and focused for 1.5 s?<br/>Send now skips the idle part}
+  S -- no --> W[Wait quietly, try again next tick] --> S
+  S -- yes --> P[Paste the message]
+  P --> L{Paste shows up, steady across two reads, within 3 s?}
+  L -- no --> R3[Box empty and no turn started: re-paste once]
+  L -- yes --> C{Nobody typed since, nothing foreign in the box?}
+  C -- yes --> E[Press Enter] --> T{Turn started in the agent's transcript?}
+  T -- yes --> D[Delivered once; next message]
+  T -- no, paste still in box --> E2[Press Enter again, at most twice] --> T
+  T -- no, box empty --> R3 --> L
+  C -- terminal taken over --> H[Hold quietly; Collin's own Enter counts as delivery]
+  C -- other change --> A[Stuck alert naming the case]
+```
+
 
 ## Deferred
 
