@@ -252,7 +252,7 @@ flowchart TD
 
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
-| T1 | Capture, scope and retain followed-thread facts and reconcile intake (tricky) | viewer/app/project-follow.js, state.js, hub.js, project-lead-actions.js, viewer/test/app-project-follow.test.js | standard gemini / gemini-4-hydrogen | wc-20356466d8cb-worker | Viewer follow storage and action tests | in_progress |
+| T1 | Capture, scope and retain followed-thread facts and reconcile intake (tricky) | viewer/app/project-follow.js, state.js, hub.js, project-lead-actions.js, viewer/test/app-project-follow.test.js | standard gemini / gemini-4-hydrogen | wc-20356466d8cb-worker | Viewer follow storage and action tests | pending |
 | T2 | Prove enrolled and legacy input consumption and enforce machine-side authority (tricky) | machine/, connectors/ if needed, viewer/app/wc.js | standard gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-3 | Spec machine command | in_progress |
 | T3 | Deliver through the hub queue and preserve user input through Resume chat (tricky) | viewer/app queue, delivery and visibility modules and hub queue regression tests | standard gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-4 | Spec viewer queue checks | in_progress |
 | T4 | Build Following and Resume chat on both surfaces and update guidance (tricky) | viewer/pages/, focused browser specs, protocol/app project-lead and cards, docs/guide/ | standard gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-2 | Spec browser command, protocol rules, C2 and the three approved mockups | in_progress |
@@ -272,3 +272,5 @@ Frozen split scope: `{"title":"Recover chat automatically when a followed update
 Split decision card: `566c28ad-b08f-4162-8c9b-c165f467bcf4` (Round 6). Confirmation card: `ce167537-7cb1-43ea-89a8-86f92f720cd7`.
 
 Build readiness checked after plan review. Hub and local machine service answered the session query. Both services are active, Codex is available locally, and Codex preflight passed. The app rechecks machine version and sign-in when Start building is pressed.
+
+- 2026-12-13 — T1 acceptance found that source compaction could race the baseline commit, action retries could change a later generation, and update labels included card text. The replacement brief also makes reservation and settlement atomic with the delivery queue. Retry at standard/high after the initial standard/medium attempt.
