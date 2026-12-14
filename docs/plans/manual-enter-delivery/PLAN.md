@@ -16,9 +16,9 @@ Ordered by leverage; discussed one at a time. A settled question moves to the De
 Log and is deleted from here.
 
 ### Q2: When the app cannot read the input box exactly, may it press Enter on its own paste?
-- **Context:** MAP.md §3: Enter is withheld on draft_mismatch whenever the box text cannot be matched (multiline plus wrapping, truncated box, paste slower than 50 ms). That is the main cause of the stalls.
-- **Options:** keep exact matching and improve the readers per provider; or press Enter when the app proves the box was empty, nothing else typed since, and its paste landed, then confirm the turn started from the transcript.
-- **Recommendation:** to be drafted (design comparison).
+- **Context:** MAP.md §3: non-lead delivery (message-start/v1) withholds Enter unless the box text matches exactly (`machine/lib/message-start.js:66-69`); multiline+wrap, `…` truncation and slow echo all fail, and a withheld Enter is never retried automatically (`viewer/app/message-start.js:157-161`). The lead path already presses Enter on a fresh paste when the box was empty before and shows something after (`machine/lib/lead-input.js:1123`). agent-messages-stuck Decision 5 (defaulted) kept the stricter rule.
+- **Options:** A. keep exact matching, fix each provider's box reader, add retries. B. own-paste proof: box empty and focused before; paste landed (stable across two reads); nothing else typed since (same pane, unchanged browser typing stamp, tmux key check); visible text contains nothing foreign (whitespace-insensitive, ignoring `…` and paste chips); then Enter and confirm the start from the transcript; automatic Enter-only continuation and re-paste recovery.
+- **Recommendation:** B (planning draft 63462f1e). A breaks again with each CLI redraw and can never read a truncated box.
 
 ### Q3: What counts as live acceptance on hearth?
 - **Context:** IDEA "What good looks like" asks for a live end-to-end check across providers and roles in use.
