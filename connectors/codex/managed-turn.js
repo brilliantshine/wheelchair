@@ -126,7 +126,7 @@ function inspectCodexComposer(pane) {
     return { focused: true, empty: false, pasteIndicator: true };
   }
   if (/…\s*$/.test(raw)) {
-    return { focused: true, empty: false };
+    return { focused: true, empty: false, draft: raw, truncated: true };
   }
   // Word wraps indent the next row to the composer margin. This alternative
   // is only for verifying a fresh paste, never a retained draft.
@@ -146,7 +146,7 @@ function isCodexIdleReady(pane, ownedDraft = null) {
   const info = inspectCodexComposer(pane);
   if (!info.focused) return false;
   if (info.empty) return pane.includes('Ask Codex to do anything');
-  return typeof ownedDraft === 'string' && info.draft !== undefined && normalizeManagedText(info.draft) === normalizeManagedText(ownedDraft);
+  return typeof ownedDraft === 'string' && info.draft !== undefined && !info.truncated && normalizeManagedText(info.draft) === normalizeManagedText(ownedDraft);
 }
 
 function lastCompleteRowOffset(file) {
@@ -588,6 +588,7 @@ function observeCodexTerminalState(session, pane) {
         focused: true,
         empty: comp.empty,
         ...(comp.draft !== undefined ? { draft_text: comp.draft } : {}),
+        ...(comp.truncated ? { truncated: true } : {}),
         ...(comp.wrappedPaste !== undefined ? { wrapped_paste_text: comp.wrappedPaste } : {}),
         ...(comp.pasteIndicator ? { paste_indicator: true } : {}),
         idle_footer: idleFooter,

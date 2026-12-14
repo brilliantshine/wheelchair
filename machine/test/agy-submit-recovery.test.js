@@ -377,3 +377,51 @@ test('idle initialize correlates Antigravity after launch binding', async () => 
   assert.equal(boundary.offset, 0);
   assert.equal(boundary.was_unbound, true);
 });
+
+test('agy leadInputCompletion defers Stop with continuationActive false while pane is working and completes once idle footer is shown', async () => {
+  const agy = require('../../connectors').machine('agy');
+  const root = await makeTemp('agy-stop-idle-');
+  const transcript = path.join(root, 'transcript.jsonl');
+  fs.writeFileSync(transcript, [
+    JSON.stringify({ type: 'USER_INPUT', content: 'run task', step_index: 1 }),
+    JSON.stringify({ type: 'PLANNER_RESPONSE', status: 'DONE', step_index: 2 }),
+  ].join('\n') + '\n');
+  const stat = fs.statSync(transcript);
+  const session = {
+    name: 'wc-agy-lead',
+    cli: 'agy',
+    account: 'acct-a',
+    pane_generation: 1,
+    session_instance: 'inst-1',
+    agy_conversation_id: 'conv-idle',
+    source_transcript: transcript,
+  };
+  const stopEv = {
+    ...agy.hookEvent({
+      hookEventName: 'Stop',
+      conversationId: 'conv-idle',
+      transcriptPath: transcript,
+      continuationActive: false,
+    }),
+    source_evidence: {
+      provider: 'agy',
+      session: 'wc-agy-lead',
+      session_instance: 'inst-1',
+      account: 'acct-a',
+      pane_generation: 1,
+      provider_ids: { conversation_id: 'conv-idle' },
+      transcript: { path: transcript, dev: stat.dev, ino: stat.ino, size: stat.size, complete_offset: stat.size, last_user_offset: 0 },
+    },
+  };
+  const deferred = agy.leadInputCompletion(session, stopEv, { turn_id: 'agy:conv-idle:0' }, working);
+  assert.equal(deferred.disposition, 'pending');
+  assert.ok(deferred.reason);
+  const completed = agy.leadInputCompletion(session, stopEv, { turn_id: 'agy:conv-idle:0' }, idle);
+  assert.equal(completed.disposition, 'terminal');
+  assert.equal(completed.turn_id, 'agy:conv-idle:0');
+  for (const unreadable of [null, '', '   \n']) {
+    const fallback = agy.leadInputCompletion(session, stopEv, { turn_id: 'agy:conv-idle:0' }, unreadable);
+    assert.equal(fallback.disposition, 'terminal');
+    assert.equal(fallback.turn_id, 'agy:conv-idle:0');
+  }
+});
