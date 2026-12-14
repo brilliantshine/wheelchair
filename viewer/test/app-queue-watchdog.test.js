@@ -271,12 +271,27 @@ test('D: ended worker keeps needsQueueRetry awake only until queue_stalled card 
   assert.equal(sessions.needsQueueRetry(thread), true);
 });
 
-test('A2: a busy target with a running step is not rewritten on every tick', () => {
+test('A2: a busy target with a running step is not rewritten on any tick', () => {
   const { hub, thread, target, nowMs } = makeState();
   target.turn_ended = false;
   target.steps = [{ id: 's-running', started_at: new Date(nowMs - 35 * 60 * 1000).toISOString() }];
-  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: nowMs }), true);
+  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: nowMs }), false);
   assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: nowMs + 5000 }), false);
   assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: nowMs + 10000 }), false);
   assert.equal(stalledCards(thread).length, 0);
+});
+
+test('A3: a busy target with no transcript timestamps persists a baseline and fires after 30 min', () => {
+  const { hub, thread, target, nowMs } = makeState();
+  target.turn_ended = false;
+  delete target.turn_started_at;
+  delete target.turn_ended_at;
+  delete target.created_at;
+  target.steps = [];
+  target.turns = [];
+  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: nowMs }), true);
+  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: nowMs + 29 * 60 * 1000 }), false);
+  assert.equal(stalledCards(thread).length, 0);
+  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: nowMs + 30 * 60 * 1000 }), true);
+  assert.equal(stalledCards(thread).length, 1);
 });
