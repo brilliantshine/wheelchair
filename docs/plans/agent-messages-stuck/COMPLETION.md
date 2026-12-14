@@ -1,7 +1,7 @@
 ---
 slug: agent-messages-stuck
 date: 2026-12-13
-implemented-by: standard / gemini / gemini-4-hydrogen (T1–T3), sub-lead-2 / gemini / gemini-4-neon (T4)
+implemented-by: standard / gemini / gemini-4-hydrogen (T1–T3), sub-lead-2 / gemini / gemini-4-neon (T4), standard / gpt / gpt-6.1-terra (T5–T6)
 verified-by: []
 ---
 
@@ -103,8 +103,42 @@ Pending independent verification (step 4).
 ## Known gaps / residual risks
 
 - Production verdict history for the earlier lead-hold incident was unavailable (`unknown` per S1); synthetic reproduction and fix are covered end-to-end from machine sampler to hub settlement.
-- Existing `T1` and `T3` worker worktree cleanup via `wc.js git worktree-remove` returned `comparison cleanup identity unavailable` after sub-lead handoff; both workers are stopped and their exact branches (`wc-8ae18f967d08-w1`, `wc-8ae18f967d08-w3`) are merged and preserved.
+- Existing `T1`, `T3`, `T5`, and `T6` worker worktree cleanup via `wc.js git worktree-remove` returned `comparison cleanup identity unavailable` after sub-lead handoff; all four workers are stopped and their exact branches (`wc-8ae18f967d08-w1`, `wc-8ae18f967d08-w3`, `wc-8ae18f967d08-w4`, `wc-8ae18f967d08-w5`) are merged and preserved.
 
 ## Remediation rounds
 
-None yet.
+### Remediation 1 (2026-12-14)
+
+Verification attempt 1 on `d0af389183c30f3e728603a828a385eeaa204f4d` returned `VERDICT: FAIL` with 2 gaps (`REMEDIATION-1.md`):
+
+1. **T5 (Check Once Built #1 — authored footer-like lines in retained Codex drafts):** Updated `findCodexComposerRegion` (`connectors/codex/managed-turn.js:69-76`) to strip only a contiguous trailing footer/warning/blank block so earlier authored footer-like lines (`context: 80%`, `? for shortcuts`, dividers) followed by more draft text remain part of the draft. Updated `hasCodexOverlay` (`connectors/codex/managed-turn.js:96-98`) to refuse a standalone `Press enter to confirm` confirmation following any footer-like row so clipped confirmations below old footers stay blocked (`screen_unsafe`, 0 Enter keys). Added numbered regression tests in `machine/test/message-start.test.js:287-349`.
+2. **T6 (S3 — replacement-pane retry after earlier possible paste):** Added `draftRecoveryEligible` (`machine/lib/message-start.js:37-38`, wired in `machine/service.js:3691`) and updated the retry gate (`machine/lib/message-start.js:101-105`) so an opt-in connector's earlier potentially pasted attempt (`!attempt.may_enter && attempt.no_keys === false`) withholds retry (`unavailable` / `evidence_unavailable`, 0 paste and 0 Enter keys) whenever its boundary is missing or `canRecoverAttempt` cannot safely inspect it (such as on a replaced pane), while preserving background/status old-pane refusal, untouched-attempt retries (`no_keys === true`), non-opt-in connector retries, and `no_match` retries on the original pane. Added unit and real-service regression tests in `machine/test/message-start-core.test.js:394-432` and `machine/test/message-start-evidence.test.js:74-112`.
+3. **Guide `Source:` upkeep:** Remapped the 3 shifted `Source:` references caused by T6 (`docs/guide/handoffs.md:53`, `docs/guide/projects-and-tools.md:9`, `docs/guide/threads.md:106`) against merge-base `125331f96`.
+
+#### Integrated Remediation 1 validation (commit `9aba726ea`)
+
+```text
+$ bash machine/test/run.sh machine/test/message-start-core.test.js machine/test/message-start-evidence.test.js machine/test/message-start.test.js machine/test/connectors-contract.test.js machine/test/idle-backstop.test.js machine/test/codex-lead-recovery.test.js
+exit 0
+# tests 89
+# pass 89
+# fail 0
+# duration_ms 7324.211318
+```
+
+```text
+$ npm --prefix viewer test -- test/app-message-start-core.test.js test/app-message-start.test.js test/app-durable-delivery-admission.test.js test/app-idle-backstop.test.js
+exit 0
+# tests 66
+# pass 66
+# fail 0
+# duration_ms 14394.049886
+```
+
+```text
+$ npm --prefix viewer run test:browser -- test/app-message-start.spec.js
+exit 0
+Running 1 test using 1 worker
+  ✓  1 [chromium] › test/app-message-start.spec.js:14:1 › failed ordinary delivery offers the agent terminal and hands dismissal to recovery (5.6s)
+  1 passed (6.5s)
+```
