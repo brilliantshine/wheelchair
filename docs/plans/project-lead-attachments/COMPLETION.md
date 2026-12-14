@@ -309,3 +309,5 @@ C1 passed after integration on `41084c1a5c079c23c3de4531bbdd437a89698357`. The n
 ### Attempt 7 · Pi and Codex delivered transcript paths
 
 Both verifiers checked `73406a9baa719b503436fca85fbb27efef948134` and passed C1 and both prior full-run browser files. The GPT verifier reproduced two provider-specific boundaries of the delivered transcript issue. Pi has no legacy send coordinate to use when reconciling its transcript, and Codex can drop a literal wrapper-shaped input before the shared renderer sees it. [Remediation 7](REMEDIATION-7.md) records the exact two reports, production paths and separate repair briefs. These form the second remediation of the delivered transcript gap.
+
+[T23](reports/T23.md) retains a Codex wrapper-shaped turn only after a trusted structured send receipt matches. The neighboring genuine context stays private and delayed provider events can establish the user offset. All 202 Spec hub tests and 109 focused parser and cache tests passed independently on `dab240f65d3ea6943021723c24cf23c0d1fd5f95`. T22 still needs a durable association for actual Pi legacy file sends.
