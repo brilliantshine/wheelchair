@@ -22,6 +22,15 @@ for (let i = 2; i < process.argv.length; i++) {
 }
 if (!options['--only'].selected.size) options['--only'].defaultValues.forEach(x => options['--only'].selected.add(x));
 const selected = options['--only'].selected;
+const tierExplicit = options['--tier'].selected.size > 0;
+if (selected.has('delivery') && selected.size > 1) {
+  console.error('--only delivery cannot be combined with other modes');
+  process.exit(2);
+}
+if (selected.has('delivery') && tierExplicit) {
+  console.error('--tier cannot be combined with --only delivery');
+  process.exit(2);
+}
 const deliveryOnly = selected.size === 1 && selected.has('delivery');
 if (!options['--provider'].selected.size) {
   const defaults = selected.has('delivery') && deliveryOnly ? options['--provider'].values : options['--provider'].defaultValues;
