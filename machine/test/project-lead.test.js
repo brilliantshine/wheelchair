@@ -585,7 +585,7 @@ test('Pi legacy follow_update requires transcript receipt, enforces authority fe
     assert.equal(endedRes.status, 200);
     assert.deepEqual(endedRes.body.follow_update, { state: 'consumed', turn_ended: true });
 
-    const recoveryRoute = '/v1/sessions/wc-pl-pi?follow_update_recovery=1';
+    const recoveryRoute = '/v1/sessions/wc-pl-pi/follow-update-recovery';
     const recovery = {
       operation_id: 'resume-pi-1',
       thread_id: 'pl-pi',

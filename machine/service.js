@@ -7580,7 +7580,7 @@ class MachineService {
           const result = await this.stopForVerifierRecovery(name, await bodyOf(request));
           return send(response, result.pending ? 202 : 200, result);
         }
-        if (request.method === 'DELETE' && pathBits.length === 3 && url.searchParams.get('follow_update_recovery') === '1') {
+        if (request.method === 'DELETE' && pathBits.length === 4 && pathBits[3] === 'follow-update-recovery') {
           const result = await this.stopFollowUpdate(name, await bodyOf(request), url);
           return send(response, result.pending ? 202 : 200, result);
         }

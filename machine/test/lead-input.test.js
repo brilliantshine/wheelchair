@@ -2054,7 +2054,7 @@ test('enrolled follow_update on /submit enforces authority fence, normalizes rec
     assert.equal(ended.status, 200);
     assert.deepEqual(ended.body.follow_update, { state: 'consumed', turn_ended: true });
 
-    const cancelledStop = await api(env, 'DELETE', `/v1/sessions/${session.name}?follow_update_recovery=1`, {
+    const cancelledStop = await api(env, 'DELETE', `/v1/sessions/${session.name}/follow-update-recovery`, {
       operation_id: 'resume-enrolled-1',
       thread_id: session.thread_id,
       session_instance: session.session_instance,
