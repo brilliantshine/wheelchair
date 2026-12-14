@@ -964,3 +964,78 @@ test('recaps apply the same current generation and source eligibility to targete
   await projectFollow.reconcileSource(hub, src.id);
   assert.deepEqual(await both(), []);
 });
+
+for (const hold of ['reconnect', 'handoff abort']) {
+  test(`repeat Follow before the ${hold} sweep preserves the paused membership`, async (t) => {
+    const c = await setup();
+    t.after(() => close(c));
+    const source = await seedThread(c);
+    const leadId = await createProjectLead(c);
+    const hub = await makeHubFromSetup(c);
+    t.after(() => hub.close());
+    const settings = require('../app/settings.js');
+    const delivery = require('../app/project-follow-delivery.js');
+    const lead = 'wc-paused-repeat-lead';
+    hub.followDelivery = { schedule() {} };
+    await hub.updateThread(leadId, doc => {
+      doc.sessions.push({ name: lead, role: 'lead', live: true, status: 'running', ready: true });
+    });
+    const follow = operation_id => projectLeadActions.dispatch(hub, {
+      action: 'follow', calling_session: lead, thread: source.id, operation_id,
+    });
+    assert.equal((await follow('original-follow')).follow.generation, 1);
+    if (hold === 'reconnect') {
+      await settings.update(hub, value => { value.disconnected_projects = [{ machine: 'hub', path: PROJECT }]; });
+    }
+    await hub.updateThread(source.id, doc => {
+      doc.cards.push({ id: 'q-during-hold', kind: 'question', question: 'Still waiting?', created_at: '2026-12-13T01:00:00.000Z' });
+    });
+    await projectFollow.reconcileSource(hub, source.id);
+    await hub.updateThread(source.id, doc => {
+      doc.cards[0].answered = true;
+      if (hold === 'handoff abort') doc.handoff_op = { kind: 'advance', head: 'abc' };
+    });
+    await projectFollow.reconcileSource(hub, source.id);
+    const paused = await hub.thread(leadId);
+    assert.equal(paused._project_follows[source.id].status, 'paused');
+    const membership = structuredClone(paused._project_follows[source.id]);
+    const pending = structuredClone(paused._project_follow_pending);
+    assert.equal(Object.values(pending).length, 1);
+    assert.equal(Object.values(pending)[0].card_id, 'q-during-hold');
+
+    // Hold the scheduled sweep at its source snapshot while the authorized actions run.
+    const snapshot = hub.threadSnapshot.bind(hub);
+    let unblock;
+    const gate = new Promise(resolve => { unblock = resolve; });
+    hub.threadSnapshot = async id => {
+      if (id === source.id) await gate;
+      return snapshot(id);
+    };
+    try {
+      if (hold === 'reconnect') {
+        await settings.update(hub, value => { value.disconnected_projects = []; });
+      } else {
+        await hub.updateThread(source.id, doc => { delete doc.handoff_op; });
+      }
+      const repeat = await follow('repeat-follow');
+      assert.equal(repeat.already_following, true);
+      assert.equal(repeat.follow.generation, 1);
+      const replay = await follow('original-follow');
+      assert.equal(replay.already_following, true);
+      assert.equal(replay.replayed, true);
+      assert.equal(replay.follow.generation, 1);
+      const current = await hub.thread(leadId);
+      assert.deepEqual(current._project_follows[source.id], membership);
+      assert.deepEqual(current._project_follow_pending, pending);
+    } finally {
+      unblock();
+      await projectFollow.whenIdle(hub);
+    }
+    await projectFollow.reconcileSource(hub, source.id);
+    const resumed = await hub.thread(leadId);
+    assert.equal(resumed._project_follows[source.id].status, 'active');
+    assert.equal(resumed._project_follows[source.id].generation, 1);
+    assert.deepEqual(resumed._project_follow_pending, pending);
+    assert.equal(delivery.pendingFacts(resumed).length, 1);
+  });
+}
