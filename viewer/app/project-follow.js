@@ -1225,7 +1225,11 @@ function isBoundUpdateSession(dest, targetSession) {
   }
   try {
     const delivery = require('./project-follow-delivery.js');
-    if (typeof delivery?.deniesAuthority === 'function') {
+    if (typeof delivery?.followTurnScope === 'function') {
+      if (delivery.followTurnScope(dest, sessionName).fenced) {
+        return true;
+      }
+    } else if (typeof delivery?.deniesAuthority === 'function') {
       const resolvedSession = typeof targetSession === 'object' && targetSession
         ? targetSession
         : (dest.sessions || []).find((s) => s.name === sessionName) || sessionName;

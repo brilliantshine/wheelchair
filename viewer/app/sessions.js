@@ -1698,6 +1698,8 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
     : (sendNowMode ? 'send_now' : 'ordinary');
   if (!next._lead_input) {
     const retrying = Boolean(next.submit_id);
+    let followUpdateDelegated = false;
+    let delegatedTargets = [];
     if (isFollowUpdate) {
       const reserved = await require('./project-follow-delivery.js').reserveForDelivery(hub, thread, target, next);
       if (!reserved.ok) {
@@ -1705,6 +1707,8 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
         return false;
       }
       submitted = reserved.submitted;
+      followUpdateDelegated = Boolean(reserved.follow_update_delegated);
+      delegatedTargets = Array.isArray(reserved.delegated_targets) ? reserved.delegated_targets : [];
     } else {
       next.submit_id ||= crypto.randomUUID();
       const record = followThrough.reserve(thread, target, next, { retrying, midTurn: sendNowMode });
@@ -1722,7 +1726,9 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
       kind: next.source,
       initial_intent: submitIntent,
       intent: submitIntent,
-      ...(isFollowUpdate ? {} : { follow_show: followThrough.publication(thread, target, next, { midTurn: sendNowMode }), follow_mid_turn: sendNowMode }),
+      ...(isFollowUpdate
+        ? (followUpdateDelegated ? { follow_update_delegated: true, delegated_targets: delegatedTargets } : {})
+        : { follow_show: followThrough.publication(thread, target, next, { midTurn: sendNowMode }), follow_mid_turn: sendNowMode }),
       text: submitted,
       ...(deliveredStyleVersion !== undefined ? { style_version: deliveredStyleVersion } : {}),
       entry_id: next.id,
@@ -1770,6 +1776,7 @@ async function deliverEnrolled(hub, thread, target, next, { midTurn = false, adm
     session_instance: next._lead_input.session_instance,
     account: next._lead_input.account,
     intent: submitIntent,
+    ...(next._lead_input.follow_update_delegated ? { follow_update_delegated: true } : {}),
     ...(next._lead_input.turn_id ? { turn_id: next._lead_input.turn_id } : {}),
     ...(next._lead_input.idle_boundary ? { idle_boundary: next._lead_input.idle_boundary } : {}),
     ...(isEnterOnlyRetry ? { [leadInput.ENTER_ONLY_FLAG]: true } : {}),
@@ -2420,7 +2427,7 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
   }
   if (next.source === 'follow_update') {
     const followDelivery = require('./project-follow-delivery.js');
-    if (target.follow_update_protocol !== followDelivery.PROTOCOL_VERSION) return false;
+    if (!(Number(target.follow_update_protocol) >= followDelivery.PROTOCOL_VERSION)) return false;
     const proto = await followDelivery.checkMachineProtocol(hub, thread);
     if (!proto.ok) {
       if (proto.changed) await hub.save(thread);
@@ -2506,6 +2513,8 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
   const followRecord = isFollowUpdate ? null : followThrough.reserve(thread, target, next, { retrying: hadSubmitId, midTurn });
   const show = isFollowUpdate ? 'private' : followThrough.publication(thread, target, next, { midTurn });
   const unmarked = submitted;
+  let followUpdateDelegated = Boolean(savedPayload?.follow_update_delegated);
+  let delegatedTargets = Array.isArray(savedPayload?.delegated_targets) ? savedPayload.delegated_targets : [];
   if (isFollowUpdate && !savedPayload) {
     const reserved = await require('./project-follow-delivery.js').reserveForDelivery(hub, thread, target, next);
     if (!reserved.ok) {
@@ -2513,6 +2522,8 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
       return false;
     }
     submitted = reserved.submitted;
+    followUpdateDelegated = Boolean(reserved.follow_update_delegated);
+    delegatedTargets = Array.isArray(reserved.delegated_targets) ? reserved.delegated_targets : [];
   } else if (!savedPayload && next.submit_id) {
     submitted = followThrough.publish(thread, target, next, followRecord, submitted, { show });
   }
@@ -2531,6 +2542,7 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
       account: target.account ?? null,
       kind: next.source,
       intent: (midTurn || next.send_now_priority) ? 'send_now' : 'ordinary',
+      ...(isFollowUpdate && followUpdateDelegated ? { follow_update_delegated: true, delegated_targets: delegatedTargets } : {}),
       text: submitted,
       ...(deliveredStyleVersion !== undefined ? { style_version: deliveredStyleVersion } : {}),
       entry_id: next.id,
@@ -2561,6 +2573,7 @@ async function deliver(hub, thread, target, { midTurn = false, successionOnly = 
     restartContext: next.restart_context,
     ...(isFollowUpdate ? {
       followUpdate: true,
+      ...(next._lead_input?.follow_update_delegated ? { follow_update_delegated: true } : {}),
       session_instance: target.session_instance ?? null,
       pane_generation: target.pane_generation ?? null,
       account: target.account ?? null,
@@ -2612,6 +2625,7 @@ async function performLegacySubmit(hub, request) {
         submit_id: id,
         text,
         follow_update: true,
+        ...(request.follow_update_delegated ? { follow_update_delegated: true } : {}),
         session_instance: session_instance ?? null,
         pane_generation: pane_generation ?? null,
         account: account ?? null,
