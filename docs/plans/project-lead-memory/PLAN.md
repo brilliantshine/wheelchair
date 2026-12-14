@@ -211,4 +211,12 @@ Update the project-lead role and the [assistant and project lead guide](../../gu
 | # | Objective | Ownership boundary | Lane | Session id | Validation | Status |
 |---|-----------|--------------------|------|------------|------------|--------|
 
+| T1 | Fence project-lead lifecycle and delivery by generation, including C5 (tricky) | Hub lifecycle, settings, routes, delivery and fixtures | Standard | | Project lead, removal and message-start suites | pending |
+| T2 | Store and authorize memory, resolve evidence and hide tool details for C1 (tricky) | Hub memory, project-lead actions, CLI and chat projection | Standard | | Memory, project lead and chat suites | pending |
+| T3 | Build the five approved screens and check C2 and C4 (tricky) | Conversation and Threads pages and browser fixtures | Standard | | Project lead browser and assistant render suites | pending |
+| T4 | Update project-lead instructions and guide, and verify fresh machine copies | Project-lead role, guide and machine project-lead fixture | Standard | | Machine project lead and message-start, protocol rules | pending |
+
 ## Log
+
+- 2026-12-13 — C3 is owned by the sub-lead on the integrated build. The task reports will cover C1, C2, C4 and C5.
+
