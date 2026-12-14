@@ -961,11 +961,15 @@ async function submitLeadInput(service, name, input, { adapters, defaultAccount 
         : createOrUpdateNoEffect('pane_owned_by_receipt', false);
     }
 
-    const pane = safePane(service, name);
+    let pane = safePane(service, name);
     if (pane === null) {
       return existing?.disposition === 'buffered'
         ? formatReceipt(session, input.id, existing, defaultAcct)
         : createOrUpdateNoEffect('pane_unavailable', false);
+    }
+    if (!isRetryBuffered && await service.dismissSafeOverlay?.(session, name)) {
+      pane = safePane(service, name);
+      if (pane === null) return createOrUpdateNoEffect('pane_unavailable', false);
     }
 
     if (input.kind === 'follow_update') {
@@ -1763,8 +1767,12 @@ async function submitConsultation(service, name, input, { adapters, defaultAccou
     }
 
     assertTypingAvailable(service, session);
-    const pane = safePane(service, name);
+    let pane = safePane(service, name);
     if (pane === null) throw Object.assign(new Error('pane unavailable'), { status: 409 });
+    if (await service.dismissSafeOverlay?.(session, name)) {
+      pane = safePane(service, name);
+      if (pane === null) throw Object.assign(new Error('pane unavailable'), { status: 409 });
+    }
     const composer = await getComposer(session, adapter, pane, service);
     assertSafeResume(service, session, composer);
 
