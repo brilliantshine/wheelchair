@@ -1388,7 +1388,7 @@ async function verifyLeadInputReceipt(service, name, receiptId, text, { session,
         if (supportsRecallGuard(service, session, adapter)) {
           await service.leadTerminal?.setClaudeRecallGuardLocked?.(session, { receipt_id: receiptId, turn_id: null, state: 'none' });
         }
-      } else if (ev?.disposition === 'unsent') {
+      } else if (ev?.disposition === 'unsent' && !(rec.kind === 'follow_update' && ev.reason === 'queued_discarded')) {
         rec.enter_attempted = false;
         rec.disposition = 'buffered';
         rec.reason = ev.reason || 'enter_no_effect';
