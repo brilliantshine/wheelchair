@@ -35,6 +35,7 @@ None.
 | D12 | Confirm legacy delivery from matching input evidence. | Sending keys or receiving an acknowledgement without input evidence can leave an update unconsumed. | review-round-2 |
 | D13 | Let queued user chat recover from an uncertain update after the original session is fenced. | A background update should not strand a user's message or inherit its authority. | review-round-2 |
 | D14 | Apply the same no-retraction rule to every update-triggered restart, even with queued user mail. | The recovery trigger is the background update. An ordinary chat message does not revoke the user's open decisions. | review-round-3 |
+| D15 | Keep going with the current recovery plan (card `3571ddb7-43e5-4847-be76-c0b6d935c100`, Round 3). | Continue review with the current scope. | user |
 
 D7 approval question `9e2aebe3-5a23-4f2d-bd08-9858125a0a01`, group `ga-c6460f19-8384-478a-b6ae-b3c2581fc8f0`, version `gv-0c0962be-8635-4bf3-ae8f-093af34211b4`. Ordered files below.
 
@@ -165,6 +166,6 @@ D7 approval question `9e2aebe3-5a23-4f2d-bd08-9858125a0a01`, group `ga-c6460f19-
 
 ## Log
 
-Pending review check-in after Round 3. Ask whether to keep going with the plan or talk through automatic recovery before proceeding. This is the third unclean round since the mockup decision. Background recovery after unexpected exit and recovery of user chat after uncertain submission have different triggers. The latter had major findings in Rounds 2 and 3, so no single separable part drew major findings in all three rounds.
+Review check-in after Round 3. Ask whether to keep going with the plan or talk through automatic recovery before proceeding. This is the third unclean round since the mockup decision. Background recovery after unexpected exit and recovery of user chat after uncertain submission have different triggers. The latter had major findings in Rounds 2 and 3, so no single separable part drew major findings in all three rounds.
 
-Review check-in card: `3571ddb7-43e5-4847-be76-c0b6d935c100` (Round 3).
+Review check-in card: `3571ddb7-43e5-4847-be76-c0b6d935c100` (Round 3), answered Keep going (D15).
