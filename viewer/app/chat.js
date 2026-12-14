@@ -109,6 +109,29 @@ async function readLocalFallback(hub, session, store, key, expectedEntry, thread
   return { items: await parseCurrent(hub, thread, session, text) };
 }
 
+// Index receipt coordinates once; matching still uses the reconciliation predicate, including
+// its conversation and turn guards, for every candidate.
+function literalReceiptMatcher(targets) {
+  const uuid = new Map(), offset = new Map(), ordinal = new Map();
+  const add = (map, key, target) => { if (!map.has(key)) map.set(key, []); map.get(key).push(target); };
+  for (const target of targets) {
+    if (typeof target.uuid === 'string' && target.uuid) add(uuid, target.uuid, target);
+    if (Number.isInteger(target.offset)) add(offset, target.offset, target);
+    else if (Number.isInteger(target.ordinal)) add(ordinal, target.ordinal, target);
+  }
+  return turn => {
+    const coord = turn.coord;
+    if (!coord) return false;
+    const candidates = new Set();
+    if (typeof coord.uuid === 'string' && coord.uuid) for (const target of uuid.get(coord.uuid) || []) candidates.add(target);
+    if (Number.isInteger(coord.offset)) for (const target of offset.get(coord.offset) || []) candidates.add(target);
+    if (Array.isArray(coord.offsets)) for (const value of coord.offsets) for (const target of offset.get(value) || []) candidates.add(target);
+    if (Number.isInteger(coord.ordinal)) for (const target of ordinal.get(coord.ordinal) || []) candidates.add(target);
+    const item = { type: 'human', _transcript_record: coord };
+    return [...candidates].some(target => matchTranscriptRecord(item, target));
+  };
+}
+
 async function sessionChatItemsWithProof(hub, thread, session) {
   const key = `${thread.machine}/${session.name}`;
   const route = `/v1/sessions/${encodeURIComponent(session.name)}/transcript`;
@@ -121,7 +144,7 @@ async function sessionChatItemsWithProof(hub, thread, session) {
       const fallback = entry.receipt_binding?.cli_session_id || entry.receipt_binding?.agy_conversation_id || session.cli_session_id || session.agy_conversation_id;
       return coord && !coord.conversation_id && !coord.session_id && fallback ? { ...coord, conversation_id: fallback } : coord;
     }).filter(Boolean);
-  thread = { ...thread, literalStructuredTurn: turn => targets.some(target => matchTranscriptRecord({ type: 'human', _transcript_record: turn.coord }, target)) };
+  thread = { ...thread, literalStructuredTurn: literalReceiptMatcher(targets) };
   const receiptKey = '\0' + JSON.stringify(targets);
   const parsedKey = parsedKeyOf(session, thread) + receiptKey;
   const now = () => hub.now ? hub.now() : Date.now();
@@ -547,4 +570,4 @@ async function chatWithSnapshot(hub, id) {
   return { result, thread };
 }
 
-module.exports = { assembleChatFromDeps, cardBubble, chat, chatWithSnapshot, gatherDependencies, lastAssistantText, parentPrKey, sessionChatItems, sessionChatItemsWithProof, sessionTranscript, stripStyleTrailer, textOf, transcriptItems, unwrap };
+module.exports = { literalReceiptMatcher, assembleChatFromDeps, cardBubble, chat, chatWithSnapshot, gatherDependencies, lastAssistantText, parentPrKey, sessionChatItems, sessionChatItemsWithProof, sessionTranscript, stripStyleTrailer, textOf, transcriptItems, unwrap };

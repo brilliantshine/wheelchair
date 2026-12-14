@@ -2880,3 +2880,18 @@ test('search route validates authentication and combinations, shares page revisi
     assert.equal(after.status, baseline.status);
   }
 });
+
+test('literal receipt index respects coordinate and conversation guards', () => {
+  const { literalReceiptMatcher } = require('../app/chat.js');
+  const matcher = literalReceiptMatcher([
+    { uuid: 'a', conversation_id: 'one' },
+    { offset: 20, turn_id: 'turn' },
+    { ordinal: 8 },
+  ]);
+  assert.equal(matcher({ coord: { uuid: 'a', conversation_id: 'one' } }), true);
+  assert.equal(matcher({ coord: { uuid: 'a', conversation_id: 'two' } }), false);
+  assert.equal(matcher({ coord: { offsets: [10, 20], turn_id: 'turn' } }), true);
+  assert.equal(matcher({ coord: { offset: 20, turn_id: 'other' } }), false);
+  assert.equal(matcher({ coord: { ordinal: 8 } }), true);
+  assert.equal(matcher({ coord: { ordinal: 9 } }), false);
+});
