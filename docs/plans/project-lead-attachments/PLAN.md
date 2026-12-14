@@ -188,6 +188,8 @@ n### Round 1 — 2026-12-13
 | T19 | tricky: Preserve focus after opening a popup with a loading draft | Popup focus/readiness and app-assistant-popup regression | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-38 | Failed popup spec and Spec browser gate | done |
 | T20 | tricky: Test take-back pending and recovery across a real disconnect boundary | Project-lead disconnect browser fixture | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-37 | Failed project-lead case and Spec browser gate | done |
 | T21 | tricky: Match structured sent receipts before transcript control interpretation | Shared transcript parser, hub receipt glue and HTTP regressions | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-40 | Spec hub and focused connector, cache and chat checks | done |
+| T22 | tricky: Bind Pi file sends to their actual transcript turn | Pi delivery and parser, Pi-only receipt glue and focused HTTP regressions | Standard, Gemini | — | Spec and Pi delivery/transcript checks | pending |
+| T23 | tricky: Keep literal Codex wrapper-shaped user turns with recorded replies | Codex parser and focused hub projection tests | Standard, Gemini | — | Spec hub and Codex parser/receipt/tail checks | pending |
 
 ## Log
 
@@ -327,3 +329,5 @@ n### Round 1 — 2026-12-13
 - 2026-12-14 — T21 accepted (band: self) on c04a1a546 after indexed matching, public body, privacy and refresh follow-ups. All 201 Spec hub tests and 224 connector/chat/tail/delivery/lookup checks passed independently on that revision. Checkpoint pla-t21-2-accept records the original worker result on 3bbea5453 with no media; the exact follow-up is in the task report.
 - 2026-12-14 — Choice: T21, receipt parsing and visibility: index named-session coordinates before parsing and render only the receipt’s display body for a proven user turn. Honor current recorded publication and inherited reply privacy. Use an empty early body for old receipts without raw text and leave association reconciliation to the existing durable merge.
 - 2026-12-14 — Choice: T21, cache and fixture: key the parser by eligible coordinates and display values, preserve offline reuse only with unchanged receipt evidence, and refresh publication for structured receipts carrying a follow-through marker. The HTTP regression warms both routes before adding a receipt and verifies literal prefixes next to genuine controls. Added UUID-only and unstructured-poll coverage.
+
+- 2026-12-14 — Independent verification attempt 7 on 73406a9ba passed C1 and the two earlier full-run browser fixes. The shared receipt remediation covered its verified path, but the GPT verifier reproduced the same delivered transcript contract failure for Pi without receipt coordinates and Codex with early wrapper filtering. T22 and T23 are the second remediation of the delivered transcript gap.
