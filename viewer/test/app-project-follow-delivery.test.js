@@ -886,6 +886,63 @@ test('user queue ordering, idle-only delivery, exact attempt matching, and ordin
   assert.ok(allowed.id || allowed.card?.id);
 });
 
+test('a buffered enrolled update finishes before later ordinary input', async (t) => {
+  const { hub } = await setupHub(t);
+  const thread = await makeProjectLeadThread(hub);
+  const name = thread.sessions[0].name;
+  const submissions = [];
+  let turnEnded = false;
+  const receipt = (id, state, ended = false) => ({
+    id, disposition: state === 'no_effect' ? 'buffered' : 'accepted',
+    session_instance: 'inst-1', pane_generation: 7, account: 'acct-1',
+    follow_update: { state, turn_ended: ended },
+  });
+  hub.call = async (_machine, route, _method, body) => {
+    if (route === '/v1/status') return { follow_update_protocol: 1 };
+    if (route.endsWith('/status')) return { enrolled: true, enrollment_id: 'enr-1', session_instance: 'inst-1', pane_generation: 7, account: 'acct-1' };
+    if (route.endsWith('/submit')) {
+      submissions.push({ ...body });
+      if (body.kind === 'follow_update') return receipt(body.id, body.retry ? 'consumed' : 'no_effect');
+      return { disposition: 'accepted', id: body.id, turn_id: 'user-turn', turn_state: 'active' };
+    }
+    if (route.includes('/receipts/')) return receipt(decodeURIComponent(route.split('/').pop()), turnEnded ? 'consumed' : 'no_effect', turnEnded);
+    return {};
+  };
+
+  await hub.withCoordinatedThread(thread.id, async () => {
+    const current = await hub.thread(thread.id);
+    await sessions.enqueue(hub, current, name, 'Followed thread updates', 'follow_update', false, { save: true, deliver: false });
+    await sessions.deliver(hub, current, current.sessions[0]);
+  });
+  await hub.withCoordinatedThread(thread.id, async () => {
+    const current = await hub.thread(thread.id);
+    assert.equal(current.sessions[0].queue[0]._lead_input.state, 'buffered');
+    await sessions.enqueue(hub, current, name, 'Later user question', 'user', false, { save: true, deliver: false });
+    assert.deepEqual(current.sessions[0].queue.map((entry) => entry.source), ['follow_update', 'user']);
+    assert.equal(followDelivery.deniesAuthority(current, current.sessions[0]), true);
+    assert.equal(await sessions.deliver(hub, current, current.sessions[0]), true);
+  });
+  assert.deepEqual(submissions.map((s) => [s.kind, Boolean(s.retry)]), [['follow_update', false], ['follow_update', true]]);
+  assert.equal(submissions[0].id, submissions[1].id);
+  await hub.withCoordinatedThread(thread.id, async () => {
+    const current = await hub.thread(thread.id);
+    assert.equal(current.sessions[0]._follow_update_turn.state, 'active');
+    assert.equal(sessions.canDeliver(hub, current, current.sessions[0]), false);
+    assert.equal(followDelivery.deniesAuthority(current, current.sessions[0]), true);
+  });
+  turnEnded = true;
+  await hub.withCoordinatedThread(thread.id, async () => {
+    const current = await hub.thread(thread.id);
+    assert.equal(await followDelivery.reconcileActiveTurn(hub, current, current.sessions[0]), true);
+    await hub.save(current);
+    await sessions.deliver(hub, current, current.sessions[0]);
+  });
+  assert.deepEqual(submissions.map((s) => s.kind), ['follow_update', 'follow_update', 'user']);
+  const latest = await hub.thread(thread.id);
+  assert.equal(latest.sessions[0].queue.length, 0);
+  assert.equal(followDelivery.deniesAuthority(latest, latest.sessions[0]), false);
+});
+
 test('publicSession strips follow_update state, sent excludes follow_update, and unrelated turn-ended does not clear active turn', async (t) => {
   const { hub } = await setupHub(t);
   const thread = await makeProjectLeadThread(hub);
