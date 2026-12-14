@@ -295,3 +295,7 @@ C1 and both focused disconnect cases passed again on the integrated revision `70
 Both independent verifiers checked `f449304cab17d71e35fb77cbc04418da2f591075`. C1, the three Spec commands, both previous full-run browser failure files, and the focused remediation checks passed. The single picker name-guard failure matched the comparison commit.
 
 The GPT verifier identified a distinct transcript issue on both chat routes. A user file message starting with a literal role or context prefix could suppress a real reply or synthesize a false restart notice. [Remediation 6](REMEDIATION-6.md) records the exact report and T21 task. The failing files from the previous full run remain in the next verification brief.
+
+[T21](reports/T21.md) matches eligible structured receipts to the transcript turn before interpreting control-like text. It preserves the exact body and attachment association, actual replies, authenticated visibility and ordinary context notices. Receipt identity and the display body participate in cache validity. The regression covers both HTTP chat routes after a warm read and checks private and replies-only publication, UUID-only matching, stale-cache changes and unchanged unstructured snapshot read counts. An independent rerun on `c04a1a546665b36dca1a3262e511356c14648718` passed 201 Spec hub tests and 224 connector, chat, transcript-tail, delivery and attachment history tests.
+
+C1 passed after integration on `41084c1a5c079c23c3de4531bbdd437a89698357`. The next independent round retains both prior full-run retry files.
