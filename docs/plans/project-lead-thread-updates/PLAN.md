@@ -270,7 +270,7 @@ flowchart TD
 | T16 | Release ordinary chat after an exact unsent initial submit (tricky) | viewer/app/project-follow-delivery.js and its test | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-25 | Viewer delivery and authenticated initial POST | done |
 | T17 | Keep rejected discard evidence uncertain during initial submit (tricky) | machine/lib/lead-input.js and machine/test/lead-input.test.js | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-26 | Exact machine Spec and malformed initial POST | done |
 | T18 | Bind Claude discard rows to the exact session (tricky) | connectors/claude/machine.js and connector tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-27 | Exact machine Spec and connector session binding | done |
-| T19 | Update shifted guide source citations (tricky) | docs/guide source references | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-28 | Compare cited source contents with the pre-change revisions and audit links | in_progress |
+| T19 | Update shifted guide source citations (tricky) | docs/guide source references | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-28 | Compare cited source contents with the pre-change revisions and audit links | done |
 
 ## Log
 
@@ -390,3 +390,7 @@ Build readiness checked after plan review. Hub and local machine service answere
 - 2026-12-14 — Choice: T18, `machine/test/lead-send-now-evidence.test.js`: use a table of discard row variants in a connector-level regression test; verify both scan paths and ordinary receipt compatibility in the same fixture.
 
 - 2026-12-14 — T16 accepted (band: self): The authenticated restarted-hub probe delivered ordinary chat and emptied the queue. The focused viewer rerun passed all 47 checks, including exact and mismatched receipt cases. In the first run a background reconciliation won the fixture race before its explicit lookup.
+
+- 2026-12-14 — T19 accepted (band: self): Verified the resolved recovery citation and original source contents. The integrated guide audit also corrected the remaining line shifts and checked all 1298 source citations and 209 local links.
+- 2026-12-14 — Choice: T19, `assistant-and-project-lead.md` and `threads.md`: cite the actual take-back guard range instead of the previously cited adjacent closing brace or unrelated retry state.
+- 2026-12-14 — Choice: T19, `projects-and-tools.md`: cite the session-list problems construction instead of the previously cited adjacent closing brace.
