@@ -32,6 +32,8 @@ Project-lead-attachments T14, remediation of verification attempt 1. Lead wc-e28
 Fix Shared draft reconciliation. An old conflict choice at revision 2 overwrote safe text restored by popup at revision 3 while keeping files and restore ID. Compare expected text, paused or conflict generation captured by the actual visible action within the same shared store transaction. Refuse a stale resolution, preserve every latest contribution and refresh the choice, requiring a new press. Metadata-only revisions need not block a valid resolution. Apply equally to Keep current, Choose alternative, Combine and credential Clear/Request private entry, guarding all reconcile callers and preserving normal C1 behavior. Never write stale textarea replacement over a concurrent recovered body. Test two tabs with stale click, take-back body/file/id preservation, valid new resolution, metadata-only action still works, and C1.
 Run required browser gate as written and npm --prefix viewer run test:browser -- test/project-lead-draft.spec.js. If same gate fails twice, stop and report rather than iterating. Paste evidence and choices. Use full 40-char result.
 
+As final remediation worker, also own docs/guide/ only for source citations shifted by T12–T14. Use script-driven line mapping from verified-attempt-1 commit 4c89fd893 (the already-audited citation basis) against your final worktree code, check deleted/replaced anchors, and avoid unrelated prose changes. Run git diff --check.
+
 ### T15
 
 Project-lead-attachments T15, remediation of verification attempt 1. Lead wc-e2825bec7f77-lead. Own viewer/test/app-project-lead.spec.js and T15 report. No mockups. T12 owns archived queue runtime and its own different fixture areas. 
