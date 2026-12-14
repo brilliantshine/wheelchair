@@ -171,6 +171,9 @@
     if (window.innerWidth > 480) { host.classList.remove('nav-wrapped'); return; }
     // Measure the natural one-row layout with the selected link's actual font weight.
     host.classList.remove('nav-wrapped');
+    // Prevent the segment from shrinking before measuring its natural content width.
+    const previousFlex = seg.style.flex;
+    seg.style.flex = 'none';
     const style = getComputedStyle(host);
     const children = Array.from(host.children).filter(child => getComputedStyle(child).display !== 'none');
     const needed = children.reduce((sum, child) => {
@@ -178,6 +181,7 @@
     }, 0) + (parseFloat(getComputedStyle(brand).marginRight) || 0)
       + (parseFloat(style.columnGap) || 0) * (children.length - 1)
       + (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+    seg.style.flex = previousFlex;
     host.classList.toggle('nav-wrapped', needed > host.clientWidth);
   }
   function syncHeight() {

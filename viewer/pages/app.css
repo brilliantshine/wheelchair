@@ -228,10 +228,12 @@ ul#list li.row.current .title { font-weight: 600; }
 }
 @media (max-width: 480px) {
   #app-nav .spacer { display: none; }
-  #app-nav { flex-wrap: wrap; min-height: 52px; padding: 4px 8px; }
-  #app-nav .logo { width: 34px; height: 34px; }
-  #app-nav .seg { flex: none; padding: 0; }
-  #app-nav .seg a { min-height: 40px; }
+  #app-nav { flex-wrap: nowrap; }
+  #app-nav:has(> .wc-asst-float) { flex-wrap: wrap; min-height: 52px; padding: 4px 8px; }
+  #app-nav:has(> .wc-asst-float) .logo { width: 34px; height: 34px; }
+  #app-nav:has(> .wc-asst-float) .seg { flex: none; padding: 0; }
+  #app-nav:has(> .wc-asst-float) .seg a { min-height: 40px; }
+  #app-nav.nav-wrapped { flex-wrap: wrap; }
   #app-nav.nav-wrapped .brand { margin-right: auto; }
   #app-nav.nav-wrapped .seg { order: 2; width: 100%; justify-content: space-around; }
   #app-nav.nav-wrapped .seg a { flex: 1; justify-content: center; }
@@ -243,7 +245,8 @@ ul#list li.row.current .title { font-weight: 600; }
   #app-nav .seg a { padding: 6px 6px; }
   #app-nav .seg .lbl { display: none; }
   #app-nav .seg .gear { display: inline-flex; vertical-align: middle; }
-  #app-nav .needs-count { min-width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; padding: 5px 9px; font-size: 12px; }
+  #app-nav .needs-count { padding: 5px 9px; font-size: 12px; }
+  #app-nav:has(> .wc-asst-float) .needs-count { min-width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; }
 }
 @media (min-width: 900px) and (max-width: 1099px) {
   .shell { --list-track: clamp(240px, var(--list-w, 250px), 320px);
