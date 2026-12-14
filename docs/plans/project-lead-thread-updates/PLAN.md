@@ -260,7 +260,7 @@ flowchart TD
 | T6 | Preserve follow membership through recoverable holds (tricky) | viewer/app/project-follow.js, its tests, and protocol/app/project-lead.md | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-15 | Follow storage and scope checks | done |
 | T7 | Cancel confirmed-unsent work after unfollow (tricky) | viewer/app/project-follow-delivery.js and delivery tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-16 | Follow delivery and queue checks | done |
 | T8 | Wait for positive consumption of an enrolled follow update (tricky) | machine/lib/lead-input.js, connector evidence if needed, and machine tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-17 | Machine enrolled and ordinary receipt tests | done |
-| T9 | Preserve recovery when a replacement stops before handoff (tricky) | viewer/app/project-follow-recovery.js and its tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-18 | C3 and exact stopped-replay checks | in_progress |
+| T9 | Preserve recovery when a replacement stops before handoff (tricky) | viewer/app/project-follow-recovery.js and its tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-18 | C3 and exact stopped-replay checks | done |
 | T10 | Match the approved mobile empty-list spacing (tricky) | viewer/pages/assistant-popup.css, popup markup if needed, and comparison | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-19 | Mobile popup checks and phone mockup | in_progress |
 
 ## Log
@@ -348,3 +348,7 @@ Build readiness checked after plan review. Hub and local machine service answere
 - 2026-12-13 — T8 accepted (band: self): Retested exact machine Spec at 40e6990ba with 90 passing and the reproduced baseline failure. The integrated exact stop route uses the same positive proof rule; the real HTTP fixture passed.
 - 2026-12-13 — Choice: T8, `lead-input.js`: Use the existing connector transcript record offset as the proof of matching input; accept Claude's queue record only with its inline request offset. This avoids adding a connector contract or changing ordinary receipt semantics.
 - 2026-12-13 — Choice: T8, `lead-input.test.js`: Extend the existing real HTTP Claude fixture and simulate an accepted-but-unproven receipt, then replay exact linked transcript input against that same receipt.
+
+- 2026-12-13 — T9 accepted (band: self): Retested 12 recovery checks at e314560fd. The integrated retry also verifies the exact pane has stopped before preparing a fresh replacement; 42 combined follow and recovery checks passed.
+- 2026-12-13 — Choice: T9, `project-follow-recovery.js`: retain retired replacement names in the operation so successive explicitly retried terminal attempts cannot reuse machine names; persist terminal attempt evidence before allowing a new identity.
+- 2026-12-13 — Choice: T9, `app-project-follow-recovery.test.js`: model the production replay with a hidden listing and exact terminal POST response, covering all three terminal statuses in one fixture.
