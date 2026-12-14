@@ -266,7 +266,7 @@ flowchart TD
 | T12 | Settle the exact discarded enrolled receipt (tricky) | machine/lib/lead-input.js and machine receipt tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-21 | Machine receipt proof and exact Spec | done |
 | T13 | Scope targeted and unfiltered follow history identically (tricky) | viewer/app/project-follow.js and source/history tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-22 | Follow storage, recap and protocol | done |
 | T14 | Match the approved populated desktop list spacing (tricky) | viewer/pages/thread.css, full conversation markup if needed, and comparison | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-23 | Project lead browser and desktop mockup | done |
-| T15 | Settle linked discards on the first receipt scan (tricky) | machine/lib/lead-input.js and enrolled receipt tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-24 | Machine Spec and first-scan guarded stop proof | in_progress |
+| T15 | Settle linked discards on the first receipt scan (tricky) | machine/lib/lead-input.js and enrolled receipt tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-24 | Machine Spec and first-scan guarded stop proof | done |
 
 ## Log
 
@@ -374,3 +374,7 @@ Build readiness checked after plan review. Hub and local machine service answere
 - 2026-12-14 — Choice: T12, `machine/test/lead-input.test.js`: inject connector evidence to cover missing, mismatched, unrelated-reason, ordinary-receipt, and previously consumed cases alongside real Claude transcript evidence.
 
 - 2026-12-14 — T14 accepted (band: self): Retested all 22 full-conversation browser cases. The recovered 1280 × 800 screenshot includes the transcript and matches the approved overlay bounds, header and first row. The evidence checkpoint includes the approved desktop member.
+
+- 2026-12-14 — T15 accepted (band: self): Retested the exact machine Spec at 275e8adbb with 92 passing and only the reproduced baseline failure. Both independent first-scan probes passed after the integrated transcript-discovery check, including guarded stop cancellation.
+- 2026-12-14 — Choice: T15, `machine/lib/lead-input.js`: apply the same narrowly scoped discard settlement during immediate submit verification, so a first scan there also retains the proof.
+- 2026-12-14 — Choice: T15, `machine/test/lead-input.test.js`: use injected malformed offsets and missing records alongside real Claude transcript records to verify the first-scan boundary; check accepted-unproven before restoring pending for the real recovery.
