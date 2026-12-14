@@ -15,11 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q1: Which related threads fold into this one?
-- **Context:** MAP.md "Gaps vs related threads" finds every related concern still open in code. Unopened stubs: Recover terminal message delivery (75dcf02f0dab), Recover a held lead draft safely (50b0f92be9d2), Recover browser terminal draft submission (1acc3b1193ae), Recover uncertain chat after terminal typing (844981eb7e2b), Fix Antigravity's early handoff (e7943105068a), Fix stalled follow-up messages to idle designer (27ee29b777e4), Enroll Pi lead input in durable delivery (7dd35715a979), Recover when Codex misses its first hook (f5146889cb1a), Auto press the Codex stay-on-model prompt (85b10ddf4e08), Make automatic lead follow-through solid H1 (33156df82608).
-- **Options:** (a) fold the six about a pasted message not being submitted or not starting; (b) also fold Pi enrollment and the Codex prompt; (c) fold only the five named in the brief.
-- **Recommendation:** (a). The rest are about knowing when a turn ended, lead approval bookkeeping, or a model prompt; they stay separate.
-
 ### Q2: When the app cannot read the input box exactly, may it press Enter on its own paste?
 - **Context:** MAP.md §3: Enter is withheld on draft_mismatch whenever the box text cannot be matched (multiline plus wrapping, truncated box, paste slower than 50 ms). That is the main cause of the stalls.
 - **Options:** keep exact matching and improve the readers per provider; or press Enter when the app proves the box was empty, nothing else typed since, and its paste landed, then confirm the turn started from the transcript.
@@ -50,10 +45,15 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 |---|----------|-----------|--------|
 | 1 | Mode: thorough | Collin picked Thorough on the mode card | user |
 | 2 | This thread's agents do not rely on app delivery; lead and sub-lead watch terminals and files and submit stuck messages by hand | Collin: "assume that delivery does not work in the app for this. work around the app." | user |
+| 3 | Fold in six related threads: Recover terminal message delivery (75dcf02f0dab), Recover a held lead draft safely (50b0f92be9d2), Recover browser terminal draft submission (1acc3b1193ae), Recover uncertain chat after terminal typing (844981eb7e2b), Fix Antigravity's early handoff to queued messages (e7943105068a), Fix stalled follow-up messages to idle designer (27ee29b777e4). Kept separate: Pi enrollment (7dd35715a979), Codex first hook (f5146889cb1a), Codex stay-on-model prompt (85b10ddf4e08), lead follow-through H1 (33156df82608) | All six are a pasted message not being submitted or its start not being recognized; the others are different problems. Card 5e2b8725 | user |
 
 ## Spec
 
 A plan with visible work lists its agreed mockups under “Mockups” (path, screen/state, size) instead of describing the look in prose.
+
+### Scope
+
+This thread owns the concerns of the six folded threads (Decision 3); their stub summaries and the plans they cite are inputs. Pi/OpenRouter, Codex first-hook recovery, the Codex stay-on-model prompt and lead follow-through bookkeeping are out of scope.
 
 The settled design, grown as decisions land. Bar: a fresh agent with no conversation
 history can implement from this section alone — behavior, boundaries, edge cases,
