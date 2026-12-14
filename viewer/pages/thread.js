@@ -2960,8 +2960,9 @@
     const out = [];
     for (const item of items) {
       if (!item || typeof item.text !== 'string') continue;
-      const shownText = pendingText(item.text);
-      const parts = splitAttached(shownText.text);
+      const structured = Array.isArray(item.attachments);
+      const shownText = structured ? { text: item.text, by: item.by } : pendingText(item.text);
+      const parts = structured ? { text: item.text, files: item.attachments } : splitAttached(shownText.text);
       const files = [...parts.files];
       for (const f of Array.isArray(item.files) ? item.files : []) {
         const ref = typeof f === 'string' ? f : f && (f.file || f.path || f.name);

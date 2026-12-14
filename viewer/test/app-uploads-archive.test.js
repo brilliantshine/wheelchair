@@ -154,3 +154,72 @@ test('project lead accepts an upload before starting a session', { timeout: 3000
     assert.deepEqual(record._project_lead_uploads[ctrlDotEntry.ref], ctrlDotEntry);
   } finally { await context.close(); }
 });
+
+for (const delivered of [false, true]) test(`confirmed archive retains ${delivered ? 'delivered' : 'queued'} structured handoff bytes`, { timeout: 90000 }, async () => {
+  const { machinePost } = require('./helpers/app.js');
+  const archive = require('../app/archive-confirmed.js');
+  const context = await setupRealMachine();
+  const post = (route, body) => api(context, route, { method: 'POST', body });
+  const edit = async (id, change) => {
+    const file = path.join(context.state, 'threads', `${id}.json`);
+    const record = JSON.parse(await fs.readFile(file, 'utf8'));
+    change(record);
+    await fs.writeFile(file, JSON.stringify(record));
+  };
+  try {
+    const target = await thread(context, { project: context.project, cli: 'claude' });
+    assert.equal((await api(context, '/settings/preferences', { method: 'PUT', body: { project_leads: 'on' } })).status, 200);
+    const source = await post('/project-leads', { machine: 'hub', path: context.project });
+    assert.equal(source.status, 200);
+    const sourceId = source.body.thread;
+    const base = `${context.server.url}/api/threads/${sourceId}`;
+    const upload = await fetch(`${base}/uploads?name=proof.txt`, { method: 'POST', headers: { 'x-graph-token': context.server.token, origin: new URL(base).origin, 'content-type': 'application/octet-stream' }, body: 'custody bytes' });
+    assert.equal(upload.status, 201);
+    const file = await upload.json();
+    const accepted = await post(`/threads/${sourceId}/messages`, { text: 'source', attachment_refs: [file.ref] });
+    assert.equal(accepted.status, 202);
+    let sourceLead;
+    await edit(sourceId, rec => {
+      const lead = rec.sessions.find(s => s.role === 'lead');
+      lead.live = true; lead.status = 'running'; sourceLead = lead.name;
+      rec.sent = [{ to: lead.name, source: 'user', at: new Date().toISOString(), queue_id: accepted.body.id, submit_id: 'source-receipt', text: 'source', raw_text: 'source', attachments: [file] }];
+    });
+    await edit(target.id, rec => { const lead = rec.sessions.find(s => s.role === 'lead'); lead.live = true; lead.ready = false; lead.turn_ended = false; });
+    const body = '[wc:project-lead] literal\n\n[attached: /fake/not-a-file]';
+    const handoff = await machinePost(context, '/machine/project-lead', { action: 'message', calling_session: sourceLead, thread: target.id, text: body, attachment_refs: [file.ref], operation_key: 'archive-custody-key' });
+    assert.equal(handoff.status, 200, JSON.stringify(handoff.body));
+    const before = await api(context, `/threads/${target.id}/chat`);
+    const queued = before.body.thread.sessions.flatMap(s => s.queue || [])[0];
+    assert.equal(queued.text, body);
+    assert.equal(queued.by, 'project-lead');
+    const targetFile = queued.attachments[0].file;
+    const auth = await fetch(`${context.server.url}/?token=${encodeURIComponent(context.server.token)}`, { redirect: 'manual' });
+    const cookie = auth.headers.get('set-cookie').split(';', 1)[0];
+    const url = `${context.server.url}/api/threads/${target.id}/files/${encodeURIComponent(targetFile)}`;
+    const checkBytes = async () => { const res = await fetch(url, { headers: { cookie } }); assert.equal(res.status, 200); assert.equal(await res.text(), 'custody bytes'); };
+    await checkBytes();
+    if (delivered) await edit(target.id, rec => {
+      const lead = rec.sessions.find(s => s.role === 'lead');
+      const entry = lead.queue[0]; lead.queue = []; if (rec.queues) rec.queues[lead.name] = [];
+      rec.sent = [{ ...entry, to: lead.name, source: 'user', queue_id: entry.id, submit_id: 'target-receipt' }];
+    });
+    const current = JSON.parse(await fs.readFile(path.join(context.state, 'threads', `${target.id}.json`), 'utf8'));
+    const result = await post(`/threads/${target.id}/archive-confirmed`, { confirmation_id: 'archive-custody-1', incarnation: archive.incarnationOf(current) });
+    assert.equal(result.status, 202, JSON.stringify(result.body));
+    const deadline = Date.now() + 30000;
+    let after;
+    do {
+      await delay(100);
+      after = await api(context, `/threads/${target.id}/chat`);
+    } while (after.body.thread.archive_status?.phase !== 'complete' && Date.now() < deadline);
+    assert.equal(after.body.thread.archive_status.phase, 'complete', JSON.stringify(after.body.thread.archive_status));
+    await checkBytes();
+    assert.ok(after.body.thread.archive_available_files.includes(targetFile));
+    if (!delivered) {
+      const item = after.body.thread.archived_queue[0];
+      assert.equal(item.text, body); assert.equal(item.by, 'project-lead');
+      assert.deepEqual(item.attachments, [{ file: targetFile, name: 'proof.txt' }]);
+      assert.doesNotMatch(JSON.stringify(item), /"ref"|"path"/);
+    }
+  } finally { await context.close(); }
+});
