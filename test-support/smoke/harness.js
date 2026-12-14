@@ -204,7 +204,7 @@ async function createHarness({ mode = 'smoke', slowOriginSeconds = 0, hubSetting
     const viewerToken = (await fsp.readFile(path.join(resolved.paths.hubCache, '.token'), 'utf8')).trim();
     const callHub = (route, method = 'GET', body) => request(`${hubUrl}${route}${route.includes('?') ? '&' : '?'}token=${viewerToken}`, method, body, method === 'GET' ? {} : { origin: `http://127.0.0.1:${hubPort}`, 'x-graph-token': viewerToken });
     const callMachine = (route, method = 'GET', body) => request(`${machineUrl}${route}`, method, body, { [header]: 'harness-machine-secret' });
-    const agent = body => request(`${hubUrl}/api/machine/session`, 'POST', { ...body, calling_session: sublead }, { [header]: 'harness-machine-secret' });
+    const agent = body => request(`${hubUrl}/api/machine/session`, 'POST', { calling_session: sublead, ...body }, { [header]: 'harness-machine-secret' });
     teardown = async function () {
       try { const sessions = await callMachine('/v1/sessions'); for (const s of sessions) if (s.running) await callMachine(`/v1/sessions/${encodeURIComponent(s.name)}`, 'DELETE').catch(() => {}); } catch {}
       tmux('kill-server');
