@@ -270,3 +270,13 @@ test('D: ended worker keeps needsQueueRetry awake only until queue_stalled card 
   target.queue.shift();
   assert.equal(sessions.needsQueueRetry(thread), true);
 });
+
+test('A2: a busy target with a running step is not rewritten on every tick', () => {
+  const { hub, thread, target, nowMs } = makeState();
+  target.turn_ended = false;
+  target.steps = [{ id: 's-running', started_at: new Date(nowMs - 35 * 60 * 1000).toISOString() }];
+  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: nowMs }), true);
+  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: nowMs + 5000 }), false);
+  assert.equal(checks.checkQueueWatchdog(hub, thread, target, { canDeliver: false, now: nowMs + 10000 }), false);
+  assert.equal(stalledCards(thread).length, 0);
+});
