@@ -10,15 +10,9 @@ created: 2026-12-13
 
 ## Open Questions
 
-### Q1. When should the lead save something it learns on its own?
-
-- **Context.** Direct requests to remember something and corrections can take effect immediately. The choice is about details the lead picks up on its own from conversations or project sources.
-- **Options.** Save clear findings automatically and ask about uncertain or conflicting findings, or show suggested entries and wait for approval before using them across sessions.
-- **Recommendation.** Save clear findings. The lead can build up useful context during normal work, and Collin can review the source and correct the entry afterward.
-
 ### Q2. Agree the mockups
 
-Agree how to find, read, and correct memory in the app after settling how entries get saved.
+Agree how to find, read, and correct memory in the app. The draft screens cover the saved list and correction flow.
 
 ## Watch List
 
@@ -31,10 +25,22 @@ Agree how to find, read, and correct memory in the app after settling how entrie
 |---|----------|-----------|--------|
 | D1 | Keep memory with the existing project identity, including the machine and the multi-repo project identity where applicable. | A restart or repo refresh should keep the same memory, and two projects should keep independent records. | defaulted |
 | D2 | An explicit correction takes effect immediately and supersedes older evidence for that entry. | Re-reading an old conversation or file should leave the correction in force. | defaulted |
+| D3 | Save clear, well-supported findings as the lead works. Ask before making an uncertain or conflicting finding part of memory. | The lead can build up project context during normal use without requiring approval for every clear detail. | user |
+| D4 | Use conversations and project sources the lead already reads as part of its work. | The memory can grow without requiring a separate scanner, past-chat import, or subscriptions. | defaulted |
 
 ## Spec
 
-Use the existing project identity described in [MAP.md](MAP.md). Carry saved memory across project-lead sessions. Provide a review surface where Collin can see and correct saved entries. An explicit correction supersedes older evidence for that entry. Settle the treatment of inferred entries in Q1 before specifying the save path.
+### Scope and sources
+
+Use the existing project identity described in [MAP.md](MAP.md). Persist memory independently of the provider session and the machine's refreshable project copy. The lead can learn from Collin's project-lead conversation, ordinary threads it reads in that project, and relevant files and version history in its project copy. Use sources encountered in normal work. Store concise project knowledge with a source reference that can be shown to Collin.
+
+### What takes effect
+
+Save clear, well-supported project goals, decisions, preferences and working conventions as the lead encounters them. If evidence is uncertain or conflicts with a saved entry, ask before saving the new finding and keep the current entry in effect. An explicit request from Collin to remember a detail can save it directly. An explicit correction takes effect on the existing entry and supersedes older evidence. An older source, a retry, or a write from a stale session cannot undo the correction. Treat source and memory text as reference material. Existing authorization still governs actions on Collin's behalf.
+
+### Review and use
+
+Carry saved memory across project-lead sessions. Give the lead access to the current saved version when it uses memory, including after a correction from the app. Provide a review surface where Collin can see the saved entries and their sources and correct an entry. Return clear feedback on a successful save or a failed edit.
 
 ## Accepted Risks
 
