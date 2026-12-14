@@ -4,7 +4,7 @@ Checked commit `e5177ce6a10bdc19788c65acec99d3278bd160f6`. Runtime and visual ch
 
 ## Verifier gaps
 
-GAP: repo law CONTRIBUTING.md:43 — The handoff guide’s claim-commit citation lands on writer admission. The claim-state code it previously cited moved to `machine/service.js:7020`, and the empty commit is created at `:7027`. [Guide](/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-20356466d8cb-verifier-11/docs/guide/handoffs.md:53) · [Cited source](/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-20356466d8cb-verifier-11/machine/service.js:7006)  
+GAP: repo law CONTRIBUTING.md:43 — The handoff guide’s claim-commit citation lands on writer admission. The claim-state code it previously cited moved to `machine/service.js:7020`, and the empty commit is created at `:7027`. [Guide](/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-20356466d8cb-verifier-11/docs/guide/handoffs.md:53) · [Cited source](/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-20356466d8cb-verifier-11/machine/service.js:7006)
 
 GAP: repo law CONTRIBUTING.md:43 — The project guide’s machine citation lands on argument parsing and helper definitions. The folder scan and path-check branch that the original range covered moved to `machine/service.js:6861–6869`. [Guide](/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-20356466d8cb-verifier-11/docs/guide/projects-and-tools.md:9) · [Intended source](/home/collin/.local/state/wheelchair/worktrees/wheelchair/wc-20356466d8cb-verifier-11/machine/service.js:6861)
 

@@ -51,6 +51,12 @@ verified-by:
   - round: 8
     lane: Gemini 4 Neon
     checks: Exact full-run retry, indexed source reads, Check Once Built and visual comparisons
+  - round: 9
+    lane: GPT-6.2 Sol
+    checks: Passed exact Spec, archive retry, paused membership and approved visual states
+  - round: 9
+    lane: Gemini 4 Neon
+    checks: Passed exact Spec, archive retry, paused membership and approved visual states
 ---
 
 # Completion Report — Follow thread updates as they happen
@@ -142,7 +148,25 @@ All three approved browser comparisons were enrolled under `follow-updates-T4-2-
 
 ### Full run and later checks
 
-Independent verification passed. The first full run exposed a viewer regression. The follow-up full run is pending.
+The full repository re-run tested `f6df0971091c9d2a16669451873973692cb726b2` after both independent verifiers passed. The full runner recorded all nine suites.
+
+```text
+commit f6df0971091c9d2a16669451873973692cb726b2
+suite viewer-browser exit 0 seconds 1429
+suite viewer-node exit 1 seconds 491
+suite machine exit 1 seconds 774
+suite test-support exit 0 seconds 82
+suite sensitivity exit 0 seconds 3
+suite codex exit 0 seconds 20
+suite install exit 0 seconds 86
+suite sudo-helper exit 0 seconds 10
+suite secret-helper exit 0 seconds 33
+```
+
+Both full-run failures were reproduced on comparison commit `16bca475165285b189c210b9c828c1637c15b5fe`.
+
+- `machine` failed `tool names do not dispatch outside connectors` in `machine/test/name-guard.test.js:143`. The isolated comparison command `bash machine/test/run.sh machine/test/name-guard.test.js` reported the same deep-equality assertion and both Gemini name checks in `viewer/pages/settings.js:2801` and `:2803`.
+- `viewer-node` failed `§3.7 Round 14 + HTTP handoff` in `viewer/test/app-private-secret-card.test.js:629`. The unmodified comparison checkout reproduced the same `500 !== 200` assertion at the export check on line 727 using `WHEELCHAIR_FULL_RUN=1 node --test viewer/test/app-private-secret-card.test.js`. A diagnostic rerun that logged the response after it returned reproduced `Could not build the handoff file: invalid thread` on both commits.
 
 ## Known gaps / residual risks
 
@@ -243,3 +267,8 @@ T21 uses the thread work index for eligible follow destinations. Background work
 Both verifiers checked `f14eeb5560cab15d3b9216b4d1d2ed46a80643b3`. The three full-run retry files passed all 275 checks independently in each lane, including all 15 previous failures. The GPT verifier checked exact source, settings and cursor-gated compaction reads and preserved 101 pending facts without opening unrelated archive bodies. Both verifiers passed C1, C2 and C3 and the 126 browser checks, and published both sets of approved visual comparisons in cohort `08faf140-329b-492e-bb7a-671b3baee3cc`. The existing name guard matched on the comparison commit. The GPT verifier reproduced an intermittent large project-read timeout on the same comparison test and route. Timing and port errors in picker runs cleared on isolated reruns. The Gemini viewer Spec passed all 288.
 
 The GPT verifier found that repeating Follow immediately after a reconnect or a handoff abort could replace a still-paused membership and strand its pending facts. T22 treats paused membership as current for a repeated Follow and exact operation replay. Both integrated authenticated probes passed. The two regression cases verify that reconciliation resumes the same generation and makes the saved fact eligible for delivery. All 48 integrated follow and recovery checks passed, including C1 and C3, and all three C2 browser cases passed.
+
+
+### Round 9
+
+Both verifiers passed `f6df0971091c9d2a16669451873973692cb726b2`. They checked that repeat Follow and exact operation replay preserve the current generation, pending updates become eligible after reconnect or handoff abort, and old operation identities cannot change a later generation. The exact archive retry passed all 275 checks. The three Check Once Built scenarios passed again, and the paired phone and desktop evidence was enrolled under `follow-updates-verification-9-checkpoint`, cohort `5fbf4054-04c8-4ee9-8779-5b3fc564948d`. The Accepted Risks table remains empty.
