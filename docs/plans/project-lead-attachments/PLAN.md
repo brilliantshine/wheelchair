@@ -187,6 +187,7 @@ n### Round 1 — 2026-12-13
 | T18 | tricky: Preserve exact delivered file-message body in the popup | Popup human bubble rendering and focused browser regression | Standard, GPT gpt-6.1-terra (high) | wc-e2825bec7f77-worker-35 | Spec browser command and exact sent body check | done |
 | T19 | tricky: Preserve focus after opening a popup with a loading draft | Popup focus/readiness and app-assistant-popup regression | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-38 | Failed popup spec and Spec browser gate | done |
 | T20 | tricky: Test take-back pending and recovery across a real disconnect boundary | Project-lead disconnect browser fixture | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-37 | Failed project-lead case and Spec browser gate | done |
+| T21 | tricky: Match structured sent receipts before transcript control interpretation | Shared transcript parser, hub receipt glue and HTTP regressions | Standard, Gemini | — | Spec hub and focused connector, cache and chat checks | pending |
 
 ## Log
 
@@ -318,3 +319,5 @@ n### Round 1 — 2026-12-13
 
 - 2026-12-14 — T19 accepted (band: self). Independent reruns passed all 86 assistant popup tests in Chromium and Firefox and all 62 Spec browser tests. Accepted worker result 535db2613 and citation-only follow-up ceadc7c41. Checkpoint pla-t19-2-accept records unavailable capture of transient focus.
 - 2026-12-14 — Choice: T19, focus and test seam: key the focus request to the current conversation and cancel when focus moves, the user switches or the popup closes. Delay the underlying store’s real read for the focused test, then release it.
+
+- 2026-12-14 — Independent verification attempt 6 on f449304ca passed C1 and the two full-run repairs. One verifier reproduced a distinct server-side control-prefix interpretation failure in both chat endpoints. T21 must preserve all literal structured user bodies and their recorded replies while retaining genuine control and publication boundaries. Route to the original Gemini delivery and projection provider.
