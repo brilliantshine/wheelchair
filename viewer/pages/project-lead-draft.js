@@ -60,7 +60,7 @@
           }
         }
       } catch (_) { /* storage may be unavailable or malformed */ }
-      return { revision: 0, text: paused ? paused.live : text, paused, conflicts: [], entries: [], pending: [], restored: {} };
+      return { revision: 0, textVersion: 0, text: paused ? paused.live : text, paused, conflicts: [], entries: [], pending: [], restored: {} };
     }
     function transact(change) {
       const run = async () => {
@@ -110,23 +110,50 @@
         const cleanBase = safe(base), clean = safe(text), credential = guard.containsCredential(text);
         return transact(s => {
           if (credential) {
-            s.paused = { base: merge(s.paused?.base || '', clean), live: '' }; s.text = '';
+            const stale = s.text !== cleanBase || s.conflicts.length > 0;
+            const nextBase = merge(s.paused?.base || '', clean);
+            s.paused = stale ? { base: nextBase, live: s.text } : { base: nextBase, live: '' };
+            if (!stale) s.text = '';
+            s.textVersion = (s.textVersion || 0) + 1;
             return { changed: true };
           }
+          let textChanged = false;
           if (s.text === cleanBase || s.text === clean) {
-            s.text = clean; if (s.paused) s.paused.live = clean;
+            if (s.text !== clean || (s.paused && s.paused.live !== clean)) {
+              s.text = clean;
+              if (s.paused) s.paused.live = clean;
+              textChanged = true;
+            }
           } else if (clean !== cleanBase) {
             const merged = mergeEdits(cleanBase, s.text, clean);
-            if (merged !== null && !s.conflicts.length) { s.text = merged; if (s.paused) s.paused.live = merged; }
-            else if (!s.conflicts.includes(clean)) s.conflicts.push(clean);
+            if (merged !== null && !s.conflicts.length) {
+              if (s.text !== merged || (s.paused && s.paused.live !== merged)) {
+                s.text = merged;
+                if (s.paused) s.paused.live = merged;
+                textChanged = true;
+              }
+            } else if (!s.conflicts.includes(clean)) {
+              s.conflicts.push(clean);
+              textChanged = true;
+            }
           }
-          return { changed: true };
+          if (textChanged) s.textVersion = (s.textVersion || 0) + 1;
+          return { changed: textChanged };
         }).then(x => x.snapshot);
       },
       /** Explicitly resolve all text alternatives and optionally clear the credential pause. */
       reconcile(text, { clearPause = false } = {}) {
         if (guard.containsCredential(text)) return Promise.reject(new Error('credential in draft'));
-        return transact(s => { s.text = safe(text); s.conflicts = []; if (clearPause) s.paused = null; else if (s.paused) s.paused.live = s.text; return { changed: true }; }).then(x => x.snapshot);
+        return transact(s => {
+          const nextText = safe(text);
+          const changed = s.text !== nextText || s.conflicts.length > 0 || (clearPause ? !!s.paused : (!!s.paused && s.paused.live !== nextText));
+          s.text = nextText;
+          s.conflicts = [];
+          if (clearPause) s.paused = null;
+          else if (s.paused) s.paused.live = s.text;
+          if (changed) s.textVersion = (s.textVersion || 0) + 1;
+          return { changed };
+        }).then(x => x.snapshot);
       },
       /** Append a new uniquely identified File or reference entry. */
       add(entry) {
@@ -139,27 +166,69 @@
       startSend(text, ids) {
         return transact(s => {
           const accepted = !s.paused && !s.conflicts.length && !guard.containsCredential(text) && s.text === text && equalIds(s.entries, ids);
-          return { result: accepted ? { accepted: true, revision: s.revision, text: s.text, entries: clone(s.entries) } : { accepted: false } };
+          return {
+            result: accepted
+              ? {
+                  accepted: true,
+                  revision: s.revision,
+                  textVersion: s.textVersion || 0,
+                  text: s.text,
+                  entries: s.entries.map(e => ({ ...clone(e), clearId: e.id, clearVersion: e.version })),
+                }
+              : { accepted: false },
+          };
         }).then(x => ({ ...x.result, snapshot: x.snapshot }));
       },
-      /** Replace an uploaded File only if the captured entry is still present and unchanged.
-       * Returns an updated capture for finishSend; a removed entry is never reinserted. */
+      /** Always add the successful verified staged reference to the accepted in-flight capture
+       * for that entry, while updating persisted state only on identity/version match.
+       * Keep separate clear identity/version so a newer version is preserved unless it was our update. */
       replaceUploaded(capture, id, ref) {
         return transact(s => {
-          const old = capture.entries.find(e => e.id === id), entry = s.entries.find(e => e.id === id);
+          const old = capture.entries.find(e => e.id === id);
           const updated = clone(capture);
-          if (!old || !entry || entry.version !== old.version) return { result: updated };
-          delete entry.file; entry.ref = ref; entry.version++;
-          updated.entries = updated.entries.map(e => e.id === id ? clone(entry) : e);
-          return { changed: true, result: updated };
+          if (!old) return { result: updated };
+          const clearId = old.clearId === undefined ? old.id : old.clearId;
+          const clearVersion = old.clearVersion === undefined ? old.version : old.clearVersion;
+          const entry = clearVersion != null ? s.entries.find(e => e.id === clearId && e.version === clearVersion) : null;
+          let changed = false;
+          let nextClearVersion = null;
+          if (entry) {
+            delete entry.file;
+            entry.ref = clone(ref);
+            entry.version++;
+            nextClearVersion = entry.version;
+            changed = true;
+          }
+          updated.entries = updated.entries.map(e => {
+            if (e.id !== id) return e;
+            const next = { ...e, ref: clone(ref) };
+            delete next.file;
+            if (entry) {
+              next.version = entry.version;
+              next.clearId = entry.id;
+              next.clearVersion = nextClearVersion;
+            } else {
+              next.clearVersion = null;
+            }
+            return next;
+          });
+          return { changed, result: updated };
         }).then(x => ({ capture: x.result, snapshot: x.snapshot }));
       },
       /** Clear only captured text and entries still unchanged, retaining recovery metadata. */
       finishSend(capture) {
         return transact(s => {
-          if (s.text === capture.text && !s.conflicts.length && !s.paused) s.text = '';
-          s.entries = s.entries.filter(e => !capture.entries.some(c => c.id === e.id && c.version === e.version));
-          return { changed: true };
+          let changed = false;
+          if ((s.textVersion || 0) === (capture.textVersion || 0) && s.text === capture.text && !s.conflicts.length && !s.paused) {
+            if (s.text !== '') { s.text = ''; s.textVersion = (s.textVersion || 0) + 1; changed = true; }
+          }
+          const nextEntries = s.entries.filter(e => !capture.entries.some(c => {
+            const clearId = c.clearId === undefined ? c.id : c.clearId;
+            const clearVersion = c.clearVersion === undefined ? c.version : c.clearVersion;
+            return clearVersion != null && clearId === e.id && clearVersion === e.version;
+          }));
+          if (nextEntries.length !== s.entries.length) { s.entries = nextEntries; changed = true; }
+          return { changed };
         }).then(x => x.snapshot);
       },
       /** Persist a take-back ID before requesting it from the server. */
@@ -171,7 +240,12 @@
           if (s.restored[id]) return {};
           const existing = new Set(s.entries.map(e => e.id));
           for (const entry of entries) { if (!entry.id || existing.has(entry.id)) throw new Error('duplicate recovery entry'); existing.add(entry.id); }
-          s.text = merge(s.text, safe(text)); if (s.paused) s.paused.live = s.text;
+          const nextText = merge(s.text, safe(text));
+          if (nextText !== s.text || (s.paused && s.paused.live !== nextText)) {
+            s.text = nextText;
+            if (s.paused) s.paused.live = s.text;
+            s.textVersion = (s.textVersion || 0) + 1;
+          }
           s.entries.push(...entries.map(e => ({ ...e, version: 1 })));
           s.restored[id] = { ack: false }; s.pending = s.pending.filter(x => x !== id);
           return { changed: true };

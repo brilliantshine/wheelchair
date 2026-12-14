@@ -110,3 +110,79 @@ test('merges disjoint edits and notifies another tab after committed writes', as
   await other.evaluate(() => store.close());
   await other.close();
 });
+
+test('finishSend checks textVersion across round-trip edits and allows metadata-only sends', async ({ page }) => {
+  const out = await page.evaluate(async () => {
+    const a = WCProjectLeadDraft.open('ver'), b = WCProjectLeadDraft.open('ver');
+    await a.edit('', 'hello');
+    await a.pending('meta-1');
+    const capture = await a.startSend('hello', []);
+    await b.edit('hello', 'intermediate');
+    await b.edit('intermediate', 'hello');
+    const afterRoundTrip = await a.finishSend(capture);
+    await a.pending('meta-2');
+    const identCapture = await a.startSend('hello', []);
+    await a.abandon('meta-1');
+    const afterClean = await a.finishSend(identCapture);
+    await a.close(); await b.close();
+    return { captureAccepted: capture.accepted, afterRoundTrip, identAccepted: identCapture.accepted, afterClean };
+  });
+  expect(out.captureAccepted).toBe(true);
+  expect(out.afterRoundTrip.text).toBe('hello');
+  expect(out.identAccepted).toBe(true);
+  expect(out.afterClean.text).toBe('');
+});
+
+test('stale credential edit preserves latest safe text and scrubbed pause without raw secret', async ({ page }) => {
+  const out = await page.evaluate(async () => {
+    const a = WCProjectLeadDraft.open('cred'), b = WCProjectLeadDraft.open('cred');
+    await a.read(); await b.read();
+    await a.edit('', 'newer safe');
+    const secret = 'sk-proj-' + 'AbCdEf1234567890AbCdEf123456';
+    const paused = await b.edit('', 'stale note ' + secret);
+    const blocked = await a.startSend('newer safe', []);
+    await a.close(); await b.close();
+    return { paused, blocked, secret };
+  });
+  expect(out.paused.text).toBe('newer safe');
+  expect(out.paused.paused).toEqual({ base: 'stale note [credential removed]', live: 'newer safe' });
+  expect(JSON.stringify(out.paused)).not.toContain(out.secret);
+  expect(out.blocked.accepted).toBe(false);
+});
+
+test('replaceUploaded updates in-flight capture when entry removed or updated elsewhere while preserving newer persisted version', async ({ page }) => {
+  const out = await page.evaluate(async () => {
+    const a = WCProjectLeadDraft.open('race'), b = WCProjectLeadDraft.open('race');
+    await a.edit('', 'msg');
+    await a.add({ id: 'first', file: new File(['1'], '1.txt') });
+    await a.add({ id: 'second', file: new File(['2'], '2.txt') });
+    let capture = await a.startSend('msg', ['first', 'second']);
+
+    // Other view removes 'first' and advances 'second' to version 2 via its own capture/upload.
+    await b.remove('first');
+    const bCapture = await b.startSend('msg', ['second']);
+    await b.replaceUploaded(bCapture, 'second', { ref: 'other-ref-2', file: '20-2.txt', name: '2.txt' });
+
+    // Original view finishes uploading both files: capture must retain both verified refs,
+    // without reinserting 'first' or clobbering 'second's newer version.
+    const r1 = await a.replaceUploaded(capture, 'first', { ref: 'ref-1', file: '1-1.txt', name: '1.txt' });
+    capture = r1.capture;
+    const r2 = await a.replaceUploaded(capture, 'second', { ref: 'ref-2', file: '2-2.txt', name: '2.txt' });
+    capture = r2.capture;
+
+    const beforeFinish = await a.read();
+    const afterFinish = await a.finishSend(capture);
+    await a.close(); await b.close();
+    return { capture, beforeFinish, afterFinish };
+  });
+  expect(out.capture.entries.map(e => ({ id: e.id, ref: e.ref?.ref }))).toEqual([
+    { id: 'first', ref: 'ref-1' },
+    { id: 'second', ref: 'ref-2' },
+  ]);
+  expect(out.beforeFinish.entries.map(e => ({ id: e.id, ref: e.ref?.ref, version: e.version }))).toEqual([
+    { id: 'second', ref: 'other-ref-2', version: 2 },
+  ]);
+  expect(out.afterFinish.entries.map(e => ({ id: e.id, ref: e.ref?.ref, version: e.version }))).toEqual([
+    { id: 'second', ref: 'other-ref-2', version: 2 },
+  ]);
+});
