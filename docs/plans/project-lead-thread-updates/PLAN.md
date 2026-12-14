@@ -264,7 +264,7 @@ flowchart TD
 | T10 | Match the approved mobile empty-list spacing (tricky) | viewer/pages/assistant-popup.css, popup markup if needed, and comparison | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-19 | Mobile popup checks and phone mockup | done |
 | T11 | Unblock ordinary input behind a known buffered update (tricky) | viewer/app/project-follow-delivery.js, sessions.js if needed, and delivery tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-20 | Follow delivery and durable admission | in_progress |
 | T12 | Settle the exact discarded enrolled receipt (tricky) | machine/lib/lead-input.js and machine receipt tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-21 | Machine receipt proof and exact Spec | in_progress |
-| T13 | Scope targeted and unfiltered follow history identically (tricky) | viewer/app/project-follow.js and source/history tests | standard high gpt | — | Follow storage, recap and protocol | pending |
+| T13 | Scope targeted and unfiltered follow history identically (tricky) | viewer/app/project-follow.js and source/history tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-22 | Follow storage, recap and protocol | in_progress |
 | T14 | Match the approved populated desktop list spacing (tricky) | viewer/pages/thread.css, full conversation markup if needed, and comparison | standard high gpt | — | Project lead browser and desktop mockup | pending |
 
 ## Log
