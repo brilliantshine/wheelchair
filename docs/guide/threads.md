@@ -13,7 +13,7 @@ Source: `viewer/pages/new.js:363`, `viewer/pages/new.js:372`, `machine/service.j
 
 They appear in the thread's chat as grouped Built and Mockup screens. Select a screen to inspect the pair; see [how to compare a built screen with its mockup](asides-diagrams-mockups.md#how-do-i-compare-a-built-screen-with-its-mockup) for availability and older builds.
 
-Source: `viewer/app/chat-comparisons.js:38-58`, `viewer/pages/thread.js:3918-3940`
+Source: `viewer/app/chat-comparisons.js:38-58`, `viewer/pages/thread.js:3921-3943`
 
 ### How do I read older messages in a long thread?
 
@@ -35,7 +35,7 @@ An amber **may be stuck** count means the app has flagged a helper. Open the str
 
 Each helper disappears when its session finishes or stops. The strip goes away when there are no helpers left to show.
 
-Source: `viewer/pages/thread.html:79`, `viewer/pages/thread.js:6309`, `viewer/pages/thread.js:6319`, `viewer/pages/thread.js:6321`, `viewer/pages/thread.js:6376`, `viewer/app/agents.js:256`, `viewer/app/agents.js:260`, `viewer/app/agents.js:263`
+Source: `viewer/pages/thread.html:79`, `viewer/pages/thread.js:6313`, `viewer/pages/thread.js:6323`, `viewer/pages/thread.js:6325`, `viewer/pages/thread.js:6380`, `viewer/app/agents.js:256`, `viewer/app/agents.js:260`, `viewer/app/agents.js:263`
 
 ## How do I try a thread in my own copy?
 
@@ -63,13 +63,13 @@ While a Claude, Codex, or Antigravity lead is working, tap **Send now** to try s
 
 Wheelchair starts Antigravity sessions with `queuedMessages: 'send-immediately'`; sessions started before that setting need a restart to pick it up. Terminal **Typing** sends keys directly to the live session and pauses queued chat. If taking control affects an in-progress delivery, the original text stays in chat as **may already be sent** for review, without **Send now**, **Retry delivery** or **Take back** for that entry. Other waiting messages can resume in order after Typing ends, once the terminal is ready and its composer is positively empty.
 
-Source: `machine/test/lead-send-now-evidence.test.js:252-272`, `viewer/app/sessions.js:1430-1439`, `viewer/app/sessions.js:1489-1537`, `viewer/app/sessions.js:1646-1669`, `viewer/app/sessions.js:2910-2970`, `connectors/agy/machine.js:332`, `viewer/pages/term-view.js:440-447`, `viewer/app/typing-transfers.js:92-107`, `viewer/pages/thread.js:2711-2723`, `machine/lib/lead-input.js:214-218`
+Source: `machine/test/lead-send-now-evidence.test.js:252-272`, `viewer/app/sessions.js:1430-1439`, `viewer/app/sessions.js:1489-1537`, `viewer/app/sessions.js:1646-1669`, `viewer/app/sessions.js:2910-2970`, `connectors/agy/machine.js:332`, `viewer/pages/term-view.js:440-447`, `viewer/app/typing-transfers.js:92-107`, `viewer/pages/thread.js:2714-2726`, `machine/lib/lead-input.js:214-218`
 
 ### What does the queue delivery status mean?
 
 The queue status can say the lead is starting or working, or that delivery is delayed. When **Retry delivery** is available, select it to ask Wheelchair to recheck and retry the current delivery. The status refreshes afterward, including if the delivery already resolved. Permission prompts, account limits, review holds and intentionally buffered messages can still hold a queue; check their explanations before acting. Typing pauses queued chat; after Typing ends, a draft or an unknown composer state keeps it waiting until the ready composer is empty. Queued messages remain available for **Take back** when eligible. A message retained as **may already be sent** after terminal takeover has no **Send now**, **Retry delivery** or **Take back** action.
 
-Source: `viewer/pages/thread.js:5738-5746`, `viewer/pages/thread.js:6405-6438`, `viewer/pages/thread.js:2926-2944`, `viewer/pages/thread.js:2711-2723`, `machine/lib/lead-input.js:214-218`
+Source: `viewer/pages/thread.js:5741-5749`, `viewer/pages/thread.js:6409-6442`, `viewer/pages/thread.js:2929-2947`, `viewer/pages/thread.js:2714-2726`, `machine/lib/lead-input.js:214-218`
 
 ### Can I take back a queued message?
 
@@ -79,7 +79,7 @@ If the message was already delivered, the app tells you. If delivery already sta
 
 While a live lead restart is in progress (including when no live lead is running yet), you can still write messages and upload attachments into the held queue. Card actions that require a live lead stay unavailable until one is running. If sending a message fails after attachments have uploaded, your thread draft keeps both the text and the uploaded attachment chips across a reload or retry.
 
-Source: `viewer/pages/thread.js:2711-2723`, `viewer/app/sessions.js:2894`, `viewer/app/sessions.js:2899`, `viewer/pages/thread.js:2902`, `viewer/pages/thread.js:2905-2907`, `viewer/pages/thread.js:2912`, `viewer/pages/thread.js:2914`, `viewer/pages/thread.js:6036-6048`, `viewer/pages/thread.js:6123-6137`, `viewer/pages/assistant-popup.js:755`, `viewer/pages/assistant-popup.js:757`, `viewer/pages/thread.js:2937`, `viewer/pages/assistant-popup.js:792`, `viewer/pages/thread.js:2715`, `viewer/pages/assistant-popup.js:471`
+Source: `viewer/pages/thread.js:2714-2726`, `viewer/app/sessions.js:2894`, `viewer/app/sessions.js:2899`, `viewer/pages/thread.js:2905`, `viewer/pages/thread.js:2908-2910`, `viewer/pages/thread.js:2915`, `viewer/pages/thread.js:2917`, `viewer/pages/thread.js:6040-6052`, `viewer/pages/thread.js:6127-6141`, `viewer/pages/assistant-popup.js:757`, `viewer/pages/assistant-popup.js:759`, `viewer/pages/thread.js:2940`, `viewer/pages/assistant-popup.js:794`, `viewer/pages/thread.js:2718`, `viewer/pages/assistant-popup.js:471`
 
 ### What if a quiet agent does not get my queued messages?
 
@@ -167,7 +167,7 @@ Source: `viewer/pages/threads.js:54`, `viewer/pages/threads.js:170`
 
 Yes. On screens 900px and wider, drag the inner edge of the thread list or the right-hand Files sidebar with the mouse to resize it, or focus the divider and use Left/Right arrows. Double-click the divider (or press Home) to reset it to its default width. Each browser remembers your chosen widths.
 
-Source: `viewer/pages/threads.js:490`, `viewer/pages/thread.js:6187`, `viewer/pages/app.css:123`
+Source: `viewer/pages/threads.js:490`, `viewer/pages/thread.js:6191`, `viewer/pages/app.css:123`
 
 ### What files does a planned feature leave behind?
 
@@ -199,7 +199,7 @@ If **Permission needed** is still open after an update, Wheelchair may be waitin
 
 On a package coordinator, the confirmation warns about unfinished members and a missing closing summary. The coordinator stops opening new parts. Members already admitted continue independently. A member whose handoff is unresolved can appear in Archive while its outcome is still pending for the package.
 
-Source: `viewer/pages/thread.js:2155`, `viewer/app/threads.js:701`, `viewer/app/threads.js:703`, `protocol/app/coordinator.md:71-75`, `viewer/app/routes.js:1507`, `viewer/pages/thread.js:1902`, `viewer/pages/thread.js:1101`, `viewer/pages/thread.js:2733`
+Source: `viewer/pages/thread.js:2157`, `viewer/app/threads.js:701`, `viewer/app/threads.js:703`, `protocol/app/coordinator.md:71-75`, `viewer/app/routes.js:1507`, `viewer/pages/thread.js:1902`, `viewer/pages/thread.js:1101`, `viewer/pages/thread.js:2736`
 
 ### What if the lead ends a turn before finishing my request?
 
@@ -228,11 +228,11 @@ When a successful turn uses the last of the ordinary quota, waiting messages res
 
 Scanner recovery requires an enrolled turn with an existing session record. If a pre-upgrade lead is already stuck, let it exit cleanly and press **Restart lead** to move its waiting queue to a replacement.
 
-Source: `connectors/codex/machine.js:580`, `machine/lib/structured-turns.js:194`, `connectors/codex/stop-evidence.js:94`, `viewer/app/sessions.js:1545`, `viewer/app/sessions.js:1592`, `machine/lib/managed-turns.js:293`, `viewer/pages/thread.js:2155`
+Source: `connectors/codex/machine.js:580`, `machine/lib/structured-turns.js:194`, `connectors/codex/stop-evidence.js:94`, `viewer/app/sessions.js:1545`, `viewer/app/sessions.js:1592`, `machine/lib/managed-turns.js:293`, `viewer/pages/thread.js:2157`
 
 
 ### What if the new lead cannot finish starting?
 
 The thread shows **The new lead could not finish starting** and holds queued work. Press **Stop and restart** to stop that attempt and start recovery.
 
-Source: `viewer/app/succession.js:1014-1030`, `viewer/pages/thread.js:4949`
+Source: `viewer/app/succession.js:1014-1030`, `viewer/pages/thread.js:4952`
