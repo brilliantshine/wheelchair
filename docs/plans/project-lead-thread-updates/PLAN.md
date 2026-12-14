@@ -270,7 +270,7 @@ flowchart TD
 | T16 | Release ordinary chat after an exact unsent initial submit (tricky) | viewer/app/project-follow-delivery.js and its test | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-25 | Viewer delivery and authenticated initial POST | done |
 | T17 | Keep rejected discard evidence uncertain during initial submit (tricky) | machine/lib/lead-input.js and machine/test/lead-input.test.js | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-26 | Exact machine Spec and malformed initial POST | done |
 | T18 | Bind Claude discard rows to the exact session (tricky) | connectors/claude/machine.js and connector tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-27 | Exact machine Spec and connector session binding | done |
-| T19 | Update shifted guide source citations (tricky) | docs/guide source references | standard high gpt | — | Compare cited source contents with the pre-change revisions and audit links | pending |
+| T19 | Update shifted guide source citations (tricky) | docs/guide source references | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-28 | Compare cited source contents with the pre-change revisions and audit links | in_progress |
 
 ## Log
 
