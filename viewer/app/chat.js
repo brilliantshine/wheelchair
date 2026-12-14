@@ -115,9 +115,10 @@ function literalReceiptMatcher(targets) {
   const uuid = new Map(), offset = new Map(), ordinal = new Map();
   const add = (map, key, target) => { if (!map.has(key)) map.set(key, []); map.get(key).push(target); };
   for (const target of targets) {
-    if (typeof target.uuid === 'string' && target.uuid) add(uuid, target.uuid, target);
-    if (Number.isInteger(target.offset)) add(offset, target.offset, target);
-    else if (Number.isInteger(target.ordinal)) add(ordinal, target.ordinal, target);
+    const coord = target.coord;
+    if (typeof coord.uuid === 'string' && coord.uuid) add(uuid, coord.uuid, target);
+    if (Number.isInteger(coord.offset)) add(offset, coord.offset, target);
+    else if (Number.isInteger(coord.ordinal)) add(ordinal, coord.ordinal, target);
   }
   return turn => {
     const coord = turn.coord;
@@ -128,7 +129,7 @@ function literalReceiptMatcher(targets) {
     if (Array.isArray(coord.offsets)) for (const value of coord.offsets) for (const target of offset.get(value) || []) candidates.add(target);
     if (Number.isInteger(coord.ordinal)) for (const target of ordinal.get(coord.ordinal) || []) candidates.add(target);
     const item = { type: 'human', _transcript_record: coord };
-    return [...candidates].some(target => matchTranscriptRecord(item, target));
+    return [...candidates].find(target => matchTranscriptRecord(item, target.coord)) || null;
   };
 }
 
@@ -137,12 +138,14 @@ async function sessionChatItemsWithProof(hub, thread, session) {
   const route = `/v1/sessions/${encodeURIComponent(session.name)}/transcript`;
   const store = hub.transcripts ??= new Map();
   const entries = await sentInputs(hub, thread);
-  const targets = entries.filter(entry => entry.source === 'user' && Array.isArray(entry.attachments)
+  const targets = entries.filter(entry => entry.source === 'user' && entry.private !== true && Array.isArray(entry.attachments)
     && entry.to === session.name && bindingCompatibleWithSession(entry, session))
     .map(entry => {
       const coord = entry.transcript_record || thread._receipt_transcript_records?.[entry.submit_id];
       const fallback = entry.receipt_binding?.cli_session_id || entry.receipt_binding?.agy_conversation_id || session.cli_session_id || session.agy_conversation_id;
-      return coord && !coord.conversation_id && !coord.session_id && fallback ? { ...coord, conversation_id: fallback } : coord;
+      if (!coord) return null;
+      const bound = !coord.conversation_id && !coord.session_id && fallback ? { ...coord, conversation_id: fallback } : coord;
+      return { coord: bound, text: typeof entry.raw_text === 'string' ? entry.raw_text : '' };
     }).filter(Boolean);
   thread = { ...thread, literalStructuredTurn: literalReceiptMatcher(targets) };
   const receiptKey = '\0' + JSON.stringify(targets);
@@ -368,7 +371,15 @@ async function gatherDependencies(hub, id, { noticeIndex = hub.assistantNotices,
     sessionParsed = sessionResults.map((entry) => entry.items);
     sessionProved = sessionResults.map((entry) => entry.proved);
   }
-  const items = await mergeDurableSentItems(hub, thread, sessionParsed.flatMap((rows, index) =>
+  const mergeThread = await publicationView(hub, thread, '[wc:follow-through]');
+  // A publication recorded while transcripts were being read must govern both
+  // their parsed replies and the subsequently merged receipts.
+  if (JSON.stringify(mergeThread.follow_publication || {}) !== JSON.stringify(thread.follow_publication || {})) {
+    const refreshed = await Promise.all(leadSessions.map(session => sessionChatItemsWithProof(hub, mergeThread, session)));
+    sessionParsed = refreshed.map(entry => entry.items);
+    sessionProved = refreshed.map(entry => entry.proved);
+  }
+  const items = await mergeDurableSentItems(hub, mergeThread, sessionParsed.flatMap((rows, index) =>
     rows.map(item => attachSession(item, leadSessions[index].name))));
   // A draft can be saved and read back after `thread` was taken, so compare with the newest record too.
   const latest = hub.readSnapshot && items.some((item) => item.type === 'tool')

@@ -43,6 +43,7 @@ async function sentInputs(hub, thread) {
     const prev = byKey.get(entry.submit_id);
     byKey.set(entry.submit_id, !prev ? { ...entry, visible_text: stripStyleTrailer(entry.visible_text || entry.text) } : {
       ...prev, ...entry, queue_id: entry.queue_id || prev.queue_id,
+      ...(prev.private === true || entry.private === true ? { private: true } : {}),
       visible_text: stripStyleTrailer(entry.visible_text || prev.visible_text || entry.text || prev.text),
       account: entry.account || prev.account, style_version: entry.style_version ?? prev.style_version,
       transcript_record: entry.transcript_record || prev.transcript_record,
@@ -64,6 +65,9 @@ async function sentInputs(hub, thread) {
 function sentRow(entry, thread) {
   const isStructured = Array.isArray(entry.attachments) || typeof entry.raw_text === 'string' || Boolean(entry.attribution);
   if (isStructured) {
+    const { trailer } = splitFollowTrailer(entry.text);
+    const visibility = trailer && thread.follow_publication?.[followHash(trailer)];
+    if (entry.private === true || visibility === 'private' || visibility === 'replies') return null;
     const context = JSON.stringify([thread.project_lead, entry.attribution, entry.raw_text, entry.attachments]);
     const cached = renderedEntries.get(entry);
     if (cached?.context === context) return cached.row;
