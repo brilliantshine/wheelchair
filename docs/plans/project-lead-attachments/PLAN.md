@@ -174,7 +174,7 @@ n### Round 1 — 2026-12-13
 | T5 | tricky: Carry accepted associations to lead delivery, public history and scoped lookup | Hub delivery, sent records, spill and transcript projection, tests | Standard, pending placement | — | Spec hub command | pending |
 | T6 | tricky: Connect shared draft and upload behavior in full chat | Full-chat browser files and full-chat scenario tests | Standard, pending placement | — | Spec browser command | pending |
 | T7 | tricky: Connect shared draft and upload behavior in popup | Popup browser files and popup, cross-view and C1 scenario tests | Standard, pending placement | — | Spec browser command and C1 | pending |
-| T8 | tricky: Expose the scoped action CLI and document files and handoff | Agent CLI, role, guide/index and app API | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-7 | Spec hub command | in_progress |
+| T8 | tricky: Expose the scoped action CLI and document files and handoff | Agent CLI, role, guide/index and app API | Standard, GPT gpt-6.1-terra | wc-e2825bec7f77-worker-7 | Spec hub command | done |
 
 ## Log
 
@@ -190,3 +190,6 @@ n### Round 1 — 2026-12-13
 - 2026-12-13 — Choice: T1, selection and keys: accept at most 100 stored basenames of up to 255 characters, bind UUIDs globally, and normalize the journal key while preserving the supplied request.
 - 2026-12-13 — Choice: T1, byte custody: derive ordered target names from UUID and index, stage in a hidden target directory, use random private temporary names, and use the completed receipt to allow reads including archive-kept copies.
 - 2026-12-13 — Choice: T1, fixtures: exercise kept and foreign reads; run the real sandbox check when Codex is installed. Codex was available in the acceptance run.
+
+- 2026-12-13 — T8 accepted (band: self): isolated CLI check passed and all 188 targeted viewer Node tests passed on the CLI branch. Enrolled no-media comparison checkpoint pla-t8-1-accept. T4 and T5 own the integrated hub actions.
+- 2026-12-13 — Choice: T8, CLI parsing and validation: refuse duplicate singleton and unknown handoff flags locally, preserve repeated reference order, and use an isolated fake machine to verify the CLI contract.
