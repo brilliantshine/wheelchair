@@ -256,7 +256,7 @@ flowchart TD
 | T2 | Prove enrolled and legacy input consumption and enforce machine-side authority (tricky) | machine/, connectors/ if needed, viewer/app/wc.js | standard high gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-7 | Spec machine command | done |
 | T3 | Deliver through the hub queue and preserve user input through Resume chat (tricky) | viewer/app queue, delivery and visibility modules, connector chat projection and hub queue tests | standard xhigh gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-11 | Spec viewer queue checks | done |
 | T4 | Build Following and Resume chat on both surfaces and update guidance (tricky) | viewer/pages/, focused browser specs, protocol/app project-lead and cards, docs/guide/ | standard high gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-9 | Spec browser command, protocol rules, C2 and the three approved mockups | done |
-| T5 | Preserve saved inputs and recovery ownership through replacement (tricky) | viewer/app/project-follow-recovery.js, threads.js, routes.js, project-lead.js, API.md and viewer project-lead tests | standard xhigh gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-12 | Spec viewer recovery checks, C1 and C3 | in_progress |
+| T5 | Preserve saved inputs and recovery ownership through replacement (tricky) | viewer/app/project-follow-recovery.js, threads.js, routes.js, project-lead.js, API.md and viewer project-lead tests | standard xhigh gemini / gemini-4-hydrogen | wc-20356466d8cb-worker-12 | Spec viewer recovery checks, C1 and C3 | done |
 
 ## Log
 
@@ -317,3 +317,12 @@ Build readiness checked after plan review. Hub and local machine service answere
 - 2026-12-13 — Choice: T3, enrolled receipt status: Keep a known live buffered draft eligible for Enter-only handling and mark a failed lookup on a reserved attempt uncertain.
 - 2026-12-13 — Choice: T3, authority restoration: Restore ordinary actions at user or card admission, after checking the bound old turn.
 - 2026-12-13 — Choice: T3, idle transition: Wake queued ordinary input when the matching private turn ends.
+
+- 2026-12-13 — T5 accepted (band: self): the final worker reported 113 passing viewer tests at 1056943dc. The integrated recovery suite passed all eight checks after the machine and hub corrections, including C1, C3 and the admitted stop with a lost reply. The full build uses the dedicated stop route so an older machine cannot dispatch a generic stop. The machine supplies pending and stopped binding proofs, and the hub uses the ordinary launch quota guard while preserving exact lost-reply reconciliation.
+- 2026-12-13 — Choice: T5, durable recovery: Store original binding, dispatch and admission state, stable replacement identity and launch body in the conversation's private recovery operation.
+- 2026-12-13 — Choice: T5, stop ownership: Accept initial standalone receipt evidence before saving stop intent. Once saved, defer cancellation to the exact machine stop reply, which distinguishes prior admission from an unstarted request.
+- 2026-12-13 — Choice: T5, public status: Use static retry and recovery text and expose only the delivery control fields. Keep stored machine errors, recovery tokens and card details private.
+- 2026-12-13 — Choice: T5, runtime and test seams: Use shared follow delivery and list helpers, with narrow injectable seams for fault tests.
+- 2026-12-13 — Choice: T5, user input: Hold chat and card notifications on their originating queues until handoff and reuse the card trailer to carry saved answers and the card text.
+- 2026-12-13 — Choice: T5, slot waiting: Promote a waiting replacement through the normal waiting-start path and wake the ordinary queue on readiness.
+- 2026-12-13 — Choice: T5, existing behavior: Reuse the shared placement and queue migration helpers for follow recovery. Direct user-message restarts retain the ordinary path.
