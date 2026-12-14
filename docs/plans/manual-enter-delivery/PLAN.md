@@ -243,6 +243,17 @@ exit. Downgrades and declines cite evidence.
 | intent | minor | Draft card may ask about a draft Collin just took over | declined | The card is accurate: his draft is what holds the queue, and it tells him so; worst case one prompt |
 | mechanics | blocking | Same Take back contradiction | upheld | As above |
 
+### Round 5 — 2026-12-14
+
+**Lanes:** intent (pending); mechanics (pending); cross-family: pending.
+
+**Input:** `a0dcf4f36`. **State:** reserved.
+
+**Changed since Round 4:** (diff `git diff 9e9b6cb49 a0dcf4f36 -- docs/plans/manual-enter-delivery/PLAN.md`) S3: a handed-off message is recorded in `thread.sent` tagged `handed_to_user` and shown in chat with a "handed to you in the terminal" note; no Take back for it; Decision 13 wording.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 Parts of the Spec already built before this plan reached Stage 3 — adopted from outside
