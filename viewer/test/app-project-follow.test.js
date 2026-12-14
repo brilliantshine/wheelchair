@@ -851,3 +851,70 @@ test('delivery status/deniesAuthority integration and action operation/generatio
   assert.equal(afterStale.follows.length, 1);
   assert.equal(afterStale.follows[0].generation, 1);
 });
+
+test('settings and disconnect holds preserve generations and decisions, then wake delivery', async (t) => {
+  const c = await setup();
+  t.after(() => close(c));
+  const src = await seedThread(c);
+  const leadId = await createProjectLead(c);
+  const hub = await makeHubFromSetup(c);
+  t.after(() => hub.close());
+  const settings = require('../app/settings.js');
+  const wakes = [];
+  hub.followDelivery = { schedule: (_hub, id) => wakes.push(id) };
+  await hub.updateThread(leadId, doc => {
+    doc.sessions.push({ name: 'wc-hold-lead', role: 'lead', live: true, status: 'running', ready: true });
+  });
+  await projectFollow.follow(hub, leadId, src.id);
+  await settings.update(hub, value => { value.project_leads = 'off'; });
+  await hub.updateThread(src.id, doc => {
+    doc.cards.push({ id: 'q-off', kind: 'question', question: 'While off?', created_at: '2026-12-13T01:00:00.000Z' });
+  });
+  await projectFollow.reconcileSource(hub, src.id);
+  let dest = await hub.thread(leadId);
+  assert.equal(dest._project_follows[src.id].generation, 1);
+  assert.equal(dest._project_follows[src.id].status, 'paused');
+  assert.equal(dest._project_follows[src.id].pause_reason, 'project leads are off');
+  assert.equal(Object.values(dest._project_follow_pending)[0].card_id, 'q-off');
+  assert.equal((await projectFollow.reserveNextPendingInPlace(hub, dest, { attempt_id: 'hold', session_name: 'wc-hold-lead' })).reserved, false);
+  await assert.rejects(projectFollow.unfollow(hub, leadId, src.id), /project leads are off/);
+
+  await settings.update(hub, value => { value.disconnected_projects = [{ machine: 'hub', path: PROJECT }]; value.project_leads = 'on'; });
+  await projectFollow.reconcileSource(hub, src.id);
+  dest = await hub.thread(leadId);
+  assert.equal(dest._project_follows[src.id].pause_reason, 'this project is disconnected');
+  assert.equal(Object.values(dest._project_follow_pending)[0].card_id, 'q-off');
+
+  await projectFollow.whenIdle(hub);
+  wakes.length = 0;
+  await settings.update(hub, value => { value.disconnected_projects = []; });
+  const deadline = Date.now() + 3000;
+  do {
+    await new Promise(resolve => setTimeout(resolve, 20));
+    dest = await hub.thread(leadId);
+  } while ((dest._project_follows[src.id].status !== 'active' || !wakes.includes(leadId)) && Date.now() < deadline);
+  assert.equal(dest._project_follows[src.id].status, 'active');
+  assert.equal(dest._project_follows[src.id].generation, 1);
+  assert.equal(Object.values(dest._project_follow_pending)[0].card_id, 'q-off');
+  assert.ok(wakes.includes(leadId));
+});
+
+test('source lifecycle and project scope retire follows during a settings hold', async (t) => {
+  const c = await setup();
+  t.after(() => close(c));
+  const sources = await Promise.all(['archive', 'handoff', 'move', 'delete'].map(title => seedThread(c, { title })));
+  const leadId = await createProjectLead(c);
+  const hub = await makeHubFromSetup(c);
+  t.after(() => hub.close());
+  for (const src of sources) await projectFollow.follow(hub, leadId, src.id);
+  await require('../app/settings.js').update(hub, value => { value.project_leads = 'off'; });
+  await hub.updateThread(sources[0].id, doc => { doc.archived = true; });
+  await hub.updateThread(sources[1].id, doc => { doc.handed_off = true; });
+  await hub.updateThread(sources[2].id, doc => { doc.project = OTHER_PROJECT; });
+  // Deletion is observed by reconciliation through the hub's missing snapshot.
+  const snapshot = hub.threadSnapshot.bind(hub);
+  hub.threadSnapshot = async id => id === sources[3].id ? null : snapshot(id);
+  for (const src of sources) await projectFollow.reconcileSource(hub, src.id);
+  const dest = await hub.thread(leadId);
+  assert.deepEqual(sources.map(src => dest._project_follows[src.id].retire_reason), ['archived', 'handed_off', 'project_changed', 'deleted']);
+});

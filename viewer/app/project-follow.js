@@ -406,27 +406,30 @@ async function eligibility(hub, destination, source = null, ctx = {}) {
   const registry = ctx.registry || await hub.machines();
   const canonical = await require('./settings.js').canonicalMachine(hub, destination.machine, registry);
   const destErr = projectLead.eligibility(destination, settingsValue, canonical, hub.removingProjects);
-  if (destErr) {
-    return { eligible: false, reason: destErr.error };
-  }
+  const runtimeHold = ['project leads are off', 'this project is disconnected'].includes(destErr?.error);
+  if (destErr && !runtimeHold) return { eligible: false, reason: destErr.error };
   const destKey = await projectLead.identity(hub, registry, destination.machine, destination.project);
   if (!destKey) {
     return { eligible: false, reason: 'missing_project_identity' };
   }
   if (!source) {
     if (ctx.requireSource) return { eligible: false, reason: 'source_missing', destination_key: destKey };
-    return { eligible: true, destination_key: destKey };
+    return runtimeHold
+      ? { eligible: false, reason: destErr.error, runtime_hold: true, destination_key: destKey }
+      : { eligible: true, destination_key: destKey };
   }
   if (special(source)) return { eligible: false, reason: 'special_thread', destination_key: destKey };
   if (isUnopenedStub(hub, source)) return { eligible: false, reason: 'unopened_stub', destination_key: destKey };
   if (source.archived) return { eligible: false, reason: 'archived', destination_key: destKey };
   if (source.handed_off) return { eligible: false, reason: 'handed_off', destination_key: destKey };
-  if (isHandoffInFlight(hub, source)) return { eligible: false, reason: 'handoff_in_flight', destination_key: destKey };
   const sourceKey = await projectLead.identity(hub, registry, source.machine, source.project);
   if (!sourceKey || sourceKey !== destKey) {
     return { eligible: false, reason: 'outside_project', destination_key: destKey, source_key: sourceKey };
   }
-  return { eligible: true, destination_key: destKey, source_key: sourceKey };
+  if (isHandoffInFlight(hub, source)) return { eligible: false, reason: 'handoff_in_flight', destination_key: destKey };
+  return runtimeHold
+    ? { eligible: false, reason: destErr.error, runtime_hold: true, destination_key: destKey, source_key: sourceKey }
+    : { eligible: true, destination_key: destKey, source_key: sourceKey };
 }
 
 function collectOpenBaselineFacts(source, now) {
@@ -1355,11 +1358,11 @@ async function reconcileSource(hub, sourceId, { allThreadsSnapshot } = {}) {
         changed = true;
       } else {
         const check = await eligibility(hub, dest, source, { settingsValue, registry, requireSource: true });
-        if (!check.eligible) {
+        if (!check.eligible && !check.runtime_hold) {
           if (check.reason === 'handoff_in_flight') {
-            if (followEntry.status !== 'paused') {
+            if (followEntry.status !== 'paused' || followEntry.pause_reason !== check.reason) {
               followEntry.status = 'paused';
-              followEntry.pause_reason = 'handoff_in_flight';
+              followEntry.pause_reason = check.reason;
               followEntry.updated_at = nowIso;
               changed = true;
             }
@@ -1373,11 +1376,15 @@ async function reconcileSource(hub, sourceId, { allThreadsSnapshot } = {}) {
             changed = true;
           }
         } else {
-          if (followEntry.status === 'paused' && followEntry.pause_reason === 'handoff_in_flight') {
-            followEntry.status = 'active';
-            delete followEntry.pause_reason;
+          const nextStatus = check.runtime_hold ? 'paused' : 'active';
+          const nextReason = check.runtime_hold ? check.reason : undefined;
+          if (followEntry.status !== nextStatus || followEntry.pause_reason !== nextReason) {
+            followEntry.status = nextStatus;
+            if (nextReason) followEntry.pause_reason = nextReason;
+            else delete followEntry.pause_reason;
             followEntry.updated_at = nowIso;
             changed = true;
+            if (!check.runtime_hold) shouldSchedule = true;
           }
           const facts = source._project_follow_journal?.facts || [];
           const observedSeq = followEntry.observed_through_seq || 0;
@@ -1406,7 +1413,7 @@ async function reconcileSource(hub, sourceId, { allThreadsSnapshot } = {}) {
                 status: 'pending',
                 retry_count: 0,
               };
-              shouldSchedule = true;
+              if (!check.runtime_hold) shouldSchedule = true;
             }
             if (fact.seq > followEntry.observed_through_seq) {
               followEntry.observed_through_seq = fact.seq;
@@ -1490,7 +1497,7 @@ async function reconcileAll(hub, { startup = false } = {}) {
     for (const [sourceId, followEntry] of Object.entries(t._project_follows || {})) {
       if (['active', 'paused'].includes(followEntry.status)) followedSourceIds.add(sourceId);
     }
-    if (needsFollowDelivery(t)) {
+    if (needsFollowDelivery(t) && (await eligibility(hub, t)).eligible) {
       deliveryTargets.add(t.id);
     }
   }
