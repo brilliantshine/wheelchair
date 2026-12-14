@@ -300,6 +300,9 @@ module.exports = {
     return { state: 'failed', error, limit };
   },
   command(input, session, worktree, context) {
+    if (session?.project_lead_helper === true) {
+      throw Object.assign(new Error('project-chat researcher helpers require a provider with enforced read-only mode (codex, claude, or openrouter)'), { status: 400 });
+    }
     const model = context.agyLaunchModel ?? input.model;
     const effort = context.agyLaunchEffort ?? session.effort;
     const settingsPath = path.join(context.stateDir, 'settings', `${session.name}.json`);
