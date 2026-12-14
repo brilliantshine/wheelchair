@@ -918,3 +918,49 @@ test('source lifecycle and project scope retire follows during a settings hold',
   const dest = await hub.thread(leadId);
   assert.deepEqual(sources.map(src => dest._project_follows[src.id].retire_reason), ['archived', 'handed_off', 'project_changed', 'deleted']);
 });
+
+test('recaps apply the same current generation and source eligibility to targeted and broad reads', async (t) => {
+  const c = await setup();
+  t.after(() => close(c));
+  const src = await seedThread(c, { title: 'Recap source' });
+  const leadId = await createProjectLead(c);
+  const hub = await makeHubFromSetup(c);
+  t.after(() => hub.close());
+  await projectFollow.follow(hub, leadId, src.id);
+  await hub.updateThread(src.id, doc => {
+    doc.cards.push({ id: 'recap-old', kind: 'question', question: 'Old?', created_at: '2026-12-13T01:00:00.000Z' });
+  });
+  await projectFollow.reconcileSource(hub, src.id);
+  const oldPending = Object.values((await hub.thread(leadId))._project_follow_pending)[0];
+  await projectFollow.reservePending(hub, leadId, [oldPending.key], { attempt_id: 'recap-old-attempt', session_name: 'wc-pl' });
+  await projectFollow.settleAttempt(hub, leadId, 'recap-old-attempt', { outcome: 'delivered' });
+  const both = async () => {
+    const broad = await projectFollow.followHistory(hub, leadId);
+    const targeted = await projectFollow.followHistory(hub, leadId, { thread: src.id });
+    assert.deepEqual(targeted.follows, broad.follows);
+    return targeted.follows;
+  };
+  assert.equal((await both())[0].facts[0].card_id, 'recap-old');
+
+  // Simulate source changes before the asynchronous retirement reconciliation runs.
+  const snapshot = hub.threadSnapshot.bind(hub);
+  const original = await snapshot(src.id);
+  for (const change of [
+    { archived: true }, { handed_off: true }, { handoff_op: { kind: 'advance' } },
+    { project: OTHER_PROJECT }, null,
+  ]) {
+    hub.threadSnapshot = async id => id === src.id ? (change && { ...original, ...change }) : snapshot(id);
+    assert.deepEqual(await both(), []);
+  }
+  hub.threadSnapshot = snapshot;
+  assert.equal((await both())[0].facts[0].card_id, 'recap-old');
+  await projectFollow.unfollow(hub, leadId, src.id);
+  assert.deepEqual(await both(), []);
+  await projectFollow.follow(hub, leadId, src.id);
+  const fresh = await both();
+  assert.equal(fresh[0].generation, 2);
+  assert.ok(fresh[0].facts.every(fact => fact.card_id !== 'recap-old' || !fact.delivered));
+  await hub.updateThread(src.id, doc => { doc.archived = true; });
+  await projectFollow.reconcileSource(hub, src.id);
+  assert.deepEqual(await both(), []);
+});
