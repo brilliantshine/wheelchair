@@ -609,7 +609,7 @@
         const lines = String(e.item.text || '').split('\n'); const files = [];
         if (Array.isArray(e.item.attachments)) files.push(...e.item.attachments);
         else if (!e.item.card && c.kind !== 'lead' && e.item.by !== 'project-lead') while (lines.length) { const m = /^\[attached: (.+)\]$/.exec(lines[lines.length - 1]); if (!m) { if (files.length && !lines[lines.length - 1].trim()) { lines.pop(); continue; } break; } files.unshift(m[1]); lines.pop(); }
-        const bubble = el('div', 'wc-asst-human' + (e.item.card ? ' wc-asst-press' : ''), e.item.card ? e.item.text : lines.join('\n').trim());
+        const bubble = el('div', 'wc-asst-human' + (e.item.card ? ' wc-asst-press' : ''), e.item.card || isLead || Array.isArray(e.item.attachments) || e.item.by === 'project-lead' ? e.item.text : lines.join('\n').trim());
         if (e.item.by === 'assistant' || e.item.by === 'project-lead') bubble.prepend(el('span', 'wc-asst-tag', e.item.by === 'project-lead' ? 'From your project lead' : 'From your assistant')); if (bubble.textContent) convo.append(bubble);
         renderAttachedFiles(files, d, c);
 
