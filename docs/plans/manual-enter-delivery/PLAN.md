@@ -15,11 +15,6 @@ get buried as this file grows.
 Ordered by leverage; discussed one at a time. A settled question moves to the Decision
 Log and is deleted from here.
 
-### Q2: When the app cannot read the input box exactly, may it press Enter on its own paste?
-- **Context:** MAP.md §3: non-lead delivery (message-start/v1) withholds Enter unless the box text matches exactly (`machine/lib/message-start.js:66-69`); multiline+wrap, `…` truncation and slow echo all fail, and a withheld Enter is never retried automatically (`viewer/app/message-start.js:157-161`). The lead path already presses Enter on a fresh paste when the box was empty before and shows something after (`machine/lib/lead-input.js:1123`). agent-messages-stuck Decision 5 (defaulted) kept the stricter rule.
-- **Options:** A. keep exact matching, fix each provider's box reader, add retries. B. own-paste proof: box empty and focused before; paste landed (stable across two reads); nothing else typed since (same pane, unchanged browser typing stamp, tmux key check); visible text contains nothing foreign (whitespace-insensitive, ignoring `…` and paste chips); then Enter and confirm the start from the transcript; automatic Enter-only continuation and re-paste recovery.
-- **Recommendation:** B (planning draft 63462f1e). A breaks again with each CLI redraw and can never read a truncated box.
-
 ### Q3: What counts as live acceptance on hearth?
 - **Context:** IDEA "What good looks like" asks for a live end-to-end check across providers and roles in use.
 - **Options:** to be drafted.
@@ -46,6 +41,11 @@ Append-only. A reversal is a new entry superseding the old, never an edit.
 | 1 | Mode: thorough | Collin picked Thorough on the mode card | user |
 | 2 | This thread's agents do not rely on app delivery; lead and sub-lead watch terminals and files and submit stuck messages by hand | Collin: "assume that delivery does not work in the app for this. work around the app." | user |
 | 3 | Fold in six related threads: Recover terminal message delivery (75dcf02f0dab), Recover a held lead draft safely (50b0f92be9d2), Recover browser terminal draft submission (1acc3b1193ae), Recover uncertain chat after terminal typing (844981eb7e2b), Fix Antigravity's early handoff to queued messages (e7943105068a), Fix stalled follow-up messages to idle designer (27ee29b777e4). Kept separate: Pi enrollment (7dd35715a979), Codex first hook (f5146889cb1a), Codex stay-on-model prompt (85b10ddf4e08), lead follow-through H1 (33156df82608) | All six are a pasted message not being submitted or its start not being recognized; the others are different problems. Card 5e2b8725 | user |
+| 4 | Enter authority: Wheelchair presses Enter on its own paste on proof (box empty and focused before; paste landed and stable; nothing else typed since; no foreign visible text), then confirms the start from the transcript, with automatic recovery. Exact text matching no longer gates Enter. Same rule for leads and non-leads. Supersedes agent-messages-stuck Decision 5 for fresh pastes and Enter-only continuations | Exact matching failed on ordinary payloads (multiline+wrap, `…`, slow echo); the lead path already uses a landed-paste rule (`machine/lib/lead-input.js:1123`). Design comparison: option B with a positive-contradiction check (planning draft 63462f1e); option A rejected as fragile per CLI redraw. Card 16f8aba0 | user |
+| 5 | Shared rule lives in a new `machine/lib/own-paste.js`, called by `message-start.js` and `lead-input.js`; connectors only report empty/focused/working/paste marker/overlays and best-effort visible text | One owner for one rule; connectors stop needing exact layout models | defaulted |
+| 6 | An edited owned lead draft (Collin changes Wheelchair's pasted text in the browser terminal) is handed to Collin: the receipt becomes "may have sent" with Take back, and his Enter is allowed and recorded | Keeps his edit and matches thread 844981eb7e2b's ask; refusing his Enter is the current surprise | defaulted |
+| 7 | Foreign keys from a raw `tmux attach` client: detect with tmux activity if Check Once Built row 1 shows tmux separates them; otherwise accept the remaining few-second window as a rare path | Browser typing is already caught by the typing stamp; raw attach typing inside a seconds-long window is a two-actor race | defaulted |
+| 8 | Starting numbers: paste-land timeout 3 s, handoff settle 1.5 s, at most 2 automatic Enter-only continuations per message, queue watchdog 3 min, provider-queued bound 10 min; tunable from the live check | Reasonable first values; the live check measures them | defaulted |
 
 ## Spec
 
@@ -58,6 +58,54 @@ This thread owns the concerns of the six folded threads (Decision 3); their stub
 The settled design, grown as decisions land. Bar: a fresh agent with no conversation
 history can implement from this section alone — behavior, boundaries, edge cases,
 non-goals, and concrete validation commands.
+
+### Behaviour
+
+**Paths.** Every message Wheelchair types into an agent's terminal goes through one of: enrolled lead input (`machine/lib/lead-input.js`, leads on Claude, Codex, Antigravity, Kimi), watched non-lead delivery (`machine/lib/message-start.js` via `viewer/app/sessions.js` `startWatchedDelivery`, non-leads on the same four), or legacy submit (startup `[wc:role]` messages, Send now, restart context, consultation). Pi/OpenRouter is out of scope and keeps its path.
+
+**S1 — Own-paste rule (`machine/lib/own-paste.js`, new).** Exports:
+- `pasteLanded(observe, {timeoutMs, stableMs})`: after the paste, poll the screen about every 100 ms up to the paste-land timeout (3 s); landed when two reads at least 150 ms apart both show the box non-empty or a paste marker, focused, no overlay. Not landed → no Enter; outcome `paste_unconfirmed`.
+- `continuity(session, record)`: true only when the session instance and pane are the same as at paste, the terminal-typing stamp is unchanged, and (if Check Once Built row 1 holds) no tmux client key activity after `pasted_at`. The record is stored durably on the attempt or receipt: `{pasted_at, physical:{server,target}, typing_stamp, client_activity_at_paste, landed_observation}`.
+- `contradicts(visible, payload)`: true only when readable box text contains something not in the payload, comparing with whitespace collapsed and ignoring `…` truncation and paste-marker chips. Unreadable or partial text never contradicts.
+Enter is allowed when the box was empty and focused before the paste, `pasteLanded`, `continuity`, and not `contradicts`. Exact text equality is not required anywhere on these paths. `wrappedPaste` may remain in connectors but gates nothing.
+
+**S2 — Non-lead path (`machine/lib/message-start.js`, `machine/service.js` message-start wiring).** `guard()` uses S1 for the post-paste and Enter-only checks. Before any key, if the screen shows working, a provider overlay is settling, or idle has not been stable for the handoff settle time (1.5 s), return `not_ready` with `no_keys: true`; this is not an alert. Machine restart `recover()` re-proves continuity for a pasted-not-entered attempt instead of marking it blocked: continuity holds → recovery step 1; otherwise step 4.
+
+**S3 — Lead path (`machine/lib/lead-input.js`, `machine/lib/lead-terminal.js`).** Fresh paste uses `pasteLanded` instead of the single 50 ms read. A buffered retry uses S1 continuity and contradiction instead of exact `draft === input.text`. Browser-terminal Enter on an unedited owned draft is that receipt's Enter-only continuation (written ahead as possible Enter, settled by transcript). An edited owned draft follows Decision 6. Confirmed permission responses keep their current path. `pending_candidates` replay after machine restart uses the same continuity rule.
+
+**S4 — Connectors.** Antigravity and Kimi opt into transcript recovery of held attempts (`messageStartRecoverDraftMismatch`, today Codex and Claude only). Each connector's `observeTerminalState` reports `empty`, `focused`, `working`, `paste_indicator`, overlays and best-effort visible text. Antigravity: queued delivery waits for the handoff settle after a Stop with continuation inactive, so a message never lands in Antigravity's own queue; missing-Stop fallback stays at the idle grace (20 s) unless the live check supports a shorter Antigravity-only grace on an `idle-finished` reading.
+
+**S5 — Hub recovery and alerts (`viewer/app/message-start.js`, `sessions.js`, `delivery-checks.js`).** One chain per target, FIFO, head held until its chain settles; every step first scans the bound transcript after the chain's own boundary.
+1. Pasted, not started, box holds the paste, continuity intact → automatic Enter-only continuation; at most 2 per message, at least 5 s apart, each re-checking S1.
+2. Enter sent, no start in the window, box still holds the paste with continuity → one Enter-only continuation.
+3. Enter sent or paste unconfirmed, box empty, complete scan finds no start → the existing single automatic re-paste.
+4. Continuity broken, scan unsafe, or the provider-queued state lasting over 10 min → no keys; stuck alert. Dismissing it re-checks without sending keys, then allows only step 1 or 3 if they now hold.
+`not_ready` and a busy target post no card and do not set `prompt_hold`; the head is retried on the next tick or turn end. A non-empty box before paste that Wheelchair did not paste is a user draft: never touched, existing `prompt_stuck`/draft card. Wheelchair's own held paste is recognized by its continuity record and never described as the user's draft. `message_start_failed` body names the case: held because the terminal was taken over; may have sent, checking; nothing typed, screen unreadable. New queue watchdog: when the head entry of a live, ready, turn-ended target with no hold card has waited over 3 min, post "messages waiting, nothing is moving them" and log which `canDeliver` condition blocks. `quiet.js` is unchanged.
+
+**S6 — Receipts in the app.** A lead receipt that may have sent shows Take back (kept across reload, with a warning that it may already have sent) and Retry delivery only when step 3 conditions hold. A later identical send stays a separate message.
+
+**S7 — Startup messages.** Legacy submit for `[wc:role]` adds `pasteLanded` before Enter and the handoff settle; Codex first-hook recovery stays out of scope.
+
+**S8 — Docs.** Update `docs/guide/` sections on missed messages and stuck screens (and their `Source:` lines) and add `own-paste.js` to `machine/AGENTS.md`.
+
+### Invariants
+- Wheelchair re-pastes only when the box is empty and a complete bound scan shows no start.
+- An Enter-only continuation requires the box non-empty with continuity intact, so it cannot create a second copy.
+- Evidence counts for a chain only after its own boundary; the next chain is reserved only after settlement, so a late receipt never settles a newer message.
+- A user's own draft is never pasted over, submitted or cleared by Wheelchair.
+- Restarting an agent (new pane) breaks continuity: the old attempt is scanned against its own transcript; if not started, it is delivered fresh to the new pane. Existing live-restart rules (confirmed stop, restart context first) are unchanged.
+
+### Validation (targeted)
+- S1: `bash machine/test/run.sh machine/test/own-paste.test.js` (new: wrap+newline, `…`, paste chip, slow echo, foreign text, stamp change, pane change).
+- S2: `bash machine/test/run.sh machine/test/message-start-core.test.js machine/test/message-start.test.js machine/test/message-start-evidence.test.js machine/test/connectors-contract.test.js`
+- S3: `bash machine/test/run.sh machine/test/lead-input.test.js machine/test/lead-terminal.test.js`
+- S4: `bash machine/test/run.sh machine/test/agy-submit-recovery.test.js machine/test/idle-backstop.test.js machine/test/connectors-contract.test.js`
+- S5: `npm --prefix viewer test -- test/app-message-start-core.test.js test/app-message-start.test.js test/app-durable-delivery-admission.test.js test/app-idle-backstop.test.js test/app-quiet.test.js`
+- S6: `npm --prefix viewer test -- test/app-terminal-typing-integration.test.js` and `npm --prefix viewer run test:browser -- test/app-message-start.spec.js`
+- S7: `bash machine/test/run.sh machine/test/service.test.js`
+
+### Non-goals
+Pi/OpenRouter delivery; Codex first-hook recovery; the Codex stay-on-model prompt; lead follow-through bookkeeping; replacing the terminal with a provider's own input channel.
 
 A Mermaid diagram of the flow belongs here, added by Stage 2 at approval — not while the
 Spec is still churning. See `protocol/diagrams.md`.
@@ -89,6 +137,9 @@ review rounds and stays as review history.
 
 | # | What to check | Round |
 |---|---------------|-------|
+| 1 | After a server-side paste into the pane, tmux client/session activity does not change, but a key typed in an attached client does; if not separable, Decision 7's fallback applies | planning |
+| 2 | Antigravity: an early Stop while the pane is still busy, a normal Stop, and a missing Stop each deliver the next queued message once, with nothing entering Antigravity's own queue; record the fallback time | planning |
+| 3 | Codex: Enter sent after the landed-and-stable poll submits the message instead of being taken as a newline from the paste burst | planning |
 
 ## Review Rounds
 
