@@ -1028,6 +1028,10 @@ async function getDeliveryPauseStatus(hub, dest) {
         };
       }
     }
+    const compatibility = await delivery?.deliveryStatus?.(hub, dest);
+    if (compatibility?.delivery_paused) {
+      return { delivery_paused: true, paused_reason: compatibility.paused_reason };
+    }
   } catch (error) {
     if (error?.code !== 'MODULE_NOT_FOUND') throw error;
   }
