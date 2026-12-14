@@ -214,6 +214,17 @@ D7 approval question `9e2aebe3-5a23-4f2d-bd08-9858125a0a01`, group `ga-c6460f19-
 | Intent | minor | Show and exercise Resume chat with zero queued user inputs (thread.js:5585–5590). | check-once-built | C2. |
 | Intent | minor | Make the focused machine test describe the approved manual trigger (PLAN.md:84,101–102). | upheld | Name Resume chat in the machine test and exercise both queue states. |
 
+### Round 8 — 2026-12-13
+
+**Lanes:** intent and mechanics pending launch.
+
+**Input:** `893a9649f540a8d9153be5b910c3f2fe787b21a5`. **State:** reserved.
+
+**Changed since Round 7:** Persist recovery ownership through confirmed stop, replacement and queue transfer, including late settlement and zero queued input. Use the manual trigger in focused checks.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 | Spec item | State | Evidence (file:line) | Confidence |
