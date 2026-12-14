@@ -262,7 +262,7 @@ flowchart TD
 | T8 | Wait for positive consumption of an enrolled follow update (tricky) | machine/lib/lead-input.js, connector evidence if needed, and machine tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-17 | Machine enrolled and ordinary receipt tests | done |
 | T9 | Preserve recovery when a replacement stops before handoff (tricky) | viewer/app/project-follow-recovery.js and its tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-18 | C3 and exact stopped-replay checks | done |
 | T10 | Match the approved mobile empty-list spacing (tricky) | viewer/pages/assistant-popup.css, popup markup if needed, and comparison | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-19 | Mobile popup checks and phone mockup | done |
-| T11 | Unblock ordinary input behind a known buffered update (tricky) | viewer/app/project-follow-delivery.js, sessions.js if needed, and delivery tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-20 | Follow delivery and durable admission | in_progress |
+| T11 | Unblock ordinary input behind a known buffered update (tricky) | viewer/app/project-follow-delivery.js, sessions.js if needed, and delivery tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-20 | Follow delivery and durable admission | done |
 | T12 | Settle the exact discarded enrolled receipt (tricky) | machine/lib/lead-input.js and machine receipt tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-21 | Machine receipt proof and exact Spec | in_progress |
 | T13 | Scope targeted and unfiltered follow history identically (tricky) | viewer/app/project-follow.js and source/history tests | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-22 | Follow storage, recap and protocol | in_progress |
 | T14 | Match the approved populated desktop list spacing (tricky) | viewer/pages/thread.css, full conversation markup if needed, and comparison | standard high gpt / gpt-6.1-terra | wc-20356466d8cb-worker-23 | Project lead browser and desktop mockup | in_progress |
@@ -359,3 +359,6 @@ Build readiness checked after plan review. Hub and local machine service answere
 
 - 2026-12-13 — T10 accepted (band: self): Retested all 90 popup browser checks at e8e69ac20 in Chromium and Firefox. Compared the final 390 × 844 capture against the approved artifact, including the list border, header divider and empty text.
 - 2026-12-13 — Choice: T10, `assistant-popup.css`: Scoped the 4 px top-margin and 8 px-per-side header-padding reductions to the mobile empty list using `:has`, preserving the full control sizes.
+
+- 2026-12-14 — T11 accepted (band: self): Retested 45 delivery and durable-admission checks at 546a02e3e. Only an exact enrolled buffered head can complete the older reservation ahead of newly queued ordinary input.
+- 2026-12-14 — Choice: T11, `viewer/test/app-project-follow-delivery.test.js`: use the active-turn receipt reconciliation path to settle the private turn in the race regression.
