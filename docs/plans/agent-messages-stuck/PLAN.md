@@ -35,7 +35,7 @@ Empty.
 - The local hub's last three days of retained alert cards contained 16 watched-delivery alerts for GPT sessions, across six designers, three workers and seven sub-leads. Five retained linked attempts were blocked. The joined records available at planning time lacked the machine-side reason and Enter intent. Counts describe this local sample, with no estimate of incident rate or evidence that another provider failed.
 - Exercise the normal watched send route with synthetic traffic through the Codex, Claude, Antigravity and Kimi connector observations. Include short single-line, wrapped single-line, multiline containing authored whitespace, and the connector's collapsed-paste or truncation display where applicable. Use screen samples tied to the relevant provider layout, from existing faithful fixtures or isolated sessions with synthetic text. Include both a short and a narrow pane where wrapping is in question.
 - For each tested provider and path, record in the implementation report the baseline revision, rendered shape, whether paste and Enter were actually emitted, resulting attempt state, and whether the provider starts on the text or exposes matching transcript proof. Mark unclear cases as such. For a real incident, use only available read-only metadata such as role, provider, revision, attempt state, whether Enter was intended and whether a start could be confirmed. Record unavailable incident details as unknown. Keep raw user messages, pane captures of active agents and private identifiers out of repository artifacts.
-- The watched path is the confirmed source of the missed-message alert. Check lead receipts, unsupported legacy submits and startup separately. In this thread a completed review report stayed queued on an idle Codex lead with a screen hold after its warning had been dismissed. The report was recoverable from the saved queue. This establishes a queue admission block in `viewer/app/sessions.js:1493`, separate from a post-paste failure. Reproduce a queued lead result under a dismissed screen warning and verify that a later fresh ready-screen verdict clears the hold and lets the result through. A real prompt or an unreadable screen must still block delivery. Determine whether the production incident lacked a ready verdict or had a different cause. Fix the proven behavior if the normal path fails this check. Leave other paths unchanged when no failure is reproduced. Never use a live working agent to trigger a test.
+- The watched path is the confirmed source of the missed-message alert. Check lead receipts, unsupported legacy submits and startup separately. In this thread a completed review report stayed queued on an idle Codex lead with a screen hold after its warning had been dismissed. The report was recoverable from the saved queue. This establishes a queue admission block in `viewer/app/sessions.js:1493`, separate from a post-paste failure. Reproduce a queued lead result under a dismissed screen warning. Drive a synthetic blocked-to-ready Codex screen transition through the machine sampler, then verify its fresh ready verdict clears the hub hold and delivers the saved result once. A real prompt or an unreadable screen must still block delivery. Determine whether the production incident lacked a ready verdict or had a different cause. Record the cause as unknown if verdict history is unavailable. Fix the proven behavior if the normal path fails this check. Leave other paths unchanged when no failure is reproduced. Never use a live working agent to trigger a test.
 
 ### S2. Finish verified fresh pastes
 
@@ -49,15 +49,15 @@ Empty.
 
 - Preserve same-attempt and same-chain replay across delays and service restarts. A persisted attempt that may have pasted, including `no_keys:false` before Enter, can produce a manual start even with `may_enter:false`. Reconcile potentially pasted attempts with a bound transcript using the connector's exact message-start evidence, regardless of the recorded post-paste reason. In particular, cover `draft_mismatch`, `screen_unsafe` and `interrupted_before_enter`. Use the existing original session, pane, live and ready safeguards for pre-Enter recovery. A freshly reserved or definitively untouched attempt must not acquire proof through this path.
 - Before emitting any retry keys, look for positive start proof from previous possible pastes, including when a retry has already been authorized. Positive proof settles the original message once. If a previous potentially typed attempt cannot be checked reliably or the provider recorded it as queued, retain it and withhold retry. A complete bound scan without a match permits only the retry already allowed by the existing budget, holds and composer checks. A late start must not be mistaken for proof that a replacement pane or another queue entry started. Cover this flow with a manual Enter followed by exact transcript evidence after each of the blocked or interrupted reasons above, and assert one recorded delivery and no retry keys. Include a restart with persisted pre-Enter paste intent, an untouched attempt, a replaced pane and unreadable transcript.
-- A confirmed start clears its own warning and allows later messages in order subject to any independent holds. Preserve stopped, held and ambiguous outcomes, mixed-version behavior, and privacy of on-disk attempt details.
-- If recovery behavior user can act on changes, update the missed-message section of the thread guide and its index. Keep the existing card and controls. Update affected guide source references whenever edits move their cited code, and update routers when ownership changes.
+- A confirmed start clears its own warning and allows later messages in order subject to any independent holds. Preserve stopped, held and ambiguous outcomes and keep on-disk attempt details private. With an older v1 machine the behavior stays at that machine’s existing evidence rules. The expanded retry protection takes effect when the machine is updated. The protocol remains v1.
+- If recovery behavior user can act on changes, update the relevant missed-message or quiet-screen sections of the thread guide and their index entries. Keep the existing card and controls. Update affected guide source references whenever edits move their cited code, and update routers when ownership changes.
 
 ### Focused validation
 
 - `bash machine/test/run.sh machine/test/message-start-core.test.js machine/test/message-start-evidence.test.js machine/test/message-start.test.js machine/test/connectors-contract.test.js`
 - `npm --prefix viewer test -- test/app-message-start-core.test.js test/app-message-start.test.js test/app-durable-delivery-admission.test.js`
 - `npm --prefix viewer run test:browser -- test/app-message-start.spec.js`
-- If lead, startup or legacy code changes, run its focused reproducer from S1 and the corresponding existing coverage. For lead input run `bash machine/test/run.sh machine/test/lead-input.test.js machine/test/lead-terminal.test.js`. For legacy or startup run `bash machine/test/run.sh machine/test/service.test.js machine/test/agy-submit-recovery.test.js`. Run the repo test picker for every touched path and execute all selected focused checks.
+- If lead, startup or legacy code changes, run its focused reproducer from S1 and the corresponding existing coverage. For lead input run `bash machine/test/run.sh machine/test/lead-input.test.js machine/test/lead-terminal.test.js`. For legacy or startup run `bash machine/test/run.sh machine/test/service.test.js machine/test/agy-submit-recovery.test.js`. Use `node test-support/pick-tests.js --base <implementation base> --head <candidate> --json` over the implementation delta. Run the focused selections. The pre-push full run covers whole-suite selections in full verification.
 
 ## Accepted Risks
 
@@ -69,6 +69,7 @@ Empty.
 | # | What to check | Round |
 |---|---------------|-------|
 | 1 | On authorized retry, a retained Codex draft that begins with the payload and continues with an authored box-drawing divider and more text receives zero Enter keys and stays intact. | 1 |
+| 2 | After a verified fresh paste containing prompt wording, replace the focused composer with a true or clipped confirmation prompt below the old composer. The watched send emits zero Enter keys on that screen. | 2 |
 
 ## Review Rounds
 
@@ -98,6 +99,12 @@ Empty.
 
 | Lane | Reported | Finding | Lead verdict | Resolution |
 |------|----------|---------|--------------|------------|
+
+| mechanics | minor | The lead hold fixture could inject an idle event and miss machine classification failure. | upheld | S1 exercises the machine sampler and hub settlement. |
+| mechanics | minor | A true prompt arriving after paste needs a negative fixture. | check-once-built | S2 already requires a fresh guard. Added an explicit post-paste prompt replacement check. |
+| mechanics | minor | The guarantee is ambiguous before a v1 machine upgrades. | upheld | S3 states that the machine version controls the guarantee and v1 behavior remains compatible. |
+| mechanics | minor | A lead hold change could leave the quiet-screen guide stale. | upheld | S3 covers the quiet-screen guide and index too. |
+| mechanics | minor | Picker whole-suite output may be confused with focused checks. | upheld | Named the picker invocation and full-verification coverage. |
 
 ## Prior Work
 
