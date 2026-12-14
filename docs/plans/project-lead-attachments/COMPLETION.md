@@ -227,4 +227,14 @@ C1 passed on the integrated revision `442b964fb4941a8d6284ebb2df16d87384fd43e1` 
 
 Both independent verifiers checked `973b8103612da9fd9fa96365b767fac3e22b2d2d`. C1, both T16 custody cases, the three Spec commands and the dedicated checks passed. The picker viewer suite passed 256 tests. Its selected machine files passed 1,213 tests, skipped one and reported the same baseline name-guard failure at the same two source lines. Both verifiers reproduced that comparison failure.
 
-The GPT verifier identified a must-fix gap in ordinary project-lead use. A user-authored file message with the literal `[wc:project-lead]` prefix can be misattributed while queued and rejected by Take back. [Remediation 3](REMEDIATION-3.md) records the exact reproduction and T17 brief. The full run awaits a clean independent round.
+The GPT verifier identified a must-fix gap in ordinary project-lead use. A user-authored file message with the literal `[wc:project-lead]` prefix can be misattributed while queued and rejected by Take back. [Remediation 3](REMEDIATION-3.md) records the exact reproduction and T17 brief.
+
+[T17](reports/T17.md) preserves exact literal user text and ordered files in both queued views and durable Take back. Genuine attributed handoffs and legacy card rows retain their attribution and queue restrictions. Both required gates were rerun on the follow-up revision `26f2d49ddaa9b6900fcc9bac7f506cc44335d8ba`. All 200 hub and 61 browser tests passed, including hub restart recovery, both disconnect cases, and the added legacy card regression. The browser fixtures seed the queued payload while the hub integration uses the actual upload and send routes. Collin authorized Standard GPT for this task after the Gemini quota recheck on card `15624c3a-aab6-4d34-b5db-5c025a3935fe`.
+
+C1 passed on integrated revision `ef09659faca28fb38852bd2b17ff473e4551723c`.
+
+```text
+  ✓  1 [chromium] › test/app-project-lead.spec.js:1408:1 › C1: legacy paused draft opened in popup first retains safe live edit and disabled Send in full chat until resolved (1.1s)
+
+  1 passed (2.2s)
+```
