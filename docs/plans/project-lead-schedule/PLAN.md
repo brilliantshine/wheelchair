@@ -429,6 +429,22 @@ a round's reports for a reopened plan.
 | mechanics | major | I7: a thread cut off before its lead exists cannot be restarted from the link, and its first message is lost. | upheld (`pages/thread.js:2601`) | Fixed: S5, saved as an idea first |
 | mechanics | major | I8: a lead already waiting to launch can still start after the interruption notice. | upheld; with the idea saved first this is harmless, since the request is kept and the line only says opening was interrupted | Fixed: S5, saved as an idea first |
 
+### Round 5 — 2026-12-15
+
+**Lanes:** pending.
+
+**Input:** `975871f01`. **State:** reserved.
+
+**Changed since Round 4** (`git diff 0865d1aa7 975871f01 -- docs/plans/project-lead-schedule/PLAN.md`):
+
+- D20 (continue review).
+- S1: `starts` row fields; `cancelled` outcome; what `sent_at` means. S2: cancelled before acceptance or after.
+- S4: `namedTargets` leaves out stopped threads. S5: telling the lead to stop driving counts with no active handoff.
+- S5: a run starts a thread by saving it as an idea and opening it, with a result for each failure. S7 cut-off line and S10 row to match.
+
+| Lane | Reported | Finding | Lead verdict | Resolution |
+|------|----------|---------|--------------|------------|
+
 ## Prior Work
 
 Parts of the Spec already built before this plan reached Stage 3 — adopted from outside
